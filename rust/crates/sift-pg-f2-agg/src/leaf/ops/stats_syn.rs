@@ -236,10 +236,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     ov.cd = a0.p[4].cast();
     ov.reads_minmax = a1.w[1];
     if a0.b[0] {
-        let ext = unsafe {
-            &*sp.ext
-                .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt>()
-        };
+        let ext = unsafe { &*sp.ext };
         for dim in 0..ext.ndims as usize {
             for k in 0..ext.dim[dim].nkeys as usize {
                 if ov.star_leaves_n >= 64 {

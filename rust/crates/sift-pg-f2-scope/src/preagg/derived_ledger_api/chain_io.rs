@@ -362,7 +362,7 @@ unsafe extern "C" fn legacy_read_page(
     unsafe {
         let r = &mut *arg.cast::<LegacyLedgerRead>();
         let l = &mut *r.ledger;
-        let p = check_legacy_header(index.cast(), page, blk);
+        let p = check_legacy_header(index, page, blk);
         let ph = &*p;
         if l.nblocks == 0 {
             l.header = ph.header;
@@ -381,7 +381,7 @@ unsafe extern "C" fn legacy_read_page(
             || !hdr_same
         {
             sift_host_derived_corrupt_blk(
-                index.cast(),
+                index,
                 blk,
                 c"Block %u does not agree with the derived link ledger.".as_ptr(),
             );
@@ -406,7 +406,7 @@ unsafe extern "C" fn legacy_read_page(
                             || l.header.link_mode == SIFT_DERIVED_PART_1TO1)));
             if item.link.src_gen == 0 || item.link.derived_gen != item.part.part_gen || bad_order {
                 sift_host_derived_corrupt_blk(
-                    index.cast(),
+                    index,
                     blk,
                     c"Block %u holds an invalid or unordered derived link.".as_ptr(),
                 );
@@ -506,7 +506,7 @@ unsafe extern "C" fn legacy_alloc_page(index: *mut sift_abi::HostRel, arg: *mut 
     // SAFETY: `arg` is `LegacyLedgerWrite`.
     unsafe {
         let w = &*arg.cast::<LegacyLedgerWrite>();
-        sift_uncommitted_guard_alloc_meta(w.guard, index.cast())
+        sift_uncommitted_guard_alloc_meta(w.guard, index)
     }
 }
 

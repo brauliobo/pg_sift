@@ -527,7 +527,7 @@ pub unsafe fn sift_rs_group_rows_replay(
             *out_more = false;
             return SiftStatus::Ok;
         }
-        let old = crate::shared::externs::sift_cpg_mcxt_switch((*g).cx.cast());
+        let old = crate::shared::externs::sift_cpg_mcxt_switch((*g).cx);
         let st = (|| {
             let st = sift_rs_group_reset_state(g.cast(), AGG_RESET_RECYCLE as i32, err);
             if st != SiftStatus::Ok {

@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
         let mut cnt = false;
         if status == SiftStatus::Ok {
             let mut part_ptr: *mut c_void = ptr::null_mut();
-            status = unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part_ptr, err) };
+            status = unsafe { sift_pg_over_slot_part(p_ptr, s_ptr, &mut part_ptr, err) };
             let mut map: *mut c_void = ptr::null_mut();
             let ng = if status == SiftStatus::Ok {
                 unsafe { (*part_ptr.cast::<CSiftPart>()).hdr.ngranules }
@@ -593,7 +593,7 @@ pub(crate) unsafe fn sift_f2b_hook_plan_deltas_unread_run(
                 }
                 let r = unsafe {
                     sift_f2b_hook_absorbable_rows(
-                        (d as *const CSiftPartDesc).cast(),
+                        d as *const CSiftPartDesc,
                         (&raw const a).cast(),
                         hz,
                     )

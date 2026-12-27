@@ -723,7 +723,7 @@ unsafe fn lineage_prune_in_cx(
                 sift_rs_f2b_write_sections(
                     rel,
                     i32::from(SIFT_SCOPE_LINEAGE_ORD),
-                    (&raw const sec).cast(),
+                    &raw const sec,
                     1,
                     gen_id,
                     nk,

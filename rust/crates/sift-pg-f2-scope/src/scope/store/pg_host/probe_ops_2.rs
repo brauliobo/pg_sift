@@ -395,19 +395,19 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
             })
         };
         if st_sp != SiftStatus::Ok {
-            unsafe { sift_pg_w4_index_close_nolock(ix.cast()) };
+            unsafe { sift_pg_w4_index_close_nolock(ix) };
             return st_sp;
         }
     }
     let st_h1 = unsafe { keymap_hold_opt(ma, true, err) };
     if st_h1 != SiftStatus::Ok {
-        unsafe { sift_pg_w4_index_close_nolock(ix.cast()) };
+        unsafe { sift_pg_w4_index_close_nolock(ix) };
         return st_h1;
     }
     let st_h2 = unsafe { keymap_hold_opt(mb, true, err) };
     if st_h2 != SiftStatus::Ok {
         let _ = unsafe { keymap_hold_opt(ma, false, err) };
-        unsafe { sift_pg_w4_index_close_nolock(ix.cast()) };
+        unsafe { sift_pg_w4_index_close_nolock(ix) };
         return st_h2;
     }
     let mut scan = [0u64; 10];
@@ -501,7 +501,7 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
 
     let _ = unsafe { super::pg_storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err) };
     unsafe {
-        sift_pg_w4_index_close_nolock(ix.cast());
+        sift_pg_w4_index_close_nolock(ix);
         *out_io = out;
     }
     ret_st

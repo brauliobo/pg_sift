@@ -622,7 +622,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
             && hdr.derived_link_blk == m.derived_link_blk
             && hdr.nderived_links == m.nderived_links;
         let crc_ok = tail_len >= crc_from
-            && sift_crc32c(tail.byte_add(crc_from).cast(), tail_len - crc_from) == hdr.crc32c;
+            && sift_crc32c(tail.byte_add(crc_from), tail_len - crc_from) == hdr.crc32c;
         if cube_size == 0 || !links_ok || !crc_ok {
             return false;
         }
@@ -715,11 +715,8 @@ unsafe fn kll_fold_part(
         if pp.is_null() {
             return false;
         }
-        let at = sift_preagg_quantile_sketch_column(
-            &(*pp).cube[0],
-            (*pp).sketches[0].as_ptr().cast(),
-            leaf,
-        );
+        let at =
+            sift_preagg_quantile_sketch_column(&(*pp).cube[0], (*pp).sketches[0].as_ptr(), leaf);
         let mut g0 = 0u32;
         let mut g1 = 0u32;
         if at < 0 || !sift_preagg_quantile_granules(record, (*pp).hdr.ngranules, &mut g0, &mut g1) {

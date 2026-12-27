@@ -116,7 +116,7 @@ unsafe extern "C" fn ent_scan_stride(
     let r = unsafe { &*stride_rows(p_ptr, s, g) };
     let mut n = 0u32;
     unsafe {
-        crate::pg_result((*p_ptr).rel.cast(), || {
+        crate::pg_result((*p_ptr).rel, || {
             sift_rs_f2b_ent_scan_stride(
                 gidx,
                 stride,
@@ -233,7 +233,7 @@ unsafe extern "C" fn ent_dead_rows(
             let _ = sift_pg_mcxt_switch(*dcx_slot);
             let sc = &*p.sc.cast::<CScopeCfgFull>();
             let mut gathered: *mut SiftScopeRowsFullC = ptr::null_mut();
-            crate::pg_result(p.rel.cast(), || {
+            crate::pg_result(p.rel, || {
                 sift_rs_f2b_gather_dead_rows(
                     (&raw const all).cast(),
                     ords,
@@ -394,7 +394,7 @@ unsafe extern "C" fn ent_scan_ring(
                 0,
                 &mut r,
             );
-            crate::pg_result((*p_ptr).rel.cast(), || {
+            crate::pg_result((*p_ptr).rel, || {
                 sift_rs_f2b_ent_scan_ring(
                     gidx,
                     impure,

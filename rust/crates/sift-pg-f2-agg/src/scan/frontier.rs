@@ -148,18 +148,10 @@ const fn time_meets(tmin: i64, tmax: i64, lo: i64, hi: i64) -> bool {
 }
 
 #[inline]
-unsafe fn col_bits_any(words: *const u64, nbits: u32) -> u64 {
-    if words.is_null() {
-        return 0;
-    }
-    let nw = nbits.div_ceil(64) as usize;
-    for w in 0..nw {
-        // SAFETY: `w < nw` within `words`.
-        if unsafe { *words.add(w) } != 0 {
-            return 1;
-        }
-    }
-    0
+fn clear_active(words: &mut [u64]) -> u64 {
+    let any = words.iter().any(|&word| word != 0);
+    words.fill(0);
+    u64::from(any)
 }
 
 #[inline]
@@ -314,6 +306,9 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {
+        let active = unsafe {
+            sift_pg_base::guard::opt_slice_mut(active, (nrows.max(0) as usize).div_ceil(64))
+        };
         let km = unsafe { rd_off::<*const c_void>(pp, OFF_PP_SUB_KM) };
         let has_sub = !km.is_null() && unsafe { rd_off::<bool>(km, OFF_KM_HAS_SUB) };
         let sub_plan = unsafe { rd_off::<*const c_void>(pp, OFF_PP_SUB_PLAN) };
@@ -379,7 +374,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
             let nf = unsafe { sift_f2as_pg_stride_sub_count(mv.sub_km, g) };
             let expected_nf = (nrows.max(0) as u32).div_ceil(SIFT_KEY_SUBGRAN_ROWS);
             if (key_ok || time_ok) && nf == expected_nf {
-                for i in 0..nf {
+                for (i, words) in active
+                    .chunks_mut(SIFT_KEY_SUBGRAN_ROWS as usize / 64)
+                    .enumerate()
+                {
+                    let i = i as u32;
                     let mut keep = true;
                     if key_ok {
                         // SAFETY: pure key-plan subgranule overlap check.
@@ -406,20 +405,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
                         }
                     }
                     if !keep {
-                        // SAFETY: `i < nf`, each subgranule is 2 u64 words (128 bits).
-                        let words = unsafe {
-                            active.add((i as usize) * (SIFT_KEY_SUBGRAN_ROWS as usize / 64))
-                        };
-                        // SAFETY: counts pruned bits and zeroes subgranule bitmap.
-                        unsafe {
-                            let bits = col_bits_any(words, SIFT_KEY_SUBGRAN_ROWS);
-                            sift_f2as_pg_stat_add(1, bits);
-                            ptr::write_bytes(
-                                words.cast::<u8>(),
-                                0,
-                                (SIFT_KEY_SUBGRAN_ROWS / 8) as usize,
-                            );
-                        }
+                        unsafe { sift_f2as_pg_stat_add(1, clear_active(words)) };
                     }
                 }
             }
@@ -441,19 +427,12 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
         if err_failed(err) || strides.is_null() {
             break 'body;
         }
-        for (i, st) in unsafe { sift_pg_base::guard::opt_slice(strides, n.max(0) as usize) }
+        for (st, words) in unsafe { sift_pg_base::guard::opt_slice(strides, n.max(0) as usize) }
             .iter()
-            .enumerate()
+            .zip(active.chunks_mut(SIFT_TSTRIDE_ROWS as usize / 64))
         {
             if !time_meets(st.time_min, st.time_max, mv.stride_lo, mv.stride_hi) {
-                // SAFETY: each stride is 4 u64 words (256 bits).
-                let words = unsafe { active.add(i * (SIFT_TSTRIDE_ROWS as usize / 64)) };
-                // SAFETY: counts pruned bits and zeroes stride bitmap.
-                unsafe {
-                    let bits = col_bits_any(words, SIFT_TSTRIDE_ROWS as u32);
-                    sift_f2as_pg_stat_add(1, bits);
-                    ptr::write_bytes(words.cast::<u8>(), 0, (SIFT_TSTRIDE_ROWS / 8) as usize);
-                }
+                unsafe { sift_f2as_pg_stat_add(1, clear_active(words)) };
             }
         }
         // SAFETY: frees host-allocated `strides`.

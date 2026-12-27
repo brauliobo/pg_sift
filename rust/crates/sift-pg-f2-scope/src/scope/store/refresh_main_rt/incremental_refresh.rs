@@ -38,11 +38,7 @@ pub(super) unsafe fn refresh_incremental(
 
     unsafe {
         let cur = sift_host_current_mcxt();
-        sift_f2s_refresh_budget_prepare(
-            (&raw mut rbudget).cast(),
-            cur.cast(),
-            sift_f2s_build_mem(&cfg),
-        );
+        sift_f2s_refresh_budget_prepare((&raw mut rbudget).cast(), cur, sift_f2s_build_mem(&cfg));
     }
     let member_cap = unsafe { sift_f2s_refresh_member_cap((&raw const rbudget).cast()) };
     {
@@ -278,7 +274,7 @@ pub(super) unsafe fn refresh_incremental(
                 old,
                 (&raw mut diff).cast(),
                 read_bloom,
-                (&raw mut hplan).cast(),
+                &raw mut hplan,
                 &mut handed_off,
             )
         } {
@@ -627,7 +623,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
     if nscope == 0 {
         return 0;
     }
-    let heap = if unsafe { sift_pg_store_is_table(store.cast()) } {
+    let heap = if unsafe { sift_pg_store_is_table(store) } {
         rel
     } else {
         let mut h: *mut sift_abi::HostRel = ptr::null_mut();
@@ -639,7 +635,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         if h.is_null() {
             return 0;
         }
-        h.cast()
+        h
     };
     let mut keystores_ensured = heap == rel;
     let budget = unsafe { sift_pg_w6a_f2_step_budget() };

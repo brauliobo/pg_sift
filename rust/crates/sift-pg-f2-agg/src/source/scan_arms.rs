@@ -22,7 +22,7 @@ use crate::leaf::pg_leaf::{
 use crate::proj::host_store::CSiftStoreQuals;
 use crate::scan::zones::CSiftColPrune;
 use crate::source::datum_sink::sift_f2_agg_flush_grans;
-use crate::source::pred::CColView;
+
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
@@ -113,7 +113,7 @@ unsafe fn col_dict_ok(col: *const c_void) -> bool {
 
 #[inline]
 unsafe fn arms_select(a: &ArmsCtx, s: *mut c_void, mask: *const u64, na: u16) {
-    let bs = unsafe { s.byte_add(OFF_AS_BS).cast::<c_void>() };
+    let bs = unsafe { s.byte_add(OFF_AS_BS) };
     unsafe {
         ptr::copy_nonoverlapping(mask, bs.byte_add(OFF_BS_MASK).cast::<u64>(), VEC_WORDS);
         wr_off(bs, OFF_BS_NRAW, a.n as u16);
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
                         sift_f2as_pg_agg_arms_fill_col(
                             s,
                             i as c_int,
-                            b.views.cast::<CColView>(),
+                            b.views,
                             b.tid,
                             pgen,
                             a.off,
@@ -247,15 +247,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_consume(
     };
     unsafe {
         arms_select(a, s, mask, na);
-        sift_f2as_pg_agg_arms_consume_run(
-            s,
-            b.views.cast::<CColView>(),
-            b.tid,
-            pgen,
-            a.off,
-            a.n,
-            err,
-        );
+        sift_f2as_pg_agg_arms_consume_run(s, b.views, b.tid, pgen, a.off, a.n, err);
     }
     err_status(err)
 }
@@ -280,7 +272,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
             unsafe {
                 sift_f2as_pg_agg_arms_batch_ctrl(
                     si,
-                    b_ptr.cast(),
+                    b_ptr,
                     true,
                     if i == 0 { &mut vis } else { ptr::null_mut() },
                     err,
@@ -309,14 +301,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
             a.n = n;
             a.n_live = unsafe {
                 crate::leaf::pg_leaf::sift_f2as_pg_agg_vet_slice(
-                    lead,
-                    b.part.cast(),
-                    b.live,
-                    b.tid,
-                    why,
-                    off,
-                    n,
-                    err,
+                    lead, b.part, b.live, b.tid, why, off, n, err,
                 )
             };
             return_on_error!(err);
@@ -336,7 +321,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
         for i in 0..narms {
             let si = unsafe { a.s.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
             unsafe {
-                sift_f2as_pg_agg_arms_batch_ctrl(si, b_ptr.cast(), false, ptr::null_mut(), err);
+                sift_f2as_pg_agg_arms_batch_ctrl(si, b_ptr, false, ptr::null_mut(), err);
             }
             return_on_error!(err);
         }
@@ -443,7 +428,7 @@ unsafe fn arms_zones(
             .cast::<CSiftColPrune>();
     for i in 0..narms {
         let si = unsafe { a.s.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
-        let arm_i = unsafe { arms.byte_add(i * ARM_SIZE).cast::<c_void>() };
+        let arm_i = unsafe { arms.byte_add(i * ARM_SIZE) };
         let spec_i = unsafe { rd_off::<*const c_void>(si, OFF_AS_SPEC) };
         let stats_i = unsafe { rd_off::<*mut c_void>(si, OFF_AS_STATS) };
         let star_i = unsafe { rd_off::<*mut c_void>(arm_i, OFF_ARM_STAR) };
@@ -499,7 +484,7 @@ unsafe fn arms_zones(
                     unsafe { ptr::copy_nonoverlapping(gbuf.as_ptr(), gp, m) };
                     for k in 0..m {
                         unsafe {
-                            (*kids.add(k)).preds = gp.add(k).cast();
+                            (*kids.add(k)).preds = gp.add(k);
                             (*kids.add(k)).npreds = 1;
                         }
                     }
@@ -523,7 +508,7 @@ unsafe fn arms_zones(
                     .cast::<CColPred>();
             unsafe {
                 ptr::copy_nonoverlapping(pbuf.as_ptr(), ap, np);
-                (*per_arm.add(i)).preds = ap.cast();
+                (*per_arm.add(i)).preds = ap;
                 (*per_arm.add(i)).npreds = np as c_int;
             }
         }
@@ -593,7 +578,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         let mut total_cols = 0usize;
         for i in 0..narms {
             let si = unsafe { scans.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
-            let arm_i = unsafe { arms.byte_add(i * ARM_SIZE).cast::<c_void>() };
+            let arm_i = unsafe { arms.byte_add(i * ARM_SIZE) };
             unsafe {
                 wr_off(
                     si,
@@ -778,7 +763,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         if !err_failed(err) {
             for i in 0..narms {
                 let si = unsafe { scans.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
-                let arm_i = unsafe { arms.byte_add(i * ARM_SIZE).cast::<c_void>() };
+                let arm_i = unsafe { arms.byte_add(i * ARM_SIZE) };
                 let star_i = unsafe { rd_off::<*mut c_void>(arm_i, OFF_ARM_STAR) };
                 unsafe { sift_f2as_pg_agg_scan_end(si, star_i, err) };
                 return_on_error!(err);

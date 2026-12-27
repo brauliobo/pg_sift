@@ -512,7 +512,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
                     members.add(first),
                     chunk as u32,
                     span,
-                    out.add(first).cast(),
+                    out.add(first),
                     has.add(first),
                     &mut handled,
                     &mut ws_buf,

@@ -42,7 +42,7 @@ use sift_pg_f2_storage::storage::abi::structs::{
 };
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
+    SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
 use sift_pg_f2_storage::storage::part::marks::sift_f2_key_plan;
 use sift_pg_f2_storage::storage::part::prune::{
@@ -552,7 +552,7 @@ pub(crate) unsafe fn eval_ruled_out(
 unsafe fn leaves_of(s: *mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
     // SAFETY: `s`, `r`, `f` are valid.
     unsafe {
-        let defs = (*r.schema).cols.cast::<SiftColDef>();
+        let defs = (*r.schema).cols;
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
             let ic = &(*s).in_r.col[i];
             let first_leaf = *r.first.add(ic.attno as usize);
@@ -772,7 +772,7 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
             let cx = sift_f2agg_mcxt_create(qcx, c"sift f2 agg source".as_ptr(), eb);
             sift_pg_base::try_status!(err_status(eb));
             let mut c_ptr = ptr::null_mut();
-            let _ = sift_r3_rs_f2agg_begin(cx.cast(), snap, (*in_p).indexoid, &mut c_ptr, eb);
+            let _ = sift_r3_rs_f2agg_begin(cx, snap, (*in_p).indexoid, &mut c_ptr, eb);
             sift_pg_base::try_status!(err_status(eb));
             let c = c_ptr.cast::<CF2AggCtx>();
             if !(*in_p).par.is_null() {

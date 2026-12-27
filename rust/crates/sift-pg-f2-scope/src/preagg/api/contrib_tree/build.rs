@@ -238,7 +238,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
         MemoryContextDelete(cx);
         if c.ok {
             let bguard = super::super::abi::derived_build_guard_ptr(c.build);
-            sift_uncommitted_guard_transfer(bguard.cast(), c.tree_guard.as_mut_ptr().cast());
+            sift_uncommitted_guard_transfer(bguard, c.tree_guard.as_mut_ptr().cast());
         }
     }
 }

@@ -29,9 +29,9 @@ pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
     obj: *const CSiftScopeSection,
     e: *const CSiftScopeSecEntry,
     rec_size: u32,
-    nrec: *mut u32,
-    recs_off: *mut u64,
-    pool_len: *mut u64,
+    nrec: &mut u32,
+    recs_off: &mut u64,
+    pool_len: &mut u64,
     off64: *mut bool,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {

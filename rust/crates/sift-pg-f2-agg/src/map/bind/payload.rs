@@ -189,7 +189,7 @@ unsafe fn bind_cubes_rs(
                     o,
                     cd,
                     raw,
-                    ptr::addr_of_mut!(try_pb.scope).cast(),
+                    ptr::addr_of_mut!(try_pb.scope),
                 ) {
                     continue;
                 }
@@ -201,7 +201,7 @@ unsafe fn bind_cubes_rs(
             sift_agg_preagg_elem_bind_cube(
                 o,
                 cd,
-                u.ps.pred.cast(),
+                u.ps.pred,
                 u.ps.npred,
                 ptr::addr_of_mut!(try_pb.pbind).cast(),
                 mr.range_leaf,

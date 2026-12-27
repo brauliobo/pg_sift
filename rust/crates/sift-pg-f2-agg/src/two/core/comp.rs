@@ -404,9 +404,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         if ext.mapped_raw_leaf >= 0 && pb.derived.is_null() {
             let raw = ext.mapped_raw_leaf;
             let phys = offer_leaf(offer, raw);
-            let sc = &*offer
-                .schema
-                .cast::<sift_pg_f2_scope::preagg::decl::SiftColSchema>();
+            let sc = &*offer.schema;
             let col = sc.cols.add(raw as usize);
             let mut kname: *const c_char = ptr::null();
             let mut klen: c_int = 0;

@@ -23,9 +23,7 @@ pub unsafe fn scube_init(
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe {
-        crate::f2::cube::cube::sift_rs_f2a_scube_init(dst.cast(), *(&raw const shape).cast(), err)
-    };
+    let st = unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_init(dst, *&raw const shape, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -36,13 +34,13 @@ pub unsafe fn scube_init(
 #[inline]
 pub unsafe fn scube_free(c: *mut SiftScopeCubeAccC) {
     if !c.is_null() {
-        unsafe { crate::f2::cube::cube::sift_scube_free(c.cast()) };
+        unsafe { crate::f2::cube::cube::sift_scube_free(c) };
     }
 }
 
 #[inline]
 pub unsafe fn scube_copy(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC) {
-    unsafe { crate::f2::cube::cube::sift_scube_copy(dst.cast(), src.cast()) };
+    unsafe { crate::f2::cube::cube::sift_scube_copy(dst, src) };
 }
 
 #[inline]
@@ -51,9 +49,7 @@ pub unsafe fn scube_merge(
     src: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe {
-        crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst.cast(), src.cast(), ptr::null(), err)
-    };
+    let st = unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src, ptr::null(), err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -63,27 +59,27 @@ pub unsafe fn scube_merge(
 
 #[inline]
 pub unsafe fn scube_flatten_leaves(c: *mut SiftScopeCubeAccC) {
-    unsafe { crate::f2::cube::dayblock::sift_scube_flatten_leaves(c.cast()) };
+    unsafe { crate::f2::cube::dayblock::sift_scube_flatten_leaves(c) };
 }
 
 #[inline]
 pub fn scube_none() -> *const SiftScopeCubeAccC {
-    crate::f2::cube::cube::sift_scube_none().cast()
+    crate::f2::cube::cube::sift_scube_none()
 }
 
 #[inline]
 pub unsafe fn scube_distinct(c: *const SiftScopeCubeAccC, d: u32) -> u32 {
-    unsafe { crate::f2::cube::cube::sift_scube_distinct(c.cast(), d) }
+    unsafe { crate::f2::cube::cube::sift_scube_distinct(c, d) }
 }
 
 #[inline]
 pub unsafe fn scube_dset_ids(c: *const SiftScopeCubeAccC, d: u32, n_out: *mut u32) -> *const i64 {
-    unsafe { crate::f2::cube::cube::sift_scube_dset_ids(c.cast(), d, n_out) }
+    unsafe { crate::f2::cube::cube::sift_scube_dset_ids(c, d, n_out) }
 }
 
 #[inline]
 pub unsafe fn scube_dset_append(cube: *mut SiftScopeCubeAccC, d: u32, ids: *const i64, n: u32) {
-    unsafe { crate::f2::cube::cube::sift_scube_dset_append(cube.cast(), d, ids, n) };
+    unsafe { crate::f2::cube::cube::sift_scube_dset_append(cube, d, ids, n) };
 }
 
 pub unsafe fn scube_take_out(
@@ -94,13 +90,7 @@ pub unsafe fn scube_take_out(
 ) -> Result<bool, SiftStatus> {
     let mut tok = false;
     let st = unsafe {
-        crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(
-            acc.cast(),
-            sub.cast(),
-            q.cast(),
-            &mut tok,
-            err,
-        )
+        crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, q.cast(), &mut tok, err)
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -122,13 +112,7 @@ pub unsafe fn smonth_add_row(
 ) -> Result<(), SiftStatus> {
     let mut mc_ptr = ptr::null_mut();
     crate::check_status(unsafe {
-        crate::f2::cube::cube::sift_rs_f2a_smonth_get(
-            mt,
-            mo,
-            *(&raw const sh).cast(),
-            &mut mc_ptr,
-            err,
-        )
+        crate::f2::cube::cube::sift_rs_f2a_smonth_get(mt, mo, *&raw const sh, &mut mc_ptr, err)
     })?;
     let st = unsafe {
         crate::f2::cube::cube::sift_rs_f2a_scube_add_row(mc_ptr, rows, idx, dmap, cut, err)
@@ -148,9 +132,8 @@ pub unsafe fn scube_add_row_checked(
     cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe {
-        crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst.cast(), rows, idx, dmap, cut, err)
-    };
+    let st =
+        unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst, rows, idx, dmap, cut, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -167,12 +150,7 @@ pub unsafe fn scope_months_live_vec(
     let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
     crate::check_status(unsafe {
         crate::f2::cube::delta::sift_rs_f2a_scope_months_live(
-            meta,
-            root,
-            entity.cast(),
-            &mut m_ptr,
-            &mut nm,
-            err,
+            meta, root, entity, &mut m_ptr, &mut nm, err,
         )
     })?;
     let out = unsafe { crate::guard::opt_slice(m_ptr, nm as usize) }.to_vec();
@@ -195,7 +173,7 @@ pub unsafe fn scope_overlay_classify_checked(
             meta.cast(),
             root,
             key,
-            entity.cast(),
+            entity,
             changed,
             ptr::null(),
             nchanged,
@@ -245,7 +223,7 @@ pub unsafe fn scope_excl_cube_checked(
                 key_ord,
                 mo_or_yr,
                 false,
-                out.cast(),
+                out,
                 &mut got,
                 err,
             )
@@ -257,7 +235,7 @@ pub unsafe fn scope_excl_cube_checked(
                 key_ord,
                 mo_or_yr,
                 false,
-                out.cast(),
+                out,
                 &mut got,
                 err,
             )
@@ -414,8 +392,8 @@ pub unsafe fn scope_entity_month_cube(
             mo_hi,
             include_live,
             include_excl,
-            *(&raw const shape).cast(),
-            out.cast(),
+            *&raw const shape,
+            out,
             &mut got,
             err,
         )

@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_preagg_index_dictionary(
         for k in 0..n {
             let o0 = *(*base).off.add(k);
             let o1 = *(*base).off.add(k + 1);
-            *p_arr.add(k) = (*base).bytes.add(o0 as usize).cast();
+            *p_arr.add(k) = (*base).bytes.add(o0 as usize);
             *l_arr.add(k) = o1 - o0;
         }
         (*d).n = (*base).n;

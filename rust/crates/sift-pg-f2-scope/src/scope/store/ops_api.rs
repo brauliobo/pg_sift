@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_f2s_part_shape(
 ) {
     // SAFETY: invokes `sift_rs_f2b_part_shape` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_part_shape(rel, d, part_id, ngranules, nrows, eb)
         });
     }
@@ -57,7 +57,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_diff_parts_with_mode(
 ) {
     // SAFETY: invokes `sift_rs_f2b_diff_parts_with_mode` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_diff_parts_with_mode(rel, old, mr, allow_v3_skip, d, eb)
         });
     }
@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_f2s_input_slice_budget(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_input_slice_budget` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || {
+        crate::pg_result(rel, || {
             sift_rs_f2b_input_slice_budget(rel, full, mr, cap, partial_out, total_out, &mut ret_val)
         });
     }
@@ -110,9 +110,7 @@ pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut sift_abi::HostR
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_request_refresh` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_request_refresh(rel, &mut ret_val, eb)
-        });
+        crate::pg_status(rel, |eb| sift_rs_f2b_request_refresh(rel, &mut ret_val, eb));
     }
     ret_val
 }
@@ -318,7 +316,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_absorb(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_absorb` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_absorb(p, rel, diff, hits, &mut ret_val, eb)
         });
     }
@@ -369,7 +367,7 @@ pub(crate) unsafe fn sift_f2s_absorbed_verify(
 ) {
     // SAFETY: invokes `sift_rs_f2b_absorbed_verify` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(index.cast(), |eb| {
+        crate::pg_status(index, |eb| {
             sift_rs_f2b_absorbed_verify(index, base, m.cast(), eb)
         });
     }
@@ -409,7 +407,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_diff_deltas(
 ) {
     // SAFETY: invokes `sift_rs_f2b_diff_deltas` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_diff_deltas(rel, store, sc.cast(), old.cast(), mr.cast(), d, eb)
         });
     }

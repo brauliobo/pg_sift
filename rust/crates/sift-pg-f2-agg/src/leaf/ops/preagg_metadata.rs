@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             for i in 0..n as usize {
                 if unsafe { !*nls.add(i) } {
                     let dst = unsafe { vs.add(nv as usize) };
-                    if unsafe { sift_r3_pred_key_value_try(a0, -1, *els.add(i), dst.cast(), err) }
+                    if unsafe { sift_r3_pred_key_value_try(a0, -1, *els.add(i), dst, err) }
                         != SiftStatus::Ok
                     {
                         unsafe {

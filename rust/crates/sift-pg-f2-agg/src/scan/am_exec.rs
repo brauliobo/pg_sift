@@ -31,7 +31,7 @@ use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
 use sift_pg_f2_storage::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_elem_view, sift_f2_decode_view};
@@ -733,7 +733,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 unsafe { sift_f2_scan_used_cols(s, schema, used.as_mut_ptr(), &mut all_used) }
             } else {
                 let preds = unsafe { rd_off::<*const SiftColPred>(s, OFF_S_PREDS) };
-                let cols = sch.cols.cast::<SiftColDef>();
+                let cols = sch.cols;
                 let mut nu = 0i32;
                 for k in 0..npreds as usize {
                     let pr = unsafe { preds.add(k) };

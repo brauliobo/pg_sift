@@ -407,7 +407,7 @@ pub(super) unsafe fn copy_chosen_parts(
 ) -> u64 {
     // SAFETY: `fv.chosen` holds `SIFT_AGG_CARD_PARTS` entries; allocates in `fv.cx`.
     unsafe {
-        let cx = (*fv).cx.cast::<HostMemCtx>();
+        let cx = (*fv).cx;
         let mut granules = 0u64;
         for (k, ch) in chosen.iter().enumerate() {
             let fp = &mut (*fv).chosen[k];
@@ -597,7 +597,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                             && u64::from(n_samp - 1) * u64::from(stride) < lf.z.len() as u64
                         {
                             let cz = host_alloc_in(
-                                (*fv).cx.cast::<HostMemCtx>(),
+                                (*fv).cx,
                                 (n_samp as usize) * size_of::<CSiftCardZone>(),
                                 8,
                                 false,

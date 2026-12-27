@@ -62,7 +62,7 @@ unsafe fn col_dim_rs(
         let leaf = crate::two::fill::derived::sift_derived_list_elem_leaf(
             (*m).u.cast(),
             (*m).list_ext.cast(),
-            o.cast(),
+            o,
             (*pb).derived.cast(),
             c,
         );
@@ -199,7 +199,7 @@ pub(crate) unsafe fn bind_aggs_rs(
                     is_str,
                     zone_ok,
                     true,
-                    pbr.ddict.as_mut_ptr().cast(),
+                    pbr.ddict.as_mut_ptr(),
                     pbr.dist_mode.add(j),
                     pbr.dist.add(j),
                 ) {
@@ -360,7 +360,7 @@ pub(crate) unsafe fn bind_dims_rs(
             m,
             o,
             cd,
-            ptr::addr_of_mut!(pbr.db).cast(),
+            ptr::addr_of_mut!(pbr.db),
             &mut bound_mask,
             dim_score,
         ) {
@@ -390,7 +390,7 @@ pub(crate) unsafe fn bind_dims_rs(
         sift_agg_preagg_bind_nullflag_preds(
             o,
             cd,
-            (*mr.u).ps.pred.cast(),
+            (*mr.u).ps.pred,
             (*mr.u).ps.npred,
             nf_dim,
             ptr::addr_of_mut!(pbr.pbind).cast(),

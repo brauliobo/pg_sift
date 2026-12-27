@@ -1,6 +1,7 @@
 //! Split submodule of `exec_read`.
 
 use super::*;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut bool) -> *mut bool {
     // SAFETY: `dg` may be null.
@@ -12,9 +13,12 @@ unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut 
                     selected = host_alloc_bytes(nrows.max(1) as usize, false).cast::<bool>();
                     ptr::write_bytes(selected, 1, nrows as usize);
                 }
-                for r in 0..(nrows as usize) {
+                for (r, keep) in opt_slice_mut(selected, nrows as usize)
+                    .iter_mut()
+                    .enumerate()
+                {
                     if ((dead[r >> 6] >> (r & 63)) & 1) != 0 {
-                        *selected.add(r) = false;
+                        *keep = false;
                     }
                 }
             }
@@ -23,34 +27,12 @@ unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut 
     }
 }
 
-unsafe fn count_selected(selected: *const bool, nrows: c_int) -> c_int {
-    if selected.is_null() {
-        return nrows;
-    }
-    let mut kept = 0;
-    // SAFETY: `selected` covers `nrows` booleans.
-    unsafe {
-        for r in 0..(nrows as usize) {
-            if *selected.add(r) {
-                kept += 1;
-            }
-        }
-    }
-    kept
-}
-
 #[cfg(feature = "testing")]
-unsafe fn count_non_pred_leaves(ncols: c_int, want: *const bool, pred_want: *const bool) -> i64 {
-    let mut n = 0i64;
-    // SAFETY: arrays cover `ncols`.
-    unsafe {
-        for c in 0..(ncols as usize) {
-            if *want.add(c) && (pred_want.is_null() || !*pred_want.add(c)) {
-                n += 1;
-            }
-        }
-    }
-    n
+fn count_non_pred_leaves(want: &[bool], pred_want: &[bool]) -> i64 {
+    want.iter()
+        .enumerate()
+        .filter(|&(c, &wanted)| wanted && (pred_want.is_empty() || !pred_want[c]))
+        .count() as i64
 }
 
 unsafe fn compute_passthrough_leaves(
@@ -182,7 +164,14 @@ unsafe fn eval_granule_selection(
         }
         let sel = apply_dv_selection(dg, nrows, sel);
         *sel_out = sel;
-        *kept_out = count_selected(sel, c_int::from(nrows));
+        *kept_out = if sel.is_null() {
+            c_int::from(nrows)
+        } else {
+            opt_slice(sel, nrows as usize)
+                .iter()
+                .filter(|&&keep| keep)
+                .count() as c_int
+        };
         true
     }
 }
@@ -263,8 +252,10 @@ pub(crate) unsafe fn read_granule_exec(
             if kept == 0 {
                 #[cfg(feature = "testing")]
                 {
-                    sift_preagg_refresh_stats.pred_measure_decodes_skipped +=
-                        count_non_pred_leaves(layout.ncols, want, pred_want);
+                    sift_preagg_refresh_stats.pred_measure_decodes_skipped += count_non_pred_leaves(
+                        opt_slice(want, layout.ncols as usize),
+                        opt_slice(pred_want, layout.ncols as usize),
+                    );
                 }
                 *selection = selected;
                 if !nrows_out.is_null() {
@@ -320,10 +311,11 @@ pub(crate) unsafe fn read_granule_exec(
                 let ncols = layout.ncols as usize;
                 let dw = host_alloc_bytes(ncols.max(1), false).cast::<bool>();
                 ptr::copy_nonoverlapping(want, dw, ncols);
-                for c in 0..ncols {
-                    if *pass.add(c) {
-                        *dw.add(c) = false;
-                    }
+                for (decode, &skip) in opt_slice_mut(dw, ncols)
+                    .iter_mut()
+                    .zip(opt_slice(pass, ncols))
+                {
+                    *decode &= !skip;
                 }
                 dw as *const bool
             } else {
@@ -346,8 +338,10 @@ pub(crate) unsafe fn read_granule_exec(
             }
             #[cfg(feature = "testing")]
             if kept == 0 && !(*(*input).predicate).qual.is_null() {
-                sift_preagg_refresh_stats.pred_measure_decodes_unnecessary +=
-                    count_non_pred_leaves(layout.ncols, want, pred_want);
+                sift_preagg_refresh_stats.pred_measure_decodes_unnecessary += count_non_pred_leaves(
+                    opt_slice(want, layout.ncols as usize),
+                    opt_slice(pred_want, layout.ncols as usize),
+                );
             }
         }
         if !spec.is_null()

@@ -52,10 +52,7 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
             if unsafe { call_c(202, &mut ii, err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
-            let sp = unsafe {
-                &*sr.spec
-                    .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>()
-            };
+            let sp = unsafe { &*sr.spec };
             unsafe { *e0.cast::<u8>() = SAGG_STAGE_WHERE };
             let mut b1 = F2AggLeafArgs::ws(1, 6)
                 .ptrs((sp.vqual, inp.as_mut_ptr(), c0, d0, sp.exec))
@@ -190,8 +187,8 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
         let _ = unsafe {
             sift_pg_f2_scope::scope::unnest::run::sift_rs_agg_unnest_scan_rows(
                 (&raw mut run).cast(),
-                spec.cast(),
-                rows.cast(),
+                spec,
+                rows,
                 g,
                 a0,
                 heap,

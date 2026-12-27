@@ -48,7 +48,7 @@ use sift_pg_f2_storage::storage::abi::granule::CZone;
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::part::pull_prune::{
     sift_f2_pull_prune_range, sift_rs_f2_pull_prune_all, sift_rs_f2_pull_prune_begin,
@@ -113,8 +113,8 @@ pub(crate) unsafe fn pull_index_begin(
         *pull_field_mut::<*const CSiftF2PullHost>(p, OFF_HOST) = host;
         *pull_field_mut::<*const u32>(p, OFF_KINDS) = (*f).kinds.cast();
         *pull_field_mut::<*const bool>(p, OFF_KEY_LEAF) = (*f).key_leaf;
-        let prune = p.byte_add(OFF_PRUNE).cast::<c_void>();
-        let spec = p.byte_add(OFF_SPEC).cast::<c_void>();
+        let prune = p.byte_add(OFF_PRUNE);
+        let spec = p.byte_add(OFF_SPEC);
         let _ = sift_rs_f2_pull_prune_begin(prune, index.cast(), spec, err);
     }
     return_on_error!(err);
@@ -223,7 +223,7 @@ pub(crate) unsafe fn pull_begin_part(p: *mut c_void, err: *mut SiftErrBuf) {
     unsafe { sift_host_pg_mcxt_reset(pcx, err) };
     return_on_error!(err);
     let old = unsafe { sift_r3_pg_mcxt_switch(pcx) };
-    let stats_cache = unsafe { p.byte_add(OFF_STATS + 32).cast::<c_void>() };
+    let stats_cache = unsafe { p.byte_add(OFF_STATS + 32) };
     let prev_cache = unsafe { sift_f2as_pg_cache_stats_push(stats_cache) };
 
     let ok = (|| -> bool {
@@ -284,15 +284,15 @@ pub(crate) unsafe fn pull_begin_part(p: *mut c_void, err: *mut SiftErrBuf) {
         } else {
             ptr::null()
         };
-        let xc = unsafe { p.byte_add(OFF_XC).cast::<c_void>() };
+        let xc = unsafe { p.byte_add(OFF_XC) };
         let cd = unsafe { sift_f2as_pg_cdi_snapshot_map(index.cast(), e, tv, mver, part, xc, err) };
         return_on_error!(err, false);
         unsafe {
             *pull_field_mut::<*const c_void>(p, OFF_DV) = dv;
             *pull_field_mut::<*const c_void>(p, OFF_TIX) = tix;
             *pull_field_mut::<*mut CSiftColDeltaPartMap>(p, OFF_CD) = cd;
-            let prune = p.byte_add(OFF_PRUNE).cast::<c_void>();
-            let stats = p.byte_add(OFF_STATS).cast::<c_void>();
+            let prune = p.byte_add(OFF_PRUNE);
+            let stats = p.byte_add(OFF_STATS);
             let _ =
                 sift_rs_f2_pull_prune_open(prune, index.cast(), pin.cast(), cd.cast(), stats, err);
         }
@@ -429,7 +429,7 @@ pub(crate) unsafe fn pull_unit_impl(
         let up = unsafe { pull_field::<*mut CSiftPart>(p, OFF_UNIT_PART) };
         unsafe {
             *pull_field_mut::<*mut CSiftPart>(p, OFF_PART) = up;
-            let prune = p.byte_add(OFF_PRUNE).cast::<c_void>();
+            let prune = p.byte_add(OFF_PRUNE);
             sift_f2_pull_prune_range(prune, ref_gbase + first, ref_gbase + first + n);
             sift_f2_pull_ahead_reset(p);
         }
@@ -448,7 +448,7 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
     } else {
         ptr::null()
     };
-    let prune_ptr = unsafe { p.byte_add(OFF_PRUNE).cast::<c_void>() };
+    let prune_ptr = unsafe { p.byte_add(OFF_PRUNE) };
     let npred = unsafe { rd_off::<c_int>(prune_ptr, 8) };
     let pred_ptr = unsafe { rd_off::<*const CColPred>(prune_ptr, 16) };
     let zones_ptr = unsafe { rd_off::<*const *const CZone>(prune_ptr, 3504) };
@@ -531,7 +531,7 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
     let part = unsafe { pull_field::<*const CSiftPart>(p, OFF_PART) };
     let ncols = unsafe { (*part).hdr.ncols }.max(1) as usize;
     let mut want = vec![false; ncols];
-    let prune_ptr = unsafe { p.byte_add(OFF_PRUNE).cast::<c_void>() };
+    let prune_ptr = unsafe { p.byte_add(OFF_PRUNE) };
     let npred = unsafe { rd_off::<c_int>(prune_ptr, 8) };
     let pred_ptr = unsafe { rd_off::<*const CColPred>(prune_ptr, 16) };
     let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
@@ -540,7 +540,7 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
         if err_failed(err) || schema.is_null() {
             return 0;
         }
-        let cols = unsafe { (*schema).cols.cast::<SiftColDef>() };
+        let cols = unsafe { (*schema).cols };
         let ahead_n = unsafe { pull_field::<c_int>(p, OFF_AHEAD_N) }.max(0) as usize;
         let ahead = unsafe { p.byte_add(OFF_AHEAD).cast::<u32>() };
         let mut have_narrow = false;
@@ -642,7 +642,7 @@ unsafe fn put_patch(
             let n = unsafe { pull_field::<u32>(p, OFF_N) }.max(1) as usize;
             let buf = unsafe { host_alloc_in(gcx, n, 1, false) }.cast::<u8>();
             unsafe { *xtag.add(idx) = buf };
-            let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+            let gv = unsafe { p.byte_add(OFF_GV) };
             unsafe { sift_f2as_pg_gran_read(gv, cs.leaf, 2, buf.cast(), ptr::null_mut(), 0, err) };
             return_on_error!(err);
         }
@@ -700,7 +700,7 @@ unsafe extern "C" fn patch_col_grp_cb(
     if v.all_valid || v.valid != unsafe { *valid_arr.add(idx) } {
         unsafe { own_valid(c.p, idx, c.cnt) };
     }
-    let cl = unsafe { &*cell.cast::<CSiftCell>() };
+    let cl = unsafe { &*cell };
     unsafe { put_patch(c.p, c.col, c.j, cl.isnull, cl.tag, cl, c.err) };
 }
 
@@ -821,7 +821,7 @@ unsafe extern "C" fn patch_mask_grp_cb(
     if is_elem || elem_idx != 0 || c_int::from(leaf_idx) != c.leaf {
         return;
     }
-    let cl = unsafe { &*cell.cast::<CSiftCell>() };
+    let cl = unsafe { &*cell };
     if key_row_present(cl.isnull, cl.tag) {
         unsafe { *c.bits |= c.bit };
     } else {

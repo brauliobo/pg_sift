@@ -412,7 +412,7 @@ unsafe fn pred_dim(
     unsafe {
         let or = &*o;
         let leaf = offer_leaf_of(or, col);
-        let d = (*or.schema).cols.cast::<SiftColDef>().add(col as usize);
+        let d = (*or.schema).cols.add(col as usize);
         let cdr = &*cd;
         for i in 0..usize::from(cdr.ndims) {
             if c_int::from(cdr.dim_leaf[i]) == leaf
@@ -478,7 +478,7 @@ unsafe fn bind_qual_node(
             if col < 0 {
                 return false;
             }
-            let d = (*(*o).schema).cols.cast::<SiftColDef>().add(col as usize);
+            let d = (*(*o).schema).cols.add(col as usize);
             if qr.attno <= 0 {
                 let mut arg: CSiftAggCol = core::mem::zeroed();
                 arg.typid = qr.r#type;
@@ -609,7 +609,7 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
         let or = &*o;
         let pbr = &*pb;
         let phys = offer_leaf_of(or, leaf);
-        let d = &*(*or.schema).cols.cast::<SiftColDef>().add(leaf as usize);
+        let d = &*(*or.schema).cols.add(leaf as usize);
         if !col_has_kinds(d) || !sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g, phys) {
             return true;
         }
@@ -634,7 +634,7 @@ pub(crate) unsafe fn sift_agg_preagg_preds_answerable(
                 }
                 if !*or.decided.add(k) {
                     let p = &*or.preds.add(k);
-                    let d = &*(*or.schema).cols.cast::<SiftColDef>().add(p.col as usize);
+                    let d = &*(*or.schema).cols.add(p.col as usize);
                     let z = *or.zones.add(k);
                     let exc = *or.exceptions.add(k);
                     if !zone_all(d, p, z, exc) {

@@ -139,7 +139,7 @@ unsafe fn pre_checks_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    pruned_out: *mut bool,
+    pruned_out: &mut bool,
     nmatch_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> c_int {
@@ -174,7 +174,7 @@ unsafe fn pre_checks_rs(
             && !sift_agg_preagg_preds_pass_dims(
                 o,
                 mr.bcx.cast(),
-                (*mr.u).ps.pred.cast(),
+                (*mr.u).ps.pred,
                 (*mr.u).ps.npred,
                 mr.psets.cast(),
                 pb.eb.pred_dim,
@@ -201,7 +201,7 @@ unsafe fn pre_checks_rs(
             if st.granularity == SIFT_PREAGG_GRANULE {
                 false
             } else {
-                let baked = sift_pg_map_dead_baked(pb.stored, pb.record.cast(), o, err);
+                let baked = sift_pg_map_dead_baked(pb.stored, pb.record, o, err);
                 return_on_error!(err, 0);
                 !baked
             }
@@ -277,8 +277,8 @@ unsafe fn read_gran_rs(
     cd: *const CSiftPreaggCubeDesc,
     sp_mode: bool,
     gran_out: *mut CLiveGran,
-    need_live_out: *mut bool,
-    whole_out: *mut bool,
+    need_live_out: &mut bool,
+    whole_out: &mut bool,
     old_cx_out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> c_int {
@@ -359,7 +359,7 @@ unsafe fn verify_and_plan_rs(
         let mr = &mut *m;
         if !sift_agg_preagg_elem_verify_cells(
             o,
-            (*mr.u).ps.pred.cast(),
+            (*mr.u).ps.pred,
             (*mr.u).ps.npred,
             cd,
             mr.pb.dict.as_ptr(),

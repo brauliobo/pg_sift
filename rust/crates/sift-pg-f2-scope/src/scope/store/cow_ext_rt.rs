@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_read(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *arg };
-    unsafe { sift_rs_f2a_scpool_read((&raw mut o.pool).cast(), off, len, dst, err) }
+    unsafe { sift_rs_f2a_scpool_read(&raw mut o.pool, off, len, dst, err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_limit() -> u64 {
@@ -326,9 +326,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
     unsafe {
         ptr::copy_nonoverlapping(im.as_ptr(), (&raw mut h).cast::<u8>(), size_of::<RootHdr>())
     };
-    h.crc = unsafe {
-        sift_rs_f2b_cow_root_crc(h.owner_gen, h.first_gen, old.extents.cast(), h.nextents)
-    };
+    h.crc = unsafe { sift_rs_f2b_cow_root_crc(h.owner_gen, h.first_gen, old.extents, h.nextents) };
     unsafe {
         ptr::copy_nonoverlapping(
             (&raw const h).cast::<u8>(),
@@ -364,7 +362,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
         sift_rs_f2b_write_sections(
             rel,
             ord,
-            (&raw const sec).cast(),
+            &raw const sec,
             1,
             gen_id,
             nk,
@@ -390,7 +388,7 @@ struct RhwArg {
 unsafe extern "C" fn rhw_cb(a: *mut c_void) {
     let w = unsafe { &mut *a.cast::<RhwArg>() };
     unsafe {
-        crate::pg_status(w.rel.cast(), |eb| {
+        crate::pg_status(w.rel, |eb| {
             sift_rs_f2b_write_root_header(
                 w.rel,
                 w.ord,
@@ -490,7 +488,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 break;
             }
             let mut mv = CSiftPartMove::default();
-            status = unsafe { sift_pg_part_move_tail(rel, ep, cut, to.cast(), nto, &mut mv, err) };
+            status = unsafe { sift_pg_part_move_tail(rel, ep, cut, to, nto, &mut mv, err) };
             if status != SiftStatus::Ok {
                 break;
             }
@@ -530,14 +528,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 upd: CSiftManifestScopeRef::default(),
             };
             status = unsafe {
-                sift_pg_tail_write_preferred(
-                    rel,
-                    rto.cast(),
-                    nrto,
-                    rhw_cb,
-                    (&raw mut w).cast(),
-                    err,
-                )
+                sift_pg_tail_write_preferred(rel, rto, nrto, rhw_cb, (&raw mut w).cast(), err)
             };
             if status != SiftStatus::Ok {
                 break;
@@ -608,7 +599,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
             crate::try_status!(unsafe { sift_pg_fsm_release(rel, to.cast(), nto, 0, err) });
         }
         if nrto > 0 {
-            crate::try_status!(unsafe { sift_pg_fsm_release(rel, rto.cast(), nrto, 0, err) });
+            crate::try_status!(unsafe { sift_pg_fsm_release(rel, rto, nrto, 0, err) });
         }
     }
     unsafe { *app_out = app };
@@ -680,9 +671,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     let mut ndrop = 0u32;
     let st = unsafe {
         sift_rs_f2b_cow_unretained_extents(
-            ex.cast(),
+            ex,
             h.nextents,
-            kp.cast(),
+            kp,
             nk,
             oo,
             h.owner_gen,

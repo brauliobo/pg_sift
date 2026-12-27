@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
 ) -> *mut CF2ScopeFuse {
     let mut store: *mut c_void = ptr::null_mut();
     unsafe { pg_rs_call(index, |eb| sift_pg_f2_store_open(index, &mut store, eb)) };
-    if unsafe { sift_pg_store_is_table(store.cast()) }
+    if unsafe { sift_pg_store_is_table(store) }
         || nranges < 2
         || unsafe { sift_pg_w6b_temp_file_limit() } == 0
     {
@@ -351,7 +351,7 @@ pub(super) unsafe fn decide_one(
     if !unsafe {
         sift_f2s_lists_from_p1(
             store,
-            (codecs as *const CBuildSharedCodecs).cast(),
+            codecs as *const CBuildSharedCodecs,
             &mut cfg,
             &mut fs.lists,
         )
@@ -363,7 +363,7 @@ pub(super) unsafe fn decide_one(
     let pm = unsafe { fuse_pm_view(fz.h, fs) };
     let mut cl_flags = 0u32;
     unsafe {
-        crate::pg_result(fz.index.cast(), || {
+        crate::pg_result(fz.index, || {
             sift_rs_f2b_fuse_clustering(
                 sift_spm_cluster_auto(&pm),
                 (*store).nkey > 0 && i32::from((*store).key_cols[0]) == cfg.member_leaf,
@@ -645,7 +645,7 @@ pub(crate) unsafe fn sift_f2s_fuse_cfg(
     cfg.shape.dim_bins = fs.spec.shape.dim_bins;
     cfg.shape.rollup = fs.spec.shape.rollup;
     for d in 0..usize::from(cfg.shape.ndims).min(8) {
-        cfg.dim_desc[d] = unsafe { *(&raw const fs.spec.dim_desc[d]).cast() };
+        cfg.dim_desc[d] = unsafe { *(&raw const fs.spec.dim_desc[d]) };
         cfg.dim_leaf[d] = i32::from(fs.spec.dim_desc[d].leaf);
     }
 }

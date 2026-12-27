@@ -118,7 +118,7 @@ unsafe fn rec_absorb_table(
                 if (*(*into).set).nk > 0 {
                     crate::group::cells::native_group_table_only(into, (*into).set)?;
                 }
-                group_rec_state(into, key.as_ptr(), str_in.as_ptr().cast(), nulls)?.cast()
+                group_rec_state(into, key.as_ptr(), str_in.as_ptr(), nulls)?.cast()
             } else {
                 let slot = group_slot_of(
                     into,
@@ -149,11 +149,11 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
         let acc = mcxt_alloc(mcxt_cur(), naggs * size_of::<CAggAcc>())?.cast::<CAggAcc>();
         let mut at = 0u64;
         loop {
-            let slot = sift_rs_compact_next_slot(c.cast(), &raw mut at);
+            let slot = sift_rs_compact_next_slot(c, &raw mut at);
             if slot.is_null() {
                 break;
             }
-            let out_s = compact_upsert(g, into, &*c.cast(), slot)?;
+            let out_s = compact_upsert(g, into, &*c, slot)?;
             let dst = sift_ht_ext_ptr(&raw const (*into).ht, out_s).cast::<CAggAcc>();
             group_compact_acc((*from).owner.cast(), from.cast(), slot, acc);
             for j in 0..((*(*g).spec).naggs as usize) {
@@ -173,7 +173,7 @@ unsafe fn agg_group_absorb_local(
     unsafe {
         let is = (*into).set;
         let fs = (*from).set;
-        let old = mcxt_switch((*into).cx.cast());
+        let old = mcxt_switch((*into).cx);
         (*into).dist_done = true;
         let res = (|| -> Result<(), SiftError> {
             if (*fs).nk == 0 {
@@ -211,7 +211,7 @@ unsafe fn agg_group_absorb_local(
                     rec_absorb_table(into, is, from, fs, &raw const (*fs).ht)?;
                 }
             }
-            crate::spill::group_ops::native_group_spill_if_over(into.cast())?;
+            crate::spill::group_ops::native_group_spill_if_over(into)?;
             Ok(())
         })();
         mcxt_switch(old);
@@ -246,7 +246,7 @@ unsafe fn sweep_band_group(w: *mut SiftAggSweep, b: u32) -> Result<*mut CSiftAgg
             *(*w).bcx.add(b as usize) = bcx.cast();
             let bgt = floor.max(avail / est_open.max(1) as u64);
             *slot = c_try(|| {
-                sift_agg_group_new_within(&raw const (*w).band_spec, bcx.cast(), (*w).desc, bgt)
+                sift_agg_group_new_within(&raw const (*w).band_spec, bcx, (*w).desc, bgt)
             })?;
         }
         Ok(*slot)
@@ -354,8 +354,8 @@ pub unsafe extern "C" fn sift_agg_sweep_begin(
                 (*w).scan = c_try(|| {
                     begin_fn(
                         spec,
-                        (*src).heap.cast(),
-                        (*src).index.cast(),
+                        (*src).heap,
+                        (*src).index,
                         (*src).keys,
                         (*src).nkeys,
                         (*src).quals,
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_agg_sweep_begin(
                 if (*w).rs.is_null() {
                     c_try(|| end_fn((*w).scan))?;
                     mcxt_switch(old);
-                    c_try(|| MemoryContextDelete(cx.cast()))?;
+                    c_try(|| MemoryContextDelete(cx))?;
                     return Ok(ptr::null_mut());
                 }
                 (*w).own = c_try(|| sift_rs_own(cx.cast(), (*w).rs, sift_rs_sweep_plan_drop))?;
@@ -422,7 +422,7 @@ pub unsafe extern "C" fn sift_agg_sweep_begin(
                 (*w).masks_buf =
                     mcxt_alloc(cx.cast(), VEC_LEN * VEC_WORDS * size_of::<u64>())?.cast();
                 c_try(|| mb_fn((*w).scan, (*w).plan.staged_dead, (*w).plan.nstaged))?;
-                (*w).cx_base = MemoryContextMemAllocated(cx.cast(), true) as u64;
+                (*w).cx_base = MemoryContextMemAllocated(cx, true) as u64;
                 mcxt_switch(old);
                 Ok(w.cast())
             })();

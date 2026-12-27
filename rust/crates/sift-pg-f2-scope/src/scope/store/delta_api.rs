@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_f2s_map_accum_cells(
     let mut r = false;
     // SAFETY: invokes Rust FFI via `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || {
+        crate::pg_result(rel, || {
             sift_rs_f2b_map_accum_cells(rel, pp, c, dn, cnt, ix, &mut r)
         });
     }

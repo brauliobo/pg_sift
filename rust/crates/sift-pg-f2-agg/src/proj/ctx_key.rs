@@ -613,7 +613,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_preds_of_keys(
         }
         for i in 0..n {
             // SAFETY: `i < n` within `keys` (`sk_stride` bytes per `ScanKeyData`).
-            let sk_i = unsafe { keys.byte_add(i * sk_stride).cast::<c_void>() };
+            let sk_i = unsafe { keys.byte_add(i * sk_stride) };
             // SAFETY: compiles key `i`.
             let mut ok = false;
             // SAFETY: caller guarantees valid C-ABI pointers and bounds.

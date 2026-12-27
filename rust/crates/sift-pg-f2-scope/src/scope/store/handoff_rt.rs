@@ -131,8 +131,8 @@ pub(crate) unsafe fn sift_f2b_hook_scope_write_pad(
 pub(crate) unsafe fn sift_f2b_hook_handoff_plan_swaps(
     p_ptr: *const CScopeHandoffPlan,
     sw: *mut *const CSiftScopeGenSwap,
-    n: *mut u32,
-    mg: *mut u64,
+    n: &mut u32,
+    mg: &mut u64,
 ) {
     let p = unsafe { &*p_ptr };
     unsafe {
@@ -148,16 +148,14 @@ pub(crate) unsafe fn sift_f2b_hook_ent_route_rewrite_hdr(
     out: *mut c_void,
     old_sec: *const CSiftScopeSection,
     nmg: u64,
-    bl: *mut u64,
-    hp: *mut bool,
-    hs: *mut u64,
+    bl: &mut u64,
+    hp: &mut bool,
+    hs: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *hs = 0;
-        *bl = 0;
-        *hp = false;
-    }
+    *hs = 0;
+    *bl = 0;
+    *hp = false;
     if unsafe { (*old_sec).len } < size_of::<SiftEntRouteHeaderC>() as u64 {
         return SiftStatus::Ok;
     }
@@ -171,11 +169,9 @@ pub(crate) unsafe fn sift_f2b_hook_ent_route_rewrite_hdr(
             err,
         )
     });
-    unsafe {
-        *bl = sift_ent_route_base_len(&h);
-        *hp = (h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0;
-        *hs = size_of::<SiftEntRouteHeaderC>() as u64;
-    }
+    *bl = sift_ent_route_base_len(&h);
+    *hp = (h.flags & SIFT_ENT_ROUTE_HAS_PARTS) != 0;
+    *hs = size_of::<SiftEntRouteHeaderC>() as u64;
     h.max_part_gen = h.max_part_gen.max(nmg);
     unsafe {
         sift_f2b_hook_scope_write(
@@ -318,7 +314,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
 
 unsafe extern "C" fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
     let p = unsafe { &*arg.cast::<CScopeHandoffPlan>() };
-    unsafe { sift_rs_f2b_handoff_gen_stays(p.gen_swaps.cast(), p.ngen_swaps, gen_id) }
+    unsafe { sift_rs_f2b_handoff_gen_stays(p.gen_swaps, p.ngen_swaps, gen_id) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -673,7 +669,7 @@ unsafe fn rewrite_l1_section(
         let mut is64 = false;
         status = unsafe {
             sift_rs_f2b_handoff_patch_l1_node(
-                (&raw mut nd).cast(),
+                &raw mut nd,
                 merged.as_mut_ptr(),
                 merged.len() as u32,
                 slen,
@@ -835,7 +831,7 @@ pub(crate) unsafe fn sift_f2b_hook_gen_map_init_put(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_f2b_hook_meta_nparts_part_at(m: *const SiftScopeMetaC, np: *mut u32) {
+pub(crate) unsafe fn sift_f2b_hook_meta_nparts_part_at(m: *const SiftScopeMetaC, np: &mut u32) {
     unsafe { *np = (*m).hdr.nparts };
 }
 

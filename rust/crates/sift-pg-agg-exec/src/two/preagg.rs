@@ -247,7 +247,7 @@ pub unsafe fn two_run_preagg(
     }
     let plan_at = |a: c_int| -> *mut c_void {
         // SAFETY: `plans_raw` covers `narms * plan_sz` bytes.
-        unsafe { plans_raw.byte_add((a as usize) * plan_sz).cast() }
+        unsafe { plans_raw.byte_add((a as usize) * plan_sz) }
     };
     let arm_id_attnos = st.arm_id_attnos;
     let st_arms = st.arms;
@@ -391,7 +391,7 @@ pub unsafe fn two_run_preagg(
                         dm0,
                         list_nth_ptr(custom_ps, 0),
                         st.hash_cx,
-                        st.gcx.cast(),
+                        st.gcx,
                         true,
                         out,
                         eb,

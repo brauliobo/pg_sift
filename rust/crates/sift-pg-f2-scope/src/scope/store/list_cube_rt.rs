@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
         let pd = unsafe { &*cols.add(p as usize) };
         if pd.kind != SIFT_COLK_GROUP
             || pd.parent >= 0
-            || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec.cast(), p) }
+            || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, p) }
         {
             continue;
         }
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
         for c in 0..st.ncols {
             let cd = unsafe { &*cols.add(c as usize) };
             if i32::from(cd.parent) != p
-                || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec.cast(), c) }
+                || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, c) }
                 || cd.kind != SIFT_COLK_SCALAR
                 || (cd.flags & SIFT_COLD_LOSSY) != 0
             {
@@ -319,7 +319,7 @@ unsafe fn slc_scan_grp(
                     let cell = sc_vecs[j][e];
                     snull[j] = cell.isnull;
                     if !cell.isnull {
-                        sptr[j] = cell.p.cast();
+                        sptr[j] = cell.p;
                         slen[j] = cell.len;
                     }
                 }
@@ -594,8 +594,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             )
         };
         if status == SiftStatus::Ok && wrote {
-            status =
-                unsafe { sift_pg_stringinfo_init_set(buf, out_ptr.cast(), out_len as i32, err) };
+            status = unsafe { sift_pg_stringinfo_init_set(buf, out_ptr, out_len as i32, err) };
             if status == SiftStatus::Ok {
                 let data_p = unsafe { *(buf.cast::<*const c_char>()) };
                 status = unsafe { sift_pg_build_set_list_cube(b, data_p, out_len as u64, err) };

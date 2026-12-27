@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_map_selected(
     if c.explicit_measures {
         !unsafe { sift_f2b_hook_cfg_measure_option(c_ptr.cast(), lf) }.is_null()
     } else {
-        unsafe { sift_f2b_hook_cfg_kept(st_ptr, c.spec.cast(), lf) }
+        unsafe { sift_f2b_hook_cfg_kept(st_ptr, c.spec, lf) }
     }
 }
 
@@ -337,7 +337,7 @@ unsafe fn cfg_auto(st_ptr: *const c_void, sc: &mut CScopeCfgFull, ad: bool, am: 
     for i in 0..ncols {
         let d = unsafe { &*(*st.schema).cols.add(i) };
         let is_ko = unsafe { sift_f2b_hook_cfg_key_order_leaf(st_ptr.cast(), i as i32) };
-        let kept = unsafe { sift_f2b_hook_cfg_kept(st_ptr, sc.spec.cast(), i as i32) };
+        let kept = unsafe { sift_f2b_hook_cfg_kept(st_ptr, sc.spec, i as i32) };
         cols.push(unsafe { col_meta(d, is_ko, kept) });
     }
     let mut meas_out = [0i32; SIFT_SCOPE_MEAS_CAP];
@@ -503,7 +503,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
     }
     if opt.time != 0 {
         let rk = if tm >= 0 {
-            unsafe { sift_f2b_hook_cfg_ring_kind((*st.schema).cols.add(tm as usize).cast()) }
+            unsafe { sift_f2b_hook_cfg_ring_kind((*st.schema).cols.add(tm as usize)) }
         } else {
             0
         };
@@ -600,9 +600,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                             && !sift_f2s_list_value_leaf(st_ptr.cast(), lf)
                     }
                 } else {
-                    !unsafe {
-                        sift_f2b_hook_cfg_measure_leaf((*st.schema).cols.add(lf as usize).cast())
-                    }
+                    !unsafe { sift_f2b_hook_cfg_measure_leaf((*st.schema).cols.add(lf as usize)) }
                 };
             if invalid {
                 return unsafe { sift_pg_bad_opt_err(c"measures".as_ptr(), nm_cs.as_ptr(), err) };
@@ -678,7 +676,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
         for q in 0..nr {
             let lf = unsafe { sift_pg_list_nth_int(rgs, q) };
             let col = unsafe { (*st.schema).cols.add(lf as usize) };
-            if lf == tm || unsafe { sift_f2b_hook_cfg_ring_kind(col.cast()) } == 0 {
+            if lf == tm || unsafe { sift_f2b_hook_cfg_ring_kind(col) } == 0 {
                 return unsafe { sift_pg_bad_opt_err(c"ring_cols".as_ptr(), opt.ring_cols, err) };
             }
             sc.ring_leaf[q as usize] = lf;
@@ -777,8 +775,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
             }
             let extra_ring = !c.explicit_rings
                 && c.time_leaf >= 0
-                && unsafe { sift_f2b_hook_cfg_ring_kind((*st.schema).cols.add(l as usize).cast()) }
-                    != 0;
+                && unsafe { sift_f2b_hook_cfg_ring_kind((*st.schema).cols.add(l as usize)) } != 0;
             if rd || extra_ring {
                 crate::try_status!(add_leaf_att(&mut bms, l));
             }

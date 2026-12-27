@@ -27,7 +27,6 @@ use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, set_dict_batch_hint
 use crate::par::rows::CSiftParRowsBatch;
 use crate::par::run::{CParShape, par_fill_count_arg, par_fill_sum_pair, par_load};
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CGranuleDict;
 
 const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 
@@ -149,7 +148,7 @@ pub unsafe fn sift_rs_par_grp_fill(
         {
             let cv_key = &*ld.cv.add(shape.key_src[0].at as usize);
             if !cv_key.dcode.is_null() && !cv_key.dict.is_null() {
-                let dict = &*cv_key.dict.cast::<CGranuleDict>();
+                let dict = &*cv_key.dict;
                 let has_fsum = shape.gs.nsum == 4;
                 let (fvals, f_isnull, f_ok) = if has_fsum {
                     let cv_f = &*ld.cv.add(shape.sum_src[0].at as usize);
@@ -194,7 +193,7 @@ pub unsafe fn sift_rs_par_grp_fill(
                     ptr::addr_of!(ld).cast(),
                     s,
                 );
-                o.str_vals[j] = s.cast();
+                o.str_vals[j] = s;
             } else {
                 let k = par_rows_array(sc, nact, 8, err).cast::<u64>();
                 if k.is_null() {

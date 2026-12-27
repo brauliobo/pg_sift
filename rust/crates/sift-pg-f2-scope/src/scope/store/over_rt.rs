@@ -499,7 +499,7 @@ pub(crate) unsafe fn sift_f2s_rowset_finish(p_ptr: *mut CScopeParts, a_ptr: *mut
         0
     };
     unsafe {
-        crate::pg_result((*p_ptr).rel.cast(), || {
+        crate::pg_result((*p_ptr).rel, || {
             sift_rs_f2b_rowset_finish_cols(
                 a_ptr.cast(),
                 sc.nrings.max(0) as u32,
@@ -559,7 +559,7 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
     };
     let mut runs: *mut u32 = ptr::null_mut();
     unsafe {
-        crate::pg_result(p.rel.cast(), || {
+        crate::pg_result(p.rel, || {
             sift_rs_f2b_key_runs(
                 a.key_val,
                 a.key_off,
@@ -613,7 +613,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_months(
     let runs = unsafe { sift_f2s_key_runs(p_ptr, a_ptr, scope_key, &mut nruns) };
     let (mut all, mut n) = (ptr::null_mut::<i32>(), 0u32);
     unsafe {
-        crate::pg_result((*p_ptr).rel.cast(), || {
+        crate::pg_result((*p_ptr).rel, || {
             sift_rs_f2b_added_months(
                 runs,
                 nruns,
@@ -717,11 +717,7 @@ pub(super) unsafe fn slot_paths_exact(p_ptr: *mut CScopeParts, s_ptr: *mut CScop
         for j in 0..usize::from(mm.n).min(128) {
             if p.map_meas.test(u32::from(mm.entry[j].slot))
                 && !unsafe {
-                    sift_f2s_map_part_exact(
-                        p_ptr.cast(),
-                        s_ptr.cast(),
-                        (&raw const mm.entry[j]).cast(),
-                    )
+                    sift_f2s_map_part_exact(p_ptr.cast(), s_ptr.cast(), &raw const mm.entry[j])
                 }
             {
                 return false;

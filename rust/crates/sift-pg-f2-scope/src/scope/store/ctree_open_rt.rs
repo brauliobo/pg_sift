@@ -77,10 +77,10 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
     part: *const c_void,
     m: *mut c_void,
     flags: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let cx = match unsafe {
         crate::f2::scope::store::common::mcxt_create_child(c"sift scope summary", false, err)
     } {
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
     } else {
         crate::try_status!(unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), err) });
     }
-    unsafe { *ok_out = ok };
+    *ok_out = ok;
     SiftStatus::Ok
 }
 
@@ -167,10 +167,10 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     part: *const c_void,
     m_ptr: *mut c_void,
     flags: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let mut sec = unsafe { sift_pg_part_section(part, SEC_SCOPE_HDR) };
     let mut cow: *const CScopeCowDir = ptr::null();
     if unsafe { !sift_pg_part_section(part, SEC_SCOPE_COW_DIR).is_null() } {
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
                 rel,
                 part,
                 sec.cast(),
-                (&raw mut extents).cast(),
+                &raw mut extents,
                 &mut nextents,
                 &mut root_prefix,
                 err,
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     r.no_put = want_cache;
     r.nlru = SIFT_SCOPE_SUB_LRU_SLOTS as u32;
     if want_cache {
-        r.cow_read_page = unsafe { r_raw.byte_add(r_aligned).cast() };
+        r.cow_read_page = unsafe { r_raw.byte_add(r_aligned) };
         unsafe { sift_pg_part_set_read_page_if_unset(part.cast_mut(), r.cow_read_page, 15) };
     }
     if !cow.is_null() {
@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         m.chunk_close = ctree_close_cb as *const c_void;
         m.chunk_rebind = ctree_set_rel_cb as *const c_void;
         m.chunk_trim = ctree_trim_cb as *const c_void;
-        unsafe { *ok_out = true };
+        *ok_out = true;
     }
     SiftStatus::Ok
 }

@@ -31,7 +31,7 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::time::CSiftPreaggQual;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone, ZoneVerdict};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftZone, ZoneVerdict};
 
 unsafe fn vq_arm_span(
     arm: *const CSiftPreaggQual,
@@ -115,7 +115,7 @@ unsafe fn vq_find_leaf(
             idx_att = found;
         }
         let ncols = (*or.schema).ncols.max(0) as usize;
-        let cols = (*or.schema).cols.cast::<SiftColDef>();
+        let cols = (*or.schema).cols;
         for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols)
             .iter()
             .enumerate()
@@ -247,7 +247,7 @@ pub unsafe fn vqual_compile_inner(
                 {
                     return ptr::null_mut();
                 }
-                let d = &*(*(*o).schema).cols.cast::<SiftColDef>().add(col as usize);
+                let d = &*(*(*o).schema).cols.add(col as usize);
                 if if agg_class_for_oid(pq.r#type) == SAGG_C_TEXT {
                     d.col_type != SIFT_COLT_TEXT
                 } else {
@@ -279,7 +279,7 @@ pub unsafe fn vqual_compile_inner(
                 {
                     return ptr::null_mut();
                 }
-                let d = &*(*(*o).schema).cols.cast::<SiftColDef>().add(col as usize);
+                let d = &*(*(*o).schema).cols.add(col as usize);
                 if d.col_type != SIFT_COLT_TEXT {
                     return ptr::null_mut();
                 }

@@ -365,7 +365,7 @@ unsafe fn zone_admits(
         }
     } else if !schema.is_null() {
         // SAFETY: `schema` is valid.
-        let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
+        let cols = unsafe { (*schema).cols };
         for k in 0..z.npreds.max(0) as usize {
             // SAFETY: `k < z.npreds`.
             let p = unsafe { z.preds.add(k) };

@@ -347,7 +347,7 @@ unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
             )
             .cast::<crate::abi::win_topn::CSiftStoreOps>();
             let par = if !ops.is_null() {
-                sift_agg_par_ops(sp, ops.cast())
+                sift_agg_par_ops(sp, ops)
             } else {
                 ptr::null()
             };
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                     let mut pt = 1.0f64;
                     let _ = c_try(|| {
                         sift_agg_star_reads(
-                            sp.ext.cast(),
+                            sp.ext,
                             d,
                             f64::from_bits(cf[5]),
                             ce[1] as i64 as f64,

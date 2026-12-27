@@ -521,7 +521,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
         if !crate::common::err_failed(err) {
             let pr = unsafe { parts.assume_init() };
             for p in 0..pr.n.max(0) as usize {
-                let d = unsafe { pr.part.add(p).cast::<CSiftPartDesc>() };
+                let d = unsafe { pr.part.add(p) };
                 if unsafe { (*d).ngranules } > 0 {
                     if desc.is_null()
                         || (unsafe { (*desc).level } == 0 && unsafe { (*d).level } > 0)

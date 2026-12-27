@@ -64,7 +64,7 @@ unsafe fn read_epochs(
     // SAFETY: zero live `Drop` locals across PG I/O.
     unsafe {
         let host = sift_derived_io_host_make(io.as_mut_ptr(), index, ptr::null_mut());
-        crate::pg_result(index.cast(), || read(&host, &mut same, &mut pages_read));
+        crate::pg_result(index, || read(&host, &mut same, &mut pages_read));
         #[cfg(feature = "testing")]
         {
             sift_test_epoch_pages_read += pages_read;
@@ -629,7 +629,7 @@ pub(crate) unsafe extern "C" fn sift_derived_dir_write(
         } else {
             Some(sift_derived_rec_get_try)
         };
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index, || {
             sift_rs_derived_v2_v3_dir_write(
                 &host,
                 ledger,

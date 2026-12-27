@@ -7,6 +7,7 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -37,39 +38,26 @@ pub(crate) fn dim_limit_of(d: &SiftScopeDimC) -> u32 {
 }
 
 #[inline]
-unsafe fn key_cmp(x: *const i64, y: *const i64, nk: u32) -> Ordering {
-    for i in 0..(nk as usize) {
-        // SAFETY: `x` and `y` hold at least `nk` i64 keys.
-        let (a, b) = unsafe { (*x.add(i), *y.add(i)) };
-        if a != b {
-            return a.cmp(&b);
-        }
-    }
-    Ordering::Equal
+unsafe fn record_key<'a>(rec: *const c_char, nk: u32) -> &'a [i64] {
+    unsafe { opt_slice(rec_key(rec), nk as usize) }
 }
 
 #[inline]
-unsafe fn key_hash(key: *const i64, nk: u32) -> u32 {
+fn key_hash(key: &[i64]) -> u32 {
     let mut h: u64 = 0x9E37_79B9_7F4A_7C15;
-    for i in 0..(nk as usize) {
-        // SAFETY: `key` has `nk` elements.
-        h ^= unsafe { *key.add(i) } as u64;
+    for &value in key {
+        h ^= value as u64;
         h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
         h ^= h >> 31;
     }
     (h ^ (h >> 32)) as u32
 }
 
-/// # Safety
-/// `s`, `d`, `key`, and `found` must be valid pointers.
-pub unsafe fn sift_sdim_search(
-    s: *const SiftScopeShapeC,
-    d: *const SiftScopeDimC,
-    key: *const i64,
-    found: &mut bool,
-) -> u32 {
-    // SAFETY: `s` and `d` are valid.
-    let (sr, dr) = unsafe { (&*s, &*d) };
+pub(crate) unsafe fn sift_sdim_search(
+    sr: &SiftScopeShapeC,
+    dr: &SiftScopeDimC,
+    key: &[i64],
+) -> Result<u32, u32> {
     let mut lo = 0u32;
     let mut hi = dr.ngroups;
     let nk = u32::from(dr.nk);
@@ -78,17 +66,13 @@ pub unsafe fn sift_sdim_search(
         // SAFETY: `mid < dr.ngroups`.
         let rec = unsafe { dim_rec(sr, dr, mid) };
         // SAFETY: compares `nk` keys.
-        match unsafe { key_cmp(rec_key(rec), key, nk) } {
-            Ordering::Equal => {
-                *found = true;
-                return mid;
-            }
+        match unsafe { record_key(rec, nk) }.cmp(key) {
+            Ordering::Equal => return Ok(mid),
             Ordering::Less => lo = mid + 1,
             Ordering::Greater => hi = mid,
         }
     }
-    *found = false;
-    lo
+    Err(lo)
 }
 
 unsafe fn ht_put(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, idx: u32) {
@@ -96,13 +80,14 @@ unsafe fn ht_put(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, idx: u32) {
     // SAFETY: `idx < d.ngroups`.
     let rec = unsafe { dim_rec(s, d, idx) };
     // SAFETY: hashes `d.nk` keys.
-    let mut at = unsafe { key_hash(rec_key(rec), u32::from(d.nk)) } & mask;
+    let mut at = key_hash(unsafe { record_key(rec, u32::from(d.nk)) }) & mask;
+    let slots = unsafe { opt_slice_mut(d.ht, d.ht_cap as usize) };
     // SAFETY: open-addressed probe within `d.ht_cap`.
-    while unsafe { *d.ht.add(at as usize) } != 0 {
+    while slots[at as usize] != 0 {
         at = (at + 1) & mask;
     }
     // SAFETY: `at < d.ht_cap`.
-    unsafe { *d.ht.add(at as usize) = (idx + 1) as u16 };
+    slots[at as usize] = (idx + 1) as u16;
 }
 
 unsafe fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) {
@@ -123,21 +108,22 @@ unsafe fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) {
     }
 }
 
-unsafe fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: *const i64) -> *mut c_char {
+unsafe fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: &[i64]) -> *mut c_char {
     let mask = d.ht_cap - 1;
     let nk = u32::from(d.nk);
     // SAFETY: hashes `nk` keys.
-    let mut at = unsafe { key_hash(key, nk) } & mask;
+    let mut at = key_hash(key) & mask;
+    let slots = unsafe { opt_slice(d.ht, d.ht_cap as usize) };
     loop {
         // SAFETY: `at < d.ht_cap`.
-        let slot = unsafe { *d.ht.add(at as usize) };
+        let slot = slots[at as usize];
         if slot == 0 {
             return ptr::null_mut();
         }
         // SAFETY: `slot - 1 < d.ngroups`.
         let rec = unsafe { dim_rec(s, d, u32::from(slot - 1)) };
         // SAFETY: compares `nk` keys.
-        if unsafe { key_cmp(rec_key(rec), key, nk) } == Ordering::Equal {
+        if unsafe { record_key(rec, nk) } == key {
             return rec;
         }
         at = (at + 1) & mask;
@@ -184,7 +170,7 @@ pub unsafe fn sift_sdim_sort(s: *const SiftScopeShapeC, d: *mut SiftScopeDimC) {
             // SAFETY: `b < ng`.
             let rb = unsafe { dr.groups.add(b * gs) };
             // SAFETY: compares `nk` keys.
-            unsafe { key_cmp(rec_key(ra), rec_key(rb), nk) }
+            unsafe { record_key(ra, nk).cmp(record_key(rb, nk)) }
         });
         // SAFETY: reorders `ng` records of size `gs` in place.
         unsafe {
@@ -233,6 +219,7 @@ pub unsafe fn sift_sdim_group_for(
     if dr.overflow {
         return ptr::null_mut();
     }
+    let key = unsafe { opt_slice(key, nk as usize) };
     let mut at;
     if dr.unsorted {
         // SAFETY: probes hash table.
@@ -242,12 +229,9 @@ pub unsafe fn sift_sdim_group_for(
         }
         at = dr.ngroups;
     } else {
-        let mut found = false;
-        // SAFETY: binary searches sorted groups.
-        at = unsafe { sift_sdim_search(s, d, key, &mut found) };
-        if found {
-            // SAFETY: `at < dr.ngroups`.
-            return unsafe { dim_rec(sr, dr, at) };
+        match unsafe { sift_sdim_search(sr, dr, key) } {
+            Ok(idx) => return unsafe { dim_rec(sr, dr, idx) },
+            Err(idx) => at = idx,
         }
     }
     if dr.ngroups >= dim_limit_of(dr) {
@@ -281,7 +265,7 @@ pub unsafe fn sift_sdim_group_for(
     // SAFETY: initializes new record.
     unsafe {
         ptr::write_bytes(rec.cast::<u8>(), 0, gs);
-        ptr::copy_nonoverlapping(key, rec.cast::<i64>(), nk as usize);
+        opt_slice_mut(rec.cast::<i64>(), nk as usize).copy_from_slice(key);
     }
     if dr.unsorted {
         if dr.ngroups * 2 > dr.ht_cap {
@@ -319,7 +303,8 @@ pub unsafe fn sift_sdim_merge(
     }
     if sdr.ngroups == 1 && ddr.ngroups == 1 {
         // SAFETY: compares single keys.
-        if unsafe { key_cmp(rec_key(ddr.groups), rec_key(sdr.groups), nk) } == Ordering::Equal {
+        if unsafe { record_key(ddr.groups, nk).cmp(record_key(sdr.groups, nk)) } == Ordering::Equal
+        {
             // SAFETY: `fn_cb` is our non-throwing group merge function.
             unsafe { fn_cb(a, ddr.groups, sdr.groups, nk) };
             return;
@@ -350,7 +335,7 @@ pub unsafe fn sift_sdim_merge(
             Ordering::Less
         } else {
             // SAFETY: both `x` and `y` are valid.
-            unsafe { key_cmp(rec_key(x), rec_key(y), nk) }
+            unsafe { record_key(x, nk).cmp(record_key(y, nk)) }
         };
         if n >= limit {
             // SAFETY: frees temporary buffer and marks overflow.
@@ -409,7 +394,7 @@ unsafe fn sdim_sub_with(
             // SAFETY: `j < sdr.ngroups`.
             let srec = unsafe { dim_rec(s, sdr, j) };
             // SAFETY: compares keys.
-            if unsafe { key_cmp(rec_key(drec), rec_key(srec), nk) } == Ordering::Equal {
+            if unsafe { record_key(drec, nk).cmp(record_key(srec, nk)) } == Ordering::Equal {
                 crate::try_status!(on_match(drec, srec, nk));
                 j += 1;
                 // SAFETY: reads updated row count.

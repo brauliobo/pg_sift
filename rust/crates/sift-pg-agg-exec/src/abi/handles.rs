@@ -414,7 +414,7 @@ unsafe extern "C" fn gsink_drain_chunk(arg: *mut c_void, b: *const u8, len: u32)
         let mut row = core::mem::MaybeUninit::<CSiftParGroupRow>::uninit();
         while sift_rs_gsink_parse_next(d.gs, b, len, &raw mut off, row.as_mut_ptr().cast()) {
             if let Some(fold) = d.fold {
-                fold(d.arg, row.as_ptr().cast());
+                fold(d.arg, row.as_ptr());
             }
         }
         true
@@ -533,7 +533,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_cover(
         if crate::batch::source::sift_rs_agg_vexpr_ts_bounds(
             quals,
             in_p,
-            b.cast(),
+            b,
             &raw mut zone,
             &raw mut lo,
             &raw mut hi,
@@ -643,11 +643,11 @@ pub unsafe fn sift_win_carry_open(
                 let vtype = f[3] as u32;
                 let vtypmod = f[4] as i32;
                 let mut col: CSiftAggInCol = core::mem::zeroed();
-                let ok = c_try(|| sift_agg_vec_type(vtype, vtypmod, (&raw mut col).cast()))?;
+                let ok = c_try(|| sift_agg_vec_type(vtype, vtypmod, &raw mut col))?;
                 if !ok || !sift_rs_win_carry_type_ok(vtype, col.r#type) {
                     return Ok(ptr::null_mut());
                 }
-                let sl = c_try(|| sift_agg_input_add_var((&raw mut cand).cast(), v.cast_mut()))?;
+                let sl = c_try(|| sift_agg_input_add_var(&raw mut cand, v.cast_mut()))?;
                 if sl < 0 {
                     return Ok(ptr::null_mut());
                 }
@@ -694,7 +694,7 @@ pub fn sift_r3_agv_work_mem_kb() -> c_int {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_current_mcxt() -> *mut c_void {
-    unsafe { crate::pg::externs::CurrentMemoryContext.cast() }
+    unsafe { crate::pg::externs::CurrentMemoryContext }
 }
 
 #[unsafe(no_mangle)]

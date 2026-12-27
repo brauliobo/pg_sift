@@ -851,7 +851,7 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                     let emit = (*w).emit;
                     let earg = (*w).emit_arg;
                     let tag = *(*s).item.otag.add(o);
-                    let res = (*s).item.res.cast::<CSiftWinVal>().add(o * nf);
+                    let res = (*s).item.res.add(o * nf);
                     let nulls = (*s).item.res_nulls.add(o * nf);
                     c_try(|| emit(earg, tag, res, nulls))?;
                     (*w).stats.rows_out += 1;

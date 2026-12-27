@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
             })?;
             let expand_phase = fast(5, 18, 0, 0) as i32;
             if !st.resources.is_null() || (!analyze && !spec.is_table) {
-                c_try(|| sift_progress_explain(es, expand_phase, st.resources.cast()))?;
+                c_try(|| sift_progress_explain(es, expand_phase, st.resources))?;
             }
             if !st.tourn.is_null() && st.src.global_order {
                 c_try(|| {

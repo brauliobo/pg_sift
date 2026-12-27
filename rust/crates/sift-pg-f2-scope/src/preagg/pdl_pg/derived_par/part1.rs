@@ -19,14 +19,10 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
         let heapoid = rel_oid(heap.cast());
         let indexoid = rel_oid(index.cast());
         let lookup_view = unsafe { (*build).lookup_view };
-        let view_bytes = unsafe { sift_derived_list_view_pack_size(lookup_view.cast()) };
+        let view_bytes = unsafe { sift_derived_list_view_pack_size(lookup_view) };
         let mut record_cap = 0u32;
         if !unsafe {
-            sift_derived_par_dirty_record_cap(
-                (*split).dirty.cast(),
-                (*split).ndirty,
-                &mut record_cap,
-            )
+            sift_derived_par_dirty_record_cap((*split).dirty, (*split).ndirty, &mut record_cap)
         } {
             return Ok(false);
         }
@@ -101,15 +97,11 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                         false,
                         previous,
                         build,
-                        lookup_view.cast(),
+                        lookup_view,
                         view_bytes,
                     );
                     ptr::copy_nonoverlapping(parts, base_p.cast(), n as usize);
-                    ptr::copy_nonoverlapping(
-                        (*split).dirty.cast(),
-                        dirty,
-                        (*split).ndirty as usize,
-                    );
+                    ptr::copy_nonoverlapping((*split).dirty, dirty, (*split).ndirty as usize);
                     if (*split).npriors > 0 {
                         ptr::copy_nonoverlapping(
                             (*split).priors.cast(),

@@ -26,7 +26,7 @@ unsafe fn sift_derived_list_slots_current(
 ) -> bool {
     unsafe {
         crate::f2::preagg::pdl_pg::lookup_core::sift_derived_list_slots_current(
-            dlp.cast_mut().cast(),
+            dlp.cast_mut(),
             start,
             nslots,
             base_rel,
@@ -133,7 +133,7 @@ unsafe fn sift_part_read_section_prefix(
     len: u64,
     dst: *mut c_void,
 ) {
-    unsafe { crate::host::sift_part_read_section_prefix(rel, part, sec.cast(), len, dst) }
+    unsafe { crate::host::sift_part_read_section_prefix(rel, part, sec, len, dst) }
 }
 #[inline]
 pub(crate) unsafe fn sift_part_read_section_bytes(
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_part_read_section_bytes(
     len: u64,
     dst: *mut c_void,
 ) {
-    unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec.cast(), off, len, dst) }
+    unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec, off, len, dst) }
 }
 use crate::f2::preagg::lookup_host_rs::{
     sift_derived_list_mvcc_bypass, sift_derived_list_mvcc_ok, sift_derived_list_unlock,

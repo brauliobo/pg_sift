@@ -122,7 +122,7 @@ unsafe fn validate_rdep_tail(
         return c"the reverse dependency directory lies outside the section".as_ptr();
     }
     // SAFETY: `rdep_off <= len` lies within `sec`.
-    let rdep_ptr = unsafe { sec.byte_add(rdep_off as usize).cast::<c_void>() };
+    let rdep_ptr = unsafe { sec.byte_add(rdep_off as usize) };
     if header_only {
         // SAFETY: `rdep_ptr` covers `len - rdep_off` readable bytes.
         unsafe { sift_rdep_validate_header(rdep_ptr, len - rdep_off) }

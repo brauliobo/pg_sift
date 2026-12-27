@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let res = unsafe {
                 crate::f2::preagg::host_try::host_try(&mut eb, || {
-                    sift_derived_list_matches_view(lookup, (&raw const bv).cast())
+                    sift_derived_list_matches_view(lookup, &raw const bv)
                         && sift_derived_list_refs_current(
                             lookup,
                             first_slot,
@@ -228,7 +228,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                 sift_host_lookup_begin_open(
                     (&raw const source).cast(),
                     ncols,
-                    view.cast(),
+                    view,
                     cx,
                     owns_cache_out,
                     schema_out.cast(),
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
         let pk_ty = unsafe { *ptrs[1].cast::<u32>() };
         let pk_eq = unsafe { *ptrs[1].cast::<u32>().add(1) };
         let Some(d) = entity_key_datum(pk_ty, key) else {
-            unsafe { sift_rs_lookup_entity_cache_put(c.cast(), key, ENTITY_ATTR_NULL.cast()) };
+            unsafe { sift_rs_lookup_entity_cache_put(c.cast(), key, ENTITY_ATTR_NULL) };
             return Ok(ENTITY_ATTR_NULL);
         };
         let old = mcxt_switch(unsafe { (*c).scan_cx })?;
@@ -354,7 +354,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
             && (attr == ENTITY_ATTR_NULL
                 || (sift_pdl_chunk_context(attr)) != unsafe { (*c).entity_wide_cx })
         {
-            unsafe { sift_rs_lookup_entity_cache_put(c.cast(), key, attr.cast()) };
+            unsafe { sift_rs_lookup_entity_cache_put(c.cast(), key, attr) };
         }
         Ok(attr)
     })
@@ -400,7 +400,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
             let mut nv = 0usize;
             for i in off..end {
                 let fk = unsafe { *fks.add(i) };
-                unsafe { sift_rs_lookup_entity_cache_put(c.cast(), fk, ENTITY_ATTR_NULL.cast()) };
+                unsafe { sift_rs_lookup_entity_cache_put(c.cast(), fk, ENTITY_ATTR_NULL) };
                 if let Some(d) = entity_key_datum(pm.ty, fk) {
                     vals[nv] = d;
                     nv += 1;
@@ -437,7 +437,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
                         let k = entity_pk_i64(pm.ty, nx.1);
                         let attr = derived_str_intern_datum_rs(c.cast(), nx.3, ptr::null_mut(), 0)?;
                         if !attr.is_null() {
-                            unsafe { sift_rs_lookup_entity_cache_put(c.cast(), k, attr.cast()) };
+                            unsafe { sift_rs_lookup_entity_cache_put(c.cast(), k, attr) };
                         } else {
                             unsafe { sift_rs_lookup_entity_cache_erase(c.cast(), k) };
                         }

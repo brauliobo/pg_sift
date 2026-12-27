@@ -344,11 +344,11 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
         sift_rs_f2b_write_sections(
             rel.cast(),
             ord,
-            (&raw const sec).cast(),
+            &raw const sec,
             1,
             gen_id,
             total_nkeys,
-            (&raw mut desc).cast(),
+            &raw mut desc,
             ref_out,
             err,
         )

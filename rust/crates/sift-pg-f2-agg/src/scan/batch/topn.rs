@@ -48,7 +48,7 @@ use sift_pg_agg_exec::f2_proj_pred::sift_f2_agg_lead_range;
 use sift_pg_agg_plan::plan::expr::lower::{CSiftAggInput, sift_agg_input_attno};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 
 const SIFT_SOURCE_PAGE_PARTS: u32 = 16;
 
@@ -144,7 +144,7 @@ unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: *mut SiftEr
     unsafe {
         let _ = sift_r3_rs_f2agg_time_window(
             s.c.cast(),
-            e.cast(),
+            e,
             ptr::addr_of!(both).cast(),
             ptr::addr_of_mut!(clean).cast(),
             err,
@@ -208,7 +208,7 @@ unsafe fn patched(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> bool {
     unsafe {
         let plan = &*(*s.c).plan;
         if !plan.tails.is_null() {
-            (*plan.tails.cast::<CSiftPartTailView>().add(pi)).has_col_delta
+            (*plan.tails.add(pi)).has_col_delta
         } else {
             sift_pg_topn_op(
                 1,
@@ -227,7 +227,7 @@ pub(super) unsafe fn pending(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> *co
     unsafe {
         let plan = &*(*s.c).plan;
         let part_id = (*plan.partitions.add(pi)).part_id;
-        let pd_head = (*plan.tails.cast::<CSiftPartTailView>().add(pi)).pd_head;
+        let pd_head = (*plan.tails.add(pi)).pd_head;
         let mut px = ptr::null();
         let _ = sift_r3_rs_f2agg_pending(s.c.cast(), part_id, pd_head, &mut px, err);
         px
@@ -249,11 +249,8 @@ pub(super) unsafe fn part_of(
         let mut part_out = ptr::null_mut();
         let _ = sift_r3_rs_f2agg_part_open(
             (*s).c.cast(),
-            plan.partitions.add(pi as usize).cast(),
-            (*plan.partlists.add(pi as usize))
-                .parts
-                .add(pj as usize)
-                .cast(),
+            plan.partitions.add(pi as usize),
+            (*plan.partlists.add(pi as usize)).parts.add(pj as usize),
             (*s).px,
             &mut part_out,
             err,
@@ -464,7 +461,7 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
                         cr.granule,
                         ptr::null(),
                         0,
-                        ptr::addr_of_mut!(g).cast(),
+                        ptr::addr_of_mut!(g),
                         err,
                     );
                 }
@@ -513,7 +510,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
             for i in 0..nparts {
                 let mut tv_local: CSiftPartTailView = core::mem::zeroed();
                 let tvp = if !plan.tails.is_null() {
-                    plan.tails.cast::<CSiftPartTailView>().add(i)
+                    plan.tails.add(i)
                 } else {
                     let _ = sift_pg_topn_op(
                         2,
@@ -560,7 +557,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 let mut meets_t = false;
                 let _ = sift_r3_rs_f2agg_entry_meets_time(
                     (*s).c.cast(),
-                    e.cast(),
+                    e,
                     eval_window((*s).ev).cast(),
                     &mut meets_t,
                     eb,
@@ -658,8 +655,8 @@ pub(super) unsafe fn expand_partition(
             if !sift_store_gen_skipped((*s).dev.skip, (*s).dev.nskip, (*d).part_gen) {
                 let _ = sift_r3_rs_f2agg_part_meets_time(
                     (*s).c.cast(),
-                    e.cast(),
-                    d.cast(),
+                    e,
+                    d,
                     eval_window((*s).ev).cast(),
                     &mut meets_t,
                     err,
@@ -758,7 +755,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
             (*s).cx = cx;
             (*s).spec = *spec;
             let mut c_ptr = ptr::null_mut();
-            let _ = sift_r3_rs_f2agg_begin(cx.cast(), snap, (*spec).indexoid, &mut c_ptr, eb);
+            let _ = sift_r3_rs_f2agg_begin(cx, snap, (*spec).indexoid, &mut c_ptr, eb);
             if err_failed(eb) {
                 mcxt_switch(old);
                 return err_status(eb);
@@ -773,7 +770,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                 return err_status(eb);
             }
             let rel = &*(*(*s).c).rel;
-            let defs = (*rel.schema).cols.cast::<SiftColDef>();
+            let defs = (*rel.schema).cols;
             let evl = eval_leaves((*s).ev, ptr::addr_of_mut!((*s).n_eval_leaves));
             (*s).nleaves = (*s).n_eval_leaves;
             ptr::copy_nonoverlapping(evl, (*s).leaves.as_mut_ptr(), (*s).nleaves.max(0) as usize);

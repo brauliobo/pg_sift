@@ -31,7 +31,7 @@ unsafe fn pg_status(
 ) {
     // SAFETY: the callback writes directly to the frame's error buffer. Only a panic needs translation.
     unsafe {
-        pg::frame::pg_rs_call(rel.cast(), |err| {
+        pg::frame::pg_rs_call(rel, |err| {
             let mut status = sift_abi::SiftStatus::Ok;
             let guard = guard::run_ffi(err, || {
                 status = f(err);

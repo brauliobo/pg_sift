@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_pg_source_next(
     e: *const CSiftPartitionEntry,
     c: *mut c_void,
     pg: *mut CSourcePage,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -478,7 +478,7 @@ pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
         let cur_p0 = super::pg_reads::sift_f2s_pg_current_memory_context();
         let mcxt = cur_p0;
         host_try_copy(err, || {
-            *out = crate::host::sift_plan_cache_get(rel, mcxt.cast()).cast()
+            *out = crate::host::sift_plan_cache_get(rel, mcxt).cast()
         })
     }
 }
@@ -504,9 +504,9 @@ pub(crate) unsafe fn sift_pg_w5b_plan_get(
     unsafe {
         host_try_copy(err, || {
             *out = if hydrated {
-                crate::host::sift_plan_hydrated_get(rel, cx.cast()).cast()
+                crate::host::sift_plan_hydrated_get(rel, cx.cast())
             } else {
-                crate::host::sift_plan_cache_get(rel, cx.cast()).cast()
+                crate::host::sift_plan_cache_get(rel, cx).cast()
             };
         })
     }

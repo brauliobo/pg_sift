@@ -19,7 +19,6 @@ use sift_abi::SiftErrBuf;
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT,
 };
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 
 use crate::preagg::core::pred::sift_agg_preagg_cell_passes;
 
@@ -51,7 +50,7 @@ unsafe fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> b
     // SAFETY: `o.schema` is valid.
     let ncols = unsafe { (*o.schema).ncols };
     // SAFETY: `o.schema.cols` holds `ncols` entries.
-    let cols = unsafe { (*o.schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*o.schema).cols };
     for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) }
         .iter()
         .enumerate()

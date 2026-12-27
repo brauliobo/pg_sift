@@ -620,7 +620,7 @@ pub unsafe extern "C" fn sift_rs_group_gid_fold_slice(
                 if fc != cached_fclause || vbits != cached_valid {
                     let fbits = if fc > 0 {
                         // SAFETY: fetches clause bitmap.
-                        unsafe { sift_fmasks_bits(fmasks.cast(), fc - 1) }
+                        unsafe { sift_fmasks_bits(fmasks, fc - 1) }
                     } else {
                         ptr::null()
                     };

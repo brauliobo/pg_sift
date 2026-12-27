@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     if !store_ptr.is_null() {
         let st = unsafe { &*store_ptr };
         let col = unsafe { (*st.schema).cols.add(sc.member_leaf as usize) };
-        if !unsafe { sift_f2b_hook_mem_leaf(col.cast()) } {
+        if !unsafe { sift_f2b_hook_mem_leaf(col) } {
             return SiftStatus::Ok;
         }
     }
@@ -536,7 +536,7 @@ pub(crate) unsafe fn sift_f2s_replacements(
                             prows,
                             npat,
                             u32::from(gd.nrows),
-                            super::cfg_structs::sift_pg_store_is_table(p.store.cast()),
+                            super::cfg_structs::sift_pg_store_is_table(p.store),
                             store.att_first,
                             (store.natts + 1) as u32,
                             store.ncols as u32,

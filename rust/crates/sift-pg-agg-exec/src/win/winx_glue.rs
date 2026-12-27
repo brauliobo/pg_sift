@@ -13,7 +13,7 @@ use crate::abi::vec::{SVEC_F64, SVEC_NUM64, SVEC_NUM128};
 use crate::c_host::sift_host_limit_get;
 use crate::host::sift_shape_winx;
 use crate::unnest::leaf::CSiftAggWinx;
-use crate::win::datebin::{CSiftWinxFunc, CSiftWinxStats, CSiftWinxVal};
+use crate::win::datebin::{CSiftWinxFunc, CSiftWinxVal};
 use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use crate::win::plan_exports::{
     sift_rs_winx_arg_oid_ok, sift_rs_winx_kind_by_name, sift_rs_winx_pow10,
@@ -410,7 +410,7 @@ pub unsafe fn sift_agg_winx_filters(
                 let filt: *mut c_void = u64_p(node_fields(9, wf)?[5]);
                 if !filt.is_null() {
                     let flist = c_try(|| lappend(ptr::null_mut(), filt))?;
-                    let dst = out.byte_add(k * 41616).cast::<c_void>();
+                    let dst = out.byte_add(k * 41616);
                     k += 1;
                     if !c_try(|| sift_agg_vexpr_quals(cx, flist, rti, params, inp, dst))? {
                         return Ok(false);
@@ -578,11 +578,11 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
                 let fi = (*s.func.add(f)).filter;
                 if fi >= 0 {
                     let fiu = fi as usize;
-                    let ve = (*fd).filters.byte_add(fiu * 41616).cast::<c_void>();
+                    let ve = (*fd).filters.byte_add(fiu * 41616);
                     let dst = (*(*fd).bits.add(fiu)).as_mut_ptr();
                     let vctx = (*fd).vctx;
                     let bp = (&raw const (*fd).b).cast::<c_void>();
-                    c_try(|| sift_agg_vexpr_filter(vctx, ve, bp.cast(), dst))?;
+                    c_try(|| sift_agg_vexpr_filter(vctx, ve, bp, dst))?;
                     *(*out_b).filter.add(fiu) = dst;
                 }
             }
@@ -636,7 +636,7 @@ pub unsafe fn sift_agg_winx_step(fd: *mut CSiftAggWinxRun, stats: *mut CSiftWinS
         pwt_pg_entry(|| {
             let eng = (*fd).engine;
             let more = c_try(|| sift_winx_step(eng.cast()))?;
-            let s = &*sift_winx_stats(eng.cast()).cast::<CSiftWinxStats>();
+            let s = &*sift_winx_stats(eng.cast());
             *stats = CSiftWinStats {
                 rows_in: s.rows_in,
                 rows_looked: 0,

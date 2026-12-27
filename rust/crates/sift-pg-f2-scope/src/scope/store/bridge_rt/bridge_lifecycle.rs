@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
     let mut added_unnamed = 0u64;
     let mut ok = false;
     unsafe {
-        crate::pg_result(rel.cast(), || {
+        crate::pg_result(rel, || {
             sift_rs_f2b_bridge_coverage_walk(
                 retired,
                 nretired,

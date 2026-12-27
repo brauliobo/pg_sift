@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
         let local = sift_preagg_part_dicts((*b).rel, bpart, remap.cast(), spec, dicts);
         *remap_out = remap.cast();
         *dicts_out = dicts.cast();
-        *local_out = local.cast();
+        *local_out = local;
         *has_pred_out = !(*sp).predicate.is_null();
         *bpart_ng_out = (*bp).hdr.ngranules;
         *bpart_nrows_out = (*bp).hdr.nrows;

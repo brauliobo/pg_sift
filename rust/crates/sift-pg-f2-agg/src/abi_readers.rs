@@ -683,7 +683,7 @@ pub(crate) unsafe fn scope_scale_all(spec_p: *const c_void, acc_p: *mut c_void, 
         if !unsafe {
             sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_scale_acc(
                 a.cast(),
-                accs.add(j).cast(),
+                accs.add(j),
                 mult,
             )
         } {

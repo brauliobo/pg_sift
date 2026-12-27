@@ -265,7 +265,7 @@ pub(super) unsafe fn bridge_input_extents(
             break;
         }
         let desc = unsafe { &*inputs.add(i * stride).cast::<SiftPartDesc>() };
-        let old = unsafe { sift_pg_mcxt_switch(cx.cast()) };
+        let old = unsafe { sift_pg_mcxt_switch(cx) };
         let (mut dvext, mut ndv, mut blocks, mut nblocks) =
             (ptr::null_mut(), 0i32, ptr::null_mut(), 0i32);
         let mut eb = SiftErrBuf::zeroed();
@@ -398,13 +398,7 @@ pub unsafe fn sift_f2s_bridge_begin(
         e.nnew = nnew as u32;
         e.nextents = ext.n as u32;
         if ext.n > 0 {
-            unsafe {
-                ptr::copy_nonoverlapping(
-                    ext.ext.cast::<CSiftExtent>(),
-                    e.extents.as_mut_ptr(),
-                    ext.n as usize,
-                )
-            };
+            unsafe { ptr::copy_nonoverlapping(ext.ext, e.extents.as_mut_ptr(), ext.n as usize) };
         }
         for j in 0..nold as usize {
             unsafe {

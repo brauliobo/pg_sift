@@ -105,7 +105,7 @@ unsafe fn pull_new(
     unsafe {
         *pull_field_mut::<*mut c_void>(p, OFF_INDEX) = rel.cast();
         *pull_field_mut::<*mut c_void>(p, OFF_SNAP) = snap;
-        sift_f2as_pg_xid_cache_init(p.byte_add(48).cast(), snap);
+        sift_f2as_pg_xid_cache_init(p.byte_add(48), snap);
         let sp = &mut *pull_spec_mut_ptr(p);
         *sp = sp_in;
         sp.col = dup_host_array(cx, sp_in.col, sp_in.ncols, 8);
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
         return ptr::null();
     }
     // SAFETY: `OFF_STATS` points to `p->stats`.
-    unsafe { p.byte_add(OFF_STATS).cast::<c_void>() }
+    unsafe { p.byte_add(OFF_STATS) }
 }
 
 /// Rust worker behind `sift_f2_pull_end` (`ext.c`).

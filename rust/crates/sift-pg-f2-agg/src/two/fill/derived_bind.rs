@@ -186,11 +186,7 @@ unsafe fn bind_aggs(
             let needs_bin = src == STWO_AGG_BIN_COUNT || (src == STWO_AGG_DIST_ATTR && am.has_bin);
             let mut compiled_mask = 63u8;
             let compiled_ok = needs_bin
-                && two_preagg_compile_bin_mask(
-                    cdr,
-                    &*(&raw const am.bin).cast(),
-                    &mut compiled_mask,
-                );
+                && two_preagg_compile_bin_mask(cdr, &*&raw const am.bin, &mut compiled_mask);
             let item = BindAggItem {
                 src,
                 outer_kind: oa.kind,
@@ -344,7 +340,7 @@ pub(super) unsafe fn bind_cubes(
             cand.stored = stored;
             cand.record = record;
             cand.eb = eb;
-            cand.pbind.implied = implied.cast::<c_void>();
+            cand.pbind.implied = implied;
             sift_agg_preagg_pred_bind_alloc(&mut cand.pbind, npred, false);
             cand.pbind.exc = ctx.pb.pbind.exc;
             cand.pbind.nexc = ctx.pb.pbind.nexc;

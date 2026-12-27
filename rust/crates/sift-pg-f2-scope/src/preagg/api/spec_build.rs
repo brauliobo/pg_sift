@@ -365,7 +365,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             s.lookup = CListLookupSource {
                 index,
                 base: base.rel.cast(),
-                schema: (*base.store).schema.cast(),
+                schema: (*base.store).schema,
                 decl: dp.list_lookup,
             };
             s.input_leaves = bms_add_member(s.input_leaves, p.fk);
@@ -517,6 +517,6 @@ pub unsafe fn sift_rs_preagg_spec_prepare_finish(
             (s as *mut CPreaggIndexSpec).cast(),
             (base as *const CDerivedBase).cast(),
         );
-        s.att_bloom = sift_preagg_inputs_att_bloom(s.input_leaves, base.store.cast());
+        s.att_bloom = sift_preagg_inputs_att_bloom(s.input_leaves, base.store);
     }
 }

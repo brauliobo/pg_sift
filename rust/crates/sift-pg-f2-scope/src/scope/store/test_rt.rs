@@ -541,14 +541,14 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             sift_f2s_dims_of(&mut cfg, store.cast(), &meta);
             let p_raw = sift_f2s_parts_new(
                 storage.base.cast(),
-                store.cast(),
+                store,
                 fact.cast(),
                 &cfg,
                 snap,
                 pairs.cast(),
                 meta.hdr.nparts as i32,
             );
-            let p = &mut *p_raw.cast::<CScopeParts>();
+            let p = &mut *p_raw;
             p.pair_gen = meta.hdr.meta_epoch;
             sift_f2s_parts_meta(p_raw.cast(), (&raw const meta).cast());
             p.fkeys = &(*root).scope_key;
@@ -568,7 +568,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             need.dim_mask = (1u32 << cfg.shape.ndims) - 1;
             p.need = need;
             if sift_f2s_named_parts(p_raw.cast(), plan.cast(), (&raw const meta).cast()) != 0
-                || !sift_f2s_overlay_open(p_raw.cast(), plan, &meta)
+                || !sift_f2s_overlay_open(p_raw, plan, &meta)
             {
                 sift_scube_free(&mut cube);
                 sift_scope_meta_close(&mut meta);

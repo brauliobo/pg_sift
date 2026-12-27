@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         let mut meta_excl = false;
         unsafe {
             pg_rs_call(p.rel, |eb| {
-                sift_pg_over_dv_meta_excludes(p_ptr.cast(), s_ptr.cast(), &span, &mut meta_excl, eb)
+                sift_pg_over_dv_meta_excludes(p_ptr, s_ptr, &span, &mut meta_excl, eb)
             })
         };
         if s.part_gen == 0
@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         if built_ok && total > 0 {
             let retain_sel = settled && st.pages != 0;
             unsafe {
-                crate::pg_result(p.rel.cast(), || {
+                crate::pg_result(p.rel, || {
                     sift_rs_f2b_dv_entry_alloc(
                         (&raw mut built).cast(),
                         total,
@@ -387,7 +387,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     s_ptr.cast(),
                     (dv as *const CScopeDv).cast(),
                     *(&raw const decode_need).cast(),
-                    cached.cast(),
+                    cached,
                     total,
                     (&raw mut built).cast(),
                 );
@@ -547,7 +547,7 @@ pub(crate) unsafe fn sift_f2s_live_cube_lookup(
     let snap = unsafe { (*p_ptr).snap };
     if !unsafe {
         sift_scope_live_cube_get(
-            (&raw const key).cast(),
+            &raw const key,
             snap,
             sift_pg_vis_snap_xmin(snap),
             out.cast(),
@@ -575,7 +575,7 @@ pub(crate) unsafe fn sift_f2s_live_cube_store(
     let key = unsafe { live_key(p_ptr, scope_key, month, unfiltered_excl, distinct) };
     unsafe {
         sift_scope_live_cube_put(
-            (&raw const key).cast(),
+            &raw const key,
             (*p_ptr).snap,
             *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_ALL_SETTLED),
             *parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_SETTLED_AFTER),

@@ -161,7 +161,7 @@ pub use crate::spill::group_abi::sift_r3_sp_agg_class;
 
 #[inline]
 pub unsafe fn sift_agg_genkeys_is(gk: *const c_void, k: c_int) -> bool {
-    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gk.cast(), k) }
+    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gk, k) }
 }
 
 #[inline]
@@ -171,7 +171,7 @@ pub unsafe fn sift_agg_genkeys_vec_hash(
     v: *const c_void,
     r: u16,
 ) -> u32 {
-    unsafe { crate::host::sift_agg_genkeys_vec_hash(gk.cast_mut().cast(), k, v.cast(), r) }
+    unsafe { crate::host::sift_agg_genkeys_vec_hash(gk.cast_mut(), k, v.cast(), r) }
 }
 
 pub use crate::leaf::{

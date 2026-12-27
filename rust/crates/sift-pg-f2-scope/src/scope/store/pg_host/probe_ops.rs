@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
                     tail.cast(),
                     version,
                     &prune,
-                    (&raw mut chain).cast(),
+                    &raw mut chain,
                 );
             })
         });
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
         overlaps = (a_u2 & bloom) != 0;
     }
     unsafe {
-        crate::host::sift_col_delta_chain_free((&raw mut chain).cast());
+        crate::host::sift_col_delta_chain_free(&raw mut chain);
     }
     overlaps
 }
@@ -501,14 +501,12 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
     heap: *mut HostRel,
     ix: *mut c_void,
     sc_ptr: *const CScopeCfgFull,
-    leads_out: *mut bool,
-    reltuples_out: *mut f64,
+    leads_out: &mut bool,
+    reltuples_out: &mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *leads_out = false;
-        *reltuples_out = 0.0;
-    }
+    *leads_out = false;
+    *reltuples_out = 0.0;
     let sc = unsafe { &*sc_ptr };
     let (rel, bix, m, _k) = match unsafe { open_pair_rel_and_bt(heap, ix, sc.spec, err) } {
         Ok(v) => v,
@@ -558,7 +556,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
         )
     };
     if st_sk != SiftStatus::Ok {
-        unsafe { sift_pg_w6b_index_close_share(def.cast()) };
+        unsafe { sift_pg_w6b_index_close_share(def) };
         return st_sk;
     }
     let mut fna_u1: u64 = 0;
@@ -623,13 +621,13 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
             Ok(true) => best = def.cast(),
             Ok(false) => found = def.cast(),
             Err(e) => {
-                unsafe { sift_pg_w6b_index_close_share(def.cast()) };
+                unsafe { sift_pg_w6b_index_close_share(def) };
                 return e;
             }
         },
         Ok(false) => {}
         Err(e) => {
-            unsafe { sift_pg_w6b_index_close_share(def.cast()) };
+            unsafe { sift_pg_w6b_index_close_share(def) };
             return e;
         }
     }
@@ -639,7 +637,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
             super::pg_storage::sift_f2s_pg_relation_get_index_list(rel.cast(), &raw mut la_p1, err)
         };
         if st_l != SiftStatus::Ok {
-            unsafe { sift_pg_w6b_index_close_share(def.cast()) };
+            unsafe { sift_pg_w6b_index_close_share(def) };
             return st_l;
         }
         let oids = la_p1;
@@ -656,7 +654,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                 if !found.is_null() && found != def.cast() {
                     unsafe { sift_pg_w6b_index_close_share(found.cast()) };
                 }
-                unsafe { sift_pg_w6b_index_close_share(def.cast()) };
+                unsafe { sift_pg_w6b_index_close_share(def) };
                 return st_o;
             }
             let fail_close = |ix: *mut c_void, found: *mut c_void| {
@@ -665,7 +663,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                 if !found.is_null() && found != def.cast() {
                     unsafe { sift_pg_w6b_index_close_share(found.cast()) };
                 }
-                unsafe { sift_pg_w6b_index_close_share(def.cast()) };
+                unsafe { sift_pg_w6b_index_close_share(def) };
             };
             let leads = match check_leads(ix.cast(), err) {
                 Ok(v) => v,
@@ -714,7 +712,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                     }
                 }
             }
-            unsafe { sift_pg_w6b_index_close_share(ix.cast()) };
+            unsafe { sift_pg_w6b_index_close_share(ix) };
         }
         p_list_free(oids as usize as u64);
     }
@@ -725,7 +723,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
         found = best;
     }
     if found != def.cast() {
-        unsafe { sift_pg_w6b_index_close_share(def.cast()) };
+        unsafe { sift_pg_w6b_index_close_share(def) };
     }
     unsafe { *ix_out = found };
     SiftStatus::Ok

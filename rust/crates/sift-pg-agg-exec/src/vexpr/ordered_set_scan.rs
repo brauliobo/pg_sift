@@ -370,11 +370,11 @@ pub unsafe extern "C" fn exec_agg_explain(
         }
         let mut ex: CSiftAggExplainStats = core::mem::zeroed();
         if !s.group.is_null() {
-            ex.group_mode = sift_agg_group_mode(s.group.cast());
-            ex.peak_mem_bytes = sift_agg_group_bytes(s.group.cast());
-            ex.budget_mem_bytes = sift_agg_group_budget(s.group.cast());
-            sift_agg_group_spill_stats(s.group.cast(), &mut ex.spill_count, &mut ex.spill_bytes);
-            ex.spill_partitions = sift_agg_group_spill_parts(s.group.cast());
+            ex.group_mode = sift_agg_group_mode(s.group);
+            ex.peak_mem_bytes = sift_agg_group_bytes(s.group);
+            ex.budget_mem_bytes = sift_agg_group_budget(s.group);
+            sift_agg_group_spill_stats(s.group, &mut ex.spill_count, &mut ex.spill_bytes);
+            ex.spill_partitions = sift_agg_group_spill_parts(s.group);
         }
         c_try(|| sift_explain_group_stats(node, es, ex.spill_count))?;
         explain_preagg_inner(s.spec, s.stats, es, s.analyze)?;
@@ -385,12 +385,12 @@ pub unsafe extern "C" fn exec_agg_explain(
             explain_int(es, c"Lookup Passes", i64::from(s.star_passes))?;
         }
         if !s.star.is_null() {
-            let kf = sift_agg_star_key_filters(s.star.cast());
+            let kf = sift_agg_star_key_filters(s.star);
             if kf > 0 {
                 explain_int(es, c"Join Key Filters", i64::from(kf))?;
             }
             let (mut hits, mut built) = (0u32, 0u32);
-            if sift_agg_star_cache(s.star.cast(), &mut hits, &mut built) {
+            if sift_agg_star_cache(s.star, &mut hits, &mut built) {
                 let msg = std::ffi::CString::new(format!("{hits} hit, {built} built"))
                     .unwrap_or_default();
                 explain_text(es, c"Lookup Cache", msg.as_ptr())?;
@@ -406,12 +406,12 @@ pub unsafe extern "C" fn exec_agg_explain(
                 if s.star.is_null() {
                     ptr::null()
                 } else {
-                    sift_agg_star_found_stats(s.star.cast()).cast()
+                    sift_agg_star_found_stats(s.star)
                 },
             )
         })?;
         if !s.star.is_null() {
-            let lr = sift_agg_star_leaf_reads(s.star.cast());
+            let lr = sift_agg_star_leaf_reads(s.star);
             if lr > 0 {
                 explain_int(es, c"Parent Index Leaf Reads", lr as i64)?;
             }
@@ -633,7 +633,7 @@ pub unsafe fn open_scan_run_inner(
             }
             // SAFETY: runs pipe over `os.fact` and `bs` without `pg_rs_call`.
             unsafe {
-                pipe_run_inner(pipe, os.fact.as_ptr().cast(), &mut bs)?;
+                pipe_run_inner(pipe, os.fact.as_ptr(), &mut bs)?;
             }
         }
         Ok(())

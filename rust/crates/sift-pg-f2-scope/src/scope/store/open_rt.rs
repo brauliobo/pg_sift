@@ -166,7 +166,7 @@ unsafe fn sift_scope_dirty_fast(
     unsafe {
         crate::f2::cube::api_io::sift_scope_dirty_fast(
             m,
-            edits.cast_mut().cast(),
+            edits.cast_mut(),
             changed,
             nchanged,
             out.cast(),

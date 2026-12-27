@@ -436,7 +436,7 @@ unsafe fn row_try_combine_month_day(
             &mut lo_idx,
             &mut hi_idx,
             &mut date_leaf,
-            ptr::addr_of_mut!(split).cast(),
+            ptr::addr_of_mut!(split),
         ) || !sift_agg_preagg_cube_is_day_for_leaf(&par.stored.plan_layout.cube[0], date_leaf)
         {
             return false;

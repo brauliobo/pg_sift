@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
             ncells,
             (*mr.spec).naggs,
             mr.pb.dist_mode,
-            mr.pb.dist.cast(),
+            mr.pb.dist,
             mr.pb.dist_str,
             if mr.pb.bin_direct {
                 mr.pb.bin_mask
@@ -181,7 +181,7 @@ unsafe fn map_cell_weight(
             1
         } else {
             sift_agg_preagg_scope_cell_mult(
-                ptr::addr_of!(mr.pb.scope).cast(),
+                ptr::addr_of!(mr.pb.scope),
                 cd,
                 mr.pb.dict.as_ptr(),
                 grp,
@@ -190,7 +190,7 @@ unsafe fn map_cell_weight(
         if weight != 0
             && elem_cell_passes_inner(
                 o,
-                (*mr.u).ps.pred.cast(),
+                (*mr.u).ps.pred,
                 npred,
                 cd,
                 mr.pb.dict.as_ptr(),
@@ -298,7 +298,7 @@ unsafe fn cell_acc_impl(
         }
         if mr.scope_mult > 1 && meas != MAP_ROWS_COUNT {
             let call = (*mr.spec).agg.add(j).cast::<c_void>();
-            let _ = sift_agg_scope_scale_acc(call.cast(), out.cast(), mr.scope_mult);
+            let _ = sift_agg_scope_scale_acc(call.cast(), out, mr.scope_mult);
         }
         let _ = cd;
     }

@@ -179,7 +179,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
                 unsafe { call_c(200, &mut a, ptr::null_mut()) };
                 let _ft = unsafe { crate::host::qc(201, 2, 13, &[r.desc]) };
             }
-            unsafe { sift_host_pg_mcxt_delete(r.cx.cast(), ptr::null_mut()) };
+            unsafe { sift_host_pg_mcxt_delete(r.cx, ptr::null_mut()) };
         }
         return SiftStatus::Ok;
     }

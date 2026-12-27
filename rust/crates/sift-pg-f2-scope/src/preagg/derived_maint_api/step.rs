@@ -17,9 +17,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
 ) -> bool {
     unsafe {
         crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_step_open(
-            indexoid,
-            is_manual,
-            out.cast(),
+            indexoid, is_manual, out,
         )
     }
 }
@@ -482,7 +480,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
             let guard = sift_host_derived_build_guard_ptr(c.build.cast());
             sift_derived_ledger_write(c.index, &build.ledger, c.previous, guard);
             if has_superseded {
-                sift_host_derived_scope_post_publish(c.index, &superseded, c.build.cast());
+                sift_host_derived_scope_post_publish(c.index, &superseded, c.build);
             }
             sift_host_derived_publish_hooks(c.index.cast(), c.info, false, false, is_more, true);
             if !c.step.is_null()
@@ -490,7 +488,7 @@ unsafe extern "C" fn refresh_try_body(arg: *mut c_void) {
                 && kind == SIFT_AM_SCOPE
                 && build.ledger.n > 0
                 && !build.cow_clean
-                && sift_host_derived_scope_needs_repack(c.index, c.build.cast())
+                && sift_host_derived_scope_needs_repack(c.index, c.build)
             {
                 *c.step = SIFT_MSTEP_MORE;
             }
@@ -516,7 +514,7 @@ unsafe extern "C" fn refresh_try_catch(arg: *mut c_void) {
         c.lineage_consumer = -1;
         sift_horizon_read_unguard(c.base_rel.cast(), c.guarded);
         if c.scope_snapshot {
-            sift_host_derived_scope_snapshot_end(c.build.cast());
+            sift_host_derived_scope_snapshot_end(c.build);
         }
         if !build.ledger.output.is_null() {
             sift_derived_output_end(c.build);
@@ -524,7 +522,7 @@ unsafe extern "C" fn refresh_try_catch(arg: *mut c_void) {
         if !(*c.previous).input.is_null() {
             sift_spool_close((*c.previous).input);
         }
-        sift_host_derived_build_guard_catch_finish(c.build.cast());
+        sift_host_derived_build_guard_catch_finish(c.build);
     }
 }
 
@@ -636,7 +634,7 @@ pub(crate) unsafe fn sift_derived_refresh(
             sift_spool_close(previous.input);
         }
         if scope_snapshot {
-            sift_host_derived_scope_snapshot_end(build.cast());
+            sift_host_derived_scope_snapshot_end(build);
         }
         sift_f2s_lineage_consumer_end(ctx.lineage_consumer);
         sift_horizon_read_unguard(base_rel.cast(), guarded);

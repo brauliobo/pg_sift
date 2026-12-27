@@ -358,7 +358,7 @@ unsafe fn classify_pred(
     }
     if pdim >= 0 {
         // SAFETY: `pr.col` indexes `or.schema.cols`.
-        let d = unsafe { (*or.schema).cols.cast::<SiftColDef>().add(pr.col as usize) };
+        let d = unsafe { (*or.schema).cols.add(pr.col as usize) };
         let exc_ok = if !exc {
             true
         } else if !cd.is_null() {
@@ -405,7 +405,7 @@ unsafe fn classify_pred(
                 // SAFETY: non-throwing accessor for `or.gd->nrows`.
                 let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
                 // SAFETY: `or.schema.cols[pr.col]` and `z` are valid.
-                let d = unsafe { (*or.schema).cols.cast::<SiftColDef>().add(pr.col as usize) };
+                let d = unsafe { (*or.schema).cols.add(pr.col as usize) };
                 // SAFETY: calls Rust `sift_f2_zone_verdict`.
                 if unsafe { sift_f2_zone_verdict(d, p, z, nrows, zexc, ps.cast()) }
                     == ZoneVerdict::ZAll
@@ -432,7 +432,7 @@ unsafe fn classify_pred(
         // SAFETY: non-throwing accessor for `or.gd->nrows`.
         let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
         // SAFETY: `or.schema.cols[pr.col]` and `zs[or.g]` are valid.
-        let d = unsafe { (*or.schema).cols.cast::<SiftColDef>().add(pr.col as usize) };
+        let d = unsafe { (*or.schema).cols.add(pr.col as usize) };
         // SAFETY: `or.g` indexes `zs`.
         let zg = unsafe { zs.add(or.g as usize) };
         // SAFETY: calls Rust `sift_f2_zone_verdict`.
@@ -517,7 +517,7 @@ unsafe fn find_partial_month_dim(
     // SAFETY: `cd` is non-null.
     let cdr = unsafe { &*cd };
     // SAFETY: `pr.col` indexes `o.schema.cols`.
-    let def = unsafe { (*o.schema).cols.cast::<SiftColDef>().add(pr.col as usize) };
+    let def = unsafe { (*o.schema).cols.add(pr.col as usize) };
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
         if c_int::from(cdr.dim_leaf[d]) == phys {
             // SAFETY: `def` and `p` are valid.
@@ -771,7 +771,7 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
         let mut any_all = false;
         let mut any_maybe = false;
         // SAFETY: `pcol` indexes `or.schema.cols`.
-        let def = unsafe { (*or.schema).cols.cast::<SiftColDef>().add(pcol as usize) };
+        let def = unsafe { (*or.schema).cols.add(pcol as usize) };
         for g in 0..ng {
             // SAFETY: PG_TRY-guarded C hook loads granule dir lazily and returns `dir[g].nrows`.
             let nrows = unsafe {

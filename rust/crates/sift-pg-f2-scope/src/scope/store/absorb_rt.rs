@@ -83,7 +83,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_diff_parts(
     unsafe {
         ptr::write_bytes(d, 0, 1);
         Phase::DiffParts.visit();
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_diff_parts_with_mode(rel, o, mr, true, d, eb)
         });
     }
@@ -272,7 +272,7 @@ unsafe extern "C" fn vmask_cb(
 ) {
     let va = unsafe { &*a.cast::<ViewArgC>() };
     unsafe {
-        crate::pg_status((*va.p).rel.cast(), |eb| {
+        crate::pg_status((*va.p).rel, |eb| {
             sift_rs_f2b_member_mask(va.p.cast(), ms, n, f, ng, k, eb)
         });
     }
@@ -287,7 +287,7 @@ pub(crate) unsafe fn sift_f2b_hook_view_source_init(
     let va_ptr = (&raw mut p.views[view as usize]).cast::<ViewArgC>();
     unsafe {
         *va_ptr = ViewArgC {
-            p: p_ptr.cast(),
+            p: p_ptr,
             view,
             _pad: 0,
         };
@@ -420,8 +420,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
         let s = unsafe { &*s_ptr };
         if s.part_gen == 0
             || s.pruned
-            || unsafe { sift_f2b_hook_absorbable_rows((&raw const s.d).cast(), p.absorbed_old, hz) }
-                == 0
+            || unsafe { sift_f2b_hook_absorbable_rows(&raw const s.d, p.absorbed_old, hz) } == 0
         {
             continue;
         }
@@ -589,7 +588,7 @@ pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(
         return rs;
     }
     let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
-    p.meta = meta_ptr.cast();
+    p.meta = meta_ptr;
     p.absorbed = a_raw;
     p.absorbed_old = a_raw;
     SiftStatus::Ok

@@ -255,7 +255,7 @@ unsafe fn decode_one_list(
                 if gd_part {
                     let mut part: *mut c_void = ptr::null_mut();
                     crate::try_status!(unsafe {
-                        sift_pg_over_slot_part(p_ptr.cast(), s_ptr.cast(), &mut part, err)
+                        sift_pg_over_slot_part(p_ptr.cast(), s_ptr, &mut part, err)
                     });
                     crate::try_status!(unsafe {
                         sift_pg_part_dict_load(p.rel, part, ephys, &mut pd, err)
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
                     if part.is_null() {
                         crate::try_status!(sift_pg_over_slot_part(
                             p_ptr.cast(),
-                            s_ptr.cast(),
+                            s_ptr,
                             &mut part,
                             eb
                         ));

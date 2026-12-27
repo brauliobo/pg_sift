@@ -435,7 +435,7 @@ pub unsafe fn sift_r3_th_spill_create(
     unsafe {
         super::direct::pg_out(
             err,
-            || crate::abi::handles::sift_spill_create(cx.cast(), nparts).cast(),
+            || crate::abi::handles::sift_spill_create(cx, nparts).cast(),
             |result_out| *out = result_out,
         )
     }

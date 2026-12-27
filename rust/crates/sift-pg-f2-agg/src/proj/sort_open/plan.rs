@@ -189,7 +189,7 @@ pub(super) unsafe fn build_sort_keys(
             sift_pg_ps_key_init(
                 k,
                 econtext,
-                s.key.byte_add((s.nkeys as usize) * SCAN_KEY_SIZE).cast(),
+                s.key.byte_add((s.nkeys as usize) * SCAN_KEY_SIZE),
                 &mut s.null_arg,
                 err,
             );

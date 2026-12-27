@@ -140,7 +140,7 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     // Look at `CSiftF2Store`: `schema: *const SiftColSchema` (at offset 0? Let's use `preagg_core_ffi::abi::CSiftF2StoreView`!).
     let st = unsafe { &*store.cast::<crate::preagg::core::abi::CSiftF2StoreView>() };
     let sc = unsafe { &*st.schema };
-    let cols: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef = sc.cols.cast();
+    let cols: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef = sc.cols;
     let mut leaf = -1i32;
     loop {
         let nx = unsafe {
@@ -453,10 +453,7 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     if col.src != SAGG_SRC_ELEM || col.derive != 0 {
         return false;
     }
-    let ext = unsafe {
-        &*sp.ext
-            .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt>()
-    };
+    let ext = unsafe { &*sp.ext };
     let mut ol = F2AggLeafArgs::default()
         .ws_arr([4])
         .ss_arr([3, ext.elem.col_leaf[col.slot as usize]])

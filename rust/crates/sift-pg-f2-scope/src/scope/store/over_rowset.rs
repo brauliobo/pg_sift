@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
         }
         if !rs.time.is_null() {
             cols.push(((&mut rs.time as *mut *mut i64).cast(), size_of::<i64>()));
-            cols.push(((&mut rs.time_null as *mut *mut u8).cast(), 1));
+            cols.push(((&mut rs.time_null as *mut *mut u8), 1));
         }
         for q in 1..nr {
             if !rs.ring[q - 1].is_null() {
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
                     (&mut rs.ring[q - 1] as *mut *mut i64).cast(),
                     size_of::<i64>(),
                 ));
-                cols.push(((&mut rs.ring_null[q - 1] as *mut *mut u8).cast(), 1));
+                cols.push(((&mut rs.ring_null[q - 1] as *mut *mut u8), 1));
             }
         }
         for d in 0..nd {
@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_finish_cols(
         for m in 0..nm {
             if !rs.meas[m].is_null() {
                 cols.push(((&mut rs.meas[m] as *mut *mut i64).cast(), size_of::<i64>()));
-                cols.push(((&mut rs.meas_null[m] as *mut *mut u8).cast(), 1));
+                cols.push(((&mut rs.meas_null[m] as *mut *mut u8), 1));
             }
         }
         if n > 0 {

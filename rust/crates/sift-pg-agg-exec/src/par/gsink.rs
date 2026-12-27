@@ -31,7 +31,7 @@ pub unsafe fn sift_rs_gsink_emit(
     row: *const c_void,
 ) {
     // SAFETY: `pgk_put_to` is pure Rust.
-    if !unsafe { pgk_put_to(gs, radix_out.cast(), 0, true, row.cast()) } {
+    if !unsafe { pgk_put_to(gs, radix_out, 0, true, row.cast()) } {
         // SAFETY: `full_flag` is valid.
         unsafe { (*full_flag).store(true, Ordering::Relaxed) };
     }

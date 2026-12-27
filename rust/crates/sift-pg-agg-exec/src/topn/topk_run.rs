@@ -253,7 +253,7 @@ impl GroupOffer {
             let set = (*self.g).set;
             let mut at = 0;
             loop {
-                let slot = sift_rs_compact_next_slot((*set).cmp.cast(), &mut at);
+                let slot = sift_rs_compact_next_slot((*set).cmp, &mut at);
                 if slot.is_null() {
                     return Ok(());
                 }
@@ -265,7 +265,7 @@ impl GroupOffer {
                     r.refused += 1;
                     continue;
                 }
-                group_compact_acc(self.g.cast(), set.cast(), slot, acc.cast());
+                group_compact_acc(self.g.cast(), set.cast(), slot, acc);
                 self.group(r, ptr::null(), slot, acc)?;
             }
         }
@@ -277,13 +277,8 @@ impl GroupOffer {
             refresh_count_bar(r, &mut self.bar);
             let set = (*self.g).set;
             if (*self.g).spilled || (*self.g).frozen || (*set).nk == 0 || !(*set).tlht.is_null() {
-                while c_try(|| {
-                    crate::host::sift_agg_group_next(
-                        self.g.cast(),
-                        r.values.cast(),
-                        r.isnull.cast(),
-                    )
-                })? {
+                while c_try(|| crate::host::sift_agg_group_next(self.g, r.values.cast(), r.isnull))?
+                {
                     check_interrupts()?;
                     self.whole(r)?;
                     sift_r3_topk_tmp_release(r.tmp, &mut r.tmp_uses);

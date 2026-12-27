@@ -183,7 +183,7 @@ unsafe fn plan_base_impact(
         }
         let pl = unsafe { &*plan.partlists.add(i) };
         for j in 0..(pl.nparts.max(0) as usize) {
-            let mut pd = unsafe { *pl.parts.cast::<CSiftPartDesc>().add(j) };
+            let mut pd = unsafe { *pl.parts.add(j) };
             let ng = pd.ngranules.max(1);
             if !part_at_watermark(&pd, meta.hdr.flags) {
                 continue;

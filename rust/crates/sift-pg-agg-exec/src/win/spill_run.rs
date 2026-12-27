@@ -154,7 +154,7 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
                     size_of::<CSiftStrView>(),
                 );
                 let ptr_s = if sv.len > INLINE_STR {
-                    sv.u.ptr.cast::<c_char>()
+                    sv.u.ptr
                 } else {
                     sv.prefix.as_ptr().cast::<c_char>()
                 };

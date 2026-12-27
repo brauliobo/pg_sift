@@ -434,10 +434,10 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                         for &irow in insert_buf.iter().take(ni as usize) {
                             let mut ok = false;
                             sift_r3_rs_preagg_elem_live_replay_row(
-                                o.cast(),
+                                o,
                                 view_buf.as_ptr().cast(),
-                                ptr::from_ref(cd).cast(),
-                                par.pb.dict.as_ptr().cast(),
+                                ptr::from_ref(cd),
+                                par.pb.dict.as_ptr(),
                                 ptr::from_mut(target).cast(),
                                 &mut ccap,
                                 irow,

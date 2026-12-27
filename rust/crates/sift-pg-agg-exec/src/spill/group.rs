@@ -367,16 +367,15 @@ unsafe fn same_text(g: *const CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
             ext.add(*off.add(j as usize) as usize)
                 .cast::<SiftTextSlot>(),
         );
-        for i in 0..j {
-            let call = call_at(spec, i);
-            let b_ptr = ext.add(*off.add(i as usize) as usize);
+        for (i, call) in calls(&*spec)[..j as usize].iter().enumerate() {
+            let b_ptr = ext.add(*off.add(i) as usize);
             let b = ptr::read(b_ptr.cast::<SiftTextSlot>());
-            if tx_external(call, b_ptr.cast()) && b.v1 == a.v1 {
+            if is_text_slot(call) && tx_external(&b) && b.v1 == a.v1 {
                 let n = a.v1 as usize;
                 let s1 = core::slice::from_raw_parts(b.v0 as usize as *const u8, n);
                 let s2 = core::slice::from_raw_parts(a.v0 as usize as *const u8, n);
                 if s1 == s2 {
-                    return i;
+                    return i as i32;
                 }
             }
         }
@@ -394,15 +393,9 @@ unsafe fn record_text(
     unsafe {
         let spec = (*g).spec;
         let off: *const u32 = (*g).off;
-        for j in 0..i {
-            let t = ptr::read_unaligned(
-                states
-                    .add(*off.add(j as usize) as usize)
-                    .cast::<SiftTextSlot>(),
-            );
-            if tx_external(call_at(spec, j), (&raw const t).cast())
-                && (t.pad >> TSLOT_SAME_SHIFT) == 0
-            {
+        for (j, call) in calls(&*spec)[..i as usize].iter().enumerate() {
+            let t = ptr::read_unaligned(states.add(*off.add(j) as usize).cast::<SiftTextSlot>());
+            if is_text_slot(call) && tx_external(&t) && (t.pad >> TSLOT_SAME_SHIFT) == 0 {
                 base = base.add((t.v1 as u32) as usize);
             }
         }
@@ -483,20 +476,22 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 Ok(hash) => hash,
                 Err(e) => return crate::guard::write_error(err, &e),
             };
-            for j in 0..naggs {
-                let acc = ext.add(*off.add(j as usize) as usize);
-                if !tx_external(call_at(spec.cast(), j), acc.cast()) {
+            for (j, call) in calls(&*spec).iter().enumerate() {
+                if !is_text_slot(call) {
                     continue;
                 }
-                let same = same_text(g.cast(), ext, j);
+                let ts = ptr::read(ext.add(*off.add(j) as usize).cast::<SiftTextSlot>());
+                if !tx_external(&ts) {
+                    continue;
+                }
+                let same = same_text(g, ext, j as i32);
                 let out_buf: *mut u8 = (*out_ptr.cast::<CSiftHugeBytes>()).buf;
                 let dst_ts = out_buf
-                    .add(OWN_HDR + (*off.add(j as usize) as usize))
+                    .add(OWN_HDR + (*off.add(j) as usize))
                     .cast::<SiftTextSlot>();
                 (*dst_ts).pad = ((same + 1) as i64) << TSLOT_SAME_SHIFT;
                 (*dst_ts).v0 = 0;
                 if same < 0 {
-                    let ts = ptr::read(acc.cast::<SiftTextSlot>());
                     crate::try_status!(sift_r3_sp_hbytes_put(
                         out_ptr,
                         ts.v0 as usize as *const c_void,
@@ -594,7 +589,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
             let call = (*(*owner).spec).agg.add(j as usize);
             let s_acc = src_bytes.add((j as usize) * SIZEOF_AGG_ACC);
             let ts = ptr::read(s_acc.cast::<SiftTextSlot>());
-            if is_text_slot(call.cast()) && ts.n > 0 {
+            if is_text_slot(&*call) && ts.n > 0 {
                 let inl = (ts.pad & SIFT_TSLOT_INLINE as i64) != 0;
                 let same = ts.pad >> TSLOT_SAME_SHIFT;
                 let bytes = if inl {
@@ -642,7 +637,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 at = next_at;
             } else {
                 let call = (*(*owner).spec).agg.add(j as usize);
-                if !is_text_slot(call.cast()) {
+                if !is_text_slot(&*call) {
                     crate::try_status!(sift_r3_sp_merge_acc(
                         owner.cast(),
                         call.cast(),

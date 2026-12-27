@@ -409,7 +409,7 @@ unsafe fn read_key(
         let res = unsafe { add_row(st_ptr, &cube, key, 0, err) };
         unsafe { scube_free(&mut cube) };
         res
-    } else if unsafe { spec_is_scalar(st.spec.cast()) } {
+    } else if unsafe { spec_is_scalar(st.spec) } {
         unsafe { add_row(st_ptr, &*scube_none(), 0, 0, err) }
     } else {
         Ok(())
@@ -517,8 +517,8 @@ pub unsafe fn read_summary(
     let meta_flags = unsafe { (*sv.meta).hdr.flags };
     let need = unsafe { scope_need(sc) };
     let q = CSiftScopeQueryNeeds {
-        minmax: unsafe { spec_has_agg_kind(st.spec.cast(), false) },
-        distinct: unsafe { spec_has_agg_kind(st.spec.cast(), true) },
+        minmax: unsafe { spec_has_agg_kind(st.spec, false) },
+        distinct: unsafe { spec_has_agg_kind(st.spec, true) },
         dim_bins: sp.has_dim_usage && need.dim_bins,
         month: SIFT_SCOPE_NO_MONTH,
         has_need: true,
@@ -655,7 +655,7 @@ pub unsafe fn read_summary(
                 };
             } else if sp.has_dim_usage {
                 let mut mt: SiftScopeMonthTableC = unsafe { core::mem::zeroed() };
-                unsafe { crate::f2::cube::cube::sift_smonth_init((&raw mut mt).cast()) };
+                unsafe { crate::f2::cube::cube::sift_smonth_init(&raw mut mt) };
                 st.kr_mt = &mut mt;
                 for &k in &grp.keys {
                     if !ok {
@@ -666,9 +666,7 @@ pub unsafe fn read_summary(
                         Ok(p) => p,
                         Err(s) => {
                             st.kr_mt = ptr::null_mut();
-                            unsafe {
-                                crate::f2::cube::cube::sift_smonth_free((&raw mut mt).cast())
-                            };
+                            unsafe { crate::f2::cube::cube::sift_smonth_free(&raw mut mt) };
                             return Err(s);
                         }
                     };
@@ -676,9 +674,7 @@ pub unsafe fn read_summary(
                         Ok(o) => ok = o,
                         Err(s) => {
                             st.kr_mt = ptr::null_mut();
-                            unsafe {
-                                crate::f2::cube::cube::sift_smonth_free((&raw mut mt).cast())
-                            };
+                            unsafe { crate::f2::cube::cube::sift_smonth_free(&raw mut mt) };
                             return Err(s);
                         }
                     }
@@ -686,7 +682,7 @@ pub unsafe fn read_summary(
                 st.kr_mt = ptr::null_mut();
                 let mut err_out = SiftStatus::Ok;
                 if ok && !st.inexact {
-                    unsafe { crate::f2::cube::cube::sift_smonth_sort((&raw const mt).cast()) };
+                    unsafe { crate::f2::cube::cube::sift_smonth_sort(&raw const mt) };
                     for i in 0..(mt.n as usize) {
                         if st.inexact {
                             break;
@@ -701,7 +697,7 @@ pub unsafe fn read_summary(
                         }
                     }
                 }
-                unsafe { crate::f2::cube::cube::sift_smonth_free((&raw mut mt).cast()) };
+                unsafe { crate::f2::cube::cube::sift_smonth_free(&raw mut mt) };
                 if err_out != SiftStatus::Ok {
                     return Err(err_out);
                 }
@@ -771,7 +767,7 @@ pub unsafe fn read_summary(
     }
     if keys_bound {
         if keys.is_empty() {
-            if unsafe { spec_is_scalar(st.spec.cast()) } {
+            if unsafe { spec_is_scalar(st.spec) } {
                 unsafe { add_row(st_ptr, &*scube_none(), 0, 0, err)? };
             }
             return Ok(!st.inexact);

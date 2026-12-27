@@ -14,7 +14,7 @@ unsafe fn sift_part_decoded_size(
     part: *const c_void,
     sec: *const crate::shared::CSecDirEntry,
 ) -> u64 {
-    unsafe { crate::host::sift_part_decoded_size(rel, part, sec.cast()) }
+    unsafe { crate::host::sift_part_decoded_size(rel, part, sec) }
 }
 #[inline]
 unsafe fn sift_compact_lineage_read_desc(
@@ -25,13 +25,7 @@ unsafe fn sift_compact_lineage_read_desc(
     out: *mut CSiftCompactLineageView,
 ) -> bool {
     unsafe {
-        crate::host::sift_compact_lineage_read_desc(
-            rel,
-            desc.cast(),
-            part_id,
-            previous.cast(),
-            out.cast(),
-        )
+        crate::host::sift_compact_lineage_read_desc(rel, desc.cast(), part_id, previous.cast(), out)
     }
 }
 #[inline]

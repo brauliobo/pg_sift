@@ -47,7 +47,6 @@ use sift_pg_f2_storage::storage::granule::core::{
     sift_rs_granule_point_f8, sift_rs_granule_point_ints,
 };
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_r3_dv_mask64;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use sift_pg_f2_storage::consts::{SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_PINF};
@@ -107,7 +106,7 @@ unsafe fn elem_cd_check(
                 let mut has_live_patch = false;
                 sift_col_delta_patches_all(&mut it, or.patch.cast());
                 loop {
-                    let p = sift_col_delta_patch_next(&mut it).cast::<CLivePatch>();
+                    let p = sift_col_delta_patch_next(&mut it);
                     if p.is_null() {
                         break;
                     }
@@ -342,10 +341,10 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         for &arow in &append_rows[..usize::from(nappend)] {
             let mut ok_rep = false;
             sift_r3_rs_preagg_elem_live_replay_row(
-                o.cast(),
+                o,
                 view_buf.as_ptr().cast(),
-                cd.cast(),
-                dicts.cast(),
+                cd,
+                dicts,
                 ptr::from_mut(gr).cast(),
                 &mut cell_cap,
                 arow,
@@ -712,7 +711,7 @@ pub(super) unsafe fn append_live_row(
                 add_single_i64(pm, x);
                 if mk == SIFT_PMEAS_NUM64 {
                     (*pm).flags |= SIFT_PM_IS_NUM64;
-                    let col_def = &*(*o.schema).cols.cast::<SiftColDef>().add(mleaf as usize);
+                    let col_def = &*(*o.schema).cols.add(mleaf as usize);
                     (*pm).scale_or_special = col_def.scale as u32;
                 }
                 if usize::from(cd.bin_meas) == m + 1 {

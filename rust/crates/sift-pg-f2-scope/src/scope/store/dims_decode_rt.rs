@@ -314,11 +314,8 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                             *out.add(i) = if cells[row].isnull {
                                 SIFT_SCOPE_DIM_DICT_NULL
                             } else {
-                                let canon = sift_f2s_dim_canon_str(
-                                    p_ptr,
-                                    cells[row].p.cast(),
-                                    cells[row].len,
-                                );
+                                let canon =
+                                    sift_f2s_dim_canon_str(p_ptr, cells[row].p, cells[row].len);
                                 if canon >= 0 {
                                     canon
                                 } else {

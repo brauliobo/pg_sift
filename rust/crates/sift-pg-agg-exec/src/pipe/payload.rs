@@ -112,11 +112,11 @@ pub unsafe extern "C" fn sift_agg_pipe_gather_payload(
             vec.r#type = slot_type;
 
             if slot_type == SVEC_STRVIEW {
-                sift_star_gather_str(dim.cast(), c, dim_row, n as u16, slot_data.cast(), valid);
+                sift_star_gather_str(dim, c, dim_row, n as u16, slot_data.cast(), valid);
             } else if slot_type == SVEC_DATUM && dim_ref.shape.pcls[c as usize] == SSC_STR {
-                sift_star_gather_datum(dim.cast(), c, dim_row, n as u16, slot_data.cast(), valid);
+                sift_star_gather_datum(dim, c, dim_row, n as u16, slot_data.cast(), valid);
             } else {
-                sift_star_gather_bits(dim.cast(), c, dim_row, n as u16, slot_data.cast(), valid);
+                sift_star_gather_bits(dim, c, dim_row, n as u16, slot_data.cast(), valid);
             }
             if slot_type == SVEC_DATUM {
                 vec.typid = xdim.ptype[c as usize];

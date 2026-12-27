@@ -102,7 +102,7 @@ use crate::host::{
 
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
-    unsafe { crate::host::sift_agg_key_generic(spec.cast(), c.cast()) }
+    unsafe { crate::host::sift_agg_key_generic(spec, c) }
 }
 
 #[inline]

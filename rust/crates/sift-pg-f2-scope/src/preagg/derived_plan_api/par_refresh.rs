@@ -178,7 +178,7 @@ pub(crate) unsafe fn derived_report_telemetry(
             &mut t.decoded_granules,
             &mut t.defer_reasons,
         );
-        sift_progress_build_refresh((&raw const t).cast());
+        sift_progress_build_refresh(&raw const t);
     }
 }
 
@@ -287,18 +287,13 @@ pub(crate) unsafe fn derived_parallel_refresh(
                             i,
                             previous.cast(),
                             if !preagg.is_null() { sm.att_bloom } else { 0 },
-                            (&raw mut split).cast(),
+                            &raw mut split,
                         )
                     });
                 }
             } else if act == SIFT_DSCAN_SPLIT_ADD {
                 pg_result(ptr::null_mut(), || {
-                    sift_rs_derived_split_add_part(
-                        pp.cast(),
-                        i,
-                        previous.cast(),
-                        (&raw mut split).cast(),
-                    )
+                    sift_rs_derived_split_add_part(pp.cast(), i, previous.cast(), &raw mut split)
                 });
             } else if act == SIFT_DSCAN_WHOLE {
                 dirty_parts
@@ -324,7 +319,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     previous,
                     parts,
                     n,
-                    (&raw const split).cast(),
+                    &raw const split,
                     scan.has_patched,
                     nworkers,
                     build.cast(),

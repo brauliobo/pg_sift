@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_f2e_pg_schema_defs(
 ) {
     let sc = unsafe { &*schema.cast::<SiftColSchema>() };
     unsafe {
-        *defs_out = sc.cols.cast();
+        *defs_out = sc.cols;
         *ndefs_out = sc.ncols;
     }
 }
@@ -422,13 +422,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                 break;
             }
             let pl = unsafe { &*plan.partlists.add(p) };
-            let part_id = unsafe {
-                (*plan
-                    .partitions
-                    .cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>()
-                    .add(p))
-                .part_id
-            };
+            let part_id = unsafe { (*plan.partitions.add(p)).part_id };
             for j in 0..pl.nparts as usize {
                 if sampled >= 64 || failed {
                     break;
@@ -488,7 +482,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     }
     unsafe {
         pg_mcxt_switch(old);
-        sift_host_pg_mcxt_delete(scratch.cast(), err);
+        sift_host_pg_mcxt_delete(scratch, err);
     }
     if failed || sampled == 0 {
         1.0

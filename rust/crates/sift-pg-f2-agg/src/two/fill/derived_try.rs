@@ -43,7 +43,7 @@ use crate::two::shared::cache::{
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartDesc};
+use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 
@@ -147,7 +147,7 @@ unsafe fn bind_payload(
             }
         } else if !err_failed(err) {
             let opened = if !record.is_null() {
-                sift_part_open_desc(rel, (&raw const (*record).part).cast(), TWO_DERIVED_PART_ID)
+                sift_part_open_desc(rel, (&raw const (*record).part), TWO_DERIVED_PART_ID)
             } else {
                 ptr::null_mut()
             };
@@ -155,7 +155,7 @@ unsafe fn bind_payload(
                 let rp =
                     sift_f2pg_two_mcxt_alloc(ptr::null_mut(), SIFT_PART_READ_PAGE_SZ, 0, true, err);
                 if !err_failed(err) {
-                    let p = &mut *opened.cast::<CSiftPart>();
+                    let p = &mut *opened;
                     p.read_page = rp;
                     p.read_page_mask = 0;
                 }

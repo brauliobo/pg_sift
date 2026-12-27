@@ -340,7 +340,7 @@ pub(crate) unsafe fn two_preagg_put_month_key(
                 (*(*ctx.u).pipe).dim[ctx.range_dim as usize],
                 (*ctx.ext).month_iv_pay,
                 ctx.period_row,
-                (&mut iv_buf as *mut CInterval).cast(),
+                &mut iv_buf as *mut CInterval,
             ) {
                 return;
             }

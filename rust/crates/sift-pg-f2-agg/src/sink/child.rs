@@ -58,7 +58,7 @@ pub unsafe fn sift_f2_pull_child_ints(p: *mut c_void, g: c_int, c: c_int) {
         // SAFETY: pure int-cast cell conversion.
         unsafe {
             sift_unnest_int_cells(
-                ptr::from_ref(&gr.lay).cast(),
+                ptr::from_ref(&gr.lay),
                 c_int::from(pc.int_bits),
                 pc.null_raises,
                 gr.child_data[cu],
@@ -146,7 +146,7 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
     if valid.is_null() {
         return false;
     }
-    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV) };
     if !gr.every_elem && run_elems.saturating_mul(2) < n {
         // SAFETY: guarded sparse-run string-code decode.
         let ok = unsafe {
@@ -252,7 +252,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                 .add((cur_idx as usize) * SIFT_GRAN_VEC_CURSOR_SIZE)
                 .cast::<c_void>()
         };
-        let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+        let gv = unsafe { p.byte_add(OFF_GV) };
         unsafe {
             sift_f2as_pg_vec_cursor_open(
                 gv,
@@ -365,7 +365,7 @@ unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         return;
     }
     // SAFETY: guarded granule tag reader.
-    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV) };
     unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, tag.cast(), ptr::null_mut(), 0, err) };
     return_on_error!(err);
     for e in 0..n {
@@ -556,8 +556,8 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
     let ahead_at_ptr = unsafe { pull_field_mut::<c_int>(p, OFF_AHEAD_AT) };
     let ahead_arr = unsafe { pull_field_mut::<u32>(p, OFF_AHEAD) };
     let spec = unsafe { pull_spec(p) };
-    let prune = unsafe { p.byte_add(OFF_PRUNE).cast::<c_void>() };
-    let stats = unsafe { p.byte_add(OFF_STATS).cast::<c_void>() };
+    let prune = unsafe { p.byte_add(OFF_PRUNE) };
+    let stats = unsafe { p.byte_add(OFF_STATS) };
 
     if unsafe { *ahead_at_ptr == *ahead_n_ptr } {
         unsafe {

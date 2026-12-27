@@ -191,13 +191,13 @@ unsafe extern "C" fn op_feed(vp: *mut c_void, it: u32) -> bool {
             return false;
         }
         *p.job_of.add(it as usize) = job;
-        sift_pin_win_feed(p.win.cast(), it, job)
+        sift_pin_win_feed(p.win, it, job)
     }
 }
 
 unsafe extern "C" fn op_rel(vp: *mut c_void, it: u32) {
     // SAFETY: leader-thread release callback.
-    unsafe { sift_pin_win_release(((*vp.cast::<CSiftAggParScan>()).win).cast(), it) };
+    unsafe { sift_pin_win_release((*vp.cast::<CSiftAggParScan>()).win, it) };
 }
 
 unsafe extern "C" fn op_fb(vp: *mut c_void, it: u32) {
@@ -372,10 +372,10 @@ pub unsafe extern "C" fn sift_agg_par_begin(
                     &raw mut state,
                 ) < 2
             {
-                c_try(|| MemoryContextDelete(cx.cast()))?;
+                c_try(|| MemoryContextDelete(cx))?;
                 return Ok(ptr::null_mut());
             }
-            (*p).cx = cx.cast();
+            (*p).cx = cx;
             (*p).acc = if (*spec).naggs > 0 {
                 mcxt_alloc(
                     cx.cast(),
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             (*p).index = idx;
             (*p).win = c_try(|| {
                 sift_pin_win_new(
-                    idx.cast(),
+                    idx,
                     snap,
                     (*p).sh.leaf,
                     (*p).sh.nleaves,
@@ -400,8 +400,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
                     ok,
                     parg,
                 )
-            })?
-            .cast();
+            })?;
             if let Some(setup_fn) = scan_kind(p).setup {
                 c_try(|| setup_fn(p))?;
             }
@@ -422,7 +421,7 @@ unsafe fn run_replay_from(p: *mut CSiftAggParScan, first: u32) -> Result<(), Sif
         let items = sift_pin_win_items((*p).win);
         for j in first..items {
             let win = (*p).win;
-            c_try(|| sift_pin_win_replay(win.cast(), j))?;
+            c_try(|| sift_pin_win_replay(win, j))?;
         }
     }
     Ok(())
@@ -505,20 +504,20 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                             (&raw const ops).cast(),
                             p.cast(),
                             ar,
-                            idx.cast(),
+                            idx,
                         )
                     })
                 })();
                 mcxt_switch(old);
                 let done = match exec_res {
                     Err(e) => {
-                        let _ = c_try(|| MemoryContextDelete(cx.cast()));
+                        let _ = c_try(|| MemoryContextDelete(cx));
                         return Err(e);
                     }
                     Ok(d) => d,
                 };
                 if (*p).op.is_null() {
-                    c_try(|| MemoryContextDelete(cx.cast()))?;
+                    c_try(|| MemoryContextDelete(cx))?;
                     run_replay_from(p, 0)?;
                     return Ok(());
                 }
@@ -533,7 +532,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     for i in 0..((*p).npending as usize) {
                         let job = *(*p).pending.add(i);
                         let win = (*p).win;
-                        c_try(|| sift_pin_win_replay(win.cast(), job))?;
+                        c_try(|| sift_pin_win_replay(win, job))?;
                     }
                     run_replay_from(p, (*p).next_job)?;
                 } else if let Some(done_fn) = kind.done {
@@ -570,12 +569,12 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                         ),
                     )?;
                 }
-                c_try(|| MemoryContextDelete(cx.cast()))
+                c_try(|| MemoryContextDelete(cx))
             })();
             let win = (*p).win;
             let pcx = (*p).cx.cast::<HostMemCtx>();
             let _ = c_try(|| {
-                sift_pin_win_end(win.cast());
+                sift_pin_win_end(win);
                 MemoryContextDelete(pcx.cast());
             });
             body_res
@@ -727,7 +726,7 @@ unsafe extern "C" fn grp_fill(
             p.win,
             lo,
             sc,
-            out.cast(),
+            out,
             p.worker_rows_mut(worker as usize),
             err,
         )
@@ -747,7 +746,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
             let mut m = 0usize;
             let s0 = (*row).str_vals[0];
             str_in[0] = CSiftAggStrIn {
-                p: s0.p.cast(),
+                p: s0.p,
                 len: s0.len,
             };
             if s0.len == SIFT_STR_NULL {
@@ -803,7 +802,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
             sh.gs.float_sums,
             sh.gs.wide_sums,
             (*row).key.as_ptr(),
-            (*row).str_vals.as_ptr().cast(),
+            (*row).str_vals.as_ptr(),
             (*row).count,
             (*row).sum.as_ptr(),
             sh.nsum,

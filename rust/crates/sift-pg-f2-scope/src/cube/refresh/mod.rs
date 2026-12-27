@@ -489,7 +489,7 @@ unsafe fn resolve_old_key(
 ) -> SiftStatus {
     *meta_out = ptr::null();
     // SAFETY: `old` is valid.
-    let ov = unsafe { (*old).delta_overlay.cast::<SiftScopeMetaC>() };
+    let ov = unsafe { (*old).delta_overlay };
     if !ov.is_null() {
         let mut found_p: *const SiftScopeL2RootC = ptr::null();
         // SAFETY: looks up key in delta overlay.

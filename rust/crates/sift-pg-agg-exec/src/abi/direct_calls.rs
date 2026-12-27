@@ -13,10 +13,10 @@ pub(crate) use crate::leaf::grp_compact::{
     sift_rs_group_compact_flush as group_compact_flush,
 };
 pub unsafe fn group_reset_state(g: *mut CSiftAggGroup, mode: u32) -> Result<(), SiftError> {
-    unsafe { crate::spill::group::native_group_reset_state(g.cast(), mode as c_int) }
+    unsafe { crate::spill::group::native_group_reset_state(g, mode as c_int) }
 }
 pub unsafe fn group_spill_if_over(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
-    unsafe { crate::spill::group_ops::native_group_spill_if_over(g.cast()) }
+    unsafe { crate::spill::group_ops::native_group_spill_if_over(g) }
 }
 pub(crate) use crate::group::ext::{group_ext_merge, group_ext_merge_text};
 

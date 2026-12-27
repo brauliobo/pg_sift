@@ -140,12 +140,7 @@ unsafe fn put_slot(
             return sift_r3_rw_put_datum_byref(b.cast(), d, vv.typlen, err);
         }
         let csz = vec_cell_size(vv.vtype);
-        sift_r3_sp_hbytes_put(
-            b.cast(),
-            vv.data.byte_add(r as usize * csz).cast(),
-            csz,
-            err,
-        )
+        sift_r3_sp_hbytes_put(b.cast(), vv.data.byte_add(r as usize * csz), csz, err)
     }
 }
 
@@ -389,7 +384,7 @@ pub unsafe fn group_can_freeze(g: *const c_void) -> bool {
     unsafe {
         let nsets = (*g).nsets;
         for s in 0..nsets {
-            if (*set_at(g, s).cast::<CAggSet>()).nk > 0 {
+            if (*set_at(g, s)).nk > 0 {
                 return true;
             }
         }
@@ -410,7 +405,7 @@ pub unsafe fn group_rows_cheaper(g: *const c_void) -> bool {
             && (*g).ndist == 0
             && !(*g).spilled
             && (*g).fold < 0
-            && (*set0.cast::<CAggSet>()).tlht.is_null();
+            && (*set0).tlht.is_null();
         let mut row_order = false;
         let spec = (*g).spec;
         let naggs = (*spec).naggs;

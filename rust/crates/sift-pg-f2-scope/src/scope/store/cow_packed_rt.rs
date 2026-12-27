@@ -221,7 +221,7 @@ pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, 
             }
             if !o.file.is_null() {
                 if !o.file_at_end {
-                    crate::try_status!(sift_rs_f2b_scope_file_seek(o.file.cast(), o.phys_len, eb));
+                    crate::try_status!(sift_rs_f2b_scope_file_seek(o.file, o.phys_len, eb));
                     o.file_at_end = true;
                 }
                 crate::try_status!(sift_pg_buffile_write(o.file, bs, len, eb));
@@ -272,7 +272,7 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
         o.file_at_end = false;
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {
-                crate::try_status!(sift_rs_f2b_scope_file_seek(o.file.cast(), ph, eb));
+                crate::try_status!(sift_rs_f2b_scope_file_seek(o.file, ph, eb));
                 sift_pg_buffile_write(o.file, bs, n, eb)
             });
         }
@@ -573,7 +573,7 @@ unsafe fn store_extent(
             sift_rs_f2b_write_sections(
                 rel,
                 ord,
-                (&raw const sec).cast(),
+                &raw const sec,
                 1,
                 gen_base + u64::from(sl),
                 0,
@@ -904,7 +904,7 @@ pub(crate) unsafe fn write_root_object(
         sift_rs_f2b_write_sections(
             rel,
             ord,
-            (&raw const sec).cast(),
+            &raw const sec,
             1,
             gen_id,
             nk,

@@ -283,7 +283,7 @@ unsafe fn outputs_may_raise(
             let tef = node_fields(8, te)?;
             let sref = tef[2] as u32;
             if c_try(|| get_sortgroupref_clause_noerr(sref, sc))?.is_null()
-                && c_try(|| agg_planned_expr_may_raise(root.cast(), u64_p(tef[0])))?
+                && c_try(|| agg_planned_expr_may_raise(root, u64_p(tef[0])))?
             {
                 return Ok(true);
             }
@@ -471,8 +471,7 @@ unsafe fn json_key(p: &mut TopNPlan, sort: *mut c_void, k: usize) -> Result<bool
             && !json_member(unc, relid, PG_F_JSONB_OBJECT_FIELD)?)
             || typid >= PG_FIRST_NORMAL_OID
             || c_try(|| contain_volatile_functions(sort))?
-            || (c_try(|| agg_planned_expr_may_raise(p.root.cast(), sort))?
-                && pg_reads_in_order(p.out)?)
+            || (c_try(|| agg_planned_expr_may_raise(p.root, sort))? && pg_reads_in_order(p.out)?)
         {
             return Ok(false);
         }
@@ -528,7 +527,7 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
                 } else {
                     ptr::null_mut()
                 };
-                if c_try(|| sift_agg_var_nonnull(p.root.cast(), p.rel, p.lead))? {
+                if c_try(|| sift_agg_var_nonnull(p.root, p.rel, p.lead))? {
                     p.spec.order[0].nulls_first = reverse;
                 }
             }
@@ -544,7 +543,7 @@ pub unsafe fn tlist_pos(
     col: i32,
 ) -> Result<i32, SiftError> {
     // SAFETY: `sift_agg_input_attno` is pure Rust.
-    let target = unsafe { sift_agg_input_attno(inp.cast(), col) };
+    let target = unsafe { sift_agg_input_attno(inp, col) };
     let n = list_len(tlist);
     for i in 0..n {
         let te = list_nth_ptr(tlist, i);
@@ -601,7 +600,7 @@ pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
             }
             p.quals = c_try(|| lappend(p.quals, u64_p(rif[1])))?;
         }
-        if c_try(|| agg_planned_rinfos_may_raise(p.root.cast(), bri))? {
+        if c_try(|| agg_planned_rinfos_may_raise(p.root, bri))? {
             return Ok(false);
         }
         let mut probe = vec![0u8; 41616];

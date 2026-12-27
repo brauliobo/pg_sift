@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     }
     unsafe {
         pg_mcxt_switch(old);
-        sift_host_pg_mcxt_delete(scratch.cast(), err);
+        sift_host_pg_mcxt_delete(scratch, err);
     }
     st
 }
@@ -413,7 +413,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
     }
     unsafe {
         pg_mcxt_switch(old);
-        sift_host_pg_mcxt_delete(scratch.cast(), err);
+        sift_host_pg_mcxt_delete(scratch, err);
     }
     let _ug = unsafe {
         F2AggLeafArgs::ws(2, 7)
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
     if leaf < 0 {
         return false;
     }
-    let cols: *const SiftColDef = schema.cols.cast();
+    let cols: *const SiftColDef = schema.cols;
     if unsafe { (*cols.add(leaf as usize)).store } != SIFT_COLS_INT {
         return false;
     }

@@ -70,7 +70,7 @@ pub(crate) unsafe fn vet_rows(
         // SAFETY: direct Rust `sift_rs_agg_tid_mask`.
         crate::try_status!(unsafe {
             sift_rs_agg_tid_mask(
-                (&raw mut u.vet).cast(),
+                &raw mut u.vet,
                 spec.tid_lo,
                 spec.tid_hi,
                 b.tid,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn vet_rows(
     // SAFETY: direct Rust `sift_rs_agg_vet_mask`.
     unsafe {
         sift_rs_agg_vet_mask(
-            (&raw mut u.vet).cast(),
+            &raw mut u.vet,
             b.tid,
             0,
             why,
@@ -346,7 +346,7 @@ pub(crate) unsafe fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bo
     unsafe {
         sift_clause_eval(
             &u.pre_vet,
-            vecs.as_ptr().cast(),
+            vecs.as_ptr(),
             u32::from(b.n),
             u.bs.mask.as_ptr(),
             keep.as_mut_ptr(),
@@ -434,7 +434,7 @@ unsafe fn fact_keys(
             return false;
         }
         // SAFETY: `b.col` covers `i`.
-        pr.key[k] = unsafe { b.col.add(i as usize).cast() };
+        pr.key[k] = unsafe { b.col.add(i as usize) };
     }
     true
 }
@@ -726,7 +726,7 @@ pub(crate) unsafe fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     unsafe {
         sift_clause_eval(
             &u.r#where,
-            u.wvecs.cast(),
+            u.wvecs,
             u32::from(b.n),
             ptr::null(),
             keep.as_mut_ptr(),

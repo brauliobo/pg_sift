@@ -87,7 +87,7 @@ pub unsafe fn sift_r3_tf_flush(
             bs.all_active = true;
             bs.has_sel = false;
             crate::host::sift_agg_group_update(group.cast(), bs, keyvec.cast(), argvec.cast());
-            crate::pg::externs::MemoryContextReset(bcx.cast());
+            crate::pg::externs::MemoryContextReset(bcx);
             let _ =
                 crate::abi::pg_leaves::plan_op(11, &[0, crate::abi::pg_leaves::p_u64(econtext)]);
         })
@@ -275,13 +275,13 @@ pub unsafe fn sift_r3_tf_run_raw(
             let ist = crate::abi::state::agg_state_tail(ist);
             let src = &*src.cast::<crate::abi::win_topn::CSiftAggScanSrc>();
             let cx = crate::host::sift_mem_allocset_create(
-                crate::pg::externs::CurrentMemoryContext.cast(),
+                crate::pg::externs::CurrentMemoryContext,
                 c"sift agg two raw pass".as_ptr(),
             );
             let saved = crate::pg::externs::CurrentMemoryContext;
-            crate::pg::externs::CurrentMemoryContext = cx.cast();
+            crate::pg::externs::CurrentMemoryContext = cx;
             if !ist.star.is_null() {
-                crate::host::sift_agg_star_open_raw(ist.star.cast());
+                crate::host::sift_agg_star_open_raw(ist.star);
             }
             let f: unsafe extern "C" fn(
                 *const crate::abi::spec::CSiftAggSpec,
@@ -308,13 +308,13 @@ pub unsafe fn sift_r3_tf_run_raw(
                     &raw mut ist.stats,
                     ist.star,
                 );
-                crate::pg::externs::MemoryContextReset(cx.cast());
-                if ist.star.is_null() || !crate::host::sift_agg_star_next_raw(ist.star.cast()) {
+                crate::pg::externs::MemoryContextReset(cx);
+                if ist.star.is_null() || !crate::host::sift_agg_star_next_raw(ist.star) {
                     break;
                 }
             }
             crate::pg::externs::CurrentMemoryContext = saved;
-            sift_pg_base::abi::externs::MemoryContextDelete(cx.cast());
+            sift_pg_base::abi::externs::MemoryContextDelete(cx);
         })
     }
 }
@@ -416,14 +416,7 @@ pub unsafe fn sift_r3_ps_spill_begin(
     unsafe {
         super::direct::pg_out(
             err,
-            || {
-                crate::win::spill_run::sift_win_spill_begin(
-                    cx.cast(),
-                    spec.cast_mut().cast(),
-                    max_bytes,
-                )
-                .cast()
-            },
+            || crate::win::spill_run::sift_win_spill_begin(cx, spec.cast_mut(), max_bytes).cast(),
             |value| *out = value,
         )
     }
@@ -462,7 +455,7 @@ pub unsafe fn sift_r3_ps_spill_read(
     unsafe {
         super::direct::pg_out(
             err,
-            || crate::win::spill_run::sift_win_spill_read(sp.cast(), m, out.cast()),
+            || crate::win::spill_run::sift_win_spill_read(sp.cast(), m, out),
             |got| *got_out = got,
         )
     }

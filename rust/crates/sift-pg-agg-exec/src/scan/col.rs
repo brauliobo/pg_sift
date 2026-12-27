@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
         let nsrc = sa.i0.max(0) as usize;
         for s_idx in 0..nsrc {
             let src = &*srcs.add(s_idx);
-            if src.is_table || !sift_agg_source_usable(core::ptr::from_ref(src).cast()) {
+            if src.is_table || !sift_agg_source_usable(core::ptr::from_ref(src)) {
                 continue;
             }
             let mut test_in = src.input;

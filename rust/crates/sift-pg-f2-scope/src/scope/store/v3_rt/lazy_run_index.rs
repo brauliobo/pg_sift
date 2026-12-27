@@ -162,7 +162,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 },
                 fp.len() as u32,
                 allow_lazy,
-                (&raw mut v3i).cast(),
+                &raw mut v3i,
                 &mut md,
                 &mut lr,
                 &mut lp,
@@ -356,7 +356,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             sift_host_free(md.cast());
         }
         if iv3 {
-            sift_f2b_hook_v3_runs_free((&raw mut v3i).cast());
+            sift_f2b_hook_v3_runs_free(&raw mut v3i);
         }
         *out_ptr = p_ptr;
     }

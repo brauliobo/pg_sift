@@ -172,9 +172,9 @@ pub(crate) unsafe fn sift_f2pg_two_validation_visit() {
 }
 pub(crate) unsafe fn sift_f2pg_two_type_info(
     typid: u32,
-    base_out: *mut u32,
-    typlen_out: *mut i16,
-    typbyval_out: *mut bool,
+    base_out: &mut u32,
+    typlen_out: &mut i16,
+    typbyval_out: &mut bool,
     err: *mut SiftErrBuf,
 ) {
     let mut b = F2AggLeafArgs::default().ws_arr([0, typid]);
@@ -186,11 +186,9 @@ pub(crate) unsafe fn sift_f2pg_two_type_info(
     if unsafe { call_a(A_TYPE_OP, &mut ti, err) } != SiftStatus::Ok {
         return;
     }
-    unsafe {
-        *base_out = bt;
-        *typlen_out = ti.s[0] as i16;
-        *typbyval_out = ti.b[0];
-    }
+    *base_out = bt;
+    *typlen_out = ti.s[0] as i16;
+    *typbyval_out = ti.b[0];
 }
 pub(crate) unsafe fn sift_f2pg_two_acc_combine(
     op: u8,
@@ -202,8 +200,8 @@ pub(crate) unsafe fn sift_f2pg_two_acc_combine(
         sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_agg_acc_combine(
             u32::from(op),
             u32::from(nan),
-            d.cast(),
-            s.cast(),
+            d,
+            s,
         )
     };
 }
@@ -371,7 +369,7 @@ pub(crate) unsafe fn sift_f2pg_two_stored_residual(
     sp: *const CSiftAggSpec,
     _err: *mut SiftErrBuf,
 ) -> *const CSiftAggSpec {
-    unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_residual(s.cast(), sp) }
+    unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_residual(s, sp) }
 }
 pub(crate) unsafe fn sift_f2pg_two_stored_elem_record(
     s: *mut CSiftPreaggStored,

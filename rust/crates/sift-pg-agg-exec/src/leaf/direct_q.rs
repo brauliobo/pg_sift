@@ -83,23 +83,20 @@ pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i6
             11 => u64::from(MyProcPid as u32),
             12 => u64::from(MyProcNumber as u32),
             14 => {
-                MemoryContextReset(p0.cast_mut().cast());
+                MemoryContextReset(p0.cast_mut());
                 0
             }
             15 => {
-                MemoryContextDelete(p0.cast_mut().cast());
+                MemoryContextDelete(p0.cast_mut());
                 0
             }
-            16 => MemoryContextMemAllocated(p0.cast_mut().cast(), i0 != 0) as u64,
-            18 => u64::from(crate::host::two_plan_sift_agg_genkeys_is(
-                p0.cast(),
-                i0 as c_int,
-            )),
+            16 => MemoryContextMemAllocated(p0.cast_mut(), i0 != 0) as u64,
+            18 => u64::from(crate::host::two_plan_sift_agg_genkeys_is(p0, i0 as c_int)),
             19 => {
                 let uses = &mut *p1.cast_mut().cast::<u32>();
                 *uses += 1;
-                if *uses >= 64 || MemoryContextMemAllocated(p0.cast_mut().cast(), false) > 65536 {
-                    MemoryContextReset(p0.cast_mut().cast());
+                if *uses >= 64 || MemoryContextMemAllocated(p0.cast_mut(), false) > 65536 {
+                    MemoryContextReset(p0.cast_mut());
                     *uses = 0;
                 }
                 0
@@ -113,7 +110,7 @@ pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i6
                 if !p1.is_null() {
                     crate::host::sift_bsort_end(p1.cast_mut().cast());
                 }
-                MemoryContextDelete(p0.cast_mut().cast());
+                MemoryContextDelete(p0.cast_mut());
                 0
             }
             31 => {

@@ -288,9 +288,7 @@ pub unsafe extern "C" fn sift_scube_group(
     // SAFETY: sorts dim if unsorted and binary searches for `key`.
     unsafe {
         sift_sdim_sort(sh, d_ptr);
-        let mut found = false;
-        let at = sift_sdim_search(sh, d_ptr, &key, &mut found);
-        if found {
+        if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) {
             dim_rec(&*sh, &*d_ptr, at).cast::<c_void>()
         } else {
             ptr::null()

@@ -679,7 +679,7 @@ pub(super) unsafe fn checkpoint_pairs_changed(
         return true;
     }
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-    cfg.spec = sp.cast();
+    cfg.spec = sp;
     if (unsafe { (*old).hdr.flags } & SIFT_SMETA_CODED_MEM) != 0 {
         cfg.mem =
             unsafe { sift_f2s_mem_open(heap, index, ptr::null(), (&raw const cfg).cast(), false) }

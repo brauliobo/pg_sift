@@ -270,7 +270,7 @@ unsafe fn rewrite_granule_run(
                 let rdep_budget = ((8u64 << 20).min((*build).budget / 4)) * 2;
                 sift_rdep_builder_init(
                     rdep_buf.as_mut_ptr().cast(),
-                    sift_f2c_current_mem_ctx().cast(),
+                    sift_f2c_current_mem_ctx(),
                     rdep_budget,
                 );
                 dw = sift_deps_writer_begin((*run).span, &hdr, (*build).budget);
@@ -278,7 +278,7 @@ unsafe fn rewrite_granule_run(
                     sift_deps_writer_copy_slot(
                         dw,
                         k,
-                        dlp.cast(),
+                        dlp,
                         (*run).slot_off + k,
                         cache,
                         spec_sig,

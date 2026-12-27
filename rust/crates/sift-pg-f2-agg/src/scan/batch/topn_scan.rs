@@ -32,7 +32,7 @@ use crate::source::table_arms::{
 };
 use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::CSiftTopNWinRow;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView;
+
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
@@ -336,11 +336,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
             if c_int::from(tk.kind) == TOPN_L0_SLAB {
                 let plan = &*(*(*s).c).plan;
                 let l0_head = if !plan.tails.is_null() {
-                    (*plan
-                        .tails
-                        .cast::<CSiftPartTailView>()
-                        .add(tk.part_slot as usize))
-                    .l0_head
+                    (*plan.tails.add(tk.part_slot as usize)).l0_head
                 } else {
                     INVALID_BLOCK_NUMBER
                 };
@@ -348,13 +344,13 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                 if !err_failed(eb) {
                     let _ = sift_r3_rs_f2agg_slab(
                         (*s).c.cast(),
-                        plan.partitions.add(tk.part_slot as usize).cast(),
+                        plan.partitions.add(tk.part_slot as usize),
                         l0_head,
                         px,
                         false,
                         (*s).leaves.as_ptr(),
                         (*s).nleaves,
-                        ptr::addr_of_mut!(g).cast(),
+                        ptr::addr_of_mut!(g),
                         eb,
                     );
                 }
@@ -386,7 +382,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     (*s).c.cast(),
                     (*s).current.part.cast(),
                     tk.local_g,
-                    ptr::addr_of_mut!(st).cast(),
+                    ptr::addr_of_mut!(st),
                     eb,
                 );
                 if !err_failed(eb) {
@@ -406,7 +402,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     if nlive > 0 && sift_tourn_theta(t, &mut th, &mut th_null) {
                         let _ = sift_r3_rs_f2agg_granule_views_rows(
                             (*s).c.cast(),
-                            ptr::addr_of_mut!(st).cast(),
+                            ptr::addr_of_mut!(st),
                             ptr::addr_of!((*s).key_leaf[0]),
                             1,
                             ptr::null(),
@@ -423,7 +419,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                             let (rptr, rcnt, _) = sparse_rows(st.gran.live, nu, nlive, &mut arows);
                             let _ = sift_r3_rs_f2agg_granule_views_rows(
                                 (*s).c.cast(),
-                                ptr::addr_of_mut!(st).cast(),
+                                ptr::addr_of_mut!(st),
                                 (*s).leaves.as_ptr(),
                                 (*s).n_eval_leaves,
                                 rptr,
@@ -445,7 +441,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                                 let (rptr, rcnt, _) = sparse_rows(pass, nu, npass, &mut arows);
                                 let _ = sift_r3_rs_f2agg_granule_tids_rows(
                                     (*s).c.cast(),
-                                    ptr::addr_of_mut!(st).cast(),
+                                    ptr::addr_of_mut!(st),
                                     rptr,
                                     rcnt,
                                     eb,
@@ -465,7 +461,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                                 let (rptr, rcnt, sp) = sparse_rows(pass, nu, npass, &mut arows);
                                 let _ = sift_r3_rs_f2agg_granule_views_rows(
                                     (*s).c.cast(),
-                                    ptr::addr_of_mut!(st).cast(),
+                                    ptr::addr_of_mut!(st),
                                     (*s).key_leaf.as_ptr(),
                                     (*s).spec.nkeys,
                                     rptr,

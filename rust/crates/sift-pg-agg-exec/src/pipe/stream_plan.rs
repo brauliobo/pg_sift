@@ -136,7 +136,7 @@ unsafe fn stream_query_eligible(
     cb_sql_stream(STR_OP_PLAN_LEAF, &mut a)?;
     // b0 = enable_agg && !hasTargetSRFs && groupingSets==NIL && processed_groupClause!=NIL && hasAggs
     // p0 = processed_groupClause
-    let ok = a.b0 && unsafe { sift_agg_base_rel_ok(root.cast(), rel) };
+    let ok = a.b0 && unsafe { sift_agg_base_rel_ok(root, rel) };
     Ok((ok, a.p0 as usize as u64))
 }
 
@@ -181,7 +181,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
         3 => {
             let src = unsafe { &*cx.srcs.add(a.i32_a as usize) };
             a.flag_a = unsafe {
-                sift_agg_source_usable(core::ptr::from_ref(src).cast())
+                sift_agg_source_usable(core::ptr::from_ref(src))
                     && sift_agg_rel_ordered(src.reloid, src.is_table)
             };
             Ok(())

@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || {
+        crate::pg_result(rel, || {
             sift_rs_f2b_cow_dead_bytes(rel, root, dead_bytes, total_bytes)
         });
     }
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_scope_cow_repack(
     let mut done = true;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || {
+        crate::pg_result(rel, || {
             sift_rs_f2b_cow_repack(rel, build, root, publication_cost, started, &mut done)
         });
     }
@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_scope_cow_link(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_cow_link(rel, root, staging, build, eb)
         })
     };
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_f2_scope_open_ref(
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_scope_open_ref(rel, sref, m, flags, eb)
         })
     };
@@ -182,9 +182,7 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(
     // SAFETY: reads `r->rel` and invokes Rust implementation under `pg_rs_call`.
     unsafe {
         let rel = (*r).rel;
-        pg_rs_call(rel, |eb| {
-            sift_rs_f2b_ctree_read(r, off, len, out.cast(), eb)
-        });
+        pg_rs_call(rel, |eb| sift_rs_f2b_ctree_read(r, off, len, out, eb));
     }
 }
 
@@ -501,7 +499,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_get(
     let mut hit = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || {
+        crate::pg_result(rel, || {
             sift_rs_f2b_probe_cache_get(rel, ix, a_att, b_att, key, snap, vals, n, pin, &mut hit)
         });
     }

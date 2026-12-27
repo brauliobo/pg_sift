@@ -206,7 +206,7 @@ pub unsafe fn sift_r3_first_spill_put(
 ) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
-            let part_io = part_io.cast::<*mut c_void>();
+            let part_io = part_io;
             crate::pg::externs::CurrentMemoryContext = cx.cast();
             if (*part_io).is_null() {
                 *part_io = crate::shared::externs::tuplestore_begin_heap(
@@ -329,7 +329,7 @@ pub unsafe fn group_filter_take_c(
 }
 
 pub unsafe fn sift_r3_agg_set_ext(set: *const CAggSet, slot: *const CSiftAggSlot64) -> *mut u8 {
-    unsafe { crate::group::gid_fold::set_slot_ext(&*set.cast(), slot) }
+    unsafe { crate::group::gid_fold::set_slot_ext(&*set, slot) }
 }
 
 pub unsafe fn sift_r3_agg_set_bytes(set: *const CAggSet) -> u64 {
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_r3_cells_table_only_pg(
         crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
         if (*set).tlht.is_null() && (*set).ht.count == 0 && !(*g).spilled {
             return crate::leaf::direct::try_pg(|| {
-                crate::host::group_presize_set(g.cast(), set.cast());
+                crate::host::group_presize_set(g, set);
             });
         }
         Ok(())
@@ -427,12 +427,7 @@ pub unsafe fn sift_r3_cells_grouped_slots(
 ) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
-            let _ = crate::host::group_grouped_slots(
-                g.cast(),
-                set.cast(),
-                chunk,
-                keyvec.cast_mut().cast(),
-            );
+            let _ = crate::host::group_grouped_slots(g, set, chunk, keyvec.cast_mut().cast());
         })
     }
 }
@@ -623,14 +618,7 @@ pub unsafe fn sift_r3_win_dict_intern(
         let mut code = 0u32;
         let mut found = false;
         crate::try_status!(sift_rs_win_dict_intern_prep(
-            d.cast(),
-            cx,
-            p,
-            len,
-            &mut code,
-            added,
-            &mut found,
-            err
+            d, cx, p, len, &mut code, added, &mut found, err
         ));
         if !found {
             let mut txt = 0u64;
@@ -650,7 +638,7 @@ pub unsafe fn sift_r3_win_dict_spill(
     out: *mut *mut CSiftWinVarLoc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_win_dict_spill(d.cast(), cx, var_spill.cast(), var_off, out.cast(), err) }
+    unsafe { sift_rs_win_dict_spill(d, cx, var_spill, var_off, out, err) }
 }
 
 pub unsafe fn sift_r3_win_var_write(
@@ -672,7 +660,7 @@ pub unsafe fn sift_r3_win_var_write(
                 let offset: i64;
                 let length: u64;
                 let sp = var_spill.cast::<*mut c_void>();
-                let off = var_off.cast::<i64>();
+                let off = var_off;
                 let is_s = is_str;
                 if (*sp).is_null() {
                     let old = crate::pg::externs::CurrentMemoryContext;

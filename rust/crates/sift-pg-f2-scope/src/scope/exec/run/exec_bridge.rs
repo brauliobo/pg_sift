@@ -791,10 +791,10 @@ pub unsafe fn add_row(
         if c.row_count > 0 {
             crate::check_status(unsafe {
                 crate::f2::cube::cube::sift_rs_f2a_smonth_merge_cube(
-                    st.kr_mt.cast(),
-                    *(&raw const c.shape).cast(),
+                    st.kr_mt,
+                    *&raw const c.shape,
                     month,
-                    (c as *const SiftScopeCubeAccC).cast(),
+                    c as *const SiftScopeCubeAccC,
                     ptr::null_mut(),
                     err,
                 )

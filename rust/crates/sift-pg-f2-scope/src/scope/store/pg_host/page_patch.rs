@@ -439,7 +439,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         };
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     let mut pm: SiftScopePairMapC = unsafe { core::mem::zeroed() };
-    let st2 = unsafe { super::bridge_ops::sift_pg_fuse_pm_view(h.cast(), fs.cast(), &mut pm, err) };
+    let st2 = unsafe { super::bridge_ops::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm, err) };
     if st2 != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
 
@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         st_loop = unsafe {
             host_try_copy(err, || {
                 *held_out = super::super::build_fused_rt::sift_f2s_fuse_holds(
-                    fz_raw.cast(),
+                    fz_raw,
                     store.cast(),
                     s_idx,
                     p_ptr.cast(),

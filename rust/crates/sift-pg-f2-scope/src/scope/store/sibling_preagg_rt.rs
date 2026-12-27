@@ -150,7 +150,7 @@ pub(super) unsafe fn sift_pg_w4_preagg_same_cube(
     a: *const CPreaggCubeFull,
     b: *const CPreaggCubeFull,
 ) -> bool {
-    unsafe { crate::f2::preagg::v2_join::sift_preagg_same_cube(a.cast(), b.cast()) }
+    unsafe { crate::f2::preagg::v2_join::sift_preagg_same_cube(a, b) }
 }
 
 #[inline]

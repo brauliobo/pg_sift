@@ -647,7 +647,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             let n = (*dict).n;
             let nw = (n + 63) >> 6;
             let cur_cx = f2_cur_mcxt();
-            let old = f2_mcxt_switch(if !pcx.is_null() { pcx.cast() } else { cur_cx });
+            let old = f2_mcxt_switch(if !pcx.is_null() { pcx } else { cur_cx });
             let bits = if nw > 0 {
                 f2_palloc_in(ptr::null_mut(), nw as usize * 8, true, eb).cast::<u64>()
             } else {

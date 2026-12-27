@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_par_star_new(
                         cx.cast(),
                         pipe.cast(),
                         sift_par_words_sink as *const c_void,
-                        words.cast(),
+                        words,
                     )
                 })?
                 .cast();
@@ -317,8 +317,7 @@ pub unsafe extern "C" fn sift_par_unnest_new(
                         words.cast(),
                     )
                 })?;
-                let pairs =
-                    c_try(|| sift_un_pairs_new(cx.cast(), cloned.cast(), ncols, nel, eused))?;
+                let pairs = c_try(|| sift_un_pairs_new(cx.cast(), cloned, ncols, nel, eused))?;
                 (*un).w[t] = UnnestSlot {
                     words: words.cast(),
                     pairs,

@@ -101,7 +101,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: *const CScopeCfgFull) -> Vec<Li
             kind: d.kind,
             store: d.store,
             col_type: d.r#type,
-            is_map_key: unsafe { sift_pg_def_map_key(d_ptr.cast()) },
+            is_map_key: unsafe { sift_pg_def_map_key(d_ptr) },
             kept: if !cfg.is_null() {
                 unsafe {
                     sift_f2s_kept(
@@ -365,7 +365,7 @@ unsafe extern "C" fn list_scan_part_cb(
     let p = unsafe { &*p_ptr };
     let s = p.s;
     let mut part: *mut c_void = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr.cast(), s.cast(), &mut part, err) });
+    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr.cast(), s, &mut part, err) });
     let pphys = match unsafe { phys_direct(p_ptr, s, i32::from(parent), err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -457,7 +457,7 @@ unsafe extern "C" fn list_scan_part_cb(
                     // SAFETY: `cells` covers the input range.
                     for cell in unsafe { sift_pg_base::guard::opt_slice(cells, n as usize) } {
                         if !cell.isnull {
-                            unsafe { add_fn(add_ctx, ci, cell.p.cast(), cell.len) };
+                            unsafe { add_fn(add_ctx, ci, cell.p, cell.len) };
                         }
                     }
                 }

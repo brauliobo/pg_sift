@@ -123,7 +123,7 @@ unsafe fn sift_scope_dirty_fast(
     unsafe {
         crate::f2::cube::api_io::sift_scope_dirty_fast(
             m,
-            edits.cast_mut().cast(),
+            edits.cast_mut(),
             changed,
             nchanged,
             out.cast(),
@@ -724,7 +724,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
         return unsafe { set_fb(fb, c"missing_pair_checkpoint") };
     }
     if (old.hdr.flags & SIFT_SMETA_MULTISET) != 0
-        && !unsafe { sift_scope_member_keys_exact(old_ptr.cast()) }
+        && !unsafe { sift_scope_member_keys_exact(old_ptr) }
     {
         return unsafe { set_fb(fb, c"multiset_inexact_ckpt") };
     }

@@ -11,7 +11,7 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use sift_pg_agg_exec::CSiftStrView;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 
 use super::preds::trunc_boundary_aligned;
 use super::*;
@@ -444,12 +444,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
     // SAFETY: `range_leaf` indexes `or.phys`.
     let phys = unsafe { or.offer_leaf(range_leaf) };
     // SAFETY: `range_leaf` indexes `or.schema.cols`.
-    let def = unsafe {
-        &*(*or.schema)
-            .cols
-            .cast::<SiftColDef>()
-            .add(range_leaf as usize)
-    };
+    let def = unsafe { &*(*or.schema).cols.add(range_leaf as usize) };
     if phys < 0 || def.lanes > 1 || def.parent >= 0 || def.lane != 0 || def.store != SIFT_COLS_INT {
         return false;
     }

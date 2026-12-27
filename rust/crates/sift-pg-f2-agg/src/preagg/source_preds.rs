@@ -11,7 +11,7 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREA
 use crate::source::pred::CSiftPredSet;
 use sift_abi::format::SIFT_PCUBE_KIND;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
+    SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
 };
 use sift_pg_table::col::api::SiftColSchema;
 
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
         return false;
     }
     // SAFETY: `sc` is non-null.
-    let cols = unsafe { (*sc).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*sc).cols };
     let ps = if npred <= 0 || preds.is_null() {
         &[][..]
     } else {
@@ -146,16 +146,8 @@ pub unsafe extern "C" fn sift_preagg_cube_covers_preds(
                             // SAFETY: non-throwing accessor for `or.gd->nrows`.
                             let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
                             // SAFETY: calls Rust `sift_f2_zone_verdict`.
-                            let v = unsafe {
-                                sift_f2_zone_verdict(
-                                    d,
-                                    p,
-                                    z.cast::<SiftZone>(),
-                                    nrows,
-                                    zexc,
-                                    pset.cast(),
-                                )
-                            };
+                            let v =
+                                unsafe { sift_f2_zone_verdict(d, p, z, nrows, zexc, pset.cast()) };
                             if v != ZoneVerdict::ZAll {
                                 decided_ok = false;
                             }

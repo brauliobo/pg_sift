@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
     rel: *mut HostRel,
     preagg: bool,
     oids_out: *mut *mut u32,
-    n_out: *mut i32,
+    n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
     let mut nu = 0u32;
     let st = unsafe { super::pg_copy_slice_out(&v, oids_out, &mut nu, err) };
     if st == SiftStatus::Ok && !v.is_empty() {
-        unsafe { *n_out = nu as i32 };
+        *n_out = nu as i32;
     }
     st
 }
@@ -81,13 +81,13 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     if ix.is_null() {
         return;
     }
-    if !unsafe { super::phase_stats::sift_pg_index_ready_ok(ix.cast()) } {
-        unsafe { super::phase_stats::sift_pg_w6b_index_close_share(ix.cast()) };
+    if !unsafe { super::phase_stats::sift_pg_index_ready_ok(ix) } {
+        unsafe { super::phase_stats::sift_pg_w6b_index_close_share(ix) };
         return;
     }
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(ix.cast(), |eb| {
-            super::phase_stats::sift_pg_horizon_vac_begin(ix.cast(), eb)
+        sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
+            super::phase_stats::sift_pg_horizon_vac_begin(ix, eb)
         });
     }
     let mut eb = SiftErrBuf::zeroed();
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     }
     if st != SiftStatus::Ok {
         unsafe {
-            sift_pg_base::pg::frame::pg_rs_call(ix.cast(), |out| {
+            sift_pg_base::pg::frame::pg_rs_call(ix, |out| {
                 *out = eb;
                 st
             })
@@ -181,13 +181,13 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
         let mut l: crate::f2::preagg::derived_abi::SiftDerivedLedger =
             unsafe { core::mem::zeroed() };
         unsafe {
-            sift_pg_base::pg::frame::pg_rs_call(ix.cast(), |eb| {
+            sift_pg_base::pg::frame::pg_rs_call(ix, |eb| {
                 host_try_copy(eb, || {
-                    im = sift_col_meta_read(ix.cast());
+                    im = sift_col_meta_read(ix);
                     crate::f2::preagg::derived_ledger_api::epochs::sift_derived_ledger_read(
-                        ix.cast(),
+                        ix,
                         (&raw const im).cast(),
-                        (&raw mut l).cast(),
+                        &raw mut l,
                         true,
                     );
                 })
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
         c.hl = (im.common.compat_flags & sift_f2_wire::caps::SIFT_F24_LOGICAL_LINEAGE) != 0;
         c.ok = true;
     }
-    unsafe { super::phase_stats::sift_pg_w6b_index_close_share(ix.cast()) };
+    unsafe { super::phase_stats::sift_pg_w6b_index_close_share(ix) };
 }
 
 pub(crate) unsafe fn sift_pg_probe_preagg_floor(
@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             let mem = super::super::ops_api::sift_f2s_mem_open(
                 heap,
                 owner,
-                store.cast(),
+                store,
                 (&raw const sc).cast(),
                 false,
             );
@@ -389,8 +389,8 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
     index: *mut HostRel,
     meta: *const c_void,
     plan: *const c_void,
-    delta_only_out: *mut bool,
-    bloom_out: *mut u64,
+    delta_only_out: &mut bool,
+    bloom_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
             ok = super::super::handoff_exec_rt::sift_f2s_lineage_plan_handoff(
                 base.cast(),
                 meta.cast(),
-                diff.cast(),
+                diff,
                 bloom,
                 true,
                 (&raw mut hplan).cast(),
@@ -597,7 +597,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
         let tb = unsafe { super::probe_ops::rel_attr_meta(pairs, b) }.typid;
         ok = super::super::pairs_probe::sift_f2s_int_type(ta)
             && super::super::pairs_probe::sift_f2s_int_type(tb);
-        unsafe { sift_pg_w4_table_close_nolock(pairs.cast()) };
+        unsafe { sift_pg_w4_table_close_nolock(pairs) };
     }
     if ok {
         let mut ja_u1: u64 = 0;

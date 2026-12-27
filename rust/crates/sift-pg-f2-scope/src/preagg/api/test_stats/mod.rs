@@ -23,7 +23,7 @@ unsafe fn sift_part_open(
     part_gen: u64,
     part_id: u32,
 ) -> *mut CPart {
-    unsafe { (crate::host::sift_part_open(rel.cast(), header_blk, part_gen, part_id)).cast() }
+    unsafe { (crate::host::sift_part_open(rel, header_blk, part_gen, part_id)).cast() }
 }
 #[inline]
 unsafe fn sift_dv_read(
@@ -32,11 +32,11 @@ unsafe fn sift_dv_read(
     part_id: u32,
     dir_rows: *const u16,
 ) -> *mut CDv {
-    unsafe { crate::host::sift_dv_read(rel, pd.cast(), part_id, dir_rows).cast() }
+    unsafe { crate::host::sift_dv_read(rel, pd.cast(), part_id, dir_rows) }
 }
 #[inline]
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, part: *const CPart) -> *const u16 {
-    unsafe { (crate::host::f2t_dir_rows(rel, part.cast())).cast() }
+    unsafe { crate::host::f2t_dir_rows(rel, part.cast()) }
 }
 use crate::f2::preagg::lookup_host_rs::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
 use crate::f2::preagg::lookup_read_api::{sift_derived_list_close, sift_derived_list_open};
@@ -69,7 +69,7 @@ use super::super::derived_ledger_api::epochs::sift_derived_ledger_read;
 use super::super::derived_maint_api::inspect::sift_derived_inspect_parts;
 use super::super::soa_pack::SiftPreaggSecHdr;
 use super::super::soa_read::sift_preagg_soa_gran_inspect;
-use super::abi::{CDv, CDvGran, CGranuleView, CPart};
+use super::abi::{CDv, CGranuleView, CPart};
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::test_oracle::{all_reads, sift_rs_test_preagg_cube_diff};
@@ -601,7 +601,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
             ptr::null_mut()
         };
         let dg = if !dv.is_null() {
-            sift_dv_granule(dv.cast(), g).cast::<CDvGran>()
+            sift_dv_granule(dv, g)
         } else {
             ptr::null()
         };

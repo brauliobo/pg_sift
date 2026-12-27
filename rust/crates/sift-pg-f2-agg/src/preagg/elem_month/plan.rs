@@ -8,9 +8,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::common::host_alloc_in;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftZone, ZoneVerdict,
-};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -169,7 +167,7 @@ pub unsafe extern "C" fn sift_agg_preagg_partial_months(
         return false;
     }
     // SAFETY: `or.schema` is valid and `dleaf` is in bounds.
-    let def = unsafe { &*(*or.schema).cols.cast::<SiftColDef>().add(dleaf as usize) };
+    let def = unsafe { &*(*or.schema).cols.add(dleaf as usize) };
     if def.lanes > 1
         || def.parent >= 0
         || def.lane != 0

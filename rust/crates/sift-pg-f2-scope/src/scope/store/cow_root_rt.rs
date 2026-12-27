@@ -132,11 +132,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
         sift_rs_f2b_ctree_pack_impl(
             &raw const raw,
             (&raw mut pw).cast(),
-            if preb {
-                ptr::null_mut()
-            } else {
-                old_ptr.cast()
-            },
+            if preb { ptr::null_mut() } else { old_ptr },
             if preb { ptr::null() } else { cd },
             SIFT_SCOPE_CHUNK_MAX_RAW,
             preb,
@@ -294,11 +290,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                                     sift_rs_f2b_write_sections(
                                         rel.cast(),
                                         ord,
-                                        secs.as_ptr().cast(),
+                                        secs.as_ptr(),
                                         2,
                                         gen_id,
                                         nk,
-                                        (&raw mut rd).cast(),
+                                        &raw mut rd,
                                         ref_out,
                                         err,
                                     )
@@ -391,7 +387,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                         sift_rs_f2b_write_sections(
                             rel.cast(),
                             ord,
-                            (&raw const sec).cast(),
+                            &raw const sec,
                             1,
                             gen_id,
                             nk,

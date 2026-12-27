@@ -124,10 +124,10 @@ pub(super) unsafe fn preopen_prep_rs(
     stored_arg: *mut c_void,
     ce: *mut CMapStoredPartCache,
     rec: *const SiftDerivedRecord,
-    need_live_out: *mut bool,
-    slot_out: *mut u32,
+    need_live_out: &mut bool,
+    slot_out: &mut u32,
     cubes_out: *mut *const CSiftPreaggCubeDesc,
-    ncubes_out: *mut c_int,
+    ncubes_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: pointers validated by caller.

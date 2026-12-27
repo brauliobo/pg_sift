@@ -255,7 +255,7 @@ unsafe fn bind_one_fcol(
     // SAFETY: `fleaf < ndefs`.
     let d = unsafe { &*defs.add(fleaf as usize) };
     // SAFETY: `d` is valid.
-    let kind = unsafe { sift_preagg_dimension_kind(ptr::from_ref(d).cast()) } as u8;
+    let kind = unsafe { sift_preagg_dimension_kind(ptr::from_ref(d)) } as u8;
     // SAFETY: `d` is valid.
     let is_row_dim = unsafe { sift_agg_preagg_row_dim(d) };
     if (cd.flags & SIFT_PCUBE_ELEMENTS) != 0

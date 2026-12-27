@@ -396,7 +396,7 @@ unsafe fn eval_spine_slot(
     spine: *mut c_void,
     reset_ecxt: bool,
     d_out: *mut usize,
-    nonnull_out: *mut bool,
+    nonnull_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.

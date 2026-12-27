@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
                 return Ok(());
             }
-            scan_setup_impl(s, (*meta.schema).cols.cast(), meta.first, star, err);
+            scan_setup_impl(s, (*meta.schema).cols, meta.first, star, err);
             return_on_error!(err, Ok(()));
             (*s).leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!((*s).nleaves));
             sift_pg_scan_exec_op(

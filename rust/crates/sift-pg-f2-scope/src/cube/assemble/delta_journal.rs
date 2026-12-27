@@ -18,7 +18,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
     *used_out = false;
     // SAFETY: `old` and `fresh` are valid.
     let (oldr, freshr) = unsafe { (&*old, &*fresh) };
-    let ov = oldr.delta_overlay.cast::<SiftScopeMetaC>();
+    let ov = oldr.delta_overlay;
     let ov_nkeys = if !ov.is_null() {
         // SAFETY: `ov` is non-null.
         unsafe { (*ov).hdr.nkeys }

@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
     unsafe { sift_f2s_unnamed_written(rel) };
     let mut d: CSiftPartDesc = unsafe { core::mem::zeroed() };
     crate::try_status!(unsafe {
-        sift_pg_part_write_scope(rel, gen_id, sec.cast(), nsec, nkeys, bulk_tail, &mut d, err)
+        sift_pg_part_write_scope(rel, gen_id, sec, nsec, nkeys, bulk_tail, &mut d, err)
     });
     if !part.is_null() {
         unsafe { ptr::write(part, d) };

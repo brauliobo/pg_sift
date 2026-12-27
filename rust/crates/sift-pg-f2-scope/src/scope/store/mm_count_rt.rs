@@ -336,11 +336,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
             ent.val_leaf = v as u16;
             ent.key_leaf = key as u16;
             unsafe {
-                ptr::copy_nonoverlapping(
-                    dstr.cast::<u8>(),
-                    ent.key.as_mut_ptr().cast::<u8>(),
-                    dlen as usize,
-                );
+                ptr::copy_nonoverlapping(dstr.cast::<u8>(), ent.key.as_mut_ptr(), dlen as usize);
             }
             im.push(ent);
             ic.push(freq);
@@ -660,7 +656,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_append(
             let first = (0..i).all(|j| ms.entry[j].val_leaf != ms.entry[i].val_leaf);
             if first && ms.entry[i].complete != 0 {
                 ok = match unsafe {
-                    map_leaf_complete(p_ptr, slot.cast(), ms_ptr.cast(), &ms.entry[i], ap, err)
+                    map_leaf_complete(p_ptr, slot.cast(), ms_ptr, &ms.entry[i], ap, err)
                 } {
                     Ok(v) => v,
                     Err(e) => return e,

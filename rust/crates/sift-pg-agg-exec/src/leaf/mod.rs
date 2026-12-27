@@ -211,7 +211,7 @@ pub unsafe fn resolve_genkeys_if_any(
     // SAFETY: The key vectors match the live generic key descriptor.
     unsafe {
         crate::abi::pg_leaves::c_try(|| {
-            crate::host::sift_agg_genkeys_resolve(gkeys.cast(), values.cast(), isnull.cast(), want)
+            crate::host::sift_agg_genkeys_resolve(gkeys, values.cast(), isnull, want)
         })
     }
 }

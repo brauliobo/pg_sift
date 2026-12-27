@@ -291,7 +291,7 @@ unsafe fn read_year_stored_into(
                 key_ord,
                 bk,
                 need_m,
-                (&raw mut c).cast(),
+                &raw mut c,
                 &mut got,
                 err,
             )
@@ -299,13 +299,7 @@ unsafe fn read_year_stored_into(
     } else {
         unsafe {
             crate::f2::cube::object::sift_rs_f2a_scope_key_year_cube_mask_stored(
-                meta,
-                key_ord,
-                bk,
-                need_m,
-                (&raw mut c).cast(),
-                &mut got,
-                err,
+                meta, key_ord, bk, need_m, &raw mut c, &mut got, err,
             )
         }
     })?;

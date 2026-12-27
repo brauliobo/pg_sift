@@ -404,17 +404,17 @@ pub(crate) unsafe fn sift_pg_w6b_mem_init_sub(
     cx: *mut c_void,
     budget: u64,
 ) {
-    unsafe { sift_mem_init_sub(mem.cast(), name, cx, false, budget as usize) };
+    unsafe { sift_mem_init_sub(mem, name, cx, false, budget as usize) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_mem_end(mem: *mut CMemTracker) {
-    unsafe { sift_mem_end(mem.cast()) };
+    unsafe { sift_mem_end(mem) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_mem_used(mem: *mut CMemTracker) -> usize {
-    unsafe { sift_mem_used(mem.cast()) }
+    unsafe { sift_mem_used(mem) }
 }
 
 #[inline]
@@ -438,7 +438,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_barrier_join(
     b: *mut c_void,
     pcxt: *mut c_void,
 ) {
-    unsafe { sift_par_barrier_join(m.cast(), b.cast(), pcxt) };
+    unsafe { sift_par_barrier_join(m.cast(), b, pcxt) };
 }
 
 #[inline]

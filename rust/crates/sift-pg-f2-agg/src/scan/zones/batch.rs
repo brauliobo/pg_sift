@@ -4,7 +4,7 @@ use core::ptr;
 
 use crate::common::host_alloc_in;
 use sift_pg_agg_exec::f2_proj::{CSiftPartDesc, SIFT_BOUND_BYTES};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_table::col::api::SiftColSchema;
 
 use super::*;
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_f2_zones_filter_batch(
     // SAFETY: reads part header dimensions directly.
     let (part_ncols, _part_ng) = unsafe { crate::abi_readers::part_hdr_dims(part) };
     // SAFETY: `schema` is valid.
-    let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*schema).cols };
     let src = ZoneSrc {
         rel,
         pin: ptr::null_mut(),
@@ -407,7 +407,7 @@ pub unsafe extern "C" fn sift_f2_sparse_preload_zones(
     };
     let np = npreds as usize;
     // SAFETY: `schema` is valid.
-    let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*schema).cols };
     for k in 0..np {
         // SAFETY: `k < np`.
         let col = unsafe { (*preds.add(k)).col };

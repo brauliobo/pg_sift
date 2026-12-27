@@ -284,7 +284,7 @@ unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), 
         c_try(|| sift_agg_source_enter(source, is_table, snap))?;
         st.cx = c_try(|| sift_mem_allocset_create(qcx.cast(), c"sift agg run".as_ptr()))?.cast();
         st.started = true;
-        sift_agg_input_bind((&raw mut inp).cast(), estate);
+        sift_agg_input_bind(&raw mut inp, estate);
         c_try(|| sift_agg_source_close(source, is_table, 0))?;
         let mut quals: CSiftAggSplitQuals = core::mem::zeroed();
         let old = mcxt_switch(st.cx);
@@ -343,9 +343,7 @@ unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), 
             let bgt = sift_work_budget() / 4;
             let av = st.attvar.as_ptr();
             let na = st.attvar.len() as i32;
-            c_try(|| {
-                sift_win_carry_open(cx.cast(), (&raw const inp).cast_mut().cast(), av, na, bgt)
-            })?
+            c_try(|| sift_win_carry_open(cx, (&raw const inp).cast_mut().cast(), av, na, bgt))?
         };
         let mut open_in = inp;
         c_try(|| {
@@ -393,7 +391,7 @@ unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), 
             return Ok(());
         }
         if (*st.spec).partsort {
-            sift_agg_window_partsort(st.spec, (&raw const inp).cast());
+            sift_agg_window_partsort(st.spec, &raw const inp);
             let src = st.src;
             let ps = &raw const (*st.spec).ps;
             st.src = sift_win_partsort_open(cx, src, ps)?;

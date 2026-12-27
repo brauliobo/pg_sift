@@ -23,7 +23,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::c_host::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopeQueryNeedsC,
-    SiftScopeReadMaskC, SiftScopeShapeC,
+    SiftScopeReadMaskC,
 };
 use crate::f2::cube::cube::{
     sift_rs_f2a_scube_add_row, sift_rs_f2a_scube_merge, sift_scube_dset_append, sift_scube_free,
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_add_row(
     bin_cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_f2a_scube_add_row(c.cast(), r.cast(), i, ptr::null(), bin_cut.cast(), err) }
+    unsafe { sift_rs_f2a_scube_add_row(c.cast(), r.cast(), i, ptr::null(), bin_cut, err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_sink_day_invariant(
@@ -305,16 +305,16 @@ pub(crate) unsafe fn sift_f2b_hook_delta_shape(
 ) {
     let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
-    unsafe { ptr::write(sh.cast::<SiftScopeShapeC>(), (*p.sc).shape) };
+    unsafe { ptr::write(sh, (*p.sc).shape) };
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_added_rank_info(
     sc_ptr: *const CScopeHandle,
-    has: *mut bool,
+    has: &mut bool,
 ) {
     let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
-    unsafe { *has = !p.added.is_null() };
+    *has = !p.added.is_null();
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_take_out(
@@ -481,7 +481,7 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_lookup_or_slot(
     p_ptr: *mut CScopeParts,
     sp_ptr: *const CSiftScopeSpan,
     found: *mut *const c_void,
-    slot: *mut i32,
+    slot: &mut i32,
 ) {
     let p = unsafe { &mut *p_ptr };
     let sp = unsafe { &*sp_ptr };
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_lookup_or_slot(
     }
     let idx = (p.keys_mask_next % 2) as i32;
     p.keys_mask_next = p.keys_mask_next.wrapping_add(1);
-    unsafe { *slot = idx };
+    *slot = idx;
 }
 
 pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(

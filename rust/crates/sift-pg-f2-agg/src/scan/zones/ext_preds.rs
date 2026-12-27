@@ -246,7 +246,7 @@ unsafe fn scalar_att_leaf(schema: &SiftColSchema, first: *const c_int, att: c_in
         if leaf < 0 || leaf >= schema.ncols {
             return -1;
         }
-        let d = &*schema.cols.cast::<SiftColDef>().add(leaf as usize);
+        let d = &*schema.cols.add(leaf as usize);
         if d.lane != 0 || d.parent >= 0 || (!d.path.is_null() && *d.path != 0) || col_def_is_wide(d)
         {
             -1
@@ -282,7 +282,7 @@ unsafe fn json_leaf_def(
         return ptr::null();
     }
     // SAFETY: `lf` is in bounds of `schema.cols`.
-    let d = unsafe { &*schema.cols.cast::<SiftColDef>().add(lf as usize) };
+    let d = unsafe { &*schema.cols.add(lf as usize) };
     if d.parent >= 0 || d.lane != 0 || col_def_is_wide(d) {
         ptr::null()
     } else {
@@ -364,8 +364,7 @@ unsafe fn extract_iin_pred(
     unsafe {
         let att = rel_att(in_p, natts, ci.v_no[0], ci.v_att[0], ci.v_sup[0]);
         let leaf = scalar_att_leaf(schema, first, att);
-        if leaf < 0 || (*schema.cols.cast::<SiftColDef>().add(leaf as usize)).store != SIFT_COLS_STR
-        {
+        if leaf < 0 || (*schema.cols.add(leaf as usize)).store != SIFT_COLS_STR {
             return false;
         }
         let (r_node, r_ty) = if ci.lower_side == 1 {
@@ -612,7 +611,7 @@ unsafe fn json_leaf_value(
                 || (vartype == FLOAT4OID && d.store == SIFT_COLS_F4))
             && (ctype == FLOAT8OID || ctype == FLOAT4OID)
         {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out.cast(), err);
+            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
             return_on_error!(err, false);
             return !arr || !(*out).v.f.is_nan();
         }
@@ -622,7 +621,7 @@ unsafe fn json_leaf_value(
             && d.store == SIFT_COLS_INT
             && d.col_type == SIFT_COLT_BOOL
         {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out.cast(), err);
+            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
             return !err_failed(err);
         }
         if (base == SIFT_AGG_JINT_VATT || base == SIFT_AGG_JHELD_VATT)
@@ -630,7 +629,7 @@ unsafe fn json_leaf_value(
             && is_int_type(vartype)
             && is_int_type(ctype)
         {
-            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out.cast(), err);
+            let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
             return !err_failed(err);
         }
         false
@@ -658,7 +657,7 @@ unsafe fn extract_json_leaf_pred(
             let neg = ci.kind == 4;
             let leaf = vatt_leaf(c_int::from(ci.v_att[0]));
             if leaf >= 0 && leaf < schema.ncols {
-                let d = &*schema.cols.cast::<SiftColDef>().add(leaf as usize);
+                let d = &*schema.cols.add(leaf as usize);
                 if ci.v_ty[0] == BOOLOID
                     && c_int::from(ci.v_att[0]) - leaf == SIFT_AGG_JB_VATT
                     && d.store == SIFT_COLS_INT

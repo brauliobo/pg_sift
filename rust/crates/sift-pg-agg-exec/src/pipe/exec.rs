@@ -94,7 +94,7 @@ pub unsafe fn pipe_pg_host_rs(op: u32, a: &mut CPipePgArgs) -> Result<(), SiftEr
                 let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
                 let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
                 if pr.series_b.is_null() {
-                    pr.series_b = crate::pipe::payload::batch_new(p.cast(), 0)?.cast();
+                    pr.series_b = crate::pipe::payload::batch_new(p, 0)?;
                 }
                 sc.nb = pr.series_b;
                 sc.cur = core::mem::zeroed();
@@ -545,8 +545,8 @@ pub unsafe fn pipe_new_inner(
             *pr.r#type.add(pr.pay_slot[PIPE_SERIES_DIM] as usize) = SVEC_I64;
             let lo_e = pg_list_nth((*x).kexpr, ((*x).series.lo - 1) as usize)?;
             let hi_e = pg_list_nth((*x).kexpr, ((*x).series.hi - 1) as usize)?;
-            pr.series_lo = direct::key_expr_new(cx, ptr::null_mut(), x.cast(), lo_e)?;
-            pr.series_hi = direct::key_expr_new(cx, ptr::null_mut(), x.cast(), hi_e)?;
+            pr.series_lo = direct::key_expr_new(cx, ptr::null_mut(), x, lo_e)?;
+            pr.series_hi = direct::key_expr_new(cx, ptr::null_mut(), x, hi_e)?;
             pr.series_row = pg_alloc_in::<u32>(cx, VEC_LEN, 0, false)?;
         }
         for d in 0..ndims {
@@ -577,7 +577,7 @@ pub unsafe fn pipe_new_inner(
                 joined
             } else {
                 let expr = pg_list_nth((*x).jexpr, j)?;
-                direct::key_expr_new(cx, ptr::null_mut(), x.cast(), expr)?
+                direct::key_expr_new(cx, ptr::null_mut(), x, expr)?
             };
             *pr.joined.add(j) = ke;
             let restype = direct::key_expr_restype(ke);
@@ -621,7 +621,7 @@ pub unsafe fn pipe_new_inner(
             for k in 0..nk.min(SIFT_STAR_MAX_KEYS) {
                 if (*x).dim[d].kx[k] > 0 {
                     let expr = pg_list_nth((*x).kexpr, ((*x).dim[d].kx[k] - 1) as usize)?;
-                    pr.kexpr[d][k] = direct::key_expr_new(cx, ptr::null_mut(), x.cast(), expr)?;
+                    pr.kexpr[d][k] = direct::key_expr_new(cx, ptr::null_mut(), x, expr)?;
                 }
             }
         }
@@ -741,7 +741,7 @@ pub unsafe extern "C" fn sift_agg_pipe_eval_expr(
         let tmp = direct::tmp_mcxt_new()?;
 
         let eval_res = (|| {
-            let ke = direct::key_expr_new(tmp, ptr::null_mut(), (*(*p).spec).ext.cast(), e)?;
+            let ke = direct::key_expr_new(tmp, ptr::null_mut(), (*(*p).spec).ext, e)?;
             direct::key_expr_derive(p, ke, b, (*b).bs).map(|_| ())
         })();
         let del_res = host_try(|err| sift_host_pg_mcxt_delete(tmp.cast(), err));

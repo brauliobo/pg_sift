@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
         let db = sift_pdl_my_database();
         unsafe {
             crate::host::sift_maint_clear_job_err(
-                crate::host::sift_maint_table().cast(),
+                crate::host::sift_maint_table(),
                 db,
                 idx_oid,
                 10, // DERIVED_REFRESH_KIND

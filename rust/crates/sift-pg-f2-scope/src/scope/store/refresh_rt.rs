@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         let mut tmp: CScopeCursor = unsafe { core::mem::zeroed() };
         tmp.rel = rel;
         tmp.cx = cx;
-        let rs = unsafe { sift_f2b_hook_capture_run((&raw mut tmp).cast(), mr.cast(), 0, err) };
+        let rs = unsafe { sift_f2b_hook_capture_run(&raw mut tmp, mr.cast(), 0, err) };
         let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
         if rs != SiftStatus::Ok {
             return rs;
@@ -474,7 +474,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             old_ptr.cast(),
             mr_ptr.cast(),
             allow_v3_skip,
-            (&raw mut v3p).cast(),
+            &raw mut v3p,
             d_ptr,
             &mut v3f,
             err,
@@ -604,7 +604,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                 let ab_r = if av_on {
                     unsafe {
                         sift_f2b_hook_absorbable_rows(
-                            (pd as *const CSiftPartDesc).cast(),
+                            pd as *const CSiftPartDesc,
                             (&raw const av_rows).cast(),
                             av_hz,
                         )

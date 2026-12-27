@@ -56,7 +56,7 @@ use sift_pg_f2_scope::preagg::meta::{
     SiftPreaggFamilyMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost,
     sift_preagg_family_meta_synth,
 };
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
 
 #[allow(clippy::too_many_arguments)]
@@ -137,7 +137,7 @@ pub(crate) unsafe fn preagg_matches_inner(
         let mut best_hybrid = false;
         let mut best_rfrac = 0.0;
         let ncols = (*stv.schema).ncols;
-        let cols = (*stv.schema).cols.cast::<SiftColDef>();
+        let cols = (*stv.schema).cols;
         let gran_rows = f64::from(pg_env().gran_rows.max(1));
 
         for k in 0..(dr.plan.ncubes.max(0) as usize) {
@@ -536,7 +536,7 @@ unsafe fn correct_cells(
         let (ncols, _) = part_hdr_dims(or.part);
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
         sift_rs_preagg_v2_subtract_cols(
-            ptr::from_ref(cd).cast(),
+            ptr::from_ref(cd),
             ptr::addr_of!(pbr.reads).cast(),
             want,
             ncols as c_int,
@@ -545,7 +545,7 @@ unsafe fn correct_cells(
         return_on_error!(err, false);
         if pbr.map_dim >= 0 {
             let sr = &*(*pa).spec;
-            let cols = (*or.schema).cols.cast::<SiftColDef>();
+            let cols = (*or.schema).cols;
             for j in 0..(sr.naggs.max(0) as usize) {
                 let al = *(*pa).agg_leaf.add(j);
                 if al >= 0 && (*cols.add(al as usize)).parent >= 0 {

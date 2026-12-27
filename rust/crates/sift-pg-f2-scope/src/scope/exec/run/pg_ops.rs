@@ -615,13 +615,7 @@ pub unsafe fn scope_open_plan(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut meas = measures;
-    let mut args = [
-        rel.cast(),
-        sp.cast_mut().cast(),
-        km,
-        snap,
-        (&raw mut meas).cast(),
-    ];
+    let mut args = [rel.cast(), sp.cast_mut(), km, snap, (&raw mut meas).cast()];
     let flags = i64::from(need_dist) | (i64::from(want_dim_bins) << 1);
     unsafe { scope_open_entity_op(17, flags, nkeys, span, &mut args, keys, err) }
 }

@@ -125,7 +125,7 @@ unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64, err: *mut 
             if c.gates != 0 {
                 sift_clause_union_rows(
                     sr.gate_clause,
-                    fvecs.cast(),
+                    fvecs,
                     u32::from(sr.bs.n_raw),
                     sr.bs.mask.as_ptr(),
                     c.gates,
@@ -148,7 +148,7 @@ unsafe fn gate_raises_impl(s: *mut CAggScan, raises: *const *mut u64, err: *mut 
                         sift_clause_pred_reach(
                             cl,
                             p as c_int,
-                            fvecs.cast(),
+                            fvecs,
                             u32::from(sr.bs.n_raw),
                             sr.bs.mask.as_ptr(),
                             bits.as_mut_ptr(),
@@ -364,7 +364,7 @@ pub(crate) unsafe fn fold_prepare_impl(
                     let mut gated = [0u64; VEC_WORDS];
                     sift_clause_union_rows(
                         (*s).gate_clause,
-                        (*s).argvec.add(fvec).cast(),
+                        (*s).argvec.add(fvec),
                         u32::from((*s).bs.n_raw),
                         (*s).bs.mask.as_ptr(),
                         cr.gates,

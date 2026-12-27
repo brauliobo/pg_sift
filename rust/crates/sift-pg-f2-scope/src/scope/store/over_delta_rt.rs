@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
     }
     let a_sc = unsafe { &*(*a_ptr).sc };
     unsafe {
-        crate::pg_result(p.rel.cast(), || {
+        crate::pg_result(p.rel, || {
             sift_rs_f2b_rowset_copy_cached_part(
                 a_ptr.cast(),
                 c.cast(),
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_f2s_cache_added_part(
     unsafe {
         sift_rs_f2b_rowset_to_cache_entry(a.cast(), at, sc.nrings as u8, (&raw mut v).cast());
         sift_scope_slab_cache_put(
-            key.cast(),
+            key,
             p.snap,
             settled,
             max_fxid(dv_xid, s.d.max_xid),
@@ -397,7 +397,7 @@ pub(super) unsafe fn cache_slab_entry(
     let mut has_t = false;
     if rb.n > 0 {
         unsafe {
-            crate::pg_result(p.rel.cast(), || {
+            crate::pg_result(p.rel, || {
                 sift_rs_f2b_slab_entry_alloc(
                     (&raw mut val).cast(),
                     rb.n as u32,
@@ -484,13 +484,7 @@ pub(super) unsafe fn cache_slab_entry(
         val.time_max = i64::MIN;
     }
     unsafe {
-        sift_scope_slab_cache_put(
-            key.cast(),
-            p.snap,
-            settled,
-            settled_after,
-            (&raw const val).cast(),
-        );
+        sift_scope_slab_cache_put(key, p.snap, settled, settled_after, (&raw const val).cast());
         sift_rs_f2b_slab_entry_free(
             (&raw mut val).cast(),
             sc.nrings.max(0) as u32,
@@ -639,7 +633,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                                 });
                             }
                             let (cidx, before) = (a.ncslabs, a.n);
-                            crate::pg_result(p.rel.cast(), || {
+                            crate::pg_result(p.rel, || {
                                 sift_rs_f2b_rowset_append_cached_slab(
                                     (*a_ptr).cast(),
                                     cached.cast(),

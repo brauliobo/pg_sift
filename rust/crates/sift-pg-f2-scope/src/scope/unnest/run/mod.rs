@@ -244,7 +244,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         let mut dsv: *mut crate::shared::CSiftStrView = ptr::null_mut();
         // SAFETY: direct Rust `sift_r3_granule_dict_views`.
         crate::try_status!(unsafe {
-            sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx.cast(), (&raw mut dsv).cast(), err)
+            sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx, (&raw mut dsv).cast(), err)
         });
         u.mat[su][cu].dict_sv = dsv;
     }
@@ -625,10 +625,10 @@ pub(crate) unsafe fn unnest_batch_inner(
                         left: unsafe { (*u.x).elem.left },
                     };
                     crate::try_status!(unsafe {
-                        u_pg_elem_eval(u.eev, ev_eval.as_ptr(), lo, hi, &un_in, wkeep.cast(), err)
+                        u_pg_elem_eval(u.eev, ev_eval.as_ptr(), lo, hi, &un_in, wkeep, err)
                     });
                 }
-                keep = wkeep.cast();
+                keep = wkeep;
             }
         }
         // SAFETY: `u.x` is valid.

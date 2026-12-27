@@ -266,7 +266,7 @@ pub(crate) unsafe fn scan_preds_inner(
             keys,
             nkeys,
             cols.as_mut_ptr().cast(),
-            quals.preds.cast(),
+            quals.preds,
             &mut poss,
             err,
         );
@@ -280,7 +280,7 @@ pub(crate) unsafe fn scan_preds_inner(
             .cast::<sift_pg_table::col_am::preds_core::CColKeys>();
         quals.recheck = ck.recheck;
         quals.npreds = if quals.possible {
-            sift_col_preds_keep(quals.preds.cast(), nkeys)
+            sift_col_preds_keep(quals.preds, nkeys)
         } else {
             0
         };
@@ -350,7 +350,7 @@ pub(super) unsafe fn bindable_quals(
                     plan_quals,
                     (*spec).jsonqual,
                     sift_host_current_mcxt(),
-                    ptr::addr_of_mut!(quals).cast(),
+                    ptr::addr_of_mut!(quals),
                     err,
                 );
             } else {
@@ -403,9 +403,7 @@ pub(super) unsafe fn bindable_quals(
                     let kept =
                         pg_alloc_cur(np * size_of::<SiftColPred>(), false).cast::<SiftColPred>();
                     let mut nkept = 0usize;
-                    let cols = (*schema)
-                        .cols
-                        .cast::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef>();
+                    let cols = (*schema).cols;
                     for (k, &p) in sift_pg_base::guard::opt_slice(preds, np).iter().enumerate() {
                         let att = c_int::from((*cols.add(p.col as usize)).attno);
                         if !sift_f2e_pg_bms_is_member(k as c_int, implied)
@@ -455,7 +453,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             let ctx = &*arg.cast::<ReadCostFactsCtx>();
             let facts = &mut *ctx.facts;
             let mut guarded = false;
-            (crate::host().sift_rs_r3_horizon_read_guard)(ctx.index.cast(), &mut guarded, err);
+            (crate::host().sift_rs_r3_horizon_read_guard)(ctx.index, &mut guarded, err);
             return_on_error!(err);
             let mut syn = [0u8; 3176];
             let mut has_syn = false;
@@ -471,7 +469,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 err,
             );
             if has_err(err) {
-                (crate::host().sift_horizon_read_unguard)(ctx.index.cast(), guarded);
+                (crate::host().sift_horizon_read_unguard)(ctx.index, guarded);
                 return;
             }
             sift_pg_pp_note_stat(0);
@@ -491,7 +489,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 &mut hit,
                 err,
             );
-            (crate::host().sift_horizon_read_unguard)(ctx.index.cast(), guarded);
+            (crate::host().sift_horizon_read_unguard)(ctx.index, guarded);
             return_on_error!(err);
             let mut binding = CSiftDerivedBase::default();
             sift_pg_pp_derived_op(

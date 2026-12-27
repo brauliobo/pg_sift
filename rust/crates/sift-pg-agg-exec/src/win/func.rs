@@ -160,7 +160,7 @@ unsafe fn int4_arg(
 
 pub unsafe fn sift_agg_win_order_free(w: *const CSiftWindowSpec) -> bool {
     // SAFETY: delegates to pure Rust `sift_rs_win_order_free`.
-    unsafe { sift_rs_win_order_free(w.cast()) }
+    unsafe { sift_rs_win_order_free(w) }
 }
 
 pub unsafe fn sift_agg_win_func_spec(

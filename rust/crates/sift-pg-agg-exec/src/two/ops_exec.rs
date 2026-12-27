@@ -203,13 +203,11 @@ pub(super) unsafe fn preaggregate(
                 sift_mem_allocset_create(st_p.gcx.cast(), c"sift agg two inner fallback".as_ptr())
             })?;
             let old = mcxt_switch(icx.cast());
-            let ig = match c_try(|| {
-                crate::host::sift_agg_group_new(src.spec.cast(), icx.cast(), desc)
-            }) {
-                Ok(g) => g.cast::<CSiftAggGroup>(),
+            let ig = match c_try(|| crate::host::sift_agg_group_new(src.spec, icx, desc)) {
+                Ok(g) => g,
                 Err(e) => {
                     mcxt_switch(old);
-                    let _ = c_try(|| MemoryContextDelete(icx.cast()));
+                    let _ = c_try(|| MemoryContextDelete(icx));
                     return Err(e);
                 }
             };
@@ -311,7 +309,7 @@ pub(super) unsafe fn preaggregate(
             let _ = c_try(|| {
                 crate::two::exec::sift_two_note_inner_group(state, ig.cast());
                 sift_agg_group_free(ig);
-                MemoryContextDelete(icx.cast());
+                MemoryContextDelete(icx);
             });
             body_res?;
             if bi {

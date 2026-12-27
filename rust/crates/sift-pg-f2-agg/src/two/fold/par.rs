@@ -435,7 +435,7 @@ pub(crate) unsafe fn two_preagg_cal_key(
             } else {
                 &raw const e.month_const_iv
             };
-            if !sift_agg_shift_date(d0, iv.cast(), &mut d0) {
+            if !sift_agg_shift_date(d0, iv, &mut d0) {
                 return false;
             }
         }

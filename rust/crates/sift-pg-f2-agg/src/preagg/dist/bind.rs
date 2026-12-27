@@ -16,7 +16,7 @@ use crate::preagg::elem_month::{
     pag_date_month, pag_floor_div, pag_month_first_day,
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, ZoneVerdict};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
 
 use super::*;
 
@@ -347,13 +347,7 @@ pub unsafe extern "C" fn sift_agg_preagg_find_cal_dim(
         let ok = if kind == SIFT_PDIM_INT64 {
             if raw_leaf >= 0 && !o.is_null() {
                 // SAFETY: `o.schema.cols[raw_leaf]` is valid.
-                let t = unsafe {
-                    (*(*(*o).schema)
-                        .cols
-                        .cast::<SiftColDef>()
-                        .add(raw_leaf as usize))
-                    .col_type
-                };
+                let t = unsafe { (*(*(*o).schema).cols.add(raw_leaf as usize)).col_type };
                 if date_source {
                     t == SIFT_COLT_DATE
                 } else {
@@ -455,7 +449,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
     };
     let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
     // SAFETY: `or.schema` is valid.
-    let cols = unsafe { (*or.schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*or.schema).cols };
 
     for k in 0..npred.max(0) as usize {
         // SAFETY: `k < npred`.

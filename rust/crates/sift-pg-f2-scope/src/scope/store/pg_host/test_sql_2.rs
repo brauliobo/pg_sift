@@ -137,7 +137,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut sift_abi::HostCallInfo) 
             super::part_manifest::sift_pg_plan_cache_get(index, &mut plan, eb)
         })
     };
-    let sref = unsafe { super::super::pack_open::sift_f2_scope_ref(plan.cast(), 0) };
+    let sref = unsafe { super::super::pack_open::sift_f2_scope_ref(plan, 0) };
     if sref.is_null() {
         unsafe {
             pg_rs_call(index, |eb| {
@@ -281,8 +281,8 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut sift_abi::HostCallInfo) -> 
         if fact != base {
             sift_pg_w4_table_close_nolock(fact.cast());
         }
-        sift_pg_w4_index_close_nolock(filter.cast());
-        sift_pg_w4_index_close_nolock(dest.cast());
+        sift_pg_w4_index_close_nolock(filter);
+        sift_pg_w4_index_close_nolock(dest);
         sift_pg_w4_rel_close_nolock(base.cast());
     }
     if !ok {

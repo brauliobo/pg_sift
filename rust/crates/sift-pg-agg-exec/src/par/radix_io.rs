@@ -118,7 +118,7 @@ unsafe fn reserve_chunk(
         loop {
             let mut cur = 0u32;
             if sift_rs_radix_reserve_fast(
-                (&raw const (*part).head).cast(),
+                (&raw const (*part).head),
                 len,
                 SIFT_RADIX_PAYLOAD,
                 chunk_out,
@@ -133,7 +133,7 @@ unsafe fn reserve_chunk(
                 continue;
             }
             let idx = sift_rs_radix_take_chunk(
-                (&raw const (*c).next_free_chunk).cast(),
+                (&raw const (*c).next_free_chunk),
                 (*c).max_chunks,
                 (*c).n_participants,
                 &raw mut (*l).pool_next,

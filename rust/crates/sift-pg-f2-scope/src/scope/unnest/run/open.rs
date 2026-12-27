@@ -181,7 +181,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         sift_rs_r3_mem_init(
             u.rmt.as_mut_ptr().cast(),
             c"agg_unnest_heap_row".as_ptr(),
-            cur_cx.cast(),
+            cur_cx,
             true,
             0, // SIFT_BUDGET_WORK_MEM
             1,
@@ -572,7 +572,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             u_pg_zone_tests(spec_p, u.host, u.star, &mut nz, u.stats, &mut z, err)
         });
         if nz > 0 {
-            u.ps.zones = z.cast();
+            u.ps.zones = z;
             u.ps.nzones = nz;
         }
     }

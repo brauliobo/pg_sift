@@ -29,9 +29,7 @@ pub(crate) unsafe fn sift_part_write(
     rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
 ) -> SiftPartDesc {
-    unsafe {
-        crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in.cast()))
-    }
+    unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_dicts_section(
@@ -467,7 +465,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
             let folded = if (*source).patched {
                 (part.ngranules == 1 || old_has_pp)
                     && sift_preagg_try_fold_cd_delta(
-                        heap.cast(),
+                        heap,
                         index,
                         base,
                         opaque,

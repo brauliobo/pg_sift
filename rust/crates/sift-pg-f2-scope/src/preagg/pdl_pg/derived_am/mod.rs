@@ -271,7 +271,7 @@ pub(crate) fn subxact_is_building(arg: *mut BuildingSubCtx) {
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         let st = unsafe {
             crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
-                sift_derived_ledger_first(idx_p, mp.cast(), hp, ptr::null_mut());
+                sift_derived_ledger_first(idx_p, mp, hp, ptr::null_mut());
             })
         };
         if st != SiftStatus::Ok {

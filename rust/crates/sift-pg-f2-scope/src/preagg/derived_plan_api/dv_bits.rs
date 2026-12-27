@@ -9,13 +9,7 @@ unsafe fn sift_compact_lineage_read_desc(
     out: *mut CSiftCompactLineageView,
 ) -> bool {
     unsafe {
-        crate::host::sift_compact_lineage_read_desc(
-            rel,
-            desc.cast(),
-            part_id,
-            previous.cast(),
-            out.cast(),
-        )
+        crate::host::sift_compact_lineage_read_desc(rel, desc.cast(), part_id, previous.cast(), out)
     }
 }
 use crate::f2::preagg::api::cd_stamp::sift_part_open_desc;

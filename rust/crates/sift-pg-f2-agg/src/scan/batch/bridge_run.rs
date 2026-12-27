@@ -30,9 +30,9 @@ use crate::source::table_arms::{
 };
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView;
+
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
+
 use sift_pg_f2_storage::storage::part::prune::sift_rs_f2_granule_spans;
 
 unsafe fn read_run_granule(
@@ -51,7 +51,7 @@ unsafe fn read_run_granule(
             g,
             (*s).leaves.as_ptr(),
             (*s).nleaves,
-            ptr::addr_of_mut!((*r).cur).cast(),
+            ptr::addr_of_mut!((*r).cur),
             err,
         );
         mcxt_switch(old);
@@ -76,13 +76,13 @@ unsafe fn run_next_granule(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) 
             }
             let _ = sift_r3_rs_f2agg_slab(
                 (*s).c.cast(),
-                (*r).e.cast(),
+                (*r).e,
                 (*r).l0_head,
                 ptr::null(),
                 (*s).sorted,
                 (*s).leaves.as_ptr(),
                 (*s).nleaves,
-                ptr::addr_of_mut!((*r).cur).cast(),
+                ptr::addr_of_mut!((*r).cur),
                 err,
             );
             mcxt_switch(old);
@@ -158,8 +158,8 @@ unsafe fn run_open(
             let mut part_out = ptr::null_mut();
             let _ = sift_r3_rs_f2agg_part_open(
                 (*s).c.cast(),
-                (*r).e.cast(),
-                (*r).d.cast(),
+                (*r).e,
+                (*r).d,
                 (*r).px,
                 &mut part_out,
                 err,
@@ -199,13 +199,13 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
             (*s).pi += 1;
             let e = plan.partitions.add(pi);
             let list = &*plan.partlists.add(pi);
-            let tv = plan.tails.cast::<CSiftPartTailView>().add(pi);
+            let tv = plan.tails.add(pi);
             let slab_ok = eval_slab_wanted(s, tv);
             let mut meets_t = false;
             if !slab_ok {
                 let _ = sift_r3_rs_f2agg_entry_meets_time(
                     (*s).c.cast(),
-                    e.cast(),
+                    e,
                     ptr::addr_of!((*s).win).cast(),
                     &mut meets_t,
                     err,
@@ -252,8 +252,8 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 let mut pm = false;
                 let _ = sift_r3_rs_f2agg_part_meets_time(
                     (*s).c.cast(),
-                    e.cast(),
-                    dj.cast(),
+                    e,
+                    dj,
                     ptr::addr_of!((*s).win).cast(),
                     &mut pm,
                     err,
@@ -322,7 +322,7 @@ pub(super) unsafe fn fill_rows(
 ) {
     // SAFETY: `s`, `g` are valid.
     unsafe {
-        let defs = (*(*(*s).c).schema).cols.cast::<SiftColDef>();
+        let defs = (*(*(*s).c).schema).cols;
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
             let v = g.views.add((*s).leaf[i] as usize);
             let ic = &(*s).in_r.col[i];
@@ -626,13 +626,13 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 (*s).par_e = e;
                 let _ = sift_r3_rs_f2agg_slab(
                     (*s).c.cast(),
-                    ptr::addr_of!((*s).par_e).cast(),
+                    ptr::addr_of!((*s).par_e),
                     pr.l0_head,
                     (*s).par_px,
                     false,
                     (*s).leaves.as_ptr(),
                     (*s).nleaves,
-                    ptr::addr_of_mut!((*r).cur).cast(),
+                    ptr::addr_of_mut!((*r).cur),
                     err,
                 );
                 mcxt_switch(old);
@@ -656,8 +656,8 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 let mut part_out = ptr::null_mut();
                 let _ = sift_r3_rs_f2agg_part_open(
                     (*s).c.cast(),
-                    ptr::addr_of!((*s).par_e).cast(),
-                    ptr::addr_of!((*s).par_d).cast(),
+                    ptr::addr_of!((*s).par_e),
+                    ptr::addr_of!((*s).par_d),
                     (*s).par_px,
                     &mut part_out,
                     err,

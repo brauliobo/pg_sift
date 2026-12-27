@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
     let oa =
         unsafe { sift_pg_f2_storage::storage::leaf_bridge::qb(106, 4, 1, &[o.cast_mut().cast()]) };
     let sc = unsafe { &*oa.p[5].cast::<SiftColSchema>() };
-    let cols: *const SiftColDef = sc.cols.cast();
+    let cols: *const SiftColDef = sc.cols;
     let mut parent = -1i32;
     // SAFETY: `sp.agg` covers the input range.
     for (j, ac) in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize) }

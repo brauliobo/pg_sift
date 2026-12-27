@@ -113,12 +113,7 @@ pub(crate) unsafe fn sift_pg_storage_cfg_build(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            super::super::scope_open_rt::sift_f2s_storage_cfg(
-                st.cast(),
-                store.cast(),
-                ord,
-                cfg.cast(),
-            );
+            super::super::scope_open_rt::sift_f2s_storage_cfg(st, store.cast(), ord, cfg.cast());
         })
     }
 }
@@ -226,7 +221,7 @@ pub(crate) unsafe fn sift_pg_dims_reset(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            super::super::dims_rt::sift_f2s_dims_reset(cfg.cast(), spec.cast(), plan.cast());
+            super::super::dims_rt::sift_f2s_dims_reset(cfg.cast(), spec.cast(), plan);
         })
     }
 }
@@ -243,13 +238,7 @@ pub(crate) unsafe fn sift_pg_dims_finalize(
     unsafe {
         *ok_out = false;
         host_try_copy(err, || {
-            *ok_out = super::super::lineage_api::sift_f2s_dims_finalize(
-                raw.cast(),
-                nraw,
-                cfg.cast(),
-                spec.cast(),
-                plan.cast(),
-            )
+            *ok_out = super::super::lineage_api::sift_f2s_dims_finalize(raw, nraw, cfg, spec, plan)
         })
     }
 }
@@ -326,7 +315,7 @@ pub(crate) unsafe fn sift_pg_over_read_mask(
     unsafe {
         let pp = &*p;
         sift_pg_w5a_read_mask(
-            p.cast(),
+            p,
             pp.meta,
             pp.fkeys,
             pp.nfkeys,
@@ -528,7 +517,7 @@ pub(crate) unsafe fn sift_pg_over_owns_any_fkeys(
     unsafe {
         host_try_copy(err, || {
             let pp = &*p;
-            *owns = super::super::ent_rt::sift_f2s_owns_any(p.cast(), m, pp.fkeys, pp.nfkeys);
+            *owns = super::super::ent_rt::sift_f2s_owns_any(p, m, pp.fkeys, pp.nfkeys);
         })
     }
 }
@@ -556,7 +545,7 @@ pub(crate) unsafe fn sift_pg_over_live_cube_lookup(
     dist: bool,
     out: *mut c_void,
     have: *mut bool,
-    hit: *mut bool,
+    hit: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

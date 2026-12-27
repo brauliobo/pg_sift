@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
         spec.extra_leaf[q - 1] = sc.ring_leaf[q - 1] as i16;
     }
     for d in 0..usize::from(sc.shape.ndims).min(8) {
-        spec.dim_desc[d] = unsafe { *(&raw const sc.dim_desc[d]).cast() };
+        spec.dim_desc[d] = unsafe { *(&raw const sc.dim_desc[d]) };
     }
     if !sc.spec.is_null() {
         let mut stamp = [[0u8; 16]; 3];
@@ -363,7 +363,7 @@ pub(crate) unsafe fn sift_f2s_decide(
 unsafe extern "C" fn parts_direct(arg: *mut c_void, leaf: i32) -> bool {
     let scan = unsafe { &*arg.cast::<CScopeCursor>() };
     let stats = scan.stats.cast::<CScopeLeafStats>();
-    !unsafe { sift_pg_store_is_table(scan.store.cast()) }
+    !unsafe { sift_pg_store_is_table(scan.store) }
         || !unsafe { (*stats.add(leaf as usize)).inexact }
 }
 
@@ -410,7 +410,7 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
                 && l != cfg.time_leaf
                 && unsafe { sift_f2s_kept((store as *const CF2Store).cast(), cfg.spec.cast(), l) });
     }
-    let nparts = unsafe { (*scan.input.cast::<CScopeInput>()).nparts };
+    let nparts = unsafe { (*scan.input).nparts };
     for i in 0..nparts {
         let p = unsafe { sift_f2s_cursor_part((scan as *mut CScopeCursor).cast(), i) };
         let s = unsafe { (*p.cast::<CScopeParts>()).s.cast::<CScopeSlotFull>() };
@@ -475,7 +475,7 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
 
 pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScopePairMapC) -> u32 {
     let want = unsafe { sift_spm_cluster_auto(pm) };
-    let total = unsafe { (*scan.input.cast::<CScopeInput>()).granules };
+    let total = unsafe { (*scan.input).granules };
     Phase::Clustering.visit();
     if want == 0 || total == 0 {
         return 0;
@@ -496,7 +496,7 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
         let idx = unsafe { sift_f2s_cursor_find((scan as *mut CScopeCursor).cast(), g) };
         let p = unsafe { sift_f2s_cursor_part((scan as *mut CScopeCursor).cast(), idx) };
         let src = unsafe { sift_f2s_source(p.cast()) };
-        let n = unsafe { src_runs(src.arg, g, runs.as_mut_ptr().cast()) };
+        let n = unsafe { src_runs(src.arg, g, runs.as_mut_ptr()) };
         let h: Vec<i64> = runs[..n as usize].iter().map(|r| r.home).collect();
         homes += u64::from(unsafe { sift_rs_f2b_distinct_i64_count(h.as_ptr(), n) });
         if homes > limit {
@@ -544,7 +544,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
     let cfg = unsafe { &*cfg_ptr };
     let mr = unsafe { &*mr_ptr };
     Phase::InputBuildable.visit();
-    if !unsafe { sift_pg_store_is_table(store.cast()) } {
+    if !unsafe { sift_pg_store_is_table(store) } {
         return true;
     }
     if cfg.owner.is_null() {
@@ -581,7 +581,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
             sift_f2s_capture((&raw mut scan).cast(), mr_ptr.cast(), 0);
         }
     }
-    let nparts = unsafe { (*scan.input.cast::<CScopeInput>()).nparts };
+    let nparts = unsafe { (*scan.input).nparts };
     let mut ok = true;
     for i in 0..nparts {
         if !ok {
@@ -719,7 +719,7 @@ pub(super) unsafe fn build_serial(
         );
     }
     let b = unsafe { sift_scope_build_begin(spec, scan.pm.cast()) };
-    let granules = unsafe { (*scan.input.cast::<CScopeInput>()).granules };
+    let granules = unsafe { (*scan.input).granules };
     unsafe {
         sift_f2s_dims_seed(b, (dim_plan as *const CScopeDimPlan).cast());
         sift_f2s_scan(
@@ -770,6 +770,6 @@ unsafe extern "C" fn copy_handoff(
     if sec.read as *const () as usize != sift_handoff_read as *const () as usize {
         return false;
     }
-    let lz4 = unsafe { sec.arg.byte_add(16).cast::<c_void>() };
+    let lz4 = unsafe { sec.arg.byte_add(16) };
     unsafe { sift_scpool_copy_blocks(arg, lz4, sec.off + off, len) }
 }

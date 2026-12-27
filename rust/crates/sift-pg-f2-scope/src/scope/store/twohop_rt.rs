@@ -180,7 +180,7 @@ pub(super) unsafe fn scan_hops(
             let mut dummy = groups;
             crate::try_status!(sift_pg_w5b_scan_pairs(
                 b1,
-                joined.cast(),
+                joined,
                 g1,
                 ptr::null_mut(),
                 k1,
@@ -194,7 +194,7 @@ pub(super) unsafe fn scan_hops(
             let mut dummy2 = hop;
             sift_pg_w5b_scan_pairs(
                 b2,
-                via.cast(),
+                via,
                 g2,
                 ptr::null_mut(),
                 m2,
@@ -209,8 +209,8 @@ pub(super) unsafe fn scan_hops(
         join_via(groups, hop, pairs);
         sift_scope_spool_free(groups);
         sift_scope_spool_free(hop);
-        sift_pg_w4_table_close_nolock(via.cast());
-        sift_pg_w4_table_close_nolock(joined.cast());
+        sift_pg_w4_table_close_nolock(via);
+        sift_pg_w4_table_close_nolock(joined);
     }
 }
 
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
                 eb,
             )
         });
-        let spec_r = &*spec.cast::<super::structs::CScopeKeyDecl>();
+        let spec_r = &*spec;
         if !spec_r.joined.is_null() {
             scan_hops(
                 heap,
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
         }
         sift_pg_w4_table_close_nolock(rel);
         if coded {
-            crate::pg_result(index.cast(), || {
+            crate::pg_result(index, || {
                 sift_rs_f2b_spool_remap_codes(&mut pairs, mem.as_mut_ptr().cast(), mc, kc)
             });
         }
@@ -349,15 +349,8 @@ pub(super) unsafe fn probe_hops(
         unsafe { open_two_hops(heap, index, spec, &mut joined, &mut via) };
     unsafe {
         pg_rs_call(index, |eb| {
-            crate::try_status!(sift_pg_w5b_key_index(
-                joined.cast(),
-                b1,
-                k1,
-                g1,
-                &mut jix,
-                eb
-            ));
-            sift_pg_w5b_key_index(via.cast(), b2, g2, m2, &mut vix, eb)
+            crate::try_status!(sift_pg_w5b_key_index(joined, b1, k1, g1, &mut jix, eb));
+            sift_pg_w5b_key_index(via, b2, g2, m2, &mut vix, eb)
         });
     }
     let probed = !jix.is_null() && !vix.is_null();
@@ -367,7 +360,7 @@ pub(super) unsafe fn probe_hops(
         unsafe {
             pg_rs_call(index, |eb| {
                 crate::try_status!(sift_pg_w5b_probe_keys(
-                    joined.cast(),
+                    joined,
                     jix,
                     g1,
                     k1,
@@ -411,8 +404,8 @@ pub(super) unsafe fn probe_hops(
         if !vix.is_null() {
             sift_pg_w4_index_close_nolock(vix.cast());
         }
-        sift_pg_w4_table_close_nolock(via.cast());
-        sift_pg_w4_table_close_nolock(joined.cast());
+        sift_pg_w4_table_close_nolock(via);
+        sift_pg_w4_table_close_nolock(joined);
     }
     probed
 }
@@ -471,7 +464,7 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
         sift_pg_w4_index_close_nolock(ix.cast());
         sift_pg_w4_table_close_nolock(rel.cast());
     }
-    let spec_r = unsafe { &*spec.cast::<super::structs::CScopeKeyDecl>() };
+    let spec_r = unsafe { &*spec };
     let probed = spec_r.joined.is_null()
         || unsafe {
             probe_hops(
@@ -509,7 +502,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let spec = sc.spec;
-    let spec_r = unsafe { &*spec.cast::<super::structs::CScopeKeyDecl>() };
+    let spec_r = unsafe { &*spec };
     let owner = if !sc.owner.is_null() {
         sc.owner
     } else {

@@ -488,7 +488,7 @@ pub(crate) unsafe fn pg_scope_eval_derived_dim(
     keys: *const i64,
     dim_slot: *const i32,
     val_out: *mut Datum,
-    null_out: *mut bool,
+    null_out: &mut bool,
     inexact: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -515,7 +515,7 @@ pub(crate) unsafe fn pg_scope_dim_group_datum(
     s: i32,
     gkey: i64,
     v: *mut Datum,
-    n: *mut bool,
+    n: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let dg = unsafe { &*(*sp_p).dim_groups.add(s as usize) };
@@ -651,7 +651,7 @@ pub(crate) unsafe fn pg_scope_key_months(
     q: *const CSiftScopeQueryNeeds,
     w: *const ScopeMonthWindowC,
     m_out: *mut *mut i32,
-    nm_out: *mut u32,
+    nm_out: &mut u32,
     inexact: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

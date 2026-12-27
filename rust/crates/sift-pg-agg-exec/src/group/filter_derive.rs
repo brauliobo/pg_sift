@@ -53,8 +53,8 @@ pub unsafe fn group_derive_init(g_raw: *mut c_void) {
             // SAFETY: passes pointers to `spec.derive[j]` and `spec.derive[k]`.
             let is_pfx = unsafe {
                 sift_vn_prefix_of(
-                    ptr::from_ref(&spec.derive[j]).cast(),
-                    ptr::from_ref(&spec.derive[k]).cast(),
+                    ptr::from_ref(&spec.derive[j]),
+                    ptr::from_ref(&spec.derive[k]),
                 )
             };
             *open_j |= is_pfx;
@@ -62,9 +62,9 @@ pub unsafe fn group_derive_init(g_raw: *mut c_void) {
     }
     for v in 0..nvec {
         // SAFETY: reads column and fclause for vector `v`.
-        let c = unsafe { sift_agg_vec_col(g.spec.cast(), v) };
+        let c = unsafe { sift_agg_vec_col(g.spec, v) };
         // SAFETY: reads fclause for vector `v`.
-        let fc = unsafe { sift_agg_vec_fclause(g.spec.cast(), v) };
+        let fc = unsafe { sift_agg_vec_fclause(g.spec, v) };
         if c.is_null() {
             continue;
         }
@@ -139,7 +139,7 @@ unsafe fn eval_filters_inner(
     let mut active: *const u64 = ptr::null();
     let mut bits: *mut u64 = ptr::null_mut();
     // SAFETY: `sift_fmasks_eval_begin` is pure Rust in `agg_exec_f2_ffi`.
-    unsafe { sift_fmasks_eval_begin(fmasks.cast(), bs, &mut nf_out, &mut active, &mut bits) };
+    unsafe { sift_fmasks_eval_begin(fmasks, bs, &mut nf_out, &mut active, &mut bits) };
     for f in 0..(nf_out as usize) {
         // SAFETY: `bits + f * VEC_WORDS` has `VEC_WORDS` writable `u64`s.
         let out = unsafe { bits.add(f * VEC_WORDS) };
@@ -155,7 +155,7 @@ unsafe fn eval_filters_inner(
         }
     }
     // SAFETY: finishes filter mask evaluation.
-    unsafe { sift_fmasks_eval_end(fmasks.cast()) };
+    unsafe { sift_fmasks_eval_end(fmasks) };
 }
 
 /// Evaluates all FILTER clauses for the batch (`group_filter_eval`).
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn group_filter_use(
             CachedMaskMatch::Exact { remaining_any } => {
                 if g.filter_sliced {
                     // SAFETY: slices filter masks in Rust.
-                    unsafe { sift_fmasks_slice(g.fmasks.cast(), bs) };
+                    unsafe { sift_fmasks_slice(g.fmasks, bs) };
                     g.filter_sliced = true;
                 }
                 if !remaining_any {
@@ -252,7 +252,7 @@ pub unsafe extern "C" fn group_filter_use(
             }
             CachedMaskMatch::Subset { remaining_any } => {
                 // SAFETY: slices filter masks in Rust.
-                unsafe { sift_fmasks_slice(g.fmasks.cast(), bs) };
+                unsafe { sift_fmasks_slice(g.fmasks, bs) };
                 g.filter_sliced = true;
                 if !remaining_any {
                     g.filter_cached = false;
@@ -287,7 +287,7 @@ pub unsafe fn group_filter_take(
     }
     // SAFETY: `g_raw` and `bs` are valid; `bits` covers `words` `u64`s.
     unsafe {
-        let bits = sift_fmasks_bits((*g_raw.cast::<CSiftAggGroup>()).fmasks.cast(), fclause - 1);
+        let bits = sift_fmasks_bits((*g_raw.cast::<CSiftAggGroup>()).fmasks, fclause - 1);
         let words = usize::from((*bs).n_raw).div_ceil(64);
         *n_out = bitmap_popcount(slice::from_raw_parts(bits, words));
         bits
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn group_filter_free(g_raw: *mut c_void) {
     let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
     if !g.fmasks.is_null() {
         // SAFETY: frees `g.fmasks`.
-        unsafe { sift_fmasks_free(g.fmasks.cast()) };
+        unsafe { sift_fmasks_free(g.fmasks) };
     }
     g.fmasks = ptr::null_mut();
 }
@@ -356,15 +356,15 @@ pub unsafe fn group_filter_init(g_raw: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             let g = &mut *g_raw.cast::<CSiftAggGroup>();
-            let sp = &*g.spec.cast::<crate::abi::spec::CSiftAggSpec>();
+            let sp = &*g.spec;
             g.nfilters = sp.nfilters;
             if g.nfilters == 0 {
                 return Ok(());
             }
-            g.fmasks = c_try(|| sift_fmasks_create(g.cx, g.nfilters))?.cast();
+            g.fmasks = c_try(|| sift_fmasks_create(g.cx, g.nfilters))?;
             g.clause = bind_filters(
                 g.cx,
-                g.spec.cast(),
+                g.spec,
                 "the FILTER clause of the aggregate scan is not compiled",
             )?
             .cast();
@@ -410,7 +410,7 @@ pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *co
             crate::vexpr::expr_str::sift_vx_derive(
                 (*dv).d,
                 (*dv).src,
-                (*dv).cond.as_ptr().cast(),
+                (*dv).cond.as_ptr(),
                 bs,
                 &raw mut (*dv).out,
             );
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         for k in 0..(nd.max(0) as usize) {
             if gr.dclause[k] != 0 {
                 let mut rows: CSiftBatchSel = core::mem::zeroed();
-                sift_fmasks_union_rows(gr.fmasks.cast(), gr.dclause[k], bs, &raw mut rows);
+                sift_fmasks_union_rows(gr.fmasks, gr.dclause[k], bs, &raw mut rows);
                 sift_agg_derived_eval(dv.add(k), &raw const rows);
             }
         }

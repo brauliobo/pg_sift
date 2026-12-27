@@ -97,9 +97,9 @@ unsafe fn sift_agg_group_update_dist_cells(
         crate::abi::entry::sift_agg_group_update_dist_cells(
             g.cast(),
             agg,
-            bs.cast(),
-            keyvec.cast(),
-            argvec.cast(),
+            bs,
+            keyvec,
+            argvec,
             from_cube,
         );
     }

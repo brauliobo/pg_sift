@@ -237,7 +237,7 @@ unsafe fn input_at(
     if scan.next != i {
         crate::check_status(unsafe {
             sift_rs_f2b_scope_file_seek(
-                scan.file.cast(),
+                scan.file,
                 u64::from(i) * (size_of::<CScopeInputPart>() as u64),
                 err,
             )

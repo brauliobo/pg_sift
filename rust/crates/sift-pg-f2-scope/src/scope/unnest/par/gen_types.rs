@@ -173,7 +173,7 @@ pub(crate) fn par_gen_fold(
         nulls |= u64::from(is_null) << i;
         if text {
             str_in[i] = CSiftAggStrIn {
-                p: row.str_vals[i].p.cast(),
+                p: row.str_vals[i].p,
                 len: row.str_vals[i].len,
             };
         } else {

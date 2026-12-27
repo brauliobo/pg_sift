@@ -201,8 +201,8 @@ pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup, err: *mut SiftErrBu
             0
         };
         let cx = g_ref.cx;
-        sift_dkey_init((&raw mut g_ref.dkey).cast(), cx);
-        sift_dkey_init((&raw mut g_ref.pkey).cast(), cx);
+        sift_dkey_init(&raw mut g_ref.dkey, cx);
+        sift_dkey_init(&raw mut g_ref.pkey, cx);
         sift_rs_group_dist_fused_init(g, err)
     }
 }
@@ -280,7 +280,7 @@ pub(crate) unsafe fn group_key_equal(
             if sift_r3_dist_genkeys_is(g.gkeys, k) {
                 if !crate::leaf::direct::try_pg(|| {
                     crate::host::sift_agg_genkeys_equal(
-                        g.gkeys.cast(),
+                        g.gkeys,
                         k,
                         (&raw mut pa).cast(),
                         (&raw mut pb).cast(),

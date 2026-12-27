@@ -250,7 +250,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut c_void, s: *mut c_void, err:
     if possible {
         let np0: c_int = unsafe { rd_off(s, 168) };
         let kept = unsafe { sift_col_preds_keep(preds.cast(), np0) };
-        let nl = unsafe { sift_f2_net_lane_preds(ck.defs.cast(), preds.cast(), kept) };
+        let nl = unsafe { sift_f2_net_lane_preds(ck.defs, preds.cast(), kept) };
         let mut aer = SiftF2AsPgReq::default().i(1, nl).p(0, s);
         if unsafe { sift_f2as_scan_append(&mut aer, err) } != SiftStatus::Ok {
             let _ = unsafe { f2_mcxt_switch(old) };

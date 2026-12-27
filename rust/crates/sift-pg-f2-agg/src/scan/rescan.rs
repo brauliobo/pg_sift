@@ -353,7 +353,7 @@ pub(crate) unsafe fn rescan_begin_impl(
         // SAFETY: `schema` is valid.
         let sch = unsafe { &*schema };
         let ncols = sch.ncols.max(1) as usize;
-        let cols = sch.cols.cast::<SiftColDef>();
+        let cols = sch.cols;
 
         let mut sc_ptr = bv.rescan;
         if sc_ptr.is_null() {
@@ -451,10 +451,7 @@ pub(crate) unsafe fn rescan_begin_impl(
             unsafe { bound_pred(sc, cols, pr) };
         }
         for j in 0..bv.nrowcmp.max(0) as usize {
-            let rb = unsafe {
-                s.byte_add(OFF_S_ROWCMP + j * ROW_BOUND_SIZE)
-                    .cast::<c_void>()
-            };
+            let rb = unsafe { s.byte_add(OFF_S_ROWCMP + j * ROW_BOUND_SIZE) };
             let rcv = RowCmpVal {
                 op: unsafe { rd_off::<u32>(rb, 0) as u8 },
                 isnull: unsafe { rd_off::<bool>(rb, 8) },

@@ -128,13 +128,10 @@ unsafe fn sift_pg_v3_validate_compat(
     let ok = old.hdr.schema_hash == u64::from(unsafe { (*store.schema).hash })
         && unsafe { super::scope_open_rt::sift_f2s_base_bins_match(cfg, old) }
         && unsafe {
-            super::cfg_maps::sift_f2s_map_cuts_match(
-                cfg_ptr.cast(),
-                (&raw const old.map_meas).cast(),
-            )
+            super::cfg_maps::sift_f2s_map_cuts_match(cfg_ptr, (&raw const old.map_meas).cast())
         }
         && unsafe { super::list_meas_rt::sift_f2s_lists_buckets_match(store, cfg, old) }
-        && unsafe { super::cfg_maps::sift_f2s_maps_of(cfg_ptr, store_ptr.cast(), old_ptr) }
+        && unsafe { super::cfg_maps::sift_f2s_maps_of(cfg_ptr, store_ptr, old_ptr) }
         && unsafe { super::list_meas_rt::sift_f2s_lists_of(cfg, store, old) }
         && unsafe { super::scope_open_rt::sift_f2s_stored_measures(cfg, old) } == cfg.shape.nmeas
         && ((old.hdr.flags & (1u32 << 19)) != 0) == (cfg.shape.ndsets > 0)
@@ -166,11 +163,9 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
             continue;
         }
         let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-        crate::try_status!(unsafe {
-            sift_f2b_hook_cfg_build(rel, st_ptr, s, (&raw mut cfg).cast(), err)
-        });
+        crate::try_status!(unsafe { sift_f2b_hook_cfg_build(rel, st_ptr, s, &raw mut cfg, err) });
         let col = unsafe { (*st.schema).cols.add(cfg.member_leaf as usize) };
-        if !unsafe { sift_f2b_hook_mem_leaf(col.cast()) }
+        if !unsafe { sift_f2b_hook_mem_leaf(col) }
             && !unsafe { sift_pg_pairs_multiset(rel.cast(), cfg.spec.cast()) }
         {
             unsafe { *ok_out = true };
@@ -268,7 +263,7 @@ unsafe fn fast_flip_inplace(
     let mut hsp = 0u64;
     if !unsafe {
         sift_rs_f2b_fast_flip_inplace_check(
-            (r as *const CScopeChunkReader).cast(),
+            r as *const CScopeChunkReader,
             sec.off,
             sec.len,
             (sec.flags & SIFT_SEC_FLAG_INLINE) != 0,
@@ -284,7 +279,7 @@ unsafe fn fast_flip_inplace(
     crate::check_status(unsafe {
         sift_pg_fast_flip_xlog_patch(
             rel,
-            (r as *const CScopeChunkReader).cast(),
+            r as *const CScopeChunkReader,
             cth,
             nd,
             nl,
@@ -361,7 +356,7 @@ unsafe fn fast_flip_write(
     };
     crate::check_status(unsafe {
         sift_f2b_hook_ctree_packed_read(
-            old.chunk_reader.cast(),
+            old.chunk_reader,
             u64::from(r.hdr.hot_hdr_off),
             u64::from(r.hdr.hot_hdr_len),
             dst_ptr.cast(),
@@ -461,7 +456,7 @@ unsafe fn fast_flip_write(
                 rel,
                 ord,
                 old.chunk_reader.cast(),
-                (&raw const cth).cast(),
+                &raw const cth,
                 hlz4.data.cast(),
                 gen_id,
                 nkeys,
@@ -549,7 +544,7 @@ unsafe fn fast_flip_write(
         sift_rs_f2b_write_sections(
             rel,
             ord,
-            (&raw const sec).cast(),
+            &raw const sec,
             1,
             gen_id,
             nkeys,
@@ -606,7 +601,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     let mut then_pm: *mut SiftScopePairMapC = ptr::null_mut();
     let rs = unsafe {
         sift_pg_v3_validate_compat(
-            heap.cast(),
+            heap,
             rel.cast(),
             store,
             (&raw mut cfg).cast(),

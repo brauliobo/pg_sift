@@ -198,7 +198,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
         d.cast::<CSiftPartDesc>()
     };
     let hcd = unsafe { (*tv.cast::<CSiftPartTailView>()).has_col_delta };
-    if unsafe { sift_store_part_wanted(arg.cast(), hcd, d_use.cast(), dirty.as_ptr()) } {
+    if unsafe { sift_store_part_wanted(arg.cast(), hcd, d_use, dirty.as_ptr()) } {
         let mut u = F2AsUnitList {
             stream,
             out: ptr::null_mut(),
@@ -296,10 +296,8 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *
             let e = unsafe { parts_arr.add(i) };
             let tv = unsafe { tails.add(i) };
             let mut dirty = [false; 2];
-            unsafe { sift_store_partition_dirty(tv.cast(), dirty.as_mut_ptr()) };
-            if !unsafe {
-                sift_store_partition_in_window(s.cast(), tv.cast(), e.cast(), dirty.as_ptr())
-            } {
+            unsafe { sift_store_partition_dirty(tv, dirty.as_mut_ptr()) };
+            if !unsafe { sift_store_partition_in_window(s.cast(), tv, e, dirty.as_ptr()) } {
                 continue;
             }
             let mut cd_view_off = 0u32;
@@ -310,7 +308,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *
             let ncd: c_int = unsafe { rd_off(tv, 232) };
             for j in 0..np.max(0) as usize {
                 let lp = unsafe { lparts.add(j) };
-                if unsafe { sift_store_part_wanted(s.cast(), hcd, lp.cast(), dirty.as_ptr()) } {
+                if unsafe { sift_store_part_wanted(s.cast(), hcd, lp, dirty.as_ptr()) } {
                     if cd_view_off == 0 && ncd > 0 {
                         let mut cr =
                             SiftF2AsPgReq::sub(14).ptrs((shared.as_mut_ptr(), tv.cast_mut()));
@@ -469,7 +467,7 @@ pub unsafe fn sift_r3_pg_store_key_preds(
     out: *mut crate::proj::host_store::CSiftStoreQuals,
     err: *mut SiftErrBuf,
 ) {
-    let old = unsafe { f2_mcxt_switch(cx.cast()) };
+    let old = unsafe { f2_mcxt_switch(cx) };
     unsafe {
         ptr::write_bytes(out.cast::<u8>(), 0, 56);
         wr_off(out, 0, keys);
@@ -491,8 +489,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
 ) {
     let nq = unsafe { sift_r3_pg_list_len(quals) };
     let njq = unsafe { sift_r3_pg_list_len(jsonqual) };
-    let keys = unsafe { f2_palloc_in(cx.cast(), ((nq + njq).max(1) as usize) * 72, false, err) }
-        .cast::<u8>();
+    let keys =
+        unsafe { f2_palloc_in(cx, ((nq + njq).max(1) as usize) * 72, false, err) }.cast::<u8>();
     if crate::common::err_failed(err) {
         return;
     }
@@ -567,8 +565,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
     if rt_indices.is_empty() {
         unsafe { sift_r3_pg_store_key_preds(rel, store, keys.cast(), nkeys, cx, out, err) };
     } else {
-        let qcx = unsafe { f2_mcxt_create(2, cx.cast(), c"sift store quals", err) };
-        let rt_arr = unsafe { f2_palloc_in(cx.cast(), rt_indices.len() * 24, false, err) };
+        let qcx = unsafe { f2_mcxt_create(2, cx, c"sift store quals", err) };
+        let rt_arr = unsafe { f2_palloc_in(cx, rt_indices.len() * 24, false, err) };
         if crate::common::err_failed(err) {
             return;
         }

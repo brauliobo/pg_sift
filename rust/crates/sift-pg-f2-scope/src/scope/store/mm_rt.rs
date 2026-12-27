@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind(
         let vl = i32::from(m.val_leaf);
         if vl >= st.ncols
             || unsafe { sift_f2b_hook_mm_key_leaf(st_ptr.cast(), vl) } != i32::from(m.key_leaf)
-            || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, c.spec.cast(), vl) }
+            || !unsafe { sift_f2b_hook_cfg_kept(st_ptr, c.spec, vl) }
         {
             return false;
         }
@@ -319,7 +319,7 @@ pub(crate) unsafe fn put_key_to_sink(
     }
     let mut e = *m;
     unsafe {
-        ptr::copy_nonoverlapping(k.cast::<u8>(), e.key.as_mut_ptr().cast::<u8>(), l as usize);
+        ptr::copy_nonoverlapping(k.cast::<u8>(), e.key.as_mut_ptr(), l as usize);
         if let Some(f) = sink {
             f(arg, &e, cnt);
         }

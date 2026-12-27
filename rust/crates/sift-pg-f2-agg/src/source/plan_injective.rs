@@ -255,22 +255,16 @@ unsafe fn mark_slot0_derives(
         return;
     }
     need[k] = true;
-    let drv = unsafe {
-        spec.byte_add(OFF_SPEC_DERIVE + k * AGG_DERIVE_SIZE)
-            .cast::<c_void>()
-    };
+    let drv = unsafe { spec.byte_add(OFF_SPEC_DERIVE + k * AGG_DERIVE_SIZE) };
     let kind: u32 = unsafe { rd_off(drv, OFF_DRV_KIND) };
     if kind != SVD_PG_EXPR {
         let ncond: c_int = unsafe { rd_off(drv, OFF_DRV_NCOND) };
         for i in 0..ncond {
-            let cond = unsafe {
-                drv.byte_add(OFF_DRV_COND + (i as usize) * ACOL_SIZE)
-                    .cast::<c_void>()
-            };
+            let cond = unsafe { drv.byte_add(OFF_DRV_COND + (i as usize) * ACOL_SIZE) };
             unsafe { mark_slot0_derives(spec, cond, need, err) };
             return_on_error!(err);
         }
-        let src = unsafe { drv.byte_add(OFF_DRV_SRC).cast::<c_void>() };
+        let src = unsafe { drv.byte_add(OFF_DRV_SRC) };
         unsafe { mark_slot0_derives(spec, src, need, err) };
     } else {
         let mut buf = [0u8; 32 * ACOL_SIZE];

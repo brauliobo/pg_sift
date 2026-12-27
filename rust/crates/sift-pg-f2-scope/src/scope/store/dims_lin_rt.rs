@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_ev_info(
         *fl = ev.hdr.flags;
         *pid = ev.hdr.part_id;
         *nm = u32::from(ev.hdr.nmap);
-        *gm = ev.gran_map.cast();
+        *gm = ev.gran_map;
     }
 }
 
@@ -371,9 +371,9 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
             has_path,
             is_jkey,
             is_key_order: unsafe { sift_f2b_hook_cfg_key_order_leaf(st_ptr.cast(), i as i32) },
-            kept: unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec.cast(), i as i32) },
+            kept: unsafe { sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, i as i32) },
             plain_leaf: unsafe {
-                sift_f2b_hook_cfg_plain_leaf((d as *const super::cfg_structs::CColDef).cast())
+                sift_f2b_hook_cfg_plain_leaf(d as *const super::cfg_structs::CColDef)
             },
             ..DimColMetaFfi::default()
         });

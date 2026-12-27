@@ -82,7 +82,7 @@ pub(crate) fn list_lookup_parse_rs(
         crate::host::sift_rs_lookup_decl_parse(
             p,
             unnest,
-            d.cast(),
+            d,
             &mut where_tail,
             &mut expected,
             &mut rc,

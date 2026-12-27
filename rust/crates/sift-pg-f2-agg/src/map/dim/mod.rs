@@ -482,7 +482,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
             let mut d = sift_agg_preagg_find_dim_kind(cd, phys, want);
             let mut is_month = false;
             let col_ty = if raw >= 0 {
-                (*(*or.schema).cols.cast::<SiftColDef>().add(raw as usize)).col_type
+                (*(*or.schema).cols.add(raw as usize)).col_type
             } else {
                 0
             };

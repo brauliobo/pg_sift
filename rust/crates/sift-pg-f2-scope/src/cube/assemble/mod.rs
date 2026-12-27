@@ -626,7 +626,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     // SAFETY: `plan`, `snap.old`, `snap.sub` are valid.
     let (pl, oldr, sub_nkeys) = unsafe { (&*plan, &*snap.old, (*snap.sub).nkeys) };
     let old_meta = if pl.from_overlay {
-        oldr.delta_overlay.cast::<SiftScopeMetaC>()
+        oldr.delta_overlay
     } else {
         snap.old
     };

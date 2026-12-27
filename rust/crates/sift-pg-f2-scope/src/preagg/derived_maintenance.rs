@@ -39,12 +39,7 @@ unsafe fn sift_f2_scope_open_part(
     flags: u32,
 ) -> bool {
     unsafe {
-        crate::f2::scope::store::cow_api::sift_f2_scope_open_part(
-            index,
-            part.cast(),
-            scope_out,
-            flags,
-        )
+        crate::f2::scope::store::cow_api::sift_f2_scope_open_part(index, part, scope_out, flags)
     }
 }
 #[inline]

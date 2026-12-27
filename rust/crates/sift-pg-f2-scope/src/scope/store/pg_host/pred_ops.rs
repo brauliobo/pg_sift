@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_pg_list_has_str(list: *const c_void, s: *const c_char)
 pub(crate) unsafe fn sift_pg_pull_var_attnos(
     pred: *const c_void,
     atts_out: *mut *mut i32,
-    natts_out: *mut i32,
+    natts_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -356,11 +356,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
         let mut lf = -1i32;
         crate::try_status!(unsafe {
             host_try_copy(err, || {
-                lf = super::super::cfg_api::sift_f2s_predicate_col(
-                    p.rel,
-                    p.store.cast(),
-                    att as i16,
-                );
+                lf = super::super::cfg_api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
             })
         });
         if !unsafe { sift_pg_list_has_int((*pr).atts, att) } {

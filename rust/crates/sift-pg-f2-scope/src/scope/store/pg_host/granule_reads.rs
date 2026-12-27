@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_tstride(
     part: *mut c_void,
     g: u32,
     out: *mut *mut CTimeStride,
-    n_out: *mut i32,
+    n_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_i0: i64 = 0;
@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_pg_w5a_tstride_build(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            *n_out = crate::host::sift_tstride_build(time, time_null, n, st_out.cast()) as i32
+            *n_out = crate::host::sift_tstride_build(time, time_null, n, st_out) as i32
         })
     }
 }
@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_pg_preagg_part_open(
     unsafe {
         *out = ptr::null();
         host_try_copy(err, || {
-            *out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open(rel, part.cast()).cast()
+            *out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open(rel, part).cast()
         })
     }
 }
@@ -497,7 +497,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_rec<S, R>(
             } else if !(*p).cursor.is_null() {
                 *out = crate::f2::preagg::derived_ledger_api::dir::sift_derived_cursor_find(
                     (*p).cursor.cast(),
-                    (&raw const (*p).ledger).cast(),
+                    (&raw const (*p).ledger),
                     part_gen,
                     g,
                     false,
@@ -505,7 +505,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_gran_rec<S, R>(
                 .cast();
             } else {
                 *out = crate::f2::preagg::derived_ledger_api::sift_derived_granule_record(
-                    (&raw const (*p).ledger).cast(),
+                    (&raw const (*p).ledger),
                     part_gen,
                     g,
                 )
@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open_part_sec<P>(
     unsafe {
         host_try_copy(err, || {
             let ppart = crate::host::sift_part_open_desc(index, d.cast(), pid);
-            *ppart_out = ppart.cast();
+            *ppart_out = ppart;
             *pp_out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open_section(
                 index, ppart, sec_tag,
             )
@@ -662,7 +662,7 @@ pub(crate) unsafe fn sift_pg_w5a_pending_dead_head(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            *out = crate::host::sift_f2_pending_dead_head(rel.cast(), part_id, head, snap, n_out)
+            *out = crate::host::sift_f2_pending_dead_head(rel, part_id, head, snap, n_out)
         })
     }
 }

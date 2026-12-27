@@ -233,11 +233,11 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
             sift_pg_f2_scope::scope::unnest::where_eval::sift_rs_agg_or_zone_test(
                 host,
                 store,
-                schema.cast(),
+                schema,
                 first,
                 estate,
                 clause,
-                z_out.cast(),
+                z_out,
                 &mut has_or,
                 err,
             )

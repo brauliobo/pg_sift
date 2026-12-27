@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         out
     } else {
         // SAFETY: direct Rust `sift_f2_staged_index`.
-        unsafe { sift_f2_staged_index(staged, nstaged as c_int) }.cast()
+        unsafe { sift_f2_staged_index(staged, nstaged as c_int) }
     };
     let old = unsafe { u_pg_mcxt_ctx(p.cx, 2) };
     // SAFETY: direct Rust `sift_r3_rs_pull_begin_units`.

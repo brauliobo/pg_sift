@@ -296,7 +296,7 @@ pub unsafe fn dim_set_init_preds(
     let mut vals = Vec::with_capacity(pr.nvals as usize);
     for pv in unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) } {
         let code = if is_str {
-            unsafe { scope_dict_find(sv.meta, pv.v.s.cast(), pv.len, err)? }
+            unsafe { scope_dict_find(sv.meta, pv.v.s, pv.len, err)? }
         } else {
             unsafe { pv.v.i }
         };
@@ -389,7 +389,7 @@ pub unsafe fn meta_topk_in_reach_impl(
                     r,
                     b.month_id,
                     SiftScopeNeedMaskC::default(),
-                    (&raw mut mc).cast(),
+                    &raw mut mc,
                     &mut has,
                     err,
                 )

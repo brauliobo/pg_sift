@@ -209,7 +209,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
             ops.cast(),
             spec.cast(),
             info.is_null(),
-            build.cast(),
+            build,
             &mut lstatus,
         ) {
             if lstatus == SIFT_LOOKUP_BUSY {
@@ -492,7 +492,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                         spec,
                         s,
                         previous,
-                        build.cast(),
+                        build,
                         (*pp).dirty_bits,
                         building,
                     );
@@ -627,7 +627,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
             }
             (*build).ledger.lookup_certified = true;
         }
-        sift_derived_list_view_end(lv.cast());
+        sift_derived_list_view_end(lv);
         (*build).lookup_view = ptr::null_mut();
         #[cfg(feature = "testing")]
         if !info.is_null() {

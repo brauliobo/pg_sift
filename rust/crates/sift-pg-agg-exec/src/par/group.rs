@@ -328,7 +328,7 @@ unsafe fn batch_room(
 ) -> bool {
     let mut strbytes = 0usize;
     // SAFETY: computes batch byte estimate.
-    let bytes = unsafe { pgk_batch_bytes(&g.sp, ptr::from_ref(b).cast(), &mut strbytes) };
+    let bytes = unsafe { pgk_batch_bytes(&g.sp, ptr::from_ref(b), &mut strbytes) };
     // SAFETY: `g.w` covers `t`.
     let w = unsafe { &mut *g.w.add(t) };
     if !w.radix && w.local.count > SIFT_PAR_GROUP_LOW as u64 {

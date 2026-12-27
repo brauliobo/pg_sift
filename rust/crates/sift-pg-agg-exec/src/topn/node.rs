@@ -239,7 +239,7 @@ unsafe fn key_row_init(
             key_att[k] = if !spec.keyexpr[k].is_null() {
                 0
             } else {
-                crate::host::sift_agg_input_attno(inp.cast(), i32::from(spec.key[k].attno)) as i16
+                crate::host::sift_agg_input_attno(inp, i32::from(spec.key[k].attno)) as i16
             };
             if key_att[k] == 0 {
                 continue;
@@ -636,7 +636,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut c_void) -> Result<(), Si
         (*spec).skip = st.skip as u64;
         c_try(|| sift_agg_source_enter(source, (*spec).is_table, snap))?;
         st.cx = c_try(|| sift_mem_allocset_create(qcx.cast(), c"sift agg topn".as_ptr()))?.cast();
-        crate::host::sift_agg_input_bind((&raw mut inp).cast(), estate);
+        crate::host::sift_agg_input_bind(&raw mut inp, estate);
         let mut quals_buf = vec![0u8; 41616];
         let compiled = c_try(|| {
             sift_agg_vexpr_quals(
@@ -701,8 +701,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut c_void) -> Result<(), Si
         if report {
             let ft_res = fast(5, 17, 0, 0) as i32;
             sift_progress_value(ft_res, 0);
-            st.resources =
-                sift_progress_finish(if instr { st.cx.cast() } else { ptr::null_mut() }).cast();
+            st.resources = sift_progress_finish(if instr { st.cx.cast() } else { ptr::null_mut() });
         }
         st.skip -= st.src.skipped as i64;
         topn_rewind(st)

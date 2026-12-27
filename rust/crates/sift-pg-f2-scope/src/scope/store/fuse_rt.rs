@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
             let pmap = unsafe { (*srcs.src.add(i)).part_gidx_map };
             if !pmap.is_null() {
                 unsafe {
-                    sift_host_free(pmap.cast_mut().cast());
+                    sift_host_free(pmap.cast_mut());
                     (*srcs.src.add(i)).part_gidx_map = ptr::null();
                 }
             }
@@ -268,7 +268,7 @@ unsafe fn fuse_finish_cx(
     release_os: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rs = unsafe { sift_rs_f2b_fuse_srcs_close(srcs.cast(), Some(close_bf_normal), err) };
+    let rs = unsafe { sift_rs_f2b_fuse_srcs_close(srcs, Some(close_bf_normal), err) };
     let _ = unsafe { sift_pg_mcxt_switch(prev) };
     let rs2 = if release_os {
         unsafe { sift_pg_mem_delete_release(scx, err) }
@@ -322,9 +322,8 @@ unsafe fn fuse_run_scopes(
         let mut pk = 0u64;
         let mut spec = fs.spec;
         let mut pm: SiftScopePairMapC = unsafe { core::mem::zeroed() };
-        status = unsafe {
-            sift_pg_fuse_pm_view(h_ptr.cast(), (fs as *const CFuseScope).cast(), &mut pm, err)
-        };
+        status =
+            unsafe { sift_pg_fuse_pm_view(h_ptr.cast(), fs as *const CFuseScope, &mut pm, err) };
         if status == SiftStatus::Ok {
             status = unsafe {
                 sift_rs_f2b_fuse_srcs_open(
@@ -335,7 +334,7 @@ unsafe fn fuse_run_scopes(
                     pts,
                     h.merge_nparts,
                     (&raw const gm).cast(),
-                    (&raw mut srcs).cast(),
+                    &raw mut srcs,
                     err,
                 )
             };
@@ -397,9 +396,8 @@ unsafe fn fuse_run_scopes(
             }
         }
         if status != SiftStatus::Ok {
-            let _ = unsafe {
-                sift_rs_f2b_fuse_srcs_close((&raw mut srcs).cast(), Some(close_bf_unwind), err)
-            };
+            let _ =
+                unsafe { sift_rs_f2b_fuse_srcs_close(&raw mut srcs, Some(close_bf_unwind), err) };
             let _ = unsafe { sift_pg_mcxt_switch(prev) };
             let _ = unsafe { sift_pg_mem_delete_release(scx, err) };
             break;
@@ -529,12 +527,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                 let mut spec = fs.spec;
                 let mut pm: SiftScopePairMapC = unsafe { core::mem::zeroed() };
                 status = unsafe {
-                    sift_pg_fuse_pm_view(
-                        fz.h.cast(),
-                        (fs as *const CFuseScope).cast(),
-                        &mut pm,
-                        err,
-                    )
+                    sift_pg_fuse_pm_view(fz.h.cast(), fs as *const CFuseScope, &mut pm, err)
                 };
                 if status == SiftStatus::Ok {
                     pm.from_btree &= !conc;
@@ -547,7 +540,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                             pl,
                             npl,
                             (&raw const gm).cast(),
-                            (&raw mut srcs).cast(),
+                            &raw mut srcs,
                             err,
                         )
                     };
@@ -593,11 +586,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                 }
                 if status != SiftStatus::Ok {
                     let _ = unsafe {
-                        sift_rs_f2b_fuse_srcs_close(
-                            (&raw mut srcs).cast(),
-                            Some(close_bf_unwind),
-                            err,
-                        )
+                        sift_rs_f2b_fuse_srcs_close(&raw mut srcs, Some(close_bf_unwind), err)
                     };
                     let _ = unsafe { sift_pg_mcxt_switch(prev) };
                     let _ = unsafe { sift_host_pg_mcxt_delete(scx.cast(), err) };
@@ -661,7 +650,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
                 unsafe { sift_pg_par_barrier_step(p3_p, 6, 0, ptr::null_mut(), &mut ok2, err) };
         }
         if status == SiftStatus::Ok && ok1 && ok2 {
-            status = unsafe { fuse_run_scopes(shm.cast(), sfs, dsa, err) };
+            status = unsafe { fuse_run_scopes(shm, sfs, dsa, err) };
             if status == SiftStatus::Ok {
                 let mut _ok3 = false;
                 status = unsafe {

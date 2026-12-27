@@ -167,7 +167,7 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
             let mut b: crate::win::carry::CSiftAggBatch = core::mem::zeroed();
             let got = c_try(|| {
                 if let Some(f) = src.next {
-                    f(a.p0.cast(), (&raw mut b).cast())
+                    f(a.p0.cast(), &raw mut b)
                 } else {
                     false
                 }
@@ -176,7 +176,7 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
             if got {
                 let dst = a.p1.cast::<CSiftVec>();
                 for i in 0..(a.i0 as usize) {
-                    *dst.add(i) = *b.col.add(i).cast::<CSiftVec>();
+                    *dst.add(i) = *b.col.add(i);
                 }
                 a.u0 = u64::from(b.n);
                 a.p2 = b.mask.cast_mut().cast();
@@ -197,11 +197,11 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
             if !a.b0 {
                 let cx = c_try(|| sift_mem_allocset_create(mcxt_cur().cast(), a.p0.cast()))?;
                 a.p1 = mcxt_switch(cx.cast()).cast();
-                a.p0 = cx.cast();
+                a.p0 = cx;
                 Ok(())
             } else {
                 mcxt_switch(a.p1.cast());
-                c_try(|| MemoryContextDelete(a.p0.cast()))
+                c_try(|| MemoryContextDelete(a.p0))
             }
         })()),
         41 => Some((|| unsafe {
@@ -217,7 +217,7 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
             let mut vx = MaybeUninit::<CSiftAggVexpr>::uninit();
             a.b0 = c_try(|| {
                 sift_agg_vexpr_quals(
-                    mcxt_cur().cast(),
+                    mcxt_cur(),
                     a.p0,
                     a.u0 as u32,
                     ptr::null_mut(),
@@ -344,7 +344,7 @@ pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 crate::host::sift_agg_source_close(sr, a.b0, 0);
             })?;
             a.p2 = mcxt_switch(cx.cast()).cast();
-            a.p0 = cx.cast();
+            a.p0 = cx;
             a.p1 = es;
             Ok(())
         })()),
@@ -361,7 +361,7 @@ pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 }
             })
         }),
-        61 if a.u0 == 2 => Some(unsafe { c_try(|| crate::host::sift_agg_fifo_close(a.p1.cast())) }),
+        61 if a.u0 == 2 => Some(unsafe { c_try(|| crate::host::sift_agg_fifo_close(a.p1)) }),
         62 if a.u0 == 1 => Some((|| unsafe {
             let src = &*a.p0.cast::<CSiftAggSource>();
             let (p0, p1) = (a.p0, a.p1);

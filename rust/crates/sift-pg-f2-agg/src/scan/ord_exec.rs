@@ -385,7 +385,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
         };
     } else {
         let g = unsafe { ord_cur_granule(c, gi) };
-        let pp = unsafe { c.byte_add(OFF_C_PCX_PP).cast::<c_void>() };
+        let pp = unsafe { c.byte_add(OFF_C_PCX_PP) };
         unsafe {
             wr_off(s, OFF_S_CANDS, rd_off::<*const c_void>(c, OFF_C_CANDS));
             wr_off(s, OFF_S_ROWWIN_LO, lo);
@@ -508,7 +508,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     let list = unsafe { &*rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS).add(iu) };
     let tv = unsafe { rd_off::<*const CSiftPartTailView>(plan, OFF_PLAN_TAILS).add(iu) };
     let mver = unsafe { rd_off::<u64>(plan, OFF_PLAN_MVER) };
-    let keys = unsafe { s.byte_add(OFF_S_KEYS).cast::<c_void>() };
+    let keys = unsafe { s.byte_add(OFF_S_KEYS) };
     if !unsafe { sift_f2_entry_overlaps(e.cast(), keys.cast()) } {
         return;
     }
@@ -659,7 +659,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
             if ngran == 0 {
                 unsafe {
                     sift_f2as_pg_pin_slot_detach(
-                        c.byte_add(OFF_C_PIN_SLOT).cast(),
+                        c.byte_add(OFF_C_PIN_SLOT),
                         rd_off::<*mut c_void>(c, OFF_C_PIN),
                     );
                     wr_off(os, OFF_OS_NCUR, ncur);

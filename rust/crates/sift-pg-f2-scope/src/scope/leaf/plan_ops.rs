@@ -336,7 +336,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     st = unsafe { call_c(201, &mut rm2, err) };
                     unsafe {
                         pg_mcxt_switch(cx);
-                        sift_host_pg_mcxt_delete(scx.cast(), ptr::null_mut());
+                        sift_host_pg_mcxt_delete(scx, ptr::null_mut());
                     }
                 }
                 if st == SiftStatus::Ok && r.total <= r.limit {
@@ -399,7 +399,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                 unsafe { call_a(A_MEM_TRACKER, &mut mu, ptr::null_mut()) };
                 unsafe {
                     pg_mcxt_switch(old);
-                    sift_host_pg_mcxt_delete(cx.cast(), ptr::null_mut());
+                    sift_host_pg_mcxt_delete(cx, ptr::null_mut());
                 }
             }
             if !is_table {

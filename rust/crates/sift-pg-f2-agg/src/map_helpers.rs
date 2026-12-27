@@ -542,7 +542,7 @@ pub(crate) unsafe fn map_ensure_part_exc(
         }
         let mut len = 0u64;
         let exc = sift_f2e_pg_read_sec_in_cx(
-            (*o).rel.cast(),
+            (*o).rel,
             (*o).part,
             SEC_VARIANT_EXC,
             mr.pcx.cast(),

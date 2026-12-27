@@ -813,7 +813,7 @@ pub(crate) unsafe fn probe_1key_todo(
         let mut pr: crate::shared::CSiftStarProbe = unsafe { core::mem::zeroed() };
         pr.n = cnt as u16;
         pr.active = active.as_ptr();
-        pr.key[0] = (&raw const kvec).cast();
+        pr.key[0] = &raw const kvec;
         unsafe {
             (*u.stats).dim_probes += cnt as u64;
             sift_rs_star_probe(dim_p, &pr, match_buf.as_mut_ptr());
@@ -843,7 +843,7 @@ pub(crate) unsafe fn resolve_todo_all(
     for k in 0..nd {
         if dm.drv[k].active {
             let dr = dm.drv[k];
-            let pgout_k = unsafe { u.em.pgout.byte_add(k * 584).cast::<c_void>() };
+            let pgout_k = unsafe { u.em.pgout.byte_add(k * 584) };
             crate::try_status!(unsafe {
                 eval_expr_on_todo(
                     dm.gcx,

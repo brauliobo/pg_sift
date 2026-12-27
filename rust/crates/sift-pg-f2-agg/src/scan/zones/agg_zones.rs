@@ -135,13 +135,7 @@ unsafe fn range_test(
             let att = in_r.col[r.bound[b].slot as usize].attno as usize;
             leaf[b] = *first.add(att);
         }
-        let n = bound_preds_rust(
-            r.bound.as_ptr().cast(),
-            leaf.as_ptr(),
-            r.nbounds,
-            preds,
-            vals,
-        );
+        let n = bound_preds_rust(r.bound.as_ptr(), leaf.as_ptr(), r.nbounds, preds, vals);
         let mut z = zero_prune();
         z.preds = preds.cast();
         z.npreds = n;
@@ -197,7 +191,7 @@ unsafe fn net_ways(
             return false;
         }
         let leaf = *cr.first.add((col + 1) as usize) as usize;
-        let def = &*(*cr.schema).cols.cast::<SiftColDef>().add(leaf);
+        let def = &*(*cr.schema).cols.add(leaf);
         if col_def_shape(def) != SIFT_COL_SHAPE_INET as u32 {
             return false;
         }
@@ -226,7 +220,7 @@ unsafe fn net_ways(
             let t = host_alloc_in(ptr::null_mut(), size_of::<SiftColWTest>(), 8, true)
                 .cast::<SiftColWTest>();
             (crate::host().sift_col_shape_test)(
-                ptr::from_ref(def).cast(),
+                ptr::from_ref(def),
                 vartype,
                 shop,
                 *vals.add(i) as usize,
@@ -322,7 +316,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
         );
         return_on_error!(err);
         let sch = &*schema;
-        let defs = sch.cols.cast::<SiftColDef>();
+        let defs = sch.cols;
         for i in 0..(np.max(0) as usize) {
             let leaf = if att[i] > 0 {
                 *first.add(att[i] as usize)

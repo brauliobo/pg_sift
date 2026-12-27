@@ -296,23 +296,16 @@ unsafe fn star_gather_one(rdim: *const CSiftStarDim, pay_idx: i32, dr: u32) -> S
     let mut val = 0u64;
     if is_str {
         unsafe {
-            crate::host::sift_star_gather_str(
-                rdim.cast(),
-                pay_idx,
-                &dr,
-                1,
-                (&raw mut sv).cast(),
-                nn.as_mut_ptr(),
-            );
+            crate::host::sift_star_gather_str(rdim, pay_idx, &dr, 1, &raw mut sv, nn.as_mut_ptr());
         }
     } else {
         unsafe {
             crate::host::sift_star_gather_bits(
-                rdim.cast(),
+                rdim,
                 pay_idx,
                 &dr,
                 1,
-                (&raw mut val).cast(),
+                &raw mut val,
                 nn.as_mut_ptr(),
             );
         }

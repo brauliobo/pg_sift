@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_f2_zones_answer(
     let mut r = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_pa_zones_answer(rel, s, pin.cast(), hcd, d.cast(), px, &mut r, eb)
+            sift_r3_rs_pa_zones_answer(rel, s, pin.cast(), hcd, d, px, &mut r, eb)
         });
     }
     r
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_f2_scan_pinned_frontier(
             sift_r3_rs_scan_pinned_frontier(
                 rel,
                 s,
-                schema.cast(),
+                schema,
                 pin.cast(),
                 pp,
                 spans,

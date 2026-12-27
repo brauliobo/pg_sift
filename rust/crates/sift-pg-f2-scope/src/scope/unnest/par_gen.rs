@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const c_void) -> bool {
     }
     let u = unsafe { &*u_ptr.cast::<CUnRun>() };
     let mut sh: CSiftParWordShape = unsafe { core::mem::zeroed() };
-    if unsafe { sift_par_unnest_shape(u.spec.cast(), (&raw mut sh).cast()) } {
+    if unsafe { sift_par_unnest_shape(u.spec, &raw mut sh) } {
         return true;
     }
     build_par_plan(u_ptr.cast(), &mut sh).is_some()
@@ -618,7 +618,7 @@ unsafe fn star_probe_check_multi(
     pr.n = n;
     pr.active = active;
     for k in 0..nkeys {
-        pr.key[k] = keys[k].cast();
+        pr.key[k] = keys[k];
     }
     unsafe { sift_rs_star_probe(dim_p, &pr, out_match) };
     let dim = unsafe { &*dim_p };

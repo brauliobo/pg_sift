@@ -309,14 +309,14 @@ pub(crate) unsafe fn sift_r3_sp_tlht_promote(
             let set = &mut *set;
             crate::pg::externs::CurrentMemoryContext = g.cx.cast();
             let tlht = crate::abi::pg_sys::MemoryContextAllocZero(
-                g.cx.cast(),
+                g.cx,
                 core::mem::size_of::<crate::abi::vec::CSiftTwoLevelHT>(),
             );
             set.tlht = tlht;
             crate::vexpr::host::sift_tlht_init_from_ht(
                 tlht.cast(),
-                (&raw const set.shape).cast(),
-                (&raw mut set.ht).cast(),
+                &raw const set.shape,
+                &raw mut set.ht,
             );
         })
     }
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_r3_sp_gspill_ensure(
             let g = &*g;
             let set = &mut *set;
             crate::pg::externs::CurrentMemoryContext = g.cx.cast();
-            set.spill = crate::host::sift_gspill_new((&raw const set.shape).cast(), io_budget);
+            set.spill = crate::host::sift_gspill_new(&raw const set.shape, io_budget);
         })
     }
 }
@@ -379,9 +379,9 @@ pub(crate) unsafe fn sift_r3_sp_ht_any_overflow(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::grp_rec_out::native_group_ht_any(
-            g.cast(),
+            g,
             mask,
-            ht.cast(),
+            ht,
             crate::group::out::group_acc_may_overflow as *const () as *mut c_void,
             out_any,
         )
@@ -394,7 +394,7 @@ pub(crate) unsafe fn sift_r3_sp_gspill_put_ht(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
-            crate::host::sift_gspill_put_ht(spill, ht.cast_mut().cast());
+            crate::host::sift_gspill_put_ht(spill, ht.cast_mut());
         })
     }
 }
@@ -463,20 +463,20 @@ pub(crate) unsafe fn sift_r3_rw_alloc_rows(
             || {
                 let g = &*g.cast::<crate::group::abi::CSiftAggGroup>();
                 let cx = crate::abi::pg_sys::AllocSetContextCreateInternal(
-                    g.cx.cast(),
+                    g.cx,
                     c"sift agg group rows".as_ptr(),
                     0,
                     1024,
                     8192,
                 );
                 crate::pg::externs::CurrentMemoryContext = cx.cast();
-                let zeroed = |bytes| crate::abi::pg_sys::MemoryContextAllocZero(cx.cast(), bytes);
+                let zeroed = |bytes| crate::abi::pg_sys::MemoryContextAllocZero(cx, bytes);
                 let vectors = |n: i32| zeroed(n.max(1) as usize * size_of::<*mut c_void>());
                 (
                     zeroed(size),
                     cx.cast(),
                     zeroed(nslots as usize * slot_sz),
-                    crate::abi::pg_sys::MemoryContextAlloc(cx.cast(), nslots as usize * input_sz),
+                    crate::abi::pg_sys::MemoryContextAlloc(cx, nslots as usize * input_sz),
                     vectors(nkeys),
                     vectors(nvec),
                 )
@@ -748,8 +748,8 @@ pub unsafe fn sift_r3_rw_free_resources(
             if !held_slot.is_null() {
                 crate::abi::pg_sys::ExecDropSingleTupleTableSlot(held_slot);
             }
-            crate::host::sift_agg_fifo_close(held.cast());
-            sift_pg_base::abi::externs::MemoryContextDelete(cx.cast());
+            crate::host::sift_agg_fifo_close(held);
+            sift_pg_base::abi::externs::MemoryContextDelete(cx);
         })
     }
 }

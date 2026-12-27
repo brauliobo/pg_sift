@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
                 sift_host_derived_check_interrupts();
                 let idx = *reps.add(i as usize);
                 cb(
-                    index.cast(),
+                    index,
                     u64::from(part_id),
                     &(*ledger.records.add(idx as usize)).part,
                     arg,

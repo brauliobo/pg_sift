@@ -358,7 +358,7 @@ pub(crate) unsafe fn preagg_patch_points(
 #[inline]
 pub(crate) unsafe fn col_delta_patch_next(it: *mut c_void) -> *const CColDeltaPatch {
     // SAFETY: delegates to `patch_next`.
-    unsafe { patch_next(&mut *it.cast()).cast() }
+    unsafe { patch_next(&mut *it.cast()) }
 }
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]

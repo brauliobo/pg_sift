@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             let p_raw = unsafe {
                 sift_f2s_parts_new(
                     fz.index,
-                    store.cast(),
+                    store,
                     fz.heap,
                     &wb.cfg,
                     fz.snap,
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
                     1,
                 )
             };
-            let p = unsafe { &mut *p_raw.cast::<CScopeParts>() };
+            let p = unsafe { &mut *p_raw };
             let part_align = sift_rs_f2b_fuse_part_align(
                 ngranules,
                 SIFT_SCOPE_PART_ALIGN_GRANS,
@@ -452,8 +452,8 @@ pub(super) unsafe fn manifest_parts(
             n,
         )
     };
-    unsafe { sift_f2s_parts_of_manifest(p.cast(), mr, SIFT_SMETA_L2_ONLY) };
-    p.cast()
+    unsafe { sift_f2s_parts_of_manifest(p, mr, SIFT_SMETA_L2_ONLY) };
+    p
 }
 
 /// Replaces `sift_f2_scope_fuse_finish` (`src/col/f2/scope/build_fused.c`).
@@ -557,7 +557,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
                 fz.h.cast(),
                 s,
                 fz.fs,
-                fz.local.cast(),
+                fz.local,
                 parts.as_ptr().cast(),
                 pn as u32,
                 (&raw const gm).cast(),

@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_host_derived_plan_collect_sources(
                 }
                 *arr.add(n as usize) = sift_derived_source_part(
                     base_rel.cast(),
-                    plan.cast(),
+                    plan,
                     i,
                     part.cast(),
                     att_bloom,
@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                     dirty.pairs_dirty = sift_host_derived_scope_pairs_changed(index, scope_root);
                 }
             } else if (*ops).kind == SIFT_AM_PREAGG && sift_host_derived_index_has_lookup(index) {
-                let spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base)
+                let spec = sift_host_derived_ops_prepare(ops, heap, index, base)
                     .cast::<CPreaggIndexSpec>();
                 *spec_out = spec.cast();
                 if !spec.is_null() && !(*spec).lookup.decl.is_null() {
@@ -577,7 +577,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 ptr::null()
             };
             if spec.is_null() && (*ops).kind == SIFT_AM_PREAGG {
-                spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, binding).cast();
+                spec = sift_host_derived_ops_prepare(ops, heap, index, binding).cast();
             }
             if !(*lp).ready
                 && !spec.is_null()
@@ -600,7 +600,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 prev,
                 plan.cast(),
                 if (*lp).ready {
-                    (&raw mut (*lp).view).cast()
+                    (&raw mut (*lp).view)
                 } else {
                     ptr::null_mut()
                 },
@@ -616,7 +616,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 false,
                 SiftDerivedResumeCursor::default(),
                 0,
-                (&raw mut dplan).cast(),
+                &raw mut dplan,
             );
             (*dirty).dirty_parts = dplan.dirty_parts as i64;
             (*dirty).dirty_granules = dplan.candidate_granules as i64;
@@ -627,7 +627,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
             (*dirty).lookup_dirty_granules = dplan.lookup_dirty_granules as i64;
             (*dirty).full_rebuild = state != SIFT_DERIVED_READY
                 || !is_inc_check(dplan.parts.cast(), dplan.nparts, dplan.dirty_parts);
-            sift_derived_dirty_plan_free((&raw mut dplan).cast());
+            sift_derived_dirty_plan_free(&raw mut dplan);
             if (*dirty).base_behind && (*dirty).dirty_parts == 0 && (*dirty).dirty_granules == 0 {
                 add_base_parts_leaf(base_rel.cast(), &mut plan, true, dirty);
                 if (*dirty).dirty_parts > 0 {

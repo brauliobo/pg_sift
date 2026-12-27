@@ -117,7 +117,7 @@ pub(super) unsafe fn probe_one(
         let desc = &*offer.desc.cast::<CSiftPartDesc>();
         if ctx.stored.is_null()
             && (desc.ext_flags & SIFT_PART_EXT_PREAGG) == 0
-            && sift_part_section(offer.part.cast(), TWO_SEC_DERIVED_LIST).is_null()
+            && sift_part_section(offer.part, TWO_SEC_DERIVED_LIST).is_null()
         {
             if no_emb {
                 ctx.permanent_no_cube = true;

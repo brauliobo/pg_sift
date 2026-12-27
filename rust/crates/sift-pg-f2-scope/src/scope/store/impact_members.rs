@@ -286,9 +286,7 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     let mut ok = false;
     crate::guard::host_try(|eb| {
         // SAFETY: `sift_f2b_hook_impact_plan_run` runs inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_impact_plan_run(heap.cast(), base, index, ledger, plan, out, &mut ok, eb)
-        }
+        unsafe { sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, &mut ok, eb) }
     })?;
     *ok_out = ok;
     Ok(())

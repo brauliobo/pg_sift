@@ -346,7 +346,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 };
                 for k in 0..(spec.nkeys as usize) {
                     let mut isnull = false;
-                    let d = sift_agg_rows_key(rows.cast(), k as i32, &raw mut isnull);
+                    let d = sift_agg_rows_key(rows, k as i32, &raw mut isnull);
                     if isnull {
                         row.nulls |= 1u8 << k;
                     } else {
@@ -355,13 +355,13 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 }
                 let _ = c_try(|| sift_tourn_offer(t.cast(), (&raw const row).cast()))?;
             }
-            sift_agg_rows_end(rows.cast());
+            sift_agg_rows_end(rows);
             (*s).skips.granules =
                 stats.grans_pruned_zone + stats.grans_pruned_skip + stats.grans_pruned_dict;
             Ok(())
         })();
         mcxt_switch(old);
-        let _ = c_try(|| MemoryContextDelete(scx.cast()));
+        let _ = c_try(|| MemoryContextDelete(scx));
         res
     }
 }
@@ -447,7 +447,7 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
             let mut slots = [0i32; SIFT_TOURN_MAX_KEYS];
             for k in 0..((*spec).nkeys as usize) {
                 let mut col: CSiftAggInCol = core::mem::zeroed();
-                if !sift_agg_vec_type((*spec).key[k].typid, -1, (&raw mut col).cast()) {
+                if !sift_agg_vec_type((*spec).key[k].typid, -1, &raw mut col) {
                     return Ok(false);
                 }
                 col.attno = (*spec).key[k].attno as i16;
@@ -485,7 +485,7 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
                 (*s).key_slot[k] = slots[k];
             }
             if use_pruned {
-                (*s).ops = ops.cast();
+                (*s).ops = ops;
                 (*s).rel = c_try(|| table_open((*spec).indexoid, 1))?;
             }
             let qptr = if use_pruned { ptr::null() } else { quals };

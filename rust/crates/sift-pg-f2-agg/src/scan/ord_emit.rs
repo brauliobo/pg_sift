@@ -114,7 +114,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
         let nbyref = unsafe { rd_off::<c_int>(os, OFF_OS_NBYREF_LEAVES) }.max(0) as usize;
         let byref = unsafe { os.byte_add(OFF_OS_BYREF_LEAVES).cast::<c_int>() };
         let mat_lg = unsafe { os.byte_add(OFF_OS_MAT_LG).cast::<CSiftLazyGranule>() };
-        let mat_v = unsafe { os.byte_add(OFF_OS_MAT_V).cast::<c_void>() };
+        let mat_v = unsafe { os.byte_add(OFF_OS_MAT_V) };
         if !mat_valid || mat_pgen != pgen || mat_g != g {
             let mcx = unsafe { rd_off::<*mut HostMemCtx>(os, OFF_OS_MAT_CX) };
             unsafe { sift_host_pg_mcxt_reset(mcx, err) };

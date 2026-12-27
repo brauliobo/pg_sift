@@ -97,11 +97,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
         if !oldr.delta_overlay.is_null() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             crate::try_status!(unsafe {
-                sift_rs_f2a_pcontrib_cursor_init(
-                    ov_pcur.as_mut_ptr(),
-                    oldr.delta_overlay.cast::<SiftScopeMetaC>(),
-                    err,
-                )
+                sift_rs_f2a_pcontrib_cursor_init(ov_pcur.as_mut_ptr(), oldr.delta_overlay, err)
             });
         }
     }
@@ -184,7 +180,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
                     // SAFETY: checks delta overlay for key.
                     status = unsafe {
                         sift_rs_f2a_scope_l2_find_ord(
-                            oldr.delta_overlay.cast::<SiftScopeMetaC>(),
+                            oldr.delta_overlay,
                             obuf.scope_key,
                             &mut ovbuf,
                             &mut ov_ord,
@@ -196,7 +192,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
                 if status.is_ok() {
                     let (src_m, src_o, src_r, pcur) = if !ov_p.is_null() {
                         (
-                            oldr.delta_overlay.cast::<SiftScopeMetaC>().cast_const(),
+                            oldr.delta_overlay.cast_const(),
                             ov_ord,
                             &ovbuf as *const SiftScopeL2RootC,
                             ov_pcur.as_mut_ptr(),
@@ -229,7 +225,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
                 let same = has_o && obuf.scope_key == pl.key;
                 let o_ord = ik;
                 let src_old = if pl.from_overlay {
-                    oldr.delta_overlay.cast::<SiftScopeMetaC>()
+                    oldr.delta_overlay
                 } else {
                     old
                 };

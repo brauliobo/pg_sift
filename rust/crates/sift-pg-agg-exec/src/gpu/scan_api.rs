@@ -290,7 +290,7 @@ unsafe extern "C" fn h_units_rank(a: *mut c_void) -> bool {
     // SAFETY: `a` points to live `ScanHostCtx`.
     let h = unsafe { &mut *a.cast::<ScanHostCtx>() };
     // SAFETY: calls Rust `sift_gpu_units_rank`.
-    unsafe { sift_gpu_units_rank(h.units.cast(), (&raw mut h.jobs[0].topk).cast()) }
+    unsafe { sift_gpu_units_rank(h.units.cast(), &raw mut h.jobs[0].topk) }
 }
 
 unsafe extern "C" fn h_emit_unit(
@@ -599,7 +599,7 @@ unsafe extern "C" fn h_run_job_range(
     let j = &mut h.jobs[w as usize];
     // SAFETY: binds granule slice and computes tab key.
     unsafe {
-        j.gran = (*h.plan).gran.add(g0 as usize).cast();
+        j.gran = (*h.plan).gran.add(g0 as usize);
         j.ngran = g1 - g0;
         try_status!(pg::sift_gpu_pg_tab_key(
             h.plan.cast(),

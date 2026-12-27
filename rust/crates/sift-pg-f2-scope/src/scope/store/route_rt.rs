@@ -215,11 +215,11 @@ pub(super) use crate::f2::scope::store::pairs_rt::pairs_oldest_cb as route_oldes
 pub(super) use crate::f2::scope::store::pairs_rt::pairs_evict_one_cb as route_evict_one_cb;
 
 pub(super) unsafe extern "C" fn route_evict_all_cb(ctx: *mut c_void) {
-    unsafe { sift_pin_cache_drop_all(ctx.cast()) };
+    unsafe { sift_pin_cache_drop_all(ctx) };
 }
 
 pub(super) unsafe extern "C" fn route_bytes_cb(ctx: *mut c_void) -> usize {
-    unsafe { sift_pin_cache_bytes(ctx.cast()) }
+    unsafe { sift_pin_cache_bytes(ctx) }
 }
 
 pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> R {
@@ -323,9 +323,7 @@ pub(super) unsafe fn route_meta_acquire(
                 && s.meta_gen == sref.meta_gen
                 && s.header_blk == sref.header_blk
             {
-                let pin = unsafe {
-                    sift_pin_cache_pin(&raw mut *st.pool, &raw mut s.slot, cur_cx.cast())
-                };
+                let pin = unsafe { sift_pin_cache_pin(&raw mut *st.pool, &raw mut s.slot, cur_cx) };
                 unsafe {
                     route_bind(s, rel);
                     *pin_out = pin;
@@ -358,7 +356,7 @@ pub(super) unsafe fn route_meta_acquire(
     if !sec.is_null() {
         let (mut ro_ok, mut rawlen, mut handle) = (false, 0u64, ptr::null_mut::<c_void>());
         unsafe {
-            crate::pg_result(rel.cast(), || {
+            crate::pg_result(rel, || {
                 sift_rs_f2b_route_reader_open(
                     rel,
                     part,
@@ -431,7 +429,7 @@ pub(super) unsafe fn route_meta_acquire(
         (*sl).meta = meta;
         (*sl).reader = reader;
         route_bind(&mut *sl, ptr::null_mut());
-        *pin_out = sift_pin_cache_pin(&raw mut *st.pool, &raw mut (*sl).slot, cur_cx.cast());
+        *pin_out = sift_pin_cache_pin(&raw mut *st.pool, &raw mut (*sl).slot, cur_cx);
         route_bind(&mut *sl, rel);
         if !sift_cache_commit() {
             sift_pin_cache_drop(&raw mut *st.pool, &raw mut (*sl).slot);
@@ -606,7 +604,7 @@ pub(super) unsafe fn with_scope_meta(
         pg_rs_call(rel.cast(), |eb| {
             sift_pg_w5b_plan_get(rel.cast(), scratch, false, &mut plan_raw, eb)
         });
-        let sref = sift_scope_storage_ref(storage_ptr.cast(), plan_raw, ord);
+        let sref = sift_scope_storage_ref(storage_ptr, plan_raw, ord);
         if !sref.is_null() {
             slot = route_meta_acquire(summary.cast(), &*sref, &mut local_slot, &mut pin);
         }

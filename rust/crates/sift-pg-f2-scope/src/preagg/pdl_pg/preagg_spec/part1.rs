@@ -197,7 +197,7 @@ pub(super) fn preagg_spec(
                     lf,
                     kll,
                     SIFT_KLL_K_DEFAULT,
-                    (&raw mut (*s).plan.sketches[0][nsk]).cast(),
+                    (&raw mut (*s).plan.sketches[0][nsk]),
                 )
             };
             if !why_sk.is_null() {

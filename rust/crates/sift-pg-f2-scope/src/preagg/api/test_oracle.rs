@@ -9,7 +9,7 @@ unsafe fn sift_part_open(
     gen_val: u64,
     pid: u32,
 ) -> *mut CPart {
-    unsafe { (crate::host::sift_part_open(rel.cast(), blk, gen_val, pid)).cast() }
+    unsafe { (crate::host::sift_part_open(rel, blk, gen_val, pid)).cast() }
 }
 #[inline]
 unsafe fn sift_dv_read(
@@ -18,7 +18,7 @@ unsafe fn sift_dv_read(
     pid: u32,
     grows: *const u16,
 ) -> *mut CDv {
-    unsafe { crate::host::sift_dv_read(rel, desc.cast(), pid, grows).cast() }
+    unsafe { crate::host::sift_dv_read(rel, desc.cast(), pid, grows) }
 }
 #[inline]
 unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CPart) -> *mut u16 {
@@ -50,7 +50,7 @@ use crate::shared::SiftPreaggMeasure;
 
 use super::super::delta::SiftPreaggReadsC;
 use super::super::ops::SiftPartDictC;
-use super::abi::{CDv, CDvGran, CGranuleView, CPart, CStrCell};
+use super::abi::{CDv, CGranuleView, CPart, CStrCell};
 use super::am_bridge::sift_preagg_dist_values;
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_dist_read, sift_preagg_gran_read, sift_preagg_part_open};
@@ -343,8 +343,8 @@ unsafe fn oracle_ints(
             sift_granule_ints(v, leaf, *out, *isnull);
         } else {
             let sc = host_alloc_bytes(cn * size_of::<CStrCell>(), true).cast::<CStrCell>();
-            let pd = sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32)
-                .cast::<SiftPartDictC>();
+            let pd =
+                sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast::<SiftPartDictC>();
             sift_granule_strs(v, leaf, sc);
             for (r, cell) in sift_pg_base::guard::opt_slice(sc, n as usize)
                 .iter()
@@ -403,7 +403,7 @@ unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: *const CGranuleView, oc: &mut 
         }
         for d in 0..usize::from(cd.ndistinct) {
             let leaf = c_int::from(cd.dist_leaf[d]);
-            let is_d = !sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32).is_null();
+            let is_d = !sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).is_null();
             oracle_ints(v, leaf, is_d, nr, &mut oc.dist[d], &mut oc.distnull[d]);
         }
     }
@@ -613,7 +613,7 @@ unsafe fn dist_matches(
                 continue;
             }
             let mut bvals = [0i64; SIFT_GRANULE_ROWS];
-            let raw = sift_preagg_dist_read(rel, pp.cast(), r);
+            let raw = sift_preagg_dist_read(rel, pp, r);
             let bn = sift_preagg_dist_values(r, raw, bvals.as_mut_ptr(), SIFT_GRANULE_ROWS as u32);
             if bn > SIFT_GRANULE_ROWS as u32 {
                 return false;
@@ -769,6 +769,20 @@ fn dim_cube(pp: *const CPreaggPart, dim: c_int) -> c_int {
     -1
 }
 
+unsafe fn dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] {
+    let Some(dv) = dv else { return &[] };
+    let Some(gran) = (unsafe { sift_dv_granule(dv, g).as_ref() }) else {
+        return &[];
+    };
+    unsafe { sift_pg_base::guard::opt_slice(gran.rows, gran.ndead as usize) }
+}
+
+fn mark_dead(mask: &mut [bool], rows: &[u16]) {
+    for &row in rows {
+        mask[usize::from(row)] = true;
+    }
+}
+
 /// Callback for `sift_test_f2_preagg_index` (`sift_rs_test_preagg_index_part`).
 pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
     rel: *mut sift_abi::HostRel,
@@ -792,28 +806,24 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
                 let mut gd = MaybeUninit::<CSiftGranuleDesc>::zeroed().assume_init();
                 let rec = sift_part_read_granule(rel, p, g, &mut gd);
                 let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
-                let dg = if !dv.is_null() {
-                    sift_dv_granule(dv.cast(), g).cast::<CDvGran>()
-                } else {
-                    ptr::null()
-                };
+                let rows = dead_rows(dv.as_ref(), g);
                 let k = dim_cube(pp, a.dim);
                 let t = &mut a.tally;
                 t.granules += 1;
-                if dg.is_null() || (*dg).ndead == 0 || k < 0 {
+                if rows.is_empty() || k < 0 {
                     continue;
                 }
                 t.with_dead += 1;
-                t.dead += i64::from((*dg).ndead);
+                t.dead += rows.len() as i64;
                 let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
                 sift_preagg_gran_read(rel, pp, k, g, &mut gran);
-                if !sift_preagg_delta_ok(u32::from(gd.nrows), (*dg).ndead as u32)
+                if !sift_preagg_delta_ok(u32::from(gd.nrows), rows.len() as u32)
                     || !sift_preagg_v2_subtract(
                         &(*pp).cube[k as usize],
                         &mut gran,
                         (&raw const v).cast(),
-                        (*dg).rows,
-                        (*dg).ndead as u16,
+                        rows.as_ptr(),
+                        rows.len() as u16,
                         &reads,
                     )
                 {
@@ -822,9 +832,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
                 }
                 t.corrected += 1;
                 let dead = host_alloc_bytes(usize::from(gd.nrows).max(1), true).cast::<bool>();
-                for i in 0..((*dg).ndead as usize) {
-                    *dead.add(usize::from(*(*dg).rows.add(i))) = true;
-                }
+                mark_dead(
+                    sift_pg_base::guard::opt_slice_mut(dead, usize::from(gd.nrows)),
+                    rows,
+                );
                 if sift_rs_test_preagg_cube_diff(rel, pp, k, &gran, &v, dead) > 0 {
                     t.mismatched += 1;
                 }
@@ -861,14 +872,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let mut gd = MaybeUninit::<CSiftGranuleDesc>::zeroed().assume_init();
             let rec = sift_part_read_granule(rel, p, g, &mut gd);
             let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
-            let dg = if !dv.is_null() {
-                sift_dv_granule(dv.cast(), g).cast::<CDvGran>()
-            } else {
-                ptr::null()
-            };
+            let rows = dead_rows(dv.as_ref(), g);
             let k = dim_cube(pp, a.dim);
             let nr = c_int::from(gd.nrows);
-            let nd = if !dg.is_null() { (*dg).ndead } else { 0 };
+            let nd = rows.len() as c_int;
             let all =
                 host_alloc_bytes((nr.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
             let un = host_alloc_bytes(((nr + 1) as usize) * size_of::<u16>(), false).cast::<u16>();
@@ -886,15 +893,12 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             t.dead += i64::from(nd);
             t.not_null += i64::from(nall);
             let excluded = host_alloc_bytes(nr.max(1) as usize, true).cast::<bool>();
-            for i in 0..(nd as usize) {
-                *excluded.add(usize::from(*(*dg).rows.add(i))) = true;
-            }
-            for i in 0..usize::from(nall) {
-                let row = usize::from(*all.add(i));
-                if *excluded.add(row) {
-                    t.overlap += 1;
-                }
-                *excluded.add(row) = true;
+            let mask = sift_pg_base::guard::opt_slice_mut(excluded, nr as usize);
+            mark_dead(mask, rows);
+            for &row in sift_pg_base::guard::opt_slice(all, usize::from(nall)) {
+                let slot = &mut mask[usize::from(row)];
+                t.overlap += i64::from(*slot);
+                *slot = true;
             }
             let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
             sift_preagg_gran_read(rel, pp, k, g, &mut gran);
@@ -920,7 +924,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
                     cd,
                     &mut gran2,
                     (&raw const v).cast(),
-                    (*dg).rows,
+                    rows.as_ptr(),
                     nd as u16,
                     &reads,
                 ))
@@ -936,18 +940,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             if !naive_ok {
                 t.naive_mismatched += 1;
             }
-            let nun = sift_excl_union_u16(
-                if !dg.is_null() {
-                    (*dg).rows
-                } else {
-                    ptr::null()
-                },
-                nd,
-                all,
-                c_int::from(nall),
-                un,
-                cap,
-            );
+            let nun = sift_excl_union_u16(rows.as_ptr(), nd, all, c_int::from(nall), un, cap);
             if nun > cap
                 || !sift_preagg_excl_ok(nr as u32, u32::from(nun), nd as u32, 1)
                 || !sift_preagg_v2_subtract(cd, &mut gran, (&raw const v).cast(), un, nun, &reads)

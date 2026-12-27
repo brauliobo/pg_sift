@@ -121,13 +121,7 @@ unsafe fn sift_agg_group_fold_rec(
     acc: *const CSiftAggAccIn,
 ) {
     unsafe {
-        crate::abi::entry::sift_agg_group_fold_rec(
-            g.cast(),
-            key,
-            str_in.cast(),
-            key_nulls,
-            acc.cast(),
-        );
+        crate::abi::entry::sift_agg_group_fold_rec(g, key, str_in, key_nulls, acc);
     }
 }
 
@@ -318,7 +312,7 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
             row.distinct,
             row.sum.as_ptr(),
             p.sh.nsum,
-            row.mm.as_ptr().cast(),
+            row.mm.as_ptr(),
             c_int::from(p.sh.ds.nmm),
             p.acc,
         );

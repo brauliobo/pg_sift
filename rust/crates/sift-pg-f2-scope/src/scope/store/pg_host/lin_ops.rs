@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
     crate::try_status!(unsafe { sift_pg_buffile_close(&mut f, false, err) });
     let st5 = unsafe {
         host_try_copy(err, || {
-            super::super::lineage_api::sift_f2s_dim_plan_unpack(n, lens, data, plan.cast());
+            super::super::lineage_api::sift_f2s_dim_plan_unpack(n, lens, data, plan);
         })
     };
     unsafe { sift_host_free(lens.cast()) };
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
     keep: *const c_void,
     ext_out: *mut *mut CSiftExtent,
     n_out: *mut i32,
-    handled_out: *mut bool,
+    handled_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
                 rel,
                 part.cast(),
                 keep.cast(),
-                ext_out.cast(),
+                ext_out,
                 n_out,
             )
         })
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_pg_transform_to_scope_log(
     unsafe {
         *ok_out = false;
         host_try_copy(err, || {
-            *ok_out = crate::host::sift_transform_to_scope_log(rel, log.cast())
+            *ok_out = crate::host::sift_transform_to_scope_log(rel, log)
         })
     }
 }
@@ -306,7 +306,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
                 dd,
                 ad,
                 fd,
-                fb.cast(),
+                fb,
             );
             if d.populated {
                 let prep = pr;
@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
     crate::try_status!(unsafe {
         host_try_copy(err, || {
             (*dr).part_id = pid;
-            crate::host::sift_transform_draft_add_folds(dr, fb.cast());
+            crate::host::sift_transform_draft_add_folds(dr, fb);
             np = crate::host::sift_transform_collect_inline_inputs(
                 rel,
                 in_p.cast(),
@@ -413,8 +413,8 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
     nret: u32,
     donly: bool,
     rows: *mut u64,
-    has_root_out: *mut bool,
-    res_out: *mut bool,
+    has_root_out: &mut bool,
+    res_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -431,7 +431,7 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
 
 pub(crate) unsafe fn sift_pg_transform_root_exists(
     rel: *mut HostRel,
-    exists_out: *mut bool,
+    exists_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -443,10 +443,10 @@ pub(crate) unsafe fn sift_pg_transform_root_exists(
 pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     rel: *mut HostRel,
     pt: *mut c_void,
-    flags_out: *mut u32,
+    flags_out: &mut u32,
     srcs_out: *mut *mut u64,
-    nsrc_out: *mut u32,
-    found_out: *mut bool,
+    nsrc_out: &mut u32,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut found, mut ev) = (false, unsafe { core::mem::zeroed::<TransformEventView>() });
@@ -462,11 +462,9 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     if st != SiftStatus::Ok || !found {
         return st;
     }
-    unsafe {
-        *found_out = true;
-        *flags_out = u32::from(ev.hdr.flags);
-        *nsrc_out = ev.hdr.nsrc;
-    }
+    *found_out = true;
+    *flags_out = u32::from(ev.hdr.flags);
+    *nsrc_out = ev.hdr.nsrc;
     if ev.hdr.nsrc > 0 {
         let n = ev.hdr.nsrc as usize;
         let arr = unsafe {
@@ -539,7 +537,7 @@ pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            crate::host::sift_transform_root_cache_repoint(rel, cur.cast(), upd.cast());
+            crate::host::sift_transform_root_cache_repoint(rel, cur, upd);
         })
     }
 }

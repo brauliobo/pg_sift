@@ -116,7 +116,7 @@ pub unsafe fn int_vars(vars: *const c_void) -> Result<bool, SiftError> {
         let vf = node_fields(0, v)?;
         let mut c: CSiftAggInCol = unsafe { core::mem::zeroed() };
         // SAFETY: `sift_agg_vec_type` is pure Rust.
-        if !unsafe { sift_agg_vec_type(vf[3] as u32, vf[4] as i64 as i32, (&raw mut c).cast()) }
+        if !unsafe { sift_agg_vec_type(vf[3] as u32, vf[4] as i64 as i32, &raw mut c) }
             || !is_key_type(&c)
         {
             return Ok(false);

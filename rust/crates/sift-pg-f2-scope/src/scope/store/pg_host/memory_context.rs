@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_pg_stringinfo_init_set(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { sift_pg_stringinfo_init(si, err) });
-    unsafe { sift_host_stringinfo_append(si, data.cast(), len as usize, err) }
+    unsafe { sift_host_stringinfo_append(si, data, len as usize, err) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_pg_w6a_si_append(
@@ -726,7 +726,7 @@ pub(crate) unsafe fn sift_pg_tail_write_preferred(
 }
 pub(crate) unsafe fn sift_pg_horizon_u64(
     rel: *mut HostRel,
-    hz_out: *mut u64,
+    hz_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u1: u64 = 0;
@@ -799,13 +799,13 @@ pub(crate) unsafe fn sift_pg_w4_scope_am_options<O>(
 pub(crate) unsafe fn sift_pg_scope_am_ref(
     st: *const CSiftScopeStorage,
     out: *mut CSiftManifestScopeRef,
-    found_out: *mut bool,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *found_out = false;
         super::host_try_copy(err, || {
-            *found_out = super::super::am_rt::sift_scope_am_ref(st.cast(), out.cast())
+            *found_out = super::super::am_rt::sift_scope_am_ref(st.cast(), out)
         })
     }
 }

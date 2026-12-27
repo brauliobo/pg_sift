@@ -423,7 +423,7 @@ unsafe extern "C" fn grp_fill_cb(
     let sl = &r.slots[(lo as usize) % r.nslots];
     if let Some(plan) = &r.plan {
         let w = &mut r.gw[worker as usize];
-        par_gen_fill(plan, r.left, w, sl, out.cast(), err.cast())
+        par_gen_fill(plan, r.left, w, sl, out, err.cast())
     } else {
         unsafe {
             sift_par_unnest_batch(
@@ -582,11 +582,11 @@ pub(crate) unsafe fn agg_unnest_par_inner(
         return SiftStatus::Ok;
     }
     let mut sh: CSiftParWordShape = unsafe { core::mem::zeroed() };
-    let plain_ok = unsafe { sift_par_unnest_shape(spec_p.cast(), (&raw mut sh).cast()) };
+    let plain_ok = unsafe { sift_par_unnest_shape(spec_p, &raw mut sh) };
     let (plan, sh_nk, sh_nsum, sh_strs) = if plain_ok {
         (None, i32::from(sh.gs.nk), sh.nsum, u64::from(sh.gs.strs))
     } else {
-        match build_par_plan((u as *const CUnRun).cast(), &mut sh) {
+        match build_par_plan(u as *const CUnRun, &mut sh) {
             Some(p) => (
                 Some(p.clone()),
                 p.nk.max(1) as i32,
@@ -713,15 +713,14 @@ pub(crate) unsafe fn agg_unnest_par_inner(
     let old_cx = unsafe { u_pg_mcxt_ctx(pg_cx, 2) };
     state.grp = unsafe {
         sift_par_group_create(
-            ar_ptr.cast(),
+            ar_ptr,
             &state.sh.gs,
             false,
             u64::MAX,
             &hooks,
             (&raw mut perr).cast(),
         )
-    }
-    .cast();
+    };
     unsafe { u_pg_mcxt_ctx(old_cx, 2) };
     if state.grp.is_null() {
         unsafe { MemoryContextDelete(pg_cx) };

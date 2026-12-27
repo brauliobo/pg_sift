@@ -73,11 +73,7 @@ impl Drop for MemberDeltaBuf {
             }
             for mt in months.iter_mut() {
                 // SAFETY: frees month table.
-                unsafe {
-                    crate::f2::cube::cube::sift_smonth_free(
-                        (mt as *mut SiftScopeMonthTableC).cast(),
-                    )
-                };
+                unsafe { crate::f2::cube::cube::sift_smonth_free(mt as *mut SiftScopeMonthTableC) };
             }
         }
         if !self.runs_ptr.is_null() {
@@ -103,9 +99,7 @@ unsafe fn init_delta_vecs(
     if by_month {
         months_v.resize(nm, unsafe { core::mem::zeroed() });
         for mt in months_v.iter_mut() {
-            unsafe {
-                crate::f2::cube::cube::sift_smonth_init((mt as *mut SiftScopeMonthTableC).cast())
-            };
+            unsafe { crate::f2::cube::cube::sift_smonth_init(mt as *mut SiftScopeMonthTableC) };
         }
     }
     Ok(())
@@ -219,8 +213,7 @@ unsafe fn smonth_find_at(
     if tables.is_empty() {
         ptr::null()
     } else {
-        unsafe { crate::f2::cube::cube::sift_smonth_find((&raw const tables[mi]).cast(), mo) }
-            .cast::<SiftScopeCubeAccC>()
+        unsafe { crate::f2::cube::cube::sift_smonth_find(&raw const tables[mi], mo) }
     }
 }
 
@@ -310,7 +303,7 @@ where
                 sv.meta,
                 r,
                 (&raw const bq).cast(),
-                (&raw mut base_all).cast(),
+                &raw mut base_all,
                 &mut got,
                 err,
             )
@@ -806,8 +799,8 @@ pub unsafe fn read_ent_cube(
             };
             let st = unsafe {
                 crate::f2::cube::cube::sift_rs_f2a_scube_sub_tracked(
-                    ec.cast(),
-                    (&raw const gone).cast(),
+                    ec,
+                    &raw const gone,
                     all_need,
                     &mut loss,
                     &mut mask_out,

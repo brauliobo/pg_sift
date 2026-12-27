@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
     // SAFETY: non-throwing accessor.
     let dv = unsafe { load_decode_view(s) };
     // SAFETY: `schema` is valid.
-    let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*schema).cols };
 
     for k in 0..dv.npreds.max(0) as usize {
         // SAFETY: `k < dv.npreds`.
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
     // SAFETY: non-throwing accessor.
     let dv = unsafe { load_decode_view(s) };
     // SAFETY: `schema` is valid.
-    let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*schema).cols };
 
     if !dv.has_sink && !dv.ret_leaf.is_null() {
         for &leaf in unsafe { sift_pg_base::guard::opt_slice(dv.ret_leaf, dv.nret.max(0) as usize) }

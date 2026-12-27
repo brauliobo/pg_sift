@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_derived_cache_close(c: *mut c_void, lock: c_int) {
         if !entity_idx.is_null() {
             index_close(entity_idx.cast(), lock);
         }
-        sift_list_lookup_resolved_close(c.byte_add(OFF_RESOLVED).cast(), lock);
+        sift_list_lookup_resolved_close(c.byte_add(OFF_RESOLVED), lock);
         let snap = read_ptr(c, OFF_ENTRY_SNAP);
         if !snap.is_null() {
             UnregisterSnapshot(snap);
@@ -407,14 +407,7 @@ pub unsafe fn sift_rs_lookup_find_entry(
         let mut entry: *mut c_void = ptr::null_mut();
         pg_result(ptr::null_mut(), || {
             sift_rs_lookup_lru_find(
-                rs_cache,
-                k.p[0].cast(),
-                k.len[0],
-                k.p[1].cast(),
-                k.len[1],
-                k.p[2].cast(),
-                k.len[2],
-                has_btree,
+                rs_cache, k.p[0], k.len[0], k.p[1], k.len[1], k.p[2], k.len[2], has_btree,
                 &mut entry,
             )
         });
@@ -522,11 +515,11 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         pg_result(ptr::null_mut(), || {
             sift_rs_lookup_lru_insert(
                 rs_cache,
-                (*e).key.p[0].cast(),
+                (*e).key.p[0],
                 (*e).key.len[0],
-                (*e).key.p[1].cast(),
+                (*e).key.p[1],
                 (*e).key.len[1],
-                (*e).key.p[2].cast(),
+                (*e).key.p[2],
                 (*e).key.len[2],
                 e.cast(),
                 (*e).charge,

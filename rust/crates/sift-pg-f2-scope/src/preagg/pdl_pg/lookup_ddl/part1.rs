@@ -245,7 +245,7 @@ pub(super) fn match_leaf(
     let mut idx = -1i32;
     unsafe {
         crate::host::sift_rs_lookup_match_leaf(
-            metas.as_ptr().cast(),
+            metas.as_ptr(),
             ncols as c_int,
             name,
             parent,

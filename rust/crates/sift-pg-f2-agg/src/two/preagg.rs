@@ -379,7 +379,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     let month_kidx: c_int = unsafe { rd_off(plan, 144) };
     for i in 0..outer_nkeys.max(0) as usize {
         let ke: c_int = unsafe { rd_off(plan, 16 + i * 4) };
-        let kcol = unsafe { outer_keys.byte_add(i * 44).cast::<c_void>() };
+        let kcol = unsafe { outer_keys.byte_add(i * 44) };
         if ke < 0 && (i as c_int) != month_kidx && unsafe { sift_agg_key_generic(outer_spec, kcol) }
         {
             let kind: u8 = if ext.is_null() {
@@ -524,7 +524,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         } else if c < 0 {
             let pay = -1 - c;
             let dim: *const c_void = unsafe { rd_off(upipe, 56 + (rdim as usize) * 8) };
-            let vt = unsafe { sift_agg_preagg_star_vec_type(dim.cast(), pay) };
+            let vt = unsafe { sift_agg_preagg_star_vec_type(dim, pay) };
             let rval = unsafe { f2_palloc_in(ptr::null_mut(), SIFT_VEC_WORDS * 8, true, err) };
             let w = sift_gather_width(vt);
             let data = unsafe {

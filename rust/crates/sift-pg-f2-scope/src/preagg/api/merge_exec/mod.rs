@@ -13,9 +13,7 @@ pub(crate) unsafe fn sift_compact_lineage_dict_map(
     unmapped: *mut bool,
     ncodes: *mut u32,
 ) -> *const u32 {
-    unsafe {
-        crate::host::sift_compact_lineage_dict_map(lin.cast(), src_idx, leaf, unmapped, ncodes)
-    }
+    unsafe { crate::host::sift_compact_lineage_dict_map(lin, src_idx, leaf, unmapped, ncodes) }
 }
 
 use crate::f2::preagg::api::build_cube::sift_part_view_section;
@@ -175,7 +173,7 @@ unsafe fn corr_intern_thunk(call: &mut CorrInternCall) {
             if sift_preagg_image_add_dict(
                 c.images.cast(),
                 call.leaf,
-                (*c.dicts.add(call.leaf as usize)).cast(),
+                *c.dicts.add(call.leaf as usize),
                 ptr::null_mut(),
             ) {
                 c.grown = bms_add_member(c.grown, call.leaf);

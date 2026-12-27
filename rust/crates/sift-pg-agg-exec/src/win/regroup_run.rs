@@ -502,7 +502,7 @@ unsafe extern "C" fn rg_next_cb(s: *mut CSiftAggSource, out: *mut CSiftAggBatch)
             } else {
                 sift_rs_win_rg_memory_batch(
                     (*g).rs,
-                    (*g).obuf.as_ptr().cast(),
+                    (*g).obuf.as_ptr(),
                     (*g).ostate.as_ptr(),
                     (*g).opart.as_mut_ptr(),
                     (*g).otag,

@@ -630,7 +630,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             }
             let mut sgl = SiftF2AsPgReq::sub(4).i(1, vr.i32s[2]);
             let _ = unsafe { f2_op_err(1, &mut sgl, err) };
-            if !unsafe { f2as_cov_proj_base(rel.cast(), sgl.p[0], err) }.is_null()
+            if !unsafe { f2as_cov_proj_base(rel, sgl.p[0], err) }.is_null()
                 || unsafe { get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am }
             {
                 let anr_p = unsafe { f2_cat_name(1, table, vr.i32s[2], ptr::null_mut(), err) };
@@ -653,7 +653,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
     let base = if is_tbl {
         ptr::null()
     } else {
-        unsafe { f2as_cov_proj_base(rel.cast(), req, err) }
+        unsafe { f2as_cov_proj_base(rel, req, err) }
     };
     if !is_tbl && base.is_null() {
         return;

@@ -208,7 +208,7 @@ unsafe fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), S
         c_try(|| {
             crate::two::exec::sift_two_note_inner_group(r.st, sarm.inner_group);
             crate::host::sift_agg_group_free(sarm.inner_group.cast());
-            MemoryContextDelete(r.icx.cast());
+            MemoryContextDelete(r.icx);
         })?;
     }
     Ok(counts)
@@ -247,12 +247,11 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const c_void) -> Result<b
         let eff_d =
             sift_rs_two_effective_dead_dim(dead_left, guard_blocks, lookup_valid, skip_unsafe);
 
-        if c_try(|| {
-            crate::host::sift_agg_star_open_deferred(st.star.cast(), st.nsources as u32, eff_d)
-        })? == 2
+        if c_try(|| crate::host::sift_agg_star_open_deferred(st.star, st.nsources as u32, eff_d))?
+            == 2
         {
             st.star_preopened = true;
-            let one = c_try(|| crate::host::sift_agg_star_one_pass(st.star.cast()))?;
+            let one = c_try(|| crate::host::sift_agg_star_one_pass(st.star))?;
             if one {
                 let f: unsafe extern "C" fn(*const c_void, *const c_void) -> bool =
                     crate::abi::pg_leaves::fn_ptr(
@@ -305,7 +304,7 @@ unsafe fn arm_star_close_inner(ist: *mut c_void) -> Result<(), SiftError> {
         let st = agg_state_tail(ist);
         if !st.star.is_null() {
             st.star_preopened = false;
-            c_try(|| crate::host::sift_agg_star_close(st.star.cast()))?;
+            c_try(|| crate::host::sift_agg_star_close(st.star))?;
         }
     }
     Ok(())
@@ -562,7 +561,7 @@ unsafe fn run_one_cohort(
                     );
                     if !st.star_preopened && !st.star.is_null() {
                         st.star_preopened = false;
-                        crate::host::sift_agg_star_close(st.star.cast());
+                        crate::host::sift_agg_star_close(st.star);
                     }
                 })?;
             }
@@ -589,7 +588,7 @@ unsafe fn run_one_cohort(
             cohort_stream_ok = true;
             unsafe {
                 let tail = state_tail(ctx.st);
-                cov = mcxt_alloc0(tail.gcx, size_of::<CSiftTwoCoverage>())?.cast::<c_void>();
+                cov = mcxt_alloc0(tail.gcx, size_of::<CSiftTwoCoverage>())?;
                 let coverage = &mut *cov.cast::<CSiftTwoCoverage>();
                 coverage.cx = tail.gcx.cast();
                 coverage.date_leaf = -1;

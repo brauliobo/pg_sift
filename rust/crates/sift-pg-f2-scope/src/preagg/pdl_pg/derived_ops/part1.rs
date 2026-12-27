@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                     hw,
                     rel_blocks,
                     tb,
-                    (&raw const ctx.out.dirty).cast(),
+                    &raw const ctx.out.dirty,
                 )
             };
             derived_lag = ctx.out.derived_lag;
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_host_derived_note_building(
     let db = sift_pdl_my_database();
     unsafe {
         crate::host::sift_maint_note_derived_building(
-            crate::host::sift_maint_table().cast(),
+            crate::host::sift_maint_table(),
             db,
             rel_oid(index.cast()),
             is_scope,

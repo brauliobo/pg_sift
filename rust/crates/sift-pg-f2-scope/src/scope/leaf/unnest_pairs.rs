@@ -266,7 +266,7 @@ pub(crate) unsafe fn t_pg_ast_meta(
 pub(crate) unsafe fn t_pg_detoast_str(
     d: usize,
     ptr_out: *mut *const c_char,
-    len_out: *mut u32,
+    len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::ws(3, 0).us_arr([d as u64]);
@@ -410,7 +410,7 @@ pub(crate) unsafe fn t_pg_genkeys_slice_apply(
     bs: *const CSiftBatchSel,
     keys: *const *mut CSiftVec,
     keys_out: *mut *const *mut CSiftVec,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it_buf = [0u64; 32];

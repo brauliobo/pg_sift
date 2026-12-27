@@ -203,7 +203,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
         if crate::common::err_failed(err) {
             return;
         }
-        unsafe { sift_agg_vis_init(vm.as_mut_ptr().cast(), cur_cx.cast()) };
+        unsafe { sift_agg_vis_init(vm.as_mut_ptr().cast(), cur_cx) };
         if !h.live {
             let mut tvr = SiftF2AsPgReq::sub(11).ptrs((vis.as_mut_ptr(), h.rel, h.snap));
             if unsafe { f2_op_err(10, &mut tvr, err) } != SiftStatus::Ok {
@@ -282,7 +282,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
                     unsafe { *b_ref.seg_pdel.add(i) = phr.p[3] };
                 }
                 let bn = b_ref.n as usize;
-                let dst = unsafe { b_ref.part.add(bn).cast::<CSiftPartDesc>() };
+                let dst = unsafe { b_ref.part.add(bn) };
                 unsafe { *dst = *lp };
                 let mut rdr = SiftF2AsPgReq::sub(11).ptrs((h.rel, dst));
                 if unsafe { f2_op_err(6, &mut rdr, err) } != SiftStatus::Ok {
@@ -515,8 +515,8 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut c_void, b_p: *mut c_void) 
             unsafe { *s.row.add(lf) = sift_r3_rs_cell_of_view(b.views.add(lf), r as c_int) };
         }
         let pass = unsafe {
-            sift_proj_preds_pass(h.preds.cast(), h.npreds, s.row.cast())
-                || !sift_proj_preds_decidable(h.preds.cast(), h.npreds, s.row.cast())
+            sift_proj_preds_pass(h.preds.cast(), h.npreds, s.row)
+                || !sift_proj_preds_decidable(h.preds.cast(), h.npreds, s.row)
         };
         if pass {
             let mut cr = SiftF2AsPgReq::default()
@@ -629,7 +629,7 @@ unsafe fn f2as_excl_scan_rest(
         unsafe {
             sift_r3_pg_store_key_preds(
                 h.rel,
-                h.store.cast(),
+                h.store,
                 h.keys,
                 h.nkeys,
                 cur_cx,

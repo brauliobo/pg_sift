@@ -384,11 +384,11 @@ pub unsafe fn sift_f2as_pg_filter_pred_zone_leaf(
 ) -> bool {
     unsafe {
         sift_agg_filter_pred_zone_leaf(
-            spec.cast(),
+            spec,
             first,
             (*schema).cols.cast(),
             (*schema).ncols,
-            pred.cast(),
+            pred,
             leaf_out,
         )
     }

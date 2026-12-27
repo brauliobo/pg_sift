@@ -269,12 +269,12 @@ pub(crate) unsafe fn wr_off<T>(base: *mut impl Sized, off: usize, val: T) {
 
 #[inline]
 pub(crate) unsafe fn ptr_off(base: *const c_void, off: usize) -> *const c_void {
-    unsafe { base.byte_add(off).cast::<c_void>() }
+    unsafe { base.byte_add(off) }
 }
 
 #[inline]
 pub(crate) unsafe fn ptr_off_mut(base: *mut c_void, off: usize) -> *mut c_void {
-    unsafe { base.byte_add(off).cast::<c_void>() }
+    unsafe { base.byte_add(off) }
 }
 
 pub(crate) unsafe fn cbs_main() -> [*mut c_void; 12] {

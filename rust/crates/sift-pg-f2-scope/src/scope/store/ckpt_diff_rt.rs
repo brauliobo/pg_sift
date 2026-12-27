@@ -295,14 +295,14 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         while tk < lim {
             let rs = unsafe { sift_host_check_interrupts(err) };
             if rs != SiftStatus::Ok {
-                unsafe { sift_f2b_hook_checkpoint_diff_free((&raw mut d).cast()) };
+                unsafe { sift_f2b_hook_checkpoint_diff_free(&raw mut d) };
                 return rs;
             }
             let m_id = unsafe { *d.members.add(tk as usize) };
             let mut pos = 0u32;
             let rs = unsafe { sift_rs_f2a_spm_member_lower_bound(d.live, m_id, &mut pos, err) };
             if rs != SiftStatus::Ok {
-                unsafe { sift_f2b_hook_checkpoint_diff_free((&raw mut d).cast()) };
+                unsafe { sift_f2b_hook_checkpoint_diff_free(&raw mut d) };
                 return rs;
             }
             let live_nmem = unsafe { (*d.live).nmembers };
@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
             let w = if pos < live_nmem {
                 let rs = unsafe { sift_rs_f2a_spm_member_at(d.live, pos, &mut sp, err) };
                 if rs != SiftStatus::Ok {
-                    unsafe { sift_f2b_hook_checkpoint_diff_free((&raw mut d).cast()) };
+                    unsafe { sift_f2b_hook_checkpoint_diff_free(&raw mut d) };
                     return rs;
                 }
                 if sp.id == m_id { sp.end - sp.first } else { 0 }
@@ -325,12 +325,12 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 let mut key = 0i64;
                 let rs = unsafe { sift_rs_f2a_spm_ordinal_at(d.live, q, &mut ord, err) };
                 if rs != SiftStatus::Ok {
-                    unsafe { sift_f2b_hook_checkpoint_diff_free((&raw mut d).cast()) };
+                    unsafe { sift_f2b_hook_checkpoint_diff_free(&raw mut d) };
                     return rs;
                 }
                 let rs = unsafe { sift_rs_f2a_spm_key_of(d.live, ord, &mut key, err) };
                 if rs != SiftStatus::Ok {
-                    unsafe { sift_f2b_hook_checkpoint_diff_free((&raw mut d).cast()) };
+                    unsafe { sift_f2b_hook_checkpoint_diff_free(&raw mut d) };
                     return rs;
                 }
                 fl.push(SiftScopeMemberKeyC { member: m_id, key });
@@ -363,7 +363,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
             if !ed.is_null() {
                 let _ = unsafe { sift_rs_f2a_spm_free(ed, err) };
             }
-            unsafe { sift_f2b_hook_checkpoint_diff_free((&raw mut d).cast()) };
+            unsafe { sift_f2b_hook_checkpoint_diff_free(&raw mut d) };
             if !fb.is_null() {
                 unsafe { *fb = c"reconcile_cost".as_ptr() };
             }
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         }
         .cast::<i64>();
         if p.is_null() {
-            unsafe { sift_f2b_hook_checkpoint_diff_free((&raw mut d).cast()) };
+            unsafe { sift_f2b_hook_checkpoint_diff_free(&raw mut d) };
             return SiftStatus::ErrOom;
         }
         unsafe { ptr::copy_nonoverlapping(d.members, p, tk as usize) };
@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         ptr::write_bytes(ch_ptr, 0, 1);
         (*ch_ptr).keys = keys_copy;
         (*ch_ptr).n = tk;
-        sift_f2b_hook_checkpoint_diff_free((&raw mut d).cast());
+        sift_f2b_hook_checkpoint_diff_free(&raw mut d);
         *ok_out = true;
     }
     SiftStatus::Ok

@@ -26,10 +26,10 @@ pub(super) unsafe fn build_summary_parts(
         unsafe { sift_f2s_cursor_close((scan as *mut CScopeCursor).cast()) };
         return unsafe { core::mem::zeroed() };
     }
-    let frontier_in = unsafe { (*scan.input.cast::<CScopeInput>()).frontier };
+    let frontier_in = unsafe { (*scan.input).frontier };
     if !frontier_in.is_null() {
         let mut fscan: CScopeCursor = unsafe { core::mem::zeroed() };
-        fscan.input = frontier_in.cast_mut().cast();
+        fscan.input = frontier_in.cast_mut();
         fscan.rel = scan.rel;
         fscan.heap = scan.heap;
         fscan.store = scan.store;
@@ -74,11 +74,7 @@ pub(super) unsafe fn build_summary_parts(
         return unsafe { core::mem::zeroed() };
     }
     unsafe {
-        sift_f2s_lists_infer(
-            (scan as *mut CScopeCursor).cast(),
-            cfg,
-            (&raw mut lists).cast(),
-        );
+        sift_f2s_lists_infer(scan as *mut CScopeCursor, cfg, &raw mut lists);
         sift_f2s_spec_init(
             sift_scope_am_owner(storage).cast(),
             store,
@@ -109,9 +105,9 @@ pub(super) unsafe fn build_summary_parts(
     let excl_leaf = unsafe { sift_f2s_decide(&shapes, cfg, store, cl, &mut spec) };
     unsafe {
         sift_f2s_dims_infer(
-            (scan as *mut CScopeCursor).cast(),
+            scan as *mut CScopeCursor,
             cfg,
-            (&raw mut spec).cast(),
+            &raw mut spec,
             (&raw mut dim_plan).cast(),
         )
     };
@@ -119,12 +115,12 @@ pub(super) unsafe fn build_summary_parts(
         spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
     }
     unsafe { sift_f2s_cursor_close((scan as *mut CScopeCursor).cast()) };
-    spec.nrows = unsafe { (*scan.input.cast::<CScopeInput>()).rows };
+    spec.nrows = unsafe { (*scan.input).rows };
     spec.source = (&raw const scan.source).cast();
     unsafe {
         sift_pg_w6b_progress_build_phase(c"scan".as_ptr(), spec.nrows);
         if cfg.report_progress {
-            sift_pg_w6b_scan_progress((*scan.input.cast::<CScopeInput>()).pages, spec.nrows);
+            sift_pg_w6b_scan_progress((*scan.input).pages, spec.nrows);
         }
     }
     if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
@@ -139,7 +135,7 @@ pub(super) unsafe fn build_summary_parts(
         let cur = sift_host_current_mcxt();
         sift_f2s_refresh_budget_init(
             (&raw mut rbudget).cast(),
-            cur.cast(),
+            cur,
             spec.mem_budget,
             (&raw mut spec).cast(),
         );
@@ -173,9 +169,7 @@ pub(super) unsafe fn build_summary_parts(
         unsafe { sift_f2s_obj_close(out.as_mut_ptr().cast()) };
         return unsafe { core::mem::zeroed() };
     }
-    with_refreshes(|r| {
-        r.reread_granules += i64::from(unsafe { (*scan.input.cast::<CScopeInput>()).granules })
-    });
+    with_refreshes(|r| r.reread_granules += i64::from(unsafe { (*scan.input).granules }));
     unsafe { sift_pg_w6b_progress_build_phase(c"write".as_ptr(), 1) };
     let built_ref = unsafe {
         sift_f2s_write_object(
@@ -286,17 +280,8 @@ pub(super) unsafe fn build_storage_summary(
         } else {
             0
         };
-    let par = unsafe {
-        sift_f2s_par_begin(
-            storage,
-            heap,
-            cfg,
-            pairs,
-            scan.input.cast(),
-            snap,
-            sort_bytes,
-        )
-    };
+    let par =
+        unsafe { sift_f2s_par_begin(storage, heap, cfg, pairs, scan.input, snap, sort_bytes) };
     let built_ref = unsafe {
         build_summary_parts(
             storage,
@@ -443,7 +428,7 @@ pub(crate) unsafe fn sift_f2s_build_scratch(
     snap: *mut c_void,
 ) -> CSiftManifestScopeRef {
     let (cx, old) = unsafe { mcxt_create_switch(rel, c"sift scope summary", false) };
-    let built_ref = unsafe { one(heap.cast(), rel.cast(), store, base, mr, snap) };
+    let built_ref = unsafe { one(heap, rel, store, base, mr, snap) };
     unsafe {
         let _ = sift_pg_mcxt_switch(old);
         pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb));

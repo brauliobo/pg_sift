@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let dc = m.byte_add(OFF_MP_DIM_CTX).cast::<c_void>();
+        let dc = m.byte_add(OFF_MP_DIM_CTX);
         let nresid: c_int = rd_off(dc, OFF_DC_NRESID);
         let n_raw: u16 = rd_off(bs, OFF_BS_NRAW);
         let nw = (n_raw as usize).div_ceil(64);
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
                     _ => ev0,
                 };
             }
-            sift_f2as_pg_pgexpr_eval(pg, inv.as_ptr().cast(), bs, err);
+            sift_f2as_pg_pgexpr_eval(pg, inv.as_ptr(), bs, err);
             if err_failed(err) {
                 break;
             }

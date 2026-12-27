@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                 if o.sc.is_null() || o.cfg.is_null() {
                     return SiftStatus::ErrOom;
                 }
-                o.sref = sift_scope_storage_ref(o.storage.cast(), o.plan.cast(), o.ord);
+                o.sref = sift_scope_storage_ref(o.storage, o.plan.cast(), o.ord);
                 if sift_pg_store_is_table(o.store.cast()) {
                     o.heap = o.rel;
                     SiftStatus::Ok
@@ -325,11 +325,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
             missing: 0,
             state: 0,
         };
-        unsafe {
-            crate::pg_result(o.rel.cast(), || {
-                sift_rs_f2b_scope_open(&mut o, &req, &mut res)
-            })
-        };
+        unsafe { crate::pg_result(o.rel, || sift_rs_f2b_scope_open(&mut o, &req, &mut res)) };
         if res.state == 0 {
             let _ = unsafe { sift_pg_mcxt_switch(o.old) };
             return o.sc;
@@ -606,9 +602,9 @@ pub(crate) unsafe fn sift_f2b_np_finish(
             sift_host_free(mask_want.cast());
         }
         if missing != 0 && pinned {
-            crate::try_status!(sift_pg_w5b_bridge_unpin(p_ptr.cast(), err));
+            crate::try_status!(sift_pg_w5b_bridge_unpin(p_ptr, err));
         }
-        *parts_field::<bool>(p_ptr.cast(), OFF_PARTS_SKIPPED_MISSING) = skipped;
+        *parts_field::<bool>(p_ptr, OFF_PARTS_SKIPPED_MISSING) = skipped;
         p.bridged = bridged;
         p.bridge_rows = dead.n;
         if !dead.tids.is_null() {

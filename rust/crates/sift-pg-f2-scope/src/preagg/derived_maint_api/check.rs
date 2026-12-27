@@ -19,7 +19,7 @@ unsafe fn sift_host_derived_check_bind_base(
             heap,
             index,
             base_buf.cast(),
-            info_out.cast(),
+            info_out,
         )
     }
 }
@@ -115,7 +115,7 @@ unsafe fn sift_mem_allocset_create(
     name: *const core::ffi::c_char,
 ) -> *mut c_void {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_mem_allocset_create(parent, name.cast()) }
+    unsafe { crate::host::sift_mem_allocset_create(parent, name) }
 }
 
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;

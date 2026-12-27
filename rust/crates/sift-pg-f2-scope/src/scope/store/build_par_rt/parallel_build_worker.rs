@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
             pg_rs_call(w.index, |eb| {
                 sift_pg_w6b_index_open_share(base_oid, &mut b, eb)
             });
-            b.cast()
+            b
         };
         let storage = CScopeStorageFull {
             base: base.cast(),
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_f2s_par_maps(
                     size_of::<u64>() as u64,
                     (&raw mut count).cast(),
                 );
-                sift_f2s_maps_sort_put(sort, (&raw const m).cast(), count);
+                sift_f2s_maps_sort_put(sort, &raw const m, count);
                 off += step;
             }
             sift_handoff_reader_close((&raw mut r).cast());

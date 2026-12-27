@@ -489,7 +489,7 @@ unsafe fn spill_bucket(
     unsafe {
         let bucket = &raw mut (*tl).buckets[b as usize];
         if (*bucket).count > 0 {
-            c_try(|| crate::host::sift_gspill_put_bucket_ht(sp, b, bucket.cast()))?;
+            c_try(|| crate::host::sift_gspill_put_bucket_ht(sp, b, bucket))?;
         }
         sift_rs_tlht_finish_evict_bucket(tl, b, eviction);
     }
@@ -507,7 +507,7 @@ pub unsafe extern "C" fn sift_tlht_flush_to_spill(
         let t = &mut *tl;
         if !t.two_level {
             if !only_spilled && t.single.count > 0 {
-                c_try(|| crate::host::sift_gspill_put_ht(sp, (&raw mut t.single).cast()))?;
+                c_try(|| crate::host::sift_gspill_put_ht(sp, &raw mut t.single))?;
                 sift_ht_clear(&raw mut t.single);
                 t.count = 0;
             }

@@ -451,8 +451,7 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(
                 c_try(|| TupleDescInitEntry(desc, (j + 1) as i16, ptr::null(), rty, -1, 0))?;
             }
             let _ = pg_op(13, &[0, p_u64(desc)])?;
-            c_try(|| crate::host::sift_agg_group_new(totals.cast(), cx.cast(), desc))
-                .map(|p| p.cast())
+            c_try(|| crate::host::sift_agg_group_new(totals, cx.cast(), desc)).map(|p| p.cast())
         })
     }
 }
@@ -596,7 +595,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                             break;
                         }
                         let r = &*h.row.add(brows[p] as usize);
-                        let slot = sift_r3_th_store_slot(h_in.cast(), r.tuple);
+                        let slot = sift_r3_th_store_slot(h_in, r.tuple);
                         let mut eh = 0u64;
                         for k in 0..nv {
                             let (d, isn) = crate::leaf::eval_fold_expr(
@@ -705,12 +704,10 @@ pub(super) unsafe fn new_fold(
             let f = mcxt_alloc0(cx, size_of::<TwoFold>())?.cast::<TwoFold>();
             let sp = &*spec;
             let ninputs = fast(7, p_u64(inputs), 0, 0) as i32;
-            (*f).group =
-                c_try(|| crate::host::sift_agg_group_new(spec.cast(), cx.cast(), desc))?.cast();
+            (*f).group = c_try(|| crate::host::sift_agg_group_new(spec, cx.cast(), desc))?.cast();
             (*f).econtext = econtext;
             (*f).bcx =
-                c_try(|| sift_mem_allocset_create(cx.cast(), c"sift agg two cells".as_ptr()))?
-                    .cast();
+                c_try(|| sift_mem_allocset_create(cx.cast(), c"sift agg two cells".as_ptr()))?;
             (*f).ninputs = ninputs;
             let nin = ninputs.max(1) as usize;
             (*f).inp = mcxt_alloc0(cx, nin * size_of::<TwoIn>())?.cast::<TwoIn>();

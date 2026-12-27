@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
     seen_u64: u64,
     hz_u64: u64,
     bloom: u64,
-    unread_out: *mut bool,
+    unread_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
     let mut tv: CSiftPartTailView = unsafe { core::mem::zeroed() };
     let st = unsafe {
         host_try_copy(err, || {
-            crate::host::sift_part_tail_read(rel, e.cast(), (&raw mut tv).cast());
+            crate::host::sift_part_tail_read(rel, e.cast(), &raw mut tv);
         })
     };
     if st != SiftStatus::Ok || !tv.has_col_delta {
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
             break;
         }
         if (p_bloom & bloom) != 0 && min_xid < hz_u64 {
-            unsafe { *unread_out = true };
+            *unread_out = true;
             break;
         }
         blk = prev_blk;
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
     let mut read_ok = false;
     let st = unsafe {
         host_try_copy(err, || {
-            crate::host::sift_part_tail_read(rel, pe.cast(), (&raw mut tv).cast());
+            crate::host::sift_part_tail_read(rel, pe.cast(), &raw mut tv);
             if tv.has_col_delta {
                 let mut prune: crate::shared::CSiftColDeltaPrune = core::mem::zeroed();
                 prune.part_gen = part_gen;
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
                     (&raw const tv).cast(),
                     mr_ver,
                     &prune,
-                    (&raw mut chain).cast(),
+                    &raw mut chain,
                 );
             }
         })

@@ -550,12 +550,12 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_begin(
                 wr_off(c, OFF_CTX_PLAN, plan);
                 wr_off(c, OFF_CTX_SNAP, snap);
                 wr_off(c, OFF_CTX_STAGED_PX, staged_px);
-                sift_f2as_pg_xid_cache_init(c.byte_add(OFF_CTX_XC).cast(), snap);
+                sift_f2as_pg_xid_cache_init(c.byte_add(OFF_CTX_XC), snap);
                 sift_f2as_pg_vet_begin(
-                    c.byte_add(OFF_CTX_VET).cast(),
+                    c.byte_add(OFF_CTX_VET),
                     heap,
                     snap,
-                    c.byte_add(OFF_CTX_STATS).cast(),
+                    c.byte_add(OFF_CTX_STATS),
                     c,
                     err,
                 );
@@ -578,7 +578,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_end(
     let idx = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
     let heap = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_HEAP) };
     unsafe {
-        sift_f2as_pg_vet_end(c.byte_add(OFF_CTX_VET).cast(), err);
+        sift_f2as_pg_vet_end(c.byte_add(OFF_CTX_VET), err);
         if !err_failed(err) {
             sift_f2as_pg_rel_close_pair(idx.cast(), heap.cast(), dirty, err);
         }
@@ -690,7 +690,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_open(
         let ngranules = unsafe { (*part).hdr.ngranules };
         let tv = unsafe { sift_f2as_pg_cd_view_tail(plan, e) };
         let mver = unsafe { rd_off::<u64>(plan, crate::leaf::pg_leaf::OFF_PLAN_MVER) };
-        let xc = unsafe { c.byte_add(OFF_CTX_XC).cast::<c_void>() };
+        let xc = unsafe { c.byte_add(OFF_CTX_XC) };
         let cd = unsafe { sift_f2as_pg_cdi_snapshot_map(index.cast(), e, tv, mver, part, xc, err) };
         unsafe { sift_r3_pg_mcxt_switch(old) };
         return_on_error!(err, ptr::null_mut());

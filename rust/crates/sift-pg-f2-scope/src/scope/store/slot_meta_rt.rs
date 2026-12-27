@@ -395,8 +395,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_preagg_single_day(
         (*all).time_min = tmin;
         (*all).time_max = tmax;
         if sc.time_leaf >= 0 {
-            sift_smonth_merge_cube(months.cast(), sc.shape, month_id, all, ptr::null());
-            sift_sday_merge_cube(days.cast(), sc.shape, day_id, all, ptr::null());
+            sift_smonth_merge_cube(months, sc.shape, month_id, all, ptr::null());
+            sift_sday_merge_cube(days, sc.shape, day_id, all, ptr::null());
         }
     }
     true

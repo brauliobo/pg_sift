@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             src.spec = sp;
             src.heap = heap;
             src.index = idx;
-            src.ops = ops.cast();
+            src.ops = ops;
             c_try(|| {
                 sift_agg_qual_scankeys(
                     ptr::null_mut(),
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             }
             if !mem.is_null() {
                 let k_off = (src.nkeys as usize) * 72;
-                let kptr = src.keys.byte_add(k_off).cast::<c_void>();
+                let kptr = src.keys.byte_add(k_off);
                 src.nkeys += 1;
                 let _ = pg_op(
                     9,
@@ -600,7 +600,7 @@ pub unsafe fn sift_agg_par_run(
                 inner
             })();
             mcxt_switch(old);
-            c_try(|| MemoryContextDelete(cx.cast()))?;
+            c_try(|| MemoryContextDelete(cx))?;
             run_res?;
             Ok(launched)
         })

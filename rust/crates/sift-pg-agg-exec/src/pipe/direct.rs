@@ -129,7 +129,11 @@ pub(super) unsafe fn resid_new(
     context: *mut c_void,
     ext: *const CSiftAggExt,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe { Ok(c_try(|| crate::host::sift_agg_resid_new(context, ext.cast_mut().cast()))?.cast()) }
+    unsafe {
+        Ok(c_try(|| {
+            crate::host::sift_agg_resid_new(context, ext.cast_mut())
+        })?)
+    }
 }
 
 pub(super) unsafe fn resid_cond_dim(
@@ -180,7 +184,7 @@ pub(super) unsafe fn clause_bind_all(
         if p.group.is_null() && p.fclause.is_null() && sp.nfilters > 0 {
             p.fclause = crate::group::filter_derive::bind_filters(
                 p.cx,
-                p.spec.cast(),
+                p.spec,
                 "the FILTER clause of the aggregate pipe is not compiled",
             )?
             .cast();
@@ -243,7 +247,7 @@ pub(super) unsafe fn derive_row_step(
             inp[i] = b.vec.add(p.rslot[ke.col[i] as usize] as usize);
         }
         let r = row;
-        let av = valid.cast();
+        let av = valid;
         c_try(|| {
             crate::host::sift_agg_pgexpr_derive_row(
                 ke.x.cast(),
@@ -333,12 +337,12 @@ pub(super) unsafe fn resid_filter(
         for i in 0..nrcol {
             rv[i] = b.vec.add(p.rslot[i] as usize);
         }
-        let (b0, i0, i1, p2) = (head, start, end, target.cast());
+        let (b0, i0, i1, p2) = (head, start, end, target);
         c_try(|| {
             if b0 {
-                crate::host::sift_agg_resid_filter_head(p.resid.cast(), i0, i1, rv.as_ptr(), p2);
+                crate::host::sift_agg_resid_filter_head(p.resid, i0, i1, rv.as_ptr(), p2);
             } else {
-                crate::host::sift_agg_resid_filter(p.resid.cast(), i0, rv.as_ptr(), p2);
+                crate::host::sift_agg_resid_filter(p.resid, i0, rv.as_ptr(), p2);
             }
         })
     }
@@ -347,7 +351,7 @@ pub(super) unsafe fn resid_filter(
 pub(super) unsafe fn resid_free(pipe: *mut CSiftAggPipe) -> Result<(), SiftError> {
     unsafe {
         let p = &mut *pipe;
-        crate::host::sift_agg_resid_free(p.resid.cast());
+        crate::host::sift_agg_resid_free(p.resid);
         p.resid = ptr::null_mut();
         Ok(())
     }

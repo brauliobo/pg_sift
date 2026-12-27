@@ -281,9 +281,7 @@ pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel)
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_prebuildable` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_prebuildable(rel, &mut ret_val, eb)
-        });
+        crate::pg_status(rel, |eb| sift_rs_f2b_prebuildable(rel, &mut ret_val, eb));
     }
     ret_val
 }
@@ -303,7 +301,7 @@ pub(crate) unsafe fn sift_f2s_validate_one(
     let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
     // SAFETY: initializes `ret_val` via `sift_rs_f2b_validate_one` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_validate_one(heap, rel, store, base, mr, snap, ret_val.as_mut_ptr(), eb)
         });
         ret_val.assume_init()
@@ -394,7 +392,7 @@ pub unsafe fn sift_f2s_lineage_attach_run(
 ) {
     // SAFETY: invokes `sift_rs_f2b_lineage_attach_run` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_lineage_attach_run(
                 rel,
                 part_id,
@@ -426,7 +424,7 @@ pub unsafe fn sift_f2s_lineage_attach_run(
 pub unsafe extern "C" fn sift_f2s_lineage_abort(rel: *mut sift_abi::HostRel, prep: *mut c_void) {
     // SAFETY: invokes `sift_rs_f2b_lineage_abort` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || sift_rs_f2b_lineage_abort(rel, prep));
+        crate::pg_result(rel, || sift_rs_f2b_lineage_abort(rel, prep));
     }
 }
 
@@ -444,7 +442,7 @@ pub(crate) unsafe fn sift_f2s_lineage_has_folded(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_has_folded` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || {
+        crate::pg_result(rel, || {
             sift_rs_f2b_lineage_has_folded(rel, retired, nretired, deltas_only, rows, &mut ret_val)
         });
     }
@@ -463,7 +461,7 @@ pub(crate) unsafe fn sift_f2s_lineage_retired_lossless(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_retired_lossless` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || {
+        crate::pg_result(rel, || {
             sift_rs_f2b_lineage_retired_lossless(rel, diff, parts, &mut ret_val)
         });
     }
@@ -478,7 +476,7 @@ pub unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut c_v
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_scope_dependents` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_scope_dependents(rel, &mut ret_val, eb)
         });
     }
@@ -497,7 +495,7 @@ pub(crate) unsafe fn sift_f2s_foreach_summary(
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_foreach_summary` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_foreach_summary(rel, func, arg, &mut ret_val, eb)
         });
     }
@@ -517,7 +515,7 @@ pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
 ) {
     // SAFETY: invokes `sift_rs_f2b_commit_lineage_cas` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_commit_lineage_cas(rel, new_ref, old_ref, rel_ext, nrel, eb)
         });
     }
@@ -530,7 +528,7 @@ pub unsafe extern "C" fn sift_f2s_commit_lineage_cas(
 pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut sift_abi::HostRel) {
     // SAFETY: invokes `sift_rs_f2b_lineage_prune` under `pg_rs_call`.
     unsafe {
-        crate::pg_result(rel.cast(), || sift_rs_f2b_lineage_prune(rel));
+        crate::pg_result(rel, || sift_rs_f2b_lineage_prune(rel));
     }
 }
 
@@ -656,7 +654,7 @@ pub(crate) unsafe fn sift_f2s_refresh_parts(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_refresh_parts` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_refresh_parts(
                 heap.cast(),
                 rel,

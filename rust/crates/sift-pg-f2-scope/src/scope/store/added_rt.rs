@@ -9,8 +9,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDeltaStatsC, SiftScopeDirtyC, SiftScopeEditC,
-    SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopeQueryNeedsC, SiftScopeShapeC,
-    SiftScopeSpanC,
+    SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopePairMapC, SiftScopeQueryNeedsC, SiftScopeSpanC,
 };
 use crate::f2::cube::cube::{
     sift_rs_f2a_scube_init, sift_rs_f2a_scube_merge, sift_scube_dset_ids, sift_scube_free,
@@ -76,7 +75,7 @@ unsafe fn merge_added_cube_opt(
         return st;
     }
     if *hv {
-        let st = unsafe { sift_rs_f2a_scube_merge(out_ptr.cast(), &a, ptr::null(), err) };
+        let st = unsafe { sift_rs_f2a_scube_merge(out_ptr, &a, ptr::null(), err) };
         unsafe { sift_scube_free(&mut a) };
         return st;
     }
@@ -123,7 +122,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
                 *nch = 0;
             }
         }
-        ptr::write(sh.cast::<SiftScopeShapeC>(), (*p.sc).shape);
+        ptr::write(sh, (*p.sc).shape);
         *ue = p.meta_dual_excl && !p.meta_excl_covered;
         *ha = !sc.entity.added_cube.is_null();
         *hr = !r.is_null();
@@ -321,7 +320,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
 ) -> SiftStatus {
     let sc = unsafe { &*sc_ptr };
     let sh = unsafe { (*(*sc.entity.arg.cast::<CScopeParts>()).sc).shape };
-    crate::try_status!(unsafe { sift_rs_f2a_scube_init(out_ptr.cast(), sh, err) });
+    crate::try_status!(unsafe { sift_rs_f2a_scube_init(out_ptr, sh, err) });
     let mut s_buf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
     let mut r: *const SiftScopeL2RootC = ptr::null();
     crate::try_status!(unsafe {
@@ -344,7 +343,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
             sc.changed,
             sc.nchanged,
             span,
-            out_ptr.cast(),
+            out_ptr,
             &mut read_n,
             err,
         )
@@ -352,7 +351,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
     let got = unsafe { (*out_ptr).row_count > 0 };
     *has = got;
     if !got {
-        unsafe { sift_scube_free(out_ptr.cast()) };
+        unsafe { sift_scube_free(out_ptr) };
     }
     SiftStatus::Ok
 }
@@ -470,15 +469,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
     let (mut hv, mut ge) = (false, false);
     let st = if kind == 0 {
         let s1 = unsafe {
-            sift_rs_f2a_scope_key_year_cube_mask_stored(
-                m,
-                ord,
-                a,
-                need_c,
-                out_ptr.cast(),
-                &mut hv,
-                err,
-            )
+            sift_rs_f2a_scope_key_year_cube_mask_stored(m, ord, a, need_c, out_ptr, &mut hv, err)
         };
         if s1 == SiftStatus::Ok && ue && hex {
             unsafe {
@@ -491,7 +482,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         }
     } else if kind == 1 {
         let s1 = unsafe {
-            sift_rs_f2a_scope_key_cube_mask_stored(m, rb, a, need_c, out_ptr.cast(), &mut hv, err)
+            sift_rs_f2a_scope_key_cube_mask_stored(m, rb, a, need_c, out_ptr, &mut hv, err)
         };
         if s1 == SiftStatus::Ok && ue && hex {
             unsafe {
@@ -502,7 +493,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         }
     } else {
         let s1 = unsafe {
-            sift_rs_f2a_scope_key_dayrange_cube_stored(m, ord, a, b, out_ptr.cast(), &mut hv, err)
+            sift_rs_f2a_scope_key_dayrange_cube_stored(m, ord, a, b, out_ptr, &mut hv, err)
         };
         if s1 == SiftStatus::Ok && ue && hex {
             unsafe {
@@ -516,12 +507,12 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         return st;
     }
     if hv {
-        unsafe { sift_scube_flatten_leaves(out_ptr.cast()) };
+        unsafe { sift_scube_flatten_leaves(out_ptr) };
     }
     if ge {
         unsafe { sift_scube_flatten_leaves(&mut ex) };
         if hv {
-            let st = unsafe { sift_rs_f2a_scube_merge(out_ptr.cast(), &ex, ptr::null(), err) };
+            let st = unsafe { sift_rs_f2a_scube_merge(out_ptr, &ex, ptr::null(), err) };
             unsafe { sift_scube_free(&mut ex) };
             if st != SiftStatus::Ok {
                 return st;
@@ -729,8 +720,8 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_apply(
 pub(crate) unsafe fn sift_f2b_hook_added_run_time_null(
     a_ptr: *const CScopeRowSet,
     r: u32,
-    f: *mut u32,
-    l: *mut u32,
+    f: &mut u32,
+    l: &mut u32,
     tn: *mut *const u8,
 ) {
     let a = unsafe { &*a_ptr };
@@ -772,7 +763,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keys_info(
 pub(crate) unsafe fn sift_f2b_hook_added_top_ring_info(
     p_ptr: *const CScopeParts,
     ring: i32,
-    nr: *mut i32,
+    nr: &mut i32,
     v: *mut *const i64,
     vn: *mut *const u8,
     rf: *mut *const u32,

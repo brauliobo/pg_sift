@@ -51,16 +51,7 @@ pub(crate) fn subxact_status_read(arg: *mut StatusSubCtx) {
     // SAFETY: `arg` points to stack-pinned `StatusSubCtx`.
     let c = unsafe { &mut *arg };
     // SAFETY: `read_cb` is a Rust/C callback that handles its own PG boundary.
-    unsafe {
-        (c.read_cb)(
-            c.heap.cast(),
-            c.base,
-            c.index.cast(),
-            c.meta,
-            c.check_lag,
-            &mut c.out,
-        )
-    };
+    unsafe { (c.read_cb)(c.heap, c.base, c.index, c.meta, c.check_lag, &mut c.out) };
 }
 
 /* ---- 1. Derived page raw reads, guard, and predicate C-ABI helpers ---- */

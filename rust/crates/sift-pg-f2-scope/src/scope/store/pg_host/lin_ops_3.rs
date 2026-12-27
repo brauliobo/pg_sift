@@ -98,17 +98,17 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         host_try_copy(err, || {
             *ok_out = super::super::lineage_api::sift_f2s_lineage_plan_remap(
                 old.cast(),
-                diff.cast(),
+                diff,
                 log.cast(),
                 aff.cast(),
                 naff,
                 naff_runs,
-                runs.cast(),
+                runs,
                 (&raw const part_to_aff).cast(),
                 retired_set.as_ptr().cast(),
                 added_set.as_ptr().cast(),
                 read_bloom,
-                out.cast(),
+                out,
             )
         })
     };
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
     let mut base: *mut CSiftExtent = ptr::null_mut();
     let st = unsafe { sift_pg_part_blocks(part, &mut nb, &mut base, err) };
     if st == SiftStatus::Ok {
-        vec.ext = base.cast();
+        vec.ext = base;
         vec.n = nb;
         vec.cap = nb;
     }
@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
     }
     crate::try_status!(unsafe {
         host_try_copy(err, || {
-            *ndv_out = crate::host::sift_dv_extents(rel, desc.cast(), dvext_out.cast())
+            *ndv_out = crate::host::sift_dv_extents(rel, desc.cast(), dvext_out)
         })
     });
     let d = unsafe { &*desc.cast::<CSiftPartDesc>() };

@@ -40,7 +40,7 @@ use crate::preagg::elem_month::{
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
-    SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
+    SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
 
 const MAP_RANGE_MD_TREE: usize = MAP_RANGE_MD_BOUNDARY * 2;
@@ -117,7 +117,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
         let mr = &mut *m;
         let pp = &*mr.pb.pp.cast::<CMapPreaggPart>();
         let cd = ptr::addr_of!(pp.cube[mr.pb.cube as usize]);
-        let preds = (*mr.u).ps.pred.cast();
+        let preds = (*mr.u).ps.pred;
         let npred = (*mr.u).ps.npred;
         if !sift_agg_preagg_preds_pass_dims(
             o,
@@ -676,9 +676,9 @@ pub(super) unsafe fn date_classify_rs(
         let total_stored = sift_pg_map_list_len(mr.stored) + sift_pg_map_list_len(mr.lazy_stored);
         let unaligned = if mr.range_dim < 0 && total_stored >= 2 {
             sift_agg_preagg_find_date_span(
-                (*mr.u).ps.pred.cast(),
+                (*mr.u).ps.pred,
                 (*mr.u).ps.npred,
-                or.schema.cast(),
+                or.schema,
                 &mut span_lo,
                 &mut span_hi,
                 &mut span_leaf,
@@ -699,12 +699,7 @@ pub(super) unsafe fn date_classify_rs(
             && total_stored >= 2
             && mr.range_leaf >= 0
             && mr.range_leaf < (*or.schema).ncols
-            && (*(*or.schema)
-                .cols
-                .cast::<SiftColDef>()
-                .add(mr.range_leaf as usize))
-            .col_type
-                == SIFT_COLT_DATE
+            && (*(*or.schema).cols.add(mr.range_leaf as usize)).col_type == SIFT_COLT_DATE
             && sift_agg_map_split_range_dim((*(*mr.u).pipe).dim[mr.range_dim as usize], &mut rsplit)
         {
             range_md = true;

@@ -54,7 +54,7 @@ pub(super) unsafe fn setup_derived(
                 if !dv.prefix.is_null() {
                     break;
                 }
-                if sift_vn_prefix_of(ptr::addr_of!(spec.derive[j]).cast(), d.cast()) {
+                if sift_vn_prefix_of(ptr::addr_of!(spec.derive[j]), d) {
                     dv.prefix = (*s).derived.add(j);
                 }
             }

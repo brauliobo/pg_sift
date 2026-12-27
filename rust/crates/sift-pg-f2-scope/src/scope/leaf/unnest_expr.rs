@@ -158,9 +158,9 @@ pub(crate) unsafe fn u_pg_kexpr_open(
     it: u32,
     pg_out: *mut *mut c_void,
     vx_out: *mut c_void,
-    kt: *mut u32,
-    tl: *mut i16,
-    tbv: *mut bool,
+    kt: &mut u32,
+    tl: &mut i16,
+    tbv: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let old = unsafe { pg_mcxt_switch(cx.cast()) };
@@ -198,7 +198,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
         if st == SiftStatus::Ok {
             let native = crate::host::sift_agg_type_native(restype);
             let vt = crate::host::sift_agg_result_vec_type(restype);
-            unsafe { *kt = if native { vt } else { SVEC_DATUM } };
+            *kt = if native { vt } else { SVEC_DATUM };
             let mut ti = F2AggLeafArgs::default().ws_arr([3, restype]);
             st = unsafe { call_a(A_TYPE_OP, &mut ti, err) };
             if st == SiftStatus::Ok {
@@ -310,8 +310,8 @@ pub(crate) unsafe fn u_pg_doc_payload(
     tid: u64,
     from_slot: bool,
     pay_out: *mut *const c_char,
-    len_out: *mut u32,
-    found_out: *mut bool,
+    len_out: &mut u32,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ur = unsafe { &mut *u };

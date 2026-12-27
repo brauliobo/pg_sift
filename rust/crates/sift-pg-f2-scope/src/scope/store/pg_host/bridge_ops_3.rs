@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
     p: *mut c_void,
     ch_out: *mut *mut i64,
     n_out: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_pg_v3_range_resume_start(
     old: *const c_void,
     sn: *mut c_void,
     sm_out: *mut i64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_pg_fuse_pm_view(
     unsafe {
         host_try_copy(err, || {
             let fsp = &*fs;
-            let base = h.byte_add(fsp.pairs_off).cast::<c_void>();
+            let base = h.byte_add(fsp.pairs_off);
             *out = super::super::pair_pages_rt::sift_f2s_pair_attach(
                 (&raw const fsp.pairs).cast(),
                 base,

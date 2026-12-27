@@ -39,7 +39,7 @@ use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::granule::part::read_exports::sift_r3_part_granule_dir;
 use sift_pg_f2_storage::storage::l0::delvec::dv_delta_exports::sift_r3_dvd_deserialize;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
+
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
 use sift_pg_table::col::api::SiftColSchema;
@@ -81,7 +81,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
             );
             return_on_error!(err);
             let mut guarded = false;
-            (crate::host().sift_rs_r3_horizon_read_guard)(sr.index.cast(), &mut guarded, err);
+            (crate::host().sift_rs_r3_horizon_read_guard)(sr.index, &mut guarded, err);
             return_on_error!(err);
             let mut meta = super::abi::CSiftColMetaPageData {
                 _pad0: [0; 16],
@@ -105,7 +105,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 err,
             );
             if has_err(err) {
-                (crate::host().sift_horizon_read_unguard)(sr.index.cast(), guarded);
+                (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
                 return;
             }
             let has_dir = sift_pg_pp_call_c(
@@ -144,7 +144,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 );
             }
             if has_err(err) {
-                (crate::host().sift_horizon_read_unguard)(sr.index.cast(), guarded);
+                (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
                 return;
             }
             if sr.ledger.header.derived_state != SIFT_DERIVED_READY
@@ -154,7 +154,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                     host_free_ptr(sr.cursor);
                 }
                 sr.cursor = ptr::null_mut();
-                (crate::host().sift_horizon_read_unguard)(sr.index.cast(), guarded);
+                (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
                 sr.rejected = true;
                 return;
             }
@@ -293,7 +293,7 @@ unsafe fn stored_cov_misses(
             );
             return_on_error!(err, best);
         }
-        let cols = (*schema).cols.cast::<SiftColDef>();
+        let cols = (*schema).cols;
         for c in 0..(sr.plan_layout.ncubes as usize) {
             let cd = &sr.plan_layout.cube[c];
             let nd = usize::from(cd.ndims);
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
             let mut col_types = Vec::new();
             if !schema.is_null() && (*schema).ncols > 0 {
                 let ncols = (*schema).ncols as usize;
-                let cols = (*schema).cols.cast::<SiftColDef>();
+                let cols = (*schema).cols;
                 col_types.reserve(ncols);
                 for i in 0..ncols {
                     col_types.push((*cols.add(i)).col_type);
@@ -505,7 +505,7 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: *mu
             if !sr.cd_cx.is_null() {
                 sift_host_pg_mcxt_delete(sr.cd_cx.cast(), err);
             }
-            (crate::host().sift_horizon_read_unguard)(sr.index.cast(), sr.guarded);
+            (crate::host().sift_horizon_read_unguard)(sr.index, sr.guarded);
             sift_pg_pp_rel_op(
                 3,
                 0,
@@ -671,7 +671,7 @@ pub(crate) unsafe fn stored_cd_inner(
                 12,
                 sr.index.cast(),
                 record.cast_mut().cast(),
-                part.cast_mut().cast(),
+                part.cast_mut(),
                 ptr::addr_of_mut!(cd).cast(),
                 0,
                 0,
@@ -742,7 +742,7 @@ unsafe fn stored_dv(
                 14,
                 sr.index.cast(),
                 record.cast_mut().cast(),
-                part.cast_mut().cast(),
+                part.cast_mut(),
                 ptr::addr_of_mut!(dv_io).cast(),
                 u64::from(ng),
                 nrows,
@@ -783,7 +783,7 @@ pub(crate) unsafe fn part_baseline_inner(
                 14,
                 sr.index.cast(),
                 record.cast_mut().cast(),
-                part.cast_mut().cast(),
+                part.cast_mut(),
                 ptr::addr_of_mut!(dv_io).cast(),
                 u64::from(ng),
                 ph.nrows,

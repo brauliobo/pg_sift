@@ -520,7 +520,7 @@ pub(crate) unsafe fn bind_cube(
         let cdr = &*cd;
         let pbr = &mut *pb;
         let ncols = (*or.schema).ncols.max(0) as usize;
-        let cols = opt_slice((*or.schema).cols.cast::<SiftColDef>(), ncols);
+        let cols = opt_slice((*or.schema).cols, ncols);
         let ndims = usize::from(cdr.ndims);
         let nmeas = usize::from(cdr.nmeasures);
         let nsk = usize::from(cdr.nsketches);
@@ -562,7 +562,7 @@ pub(crate) unsafe fn bind_cube(
             let kl = par.key_leaf[i];
             let d = &cols[kl as usize];
             let dinfo = col_def_info(d);
-            let kind = sift_preagg_dimension_kind(ptr::from_ref(d).cast()) as u8;
+            let kind = sift_preagg_dimension_kind(ptr::from_ref(d)) as u8;
             let leaf = offer_leaf_of(or, kl);
             let mut kd = find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, kind);
             if kd < 0 {
@@ -620,7 +620,7 @@ pub(crate) unsafe fn bind_cube(
                     }
                     let d = &cols[fleaf as usize];
                     let dinfo = col_def_info(d);
-                    let kind = sift_preagg_dimension_kind(ptr::from_ref(d).cast()) as u8;
+                    let kind = sift_preagg_dimension_kind(ptr::from_ref(d)) as u8;
                     if !preagg_row_dim(dinfo) || kind == 0 {
                         return -1;
                     }
@@ -679,7 +679,7 @@ pub(crate) unsafe fn bind_cube(
                     let cd_col = &cols[today as usize];
                     (
                         Some(col_def_info(cd_col)),
-                        sift_preagg_dimension_kind(ptr::from_ref(cd_col).cast()) as u8,
+                        sift_preagg_dimension_kind(ptr::from_ref(cd_col)) as u8,
                     )
                 } else {
                     (None, 0)

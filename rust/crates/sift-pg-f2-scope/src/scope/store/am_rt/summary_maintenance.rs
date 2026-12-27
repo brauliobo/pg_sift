@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
     };
     let mut parts: CManifestRead = unsafe { core::mem::zeroed() };
     parts.entries = if !plan.is_null() {
-        unsafe { (*plan).partitions.cast() }
+        unsafe { (*plan).partitions }
     } else {
         ptr::null_mut()
     };
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
         return SIFT_MSTEP_MORE;
     }
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-    unsafe { sift_f2s_storage_cfg((&raw const storage).cast(), base.store.cast(), 0, &mut cfg) };
+    unsafe { sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg) };
     if !unsafe {
         sift_f2s_input_buildable(
             heap,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             sift_scope_storage_refresh(
                 &storage,
                 heap,
-                base.store.cast(),
+                base.store,
                 &cfg,
                 &parts,
                 snap,
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             sift_scope_storage_refresh(
                 &storage,
                 heap,
-                base.store.cast(),
+                base.store,
                 &cfg,
                 &parts,
                 snap,
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                         eb,
                     )
                 });
-                let prev_cx = sift_pg_mcxt_switch(slice_cx.cast());
+                let prev_cx = sift_pg_mcxt_switch(slice_cx);
                 let sliced = sift_f2s_input_slice_budget(
                     base.rel,
                     saved_state,
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             sift_scope_storage_build(
                 &storage,
                 heap.cast(),
-                base.store.cast(),
+                base.store,
                 &cfg,
                 &parts,
                 ptr::null_mut(),
@@ -429,7 +429,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         });
     }
     let mut parts: CManifestRead = unsafe { core::mem::zeroed() };
-    parts.entries = unsafe { (*plan).partitions.cast() };
+    parts.entries = unsafe { (*plan).partitions };
     parts.n = unsafe { (*plan).npartitions };
     parts.version = unsafe { (*plan).manifest_version };
     let storage = CScopeStorageFull {
@@ -444,12 +444,12 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
         return false;
     }
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
-    unsafe { sift_f2s_storage_cfg((&raw const storage).cast(), base.store.cast(), 0, &mut cfg) };
+    unsafe { sift_f2s_storage_cfg((&raw const storage).cast(), base.store, 0, &mut cfg) };
     let mut res = unsafe {
         sift_scope_storage_refresh(
             &storage,
             heap,
-            base.store.cast(),
+            base.store,
             &cfg,
             &parts,
             snap,
@@ -478,7 +478,7 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             sift_scope_storage_build(
                 &storage,
                 heap.cast(),
-                base.store.cast(),
+                base.store,
                 &cfg,
                 &parts,
                 ptr::null_mut(),
@@ -572,8 +572,8 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
     };
     open_part(old_root.header_blk, old_root.part_gen, &mut old_p);
     open_part(new_root.header_blk, new_root.part_gen, &mut new_p);
-    let old_is_dj = unsafe { sift_scope_dj_read_hdr(index, old_p, (&raw mut old_dj).cast()) };
-    let new_is_dj = unsafe { sift_scope_dj_read_hdr(index, new_p, (&raw mut new_dj).cast()) };
+    let old_is_dj = unsafe { sift_scope_dj_read_hdr(index, old_p, &raw mut old_dj) };
+    let new_is_dj = unsafe { sift_scope_dj_read_hdr(index, new_p, &raw mut new_dj) };
     if new_is_dj && !old_is_dj && new_dj.base_header_blk == old_root.header_blk {
         unsafe {
             let _ = sift_pg_mcxt_switch(old_cx);
@@ -632,18 +632,14 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                 old_p,
                 sift_pg_w5a_part_section(old_p, SEC_SCOPE_HDR).cast(),
             )
-            .cast::<CScopeCowDir>()
         };
         let new_dir = if !new_sec.is_null() {
             unsafe {
-                Some(
-                    &*sift_scope_cow_open(
-                        index,
-                        new_p,
-                        sift_pg_w5a_part_section(new_p, SEC_SCOPE_HDR).cast(),
-                    )
-                    .cast::<CScopeCowDir>(),
-                )
+                Some(&*sift_scope_cow_open(
+                    index,
+                    new_p,
+                    sift_pg_w5a_part_section(new_p, SEC_SCOPE_HDR).cast(),
+                ))
             }
         } else {
             None
@@ -701,7 +697,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
         let mut drop_refs: *mut CCowBlockRef = ptr::null_mut();
         let mut ndrop = 0u32;
         unsafe {
-            crate::pg_result(index.cast(), || {
+            crate::pg_result(index, || {
                 sift_rs_f2b_diff_cow_superseded(
                     old_refs,
                     old_n,

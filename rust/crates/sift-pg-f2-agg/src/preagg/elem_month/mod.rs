@@ -23,7 +23,7 @@ use sift_abi::col::{
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_pg_agg_plan::plan::star::probe::{sift_star_gather_bits, sift_star_gather_str};
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col::api::SiftColSchema;
 
 pub use sift_pg_f2_storage::consts::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_agg_preagg_find_date_span(
     // SAFETY: `preds` holds `npred` entries.
     let ps = unsafe { slice::from_raw_parts(preds, npred as usize) };
     // SAFETY: `schema` is valid.
-    let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*schema).cols };
     let mut lo_idx = -1i32;
     let mut hi_idx = -1i32;
     let mut date_leaf = -1i32;

@@ -582,7 +582,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
                 .collect();
             let (mut members, mut nm) = (ptr::null_mut::<i64>(), 0u32);
             unsafe {
-                crate::pg_result(rel.cast(), || {
+                crate::pg_result(rel, || {
                     sift_rs_f2b_route_collect_members(
                         vals.as_ptr(),
                         nulls.as_ptr(),

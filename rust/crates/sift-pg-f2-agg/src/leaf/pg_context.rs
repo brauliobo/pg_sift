@@ -347,10 +347,7 @@ pub unsafe fn sift_f2as_pg_cdi_changes(
     cd: *mut CSiftColDeltaPartMap,
     g: u32,
 ) -> *const CSiftColDeltaGranMap {
-    unsafe {
-        sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(cd.cast(), g)
-            .cast()
-    }
+    unsafe { sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map(cd, g) }
 }
 pub unsafe fn sift_f2as_pg_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,

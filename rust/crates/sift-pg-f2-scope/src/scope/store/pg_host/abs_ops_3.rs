@@ -32,11 +32,11 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     unsafe {
         host_try_copy(err, || {
             *n_out = crate::host::sift_f2_granule_spans(
-                rel.cast(),
-                part.cast(),
-                f.cast(),
+                rel,
+                part,
+                f,
                 keys.cast(),
-                plan.cast(),
+                plan,
                 sp_buf.cast(),
                 mcxt.cast(),
             );
@@ -97,11 +97,10 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
         host_try_copy(err, || {
             let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
             ps.cx = ps_cx.cast();
-            let sk = crate::host::sift_skip_open(rel, part.cast());
+            let sk = crate::host::sift_skip_open(rel, part);
             *sk_out = sk.cast();
             *q_out =
-                crate::host::sift_skip_query(sk, def.cast(), &pr, dc.cast(), (&raw mut ps).cast())
-                    .cast();
+                crate::host::sift_skip_query(sk, def, &pr, dc.cast(), (&raw mut ps).cast()).cast();
         })
     }
 }
@@ -118,7 +117,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_probe(
     unsafe {
         host_try_copy(err, || {
             *prune_out =
-                crate::host::sift_skip_probe(rel, part.cast(), sk.cast(), q.cast(), g, false) == 0; // SIFT_SKIP_PRUNE
+                crate::host::sift_skip_probe(rel, part, sk.cast(), q.cast(), g, false) == 0; // SIFT_SKIP_PRUNE
         })
     }
 }

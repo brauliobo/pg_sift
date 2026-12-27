@@ -8,8 +8,7 @@ use core::ptr;
 
 use crate::common::{err_failed, err_status, finish_out};
 use crate::leaf::pg_leaf::{
-    CSiftTidIndexEntry as PgTidIndexEntry, pdel_may_hit, sift_f2_pred_nleaves,
-    sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux,
+    pdel_may_hit, sift_f2_pred_nleaves, sift_f2as_pg_pa_call_zone_sink, sift_f2as_pg_pin_aux,
 };
 use crate::scan::am_exec::{
     pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl,
@@ -22,7 +21,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::prune::SIFT_ZONE_NONE;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_table::col::api::SiftColSchema;
 
 // Verified byte offsets in `IndexScanDescData` and `F2Scan` (`col/f2/scan/int.h`).
@@ -249,7 +248,7 @@ pub unsafe fn sift_f2_pending_granule(
         return true;
     }
     // SAFETY: pure non-throwing checks.
-    unsafe { sift_cdi_map_remaps(cd_map, g) || pdel_may_hit(px, tix.cast::<PgTidIndexEntry>()) }
+    unsafe { sift_cdi_map_remaps(cd_map, g) || pdel_may_hit(px, tix) }
 }
 
 /// Direct export of `sift_f2_scan_used_cols` (`part_answer.c`).
@@ -281,7 +280,7 @@ pub unsafe fn sift_f2_scan_used_cols(
     let ret_leaf = unsafe { base.add(OFF_S_RET_LEAF).cast::<c_int>() };
     // SAFETY: `schema` is valid.
     let sch = unsafe { &*schema };
-    let cols = sch.cols.cast::<SiftColDef>();
+    let cols = sch.cols;
     let mut n = 0i32;
 
     for k in 0..npreds.max(0) as usize {

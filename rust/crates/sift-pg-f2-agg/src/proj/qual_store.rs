@@ -279,7 +279,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             let sr_p = f2_pstrdup(ptr::null_mut(), ar.p[1], eb);
             let mut sr = SiftF2AsPgReq::default();
             sr.p[1] = sr_p;
-            let flags = if kc == SIFT_CELL_STR && !sift_f2_attr_lossless_str(s.cast(), ar.p[2]) {
+            let flags = if kc == SIFT_CELL_STR && !sift_f2_attr_lossless_str(s, ar.p[2]) {
                 SIFT_COLD_LOSSY
             } else {
                 0
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
                 *nleaves.add(a) = if !paths && *path_first.add(a) >= 0 {
                     1
                 } else {
-                    sift_f2_store_attr_leaves(st.cast(), a as c_int)
+                    sift_f2_store_attr_leaves(st, a as c_int)
                 };
             }
             let st_kinds: *const c_int = rd_off(st, 208);

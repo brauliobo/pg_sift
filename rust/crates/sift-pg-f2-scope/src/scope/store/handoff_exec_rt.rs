@@ -163,14 +163,7 @@ unsafe extern "C" fn lh_v3_find_part_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_rs_f2a_v3_part_dir_find_at(
-            old_v.cast(),
-            part_id,
-            pidx_out,
-            pdir_out.cast(),
-            found_out,
-            err,
-        )
+        sift_rs_f2a_v3_part_dir_find_at(old_v, part_id, pidx_out, pdir_out.cast(), found_out, err)
     }
 }
 
@@ -241,7 +234,7 @@ unsafe fn handoff_pool_open(
     unsafe {
         let mcxt = sift_host_current_mcxt();
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2a_scpool_init(pool, mcxt.cast(), limit, eb)
+            sift_rs_f2a_scpool_init(pool, mcxt, limit, eb)
         });
         if !pb.is_null() {
             sift_scpool_attach_budget(pool, pb.cast());
@@ -426,7 +419,7 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
     out.hdr.max_part_gen = plan.new_max_gen;
     if plan.is_v3 {
         out.part_dir = SiftScopeSectionC {
-            p: plan.v3_part_dir.data.cast(),
+            p: plan.v3_part_dir.data,
             off: 0,
             len: plan.v3_part_dir.len as u64,
             read: ptr::null(),
@@ -561,7 +554,7 @@ pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
     let old = unsafe { &*old_ptr };
     unsafe {
         let mcxt = sift_host_current_mcxt();
-        sift_f2s_refresh_budget_prepare(&mut rbudget, mcxt.cast(), sift_pg_w4_maint_mem_budget());
+        sift_f2s_refresh_budget_prepare(&mut rbudget, mcxt, sift_pg_w4_maint_mem_budget());
         sift_f2s_refresh_budget_attach(&mut rbudget, (&raw mut out).cast());
         out.pool.borrow_source = old.chunk_reader;
         let mut sw: CScopeWrite = core::mem::zeroed();

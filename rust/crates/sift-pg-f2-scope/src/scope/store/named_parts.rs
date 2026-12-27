@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_f2s_named_parts(
     };
     // SAFETY: caller guarantees valid C-ABI pointers and bounds.
     unsafe {
-        crate::pg_result(rel.cast(), || run_named_parts(p, plan, m, &mut missing));
+        crate::pg_result(rel, || run_named_parts(p, plan, m, &mut missing));
     }
     missing
 }

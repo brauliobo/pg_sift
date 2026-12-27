@@ -178,7 +178,7 @@ unsafe fn cell_shift_safe(
         if ext.month_iv_pay < 0 {
             return sift_agg_shift_date(
                 d0,
-                (&ext.month_const_iv as *const CInterval).cast(),
+                &ext.month_const_iv as *const CInterval,
                 ptr::null_mut(),
             );
         }
@@ -213,12 +213,8 @@ unsafe fn cell_shift_safe(
         for p in 0..nm {
             let mut iv = CInterval::default();
             let row = *ctx.match_rows.add(p as usize);
-            if sift_agg_rdim_shift_interval(
-                rdim,
-                ext.month_iv_pay,
-                row,
-                (&mut iv as *mut CInterval).cast(),
-            ) && !sift_agg_shift_date(d0, (&iv as *const CInterval).cast(), ptr::null_mut())
+            if sift_agg_rdim_shift_interval(rdim, ext.month_iv_pay, row, &mut iv as *mut CInterval)
+                && !sift_agg_shift_date(d0, &iv as *const CInterval, ptr::null_mut())
             {
                 return false;
             }
@@ -698,7 +694,7 @@ pub(crate) unsafe fn two_preagg_compile_bin_mask(
     unsafe {
         sift_f2_unnest_bin_mask(
             cd.bin_cut.as_ptr(),
-            (bp as *const CSiftTwoBinPred).cast(),
+            bp as *const CSiftTwoBinPred,
             want,
             mask_out,
         )

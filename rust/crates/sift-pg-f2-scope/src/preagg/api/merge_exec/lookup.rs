@@ -82,7 +82,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         for p in 0..nsrcs {
             if !sift_derived_list_matches_plan(
                 (*srcs.dlps.add(p)).cast(),
-                (&(*spec).plan as *const super::super::super::plan::SiftPreaggPlan).cast(),
+                &(*spec).plan as *const super::super::super::plan::SiftPreaggPlan,
                 (*spec).plan.ncols,
             ) {
                 return false;
@@ -105,7 +105,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         }
         let lookup = sift_derived_list_begin_on_view(
             (&(*spec).lookup as *const super::super::abi::CListLookupSource).cast(),
-            (&(*spec).plan as *const super::super::super::plan::SiftPreaggPlan).cast(),
+            &(*spec).plan as *const super::super::super::plan::SiftPreaggPlan,
             ng,
             (*build).lookup_view.cast(),
             true,

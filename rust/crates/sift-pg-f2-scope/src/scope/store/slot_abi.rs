@@ -482,7 +482,7 @@ pub(crate) use crate::f2::scope::store::absorb_rt::sift_pg_dv_granule as sift_pg
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_free(rb: *mut CRowBuf) {
-    unsafe { crate::host::sift_rowbuf_free(rb.cast()) };
+    unsafe { crate::host::sift_rowbuf_free(rb) };
 }
 
 #[inline]

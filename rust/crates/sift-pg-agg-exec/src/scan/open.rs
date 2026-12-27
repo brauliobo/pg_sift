@@ -109,7 +109,7 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
         }
         let nvec = spec_nvec(spec);
         for v in 0..nvec {
-            let vc = sift_agg_vec_col(s.cast(), v).cast::<CSiftAggCol>();
+            let vc = sift_agg_vec_col(s, v);
             if !vc.is_null() {
                 push_batch_col(&mut bc, spec, *vc);
             }
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_open_scan_bind_slots(
             }
         }
         for v in 0..spec_nvec(sp) {
-            let vc = sift_agg_vec_col(spec.cast(), v).cast::<CSiftAggCol>();
+            let vc = sift_agg_vec_col(spec, v);
             let sl = if vc.is_null() {
                 -1
             } else {

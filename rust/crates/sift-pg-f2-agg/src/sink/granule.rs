@@ -71,7 +71,7 @@ unsafe fn poison_live_by_tag(
     err: *mut SiftErrBuf,
     pred: impl Fn(u8) -> bool,
 ) -> bool {
-    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV) };
     unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, tag.cast(), ptr::null_mut(), 0, err) };
     if err_failed(err) {
         unsafe { sift_r3_pg_mcxt_switch(old_cx) };
@@ -157,7 +157,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
     let dv = unsafe { pull_field::<*const c_void>(p, OFF_DV) };
     let snap = unsafe { pull_field::<*mut c_void>(p, OFF_SNAP) };
     let lg = unsafe { p.byte_add(OFF_LG).cast::<CSiftLazyGranule>() };
-    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV) };
     let dg = if !dv.is_null() {
         unsafe { sift_f2as_pg_dv_granule(dv, g) }
     } else {
@@ -200,7 +200,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
         return false;
     }
-    let prune = unsafe { p.byte_add(OFF_PRUNE).cast::<c_void>() };
+    let prune = unsafe { p.byte_add(OFF_PRUNE) };
     let _ = unsafe { sift_rs_f2_pull_prune_rows(prune, lg.cast(), gv, g, p_live, err) };
     if err_failed(err) {
         // SAFETY: restores context.
@@ -568,8 +568,8 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
 
 /// Internal Rust helper replacing `index_host.advance` (`ext.c`).
 unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
-    let prune = unsafe { p.byte_add(OFF_PRUNE).cast::<c_void>() };
-    let stats = unsafe { p.byte_add(OFF_STATS).cast::<c_void>() };
+    let prune = unsafe { p.byte_add(OFF_PRUNE) };
+    let stats = unsafe { p.byte_add(OFF_STATS) };
     loop {
         let part = unsafe { pull_field::<*mut c_void>(p, OFF_PART) };
         let spec = unsafe { pull_spec(p) };

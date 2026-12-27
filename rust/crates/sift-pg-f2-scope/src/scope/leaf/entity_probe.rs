@@ -421,9 +421,9 @@ pub(crate) unsafe fn f2s_pg_two_op(
             crate::try_status!(unsafe {
                 crate::f2::scope::unnest::where_eval::sift_rs_unnest_parse_quals(
                     a0,
-                    (&raw const r).cast(),
+                    &raw const r,
                     where_l,
-                    (*p_out.add(3)).cast(),
+                    *p_out.add(3),
                     i0,
                     p_out.cast(),
                     &mut npo,

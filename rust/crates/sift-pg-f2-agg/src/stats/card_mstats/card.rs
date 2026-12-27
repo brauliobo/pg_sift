@@ -184,7 +184,7 @@ unsafe fn card_view_alloc(
     // SAFETY: allocates zeroed `F2CardView` + trailing arrays in `card_cx`.
     unsafe {
         let sz = sift_f2_card_view_size(ncols, nparts, nsample);
-        let base = host_alloc_in(card_cx.cast::<HostMemCtx>(), sz, 8, true).cast::<u8>();
+        let base = host_alloc_in(card_cx, sz, 8, true).cast::<u8>();
         if base.is_null() {
             return ptr::null_mut();
         }
@@ -220,7 +220,7 @@ pub(super) unsafe fn card_open_part(
         let mut plan = 0u64;
         let mut cx: *mut HostMemCtx = ptr::null_mut();
         if ((*d).ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-            let _ = sift_rs_col_plan_memo(&mut plan, ptr::addr_of_mut!(cx).cast(), err);
+            let _ = sift_rs_col_plan_memo(&mut plan, ptr::addr_of_mut!(cx), err);
             return_on_error!(err, ptr::null_mut());
         }
         if cx.is_null() {
@@ -684,7 +684,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut memo_plan = 0u64;
             let mut cx: *mut HostMemCtx = ptr::null_mut();
-            let _ = sift_rs_col_plan_memo(&mut memo_plan, ptr::addr_of_mut!(cx).cast(), eb);
+            let _ = sift_rs_col_plan_memo(&mut memo_plan, ptr::addr_of_mut!(cx), eb);
             sift_pg_base::try_status!(err_status(eb));
             let mut inval = 0u64;
             let mut cid = 0u32;

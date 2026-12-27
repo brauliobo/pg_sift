@@ -473,11 +473,7 @@ unsafe fn read_open_sources(
         if status != SiftStatus::Ok {
             Err(status)
         } else {
-            if d1m != -2
-                && !st.inexact
-                && st.nrows == 0
-                && unsafe { spec_is_scalar(st.spec.cast()) }
-            {
+            if d1m != -2 && !st.inexact && st.nrows == 0 && unsafe { spec_is_scalar(st.spec) } {
                 unsafe { emit_row(st_ptr, 0, 0, &*scube_none(), err)? };
             }
             Ok(!st.inexact)
@@ -554,8 +550,8 @@ unsafe fn finish_run(
         st.fallback = fallback;
     }
     if !st.from_summary && st.fallback.is_null() {
-        let has_dist = unsafe { spec_has_agg_kind(st.spec.cast(), true) };
-        let has_minmax = unsafe { spec_has_agg_kind(st.spec.cast(), false) };
+        let has_dist = unsafe { spec_has_agg_kind(st.spec, true) };
+        let has_minmax = unsafe { spec_has_agg_kind(st.spec, false) };
         let mut reason = ptr::null();
         let mut eb = SiftErrBuf::uninit_header();
         let _ = unsafe {
@@ -774,7 +770,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
             close_sources(st_ptr, saved, &mut opened[..nopened]);
         }
     } else if from_summary && nscopes == 0 {
-        if unsafe { spec_is_scalar(spec_p.cast()) } {
+        if unsafe { spec_is_scalar(spec_p) } {
             if let Err(s) = unsafe { emit_row(st_ptr, 0, 0, &*scube_none(), err) } {
                 ret_status = s;
                 from_summary = false;

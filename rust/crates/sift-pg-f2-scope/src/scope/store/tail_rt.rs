@@ -65,11 +65,11 @@ unsafe extern "C" fn rw_cb(a: *mut c_void) {
             sift_rs_f2b_write_sections(
                 w.ix.cast(),
                 0,
-                w.secs.cast(),
+                w.secs,
                 w.ns,
                 w.gen_id,
                 w.nr,
-                w.nd.cast(),
+                w.nd,
                 &mut rf,
                 eb,
             )

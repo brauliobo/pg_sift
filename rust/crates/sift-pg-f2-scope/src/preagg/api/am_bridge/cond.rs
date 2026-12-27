@@ -57,7 +57,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             );
         }
         let cb = sift_preagg_cond_build_begin(
-            (&(*cspec).plan as *const super::super::super::plan::SiftPreaggPlan).cast(),
+            &(*cspec).plan as *const super::super::super::plan::SiftPreaggPlan,
             (*cspec).cond_streams.as_ptr().cast(),
             (*cspec).ncond_streams,
             if by_granule { ng } else { 1 },

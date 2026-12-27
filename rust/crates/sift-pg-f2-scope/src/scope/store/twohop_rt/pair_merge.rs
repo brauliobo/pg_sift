@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_f2s_read_members(
 ) {
     Phase::ReadMembers.visit();
     let r = unsafe { &mut *r_ptr };
-    let spec_r = unsafe { &*spec.cast::<super::super::structs::CScopeKeyDecl>() };
+    let spec_r = unsafe { &*spec };
     let (rel, member, key, btree, ix) =
         unsafe { super::open_rel_and_key_ix(heap, index, spec, false) };
     let mut pairs = if !ix.is_null() || !spec_r.joined.is_null() || !r.map.is_null() {

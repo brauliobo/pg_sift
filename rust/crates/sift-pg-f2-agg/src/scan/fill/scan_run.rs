@@ -296,7 +296,7 @@ pub(super) unsafe fn scan_run(
         if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
             return;
         }
-        let defs = (*meta.schema).cols.cast();
+        let defs = (*meta.schema).cols;
         scan_setup_impl(s, defs, meta.first, star, err);
         return_on_error!(err);
         (*s).minmax_only = (*s).scope_member.is_null()

@@ -364,7 +364,7 @@ unsafe fn parse_quals_ctx(
         }
     }
     let kept = if n > 0 {
-        (unsafe { sift_col_preds_keep(preds.cast(), n as c_int) }) as usize
+        (unsafe { sift_col_preds_keep(preds, n as c_int) }) as usize
     } else {
         0
     };
@@ -605,7 +605,7 @@ pub(crate) unsafe fn elem_preds_inner(
                     } else {
                         let r_idx = *push[i].rows.add(v) as usize;
                         let off = *dp.col[ki].add(r_idx) as usize;
-                        dst.v.s = dp.arena.add(off).cast();
+                        dst.v.s = dp.arena.add(off);
                         dst.len = *dp.len[ki].add(r_idx);
                     }
                 }
@@ -727,7 +727,7 @@ pub unsafe fn sift_rs_agg_or_zone_test(
         *ok_out = ok;
         return SiftStatus::Ok;
     }
-    let kept = unsafe { sift_col_preds_keep(preds.cast(), n as c_int) };
+    let kept = unsafe { sift_col_preds_keep(preds, n as c_int) };
     if kept == 0 {
         *ok_out = false;
         return SiftStatus::Ok;
@@ -751,7 +751,7 @@ pub(crate) unsafe fn sift_rs_unnest_parse_quals(
     nstar: i32,
     preds_out: *mut *const c_void,
     npred_out: *mut i32,
-    state_out: *mut u32,
+    state_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut st_val = UN_QUALS_PARTIAL;
@@ -773,6 +773,6 @@ pub(crate) unsafe fn sift_rs_unnest_parse_quals(
             err,
         )
     };
-    unsafe { *state_out = st_val };
+    *state_out = st_val;
     st
 }

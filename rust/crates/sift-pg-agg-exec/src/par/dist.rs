@@ -92,7 +92,7 @@ unsafe fn pref_hash(set: *const CAggSet, p: *const u8, pl: u32) -> u64 {
     unsafe {
         let mut nl = 0u64;
         ptr::copy_nonoverlapping(p, (&raw mut nl).cast(), 8);
-        group_group_hash(set.cast(), p.add(8).cast(), pl - 8, nl)
+        group_group_hash(set, p.add(8).cast(), pl - 8, nl)
     }
 }
 
@@ -621,10 +621,7 @@ pub unsafe fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
             if (*set).nk == 0 && !(*g).dfused.is_null() && *(*g).dfused.add(sl as usize) >= 0 {
                 let dagg = *(*g).dagg.add(sl as usize) as usize;
                 let off = *(*g).off.add(dagg) as usize;
-                let acc = (*set)
-                    .plain
-                    .byte_add(off)
-                    .cast::<crate::abi::agg::CAggAcc>();
+                let acc = (*set).plain.byte_add(off);
                 group_dist_tiered_finish(g, set)?;
                 let c = (*acc).v0;
                 (*acc).v0 = 0;

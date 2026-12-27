@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_agg_star_dim_try(
 
 #[inline]
 pub(crate) unsafe fn sift_agg_cells_attr_input_ok(col: *const CSiftAggCol) -> bool {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok(col.cast()) }
+    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok(col) }
 }
 
 #[inline]
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_preagg_record_section(
     o: *const CSiftF2GranOffer,
 ) -> u16 {
     // SAFETY: forwards to `preagg_core_ffi::source_live::sift_preagg_record_section`.
-    unsafe { crate::preagg::core::source_live::sift_preagg_record_section(st.cast(), rec, o) }
+    unsafe { crate::preagg::core::source_live::sift_preagg_record_section(st, rec, o) }
 }
 
 #[inline]
@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_preagg_bind_same_layout(
     pp: *const CPreaggPart,
 ) -> bool {
     // SAFETY: forwards to `preagg_core_ffi::source::sift_preagg_bind_same_layout`.
-    unsafe { crate::preagg::core::source::sift_preagg_bind_same_layout(layout.cast(), pp.cast()) }
+    unsafe { crate::preagg::core::source::sift_preagg_bind_same_layout(layout, pp.cast()) }
 }
 
 #[inline]
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_preagg_bind_save_layout(
     pp: *const CPreaggPart,
 ) {
     // SAFETY: forwards to `preagg_core_ffi::source::sift_preagg_bind_save_layout`.
-    unsafe { crate::preagg::core::source::sift_preagg_bind_save_layout(layout.cast(), pp.cast()) };
+    unsafe { crate::preagg::core::source::sift_preagg_bind_save_layout(layout, pp.cast()) };
 }
 
 #[inline]

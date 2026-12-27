@@ -151,10 +151,9 @@ pub unsafe fn sift_scope_apply_repair(
             for j in 0..dd_ng {
                 // SAFETY: accesses record `j` in `dd`.
                 let to = unsafe { dim_rec(&ash, &*dd, j) };
-                let mut found = false;
-                // SAFETY: searches `sd` for key at `to`.
-                let idx = unsafe { sift_sdim_search(&rsh, sd, to.cast::<i64>(), &mut found) };
-                if found {
+                let key =
+                    unsafe { sift_pg_base::guard::opt_slice(to.cast::<i64>(), sd_nk as usize) };
+                if let Ok(idx) = unsafe { sift_sdim_search(&rsh, &*sd, key) } {
                     // SAFETY: accesses matching record in `sd`.
                     let from = unsafe { dim_rec(&rsh, &*sd, idx) };
                     // SAFETY: accesses extrema and measures.

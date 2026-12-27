@@ -421,8 +421,8 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     loc_out: *mut CRelFileLocator,
-    part_gen_out: *mut u64,
-    ng_out: *mut u32,
+    part_gen_out: &mut u64,
+    ng_out: &mut u32,
 ) {
     let (p, s) = unsafe { (&*p_ptr, &*s_ptr) };
     let mut hash = 0u32;
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     hits_tid_out: *mut *mut u64,
     hits_gran_out: *mut *mut u32,
     nhits_out: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { *ok_out = true };
+        *ok_out = true;
     }
     st
 }

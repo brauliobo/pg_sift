@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_rs_group_dist_dict_filter(
     let fclause = unsafe { (*spec.agg.add(j as usize)).fclause };
     let fbits = if fclause > 0 && g.filters_active {
         // SAFETY: fetches clause bitmap from `g->fmasks`.
-        unsafe { sift_fmasks_bits(g.fmasks.cast(), fclause - 1) }
+        unsafe { sift_fmasks_bits(g.fmasks, fclause - 1) }
     } else {
         ptr::null()
     };

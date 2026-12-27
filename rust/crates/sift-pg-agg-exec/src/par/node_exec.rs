@@ -117,7 +117,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             let res = (|| -> Result<(bool, usize), SiftError> {
                 let reuse = !(*pn).star.is_null()
                     && (*pn).lookup_valid
-                    && sift_agg_star_reusable(((*pn).star).cast());
+                    && sift_agg_star_reusable((*pn).star);
                 let lkb = if reuse {
                     let st = (*pn).star;
                     let lk = h.cast::<c_char>().add((*h).lookup_off);
@@ -196,7 +196,7 @@ unsafe fn par_launched_inner(
         invariant_check(ok, "the launch covers every claimed slot")?;
         let grant = (*o).grant.as_mut_ptr().cast::<c_void>();
         let total = fx + (c as usize) * ((*b).slot_bytes as usize);
-        c_try(|| sift_mem_commit(grant.cast(), cx.cast(), total))?;
+        c_try(|| sift_mem_commit(grant, cx.cast(), total))?;
         (*o).launch = ptr::null_mut();
     }
     Ok(())
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                         if sift_agg_par_unit_excluded(
                             h,
                             rd,
-                            sift_agg_rows_bound(rows.cast()).cast(),
+                            sift_agg_rows_bound(rows.cast()),
                             &raw mut stop,
                         ) {
                             (*st).grans_pruned_zone += u64::from(u.n);
@@ -374,7 +374,7 @@ unsafe fn par_node_end_inner(pn: *mut CSiftAggParNode) -> Result<(), SiftError> 
     unsafe {
         if !(*pn).star.is_null() {
             let st = (*pn).star;
-            c_try(|| sift_agg_star_close(st.cast()))?;
+            c_try(|| sift_agg_star_close(st))?;
         }
         if (*pn).run.is_null() {
             return Ok(());

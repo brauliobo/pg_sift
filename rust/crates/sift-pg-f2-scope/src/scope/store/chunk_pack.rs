@@ -728,7 +728,7 @@ pub(crate) fn pack_stream_chunks(
                     spans.len() as u32,
                     level,
                     is_hot,
-                    old_ctree.cast(),
+                    old_ctree,
                     chunks[c0..].as_mut_ptr(),
                 )
             }?;

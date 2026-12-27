@@ -175,7 +175,7 @@ unsafe fn fill_map_member(
                     ptr::addr_of_mut!(cr.member_dict).cast(),
                     ptr::addr_of_mut!(cr.member_dict_gen),
                     ptr::addr_of_mut!(cr.member_code),
-                    k.dict.cast(),
+                    k.dict,
                     (*s).batch_gen,
                     mem.name,
                     mem.len,

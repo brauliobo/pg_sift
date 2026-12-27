@@ -16,7 +16,6 @@ use crate::source::table_arms::sift_f2_agg_unit_weights;
 use sift_pg_agg_plan::plan::scope::scan::sift_agg_scope_weight_str;
 use sift_pg_agg_plan::plan::scope::scan_weights::sift_agg_scope_weight_i64;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 
 use crate::consts::SIFT_PSCOPE_NONE;
 const SIFT_PSCOPE_MEMBERSHIP: u32 = 1;
@@ -80,18 +79,13 @@ pub unsafe extern "C" fn sift_agg_preagg_scope_bind(
         return false;
     }
     // SAFETY: `raw_leaf < ncols` within `or.schema.cols`.
-    let sd = unsafe {
-        (*or.schema)
-            .cols
-            .cast::<SiftColDef>()
-            .add(raw_leaf as usize)
-    };
+    let sd = unsafe { (*or.schema).cols.add(raw_leaf as usize) };
     // SAFETY: `sd` is valid.
     if !unsafe { sift_agg_preagg_row_dim(sd) } {
         return false;
     }
     // SAFETY: `sd` is valid.
-    let skind = unsafe { sift_preagg_dimension_kind(sd.cast()) };
+    let skind = unsafe { sift_preagg_dimension_kind(sd) };
     if skind != u32::from(SIFT_PDIM_INT64) && skind != u32::from(SIFT_PDIM_DICT32) {
         return false;
     }

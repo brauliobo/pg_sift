@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                 gm.cast(),
                 ncols,
                 parent,
-                views.cast(),
+                views,
                 tid,
                 rb_n,
                 mcxt.cast(),
@@ -198,11 +198,11 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
             host_try_copy(err, || {
                 nh = crate::host::sift_tid_hash_find(
                     rel,
-                    part.cast(),
+                    part,
                     nrows,
                     tid,
                     (&raw mut hdr).cast(),
-                    (&raw mut hits).cast(),
+                    &raw mut hits,
                 );
             })
         });
@@ -546,8 +546,7 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     let pr_ptr = pr.as_ptr();
     unsafe {
         host_try_copy(err, || {
-            *ok_out =
-                crate::host::sift_f2_key_set(rel.cast(), f.cast(), pr_ptr, np as i32, ks.cast())
+            *ok_out = crate::host::sift_f2_key_set(rel, f, pr_ptr, np as i32, ks.cast())
         })
     }
 }
@@ -575,7 +574,7 @@ pub(crate) unsafe fn sift_pg_f2_key_set_in(
     let pr = unsafe { key_set_in_pred(col, vals, nvals) };
     unsafe {
         host_try_copy(err, || {
-            *ok_out = crate::host::sift_f2_key_set(rel.cast(), f.cast(), &pr, 1, ks.cast())
+            *ok_out = crate::host::sift_f2_key_set(rel, f, &pr, 1, ks.cast())
         })
     }
 }
@@ -604,12 +603,12 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
     unsafe {
         host_try_copy(err, || {
             crate::host::sift_f2_key_plan(
-                f_out.cast(),
+                f_out,
                 (*(*store).schema).cols.cast(),
                 &pr,
                 1,
                 keys_out.cast(),
-                plan_out.cast(),
+                plan_out,
             );
         })
     }

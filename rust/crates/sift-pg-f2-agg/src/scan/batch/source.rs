@@ -552,8 +552,7 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                 let _ = sift_pg_scan_rel_meta(irel.cast(), false, &mut meta, err);
                 let heap = ScanRelation::Table.open(meta.indrelid, err);
                 if !err_failed(err) {
-                    let _ =
-                        sift_pg_src_store_op(9, irel, false, heap, 0, 0, out.cast(), estate, err);
+                    let _ = sift_pg_src_store_op(9, irel, false, heap, 0, 0, out, estate, err);
                 }
                 ScanRelation::Table.close(heap.cast(), false, err);
                 ScanRelation::Index.close(irel.cast(), false, err);

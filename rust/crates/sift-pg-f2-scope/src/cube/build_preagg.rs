@@ -168,30 +168,28 @@ unsafe fn mask_aligns_part(
 
 unsafe fn fill_cell_group(
     sh: &SiftScopeShapeC,
-    dim: *mut SiftScopeDimC,
-    key: *const i64,
+    dim: &mut SiftScopeDimC,
+    key: &[i64],
     cell: &SiftScopePreaggCellC,
 ) {
     // SAFETY: inserts/finds group record.
-    let rec = unsafe { sift_sdim_group_for(sh, dim, key) };
+    let rec = unsafe { sift_sdim_group_for(sh, dim, key.as_ptr()) };
     if rec.is_null() {
         return;
     }
-    // SAFETY: `dim` is valid.
-    let nk = u32::from(unsafe { (*dim).nk });
+    let nk = u32::from(dim.nk);
     // SAFETY: accesses record measures, extrema, and bins.
     let (gm, ge, gb) = unsafe { crate::f2::cube::cube::ops::rec_agg_ptrs(sh, rec, nk) };
     // SAFETY: increments group row count.
     unsafe { *rec_cnt_mut(rec, nk) += cell.row_count };
-    for m in 0..u32::from(sh.nmeas) {
-        let mi = m as usize;
-        let la = &cell.leaf[mi];
+    let n = usize::from(sh.nmeas);
+    let measures = unsafe { sift_pg_base::guard::opt_slice_mut(gm, n) };
+    let extrema = unsafe { sift_pg_base::guard::opt_slice_mut(ge, n) };
+    for (mi, (gm_m, la)) in measures.iter_mut().zip(&cell.leaf).enumerate() {
+        let m = mi as u32;
         let nn = cell.row_count - la.nnull;
-        // SAFETY: `mi < sh.nmeas`.
-        let gm_m = unsafe { &mut *gm.add(mi) };
-        if !ge.is_null() && nn > 0 {
-            // SAFETY: `mi < sh.nmeas`.
-            let ge_m = unsafe { &mut *ge.add(mi) };
+        if !extrema.is_empty() && nn > 0 {
+            let ge_m = &mut extrema[mi];
             ext_merge2(
                 sh,
                 m,
@@ -237,37 +235,30 @@ unsafe fn fill_cell_group(
 }
 
 unsafe fn fill_cell_cube(
-    a: *mut SiftScopeCubeAccC,
+    ar: &mut SiftScopeCubeAccC,
     cell: &SiftScopePreaggCellC,
     has_time: bool,
     dset_filter_meas: i32,
 ) {
-    // SAFETY: `a` is valid.
-    let ar = unsafe { &mut *a };
     let sh = ar.shape;
     // SAFETY: clears reusable cube accumulator.
-    unsafe { sift_scube_clear(a) };
+    unsafe { sift_scube_clear(ar) };
     ar.row_count = cell.row_count;
     if has_time && cell.has_time {
-        // SAFETY: sets time bounds.
-        unsafe {
-            sift_scube_set_time(
-                a,
-                cell.time,
-                cell.time,
-                cell.row_count,
-                cell.row_count,
-                cell.row_count,
-            );
-        }
+        sift_scube_set_time(
+            ar,
+            cell.time,
+            cell.time,
+            cell.row_count,
+            cell.row_count,
+            cell.row_count,
+        );
     }
-    for m in 0..(sh.nmeas as usize) {
-        // SAFETY: `m < sh.nmeas`.
-        unsafe { *ar.leaf.add(m) = cell.leaf[m] };
-    }
+    let n = sh.nmeas as usize;
+    unsafe { sift_pg_base::guard::opt_slice_mut(ar.leaf, n) }.copy_from_slice(&cell.leaf[..n]);
     if sh.ndsets >= 1 {
         // SAFETY: appends member to dset 0.
-        unsafe { sift_scube_dset_append(a, 0, &cell.member, 1) };
+        unsafe { sift_scube_dset_append(ar, 0, &cell.member, 1) };
     }
     if sh.ndsets >= 2
         && dset_filter_meas >= 0
@@ -275,11 +266,11 @@ unsafe fn fill_cell_cube(
         && cell.row_count > cell.leaf[dset_filter_meas as usize].nnull
     {
         // SAFETY: appends member to dset 1.
-        unsafe { sift_scube_dset_append(a, 1, &cell.member, 1) };
+        unsafe { sift_scube_dset_append(ar, 1, &cell.member, 1) };
     }
     for d in 0..(sh.ndims as usize) {
         // SAFETY: fills dim `d` group.
-        unsafe { fill_cell_group(&sh, &mut ar.dim[d], &cell.dim[d], cell) };
+        unsafe { fill_cell_group(&sh, &mut ar.dim[d], &cell.dim[d..=d], cell) };
     }
     for r in 0..(sh.nrollups as usize) {
         let mut rkey = [0i64; SIFT_SCOPE_RDIMS_CAP];
@@ -287,7 +278,14 @@ unsafe fn fill_cell_cube(
             *slot = cell.dim[sh.rollup[r].dim[j] as usize];
         }
         // SAFETY: fills rollup `r` group.
-        unsafe { fill_cell_group(&sh, &mut ar.rollup[r], rkey.as_ptr(), cell) };
+        unsafe {
+            fill_cell_group(
+                &sh,
+                &mut ar.rollup[r],
+                &rkey[..sh.rollup[r].nd as usize],
+                cell,
+            )
+        };
     }
 }
 

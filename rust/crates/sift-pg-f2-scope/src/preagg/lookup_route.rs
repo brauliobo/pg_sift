@@ -90,10 +90,7 @@ pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) ->
         }
         // SAFETY: `rdep_off + rdep_len <= len` within `sec`.
         return unsafe {
-            sift_rdep_validate_header(
-                sec.byte_add(h.rdep_off as usize).cast::<c_void>(),
-                u64::from(h.rdep_len),
-            )
+            sift_rdep_validate_header(sec.byte_add(h.rdep_off as usize), u64::from(h.rdep_len))
         };
     }
     if h.rdep_off != 0 || gens_end > len {
@@ -130,10 +127,7 @@ pub unsafe extern "C" fn sift_lookup_route_validate(sec: *const c_void, len: u64
     if h.rdep_len > 0 {
         // SAFETY: `h.rdep_off + h.rdep_len <= len` validated above.
         return unsafe {
-            sift_rdep_validate(
-                sec.byte_add(h.rdep_off as usize).cast::<c_void>(),
-                u64::from(h.rdep_len),
-            )
+            sift_rdep_validate(sec.byte_add(h.rdep_off as usize), u64::from(h.rdep_len))
         };
     }
     ptr::null()

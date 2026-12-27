@@ -6,7 +6,7 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_I32, SVEC_STRVIEW};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 
 use super::*;
 use sift_abi::SiftErrBuf;
@@ -408,7 +408,7 @@ unsafe fn is_nullflag_pred(
         return false;
     }
     // SAFETY: `p.col` indexes `o.schema.cols`.
-    let d = unsafe { &*(*o.schema).cols.cast::<SiftColDef>().add(p.col as usize) };
+    let d = unsafe { &*(*o.schema).cols.add(p.col as usize) };
     // SAFETY: `p.col` indexes `o.phys`.
     let phys = unsafe { o.offer_leaf(p.col) };
     d.lanes <= 1 && d.parent < 0 && d.lane == 0 && c_int::from(cd.dim_leaf[nf_dim]) == phys

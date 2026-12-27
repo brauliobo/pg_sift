@@ -230,7 +230,7 @@ pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 #[inline]
 pub unsafe fn sift_dir_free(snap: *mut c_void) {
     // SAFETY: caller passes a valid `SiftDirSnapshot *` from `sift_dir_read`.
-    unsafe { crate::host::sift_dir_free(snap.cast()) };
+    unsafe { crate::host::sift_dir_free(snap) };
 }
 
 #[inline]

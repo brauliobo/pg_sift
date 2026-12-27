@@ -406,7 +406,7 @@ pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut c_void) {
     }
     unsafe {
         let stats: *mut c_void = rd_off(s, OFF_AS_STATS);
-        let grans = s.byte_add(OFF_AS_GRANS).cast::<c_void>();
+        let grans = s.byte_add(OFF_AS_GRANS);
         for &(goff, soff) in &GRAN_TO_STATS_U64 {
             let add: u64 = rd_off(grans, goff);
             let cur: u64 = rd_off(stats, soff);
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
         let b = unsafe { &*b_ptr };
         let stats: *mut c_void = unsafe { rd_off(s, OFF_AS_STATS) };
         let mut visible = false;
-        unsafe { sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr.cast(), true, &mut visible, err) };
+        unsafe { sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, err) };
         if err_failed(err) {
             break 'body;
         }

@@ -149,7 +149,7 @@ pub unsafe fn sift_f2s_pair_attach(rf: *const CPairRef, pg: *const c_void) -> Si
     let mut r: SiftScopePairMapC = unsafe { core::mem::zeroed() };
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_pair_attach(rf.cast(), pg, (&raw mut r).cast(), eb)
+            sift_rs_f2b_pair_attach(rf, pg, &raw mut r, eb)
         });
     }
     r

@@ -131,11 +131,11 @@ pub(crate) fn derived_str_intern_datum_rs(
     let t = dt.0;
     let data = dt.1.cast::<c_char>();
     let copied = dt.3 != 0;
-    let s = unsafe { sift_rs_lookup_str_intern(c.cast(), data, len, fallback_cx, budget) };
+    let s = unsafe { sift_rs_lookup_str_intern(c, data, len, fallback_cx, budget) };
     if copied {
         pfree_pg(t)?;
     }
-    Ok(s.cast())
+    Ok(s)
 }
 
 pub(super) fn entity_key_datum(pk_type: u32, key: i64) -> Option<u64> {

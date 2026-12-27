@@ -263,7 +263,7 @@ pub unsafe fn two_fold_arms(
                     list_nth_ptr(st.dims, 0),
                     list_nth_ptr(custom_ps, 0),
                     st.hash_cx,
-                    st.gcx.cast(),
+                    st.gcx,
                     true,
                     out,
                     eb,
@@ -286,7 +286,7 @@ pub unsafe fn two_fold_arms(
                         list_nth_ptr(st.dims, d as c_int),
                         list_nth_ptr(custom_ps, d as c_int),
                         st.hash_cx,
-                        st.gcx.cast(),
+                        st.gcx,
                         false,
                         out,
                         eb,
@@ -300,14 +300,8 @@ pub unsafe fn two_fold_arms(
             let disj = unsafe { pg_bms_is_member(i, st.disjoint_arms) };
             let afold = if disj {
                 let new_fold = unsafe {
-                    super::direct::new_fold(
-                        st.spec.cast(),
-                        st.inputs,
-                        st.fold_cx,
-                        st.gcx.cast(),
-                        scan_desc,
-                    )
-                    .map_err(|e| crate::guard::write_error(eb, &e))
+                    super::direct::new_fold(st.spec, st.inputs, st.fold_cx, st.gcx, scan_desc)
+                        .map_err(|e| crate::guard::write_error(eb, &e))
                 }?;
                 new_fold
             } else {

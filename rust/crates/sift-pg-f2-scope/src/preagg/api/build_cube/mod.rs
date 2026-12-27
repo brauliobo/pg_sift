@@ -27,7 +27,7 @@ pub(crate) unsafe fn sift_part_view_section(
     part: *const c_void,
     sec: *const crate::shared::CSecDirEntry,
 ) -> *const c_void {
-    unsafe { crate::host::sift_part_view_section(rel, part, sec.cast()) }
+    unsafe { crate::host::sift_part_view_section(rel, part, sec) }
 }
 use crate::f2::preagg::api::build_cd::sift_dv_read;
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
@@ -247,7 +247,7 @@ unsafe fn open_packed_source(
             if dlp.is_null()
                 || !sift_derived_list_matches_plan(
                     dlp.cast(),
-                    (&(*spec).plan as *const super::super::plan::SiftPreaggPlan).cast(),
+                    &(*spec).plan as *const super::super::plan::SiftPreaggPlan,
                     (*spec).plan.ncols,
                 )
             {
@@ -399,7 +399,7 @@ unsafe fn granule_clean_in_prior(
             SiftPreaggCdDigestC::default()
         };
         if !prior.batch_dv && !prior.dv.is_null() {
-            let dg = sift_dv_granule(prior.dv.cast(), g);
+            let dg = sift_dv_granule(prior.dv, g);
             if !dg.is_null() && (*dg).ndead > 0 {
                 return false;
             }
@@ -410,7 +410,7 @@ unsafe fn granule_clean_in_prior(
         if !cd_equal(sift_preagg_cd_slot(prior.cd, pslot), cur_cd) {
             return false;
         }
-        if sift_dv_granule_equal(prior.dv.cast(), prior_slot, (*input).dv.cast(), g) {
+        if sift_dv_granule_equal(prior.dv, prior_slot, (*input).dv, g) {
             return true;
         }
         sift_preagg_dv_diff_excluded(

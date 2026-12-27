@@ -138,7 +138,6 @@ pub(crate) unsafe fn sift_derived_get(
 ) -> *const SiftDerivedRecord {
     (unsafe { sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_get(ledger, idx, out) })
         .cast_const()
-        .cast()
 }
 
 #[inline]

@@ -43,7 +43,7 @@ use sift_abi::format::{
 use sift_abi::pg::DATEOID;
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 
 // DistSrc
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sift_agg_preagg_row_dim_leaf(
     // SAFETY: `or.schema` is valid.
     let ncols = unsafe { (*or.schema).ncols };
     // SAFETY: `or.schema.cols` holds `ncols` entries.
-    let cols = unsafe { (*or.schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*or.schema).cols };
     for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) }
         .iter()
         .enumerate()
@@ -321,12 +321,7 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_col_ok(
         return false;
     }
     // SAFETY: `raw_leaf` indexes `or.schema.cols`.
-    let d = unsafe {
-        &*(*or.schema)
-            .cols
-            .cast::<SiftColDef>()
-            .add(raw_leaf as usize)
-    };
+    let d = unsafe { &*(*or.schema).cols.add(raw_leaf as usize) };
     let has_path = if d.path.is_null() {
         false
     } else {

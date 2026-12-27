@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
                         (*s).heap
                     };
                     if !is_parallel_worker() && !rel.is_null() {
-                        let _ = c_try(|| sift_struct_epoch_hold(rel.cast(), mcx.cast()))?;
+                        let _ = c_try(|| sift_struct_epoch_hold(rel, mcx.cast()))?;
                     }
                     if let Some(pw) = (*ops).plan_window {
                         let w = c_try(|| pw())?;
@@ -202,8 +202,8 @@ pub unsafe fn lookup_read(pn: *mut CSiftAggParNode) -> Result<usize, SiftError> 
     unsafe {
         let st = (*pn).star;
         let ns = (*pn).nsources as u32;
-        let rc = c_try(|| sift_agg_star_open(st.cast(), 0, ns))?;
-        (*pn).alone = rc != SSO_SCAN as u32 || !sift_agg_star_one_pass(st.cast());
+        let rc = c_try(|| sift_agg_star_open(st, 0, ns))?;
+        (*pn).alone = rc != SSO_SCAN as u32 || !sift_agg_star_one_pass(st);
         if (*pn).alone {
             let sp = (*pn).spec as *mut CSiftAggSpec;
             let srcs = (*pn).sources;
@@ -259,7 +259,7 @@ pub unsafe fn lookup_share(
             let st = (*pn).star;
             (*pn).lookup_rows = sift_agg_star_flat_write(st, lk);
             c_try(|| sift_agg_star_map(st, lk))?;
-            (*pn).lookup_valid = sift_agg_star_immutable(st.cast());
+            (*pn).lookup_valid = sift_agg_star_immutable(st);
         } else {
             (*pn).lookup_valid = false;
         }
@@ -361,8 +361,8 @@ pub unsafe fn par_src_begin(
         c_try(|| {
             begin_fn(
                 (*src).spec,
-                (*src).heap.cast(),
-                (*src).index.cast(),
+                (*src).heap,
+                (*src).index,
                 (*src).keys,
                 (*src).nkeys,
                 (*src).quals,
@@ -390,7 +390,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
         let bgt = raw.max(ldr.saturating_add((*pn).plan_window));
         let grant = (*pn).owner.grant.as_mut_ptr().cast::<c_void>();
         let mcx = (*pn).mcx;
-        c_try(|| sift_mem_commit(grant.cast(), mcx.cast(), bgt))?;
+        c_try(|| sift_mem_commit(grant, mcx.cast(), bgt))?;
         if !(*pn).staged_start.is_null() {
             if let Some(clean_fn) = (*pn).cleanup.func {
                 c_try(|| clean_fn(pn.cast()))?;

@@ -47,7 +47,7 @@ pub(crate) struct LookupPgCtx {
 pub(crate) unsafe fn pg_lookup_ctx_new(
     css: *mut c_void,
     sp: *const CScopeSpec,
-    budget: *mut usize,
+    budget: &mut usize,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

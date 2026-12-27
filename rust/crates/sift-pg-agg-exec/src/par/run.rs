@@ -80,7 +80,7 @@ use crate::par::threads_run::par_add_leaf;
 
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
-    unsafe { crate::host::sift_agg_key_generic(spec.cast(), c.cast()) }
+    unsafe { crate::host::sift_agg_key_generic(spec, c) }
 }
 
 #[inline]
@@ -149,7 +149,7 @@ pub unsafe fn par_src_of(
             ptr::null()
         };
         ptr::write_bytes(s, 0, 1);
-        (*s).d = d.cast();
+        (*s).d = d;
         if d.is_null() {
             let at = if par_plain_col(c) {
                 par_add_leaf(sh, par_leaf_of(first, col), text)

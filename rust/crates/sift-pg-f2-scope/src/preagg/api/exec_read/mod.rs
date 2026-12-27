@@ -27,11 +27,11 @@ unsafe fn sift_derived_predicate_pass(
 }
 #[inline]
 unsafe fn sift_dv_mask64(g: *const CDvGran, snap: *mut c_void, words128: *mut u64) -> u16 {
-    unsafe { crate::host::sift_dv_mask64(g.cast(), snap, words128) }
+    unsafe { crate::host::sift_dv_mask64(g, snap, words128) }
 }
 #[inline]
 unsafe fn sift_rowbuf_new(spec: *const CPartSpec) -> *mut CRowBuf {
-    unsafe { crate::host::sift_rowbuf_new(spec.cast()).cast() }
+    unsafe { crate::host::sift_rowbuf_new(spec) }
 }
 
 #[inline]
@@ -45,15 +45,7 @@ unsafe fn sift_cdi_resize_elem_arr(
     cx: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        crate::host::sift_cdi_resize_elem_arr(
-            old.cast(),
-            elem_sz,
-            off,
-            old_cnt,
-            new_cnt,
-            total,
-            cx.cast(),
-        )
+        crate::host::sift_cdi_resize_elem_arr(old, elem_sz, off, old_cnt, new_cnt, total, cx.cast())
     }
 }
 #[inline]
@@ -62,7 +54,7 @@ unsafe fn sift_cdi_walk_group(
     cb: crate::shared::SiftCdGroupCellFn,
     arg: *mut c_void,
 ) {
-    unsafe { crate::host::sift_cdi_walk_group(p.cast(), cb, arg) }
+    unsafe { crate::host::sift_cdi_walk_group(p, cb, arg) }
 }
 #[inline]
 unsafe fn sift_hybrid_encode_col_dcodes(
@@ -70,7 +62,7 @@ unsafe fn sift_hybrid_encode_col_dcodes(
     col: *const CColIn,
     n: c_int,
 ) -> *const u32 {
-    unsafe { (crate::host::sift_hybrid_encode_col_dcodes(dict.cast(), col, n)).cast() }
+    unsafe { crate::host::sift_hybrid_encode_col_dcodes(dict.cast(), col, n) }
 }
 #[inline]
 unsafe fn sift_rowbuf_add_granule_cols(
@@ -83,20 +75,12 @@ unsafe fn sift_rowbuf_add_granule_cols(
     want: *const bool,
 ) {
     unsafe {
-        crate::host::sift_rowbuf_add_granule_cols(
-            rb.cast(),
-            view.cast(),
-            layout.cast(),
-            remap.cast(),
-            first,
-            nrows,
-            want,
-        )
+        crate::host::sift_rowbuf_add_granule_cols(rb, view, layout, remap, first, nrows, want)
     }
 }
 #[inline]
 unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel, cx: *mut c_void) {
-    unsafe { crate::host::sift_corr_row_init(corr.cast(), rel.cast(), cx.cast()) }
+    unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx.cast()) }
 }
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::derived_v4_api::sift_derived_predicate_end;
@@ -199,7 +183,7 @@ pub(super) unsafe fn sift_granule_open_part(
 ) -> CGranuleView {
     unsafe {
         let v = crate::host::sift_granule_open_part(rel, part.cast(), bytes, len, gd.cast());
-        core::ptr::read((&raw const v).cast::<CGranuleView>())
+        core::ptr::read(&raw const v)
     }
 }
 
@@ -386,12 +370,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
                 continue;
             }
             any = true;
-            sift_granule_state_digest_col_patch(
-                (&raw mut cols).cast(),
-                &mut ncols,
-                &mut cap,
-                p.cast(),
-            );
+            sift_granule_state_digest_col_patch((&raw mut cols).cast(), &mut ncols, &mut cap, p);
         }
         if !any {
             if !cols.is_null() {
@@ -617,7 +596,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             (*cell).tag,
             (*cell).i,
             (*cell).f,
-            (*cell).s.cast(),
+            (*cell).s,
             (*cell).slen,
         );
         let iu = idx as usize;
@@ -630,7 +609,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                 *(*rb).xplen.add(li) =
                     MemoryContextAllocZero((*rb).cx.cast(), cap * size_of::<u32>()).cast();
             }
-            *(*(*rb).xpay.add(li)).add(iu) = (*cell).xp.cast();
+            *(*(*rb).xpay.add(li)).add(iu) = (*cell).xp;
             *(*(*rb).xplen.add(li)).add(iu) = (*cell).xplen;
         } else if !(*(*rb).xpay.add(li)).is_null() {
             *(*(*rb).xpay.add(li)).add(iu) = ptr::null();

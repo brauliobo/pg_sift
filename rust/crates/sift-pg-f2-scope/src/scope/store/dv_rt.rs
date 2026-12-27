@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     if !s.unseen && !p.need_summary_excl {
         let mut excl = false;
         let st = unsafe {
-            sift_pg_over_dv_meta_excludes(p_ptr.cast(), s_ptr.cast(), &p.gone_span, &mut excl, err)
+            sift_pg_over_dv_meta_excludes(p_ptr.cast(), s_ptr, &p.gone_span, &mut excl, err)
         };
         if st != SiftStatus::Ok {
             unsafe { sift_host_free(out.cast()) };
@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     let s_ptr = unsafe { p.s.add(slot_idx as usize) };
     let mut part: *mut c_void = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) });
+    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, err) });
     let mut gcx: *mut c_void = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_gcx_reset(p_ptr, &mut gcx, err) });
     let mut r: SiftScopeRowsFullC = unsafe { core::mem::zeroed() };

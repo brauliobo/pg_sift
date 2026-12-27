@@ -220,16 +220,7 @@ pub unsafe fn sift_un_late_row_gate(
     lje: *mut bool,
 ) -> CSiftAggPipeGate {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::host::sift_un_late_row_gate(
-            pipe.cast_const().cast(),
-            di.cast(),
-            read,
-            lazy,
-            gon,
-            lje,
-        )
-    }
+    unsafe { crate::host::sift_un_late_row_gate(pipe.cast_const(), di, read, lazy, gon, lje) }
 }
 
 /// # Safety

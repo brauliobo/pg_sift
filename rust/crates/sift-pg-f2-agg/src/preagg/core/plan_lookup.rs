@@ -25,7 +25,7 @@ use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLK_SCALAR};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::path::sift_preagg_find_group;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
+
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::rel::sift_rs_col_plan_memo;
 
@@ -307,7 +307,7 @@ unsafe fn find_lookup_raw(
         if group_leaf >= ncols || *name == 0 {
             return -1;
         }
-        let cols = (*schema).cols.cast::<SiftColDef>();
+        let cols = (*schema).cols;
         let gpath_p = (*cols.add(group_leaf as usize)).path;
         if gpath_p.is_null() || *gpath_p == 0 {
             return -1;
@@ -397,7 +397,7 @@ unsafe fn lookup_attr_leaf_of(schema: *const SiftColSchema, c: &CSiftAggCol) -> 
             return -1;
         }
         let ncols = (*schema).ncols.max(0) as usize;
-        let cols = (*schema).cols.cast::<SiftColDef>();
+        let cols = (*schema).cols;
         for (i, d) in sift_pg_base::guard::opt_slice(cols, ncols)
             .iter()
             .enumerate()
@@ -427,9 +427,9 @@ unsafe fn lookup_col_match(
             if d.kind == SVD_PG_EXPR {
                 let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
                 sift_agg_pgexpr_item(
-                    ptr::from_ref(spec).cast(),
-                    ptr::from_ref(d).cast(),
-                    ptr::from_mut(it.as_mut()).cast(),
+                    ptr::from_ref(spec),
+                    ptr::from_ref(d),
+                    ptr::from_mut(it.as_mut()),
                 );
                 for j in 0..(it.nin.max(0) as usize) {
                     if lookup_col_match(spec, pc, schema, &it.col[j], leaf_fn, want_all, check_attr)
@@ -804,7 +804,7 @@ pub(super) unsafe fn plan_cand_get(
                                 err,
                             );
                             if !has_err(err) {
-                                entry.group_leaf = sift_preagg_find_group(sc.cast(), ri.unnest_opt);
+                                entry.group_leaf = sift_preagg_find_group(sc, ri.unnest_opt);
                             }
                         }
                         pg_mcxt_switch(old);

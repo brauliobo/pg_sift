@@ -633,7 +633,7 @@ pub unsafe extern "C" fn group_dist_free(g: *mut CSiftAggGroup) {
         for s in 0..nsets {
             group_dist_free_set(sets.add(s));
         }
-        sift_dkey_free((&raw mut (*g).dkey).cast());
-        sift_dkey_free((&raw mut (*g).pkey).cast());
+        sift_dkey_free((&raw mut (*g).dkey));
+        sift_dkey_free((&raw mut (*g).pkey));
     }
 }

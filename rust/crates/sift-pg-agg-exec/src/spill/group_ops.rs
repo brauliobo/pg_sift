@@ -103,11 +103,7 @@ pub unsafe extern "C" fn group_spill_own(g: *mut c_void) {
         let spec = (*g).spec;
         let gkeys = (*g).gkeys;
         let agen = (*g).r#gen;
-        let mut values = !gkeys.is_null() || !agen.is_null();
-        let naggs = (*spec).naggs;
-        for j in 0..naggs {
-            values |= is_text_slot(call_at(spec, j));
-        }
+        let values = !gkeys.is_null() || !agen.is_null() || calls(&*spec).iter().any(is_text_slot);
         if !values || (!agen.is_null() && !states_spill_impl(g)) {
             return;
         }
@@ -216,16 +212,16 @@ pub(crate) unsafe fn release_set_text(
     // SAFETY: g and ht are valid pointers.
     unsafe {
         let spec = (*g).spec;
-        let naggs = (*spec).naggs;
-        let off: *const u32 = (*g).off;
+        let calls = calls(&*spec);
+        let offsets = sift_pg_base::guard::opt_slice((*g).off, calls.len());
         let cap = (*ht).capacity;
         let slots = (*ht).slots;
         let tx = (&raw mut (*g).tx).cast::<c_void>();
-        for j in 0..naggs {
-            if !is_text_slot(call_at(spec, j)) {
+        for (call, &offset) in calls.iter().zip(offsets) {
+            if !is_text_slot(call) {
                 continue;
             }
-            let jo = *off.add(j as usize) as usize;
+            let jo = offset as usize;
             let mut i = ht_next_occupied(&*ht.cast(), 0);
             while i < cap {
                 let s = slots.add(i as usize).cast::<c_void>();
@@ -632,12 +628,10 @@ pub unsafe extern "C" fn sift_rs_group_wide_row_bytes(
         }
         if (*g).own_recs {
             let spec = (*g).spec;
-            let naggs = (*spec).naggs;
-            for j in 0..naggs {
-                let call = call_at(spec, j);
+            for (j, call) in calls(&*spec).iter().enumerate() {
                 if is_text_slot(call) || is_gen_call(call) {
                     let mut b: u64 = 0;
-                    crate::try_status!(vec_row_bytes(*argvec.add(j as usize), r, &mut b, err));
+                    crate::try_status!(vec_row_bytes(*argvec.add(j), r, &mut b, err));
                     bytes += b;
                 }
             }

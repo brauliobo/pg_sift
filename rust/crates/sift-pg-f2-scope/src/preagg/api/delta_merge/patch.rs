@@ -231,7 +231,7 @@ unsafe fn load_patch_input(
         *out = SiftContribPatchInputC {
             sec_data: sec.cast(),
             sec_len: len,
-            dicts: dicts.cast(),
+            dicts: dicts,
             ndicts: ncols,
         };
         true

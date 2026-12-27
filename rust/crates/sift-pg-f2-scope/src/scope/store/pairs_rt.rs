@@ -45,7 +45,7 @@ use super::mem_replace::sift_f2s_mem_transient;
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::query_rt::sift_pg_over_pairs_array;
 use super::route_reader::sift_rs_f2b_i64_in_sorted;
-use super::structs::{CScopeKeyDecl, CScopeParts};
+use super::structs::CScopeParts;
 use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
 
 const SIFT_PAIR_RUN_ROWS: u64 = 2048;
@@ -92,11 +92,11 @@ pub(crate) unsafe extern "C" fn pairs_evict_one_cb(ctx: *mut c_void) -> bool {
 }
 
 unsafe extern "C" fn pairs_evict_all_cb(ctx: *mut c_void) {
-    unsafe { sift_pin_cache_drop_all(ctx.cast()) };
+    unsafe { sift_pin_cache_drop_all(ctx) };
 }
 
 unsafe extern "C" fn pairs_bytes_cb(ctx: *mut c_void) -> usize {
-    unsafe { sift_pin_cache_bytes(ctx.cast()) }
+    unsafe { sift_pin_cache_bytes(ctx) }
 }
 
 fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
@@ -187,7 +187,7 @@ unsafe fn obj_from_meta(
     if !lv.base.is_null()
         || !lv.probe.is_null()
         || (mt.pair_ckpt_v2.len == 0 && mt.member_keys.len == 0)
-        || (ms && !unsafe { sift_scope_member_keys_exact(p.meta.cast()) })
+        || (ms && !unsafe { sift_scope_member_keys_exact(p.meta) })
     {
         return Ok(live.cast_mut());
     }
@@ -378,7 +378,7 @@ unsafe fn object_pairs_in_rdr(
                 Ok(v) => v,
                 Err(st) => return st,
             }
-        } else if unsafe { (*sc.spec.cast::<CScopeKeyDecl>()).joined.is_null() } {
+        } else if unsafe { (*sc.spec).joined.is_null() } {
             // one-hop (`spec->joined == NULL`): scan via C leaf
             let mut out_pm: *mut SiftScopePairMapC = ptr::null_mut();
             crate::try_status!(unsafe {

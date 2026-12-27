@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_gpu_units(
                     for j in 0..((*dq).n as usize) {
                         (*(*dq).cmp[j].code).i64_val = code[j];
                     }
-                    if !sift_vexpr_compile((*dq).r#where.cast(), (&raw mut (*u).r#where).cast()) {
+                    if !sift_vexpr_compile((*dq).r#where, (&raw mut (*u).r#where)) {
                         *why = c"a comparison with the constant of a text does not compile for the device"
                             .as_ptr();
                         return Ok(ptr::null_mut());

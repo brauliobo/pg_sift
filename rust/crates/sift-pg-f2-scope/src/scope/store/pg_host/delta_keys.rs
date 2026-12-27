@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_read(
     unsafe {
         host_try_copy(err, || {
             *href_out = crate::host::sift_l0_slab_read(
-                rel.cast(),
+                rel,
                 part_id,
                 head,
                 rb.cast(),
@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_new(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            *out = crate::host::sift_rowbuf_new((&raw const (*store).spec).cast()).cast()
+            *out = crate::host::sift_rowbuf_new((&raw const (*store).spec))
         })
     }
 }
@@ -529,7 +529,7 @@ pub(crate) unsafe fn sift_pg_w6b_lz4w_init(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            super::super::cow_api::sift_lz4w_init(w.cast(), f.cast(), cx);
+            super::super::cow_api::sift_lz4w_init(w, f.cast(), cx);
         })
     }
 }
@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_pg_w6b_lz4w_finish(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            *len_out = super::super::cow_api::sift_lz4w_finish(w.cast())
+            *len_out = super::super::cow_api::sift_lz4w_finish(w)
         })
     }
 }
@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_pg_w6b_lz4r_open(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            super::super::cow_api::sift_lz4r_open(r.cast(), f.cast(), disk_len);
+            super::super::cow_api::sift_lz4r_open(r, f.cast(), disk_len);
         })
     }
 }
@@ -561,9 +561,9 @@ pub(crate) unsafe fn sift_pg_mpost_build_layout(
     np: *const c_void,
     pids: *const u64,
     nparts: u32,
-    gen_hash_out: *mut u64,
-    base_out: *mut u32,
-    ngran_out: *mut u32,
+    gen_hash_out: &mut u64,
+    base_out: &mut u32,
+    ngran_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

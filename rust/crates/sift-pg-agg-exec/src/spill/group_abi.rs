@@ -19,10 +19,7 @@ pub use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN;
-pub use sift_abi::agg::{
-    SAGG_C_TEXT, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_OSA, SAGG_STRING_AGG, SVEC_DATUM,
-    SVEC_DICT32, SVEC_STRVIEW,
-};
+pub use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -206,9 +203,8 @@ pub unsafe fn set_at_mut(g: *mut CSiftAggGroup, s: i32) -> *mut CAggSet {
 }
 
 #[inline]
-pub unsafe fn call_at(spec: *const CSiftAggSpec, j: i32) -> *const CSiftAggCall {
-    // SAFETY: j is in 0..spec.naggs.
-    unsafe { (*spec).agg.add(j as usize) }
+pub(super) unsafe fn calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
+    unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) }
 }
 
 #[inline]
@@ -217,27 +213,9 @@ pub unsafe fn key_typid(spec: *const CSiftAggSpec, k: i32) -> u32 {
     unsafe { (*(*spec).key.add(k as usize)).typid }
 }
 
-#[inline]
-pub unsafe fn is_text_slot(call: *const CSiftAggCall) -> bool {
-    // SAFETY: call points to a valid SiftAggCall.
-    unsafe {
-        let kind: i32 = (*call).kind as i32;
-        if kind == (SAGG_STRING_AGG as i32) {
-            return true;
-        }
-        (kind == (SAGG_MIN as i32) || kind == (SAGG_MAX as i32))
-            && sift_r3_sp_agg_class((*call).arg.typid) == (SAGG_C_TEXT as i32)
-    }
-}
-
-#[inline]
-pub unsafe fn is_gen_call(call: *const CSiftAggCall) -> bool {
-    // SAFETY: call points to a valid SiftAggCall.
-    unsafe {
-        let kind: i32 = (*call).kind as i32;
-        kind == (SAGG_GEN_PG as i32) || kind == (SAGG_OSA as i32)
-    }
-}
+pub(super) use crate::par::fold::{
+    group_is_gen as is_gen_call, group_is_text_slot as is_text_slot,
+};
 
 pub(crate) use crate::common::{ht_bytes, ht_next_occupied};
 pub use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext;
@@ -361,15 +339,8 @@ pub unsafe fn is_generic(g: *const CSiftAggGroup, k: i32) -> bool {
 }
 
 #[inline]
-pub unsafe fn tx_external(call: *const CSiftAggCall, acc: *const c_void) -> bool {
-    // SAFETY: call and acc are valid pointers.
-    unsafe {
-        if !is_text_slot(call) {
-            return false;
-        }
-        let ts = ptr::read(acc.cast::<SiftTextSlot>());
-        ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0
-    }
+pub(super) fn tx_external(ts: &SiftTextSlot) -> bool {
+    ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0
 }
 
 #[inline]

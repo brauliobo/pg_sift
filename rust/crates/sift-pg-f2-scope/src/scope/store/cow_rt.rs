@@ -657,7 +657,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                                 sift_rs_f2b_write_sections(
                                     rel,
                                     0,
-                                    secs.as_ptr().cast(),
+                                    secs.as_ptr(),
                                     2,
                                     new_gen,
                                     nrows,

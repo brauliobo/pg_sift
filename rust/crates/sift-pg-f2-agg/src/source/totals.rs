@@ -136,7 +136,7 @@ unsafe fn sift_f2agg_mcxt_create(
     name: *const core::ffi::c_char,
     err: *mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    unsafe { crate::common::sift_f2agg_mcxt_create(parent, name.cast(), err) }
+    unsafe { crate::common::sift_f2agg_mcxt_create(parent, name, err) }
 }
 
 #[inline]
@@ -148,17 +148,7 @@ pub(crate) unsafe fn sift_f2e_pg_read_sec_in_cx(
     len_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    (unsafe {
-        crate::map_helpers::sift_f2e_pg_read_sec_in_cx(
-            rel.cast(),
-            part.cast(),
-            tag,
-            cx.cast(),
-            len_out,
-            err,
-        )
-    })
-    .cast()
+    unsafe { crate::map_helpers::sift_f2e_pg_read_sec_in_cx(rel, part, tag, cx, len_out, err) }
 }
 
 use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;

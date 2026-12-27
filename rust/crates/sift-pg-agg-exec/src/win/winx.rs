@@ -323,12 +323,10 @@ impl RsWinx {
                 v.nan = !v.null;
             } else if fn_spec.arg_type == SVEC_F64 {
                 // SAFETY: pure Rust FFI in `agg_exec_f2_ffi::tseries_win`.
-                v.null = !unsafe { sift_winvar_f64_final((&raw const s.vf).cast(), vk, &mut v.f) };
+                v.null = !unsafe { sift_winvar_f64_final(&raw const s.vf, vk, &mut v.f) };
             } else {
                 // SAFETY: pure Rust FFI in `agg_exec_f2_ffi::tseries_win`.
-                let fits = unsafe {
-                    sift_winvar_int_final((&raw const s.vi).cast(), vk, (&raw mut v.var).cast())
-                };
+                let fits = unsafe { sift_winvar_int_final(&raw const s.vi, vk, &raw mut v.var) };
                 if !fits {
                     return Err(range_error(
                         "window: the variance of more rows than 256 bits hold",
@@ -446,7 +444,7 @@ impl RsWinx {
                     let x = unsafe { *v.data.cast::<f64>().add(r) };
                     if winx_is_var(fn_spec.kind) {
                         // SAFETY: pure Rust FFI.
-                        if !unsafe { sift_winvar_f64_add((&raw mut s.vf).cast(), x) } {
+                        if !unsafe { sift_winvar_f64_add(&raw mut s.vf, x) } {
                             return Err(range_error("value out of range: overflow"));
                         }
                     } else if is_sum && s.n == 0 {
@@ -479,7 +477,7 @@ impl RsWinx {
                     };
                     if winx_is_var(fn_spec.kind) {
                         // SAFETY: pure Rust FFI.
-                        if !unsafe { sift_winvar_int_add((&raw mut s.vi).cast(), x) } {
+                        if !unsafe { sift_winvar_int_add(&raw mut s.vi, x) } {
                             return Err(range_error(
                                 "window: the sum of squares needs more than 256 bits",
                             ));

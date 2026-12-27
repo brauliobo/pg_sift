@@ -19,7 +19,7 @@ use sift_abi::format::{
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
+
 use sift_pg_table::col::api::SiftColSchema;
 
 use crate::consts::{
@@ -80,8 +80,8 @@ unsafe fn elem_cube_parent(o: &CSiftF2GranOffer, cd: &CSiftPreaggCubeDesc) -> c_
         return -1;
     }
     // SAFETY: `o.schema` is valid.
-    let sch = unsafe { &*o.schema.cast::<SiftColSchema>() };
-    let cols = sch.cols.cast::<SiftColDef>();
+    let sch = unsafe { &*o.schema };
+    let cols = sch.cols;
     let mut parent = -1i32;
     for d in 0..usize::from(cd.ndims) {
         let leaf = i32::from(cd.dim_leaf[d]);
@@ -124,7 +124,7 @@ unsafe extern "C" fn match_group_cb(
     let sch = unsafe { &*mc.schema };
     if i32::from(leaf_idx) < sch.ncols {
         // SAFETY: `leaf_idx < sch.ncols`.
-        let par = unsafe { (*sch.cols.cast::<SiftColDef>().add(usize::from(leaf_idx))).parent };
+        let par = unsafe { (*sch.cols.add(usize::from(leaf_idx))).parent };
         if i32::from(par) == mc.parent {
             mc.matched = true;
         }
@@ -157,7 +157,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_patch_matches_group(
         }
         let mut mc = MatchGroupCtx {
             // SAFETY: `o` is valid.
-            schema: unsafe { (*o).schema.cast::<SiftColSchema>() },
+            schema: unsafe { (*o).schema },
             parent,
             matched: false,
         };
@@ -202,7 +202,7 @@ unsafe extern "C" fn collect_row_cb(
             return;
         }
         // SAFETY: `leaf_idx < sch.ncols`.
-        let par = unsafe { (*sch.cols.cast::<SiftColDef>().add(lidx)).parent };
+        let par = unsafe { (*sch.cols.add(lidx)).parent };
         if i32::from(par) != pc.parent {
             return;
         }
@@ -377,7 +377,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
             leaves.push(ElemPatchLeaf::default());
         }
         let mut pctx = ElemPatchRowCtx {
-            schema: offer.schema.cast::<SiftColSchema>(),
+            schema: offer.schema,
             parent: target_parent,
             leaves,
             elem_count: 0,
@@ -404,15 +404,14 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
             None
         } else {
             // SAFETY: `offer.schema` is valid.
-            Some(unsafe { &*offer.schema.cast::<SiftColSchema>() })
+            Some(unsafe { &*offer.schema })
         };
         let is_elem_leaf = |leaf: usize| -> bool {
             if let Some(sch) = sch_opt
                 && (leaf as c_int) < sch.ncols
             {
                 // SAFETY: `leaf < sch.ncols`.
-                return i32::from(unsafe { (*sch.cols.cast::<SiftColDef>().add(leaf)).parent })
-                    == target_parent;
+                return i32::from(unsafe { (*sch.cols.add(leaf)).parent }) == target_parent;
             }
             false
         };
@@ -608,7 +607,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                     let scale = if mk == SIFT_PMEAS_NUM64 {
                         if let Some(sch) = sch_opt {
                             // SAFETY: `leaf < sch.ncols`.
-                            i16::from(unsafe { (*sch.cols.cast::<SiftColDef>().add(leaf)).scale })
+                            i16::from(unsafe { (*sch.cols.add(leaf)).scale })
                         } else {
                             0
                         }

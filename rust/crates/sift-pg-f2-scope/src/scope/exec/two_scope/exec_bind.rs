@@ -139,7 +139,7 @@ pub(super) unsafe fn check_inner_joins_common(
             || xd.probed
             || !unsafe {
                 crate::host::sift_agg_two_fact_probe(
-                    (xd as *const crate::shared::CSiftAggXDim).cast(),
+                    xd as *const crate::shared::CSiftAggXDim,
                     routed && route.joined,
                 )
             }
@@ -210,15 +210,13 @@ pub(super) unsafe fn check_inner_joins_common(
             }
             for a in 0..dim.nrng {
                 let (mut la, mut ha) = (0i64, 0i64);
-                if !unsafe { crate::host::sift_star_dim_range(t.rdim.cast(), a, &mut la, &mut ha) }
-                {
+                if !unsafe { crate::host::sift_star_dim_range(t.rdim, a, &mut la, &mut ha) } {
                     continue;
                 }
                 for b in (a + 1)..dim.nrng {
                     let (mut lb, mut hb) = (0i64, 0i64);
-                    if unsafe {
-                        crate::host::sift_star_dim_range(t.rdim.cast(), b, &mut lb, &mut hb)
-                    } && la.max(lb) <= ha.min(hb)
+                    if unsafe { crate::host::sift_star_dim_range(t.rdim, b, &mut lb, &mut hb) }
+                        && la.max(lb) <= ha.min(hb)
                     {
                         let mut peq = false;
                         let oa = unsafe { *dim.rng_ord.add(a as usize) } as i32;

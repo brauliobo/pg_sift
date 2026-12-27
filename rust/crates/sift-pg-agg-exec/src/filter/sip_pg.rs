@@ -133,14 +133,8 @@ pub unsafe fn sift_rs_sip_filter_batch(
         }
     }
     // SAFETY: `b.col[key_slot]` is valid; `sift_sip_probe_vec_adapt` is pure SIMD/scalar probe.
-    let kept = unsafe {
-        sift_sip_probe_vec_adapt(
-            sip.cast(),
-            ps.cast(),
-            b.col.add(key_slot as usize).cast(),
-            mask,
-        )
-    };
+    let kept =
+        unsafe { sift_sip_probe_vec_adapt(sip.cast(), ps, b.col.add(key_slot as usize), mask) };
     if !stats.is_null() {
         // SAFETY: caller guarantees valid `stats` and `ps`.
         unsafe {

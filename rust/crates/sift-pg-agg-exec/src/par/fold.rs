@@ -302,7 +302,7 @@ pub unsafe extern "C" fn park_dist_cb(
                 let b = bytes.cast::<u8>();
                 ptr::copy_nonoverlapping(b, (&raw mut pl).cast(), 4);
                 ptr::copy_nonoverlapping(b.add(4), (&raw mut nl).cast(), 8);
-                group_group_hash(set.cast(), b.add(12).cast(), pl - 8, nl)
+                group_group_hash(set, b.add(12).cast(), pl - 8, nl)
             };
             let sz = maxalign(size_of::<CSiftAggRecHdr>() + (len as usize));
             check_record_size(sz)?;
@@ -462,8 +462,8 @@ unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> 
             let sc = c_try(|| {
                 begin_fn(
                     (*src).spec,
-                    (*src).heap.cast(),
-                    (*src).index.cast(),
+                    (*src).heap,
+                    (*src).index,
                     (*src).keys,
                     (*src).nkeys,
                     (*src).quals,
@@ -582,7 +582,7 @@ unsafe fn local_make(
                     bgt,
                     (*g).mt.budget,
                     (*g).mt.cls,
-                    MemoryContextMemAllocated(lcx.cast(), true),
+                    MemoryContextMemAllocated(lcx, true),
                     MemoryContextMemAllocated(((*e).cx).cast(), false)
                 ),
             )?;
@@ -738,7 +738,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
             + (l.tail.cap as u64)
             + (l.keys.cap as u64)
             + if !g.gkeys.is_null() {
-                sift_agg_genkeys_bytes(g.gkeys.cast())
+                sift_agg_genkeys_bytes(g.gkeys)
             } else {
                 0
             };

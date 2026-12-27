@@ -66,12 +66,7 @@ unsafe fn sift_host_preagg_cd_part_dv_deser(
 ) -> *const c_void {
     unsafe {
         (crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_cd_part_dv_deser(
-            hdr,
-            len,
-            src_gen,
-            src_dv_gen,
-            dir.cast(),
-            ng,
+            hdr, len, src_gen, src_dv_gen, dir, ng,
         ))
         .cast()
     }

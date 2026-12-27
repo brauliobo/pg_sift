@@ -256,12 +256,8 @@ pub(crate) unsafe extern "C" fn two_preagg_find_month_leaf(
                 if k_i.derive > 0 {
                     let dk = (k_i.derive - 1) as usize;
                     let mut it = MaybeUninit::<CSiftAggPgItem>::zeroed();
-                    let derive_ptr = (&raw const spec.derive[dk]).cast();
-                    crate::map::kmap::sift_agg_pgexpr_item(
-                        ur.spec,
-                        derive_ptr,
-                        it.as_mut_ptr().cast(),
-                    );
+                    let derive_ptr = &raw const spec.derive[dk];
+                    crate::map::kmap::sift_agg_pgexpr_item(ur.spec, derive_ptr, it.as_mut_ptr());
                     let itr = it.assume_init_ref();
                     for c in 0..(itr.nin.max(0) as usize) {
                         if itr.col[c].src == TWO_SAGG_SRC_ATTR && itr.col[c].typid == TWO_PG_DATEOID

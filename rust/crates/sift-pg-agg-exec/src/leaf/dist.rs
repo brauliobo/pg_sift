@@ -145,12 +145,7 @@ pub(crate) unsafe fn try_bytes_put_raw(
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: appends raw bytes directly via `sift_agg_exec::distinct_key::sift_bytes_put_rs` or `leaf_op`.
-    unsafe {
-        crate::distinct::key::append(
-            &mut *k.cast(),
-            core::slice::from_raw_parts(src, len as usize),
-        )
-    }
+    unsafe { crate::distinct::key::append(&mut *k, core::slice::from_raw_parts(src, len as usize)) }
 }
 
 unsafe fn dkey_append_vec(
@@ -159,7 +154,7 @@ unsafe fn dkey_append_vec(
     r: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { crate::distinct::key::vector(&mut *k.cast(), &*v, u32::from(r), ptr::null()) } {
+    match unsafe { crate::distinct::key::vector(&mut *k, &*v, u32::from(r), ptr::null()) } {
         Ok(true) => {}
         Ok(false) => return SiftStatus::Ok,
         Err(e) => return unsafe { crate::guard::write_error(err, &e) },
@@ -167,12 +162,7 @@ unsafe fn dkey_append_vec(
 
     unsafe {
         super::direct::try_pg_err(err, || {
-            crate::vexpr::dkey::sift_dkey_vec(
-                k.cast(),
-                v.cast_mut().cast(),
-                u64::from(r) as u32,
-                ptr::null(),
-            );
+            crate::vexpr::dkey::sift_dkey_vec(k, v.cast_mut(), u64::from(r) as u32, ptr::null());
         })
     }
 }
@@ -302,7 +292,7 @@ pub(crate) unsafe fn dist_group_state(
 }
 
 pub(crate) unsafe fn dist_spill_if_over(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::spill::group_ops::native_group_spill_if_over(g.cast()) }
+    unsafe { crate::spill::group_ops::native_group_spill_if_over(g) }
 }
 
 pub(crate) unsafe fn dist_create_for_set(
@@ -426,7 +416,7 @@ pub(crate) unsafe fn dist_finish_d(d: *mut c_void) -> Result<(), sift_host::Sift
                     let acc = state.add(*(*g).off.add(agg_i) as usize).cast::<CAggAcc>();
                     (*acc).v0 = (*acc).v0.wrapping_add(cnt);
                 }
-                crate::spill::group_ops::native_group_spill_if_over(g.cast())?;
+                crate::spill::group_ops::native_group_spill_if_over(g)?;
             }
         }
         if w.has_visit {
@@ -479,7 +469,7 @@ unsafe fn try_value_visit_one(
         }
         (*acc).n += 1;
         if (*set).nk > 0 {
-            return crate::spill::group_ops::native_group_spill_if_over(g.cast());
+            return crate::spill::group_ops::native_group_spill_if_over(g);
         }
         Ok(())
     }
@@ -513,7 +503,7 @@ pub unsafe fn sift_r3_dist_flat_add_u64(
             || {
                 u64::from(crate::pipe::pg_exec::sift_du64_add(
                     flat.cast(),
-                    vals.cast_mut().cast(),
+                    vals.cast_mut(),
                     n,
                 ))
             },

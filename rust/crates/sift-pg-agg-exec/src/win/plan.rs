@@ -388,14 +388,7 @@ unsafe fn window_finish(
         let mut open = 0.0f64;
         let mut total = 0.0f64;
         c_try(|| {
-            sift_agg_source_scan_price(
-                p.root.cast(),
-                p.rel,
-                p.src,
-                0,
-                &raw mut open,
-                &raw mut total,
-            )
+            sift_agg_source_scan_price(p.root, p.rel, p.src, 0, &raw mut open, &raw mut total)
         })?;
         let whole_c = if whole {
             sift_agg_window_whole_cost((&raw const spec).cast(), rel_rows)
@@ -590,7 +583,7 @@ unsafe fn window_try(
         if list_len(wcs) == 1
             && !c_try(|| {
                 sift_agg_win_frame(
-                    wc.cast_mut().cast(),
+                    wc.cast_mut(),
                     (&raw mut p.range).cast(),
                     (&raw mut p.has_frame).cast(),
                     (&raw mut p.frame).cast(),
@@ -659,15 +652,14 @@ where
     // SAFETY: iterates usable relation sources and tries exact -> regroup modes.
     unsafe {
         let mut nsrc = 0i32;
-        let srcs =
-            c_try(|| sift_agg_rel_sources_alloc(root.cast(), input_rel.cast(), &raw mut nsrc))?;
+        let srcs = c_try(|| sift_agg_rel_sources_alloc(root, input_rel.cast(), &raw mut nsrc))?;
         for i in 0..(nsrc as usize) {
             let s = srcs.add(i);
             if !c_try(|| sift_agg_source_usable(s))? {
                 continue;
             }
             for mode in WIN_EXACT..=WIN_REGROUP {
-                if try_mode(s.cast(), mode)? {
+                if try_mode(s, mode)? {
                     break;
                 }
             }
@@ -693,8 +685,8 @@ unsafe fn window_path(
     unsafe {
         if !c_try(|| {
             sift_agg_win_compatible_order(
-                wcs.cast_mut().cast(),
-                out_exprs.cast_mut().cast(),
+                wcs.cast_mut(),
+                out_exprs.cast_mut(),
                 (&raw mut best_wc).cast(),
             )
         })? {
@@ -843,7 +835,7 @@ pub unsafe extern "C" fn sift_agg_window_upper_paths(
         pwt_pg_entry(|| {
             if (stage != PG_UPPERREL_WINDOW && stage != PG_UPPERREL_DISTINCT)
                 || !common_shape(root)?
-                || !c_try(|| sift_agg_base_rel_ok(root.cast(), input_rel.cast()))?
+                || !c_try(|| sift_agg_base_rel_ok(root, input_rel.cast()))?
             {
                 return Ok(());
             }

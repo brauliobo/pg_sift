@@ -67,8 +67,7 @@ pub(crate) unsafe fn sift_part_granule_dir(
     part: *const c_void,
 ) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut().cast()) }
-        .cast()
+    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut()) }.cast()
 }
 use crate::f2::preagg::common::bms_next_member;
 

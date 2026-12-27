@@ -282,7 +282,7 @@ unsafe fn rdim_intervals_finite(dim: *const CSiftStarDim, iv_pay: c_int) -> bool
         let nr = (*dim).nrows;
         for r in 0..nr {
             let mut iv = [0u8; 16];
-            if !sift_agg_rdim_shift_interval(dim.cast(), iv_pay, r, iv.as_mut_ptr().cast()) {
+            if !sift_agg_rdim_shift_interval(dim, iv_pay, r, iv.as_mut_ptr().cast()) {
                 continue;
             }
             if !sift_agg_shift_interval_ok(iv.as_ptr().cast()) {

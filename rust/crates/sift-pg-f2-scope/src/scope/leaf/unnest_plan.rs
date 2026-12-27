@@ -178,7 +178,7 @@ pub(crate) unsafe fn u_pg_datum_copy(
     d: usize,
     byval: bool,
     typlen: i16,
-    out: *mut usize,
+    out: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let old = if !cx.is_null() {
@@ -195,7 +195,7 @@ pub(crate) unsafe fn u_pg_datum_copy(
         unsafe { pg_mcxt_switch(old) };
     }
     if st == SiftStatus::Ok {
-        unsafe { *out = a.u[0] as usize };
+        *out = a.u[0] as usize;
     }
     st
 }
@@ -437,7 +437,7 @@ pub(crate) unsafe fn u_pg_zone_tests(
     spec: *const CSiftAggSpec,
     host: *mut c_void,
     star: *mut c_void,
-    nz: *mut c_int,
+    nz: &mut c_int,
     stats: *mut CSiftAggScanStats,
     out: *mut *const CSiftColPrune,
     err: *mut SiftErrBuf,

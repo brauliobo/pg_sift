@@ -94,7 +94,7 @@ pub(crate) unsafe fn sets_fold_spill_rs(
         if (*set).nk == 0 {
             return Ok(());
         }
-        crate::spill::group_ops::native_group_spill_set(g.cast(), set.cast())?;
+        crate::spill::group_ops::native_group_spill_set(g, set)?;
         if !(*set).spill.is_null() {
             return crate::leaf::direct::try_pg(|| {
                 crate::host::sift_gspill_flush((*set).spill);
@@ -235,7 +235,7 @@ pub(crate) unsafe fn group_sets_settle_rs(
                 }
                 return Ok(());
             }
-            crate::spill::group_ops::native_group_spill_set(g.cast(), fine.cast())?;
+            crate::spill::group_ops::native_group_spill_set(g, fine)?;
             let budget = ((*g).budget - (*g).dist_budget) / 4 * 3;
             let it = try_pg(|| crate::host::sift_gspill_iter_begin((*fine).spill, budget, false))?;
             let result = (|| {
@@ -252,7 +252,7 @@ pub(crate) unsafe fn group_sets_settle_rs(
                         crate::guard::host_try(|err| {
                             crate::c_host::sift_host_check_interrupts(err)
                         })?;
-                        sets_fold_into_rs(g, fine, ht.cast(), target, limit)?;
+                        sets_fold_into_rs(g, fine, ht, target, limit)?;
                         if (*g).own_recs {
                             sets_fold_spill_rs(g, target)?;
                         }
@@ -294,7 +294,7 @@ pub(crate) unsafe fn native_group_compact_flush(
         }
         let spill_at = (((*g).budget - (*g).dist_budget) / 4).min(sift_r3_sp_arena_limit());
         in_group_context(g, || {
-            let c = (*set).cmp.cast::<CSiftCompact>();
+            let c = (*set).cmp;
             let cap = if spill {
                 let denom = u64::from((*g).stride) + size_of::<CSiftAggSlot64>() as u64 + 1;
                 (*c).count.min((spill_at / denom).max(1024)) as u32
@@ -316,10 +316,10 @@ pub(crate) unsafe fn native_group_compact_flush(
                     sift_ht_ext_ptr(&(*set).ht, ht_slot).cast(),
                 );
                 if spill && sift_agg_group_bytes(g.cast()) >= spill_at {
-                    crate::spill::group_ops::native_group_spill_sets(g.cast())?;
+                    crate::spill::group_ops::native_group_spill_sets(g)?;
                 }
             }
-            let st = crate::spill::group_ops::native_group_mem_check(g.cast(), true);
+            let st = crate::spill::group_ops::native_group_mem_check(g, true);
             group_compact_free(set.cast());
             (*set).cmp_off = true;
             st
@@ -454,7 +454,7 @@ pub unsafe fn group_compact_key_datums_rs(
     want: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let c = (*set).cmp.cast::<CSiftCompact>();
+        let c = (*set).cmp;
         for i in 0..(*set).nk as usize {
             let k = (*set).kidx[i] as usize;
             if ((want >> k) & 1) == 0 {
@@ -526,12 +526,12 @@ pub unsafe fn sift_rs_group_compact_batch_run(
                 st
             }
             4 => {
-                let st = compact_gid_fold_rs((*set).cmp.cast(), g, cslots.as_ptr(), n, argvec, err);
+                let st = compact_gid_fold_rs((*set).cmp, g, cslots.as_ptr(), n, argvec, err);
                 *handled_out = true;
                 st
             }
             _ => {
-                let c = &*(*set).cmp.cast::<CSiftCompact>();
+                let c = &*(*set).cmp;
                 let naggs = (*(*g).spec).naggs as usize;
                 for k in 0..n as usize {
                     let r = (*g).sel[k];
@@ -636,7 +636,7 @@ pub unsafe fn sift_rs_group_compact_any(
         let mut at = 0u64;
         let mut found = false;
         while !found {
-            let slot = sift_rs_compact_next_slot((*set).cmp.cast(), &mut at);
+            let slot = sift_rs_compact_next_slot((*set).cmp, &mut at);
             if slot.is_null() {
                 break;
             }
@@ -668,7 +668,7 @@ pub unsafe fn sift_rs_group_compact_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let c = (*set).cmp.cast::<CSiftCompact>();
+        let c = (*set).cmp;
         let slot = sift_rs_compact_next_slot(c, &raw mut (*set).emit_at);
         if slot.is_null() {
             *acc_out = ptr::null();
@@ -680,7 +680,7 @@ pub unsafe fn sift_rs_group_compact_next(
             if mem.is_null() {
                 return SiftStatus::ErrOom;
             }
-            (*c).emit_acc = mem.cast();
+            (*c).emit_acc = mem;
         }
         crate::try_status!(crate::common::status(
             group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL),

@@ -225,7 +225,7 @@ where
                     key_ord,
                     lo,
                     hi,
-                    day.as_mut_ptr().cast(),
+                    day.as_mut_ptr(),
                     has.as_mut_ptr(),
                     &mut k_ok,
                     err,
@@ -244,7 +244,7 @@ where
                         key_ord,
                         lo,
                         hi,
-                        day[31..].as_mut_ptr().cast(),
+                        day[31..].as_mut_ptr(),
                         has[31..].as_mut_ptr(),
                         &mut e_ok,
                         err,
@@ -479,7 +479,7 @@ pub unsafe fn dist_check(
         if dict
             && !unsafe {
                 crate::f2::cube::cube::sift_scube_group(
-                    (c as *const SiftScopeCubeAccC).cast(),
+                    c as *const SiftScopeCubeAccC,
                     m as u32,
                     SIFT_SCOPE_DIM_DICT_UNSEEN,
                 )
@@ -495,7 +495,7 @@ pub unsafe fn dist_check(
         };
         let has_null = !unsafe {
             crate::f2::cube::cube::sift_scube_group(
-                (c as *const SiftScopeCubeAccC).cast(),
+                c as *const SiftScopeCubeAccC,
                 m as u32,
                 null_key,
             )

@@ -454,7 +454,7 @@ pub(crate) unsafe fn live_changed_rows(
         let mut it = core::mem::zeroed();
         sift_col_delta_patches_all(&mut it, patch.cast());
         loop {
-            let p = sift_col_delta_patch_next(&mut it).cast::<CLivePatch>();
+            let p = sift_col_delta_patch_next(&mut it);
             if p.is_null() {
                 break;
             }
@@ -514,7 +514,7 @@ pub(crate) unsafe fn live_open_view(
     unsafe {
         let (ncols, _) = part_hdr_dims((*o).part);
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        sift_rs_preagg_v2_subtract_cols(cd.cast(), reads.cast(), want, ncols as c_int, err);
+        sift_rs_preagg_v2_subtract_cols(cd, reads.cast(), want, ncols as c_int, err);
         return_on_error!(err);
         if !partial_inputs.is_null() {
             let mut c = -1;

@@ -426,31 +426,22 @@ pub(super) unsafe fn participate(
     if unsafe { (*sh).mode } == MODE_BUILD {
         let owner = unsafe { sift_scope_am_owner(storage) };
         unsafe {
-            cfg.mem = sift_f2s_mem_open(
-                heap,
-                owner.cast(),
-                store.cast(),
-                (&raw const cfg).cast(),
-                false,
-            )
-            .cast();
+            cfg.mem =
+                sift_f2s_mem_open(heap, owner.cast(), store, (&raw const cfg).cast(), false).cast();
             pg_rs_call(storage.summaries.cast(), |e| sift_pg_w6b_gate(1, e));
             cfg.report_progress = (*sh).report_progress;
             cfg.nrings = (*sh).nrings;
             cfg.ring_leaf = (*sh).ring_leaf;
             cfg.ring_unit = (*sh).ring_unit;
-            let _ = sift_f2s_bind_maps(
-                (&raw mut cfg).cast(),
-                store.cast(),
-                (&raw const (*sh).maps).cast(),
-            );
+            let _ =
+                sift_f2s_bind_maps((&raw mut cfg).cast(), store, (&raw const (*sh).maps).cast());
             let _ = sift_f2s_bind_lists(&mut cfg, store.cast(), &(*sh).lists);
             cfg.shape.ndims = (*sh).spec.shape.ndims;
             cfg.shape.nrollups = (*sh).spec.shape.nrollups;
             cfg.shape.dim_bins = (*sh).spec.shape.dim_bins;
             cfg.shape.rollup = (*sh).spec.shape.rollup;
             for d in 0..usize::from(cfg.shape.ndims).min(8) {
-                cfg.dim_desc[d] = *(&raw const (*sh).spec.dim_desc[d]).cast();
+                cfg.dim_desc[d] = *(&raw const (*sh).spec.dim_desc[d]);
                 cfg.dim_leaf[d] = i32::from((*sh).spec.dim_desc[d].leaf);
             }
             if (*sh).dict_n > 0 {
@@ -480,7 +471,7 @@ pub(super) unsafe fn participate(
     scan.cfg = (&raw const cfg).cast();
     scan.snap = snap;
     scan.pm = (&raw mut pm).cast();
-    scan.input = unsafe { (&raw mut (*sh).input).cast() };
+    scan.input = unsafe { (&raw mut (*sh).input) };
     unsafe {
         pg_rs_call(storage.summaries.cast(), |e| {
             sift_pg_mcxt_create(cx, c"sift scope scan part".as_ptr(), false, &mut scan.cx, e)

@@ -269,7 +269,7 @@ pub unsafe fn sift_merge_build_gran_runs(
         let mut any_rw = false;
         let corrs_complete =
             !corrs.is_null() && (*corrs.cast::<super::abi::CTransformPreaggCorrs>()).complete;
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index, || {
             sift_rs_preagg_build_gran_runs(
                 (*lin).sources.cast(),
                 ns,

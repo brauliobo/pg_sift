@@ -168,7 +168,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                 });
             }
         }
-        let sref = unsafe { sift_scope_storage_ref(storage_ptr.cast(), plan, ord) };
+        let sref = unsafe { sift_scope_storage_ref(storage_ptr, plan, ord) };
         if !sref.is_null() {
             let mut schema_hash = 0u32;
             let meta_gen = unsafe { (*sref).meta_gen };
@@ -230,7 +230,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                     eb
                                 ));
                             }
-                            let sref2 = sift_scope_storage_ref(storage_ptr.cast(), plan, ord);
+                            let sref2 = sift_scope_storage_ref(storage_ptr, plan, ord);
                             if sref2.is_null() {
                                 return SiftStatus::Ok;
                             }

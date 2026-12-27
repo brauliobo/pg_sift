@@ -102,7 +102,7 @@ unsafe extern "C" fn pin_fill_cb(
     unsafe {
         let r = &mut *a.cast::<CSiftAggPinRun>();
         let fill_fn = r.d.fill.unwrap_or_else(|| unreachable!());
-        if !fill_fn(r.d.arg, w, sift_pin_win_slot(r.win, lo), sc, o.cast(), e) {
+        if !fill_fn(r.d.arg, w, sift_pin_win_slot(r.win, lo), sc, o, e) {
             return false;
         }
         r.w[w as usize].rows += u64::from((*o).n);
@@ -114,7 +114,7 @@ unsafe extern "C" fn pop_feed(v: *mut c_void, it: u32) -> bool {
     // SAFETY: leader-thread ring feed.
     unsafe {
         let r = &mut *v.cast::<CSiftAggPinRun>();
-        let f = sift_pin_win_feed(r.win.cast(), it, it);
+        let f = sift_pin_win_feed(r.win, it, it);
         r.fed += u32::from(f);
         f
     }
@@ -122,7 +122,7 @@ unsafe extern "C" fn pop_feed(v: *mut c_void, it: u32) -> bool {
 
 unsafe extern "C" fn pop_rel(v: *mut c_void, it: u32) {
     // SAFETY: leader-thread ring release.
-    unsafe { sift_pin_win_release(((*v.cast::<CSiftAggPinRun>()).win).cast(), it) };
+    unsafe { sift_pin_win_release((*v.cast::<CSiftAggPinRun>()).win, it) };
 }
 
 unsafe extern "C" fn pop_fb(v: *mut c_void, it: u32) {
@@ -253,7 +253,7 @@ pub unsafe fn pinrun_new_inner(
         (*r).index = idx;
         (*r).win = c_try(|| {
             sift_pin_win_new(
-                idx.cast(),
+                idx,
                 snap,
                 (*d).leaf,
                 (*d).nleaves,
@@ -261,8 +261,7 @@ pub unsafe fn pinrun_new_inner(
                 ok,
                 parg,
             )
-        })?
-        .cast();
+        })?;
         Ok(r)
     }
 }
@@ -279,7 +278,7 @@ unsafe fn pin_replay_from(r: *mut CSiftAggPinRun, first: u32) -> Result<(), Sift
         let items = sift_pin_win_items((*r).win);
         for i in first..items {
             let win = (*r).win;
-            c_try(|| sift_pin_win_replay(win.cast(), i))?;
+            c_try(|| sift_pin_win_replay(win, i))?;
         }
     }
     Ok(())
@@ -363,7 +362,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                         };
                         let mut err: CSiftErr = core::mem::zeroed();
                         (*r).grp = sift_par_group_create(
-                            ar.cast(),
+                            ar,
                             &raw const (*r).d.gs,
                             false,
                             sift_pin_win_rows((*r).win),
@@ -386,7 +385,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                 (&raw const PIN_OPS).cast(),
                                 r.cast(),
                                 ar,
-                                idx.cast(),
+                                idx,
                             )
                         })?;
                         Ok((ar.cast(), done))
@@ -394,11 +393,11 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                     mcxt_switch(old);
                     match setup_res {
                         Err(e) => {
-                            let _ = c_try(|| MemoryContextDelete(cx.cast()));
+                            let _ = c_try(|| MemoryContextDelete(cx));
                             return Err(e);
                         }
                         Ok((_, _)) if (*r).grp.is_null() => {
-                            c_try(|| MemoryContextDelete(cx.cast()))?;
+                            c_try(|| MemoryContextDelete(cx))?;
                             pin_replay_from(r, 0)?;
                         }
                         Ok((_, done)) => {
@@ -423,7 +422,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                 for i in 0..((*r).npending as usize) {
                                     let job = *(*r).pending.add(i);
                                     let win = (*r).win;
-                                    c_try(|| sift_pin_win_replay(win.cast(), job))?;
+                                    c_try(|| sift_pin_win_replay(win, job))?;
                                 }
                                 if !done {
                                     pin_replay_from(r, (*r).fed)?;
@@ -448,14 +447,14 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                     name, items, nt, msg, left
                                 ),
                             )?;
-                            c_try(|| MemoryContextDelete(cx.cast()))?;
+                            c_try(|| MemoryContextDelete(cx))?;
                         }
                     }
                 }
                 Ok(())
             })();
             let win = (*r).win;
-            let _ = c_try(|| sift_pin_win_end(win.cast()));
+            let _ = c_try(|| sift_pin_win_end(win));
             let _ = c_try(|| pfree(r.cast()));
             body_res
         });
@@ -514,7 +513,7 @@ pub unsafe fn sift_agg_pin_fold_words(
             (*sh).nk,
             (*sh).gs.strs,
             (*row).key.as_ptr(),
-            (*row).str_vals.as_ptr().cast(),
+            (*row).str_vals.as_ptr(),
             key.as_mut_ptr(),
             str_in.as_mut_ptr(),
         );
@@ -705,7 +704,7 @@ unsafe fn par_str_at(cv: &CColView, r: usize) -> CSiftStrRef {
             }
         } else {
             CSiftStrRef {
-                p: (*cv.s.add(r)).cast(),
+                p: (*cv.s.add(r)),
                 len: *cv.slen.add(r),
             }
         }

@@ -118,7 +118,7 @@ pub(super) unsafe fn load_dim_maps(
         if dict.is_null() {
             if base_part.is_null() {
                 crate::check_status(unsafe {
-                    sift_pg_over_slot_part(p.cast(), s.cast(), base_part, err)
+                    sift_pg_over_slot_part(p.cast(), s, base_part, err)
                 })?;
             }
             crate::check_status(unsafe {
@@ -167,7 +167,7 @@ pub(super) unsafe fn load_dim_maps(
             for mi in 0..usize::from(mm.n).min(SIFT_SCOPE_MEAS_CAP) {
                 let e = &mm.entry[mi];
                 let klen = e.key.iter().position(|&b| b == 0).unwrap_or(e.key.len());
-                let eb = unsafe { slice::from_raw_parts(e.key.as_ptr().cast::<u8>(), klen) };
+                let eb = unsafe { slice::from_raw_parts(e.key.as_ptr(), klen) };
                 if eb == ks {
                     slot = e.slot as i16;
                     break;

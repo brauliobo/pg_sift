@@ -27,9 +27,7 @@ pub(crate) unsafe fn sift_f2s_cfg(
 ) {
     // SAFETY: invokes `sift_rs_f2b_cfg` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_cfg(rel, store, ord, sc.cast(), eb)
-        });
+        crate::pg_status(rel, |eb| sift_rs_f2b_cfg(rel, store, ord, sc.cast(), eb));
     }
 }
 
@@ -159,7 +157,7 @@ pub(crate) unsafe fn sift_f2s_predicate_col(
     let mut ret_val = 0i32;
     // SAFETY: invokes `sift_rs_f2b_predicate_col` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_predicate_col(rel, store, att, &mut ret_val, eb)
         });
     }
@@ -386,7 +384,7 @@ pub(crate) unsafe fn sift_f2s_granule_elems(
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_granule_elems` under `pg_rs_call`.
     unsafe {
-        crate::pg_status(rel.cast(), |eb| {
+        crate::pg_status(rel, |eb| {
             sift_rs_f2b_granule_elems(rel, part, g, want, parent, child, n_out, &mut ret_val, eb)
         });
     }

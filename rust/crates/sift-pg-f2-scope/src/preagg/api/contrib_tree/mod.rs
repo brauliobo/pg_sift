@@ -14,9 +14,7 @@ unsafe fn sift_part_write(
     rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
 ) -> crate::shared::SiftPartDesc {
-    unsafe {
-        crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in.cast()))
-    }
+    unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in)) }
 }
 #[inline]
 unsafe fn sift_uncommitted_guard_transfer(dst: *mut c_void, src: *mut c_void) {

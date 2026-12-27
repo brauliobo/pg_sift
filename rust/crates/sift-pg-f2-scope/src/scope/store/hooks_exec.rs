@@ -606,7 +606,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
     events: *const CSiftLineageEvent,
     nev: u32,
     buf_out: *mut *mut u8,
-    len_out: *mut u32,
+    len_out: &mut u32,
     kept_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

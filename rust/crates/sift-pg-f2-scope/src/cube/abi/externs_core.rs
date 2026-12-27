@@ -259,13 +259,7 @@ pub unsafe fn sift_f2a_scope_excl_cube_mask(
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(
-            meta.cast(),
-            key_ord,
-            month,
-            need,
-            out,
-            ok_out,
-            err,
+            meta, key_ord, month, need, out, ok_out, err,
         );
         f2a_fit_cube_if_ok(meta.cast(), out, ok_out, st, err)
     }
@@ -283,13 +277,7 @@ pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
-            meta.cast(),
-            key_ord,
-            year,
-            need,
-            out,
-            ok_out,
-            err,
+            meta, key_ord, year, need, out, ok_out, err,
         );
         f2a_fit_cube_if_ok(meta.cast(), out, ok_out, st, err)
     }

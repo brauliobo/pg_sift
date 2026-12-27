@@ -468,7 +468,7 @@ pub(crate) unsafe fn granule_tags(p: *mut c_void, i: c_int, err: *mut SiftErrBuf
         // SAFETY: `idx` indexes `spec.col`.
         let leaf = unsafe { (*spec.col.add(idx)).leaf };
         // SAFETY: guarded granule tag reader.
-        let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+        let gv = unsafe { p.byte_add(OFF_GV) };
         unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, buf.cast(), ptr::null_mut(), 0, err) };
         return_on_error!(err, ptr::null());
         *slot = buf;
@@ -595,7 +595,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
     let mcur_arr = unsafe { pull_field::<*mut u8>(p, OFF_MCUR) };
     let mcur_on = unsafe { pull_field::<*mut bool>(p, OFF_MCUR_ON) };
     let rb = unsafe { pull_field::<*const CSiftRowBuf>(p, OFF_RB) };
-    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV) };
     let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     let gcx_gen = unsafe { pull_field::<u64>(p, OFF_GCX_GEN) };
 
@@ -772,7 +772,7 @@ pub(crate) unsafe fn pull_index_payload_impl(
     if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
         return ptr::null();
     }
-    let gv = unsafe { p.byte_add(OFF_GV).cast::<c_void>() };
+    let gv = unsafe { p.byte_add(OFF_GV) };
     let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     unsafe { sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as c_int, len, err) }
 }

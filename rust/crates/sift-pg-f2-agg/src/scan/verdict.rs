@@ -14,7 +14,7 @@ use core::slice;
 
 use crate::source::pred::{CColView, CSiftPredSet, V_MAYBE, V_NO, V_YES, sift_f2_pred_row};
 use sift_abi::col::SIFT_COLOP_IIN;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col::api::SiftColSchema;
 
 const SIFT_F2_HEAP_DECIDE_ROWS: u32 = 64;
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_f2_row_verdict(
     // SAFETY: non-throwing C field accessor for `F2Scan`.
     let sv = unsafe { load_verdict_view(s) };
     // SAFETY: `schema` is valid.
-    let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
+    let cols = unsafe { (*schema).cols };
     let mut all = V_YES;
     for k in 0..sv.npreds.max(0) as usize {
         // SAFETY: `k < sv.npreds` within `decided`.

@@ -156,8 +156,8 @@ pub(crate) unsafe fn sift_f2pg_two_derived_meta(
     syn_out: *mut c_void,
     has_syn_out: *mut bool,
     guarded_out: *mut bool,
-    total_blocks_out: *mut f64,
-    meta_slab_end_out: *mut f64,
+    total_blocks_out: &mut f64,
+    meta_slab_end_out: &mut f64,
     compat_flags_out: *mut u64,
     err: *mut SiftErrBuf,
 ) {
@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_f2pg_two_rdep_check(
 pub(crate) unsafe fn sift_f2pg_two_open_eev(
     kept: *mut c_void,
     mapped: *mut c_void,
-    cols_out: *mut u64,
+    cols_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let mut cc = F2AggLeafArgs::ws(10, 0).ptrs((kept, mapped));
@@ -588,7 +588,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
         if !nu.is_null {
             unsafe {
                 sift_pg_agg_plan::plan::node::datum::sift_agg_vec_put_datum(
-                    put_vec.cast(),
+                    put_vec,
                     0,
                     put_typid,
                     nu.value as usize,
@@ -618,10 +618,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
             if !put_vec.is_null() && !nl {
                 unsafe {
                     sift_pg_agg_plan::plan::node::datum::sift_agg_vec_put_datum(
-                        put_vec.cast(),
-                        put_n,
-                        put_typid,
-                        d as usize,
+                        put_vec, put_n, put_typid, d as usize,
                     );
                 }
             }

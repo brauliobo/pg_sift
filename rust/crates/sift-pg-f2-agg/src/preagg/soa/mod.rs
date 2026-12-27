@@ -82,8 +82,7 @@ pub struct CSoaFoldView {
 
 #[inline]
 unsafe fn sift_host_check_interrupts(err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
-    (unsafe { crate::preagg::core::host::sift_host_check_interrupts(err.cast()) })
-        as sift_abi::SiftStatus
+    (unsafe { crate::preagg::core::host::sift_host_check_interrupts(err) }) as sift_abi::SiftStatus
 }
 
 use crate::preagg::elem::is_dict_dim;

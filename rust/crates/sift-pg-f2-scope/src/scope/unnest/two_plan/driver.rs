@@ -339,7 +339,7 @@ pub(crate) unsafe fn ts_serial_rows(
                 unsafe {
                     sift_clause_eval(
                         &plan.filter[j],
-                        args.add(fvec_off).cast(),
+                        args.add(fvec_off),
                         u32::from(bs.n_raw),
                         bs.mask.as_ptr(),
                         eval[j].as_mut_ptr(),

@@ -180,7 +180,7 @@ unsafe fn rec_state_rs(
             crate::try_status!(sift_rs_group_table_only(g, (*g).set, err));
         }
         crate::common::status(
-            group_rec_state(g, key, str_in.cast(), key_nulls).map(|state| *out = state),
+            group_rec_state(g, key, str_in, key_nulls).map(|state| *out = state),
             err,
         )
     }
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_group_fold_rec(
                     v1: 0,
                     aux: 0,
                 };
-                sift_rs_group_acc_of_in(spec.agg.add(j).cast(), acc.add(j).cast(), &mut inp);
+                sift_rs_group_acc_of_in(spec.agg.add(j).cast(), acc.add(j), &mut inp);
                 let st = sift_rs_group_merge_acc(
                     g,
                     spec.agg.add(j),
@@ -373,7 +373,7 @@ pub unsafe fn sift_rs_group_fold_rec(
                 v1: 0,
                 aux: 0,
             };
-            sift_rs_group_acc_of_in(a.cast(), acc.add(j).cast(), &mut inp);
+            sift_rs_group_acc_of_in(a.cast(), acc.add(j), &mut inp);
             let dst = state.add(*(*g).off.add(j) as usize);
             let ai = &*acc.add(j);
             if !ai.str_ptr.is_null() {

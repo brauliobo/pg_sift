@@ -290,7 +290,7 @@ unsafe fn union_arm(
     sh.preds
         .retain(|sp| upreds.iter().any(|up| unsafe { same_pred(sch, sp, up) }));
     let uzones = if u.ps.nzones > 0 && !u.ps.zones.is_null() {
-        unsafe { slice::from_raw_parts(u.ps.zones.cast::<CSiftColPrune>(), u.ps.nzones as usize) }
+        unsafe { slice::from_raw_parts(u.ps.zones, u.ps.nzones as usize) }
     } else {
         &[]
     };
@@ -447,10 +447,8 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             .to_vec();
         }
         if first_shared < 0 && ui.ps.nzones > 0 && !ui.ps.zones.is_null() {
-            sh.zones = unsafe {
-                slice::from_raw_parts(ui.ps.zones.cast::<CSiftColPrune>(), ui.ps.nzones as usize)
-            }
-            .to_vec();
+            sh.zones =
+                unsafe { slice::from_raw_parts(ui.ps.zones, ui.ps.nzones as usize) }.to_vec();
         }
         let ok = unsafe { union_arm(&mut sh, ui, &mut m_arr[i], sch) };
         unsafe { *alone.add(i) = !ok };
@@ -520,7 +518,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
     sh.ps.npred = sh.preds.len() as c_int;
     sh.ps.pred = opt_ptr(&sh.preds).cast();
     sh.ps.nzones = sh.zones.len() as c_int;
-    sh.ps.zones = opt_ptr(&sh.zones).cast();
+    sh.ps.zones = opt_ptr(&sh.zones);
 
     let mut ctx = UnnestArmsCtx {
         n,

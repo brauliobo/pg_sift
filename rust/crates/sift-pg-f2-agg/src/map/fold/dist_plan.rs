@@ -93,7 +93,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
         } else {
             opt_slice(mr.pb.eb.pred_dim, ps.npred.max(0) as usize)
         };
-        let Some(ranges) = crate::preagg::elem::CellRanges::bind(&*cd, ps.pred.cast(), dims) else {
+        let Some(ranges) = crate::preagg::elem::CellRanges::bind(&*cd, ps.pred, dims) else {
             if !pl.moff.is_null() {
                 *pl.moff = 0;
             }

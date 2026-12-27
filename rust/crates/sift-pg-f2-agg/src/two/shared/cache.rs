@@ -35,7 +35,7 @@ use crate::two::star_read::CSiftPreaggReadSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartDesc};
+use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart, CPreaggSpan};
 
 use crate::consts::SIFT_PART_READ_PAGE_SZ;
@@ -441,13 +441,12 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
             return false;
         }
         let old = sift_f2pg_two_mcxt_switch(sh.part_cx);
-        let part =
-            sift_part_open_desc(rel, (&raw const (*record).part).cast(), TWO_DERIVED_PART_ID);
+        let part = sift_part_open_desc(rel, (&raw const (*record).part), TWO_DERIVED_PART_ID);
         let rp = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), SIFT_PART_READ_PAGE_SZ, 0, true, err);
         let mut dlp: *mut SiftDerivedListPart = ptr::null_mut();
         let mut pp: *const CPreaggPart = ptr::null();
         if !err_failed(err) {
-            let pr = &mut *part.cast::<CSiftPart>();
+            let pr = &mut *part;
             pr.read_page = rp;
             pr.read_page_mask = 0;
             dlp = sift_f2pg_two_derived_open_query(rel.cast(), part.cast::<c_void>(), err);
@@ -470,7 +469,7 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
             }
             if !err_failed(err) {
                 pp = if !dlp.is_null() {
-                    dlp_preagg(dlp).cast::<CPreaggPart>()
+                    dlp_preagg(dlp)
                 } else {
                     sift_f2pg_two_preagg_record_open(
                         stored,

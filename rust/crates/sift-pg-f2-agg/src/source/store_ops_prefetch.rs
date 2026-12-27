@@ -182,7 +182,7 @@ unsafe extern "C" fn sift_gpu_f2_load(
             max_bytes,
             resident,
             g1,
-            why.cast(),
+            why,
         )
     }
 }
@@ -366,7 +366,7 @@ unsafe fn emit_prefetch_spans(
                     let pf = sift_f2as_pg_prefetch_cols(
                         rel,
                         part,
-                        dir.cast(),
+                        dir,
                         spans,
                         nspans,
                         want,

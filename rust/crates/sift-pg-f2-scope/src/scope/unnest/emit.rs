@@ -289,7 +289,7 @@ unsafe fn heap_chunks(
                     nel,
                     row,
                     0,
-                    late.cast(),
+                    late,
                     2,
                     &mut added,
                     err,

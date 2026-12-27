@@ -470,9 +470,7 @@ impl SortPlanCtx {
             );
             return_on_error!(err, false);
             let (_, att_first, _, schema) = store_fields(self.store);
-            let cols = (*schema)
-                .cols
-                .cast::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef>();
+            let cols = (*schema).cols;
             self.spec.iosc.n = 0;
             let mut att = -1;
             let mut ok = true;

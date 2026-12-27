@@ -57,9 +57,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         return SiftStatus::Ok;
     }
     let group_leaf = unsafe {
-        let ext = spec_ref
-            .ext
-            .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt>();
+        let ext = spec_ref.ext;
         (*ext).elem.group_leaf
     };
     let mut month_oid = 0u32;

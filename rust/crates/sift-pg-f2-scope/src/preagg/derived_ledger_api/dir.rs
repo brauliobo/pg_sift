@@ -383,7 +383,7 @@ unsafe fn read_cursor_node(
         let v3_ptr = (*cursor).branch.v3[slot_lvl].as_mut_ptr();
         let v2_ptr = (*cursor).branch.v2[slot_lvl].as_mut_ptr();
         let leaf_ptr = cursor_leaf_ptr(cursor);
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index, || {
             sift_rs_derived_cursor_read_node_io(
                 &host,
                 blk,
@@ -674,7 +674,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
         } else {
             Some(sift_host_derived_dir_spool_put_try)
         };
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index, || {
             sift_rs_derived_dir_read_io(
                 &host,
                 mi.derived_link_blk,
@@ -770,7 +770,7 @@ pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedB
                     size_of::<PendingPart>(),
                 );
                 let p = part.assume_init();
-                sift_fsm_release_part_quiet(guard_rel.cast(), p.block, p.pgen, 1);
+                sift_fsm_release_part_quiet(guard_rel, p.block, p.pgen, 1);
                 MemoryContextReset(cleanup);
             }
             MemoryContextSwitchTo(old);

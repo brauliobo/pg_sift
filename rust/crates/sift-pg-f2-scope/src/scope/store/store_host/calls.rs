@@ -24,7 +24,7 @@ pub(super) unsafe fn sift_part_tail_read(
     out: *mut crate::shared::CSiftPartTailView,
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_part_tail_read(rel, e.cast(), out.cast()) }
+    unsafe { crate::host::sift_part_tail_read(rel, e.cast(), out) }
 }
 
 #[inline]
@@ -139,9 +139,7 @@ pub(crate) unsafe fn sift_scope_build_end(b: *mut c_void, out: *mut c_void, stat
 #[inline]
 pub(crate) unsafe fn sift_scope_build_ring_order(b: *mut c_void, ring_order: *mut c_void) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::cube::api_core::sift_scope_build_ring_order(b, ring_order.cast_const().cast())
-    }
+    unsafe { crate::f2::cube::api_core::sift_scope_build_ring_order(b, ring_order.cast_const()) }
 }
 
 #[inline]
@@ -202,9 +200,7 @@ pub(crate) unsafe fn sift_scope_par_merge_plan(
     plan: *mut SiftScopeParMergePlanC,
 ) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe {
-        crate::f2::cube::api_build::sift_scope_par_merge_plan(job.cast_const().cast(), np, plan)
-    }
+    unsafe { crate::f2::cube::api_build::sift_scope_par_merge_plan(job.cast_const(), np, plan) }
 }
 
 #[inline]
@@ -218,7 +214,7 @@ pub(crate) unsafe fn sift_scope_par_merge_worker(
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
         crate::f2::cube::api_build::sift_scope_par_merge_worker(
-            job.cast_const().cast(),
+            job.cast_const(),
             plan,
             sfs,
             prefix,
@@ -238,7 +234,7 @@ pub(crate) unsafe fn sift_scope_par_merge_finish(
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
         crate::f2::cube::api_build::sift_scope_par_merge_finish(
-            job.cast_const().cast(),
+            job.cast_const(),
             plan,
             sfs,
             prefix,
@@ -250,7 +246,7 @@ pub(crate) unsafe fn sift_scope_par_merge_finish(
 #[inline]
 pub(crate) unsafe fn sift_scope_merge(job: *mut SiftScopeMergeJobC, out: *mut c_void) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_build::sift_scope_merge(job.cast_const().cast(), out.cast()) }
+    unsafe { crate::f2::cube::api_build::sift_scope_merge(job.cast_const(), out.cast()) }
 }
 
 #[inline]

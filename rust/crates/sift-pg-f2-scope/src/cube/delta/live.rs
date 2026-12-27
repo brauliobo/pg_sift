@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     e: *const c_void,
     out: *mut SiftScopeCubeAccC,
     st_out: *mut SiftScopeDeltaStatsC,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: zeroes `*st_out` and `*has_out`.

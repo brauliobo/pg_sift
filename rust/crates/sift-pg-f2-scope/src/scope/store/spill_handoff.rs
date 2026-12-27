@@ -337,7 +337,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
     // SAFETY: sets prefix on `r.lz4`.
     unsafe { sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), shm, len.shm_len) };
     // SAFETY: optional SIFT_TESTING debug log and `r.name` copy.
-    unsafe { sift_f2b_hook_handoff_log_read(r_ptr.cast(), name) };
+    unsafe { sift_f2b_hook_handoff_log_read(r_ptr, name) };
     // SAFETY: reads `r.lz4.raw_len`.
     let got_raw = unsafe { sift_f2b_hook_spill_raw_len(lz4_ptr.cast()) };
     if got_raw != len.raw_len {
@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_close(
     let r = unsafe { &mut *r_ptr };
     if !r.file.is_null() {
         // SAFETY: optional SIFT_TESTING debug log before closing reader.
-        unsafe { sift_f2b_hook_handoff_log_consumed(r_ptr.cast()) };
+        unsafe { sift_f2b_hook_handoff_log_consumed(r_ptr) };
     }
     crate::guard::host_try(|eb| {
         // SAFETY: guarded `sift_scope_spill_free`.

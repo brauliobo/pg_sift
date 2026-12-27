@@ -187,7 +187,7 @@ pub unsafe fn sift_hbytes_init(b: *mut CSiftHugeBytes, cx: *mut HostMemCtx) {
     // SAFETY: `b` is writable.
     unsafe {
         ptr::write_bytes(b.cast::<u8>(), 0, size_of::<CSiftHugeBytes>());
-        (*b).cx = cx.cast();
+        (*b).cx = cx;
     }
 }
 
@@ -265,7 +265,7 @@ pub unsafe fn sift_bytes_init(b: *mut CSiftBytes, cx: *mut HostMemCtx) {
     // SAFETY: `b` is writable.
     unsafe {
         ptr::write_bytes(b.cast::<u8>(), 0, size_of::<CSiftBytes>());
-        (*b).cx = cx.cast();
+        (*b).cx = cx;
     }
 }
 
@@ -298,7 +298,7 @@ pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
                 .min(PG_MAX_ALLOC_SIZE as u64) as u32;
             (*b).cap = cap;
             (*b).buf = if (*b).buf.is_null() {
-                MemoryContextAlloc((*b).cx.cast(), cap as usize).cast()
+                MemoryContextAlloc((*b).cx, cap as usize).cast()
             } else {
                 repalloc((*b).buf.cast(), cap as usize).cast()
             };

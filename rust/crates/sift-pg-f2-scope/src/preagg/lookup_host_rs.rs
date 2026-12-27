@@ -85,7 +85,7 @@ unsafe fn sift_part_read_section_bytes(
     len: u64,
     out: *mut c_void,
 ) {
-    unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec.cast(), off, len, out) }
+    unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec, off, len, out) }
 }
 use crate::f2::preagg::decl::sift_preagg_decl_disabled;
 use crate::f2::preagg::lookup_cache_rs::sift_derived_cache_close;

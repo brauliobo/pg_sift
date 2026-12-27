@@ -43,7 +43,7 @@ pub(crate) unsafe fn sift_pg_over_cached_slab_cells(
                 .cast::<super::super::slot_abi::CScopeRowSetFull>();
             let cslab = (*added).cslabs.add(cslab_idx as usize);
             super::super::over_delta_rt::sift_f2s_cached_slab_cells(
-                p.cast(),
+                p,
                 cslab,
                 grp.cast(),
                 cnt,
@@ -214,12 +214,8 @@ pub(crate) unsafe fn sift_pg_scan_build_try_preagg(
     unsafe {
         *ok_out = false;
         host_try_copy(err, || {
-            *ok_out = crate::f2::cube::api_build::sift_scope_build_try_preagg_part(
-                b.cast(),
-                src.cast(),
-                g,
-                ng,
-            )
+            *ok_out =
+                crate::f2::cube::api_build::sift_scope_build_try_preagg_part(b, src.cast(), g, ng)
         })
     }
 }
@@ -232,7 +228,7 @@ pub(crate) unsafe fn sift_pg_scan_build_on_granule(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            crate::f2::cube::api_core::sift_scope_build_on_granule(b.cast(), src.cast(), g);
+            crate::f2::cube::api_core::sift_scope_build_on_granule(b, src.cast(), g);
         })
     }
 }
@@ -245,7 +241,7 @@ pub(crate) unsafe fn sift_pg_build_set_list_cube(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            crate::f2::cube::api_build::sift_scope_build_set_list_cube(b.cast(), data, len);
+            crate::f2::cube::api_build::sift_scope_build_set_list_cube(b, data, len);
         })
     }
 }
@@ -259,7 +255,7 @@ pub(crate) unsafe fn sift_pg_w4_build_seed_strs(
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
-            crate::f2::cube::api_build::sift_scope_build_seed_strs(b.cast(), strs, lens, n);
+            crate::f2::cube::api_build::sift_scope_build_seed_strs(b, strs, lens, n);
         })
     }
 }
@@ -361,7 +357,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_open_raw(
     unsafe {
         host_try_copy(err, || {
             *out = super::super::open_rt::sift_f2s_scope_open(
-                storage.cast(),
+                storage,
                 ord,
                 snap,
                 excl_col,
@@ -457,7 +453,7 @@ pub(crate) unsafe fn sift_pg_w4_slot_zone_flags(
     s: *mut CScopeSlot,
     leaf: i32,
     g: u32,
-    flags_out: *mut u32,
+    flags_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

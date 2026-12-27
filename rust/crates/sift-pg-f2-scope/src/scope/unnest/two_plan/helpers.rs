@@ -663,7 +663,7 @@ pub(crate) unsafe fn two_par_eval_filters(
             unsafe {
                 sift_clause_eval(
                     &plan.filter[j],
-                    args.add(fvec_off).cast(),
+                    args.add(fvec_off),
                     u32::from(bs.n_raw),
                     bs.mask.as_ptr(),
                     dst,
@@ -768,15 +768,15 @@ pub(crate) unsafe fn pg_two_par_eval_filters(
     bs: *const c_void,
     args: *const *mut CSiftVec,
     keep_out: *mut u64,
-    nraw_out: *mut u16,
+    nraw_out: &mut u16,
     rows_out: *mut u16,
     fstart_out: *mut u16,
     fid_out: *mut i64,
     fvalid_out: *mut bool,
     coded: u32,
     keys: *const *mut CSiftVec,
-    n_out: *mut u16,
-    nf_out: *mut u16,
+    n_out: &mut u16,
+    nf_out: &mut u16,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

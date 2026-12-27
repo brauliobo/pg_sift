@@ -139,7 +139,7 @@ unsafe extern "C" fn sparse_read(
         // SAFETY: `dst` has at least `len` writable bytes.
         unsafe { ptr::write_bytes(dst.cast::<u8>(), 0, z as usize) };
         // SAFETY: advances within caller buffer.
-        dst = unsafe { dst.byte_add(z as usize).cast() };
+        dst = unsafe { dst.byte_add(z as usize) };
         off += z;
         len -= z;
     }

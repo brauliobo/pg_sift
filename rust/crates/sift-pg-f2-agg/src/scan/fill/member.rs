@@ -28,7 +28,6 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 
 const SIFT_EL_MAP_DICT_RESOLUTIONS: c_int = 4;
 const SIFT_EL_PARENT_DETOASTS: c_int = 6;
@@ -159,7 +158,7 @@ pub(crate) unsafe fn member_new_impl(
             return ptr::null_mut();
         }
         let sch = &*meta.schema;
-        let defs = sch.cols.cast::<SiftColDef>();
+        let defs = sch.cols;
         let jleaf_idx = ((*c).jleaf - 1) as usize;
         let def = &*defs.add(jleaf_idx);
         (*m).key = -1;

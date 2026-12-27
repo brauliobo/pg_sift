@@ -116,7 +116,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
     let valid_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_VALID) };
     let bools_arr = unsafe { pull_field::<*mut *mut i64>(p, OFF_BOOLS) };
     let tbl = unsafe { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
-    let views = tbl.b.views.cast::<CColView>();
+    let views = tbl.b.views;
 
     for i in 0..spec.ncols.max(0) {
         let idx = i as usize;
@@ -185,7 +185,7 @@ pub(crate) unsafe fn pull_table_payload_impl(
     let spec = unsafe { pull_spec(p) };
     let leaf = unsafe { (*spec.col.add(i as usize)).leaf };
     let tbl = unsafe { &*pull_field::<*const CPullTable>(p, OFF_TBL) };
-    let views = tbl.b.views.cast::<CColView>();
+    let views = tbl.b.views;
     let cv = unsafe { &*views.add(leaf as usize) };
     if cv.xpay.is_null() {
         return ptr::null();
@@ -456,14 +456,14 @@ pub(crate) unsafe fn pull_table_advance_impl(p: *mut c_void, err: *mut SiftErrBu
             &mut tbl.part,
             &mut tbl.run,
             &mut tbl.at,
-            ptr::from_mut(&mut tbl.b).cast(),
+            ptr::from_mut(&mut tbl.b),
             err,
         )
     };
     if err_failed(err) || !got {
         return false;
     }
-    let views = tbl.b.views.cast::<CColView>();
+    let views = tbl.b.views;
     let tid = tbl.b.tid;
     let live = tbl.b.live;
     let bn = tbl.b.n.max(0) as u32;

@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
         let sort_ctx = unsafe { (*out_p).sort };
         // SAFETY: invokes streaming V4 writer via `pg_rs_call`.
         unsafe {
-            crate::pg_result(index.cast(), || {
+            crate::pg_result(index, || {
                 sift_rs_derived_v4_dir_write_stream(
                     &host,
                     ledger,
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
 
     // SAFETY: invokes CoW V4 writer via `pg_rs_call`.
     unsafe {
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index, || {
             sift_rs_derived_v4_dir_write_cow(
                 &host,
                 ledger,

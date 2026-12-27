@@ -224,7 +224,7 @@ unsafe fn table_set_bound(s: *const c_void, o: &mut CSiftStoreScanOpts) {
     if col >= 0 {
         let rows = unsafe { rd_off::<*const c_void>(s, OFF_AS_ROWS) };
         let cols_base = unsafe { rd_off::<*const u8>(s, OFF_AS_COLS) };
-        o.bound = unsafe { sift_agg_rows_bound(rows.cast()).cast() };
+        o.bound = unsafe { sift_agg_rows_bound(rows.cast()) };
         o.bound_leaf =
             unsafe { rd_off::<c_int>(cols_base.add((col as usize) * AGG_COL_SIZE), OFF_AC_LEAF) };
     }
@@ -697,7 +697,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
         return_on_error!(err, ptr::null_mut());
         unsafe {
             sift_f2as_pg_vet_begin(
-                s.byte_add(OFF_AS_VET).cast(),
+                s.byte_add(OFF_AS_VET),
                 heap,
                 snap,
                 stats,
@@ -762,7 +762,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
         let stats = unsafe { rd_off::<*mut u8>(s, OFF_AS_STATS) };
         let recheck = unsafe { rd_off::<*const c_void>(s, OFF_AS_RECHECK) };
         let recheck_arg = unsafe { rd_off::<*mut c_void>(s, OFF_AS_RECHECK_ARG) };
-        let bs = unsafe { s.byte_add(OFF_AS_BS).cast::<c_void>() };
+        let bs = unsafe { s.byte_add(OFF_AS_BS) };
         let bs_mask = unsafe { bs.byte_add(OFF_BS_MASK).cast::<u64>() };
         let mut off = 0i32;
         while off < total {
@@ -815,7 +815,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_end(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_f2as_pg_vet_end(s.byte_add(OFF_AS_VET).cast(), err);
+        sift_f2as_pg_vet_end(s.byte_add(OFF_AS_VET), err);
         if !err_failed(err) {
             sift_f2as_pg_agg_scan_end(s, ptr::null_mut(), err);
         }

@@ -198,12 +198,12 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
             d_hi,
             true,
             excl_zero,
-            *(&raw const need).cast(),
-            grps.cast(),
+            *&raw const need,
+            grps,
             ngrps,
             &mut any_row,
-            pres.cast(),
-            skip.cast(),
+            pres,
+            skip,
             unk,
             hit,
             err,
@@ -235,11 +235,11 @@ pub(crate) unsafe fn pg_scope_em_month_presence(
             mo_hi,
             true,
             excl_zero,
-            *(&raw const need).cast(),
-            grps.cast(),
+            *&raw const need,
+            grps,
             ngrps,
-            pres.cast(),
-            skip.cast(),
+            pres,
+            skip,
             hit,
             err,
         )
@@ -296,7 +296,7 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
     _emit_fn: *const c_void,
     arg: *mut c_void,
     inexact: *mut bool,
-    emitted_out: *mut bool,
+    emitted_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut inex = unsafe { *inexact };
@@ -328,7 +328,7 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
     unsafe { *inexact |= inex };
     match res {
         Ok(em) => {
-            unsafe { *emitted_out = em };
+            *emitted_out = em;
             SiftStatus::Ok
         }
         Err(st) => st,

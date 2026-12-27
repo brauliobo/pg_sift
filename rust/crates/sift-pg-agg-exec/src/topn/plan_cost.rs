@@ -204,8 +204,7 @@ unsafe fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> 
             let avg = if !p.spec.keyexpr[i].is_null() {
                 0
             } else {
-                let att =
-                    sift_agg_input_attno((&raw const p.inp).cast(), i32::from(p.spec.key[i].attno));
+                let att = sift_agg_input_attno(&raw const p.inp, i32::from(p.spec.key[i].attno));
                 c_try(|| get_attavgwidth(relid, att as i16))?
             };
             width += if avg > 0 {
@@ -219,7 +218,7 @@ unsafe fn rows_total(p: &TopNPlan, k: f64, page: f64) -> Result<f64, SiftError> 
         let mut open = 0.0f64;
         let mut scan = 0.0f64;
         c_try(|| {
-            sift_agg_source_scan_price(p.root.cast(), p.rel, p.src, 0, &raw mut open, &raw mut scan)
+            sift_agg_source_scan_price(p.root, p.rel, p.src, 0, &raw mut open, &raw mut scan)
         })?;
         let in_cost = scan
             + (fetch + keys_pt) * rel_rows
@@ -500,7 +499,7 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
             }
             let mut shape: CSiftAggTopNSpec = core::mem::zeroed();
             if stage != PG_UPPERREL_ORDERED
-                || !c_try(|| sift_agg_base_rel_ok(root.cast(), input_rel.cast()))?
+                || !c_try(|| sift_agg_base_rel_ok(root, input_rel.cast()))?
                 || !shape_ok(root, &raw mut shape)?
             {
                 return Ok(());
@@ -517,8 +516,7 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
             }
             c_try(|| sift_agg_stage_target(root, stage as u32, output_rel))?;
             let mut nsrc = 0i32;
-            let srcs =
-                c_try(|| sift_agg_rel_sources_alloc(root.cast(), input_rel.cast(), &raw mut nsrc))?;
+            let srcs = c_try(|| sift_agg_rel_sources_alloc(root, input_rel.cast(), &raw mut nsrc))?;
             if nsrc == 0 {
                 c_try(|| {
                     sift_agg_refuse(
@@ -543,7 +541,7 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
                     root,
                     rel: input_rel.cast(),
                     out: output_rel.cast(),
-                    src: s.cast(),
+                    src: s,
                     spec: shape,
                     inp: (&raw const (*s).input).cast::<CSiftAggInput>().read(),
                     scan_tlist: ptr::null_mut(),

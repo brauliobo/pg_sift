@@ -183,7 +183,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_vet(
     out: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let vet = unsafe { c.byte_add(OFF_CTX_VET).cast::<c_void>() };
+    let vet = unsafe { c.byte_add(OFF_CTX_VET) };
     let r = unsafe { sift_f2as_pg_vet_mask(vet, tid, n, why, mask, err) };
     unsafe { finish_out(out, err, r) }
 }
@@ -197,7 +197,7 @@ pub(crate) unsafe extern "C" fn f2agg_part_why(c: *mut c_void, p: *const c_void)
         return SIFT_VET_L0_SLAB;
     }
     let d = unsafe { rd_off::<*const c_void>(p, OFF_PART_D) };
-    let vet = unsafe { c.byte_add(OFF_CTX_VET).cast::<c_void>() };
+    let vet = unsafe { c.byte_add(OFF_CTX_VET) };
     if unsafe { sift_agg_vis_part_settled(vet, d) } {
         return SIFT_VET_NONE;
     }
@@ -221,7 +221,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_fetch(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let vet = unsafe { c.byte_add(OFF_CTX_VET).cast::<c_void>() };
+    let vet = unsafe { c.byte_add(OFF_CTX_VET) };
     let ok = unsafe { sift_f2as_pg_vet_fetch(vet, addr, attnos, n, values, isnull, err) };
     unsafe { finish_out(out, err, ok) }
 }

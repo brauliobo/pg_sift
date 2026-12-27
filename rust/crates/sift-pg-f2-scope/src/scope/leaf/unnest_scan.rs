@@ -107,20 +107,17 @@ pub(crate) unsafe fn u_pg_heap_next(
     u: *mut CUnRun,
     h: *mut CUHeapIter,
     ev: *mut CSiftVec,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ur = unsafe { &*u };
     let hr = unsafe { &*h };
-    let ust = unsafe {
-        &*hr.st
-            .cast::<crate::f2::scope::unnest::run::abi::CUnStream>()
-    };
+    let ust = unsafe { &*hr.st };
     if !ust.rec.is_null() {
         let mut rn = F2AggLeafArgs::ws(0, 34).ptrs((ust.rec, ur.ccx, ev));
         let st = unsafe { call_c(203, &mut rn, err) };
         if st == SiftStatus::Ok {
-            unsafe { *n_out = rn.w[0] };
+            *n_out = rn.w[0];
         }
         return st;
     }
@@ -156,7 +153,7 @@ pub(crate) unsafe fn u_pg_heap_next(
         }
         n += 1;
     }
-    unsafe { *n_out = n };
+    *n_out = n;
     SiftStatus::Ok
 }
 
@@ -223,7 +220,7 @@ pub(crate) unsafe fn u_pg_heap_val(
     slot: *mut c_void,
     att: i16,
     t: u32,
-    valid_out: *mut bool,
+    valid_out: &mut bool,
     iout: *mut i64,
     fout: *mut f64,
     err: *mut SiftErrBuf,
@@ -240,7 +237,7 @@ pub(crate) unsafe fn u_pg_heap_val(
         crate::try_status!(unsafe { call_c(201, &mut ga, err) });
         (ga.u[0], ga.b[0])
     };
-    unsafe { *valid_out = !isnull };
+    *valid_out = !isnull;
     if !isnull {
         unsafe {
             if !es.is_null() {
@@ -374,7 +371,7 @@ pub(crate) unsafe fn u_pg_op_strategy(
     opno: u32,
     text_def: bool,
     comm_out: *mut u32,
-    strat_out: *mut c_int,
+    strat_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !comm_out.is_null() {
@@ -390,7 +387,7 @@ pub(crate) unsafe fn u_pg_op_strategy(
         a.b[0] = true;
         let st = unsafe { call_a(A_TYPE_OP, &mut a, err) };
         if st == SiftStatus::Ok {
-            unsafe { *strat_out = a.s[0] };
+            *strat_out = a.s[0];
         }
         return st;
     }
@@ -409,7 +406,7 @@ pub(crate) unsafe fn u_pg_op_strategy(
         crate::try_status!(unsafe { call_a(A_TYPE_OP, &mut pr, err) });
         strat = pr.s[0];
     }
-    unsafe { *strat_out = strat };
+    *strat_out = strat;
     SiftStatus::Ok
 }
 
@@ -434,12 +431,12 @@ pub(crate) unsafe fn u_pg_where_array_ops(
     elemtype: u32,
     vals_in: *mut usize,
     nvals_in: c_int,
-    et_out: *mut u32,
+    et_out: &mut u32,
     vals_out: *mut *mut usize,
     nulls_out: *mut *mut bool,
-    n_out: *mut c_int,
-    arr_out: *mut usize,
-    at_out: *mut u32,
+    n_out: &mut c_int,
+    arr_out: &mut usize,
+    at_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::default();
@@ -449,7 +446,7 @@ pub(crate) unsafe fn u_pg_where_array_ops(
             a.u[0] = arr_in as u64;
             let st = unsafe { call_a(A_ARRAY_OP, &mut a, err) };
             if st == SiftStatus::Ok {
-                unsafe { *n_out = a.s[0] };
+                *n_out = a.s[0];
             }
             st
         }
@@ -469,7 +466,7 @@ pub(crate) unsafe fn u_pg_where_array_ops(
         _ => {
             let mut at = F2AggLeafArgs::default().ws_arr([2, elemtype]);
             crate::try_status!(unsafe { call_a(A_TYPE_OP, &mut at, err) });
-            unsafe { *at_out = at.w[0] };
+            *at_out = at.w[0];
             if at.w[0] == 0 {
                 return SiftStatus::Ok;
             }
@@ -479,7 +476,7 @@ pub(crate) unsafe fn u_pg_where_array_ops(
             a.p[0] = vals_in.cast();
             let st = unsafe { call_a(A_ARRAY_OP, &mut a, err) };
             if st == SiftStatus::Ok {
-                unsafe { *arr_out = a.u[0] as usize };
+                *arr_out = a.u[0] as usize;
             }
             st
         }
@@ -569,13 +566,13 @@ pub(crate) unsafe fn u_pg_elem_leaf_pred(
     o: *const c_void,
     p: *mut SiftColPred,
     v: *mut SiftColValue,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::ws(0, 40).ptrs((el.cast_mut(), o.cast_mut(), p, v));
     let st = unsafe { call_c(203, &mut a, err) };
     if st == SiftStatus::Ok {
-        unsafe { *n_out = a.s[1] };
+        *n_out = a.s[1];
     }
     st
 }

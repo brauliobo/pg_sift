@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_build(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index, || {
             sift_rs_f2b_plan_synopsis_build(index, ledger, out, &mut ok)
         });
     }
@@ -85,7 +85,7 @@ pub unsafe fn sift_scope_plan_synopsis_read_meta(
     let mut meta = MaybeUninit::<SiftColMetaPageData>::zeroed();
     // SAFETY: initializes `meta` via `sift_rs_f2b_plan_synopsis_read_meta`.
     unsafe {
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index, || {
             sift_rs_f2b_plan_synopsis_read_meta(
                 index,
                 syn_out,
@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_scope_dj_write(
 /// `rel` must be valid.
 pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut sift_abi::HostRel) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
-    unsafe { crate::pg_result(rel.cast(), || sift_rs_f2b_unnamed_written(rel)) };
+    unsafe { crate::pg_result(rel, || sift_rs_f2b_unnamed_written(rel)) };
 }
 
 /// Emits EXPLAIN stats for scope execution (`sift_scope_xs_explain`).
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_scope_am_plan_impact(
     let mut ok = false;
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe {
-        crate::pg_result(index.cast(), || {
+        crate::pg_result(index, || {
             sift_rs_f2b_am_plan_impact(heap, base, index, ledger, plan, out, &mut ok)
         });
     }

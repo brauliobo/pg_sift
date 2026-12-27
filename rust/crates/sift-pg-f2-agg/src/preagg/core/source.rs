@@ -188,10 +188,7 @@ pub unsafe extern "C" fn sift_preagg_bind_same_layout(
             return false;
         }
         for k in 0..(lr.ncubes.max(0) as usize) {
-            if !sift_preagg_same_cube(
-                ptr::from_ref(&lr.cube[k]).cast(),
-                ptr::from_ref(&(*pp).cube[k]).cast(),
-            ) {
+            if !sift_preagg_same_cube(ptr::from_ref(&lr.cube[k]), ptr::from_ref(&(*pp).cube[k])) {
                 return false;
             }
         }

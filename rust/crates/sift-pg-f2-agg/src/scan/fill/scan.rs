@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                     let _ = sift_rs_agg_rows_update(
                         (*s).rows.cast(),
                         ptr::addr_of!((*s).bs),
-                        (*s).keyvec.cast(),
+                        (*s).keyvec,
                         tid.add(off as usize),
                         eb,
                     );

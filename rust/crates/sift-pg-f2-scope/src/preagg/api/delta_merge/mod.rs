@@ -12,7 +12,7 @@ pub(crate) unsafe fn sift_part_in_memory(
     part_in: *const CPartIn,
     desc_out: *mut SiftPartDesc,
 ) -> *mut c_void {
-    unsafe { crate::host::sift_part_in_memory(rel, part_in.cast(), desc_out.cast()) }
+    unsafe { crate::host::sift_part_in_memory(rel, part_in, desc_out.cast()) }
 }
 pub(crate) use crate::f2::preagg::api::build_idx::sift_part_write;
 use crate::f2::preagg::api::engine_v2::{sift_preagg_dist_span_read, sift_preagg_gran_dist_read};
@@ -115,8 +115,7 @@ pub(super) unsafe fn sift_part_granule_dir(
     part: *const c_void,
 ) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut().cast()) }
-        .cast()
+    unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut()) }.cast()
 }
 #[inline]
 pub(super) unsafe fn sift_part_read_granule_into(
@@ -171,12 +170,8 @@ pub unsafe extern "C" fn sift_host_preagg_sketch_read_try(
         *out_ptr = ptr::null();
         super::super::host_try::host_try_unit(err, || {
             let io = &*ctx.cast::<MergeIoCtx>();
-            *out_ptr = sift_preagg_dist_span_read(
-                io.rel,
-                (*io.gran).pp.cast(),
-                u64::from(off),
-                u64::from(len),
-            );
+            *out_ptr =
+                sift_preagg_dist_span_read(io.rel, (*io.gran).pp, u64::from(off), u64::from(len));
         })
     }
 }
@@ -489,7 +484,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                 rel: (*gran).rel,
                 gran,
             };
-            crate::pg_result((*gran).rel.cast(), || {
+            crate::pg_result((*gran).rel, || {
                 sift_rs_preagg_v2_subtract_exec(
                     cd,
                     work,
@@ -743,7 +738,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 r.minmax = m_mask;
                 r.dist = d_mask;
                 r.float_sum = fsum;
-                r.cell_dict = dicts.cast();
+                r.cell_dict = dicts;
             }
 
             let group_leaf = if !spec.is_null() {
@@ -804,7 +799,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 };
                 let mut nlive = 0u32;
                 let mut ok = false;
-                crate::pg_result(index.cast(), || {
+                crate::pg_result(index, || {
                     sift_rs_preagg_pack_subtracted_cells(
                         cd.add(k),
                         (*grans.add(k)).cells.cast(),

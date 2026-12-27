@@ -119,7 +119,7 @@ pub(super) unsafe fn added_part_granule(
             sift_rs_f2b_filter_added_granule(
                 r.member,
                 r.member_null,
-                r.excluded.cast(),
+                r.excluded,
                 if ngone > 0 {
                     live.as_ptr()
                 } else {

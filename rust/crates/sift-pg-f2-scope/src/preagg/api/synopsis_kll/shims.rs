@@ -8,7 +8,7 @@ pub(super) unsafe fn sift_derived_identity(
     base: *const super::super::abi::CDerivedBase,
     index: *mut sift_abi::HostRel,
 ) -> SiftDerivedLinkHeader {
-    unsafe { crate::f2::preagg::pdl_pg::derived_bind::sift_derived_identity(base.cast(), index) }
+    unsafe { crate::f2::preagg::pdl_pg::derived_bind::sift_derived_identity(base, index) }
 }
 #[inline]
 pub(super) unsafe fn sift_host_preagg_kll_open(

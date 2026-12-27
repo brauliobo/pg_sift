@@ -475,7 +475,7 @@ pub(super) unsafe fn refresh_write_budgeted(
             unsafe { sift_f2s_maps_bind_from((&raw mut cfg).cast(), store.cast(), had_maps) };
             super::build_rt::spec_copy_shape(&mut spec, &cfg);
         }
-        if !unsafe { sift_f2s_dims_append(p, (&raw mut spec).cast(), (&raw mut dim_plan).cast()) } {
+        if !unsafe { sift_f2s_dims_append(p, &raw mut spec, (&raw mut dim_plan).cast()) } {
             unsafe {
                 note_fallback_reason(fallback_reason_out, c"dims_append".as_ptr());
                 spm_free(pm);
@@ -551,7 +551,7 @@ pub(super) unsafe fn refresh_write_budgeted(
             let cur = sift_host_current_mcxt();
             sift_f2s_refresh_budget_init(
                 rbudget.cast(),
-                cur.cast(),
+                cur,
                 spec.mem_budget,
                 (&raw mut spec).cast(),
             );
@@ -825,7 +825,7 @@ pub(super) unsafe fn handoff_cleanup(
     if hplan.has_remapped_meta {
         unsafe { sift_scope_meta_close(handed_off) };
     }
-    unsafe { sift_f2s_lineage_plan_free((hplan as *mut CScopeHandoffPlan).cast()) };
+    unsafe { sift_f2s_lineage_plan_free(hplan as *mut CScopeHandoffPlan) };
 }
 
 pub(super) unsafe fn refresh_restamp_only(

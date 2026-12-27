@@ -272,7 +272,7 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
     let nf = ctx.funcs.len();
     // SAFETY: `SiftWinRow` starts with `tag: u64, part_idx: u64`, then `res: [CSiftWinVal; nf]`, then `isnull: [bool; nf]`.
     let (tag, part_idx, res_base, null_base) = unsafe {
-        let base = row_ptr.cast::<u8>();
+        let base = row_ptr;
         let tag = ptr::read(base.cast::<u64>());
         let part_idx = ptr::read(base.add(8).cast::<u64>());
         let res_base = base.add(16).cast::<CSiftWinVal>();

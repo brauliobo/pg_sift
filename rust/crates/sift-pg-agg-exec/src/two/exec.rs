@@ -93,14 +93,8 @@ pub unsafe fn two_open_fold_inner(
     unsafe { two_call(TWO_OP_STATE_CSS, &mut cio, eb) }?;
     let new_fold = unsafe {
         let [_, _, descriptor, ..] = cio.p;
-        super::direct::new_fold(
-            st.spec.cast(),
-            st.inputs,
-            st.fold_cx,
-            st.gcx.cast(),
-            descriptor,
-        )
-        .map_err(|e| crate::guard::write_error(eb, &e))
+        super::direct::new_fold(st.spec, st.inputs, st.fold_cx, st.gcx, descriptor)
+            .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     let fold = new_fold;
     st.group = unsafe { sift_two_fold_group(fold) };

@@ -478,7 +478,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             let lookup = if has_lookup {
                 sift_derived_list_begin_on_view(
                     (&(*spec).lookup as *const super::super::abi::CListLookupSource).cast(),
-                    (&(*spec).plan as *const super::super::super::plan::SiftPreaggPlan).cast(),
+                    &(*spec).plan as *const super::super::super::plan::SiftPreaggPlan,
                     stop - start,
                     (*build).lookup_view.cast(),
                     by_granule || part_partials,
@@ -571,22 +571,18 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     let pslot = record_payload_slot(&prior.rec, g);
                     let pslot_dv = if prior.src.batch_dv { pslot } else { g };
                     let prior_clean = cd_equal(sift_preagg_cd_slot(prior.src.cd, pslot), cur_cd)
-                        && (sift_dv_granule_equal(
-                            prior.src.dv.cast(),
-                            pslot_dv,
-                            input.dv.cast(),
-                            g,
-                        ) || sift_preagg_dv_diff_excluded(
-                            (&input as *const CPreaggPartInput).cast(),
-                            gd,
-                            g,
-                            prior.src.dv.cast(),
-                            pslot_dv,
-                            input.dv.cast(),
-                            pred_want,
-                            pred_phys,
-                            gran_cx,
-                        ));
+                        && (sift_dv_granule_equal(prior.src.dv, pslot_dv, input.dv, g)
+                            || sift_preagg_dv_diff_excluded(
+                                (&input as *const CPreaggPartInput).cast(),
+                                gd,
+                                g,
+                                prior.src.dv.cast(),
+                                pslot_dv,
+                                input.dv.cast(),
+                                pred_want,
+                                pred_phys,
+                                gran_cx,
+                            ));
                     MemoryContextSwitchTo(gran_cx);
                     if prior_clean
                         && (prior.src.lookup.is_null()
@@ -670,8 +666,8 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 if !reused {
                     MemoryContextSwitchTo(gran_cx);
                     complete &= sift_preagg_add_granule(
-                        pa.cast(),
-                        stream.cast(),
+                        pa,
+                        stream,
                         lookup.cast(),
                         g,
                         slot,

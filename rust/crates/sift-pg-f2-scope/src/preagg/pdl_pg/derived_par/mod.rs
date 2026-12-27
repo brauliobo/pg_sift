@@ -287,11 +287,11 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                     let mut eb = sift_abi::SiftErrBuf::zeroed();
                     let st = unsafe {
                         crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
-                            let mut wplan = crate::host::sift_plan_cache_get(base.rel, gcx.cast())
-                                .cast::<c_void>();
+                            let mut wplan =
+                                crate::host::sift_plan_cache_get(base.rel, gcx).cast::<c_void>();
                             crate::host::sift_plan_ensure_hydrated(
                                 base.rel,
-                                (&raw mut wplan).cast(),
+                                &raw mut wplan,
                                 gcx.cast(),
                             );
                             (*build).plan = wplan;
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                     crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
                         sift_rs_derived_par_worker_exec(
                             sh,
-                            w_parts.cast(),
+                            w_parts,
                             w_heap.cast(),
                             w_index.cast(),
                             &base,
@@ -480,7 +480,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                 &mut range_bytes,
             )
         };
-        let view_bytes = unsafe { sift_derived_list_view_pack_size(lookup_view.cast()) };
+        let view_bytes = unsafe { sift_derived_list_view_pack_size(lookup_view) };
         unsafe { crate::host::sift_f2_journal_flush() };
         let pe = sift_pdl_pg_par_enter(u64::from(concurrent))?;
         let ldr = pe;
@@ -524,7 +524,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                         !refresh,
                         ptr::null(),
                         build,
-                        lookup_view.cast(),
+                        lookup_view,
                         view_bytes,
                     );
                 }

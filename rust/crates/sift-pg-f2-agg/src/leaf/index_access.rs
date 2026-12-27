@@ -501,7 +501,7 @@ pub unsafe fn sift_f2as_pg_pin_slot_detach(slot: *mut c_void, pin: *mut c_void) 
     unsafe {
         sift_f2_pin_slot_detach(slot);
         (*pin.cast::<CSiftF2PartPin>()).ext_holds -= 1;
-        sift_f2_pin_release(pin.cast());
+        sift_f2_pin_release(pin);
     }
 }
 pub unsafe fn sift_f2as_pg_active_snap(err: *mut SiftErrBuf) -> *mut c_void {
@@ -922,7 +922,7 @@ pub unsafe fn sift_f2as_pg_scan_set_dyn_preds(
     nd: c_int,
     _err: *mut SiftErrBuf,
 ) {
-    unsafe { sift_f2_scan_set_dyn_preds(scan, d.cast(), nd) };
+    unsafe { sift_f2_scan_set_dyn_preds(scan, d, nd) };
 }
 pub unsafe fn sift_f2as_pg_map_em_out(m: *const c_void) -> *const *const CSiftVec {
     let u: *const c_void = unsafe { rd_off(m, 0) };

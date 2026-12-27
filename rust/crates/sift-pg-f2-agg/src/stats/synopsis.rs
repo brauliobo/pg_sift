@@ -235,12 +235,7 @@ unsafe fn decode_with_meta(
     }
     let crc_from = offset_of!(CSiftColPlanSynopsisHdr, manifest_version);
     // SAFETY: `tail` has `tail_len >= crc_from` bytes.
-    let crc = unsafe {
-        sift_crc32c(
-            tail.byte_add(crc_from).cast::<c_void>(),
-            tail_len - crc_from,
-        )
-    };
+    let crc = unsafe { sift_crc32c(tail.byte_add(crc_from), tail_len - crc_from) };
     if crc != hdr.crc32c {
         return false;
     }

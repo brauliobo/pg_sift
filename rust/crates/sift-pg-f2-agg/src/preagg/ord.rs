@@ -449,7 +449,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
     let parts_skipped: *mut u64 = unsafe { rd_off(s, 96) };
     let heap_decide: bool = unsafe { rd_off(s, 104) };
     unsafe {
-        sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt().cast());
+        sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt());
         let mut mr = SiftF2AsPgReq::sub(11).b(0, false).p(0, index);
         pg_rs_call(ptr::null_mut(), |eb| f2_op_err(4, &mut mr, eb));
         let mut fr = SiftF2AsPgReq::sub(6)

@@ -42,14 +42,12 @@ pub unsafe fn sift_agg_pgexpr_item(
     out: *mut CSiftAggPgItem,
 ) {
     // SAFETY: forwards to `s1_exports::sift_agg_pgexpr_item`.
-    unsafe {
-        sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_item(s.cast(), d.cast(), out.cast())
-    };
+    unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_item(s.cast(), d, out.cast()) };
 }
 
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol) -> bool {
-    unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec.cast(), c.cast()) }
+    unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec, c) }
 }
 
 #[inline]

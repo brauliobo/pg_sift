@@ -1,19 +1,14 @@
 use super::*;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
-/// C-ABI export for `sift_scube_set_time`.
-///
-/// # Safety
-/// `dst` must be valid.
-pub unsafe fn sift_scube_set_time(
-    dst: *mut SiftScopeCubeAccC,
+pub(crate) fn sift_scube_set_time(
+    d: &mut SiftScopeCubeAccC,
     time_min: i64,
     time_max: i64,
     time_nn: u64,
     time_min_cnt: u64,
     time_max_cnt: u64,
 ) {
-    // SAFETY: `dst` is valid.
-    let d = unsafe { &mut *dst };
     d.has_time = true;
     d.time_min = time_min;
     d.time_max = time_max;
@@ -23,41 +18,35 @@ pub unsafe fn sift_scube_set_time(
 }
 
 unsafe fn apply_cube_meas_repair(
-    dst: *mut SiftScopeCubeAccC,
-    src: *const SiftScopeCubeAccC,
+    dr: &mut SiftScopeCubeAccC,
+    sr: &SiftScopeCubeAccC,
     nmeas: u32,
     loss: &SiftScopeSubLossC,
     fix_time: bool,
 ) {
-    // SAFETY: `dst` and `src` are valid.
-    let (dr, sr) = unsafe { (&mut *dst, &*src) };
-    // SAFETY: repairs lost leaf measures from `sr.leaf`.
-    unsafe { repair_leaf_array(dr.leaf, sr.leaf, nmeas, sr.row_count, loss) };
+    let n = nmeas as usize;
+    let (dst, src) = unsafe { (opt_slice_mut(dr.leaf, n), opt_slice(sr.leaf, n)) };
+    repair_leaf_array(dst, src, sr.row_count, loss);
     if fix_time && sr.has_time {
-        // SAFETY: updates time bounds.
-        unsafe {
-            sift_scube_set_time(
-                dst,
-                sr.time_min,
-                sr.time_max,
-                sr.time_nn,
-                sr.time_min_cnt,
-                sr.time_max_cnt,
-            );
-        }
+        sift_scube_set_time(
+            dr,
+            sr.time_min,
+            sr.time_max,
+            sr.time_nn,
+            sr.time_min_cnt,
+            sr.time_max_cnt,
+        );
     }
 }
 
-unsafe fn repair_leaf_array(
-    dl_base: *mut SiftScopeLeafAggC,
-    sl_base: *const SiftScopeLeafAggC,
-    nmeas: u32,
+fn repair_leaf_array(
+    dst: &mut [SiftScopeLeafAggC],
+    src: &[SiftScopeLeafAggC],
     src_rows: u64,
     loss: &SiftScopeSubLossC,
 ) {
-    for m in 0..nmeas {
-        // SAFETY: `m < nmeas`.
-        let (dl, sl) = unsafe { (&mut *dl_base.add(m as usize), &*sl_base.add(m as usize)) };
+    for (m, (dl, sl)) in dst.iter_mut().zip(src).enumerate() {
+        let m = m as u32;
         if mm_test(loss.float_leaves, m) {
             dl.sum_f = sl.sum_f;
         }
@@ -72,17 +61,15 @@ unsafe fn repair_leaf_array(
 
 unsafe fn apply_month_table_repair(
     dr: &mut SiftScopeMonthTableC,
-    src: *const SiftScopeMonthTableC,
+    src: &SiftScopeMonthTableC,
     nmeas: u32,
     loss: &SiftScopeSubLossC,
     fix_time: bool,
 ) {
-    for i in 0..(dr.n as usize) {
-        // SAFETY: `i < dr.n`.
-        let de = unsafe { &mut *dr.e.add(i) };
+    for de in unsafe { opt_slice_mut(dr.e, dr.n as usize) } {
         // SAFETY: finds matching month in `src`.
         let rm = unsafe { sift_smonth_find(src, de.month_id) };
-        if !rm.is_null() {
+        if let Some(rm) = unsafe { rm.as_ref() } {
             // SAFETY: repairs month cube.
             unsafe { apply_cube_meas_repair(&mut de.cube, rm, nmeas, loss, fix_time) };
         }
@@ -90,28 +77,25 @@ unsafe fn apply_month_table_repair(
 }
 
 unsafe fn apply_day_table_repair(
-    dst: &mut SiftScopeDayTableC,
-    src: *const SiftScopeDayTableC,
+    dr: &mut SiftScopeDayTableC,
+    sr: &SiftScopeDayTableC,
     l1_sh: SiftScopeShapeC,
     loss: &SiftScopeSubLossC,
     fix_time: bool,
 ) {
-    // SAFETY: `dst` and `src` are valid.
-    let (dr, sr) = unsafe { (&mut *dst, &*src) };
-    let dn = u32::from(dr.shape.nmeas);
+    let dn = usize::from(dr.shape.nmeas);
     let sn = usize::from(l1_sh.nmeas);
-    for i in 0..(dr.n as usize) {
-        // SAFETY: `i < dr.n`.
-        let de = unsafe { &mut *dr.e.add(i) };
+    for de in unsafe { opt_slice_mut(dr.e, dr.n as usize) } {
         // SAFETY: `sr.e` covers the input range.
         for se in unsafe { sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) } {
             if se.day_id == de.day_id {
-                // SAFETY: slot offsets are within `meas`.
-                let dl_base = unsafe { dr.meas.add((de.slot as usize) * (dn as usize)) };
-                // SAFETY: slot offsets are within `sr.meas`.
-                let rl_base = unsafe { sr.meas.add((se.slot as usize) * sn) };
-                // SAFETY: repairs lost day leaf measures from `rl_base`.
-                unsafe { repair_leaf_array(dl_base, rl_base, dn, se.row_count, loss) };
+                let (dst, src) = unsafe {
+                    (
+                        opt_slice_mut(dr.meas.add(de.slot as usize * dn), dn),
+                        opt_slice(sr.meas.add(se.slot as usize * sn), dn),
+                    )
+                };
+                repair_leaf_array(dst, src, se.row_count, loss);
                 if fix_time && se.has_time {
                     de.has_time = true;
                     de.time_min = se.time_min;

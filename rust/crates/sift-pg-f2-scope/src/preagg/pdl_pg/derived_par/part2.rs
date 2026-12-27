@@ -153,14 +153,14 @@ pub(super) fn run_schedule(
                 let spill = if !(*out).sort.is_null() {
                     crate::host::sift_bsort_spilled_bytes((*out).sort.cast())
                 } else {
-                    pdl_spool_temp_bytes((*out).records.cast())
+                    pdl_spool_temp_bytes((*out).records)
                 };
                 if spill > 0 {
                     crate::host::sift_f2_build_add_derived_temp(spill);
                 }
-                if pdl_spool_spilled((*out).pending.cast()) {
+                if pdl_spool_spilled((*out).pending) {
                     crate::host::sift_f2_build_add_derived_temp(pdl_spool_temp_bytes(
-                        (*out).pending.cast(),
+                        (*out).pending,
                     ));
                 }
                 crate::host::sift_f2_build_set_derived_workers((*s).participants - 1);

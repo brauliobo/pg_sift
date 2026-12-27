@@ -277,7 +277,7 @@ unsafe fn resolve_2key_matches(
             av.valid,
             av.data,
             u32::from(av.len),
-            dd.pair_ht.cast(),
+            dd.pair_ht,
             &mut dd.pair_used,
             dd.match_buf.as_mut_ptr(),
             uniq_attr.as_mut_ptr(),
@@ -346,8 +346,8 @@ unsafe fn resolve_2key_matches(
         let mut pr: crate::shared::CSiftStarProbe = unsafe { core::mem::zeroed() };
         pr.n = nuniq as u16;
         pr.active = active.as_ptr();
-        pr.key[dd.attr_key_idx as usize] = (&raw const va).cast();
-        pr.key[dd.elem_key_idx as usize] = (&raw const ve).cast();
+        pr.key[dd.attr_key_idx as usize] = &raw const va;
+        pr.key[dd.elem_key_idx as usize] = &raw const ve;
         unsafe {
             (*u.stats).dim_probes += u64::from(nuniq);
             sift_rs_star_probe(dim_p, &pr, mmatch.as_mut_ptr());
@@ -363,7 +363,7 @@ unsafe fn resolve_2key_matches(
                 miss_row.as_ptr(),
                 miss_uid.as_ptr(),
                 nmiss,
-                dd.pair_ht.cast(),
+                dd.pair_ht,
                 dd.match_buf.as_mut_ptr(),
                 m,
             )

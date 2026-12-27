@@ -531,7 +531,7 @@ unsafe fn level_impl(
                 df.set = unsafe { dim_set_init_preds(pr, sc, df.is_str, err)? };
             } else if df.is_str && pr.op == SIFT_COLOP_EQ {
                 let pv = unsafe { &*pr.vals };
-                df.str_code = unsafe { scope_dict_find(sv.meta, pv.v.s.cast(), pv.len, err)? };
+                df.str_code = unsafe { scope_dict_find(sv.meta, pv.v.s, pv.len, err)? };
                 df.str_missing = df.str_code < 0;
             }
         }
@@ -573,9 +573,8 @@ unsafe fn level_impl(
                         break;
                     }
                     let (mut rlo, mut rhi) = (0i64, 0i64);
-                    if !unsafe {
-                        crate::host::sift_star_dim_range(tp.rdim.cast(), r, &mut rlo, &mut rhi)
-                    } {
+                    if !unsafe { crate::host::sift_star_dim_range(tp.rdim, r, &mut rlo, &mut rhi) }
+                    {
                         continue;
                     }
                     let rspan = DaySpan { lo: rlo, hi: rhi };

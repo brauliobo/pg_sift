@@ -136,12 +136,7 @@ unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) 
             rel,
             core::mem::zeroed(),
             |d: &mut SiftPartDesc, eb| {
-                crate::host::sift_r3_part_write(
-                    rel,
-                    part_in.cast(),
-                    (d as *mut SiftPartDesc).cast(),
-                    eb,
-                )
+                crate::host::sift_r3_part_write(rel, part_in, (d as *mut SiftPartDesc).cast(), eb)
             },
         )
     }
@@ -152,7 +147,7 @@ unsafe fn sift_part_in_memory(
     part_in: *const CPartIn,
     desc: *mut SiftPartDesc,
 ) -> *const c_void {
-    unsafe { crate::host::sift_part_in_memory(rel, part_in.cast(), desc.cast()).cast_const() }
+    unsafe { crate::host::sift_part_in_memory(rel, part_in, desc.cast()).cast_const() }
 }
 
 #[inline]
@@ -327,7 +322,7 @@ unsafe fn write_one_range(
             ..CPartIn::default()
         };
         // SAFETY: zero live `Drop` locals; calls C payload writer.
-        unsafe { sift_preagg_write_payload(index, &mut part_in, &mut record, build.cast()) };
+        unsafe { sift_preagg_write_payload(index, &mut part_in, &mut record, build) };
     }
     // SAFETY: zero live `Drop` locals; appends record to derived ledger.
     unsafe { sift_derived_append(build.cast(), &record) };
@@ -545,7 +540,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             return;
         }
         if sift_meta_resolve_minor(index) >= SIFT_F2_FMT_2_4
-            && sift_preagg_contrib_tree_finish(index, opaque, previous, build.cast())
+            && sift_preagg_contrib_tree_finish(index, opaque, previous, build)
         {
             return;
         }
@@ -684,7 +679,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                 && sift_preagg_global_merge(
                     index,
                     opaque.cast(),
-                    build.cast(),
+                    build,
                     if incremental { prior } else { ptr::null() },
                     adjusted,
                     n,
@@ -699,7 +694,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                 }
             }
         }
-        sift_preagg_mark_global_members(build.cast(), record.link.derived_gen != 0, false);
+        sift_preagg_mark_global_members(build, record.link.derived_gen != 0, false);
         if record.link.derived_gen != 0 {
             sift_derived_append(build.cast(), &record);
         }
