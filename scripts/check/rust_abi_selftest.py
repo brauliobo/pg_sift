@@ -81,7 +81,7 @@ def run_selftest(run_check, scratch_dir):
         assert got == {("const", "SIFT_PIECE_ROWS"), ("unprobed", "SIFT_PIECE_GONE")}, f"fragment drift failed: {got}"
 
         rs.unlink()
-        host_dir = root / "src" / "host_pg"
+        host_dir = root / "postgres"
         host_dir.mkdir()
         (host_dir / "demo_try.c").write_text(
             "static uint64\ndemo_try_fn_body(uint32 sig, void *fn, const uint64 *a)\n{\n\tswitch (sig)\n\t{\n"

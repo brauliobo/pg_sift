@@ -119,8 +119,8 @@ span-test: $(B)/span_test
 	$(B)/span_test
 
 # the multiply-fold mixers: their outputs are pinned (group output order depends on them)
-$(B)/hash_test: tests/hash.c $(SRC)/core/hash.h | $(B)
-	$(CC) $(CFLAGS) -Wextra -o $@ tests/hash.c
+$(B)/hash_test: tests/hash.c $(SRC)/core/cpu.h | $(B)
+	$(CC) $(CFLAGS) -Wextra -Wno-unused-parameter -o $@ tests/hash.c
 
 hash-test: $(B)/hash_test
 	$(B)/hash_test

@@ -36,7 +36,6 @@ extern bool sift_rs_f2_gf_load_whole(void *ctx, uint32 g, bool dense, uint64 *by
 extern bool sift_rs_f2_gf_eval(void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nactive);
 extern uint32 sift_rs_f2_gf_chunk_len(void *ctx, uint32 g, int col);
 extern bool sift_rs_f2_gf_runnable(void *ctx, uint32 g, int slot);
-static SiftCacheKind leaf_b_colstat_cache;
 static Size leaf_b_card_shm_bytes;
 static void leaf_b_card_shm_init(SIFT_DSM_INIT_ARGS) { memset(ptr, 0, leaf_b_card_shm_bytes); }
 typedef struct GranuleFilter {
@@ -260,12 +259,6 @@ SiftStatus sift_pg_f2store_sparse_100_14(void **p_0, bool *b_0, bool *b_1, bool 
 					  (void) 0;
 				  }));
 	); }
-SiftStatus sift_pg_f2store_cache_room(uint64 u_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_cache_room((Size) u_0))); }
-SiftStatus sift_pg_f2store_cache_register(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(leaf_b_colstat_cache =
-					  (SiftCacheKind){"part column totals", (uint64 (*)(void *)) p_0, (bool (*)(void *)) p_1, NULL},
-				  sift_cache_register(&leaf_b_colstat_cache));
-}
-SiftStatus sift_pg_f2store_cache_commit(bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_cache_commit())); }
 SiftStatus sift_pg_f2store_agg_acc_combine(void *p_0, void *p_1, void *p_2, int32 s_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_acc_combine(group_acc_op(&((const SiftAggSpec *) p_0)->agg[s_0]),
 									   sift_agg_nan_op(&((const SiftAggSpec *) p_0)->agg[s_0]),
 									   &((SiftAggGroup *) p_1)->set[0].plain[s_0], (const AggAcc *) p_2));

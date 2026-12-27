@@ -746,6 +746,13 @@ MemoryContext sift_host_codec_context(void) {
 	static MemoryContext cx;
 	return cx != NULL ? cx : (cx = sift_cache_create_context("sift cache codec"));
 }
+static SiftCacheKind leaf_b_colstat_cache;
+SiftStatus sift_pg_f2store_cache_room(uint64 u_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_cache_room((Size) u_0))); }
+SiftStatus sift_pg_f2store_cache_register(void *p_0, void *p_1, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(leaf_b_colstat_cache = (SiftCacheKind){"part column totals", (uint64 (*)(void *)) p_0, (bool (*)(void *)) p_1, NULL},
+				  sift_cache_register(&leaf_b_colstat_cache));
+}
+SiftStatus sift_pg_f2store_cache_commit(bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_cache_commit())); }
 const char *sift_library_build(void) { return SIFT_CODE_ID; }
 BlockNumber sift_vis_nblocks(Relation heap) { return sift_tbl_is_table(heap) ? (BlockNumber) sift_tbl_ops(heap)->nvblocks(heap) : RelationGetNumberOfBlocks(heap); }
 #ifdef SIFT_TESTING

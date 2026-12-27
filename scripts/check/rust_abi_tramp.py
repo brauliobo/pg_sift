@@ -52,8 +52,9 @@ def scan_cases(src_dir, h):
                 slots = [int(a or b) for a, b in ARG_RE.findall(seg)]
                 floats = {int(i) for i in re.findall(r"ap_u64_f64\(a\[(\d+)\]\)", seg)}
                 line = text[:fm.end() - 1 + m.start()].count("\n") + 1
-                if sig in cases: dups.append((f"src/{path.relative_to(src_dir)}", line, sig))
-                cases[sig] = (f"src/{path.relative_to(src_dir)}", line, ret, params, max(slots, default=-1) + 1, floats)
+                rel = str(path.relative_to(src_dir.parent))
+                if sig in cases: dups.append((rel, line, sig))
+                cases[sig] = (rel, line, ret, params, max(slots, default=-1) + 1, floats)
     return cases, dups
 
 def field_table(src_dir, h):

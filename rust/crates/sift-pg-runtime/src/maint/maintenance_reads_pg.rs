@@ -7,10 +7,10 @@ unsafe extern "C" {
     fn sift_pg_maint_read_my_proc_number() -> u64;
     fn sift_pg_maint_read_my_backend_type() -> u64;
     #[link_name = "RecoveryInProgress"]
-    fn sift_pg_maint_read_recovery_in_progress() -> u64;
+    fn sift_pg_maint_read_recovery_in_progress() -> bool;
     fn sift_pg_maint_read_is_under_postmaster() -> u64;
     #[link_name = "IsInParallelMode"]
-    fn sift_pg_maint_read_is_in_parallel_mode() -> u64;
+    fn sift_pg_maint_read_is_in_parallel_mode() -> bool;
     #[link_name = "sift_pg_is_parallel_worker_u64"]
     fn sift_pg_maint_read_is_parallel_worker() -> u64;
     fn sift_pg_maint_read_am_auto_vacuum_worker_process() -> u64;
@@ -27,9 +27,9 @@ unsafe extern "C" {
     fn sift_pg_maint_read_my_proc() -> u64;
     fn sift_pg_maint_read_max_backends() -> u64;
     #[link_name = "GetCurrentSubTransactionId"]
-    fn sift_pg_maint_read_get_current_sub_transaction_id() -> u64;
+    fn sift_pg_maint_read_get_current_sub_transaction_id() -> u32;
     #[link_name = "GetTopTransactionIdIfAny"]
-    fn sift_pg_maint_read_get_top_transaction_id_if_any() -> u64;
+    fn sift_pg_maint_read_get_top_transaction_id_if_any() -> u32;
     fn sift_pg_maint_read_async_maintenance() -> u64;
     fn sift_pg_maint_read_maintenance_naptime() -> u64;
     fn sift_pg_maint_read_maintenance_cost_delay() -> u64;
@@ -98,9 +98,9 @@ pub(super) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i
                 2 => sift_pg_maint_read_my_proc_pid(),
                 3 => sift_pg_maint_read_my_proc_number(),
                 4 => sift_pg_maint_read_my_backend_type(),
-                5 => sift_pg_maint_read_recovery_in_progress(),
+                5 => u64::from(sift_pg_maint_read_recovery_in_progress()),
                 6 => sift_pg_maint_read_is_under_postmaster(),
-                7 => sift_pg_maint_read_is_in_parallel_mode(),
+                7 => u64::from(sift_pg_maint_read_is_in_parallel_mode()),
                 8 => sift_pg_maint_read_is_parallel_worker(),
                 9 => sift_pg_maint_read_am_auto_vacuum_worker_process(),
                 10 => sift_pg_maint_read_active_snapshot_set(),
@@ -115,8 +115,8 @@ pub(super) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i
                 19 => sift_pg_maint_read_my_beentry(),
                 20 => sift_pg_maint_read_my_proc(),
                 21 => sift_pg_maint_read_max_backends(),
-                22 => sift_pg_maint_read_get_current_sub_transaction_id(),
-                _ => sift_pg_maint_read_get_top_transaction_id_if_any(),
+                22 => u64::from(sift_pg_maint_read_get_current_sub_transaction_id()),
+                _ => u64::from(sift_pg_maint_read_get_top_transaction_id_if_any()),
             },
             2 => match i0 {
                 0 => sift_pg_maint_read_async_maintenance(),

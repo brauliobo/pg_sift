@@ -14,7 +14,7 @@ key() {
 		if [[ -n ${SIFT_RUST_TOOLCHAIN:-} ]]; then echo "$SIFT_RUST_TOOLCHAIN"; else (cd "$root/rust" && "${RUSTC:-rustc}" -vV && "$1" -V); fi
 		printf '%s\n' "$@"
 		env | grep -E '^(RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_INCREMENTAL|CARGO_PROFILE_|CARGO_BUILD_(RUSTFLAGS|TARGET)|RUSTC)' | LC_ALL=C sort || :
-		"$here/sha256.sh" "$root/postgres/pg_sys_layout.inc"
+		[[ -f "$root/postgres/pg_sys_layout.inc" ]] && "$here/sha256.sh" "$root/postgres/pg_sys_layout.inc"
 		(cd "$root/rust" && find . -path ./target -prune -o -type f -print0 | LC_ALL=C sort -z | xargs -0 "$here/sha256.sh")
 	} | sed "s|$root|.|g" | "$here/sha256.sh" | cut -c1-32
 }
