@@ -3,7 +3,11 @@
 #![cfg(feature = "host-pg")]
 
 use crate::hooks::sift_scope_fact_oid;
-use crate::plan::host::inlines::{alloc_bytes, guc_args, scalar_op, unary_ast};
+use crate::plan::host::invoke;
+
+use crate::plan::host::inspect;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -11,8 +15,7 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
-    tfn,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
 };
 use crate::plan::host::fields::*;
 
@@ -70,7 +73,7 @@ unsafe extern "C" {
     fn hash_seq_search(st: *mut c_void) -> *mut c_void;
 }
 
-fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn scope_catalog(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     let v0 = a.u[1];
     let v1 = a.u[2];
@@ -84,16 +87,21 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     };
     if sub == 3 && (a.i[0] == 7 || a.i[0] == 8) {
         a.u[0] = if a.i[0] == 7 {
-            tfn(
-                266,
-                FunctionCall1Coll as *mut c_void,
-                &[in_u(0), in_u(1), in_u(2)],
+            invoke::call!(
+                FunctionCall1Coll,
+                u64_ptr_u32_u64,
+                in_u(0),
+                in_u(1),
+                in_u(2)
             )?
         } else {
-            tfn(
-                267,
-                FunctionCall2Coll as *mut c_void,
-                &[in_u(0), in_u(1), in_u(2), in_u(3)],
+            invoke::call!(
+                FunctionCall2Coll,
+                u64_ptr_u32_u64_u64,
+                in_u(0),
+                in_u(1),
+                in_u(2),
+                in_u(3)
             )?
         };
         return Ok(true);
@@ -108,10 +116,10 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         let mut ex = a.p[1];
         if in_u(0) == 2 {
-            ex = unary_ast(20, ex, 0)?.p[0];
+            ex = pg_leaf::ast_copy(ex)?;
             fd_set(ex, FD_COERCEVIAIO_RESULTTYPE, in_u(1));
         } else if in_u(0) == 3 {
-            ex = unary_ast(20, ex, 0)?.p[0];
+            ex = pg_leaf::ast_copy(ex)?;
             fd_set_batch(
                 ex,
                 [
@@ -124,83 +132,82 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         let mut ra = *a;
         ra.p[1] = ex;
-        ap_op_raw(304, &mut ra)?;
+        operations::pg_scope_catalog(&mut ra)?;
         *a = ra;
         return Ok(true);
     }
     if sub == 6 && a.i[0] == 4 {
         a.u[0] = match v1 {
-            0 => tfn(
-                3,
-                sift_agg_scope_candidate as *mut c_void,
-                &[p0, in_u(0), in_u(1)],
+            0 => invoke::call!(
+                sift_agg_scope_candidate,
+                bool_ptr_ptr_ptr,
+                p0,
+                in_u(0),
+                in_u(1)
             )?,
-            1 => tfn(1, sift_agg_scope_index_usable as *mut _, &[p0, in_u(0)])?,
-            2 => tfn(56, sift_agg_scope_count as *mut c_void, &[p0])?,
-            3 => tfn(
-                1,
-                sift_agg_scope_compile_member_rollup as *mut _,
-                &[p0, in_u(0)],
+            1 => invoke::call!(sift_agg_scope_index_usable, bool_ptr_ptr, p0, in_u(0))?,
+            2 => invoke::call!(sift_agg_scope_count, int_ptr, p0)?,
+            3 => invoke::call!(
+                sift_agg_scope_compile_member_rollup,
+                bool_ptr_ptr,
+                p0,
+                in_u(0)
             )?,
-            4 => tfn(
-                1,
-                sift_agg_scope_out_float_sum_has_nan as *mut _,
-                &[p0, in_u(0)],
+            4 => invoke::call!(
+                sift_agg_scope_out_float_sum_has_nan,
+                bool_ptr_ptr,
+                p0,
+                in_u(0)
             )?,
-            5 => tfn(56, sift_agg_scope_const_keys as *mut c_void, &[p0])?,
-            6 => tfn(56, sift_agg_const_array_len as *mut c_void, &[p0])?,
-            7 => tfn(21, sift_agg_scope_spec_pack as *mut c_void, &[p0])?,
-            8 => tfn(21, sift_agg_scope_spec_unpack as *mut c_void, &[p0])?,
+            5 => invoke::call!(sift_agg_scope_const_keys, int_ptr, p0)?,
+            6 => invoke::call!(sift_agg_const_array_len, int_ptr, p0)?,
+            7 => invoke::call!(sift_agg_scope_spec_pack, ptr_ptr, p0)?,
+            8 => invoke::call!(sift_agg_scope_spec_unpack, ptr_ptr, p0)?,
             9 => unsafe { sift_agg_scope_why_subselect as usize as u64 },
-            10 => tfn(407, sift_agg_scope_union_key_col as *mut _, &[p0, in_u(0)])?,
-            11 => tfn(0, sift_agg_join_has_custom_path as *mut c_void, &[p0])?,
-            12 => tfn(
-                43,
-                sift_agg_normal_cost as *mut c_void,
-                &[p0, (-1.0f64).to_bits()],
+            10 => invoke::call!(sift_agg_scope_union_key_col, i16_ptr_ptr, p0, in_u(0))?,
+            11 => invoke::call!(sift_agg_join_has_custom_path, bool_ptr, p0)?,
+            12 => invoke::call!(sift_agg_normal_cost, f64_ptr_f64, p0, (-1.0f64).to_bits())?,
+            13 => invoke::call!(sift_agg_scope_join_cost, f64_ptr_u32, p0, in_u(0))?,
+            14 => invoke::call!(sift_agg_dim_cost, f64_ptr_ptr_ptr, p0, in_u(0), in_u(1))?,
+            16 => invoke::call!(
+                sift_agg_card_group_estimate,
+                f64_ptr_ptr_ptr_ptr_f64,
+                p0,
+                in_u(0),
+                in_u(1),
+                in_u(2),
+                in_u(3)
             )?,
-            13 => tfn(273, sift_agg_scope_join_cost as *mut _, &[p0, in_u(0)])?,
-            14 => tfn(
-                141,
-                sift_agg_dim_cost as *mut c_void,
-                &[p0, in_u(0), in_u(1)],
-            )?,
-            16 => tfn(
-                270,
-                sift_agg_card_group_estimate as *mut c_void,
-                &[p0, in_u(0), in_u(1), in_u(2), in_u(3)],
-            )?,
-            _ => tfn(45, sift_agg_quals_sel as *mut c_void, &[p0, in_u(0), 0])?,
+            _ => invoke::call!(sift_agg_quals_sel, f64_ptr_ptr_int, p0, in_u(0), 0)?,
         };
         return Ok(true);
     }
     if sub == 6 && a.i[0] == 5 && !matches!(v1, 2 | 24 | 25 | 26 | 27) {
         a.u[0] = match v1 {
             0 => {
-                tfn(31, sift_agg_scope_open as *mut c_void, &[p0])?;
+                invoke::call!(sift_agg_scope_open, void_ptr, p0)?;
                 0
             }
             1 => {
-                tfn(31, sift_agg_scope_close as *mut c_void, &[p0])?;
+                invoke::call!(sift_agg_scope_close, void_ptr, p0)?;
                 0
             }
             3 => {
-                tfn(31, sift_agg_force_price as *mut c_void, &[p0])?;
+                invoke::call!(sift_agg_force_price, void_ptr, p0)?;
                 0
             }
             4 => {
-                tfn(
-                    408,
-                    sift_agg_arm_priced as *mut c_void,
-                    &[p0, in_u(0), in_u(1)],
-                )?;
+                invoke::call!(sift_agg_arm_priced, void_ptr_f64_f64, p0, in_u(0), in_u(1))?;
                 0
             }
             6 => {
-                tfn(
-                    269,
-                    sift_agg_scope_index_advice as *mut c_void,
-                    &[p0, in_u(0), in_u(1), in_u(2)],
+                invoke::call!(
+                    sift_agg_scope_index_advice,
+                    void_ptr_ptr_i16_i16,
+                    p0,
+                    in_u(0),
+                    in_u(1),
+                    in_u(2)
                 )?;
                 0
             }
@@ -208,60 +215,51 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 if p0 != 0 {
                     let [ext, rt] = fd_batch(u2p(p0), [FD_SIFTAGGSPEC_EXT, FD_SIFTAGGSPEC_ROUTE]);
                     if ext != 0 {
-                        let _ = crate::plan::host::client::mem_op(
-                            3,
-                            u2p(ext),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            0,
-                            0,
-                            0,
-                        )?;
+                        let _ = pg_leaf::free(u2p(ext))?;
                     }
                     if rt != 0 {
-                        tfn(31, sift_agg_scope_route_free as *mut c_void, &[rt])?;
+                        invoke::call!(sift_agg_scope_route_free, void_ptr, rt)?;
                     }
-                    let _ = crate::plan::host::client::mem_op(
-                        3,
-                        u2p(p0),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                    )?;
+                    let _ = pg_leaf::free(u2p(p0))?;
                 }
                 0
             }
-            8 => tfn(
-                268,
-                sift_agg_leaf_attno_of as *mut c_void,
-                &[p0, in_u(0), in_u(1), in_u(2)],
+            8 => invoke::call!(
+                sift_agg_leaf_attno_of,
+                i16_ptr_ptr_u32_i16,
+                p0,
+                in_u(0),
+                in_u(1),
+                in_u(2)
             )?,
-            9 => tfn(
-                268,
-                sift_agg_top_attno_of as *mut c_void,
-                &[p0, in_u(0), in_u(1), in_u(2)],
+            9 => invoke::call!(
+                sift_agg_top_attno_of,
+                i16_ptr_ptr_u32_i16,
+                p0,
+                in_u(0),
+                in_u(1),
+                in_u(2)
             )?,
-            10 => tfn(21, sift_agg_group_exprs_of as *mut c_void, &[p0])?,
-            11 => tfn(23, sift_vn_rewrite_tlist_opts as *mut c_void, &[p0, 1])?,
-            12 => tfn(23, sift_vn_rewrite_aggs_opts as *mut c_void, &[p0, 1])?,
+            10 => invoke::call!(sift_agg_group_exprs_of, ptr_ptr, p0)?,
+            11 => invoke::call!(sift_vn_rewrite_tlist_opts, ptr_ptr_bool, p0, 1)?,
+            12 => invoke::call!(sift_vn_rewrite_aggs_opts, ptr_ptr_bool, p0, 1)?,
             13 => crate::ile::host_spec::spec_pack_impl(p0 as *mut _)? as u64,
             14 => crate::ile::host_spec::spec_unpack_impl(p0 as *mut _, in_u(0) as *mut _)? as u64,
-            15 => tfn(
-                27,
-                sift_store_ops_require as *mut c_void,
-                &[v0, u64::from(in_u(0) != 0)],
+            15 => invoke::call!(
+                sift_store_ops_require,
+                ptr_u32_bool,
+                v0,
+                u64::from(in_u(0) != 0)
             )?,
-            16 => tfn(21, sift_scope_read_indexes as *mut c_void, &[p0])?,
-            17 => tfn(271, sift_scope_legs as *mut c_void, &[p0, in_u(0), in_u(1)])?,
+            16 => invoke::call!(sift_scope_read_indexes, ptr_ptr, p0)?,
+            17 => invoke::call!(sift_scope_legs, int_ptr_int_ptr, p0, in_u(0), in_u(1))?,
             18 => {
-                let ss = u2p(tfn(21, sift_scope_specs as *mut c_void, &[p0])?);
+                let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p0)?);
                 let sp = arr_rw(fd_addr_p(ss, FD_SIFTSCOPESPECS_S), 8, in_u(0), false, 0);
-                tfn(1, sift_scope_pairs_multiset as *mut c_void, &[p0, sp])?
+                invoke::call!(sift_scope_pairs_multiset, bool_ptr_ptr, p0, sp)?
             }
             19 => {
-                let ss = u2p(tfn(21, sift_scope_specs as *mut c_void, &[p0])?);
+                let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p0)?);
                 if ss.is_null() {
                     0
                 } else {
@@ -269,7 +267,7 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
             }
             20 => {
-                let ss = u2p(tfn(21, sift_scope_specs as *mut c_void, &[p0])?);
+                let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p0)?);
                 let sp = u2p(arr_rw(
                     fd_addr_p(ss, FD_SIFTSCOPESPECS_S),
                     8,
@@ -279,16 +277,14 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ));
                 fd_get(sp, FD_SIFTSCOPESPEC_KEY_NAME)
             }
-            21 => tfn(199, sift_scope_fact_oid as *mut c_void, &[p0])?,
-            22 => tfn(
-                1,
-                sift_agg_distinct_key_of_row as *mut c_void,
-                &[p0, in_u(0)],
-            )?,
-            _ => tfn(
-                24,
-                sift_agg_deparse_planning as *mut c_void,
-                &[p0, p1, u64::from(in_u(0) != 0)],
+            21 => invoke::call!(sift_scope_fact_oid, u32_ptr, p0)?,
+            22 => invoke::call!(sift_agg_distinct_key_of_row, bool_ptr_ptr, p0, in_u(0))?,
+            _ => invoke::call!(
+                sift_agg_deparse_planning,
+                ptr_ptr_ptr_bool,
+                p0,
+                p1,
+                u64::from(in_u(0) != 0)
             )?,
         };
         return Ok(true);
@@ -296,7 +292,7 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if sub == 6 && a.i[0] == 6 && matches!(v1, 32 | 33 | 37 | 40 | 41 | 45 | 46 | 50) {
         a.u[0] = match v1 {
             32 => u64::from(sift_keymap_type(v0 as u32)),
-            33 => tfn(0, sift_agg_scope_expr_hashable_det as *mut c_void, &[p0])?,
+            33 => invoke::call!(sift_agg_scope_expr_hashable_det, bool_ptr, p0)?,
             37 => u64::from(crate::ile::safety::rel_security_ok_impl(
                 p0 as *mut _,
                 p1 as *mut _,
@@ -308,9 +304,9 @@ fn op_304(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             41 => u64::from(crate::ile::safety_pred::planned_query_may_raise_impl(
                 p0 as *mut _,
             )?),
-            45 => tfn(0, agg_rinfos_may_raise as *mut c_void, &[p0])?,
-            46 => tfn(1, lut_subplan_ok as *mut c_void, &[p0, p1])?,
-            _ => tfn(21, sift_agg_strip_zero_interval as *mut c_void, &[p0])?,
+            45 => invoke::call!(agg_rinfos_may_raise, bool_ptr, p0)?,
+            46 => invoke::call!(lut_subplan_ok, bool_ptr_ptr, p0, p1)?,
+            _ => invoke::call!(sift_agg_strip_zero_interval, ptr_ptr, p0)?,
         };
         return Ok(true);
     }
@@ -322,26 +318,24 @@ fn fd_addr_p(p: *mut c_void, id: u16) -> *mut c_void {
     crate::plan::host::client::fd_addr(p, id)
 }
 
-fn op_305(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     if a.u[0] == 3 && a.i[0] == 3 {
         let cx = if a.p[0].is_null() {
-            let g0 = guc_args(0);
-            g0.p[0]
+            let g0 = crate::plan::host::snapshot::planner_settings();
+            g0.current_context
         } else {
             a.p[0]
         };
         let ok = a.p[1].is_null()
-            || tfn(
-                282,
-                sift_agg_vexpr_quals as *mut c_void,
-                &[
-                    p2u(cx),
-                    p2u(a.p[1]),
-                    a.u[1],
-                    p2u(a.p[3]),
-                    p2u(a.p[2]),
-                    p2u(fd_addr(a.p[4], FD_SIFTAGGSPLITQUALS_MACHINE)),
-                ],
+            || invoke::call!(
+                sift_agg_vexpr_quals,
+                bool_ptr_ptr_u32_ptr_ptr_ptr,
+                p2u(cx),
+                p2u(a.p[1]),
+                a.u[1],
+                p2u(a.p[3]),
+                p2u(a.p[2]),
+                p2u(fd_addr(a.p[4], FD_SIFTAGGSPLITQUALS_MACHINE))
             )? != 0;
         fd_set(
             a.p[4],
@@ -359,20 +353,16 @@ fn op_305(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             false,
             0,
         );
-        let s = scalar_op(102, &[8, a.u[1], opf])?;
-        let mut td = SiftApArgs::default();
-        td.u[0] = 10;
-        td.p[0] = a.p[0];
-        td.i[0] = a.i[0] + 1;
-        ap_q(11, &mut td);
-        let bt = scalar_op(101, &[1, td.u[0]])?;
-        a.u[0] = (s.u[0] & 0xFFFF) | ((bt.u[0] & 0xFFFF_FFFF) << 32);
+        let s = pg_leaf::operator_strategy(a.u[1], opf)?;
+        let relation_attr = inspect::relation_attr(a.p[0], a.i[0] + 1);
+        let bt = pg_leaf::type_base(relation_attr.ty as u32)?;
+        a.u[0] = (s & 0xFFFF) | ((bt & 0xFFFF_FFFF) << 32);
         return Ok(true);
     }
     Ok(false)
 }
 
-fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let (sub, k) = (a.u[0], a.u[1]);
     if sub == 0 && k == 1 {
         let fc = a.p[0];
@@ -380,11 +370,11 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         ra.u[0] = 0;
         ra.u[1] = 1;
         ra.p[0] = fc;
-        ap_op_raw(306, &mut ra)?;
+        operations::pg_plan_hooks(&mut ra)?;
         let (raw, sql) = (ra.p[0], ra.p[1]);
         let stmt = u2p(fd_get(raw, FD_RAWSTMT_STMT));
         let rsi = u2p(fd_get(fc, FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO));
-        tfn(40, InitMaterializedSRF as *mut c_void, &[p2u(fc), 0])?;
+        invoke::call!(InitMaterializedSRF, void_ptr_u32, p2u(fc), 0)?;
         let [sr, sd] = fd_batch(rsi, [FD_RETURNSETINFO_SETRESULT, FD_RETURNSETINFO_SETDESC]);
         let na = fd_get(u2p(sd), FD_TUPLEDESCDATA_NATTS);
         let tys: &[u32] = match na {
@@ -392,18 +382,16 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             7 => &[25, 16, 25, 25, 25, 701, 701],
             _ => &[25, 16, 25, 25, 25, 701, 701, 25],
         };
-        tfn(
-            279,
-            sift_api_check_desc as *mut c_void,
-            &[
-                sd,
-                p2u(tys.as_ptr().cast()),
-                tys.len() as u64,
-                tys.len() as u64,
-            ],
+        invoke::call!(
+            sift_api_check_desc,
+            void_ptr_ptr_int_int,
+            sd,
+            p2u(tys.as_ptr().cast()),
+            tys.len() as u64,
+            tys.len() as u64
         )?;
-        let g0 = guc_args(0);
-        *a = SiftApArgs::default().with_p(&[raw, sql, stmt, u2p(sr), u2p(sd), g0.p[0]]);
+        let g0 = crate::plan::host::snapshot::planner_settings();
+        *a = SiftApArgs::default().with_p(&[raw, sql, stmt, u2p(sr), u2p(sd), g0.current_context]);
         return Ok(true);
     }
     if sub == 3 && k == 5 {
@@ -411,28 +399,29 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         let [ctes, names] = fd_batch(m, [FD_SCANMEMO_CTES, FD_SCANMEMO_NAMES]);
         if ctes != 0 {
             let mut sq = [0u64; 8];
-            tfn(
-                32,
-                hash_seq_init as *mut c_void,
-                &[p2u(sq.as_mut_ptr().cast()), ctes],
+            invoke::call!(
+                hash_seq_init,
+                void_ptr_ptr,
+                p2u(sq.as_mut_ptr().cast()),
+                ctes
             )?;
             loop {
-                let rd = u2p(tfn(
-                    21,
-                    hash_seq_search as *mut c_void,
-                    &[p2u(sq.as_mut_ptr().cast())],
+                let rd = u2p(invoke::call!(
+                    hash_seq_search,
+                    ptr_ptr,
+                    p2u(sq.as_mut_ptr().cast())
                 )?);
                 if rd.is_null() {
                     break;
                 }
                 let [bci, bc] = fd_batch(rd, [FD_CTEREAD_BODY_COPY_INDEX, FD_CTEREAD_BODY_COPIES]);
                 if bci != 0 {
-                    list_op(28, u2p(bc), ptr::null_mut(), 0, 0)?;
-                    tfn(31, hash_destroy as *mut c_void, &[bci])?;
+                    pg_leaf::free_list(u2p(bc))?;
+                    invoke::call!(hash_destroy, void_ptr, bci)?;
                 }
             }
-            tfn(31, hash_destroy as *mut c_void, &[ctes])?;
-            tfn(31, hash_destroy as *mut c_void, &[names])?;
+            invoke::call!(hash_destroy, void_ptr, ctes)?;
+            invoke::call!(hash_destroy, void_ptr, names)?;
             fd_set(m, FD_SCANMEMO_CTES, 0);
             fd_set(m, FD_SCANMEMO_NAMES, 0);
         }
@@ -448,15 +437,15 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             a.p[0] = p;
         } else if a.u[2] == 1 {
             if (a.u[3] & 1) != 0 {
-                tfn(32, add_var, &[p2u(p), p2u(a.p[1])])?;
+                invoke::void_ptr_ptr(add_var, p2u(p), p2u(a.p[1]))?;
             }
             if (a.u[3] & 2) != 0 {
-                tfn(32, add_var, &[p2u(p), p2u(a.p[2])])?;
+                invoke::void_ptr_ptr(add_var, p2u(p), p2u(a.p[2]))?;
             }
         } else {
-            let bc = alloc_bytes(1, crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?;
+            let bc = pg_leaf::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?;
             let sc = if !a.p[2].is_null() {
-                alloc_bytes(1, crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?
+                pg_leaf::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTAGGCOL))?
             } else {
                 ptr::null_mut()
             };
@@ -471,9 +460,9 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         p2u(sc),
                     )?);
             if ok {
-                let h1 = tfn(1, has_var, &[p2u(p), p2u(a.p[1])])?;
+                let h1 = invoke::bool_ptr_ptr(has_var, p2u(p), p2u(a.p[1]))?;
                 let h2 = if !a.p[2].is_null() {
-                    tfn(1, has_var, &[p2u(p), p2u(a.p[2])])?
+                    invoke::bool_ptr_ptr(has_var, p2u(p), p2u(a.p[2]))?
                 } else {
                     0
                 };
@@ -488,13 +477,4 @@ fn op_306(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     let _ = sift_agg_rel_leaves as *const c_void;
     Ok(false)
-}
-
-pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    match op {
-        304 => op_304(a),
-        305 => op_305(a),
-        306 => op_306(a),
-        _ => Ok(false),
-    }
 }

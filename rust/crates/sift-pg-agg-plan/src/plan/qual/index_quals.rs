@@ -5,6 +5,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -36,7 +37,7 @@ use crate::plan::bridge::pg_ops::{
     lappend, list_concat, list_len, list_make1, list_make2, list_member_int, list_nth, list_to_vec,
     make_bool_const, make_const, make_opclause, make_var, tag_of,
 };
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::bridge::shells_spill::sift_agg_unnest_length_vars;
 use crate::plan::consts::{AGG_REFUSE_WHERE, INDEX_VAR};
 use crate::plan::fuse::show::sift_agg_json_length_qual;
@@ -89,11 +90,7 @@ pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
         node_get(54, p2u(ap.colrel), 3)[0]
     } else {
         let rel = plan_rel_impl(p)?;
-        try_fn(
-            21,
-            sift_agg_rel_leaves as *mut c_void,
-            &[p2u(&raw const rel)],
-        )?[0]
+        invoke::call!(sift_agg_rel_leaves, ptr_ptr, p2u(&raw const rel))?
     };
     if sch == 0 {
         return Ok(-1);
@@ -136,12 +133,13 @@ fn doc_pres_of(p: *const CAggPlan, nt: u64) -> Result<Option<(i32, i32)>, SiftEr
     if (v0[2] >> 32) as u32 == JSONBOID {
         let rel = plan_rel_impl(p)?;
         let mut att: c_int = 0;
-        if try_fn(
-            3,
-            sift_agg_json_doc_att as *mut c_void,
-            &[p2u(&raw const rel), nt0[1], p2u(&raw mut att)],
-        )?[0]
-            != 0
+        if invoke::call!(
+            sift_agg_json_doc_att,
+            bool_ptr_ptr_ptr,
+            p2u(&raw const rel),
+            nt0[1],
+            p2u(&raw mut att)
+        )? != 0
         {
             let leaf = present_leaf_rs(p, att)?;
             if leaf >= 0 {
@@ -209,7 +207,7 @@ fn unsafe_initplan_walk(n: u64, root: u64) -> Result<bool, SiftError> {
             while r != 0 {
                 for sp in list_to_vec(node_get(47, r, 3)[2])? {
                     if list_member_int(node_get(42, sp, 1)[2], pid)? {
-                        return Ok(try_fn(1, initplan_ok as *mut c_void, &[r, n])?[0] == 0);
+                        return Ok(invoke::call!(initplan_ok, bool_ptr_ptr, r, n)? == 0);
                     }
                 }
                 r = node_get(47, r, 0)[1];
@@ -305,11 +303,14 @@ pub fn ql_ext_dispatch(
         }
         903 => {
             if in_u64.len() == 1 {
-                out[0] = try_fn(
-                    20,
-                    sift_store_table_operand_exact as *mut c_void,
-                    &[b, c as i64 as u64, a, in_u64[0]],
-                )?[0];
+                out[0] = invoke::call!(
+                    sift_store_table_operand_exact,
+                    bool_u32_int_ptr_bool,
+                    b,
+                    c as i64 as u64,
+                    a,
+                    in_u64[0]
+                )?;
             } else {
                 let (opno, fam, ct, sc, cn, on) = (
                     in_u64[0] as u32,
@@ -326,11 +327,12 @@ pub fn ql_ext_dispatch(
                     0
                 };
                 let pr = if fam != 0 {
-                    try_fn(
-                        59,
-                        sift_agg_qual_private_strategy as *mut c_void,
-                        &[u64::from(opno), u64::from(fam)],
-                    )?[0] as i64 as i32
+                    invoke::call!(
+                        sift_agg_qual_private_strategy,
+                        int_u32_u32,
+                        u64::from(opno),
+                        u64::from(fam)
+                    )? as i64 as i32
                 } else {
                     0
                 };
@@ -340,7 +342,7 @@ pub fn ql_ext_dispatch(
                 let lk = (eff == COL_STRAT_LIKE || eff == COL_STRAT_NOT_LIKE)
                     && agg_class(ct) == SAGG_C_TEXT
                     && on_const_nn
-                    && try_fn(0, sift_agg_qual_like_exact as *mut c_void, &[on])?[0] != 0;
+                    && invoke::call!(sift_agg_qual_like_exact, bool_ptr, on)? != 0;
                 let nf =
                     ct == NUMERICOID && tm >= VARHDRSZ && sift_agg_numeric_typmod_scale(tm) == sc;
                 let nk = ct == NUMERICOID
@@ -365,7 +367,7 @@ pub fn ql_ext_dispatch(
                 node_get(14, q, 0)[3]
             };
             let iv = idx_var_rs(b, in_u64[2] as i32 - 1)?;
-            let _ = pg_try(1, &[args, 0, iv, 18])?;
+            crate::plan::host::client::list_replace(args as *mut _, 0, iv as *mut _);
             node_set(22, q, 5, args, in_u64[1]);
             node_set(22, q, 6, pg_try(70, &[in_u64[1]])?[0], 0);
             let a1 = list_nth(args, 1)?;
@@ -375,17 +377,15 @@ pub fn ql_ext_dispatch(
                 if (ct == DATEOID && rt == TIMESTAMPOID) || (ct == TIMESTAMPOID && rt == DATEOID) {
                     let mut st2: c_int = c;
                     let mut v = 0i64;
-                    let rc = try_fn(
-                        89,
-                        xtime_bound as *mut c_void,
-                        &[
-                            u64::from(ct),
-                            u64::from(rt),
-                            kc[3],
-                            p2u(&raw mut st2),
-                            p2u(&raw mut v),
-                        ],
-                    )?[0] as i64 as i32;
+                    let rc = invoke::call!(
+                        xtime_bound,
+                        int_u32_u32_datum_ptr_ptr,
+                        u64::from(ct),
+                        u64::from(rt),
+                        kc[3],
+                        p2u(&raw mut st2),
+                        p2u(&raw mut v)
+                    )? as i64 as i32;
                     if rc == 3 {
                         st2 = BTLESS_STRATEGY_NUMBER;
                         v = if ct == DATEOID {
@@ -413,7 +413,11 @@ pub fn ql_ext_dispatch(
                             } else {
                                 make_const(TIMESTAMPOID, -1, 0, 8, v as u64, false, true)?
                             };
-                            let _ = pg_try(1, &[args, 1, nc, 18])?;
+                            crate::plan::host::client::list_replace(
+                                args as *mut _,
+                                1,
+                                nc as *mut _,
+                            );
                         }
                     }
                 }
@@ -432,7 +436,7 @@ pub fn ql_ext_dispatch(
                 let q = copy_object(a)?;
                 let args = node_get(36, q, 0)[2];
                 let iv = idx_var_rs(b, c - 1)?;
-                let _ = pg_try(1, &[args, 0, iv, 18])?;
+                crate::plan::host::client::list_replace(args as *mut _, 0, iv as *mut _);
                 out[0] = q;
             }
         },
@@ -482,11 +486,8 @@ pub fn ql_ext_dispatch(
             let is_u = !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest };
             if is_u && !ap.is_table {
                 let rel = plan_rel_impl(p_ptr)?;
-                out[0] = try_fn(
-                    22,
-                    sift_agg_json_text_qual as *mut c_void,
-                    &[p2u(&raw const rel), b],
-                )?[0];
+                out[0] =
+                    invoke::call!(sift_agg_json_text_qual, ptr_ptr_ptr, p2u(&raw const rel), b)?;
             }
         }
         909 => {
@@ -535,7 +536,7 @@ pub fn ql_ext_dispatch(
                 if !pc
                     && bms_is_empty(rf[2])
                     && bms_equal(rf[3], r0[1])?
-                    && try_fn(1, sift_agg_unnest_test_ri as *mut c_void, &[a, ri])?[0] == 0
+                    && invoke::call!(sift_agg_unnest_test_ri, bool_ptr_ptr, a, ri)? == 0
                 {
                     fq = lappend(fq, copy_object(rf[0])?)?;
                 }
@@ -555,19 +556,20 @@ pub fn ql_ext_dispatch(
             {
                 ap.why = AGG_REFUSE_WHERE;
             } else {
-                let ord = try_fn(22, sift_agg_quals_in_order as *mut c_void, &[root, r0[3]])?[0];
+                let ord = invoke::call!(sift_agg_quals_in_order, ptr_ptr_ptr, root, r0[3])?;
                 let (mut tx, mut rs) = (0u64, 0u64);
                 for ri in list_to_vec(ord)? {
                     let mut br = 0u64;
                     let pc = (node_get(44, ri, 0)[1] & 1) != 0;
                     if !pc
                         && reloptkind == u64::from(RELOPT_BASEREL)
-                        && try_fn(
-                            25,
-                            sift_agg_text_match as *mut c_void,
-                            &[rel, ri, p2u(&raw mut br)],
-                        )?[0]
-                            != 0
+                        && invoke::call!(
+                            sift_agg_text_match,
+                            ptr_ptr_ptr_ptr,
+                            rel,
+                            ri,
+                            p2u(&raw mut br)
+                        )? != 0
                     {
                         tx = lappend(tx, ri)?;
                     } else {
@@ -595,15 +597,15 @@ pub fn ql_ext_dispatch(
                 } else {
                     0
                 };
-                if try_fn(1, sift_agg_unnest_test_ri as *mut c_void, &[a, b])?[0] != 0
+                if invoke::call!(sift_agg_unnest_test_ri, bool_ptr_ptr, a, b)? != 0
                     || (indpred != 0 && pg_try(116, &[list_make1(cl)?, indpred, 0, 0, 6])?[0] != 0)
                 {
                     out[0] = 1;
-                } else if try_fn(1, sift_agg_marker_take as *mut c_void, &[a, b])?[0] != 0 {
+                } else if invoke::call!(sift_agg_marker_take, bool_ptr_ptr, a, b)? != 0 {
                     out[0] = 2;
                 } else if !pc
-                    && (try_fn(1, sift_agg_tid_qual as *mut c_void, &[a, b])?[0] != 0
-                        || try_fn(1, sift_agg_text_qual as *mut c_void, &[a, b])?[0] != 0)
+                    && (invoke::call!(sift_agg_tid_qual, bool_ptr_ptr, a, b)? != 0
+                        || invoke::call!(sift_agg_text_qual, bool_ptr_ptr, a, b)? != 0)
                 {
                     out[0] = 3;
                 }
@@ -624,7 +626,7 @@ pub fn ql_ext_dispatch(
                         bqs
                     } else {
                         let vq = list_nth(p2u(ap.spec.vqual), k)?;
-                        try_fn(95, ptr::null_mut(), &[a, vq, 0, 0])?[0] as i64 as i32
+                        invoke::clause_stage(a, vq)? as i64 as i32
                     };
                     mn = if sc {
                         SIFT_BQ_SCAN
@@ -685,7 +687,7 @@ pub fn ql_ext_dispatch(
                         ok = false;
                     } else {
                         for q in list_to_vec(p2u(ap.spec.vqual))? {
-                            if try_fn(95, ptr::null_mut(), &[a, q, p2u(ap.root), 3])?[0] == 0 {
+                            if invoke::plan_ok(a, q, p2u(ap.root))? == 0 {
                                 ap.why = AGG_REFUSE_WHERE;
                                 ap.why_at = u2p(q);
                                 ok = false;
@@ -698,33 +700,30 @@ pub fn ql_ext_dispatch(
                     && in_i32[1] >= 0
                     && !ap.spec.vqual_ordered
                     && !ap.spec.vqual.is_null()
-                    && try_fn(95, ptr::null_mut(), &[a, p2u(ap.spec.vqual), 0, 2])?[0] == 0
+                    && invoke::stable_vector(a, p2u(ap.spec.vqual))? == 0
                 {
                     ap.why = AGG_REFUSE_WHERE;
                     ok = false;
                 }
                 if ok {
                     let mut vars: *mut c_void = ptr::null_mut();
-                    let fits = try_fn(
-                        303,
-                        sift_agg_pgexpr_vars as *mut c_void,
-                        &[
-                            p2u(ap.spec.vqual),
-                            u64::from(SIFT_AGG_BQ_RELID),
-                            0,
-                            p2u(&raw mut vars),
-                        ],
-                    )?[0]
-                        != 0;
-                    let _ = pg_try(2, &[p2u(vars), 0, 0, 14])?;
+                    let fits = invoke::call!(
+                        sift_agg_pgexpr_vars,
+                        bool_ptr_u32_int_ptr,
+                        p2u(ap.spec.vqual),
+                        u64::from(SIFT_AGG_BQ_RELID),
+                        0,
+                        p2u(&raw mut vars)
+                    )? != 0;
+                    let _ = crate::plan::host::pg_leaf::free_deep(p2u(vars) as *mut _)?;
                     if !fits {
                         ap.why = AGG_REFUSE_WHERE;
                         ok = false;
                     }
                 }
                 if ok {
-                    let _ = try_fn(31, sift_agg_marker_joins as *mut c_void, &[a])?;
-                    ok = try_fn(0, sift_agg_compile_text as *mut c_void, &[a])?[0] != 0
+                    let _ = invoke::call!(sift_agg_marker_joins, void_ptr, a)?;
+                    ok = invoke::call!(sift_agg_compile_text, bool_ptr, a)? != 0
                         && !(ap.spec.tid_range && !ap.text.is_null());
                 }
                 out[0] = u64::from(ok);
@@ -779,34 +778,34 @@ pub fn ql_ext_dispatch(
                         || crate::plan::cte::cols::plan_unnest_keys_rs(a)?;
                     if !skip {
                         let rel = plan_rel_impl(p_ptr)?;
-                        out[0] = try_fn(
-                            22,
-                            sift_agg_json_qual as *mut c_void,
-                            &[p2u(&raw const rel), b],
-                        )?[0];
+                        out[0] =
+                            invoke::call!(sift_agg_json_qual, ptr_ptr_ptr, p2u(&raw const rel), b)?;
                     }
                     out[1] = u64::from(hd);
                 }
                 5 => ap.spec.jsonqual = u2p(lappend(p2u(ap.spec.jsonqual), b)?),
-                6 => out[0] = try_fn(1, sift_agg_text_clause as *mut c_void, &[p2u(ap.rel), b])?[0],
+                6 => out[0] = invoke::call!(sift_agg_text_clause, bool_ptr_ptr, p2u(ap.rel), b)?,
                 7 => ap.batch_quals = u2p(lappend(p2u(ap.batch_quals), b)?),
                 8 => ap.heap_rows = true,
                 9 => {
                     let mut rest = 0u64;
-                    out[0] = try_fn(
-                        25,
-                        sift_agg_tests_contains_quals as *mut c_void,
-                        &[a, b, p2u(&raw mut rest)],
-                    )?[0];
+                    out[0] = invoke::call!(
+                        sift_agg_tests_contains_quals,
+                        ptr_ptr_ptr_ptr,
+                        a,
+                        b,
+                        p2u(&raw mut rest)
+                    )?;
                     out[1] = rest;
                 }
                 10 => {
                     let rel = plan_rel_impl(p_ptr)?;
-                    let ts = try_fn(
-                        22,
-                        sift_agg_contains_quals as *mut c_void,
-                        &[p2u(&raw const rel), b],
-                    )?[0];
+                    let ts = invoke::call!(
+                        sift_agg_contains_quals,
+                        ptr_ptr_ptr,
+                        p2u(&raw const rel),
+                        b
+                    )?;
                     out[0] = ts;
                     if ts == 0 {
                         out[1] = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
@@ -826,7 +825,7 @@ pub fn ql_ext_dispatch(
                 let rows = f64::from_bits(node_get(48, p2u(ap.rel), 3)[1]).max(1.0);
                 let jt = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(a, b, true, true)?;
                 let dn = crate::plan::cte::cols_api::doc_nulls_as_presence_rs(a, jt)?;
-                let ul = try_fn(22, sift_agg_unnest_length_vars as *mut c_void, &[a, dn])?[0];
+                let ul = invoke::call!(sift_agg_unnest_length_vars, ptr_ptr_ptr, a, dn)?;
                 let cl = chosen_alts_mut(ul, rows)?;
                 let relid = node_get(48, p2u(ap.rel), 0)[0] & 0xFFFF;
                 let _ = pg_try(47, &[cl, relid, u64::from(SIFT_AGG_BQ_RELID), 0, 1])?;
@@ -838,8 +837,7 @@ pub fn ql_ext_dispatch(
                     }
                 }
                 if !jb {
-                    let st2 =
-                        try_fn(95, ptr::null_mut(), &[a, cl, p2u(ap.root), 1])?[0] as i64 as i32;
+                    let st2 = invoke::plan_stage(a, cl, p2u(ap.root))? as i64 as i32;
                     if st2 >= 0 {
                         let mut imp = 0i32;
                         ap.spec.vqual = u2p(lappend(p2u(ap.spec.vqual), cl)?);
@@ -856,11 +854,12 @@ pub fn ql_ext_dispatch(
                             let ln = if uk {
                                 0
                             } else {
-                                try_fn(
-                                    22,
-                                    sift_agg_json_length_qual as *mut c_void,
-                                    &[p2u(&raw const rel), b],
-                                )?[0]
+                                invoke::call!(
+                                    sift_agg_json_length_qual,
+                                    ptr_ptr_ptr,
+                                    p2u(&raw const rel),
+                                    b
+                                )?
                             };
                             if iq != 0 {
                                 ap.spec.indexqual = u2p(lappend(p2u(ap.spec.indexqual), iq)?);

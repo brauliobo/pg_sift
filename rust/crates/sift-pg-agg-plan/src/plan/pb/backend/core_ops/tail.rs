@@ -1,72 +1,68 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
-use crate::plan::host::inlines::{alloc_bytes, host_op, pack, read_fields, scalar_op};
+use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 
 pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     match op {
         1002 => {
             a.u[0] = match a.u[0] {
-                0 => scalar_op(102, &[4, a.u[1]])?.u[0],
-                1 => scalar_op(102, &[4, a.u[1]])?.u[4],
-                2 => scalar_op(102, &[8, a.u[1], a.u[2]])?.u[0],
+                0 => pg_leaf::operator_info(a.u[1])?.function,
+                1 => pg_leaf::operator_info(a.u[1])?.restriction,
+                2 => pg_leaf::operator_strategy(a.u[1], a.u[2])?,
                 6 => {
-                    host_op!(ap, 103, u = [22, a.u[1]], p = [a.p[0]])?;
-                    ap.u[0]
+                    let ap = pg_leaf::attribute_number(a.u[1], a.p[0])?;
+                    ap
                 }
-                7 => scalar_op(103, &[6, a.u[1]])?.u[0],
-                8 => scalar_op(103, &[5, a.u[1]])?.u[0],
-                10 => scalar_op(102, &[5, a.u[1]])?.u[0],
-                14 => scalar_op(102, &[4, a.u[1]])?.u[2],
-                17 => {
-                    ap.u[0] = 6;
-                    ap.i[0] = 1;
-                    ap.p[0] = a.p[0];
-                    ap.u[2] = a.u[1];
-                    ap_op(104, &mut ap)?;
-                    ap.u[0]
-                }
+                7 => pg_leaf::relation_am(a.u[1])?,
+                8 => pg_leaf::relation_kind(a.u[1])?,
+                10 => pg_leaf::function_info(a.u[1])?.namespace,
+                14 => pg_leaf::operator_info(a.u[1])?.commutator,
+                17 => pg_leaf::index_am(a.p[0], a.u[1])?,
                 18 => {
-                    host_op!(ap, 103, u = [1, a.u[1]], i = [0x800])?;
-                    ap.u[6]
+                    let ap = pg_leaf::type_cache(a.u[1], 0x800)?;
+                    ap.element_type
                 } // TYPECACHE_RANGE_INFO
                 _ => 0,
             };
         }
         1003 => match a.u[0] {
             0 => {
-                host_op!(ap, 104, u = [2, a.u[1]])?;
+                let ap = pg_leaf::lookup_class(a.u[1])?;
                 *a = SiftPbLeafArgs::default()
-                    .with_u(&[ap.u[0], ap.u[1], ap.u[2]])
-                    .with_d(&[ap.d[0], ap.d[1]]);
+                    .with_u(&[ap.found, ap.am, ap.tablespace])
+                    .with_d(&[ap.pages, ap.tuples]);
             }
             1 | 3 => {
-                host_op!(ap, 104, u = [3, a.u[1]], i = [a.i[0]])?;
-                let fl = ap.u[1];
-                a.u[0] = if ap.u[0] == 0 {
+                let ap = pg_leaf::lookup_index(a.u[1], a.i[0])?;
+                let fl = ap.flags;
+                a.u[0] = if ap.found == 0 {
                     0
                 } else if a.u[0] == 1 {
                     u64::from(
                         (fl & 1) != 0
                             && (fl & 2) != 0
-                            && ap.i[0] > 0
-                            && a.i[0] == ap.i[0]
+                            && ap.keys > 0
+                            && a.i[0] == ap.keys
                             && (fl & 16) != 0,
                     )
                 } else {
                     u64::from(
                         (fl & 1) != 0
                             && (fl & 4) != 0
-                            && ap.i[0] == 1
-                            && ap.i[2] == a.i[0]
+                            && ap.keys == 1
+                            && ap.first == a.i[0]
                             && (fl & 16) != 0
                             && (fl & 32) != 0,
                     )
                 };
             }
             2 => {
-                host_op!(ap, 104, u = [4, a.u[1]], i = [a.i[0]])?;
-                a.u[0] = ap.u[0];
+                let ap = pg_leaf::lookup_not_null(a.u[1], a.i[0])?;
+                a.u[0] = ap;
             }
             4 | 5 => {
                 let (tbl, ca) = if a.u[0] == 5 {
@@ -78,14 +74,13 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         ik = FD_INDEXOPTINFO_INDEXKEYS,
                         ioid = FD_INDEXOPTINFO_INDEXOID
                     );
-                    let ra = scalar_op(103, &[8, ioid])?;
-                    let tbl = ra.u[0];
+                    let ra = pg_leaf::index_relation(ioid, 0)?;
+                    let tbl = ra;
                     let ca = if a.i[0] >= 0 && a.i[0] < nc as i64 {
                         let te = u2p(list_ptr(u2p(itl), a.i[0]));
-                        let mut et = SiftApArgs::default();
-                        host_op!(et, 100, p = [u2p(read::tle_expr(te as u64))])?;
-                        let ti = scalar_op(101, &[1, et.u[0]])?;
-                        if ti.u[5] != 0 {
+                        let et = pg_leaf::expression_info(u2p(read::tle_expr(te as u64)))?;
+                        let ti = pg_leaf::type_is_array(et.ty as u32)?;
+                        if ti != 0 {
                             crate::plan::host::client::arr_rw(u2p(ik), 4, a.i[0] as u64, false, 1)
                                 as i64
                         } else {
@@ -98,121 +93,112 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 } else if a.u[2] != 0 {
                     (a.u[1], a.i[0])
                 } else {
-                    let mut ix = SiftApArgs::default();
-                    host_op!(ix, 104, u = [3, a.u[1]], i = [a.i[0]])?;
-                    if ix.u[0] != 0 {
-                        (ix.u[2], ix.i[3])
+                    let ix = pg_leaf::lookup_index(a.u[1], a.i[0])?;
+                    if ix.found != 0 {
+                        (ix.relation, ix.key)
                     } else {
                         (0, 0)
                     }
                 };
                 if tbl != 0 && ca > 0 {
-                    host_op!(ap, 104, u = [5, tbl], i = [ca])?;
+                    let ap = pg_leaf::lookup_column_stats(tbl, ca, 0)?;
                     *a = SiftPbLeafArgs::default()
-                        .with_u(&[ap.u[0]])
-                        .with_d(&[ap.d[0], ap.d[1]]);
+                        .with_u(&[ap.found])
+                        .with_d(&[ap.distinct_count, ap.width]);
                 } else {
                     *a = SiftPbLeafArgs::default();
                 }
             }
             7 => {
-                host_op!(ap, 104, u = [1, a.u[1]], p = [a.p[0]])?;
+                let ap = pg_leaf::lookup_aggregate(a.u[1], a.p[0])?;
                 *a = SiftPbLeafArgs::default()
-                    .with_u(&[ap.u[2]])
-                    .with_d(&[ap.d[0]]);
+                    .with_u(&[ap.internal])
+                    .with_d(&[ap.cost]);
             }
             _ => {
-                host_op!(ap, 104, u = [5, a.u[1], a.u[2]], i = [a.i[0]])?;
-                a.u[0] = u64::from(ap.u[0] != 0 && ap.u[1] != 0);
+                let ap = pg_leaf::lookup_column_stats(a.u[1], a.i[0], a.u[2])?;
+                a.u[0] = u64::from(ap.found != 0 && ap.nan != 0);
             }
         },
         1004 => match a.u[0] {
             0 => {
-                host_op!(ap, 105, u = [5, a.u[1]])?;
-                *a = SiftPbLeafArgs::default().with_d(&[ap.d[0], ap.d[1]]);
+                let ap = pg_leaf::page_costs(a.u[1])?;
+                *a = SiftPbLeafArgs::default().with_d(&[ap.random, ap.sequential]);
             }
             1 => {
-                host_op!(ap, 105, u = [0], p = [a.p[0], a.p[1]], i = [a.i[0]])?;
-                *a = SiftPbLeafArgs::default().with_d(&[ap.d[0]]);
+                let ap = pg_leaf::clauselist_selectivity(
+                    a.p[0],
+                    a.p[1],
+                    a.i[0],
+                    0,
+                    core::ptr::null_mut(),
+                )?;
+                *a = SiftPbLeafArgs::default().with_d(&[ap]);
             }
             2 => {
-                host_op!(
-                    ap,
-                    106,
-                    u = [18],
-                    p = [a.p[0]],
-                    d = [a.d[0], a.d[1], a.d[2]]
-                )?;
-                *a = SiftPbLeafArgs::default().with_d(&[ap.d[0]]);
+                let ap = pg_leaf::pages_fetched(a.d[0], a.d[1], a.d[2], a.p[0])?;
+                *a = SiftPbLeafArgs::default().with_d(&[ap]);
             }
             3..=5 => {
-                ap.p[..2].copy_from_slice(&a.p[..2]);
-                let sub = match a.u[0] {
-                    3 => 4,
-                    4 => {
-                        ap.i[0] = a.i[0];
-                        1
+                *a = match a.u[0] {
+                    3 => {
+                        let cost = pg_leaf::qual_cost(a.p[0], a.p[1], 0)?;
+                        SiftPbLeafArgs::default().with_d(&[cost.startup, cost.per_tuple])
                     }
-                    _ => {
-                        ap.d[0] = a.d[0];
-                        3
-                    }
+                    4 => SiftPbLeafArgs::default().with_d(&[pg_leaf::clause_selectivity(
+                        a.p[0],
+                        a.p[1],
+                        a.i[0],
+                        0,
+                        core::ptr::null_mut(),
+                    )?]),
+                    _ => SiftPbLeafArgs::default()
+                        .with_d(&[pg_leaf::estimate_groups(a.p[0], a.p[1], a.d[0])?]),
                 };
-                host_op!(ap, 105, u = [sub])?;
-                let count = if a.u[0] == 3 { 2 } else { 1 };
-                *a = SiftPbLeafArgs::default().with_d(&ap.d[..count]);
             }
             _ => *a = SiftPbLeafArgs::default(),
         },
         1005 => match a.u[0] {
             0 => {
-                host_op!(ap, 105, u = [9], p = [a.p[0], a.p[1]], i = [a.u[1] as i64])?;
-                a.u[0] = ap.u[0];
+                let ap = pg_leaf::mcv_hit(a.p[0], a.p[1], a.u[1] as i64)?;
+                a.u[0] = ap;
             }
             1 => {
-                host_op!(ap, 105, u = [8], p = [a.p[0], a.p[1]])?;
-                *a = SiftPbLeafArgs::default().with_u(&[ap.u[0], ap.u[1]]);
+                let ap = pg_leaf::restriction_stats(a.p[0], a.p[1], 0)?;
+                *a = SiftPbLeafArgs::default().with_u(&[ap.found, ap.has_stats]);
             }
             2 | 3 => {
                 let node = if a.u[0] == 2 {
-                    let mut va = SiftApArgs::default();
-                    pack!(va, u = [1, a.u[1]], i = [a.i[0]]);
-                    make_node_op(&mut va)?
+                    pg_leaf::make_var(a.u[1], a.i[0], 0, 0, 0, 0)?
                 } else {
                     a.p[1]
                 };
-                host_op!(ap, 105, u = [6], p = [a.p[0], node])?;
+                let ap = pg_leaf::variable_stats(a.p[0], node, 0, 0.0)?;
                 *a = SiftPbLeafArgs::default()
-                    .with_u(&[ap.u[1]])
-                    .with_d(&[ap.d[0]]);
+                    .with_u(&[ap.default_estimate])
+                    .with_d(&[ap.distinct_count]);
             }
             4 => {
-                host_op!(ap, 105, u = [10, a.u[1]], p = [a.p[0], a.p[1]])?;
+                let ap = pg_leaf::variable_range(a.p[0], a.p[1], a.u[1])?;
                 *a = SiftPbLeafArgs::default()
-                    .with_u(&[ap.u[0], ap.u[1]])
-                    .with_i(&[ap.i[0], ap.i[1]])
-                    .with_d(&[ap.d[0]]);
+                    .with_u(&[ap.found, ap.default_estimate])
+                    .with_i(&[ap.lo, ap.hi])
+                    .with_d(&[ap.distinct_count]);
             }
             5 => {
-                host_op!(ap, 105, u = [6], p = [a.p[0], a.p[1]], i = [2])?;
-                a.d[0] = ap.d[1];
+                let ap = pg_leaf::variable_stats(a.p[0], a.p[1], 2, 0.0)?;
+                a.d[0] = ap.value;
             }
             6 => {
-                let mut va = SiftApArgs::default();
-                pack!(
-                    va,
-                    u = [1, fd_get(a.p[1], FD_RELOPTINFO_RELID)],
-                    i = [a.i[0]]
-                );
-                let v = make_node_op(&mut va)?;
-                host_op!(ap, 105, u = [6], p = [a.p[0], v], i = [3])?;
-                if ap.u[0] == 0 {
+                let v = pg_leaf::make_var(fd_get(a.p[1], FD_RELOPTINFO_RELID), a.i[0], 0, 0, 0, 0)?;
+                let ap = pg_leaf::variable_stats(a.p[0], v, 3, 0.0)?;
+                if ap.found == 0 {
                     a.u[0] = 0;
                 } else {
                     *a = SiftPbLeafArgs {
                         p: [
-                            ap.p[0],
-                            ap.p[1],
+                            ap.numbers,
+                            ap.slot,
                             ptr::null_mut(),
                             ptr::null_mut(),
                             ptr::null_mut(),
@@ -221,50 +207,40 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             ptr::null_mut(),
                         ],
                         u: [1, 0, 0, 0, 0, 0, 0, 0],
-                        i: [ap.i[0], 0, 0, 0],
-                        d: [ap.d[0], ap.d[1], 0.0, 0.0, 0.0, 0.0],
+                        i: [ap.count, 0, 0, 0],
+                        d: [ap.distinct_count, ap.value, 0.0, 0.0, 0.0, 0.0],
                     };
                 }
             }
             _ => {
                 if !a.p[0].is_null() {
-                    host_op!(ap, 105, u = [7], p = [a.p[0]])?;
+                    pg_leaf::free_stats_slot(a.p[0])?;
                 }
             }
         },
         1006 => {
             if a.u[0] == 0 || a.u[0] == 2 {
-                host_op!(ap, 103, u = [18, a.u[1]], i = [1])?;
-                let rel = ap.p[0];
+                let ap = pg_leaf::table_open(a.u[1], 1)?;
+                let rel = ap;
                 let (ok, il, am) = if a.u[0] == 0 {
                     let mut ra = SiftApArgs::default();
-                    host_op!(ra, 304, u = [1], p = [rel], i = [1])?;
-                    let mut il_a = SiftApArgs::default();
-                    host_op!(il_a, 103, u = [16], p = [rel])?;
-                    (true, il_a.p[0], ra.u[0])
+                    host_op!(ra, scope_catalog, u = [1], p = [rel], i = [1])?;
+                    let il_a = pg_leaf::relation_indexes(rel)?;
+                    (true, il_a, ra.u[0])
                 } else {
-                    let mut td = SiftApArgs::default();
-                    td.u[0] = 10;
-                    td.p[0] = rel;
-                    ap_q(11, &mut td);
-                    let natts = td.u[0] as i64;
+                    let relation_info = inspect::relation_info(rel);
+                    let natts = relation_info.natts as i64;
                     let mut ok = false;
                     if a.i[0] > 0 && a.i[0] <= natts {
-                        let mut ta = SiftApArgs::default();
-                        ta.u[0] = 10;
-                        ta.p[0] = rel;
-                        ta.i[0] = a.i[0];
-                        ap_q(11, &mut ta);
-                        if (ta.u[3] & 2) != 0 {
-                            let mut nv = SiftApArgs::default();
-                            host_op!(nv, 104, u = [4, a.u[1]], i = [a.i[0]])?;
-                            ok = nv.u[0] != 0;
+                        let relation_attr = inspect::relation_attr(rel, a.i[0]);
+                        if (relation_attr.flags & 2) != 0 {
+                            let nv = pg_leaf::lookup_not_null(a.u[1], a.i[0])?;
+                            ok = nv != 0;
                         }
                     }
                     let il = if ok {
-                        let mut il_a = SiftApArgs::default();
-                        host_op!(il_a, 103, u = [16], p = [rel])?;
-                        il_a.p[0]
+                        let il_a = pg_leaf::relation_indexes(rel)?;
+                        il_a
                     } else {
                         ptr::null_mut()
                     };
@@ -274,20 +250,20 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 *a = SiftPbLeafArgs::default().with_p(&[rel, il]).with_u(&[am]);
             } else {
                 if a.u[0] == 3 {
-                    let _ = list_op(28, a.p[1], ptr::null_mut(), 0, 0)?;
+                    let _ = pg_leaf::free_list(a.p[1])?;
                 }
-                host_op!(ap, 103, u = [10], p = [a.p[0]], i = [1])?;
+                pg_leaf::table_close(a.p[0], 1)?;
             }
         }
         1007 => match a.u[0] {
             0 => {
-                host_op!(ap, 106, u = [6, fd_get(a.p[0], FD_CONST_CONSTVALUE)])?;
-                let ln = ap.u[0] as u32;
-                let dst = alloc_bytes(0, u64::from(ln.max(1)))?;
+                let ap = pg_leaf::packed_bytes(fd_get(a.p[0], FD_CONST_CONSTVALUE))?;
+                let ln = ap.len as u32;
+                let dst = pg_leaf::alloc(u64::from(ln.max(1)))?;
                 if ln > 0 {
                     unsafe {
                         ptr::copy_nonoverlapping(
-                            ap.p[0].cast::<u8>(),
+                            ap.data.cast::<u8>(),
                             dst.cast::<u8>(),
                             ln as usize,
                         )
@@ -297,23 +273,18 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.u[0] = u64::from(ln);
             }
             1 | 4 => {
-                host_op!(
-                    ap,
-                    107,
-                    u = [4],
-                    p = [u2p(fd_get(a.p[0], FD_CONST_CONSTVALUE))]
-                )?;
+                let ap = pg_leaf::finite_double(u2p(fd_get(a.p[0], FD_CONST_CONSTVALUE)))?;
                 *a = SiftPbLeafArgs::default()
-                    .with_u(&[ap.u[0]])
-                    .with_d(&[ap.d[0]]);
+                    .with_u(&[ap.finite])
+                    .with_d(&[ap.value]);
             }
             3 => {
-                host_op!(ap, 107, u = [0, fd_get(a.p[0], FD_CONST_CONSTVALUE)])?;
-                a.u[0] = ap.i[1].max(0) as u64;
+                let ap = pg_leaf::array_info(fd_get(a.p[0], FD_CONST_CONSTVALUE))?;
+                a.u[0] = ap.count.max(0) as u64;
             }
             5 => {
-                host_op!(ap, 106, u = [11, fd_get(a.p[0], FD_CONST_CONSTVALUE)])?;
-                a.p[0] = ap.p[0];
+                let ap = pg_leaf::text_cstring(fd_get(a.p[0], FD_CONST_CONSTVALUE))?;
+                a.p[0] = ap;
             }
             6 => {
                 let [cnl, cty] = fd_batch(a.p[0], [FD_CONST_CONSTISNULL, FD_CONST_CONSTTYPE]);
@@ -324,13 +295,11 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     ov = FD_CONST_CONSTVALUE
                 );
                 if cnl == 0 && onl == 0 && cty == 1186 && (oty == 1114 || oty == 1184) {
-                    ap.u[0] = 12;
-                    ap.p[0] = a.p[0];
-                    ap_q(11, &mut ap);
+                    let interval = inspect::interval(a.p[0]);
                     *a = SiftPbLeafArgs::default().with_u(&[1]).with_i(&[
-                        ap.u[1] as i64,
-                        ap.u[2] as i64,
-                        ap.u[3] as i64,
+                        interval.month as i64,
+                        interval.day as i64,
+                        interval.time as i64,
                         ov as i64,
                     ]);
                 } else {
@@ -344,12 +313,11 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     a.u[0] = 0;
                     return Ok(());
                 }
-                host_op!(ap, 107, u = [0, read::const_value(ac as u64)])?;
-                let (ar, et) = (ap.p[0], ap.u[0]);
+                let ap = pg_leaf::array_info(read::const_value(ac as u64))?;
+                let (ar, et) = (ap.array, ap.element);
                 if is7 {
-                    let mut lt = SiftApArgs::default();
-                    host_op!(lt, 100, p = [a.p[0]])?;
-                    if et != lt.u[0] && !crate::plan::host::inlines::sift_int_pair(lt.u[0], et) {
+                    let lt = pg_leaf::expression_info(a.p[0])?;
+                    if et != lt.ty && !crate::plan::host::inlines::sift_int_pair(lt.ty, et) {
                         a.u[0] = 0;
                         return Ok(());
                     }
@@ -359,19 +327,19 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     return Ok(());
                 }
                 let da = crate::plan::host::inlines::array_elements(ar, et)?;
-                let n = da.i[0] as usize;
+                let n = da.count as usize;
                 let mut on = if is7 { a.u[1] as usize } else { 0 };
                 let buf = if is7 {
                     ptr::null_mut()
                 } else {
-                    alloc_bytes(0, (n.max(1) * 8) as u64)?
+                    pg_leaf::alloc((n.max(1) * 8) as u64)?
                 };
                 for i in 0..n {
-                    // SAFETY: `da.p[0]`/`da.p[1]` are `Datum[n]`/`bool[n]` from `deconstruct_array`.
-                    if unsafe { *da.p[1].cast::<bool>().add(i) } {
+                    // SAFETY: `da.values`/`da.nulls` are `Datum[n]`/`bool[n]` from `deconstruct_array`.
+                    if unsafe { *da.nulls.cast::<bool>().add(i) } {
                         continue;
                     }
-                    let raw = unsafe { *da.p[0].cast::<u64>().add(i) };
+                    let raw = unsafe { *da.values.cast::<u64>().add(i) };
                     let v: i64 = if et == 21 {
                         raw as i16 as i64
                     } else if et == 23 || et == 1082 {
@@ -400,15 +368,22 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         },
         1008 => {
             if a.u[0] == 4 {
-                let qts = u2p(tfn(
-                    243,
-                    pg_analyze_and_rewrite_fixedparams as *mut c_void,
-                    &[p2u(a.p[0]), p2u(a.p[1]), 0, 0, 0],
+                let qts = u2p(invoke::call!(
+                    pg_analyze_and_rewrite_fixedparams,
+                    ptr_ptr_ptr_ptr_int_ptr,
+                    p2u(a.p[0]),
+                    p2u(a.p[1]),
+                    0,
+                    0,
+                    0
                 )?);
-                a.p[0] = u2p(tfn(
-                    244,
-                    pg_plan_queries as *mut c_void,
-                    &[p2u(qts), p2u(a.p[1]), 2048, 0],
+                a.p[0] = u2p(invoke::call!(
+                    pg_plan_queries,
+                    hybrid_plan,
+                    p2u(qts),
+                    p2u(a.p[1]),
+                    2048,
+                    0
                 )?);
             } else {
                 ap.p = a.p;

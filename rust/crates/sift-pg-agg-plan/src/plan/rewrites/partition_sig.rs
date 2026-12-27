@@ -5,9 +5,9 @@
 
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
+use crate::plan::host::invoke;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
-use core::ptr;
 
 use sift_host::SiftError;
 
@@ -15,7 +15,7 @@ use crate::hooks::cschema_serialize_vec;
 
 use crate::plan::abi::rewrite::{CAggPlan, CSiftScopeLayout, CSiftScopeLayoutDim};
 use crate::plan::abi::scope::CSiftScopeLayoutRollup;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::host::rewrite::node_get;
 
 fn push_bytes(s: &mut Vec<u8>, ptr: *const u8, len: usize) {
@@ -105,7 +105,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
     let sc_read = sc != 0 && {
         let rfn = node_get(54, p2u(p.ops), 0)[3];
         let readable_fn: *mut c_void = u2p(fd_get(u2p(rfn), FD_SIFTSCOPEOPS_READABLE));
-        !readable_fn.is_null() && try_fn(0, readable_fn, &[rel])?[0] != 0
+        !readable_fn.is_null() && invoke::bool_ptr(readable_fn, rel)? != 0
     };
     let fl = [
         u8::from(p.sch.has_jsonb),
@@ -164,11 +164,11 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
     }
     if sc_read {
         let nscopes_fn = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_NSCOPES));
-        let ns = try_fn(56, nscopes_fn, &[rel])?[0] as i64 as i32;
+        let ns = invoke::int_ptr(nscopes_fn, rel)? as i64 as i32;
         s.extend_from_slice(&ns.to_le_bytes());
         for ord in 0..ns {
             let mut l: CSiftScopeLayout = unsafe { MaybeUninit::zeroed().assume_init() };
-            let hl = try_fn(97, ptr::null_mut(), &[sc, rel, ord as u64, p2u(&raw mut l)])?[0] as u8;
+            let hl = invoke::scope_layout(sc, rel, ord as u64, p2u(&raw mut l))? as u8;
             s.push(hl);
             if hl == 0 {
                 continue;

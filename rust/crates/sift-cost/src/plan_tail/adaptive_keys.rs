@@ -170,11 +170,11 @@ fn sum_cte_probe_work<H: PlanTailHost>(
 }
 
 fn cte_outputs_match<H: PlanTailHost>(h: &H, a: u64, b: u64) -> Result<bool, H::Error> {
-    let ca = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_CTE)?;
-    let cb = h.pg(PT_OP_NODE_GET, b, 0, 0, PT_NG_CTE)?;
+    let ca = h.read_cte(a)?;
+    let cb = h.read_cte(b)?;
     if (ca[2] >> 8) != 0
         || (cb[2] >> 8) != 0
-        || h.pg(PT_OP_EXPR, ca[0], cb[0], 0, PT_EX_STR_EQ)?[0] == 0
+        || h.expr_str_eq(ca[0], cb[0])? == 0
         || h.tag(ca[1])? != PT_TAG_QUERY
         || h.tag(cb[1])? != PT_TAG_QUERY
     {
@@ -220,7 +220,7 @@ fn clauses_non_junk<H: PlanTailHost>(h: &H, tlist: u64, clauses: u64) -> Result<
         }
     }
     for sgc in h.list_collect(clauses)? {
-        let r = h.pg(PT_OP_NODE_GET, sgc, 0, 0, PT_NG_SGC)?[0] as u32;
+        let r = h.read_sgc(sgc)?[0] as u32;
         if !refs.contains(&r) {
             return Ok(false);
         }
@@ -298,8 +298,8 @@ fn find_probe_cte_candidate<H: PlanTailHost>(
         if !cte_outputs_match(h, pcte, acte)? {
             break;
         }
-        let pci = h.pg(PT_OP_NODE_GET, pcte, 0, 0, PT_NG_CTE)?;
-        let aci = h.pg(PT_OP_NODE_GET, acte, 0, 0, PT_NG_CTE)?;
+        let pci = h.read_cte(pcte)?;
+        let aci = h.read_cte(acte)?;
         let pmat = pci[2] & 0xFF;
         let amat = aci[2] & 0xFF;
         let pref = pci[3] as i32;

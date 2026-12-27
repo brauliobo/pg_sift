@@ -146,7 +146,7 @@ fn make_ordered_copy(
     }
     let priv_l = list_copy(node_get(51, cp, 2)[2])?;
     let packed = crate::ile::host_spec::spec_pack_impl(s)? as u64;
-    let _ = pg_try(1, &[priv_l, 0, packed, 18])?;
+    crate::plan::host::client::list_replace(priv_l as *mut _, 0, packed as *mut _);
     node_set(23, top, 8, priv_l, 0);
     Ok(top)
 }
@@ -172,7 +172,7 @@ fn free_spec(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
             p2u(s),
         ] {
             if p != 0 {
-                let _ = pg_try(19, &[2, p, 0])?;
+                let _ = crate::plan::host::pg_leaf::free(p as *mut _)?;
             }
         }
     }
@@ -263,7 +263,7 @@ fn order_ext(
         }
         6 => out[0] = pg_try(126, &[a, c_arg, 0, 4])?[0],
         7 => {
-            let np = pg_try(21, &[23, a])?[0];
+            let np = crate::plan::host::pg_leaf::make_or_copy(23, a as *mut _)? as u64;
             let old_sub = node_get(51, a, 2)[0];
             let wp1 = node_get(51, a, 1);
             let b1 = node_get(51, c_arg, 1);

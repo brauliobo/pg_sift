@@ -1,86 +1,13 @@
-//! Unified `SIFT_HOST_TRY`-guarded PG leaf host client (`sift_ap_query` /
-//! `sift_ap_op`) shared by all planner and plan-bridge
-//! Rust modules (`agg::plan`, `agg::plan`, `agg::plan`,
-//! `flip6_planner`, `agg::plan`, `r3_apc_ffi`, `agg::plan`, `agg::plan::unnest`).
-
 #![allow(dead_code)]
 
+use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_sys as pg;
 
 pub use crate::abi::sift_types::SiftApArgs;
-use crate::guard::host_try;
-use crate::pg::externs::sift_ap_query;
-unsafe extern "C" {
-    pub(crate) fn sift_ap_op(op: u32, a: *mut SiftApArgs, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ap_try_fn(
-        sig: u32,
-        fn_ptr: *mut c_void,
-        a: *const u64,
-        na: c_int,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
-
-/// Calls a C function pointer safely inside `sift_ap_try_fn`'s `SIFT_HOST_TRY`.
-#[inline]
-pub fn try_fn(sig: u32, fn_ptr: *mut c_void, args: &[u64]) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    host_try(|eb| {
-        // SAFETY: `sift_ap_try_fn` wraps the call in `SIFT_HOST_TRY`.
-        unsafe {
-            sift_ap_try_fn(
-                sig,
-                fn_ptr,
-                args.as_ptr(),
-                args.len() as c_int,
-                out.as_mut_ptr(),
-                eb,
-            )
-        }
-    })?;
-    Ok(out)
-}
-
-/// Convenience wrapper returning the primary `u64` result of `try_fn`.
-#[inline]
-pub fn tfn(sig: u32, fn_ptr: *mut c_void, args: &[u64]) -> Result<u64, SiftError> {
-    Ok(try_fn(sig, fn_ptr, args)?[0])
-}
-
-/// Calls a pure non-throwing PG struct/list/bms/GUC query in `agg_plan_pg_ast.c`.
-#[inline]
-pub fn ap_q(op: u32, a: &mut SiftApArgs) -> u64 {
-    // SAFETY: `sift_ap_query` performs only non-throwing field/list/bms/GUC reads.
-    unsafe { sift_ap_query(op, a as *mut SiftApArgs) }
-}
-
-/// Calls a throwing PG C-API leaf inside `sift_ap_op`'s single `SIFT_HOST_TRY`.
-#[inline]
-pub fn ap_op(op: u32, a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if (300..=306).contains(&op) && crate::plan::host::scope::handle(op, a)? {
-        return Ok(());
-    }
-    if (400..=409).contains(&op) && crate::plan::host::exec::handle(op, a)? {
-        return Ok(());
-    }
-    ap_op_raw(op, a)
-}
-
-/// Calls `sift_ap_op` directly in C (used by `ap_host_d`/`ap_host_e` fallbacks).
-#[inline]
-pub fn ap_op_raw(op: u32, a: &mut SiftApArgs) -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: `a` and `eb` are valid writable pointers; `sift_ap_op` wraps PG in `SIFT_HOST_TRY`.
-        unsafe { sift_ap_op(op, a as *mut SiftApArgs, eb) }
-    })
-}
-
 pub(crate) mod read {
     macro_rules! fields {
         ($($name:ident => $getter:ident $(, $convert:ident)?);* $(;)?) => {$(
@@ -293,39 +220,35 @@ pub fn node_tags(mut n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8,
     (0, 0, 0, 0, ptr::null_mut())
 }
 
-/// Pure non-throwing `List` read (`sub`: 0=len, 1=nth, 2=nth_int, 3=nth_oid, 4=set_nth, 5=nth_addr, 6=mem_ptr, 7=mem_int, 8=mem_oid).
 #[inline]
-pub fn list_q(sub: u64, l: *const c_void, idx: i64, p1: *mut c_void, u1: u64) -> u64 {
-    match sub {
-        0 => return list_length(l),
-        1 => return list_ptr(l, idx),
-        2..=5 => {
-            // SAFETY: The selector identifies the active union field. Only set_nth writes it.
-            unsafe {
-                let cell = pg::pg_list_nth_cell(l.cast(), idx as usize).expect("valid list index");
-                let ptr = cell
-                    .byte_add(pg::pg_layout().cell_ptr)
-                    .cast::<*mut c_void>();
-                return match sub {
-                    2 => pg::pg_cell_int(cell) as u64,
-                    3 => u64::from(pg::pg_cell_oid(cell)),
-                    4 => {
-                        ptr.write(p1);
-                        0
-                    }
-                    _ => ptr as u64,
-                };
-            }
-        }
-        _ => {}
-    }
-    let mut a = SiftApArgs::default();
-    a.p[0] = l.cast_mut();
-    a.p[1] = p1;
-    a.u[0] = sub;
-    a.u[1] = u1;
-    a.i[0] = idx;
-    ap_q(8, &mut a)
+fn list_cell(l: *const c_void, idx: i64) -> *mut sift_pg_sys::ListCell {
+    // SAFETY: the caller supplies an index into the live list.
+    unsafe { pg::pg_list_nth_cell(l.cast(), idx as usize).expect("valid list index") }
+}
+pub(crate) fn list_int(l: *const c_void, idx: i64) -> u64 {
+    // SAFETY: the list is an IntList.
+    unsafe { pg::pg_cell_int(list_cell(l, idx)) as u64 }
+}
+pub(crate) fn list_oid(l: *const c_void, idx: i64) -> u64 {
+    // SAFETY: the list is an OidList.
+    unsafe { pg::pg_cell_oid(list_cell(l, idx)) as u64 }
+}
+pub(crate) fn list_slot(l: *const c_void, idx: i64) -> u64 {
+    // SAFETY: the list is a pointer list.
+    unsafe { list_cell(l, idx).byte_add(pg::pg_layout().cell_ptr) as u64 }
+}
+pub(crate) fn list_replace(l: *const c_void, idx: i64, value: *mut c_void) {
+    // SAFETY: the planner owns this mutable list cell.
+    unsafe { (list_slot(l, idx) as *mut *mut c_void).write(value) }
+}
+pub(crate) fn contains_int(l: *const c_void, v: i64) -> u64 {
+    u64::from((0..list_length(l)).any(|i| list_int(l, i as i64) as i32 == v as i32))
+}
+pub(crate) fn contains_oid(l: *const c_void, v: u64) -> u64 {
+    u64::from((0..list_length(l)).any(|i| list_oid(l, i as i64) == v))
+}
+pub(crate) fn contains_ptr(l: *const c_void, v: *mut c_void) -> u64 {
+    u64::from((0..list_length(l)).any(|i| list_ptr(l, i as i64) == v as u64))
 }
 
 #[inline]
@@ -350,128 +273,103 @@ pub(crate) fn ptr_list_vec(l: *const c_void) -> Vec<u64> {
     unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<u64>(), n) }.to_vec()
 }
 
-/// Pure non-throwing `Bitmapset` read (`sub`: 0=empty, 1=num, 2=is_member, 3=next, 4=singleton, 5=get_singleton, 6=eq, 7=subset, 8=overlap, 9=membership).
-#[inline]
-pub fn bms_q(sub: u64, b0: *const c_void, b1: *const c_void, i0: i64) -> u64 {
-    if sub == 0 {
-        return u64::from(b0.is_null());
+#[inline(always)]
+pub(crate) fn bitmap(p: *const c_void) -> Bitmap {
+    Bitmap(p)
+}
+
+pub(crate) struct Bitmap(*const c_void);
+impl Bitmap {
+    #[inline(always)]
+    fn words(&self) -> &[usize] {
+        // SAFETY: the plan owns the live set for the duration of this read.
+        unsafe { pg::pg_bitmap_words(self.0.cast()) }
     }
-    let mut a = SiftApArgs::default();
-    a.p[0] = b0.cast_mut();
-    a.p[1] = b1.cast_mut();
-    a.u[0] = sub;
-    a.i[0] = i0;
-    ap_q(9, &mut a)
-}
+    pub(crate) fn equals(&self, other: Self) -> bool {
+        self.words() == other.words()
+    }
 
-/// Throwing `List` mutation (`op 1`) returning resulting `p[0]` or `u[0]`.
-#[inline]
-pub fn list_op(
-    sub: u64,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    i0: i64,
-    u1: u64,
-) -> Result<SiftApArgs, SiftError> {
-    let mut a = SiftApArgs::default();
-    a.p[0] = p0;
-    a.p[1] = p1;
-    a.u[0] = sub;
-    a.u[1] = u1;
-    a.i[0] = i0;
-    ap_op(1, &mut a)?;
-    Ok(a)
-}
+    pub(crate) fn count(&self) -> u64 {
+        self.words()
+            .iter()
+            .map(|word| u64::from(word.count_ones()))
+            .sum()
+    }
 
-/// Throwing `Bitmapset` mutation (`op 2`) returning resulting `*mut c_void`.
-#[inline]
-pub fn bms_op(
-    sub: u64,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    i0: i64,
-    i1: i64,
-) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftApArgs::default();
-    a.p[0] = p0;
-    a.p[1] = p1;
-    a.u[0] = sub;
-    a.i[0] = i0;
-    a.i[1] = i1;
-    ap_op(2, &mut a)?;
-    Ok(a.p[0])
-}
+    pub(crate) fn membership(&self) -> u64 {
+        let Some((last, rest)) = self.words().split_last() else {
+            return 0;
+        };
+        if last.is_power_of_two() && rest.iter().all(|word| *word == 0) {
+            1
+        } else {
+            2
+        }
+    }
 
-/// Throwing memory/context op (`op 3`).
-#[inline]
-pub fn mem_op(
-    sub: u64,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    u1: u64,
-    u2: u64,
-    i0: i64,
-) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftApArgs::default();
-    a.p[0] = p0;
-    a.p[1] = p1;
-    a.p[2] = p2;
-    a.u[0] = sub;
-    a.u[1] = u1;
-    a.u[2] = u2;
-    a.i[0] = i0;
-    ap_op(3, &mut a)?;
-    Ok(a.p[0])
-}
+    pub(crate) fn member(&self, index: i32) -> bool {
+        let bit = index as usize;
+        self.words()
+            .get(bit / usize::BITS as usize)
+            .is_some_and(|w| w & (1usize << (bit % usize::BITS as usize)) != 0)
+    }
 
-/// Throwing AST predicate / transform (`op 4`).
-#[inline]
-pub fn ast_op(
-    sub: u64,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    u1: u64,
-    u2: u64,
-    i0: i64,
-    i1: i64,
-) -> Result<SiftApArgs, SiftError> {
-    let mut a = SiftApArgs::default();
-    a.p[0] = p0;
-    a.p[1] = p1;
-    a.p[2] = p2;
-    a.u[0] = sub;
-    a.u[1] = u1;
-    a.u[2] = u2;
-    a.i[0] = i0;
-    a.i[1] = i1;
-    ap_op(4, &mut a)?;
-    Ok(a)
+    pub(crate) fn next(&self, prev: i32) -> i32 {
+        let start = (prev + 1) as usize;
+        let width = usize::BITS as usize;
+        let first = start / width;
+        for (i, &word) in self.words().iter().enumerate().skip(first) {
+            let bits = if i == first {
+                word & (usize::MAX << (start % width))
+            } else {
+                word
+            };
+            if bits != 0 {
+                return (i * width) as i32 + bits.trailing_zeros() as i32;
+            }
+        }
+        -2
+    }
+
+    pub(crate) fn subset(&self, other: Self) -> bool {
+        self.words().len() <= other.words().len()
+            && self
+                .words()
+                .iter()
+                .zip(other.words())
+                .all(|(a, b)| a & !b == 0)
+    }
+
+    pub(crate) fn overlaps(&self, other: Self) -> bool {
+        self.words()
+            .iter()
+            .zip(other.words())
+            .any(|(a, b)| a & b != 0)
+    }
+
+    pub(crate) fn window(&self, start: i32) -> [u64; 4] {
+        let mut out = [0; 4];
+        let mut bit = self.next(start - 1);
+        while bit >= 0 {
+            let offset = (bit - start) as usize;
+            if offset >= 192 {
+                out[3] = bit as u64;
+                break;
+            }
+            out[offset / 64] |= 1 << (offset % 64);
+            bit = self.next(bit);
+        }
+        out
+    }
 }
 
 /// `pull_var_clause(node, flags)`; `flags` are the `PVC_*` constants.
 #[inline]
 pub fn pull_vars(node: *mut c_void, flags: c_int) -> Result<*mut c_void, SiftError> {
-    let nil = core::ptr::null_mut();
-    Ok(ast_op(45, node, nil, nil, 0, 0, i64::from(flags), 0)?.p[0])
+    Ok(pg_leaf::ast_var_clause(node, i64::from(flags))?)
 }
 
-/// Throwing PG node constructor / shallow copy (`op 6`).
-#[inline]
-pub fn make_node_op(a: &mut SiftApArgs) -> Result<*mut c_void, SiftError> {
-    ap_op(6, a)?;
-    Ok(a.p[0])
-}
-
-/// Compiler-computed `sizeof(T)` from `ap_sizes[]` (`ap_q(12)`).
-#[inline]
-pub fn struct_size(id: u64) -> u64 {
-    let mut a = SiftApArgs::default();
-    a.u[0] = id;
-    ap_q(12, &mut a)
-}
-
+pub use super::inspect::struct_size;
 #[inline]
 pub(crate) fn slot_has_row(slot: *const c_void) -> bool {
     // SAFETY: A non-null executor result is a live TupleTableSlot.

@@ -3,7 +3,10 @@
 #![cfg(feature = "host-pg")]
 
 use crate::hooks::sift_col_eq_pred;
-use crate::plan::host::inlines::{alloc_bytes, host_op, read_fields};
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -11,8 +14,7 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, ast_op, fd_addr, fd_batch, fd_get, fd_set_batch, list_length, list_op,
-    list_ptr, make_node_op, mem_op, read, struct_size, tfn,
+    SiftApArgs, fd_addr, fd_batch, fd_get, fd_set_batch, list_length, list_ptr, read, struct_size,
 };
 use crate::plan::host::fields::*;
 
@@ -117,11 +119,11 @@ use safety_pred::initplan_ok;
 
 use crate::plan::host::externs::IndexGetRelation;
 
-fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     match sub {
         1 => {
-            let p = alloc_bytes(1, struct_size(SZ_AGGPLAN))?;
+            let p = pg_leaf::alloc_zero(struct_size(SZ_AGGPLAN))?;
             fd_set_batch(
                 p,
                 [
@@ -135,51 +137,51 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         2 => {
             let mut n: c_int = 0;
-            a.p[0] = u2p(tfn(
-                25,
-                sift_agg_rel_sources_alloc as *mut c_void,
-                &[p2u(a.p[0]), p2u(a.p[1]), p2u((&mut n as *mut c_int).cast())],
+            a.p[0] = u2p(invoke::call!(
+                sift_agg_rel_sources_alloc,
+                ptr_ptr_ptr_ptr,
+                p2u(a.p[0]),
+                p2u(a.p[1]),
+                p2u((&mut n as *mut c_int).cast())
             )?);
             a.i[0] = i64::from(n);
         }
         4 => {
-            tfn(91, ptr::null_mut(), &[p2u(a.p[0]), u64::from(a.i[0] != 0)])?;
+            invoke::source_close(p2u(a.p[0]), u64::from(a.i[0] != 0))?;
         }
         5 => {
-            tfn(
-                108,
-                sift_agg_add_join_path as *mut c_void,
-                &[
-                    p2u(a.p[0]),
-                    p2u(a.p[1]),
-                    p2u(a.p[2]),
-                    p2u(a.p[3]),
-                    a.d[0].to_bits(),
-                    a.d[1].to_bits(),
-                    a.d[2].to_bits(),
-                ],
+            invoke::call!(
+                sift_agg_add_join_path,
+                void_ptr_ptr_ptr_ptr_f64_f64_f64,
+                p2u(a.p[0]),
+                p2u(a.p[1]),
+                p2u(a.p[2]),
+                p2u(a.p[3]),
+                a.d[0].to_bits(),
+                a.d[1].to_bits(),
+                a.d[2].to_bits()
             )?;
         }
         6 => {
             let mut att: c_int = 0;
-            a.p[0] = u2p(tfn(
-                25,
-                sift_agg_doc_present_var as *mut c_void,
-                &[p2u(a.p[0]), p2u(a.p[1]), p2u((&raw mut att).cast())],
+            a.p[0] = u2p(invoke::call!(
+                sift_agg_doc_present_var,
+                ptr_ptr_ptr_ptr,
+                p2u(a.p[0]),
+                p2u(a.p[1]),
+                p2u((&raw mut att).cast())
             )?);
             a.i[0] = i64::from(att);
         }
         8 => {
             let (mut v, mut k) = (ptr::null::<c_void>(), ptr::null::<c_void>());
-            a.u[0] = tfn(
-                249,
-                sift_agg_json_member as *mut c_void,
-                &[
-                    p2u(a.p[0]),
-                    u64::from(a.i[0] != 0),
-                    p2u((&mut v as *mut *const c_void).cast()),
-                    p2u((&mut k as *mut *const c_void).cast()),
-                ],
+            a.u[0] = invoke::call!(
+                sift_agg_json_member,
+                bool_ptr_bool_ptr_ptr,
+                p2u(a.p[0]),
+                u64::from(a.i[0] != 0),
+                p2u((&mut v as *mut *const c_void).cast()),
+                p2u((&mut k as *mut *const c_void).cast())
             )?;
             a.p[0] = v.cast_mut();
             a.p[1] = k.cast_mut();
@@ -187,51 +189,48 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         9 => match a.i[0] {
             0 => a.u[0] = u64::from(crate::plan::pb::refuse::arms_noted()),
             1 => {
-                tfn(
-                    80,
-                    sift_agg_arm_refused_rows as *mut c_void,
-                    &[p2u(a.p[1]), a.u[1], p2u(a.p[0]), a.d[0].to_bits()],
+                invoke::call!(
+                    sift_agg_arm_refused_rows,
+                    void_ptr_u32_ptr_f64,
+                    p2u(a.p[1]),
+                    a.u[1],
+                    p2u(a.p[0]),
+                    a.d[0].to_bits()
                 )?;
             }
             2 => {
                 crate::plan::cte::cols_api::single_refused_rs(p2u(a.p[0]))?;
             }
             _ => {
-                tfn(
-                    81,
-                    sift_agg_refuse as *mut c_void,
-                    &[
-                        p2u(a.p[0]),
-                        a.u[1],
-                        p2u(a.p[1]),
-                        a.d[0].to_bits(),
-                        a.d[1].to_bits(),
-                    ],
+                invoke::call!(
+                    sift_agg_refuse,
+                    void_ptr_u32_ptr_f64_f64,
+                    p2u(a.p[0]),
+                    a.u[1],
+                    p2u(a.p[1]),
+                    a.d[0].to_bits(),
+                    a.d[1].to_bits()
                 )?;
             }
         },
         10 => {
             let [p0, p1] = [p2u(a.p[0]), p2u(a.p[1])];
             if a.i[0] == 15 {
-                a.p[0] = u2p(tfn(22, initplan_of as *mut c_void, &[p0, p1])?);
+                a.p[0] = u2p(invoke::call!(initplan_of, ptr_ptr_ptr, p0, p1)?);
             } else {
                 a.u[0] = match a.i[0] {
                     0 => u64::from(safety_pred::node_may_raise_impl(p0 as *mut _)?),
-                    1 => tfn(0, agg_node_quiet as *mut c_void, &[p0])?,
-                    2 => tfn(0, agg_node_alone as *mut c_void, &[p0])?,
+                    1 => invoke::call!(agg_node_quiet, bool_ptr, p0)?,
+                    2 => invoke::call!(agg_node_alone, bool_ptr, p0)?,
                     3 => u64::from(safety_pred::node_has_extern_param_impl(p0 as *mut _)?),
-                    4 => tfn(
-                        262,
-                        agg_node_has_outer_ref as *mut c_void,
-                        &[p0, a.i[1] as u64],
-                    )?,
-                    5 => tfn(59, agg_op_strategy as *mut c_void, &[a.u[1], a.u[2]])?,
+                    4 => invoke::call!(agg_node_has_outer_ref, bool_ptr_int, p0, a.i[1] as u64)?,
+                    5 => invoke::call!(agg_op_strategy, int_u32_u32, a.u[1], a.u[2])?,
                     6 => u64::from(safety_pred::planned_expr_may_raise_after_impl(
                         p0 as *mut _,
                         p1 as *mut _,
                         core::ptr::null_mut(),
                     )?),
-                    7 => tfn(1, agg_planned_rinfos_may_raise as *mut c_void, &[p0, p1])?,
+                    7 => invoke::call!(agg_planned_rinfos_may_raise, bool_ptr_ptr, p0, p1)?,
                     8 => u64::from(safety_pred::planned_virtual_opt_impl(
                         p0 as *mut _,
                         p1 as *mut _,
@@ -245,99 +244,103 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         p0 as *mut _,
                         p1 as *mut _,
                     )?),
-                    11 => tfn(0, agg_query_has_outer_refs as *mut c_void, &[p0])?,
-                    12 => tfn(0, agg_query_reads_rls as *mut c_void, &[p0])?,
-                    13 => tfn(1, agg_query_rte_has_rls as *mut c_void, &[p0, p1])?,
-                    14 => tfn(
-                        188,
-                        agg_lookup_skip_unsafe as *mut c_void,
-                        &[p0, u64::from(a.i[1] != 0), p1],
+                    11 => invoke::call!(agg_query_has_outer_refs, bool_ptr, p0)?,
+                    12 => invoke::call!(agg_query_reads_rls, bool_ptr, p0)?,
+                    13 => invoke::call!(agg_query_rte_has_rls, bool_ptr_ptr, p0, p1)?,
+                    14 => invoke::call!(
+                        agg_lookup_skip_unsafe,
+                        bool_ptr_bool_ptr,
+                        p0,
+                        u64::from(a.i[1] != 0),
+                        p1
                     )?,
-                    _ => tfn(1, initplan_ok as *mut c_void, &[p0, p1])?,
+                    _ => invoke::call!(initplan_ok, bool_ptr_ptr, p0, p1)?,
                 };
             }
         }
         11 => match a.i[0] {
             0 => {
                 let mut o = ptr::null::<c_void>();
-                a.p[0] = u2p(tfn(
-                    250,
-                    sift_agg_case_count_pred as *mut c_void,
-                    &[
-                        p2u(a.p[0]),
-                        u64::from(a.i[1] != 0),
-                        p2u((&mut o as *mut *const c_void).cast()),
-                    ],
+                a.p[0] = u2p(invoke::call!(
+                    sift_agg_case_count_pred,
+                    ptr_ptr_bool_ptr,
+                    p2u(a.p[0]),
+                    u64::from(a.i[1] != 0),
+                    p2u((&mut o as *mut *const c_void).cast())
                 )?);
                 a.p[1] = o.cast_mut();
             }
             1 => {
-                a.u[0] = tfn(
-                    262,
-                    sift_agg_cells_month_key_ok as *mut c_void,
-                    &[p2u(a.p[0]), a.i[1] as u64],
+                a.u[0] = invoke::call!(
+                    sift_agg_cells_month_key_ok,
+                    bool_ptr_int,
+                    p2u(a.p[0]),
+                    a.i[1] as u64
                 )?
             }
             2 => {
-                a.p[0] = u2p(tfn(
-                    21,
-                    sift_agg_cells_vqual_dict_var as *mut c_void,
-                    &[p2u(a.p[0])],
+                a.p[0] = u2p(invoke::call!(
+                    sift_agg_cells_vqual_dict_var,
+                    ptr_ptr,
+                    p2u(a.p[0])
                 )?)
             }
             3 => {
                 let mut d = 0.0f64;
-                a.u[0] = tfn(
-                    1,
-                    sift_agg_two_const_double as *mut c_void,
-                    &[p2u(a.p[0]), p2u((&mut d as *mut f64).cast())],
+                a.u[0] = invoke::call!(
+                    sift_agg_two_const_double,
+                    bool_ptr_ptr,
+                    p2u(a.p[0]),
+                    p2u((&mut d as *mut f64).cast())
                 )?;
                 a.d[0] = d;
             }
-            4 => a.u[0] = tfn(56, sift_agg_const_array_len as *mut c_void, &[p2u(a.p[0])])?,
+            4 => a.u[0] = invoke::call!(sift_agg_const_array_len, int_ptr, p2u(a.p[0]))?,
             5 => {
-                a.u[0] = tfn(
-                    251,
-                    sift_col_eq_pred as *mut c_void,
-                    &[a.i[1] as u64, p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2])],
+                a.u[0] = invoke::call!(
+                    sift_col_eq_pred,
+                    bool_int_ptr_ptr_ptr,
+                    a.i[1] as u64,
+                    p2u(a.p[0]),
+                    p2u(a.p[1]),
+                    p2u(a.p[2])
                 )?
             }
             6 => a.d[0] = crate::plan::pb::read::sift_agg_fetch_cost(a.i[1] != 0),
             7 => {
-                a.d[0] = f64::from_bits(tfn(
-                    42,
-                    sift_agg_native_read_cost as *mut c_void,
-                    &[p2u(a.p[0]), p2u(a.p[1])],
+                a.d[0] = f64::from_bits(invoke::call!(
+                    sift_agg_native_read_cost,
+                    f64_ptr_ptr,
+                    p2u(a.p[0]),
+                    p2u(a.p[1])
                 )?)
             }
             9 => {
-                a.p[0] = u2p(tfn(
-                    27,
-                    sift_agg_rel_card_view as *mut c_void,
-                    &[a.u[1], u64::from(a.i[1] != 0)],
+                a.p[0] = u2p(invoke::call!(
+                    sift_agg_rel_card_view,
+                    ptr_u32_bool,
+                    a.u[1],
+                    u64::from(a.i[1] != 0)
                 )?)
             }
             10 | 11 => {
-                a.u[0] = tfn(
-                    258,
-                    sift_agg_rel_card_leaf as *mut c_void,
-                    &[a.u[1], a.i[1] as u64],
-                )?
+                a.u[0] = invoke::call!(sift_agg_rel_card_leaf, int_u32_int, a.u[1], a.i[1] as u64)?
             }
             _ => return Ok(false),
         },
         12 => {
             let [p0, p1, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
 
+            let pair = |target| invoke::ptr_ptr_ptr(target, p0, p1).map(u2p);
             match a.u[1] {
-                11 => a.p[0] = u2p(tfn(21, sift_agg_exists_split_values as *mut c_void, &[p0])?),
+                11 => a.p[0] = u2p(invoke::call!(sift_agg_exists_split_values, ptr_ptr, p0)?),
                 12 => {
                     let dm = u2p(p2u(fd_addr(a.p[0], FD_SIFTAGGJOINSHAPE_DIM))
                         + (a.i[0] as u64) * struct_size(SZ_SIFTAGGJOINDIM));
                     a.p[0] = u2p(fd_get(dm, FD_SIFTAGGJOINDIM_ON));
                 }
-                15 => a.p[0] = u2p(tfn(90, ptr::null_mut(), &[a.u[2], u64::from(a.i[0] != 0)])?),
-                17 => a.u[0] = tfn(3, sift_agg_plan_bind as *mut c_void, &[p0, p1, p2])?,
+                15 => a.p[0] = u2p(invoke::source_open(a.u[2], u64::from(a.i[0] != 0))?),
+                17 => a.u[0] = invoke::call!(sift_agg_plan_bind, bool_ptr_ptr_ptr, p0, p1, p2)?,
                 18 => {
                     a.u[0] = u64::from(crate::plan::rewrites::plan_core::compile_on_impl(
                         p0 as *mut _,
@@ -345,15 +348,22 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         p2,
                     )?)
                 }
-                20 => a.u[0] = tfn(1, sift_agg_plan_fact_ok as *mut c_void, &[p0, p1])?,
-                21 => a.u[0] = tfn(1, sift_agg_plan_query_ok as *mut c_void, &[p0, p1])?,
-                22 => a.p[0] = u2p(tfn(22, sift_agg_plan_base_relids as *mut _, &[p0, p1])?),
-                23 => a.p[0] = u2p(tfn(21, sift_agg_group_exprs_of as *mut c_void, &[p0])?),
+                20 => a.u[0] = invoke::call!(sift_agg_plan_fact_ok, bool_ptr_ptr, p0, p1)?,
+                21 => a.u[0] = invoke::call!(sift_agg_plan_query_ok, bool_ptr_ptr, p0, p1)?,
+                22 => {
+                    a.p[0] = u2p(invoke::call!(
+                        sift_agg_plan_base_relids,
+                        ptr_ptr_ptr,
+                        p0,
+                        p1
+                    )?)
+                }
+                23 => a.p[0] = u2p(invoke::call!(sift_agg_group_exprs_of, ptr_ptr, p0)?),
                 24 => a.p[0] = crate::ile::host_spec::ext_new_impl()?.cast(),
                 25 => a.u[0] = u64::from(plan_column_rs(p0, p1, a.i[0] != 0, p2)?),
                 26 => a.u[0] = u64::from(plan_read_column_rs(p0, p1, a.i[0] != 0, p2)?),
                 27 => a.u[0] = u64::from(plan_doc_column_rs(p0, p1, p2)?),
-                28 => a.u[0] = tfn(3, sift_agg_star_column as *mut c_void, &[p0, p1, p2])?,
+                28 => a.u[0] = invoke::call!(sift_agg_star_column, bool_ptr_ptr_ptr, p0, p1, p2)?,
                 29 => {
                     a.p[0] = u2p(crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
                         p0,
@@ -363,91 +373,107 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     )?)
                 }
                 30 => {
-                    a.u[0] = tfn(
-                        261,
-                        sift_agg_rel_unique_on as *mut c_void,
-                        &[p0, a.i[0] as u64, p1],
+                    a.u[0] = invoke::call!(
+                        sift_agg_rel_unique_on,
+                        bool_ptr_int_ptr,
+                        p0,
+                        a.i[0] as u64,
+                        p1
                     )?
                 }
                 31 => {
-                    a.u[0] = tfn(
-                        76,
-                        sift_agg_unique_key as *mut c_void,
-                        &[a.u[2], a.u[3], a.i[0] as u64, a.i[1] as u64, p0],
+                    a.u[0] = invoke::call!(
+                        sift_agg_unique_key,
+                        bool_u32_u32_int_int_ptr,
+                        a.u[2],
+                        a.u[3],
+                        a.i[0] as u64,
+                        a.i[1] as u64,
+                        p0
                     )?
                 }
-                32 => a.p[0] = u2p(tfn(22, sift_agg_cte_root as *mut _, &[p0, p1])?),
-                33 => a.u[0] = tfn(1, sift_agg_is_lateral_arm_case as *mut c_void, &[p0, p1])?,
+                32 => a.p[0] = u2p(invoke::call!(sift_agg_cte_root, ptr_ptr_ptr, p0, p1)?),
+                33 => a.u[0] = invoke::call!(sift_agg_is_lateral_arm_case, bool_ptr_ptr, p0, p1)?,
                 34 => {
                     let mut out = ptr::null_mut::<c_void>();
-                    a.u[0] = tfn(
-                        3,
-                        sift_agg_placeholder_values as *mut c_void,
-                        &[p0, p1, p2u((&mut out as *mut *mut c_void).cast())],
+                    a.u[0] = invoke::call!(
+                        sift_agg_placeholder_values,
+                        bool_ptr_ptr_ptr,
+                        p0,
+                        p1,
+                        p2u((&mut out as *mut *mut c_void).cast())
                     )?;
                     a.p[2] = out;
                 }
-                35 => a.p[0] = u2p(tfn(21, sift_agg_placeholder_strip as *mut c_void, &[p0])?),
-                36 => a.p[0] = u2p(tfn(22, sift_agg_placeholder_unwrap as *mut _, &[p0, p1])?),
-                37 => a.u[0] = tfn(1, sift_agg_placeholder_is_expr as *mut c_void, &[p0, p1])?,
+                35 => a.p[0] = u2p(invoke::call!(sift_agg_placeholder_strip, ptr_ptr, p0)?),
+                36 => a.p[0] = pair(sift_agg_placeholder_unwrap as *mut _)?,
+                37 => a.u[0] = invoke::call!(sift_agg_placeholder_is_expr, bool_ptr_ptr, p0, p1)?,
                 38 => {
-                    a.p[0] = u2p(tfn(
-                        23,
-                        sift_vn_rewrite_target_opts as *mut c_void,
-                        &[p0, 1],
+                    a.p[0] = u2p(invoke::call!(
+                        sift_vn_rewrite_target_opts,
+                        ptr_ptr_bool,
+                        p0,
+                        1
                     )?)
                 }
-                39 => a.p[0] = u2p(tfn(23, sift_vn_rewrite_aggs_opts as *mut c_void, &[p0, 1])?),
-                41 => a.p[0] = u2p(tfn(22, sift_agg_exists_test_dim_of as *mut _, &[p0, p1])?),
-                42 => {
-                    a.p[0] = u2p(tfn(
-                        22,
-                        sift_agg_exists_test_dim_of_sp as *mut _,
-                        &[p0, p1],
+                39 => {
+                    a.p[0] = u2p(invoke::call!(
+                        sift_vn_rewrite_aggs_opts,
+                        ptr_ptr_bool,
+                        p0,
+                        1
                     )?)
                 }
-                43 => a.u[0] = tfn(1, sift_agg_exists_filters_late as *mut c_void, &[p0, p1])?,
+                41 => a.p[0] = pair(sift_agg_exists_test_dim_of as *mut _)?,
+                42 => a.p[0] = pair(sift_agg_exists_test_dim_of_sp as *mut _)?,
+                43 => a.u[0] = invoke::call!(sift_agg_exists_filters_late, bool_ptr_ptr, p0, p1)?,
                 44 => {
-                    a.p[0] = u2p(tfn(
-                        25,
-                        sift_agg_guarded_qual as *mut c_void,
-                        &[p0, p1, p2],
+                    a.p[0] = u2p(invoke::call!(
+                        sift_agg_guarded_qual,
+                        ptr_ptr_ptr_ptr,
+                        p0,
+                        p1,
+                        p2
                     )?)
                 }
-                45 => {
-                    a.p[0] = u2p(tfn(
-                        22,
-                        sift_agg_strip_safe_json_casts as *mut _,
-                        &[p0, p1],
-                    )?)
-                }
-                48 => a.u[0] = tfn(0, sift_agg_json_text_unambiguous as *mut c_void, &[p0])?,
-                49 => a.u[0] = tfn(3, sift_agg_elems_rte as *mut c_void, &[p0, p1, p2])?,
+                45 => a.p[0] = pair(sift_agg_strip_safe_json_casts as *mut _)?,
+                48 => a.u[0] = invoke::call!(sift_agg_json_text_unambiguous, bool_ptr, p0)?,
+                49 => a.u[0] = invoke::call!(sift_agg_elems_rte, bool_ptr_ptr_ptr, p0, p1, p2)?,
                 50 => {
-                    a.u[0] = tfn(
-                        225,
-                        sift_agg_elems_seed as *mut c_void,
-                        &[p0, p1, p2, a.i[0] as u64, p3],
+                    a.u[0] = invoke::call!(
+                        sift_agg_elems_seed,
+                        bool_ptr_ptr_ptr_int_ptr,
+                        p0,
+                        p1,
+                        p2,
+                        a.i[0] as u64,
+                        p3
                     )?
                 }
                 51 => {
-                    a.u[0] = tfn(
-                        149,
-                        sift_agg_table_elems_seed as *mut c_void,
-                        &[p0, p1, p2, p3],
+                    a.u[0] = invoke::call!(
+                        sift_agg_table_elems_seed,
+                        bool_ptr_ptr_ptr_ptr,
+                        p0,
+                        p1,
+                        p2,
+                        p3
                     )?
                 }
-                52 => a.p[0] = u2p(tfn(21, sift_agg_distinct_tests as *mut c_void, &[p0])?),
+                52 => a.p[0] = u2p(invoke::call!(sift_agg_distinct_tests, ptr_ptr, p0)?),
                 54 => {
-                    a.p[0] = u2p(tfn(
-                        29,
-                        sift_agg_single_rel_query as *mut c_void,
-                        &[p0, p1, p2, p3],
+                    a.p[0] = u2p(invoke::call!(
+                        sift_agg_single_rel_query,
+                        ptr_ptr_ptr_ptr_ptr,
+                        p0,
+                        p1,
+                        p2,
+                        p3
                     )?)
                 }
-                58 => a.u[0] = tfn(5, sift_text_bytes_equal as *mut c_void, &[a.u[2]])?,
+                58 => a.u[0] = invoke::call!(sift_text_bytes_equal, bool_u32, a.u[2])?,
                 59 => a.u[0] = u64::from(crate::plan::node::datum::type_native(a.u[2] as u32)?),
-                _ => a.u[0] = tfn(1, sift_agg_key_generic as *mut c_void, &[p0, p1])?,
+                _ => a.u[0] = invoke::call!(sift_agg_key_generic, bool_ptr_ptr, p0, p1)?,
             }
         }
         _ => return Ok(false),
@@ -455,7 +481,7 @@ fn op_300(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let [p1, p2, p3, p4, p5] = [
         p2u(a.p[0]),
         p2u(a.p[1]),
@@ -464,13 +490,13 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         p2u(a.p[4]),
     ];
     a.u[0] = match a.u[0] {
-        7 => tfn(0, agg_query_sorts_raise as *mut c_void, &[p1])?,
-        8 => tfn(0, agg_query_derives_raising as *mut c_void, &[p1])?,
-        9 => tfn(1, agg_query_dropped_may_raise as *mut c_void, &[p1, p2])?,
+        7 => invoke::call!(agg_query_sorts_raise, bool_ptr, p1)?,
+        8 => invoke::call!(agg_query_derives_raising, bool_ptr, p1)?,
+        9 => invoke::call!(agg_query_dropped_may_raise, bool_ptr_ptr, p1, p2)?,
         13 => u64::from(safety_pred::query_one_row_impl(p1 as *mut _)?),
         14 => u64::from(safety_pred::query_has_extern_param_impl(p1 as *mut _)?),
-        15 => tfn(0, agg_cte_query_may_raise as *mut c_void, &[p1])?,
-        16 => tfn(1, agg_cte_query_may_raise_except as *mut c_void, &[p1, p2])?,
+        15 => invoke::call!(agg_cte_query_may_raise, bool_ptr, p1)?,
+        16 => invoke::call!(agg_cte_query_may_raise_except, bool_ptr_ptr, p1, p2)?,
         17 => u64::from(safety_pred::cte_body_expr_may_raise_stack_impl(
             p1 as *mut _,
             p2 as *mut _,
@@ -478,15 +504,15 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             p4 as *mut _,
             a.u[1] != 0,
         )?),
-        18 => tfn(0, agg_aggref_raises as *mut c_void, &[p1])?,
-        19 => tfn(0, agg_aggref_trans_raises as *mut c_void, &[p1])?,
+        18 => invoke::call!(agg_aggref_raises, bool_ptr, p1)?,
+        19 => invoke::call!(agg_aggref_trans_raises, bool_ptr, p1)?,
         20 => u64::from(safety_pred::limit_raises_impl(p1 as *mut _)?),
-        21 => tfn(0, agg_rte_raises_itself as *mut c_void, &[p1])?,
+        21 => invoke::call!(agg_rte_raises_itself, bool_ptr, p1)?,
         23 => u64::from(safety_pred::has_any_param_impl(p1 as *mut _)?),
         24 => u64::from(safety_pred::node_has_exec_param_impl(p1 as *mut _)?),
-        25 => tfn(0, agg_unplanned_node_may_raise as *mut c_void, &[p1])?,
-        26 => tfn(5, agg_type_user_compared as *mut c_void, &[a.u[1]])?,
-        27 => tfn(1, agg_sort_raises as *mut c_void, &[p1, p2])?,
+        25 => invoke::call!(agg_unplanned_node_may_raise, bool_ptr, p1)?,
+        26 => invoke::call!(agg_type_user_compared, bool_u32, a.u[1])?,
+        27 => invoke::call!(agg_sort_raises, bool_ptr_ptr, p1, p2)?,
         28 => u64::from(safety_pred::planned_expr_may_raise_impl(
             p1 as *mut _,
             p2 as *mut _,
@@ -497,22 +523,20 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             p1,
             a.i[0] as i32,
         )?),
-        33 => tfn(0, sift_agg_has_jsonb_srf as *mut c_void, &[p1])?,
-        34 => tfn(
-            3,
-            sift_agg_cte_body_exact_bounded as *mut c_void,
-            &[p1, p2, p3],
+        33 => invoke::call!(sift_agg_has_jsonb_srf, bool_ptr, p1)?,
+        34 => invoke::call!(
+            sift_agg_cte_body_exact_bounded,
+            bool_ptr_ptr_ptr,
+            p1,
+            p2,
+            p3
         )?,
-        35 => tfn(1, sift_agg_cte_drop_restated as *mut c_void, &[p1, p2])?,
-        36 => tfn(1, sift_agg_subplan_is_quiet as *mut c_void, &[p1, p2])?,
-        37 => tfn(0, sift_gset_having_safe as *mut c_void, &[p1])?,
-        38 => tfn(22, sift_gset_strip_bounded_arith as *mut c_void, &[p1, p2])?,
-        39 => tfn(
-            26,
-            sift_agg_collect_sublinks as *mut c_void,
-            &[p1, a.i[0] as u64],
-        )?,
-        48 => tfn(0, sift_agg_expr_has_jsonb as *mut c_void, &[p1])?,
+        35 => invoke::call!(sift_agg_cte_drop_restated, bool_ptr_ptr, p1, p2)?,
+        36 => invoke::call!(sift_agg_subplan_is_quiet, bool_ptr_ptr, p1, p2)?,
+        37 => invoke::call!(sift_gset_having_safe, bool_ptr, p1)?,
+        38 => invoke::call!(sift_gset_strip_bounded_arith, ptr_ptr_ptr, p1, p2)?,
+        39 => invoke::call!(sift_agg_collect_sublinks, ptr_ptr_int, p1, a.i[0] as u64)?,
+        48 => invoke::call!(sift_agg_expr_has_jsonb, bool_ptr, p1)?,
         49 => u64::from(sift_agg_jsonb_number_cast(a.u[1] as u32)),
         50 => match a.u[1] as u32 {
             21 | 23 | 1082 => 1,
@@ -522,55 +546,58 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             25 | 1043 => 5,
             _ => 0,
         },
-        51 => tfn(21, sift_agg_placeholder_above_join as *mut c_void, &[p1])?,
-        52 => tfn(0, sift_agg_placeholder_below_join as *mut c_void, &[p1])?,
-        56 => tfn(0, sift_agg_pgexpr_exec as *mut c_void, &[p1])?,
-        57 => tfn(22, sift_agg_elem_reads_as_vars as *mut c_void, &[p1, p2])?,
-        58 => tfn(22, sift_agg_tests_split as *mut c_void, &[p1, p2])?,
-        59 => tfn(21, sift_agg_rel_leaves as *mut c_void, &[p1])?,
-        100 => tfn(247, sift_agg_ptrs_to_list as *mut c_void, &[p1, a.u[1]])?,
-        112 => tfn(0, agg_node_nonstrict as *mut c_void, &[p1])?,
+        51 => invoke::call!(sift_agg_placeholder_above_join, ptr_ptr, p1)?,
+        52 => invoke::call!(sift_agg_placeholder_below_join, bool_ptr, p1)?,
+        56 => invoke::call!(sift_agg_pgexpr_exec, bool_ptr, p1)?,
+        57 => invoke::call!(sift_agg_elem_reads_as_vars, ptr_ptr_ptr, p1, p2)?,
+        58 => invoke::call!(sift_agg_tests_split, ptr_ptr_ptr, p1, p2)?,
+        59 => invoke::call!(sift_agg_rel_leaves, ptr_ptr, p1)?,
+        100 => invoke::call!(sift_agg_ptrs_to_list, ptr_ptr_u32, p1, a.u[1])?,
+        112 => invoke::call!(agg_node_nonstrict, bool_ptr, p1)?,
         116 => {
             u64::from(crate::plan::node::datum::type_native(a.u[1] as u32)?)
                 | (u64::from(type_generic(a.u[1] as u32)?) << 1)
                 | (u64::from(sift_dkey_datum_type(a.u[1] as u32)) << 2)
                 | (u64::from(genkey_supported(a.u[1] as u32)?) << 3)
         }
-        133 => {
-            let mut pa = SiftApArgs::default();
-            pa.u[0] = 6;
-            pa.u[1] = a.u[1];
-            pa.i[0] = a.i[0];
-            pa.u[2] = a.u[2];
-            p2u(make_node_op(&mut pa)?)
-        }
+        133 => p2u(pg_leaf::null_const(a.u[1], a.i[0], a.u[2])?),
         138 => crate::plan::bridge::pg_ops::make_rtr(a.u[1] as u32)?,
         139 => crate::plan::bridge::ast_helpers::case_when_impl(p1, p2)?,
-        140 => tfn(
-            29,
-            sift_agg_single_rel_query as *mut c_void,
-            &[p1, 0, p2, p3],
+        140 => invoke::call!(
+            sift_agg_single_rel_query,
+            ptr_ptr_ptr_ptr_ptr,
+            p1,
+            0,
+            p2,
+            p3
         )?,
-        141 => tfn(21, sift_agg_quiet_param as *mut c_void, &[p1])?,
-        148 => tfn(
-            27,
-            sift_store_ops_for_oid as *mut c_void,
-            &[a.u[1], u64::from(a.u[2] != 0)],
+        141 => invoke::call!(sift_agg_quiet_param, ptr_ptr, p1)?,
+        148 => invoke::call!(
+            sift_store_ops_for_oid,
+            ptr_u32_bool,
+            a.u[1],
+            u64::from(a.u[2] != 0)
         )?,
-        162 => tfn(22, sift_cte_resolve_values_rtes as *mut c_void, &[p1, p2])?,
+        162 => invoke::call!(sift_cte_resolve_values_rtes, ptr_ptr_ptr, p1, p2)?,
         163 => {
-            tfn(
-                72,
-                sift_agg_add_nulling_relids as *mut c_void,
-                &[p1, a.u[1], p2],
+            invoke::call!(
+                sift_agg_add_nulling_relids,
+                void_ptr_u32_ptr,
+                p1,
+                a.u[1],
+                p2
             )?;
             0
         }
         164 => {
-            tfn(
-                35,
-                sift_agg_strip_checked_jsonb_srfs as *mut c_void,
-                &[p1, p2, p3, p4, p5],
+            invoke::call!(
+                sift_agg_strip_checked_jsonb_srfs,
+                void_ptr_ptr_ptr_ptr_ptr,
+                p1,
+                p2,
+                p3,
+                p4,
+                p5
             )?;
             0
         }
@@ -583,86 +610,84 @@ fn op_301(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-fn op_302(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn cte_columns(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let [p, co, e] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2])];
     a.u[0] = match a.u[0] {
         1 => u64::from(
-            tfn(3, sift_agg_star_column as *mut c_void, &[p, e, co])? != 0
-                || tfn(3, sift_agg_unnest_column as *mut c_void, &[p, e, co])? != 0,
+            invoke::call!(sift_agg_star_column, bool_ptr_ptr_ptr, p, e, co)? != 0
+                || invoke::call!(sift_agg_unnest_column, bool_ptr_ptr_ptr, p, e, co)? != 0,
         ),
-        3 => tfn(
-            4,
-            sift_agg_star_joined_col as *mut c_void,
-            &[p, e, u64::from(a.u[1] != 0), co],
+        3 => invoke::call!(
+            sift_agg_star_joined_col,
+            bool_ptr_ptr_bool_ptr,
+            p,
+            e,
+            u64::from(a.u[1] != 0),
+            co
         )?,
         8 => {
             let mut path = ptr::null_mut::<c_void>();
-            let dc = tfn(
-                22,
-                sift_agg_doc_chain as *mut c_void,
-                &[e, p2u((&mut path as *mut *mut c_void).cast())],
+            let dc = invoke::call!(
+                sift_agg_doc_chain,
+                ptr_ptr_ptr,
+                e,
+                p2u((&mut path as *mut *mut c_void).cast())
             )?;
             a.u[1] = p2u(path);
             dc
         }
         9 => {
             let mut at: c_int = 0;
-            tfn(
-                25,
-                sift_agg_doc_present_var as *mut c_void,
-                &[p, e, p2u((&mut at as *mut c_int).cast())],
+            invoke::call!(
+                sift_agg_doc_present_var,
+                ptr_ptr_ptr_ptr,
+                p,
+                e,
+                p2u((&mut at as *mut c_int).cast())
             )?
         }
-        10 => tfn(3, sift_agg_unnest_column as *mut c_void, &[p, e, co])?,
-        12 => tfn(58, sift_agg_unnest_test_vatt as *mut c_void, &[p, e])?,
+        10 => invoke::call!(sift_agg_unnest_column, bool_ptr_ptr_ptr, p, e, co)?,
+        12 => invoke::call!(sift_agg_unnest_test_vatt, int_ptr_ptr, p, e)?,
         _ => return Ok(false),
     };
     Ok(true)
 }
 
-fn op_303(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     match a.u[0] {
         0 => {
             let cs = a.p[0];
-            let mut oa = SiftApArgs::default();
-            oa.u[0] = 16;
-            oa.u[1] = 2;
-            oa.p[0] = cs;
-            let has_spec = ap_q(11, &mut oa) != 0;
-            let mut o2 = SiftApArgs::default();
-            o2.u[0] = 16;
-            o2.u[1] = 1;
-            o2.p[0] = cs;
-            let is_sc = ap_q(11, &mut o2) != 0;
+            let has_spec = ((inspect::method_flags(cs) >> 2) & 1) != 0;
+            let is_sc = ((inspect::method_flags(cs) >> 1) & 1) != 0;
             let cp = u2p(fd_get(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE));
             let mut oids = ptr::null_mut::<c_void>();
             if has_spec {
                 let sp = crate::ile::host_spec::spec_unpack_impl(cp, core::ptr::null_mut())?.cast();
                 let rid = fd_get(sp, FD_SIFTAGGSPEC_RELID);
                 if rid != 0 {
-                    let h = tfn(265, IndexGetRelation as *mut c_void, &[rid, 0])?;
-                    oids = list_op(2, oids, ptr::null_mut(), 0, h)?.p[0];
+                    let h = invoke::call!(IndexGetRelation, u32_u32_bool, rid, 0)?;
+                    oids = pg_leaf::append_oid(oids, h)?;
                 }
                 let [ext, rt] = fd_batch(sp, [FD_SIFTAGGSPEC_EXT, FD_SIFTAGGSPEC_ROUTE]);
                 if ext != 0 {
-                    let _ = mem_op(3, u2p(ext), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                    let _ = pg_leaf::free(u2p(ext))?;
                 }
                 if rt != 0 {
-                    tfn(31, sift_agg_scope_route_free as *mut c_void, &[rt])?;
+                    invoke::call!(sift_agg_scope_route_free, void_ptr, rt)?;
                 }
-                let _ = mem_op(3, sp, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                let _ = pg_leaf::free(sp)?;
             } else if is_sc && !cp.is_null() {
                 let scs = u2p(list_ptr(cp, 0));
                 for i in 0..list_length(scs) as i64 {
-                    let us = u2p(tfn(
-                        21,
-                        sift_agg_scope_spec_unpack as *mut c_void,
-                        &[list_ptr(scs, i)],
+                    let us = u2p(invoke::call!(
+                        sift_agg_scope_spec_unpack,
+                        ptr_ptr,
+                        list_ptr(scs, i)
                     )?);
                     let rid = fd_get(us, FD_SCOPESPEC_RELID);
                     if rid != 0 {
-                        let h = tfn(265, IndexGetRelation as *mut c_void, &[rid, 0])?;
-                        oids = list_op(2, oids, ptr::null_mut(), 0, h)?.p[0];
+                        let h = invoke::call!(IndexGetRelation, u32_u32_bool, rid, 0)?;
+                        oids = pg_leaf::append_oid(oids, h)?;
                     }
                 }
             }
@@ -678,42 +703,35 @@ fn op_303(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     wa = FD_AGGPLAN_WHY_AT
                 );
                 let relid_i = read::relopt_relid(rl);
-                let mut ra = SiftApArgs::default();
-                host_op!(ra, 201, u = [3, relid_i], p = [u2p(rt)])?;
-                let rid = fd_get(ra.p[0], FD_RANGETBLENTRY_RELID);
+                let ra = pg_leaf::planner_rte(u2p(rt), relid_i)?;
+                let rid = fd_get(ra, FD_RANGETBLENTRY_RELID);
                 let mut ex = ptr::null_mut::<c_void>();
-                tfn(
-                    3,
-                    sift_agg_placeholder_values as *mut c_void,
-                    &[p2u(p), wa, p2u((&mut ex as *mut *mut c_void).cast())],
+                invoke::call!(
+                    sift_agg_placeholder_values,
+                    bool_ptr_ptr_ptr,
+                    p2u(p),
+                    wa,
+                    p2u((&mut ex as *mut *mut c_void).cast())
                 )?;
-                ast_op(28, ex, ptr::null_mut(), ptr::null_mut(), relid_i, 1, 0, 0)?;
-                let mut dp = SiftApArgs::default();
-                host_op!(dp, 201, u = [19, rid], p = [ex])?;
-                a.p[0] = dp.p[0];
+                pg_leaf::ast_change_vars(ex, relid_i, 1, 0)?;
+                let dp = pg_leaf::deparse(ex, rid, 0, 0)?;
+                a.p[0] = dp;
             } else {
                 let [why, rl] = fd_batch(p, [FD_AGGPLAN_WHY, FD_AGGPLAN_REL]);
                 let tup = fd_get(u2p(rl), FD_RELOPTINFO_TUPLES);
-                tfn(
-                    80,
-                    sift_agg_arm_refused_rows as *mut c_void,
-                    &[p2u(c"single".as_ptr().cast()), why, p2u(a.p[1]), tup],
+                invoke::call!(
+                    sift_agg_arm_refused_rows,
+                    void_ptr_u32_ptr_f64,
+                    p2u(c"single".as_ptr().cast()),
+                    why,
+                    p2u(a.p[1]),
+                    tup
                 )?;
             }
         }
         _ => return Ok(false),
     }
     Ok(true)
-}
-
-pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    match op {
-        300 => op_300(a),
-        301 => op_301(a),
-        302 => op_302(a),
-        303 => op_303(a),
-        _ => Ok(false),
-    }
 }
 
 use crate::ile::safety_pred;

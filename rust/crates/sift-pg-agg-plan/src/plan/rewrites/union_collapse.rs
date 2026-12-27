@@ -5,6 +5,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::c_void;
 
 use sift_abi::pg::{DATEOID, INTERVALOID};
@@ -37,7 +38,7 @@ use crate::plan::bridge::pg_ops::{
     list_nth, list_nth_int, list_nth_oid, list_to_vec, make_const, palloc0, pg_equal, rt_fetch,
     run_pg, tag_of,
 };
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -112,7 +113,9 @@ fn jt_has_var(n: u64, rti: u32, attno: i16) -> Result<bool, SiftError> {
 
 impl UnionCollapseHost for PlIrHost {
     fn list_append_unique_oid(&mut self, list: PgPtr, oid: u32) -> Result<PgPtr, SiftError> {
-        Ok(pg_ptr(pg_try(2, &[ptr_u(list), u64::from(oid), 0, 13])?[0]))
+        Ok(pg_ptr(
+            crate::plan::host::pg_leaf::unique_oid(ptr_u(list) as *mut _, u64::from(oid))? as u64,
+        ))
     }
 
     fn collect_union_arms(&mut self, q: PgPtr, nrtes: i32) -> Result<Vec<PgPtr>, SiftError> {
@@ -151,8 +154,9 @@ impl UnionCollapseHost for PlIrHost {
         parents_with_q: &[PgPtr],
     ) -> Result<bool, SiftError> {
         let first = ptr_u(first_arm);
-        let input = pg_try(21, &[1, first])?[0];
-        let sources = pg_try(21, &[4, node_get(1, first, 0)[2]])?[0];
+        let input = crate::plan::host::pg_leaf::make_or_copy(1, first as *mut _)? as u64;
+        let sources =
+            crate::plan::host::pg_leaf::make_or_copy(4, node_get(1, first, 0)[2] as *mut _)? as u64;
         node_set(1, input, 2, 0, 0);
         node_set(21, sources, 0, 0, 0);
         node_set(1, input, 10, sources, 0);
@@ -388,7 +392,7 @@ impl UnionCollapseHost for PlIrHost {
     }
 
     fn query_own_aggs_may_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(try_fn(0, agg_query_aggs_may_raise as *mut c_void, &[ptr_u(q)])?[0] != 0)
+        Ok(invoke::call!(agg_query_aggs_may_raise, bool_ptr, ptr_u(q))? != 0)
     }
 
     fn rel_exact_bounded(
@@ -401,18 +405,15 @@ impl UnionCollapseHost for PlIrHost {
         let arm = ptr_u(first_arm);
         let jt = node_get(1, arm, 0)[2];
         let quals = if jt != 0 { node_get(24, jt, 0)[1] } else { 0 };
-        Ok(try_fn(
-            16,
-            sift_agg_rel_exact_bounded as *mut c_void,
-            &[
-                u64::from(raising_rel),
-                u64::from(fact_rti),
-                arm,
-                quals,
-                ptr_u(top),
-            ],
-        )?[0]
-            != 0)
+        Ok(invoke::call!(
+            sift_agg_rel_exact_bounded,
+            bool_u32_u32_ptr_ptr_ptr,
+            u64::from(raising_rel),
+            u64::from(fact_rti),
+            arm,
+            quals,
+            ptr_u(top)
+        )? != 0)
     }
 
     fn jointree_has_var(&mut self, jt: PgPtr, rti: u32, attno: i16) -> Result<bool, SiftError> {
@@ -493,17 +494,14 @@ impl UnionCollapseHost for PlIrHost {
                 let mut eptrs: Vec<*mut c_void> = exprs.iter().map(|&e| u2p(e)).collect();
                 let mut tmp: Vec<*mut c_void> = vec![core::ptr::null_mut(); arms.len()];
                 let mut base_p: *mut c_void = core::ptr::null_mut();
-                day_shift = try_fn(
-                    64,
-                    sift_agg_union_day_shifts as *mut c_void,
-                    &[
-                        p2u(eptrs.as_mut_ptr()),
-                        arms.len() as u64,
-                        p2u(tmp.as_mut_ptr()),
-                        p2u(&raw mut base_p),
-                    ],
-                )?[0]
-                    != 0;
+                day_shift = invoke::call!(
+                    sift_agg_union_day_shifts,
+                    bool_ptr_int_ptr_ptr,
+                    p2u(eptrs.as_mut_ptr()),
+                    arms.len() as u64,
+                    p2u(tmp.as_mut_ptr()),
+                    p2u(&raw mut base_p)
+                )? != 0;
                 let (mut wrap, mut base) = (0u64, 0u64);
                 if !day_shift {
                     for (i, &e) in exprs.iter().enumerate() {
@@ -610,8 +608,7 @@ fn check_unsafe_union_scan(
     let t = tag_of(p);
     let is_scan = matches!(t, 37 | 81..=88);
     if is_scan {
-        let excl =
-            !baseline && try_fn(0, sift_is_agg_scan_excl_join_filter as *mut c_void, &[p])?[0] != 0;
+        let excl = !baseline && invoke::call!(sift_is_agg_scan_excl_join_filter, bool_ptr, p)? != 0;
         let scanrelid = node_get(52, p, 1)[0] as u32;
         let in_rels = !excl
             && scanrelid > 0

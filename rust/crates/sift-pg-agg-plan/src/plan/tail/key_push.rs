@@ -3,9 +3,9 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
-use core::ptr;
 
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
@@ -32,7 +32,7 @@ use crate::plan::bridge::pg_ops::{
     pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add,
 };
 use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::INDEX_VAR;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -53,7 +53,7 @@ fn add_mark_group_key(g: u64, rti: u32, inner: u64) -> Result<u64, SiftError> {
     let key = make_tlist_entry(copy_object(inner)?, resno, nm, false)?;
     tl = lappend(tl, key)?;
     node_set(1, g, 2, tl, 0);
-    let sgc = pg_try(21, &[7, 0])?[0];
+    let sgc = crate::plan::host::pg_leaf::make_or_copy(7, core::ptr::null_mut())? as u64;
     let ops = pg_try(59, &[u64::from(expr_type_mod_coll(inner)?.0), 1, 1])?;
     let sref = pg_try(57, &[key, tl, 0, 2])?[0] as u32;
     node_set(
@@ -145,10 +145,10 @@ fn unnest_left_join_impl(
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
     let g = copy_object(node_get(19, sl, 0)[2])?;
-    let rte = pg_try(21, &[2, 0])?[0];
-    let jrte = pg_try(21, &[2, 0])?[0];
-    let rref = pg_try(21, &[3, 0])?[0];
-    let j = pg_try(21, &[5, 0])?[0];
+    let rte = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let jrte = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let rref = crate::plan::host::pg_leaf::make_or_copy(3, core::ptr::null_mut())? as u64;
+    let j = crate::plan::host::pg_leaf::make_or_copy(5, core::ptr::null_mut())? as u64;
     let rti = (list_len(node_get(1, q, 0)[1]) + 1) as u32;
     if !is_count {
         node_set(1, g, 2, 0, 0);
@@ -197,7 +197,7 @@ fn unnest_left_join_impl(
         }
         let cnt = pg_try(28, &[u64::from(rti), list_nth(gtl, 0)?, 0, 0, 5])?[0];
         node_set(19, cnt, 0, bms_make_singleton(jrti)?, 0);
-        let ce = pg_try(21, &[13, 0])?[0];
+        let ce = crate::plan::host::pg_leaf::make_or_copy(13, core::ptr::null_mut())? as u64;
         node_set(22, ce, 27, u64::from(INT8OID), 0);
         node_set(22, ce, 15, list_make2(cnt, make_int8_const(0)?)?, 0);
         return Ok([ce, 1, 0, 0]);
@@ -225,11 +225,12 @@ fn presence_qual(p: *mut CAggPlan, c: u64) -> Result<u64, SiftError> {
             node_get(11, arg, 0)[1] as i64 as i32
         } else {
             let rel = plan_rel_impl(p)?;
-            try_fn(
-                58,
-                sift_agg_json_presence as *mut c_void,
-                &[p2u(&raw const rel), arg],
-            )?[0] as i64 as i32
+            invoke::call!(
+                sift_agg_json_presence,
+                int_ptr_ptr,
+                p2u(&raw const rel),
+                arg
+            )? as i64 as i32
         };
     if attno == 0 {
         return Ok(0);
@@ -256,7 +257,12 @@ fn filter_qual(p: *mut CAggPlan, c: u64) -> Result<u64, SiftError> {
         false
     };
     if on_elem {
-        return Ok(try_fn(22, sift_agg_unnest_elem_qual as *mut c_void, &[p2u(p), c])?[0]);
+        return Ok(invoke::call!(
+            sift_agg_unnest_elem_qual,
+            ptr_ptr_ptr,
+            p2u(p),
+            c
+        )?);
     }
     let pq = presence_qual(p, c)?;
     if pq != 0 {
@@ -279,7 +285,7 @@ fn derived_qual(p: *mut CAggPlan, e: u64) -> Result<u64, SiftError> {
     if slot == 0 {
         return Ok(0);
     }
-    let bt = pg_try(21, &[10, 0])?[0];
+    let bt = crate::plan::host::pg_leaf::make_or_copy(10, core::ptr::null_mut())? as u64;
     node_set(22, bt, 2, make_int4_const(slot)?, 0);
     node_set(22, bt, 26, 0, 0);
     Ok(bt)
@@ -297,21 +303,24 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<u64, SiftE
                 out[0] =
                     crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), a, true, false)?
             }
-            4 => out[0] = try_fn(22, sift_agg_unnest_test_qual as *mut c_void, &[p2u(p), a])?[0],
+            4 => out[0] = invoke::call!(sift_agg_unnest_test_qual, ptr_ptr_ptr, p2u(p), a)?,
             5 => {
                 let rel = plan_rel_impl(p)?;
                 let mut rest = 0u64;
-                let quals = try_fn(
-                    25,
-                    sift_agg_tests_contains_quals as *mut c_void,
-                    &[p2u(p), a, p2u(&raw mut rest)],
-                )?[0];
+                let quals = invoke::call!(
+                    sift_agg_tests_contains_quals,
+                    ptr_ptr_ptr_ptr,
+                    p2u(p),
+                    a,
+                    p2u(&raw mut rest)
+                )?;
                 let tests = if quals != 0 && rest != 0 {
-                    try_fn(
-                        22,
-                        sift_agg_contains_quals as *mut c_void,
-                        &[p2u(&raw const rel), rest],
-                    )?[0]
+                    invoke::call!(
+                        sift_agg_contains_quals,
+                        ptr_ptr_ptr,
+                        p2u(&raw const rel),
+                        rest
+                    )?
                 } else {
                     0
                 };
@@ -332,7 +341,7 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<u64, SiftE
             10 => out[0] = u64::from(unsafe { !(*p).tests.is_null() }),
             11 => {
                 let mut g = snap_cell.borrow_mut();
-                let _ = try_fn(92, ptr::null_mut(), &[p2u(p), p2u(&raw mut *g)])?;
+                let _ = invoke::compile_snapshot(p2u(p), p2u(&raw mut *g))?;
             }
             12 => {
                 let g = snap_cell.borrow();
@@ -358,33 +367,33 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
     }
     filter = nf;
     let mut snap: CSiftAggCompileSnap = unsafe { MaybeUninit::zeroed().assume_init() };
-    let _ = try_fn(92, ptr::null_mut(), &[p2u(p), p2u(&raw mut snap)])?;
+    let _ = invoke::compile_snapshot(p2u(p), p2u(&raw mut snap))?;
     let orig = filter;
     filter = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), orig, false, true)?;
     let mut quals = run_filter_pt(19, p, filter)?;
     let mut reg_res = if quals != 0 {
-        try_fn(96, ptr::null_mut(), &[p2u(p), quals])?
+        invoke::register_qual(p2u(p), quals)?
     } else {
-        [0; 4]
+        Default::default()
     };
-    if quals == 0 || reg_res[0] == 0 {
+    if quals == 0 || reg_res.ok == 0 {
         crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
         filter = crate::plan::cte::cols_api::plan_json_vars_or_test_rs(p2u(p), orig, false, true)?;
         let dq = derived_qual(p, filter)?;
         quals = if dq != 0 { list_make1(dq)? } else { 0 };
         reg_res = if quals != 0 {
-            try_fn(96, ptr::null_mut(), &[p2u(p), quals])?
+            invoke::register_qual(p2u(p), quals)?
         } else {
-            [0; 4]
+            Default::default()
         };
-        if quals == 0 || reg_res[0] == 0 {
+        if quals == 0 || reg_res.ok == 0 {
             crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
             return Ok(None);
         }
     }
     // SAFETY: `p` is valid.
     let ap = unsafe { &mut *p };
-    let Some((append_new, fclause)) = freg_commit_slot(reg_res[1] as i64 as i32, ap.spec.nfilters)
+    let Some((append_new, fclause)) = freg_commit_slot(reg_res.id as i64 as i32, ap.spec.nfilters)
     else {
         crate::plan::star::plan::star_compile_restore(p2u(p), p2u(&raw const snap))?;
         return Ok(None);
@@ -638,7 +647,7 @@ fn build_values_and_join_rs(
     }
     node_set(1, inner, 7, list_make1(sgc)?, 0);
 
-    let rte_val = pg_try(21, &[2, 0])?[0];
+    let rte_val = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_val, 0, 5, 0);
     node_set(15, rte_val, 5, 0, 1);
     let (mut ct, mut ctm, mut cc) = (
@@ -682,13 +691,13 @@ fn build_values_and_join_rs(
     }
     node_set(15, rte_val, 11, cc, vlists);
 
-    let rte_sub = pg_try(21, &[2, 0])?[0];
+    let rte_sub = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_sub, 0, 2, 0);
     node_set(15, rte_sub, 1, inner, 0);
     node_set(15, rte_sub, 8, make_alias(b"_sift_ua", sub_names)?, 0);
     node_set(15, rte_sub, 5, 0, 1);
 
-    let rte_join = pg_try(21, &[2, 0])?[0];
+    let rte_join = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
     node_set(15, rte_join, 0, 3, 0);
     node_set(15, rte_join, 6, 1, 0);
     node_set(15, rte_join, 8, make_alias(b"unnamed_join", 0)?, 0);
@@ -703,7 +712,7 @@ fn build_values_and_join_rs(
     )?;
     node_set(22, on_eq, 6, pg_try(70, &[u64::from(eq_op)])?[0], 0);
 
-    let join = pg_try(21, &[5, 0])?[0];
+    let join = crate::plan::host::pg_leaf::make_or_copy(5, core::ptr::null_mut())? as u64;
     node_set(21, join, 4, 1, 3);
     node_set(21, join, 3, make_rtr(1)?, make_rtr(2)?);
     node_set(21, join, 2, on_eq, 0);

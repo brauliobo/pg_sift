@@ -5,6 +5,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::c_void;
 
 use sift_abi::pg::{BOOLOID, DATEOID, INT4OID, INT8OID, INTERVALOID};
@@ -26,7 +27,7 @@ use crate::plan::bridge::pg_ops::{
     make_opclause, make_orclause, make_rtr, make_string_node, make_var, palloc0, pg_equal, tag_of,
     vec_to_list,
 };
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -136,7 +137,7 @@ pub fn emit_collapsed_body_impl(
     let narms = arms.len();
     let mut arm_vals = vec![0u64; narms];
     let mut col_buf = vec![0u64; narms];
-    let vals = pg_try(21, &[2, 0])?[0];
+    let vals = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
     let vals_rti = (list_len(node_get(1, first, 0)[1]) + 1) as u32;
     node_set(15, vals, 0, 5, 0);
     node_set(15, vals, 8, make_alias(b"_sift_ub", 0)?, 0);
@@ -223,7 +224,8 @@ pub fn emit_collapsed_body_impl(
                     };
                     let empty_d = pg_try(89, &[tc, 0, 0, 1 | 4 | 16])?[0];
                     let empty_c = make_const(key.range_type, -1, 0, -1, empty_d, false, false)?;
-                    let ce = pg_try(21, &[13, 0])?[0];
+                    let ce =
+                        crate::plan::host::pg_leaf::make_or_copy(13, core::ptr::null_mut())? as u64;
                     node_set(22, ce, 27, u64::from(key.range_type), 0);
                     node_set(22, ce, 15, list_make2(copy_object(ptr_u(r))?, empty_c)?, 0);
                     col_buf[i] = ce;
@@ -257,11 +259,11 @@ pub fn emit_collapsed_body_impl(
         )?;
     }
     let first_fl = node_get(24, node_get(1, first, 0)[2], 0)[0];
-    let iq = try_fn(
-        21,
-        agg_inner_quals as *mut c_void,
-        &[make_from_expr(first_fl, make_ands_explicit(quals)?)?],
-    )?[0];
+    let iq = invoke::call!(
+        agg_inner_quals,
+        ptr_ptr,
+        make_from_expr(first_fl, make_ands_explicit(quals)?)?
+    )?;
     let guard = make_and_qual(range_qual, iq)?;
 
     let mut bid_var = 0u64;
@@ -298,26 +300,20 @@ pub fn emit_collapsed_body_impl(
                 let mut eptrs: Vec<*mut c_void> = exprs.iter().map(|&e| u2p(e)).collect();
                 let mut sptrs: Vec<*mut c_void> = vec![core::ptr::null_mut(); narms];
                 let mut base_p: *mut c_void = core::ptr::null_mut();
-                let _ = try_fn(
-                    64,
-                    sift_agg_union_day_shifts as *mut c_void,
-                    &[
-                        p2u(eptrs.as_mut_ptr()),
-                        narms as u64,
-                        p2u(sptrs.as_mut_ptr()),
-                        p2u(&raw mut base_p),
-                    ],
+                let _ = invoke::call!(
+                    sift_agg_union_day_shifts,
+                    bool_ptr_int_ptr_ptr,
+                    p2u(eptrs.as_mut_ptr()),
+                    narms as u64,
+                    p2u(sptrs.as_mut_ptr()),
+                    p2u(&raw mut base_p)
                 )?;
                 for i in 0..narms {
                     col_buf[i] = p2u(sptrs[i]);
                 }
                 let sv =
                     emit_values_col(vals, vals_rti, &mut arm_vals, cname.as_bytes(), &col_buf)?;
-                try_fn(
-                    22,
-                    sift_agg_make_date_pli as *mut c_void,
-                    &[p2u(base_p), sv],
-                )?[0]
+                invoke::call!(sift_agg_make_date_pli, ptr_ptr_ptr, p2u(base_p), sv)?
             }
             MergeColStrategy::IntervalShiftValues { .. } => {
                 let wrap = exprs[wrap_arm as usize];
@@ -341,7 +337,8 @@ pub fn emit_collapsed_body_impl(
                     bid_var = emit_values_col(vals, vals_rti, &mut arm_vals, b"_bid", &col_buf)?;
                 }
                 let (et, etm, ec) = expr_type_mod_coll(exprs[0])?;
-                let ce = pg_try(21, &[11, 0])?[0];
+                let ce =
+                    crate::plan::host::pg_leaf::make_or_copy(11, core::ptr::null_mut())? as u64;
                 node_set(
                     22,
                     ce,
@@ -352,7 +349,8 @@ pub fn emit_collapsed_body_impl(
                 node_set(22, ce, 3, 0, make_null_const(et, etm, ec)?);
                 let mut cargs = 0u64;
                 for (i, &ex) in exprs.iter().enumerate() {
-                    let w = pg_try(21, &[12, 0])?[0];
+                    let w =
+                        crate::plan::host::pg_leaf::make_or_copy(12, core::ptr::null_mut())? as u64;
                     let eq = make_opclause(
                         INT4_EQUAL_OP,
                         BOOLOID,
@@ -381,7 +379,7 @@ pub fn emit_collapsed_body_impl(
     }
     node_set(15, vals, 11, node_get(2, vals, 3)[2], vlists);
 
-    let body = pg_try(21, &[1, qu])?[0];
+    let body = crate::plan::host::pg_leaf::make_or_copy(1, qu as *mut _)? as u64;
     let fq3 = node_get(1, first, 3);
     let fq4 = node_get(1, first, 4);
     node_set(1, body, 12, fq3[3], (fq4[1] & 0xFFFF_FFFF) | (fq4[2] << 32));

@@ -18,12 +18,12 @@ pub const PH_OP_ELEM_PRESENT_VAR: i32 = 9;
 pub const PH_OP_BELOW_JOIN: i32 = 10;
 
 fn bms_empty<H: PlanTailHost>(h: &H, b: u64) -> Result<bool, H::Error> {
-    Ok(h.pg(PT_OP_EXPR, b, 0, 0, PT_EX_BMS)?[0] != 0)
+    Ok(h.bitmap_empty(b)?)
 }
 
 fn bms_singleton<H: PlanTailHost>(h: &H, b: u64) -> Result<Option<u32>, H::Error> {
-    if h.pg(PT_OP_EXPR, b, 0, 1, PT_EX_BMS)?[0] == BMS_SINGLETON {
-        Ok(Some(h.pg(PT_OP_EXPR, b, 0, 2, PT_EX_BMS)?[0] as u32))
+    if h.bitmap_membership(b)? == BMS_SINGLETON {
+        Ok(Some(h.bitmap_first(b)? as u32))
     } else {
         Ok(None)
     }
@@ -32,11 +32,11 @@ fn bms_singleton<H: PlanTailHost>(h: &H, b: u64) -> Result<Option<u32>, H::Error
 fn elem_left_join<H: PlanTailHost>(h: &H, root: u64, oj: u32) -> Result<bool, H::Error> {
     let list = h.ext(PH_EXT_OP, root, 0, 0, PH_OP_JOIN_INFO_LIST, &[], &[])?[0];
     for sj in h.list_collect(list)? {
-        let si = h.pg(PT_OP_NODE_GET, sj, 0, 0, PT_NG_SJINFO)?;
+        let si = h.read_sjinfo(sj)?;
         if (si[0] & 0xFFFF_FFFF) as u32 == oj && (si[0] >> 32) == PT_JOIN_LEFT {
             let mut r = -1i64;
             loop {
-                r = h.pg(PT_OP_EXPR, si[2], r as u64, 6, PT_EX_BMS)?[0] as i64;
+                r = h.bitmap_next(si[2], r as i32)? as i64;
                 if r < 0 {
                     break;
                 }
@@ -57,12 +57,11 @@ fn fact_left_join<H: PlanTailHost>(h: &H, root: u64, oj: u32, rels: u64) -> Resu
     }
     let list = h.ext(PH_EXT_OP, root, 0, 0, PH_OP_JOIN_INFO_LIST, &[], &[])?[0];
     for sj in h.list_collect(list)? {
-        let si = h.pg(PT_OP_NODE_GET, sj, 0, 0, PT_NG_SJINFO)?;
+        let si = h.read_sjinfo(sj)?;
         if (si[0] & 0xFFFF_FFFF) as u32 == oj {
             let jtype = si[0] >> 32;
-            let eq_r = h.pg(PT_OP_EXPR, si[2], rels, 4, PT_EX_BMS)?[0] != 0;
-            let eq_l =
-                jtype == PT_JOIN_FULL && h.pg(PT_OP_EXPR, si[1], rels, 4, PT_EX_BMS)?[0] != 0;
+            let eq_r = h.bitmap_equal(si[2], rels)?;
+            let eq_l = jtype == PT_JOIN_FULL && h.bitmap_equal(si[1], rels)?;
             return Ok((eq_r || eq_l) && (jtype == PT_JOIN_LEFT || jtype == PT_JOIN_FULL));
         }
     }
@@ -73,29 +72,26 @@ fn input_nulled_by<H: PlanTailHost>(h: &H, root: u64, phv: u64, oj: u64) -> Resu
     let Some(oj_id) = bms_singleton(h, oj)? else {
         return Ok(false);
     };
-    let pi = h.pg(PT_OP_NODE_GET, phv, 0, 0, PT_NG_PHV)?;
-    if pi[3] != 0
-        || h.is_volatile(pi[0])?
-        || h.pg(PT_OP_EXPR, pi[0], 0, 0, PT_EX_MISC_CONTAINS)?[1] != 0
-    {
+    let pi = h.read_phv(phv)?;
+    if pi[3] != 0 || h.is_volatile(pi[0])? || h.expr_misc_contains(pi[0])?[1] != 0 {
         return Ok(false);
     }
     let list = h.ext(PH_EXT_OP, root, 0, 0, PH_OP_JOIN_INFO_LIST, &[], &[])?[0];
     for sj in h.list_collect(list)? {
-        let si = h.pg(PT_OP_NODE_GET, sj, 0, 0, PT_NG_SJINFO)?;
+        let si = h.read_sjinfo(sj)?;
         if (si[0] & 0xFFFF_FFFF) as u32 == oj_id {
             if (si[0] >> 32) != PT_JOIN_LEFT {
                 return Ok(false);
             }
-            let vars = h.pg(PT_OP_EXPR, root, pi[0], u64::MAX, PT_EX_PULL_VARNOS)?[0];
-            return Ok(h.pg(PT_OP_EXPR, vars, si[2], 5, PT_EX_BMS)?[0] != 0);
+            let vars = h.expr_pull_varnos(root, pi[0], u64::MAX)?;
+            return Ok(h.bitmap_subset(vars, si[2])?);
         }
     }
     Ok(false)
 }
 
 fn one_rel_placeholder<H: PlanTailHost>(h: &H, root: u64, phv: u64) -> Result<bool, H::Error> {
-    let pi = h.pg(PT_OP_NODE_GET, phv, 0, 0, PT_NG_PHV)?;
+    let pi = h.read_phv(phv)?;
     if pi[3] != 0 || h.is_volatile(pi[0])? {
         return Ok(false);
     }
@@ -111,7 +107,7 @@ pub fn run_nulled_placeholder<H: PlanTailHost>(h: &H, n: u64, root: u64) -> Resu
     if h.tag(n)? == PT_TAG_PHV {
         let oj = h.ext(PH_EXT_OP, root, n, 0, PH_OP_OUTER_NULLING, &[], &[])?[0];
         if !bms_empty(h, oj)? && h.ext(PH_EXT_OP, root, n, 0, PH_OP_IS_EXPR, &[], &[])?[0] == 0 {
-            let pi = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_PHV)?;
+            let pi = h.read_phv(n)?;
             let single_ok = if let Some(oid) = bms_singleton(h, oj)? {
                 elem_left_join(h, root, oid)? || fact_left_join(h, root, oid, pi[1])?
             } else {
@@ -142,17 +138,17 @@ pub fn run_placeholder_unwrap<H: PlanTailHost>(
         if !bms_empty(h, oj)? && !input_nulled_by(h, root, n, oj)? {
             break;
         }
-        n = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_PHV)?[0];
+        n = h.read_phv(n)?[0];
     }
     Ok(n)
 }
 
 fn join_nulls<H: PlanTailHost>(h: &H, sj: u64, rel: u32) -> Result<bool, H::Error> {
-    let si = h.pg(PT_OP_NODE_GET, sj, 0, 0, PT_NG_SJINFO)?;
-    if h.pg(PT_OP_EXPR, si[2], rel as u64, 3, PT_EX_BMS)?[0] != 0 {
+    let si = h.read_sjinfo(sj)?;
+    if h.bitmap_contains(si[2], rel as i32)? {
         return Ok(true);
     }
-    Ok((si[0] >> 32) == PT_JOIN_FULL && h.pg(PT_OP_EXPR, si[1], rel as u64, 3, PT_EX_BMS)?[0] != 0)
+    Ok((si[0] >> 32) == PT_JOIN_FULL && h.bitmap_contains(si[1], rel as i32)?)
 }
 
 struct PhContents {
@@ -182,7 +178,7 @@ fn kept_dims_join<H: PlanTailHost>(
     };
     let list = h.ext(PH_EXT_OP, c.root, 0, 0, PH_OP_JOIN_INFO_LIST, &[], &[])?[0];
     for sj in h.list_collect(list)? {
-        let si = h.pg(PT_OP_NODE_GET, sj, 0, 0, PT_NG_SJINFO)?;
+        let si = h.read_sjinfo(sj)?;
         if (si[0] & 0xFFFF_FFFF) as u32 == oid && join_nulls(h, sj, c.relid)? {
             return Ok(true);
         }
@@ -191,9 +187,9 @@ fn kept_dims_join<H: PlanTailHost>(
 }
 
 fn scan_side<H: PlanTailHost>(h: &H, c: &PhContents, phv: u64) -> Result<bool, H::Error> {
-    let phexpr = h.pg(PT_OP_NODE_GET, phv, 0, 0, PT_NG_PHV)?[0];
-    let vars = h.pg(PT_OP_EXPR, c.root, phexpr, u64::MAX, PT_EX_PULL_VARNOS)?[0];
-    Ok(h.pg(PT_OP_EXPR, vars, c.scan_relids, 5, PT_EX_BMS)?[0] != 0)
+    let phexpr = h.read_phv(phv)?[0];
+    let vars = h.expr_pull_varnos(c.root, phexpr, u64::MAX)?;
+    Ok(h.bitmap_subset(vars, c.scan_relids)?)
 }
 
 fn fact_nulled<H: PlanTailHost>(h: &H, c: &PhContents, phv: u64) -> Result<bool, H::Error> {
@@ -201,11 +197,8 @@ fn fact_nulled<H: PlanTailHost>(h: &H, c: &PhContents, phv: u64) -> Result<bool,
     let Some(oid) = bms_singleton(h, oj)? else {
         return Ok(false);
     };
-    let phrels = h.pg(PT_OP_NODE_GET, phv, 0, 0, PT_NG_PHV)?[1];
-    Ok(
-        h.pg(PT_OP_EXPR, phrels, c.rel_relids, 4, PT_EX_BMS)?[0] != 0
-            && fact_left_join(h, c.root, oid, phrels)?,
-    )
+    let phrels = h.read_phv(phv)?[1];
+    Ok(h.bitmap_equal(phrels, c.rel_relids)? && fact_left_join(h, c.root, oid, phrels)?)
 }
 
 fn kept_by<H: PlanTailHost>(h: &H, c: &PhContents, oj: u32) -> Result<u64, H::Error> {
@@ -217,7 +210,7 @@ fn kept_by<H: PlanTailHost>(h: &H, c: &PhContents, oj: u32) -> Result<u64, H::Er
     if arg == 0 {
         return Ok(0);
     }
-    Ok(h.pg(PT_OP_BUILD, PT_NT_IS_NOT_NULL, arg, 0, PT_BLD_NULLTEST)?[0])
+    Ok(h.build_nulltest(PT_NT_IS_NOT_NULL, arg)?)
 }
 
 fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Result<u64, H::Error> {
@@ -232,7 +225,7 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
         }
         return h.mutate_children(n, &out);
     }
-    let phexpr = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_PHV)?[0];
+    let phexpr = h.read_phv(n)?[0];
     let e = contents_mutator(h, phexpr, c)?;
     let ojs = h.ext(PH_EXT_OP, c.root, n, 0, PH_OP_OUTER_NULLING, &[], &[])?[0];
     if bms_empty(h, ojs)? {
@@ -245,15 +238,15 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
         if scan_side(h, c, n)? {
             return Ok(h.ext(PH_EXT_OP, n, e, 0, PH_OP_BELOW_JOIN, &[], &[])?[0]);
         }
-        let bt = h.pg(PT_OP_BUILD, 1, 0, 0, PT_BLD_CONST_BOOL)?[0];
+        let bt = h.build_const_bool(1)?;
         let bj = h.ext(PH_EXT_OP, n, bt, 0, PH_OP_BELOW_JOIN, &[], &[])?[0];
-        return Ok(h.pg(PT_OP_BUILD, bj, e, 0, PT_BLD_CASE_WHEN)?[0]);
+        return Ok(h.build_case_when(bj, e)?);
     }
     let mut kept = 0u64;
     let mut has_null = false;
     let mut oj = -1i64;
     loop {
-        oj = h.pg(PT_OP_EXPR, ojs, oj as u64, 6, PT_EX_BMS)?[0] as i64;
+        oj = h.bitmap_next(ojs, oj as i32)? as i64;
         if oj < 0 {
             break;
         }
@@ -265,19 +258,13 @@ fn contents_mutator<H: PlanTailHost>(h: &H, n: u64, c: &mut PhContents) -> Resul
     }
     if !has_null {
         let cond = h.ands_explicit(kept)?;
-        return Ok(h.pg(PT_OP_BUILD, cond, e, 0, PT_BLD_CASE_WHEN)?[0]);
+        return Ok(h.build_case_when(cond, e)?);
     }
     if c.key && fact_nulled(h, c, n)? {
         c.unmatched = true;
         if c.outer {
             let (t, m, coll) = h.expr_type_info(e)?;
-            return Ok(h.pg(
-                PT_OP_BUILD,
-                t | (u64::from(m as u32) << 32),
-                coll,
-                0,
-                PT_BLD_CONST_NULL,
-            )?[0]);
+            return Ok(h.build_const_null(t | (u64::from(m as u32) << 32), coll)?);
         }
         return Ok(e);
     }
@@ -294,7 +281,7 @@ fn init_contents<H: PlanTailHost>(h: &H, key: bool, outer: bool) -> Result<PhCon
     let elem_relids = m[3] & !(1u64 << 63);
     let has_preserved_dim = (m[3] >> 63) != 0;
     let scan_relids = if elem_relids != 0 {
-        h.pg(PT_OP_EXPR, rel_relids, elem_relids, 9, PT_EX_BMS)?[0]
+        h.bitmap_union(rel_relids, elem_relids)?
     } else {
         rel_relids
     };
@@ -332,7 +319,7 @@ pub fn run_placeholder_key<H: PlanTailHost>(h: &H, n: u64) -> Result<(bool, u64,
     let mut o = init_contents(h, true, true)?;
     let outer_e = contents_mutator(h, n, &mut o)?;
     let above = below_join_as_null(h, outer_e)?;
-    let nonstrict = h.pg(PT_OP_EXPR, above, 0, 0, PT_EX_NONSTRICT)?[0] != 0;
+    let nonstrict = h.expr_nonstrict(above)? != 0;
     Ok((!nonstrict, out, true))
 }
 
@@ -341,7 +328,7 @@ pub fn below_join_as_null<H: PlanTailHost>(h: &H, n: u64) -> Result<u64, H::Erro
     if n == 0 {
         return Ok(0);
     }
-    if h.tag(n)? == PT_TAG_PHV && bms_empty(h, h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_PHV)?[2])? {
+    if h.tag(n)? == PT_TAG_PHV && bms_empty(h, h.read_phv(n)?[2])? {
         return h.make_null_like(n);
     }
     mutate_kids(h, n, 0, |k| below_join_as_null(h, k))

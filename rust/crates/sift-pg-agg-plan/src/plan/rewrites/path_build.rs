@@ -7,6 +7,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_cost::plan_tail::run_plan_tail_entry;
@@ -27,7 +28,7 @@ use crate::plan::bridge::pg_ops::{
     list_len, list_nth, list_to_vec, pg_equal, run_pg, tag_of, tlist_add,
 };
 use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -44,7 +45,7 @@ pub fn make_path_impl(
     custom_private: u64,
     custom_paths: u64,
 ) -> Result<u64, SiftError> {
-    let cp = pg_try(21, &[21, 0])?[0];
+    let cp = crate::plan::host::pg_leaf::make_or_copy(21, core::ptr::null_mut())? as u64;
     let target = node_get(48, output_rel, 2)[0];
     let clamped = pg_try(103, &[rows.to_bits(), 0, 0, 3])?[0];
     node_set(23, cp, 17, methods, custom_paths);
@@ -112,13 +113,12 @@ fn path_build_ext(
             let a2 = node_get(51, b, 2);
             let groups = f64::from_bits(a2[1]).max(1.0);
             let sub_rows = f64::from_bits(node_get(51, a2[0], 1)[0]);
-            let cost = f64::from_bits(
-                try_fn(
-                    43,
-                    sift_agg_distinct_sort_cost as *mut c_void,
-                    &[a, (sub_rows / groups).to_bits()],
-                )?[0],
-            );
+            let cost = f64::from_bits(invoke::call!(
+                sift_agg_distinct_sort_cost,
+                f64_ptr_f64,
+                a,
+                (sub_rows / groups).to_bits()
+            )?);
             let p1 = node_get(51, b, 1);
             let ns = f64::from_bits(p1[1]) + cost;
             let nt = f64::from_bits(p1[2]) + groups * cost;
@@ -301,19 +301,14 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
     if tf != 0.0
         || q2[2] != 0
         || q2[3] != 0
-        || try_fn(
-            0,
-            sift_cte_join_needs_deferred_fence as *mut c_void,
-            &[root],
-        )?[0]
-            != 0
+        || invoke::call!(sift_cte_join_needs_deferred_fence, bool_ptr, root)? != 0
     {
         return Ok(0);
     }
-    let native = pg_try(21, &[26, p2u(ap.out)])?[0];
+    let native = crate::plan::host::pg_leaf::make_or_copy(26, p2u(ap.out) as *mut _)? as u64;
     let mut pl = 0u64;
     for path in list_to_vec(node_get(48, p2u(ap.out), 1)[2])? {
-        if try_fn(0, sift_agg_join_has_custom_path as *mut c_void, &[path])?[0] == 0 {
+        if invoke::call!(sift_agg_join_has_custom_path, bool_ptr, path)? == 0 {
             pl = lappend(pl, path)?;
         }
     }
@@ -338,7 +333,7 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<u64, SiftError> {
         TAG_PROJ_PATH => 30,
         _ => return Ok(0),
     };
-    Ok(pg_try(21, &[k, best])?[0])
+    Ok(crate::plan::host::pg_leaf::make_or_copy(k, best as *mut _)? as u64)
 }
 
 pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftError> {
@@ -350,7 +345,7 @@ pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftErro
     let mut out = [0u64; 2];
     run_plan_tail_entry(34, &host, &[root, pl], &mut out)?;
     if out[0] != 0 {
-        let _ = pg_try(2, &[pl, 0, 0, 15])?;
+        let _ = crate::plan::host::pg_leaf::sort_paths(pl as *mut _)?;
     }
     Ok(())
 }
@@ -370,11 +365,7 @@ pub unsafe extern "C" fn sift_agg_explain_index(es: *mut c_void, relid: u32, is_
             let rnm = pg_try(78, &[u64::from(relid), 0, 0, 0, 2])?[0];
             let _ = pg_try(94, &[2, p2u(lbl.as_ptr()), rnm, p2u(es)])?;
             if !is_table {
-                let _ = try_fn(
-                    40,
-                    sift_explain_index as *mut c_void,
-                    &[p2u(es), u64::from(relid)],
-                )?;
+                let _ = invoke::call!(sift_explain_index, void_ptr_u32, p2u(es), u64::from(relid))?;
             }
             Ok(())
         });
@@ -534,7 +525,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
         run_pg(0u64, || {
-            let cs = pg_try(21, &[22, 0])?[0];
+            let cs = crate::plan::host::pg_leaf::make_or_copy(22, core::ptr::null_mut())? as u64;
             let b0 = node_get(51, p2u(best), 0);
             let b2 = node_get(51, p2u(best), 2);
             node_set(23, cs, 12, p2u(tlist), 0);

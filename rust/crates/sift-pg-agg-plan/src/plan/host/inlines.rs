@@ -1,18 +1,17 @@
-//! Rust implementations of header-only C `static inline` helpers and thin
-//! wrappers around PG-version-portable `op 110` (`ap_b_compat_op`) in
-//! `agg_plan_pg_catalog.c`.
+//! PostgreSQL version-specific planner helpers.
 #![cfg(feature = "host-pg")]
 #![allow(dead_code)]
 
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_op_raw, ap_q, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    list_length, list_op, list_ptr, make_node_op, mem_op, node_tags, read, struct_size, tfn,
+    SiftApArgs, fd_addr, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags, read,
+    struct_size,
 };
 use crate::plan::host::fields::*;
 
@@ -27,21 +26,12 @@ macro_rules! pack {
 pub(crate) use pack;
 
 macro_rules! host_op {
-    ($args:ident, $op:expr, $($slots:tt)+) => {{
+    ($args:ident, $op:ident, $($slots:tt)+) => {{
         $crate::plan::host::inlines::pack!($args, $($slots)+);
-        $crate::plan::host::client::ap_op($op, &mut $args)
+        $crate::plan::host::operations::$op(&mut $args)
     }};
 }
 pub(crate) use host_op;
-
-pub(crate) fn unary_ast(sub: u64, node: *mut c_void, arg: i64) -> Result<SiftApArgs, SiftError> {
-    super::client::ast_op(sub, node, ptr::null_mut(), ptr::null_mut(), 0, 0, arg, 0)
-}
-
-pub(crate) fn alloc_bytes(sub: u64, bytes: u64) -> Result<*mut c_void, SiftError> {
-    let null = ptr::null_mut();
-    mem_op(sub, null, null, null, bytes, 0, 0)
-}
 
 #[inline]
 fn u2p(v: u64) -> *mut c_void {
@@ -58,23 +48,15 @@ use sift_pg_agg_abi::externs::get_collation_isdeterministic;
 use sift_pg_agg_abi::externs::get_hash_memory_limit;
 use sift_pg_agg_abi::externs::getBaseType;
 
-fn compat(
-    sub: u64,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    u1: u64,
-    u2: u64,
-    i0: i64,
-) -> Result<SiftApArgs, SiftError> {
-    let mut a = SiftApArgs::default();
-    pack!(a, u = [sub, u1, u2], i = [i0], p = [p0, p1, p2]);
-    ap_op_raw(110, &mut a)?;
-    Ok(a)
-}
-
 pub fn pgstat_count_index_scan(rel: *mut c_void) -> Result<(), SiftError> {
-    compat(0, rel, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+    unsafe extern "C" {
+        fn sift_ap_pgstat_count_index_scan(
+            rel: *mut c_void,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe { sift_ap_pgstat_count_index_scan(rel, err) })?;
     Ok(())
 }
 
@@ -84,7 +66,22 @@ pub fn sift_index_beginscan(
     snap: *mut c_void,
     nkeys: i64,
 ) -> Result<*mut c_void, SiftError> {
-    Ok(compat(1, hp, ix, snap, 0, 0, nkeys)?.p[0])
+    unsafe extern "C" {
+        fn sift_ap_index_beginscan(
+            hp: *mut c_void,
+            ix: *mut c_void,
+            snap: *mut c_void,
+            nkeys: c_int,
+            out: *mut *mut c_void,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    let mut out = Default::default();
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe {
+        sift_ap_index_beginscan(hp, ix, snap, nkeys as _, &raw mut out, err)
+    })?;
+    Ok(out)
 }
 
 pub fn sift_table_beginscan(
@@ -93,94 +90,135 @@ pub fn sift_table_beginscan(
     nkeys: i64,
     keys: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    Ok(compat(2, hp, snap, keys, 0, 0, nkeys)?.p[0])
+    unsafe extern "C" {
+        fn sift_ap_table_beginscan(
+            hp: *mut c_void,
+            snap: *mut c_void,
+            nkeys: c_int,
+            keys: *mut c_void,
+            out: *mut *mut c_void,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    let mut out = Default::default();
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe {
+        sift_ap_table_beginscan(hp, snap, nkeys as _, keys, &raw mut out, err)
+    })?;
+    Ok(out)
 }
 
 pub fn sift_index_scan_set_instrument(sc: *mut c_void, ps: *mut c_void) -> Result<(), SiftError> {
-    compat(3, sc, ps, ptr::null_mut(), 0, 0, 0)?;
-    Ok(())
+    unsafe extern "C" {
+        fn sift_ap_index_scan_set_instrument(sc: *mut c_void, ps: *mut c_void) -> ();
+    }
+    // SAFETY: the host receives live planner arguments for this call.
+    Ok(unsafe { sift_ap_index_scan_set_instrument(sc, ps) })
 }
 
 pub fn sift_tupdesc_finalize(td: *mut c_void) -> Result<(), SiftError> {
-    compat(4, td, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+    unsafe extern "C" {
+        fn sift_ap_tupdesc_finalize(
+            td: *mut c_void,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe { sift_ap_tupdesc_finalize(td, err) })?;
     Ok(())
 }
 
 pub fn sift_rel_unique_bound(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
-    Ok(compat(5, root, rel, ptr::null_mut(), 0, 0, 0)?.u[0] != 0)
+    unsafe extern "C" {
+        fn sift_ap_rel_unique_bound(
+            root: *mut c_void,
+            rel: *mut c_void,
+            out: *mut bool,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    let mut out = Default::default();
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe {
+        sift_ap_rel_unique_bound(root, rel, &raw mut out, err)
+    })?;
+    Ok(out)
 }
 
-pub fn sift_collate_is_c(coll: u64) -> Result<bool, SiftError> {
-    Ok(compat(
-        6,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        coll,
-        0,
-        0,
-    )?
-    .u[0]
-        != 0)
+pub fn sift_collate_is_c(oid: u64) -> Result<bool, SiftError> {
+    pg_leaf::collate_is_c(oid as u32)
 }
 
-pub fn sift_ctype_is_c(coll: u64) -> Result<bool, SiftError> {
-    Ok(compat(
-        7,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        coll,
-        0,
-        0,
-    )?
-    .u[0]
-        != 0)
+pub fn sift_ctype_is_c(oid: u64) -> Result<bool, SiftError> {
+    pg_leaf::ctype_is_c(oid as u32)
 }
 
 pub fn sift_op_strategies(opno: u64) -> Result<*mut c_void, SiftError> {
-    Ok(compat(
-        8,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        opno,
-        0,
-        0,
-    )?
-    .p[0])
+    unsafe extern "C" {
+        fn sift_ap_btree_strategies(
+            opno: u32,
+            out: *mut *mut c_void,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    let mut out = Default::default();
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe {
+        sift_ap_btree_strategies(opno as _, &raw mut out, err)
+    })?;
+    Ok(out)
 }
 
 pub fn sift_numeric_int8(num: *mut c_void) -> Result<(i64, bool), SiftError> {
-    let r = compat(9, num, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-    Ok((r.i[0], r.u[0] != 0))
+    unsafe extern "C" {
+        fn sift_ap_numeric_int8(
+            num: *mut c_void,
+            failed: *mut bool,
+            out: *mut i64,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    let mut failed = false;
+    let mut out = Default::default();
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe {
+        sift_ap_numeric_int8(num, &raw mut failed, &raw mut out, err)
+    })?;
+    Ok((out, failed))
 }
 
 pub fn sift_att_notnull_validated(relid: u64, att: i64) -> Result<bool, SiftError> {
-    Ok(compat(
-        10,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        relid,
-        0,
-        att,
-    )?
-    .u[0]
-        != 0)
+    unsafe extern "C" {
+        fn sift_ap_att_notnull_validated(
+            relid: u32,
+            att: i16,
+            out: *mut bool,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    let mut out = Default::default();
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe {
+        sift_ap_att_notnull_validated(relid as _, att as _, &raw mut out, err)
+    })?;
+    Ok(out)
 }
 
 pub fn sift_pg_catalog_opname(opno: u64, opfuncid: u64) -> Result<*mut c_void, SiftError> {
-    Ok(compat(
-        11,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        opno,
-        opfuncid,
-        0,
-    )?
-    .p[0])
+    unsafe extern "C" {
+        fn sift_ap_pg_catalog_opname(
+            opno: u32,
+            opfuncid: u32,
+            out: *mut *mut c_void,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    let mut out = Default::default();
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe {
+        sift_ap_pg_catalog_opname(opno as _, opfuncid as _, &raw mut out, err)
+    })?;
+    Ok(out)
 }
 
 pub fn sift_budget_check(
@@ -190,80 +228,68 @@ pub fn sift_budget_check(
     setting: *const c_char,
     hint: *const c_char,
 ) -> Result<(), SiftError> {
-    compat(
-        12,
-        what.cast_mut().cast(),
-        setting.cast_mut().cast(),
-        hint.cast_mut().cast(),
-        bytes,
-        0,
-        limit_kb,
-    )?;
+    unsafe extern "C" {
+        fn sift_ap_budget_check(
+            bytes: u64,
+            limit_kb: c_int,
+            what: *const c_char,
+            setting: *const c_char,
+            hint: *const c_char,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> sift_abi::SiftStatus;
+    }
+    // SAFETY: the host receives live planner arguments for this call.
+    crate::guard::host_try(|err| unsafe {
+        sift_ap_budget_check(bytes, limit_kb as _, what, setting, hint, err)
+    })?;
     Ok(())
 }
 
 pub fn sift_stat_add(stat: u64, n: i64) -> Result<(), SiftError> {
-    compat(
-        13,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        stat,
-        0,
-        n,
-    )?;
-    Ok(())
+    unsafe extern "C" {
+        fn sift_ap_stat_add(stat: c_int, n: i64) -> ();
+    }
+    // SAFETY: the host receives live planner arguments for this call.
+    Ok(unsafe { sift_ap_stat_add(stat as _, n) })
 }
 
-pub fn sift_relid_is_sift_table(relid: u64) -> Result<bool, SiftError> {
-    Ok(compat(
-        14,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        relid,
-        0,
-        0,
-    )?
-    .u[0]
-        != 0)
+pub fn sift_relid_is_sift_table(oid: u64) -> Result<bool, SiftError> {
+    pg_leaf::relid_is_sift_table(oid as u32)
 }
 
 pub fn is_parallel_worker() -> Result<bool, SiftError> {
-    Ok(compat(
-        15,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        0,
-        0,
-        0,
-    )?
-    .u[0]
-        != 0)
+    unsafe extern "C" {
+        fn sift_ap_is_parallel_worker() -> bool;
+    }
+    // SAFETY: the host receives live planner arguments for this call.
+    Ok(unsafe { sift_ap_is_parallel_worker() })
 }
 
 pub fn sift_merge_outer_presorted(m: *const c_void) -> Result<u64, SiftError> {
-    Ok(compat(16, m.cast_mut(), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?.u[0])
+    unsafe extern "C" {
+        fn sift_ap_merge_outer_presorted(m: *const c_void) -> u64;
+    }
+    // SAFETY: the host receives live planner arguments for this call.
+    Ok(unsafe { sift_ap_merge_outer_presorted(m) })
 }
 
 /* ---- Pure Rust implementations of header-only `static inline` helpers ---- */
 
 pub fn reset_expr_context(ec: *mut c_void) -> Result<(), SiftError> {
     let ptm = fd_get(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-    tfn(31, MemoryContextReset as *mut c_void, &[ptm])?;
+    invoke::call!(MemoryContextReset, void_ptr, ptm)?;
     Ok(())
 }
 
 pub fn sift_cscan_rescan(cs: *mut c_void) -> Result<(), SiftError> {
-    ap_op_raw(404, &mut SiftApArgs::default().with_u(&[9]).with_p(&[cs]))
+    pg_leaf::custom_rescan(cs)
 }
 
 pub fn agg_coll_det(coll: u64) -> Result<bool, SiftError> {
     if coll == 0 {
         return Ok(true);
     }
-    Ok(tfn(5, get_collation_isdeterministic as *mut c_void, &[coll])? != 0)
+    Ok(invoke::call!(get_collation_isdeterministic, bool_u32, coll)? != 0)
 }
 
 pub fn agg_refused_at(p: *mut c_void, why: u64, e: *mut c_void) -> bool {
@@ -368,16 +394,16 @@ pub fn sift_agg_spec_free(spec: *mut c_void) -> Result<(), SiftError> {
     }
     let [ext, route] = fd_batch(spec, [FD_SIFTAGGSPEC_EXT, FD_SIFTAGGSPEC_ROUTE]);
     if ext != 0 {
-        let _ = mem_op(3, u2p(ext), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+        let _ = pg_leaf::free(u2p(ext))?;
     }
     if route != 0 {
-        tfn(
-            31,
-            crate::plan::scope::route_cache::sift_agg_scope_route_free as *mut c_void,
-            &[route],
+        invoke::call!(
+            crate::plan::scope::route_cache::sift_agg_scope_route_free,
+            void_ptr,
+            route
         )?;
     }
-    let _ = mem_op(3, spec, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+    let _ = pg_leaf::free(spec)?;
     Ok(())
 }
 
@@ -403,12 +429,8 @@ pub fn sift_agg_spec_reads_score(s: *const c_void) -> bool {
 }
 
 pub fn sift_agg_arg_list(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut te = SiftApArgs::default();
-    te.u[0] = 8;
-    te.p[0] = expr;
-    te.i[0] = 1;
-    let node = make_node_op(&mut te)?;
-    Ok(list_op(5, node, ptr::null_mut(), 0, 0)?.p[0])
+    let node = pg_leaf::target_entry(expr, 1, core::ptr::null_mut(), 0, 0)?;
+    Ok(pg_leaf::list1(node)?)
 }
 
 pub fn sift_agg_tlist_add(
@@ -419,14 +441,8 @@ pub fn sift_agg_tlist_add(
 ) -> Result<*mut c_void, SiftError> {
     let cur = unsafe { *tlist_pp };
     let len = list_length(cur) as i64;
-    let mut te = SiftApArgs::default();
-    te.u[0] = 8;
-    te.p[0] = expr;
-    te.p[1] = name;
-    te.i[0] = len + 1;
-    te.i[1] = i64::from(resjunk);
-    let node = make_node_op(&mut te)?;
-    let nl = list_op(0, cur, node, 0, 0)?.p[0];
+    let node = pg_leaf::target_entry(expr, len + 1, name, 0, i64::from(resjunk))?;
+    let nl = pg_leaf::append(cur, node)?;
     unsafe { *tlist_pp = nl };
     Ok(node)
 }
@@ -461,13 +477,12 @@ pub fn sift_agg_budget_update(b: *mut c_void, comp: c_int, tracked: *mut u64, ne
 }
 
 pub fn sift_work_budget() -> u64 {
-    let mut g = SiftApArgs::default();
-    ap_q(10, &mut g);
-    (g.i[0].max(1) as u64) * 1024
+    let settings = crate::plan::host::snapshot::planner_settings();
+    (settings.work_mem.max(1) as u64) * 1024
 }
 
 pub fn sift_hash_budget() -> Result<u64, SiftError> {
-    tfn(127, get_hash_memory_limit as *mut c_void, &[])
+    invoke::call!(get_hash_memory_limit, u64)
 }
 
 pub fn sift_agg_par_two_stage_cap(workers: u32) -> u32 {
@@ -508,7 +523,7 @@ pub fn sift_agg_join_merge_sorts_outer(m: *const c_void) -> Result<bool, SiftErr
     Ok(sift_merge_outer_presorted(m)? == 0)
 }
 
-pub fn sift_agg_join_rels_of(p: *const c_void) -> Result<*mut c_void, SiftError> {
+pub fn sift_agg_join_rels_of(p: *const c_void) -> *mut c_void {
     let par = u2p(read::path_parent(p as u64));
     let [rk, top, rids] = fd_batch(
         par,
@@ -519,7 +534,7 @@ pub fn sift_agg_join_rels_of(p: *const c_void) -> Result<*mut c_void, SiftError>
         ],
     );
     let src = if matches!(rk, 2 | 3 | 5) { top } else { rids };
-    bms_op(0, u2p(src), ptr::null_mut(), 0, 0)
+    u2p(src)
 }
 
 pub fn sift_agg_rte_stored(rte: *const c_void) -> bool {
@@ -531,7 +546,7 @@ pub fn sift_base_type(typid: u64) -> Result<u64, SiftError> {
     if typid < 10_000 {
         Ok(typid)
     } else {
-        tfn(60, getBaseType as *mut c_void, &[typid])
+        invoke::call!(getBaseType, u32_u32, typid)
     }
 }
 
@@ -550,36 +565,17 @@ pub fn sift_bytes_put(b: *mut c_void, p: *const c_void, n: u32) -> Result<(), Si
         if need > u64::from(br.cap) {
             const MAX_ALLOC: u64 = 0x3FFF_FFFF;
             if need > MAX_ALLOC {
-                let mut ea = SiftApArgs::default();
-                ea.u[0] = 7;
-                ea.i[0] = 0x2015_0000;
-                ea.p[0] = c"a key is over 1 GB".as_ptr().cast_mut().cast();
-                ap_op(7, &mut ea)?;
+                pg_leaf::report_error(
+                    0x2015_0000,
+                    c"a key is over 1 GB".as_ptr().cast_mut().cast(),
+                )?;
             }
             let ncap = (u64::from(br.cap) * 2).max(need).max(64).min(MAX_ALLOC) as u32;
             br.cap = ncap;
             br.buf = if br.buf.is_null() {
-                mem_op(
-                    7,
-                    br.cx,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    u64::from(ncap),
-                    0,
-                    0,
-                )?
-                .cast()
+                pg_leaf::context_alloc(br.cx, u64::from(ncap))?.cast()
             } else {
-                mem_op(
-                    2,
-                    br.buf.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    u64::from(ncap),
-                    0,
-                    0,
-                )?
-                .cast()
+                pg_leaf::resize(br.buf.cast(), u64::from(ncap))?.cast()
             };
         }
         unsafe {
@@ -606,16 +602,15 @@ pub fn sift_card_col(s: *const c_void, col: u64) -> Result<*const c_void, SiftEr
         return Ok(ptr::null());
     }
     if ens != 0 {
-        tfn(40, u2p(ens), &[p2u(s), col])?;
+        invoke::void_ptr_u32(u2p(ens), p2u(s), col)?;
     }
     Ok(u2p(cols + col * struct_size(SZ_SIFTCOLCARDSTATS)))
 }
 
 pub fn sift_hyb_acl_push_max(nquals: i64, width: i64) -> i64 {
     let denom = 4u64 * (nquals.max(1) as u64) * (64 + width.max(4) as u64);
-    let mut g = SiftApArgs::default();
-    ap_q(10, &mut g);
-    let cap = ((g.i[0] as u64) * 1024) / denom;
+    let settings = crate::plan::host::snapshot::planner_settings();
+    let cap = ((settings.work_mem as u64) * 1024) / denom;
     cap.min((i32::MAX - 1) as u64) as i64
 }
 
@@ -646,95 +641,6 @@ pub fn sift_plan_disabled(plan: *const c_void) -> (i64, f64) {
     (dis as i64, f64::from_bits(cost))
 }
 
-fn run_pb_ext_cb(
-    cb: u32,
-    ctx: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: u64,
-    d: c_int,
-    in_u64: *const u64,
-    n_u64: c_int,
-    in_i32: *const i32,
-    n_i32: c_int,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    let mut args = SiftApArgs::default()
-        .with_p(&[
-            ctx,
-            in_u64.cast_mut().cast(),
-            in_i32.cast_mut().cast(),
-            ptr::null_mut(),
-            out.cast(),
-        ])
-        .with_u(&[u64::from(op), a, b, c])
-        .with_i(&[i64::from(d), i64::from(n_u64), i64::from(n_i32)]);
-    unsafe { crate::plan::pb::sift_rs_pb_cb(cb, &mut args, err) }
-}
-
-pub unsafe extern "C" fn pb_all_rewrite_ext_cb(
-    ctx: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: u64,
-    d: c_int,
-    in_u64: *const u64,
-    n_u64: c_int,
-    in_i32: *const i32,
-    n_i32: c_int,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    run_pb_ext_cb(
-        7, ctx, op, a, b, c, d, in_u64, n_u64, in_i32, n_i32, out, err,
-    )
-}
-
-pub unsafe extern "C" fn pb_shared_reduce_ext_cb(
-    ctx: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: u64,
-    d: c_int,
-    in_u64: *const u64,
-    n_u64: c_int,
-    in_i32: *const i32,
-    n_i32: c_int,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    run_pb_ext_cb(
-        8, ctx, op, a, b, c, d, in_u64, n_u64, in_i32, n_i32, out, err,
-    )
-}
-
-pub fn sift_pt_run(
-    entry: u32,
-    ctx: *mut c_void,
-    ext_cb: Option<crate::plan::tail::plan::PtExtCb>,
-    args: &[u64],
-) -> Result<u64, SiftError> {
-    let mut out = [0u64; 2];
-    crate::guard::host_try(|eb| unsafe {
-        crate::plan::tail::plan::sift_rs_pt_run(
-            entry,
-            ctx,
-            crate::plan::bridge::pt_bridge::sift_pt_pg_cb,
-            ext_cb,
-            args.as_ptr(),
-            args.len() as c_int,
-            out.as_mut_ptr(),
-            2,
-            eb,
-        )
-    })?;
-    Ok(out[0])
-}
-
 pub fn sift_rank_verify_doc(
     vis: *mut c_void,
     slot: *mut c_void,
@@ -750,15 +656,17 @@ pub fn sift_rank_verify_doc(
         }
         return Ok(true);
     }
-    if tfn(
-        3,
-        crate::hooks::sift_vis_fetch as *mut c_void,
-        &[p2u(vis), p2u(tid), p2u(slot)],
+    if invoke::call!(
+        crate::hooks::sift_vis_fetch,
+        bool_ptr_ptr_ptr,
+        p2u(vis),
+        p2u(tid),
+        p2u(slot)
     )? == 0
     {
         return Ok(false);
     }
-    let d = u2p(tfn(21, read_doc, &[p2u(arg)])?);
+    let d = u2p(invoke::ptr_ptr(read_doc, p2u(arg))?);
     unsafe { *doc_out = d };
     Ok(!d.is_null())
 }
@@ -797,7 +705,7 @@ fn rti_pool_add(
     };
     let mut r: i64 = -1;
     loop {
-        r = bms_q(3, bms, ptr::null(), r) as i64;
+        r = crate::plan::host::client::bitmap(bms).next((r) as i32) as u64 as i64;
         if r < 0 {
             break;
         }
@@ -805,18 +713,9 @@ fn rti_pool_add(
             p.cap = if p.cap == 0 { 32 } else { p.cap * 2 };
             let bytes = (p.cap as u64) * 4;
             p.data = if p.data.is_null() {
-                alloc_bytes(0, bytes)?.cast()
+                pg_leaf::alloc(bytes)?.cast()
             } else {
-                mem_op(
-                    2,
-                    p.data.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    bytes,
-                    0,
-                    0,
-                )?
-                .cast()
+                pg_leaf::resize(p.data.cast(), bytes)?.cast()
             };
         }
         unsafe { *p.data.add(p.len as usize) = r as u32 };
@@ -833,7 +732,7 @@ pub fn sift_scope_pack_sjs(
 ) -> Result<*mut c_void, SiftError> {
     let n = list_length(list) as i64;
     let sjs = if n > 0 {
-        alloc_bytes(0, (n as u64) * struct_size(SZ_SIFTRSSPECIALJOIN))?.cast::<SiftRsSpecialJoin>()
+        pg_leaf::alloc((n as u64) * struct_size(SZ_SIFTRSSPECIALJOIN))?.cast::<SiftRsSpecialJoin>()
     } else {
         ptr::null_mut()
     };
@@ -906,18 +805,20 @@ pub fn sift_vec_cell_size(t: u64) -> u64 {
 }
 
 pub fn sift_vn_rewrite_aggs(e: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(tfn(
-        23,
-        crate::plan::s1::exports::sift_vn_rewrite_aggs_opts as *mut c_void,
-        &[p2u(e), 1],
+    Ok(u2p(invoke::call!(
+        crate::plan::s1::exports::sift_vn_rewrite_aggs_opts,
+        ptr_ptr_bool,
+        p2u(e),
+        1
     )?))
 }
 
 pub fn sift_vn_rewrite_tlist(tl: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(u2p(tfn(
-        23,
-        crate::plan::s1::exports::sift_vn_rewrite_tlist_opts as *mut c_void,
-        &[p2u(tl), 1],
+    Ok(u2p(invoke::call!(
+        crate::plan::s1::exports::sift_vn_rewrite_tlist_opts,
+        ptr_ptr_bool,
+        p2u(tl),
+        1
     )?))
 }
 
@@ -928,20 +829,17 @@ macro_rules! read_fields {
 }
 pub(crate) use read_fields;
 
-pub(crate) fn guc_args(group: u64) -> SiftApArgs {
-    let mut args = SiftApArgs::default().with_u(&[group]);
-    ap_q(10, &mut args);
-    args
-}
-
-pub(crate) fn scalar_op(op: u32, values: &[u64]) -> Result<SiftApArgs, SiftError> {
+pub(crate) fn scalar_op(
+    op: crate::plan::host::operations::Operation,
+    values: &[u64],
+) -> Result<SiftApArgs, SiftError> {
     let mut args = SiftApArgs::default().with_u(values);
-    ap_op(op, &mut args)?;
+    op(&mut args)?;
     Ok(args)
 }
 
 pub(crate) fn pointer_op<const N: usize>(
-    op: u32,
+    op: crate::plan::host::operations::Operation,
     sub: u64,
     pointers: &[u64; N],
 ) -> Result<u64, SiftError> {
@@ -949,7 +847,7 @@ pub(crate) fn pointer_op<const N: usize>(
 }
 
 pub(crate) fn pointer_call<const N: usize>(
-    op: u32,
+    op: crate::plan::host::operations::Operation,
     sub: u64,
     pointers: &[u64; N],
     costs: &[f64],
@@ -958,7 +856,7 @@ pub(crate) fn pointer_call<const N: usize>(
         .with_u(&[sub])
         .with_p(&pointers.map(u2p))
         .with_d(costs);
-    ap_op(op, &mut args)?;
+    op(&mut args)?;
     Ok(p2u(args.p[0]))
 }
 
@@ -970,20 +868,15 @@ pub(crate) fn set_pointers<const N: usize>(node: *mut c_void, fields: [(u16, *mu
 }
 
 pub(crate) fn copy_string(src: *mut c_void) -> Result<*mut c_void, SiftError> {
-    mem_op(4, src, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)
+    pg_leaf::duplicate(src)
 }
 
-pub(crate) fn array_elements(array: *mut c_void, ty: u64) -> Result<SiftApArgs, SiftError> {
-    let info = scalar_op(101, &[0, ty])?;
-    let mut result = SiftApArgs::default();
-    host_op!(
-        result,
-        107,
-        u = [1, ty],
-        p = [array],
-        i = [info.i[0], info.u[0] as i64, info.u[1] as i64]
-    )?;
-    Ok(result)
+pub(crate) fn array_elements(
+    array: *mut c_void,
+    ty: u64,
+) -> Result<pg_leaf::ApArrayValues, SiftError> {
+    let info = pg_leaf::type_layout(ty as u32)?;
+    pg_leaf::array_values(array, ty, info.len, info.byval as i64, info.align as i64)
 }
 
 pub(crate) fn new_node<const N: usize>(
@@ -993,7 +886,28 @@ pub(crate) fn new_node<const N: usize>(
     const {
         assert!(N <= 4);
     }
-    let node = make_node_op(&mut SiftApArgs::default().with_u(&[0, tag]))?;
+    let node = pg_leaf::make_or_copy(tag, ptr::null_mut())?;
     super::client::fd_set_batch(node, fields);
     Ok(node)
+}
+
+pub(crate) fn scalar_array(
+    left: *mut c_void,
+    right: *mut c_void,
+    operator: u64,
+    function: u64,
+    collation: u64,
+) -> Result<*mut c_void, SiftError> {
+    let args = pg_leaf::list2(left, right)?;
+    let expr = new_node(
+        18,
+        [
+            (FD_SCALARARRAYOPEXPR_OPNO, operator),
+            (FD_SCALARARRAYOPEXPR_OPFUNCID, function),
+            (FD_SCALARARRAYOPEXPR_USEOR, 1),
+            (FD_SCALARARRAYOPEXPR_INPUTCOLLID, collation),
+        ],
+    )?;
+    fd_set(expr, FD_SCALARARRAYOPEXPR_ARGS, p2u(args));
+    Ok(expr)
 }

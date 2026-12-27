@@ -15,12 +15,13 @@ pub mod sift_range;
 #[cfg(feature = "host-pg")]
 pub mod win_scope;
 
+use crate::plan::host::operations;
 use core::ffi::c_void;
 
 use sift_host::SiftError;
 
 use super::SiftPbLeafArgs;
-use crate::plan::host::client::{SiftApArgs, ap_op, try_fn};
+use crate::plan::host::client::SiftApArgs;
 
 unsafe extern "C" {
     pub fn sift_ap_pb_cb(idx: u32) -> *mut c_void;
@@ -37,11 +38,6 @@ pub fn p2u(p: *const c_void) -> u64 {
 }
 
 #[inline]
-pub fn tfn(sig: u32, f: *mut c_void, args: &[u64]) -> Result<u64, SiftError> {
-    Ok(try_fn(sig, f, args)?[0])
-}
-
-#[inline]
 pub fn pb_cb(idx: u32) -> *mut c_void {
     // SAFETY: `sift_ap_pb_cb` returns static C callback pointers from a fixed table.
     unsafe { sift_ap_pb_cb(idx) }
@@ -51,7 +47,7 @@ pub fn pb_cb(idx: u32) -> *mut c_void {
 pub fn op_d(sub: u64, k: u64, mut a: SiftApArgs) -> Result<SiftApArgs, SiftError> {
     a.u[0] = sub;
     a.u[1] = k;
-    ap_op(306, &mut a)?;
+    operations::plan_hooks(&mut a)?;
     Ok(a)
 }
 
@@ -59,7 +55,7 @@ pub fn op_d(sub: u64, k: u64, mut a: SiftApArgs) -> Result<SiftApArgs, SiftError
 pub fn op_e(sub: u64, k: u64, mut a: SiftApArgs) -> Result<SiftApArgs, SiftError> {
     a.u[0] = sub;
     a.u[1] = k;
-    ap_op(409, &mut a)?;
+    operations::bridge_exec(&mut a)?;
     Ok(a)
 }
 

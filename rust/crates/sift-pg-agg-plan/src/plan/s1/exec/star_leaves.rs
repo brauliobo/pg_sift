@@ -1,9 +1,13 @@
 #![allow(unused_imports)]
 use super::*;
-use crate::plan::host::inlines::{guc_args, host_op, pack};
+use crate::plan::host::inlines::{host_op, pack};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 
 fn star_join_parts() -> u64 {
-    guc_args(7).u[0] >> 32
+    crate::plan::host::snapshot::store_settings().block_limits >> 32
 }
 
 pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
@@ -44,32 +48,26 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         2 => {
             pack!(ap, p = [u2p(a0)], i = [1]);
-            let r = op_e(408, 2, ap)?;
+            let r = op_e(operations::star_exec, 2, ap)?;
             io.out[1..3].copy_from_slice(&[p2u(r.p[0]), r.u[1]]);
             Ok(r.u[0])
         }
         3 => {
-            ap.u[0] = 15;
-            ap.p[0] = u2p(a1);
-            ap.i[0] = i1 - 1;
-            ap_q(11, &mut ap);
-            let mut va = SiftApArgs::default();
-            va.u[0] = 1;
-            va.u[1] = 1;
-            va.u[2] = ap.u[0];
-            va.u[3] = ap.u[2];
-            va.i[0] = i1;
-            va.i[1] = ap.u[1] as i64;
-            let v = ap_host::make_node_op(&mut va)?;
-            tfn(58, sift_agg_input_add_value as *mut c_void, &[a0, p2u(v)])
+            let tuple_attr = inspect::tuple_attr(u2p(a1), i1 - 1);
+            let v = pg_leaf::make_var(
+                1,
+                i1,
+                tuple_attr.ty,
+                tuple_attr.typmod as i64,
+                tuple_attr.collation,
+                0,
+            )?;
+            invoke::call!(sift_agg_input_add_value, int_ptr_ptr, a0, p2u(v))
         }
         4 => match i1 {
             0 => {
-                let ops = tfn(
-                    27,
-                    sift_store_ops_for_oid as *mut c_void,
-                    &[a0, u64::from(a1 != 0)],
-                )?;
+                let ops =
+                    invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, a0, u64::from(a1 != 0))?;
                 if ops == 0 {
                     return Ok(0);
                 }
@@ -80,72 +78,76 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(1)
             }
             1 => {
-                host_op!(ap, 103, u = [20, a0], i = [1])?;
-                let ix = ap.p[0];
+                let ap = pg_leaf::index_open(a0, 1)?;
+                let ix = ap;
                 let mut r2 = SiftApArgs::default();
                 r2.p[0] = ix;
                 r2.i[0] = 2;
-                let r = op_e(408, 2, r2)?;
+                let r = op_e(operations::star_exec, 2, r2)?;
                 io.out[1] = r.u[2];
                 Ok(p2u(ix))
             }
-            2 => tfn(32, sift_agg_input_init_rel as *mut c_void, &[a2, a3]).map(|_| 0),
-            3 => tfn(32, sift_agg_input_init_table as *mut c_void, &[a2, a3]).map(|_| 0),
+            2 => invoke::call!(sift_agg_input_init_rel, void_ptr_ptr, a2, a3).map(|_| 0),
+            3 => invoke::call!(sift_agg_input_init_table, void_ptr_ptr, a2, a3).map(|_| 0),
             4 => {
-                host_op!(ap, 103, u = [12], p = [u2p(a2)], i = [1])?;
+                pg_leaf::index_close(u2p(a2), 1)?;
                 Ok(0)
             }
             _ => {
-                host_op!(ap, 103, u = [10], p = [u2p(a2)], i = [1])?;
+                pg_leaf::table_close(u2p(a2), 1)?;
                 Ok(0)
             }
         },
         5 => {
-            host_op!(ap, 103, u = [if a1 != 0 { 18 } else { 20 }, a0], i = [1])?;
-            let r = ap.p[0];
+            let opened = if a1 != 0 {
+                pg_leaf::table_open(a0, 1)?
+            } else {
+                pg_leaf::index_open(a0, 1)?
+            };
+            let r = opened;
             let snap = fd_get(u2p(a2), FD_ESTATE_ES_SNAPSHOT);
-            tfn(
-                146,
-                sift_agg_source_enter as *mut c_void,
-                &[p2u(r), u64::from(a1 != 0), snap],
+            invoke::call!(
+                sift_agg_source_enter,
+                void_ptr_bool_ptr,
+                p2u(r),
+                u64::from(a1 != 0),
+                snap
             )?;
-            io.out[1] = tfn(123, sift_agg_rel_open as *mut c_void, &[a2, a3, a4, 0])?;
+            io.out[1] = invoke::call!(sift_agg_rel_open, ptr_ptr_ptr_ptr_bool, a2, a3, a4, 0)?;
             Ok(p2u(r))
         }
         6 => {
-            let atts = ast_op(34, u2p(a0), ptr::null_mut(), ptr::null_mut(), a1, 0, 0, 0)?.p[0];
+            let atts = pg_leaf::ast_varattnos(u2p(a0), a1)?;
             Ok(p2u(if a2 != 0 {
-                ap_host::bms_op(5, u2p(a2), atts, 0, 0)?
+                pg_leaf::bms_add_members(u2p(a2), atts)?
             } else {
                 atts
             }))
         }
         7 => {
-            host_op!(ap, 103, u = [17], p = [u2p(a0)])?;
-            Ok(p2u(ap.p[0]))
+            let ap = pg_leaf::index_predicate(u2p(a0))?;
+            Ok(p2u(ap))
         }
         8 => {
-            host_op!(ap, 103, u = [16], p = [u2p(a0)])?;
-            Ok(p2u(ap.p[0]))
+            let ap = pg_leaf::relation_indexes(u2p(a0))?;
+            Ok(p2u(ap))
         }
-        9 => Ok(list_q(3, u2p(a0), i1, ptr::null_mut(), 0)),
+        9 => Ok(crate::plan::host::client::list_oid(u2p(a0), i1)),
         10 => {
-            ap.u[0] = 10;
-            ap.p[0] = u2p(a0);
-            ap_q(11, &mut ap);
-            Ok(ap.u[4])
+            let relation_info = inspect::relation_info(u2p(a0));
+            Ok(relation_info.oid)
         }
-        11 => tfn(32, sift_agg_input_bind as *mut c_void, &[a0, a1]).map(|_| 0),
+        11 => invoke::call!(sift_agg_input_bind, void_ptr_ptr, a0, a1).map(|_| 0),
         12 => {
-            host_op!(ap, 406, u = [14], p = [u2p(a0), u2p(a1)])?;
+            host_op!(ap, join_exec, u = [14], p = [u2p(a0), u2p(a1)])?;
             Ok(ap.u[0])
         }
         13 => {
-            host_op!(ap, 406, u = [15, a1, a2], p = [u2p(a0)], i = [1])?;
+            host_op!(ap, join_exec, u = [15, a1, a2], p = [u2p(a0)], i = [1])?;
             Ok(0)
         }
         14 => {
-            host_op!(ap, 406, u = [15], p = [u2p(a0)])?;
+            host_op!(ap, join_exec, u = [15], p = [u2p(a0)])?;
             Ok(0)
         }
         15 => Ok(fd_get(u2p(a0), FD_PLANSTATE_STATE)),
@@ -170,11 +172,11 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 u[1] = [a1, a4],
                 i = [4, i1]
             );
-            Ok(op_e(408, 2, ap)?.u[0])
+            Ok(op_e(operations::star_exec, 2, ap)?.u[0])
         }
         1 => {
             pack!(ap, p = [u2p(a0), u2p(a1)], i = [13, i1]);
-            let r = op_e(408, 3, ap)?;
+            let r = op_e(operations::star_exec, 3, ap)?;
             if i1 == 0 {
                 io.out[1..4].copy_from_slice(&[p2u(r.p[1]), p2u(r.p[2]), p2u(r.p[3])]);
                 Ok(p2u(r.p[0]))
@@ -188,22 +190,19 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         2 => match i1 {
             0 => {
                 let [qcx, css] = fd_batch(u2p(a0), [FD_SIFTAGGSTARRUN_QCX, FD_SIFTAGGSTARRUN_CSS]);
-                let old = mem_op(6, u2p(qcx), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                let old = pg_leaf::switch(u2p(qcx));
                 let pl = u2p(fd_get(u2p(css), FD_PLANSTATE_PLAN));
                 let es = fd_get(u2p(css), FD_PLANSTATE_STATE);
-                let cp = list_q(
-                    1,
+                let cp = crate::plan::host::client::list_ptr(
                     u2p(fd_get(pl, FD_CUSTOMSCAN_CUSTOM_PLANS)),
                     a1 as i64,
-                    ptr::null_mut(),
-                    0,
                 );
-                host_op!(ap, 404, u = [0], p = [u2p(cp), u2p(es)], i = [0])?;
-                let ps = ap.p[0];
+                let ap = pg_leaf::init_node(u2p(cp), u2p(es), 0)?;
+                let ps = ap;
                 let cps = u2p(fd_get(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS));
-                let nw = list_op(0, cps, ps, 0, 0)?.p[0];
+                let nw = pg_leaf::append(cps, ps)?;
                 fd_set(u2p(css), FD_CUSTOMSCANSTATE_CUSTOM_PS, p2u(nw));
-                let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                let _ = pg_leaf::switch(old);
                 Ok(p2u(ps))
             }
             1 => {
@@ -222,7 +221,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                         let [es, pl] = fd_batch(u2p(ps), [FD_PLANSTATE_STATE, FD_PLANSTATE_PLAN]);
                         let pst = fd_get(u2p(es), FD_ESTATE_ES_PLANNEDSTMT);
                         Ok(u64::from(
-                            tfn(1, sift_agg_subplan_is_quiet as *mut c_void, &[pst, pl])? == 0,
+                            invoke::call!(sift_agg_subplan_is_quiet, bool_ptr_ptr, pst, pl)? == 0,
                         ))
                     }
                     4 => {
@@ -246,87 +245,105 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         },
         3 => match i1 {
-            0 => tfn(169, sift_star_shape_of as *mut c_void, &[a0, a1, a2, a3]).map(|_| 0),
-            1 => tfn(31, sift_star_dim_free as *mut c_void, &[a0]).map(|_| 0),
-            2 => tfn(31, sift_star_dim_finish as *mut c_void, &[a0]).map(|_| 0),
-            3 => tfn(1, sift_star_dim_add as *mut c_void, &[a0, a1]),
-            4 => tfn(1, sift_star_dim_add_key as *mut c_void, &[a0, a1]),
+            0 => invoke::call!(sift_star_shape_of, void_ptr_int_u64_ptr, a0, a1, a2, a3).map(|_| 0),
+            1 => invoke::call!(sift_star_dim_free, void_ptr, a0).map(|_| 0),
+            2 => invoke::call!(sift_star_dim_finish, void_ptr, a0).map(|_| 0),
+            3 => invoke::call!(sift_star_dim_add, bool_ptr_ptr, a0, a1),
+            4 => invoke::call!(sift_star_dim_add_key, bool_ptr_ptr, a0, a1),
             5 => Ok(crate::plan::host::inlines::sift_star_dim_peak_extra(u2p(
                 a0,
             ))),
             6 => Ok(u64::from(
                 crate::plan::host::inlines::sift_star_dense_shape(u2p(a0)),
             )),
-            7 => tfn(
-                170,
-                sift_star_take_row as *mut c_void,
-                &[a0, a1, a2, a3, u64::from(a4 != 0), a5],
+            7 => invoke::call!(
+                sift_star_take_row,
+                bool_ptr_int_ptr_ptr_bool_ptr,
+                a0,
+                a1,
+                a2,
+                a3,
+                u64::from(a4 != 0),
+                a5
             ),
-            8 => tfn(0, sift_star_intersect_empty as *mut c_void, &[a0]),
+            8 => invoke::call!(sift_star_intersect_empty, bool_ptr, a0),
             _ => {
                 // SAGG_SRC_ATTR == 0, SAGG_SRC_ELEM == 2
                 let src = if a1 != 0 { 0u64 } else { 2u64 };
                 if a1 != 0 {
-                    tfn(
-                        171,
-                        sift_star_intersect_pushes as *mut c_void,
-                        &[a0, src, 1, a2, a3, a4, a5, io.i[2] as u64],
+                    invoke::call!(
+                        sift_star_intersect_pushes,
+                        int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr,
+                        a0,
+                        src,
+                        1,
+                        a2,
+                        a3,
+                        a4,
+                        a5,
+                        io.i[2] as u64
                     )
                 } else {
-                    tfn(
-                        171,
-                        sift_star_intersect_pushes as *mut c_void,
-                        &[a0, src, 0, a2, 0, a3, a4, a5],
+                    invoke::call!(
+                        sift_star_intersect_pushes,
+                        int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr,
+                        a0,
+                        src,
+                        0,
+                        a2,
+                        0,
+                        a3,
+                        a4,
+                        a5
                     )
                 }
             }
         },
         4 => match i1 {
-            0 => tfn(21, sift_star_radix_new as *mut c_void, &[a0]),
-            1 => tfn(31, sift_star_radix_free as *mut c_void, &[a0]).map(|_| 0),
+            0 => invoke::call!(sift_star_radix_new, ptr_ptr, a0),
+            1 => invoke::call!(sift_star_radix_free, void_ptr, a0).map(|_| 0),
             2 => {
-                tfn(
-                    172,
-                    sift_star_radix_put as *mut c_void,
-                    &[a0, a1, a2, u64::from(a3 != 0)],
+                invoke::call!(
+                    sift_star_radix_put,
+                    void_ptr_ptr_ptr_bool,
+                    a0,
+                    a1,
+                    a2,
+                    u64::from(a3 != 0)
                 )?;
                 Ok(0)
             }
-            3 => tfn(208, sift_star_radix_spill_dim as *mut c_void, &[a0, a1, a2]).map(|_| 0),
+            3 => invoke::call!(sift_star_radix_spill_dim, void_ptr_ptr_u32, a0, a1, a2).map(|_| 0),
             4 => {
                 let mut ok = false;
-                let r = tfn(
-                    173,
-                    sift_star_radix_fit as *mut c_void,
-                    &[
-                        a0,
-                        a1,
-                        a2,
-                        a3,
-                        star_join_parts(),
-                        u64::from(a4 != 0),
-                        a5,
-                        p2u((&mut ok as *mut bool).cast()),
-                    ],
+                let r = invoke::call!(
+                    sift_star_radix_fit,
+                    bool_ptr_u32_ptr_ptr_u32_bool_ptr_ptr,
+                    a0,
+                    a1,
+                    a2,
+                    a3,
+                    star_join_parts(),
+                    u64::from(a4 != 0),
+                    a5,
+                    p2u((&mut ok as *mut bool).cast())
                 )?;
                 io.out[1] = u64::from(ok);
                 Ok(r)
             }
             5 => {
                 let mut ok = false;
-                let r = tfn(
-                    174,
-                    sift_star_radix_load as *mut c_void,
-                    &[
-                        a0,
-                        a1,
-                        a2,
-                        a3,
-                        u64::from((a4 & 1) != 0),
-                        u64::from((a4 & 2) != 0),
-                        u64::from((a4 & 4) != 0),
-                        p2u((&mut ok as *mut bool).cast()),
-                    ],
+                let r = invoke::call!(
+                    sift_star_radix_load,
+                    bool_ptr_u32_ptr_ptr_bool_bool_bool_ptr,
+                    a0,
+                    a1,
+                    a2,
+                    a3,
+                    u64::from((a4 & 1) != 0),
+                    u64::from((a4 & 2) != 0),
+                    u64::from((a4 & 4) != 0),
+                    p2u((&mut ok as *mut bool).cast())
                 )?;
                 io.out[1] = u64::from(ok);
                 Ok(r)
@@ -334,10 +351,14 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             6 => {
                 // SAFETY: `sift_ap_s1_cb(4)` returns static fn ptr `ap_s1_star_emit_nulls`.
                 let cb = unsafe { sift_ap_s1_cb(4) };
-                tfn(
-                    411,
-                    sift_star_radix_stream_nulls as *mut c_void,
-                    &[a0, a1, a2, p2u(cb), a3],
+                invoke::call!(
+                    sift_star_radix_stream_nulls,
+                    void_ptr_ptr_int_ptr_ptr,
+                    a0,
+                    a1,
+                    a2,
+                    p2u(cb),
+                    a3
                 )?;
                 Ok(0)
             }
@@ -348,54 +369,69 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         },
         5 => match i1 {
-            0 => tfn(1, sift_agg_found_serves as *mut c_void, &[a0, a1]),
-            1 => tfn(
-                175,
-                sift_agg_found_open as *mut c_void,
-                &[a0, a1, a2, a3, a4, a5],
+            0 => invoke::call!(sift_agg_found_serves, bool_ptr_ptr, a0, a1),
+            1 => invoke::call!(
+                sift_agg_found_open,
+                ptr_ptr_ptr_int_ptr_ptr_ptr,
+                a0,
+                a1,
+                a2,
+                a3,
+                a4,
+                a5
             ),
-            2 => tfn(22, sift_agg_found_flat_map as *mut c_void, &[a0, a1]),
+            2 => invoke::call!(sift_agg_found_flat_map, ptr_ptr_ptr, a0, a1),
             3 => {
-                tfn(176, ptr::null_mut(), &[a0, a1])?;
+                invoke::found_column(a0, a1)?;
                 Ok(0)
             }
-            4 => tfn(22, sift_dimcache_keyed_open as *mut c_void, &[a0, a1]),
-            5 => tfn(21, sift_dimcache_keyed_next as *mut c_void, &[a0]),
-            6 => tfn(31, sift_dimcache_keyed_close as *mut c_void, &[a0]).map(|_| 0),
-            7 => tfn(29, sift_dimcache_try as *mut c_void, &[a0, a1, a2, a3]),
-            8 => tfn(177, sift_dimcache_find as *mut c_void, &[a0, a1, a2]),
-            9 => tfn(0, sift_dimcache_stamped as *mut c_void, &[a0]),
-            10 => tfn(21, sift_dimcache_read_cx as *mut c_void, &[a0]),
-            _ => tfn(1, sift_dimcache_keep as *mut c_void, &[a0, a1]),
+            4 => invoke::call!(sift_dimcache_keyed_open, ptr_ptr_ptr, a0, a1),
+            5 => invoke::call!(sift_dimcache_keyed_next, ptr_ptr, a0),
+            6 => invoke::call!(sift_dimcache_keyed_close, void_ptr, a0).map(|_| 0),
+            7 => invoke::call!(sift_dimcache_try, ptr_ptr_ptr_ptr_ptr, a0, a1, a2, a3),
+            8 => invoke::call!(sift_dimcache_find, bool_ptr_u64_ptr, a0, a1, a2),
+            9 => invoke::call!(sift_dimcache_stamped, bool_ptr, a0),
+            10 => invoke::call!(sift_dimcache_read_cx, ptr_ptr, a0),
+            _ => invoke::call!(sift_dimcache_keep, bool_ptr_ptr, a0, a1),
         },
         _ => match i1 {
             0 => {
                 let mut ld = false;
-                let r = tfn(
-                    178,
-                    sift_agg_shared_dim_open as *mut c_void,
-                    &[a0, a1, a2, a3, p2u((&mut ld as *mut bool).cast())],
+                let r = invoke::call!(
+                    sift_agg_shared_dim_open,
+                    ptr_ptr_ptr_ptr_ptr_ptr,
+                    a0,
+                    a1,
+                    a2,
+                    a3,
+                    p2u((&mut ld as *mut bool).cast())
                 )?;
                 io.out[1] = u64::from(ld);
                 Ok(r)
             }
-            1 => tfn(31, sift_agg_shared_dim_abort as *mut c_void, &[a0]).map(|_| 0),
-            2 => tfn(21, sift_agg_shared_dim_cx as *mut c_void, &[a0]),
-            3 => tfn(32, sift_agg_shared_dim_publish as *mut c_void, &[a0, a1]).map(|_| 0),
+            1 => invoke::call!(sift_agg_shared_dim_abort, void_ptr, a0).map(|_| 0),
+            2 => invoke::call!(sift_agg_shared_dim_cx, ptr_ptr, a0),
+            3 => invoke::call!(sift_agg_shared_dim_publish, void_ptr_ptr, a0, a1).map(|_| 0),
             4 => {
-                tfn(
-                    179,
-                    sift_mem_init as *mut c_void,
-                    &[a0, p2u(c"agg_lookup".as_ptr().cast()), a1, 0, 1, 1, 2],
+                invoke::call!(
+                    sift_mem_init,
+                    void_ptr_ptr_ptr_bool_u32_u32_u32,
+                    a0,
+                    p2u(c"agg_lookup".as_ptr().cast()),
+                    a1,
+                    0,
+                    1,
+                    1,
+                    2
                 )?;
                 Ok(0)
             }
-            5 => tfn(62, sift_mem_used as *mut c_void, &[a0]).map(|_| 0),
+            5 => invoke::call!(sift_mem_used, u64_ptr, a0).map(|_| 0),
             6 => {
                 if a0 != 0 {
-                    tfn(180, sift_mem_trim_os as *mut c_void, &[])?;
+                    invoke::call!(sift_mem_trim_os, void)?;
                 } else {
-                    tfn(181, sift_mem_release_os as *mut c_void, &[a1])?;
+                    invoke::call!(sift_mem_release_os, void_u64, a1)?;
                 }
                 Ok(0)
             }
@@ -407,19 +443,19 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 u2p(a0),
                 a1,
             )),
-            9 => tfn(31, sift_agg_pipe_finish as *mut c_void, &[a0]).map(|_| 0),
+            9 => invoke::call!(sift_agg_pipe_finish, void_ptr, a0).map(|_| 0),
             10 => {
                 pack!(ap, p = [a0, a2, a3].map(u2p), u[1] = [a1, a4, a5], i = [14]);
-                op_e(408, 3, ap).map(|_| 0)
+                op_e(operations::star_exec, 3, ap).map(|_| 0)
             }
             11 => Ok(star_join_parts()),
             12 => {
-                host_op!(ap, 201, u = [9])?;
-                Ok(ap.u[0])
+                let ap = pg_leaf::hash_limit()?;
+                Ok(ap)
             }
             _ => {
                 pack!(ap, p = [u2p(a0)], i = [2]);
-                Ok(op_e(408, 2, ap)?.d[0].to_bits())
+                Ok(op_e(operations::star_exec, 2, ap)?.d[0].to_bits())
             }
         },
     }

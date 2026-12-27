@@ -1,10 +1,14 @@
 //! Rust handlers for slimmed `agg_plan_pg_executor.c` op `408 sub 4` (`ApHybShell` exec leaves).
 
 pub use crate::hooks::key_value;
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
-use crate::plan::host::inlines::{guc_args, pack, read_fields, scalar_op};
+use crate::plan::host::inlines::read_fields;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -14,8 +18,7 @@ use sift_pg_base::abi::consts_shared::{SIFT_ARR_INT4, SIFT_ARR_TEXT};
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
-    make_node_op, mem_op, struct_size, tfn,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
 };
 use crate::plan::host::fields::*;
 
@@ -155,7 +158,7 @@ pub fn hyb_shell_ptrs(sh: *mut c_void) -> Result<SiftApArgs, SiftError> {
     ra.u[0] = 4;
     ra.p[0] = sh;
     ra.i[0] = 99;
-    ap_op_raw(408, &mut ra)?;
+    operations::pg_star_exec(&mut ra)?;
     Ok(ra)
 }
 
@@ -176,7 +179,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let (rs_p, own_p) = (hp.p[0].cast::<*mut c_void>(), hp.p[1].cast::<*mut c_void>());
             if !a.p[1].is_null() {
                 let qcx = fd_get(a.p[2], FD_ESTATE_ES_QUERY_CXT);
-                let own = u2p(tfn(25, sift_rs_own as *mut c_void, &[qcx, p1, p3])?);
+                let own = u2p(invoke::call!(sift_rs_own, ptr_ptr_ptr_ptr, qcx, p1, p3)?);
                 unsafe {
                     *rs_p = a.p[1];
                     *own_p = own;
@@ -184,7 +187,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 let cur = unsafe { *own_p };
                 if !cur.is_null() {
-                    tfn(31, sift_rs_owned_drop as *mut c_void, &[p2u(cur)])?;
+                    invoke::call!(sift_rs_owned_drop, void_ptr, p2u(cur))?;
                 }
                 unsafe {
                     *own_p = ptr::null_mut();
@@ -196,16 +199,18 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         2 => {
             let hp = hyb_shell_ptrs(a.p[0])?;
             let tsch = hp.p[4];
-            let ops = u2p(tfn(
-                27,
-                sift_store_ops_require as *mut c_void,
-                &[a.u[1], u64::from(a.u[2] != 0)],
+            let ops = u2p(invoke::call!(
+                sift_store_ops_require,
+                ptr_u32_bool,
+                a.u[1],
+                u64::from(a.u[2] != 0)
             )?);
             if a.u[2] != 0 {
-                tfn(
-                    232,
+                invoke::bool_u32_bool_ptr(
                     u2p(fd_get(ops, FD_SIFTSTOREOPS_SCHEMA)),
-                    &[a.u[1], 1, p2u(tsch)],
+                    a.u[1],
+                    1,
+                    p2u(tsch),
                 )?;
             }
             let af = if a.u[2] != 0 {
@@ -213,26 +218,27 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 ptr::null_mut()
             };
-            let rid = tfn(265, IndexGetRelation as *mut c_void, &[a.u[1], 1])?;
+            let rid = invoke::call!(IndexGetRelation, u32_u32_bool, a.u[1], 1)?;
             *a = SiftApArgs::default().with_p(&[ops, af]).with_u(&[rid]);
             Ok(true)
         }
         3 => {
             let hp = hyb_shell_ptrs(a.p[0])?;
-            let ii = u2p(tfn(21, BuildIndexInfo as *mut c_void, &[p1])?);
-            let hs = u2p(tfn(22, table_slot_create as *mut c_void, &[p2, 0])?);
+            let ii = u2p(invoke::call!(BuildIndexInfo, ptr_ptr, p1)?);
+            let hs = u2p(invoke::call!(table_slot_create, ptr_ptr_ptr, p2, 0)?);
             unsafe {
                 *hp.p[2].cast::<*mut c_void>() = ii;
                 *hp.p[3].cast::<*mut c_void>() = hs;
             }
             let es = fd_get(a.p[0], FD_PLANSTATE_STATE);
             let qcx = fd_get(u2p(es), FD_ESTATE_ES_QUERY_CXT);
-            let ec1 = u2p(tfn(21, CreateExprContext as *mut c_void, &[es])?);
-            let ec2 = u2p(tfn(21, CreateExprContext as *mut c_void, &[es])?);
-            let mcx = u2p(tfn(
-                22,
-                sift_mem_allocset_create as *mut c_void,
-                &[qcx, p2u(c"sift hybrid scan".as_ptr().cast())],
+            let ec1 = u2p(invoke::call!(CreateExprContext, ptr_ptr, es)?);
+            let ec2 = u2p(invoke::call!(CreateExprContext, ptr_ptr, es)?);
+            let mcx = u2p(invoke::call!(
+                sift_mem_allocset_create,
+                ptr_ptr_ptr,
+                qcx,
+                p2u(c"sift hybrid scan".as_ptr().cast())
             )?);
             *a = SiftApArgs::default().with_p(&[ec1, ec2, hs, mcx]);
             Ok(true)
@@ -261,18 +267,14 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             );
             let flags = fl as u32;
             let sz = if flags & (SK_SEARCHARRAY | SK_ISNULL) == SK_SEARCHARRAY {
-                scalar_op(107, &[0, arg])?.i[1] as u64
+                pg_leaf::array_info(arg)?.count as u64
             } else {
                 0
             };
             let ix = a.p[2];
             let ty = if !ix.is_null() {
-                let mut td = SiftApArgs::default();
-                td.u[0] = 10;
-                td.p[0] = ix;
-                td.i[0] = att as i64;
-                ap_q(11, &mut td);
-                td.u[0] as u32
+                let relation_attr = inspect::relation_attr(ix, att as i64);
+                relation_attr.ty as u32
             } else {
                 0
             };
@@ -281,14 +283,14 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             {
                 true
             } else if ty == 1700 {
-                let cr = u2p(tfn(21, sift_col_rel as *mut c_void, &[p2])?);
+                let cr = u2p(invoke::call!(sift_col_rel, ptr_ptr, p2)?);
                 let first = arr_rw(u2p(fd_get(cr, FD_SIFTCOLREL_FIRST)), 4, att, false, 1);
                 let cols = fd_get(u2p(fd_get(cr, FD_SIFTCOLREL_SCHEMA)), FD_SIFTCOLSCHEMA_COLS);
                 let sc = fd_get(
                     u2p(cols + first * struct_size(SZ_SIFTCOLDEF)),
                     FD_SIFTCOLDEF_SCALE,
                 );
-                tfn(399, sift_col_numeric_key_fits as *mut c_void, &[sc, arg])? != 0
+                invoke::call!(sift_col_numeric_key_fits, bool_int_u64, sc, arg)? != 0
             } else if ty == 700 || ty == 701 {
                 let eff = if sub != 0 { sub as u32 } else { ty };
                 let fv = if eff == 700 {
@@ -304,7 +306,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         6 => {
-            let cr = u2p(tfn(21, sift_col_rel as *mut c_void, &[p1])?);
+            let cr = u2p(invoke::call!(sift_col_rel, ptr_ptr, p1)?);
             let sc = u2p(fd_get(cr, FD_SIFTCOLREL_SCHEMA));
             let d = u2p(fd_get(sc, FD_SIFTCOLSCHEMA_COLS) + a.u[1] * struct_size(SZ_SIFTCOLDEF));
             read_fields!(
@@ -317,7 +319,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let arrlen_h = ty == 19 && lanes == 3 && (fl & 0x0004) == 0;
             let num_ok = if a.u[2] == 1700 && ty == 7 && lanes <= 1 {
                 let relid = fd_get(a.p[1], FD_RELATIONDATA_RD_ID);
-                let ops = u2p(tfn(27, sift_store_ops_require as *mut c_void, &[relid, 0])?);
+                let ops = u2p(invoke::call!(
+                    sift_store_ops_require,
+                    ptr_u32_bool,
+                    relid,
+                    0
+                )?);
                 let hy = u2p(fd_get(ops, FD_SIFTSTOREOPS_HYBRID));
                 fd_get(hy, FD_SIFTHYBRIDOPS_NUMERIC_KEYS) != 0
             } else {
@@ -332,22 +339,17 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         7 => {
             let ty = a.u[1];
             let eff_ty = if ty == 1043 { 25 } else { ty };
-            tfn(
-                394,
-                key_value as *mut c_void,
-                &[eff_ty, (-1i64) as u64, a.u[2], p1],
+            invoke::call!(
+                key_value,
+                void_u32_i32_u64_ptr,
+                eff_ty,
+                (-1i64) as u64,
+                a.u[2],
+                p1
             )?;
             if ty == 25 || ty == 1043 {
                 let cv = unsafe { &mut *a.p[1].cast::<ApColValue>() };
-                let dst = mem_op(
-                    7,
-                    a.p[2],
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    u64::from(cv.len.max(1)),
-                    0,
-                    0,
-                )?;
+                let dst = pg_leaf::context_alloc(a.p[2], u64::from(cv.len.max(1)))?;
                 unsafe {
                     ptr::copy_nonoverlapping(
                         cv.v as usize as *const u8,
@@ -362,14 +364,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         8 if a.u[1] != 0 => {
             if a.u[1] == 1 {
                 let (mut val, mut nu) = (0u64, false);
-                if tfn(
-                    3,
-                    array_iterate as *mut c_void,
-                    &[
-                        p1,
-                        p2u((&mut val as *mut u64).cast()),
-                        p2u((&mut nu as *mut bool).cast()),
-                    ],
+                if invoke::call!(
+                    array_iterate,
+                    bool_ptr_ptr_ptr,
+                    p1,
+                    p2u((&mut val as *mut u64).cast()),
+                    p2u((&mut nu as *mut bool).cast())
                 )? == 0
                 {
                     a.u[0] = 0;
@@ -377,17 +377,18 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     fd_set(a.p[2], FD_SIFTARRQUERY_HAS_NULL, 1);
                     *a = SiftApArgs::default().with_u(&[1]);
                 } else {
-                    let old = mem_op(6, a.p[4], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                    let old = pg_leaf::switch(a.p[4]);
                     let kd = fd_get(a.p[2], FD_SIFTARRQUERY_KIND);
                     let added = if kd == u64::from(SIFT_ARR_TEXT) {
-                        let mut ta = SiftApArgs::default();
-                        ta.u[0] = 6;
-                        ta.u[1] = val;
-                        crate::plan::host::client::ap_op(106, &mut ta)?;
-                        tfn(
-                            352,
-                            sift_arr_query_add as *mut c_void,
-                            &[p2, p2u(ta.p[0]), ta.u[0], 0, p3],
+                        let ta = pg_leaf::packed_bytes(val)?;
+                        invoke::call!(
+                            sift_arr_query_add,
+                            bool_ptr_ptr_int_i64_ptr,
+                            p2,
+                            p2u(ta.data),
+                            ta.len,
+                            0,
+                            p3
                         )?
                     } else {
                         let iv = if kd == u64::from(SIFT_ARR_INT4) {
@@ -395,21 +396,25 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         } else {
                             val as i64
                         };
-                        tfn(
-                            352,
-                            sift_arr_query_add as *mut c_void,
-                            &[p2, 0, 0, iv as u64, p3],
+                        invoke::call!(
+                            sift_arr_query_add,
+                            bool_ptr_ptr_int_i64_ptr,
+                            p2,
+                            0,
+                            0,
+                            iv as u64,
+                            p3
                         )?
                     };
-                    let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                    let _ = pg_leaf::switch(old);
                     a.u[0] = 1;
                     a.u[1] = u64::from(added == 0);
                 }
             } else {
-                tfn(31, array_free_iterator as *mut c_void, &[p1])?;
+                invoke::call!(array_free_iterator, void_ptr, p1)?;
                 let [n, hn] = fd_batch(a.p[2], [FD_SIFTARRQUERY_N, FD_SIFTARRQUERY_HAS_NULL]);
                 if a.u[2] == 0 && n > 0 {
-                    let seen = mem_op(8, a.p[3], ptr::null_mut(), ptr::null_mut(), n * 4, 0, 0)?;
+                    let seen = pg_leaf::context_zero(a.p[3], n * 4)?;
                     fd_set(a.p[2], FD_SIFTARRQUERY_SEEN, p2u(seen));
                 }
                 *a = SiftApArgs::default().with_u(&[n, hn, struct_size(SZ_SIFTARRQUERY)]);
@@ -417,27 +422,17 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         9 if a.u[1] == 0 => {
-            let g0 = guc_args(0);
-            let cx = u2p(tfn(
-                22,
-                sift_mem_allocset_create as *mut c_void,
-                &[
-                    p2u(g0.p[0]),
-                    p2u(c"sift hybrid bound selectivity".as_ptr().cast()),
-                ],
-            )?);
-            let old = mem_op(6, cx, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+            let cx = hybrid_context(c"sift hybrid bound selectivity")?;
+            let old = pg_leaf::switch(cx);
             let mk = |id: u64| -> Result<*mut c_void, SiftError> {
-                let mut m = SiftApArgs::default();
-                pack!(m, u = [0, id]);
-                make_node_op(&mut m)
+                pg_leaf::make_or_copy(id, core::ptr::null_mut())
             };
             let q = mk(1)?; // Query
             let glob = mk(39)?; // PlannerGlobal
             let r = mk(35)?; // PlannerInfo
             let jd = mk(40)?; // JoinDomain
             let rte = mk(2)?; // RangeTblEntry
-            let jds = list_op(5, jd, ptr::null_mut(), 0, 0)?.p[0];
+            let jds = pg_leaf::list1(jd)?;
             let es = u2p(fd_get(a.p[0], FD_PLANSTATE_STATE));
             let bp = fd_get(es, FD_ESTATE_ES_PARAM_LIST_INFO);
             fd_set(glob, FD_PLANNERGLOBAL_BOUNDPARAMS, bp);
@@ -469,30 +464,29 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ],
             );
             fd_set(rte, FD_RANGETBLENTRY_INFROMCL, 1);
-            let rtbl = list_op(5, rte, ptr::null_mut(), 0, 0)?.p[0];
+            let rtbl = pg_leaf::list1(rte)?;
             fd_set(q, FD_QUERY_RTABLE, p2u(rtbl));
-            tfn(
-                22,
-                addRTEPermissionInfo as *mut c_void,
-                &[p2u(fd_addr(q, FD_QUERY_RTEPERMINFOS)), p2u(rte)],
+            invoke::call!(
+                addRTEPermissionInfo,
+                ptr_ptr_ptr,
+                p2u(fd_addr(q, FD_QUERY_RTEPERMINFOS)),
+                p2u(rte)
             )?;
-            tfn(31, setup_simple_rel_arrays as *mut c_void, &[p2u(r)])?;
-            tfn(402, build_simple_rel as *mut c_void, &[p2u(r), 1, 0])?;
-            let mut cp = SiftApArgs::default();
-            pack!(cp, u = [0, 0], p = [a.p[2]]);
-            let cl_cp = make_node_op(&mut cp)?;
-            let est = tfn(
-                22,
-                estimate_expression_value as *mut c_void,
-                &[p2u(r), p2u(cl_cp)],
-            )?;
-            let sel = f64::from_bits(tfn(
-                403,
-                clauselist_selectivity as *mut c_void,
-                &[p2u(r), est, 1, 0, 0],
+            invoke::call!(setup_simple_rel_arrays, void_ptr, p2u(r))?;
+            invoke::call!(build_simple_rel, ptr_ptr_int_ptr, p2u(r), 1, 0)?;
+            let cl_cp = pg_leaf::make_or_copy(0, a.p[2])?;
+            let est = invoke::call!(estimate_expression_value, ptr_ptr_ptr, p2u(r), p2u(cl_cp))?;
+            let sel = f64::from_bits(invoke::call!(
+                clauselist_selectivity,
+                f64_ptr_ptr_int_int_ptr,
+                p2u(r),
+                est,
+                1,
+                0,
+                0
             )?);
-            let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-            tfn(31, MemoryContextDelete as *mut c_void, &[p2u(cx)])?;
+            let _ = pg_leaf::switch(old);
+            invoke::call!(MemoryContextDelete, void_ptr, p2u(cx))?;
             a.d[0] = sel;
             Ok(true)
         }
@@ -505,26 +499,23 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 fd_set_batch(par, [(FD_SIFTPAR_SH, p2), (FD_SIFTPAR_AREA, dsa)]);
             } else {
                 let sbp = hp.u[5];
-                let nblk = tfn(199, sift_vis_nblocks as *mut c_void, &[p3])?;
+                let nblk = invoke::call!(sift_vis_nblocks, u32_ptr, p3)?;
                 let nsb = (nblk + sbp - 1) / sbp;
-                let g0 = guc_args(0);
-                let tmp = u2p(tfn(
-                    22,
-                    sift_mem_allocset_create as *mut c_void,
-                    &[p2u(g0.p[0]), p2u(c"sift hybrid par dir".as_ptr().cast())],
-                )?);
-                let old = mem_op(6, tmp, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-                let ist = u2p(tfn(
-                    22,
-                    sift_state_open as *mut c_void,
-                    &[p2u(a.p[4]), p2u(tmp)],
+                let tmp = hybrid_context(c"sift hybrid par dir")?;
+                let old = pg_leaf::switch(tmp);
+                let ist = u2p(invoke::call!(
+                    sift_state_open,
+                    ptr_ptr_ptr,
+                    p2u(a.p[4]),
+                    p2u(tmp)
                 )?);
                 let mut len: usize = 0;
                 let dir = fd_get(ist, FD_SIFTINDEXSTATE_DIR);
-                let blob = tfn(
-                    22,
-                    sift_dir_export as *mut c_void,
-                    &[dir, p2u((&mut len as *mut usize).cast())],
+                let blob = invoke::call!(
+                    sift_dir_export,
+                    ptr_ptr_ptr,
+                    dir,
+                    p2u((&mut len as *mut usize).cast())
                 )?;
                 let sh_p = if a.u[2] == 2 {
                     fd_get(par, FD_SIFTPAR_SH)
@@ -534,18 +525,21 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 fd_set_batch(par, [(FD_SIFTPAR_SH, sh_p), (FD_SIFTPAR_AREA, dsa)]);
                 let nw = fd_get(a.p[1], FD_PARALLELCONTEXT_NWORKERS);
                 if a.u[2] == 2 {
-                    tfn(353, sift_par_reinit as *mut c_void, &[sh_p, dsa, nw, nsb])?;
+                    invoke::call!(sift_par_reinit, void_ptr_ptr_int_u32, sh_p, dsa, nw, nsb)?;
                 } else {
-                    tfn(354, sift_par_init as *mut c_void, &[sh_p, nw, nsb])?;
+                    invoke::call!(sift_par_init, void_ptr_int_u32, sh_p, nw, nsb)?;
                 }
-                tfn(
-                    355,
-                    sift_par_set_bind as *mut c_void,
-                    &[sh_p, dsa, blob, len as u64],
+                invoke::call!(
+                    sift_par_set_bind,
+                    void_ptr_ptr_ptr_size,
+                    sh_p,
+                    dsa,
+                    blob,
+                    len as u64
                 )?;
-                tfn(31, sift_state_close as *mut c_void, &[p2u(ist)])?;
-                let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-                tfn(31, MemoryContextDelete as *mut c_void, &[p2u(tmp)])?;
+                invoke::call!(sift_state_close, void_ptr, p2u(ist))?;
+                let _ = pg_leaf::switch(old);
+                invoke::call!(MemoryContextDelete, void_ptr, p2u(tmp))?;
             }
             Ok(true)
         }
@@ -554,11 +548,11 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let dsa = fd_get(u2p(es), FD_ESTATE_ES_QUERY_DSA);
             if a.u[2] == 1 {
                 if a.u[3] != 0 && dsa != 0 {
-                    tfn(187, dsa_free as *mut c_void, &[dsa, a.u[3]])?;
+                    invoke::call!(dsa_free, void_ptr_i64, dsa, a.u[3])?;
                 }
             } else {
                 a.p[0] = if a.u[3] != 0 && dsa != 0 {
-                    u2p(tfn(245, dsa_get_address as *mut c_void, &[dsa, a.u[3]])?)
+                    u2p(invoke::call!(dsa_get_address, ptr_ptr_u64, dsa, a.u[3])?)
                 } else {
                     ptr::null_mut()
                 };
@@ -568,15 +562,13 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         9 if a.u[1] == 3 => {
             let hp = hyb_shell_ptrs(a.p[0])?;
             let (owner, eng) = (hp.p[5], hp.p[7]);
-            let old = mem_op(6, a.p[4], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-            tfn(
-                33,
-                sift_agg_par_launched as *mut c_void,
-                &[
-                    p2u(owner),
-                    p2u(a.p[4]),
-                    p2u(fd_addr(a.p[1], FD_SIFTAGGPARDSMHDR_MEM_BUDGET)),
-                ],
+            let old = pg_leaf::switch(a.p[4]);
+            invoke::call!(
+                sift_agg_par_launched,
+                void_ptr_ptr_ptr,
+                p2u(owner),
+                p2u(a.p[4]),
+                p2u(fd_addr(a.p[1], FD_SIFTAGGPARDSMHDR_MEM_BUDGET))
             )?;
             let mut run = a.p[3];
             if run.is_null() {
@@ -584,30 +576,30 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 let ptm = fd_get(ec, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 let es = u2p(fd_get(a.p[0], FD_PLANSTATE_STATE));
                 let snap = fd_get(es, FD_ESTATE_ES_SNAPSHOT);
-                tfn(
-                    401,
-                    sift_agg_par_engine_make as *mut c_void,
-                    &[
-                        p2u(eng),
-                        p2u(a.p[5]),
-                        p2u(a.p[4]),
-                        ptm,
-                        p2u(a.p[6]),
-                        p1,
-                        0,
-                        0,
-                        snap,
-                    ],
+                invoke::call!(
+                    sift_agg_par_engine_make,
+                    void_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr,
+                    p2u(eng),
+                    p2u(a.p[5]),
+                    p2u(a.p[4]),
+                    ptm,
+                    p2u(a.p[6]),
+                    p1,
+                    0,
+                    0,
+                    snap
                 )?;
                 fd_set(eng, FD_SIFTAGGPARENGINE_SCAN_MORSEL, s1_cb(27));
                 fd_set(eng, FD_SIFTAGGPARENGINE_SCAN_UNMATCHED, 0);
-                run = u2p(tfn(
-                    25,
-                    sift_agg_par_run_new as *mut c_void,
-                    &[p1, p2u(eng), 0],
+                run = u2p(invoke::call!(
+                    sift_agg_par_run_new,
+                    ptr_ptr_ptr_ptr,
+                    p1,
+                    p2u(eng),
+                    0
                 )?);
             }
-            let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+            let _ = pg_leaf::switch(old);
             a.p[3] = run;
             // Delegate only the PG_TRY-guarded `sift_agg_par_next` with `ap_cur_par_shell` to C
             Ok(false)
@@ -628,21 +620,29 @@ pub(crate) fn build_scan_keys(
         ptr::null_mut::<c_void>(),
     );
     let (mut nk, mut nrt, mut na): (c_int, c_int, c_int) = (0, 0, 0);
-    tfn(
-        233,
-        ExecIndexBuildScanKeys as *mut c_void,
-        &[
-            p0,
-            p1,
-            p2,
-            0,
-            p2u((&mut sk as *mut *mut c_void).cast()),
-            p2u((&mut nk as *mut c_int).cast()),
-            p2u((&mut rt as *mut *mut c_void).cast()),
-            p2u((&mut nrt as *mut c_int).cast()),
-            if arrays { p2u((&raw mut ak).cast()) } else { 0 },
-            if arrays { p2u((&raw mut na).cast()) } else { 0 },
-        ],
+    invoke::call!(
+        ExecIndexBuildScanKeys,
+        void_ptr_ptr_ptr_bool_ptr_ptr_ptr_ptr_ptr_ptr,
+        p0,
+        p1,
+        p2,
+        0,
+        p2u((&mut sk as *mut *mut c_void).cast()),
+        p2u((&mut nk as *mut c_int).cast()),
+        p2u((&mut rt as *mut *mut c_void).cast()),
+        p2u((&mut nrt as *mut c_int).cast()),
+        if arrays { p2u((&raw mut ak).cast()) } else { 0 },
+        if arrays { p2u((&raw mut na).cast()) } else { 0 }
     )?;
     Ok((sk, rt, nk, nrt))
+}
+
+fn hybrid_context(name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
+    let context = crate::plan::host::snapshot::planner_settings().current_context;
+    Ok(u2p(invoke::call!(
+        sift_mem_allocset_create,
+        ptr_ptr_ptr,
+        p2u(context),
+        p2u(name.as_ptr().cast())
+    )?))
 }

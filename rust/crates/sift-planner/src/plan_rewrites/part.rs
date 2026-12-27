@@ -223,7 +223,7 @@ fn add_leaves<H: PlanHost>(
     let live = info[1];
     let mut idx = -1i32;
     loop {
-        let nxt = host.pg(super::OP_BMS, live, idx as u64, 0)?[0] as i32;
+        let nxt = host.next_member(live, idx)?;
         if nxt < 0 {
             break;
         }

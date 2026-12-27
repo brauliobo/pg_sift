@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -36,14 +37,13 @@ use crate::plan::bridge::pg_ops::{
     expr_kids, lappend_oid, list_copy_head, list_len, list_nth, list_to_vec, palloc, pg_equal,
     run_pg, tag_of,
 };
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::{
     AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE,
 };
 use crate::plan::fuse::api::sift_agg_fuse_plan_paths;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
-use crate::plan::host::rewrite::throwing::pg_try;
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::exports::{
     sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written,
@@ -82,15 +82,16 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: u64) -> Result<bool, SiftError> {
             tag_of(out_e) == TAG_CONST && ((node_get(13, out_e, 0)[2] >> 32) & 1) == 0;
         if (is_nn_const && !sets)
             || affine_key(p, out_e)?
-            || (!sets && try_fn(93, ptr::null_mut(), &[p2u(p), out_e, group_exprs])?[0] != 0)
+            || (!sets && invoke::date_shift_key(p2u(p), out_e, group_exprs)? != 0)
         {
             continue;
         }
-        ap.jexpr_order = try_fn(
-            57,
-            sift_agg_group_key_resno as *mut c_void,
-            &[p2u(ap.root), idx as u64],
-        )?[0] as i64 as i32;
+        ap.jexpr_order = invoke::call!(
+            sift_agg_group_key_resno,
+            int_ptr_int,
+            p2u(ap.root),
+            idx as u64
+        )? as i64 as i32;
         let (ph_ok, e, unm) = placeholder_key_impl(p, out_e)?;
         ap.unmatched_null = unm;
         let k_ptr = unsafe { ap.spec.key.add(ap.spec.nkeys as usize) };
@@ -116,11 +117,8 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: u64) -> Result<bool, SiftError> {
             add_scan_var(p, out_e)?;
         }
     }
-    let nconst = try_fn(
-        57,
-        sift_agg_const_keys_number as *mut c_void,
-        &[p2u(p), glen as u64],
-    )?[0] as i64 as i32;
+    let nconst =
+        invoke::call!(sift_agg_const_keys_number, int_ptr_int, p2u(p), glen as u64)? as i64 as i32;
     let (ok, cg) = compile_keys_finish(
         ap.spec.nkeys,
         nconst,
@@ -159,18 +157,8 @@ pub fn index_owned_impl(ix: u64) -> Result<bool, SiftError> {
     let relam = (i0[0] >> 32) as u32;
     Ok(!hyp
         && sift_store_ops_may_own(relam, false)
-        && try_fn(
-            7,
-            sift_agg_rel_owned as *mut c_void,
-            &[u64::from(ix_oid), 0],
-        )?[0]
-            != 0
-        && try_fn(
-            5,
-            sift_scope_journal_managed as *mut c_void,
-            &[u64::from(ix_oid)],
-        )?[0]
-            == 0)
+        && invoke::call!(sift_agg_rel_owned, bool_u32_bool, u64::from(ix_oid), 0)? != 0
+        && invoke::call!(sift_scope_journal_managed, bool_u32, u64::from(ix_oid))? == 0)
 }
 
 pub fn index_usable_impl(ix: u64) -> Result<bool, SiftError> {
@@ -202,19 +190,20 @@ pub fn outputs_as_written_impl(p: *const CAggPlan, having: u64) -> Result<bool, 
     let target = node_get(48, p2u(ap.out), 2)[0];
     let t_exprs = node_get(51, target, 3)[0];
     Ok(
-        try_fn(0, sift_agg_const_keys_as_written as *mut c_void, &[p2u(p)])?[0] != 0
+        invoke::call!(sift_agg_const_keys_as_written, bool_ptr, p2u(p))? != 0
             && pg_equal(
-                try_fn(
-                    23,
-                    sift_vn_rewrite_target_opts as *mut c_void,
-                    &[target, u64::from(!ap.no_rewrite)],
-                )?[0],
+                invoke::call!(
+                    sift_vn_rewrite_target_opts,
+                    ptr_ptr_bool,
+                    target,
+                    u64::from(!ap.no_rewrite)
+                )?,
                 t_exprs,
             )?
             && (ap.no_rewrite
                 || having == 0
                 || pg_equal(
-                    try_fn(23, sift_vn_rewrite_aggs_opts as *mut c_void, &[having, 1])?[0],
+                    invoke::call!(sift_vn_rewrite_aggs_opts, ptr_ptr_bool, having, 1)?,
                     having,
                 )?),
     )
@@ -230,29 +219,31 @@ pub fn compile_head_impl(
     let parse = node_get(47, p2u(ap.root), 0)[0];
     let tlen = list_len(node_get(1, parse, 0)[3]);
     let target = node_get(48, p2u(ap.out), 2)[0];
-    let exprs = try_fn(
-        23,
-        sift_vn_rewrite_target_opts as *mut c_void,
-        &[target, u64::from(!ap.no_rewrite)],
-    )?[0];
+    let exprs = invoke::call!(
+        sift_vn_rewrite_target_opts,
+        ptr_ptr_bool,
+        target,
+        u64::from(!ap.no_rewrite)
+    )?;
     let h_in = if extra != 0 {
         node_get(45, extra, 7)[0]
     } else {
         0
     };
-    let having = try_fn(
-        23,
-        sift_vn_rewrite_aggs_opts as *mut c_void,
-        &[h_in, u64::from(!ap.no_rewrite)],
-    )?[0];
-    let ext = try_fn(21, sift_agg_spec_ext as *mut c_void, &[p2u(p)])?[0];
+    let having = invoke::call!(
+        sift_vn_rewrite_aggs_opts,
+        ptr_ptr_bool,
+        h_in,
+        u64::from(!ap.no_rewrite)
+    )?;
+    let ext = invoke::call!(sift_agg_spec_ext, ptr_ptr, p2u(p))?;
     let jmem = ap.spec.jmembers;
     ap.spec = zero_spec();
     ap.spec.relid = ap.relid;
     ap.spec.is_table = ap.is_table;
     ap.spec.ext = u2p(ext);
     ap.spec.jmembers = jmem;
-    ap.freg = u2p(try_fn(99, ptr::null_mut(), &[])?[0]);
+    ap.freg = u2p(invoke::new_registry()?);
     ap.cap_aggs = 0;
     ap.cap_funcs = 0;
     ap.scan_tlist = ptr::null_mut();
@@ -266,15 +257,20 @@ pub fn compile_head_impl(
     ap.jexpr_order = 0;
     ap.jexpr_last_order = 0;
     ap.jexpr_unordered = false;
-    ap.cuts = u2p(try_fn(22, sift_agg_slice_cuts as *mut c_void, &[exprs, having])?[0]);
+    ap.cuts = u2p(invoke::call!(
+        sift_agg_slice_cuts,
+        ptr_ptr_ptr,
+        exprs,
+        having
+    )?);
     let mut consts = 0u64;
     if !compile_keys(p, group_exprs)?
-        || try_fn(
-            1,
-            sift_agg_const_key_groupings as *mut c_void,
-            &[p2u(p), p2u(&raw mut consts)],
-        )?[0]
-            == 0
+        || invoke::call!(
+            sift_agg_const_key_groupings,
+            bool_ptr_ptr,
+            p2u(p),
+            p2u(&raw mut consts)
+        )? == 0
         || !compile_aggs(p, consts, 0)?
         || !compile_aggs(p, exprs, tlen + 1)?
         || (having != 0 && !compile_aggs(p, having, tlen + 2)?)
@@ -306,7 +302,7 @@ pub fn compile_on_impl(p: *mut CAggPlan, extra: u64, group_exprs: u64) -> Result
         agg_refused_at(ap, AGG_REFUSE_OTHER, ptr::null_mut())
     } else {
         ap.spec.exact_numeric_paths =
-            u2p(try_fn(21, sift_agg_fact_numeric_paths as *mut c_void, &[p2u(p)])?[0]);
+            u2p(invoke::call!(sift_agg_fact_numeric_paths, ptr_ptr, p2u(p))?);
         ap.numeric_fallback = if !ap.spec.exact_numeric_paths.is_null() {
             u2p(postgres_join_path_impl(p)?)
         } else {
@@ -317,15 +313,9 @@ pub fn compile_on_impl(p: *mut CAggPlan, extra: u64, group_exprs: u64) -> Result
         }
         if !compile_quals_impl(p)? {
             agg_refused_at(ap, AGG_REFUSE_WHERE, ptr::null_mut())
-        } else if try_fn(
-            0,
-            sift_agg_json_type_clash as *mut c_void,
-            &[p2u(&raw const ap.spec)],
-        )?[0]
-            != 0
-        {
+        } else if invoke::call!(sift_agg_json_type_clash, bool_ptr, p2u(&raw const ap.spec))? != 0 {
             agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut())
-        } else if try_fn(0, sift_agg_json_cast_order_ok as *mut c_void, &[p2u(p)])?[0] == 0 {
+        } else if invoke::call!(sift_agg_json_cast_order_ok, bool_ptr, p2u(p))? == 0 {
             agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())
         } else {
             true
@@ -365,7 +355,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let (ru, bu) = (p2u(root), p2u(best));
-        let cs = pg_try(21, &[22, 0])?[0];
+        let cs = crate::plan::host::pg_leaf::make_or_copy(22, core::ptr::null_mut())? as u64;
         let b0 = node_get(51, bu, 0);
         let b2 = node_get(51, bu, 2);
         let spec_l = list_nth(b2[2], 0)?;
@@ -380,18 +370,20 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
         } else {
             SIFT_AGG_ARM_SINGLE
         };
-        let _ = try_fn(
-            70,
-            sift_agg_arm_used as *mut c_void,
-            &[q_lvl as u64, p2u(arm.as_ptr())],
+        let _ = invoke::call!(
+            sift_agg_arm_used,
+            void_int_ptr,
+            q_lvl as u64,
+            p2u(arm.as_ptr())
         )?;
         let par_aware = ((b0[0] >> 16) & 1) != 0;
         let par_safe = ((b0[0] >> 17) & 1) != 0;
-        let mut tl = try_fn(
-            23,
-            sift_vn_rewrite_tlist_opts as *mut c_void,
-            &[p2u(tlist), u64::from(!par_aware)],
-        )?[0];
+        let mut tl = invoke::call!(
+            sift_vn_rewrite_tlist_opts,
+            ptr_ptr_bool,
+            p2u(tlist),
+            u64::from(!par_aware)
+        )?;
         if sp.rows {
             tl = rows_window_aggs_impl(tl)?;
         }
@@ -411,32 +403,34 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             node_get(1, parse, 3)[0] != 0,
             p4[2] != 0,
         ) {
-            let _ = try_fn(31, sift_agg_fuse_plan_paths as *mut c_void, &[p2u(spec)])?;
+            let _ = invoke::call!(sift_agg_fuse_plan_paths, void_ptr, p2u(spec))?;
             cpriv = crate::ile::host_spec::spec_pack_impl(spec)? as u64;
         }
         if !sp.ext.is_null() {
             let ndims = unsafe { (*sp.ext).ndims };
             let dims = list_copy_head(b2[0], ndims)?;
-            let _ = try_fn(
-                32,
-                sift_agg_exists_adopt_inits as *mut c_void,
-                &[ru, p2u(sp.ext)],
+            let _ = invoke::call!(sift_agg_exists_adopt_inits, void_ptr_ptr, ru, p2u(sp.ext))?;
+            let _ = invoke::call!(sift_agg_dim_keys_plan, void_ptr_ptr, ru, dims)?;
+            let _ = invoke::call!(
+                sift_agg_ext_resolve,
+                void_ptr_ptr,
+                p2u(sp.ext),
+                p2u(custom_plans)
             )?;
-            let _ = try_fn(32, sift_agg_dim_keys_plan as *mut c_void, &[ru, dims])?;
-            let _ = try_fn(
-                32,
-                sift_agg_ext_resolve as *mut c_void,
-                &[p2u(sp.ext), p2u(custom_plans)],
+            let _ = invoke::call!(
+                sift_agg_lateral_adopt,
+                void_ptr_ptr_ptr,
+                ru,
+                dims,
+                p2u(custom_plans)
             )?;
-            let _ = try_fn(
-                33,
-                sift_agg_lateral_adopt as *mut c_void,
-                &[ru, dims, p2u(custom_plans)],
-            )?;
-            let _ = try_fn(
-                37,
-                sift_agg_dim_keys_filter as *mut c_void,
-                &[ru, u64::from(sp.relid), p2u(sp.ext), p2u(custom_plans)],
+            let _ = invoke::call!(
+                sift_agg_dim_keys_filter,
+                void_ptr_u32_ptr_ptr,
+                ru,
+                u64::from(sp.relid),
+                p2u(sp.ext),
+                p2u(custom_plans)
             )?;
             cpriv = crate::ile::host_spec::spec_pack_impl(spec)? as u64;
         }
@@ -450,16 +444,20 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             p2u(custom_plans),
             if sp.rows { methods[2] } else { methods[1] },
         );
-        let mut qual = try_fn(
-            23,
-            sift_vn_rewrite_aggs_opts as *mut c_void,
-            &[list_nth(b2[2], 2)?, u64::from(!par_aware)],
-        )?[0];
-        tl = try_fn(
-            29,
-            sift_agg_const_keys_output as *mut c_void,
-            &[ru, tl, scan_tlist, p2u(&raw mut qual)],
-        )?[0];
+        let mut qual = invoke::call!(
+            sift_vn_rewrite_aggs_opts,
+            ptr_ptr_bool,
+            list_nth(b2[2], 2)?,
+            u64::from(!par_aware)
+        )?;
+        tl = invoke::call!(
+            sift_agg_const_keys_output,
+            ptr_ptr_ptr_ptr_ptr,
+            ru,
+            tl,
+            scan_tlist,
+            p2u(&raw mut qual)
+        )?;
         node_set(23, cs, 12, tl, qual);
         let mut rel_oids = lappend_oid(p4[3], sp.relid)?;
         if sp.text_indexoid != 0 {

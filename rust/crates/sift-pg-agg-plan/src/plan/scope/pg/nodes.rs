@@ -2,7 +2,9 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
-use crate::plan::host::inlines::{guc_args, host_op, read_fields, unary_ast};
+use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::pg_leaf;
 
 pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
@@ -10,44 +12,44 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
     let pb = u2p(b);
     match c {
         0 => {
-            host_op!(ap, 100, p = [pa])?;
-            out[1] = ap.i[0] as u64;
-            out[2] = ap.u[1];
-            Ok(ap.u[0])
+            let ap = pg_leaf::expression_info(pa)?;
+            out[1] = ap.typmod as u64;
+            out[2] = ap.collation;
+            Ok(ap.ty)
         }
-        1 => Ok(ap_host::ast_op(0, pa, pb, ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        2 => Ok(unary_ast(20, pa, 0)?.p[0] as usize as u64),
+        1 => Ok(pg_leaf::ast_equal(pa, pb)?),
+        2 => Ok(pg_leaf::ast_copy(pa)? as usize as u64),
         3 => {
             if a == 0 {
                 Ok(0)
             } else if node_tags(pa, false).1 == 20 {
                 Ok(a)
             } else {
-                Ok(unary_ast(23, pa, 0)?.p[0] as usize as u64)
+                Ok(pg_leaf::ast_ands_implicit(pa)? as usize as u64)
             }
         }
-        4 => Ok(unary_ast(24, pa, 0)?.p[0] as usize as u64),
-        5 => Ok(ap_host::ast_op(43, pb, pa, ptr::null_mut(), 0, 0, 0, 0)?.p[0] as usize as u64),
-        6 => Ok(unary_ast(4, pa, 0)?.u[0]),
-        7 => Ok(unary_ast(6, pa, 0)?.u[0]),
-        8 => Ok(unary_ast(8, pa, 0)?.u[0]),
-        9 => Ok(unary_ast(5, pa, 1)?.u[0]),
-        10 => Ok(unary_ast(13, pa, 0)?.u[0]),
-        11 => Ok(unary_ast(1, pa, 0)?.u[0]),
-        12 => Ok(unary_ast(2, pa, 0)?.u[0]),
+        4 => Ok(pg_leaf::ast_ands_explicit(pa)? as usize as u64),
+        5 => Ok(pg_leaf::ast_varnos(pb, pa)? as usize as u64),
+        6 => Ok(pg_leaf::ast_has_vars(pa)?),
+        7 => Ok(pg_leaf::ast_volatile(pa)?),
+        8 => Ok(pg_leaf::ast_subplans(pa)?),
+        9 => Ok(pg_leaf::ast_vars_at_level(pa, 1)?),
+        10 => Ok(pg_leaf::ast_returns_set(pa)?),
+        11 => Ok(pg_leaf::ast_is_and(pa)),
+        12 => Ok(pg_leaf::ast_is_or(pa)),
         15 => {
             if a != 0 {
-                host_op!(ap, 301, u = [28], p = [pa, pb])?;
+                host_op!(ap, cte_predicate, u = [28], p = [pa, pb])?;
                 Ok(ap.u[0])
             } else {
-                host_op!(ap, 300, u = [10], i = [0], p = [pb])?;
+                host_op!(ap, unnest_plan, u = [10], i = [0], p = [pb])?;
                 Ok(ap.u[0])
             }
         }
         16 | 44 => {
             host_op!(
                 ap,
-                300,
+                unnest_plan,
                 u = [10],
                 i = [if c == 16 { 1 } else { 2 }],
                 p = [pa]
@@ -55,129 +57,122 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             Ok(ap.u[0])
         }
         17 | 18 => {
-            host_op!(ap, 301, u = [if c == 17 { 23 } else { 24 }], p = [pa])?;
+            host_op!(
+                ap,
+                cte_predicate,
+                u = [if c == 17 { 23 } else { 24 }],
+                p = [pa]
+            )?;
             Ok(ap.u[0])
         }
         19 | 20 | 36 => {
-            host_op!(ap, 102, u = [4, a])?;
+            let ap = pg_leaf::operator_info(a)?;
             Ok(if c == 19 {
-                ap.u[0]
+                ap.function
             } else if c == 20 {
-                ap.u[2]
+                ap.commutator
             } else {
-                ap.u[1]
+                ap.strict
             })
         }
-        21 | 22 => {
-            host_op!(ap, 101, u = [1, a])?;
-            if c == 21 {
-                Ok(if b == 0 {
-                    ap.u[1]
-                } else if b == 1 {
-                    ap.u[5]
-                } else {
-                    ap.u[2]
-                })
-            } else {
-                Ok(u64::from(ap.u[6] != 0) | (u64::from(ap.u[7] != 0) << 1))
-            }
-        }
+        21 => match b {
+            0 => pg_leaf::type_element(a as u32),
+            1 => pg_leaf::type_is_array(a as u32),
+            _ => pg_leaf::type_array(a as u32),
+        },
+        22 => Ok(pg_leaf::type_collatable(a as u32)? | (pg_leaf::type_byval(a as u32)? << 1)),
         23 => {
-            host_op!(ap, 102, u = [8, a, b])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::operator_strategy(a, b)?;
+            Ok(ap)
         }
         24 => {
-            host_op!(ap, 101, u = [7, a])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::btree_family(a as u32)?;
+            Ok(ap)
         }
         25 => {
-            host_op!(ap, 102, u = [11, a, b, b], i = [1])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::family_proc(a, b, b, 1)?;
+            Ok(ap)
         }
         26 => {
-            host_op!(ap, 301, u = [30], p = [pa])?;
+            host_op!(ap, cte_predicate, u = [30], p = [pa])?;
             Ok(ap.u[0])
         }
         27 => {
-            host_op!(ap, 300, u = [10, a, b], i = [5])?;
+            host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
             Ok(ap.u[0])
         }
         28 => {
-            host_op!(ap, 102, u = [5, a])?;
-            Ok(ap.u[3] & 0xFF)
+            let ap = pg_leaf::function_info(a)?;
+            Ok(ap.volatility & 0xFF)
         }
         29 => {
-            host_op!(ap, 101, u = [5, a])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::deterministic(a as u32)?;
+            Ok(ap)
         }
         30 => {
-            let ca = unary_ast(9, pa, 0)?.u[0];
+            let ca = pg_leaf::ast_agg(pa)?;
             if ca != 0 {
                 Ok(1)
             } else {
-                Ok(unary_ast(11, pa, 0)?.u[0])
+                Ok(pg_leaf::ast_window(pa)?)
             }
         }
         34 => {
-            unary_ast(33, ptr::null_mut(), 0)?;
+            pg_leaf::ast_check_stack()?;
             Ok(0)
         }
-        35 => Ok(unary_ast(7, pa, 0)?.u[0]),
+        35 => Ok(pg_leaf::ast_mutable(pa)?),
         38 => {
-            host_op!(ap, 300, u = [10], i = [12], p = [pa])?;
+            host_op!(ap, unnest_plan, u = [10], i = [12], p = [pa])?;
             Ok(ap.u[0])
         }
         39 => {
-            host_op!(ap, 301, u = [166, a])?;
+            host_op!(ap, cte_predicate, u = [166, a])?;
             Ok((ap.u[0] >> 1) & 1)
         }
         42 => {
-            host_op!(ap, 300, u = [10], i = [7], p = [pa, pb])?;
+            host_op!(ap, unnest_plan, u = [10], i = [7], p = [pa, pb])?;
             Ok(ap.u[0])
         }
         43 => {
-            host_op!(ap, 301, u = [15], p = [pa])?;
+            host_op!(ap, cte_predicate, u = [15], p = [pa])?;
             Ok(ap.u[0])
         }
         47 => {
-            host_op!(ap, 201, u = [10], p = [pa, pb])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::parallel_safe(pa, pb)?;
+            Ok(ap)
         }
         48 => {
-            host_op!(ap, 201, u = [5], p = [pa, pb])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::pathkeys_contained(pa, pb)?;
+            Ok(ap)
         }
-        49 => {
-            ap.u[0] = 6;
-            ap.p[0] = pa;
-            Ok(ap_q(11, &mut ap))
-        }
-        51 => Ok(unary_ast(40, pa, 0)?.p[0] as usize as u64),
+        49 => Ok(inspect::descending(pa)),
+        51 => Ok(pg_leaf::ast_strip_coercions(pa)? as usize as u64),
         52 => Ok(ap_host::pull_vars(pa, PVC_RECURSE_PLACEHOLDERS)? as usize as u64),
-        53 => Ok(unary_ast(48, pa, 0)?.p[0] as usize as u64),
-        56 => Ok(ap_host::ast_op(16, pa, pb, ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        57 => Ok(ap_host::ast_op(17, pa, pb, ptr::null_mut(), 0, 0, 0, 0)?.u[0]),
-        58 => Ok(unary_ast(22, pa, 0)?.p[0] as usize as u64),
+        53 => Ok(pg_leaf::ast_jointree_relids(pa, 0, 0)? as usize as u64),
+        56 => Ok(pg_leaf::ast_implied(pa, pb, 0)?),
+        57 => Ok(pg_leaf::ast_refuted(pa, pb, 0)?),
+        58 => Ok(pg_leaf::ast_eval_const(pa, ptr::null_mut())? as usize as u64),
         59 => {
-            unary_ast(31, pa, 0)?;
+            pg_leaf::ast_fix_ops(pa)?;
             Ok(0)
         }
         60 => {
-            host_op!(ap, 301, u = [50, a])?;
+            host_op!(ap, cte_predicate, u = [50, a])?;
             Ok(ap.u[0])
         }
         61 => {
-            host_op!(ap, 300, u = [12, 59, a])?;
+            host_op!(ap, unnest_plan, u = [12, 59, a])?;
             Ok(ap.u[0])
         }
         62 => {
-            host_op!(ap, 101, u = [1, a])?;
-            Ok(ap.i[0] as u64)
+            let ap = pg_leaf::type_len(a as u32)?;
+            Ok(ap as u64)
         }
         _ => {
             host_op!(
                 ap,
-                304,
+                scope_catalog,
                 u = [6, if c == 54 { b } else { a }, c as u64],
                 i = [6],
                 p = [pa, pb]
@@ -395,10 +390,7 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
                 opf = FD_PATHKEY_PK_OPFAMILY,
                 nf = FD_PATHKEY_PK_NULLS_FIRST
             );
-            let mut da = SiftApArgs::default();
-            da.u[0] = 6;
-            da.p[0] = n.cast_mut();
-            let desc = ap_q(11, &mut da);
+            let desc = inspect::descending(n.cast_mut());
             *out = [ec, opf, u64::from(nf != 0) | (u64::from(desc != 0) << 1), 0];
         }
         28 => {
@@ -410,11 +402,12 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
         }
         29 => fd_set(u2p(a), FD_TARGETENTRY_RESNO, b),
         30 => {
-            let mut va = SiftApArgs::default();
-            va.u[0] = 3;
-            va.p[0] = n.cast_mut();
-            va.i[0] = b as i64;
-            out[0] = ap_q(11, &mut va);
+            out[0] = match b as i64 {
+                0 => inspect::string_value(n.cast_mut()),
+                1 => inspect::integer_value(n.cast_mut()),
+                2 => inspect::float_value(n.cast_mut()),
+                _ => inspect::boolean_value(n.cast_mut()),
+            };
         }
         31 => {
             out[0] = match b {
@@ -568,12 +561,9 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
                 cr = FD_CUSTOMSCAN_CUSTOM_RELIDS,
                 m = FD_CUSTOMSCAN_METHODS
             );
-            let ga = guc_args(5);
-            let mut ha = SiftApArgs::default();
-            ha.u[0] = 7;
-            ha.p[0] = n.cast_mut();
-            let fl = ap_q(11, &mut ha);
-            let is_push = m == (ga.p[3] as usize as u64);
+            let ga = crate::plan::host::snapshot::plan_methods();
+            let fl = inspect::scan_flags(n.cast_mut());
+            let is_push = m == (ga.push as usize as u64);
             *out = [
                 cp,
                 ce,

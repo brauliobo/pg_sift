@@ -5,6 +5,7 @@
 
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS};
+use crate::plan::host::invoke;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -37,7 +38,7 @@ use crate::plan::bridge::pg_ops::{
     bms_membership, bms_singleton_member, lappend, list_concat_copy, list_make1, list_make3,
     list_to_vec,
 };
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
 use crate::plan::fuse::api::sift_agg_fuse_plan_ok;
 use crate::plan::host::rewrite::node_get;
@@ -75,15 +76,13 @@ use crate::plan::unnest::plan_cost::{
 use super::plan_core::outputs_as_written_impl;
 
 fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError> {
-    let _ = try_fn(
-        80,
-        sift_agg_arm_refused_rows as *mut c_void,
-        &[
-            p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
-            u64::from(why),
-            p2u(msg.as_ptr()),
-            tuples.to_bits(),
-        ],
+    let _ = invoke::call!(
+        sift_agg_arm_refused_rows,
+        void_ptr_u32_ptr_f64,
+        p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
+        u64::from(why),
+        p2u(msg.as_ptr()),
+        tuples.to_bits()
     )?;
     Ok(())
 }
@@ -173,19 +172,14 @@ pub fn add_join_path_impl(
     let input_rows = if !ap.xseed.is_null() && unsafe { (*ap.xseed).elem.semi } {
         pg_rows
     } else {
-        f64::from_bits(
-            try_fn(
-                43,
-                sift_agg_unnest_rows as *mut c_void,
-                &[p2u(p), pg_rows.to_bits()],
-            )?[0],
-        )
+        f64::from_bits(invoke::call!(
+            sift_agg_unnest_rows,
+            f64_ptr_f64,
+            p2u(p),
+            pg_rows.to_bits()
+        )?)
     };
-    let num_paths = try_fn(
-        21,
-        sift_agg_numeric_paths as *mut c_void,
-        &[p2u(&raw const ap.spec)],
-    )?[0];
+    let num_paths = invoke::call!(sift_agg_numeric_paths, ptr_ptr, p2u(&raw const ap.spec))?;
     // SAFETY: the planner spec and aggregate calls are live.
     let path_avgs = unsafe { sift_agg_spec_path_avgs(&ap.spec) };
     let postgres = path_avgs > 0 || num_paths != 0;
@@ -198,27 +192,28 @@ pub fn add_join_path_impl(
         refuse_single_rows(AGG_REFUSE_FORMAT, lack, tuples)?;
         return Ok(());
     }
-    let floor_g = f64::from_bits(
-        try_fn(
-            43,
-            sift_agg_unnest_floor_groups as *mut c_void,
-            &[p2u(p), pg_rows.to_bits()],
-        )?[0],
-    );
-    let sg_est = f64::from_bits(
-        try_fn(
-            47,
-            sift_agg_sets_groups as *mut c_void,
-            &[p2u(p), group_exprs, input_rows.to_bits(), 1],
-        )?[0],
-    );
-    let sg_raw = f64::from_bits(
-        try_fn(
-            47,
-            sift_agg_sets_groups as *mut c_void,
-            &[p2u(p), group_exprs, input_rows.to_bits(), 0],
-        )?[0],
-    );
+    let floor_g = f64::from_bits(invoke::call!(
+        sift_agg_unnest_floor_groups,
+        f64_ptr_f64,
+        p2u(p),
+        pg_rows.to_bits()
+    )?);
+    let sg_est = f64::from_bits(invoke::call!(
+        sift_agg_sets_groups,
+        f64_ptr_ptr_f64_bool,
+        p2u(p),
+        group_exprs,
+        input_rows.to_bits(),
+        1
+    )?);
+    let sg_raw = f64::from_bits(invoke::call!(
+        sift_agg_sets_groups,
+        f64_ptr_ptr_f64_bool,
+        p2u(p),
+        group_exprs,
+        input_rows.to_bits(),
+        0
+    )?);
     let (g_ok, groups, held) = join_path_group_counts(
         ap.spec.nkeys,
         ap.spec.nsets,
@@ -232,12 +227,12 @@ pub fn add_join_path_impl(
     if !g_ok {
         return Ok(());
     }
-    if try_fn(
-        10,
-        sift_agg_gen_fits as *mut c_void,
-        &[p2u(&raw const ap.spec), held.to_bits()],
-    )?[0]
-        == 0
+    if invoke::call!(
+        sift_agg_gen_fits,
+        bool_ptr_f64,
+        p2u(&raw const ap.spec),
+        held.to_bits()
+    )? == 0
     {
         let msg = b"the states of a generic aggregate for the groups pass the hash memory limit\0";
         refuse_single_rows(AGG_REFUSE_AGGREGATE, msg, tuples)?;
@@ -245,31 +240,30 @@ pub fn add_join_path_impl(
     }
     if !ap.text.is_null() {
         let relid = node_get(48, rel, 0)[0] & 0xFFFF;
-        let tsel = f64::from_bits(
-            try_fn(
-                45,
-                sift_agg_quals_sel as *mut c_void,
-                &[root, p2u(ap.text_quals), relid],
-            )?[0],
-        );
-        if try_fn(
-            11,
-            sift_agg_search_key_first as *mut c_void,
-            &[root, rel, (tuples * tsel).to_bits()],
-        )?[0]
-            != 0
+        let tsel = f64::from_bits(invoke::call!(
+            sift_agg_quals_sel,
+            f64_ptr_ptr_int,
+            root,
+            p2u(ap.text_quals),
+            relid
+        )?);
+        if invoke::call!(
+            sift_agg_search_key_first,
+            bool_ptr_ptr_f64,
+            root,
+            rel,
+            (tuples * tsel).to_bits()
+        )? != 0
         {
             let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
-            let _ = try_fn(
-                81,
-                sift_agg_refuse as *mut c_void,
-                &[
-                    p2u(SIFT_AGG_ARM_SEARCH.as_ptr()),
-                    u64::from(AGG_REFUSE_COST),
-                    p2u(msg.as_ptr()),
-                    0.0f64.to_bits(),
-                    (-1.0f64).to_bits(),
-                ],
+            let _ = invoke::call!(
+                sift_agg_refuse,
+                void_ptr_u32_ptr_f64_f64,
+                p2u(SIFT_AGG_ARM_SEARCH.as_ptr()),
+                u64::from(AGG_REFUSE_COST),
+                p2u(msg.as_ptr()),
+                0.0f64.to_bits(),
+                (-1.0f64).to_bits()
             )?;
             return Ok(());
         }
@@ -290,17 +284,23 @@ pub fn add_join_path_impl(
     if postgres && pg_path == 0 {
         return Ok(());
     }
-    let rep_g = f64::from_bits(
-        try_fn(
-            44,
-            sift_agg_reported_groups as *mut c_void,
-            &[p2u(p), group_exprs, groups.to_bits()],
-        )?[0],
-    );
+    let rep_g = f64::from_bits(invoke::call!(
+        sift_agg_reported_groups,
+        f64_ptr_ptr_f64,
+        p2u(p),
+        group_exprs,
+        groups.to_bits()
+    )?);
     let h_sel = if having == 0 {
         1.0
     } else {
-        f64::from_bits(try_fn(45, sift_agg_quals_sel as *mut c_void, &[root, having, 0])?[0])
+        f64::from_bits(invoke::call!(
+            sift_agg_quals_sel,
+            f64_ptr_ptr_int,
+            root,
+            having,
+            0
+        )?)
     };
     let cpaths = if pg_path != 0 {
         if child_paths != 0 {
@@ -313,18 +313,16 @@ pub fn add_join_path_impl(
     };
     let gm = node_get(55, 0, 4)[0];
     let cp = make_path_impl(out_rel, gm, 0.0, 0.0, rep_g * h_sel, 0, 0, cpaths)?;
-    let _ = try_fn(31, sift_agg_scope_route_attach as *mut c_void, &[p2u(p)])?;
+    let _ = invoke::call!(sift_agg_scope_route_attach, void_ptr, p2u(p))?;
     let mut agg_rows = input_rows;
     let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
-    let _ = try_fn(
-        39,
-        sift_agg_plan_scan_cost as *mut c_void,
-        &[
-            p2u(p),
-            groups.to_bits(),
-            p2u(&raw mut cp_st),
-            p2u(&raw mut cp_tot),
-        ],
+    let _ = invoke::call!(
+        sift_agg_plan_scan_cost,
+        void_ptr_f64_ptr_ptr,
+        p2u(p),
+        groups.to_bits(),
+        p2u(&raw mut cp_st),
+        p2u(&raw mut cp_tot)
     )?;
     node_set(23, cp, 6, cp_st.to_bits(), cp_tot.to_bits());
     ap.spec.prune_share_ppm = if !ap.scan.is_null() {
@@ -334,31 +332,20 @@ pub fn add_join_path_impl(
     };
     let mut preagg_scale = 1.0f64;
     let arms_noted = crate::plan::pb::refuse::arms_noted();
-    if try_fn(
-        0,
-        sift_agg_scope_out_has_summary_path as *mut c_void,
-        &[out_rel],
-    )?[0]
-        == 0
-        || arms_noted
-    {
-        agg_rows = f64::from_bits(
-            try_fn(
-                86,
-                sift_agg_price_preagg as *mut c_void,
-                &[
-                    root,
-                    rel,
-                    u64::from(ap.relid),
-                    p2u(&raw mut ap.spec),
-                    p2u(ap.scan),
-                    groups.to_bits(),
-                    agg_rows.to_bits(),
-                    cp,
-                    p2u(&raw mut preagg_scale),
-                ],
-            )?[0],
-        );
+    if invoke::call!(sift_agg_scope_out_has_summary_path, bool_ptr, out_rel)? == 0 || arms_noted {
+        agg_rows = f64::from_bits(invoke::call!(
+            sift_agg_price_preagg,
+            f64_ptr_ptr_u32_ptr_ptr_f64_f64_ptr_ptr,
+            root,
+            rel,
+            u64::from(ap.relid),
+            p2u(&raw mut ap.spec),
+            p2u(ap.scan),
+            groups.to_bits(),
+            agg_rows.to_bits(),
+            cp,
+            p2u(&raw mut preagg_scale)
+        )?);
     }
     extra_total = scale_preagg_extra_total(
         ap.spec.derived_preagg != 0,
@@ -371,12 +358,7 @@ pub fn add_join_path_impl(
     let force = node_get(55, 0, 1)[1] != 0;
     if !ap.elem_rel.is_null()
         && !force
-        && try_fn(
-            10,
-            sift_agg_unnest_native_wins as *mut c_void,
-            &[p2u(p), cp1[1]],
-        )?[0]
-            != 0
+        && invoke::call!(sift_agg_unnest_native_wins, bool_ptr_f64, p2u(p), cp1[1])? != 0
     {
         return Ok(());
     }
@@ -399,42 +381,33 @@ pub fn add_join_path_impl(
             extra_total = nt;
         }
     }
-    let aggs_rc = f64::from_bits(
-        try_fn(
-            42,
-            sift_agg_aggs_row_cost as *mut c_void,
-            &[root, p2u(&raw const ap.spec)],
-        )?[0],
-    );
+    let aggs_rc = f64::from_bits(invoke::call!(
+        sift_agg_aggs_row_cost,
+        f64_ptr_ptr,
+        root,
+        p2u(&raw const ap.spec)
+    )?);
     let mut passes = 1.0f64;
-    let passes_extra = f64::from_bits(
-        try_fn(
-            48,
-            sift_agg_star_pass_cost as *mut c_void,
-            &[
-                p2u(ap.spec.ext),
-                child_paths,
-                (f64::from_bits(cp1[2]) + aggs_rc * agg_rows).to_bits(),
-                p2u(&raw mut passes),
-            ],
-        )?[0],
-    );
+    let passes_extra = f64::from_bits(invoke::call!(
+        sift_agg_star_pass_cost,
+        f64_ptr_ptr_f64_ptr,
+        p2u(ap.spec.ext),
+        child_paths,
+        (f64::from_bits(cp1[2]) + aggs_rc * agg_rows).to_bits(),
+        p2u(&raw mut passes)
+    )?);
     if passes_extra < 0.0 {
         return Ok(());
     }
     let mut need = 0.0f64;
-    let spill = f64::from_bits(
-        try_fn(
-            49,
-            sift_agg_group_spill_cost as *mut c_void,
-            &[
-                p2u(&raw const ap.spec),
-                held.to_bits(),
-                agg_rows.to_bits(),
-                p2u(&raw mut need),
-            ],
-        )?[0],
-    );
+    let spill = f64::from_bits(invoke::call!(
+        sift_agg_group_spill_cost,
+        f64_ptr_f64_f64_ptr,
+        p2u(&raw const ap.spec),
+        held.to_bits(),
+        agg_rows.to_bits(),
+        p2u(&raw mut need)
+    )?);
     let max_par = node_get(55, 0, 0)[3] as i64 as i32;
     let (fin_st, fin_tot, groups_est, try_par, par_safe_base) = join_path_finalize_costs(
         f64::from_bits(cp1[1]),
@@ -456,54 +429,46 @@ pub fn add_join_path_impl(
     ap.spec.groups_est = groups_est;
     node_set(23, cp, 6, fin_st.to_bits(), fin_tot.to_bits());
     let serial_total = sift_agg_forced(fin_tot);
-    let open_c = f64::from_bits(
-        try_fn(
-            55,
-            sift_agg_open_cost as *mut c_void,
-            &[
-                root,
-                rel,
-                p2u(&raw const ap.spec),
-                u64::from(ap.relid),
-                u64::from(ap.is_table),
-            ],
-        )?[0],
-    );
-    let _ = try_fn(
-        87,
-        sift_agg_threads_price as *mut c_void,
-        &[
-            root,
-            rel,
-            p2u(&raw const ap.spec),
-            p2u(ap.scan),
-            groups.to_bits(),
-            (open_c + extra_startup + passes_extra + spill).to_bits(),
-            cp,
-        ],
+    let open_c = f64::from_bits(invoke::call!(
+        sift_agg_open_cost,
+        f64_ptr_ptr_ptr_u32_bool,
+        root,
+        rel,
+        p2u(&raw const ap.spec),
+        u64::from(ap.relid),
+        u64::from(ap.is_table)
+    )?);
+    let _ = invoke::call!(
+        sift_agg_threads_price,
+        void_ptr_ptr_ptr_ptr_f64_f64_ptr,
+        root,
+        rel,
+        p2u(&raw const ap.spec),
+        p2u(ap.scan),
+        groups.to_bits(),
+        (open_c + extra_startup + passes_extra + spill).to_bits(),
+        cp
     )?;
     ap.spec.serial_because = if try_par {
         let as_w = outputs_as_written_impl(p, having)?;
-        u2p(try_fn(
-            84,
-            sift_agg_par_add_path as *mut c_void,
-            &[
-                root,
-                rel,
-                out_rel,
-                p2u(&raw const ap.spec),
-                p2u(ap.scan),
-                gm,
-                p2u(ap.scan_tlist),
-                having,
-                groups.to_bits(),
-                serial_total.to_bits(),
-                sift_agg_forced(extra_startup).to_bits(),
-                child_paths,
-                passes.to_bits(),
-                u64::from(as_w),
-            ],
-        )?[0])
+        u2p(invoke::call!(
+            sift_agg_par_add_path,
+            ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64_f64_ptr_f64_bool,
+            root,
+            rel,
+            out_rel,
+            p2u(&raw const ap.spec),
+            p2u(ap.scan),
+            gm,
+            p2u(ap.scan_tlist),
+            having,
+            groups.to_bits(),
+            serial_total.to_bits(),
+            sift_agg_forced(extra_startup).to_bits(),
+            child_paths,
+            passes.to_bits(),
+            u64::from(as_w)
+        )?)
     } else {
         ptr::null()
     };
@@ -512,19 +477,16 @@ pub fn add_join_path_impl(
     }
     let psafe = par_safe_base
         && !(max_par > 0 && ap.spec.serial_because.is_null())
-        && try_fn(
-            18,
-            sift_agg_join_parallel_safe as *mut c_void,
-            &[
-                root,
-                rel,
-                out_rel,
-                p2u(&raw const ap.spec),
-                having,
-                child_paths,
-            ],
-        )?[0]
-            != 0;
+        && invoke::call!(
+            sift_agg_join_parallel_safe,
+            bool_ptr_ptr_ptr_ptr_ptr_ptr,
+            root,
+            rel,
+            out_rel,
+            p2u(&raw const ap.spec),
+            having,
+            child_paths
+        )? != 0;
     let old_pa = (node_get(51, cp, 0)[0] >> 16) & 1;
     node_set(23, cp, 7, old_pa | (u64::from(psafe) << 1), 0);
     ap.spec.date_range_raises = false;
@@ -544,16 +506,13 @@ pub fn add_join_path_impl(
     {
         ap.spec.may_raise = false;
     } else {
-        ap.spec.may_raise = try_fn(
-            3,
-            sift_agg_fuse_plan_ok as *mut c_void,
-            &[
-                root,
-                p2u(&raw const ap.spec),
-                p2u(&raw mut ap.spec.date_range_raises),
-            ],
-        )?[0]
-            == 0;
+        ap.spec.may_raise = invoke::call!(
+            sift_agg_fuse_plan_ok,
+            bool_ptr_ptr_ptr,
+            root,
+            p2u(&raw const ap.spec),
+            p2u(&raw mut ap.spec.date_range_raises)
+        )? == 0;
     }
     let pk = crate::ile::host_spec::spec_pack_impl(&raw const ap.spec)? as u64;
     node_set(23, cp, 8, list_make3(pk, p2u(ap.scan_tlist), having)?, 0);
@@ -568,42 +527,37 @@ pub fn add_join_path_impl(
     ap.spec.prune_share_ppm = 0;
     let cp_tot_fin = f64::from_bits(node_get(51, cp, 1)[2]);
     if arms_noted {
-        let norm_c = f64::from_bits(
-            try_fn(
-                43,
-                sift_agg_normal_cost as *mut c_void,
-                &[out_rel, (-1.0f64).to_bits()],
-            )?[0],
-        );
+        let norm_c = f64::from_bits(invoke::call!(
+            sift_agg_normal_cost,
+            f64_ptr_f64,
+            out_rel,
+            (-1.0f64).to_bits()
+        )?);
         let detail = if spill > 0.0 {
             pg_try(126, &[held.to_bits(), (need / 1024.0).to_bits(), 0, 9])?[0]
         } else {
             0
         };
-        let _ = try_fn(
-            83,
-            sift_agg_arm_priced_spill as *mut c_void,
-            &[
-                p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
-                tuples.to_bits(),
-                cp_tot_fin.to_bits(),
-                norm_c.to_bits(),
-                spill.to_bits(),
-                detail,
-            ],
+        let _ = invoke::call!(
+            sift_agg_arm_priced_spill,
+            void_ptr_f64_f64_f64_f64_ptr,
+            p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
+            tuples.to_bits(),
+            cp_tot_fin.to_bits(),
+            norm_c.to_bits(),
+            spill.to_bits(),
+            detail
         )?;
-        let _ = try_fn(
-            82,
-            sift_agg_arm_plan_note as *mut c_void,
-            &[
-                p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
-                p2u(p),
-                cp_tot_fin.to_bits(),
-                input_rows.to_bits(),
-            ],
+        let _ = invoke::call!(
+            sift_agg_arm_plan_note,
+            void_ptr_ptr_f64_f64,
+            p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
+            p2u(p),
+            cp_tot_fin.to_bits(),
+            input_rows.to_bits()
         )?;
     }
-    let _ = try_fn(31, sift_agg_force_price as *mut c_void, &[cp])?;
+    let _ = invoke::call!(sift_agg_force_price, void_ptr, cp)?;
     let _ = pg_try(103, &[out_rel, cp, 0, 0])?;
     Ok(())
 }
@@ -630,32 +584,37 @@ pub fn scan_paths_impl(
     group_exprs: u64,
 ) -> Result<(), SiftError> {
     let mut nsrc: c_int = 0;
-    let srcs = try_fn(
-        25,
-        sift_agg_rel_sources_alloc as *mut c_void,
-        &[root, input_rel, p2u(&raw mut nsrc)],
-    )?[0];
+    let srcs = invoke::call!(
+        sift_agg_rel_sources_alloc,
+        ptr_ptr_ptr_ptr,
+        root,
+        input_rel,
+        p2u(&raw mut nsrc)
+    )?;
     if nsrc == 0 {
-        let _ = try_fn(
-            81,
-            sift_agg_refuse as *mut c_void,
-            &[
-                p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
-                u64::from(AGG_REFUSE_NO_SOURCE),
-                0,
-                0.0f64.to_bits(),
-                (-1.0f64).to_bits(),
-            ],
+        let _ = invoke::call!(
+            sift_agg_refuse,
+            void_ptr_u32_ptr_f64_f64,
+            p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
+            u64::from(AGG_REFUSE_NO_SOURCE),
+            0,
+            0.0f64.to_bits(),
+            (-1.0f64).to_bits()
         )?;
     } else if extra != 0 && (node_get(47, root, 4)[0] >> 32) as i32 > 0 {
         price_distinct_sorts_impl(root, output_rel)?;
     }
     for i in 0..nsrc {
         let sp = node_get(56, srcs, (i + 1) as u64)[0];
-        let _ = try_fn(
-            36,
-            sift_agg_source_group_path as *mut c_void,
-            &[root, input_rel, output_rel, sp, extra, group_exprs],
+        let _ = invoke::call!(
+            sift_agg_source_group_path,
+            void_ptr_ptr_ptr_ptr_ptr_ptr,
+            root,
+            input_rel,
+            output_rel,
+            sp,
+            extra,
+            group_exprs
         )?;
     }
     Ok(())
@@ -670,10 +629,12 @@ pub fn upper_paths_impl(
 ) -> Result<(), SiftError> {
     let ur = node_get(55, 0, 6);
     if stage == ur[1] as u32 {
-        let _ = try_fn(
-            33,
-            sift_agg_distinct_paths as *mut c_void,
-            &[root, input_rel, output_rel],
+        let _ = invoke::call!(
+            sift_agg_distinct_paths,
+            void_ptr_ptr_ptr,
+            root,
+            input_rel,
+            output_rel
         )?;
         return Ok(());
     }
@@ -689,7 +650,7 @@ pub fn upper_paths_impl(
                 if sc != 0 {
                     let tp_fn: *mut c_void = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_TOPK_PATHS));
                     if !tp_fn.is_null() {
-                        let _ = try_fn(33, tp_fn, &[root, input_rel, output_rel])?;
+                        let _ = invoke::void_ptr_ptr_ptr(tp_fn, root, input_rel, output_rel)?;
                     }
                 }
             }
@@ -699,26 +660,24 @@ pub fn upper_paths_impl(
     if stage != ur[0] as u32 {
         return Ok(());
     }
-    let _ = try_fn(31, sift_agg_note_normal as *mut c_void, &[output_rel])?;
+    let _ = invoke::call!(sift_agg_note_normal, void_ptr, output_rel)?;
     let ir0 = node_get(48, input_rel, 0);
     let is_dummy = ((ir0[0] >> 48) & 1) != 0;
     let kind = ((ir0[0] >> 16) & 0xFF) as u32;
     if is_dummy {
         let msg = b"PostgreSQL proved the input holds no row\0";
         let tups = node_get(48, input_rel, 3)[1];
-        let _ = try_fn(
-            80,
-            sift_agg_arm_refused_rows as *mut c_void,
-            &[
-                p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
-                u64::from(AGG_REFUSE_COST),
-                p2u(msg.as_ptr()),
-                tups,
-            ],
+        let _ = invoke::call!(
+            sift_agg_arm_refused_rows,
+            void_ptr_u32_ptr_f64,
+            p2u(SIFT_AGG_ARM_SINGLE.as_ptr()),
+            u64::from(AGG_REFUSE_COST),
+            p2u(msg.as_ptr()),
+            tups
         )?;
     } else if kind == RELOPT_JOINREL {
-        if try_fn(1, sift_agg_rels_have_index as *mut c_void, &[root, ir0[1]])?[0] != 0 {
-            let group_exprs = try_fn(21, sift_agg_group_exprs_of as *mut c_void, &[root])?[0];
+        if invoke::call!(sift_agg_rels_have_index, bool_ptr_ptr, root, ir0[1])? != 0 {
+            let group_exprs = invoke::call!(sift_agg_group_exprs_of, ptr_ptr, root)?;
             for i in 0..sift_store_ops_count() {
                 let ops = sift_store_ops_at(i);
                 if !ops.is_null() {
@@ -726,58 +685,71 @@ pub fn upper_paths_impl(
                     if sc != 0 {
                         let up_fn: *mut c_void = u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_UPPER_PATHS));
                         if !up_fn.is_null() {
-                            let _ = try_fn(34, up_fn, &[root, input_rel, output_rel, extra])?;
+                            let _ = invoke::void_ptr_ptr_ptr_ptr(
+                                up_fn, root, input_rel, output_rel, extra,
+                            )?;
                         }
                     }
                 }
             }
             let mut prev_skip: *const c_void = ptr::null();
-            let summary_scopes = try_fn(
-                22,
-                sift_agg_scope_detach_summary_paths as *mut c_void,
-                &[output_rel, p2u(&raw mut prev_skip)],
-            )?[0];
+            let summary_scopes = invoke::call!(
+                sift_agg_scope_detach_summary_paths,
+                ptr_ptr_ptr,
+                output_rel,
+                p2u(&raw mut prev_skip)
+            )?;
             let res = (|| -> Result<(), SiftError> {
-                let _ = try_fn(
-                    35,
-                    sift_agg_lookup_paths as *mut c_void,
-                    &[root, input_rel, output_rel, extra, group_exprs],
+                let _ = invoke::call!(
+                    sift_agg_lookup_paths,
+                    void_ptr_ptr_ptr_ptr_ptr,
+                    root,
+                    input_rel,
+                    output_rel,
+                    extra,
+                    group_exprs
                 )?;
-                let _ = try_fn(
-                    34,
-                    sift_agg_unnest_upper_paths as *mut c_void,
-                    &[root, input_rel, output_rel, extra],
+                let _ = invoke::call!(
+                    sift_agg_unnest_upper_paths,
+                    void_ptr_ptr_ptr_ptr,
+                    root,
+                    input_rel,
+                    output_rel,
+                    extra
                 )?;
-                let _ = try_fn(
-                    34,
-                    sift_agg_join_push_paths as *mut c_void,
-                    &[root, input_rel, output_rel, extra],
+                let _ = invoke::call!(
+                    sift_agg_join_push_paths,
+                    void_ptr_ptr_ptr_ptr,
+                    root,
+                    input_rel,
+                    output_rel,
+                    extra
                 )?;
                 Ok(())
             })();
-            let _ = try_fn(
-                31,
-                sift_agg_scope_restore_skip_preagg as *mut c_void,
-                &[p2u(prev_skip)],
-            );
+            let _ = invoke::call!(sift_agg_scope_restore_skip_preagg, void_ptr, p2u(prev_skip));
             res?;
             if summary_scopes != 0 {
-                let _ = try_fn(
-                    34,
-                    sift_agg_scope_reattach_summary_paths as *mut c_void,
-                    &[root, output_rel, summary_scopes, p2u(prev_skip)],
+                let _ = invoke::call!(
+                    sift_agg_scope_reattach_summary_paths,
+                    void_ptr_ptr_ptr_ptr,
+                    root,
+                    output_rel,
+                    summary_scopes,
+                    p2u(prev_skip)
                 )?;
             }
         }
-    } else if try_fn(
-        3,
-        sift_agg_plan_shape as *mut c_void,
-        &[root, input_rel, output_rel],
-    )?[0]
-        != 0
+    } else if invoke::call!(
+        sift_agg_plan_shape,
+        bool_ptr_ptr_ptr,
+        root,
+        input_rel,
+        output_rel
+    )? != 0
     {
         let mut group_exprs = 0u64;
-        let raw_ge = try_fn(21, sift_agg_group_exprs_of as *mut c_void, &[root])?[0];
+        let raw_ge = invoke::call!(sift_agg_group_exprs_of, ptr_ptr, root)?;
         for e in list_to_vec(raw_ge)? {
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e
@@ -795,15 +767,23 @@ pub fn upper_paths_impl(
         if inh {
             partition_paths_impl(root, input_rel, output_rel, extra, group_exprs)?;
         } else {
-            let _ = try_fn(
-                35,
-                sift_agg_unnest_exists_paths as *mut c_void,
-                &[root, input_rel, output_rel, extra, group_exprs],
+            let _ = invoke::call!(
+                sift_agg_unnest_exists_paths,
+                void_ptr_ptr_ptr_ptr_ptr,
+                root,
+                input_rel,
+                output_rel,
+                extra,
+                group_exprs
             )?;
-            let _ = try_fn(
-                35,
-                sift_agg_lookup_paths as *mut c_void,
-                &[root, input_rel, output_rel, extra, group_exprs],
+            let _ = invoke::call!(
+                sift_agg_lookup_paths,
+                void_ptr_ptr_ptr_ptr_ptr,
+                root,
+                input_rel,
+                output_rel,
+                extra,
+                group_exprs
             )?;
             scan_paths_impl(root, input_rel, output_rel, extra, group_exprs)?;
         }

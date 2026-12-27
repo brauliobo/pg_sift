@@ -1,6 +1,10 @@
 #![allow(unused_imports)]
 use super::*;
-use crate::plan::host::inlines::{host_op, pack, read_fields, scalar_op};
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 
 pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -30,15 +34,13 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         1 => {
             let [ar, rl, sp] = [a.p[0], a.p[1], a.p[2]];
             let tb = a.u[1] != 0;
-            let mut td = SiftApArgs::default();
-            td.u[0] = 10;
-            td.p[0] = rl;
-            ap_q(11, &mut td);
-            let rid = td.u[4];
-            let ops = u2p(tfn(
-                27,
-                sift_store_ops_for_oid as *mut c_void,
-                &[rid, u64::from(tb)],
+            let relation_info = inspect::relation_info(rl);
+            let rid = relation_info.oid;
+            let ops = u2p(invoke::call!(
+                sift_store_ops_for_oid,
+                ptr_u32_bool,
+                rid,
+                u64::from(tb)
             )?);
             read_fields!(
                 sp,
@@ -49,30 +51,23 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let la = if np > 0 {
                 0
             } else {
-                let mut oa = SiftApArgs::default();
-                oa.u[0] = 11;
-                oa.p[0] = ops;
-                ap_q(11, &mut oa);
-                if (oa.u[1] & (1 << 10)) != 0 {
+                let features = inspect::features(ops);
+                if (features.order & (1 << 10)) != 0 {
                     let ins = [rid, u64::from(tb)];
                     let mut la_a = SiftApArgs::default();
                     la_a.u[0] = 7;
                     la_a.u[1] = 12;
                     la_a.p[0] = ops;
                     la_a.p[2] = ins.as_ptr().cast_mut().cast();
-                    ap_op(405, &mut la_a)?;
+                    operations::scope_exec(&mut la_a)?;
                     la_a.u[0] as i64
                 } else {
                     0
                 }
             };
             let opf = if la > 0 {
-                let mut ta = SiftApArgs::default();
-                ta.u[0] = 10;
-                ta.p[0] = rl;
-                ta.i[0] = la;
-                ap_q(11, &mut ta);
-                rel_opf(rl, tb, la, ta.u[0])?
+                let relation_attr = inspect::relation_attr(rl, la);
+                rel_opf(rl, tb, la, relation_attr.ty)?
             } else {
                 0
             };
@@ -103,13 +98,13 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let _ = op_e(1, 10, ap)?;
         }
         3 => {
-            host_op!(ap, 106, u = [17], p = [a.p[0]])?;
-            a.p[0] = ap.p[0];
+            let ap = pg_leaf::timezone(a.p[0])?;
+            a.p[0] = ap;
         }
         4 => {
-            let ta = scalar_op(106, &[11, fd_get(a.p[0], FD_CONST_CONSTVALUE)])?;
-            let tz = tfn(21, sift_agg_resolve_tz as *mut c_void, &[p2u(ta.p[0])])?;
-            a.u[0] = u64::from(tz != 0 && tfn(0, zone_is_utc as *mut c_void, &[tz])? != 0);
+            let ta = pg_leaf::text_cstring(fd_get(a.p[0], FD_CONST_CONSTVALUE))?;
+            let tz = invoke::call!(sift_agg_resolve_tz, ptr_ptr, p2u(ta))?;
+            a.u[0] = u64::from(tz != 0 && invoke::call!(zone_is_utc, bool_ptr, tz)? != 0);
         }
         5 => {
             fd_set(a.p[1], FD_SIFTAGGSTEP_US, a.i[0] as u64);
@@ -152,14 +147,9 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let _ = op_e(0, 3, ap)?;
         }
         11 => {
-            let cx = mem_op(
-                20,
+            let cx = pg_leaf::small_context(
                 ptr::null_mut(),
                 c"sift fuse gate check".as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
             )?;
             read_fields!(
                 a.p[0],
@@ -232,12 +222,8 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             let [s_ix, s_hp] = fd_batch(sr, [FD_SIFTAGGSCANSRC_INDEX, FD_SIFTAGGSCANSRC_HEAP]);
             let rl = u2p(if s_ix != 0 { s_ix } else { s_hp });
-            let mut ta = SiftApArgs::default();
-            ta.u[0] = 10;
-            ta.p[0] = rl;
-            ta.i[0] = la;
-            ap_q(11, &mut ta);
-            let ty = ta.u[0];
+            let relation_attr = inspect::relation_attr(rl, la);
+            let ty = relation_attr.ty;
             let spans = fd_addr(c, FD_SIFTAGGFUSECOHORT_UNION_KEYS_SPAN);
             let mut el = [0u64; 64];
             for i in 0..un.min(64) {
@@ -256,58 +242,47 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             }
             let opf = rel_opf(rl, s_ix == 0, la, ty)?;
             let ono = if opf != 0 {
-                let mut om = SiftApArgs::default();
-                host_op!(om, 102, u = [10, opf, ty, ty], i = [3])?;
-                om.u[0]
+                let om = pg_leaf::family_member(opf, ty, ty, 3)?;
+                om
             } else {
                 0
             };
             if ono == 0 {
                 return Ok(());
             }
-            let ti = scalar_op(101, &[0, ty])?;
-            let mut ca = SiftApArgs::default();
-            host_op!(
-                ca,
-                107,
-                u = [2, ty, ti.u[0] | (ti.u[1] << 8)],
-                p = [el.as_mut_ptr().cast()],
-                i = [un as i64, ti.i[0]]
+            let ti = pg_leaf::type_layout(ty as u32)?;
+            let ca = pg_leaf::construct_array(
+                el.as_mut_ptr().cast(),
+                core::ptr::null_mut(),
+                ty,
+                ti.byval | (ti.align << 8),
+                un as i64,
+                ti.len,
             )?;
-            let mut va = SiftApArgs::default();
-            pack!(
-                va,
-                u = [1, sift_pg_sys::pg_layout().index_var as u32 as u64, ty],
-                i = [la, -1]
-            );
-            let mv = make_node_op(&mut va)?;
-            let aty = scalar_op(101, &[1, ty])?;
-            let mut mc = SiftApArgs::default();
-            mc.u[0] = 2;
-            mc.u[1] = aty.u[2];
-            mc.u[3] = p2u(ca.p[0]);
-            mc.i[0] = -1;
-            mc.i[1] = -1;
-            let arr_c = make_node_op(&mut mc)?;
-            let oa = scalar_op(102, &[4, ono])?;
-            let mut saa = SiftApArgs::default();
-            pack!(saa, u[1] = [18]);
-            let sa = make_node_op(&mut saa)?;
+            let mv = pg_leaf::make_var(
+                sift_pg_sys::pg_layout().index_var as u32 as u64,
+                la,
+                ty,
+                -1,
+                0,
+                0,
+            )?;
+            let aty = pg_leaf::type_array(ty as u32)?;
+            let arr_c = pg_leaf::make_const(aty, -1, 0, -1, p2u(ca), 0, 0)?;
+            let oa = pg_leaf::operator_info(ono)?;
+            let sa = pg_leaf::make_or_copy(18, core::ptr::null_mut())?;
             fd_set_batch(
                 sa,
                 [
                     (FD_SCALARARRAYOPEXPR_OPNO, ono),
-                    (FD_SCALARARRAYOPEXPR_OPFUNCID, oa.u[0]),
+                    (FD_SCALARARRAYOPEXPR_OPFUNCID, oa.function),
                     (FD_SCALARARRAYOPEXPR_USEOR, 1),
-                    (
-                        FD_SCALARARRAYOPEXPR_ARGS,
-                        p2u(list_op(6, mv, arr_c, 0, 0)?.p[0]),
-                    ),
+                    (FD_SCALARARRAYOPEXPR_ARGS, p2u(pg_leaf::list2(mv, arr_c)?)),
                 ],
             );
             fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
-            let cp = list_op(12, base_q, ptr::null_mut(), 0, 0)?.p[0];
-            a.p[0] = list_op(0, cp, sa, 0, 0)?.p[0];
+            let cp = pg_leaf::copy_list(base_q)?;
+            a.p[0] = pg_leaf::append(cp, sa)?;
         }
         17 => {
             ap.p = a.p;

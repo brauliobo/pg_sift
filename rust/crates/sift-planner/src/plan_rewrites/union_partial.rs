@@ -269,9 +269,9 @@ fn set_grouped_columns<H: PlanHost>(host: &H, node: u64, cols_list: u64) -> Resu
     if node == 0 || host.node_tag(node)? == NT_REF {
         return Ok(());
     }
-    let r = host.pg(super::OP_FIELDS, node, 0, 3)?;
-    set_grouped_columns(host, r[1], cols_list)?;
-    set_grouped_columns(host, r[2], cols_list)?;
+    let (left, right) = host.set_children(node)?;
+    set_grouped_columns(host, left, cols_list)?;
+    set_grouped_columns(host, right, cols_list)?;
     let _ = host.ext0(UP_SETOP_SET_COLS, node, cols_list, 0)?;
     Ok(())
 }
@@ -323,8 +323,7 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
         let nctes = host.len_of(qt.ctes)?;
         for i in 0..nctes {
             let c = host.nth_ptr(qt.ctes, i)?;
-            let cr = host.pg(super::OP_CTE, c, rte_ptr, 0)?;
-            if (cr[0] & 8) != 0 {
+            if host.cte_matches(c, rte_ptr)? {
                 let chk = host.ext0(UP_CTE_CHECK, c, 0, 0)?;
                 if chk[0] != 0 {
                     cte_ptr = c;

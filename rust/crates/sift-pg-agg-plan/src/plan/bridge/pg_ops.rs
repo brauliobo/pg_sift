@@ -11,6 +11,7 @@ use sift_host::SiftError;
 
 use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::host::client as ap_host;
+use crate::plan::host::pg_leaf;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
 
@@ -42,98 +43,98 @@ pub fn list_nth_oid(l: u64, idx: i32) -> Result<u32, SiftError> {
 
 #[inline]
 pub fn list_member(l: u64, elem: u64) -> Result<bool, SiftError> {
-    Ok(pg_try(1, &[l, elem, 0, 4])?[0] != 0)
+    Ok(pg_leaf::list_member(l as *mut _, elem as *mut _)? != 0)
 }
 
 #[inline]
 pub fn list_member_int(l: u64, v: i32) -> Result<bool, SiftError> {
-    Ok(pg_try(1, &[l, v as i64 as u64, 0, 5])?[0] != 0)
+    Ok(crate::plan::host::client::contains_int(l as *mut _, i64::from(v)) != 0)
 }
 
 #[inline]
 pub fn list_member_ptr(l: u64, elem: u64) -> Result<bool, SiftError> {
-    Ok(pg_try(1, &[l, elem, 0, 6])?[0] != 0)
+    Ok(crate::plan::host::client::contains_ptr(l as *mut _, elem as *mut _) != 0)
 }
 
 #[inline]
 pub fn list_member_oid(l: u64, oid: u32) -> Result<bool, SiftError> {
-    Ok(pg_try(2, &[l, u64::from(oid), 0, 12])?[0] != 0)
+    Ok(crate::plan::host::client::contains_oid(l as *mut _, u64::from(oid)) != 0)
 }
 
 #[inline]
 pub fn lappend(l: u64, elem: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(1, &[l, elem, 0, 7])?[0])
+    Ok(pg_leaf::append(l as *mut _, elem as *mut _)? as u64)
 }
 
 #[inline]
 pub fn lappend_int(l: u64, v: i32) -> Result<u64, SiftError> {
-    Ok(pg_try(2, &[l, v as i64 as u64, 0, 1])?[0])
+    Ok(pg_leaf::append_int(l as *mut _, i64::from(v))? as u64)
 }
 
 #[inline]
 pub fn lappend_oid(l: u64, oid: u32) -> Result<u64, SiftError> {
-    Ok(pg_try(2, &[l, u64::from(oid), 0, 2])?[0])
+    Ok(pg_leaf::append_oid(l as *mut _, u64::from(oid))? as u64)
 }
 
 #[inline]
 pub fn lcons(elem: u64, l: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(2, &[elem, l, 0, 0])?[0])
+    Ok(pg_leaf::prepend(l as *mut _, elem as *mut _)? as u64)
 }
 
 #[inline]
 pub fn list_concat(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(1, &[a, b, 0, 11])?[0])
+    Ok(pg_leaf::concat(a as *mut _, b as *mut _)? as u64)
 }
 
 #[inline]
 pub fn list_concat_copy(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(2, &[a, b, 0, 5])?[0])
+    Ok(pg_leaf::concat_copy(a as *mut _, b as *mut _)? as u64)
 }
 
 #[inline]
 pub fn list_copy(l: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(1, &[l, 0, 0, 12])?[0])
+    Ok(pg_leaf::copy_list(l as *mut _)? as u64)
 }
 
 #[inline]
 pub fn list_copy_head(l: u64, n: i32) -> Result<u64, SiftError> {
-    Ok(pg_try(2, &[l, n as u64, 0, 6])?[0])
+    Ok(pg_leaf::copy_head(l as *mut _, i64::from(n))? as u64)
 }
 
 #[inline]
 pub fn list_copy_tail(l: u64, n: i32) -> Result<u64, SiftError> {
-    Ok(pg_try(1, &[l, n as u64, 0, 14])?[0])
+    Ok(pg_leaf::copy_tail(l as *mut _, i64::from(n))? as u64)
 }
 
 #[inline]
 pub fn list_free(l: u64) -> Result<(), SiftError> {
-    let _ = pg_try(1, &[l, 0, 0, 17])?;
+    let _ = pg_leaf::free_list(l as *mut _)?;
     Ok(())
 }
 
 #[inline]
 pub fn list_make1(a: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(1, &[a, 0, 0, 20])?[0])
+    Ok(pg_leaf::list1(a as *mut _)? as u64)
 }
 
 #[inline]
 pub fn list_make2(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(1, &[a, b, 0, 21])?[0])
+    Ok(pg_leaf::list2(a as *mut _, b as *mut _)? as u64)
 }
 
 #[inline]
 pub fn list_make3(a: u64, b: u64, c: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(1, &[a, b, c, 22])?[0])
+    Ok(pg_leaf::list3(a as *mut _, b as *mut _, c as *mut _)? as u64)
 }
 
 #[inline]
 pub fn list_make1_oid(oid: u32) -> Result<u64, SiftError> {
-    Ok(pg_try(2, &[u64::from(oid), 0, 0, 3])?[0])
+    Ok(pg_leaf::oid_list(u64::from(oid))? as u64)
 }
 
 #[inline]
 pub fn list_make1_int(v: i32) -> Result<u64, SiftError> {
-    Ok(pg_try(2, &[v as i64 as u64, 0, 0, 4])?[0])
+    Ok(pg_leaf::int_list(i64::from(v))? as u64)
 }
 
 #[inline]
@@ -162,85 +163,81 @@ pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
 
 #[inline]
 pub fn bms_is_empty(b: u64) -> bool {
-    b == 0 || pg_try(18, &[b, 0, 0]).map_or(true, |o| o[0] != 0)
+    b == 0
 }
 
 #[inline]
 pub fn bms_membership(b: u64) -> u64 {
-    if b == 0 {
-        0
-    } else {
-        pg_try(18, &[b, 0, 1]).map_or(0, |o| o[0])
-    }
+    ap_host::bitmap(u2p(b)).membership()
 }
 
 #[inline]
 pub fn bms_singleton_member(b: u64) -> Result<i32, SiftError> {
-    Ok(pg_try(18, &[b, 0, 2])?[0] as i32)
+    Ok(ap_host::bitmap(u2p(b)).next(-1))
 }
 
 #[inline]
 pub fn bms_is_member(x: i32, b: u64) -> Result<bool, SiftError> {
-    Ok(b != 0 && pg_try(18, &[b, x as i64 as u64, 3])?[0] != 0)
+    Ok(ap_host::bitmap(u2p(b)).member(x))
 }
 
 #[inline]
 pub fn bms_equal(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(pg_try(18, &[a, b, 4])?[0] != 0)
+    Ok(ap_host::bitmap(u2p(a)).equals(ap_host::bitmap(u2p(b))))
 }
 
 #[inline]
 pub fn bms_is_subset(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(pg_try(18, &[a, b, 5])?[0] != 0)
+    Ok(ap_host::bitmap(u2p(a)).subset(ap_host::bitmap(u2p(b))))
 }
 
 #[inline]
 pub fn bms_next_member(b: u64, prev: i32) -> Result<i32, SiftError> {
-    Ok(pg_try(18, &[b, prev as i64 as u64, 6])?[0] as i64 as i32)
+    Ok(ap_host::bitmap(u2p(b)).next(prev))
 }
 
 #[inline]
 pub fn bms_make_singleton(x: i32) -> Result<u64, SiftError> {
-    Ok(pg_try(18, &[x as i64 as u64, 0, 7])?[0])
+    Ok(pg_leaf::bms_singleton(i64::from(x))? as u64)
 }
 
 #[inline]
 pub fn bms_copy(b: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(18, &[b, 0, 8])?[0])
+    Ok(pg_leaf::bms_copy(u2p(b))? as u64)
 }
 
 #[inline]
 pub fn bms_union(a: u64, b: u64) -> Result<u64, SiftError> {
-    Ok(pg_try(18, &[a, b, 9])?[0])
+    Ok(pg_leaf::bms_union(u2p(a), u2p(b))? as u64)
 }
 
 #[inline]
 pub fn bms_add_member(b: u64, x: i32) -> Result<u64, SiftError> {
-    Ok(pg_try(18, &[b, x as i64 as u64, 10])?[0])
+    Ok(pg_leaf::bms_add_member(u2p(b), i64::from(x))? as u64)
 }
 
 #[inline]
 pub fn bms_free(b: u64) -> Result<(), SiftError> {
     if b != 0 {
-        let _ = pg_try(18, &[b, 0, 11])?;
+        pg_leaf::bms_free(u2p(b))?;
     }
     Ok(())
 }
 
 #[inline]
 pub fn palloc(sz: usize) -> Result<u64, SiftError> {
-    Ok(pg_try(19, &[0, sz as u64, 0])?[0])
+    Ok(pg_leaf::alloc(sz as u64)? as u64)
 }
 
 #[inline]
 pub fn palloc0(sz: usize) -> Result<u64, SiftError> {
-    Ok(pg_try(19, &[1, sz as u64, 0])?[0])
+    Ok(pg_leaf::alloc_zero(sz as u64)? as u64)
 }
 
 #[inline]
 pub fn pfree(p: u64) -> Result<(), SiftError> {
     if p != 0 {
-        let _ = pg_try(19, &[2, p, 0])?;
+        let _ = pg_leaf::free(p as *mut _)?;
     }
     Ok(())
 }
@@ -252,7 +249,7 @@ pub fn pstrdup_bytes(s: &[u8]) -> Result<u64, SiftError> {
     if v.last() != Some(&0) {
         v.push(0);
     }
-    Ok(pg_try(19, &[3, p2u(v.as_ptr()), 0])?[0])
+    Ok(pg_leaf::duplicate(p2u(v.as_ptr()) as *mut _)? as u64)
 }
 
 #[inline]
@@ -314,7 +311,7 @@ pub fn tlist_add(tlist: &mut u64, expr: u64, name: u64, junk: bool) -> Result<u6
 
 #[inline]
 pub fn make_rtr(rti: u32) -> Result<u64, SiftError> {
-    let r = pg_try(21, &[3, 0])?[0];
+    let r = pg_leaf::make_or_copy(3, core::ptr::null_mut())? as u64;
     node_set(21, r, 5, u64::from(rti), 0);
     Ok(r)
 }
@@ -378,7 +375,7 @@ pub fn make_int8_const(val: i64) -> Result<u64, SiftError> {
 
 #[inline]
 pub fn make_null_test(arg: u64, is_not_null: bool, loc: i32) -> Result<u64, SiftError> {
-    let nt = pg_try(21, &[9, 0])?[0];
+    let nt = pg_leaf::make_or_copy(9, core::ptr::null_mut())? as u64;
     node_set(22, nt, 8, arg, 0);
     node_set(22, nt, 25, u64::from(is_not_null), loc as i64 as u64);
     Ok(nt)
@@ -477,8 +474,8 @@ pub fn make_case_when_node(
     typ: u32,
     coll: u32,
 ) -> Result<u64, SiftError> {
-    let w = pg_try(21, &[12, 0])?[0];
-    let ce = pg_try(21, &[11, 0])?[0];
+    let w = pg_leaf::make_or_copy(12, core::ptr::null_mut())? as u64;
+    let ce = pg_leaf::make_or_copy(11, core::ptr::null_mut())? as u64;
     node_set(22, w, 4, cond, then_e);
     node_set(22, w, 24, (-1i64) as u64, 0);
     node_set(
@@ -495,7 +492,7 @@ pub fn make_case_when_node(
 
 #[inline]
 pub fn make_sgc_node(sref: u32, ops: [u64; 4]) -> Result<u64, SiftError> {
-    let sgc = pg_try(21, &[7, 0])?[0];
+    let sgc = pg_leaf::make_or_copy(7, core::ptr::null_mut())? as u64;
     node_set(
         22,
         sgc,
@@ -534,7 +531,7 @@ pub fn make_named_binop(
 
 #[inline]
 pub fn make_saop_node(opno: u32, coll: u32, lhs: u64, rhs: u64) -> Result<u64, SiftError> {
-    let saop = pg_try(21, &[18, 0])?[0];
+    let saop = pg_leaf::make_or_copy(18, core::ptr::null_mut())? as u64;
     let opf = pg_try(70, &[u64::from(opno)])?[0] as u32;
     node_set(
         22,

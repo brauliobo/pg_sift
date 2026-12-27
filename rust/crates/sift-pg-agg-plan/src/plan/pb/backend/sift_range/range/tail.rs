@@ -1,6 +1,8 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
-use crate::plan::host::inlines::{host_op, pack, read_fields, scalar_op, unary_ast};
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 
 pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
@@ -16,19 +18,13 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             if list_length(u2p(args)) != 2 || (fnid != 3860 && fnid != 3858) {
                 return Ok(());
             }
-            let na = u2p(list_q(
-                1,
+            let na = u2p(crate::plan::host::client::list_ptr(
                 u2p(args),
                 i64::from(fnid == 3858),
-                ptr::null_mut(),
-                0,
             ));
-            let nb = u2p(list_q(
-                1,
+            let nb = u2p(crate::plan::host::client::list_ptr(
                 u2p(args),
                 i64::from(fnid != 3858),
-                ptr::null_mut(),
-                0,
             ));
             if node_tags(na, false).1 != 6 || node_tags(nb, false).1 != 6 {
                 return Ok(());
@@ -59,54 +55,50 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             {
                 return Ok(());
             }
-            let mut rta = SiftApArgs::default();
-            host_op!(rta, 201, u = [3, rn_no], p = [rt])?;
+            let rta = pg_leaf::planner_rte(rt, rn_no)?;
             let mut rgs: *mut c_void = ptr::null_mut();
-            if tfn(
-                221,
-                sift_agg_range_join_list_vals as *mut c_void,
-                &[
-                    p2u(rt),
-                    p2u(rta.p[0]),
-                    rn_att,
-                    0,
-                    p2u((&mut rgs as *mut *mut c_void).cast()),
-                ],
+            if invoke::call!(
+                sift_agg_range_join_list_vals,
+                bool_ptr_ptr_int_bool_ptr,
+                p2u(rt),
+                p2u(rta),
+                rn_att,
+                0,
+                p2u((&mut rgs as *mut *mut c_void).cast())
             )? == 0
                 || rgs.is_null()
             {
                 return Ok(());
             }
             let sel = |l: *mut c_void| -> Result<f64, SiftError> {
-                let mut sa = SiftApArgs::default();
-                host_op!(sa, 105, u = [0], p = [rt, l], i = [relid as i64])?;
-                Ok(sa.d[0])
+                let sa =
+                    pg_leaf::clauselist_selectivity(rt, l, relid as i64, 0, core::ptr::null_mut())?;
+                Ok(sa)
             };
             let bs = if rs != 0 { sel(u2p(rs))? } else { 1.0 };
             if bs <= 0.0 {
                 return Ok(());
             }
             let (mut uc, mut cls) = (ptr::null_mut(), ptr::null_mut());
-            let ti = scalar_op(101, &[0, cl_ty])?;
+            let ti = pg_leaf::type_layout(cl_ty as u32)?;
             let nrgs = list_length(rgs);
             for i in 0..nrgs as i64 {
                 let r = u2p(list_ptr(rgs, i));
                 if read::const_type(r as u64) != rn_ty {
                     return Ok(());
                 }
-                let mut tc = SiftApArgs::default();
-                host_op!(tc, 103, u = [1, rn_ty], i = [0x800])?;
-                if tc.u[6] != cl_ty {
+                let tc = pg_leaf::type_cache(rn_ty, 0x800)?;
+                if tc.element_type != cl_ty {
                     return Ok(());
                 }
-                let rd = scalar_op(108, &[2, rn_ty, read::const_value(r as u64)])?;
-                if (rd.u[0] & 1) != 0 {
+                let rd = pg_leaf::range_bounds(rn_ty, read::const_value(r as u64))?;
+                if (rd.flags & 1) != 0 {
                     continue;
                 }
                 let mut cd = ptr::null_mut();
                 for sd in 0..2 {
-                    let inf = (rd.u[0] & (if sd == 0 { 2 } else { 8 })) != 0;
-                    let inc = (rd.u[0] & (if sd == 0 { 4 } else { 16 })) != 0;
+                    let inf = (rd.flags & (if sd == 0 { 2 } else { 8 })) != 0;
+                    let inc = (rd.flags & (if sd == 0 { 4 } else { 16 })) != 0;
                     if inf {
                         continue;
                     }
@@ -121,26 +113,24 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     if eo == 0 {
                         return Ok(());
                     }
-                    let vcp = unary_ast(20, na, 0)?.p[0];
-                    let bv = if sd == 0 { rd.u[1] } else { rd.u[2] };
+                    let vcp = pg_leaf::ast_copy(na)?;
+                    let bv = if sd == 0 { rd.lo } else { rd.hi };
                     let clause = range_clause(vcp, eo, cl_ty, cl_co, cl_tm as i64, bv, &ti)?;
-                    cd = list_op(0, cd, clause, 0, 0)?.p[0];
+                    cd = pg_leaf::append(cd, clause)?;
                 }
-                cls = list_op(0, cls, cd, 0, 0)?.p[0];
+                cls = pg_leaf::append(cls, cd)?;
                 let arm = if !cd.is_null() {
-                    unary_ast(25, cd, 0)?.p[0]
+                    pg_leaf::ast_make_and(cd)?
                 } else {
-                    let mut bc = SiftApArgs::default();
-                    pack!(bc, u = [5, 1]);
-                    make_node_op(&mut bc)?
+                    pg_leaf::bool_const(1, 0)?
                 };
-                uc = list_op(0, uc, arm, 0, 0)?.p[0];
+                uc = pg_leaf::append(uc, arm)?;
             }
             let mut tg = -1.0f64;
             if rs != 0 && !uc.is_null() {
-                let orc = unary_ast(26, uc, 0)?.p[0];
-                let l1 = list_op(5, orc, ptr::null_mut(), 0, 0)?.p[0];
-                if ast_op(16, l1, u2p(rs), ptr::null_mut(), 0, 0, 0, 0)?.u[0] != 0 {
+                let orc = pg_leaf::ast_make_or(uc)?;
+                let l1 = pg_leaf::list1(orc)?;
+                if pg_leaf::ast_implied(l1, u2p(rs), 0)? != 0 {
                     let r0 = if list_length(u2p(rs)) == 1 {
                         u2p(list_ptr(u2p(rs), 0))
                     } else {
@@ -153,35 +143,12 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     };
                     let mut sm = !r0_or.is_null();
                     if sm {
-                        let _ = unary_ast(31, orc, 0)?;
-                        sm = ast_op(
-                            0,
-                            u2p(fd_get(r0, FD_RESTRICTINFO_CLAUSE)),
-                            orc,
-                            ptr::null_mut(),
-                            0,
-                            0,
-                            0,
-                            0,
-                        )?
-                        .u[0]
-                            != 0;
+                        let _ = pg_leaf::ast_fix_ops(orc)?;
+                        sm = pg_leaf::ast_equal(u2p(fd_get(r0, FD_RESTRICTINFO_CLAUSE)), orc)? != 0;
                         if sm {
                             let arms = u2p(fd_get(r0_or, FD_BOOLEXPR_ARGS));
                             for j in 0..list_length(arms) as i64 {
-                                if ast_op(
-                                    1,
-                                    u2p(list_ptr(arms, j)),
-                                    ptr::null_mut(),
-                                    ptr::null_mut(),
-                                    0,
-                                    0,
-                                    0,
-                                    0,
-                                )?
-                                .u[0]
-                                    == 0
-                                {
+                                if pg_leaf::ast_is_and(u2p(list_ptr(arms, j))) == 0 {
                                     sm = false;
                                 }
                             }
@@ -208,8 +175,8 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 tg = 0.0;
                 for j in 0..list_length(cls) as i64 {
                     let cd = u2p(list_ptr(cls, j));
-                    let cp = list_op(12, u2p(rs), ptr::null_mut(), 0, 0)?.p[0];
-                    let cat = list_op(15, cp, cd, 0, 0)?.p[0];
+                    let cp = pg_leaf::copy_list(u2p(rs))?;
+                    let cat = pg_leaf::concat(cp, cd)?;
                     tg += (sel(cat)? / bs).min(1.0);
                 }
             }
@@ -232,9 +199,8 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 rnl = FD_CONST_CONSTISNULL,
                 rv = FD_CONST_CONSTVALUE
             );
-            let mut tc = SiftApArgs::default();
-            host_op!(tc, 103, u = [1, rty], i = [0x800])?;
-            if tc.u[6] != ft {
+            let tc = pg_leaf::type_cache(rty, 0x800)?;
+            if tc.element_type != ft {
                 a.u[0] = 0;
                 return Ok(());
             }
@@ -242,19 +208,19 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 *a = SiftPbLeafArgs::default().with_u(&[1, 1]);
                 return Ok(());
             }
-            let rd = scalar_op(108, &[2, rty, rv])?;
-            if (rd.u[0] & 1) != 0 {
+            let rd = pg_leaf::range_bounds(rty, rv)?;
+            if (rd.flags & 1) != 0 {
                 *a = SiftPbLeafArgs::default().with_u(&[1, 1]);
                 return Ok(());
             }
             let (li, linc, hi_inf, hinc) = (
-                (rd.u[0] & 2) != 0,
-                (rd.u[0] & 4) != 0,
-                (rd.u[0] & 8) != 0,
-                (rd.u[0] & 16) != 0,
+                (rd.flags & 2) != 0,
+                (rd.flags & 4) != 0,
+                (rd.flags & 8) != 0,
+                (rd.flags & 16) != 0,
             );
-            let mut lv = if li { i64::MIN } else { rd.u[1] as i64 };
-            let mut hv = if hi_inf { i64::MAX } else { rd.u[2] as i64 };
+            let mut lv = if li { i64::MIN } else { rd.lo as i64 };
+            let mut hv = if hi_inf { i64::MAX } else { rd.hi as i64 };
             if (!li && !linc && lv == i64::MAX) || (!hi_inf && !hinc && hv == i64::MIN) {
                 *a = SiftPbLeafArgs::default().with_u(&[1, 1]);
                 return Ok(());
@@ -282,7 +248,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.p[0] = ptr::null_mut();
                 return Ok(());
             }
-            let ti = scalar_op(101, &[0, vt])?;
+            let ti = pg_leaf::type_layout(vt as u32)?;
             let mut uc = ptr::null_mut();
             for i in 0..a.i[0] as usize {
                 // SAFETY: `mg` is `const SiftStarRange[a.i[0]]` (`{ i64 lo, hi }`).
@@ -304,33 +270,30 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     } else {
                         val as u64
                     };
-                    let vcp = unary_ast(20, cl, 0)?.p[0];
+                    let vcp = pg_leaf::ast_copy(cl)?;
                     let clause = range_clause(vcp, opno, vt, vc, vm as i64, d, &ti)?;
-                    cd = list_op(0, cd, clause, 0, 0)?.p[0];
+                    cd = pg_leaf::append(cd, clause)?;
                 }
                 let arm = if cd.is_null() {
-                    let mut bc = SiftApArgs::default();
-                    pack!(bc, u = [5, 1]);
-                    make_node_op(&mut bc)?
+                    pg_leaf::bool_const(1, 0)?
                 } else if list_length(cd) == 1 {
                     u2p(list_ptr(cd, 0))
                 } else {
-                    unary_ast(25, cd, 0)?.p[0]
+                    pg_leaf::ast_make_and(cd)?
                 };
-                uc = list_op(0, uc, arm, 0, 0)?.p[0];
+                uc = pg_leaf::append(uc, arm)?;
             }
             let mut rf = ptr::null_mut();
             if !uc.is_null() {
                 let top = if list_length(uc) == 1 {
                     u2p(list_ptr(uc, 0))
                 } else {
-                    unary_ast(26, uc, 0)?.p[0]
+                    pg_leaf::ast_make_or(uc)?
                 };
-                let im = unary_ast(23, top, 0)?.p[0];
+                let im = pg_leaf::ast_ands_implicit(top)?;
                 for j in 0..list_length(im) as i64 {
-                    let mut sr = SiftApArgs::default();
-                    host_op!(sr, 200, u = [30], p = [rt, u2p(list_ptr(im, j))])?;
-                    rf = list_op(0, rf, sr.p[0], 0, 0)?.p[0];
+                    let sr = pg_leaf::restrict_info(rt, u2p(list_ptr(im, j)))?;
+                    rf = pg_leaf::append(rf, sr)?;
                 }
             }
             a.p[0] = rf;
@@ -338,7 +301,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         9 => {
             let [rt, rl, ix, xd, vw] = [a.p[0], a.p[1], a.p[2], a.p[3], a.p[4]];
             let la = if !ix.is_null() && a.d[0] > 1.0 {
-                tfn(152, sift_agg_lead_heap_att as *mut c_void, &[p2u(ix)])? as i64
+                invoke::call!(sift_agg_lead_heap_att, i16_ptr, p2u(ix))? as i64
             } else {
                 0
             };
@@ -378,17 +341,15 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 {
                     continue;
                 }
-                let lf = tfn(
-                    57,
-                    sift_agg_card_leaf as *mut c_void,
-                    &[p2u(ix), (fatt - 1) as u64],
-                )? as i64;
+                let lf = invoke::call!(sift_agg_card_leaf, int_ptr_int, p2u(ix), (fatt - 1) as u64)?
+                    as i64;
                 if lf < 0 || lf as u64 >= vw_ncols {
                     continue;
                 }
                 let mut eci = -1i64;
                 loop {
-                    eci = bms_q(3, u2p(rl_eci), ptr::null(), eci) as i64;
+                    eci = crate::plan::host::client::bitmap(u2p(rl_eci)).next((eci) as i32) as u64
+                        as i64;
                     if eci < 0 {
                         break;
                     }
@@ -432,10 +393,11 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                     qs = u2p(fd_get(orel, FD_RELOPTINFO_BASERESTRICTINFO));
                                 }
                             } else if ork == 6 {
-                                let bd = u2p(tfn(
-                                    22,
-                                    sift_agg_cte_root as *mut c_void,
-                                    &[p2u(rt), p2u(ore)],
+                                let bd = u2p(invoke::call!(
+                                    sift_agg_cte_root,
+                                    ptr_ptr_ptr,
+                                    p2u(rt),
+                                    p2u(ore)
                                 )?);
                                 if !bd.is_null() {
                                     let bq = u2p(read::planner_parse(bd as u64));
@@ -450,12 +412,9 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                         && (oatt as i64) >= 1
                                         && (oatt as i64) <= list_length(u2p(btl)) as i64
                                     {
-                                        let te = u2p(list_q(
-                                            1,
+                                        let te = u2p(crate::plan::host::client::list_ptr(
                                             u2p(btl),
                                             oatt as i64 - 1,
-                                            ptr::null_mut(),
-                                            0,
                                         ));
                                         let (_, ct, _, _, cv) =
                                             node_tags(u2p(read::tle_expr(te as u64)), true);
@@ -465,7 +424,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                             qs = if node_tags(bq_q, false).1 == 20 {
                                                 bq_q
                                             } else {
-                                                list_op(5, bq_q, ptr::null_mut(), 0, 0)?.p[0]
+                                                pg_leaf::list1(bq_q)?
                                             };
                                         }
                                     }
@@ -485,7 +444,7 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                             {
                                 u2p(fd_get(cl, FD_BOOLEXPR_ARGS))
                             } else {
-                                list_op(5, cl, ptr::null_mut(), 0, 0)?.p[0]
+                                pg_leaf::list1(cl)?
                             };
                             for ai in 0..list_length(arms) as i64 {
                                 let am = u2p(list_ptr(arms, ai));
@@ -510,8 +469,8 @@ pub fn op_range_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                                     vt = vt2;
                                     v = v2;
                                     kn = a0;
-                                    let oa = scalar_op(102, &[4, on])?;
-                                    on = oa.u[2];
+                                    let oa = pg_leaf::operator_info(on)?;
+                                    on = oa.commutator;
                                 }
                                 let (_, kt, _, _, kc) = node_tags(kn, true);
                                 if vt != 6
@@ -622,15 +581,8 @@ fn range_clause(
     coll: u64,
     typmod: i64,
     value: u64,
-    info: &SiftApArgs,
+    info: &pg_leaf::ApTypeLayout,
 ) -> Result<*mut c_void, SiftError> {
-    let mut literal = SiftApArgs::default()
-        .with_u(&[2, ty, coll, value, 0, info.u[0]])
-        .with_i(&[typmod, info.i[0]]);
-    let bound = make_node_op(&mut literal)?;
-    make_node_op(
-        &mut SiftApArgs::default()
-            .with_u(&[3, op, 16, 0, coll])
-            .with_p(&[var, bound]),
-    )
+    let bound = pg_leaf::make_const(ty, typmod, coll, info.len, value, 0, info.byval)?;
+    pg_leaf::make_op(op, 16, 0, var, bound, 0, coll, 0)
 }

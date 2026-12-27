@@ -1,11 +1,3 @@
-/*
- * host_pg/agg_plan_pg_ast.c - Master unified PG leaf dispatcher (`sift_ap_query`,
- * `sift_ap_op`) with data-driven `FieldDesc` struct access, canonical nodeTag
- * decoding, List/Bitmapset/Memory/AST/Walker/Mutator/NodeBuilder/GUC leaves.
- *
- * Every throwing PG C-API call across `agg_plan_pg_*.c` runs inside
- * `sift_ap_op()`'s single `SIFT_HOST_TRY` boundary.
- */
 /* check-memory: allow-allocs planner AST/path nodes live in PG statement contexts */
 #include "postgres.h"
 
@@ -319,142 +311,186 @@ const ApLayout sift_ap_layout = {
 	ap_fds, lengthof(ap_fds), ap_tags, lengthof(ap_tags), AP_AST_Invalid
 };
 
-static uint64
-ap_q_guc_consts(SiftApArgs *a)
+void
+sift_ap_planner_settings(ApPlannerSettings *out)
 {
-	uint64		sub = a->u[0];
-
-	if (sub == 0)
-		*a = (SiftApArgs) {.p = {CurrentMemoryContext, TopTransactionContext}, .u = {(sift_enable_agg ? 1ULL : 0ULL) | (sift_agg_force ? 2ULL : 0ULL) | (sift_agg_scope ? 4ULL : 0ULL) | (sift_agg_exact_float ? 8ULL : 0ULL) | (sift_parallel_scan ? 16ULL : 0ULL) | (parallel_leader_participation ? 32ULL : 0ULL) | (sift_planning_without_sift_agg ? 64ULL : 0ULL) | (SIFT_JSON_NULL_CAST_RAISES ? 128ULL : 0ULL) | (enable_nestloop ? 256ULL : 0ULL) | (enable_indexscan ? 512ULL : 0ULL) | (enable_hashagg ? 1024ULL : 0ULL) | (enable_hashjoin ? 2048ULL : 0ULL) | (enable_seqscan ? 4096ULL : 0ULL) | (sift_explain_refusals ? 8192ULL : 0ULL) | (sift_refuse_notice ? 16384ULL : 0ULL) | (sift_refuse_count ? 32768ULL : 0ULL) | ((debug_parallel_query != DEBUG_PARALLEL_OFF) ? 65536ULL : 0ULL), (uint64) sift_work_budget(), (uint64) sift_cache_scan_bytes(), ap_f64_u64(parallel_tuple_cost), (uint64) BLCKSZ | ((uint64) SIFT_BLK_PAGES << 32), (uint64) PG_VERSION_NUM | ((uint64) (uint32) sift_format_version << 32)}, .i = {work_mem, max_parallel_workers_per_gather, effective_cache_size, sift_agg_par_min_rows}, .d = {cpu_operator_cost, cpu_tuple_cost, cpu_index_tuple_cost, seq_page_cost, random_page_cost, parallel_setup_cost}};
-	else if (sub == 1)
-		*a = (SiftApArgs) {.u = {(uint64) sift_limit(agg_case_conds, SIFT_AGG_MAX_CASE), (uint64) sift_limit(arith_tokens, SIFT_ARITH_MAX_TOKENS), (uint64) sift_limit(arith_stack, SIFT_ARITH_MAX_STACK), (uint64) sift_limit(agg_topk_items, SIFT_AGG_MAX_TOPK_ITEMS), (uint64) sift_limit(agg_topk_k, SIFT_TOPK_MAX_K), (uint64) sift_limit(agg_lock_k, SIFT_LOCK_MAX_K), (uint64) sift_limit(lateral_union_arms, SIFT_LATERAL_UNION_MAX_ARMS), (uint64) sift_limit(lateral_union_distinct, SIFT_LATERAL_UNION_MAX_DISTINCT)}};
-	else if (sub == 2)
-		*a = (SiftApArgs) {.u = {(uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS), (uint64) sift_limit(agg_derived, SIFT_AGG_MAX_DERIVE), (uint64) sift_limit(vexpr_in_elems, SIFT_VEXPR_MAX_IN_ELEMS), (uint64) sift_limit(route_memo_entries, SIFT_ROUTE_MEMO_MAX), (uint64) sift_limit(scope_member_array_max, MaxAllocSize - ARR_OVERHEAD_NONULLS(1)), (uint64) FirstNormalObjectId, (uint64) (uint32) INNER_VAR | ((uint64) (uint32) OUTER_VAR << 32), (uint64) (uint32) INDEX_VAR | ((uint64) (uint32) FirstLowInvalidHeapAttributeNumber << 32)}};
-	else if (sub == 3)
-		*a = (SiftApArgs) {.u = {UPPERREL_GROUP_AGG, UPPERREL_DISTINCT, UPPERREL_ORDERED, UPPERREL_FINAL, (uint64) JOIN_UNIQUE_OUTER | ((uint64) (GetDatabaseEncoding() == PG_UTF8) << 16) | ((uint64) pg_database_encoding_max_length() << 24), (uint64) sizeof(RelOptInfo) | ((uint64) sizeof(IndexOptInfo) << 16) | ((uint64) sizeof(Query) << 32) | ((uint64) sizeof(RangeTblEntry) << 48), (uint64) sizeof(SiftStoreAtt) | ((uint64) sizeof(SiftAggXDim) << 16) | ((uint64) sizeof(SiftAggDerive) << 32)}};
-	else if (sub == 5)
-		return (*a = (SiftApArgs) {.p = {unconstify(CustomPathMethods *, &sift_agg_group_path_methods), unconstify(CustomScanMethods *, &sift_agg_plan_methods), unconstify(CustomScanMethods *, &sift_agg_ordered_plan_methods), unconstify(CustomPathMethods *, sift_agg_push_methods())}}, SIFT_U64_PTR(a->p[0]));
-	else if (sub == 6)
-		*a = (SiftApArgs) {.u = {T_DistinctExpr, T_CustomScan, T_NullIfExpr, T_SeqScan, T_ValuesScan, T_IndexOnlyScan, enable_sort | ((uint64) enable_mergejoin << 1) | ((uint64) enable_nestloop << 2) | ((uint64) enable_indexscan << 3) | ((uint64) (debug_parallel_query != DEBUG_PARALLEL_OFF) << 4) | ((uint64) sift_enable_scan << 5) | ((uint64) SIFT_JSON_NULL_CAST_RAISES << 6) | ((uint64) (sift_planner_epoch & 0xFFFFFFFFULL) << 32)}, .d = {disable_cost, parallel_tuple_cost, sift_f2_granule_rows()}};
-	else if (sub == 7)
-		*a = (SiftApArgs) {.u = {(uint64) SIFT_BLK_PAGES | ((uint64) sift_limit(num_factors, SIFT_VN_MAX_FACTORS) << 16) | ((uint64) sift_limit(star_join_parts, STAR_MAX_PARTS) << 32), (uint64) sizeof(SiftAggSlot64) | ((uint64) sizeof(AggAcc) << 16) | ((uint64) sizeof(SiftAggRecHdr) << 32) | ((uint64) SIFT_RADIX_CHUNK_SIZE << 48), sift_catalog()->match_op, sift_catalog()->match_func, sift_catalog()->match_idx_func, (uint64) (uint32) sift_format_version, (uint64) sift_ap_semi_planning(), (uint64) (uint32) sizeof(SiftArrQuery)}};
-	else if (sub == 8)
-		*a = (SiftApArgs) {.u = {sift_catalog()->col_am, sift_catalog()->scope_am, sift_catalog()->tbl_am, sift_catalog()->preagg_am, sift_catalog()->proj_am, sift_catalog()->score_func, sift_catalog()->max_score_func, (uint64) sift_enable_col_scan | ((uint64) parallel_leader_participation << 1) | ((uint64) sift_explain_refusals << 2) | ((uint64) (sift_limit(pivot_filters, SIFT_PIVOT_MAX_FILTERS) & 0xFFFF) << 8) | ((uint64) (sift_limit(agg_text_arms, SIFT_AGG_TEXT_MAX_ARMS) & 0xFFFF) << 24) | ((uint64) (sift_limit(win_offset, SIFT_WIN_MAX_OFFSET) & 0xFFFF) << 40)}, .i = {NBuffers}, .d = {hash_mem_multiplier}};
-	else if (sub == 4)
-	{
-		if (a->u[1] == 0)
-			sift_planning_without_sift_agg = a->u[2] != 0;
-		else if (a->u[1] == 1)
-			sift_agg_force = a->u[2] != 0;
-		else if (a->u[1] == 2)
-			sift_explain_refusals = a->u[2] != 0;
-		else if (a->u[1] == 3)
-			enable_hashjoin = a->u[2] != 0;
-		else if (a->u[1] == 4)
-			SIFT_PLAN_COUNT(specs);
-		else if (a->u[1] == 5)
-			SIFT_PLAN_COUNT(legs);
-		return 0;
-	}
-	return a->u[0];
+	*out = (ApPlannerSettings) {CurrentMemoryContext, TopTransactionContext, (sift_enable_agg ? 1ULL : 0ULL) | (sift_agg_force ? 2ULL : 0ULL) | (sift_agg_scope ? 4ULL : 0ULL) | (sift_agg_exact_float ? 8ULL : 0ULL) | (sift_parallel_scan ? 16ULL : 0ULL) | (parallel_leader_participation ? 32ULL : 0ULL) | (sift_planning_without_sift_agg ? 64ULL : 0ULL) | (SIFT_JSON_NULL_CAST_RAISES ? 128ULL : 0ULL) | (enable_nestloop ? 256ULL : 0ULL) | (enable_indexscan ? 512ULL : 0ULL) | (enable_hashagg ? 1024ULL : 0ULL) | (enable_hashjoin ? 2048ULL : 0ULL) | (enable_seqscan ? 4096ULL : 0ULL) | (sift_explain_refusals ? 8192ULL : 0ULL) | (sift_refuse_notice ? 16384ULL : 0ULL) | (sift_refuse_count ? 32768ULL : 0ULL) | ((debug_parallel_query != DEBUG_PARALLEL_OFF) ? 65536ULL : 0ULL), (uint64) sift_work_budget(), (uint64) sift_cache_scan_bytes(), ap_f64_u64(parallel_tuple_cost), (uint64) BLCKSZ | ((uint64) SIFT_BLK_PAGES << 32), (uint64) PG_VERSION_NUM | ((uint64) (uint32) sift_format_version << 32), work_mem, max_parallel_workers_per_gather, effective_cache_size, sift_agg_par_min_rows, cpu_operator_cost, cpu_tuple_cost, cpu_index_tuple_cost, seq_page_cost, random_page_cost, parallel_setup_cost};
 }
 
-static uint64
-ap_q_pg_helpers(SiftApArgs *a)
+void
+sift_ap_expression_limits(ApExpressionLimits *out)
 {
-	uint64		sub = a->u[0];
-	void	   *p = a->p[0];
+	*out = (ApExpressionLimits) {(uint64) sift_limit(agg_case_conds, SIFT_AGG_MAX_CASE), (uint64) sift_limit(arith_tokens, SIFT_ARITH_MAX_TOKENS), (uint64) sift_limit(arith_stack, SIFT_ARITH_MAX_STACK), (uint64) sift_limit(agg_topk_items, SIFT_AGG_MAX_TOPK_ITEMS), (uint64) sift_limit(agg_topk_k, SIFT_TOPK_MAX_K), (uint64) sift_limit(agg_lock_k, SIFT_LOCK_MAX_K), (uint64) sift_limit(lateral_union_arms, SIFT_LATERAL_UNION_MAX_ARMS), (uint64) sift_limit(lateral_union_distinct, SIFT_LATERAL_UNION_MAX_DISTINCT)};
+}
 
-	if (sub <= 7)
-		return sub == 0 ? ((uint64) IS_DUMMY_REL((RelOptInfo *) p) | ((uint64) IS_SIMPLE_REL((const RelOptInfo *) p) << 1))
-			: sub == 1 ? SIFT_U64_PTR(PATH_REQ_OUTER((const Path *) p))
-			: sub == 2 ? (uint64) ROWCMP_KIND((const RowCompareExpr *) p)
-			: sub == 3 ? (a->i[0] == 0 ? SIFT_U64_PTR(strVal((String *) p)) : a->i[0] == 1 ? (uint64) (int64) intVal((Integer *) p) : a->i[0] == 2 ? ap_f64_u64(floatVal((Float *) p)) : (uint64) boolVal((Boolean *) p))
-			: sub == 4 ? SIFT_U64_PTR(sift_ec_parent_members((const EquivalenceClass *) p))
-			: sub == 5 ? (uint64) sift_path_disabled((const Path *) p)
-			: sub == 6 ? (uint64) sift_pathkey_descending((const PathKey *) p)
-			: ((uint64) sift_is_agg_scan((const CustomScan *) p) | ((uint64) sift_is_agg_scan_excl_join_filter((const CustomScan *) p) << 1) | ((uint64) sift_has_agg_spec((const CustomScan *) p) << 2) | ((uint64) sift_is_scope_scan((const CustomScan *) p) << 3) | ((uint64) sift_is_agg_family_scan((const CustomScan *) p) << 4));
-	if (sub == 8)
-	{
-		const PlannerInfo *rt = (const PlannerInfo *) p;
-		int64		idx = a->i[0];
+void
+sift_ap_plan_limits(ApPlanLimits *out)
+{
+	*out = (ApPlanLimits) {(uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS), (uint64) sift_limit(agg_derived, SIFT_AGG_MAX_DERIVE), (uint64) sift_limit(vexpr_in_elems, SIFT_VEXPR_MAX_IN_ELEMS), (uint64) sift_limit(route_memo_entries, SIFT_ROUTE_MEMO_MAX), (uint64) sift_limit(scope_member_array_max, MaxAllocSize - ARR_OVERHEAD_NONULLS(1)), (uint64) FirstNormalObjectId, (uint64) (uint32) INNER_VAR | ((uint64) (uint32) OUTER_VAR << 32), (uint64) (uint32) INDEX_VAR | ((uint64) (uint32) FirstLowInvalidHeapAttributeNumber << 32)};
+}
 
-		return a->u[1] == 0 ? SIFT_U64_PTR(rt->upper_targets[idx])
-			: a->u[1] == 1 ? ((idx >= 0 && idx < rt->simple_rel_array_size) ? SIFT_U64_PTR(rt->simple_rel_array[idx]) : 0)
-			: SIFT_U64_PTR(rt->append_rel_array[idx]);
-	}
-	if (sub == 9)
-	{
-		const RelOptInfo *rel = (const RelOptInfo *) p;
-		int64		idx = a->i[0];
+void
+sift_ap_planner_constants(ApPlannerConstants *out)
+{
+	*out = (ApPlannerConstants) {UPPERREL_GROUP_AGG, UPPERREL_DISTINCT, UPPERREL_ORDERED, UPPERREL_FINAL, (uint64) JOIN_UNIQUE_OUTER | ((uint64) (GetDatabaseEncoding() == PG_UTF8) << 16) | ((uint64) pg_database_encoding_max_length() << 24), (uint64) sizeof(RelOptInfo) | ((uint64) sizeof(IndexOptInfo) << 16) | ((uint64) sizeof(Query) << 32) | ((uint64) sizeof(RangeTblEntry) << 48), (uint64) sizeof(SiftStoreAtt) | ((uint64) sizeof(SiftAggXDim) << 16) | ((uint64) sizeof(SiftAggDerive) << 32)};
+}
 
-		if (a->u[1] <= 1)
-			return a->u[1] == 0 ? SIFT_U64_PTR(rel->part_rels[idx]) : (rel->part_scheme ? (uint64) rel->part_scheme->partnatts : 0);
-		*a = (SiftApArgs) {.u = {SIFT_U64_PTR(rel->partexprs[idx]), rel->part_scheme->partopfamily[idx], rel->part_scheme->partcollation[idx]}};
-		return a->u[0];
-	}
-	if (sub == 10)
-	{
-		Relation	rel = (Relation) p;
-		TupleDesc	td = RelationGetDescr(rel);
+void
+sift_ap_plan_methods(ApPlanMethods *out)
+{
+	*out = (ApPlanMethods) {unconstify(CustomPathMethods *, &sift_agg_group_path_methods), unconstify(CustomScanMethods *, &sift_agg_plan_methods), unconstify(CustomScanMethods *, &sift_agg_ordered_plan_methods), unconstify(CustomPathMethods *, sift_agg_push_methods())};
+}
 
-		if (a->i[0] <= 0)
-		{
-			*a = (SiftApArgs) {.p = {p, td}, .u = {(uint64) td->natts, (td->constr && td->constr->has_generated_stored) ? 1 : 0, SIFT_U64_PTR(rel->rd_options), rel->rd_options ? (uint64) VARSIZE_ANY(rel->rd_options) : 0, RelationGetRelid(rel)}};
-			return a->u[0];
-		}
-		{
-			Form_pg_attribute at = TupleDescAttr(td, (int) a->i[0] - 1);
+void
+sift_ap_path_settings(ApPathSettings *out)
+{
+	*out = (ApPathSettings) {T_DistinctExpr, T_CustomScan, T_NullIfExpr, T_SeqScan, T_ValuesScan, T_IndexOnlyScan, enable_sort | ((uint64) enable_mergejoin << 1) | ((uint64) enable_nestloop << 2) | ((uint64) enable_indexscan << 3) | ((uint64) (debug_parallel_query != DEBUG_PARALLEL_OFF) << 4) | ((uint64) sift_enable_scan << 5) | ((uint64) SIFT_JSON_NULL_CAST_RAISES << 6) | ((uint64) (sift_planner_epoch & 0xFFFFFFFFULL) << 32), disable_cost, parallel_tuple_cost, sift_f2_granule_rows()};
+}
 
-			*a = (SiftApArgs) {.u = {at->atttypid, (uint64) (int64) at->atttypmod, at->attcollation, (at->attisdropped ? 1ULL : 0ULL) | (at->attnotnull ? 2ULL : 0ULL) | ((at->attgenerated == ATTRIBUTE_GENERATED_STORED) ? 4ULL : 0ULL)}};
-			return a->u[0];
-		}
-	}
-	if (sub == 11)
-	{
-		const SiftStoreOps *ops = (const SiftStoreOps *) p;
-		const SiftZoneOps *z = ops ? ops->zone : NULL;
+void
+sift_ap_store_settings(ApStoreSettings *out)
+{
+	*out = (ApStoreSettings) {(uint64) SIFT_BLK_PAGES | ((uint64) sift_limit(num_factors, SIFT_VN_MAX_FACTORS) << 16) | ((uint64) sift_limit(star_join_parts, STAR_MAX_PARTS) << 32), (uint64) sizeof(SiftAggSlot64) | ((uint64) sizeof(AggAcc) << 16) | ((uint64) sizeof(SiftAggRecHdr) << 32) | ((uint64) SIFT_RADIX_CHUNK_SIZE << 48), sift_catalog()->match_op, sift_catalog()->match_func, sift_catalog()->match_idx_func, (uint64) (uint32) sift_format_version, (uint64) sift_ap_semi_planning(), (uint64) (uint32) sizeof(SiftArrQuery)};
+}
+
+void
+sift_ap_scan_settings(ApScanSettings *out)
+{
+	*out = (ApScanSettings) {sift_catalog()->col_am, sift_catalog()->scope_am, sift_catalog()->tbl_am, sift_catalog()->preagg_am, sift_catalog()->proj_am, sift_catalog()->score_func, sift_catalog()->max_score_func, (uint64) sift_enable_col_scan | ((uint64) parallel_leader_participation << 1) | ((uint64) sift_explain_refusals << 2) | ((uint64) (sift_limit(pivot_filters, SIFT_PIVOT_MAX_FILTERS) & 0xFFFF) << 8) | ((uint64) (sift_limit(agg_text_arms, SIFT_AGG_TEXT_MAX_ARMS) & 0xFFFF) << 24) | ((uint64) (sift_limit(win_offset, SIFT_WIN_MAX_OFFSET) & 0xFFFF) << 40), NBuffers, hash_mem_multiplier};
+}
+
+void sift_ap_set_without_agg(bool value) { sift_planning_without_sift_agg = value; }
+void sift_ap_set_explain_refusals(bool value) { sift_explain_refusals = value; }
+void sift_ap_set_hashjoin(bool value) { enable_hashjoin = value; }
+void sift_ap_count_specs(void) { SIFT_PLAN_COUNT(specs); }
+void sift_ap_count_legs(void) { SIFT_PLAN_COUNT(legs); }
+
+SiftStatus
+sift_ap_parent_members(const EquivalenceClass *ec, uint64 *out, SiftErrBuf *err)
+{
+#if PG_VERSION_NUM < 180000
+	SiftStatus st = SIFT_STATUS_OK;
+	SIFT_HOST_TRY(err, st)
+ {
+  *out = SIFT_U64_PTR(sift_ec_parent_members(ec));
+ }
+	SIFT_HOST_CATCH();
+	return st;
+#else
+	*out = SIFT_U64_PTR(ec->ec_members);
+	return SIFT_STATUS_OK;
+#endif
+}
+
+uint64
+sift_ap_rel_flags(const RelOptInfo *p)
+{
+	return ((uint64) IS_DUMMY_REL((RelOptInfo *) p) | ((uint64) IS_SIMPLE_REL((const RelOptInfo *) p) << 1));
+}
+
+uint64
+sift_ap_row_kind(const RowCompareExpr *p)
+{
+	return ROWCMP_KIND(p);
+}
+
+uint64
+sift_ap_float_value(Float *p)
+{
+	return ap_f64_u64(floatVal(p));
+}
+
+uint64
+sift_ap_disabled(const Path *p)
+{
+	return sift_path_disabled(p);
+}
+
+uint64
+sift_ap_descending(const PathKey *p)
+{
+	return sift_pathkey_descending(p);
+}
+
+uint64
+sift_ap_scan_flags(const CustomScan *p)
+{
+	return ((uint64) sift_is_agg_scan((const CustomScan *) p) | ((uint64) sift_is_agg_scan_excl_join_filter((const CustomScan *) p) << 1) | ((uint64) sift_has_agg_spec((const CustomScan *) p) << 2) | ((uint64) sift_is_scope_scan((const CustomScan *) p) << 3) | ((uint64) sift_is_agg_family_scan((const CustomScan *) p) << 4));
+}
+
+uint64
+sift_ap_part_count(const RelOptInfo *p)
+{
+	return p->part_scheme ? p->part_scheme->partnatts : 0;
+}
+
+ApPartKey
+sift_ap_part_key(const RelOptInfo *p, int64 idx)
+{
+	return (ApPartKey) {SIFT_U64_PTR(p->partexprs[idx]), p->part_scheme->partopfamily[idx], p->part_scheme->partcollation[idx]};
+}
+
+ApRelation
+sift_ap_relation_info(const RelationData *p)
+{
+	TupleDesc td = RelationGetDescr(p);
+	return (ApRelation) {td->natts, td->constr && td->constr->has_generated_stored, SIFT_U64_PTR(p->rd_options), p->rd_options ? VARSIZE_ANY(p->rd_options) : 0, RelationGetRelid(p)};
+}
+
+ApStoreFeatures
+sift_ap_features(const SiftStoreOps *p)
+{
+	const SiftStoreOps *ops = p;
+	const SiftZoneOps *z = ops ? ops->zone : NULL;
 		const SiftOrderOps *o = ops ? ops->order : NULL;
 		const SiftJsonbOps *j = ops ? ops->jsonb : NULL;
 		const SiftScopeOps *sc = ops ? ops->scope : NULL;
 
-		*a = (SiftApArgs) {.u = {
+		return (ApStoreFeatures) {
 			z ? ((uint64) z->table_text | ((uint64) z->table_star << 1) | ((uint64) z->table_json << 2) | ((uint64) (uint32) z->batch_cols << 32)) : 0,
 			o ? ((uint64) o->rows_serves | ((uint64) (o->scan_rows != NULL) << 8) | ((uint64) (o->walk_rows != NULL) << 9) | ((uint64) (o->lead_att != NULL) << 10)) : 0,
 			j ? ((uint64) j->exact_values | ((uint64) j->doc_presence << 1) | ((uint64) j->int_casts << 2) | ((uint64) j->unnest_raise_rows << 3) | ((uint64) (j->unnest_par != NULL) << 4) | ((uint64) j->unnest_keys << 5) | ((uint64) j->array_length << 6) | ((uint64) (j->paths_exact != NULL) << 7) | ((uint64) (j->path_declared != NULL) << 8) | ((uint64) j->table_elems << 9) | ((uint64) j->row_quals << 10) | ((uint64) j->streams << 11) | ((uint64) j->where_flags << 12) | ((uint64) (j->float8_paths_bounded != NULL) << 13) | ((uint64) (j->key_leaf != NULL) << 14)) : 0,
 			(ops && ops->par != NULL ? 1ULL : 0ULL) | (sc && sc->topk_paths ? 2ULL : 0ULL) | (ops && ops->cached_open != NULL ? 4ULL : 0ULL) | (sc != NULL ? 8ULL : 0ULL)
-		}};
-		return a->u[0];
-	}
-	if (sub == 12)
-	{
-		const Interval *iv = DatumGetIntervalP(((const Const *) p)->constvalue);
+		};
+}
 
-		*a = (SiftApArgs) {.u = {INTERVAL_NOT_FINITE(iv), (uint64) (int64) iv->month, (uint64) (int64) iv->day, (uint64) iv->time}};
-		return a->u[0];
-	}
-	if (sub == 13)
-		return SIFT_U64_PTR(&((SiftAggRelSource *) p)[a->i[0]]);
-	if (sub == 15)
-	{
-		TupleDesc	td = (TupleDesc) p;
-		int			idx = (int) a->i[0];
+ApInterval
+sift_ap_interval(const Const *p)
+{
+	const Interval *iv = DatumGetIntervalP(p->constvalue);
+	return (ApInterval) {INTERVAL_NOT_FINITE(iv), (uint64) (int64) iv->month, (uint64) (int64) iv->day, (uint64) iv->time};
+}
 
-		*a = (SiftApArgs) {.u = {idx >= 0 && idx < td->natts ? TupleDescAttr(td, idx)->atttypid : 0, idx >= 0 && idx < td->natts ? (uint64) (int64) TupleDescAttr(td, idx)->atttypmod : 0, idx >= 0 && idx < td->natts ? TupleDescAttr(td, idx)->attcollation : 0, (idx >= 0 && idx < td->natts ? ((uint64) (uint16) TupleDescAttr(td, idx)->attlen | ((uint64) TupleDescAttr(td, idx)->attbyval << 16)) : 0) | ((uint64) td->natts << 32)}};
-		return a->u[0];
-	}
-	if (sub == 16)
-	{
-		uint64		k = a->u[1];
+uint64
+sift_ap_source(const SiftAggRelSource *p, int64 idx)
+{
+	return SIFT_U64_PTR(&p[idx]);
+}
 
-		if (k == 0 || k == 8)
-		{
-			const CustomPathMethods *m = ((const CustomPath *) p)->methods;
+uint64
+sift_ap_tid(const Const *p)
+{
+	const Const *c = p;
+	return !c->constisnull && c->consttype == TIDOID ? (((uint64) ItemPointerGetBlockNumberNoCheck(DatumGetItemPointer(c->constvalue)) << 16) | ItemPointerGetOffsetNumberNoCheck(DatumGetItemPointer(c->constvalue))) : 0;
+}
 
-			return k == 8 ? (m == sift_agg_group_methods()) : (m == &sift_agg_group_path_methods || m == &sift_agg_asof_path_methods || m == &sift_agg_first_path_methods || m == &sift_agg_batch_agg_path_methods || m == &sift_agg_join_path_methods || m == &sift_agg_push_path_methods || m == &sift_agg_scope_path_methods || m == &sift_agg_sip_path_methods || m == &sift_agg_col_scan_path_methods || m == &sift_agg_stream_path_methods || m == &sift_agg_topn_path_methods || m == &sift_agg_two_path_methods || m == &sift_agg_window_path_methods);
-		}
-		{
-			const CustomScanMethods *m = ((const CustomScan *) p)->methods;
+uint64
+sift_ap_group_path(const CustomPath *p)
+{
+	return p->methods == sift_agg_group_methods();
+}
+
+uint64
+sift_ap_agg_path(const CustomPath *p)
+{
+	const CustomPathMethods *m = p->methods;
+	return (m == &sift_agg_group_path_methods || m == &sift_agg_asof_path_methods || m == &sift_agg_first_path_methods || m == &sift_agg_batch_agg_path_methods || m == &sift_agg_join_path_methods || m == &sift_agg_push_path_methods || m == &sift_agg_scope_path_methods || m == &sift_agg_sip_path_methods || m == &sift_agg_col_scan_path_methods || m == &sift_agg_stream_path_methods || m == &sift_agg_topn_path_methods || m == &sift_agg_two_path_methods || m == &sift_agg_window_path_methods);
+}
+
+uint64
+sift_ap_method_flags(const CustomScan *p)
+{
+	const CustomScanMethods *m = p->methods;
 			bool		sc = m == &sift_agg_scope_scan_methods;
 
 			for (int i = 0; !sc && i < sift_store_ops_count(); i++)
@@ -463,72 +499,18 @@ ap_q_pg_helpers(SiftApArgs *a)
 			bool		a3 = a2 || m == &sift_agg_asof_plan_methods || m == &sift_agg_first_plan_methods || m == &sift_agg_batch_agg_plan_methods || m == &sift_agg_join_plan_methods || m == &sift_agg_push_plan_methods || m == &sift_agg_stream_plan_methods || m == &sift_agg_topn_plan_methods || m == &sift_agg_two_plan_methods || m == &sift_agg_window_plan_methods || sc;
 			bool		a4 = m == &sift_agg_sip_plan_methods || m == &sift_agg_col_scan_plan_methods || a3;
 
-			return k == 1 ? sc : k == 2 ? a2 : k == 3 ? a3 : k == 4 ? a4 : k == 5 ? (m == &sift_hybrid_agg_plan_methods || a4) : k == 6 ? ((m == &sift_agg_plan_methods || m == &sift_agg_stream_plan_methods) ? 1 : (m == &sift_agg_ordered_plan_methods || m == &sift_agg_topn_plan_methods) ? 2 : m == &sift_agg_two_plan_methods ? 3 : 0) : (m == &sift_agg_rank_plan_methods);
-		}
-	}
-	if (sub == 17)
-	{
-		const Const *c = (const Const *) p;
-
-		return !c->constisnull && c->consttype == TIDOID ? (((uint64) ItemPointerGetBlockNumberNoCheck(DatumGetItemPointer(c->constvalue)) << 16) | ItemPointerGetOffsetNumberNoCheck(DatumGetItemPointer(c->constvalue))) : 0;
-	}
-#if PG_VERSION_NUM >= 180000
-	return (sub == 14 && p != NULL && IsA(p, RangeTblEntry) && ((const RangeTblEntry *) p)->rtekind == RTE_GROUP);
-#else
-	return 0;
-#endif
+			return ((uint64) sc << 1) | ((uint64) a2 << 2) | ((uint64) a3 << 3) | ((uint64) a4 << 4) | ((uint64) (m == &sift_hybrid_agg_plan_methods || a4) << 5) | ((uint64) (m == &sift_agg_rank_plan_methods) << 7);
 }
 
 uint64
-sift_ap_query(uint32 op, SiftApArgs *a)
+sift_ap_scan_order(const CustomScan *p)
 {
-	if (op == 8)
-	{
-		const List *l = (const List *) a->p[0];
-		uint64		sub = a->u[0];
-
-		if (sub == 4)
-		{
-			lfirst(list_nth_cell(l, (int) a->i[0])) = a->p[1];
-			return 0;
-		}
-		return sub == 5 ? SIFT_U64_PTR(&list_nth_cell(l, (int) a->i[0])->ptr_value) : sub == 6 ? (uint64) list_member_ptr(l, a->p[1]) : sub == 7 ? (uint64) list_member_int(l, (int) a->i[0]) : (uint64) list_member_oid(l, (Oid) a->u[1]);
-	}
-	if (op == 9)
-	{
-		const Bitmapset *bs = (const Bitmapset *) a->p[0];
-		uint64		sub = a->u[0];
-
-		if (sub == 5)
-		{
-			int			m = 0;
-			bool		ok = bms_get_singleton_member(bs, &m);
-
-			a->i[0] = m;
-			return ok;
-		}
-		if (sub == 10)
-		{
-			int			base = (int) a->i[0];
-
-			a->u[0] = a->u[1] = a->u[2] = a->u[3] = 0;
-			for (int r = base - 1; (r = bms_next_member(bs, r)) >= 0;)
-			{
-				if (r >= base + 192)
-				{
-					a->u[3] = (uint64) r;
-					return 1;
-				}
-				a->u[(r - base) >> 6] |= UINT64CONST(1) << ((r - base) & 63);
-			}
-			return 0;
-		}
-		return sub == 0 ? (uint64) bms_is_empty(bs) : sub == 1 ? (uint64) bms_num_members(bs) : sub == 2 ? (uint64) bms_is_member((int) a->i[0], bs) : sub == 3 ? (uint64) (int64) bms_next_member(bs, (int) a->i[0]) : sub == 4 ? (uint64) (int64) bms_singleton_member(bs) : sub == 6 ? (uint64) bms_equal(bs, (const Bitmapset *) a->p[1]) : sub == 7 ? (uint64) bms_is_subset(bs, (const Bitmapset *) a->p[1]) : sub == 8 ? (uint64) bms_overlap(bs, (const Bitmapset *) a->p[1]) : (uint64) bms_membership(bs);
-	}
-	return op == 10 ? ap_q_guc_consts(a) : op == 11 ? ap_q_pg_helpers(a) : (op == 12 && a->u[0] < lengthof(ap_sizes)) ? ap_sizes[a->u[0]] : 0;
+	const CustomScanMethods *m = p->methods;
+	return (m == &sift_agg_plan_methods || m == &sift_agg_stream_plan_methods) ? 1 : (m == &sift_agg_ordered_plan_methods || m == &sift_agg_topn_plan_methods) ? 2 : m == &sift_agg_two_plan_methods ? 3 : 0;
 }
 
-/* ---- Throwing core PG leaf ops (called inside sift_ap_op SIFT_HOST_TRY) ---- */
+uint64 sift_ap_struct_size(uint64 id) { return id < lengthof(ap_sizes) ? ap_sizes[id] : 0; }
+
 
 static int
 ap_path_cost_cmp(const ListCell *a, const ListCell *b)
@@ -625,135 +607,155 @@ ap_make_or_copy(uint32 k, const void *src)
 	return dst;
 }
 
-static void
-ap_list_mut(SiftApArgs *a)
+AP_PG_CALL(sift_ap_make_or_copy, (uint64 kind, const void *src, void **out, SiftErrBuf *err), *out = ap_make_or_copy((uint32) kind, src))
+AP_PG_CALL(sift_ap_append, (List *list, void *item, List **out, SiftErrBuf *err), *out = lappend(list,item))
+AP_PG_CALL(sift_ap_append_int, (List *list, int64 index, List **out, SiftErrBuf *err), *out = lappend_int(list,(int)index))
+AP_PG_CALL(sift_ap_append_oid, (List *list, uint64 oid, List **out, SiftErrBuf *err), *out = lappend_oid(list,(Oid)oid))
+AP_PG_CALL(sift_ap_prepend, (List *list, void *item, List **out, SiftErrBuf *err), *out = lcons(item,list))
+AP_PG_CALL(sift_ap_list1, (void *a, List **out, SiftErrBuf *err), *out = list_make1(a))
+AP_PG_CALL(sift_ap_list2, (void *a, void *b, List **out, SiftErrBuf *err), *out = list_make2(a,b))
+AP_PG_CALL(sift_ap_list3, (void *a, void *b, void *c, List **out, SiftErrBuf *err), *out = list_make3(a,b,c))
+AP_PG_CALL(sift_ap_list4, (void *a, void *b, void *c, void *d, List **out, SiftErrBuf *err), *out = list_make4(a,b,c,d))
+AP_PG_CALL(sift_ap_list5, (void *a, void *b, void *c, void *d, void *e, List **out, SiftErrBuf *err), *out = list_make5(a,b,c,d,e))
+AP_PG_CALL(sift_ap_int_list, (int64 index, List **out, SiftErrBuf *err), *out = list_make1_int((int)index))
+AP_PG_CALL(sift_ap_oid_list, (uint64 oid, List **out, SiftErrBuf *err), *out = list_make1_oid((Oid)oid))
+AP_PG_CALL(sift_ap_copy_list, (List *list, List **out, SiftErrBuf *err), *out = list_copy(list))
+AP_PG_CALL(sift_ap_copy_head, (List *list, int64 index, List **out, SiftErrBuf *err), *out = list_copy_head(list,(int)index))
+AP_PG_CALL(sift_ap_copy_tail, (List *list, int64 index, List **out, SiftErrBuf *err), *out = list_copy_tail(list,(int)index))
+AP_PG_CALL(sift_ap_concat, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_concat(list,other))
+AP_PG_CALL(sift_ap_concat_copy, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_concat_copy(list,other))
+AP_PG_CALL(sift_ap_concat_unique, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_concat_unique_ptr(list,other))
+AP_PG_CALL(sift_ap_unique_ptr, (List *list, void *item, List **out, SiftErrBuf *err), *out = list_append_unique_ptr(list,item))
+AP_PG_CALL(sift_ap_unique_oid, (List *list, uint64 oid, List **out, SiftErrBuf *err), *out = list_append_unique_oid(list,(Oid)oid))
+AP_PG_CALL(sift_ap_insert, (List *list, int64 index, void *item, List **out, SiftErrBuf *err), *out = list_insert_nth(list,(int)index,item))
+AP_PG_CALL(sift_ap_delete_ptr, (List *list, void *item, List **out, SiftErrBuf *err), *out = list_delete_ptr(list,item))
+AP_PG_CALL(sift_ap_delete_last, (List *list, List **out, SiftErrBuf *err), *out = list_delete_last(list))
+AP_PG_CALL(sift_ap_difference, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_difference_ptr(list,other))
+AP_PG_CALL(sift_ap_truncate, (List *list, int64 index, List **out, SiftErrBuf *err), *out = list_truncate(list,(int)index))
+AP_PG_CALL(sift_ap_free_list, (List *list, List **out, SiftErrBuf *err), *out = (list_free(list), list))
+AP_PG_CALL(sift_ap_free_deep, (List *list, List **out, SiftErrBuf *err), *out = (list_free_deep(list), list))
+AP_PG_CALL(sift_ap_list_member, (List *list, void *item, uint64 *out, SiftErrBuf *err), *out = list_member(list,item))
+AP_PG_CALL(sift_ap_sort_paths, (List *list, List **out, SiftErrBuf *err), *out = (list_sort(list,ap_path_cost_cmp), list))
+AP_PG_CALL(sift_ap_append_unique, (List *list, void *item, List **out, SiftErrBuf *err), *out = list_append_unique(list,item))
+AP_PG_CALL(sift_ap_bms_singleton, (int64 member, Bitmapset **out, SiftErrBuf *err), *out = bms_make_singleton((int)member))
+AP_PG_CALL(sift_ap_bms_add_member, (Bitmapset *set, int64 member, Bitmapset **out, SiftErrBuf *err), *out = bms_add_member(set,(int)member))
+AP_PG_CALL(sift_ap_bms_del_member, (Bitmapset *set, int64 member, Bitmapset **out, SiftErrBuf *err), *out = bms_del_member(set,(int)member))
+AP_PG_CALL(sift_ap_bms_add_range, (Bitmapset *set, int64 member, int64 last, Bitmapset **out, SiftErrBuf *err), *out = bms_add_range(set,(int)member,(int)last))
+AP_PG_CALL(sift_ap_bms_union, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_union(set,other))
+AP_PG_CALL(sift_ap_bms_add_members, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_add_members(set,other))
+AP_PG_CALL(sift_ap_bms_intersect, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_intersect(set,other))
+AP_PG_CALL(sift_ap_bms_difference, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_difference(set,other))
+AP_PG_CALL(sift_ap_bms_del_members, (Bitmapset *set, const Bitmapset *other, Bitmapset **out, SiftErrBuf *err), *out = bms_del_members(set,other))
+AP_PG_CALL(sift_ap_bms_copy, (Bitmapset *set, Bitmapset **out, SiftErrBuf *err), *out = bms_copy(set))
+AP_PG_CALL(sift_ap_bms_free, (Bitmapset *set, Bitmapset **out, SiftErrBuf *err), *out = (bms_free(set), set))
+AP_PG_CALL(sift_ap_make_bitmap, (const uint64 *values, uint64 count, Bitmapset **out, SiftErrBuf *err), *out = NULL; for (uint64 k=0;k<count;k++) *out = bms_add_member(*out,(int)values[k]))
+AP_PG_CALL(sift_ap_make_list, (const uint64 *values, uint64 count, List **out, SiftErrBuf *err), *out = NIL; for (uint64 k=0;k<count;k++) *out = lappend(*out,(void *)(uintptr_t)values[k]))
+AP_PG_CALL(sift_ap_make_ints, (const uint64 *values, uint64 count, List **out, SiftErrBuf *err), *out = NIL; for (uint64 k=0;k<count;k++) *out = lappend_int(*out,(int)values[k]))
+AP_PG_CALL(sift_ap_alloc, (uint64 bytes, void **out, SiftErrBuf *err), *out = palloc(bytes))
+AP_PG_CALL(sift_ap_alloc_zero, (uint64 bytes, void **out, SiftErrBuf *err), *out = palloc0(bytes))
+AP_PG_CALL(sift_ap_resize, (void *value, uint64 bytes, void **out, SiftErrBuf *err), *out = repalloc(value,bytes))
+AP_PG_CALL(sift_ap_free, (void *value, void **out, SiftErrBuf *err), *out = (pfree(value),value))
+AP_PG_CALL(sift_ap_duplicate, (const char *value, void **out, SiftErrBuf *err), *out = pstrdup(value))
+AP_PG_CALL(sift_ap_duplicate_n, (const char *value, uint64 bytes, void **out, SiftErrBuf *err), *out = pnstrdup(value,bytes))
+MemoryContext sift_ap_switch(MemoryContext context) { return MemoryContextSwitchTo(context); }
+AP_PG_CALL(sift_ap_context_alloc, (MemoryContext context, uint64 bytes, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextAlloc(cx,bytes))
+AP_PG_CALL(sift_ap_context_zero, (MemoryContext context, uint64 bytes, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextAllocZero(cx,bytes))
+AP_PG_CALL(sift_ap_aligned, (MemoryContext context, uint64 bytes, uint64 align, int64 flags, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextAllocAligned(cx,bytes,align,(int)flags))
+AP_PG_CALL(sift_ap_delete_context, (MemoryContext context, void **out, SiftErrBuf *err), *out = (MemoryContextDelete(context),context))
+AP_PG_CALL(sift_ap_reset_context, (MemoryContext context, void **out, SiftErrBuf *err), *out = (MemoryContextReset(context),context))
+AP_PG_CALL(sift_ap_create_context, (MemoryContext context, const char *label, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = sift_mem_allocset_create(cx,label))
+AP_PG_CALL(sift_ap_own, (MemoryContext context, void *value, void *dropper, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = sift_rs_own(cx,value,(void (*)(void *))dropper))
+AP_PG_CALL(sift_ap_drop_owned, (SiftRsOwned *owned, void **out, SiftErrBuf *err), *out = (sift_rs_owned_drop(owned),owned))
+AP_PG_CALL(sift_ap_on_reset, (MemoryContext context, void *callback, void *arg, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; MemoryContextCallback *cb=MemoryContextAllocZero(cx,sizeof(*cb)); cb->func=(MemoryContextCallbackFunction)callback; cb->arg=arg ? arg : cx; MemoryContextRegisterResetCallback(cx,cb); *out = context)
+AP_PG_CALL(sift_ap_huge_zero, (MemoryContext context, uint64 bytes, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextAllocExtended(cx,bytes,MCXT_ALLOC_HUGE|MCXT_ALLOC_ZERO))
+AP_PG_CALL(sift_ap_allocated, (MemoryContext context, uint64 recurse, uint64 *out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextMemAllocated(cx,recurse!=0))
+AP_PG_CALL(sift_ap_small_context, (MemoryContext context, const char *label, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = AllocSetContextCreateInternal(cx,label,ALLOCSET_SMALL_SIZES))
+void *sift_ap_chunk_context(void *p) { return GetMemoryChunkContext(p); }
+
+
+AP_PG_CALL(sift_ap_ast_equal, (Node *n, void *other, uint64 *out, SiftErrBuf *err), *out = (uint64) equal(n, other))
+uint64
+sift_ap_ast_is_and(Node *n)
 {
-	uint64		sub = a->u[0];
-	List	   *l = (List *) a->p[0];
-
-	if (sub == 28)
-		list_free(l);
-	else if (sub == 29)
-		list_free_deep(l);
-	else if (sub == 30)
-		a->u[0] = list_member(l, a->p[1]);
-	else if (sub == 31)
-		list_sort(l, ap_path_cost_cmp);
-	else if (sub == 32)
-	{
-		const uint64 *in = (const uint64 *) a->p[0];
-		List	   *res = NIL;
-
-		for (int k = 0; k < (int) a->i[0]; k++)
-			res = a->u[1] != 0 ? lappend_int(res, (int) (int64) in[k]) : lappend(res, (void *) (uintptr_t) in[k]);
-		a->p[0] = res;
-	}
-	else if (sub == 33)
-		a->p[0] = list_append_unique(l, a->p[1]);
-	else
-		a->p[0] = sub == 0 ? (void *) lappend(l, a->p[1]) : sub == 1 ? (void *) lappend_int(l, (int) a->i[0]) : sub == 2 ? (void *) lappend_oid(l, (Oid) a->u[1]) : sub == 3 ? (void *) lcons(a->p[1], l) : sub == 4 ? (void *) lcons_int((int) a->i[0], l) : sub == 5 ? (void *) list_make1(a->p[0]) : sub == 6 ? (void *) list_make2(a->p[0], a->p[1]) : sub == 7 ? (void *) list_make3(a->p[0], a->p[1], a->p[2]) : sub == 8 ? (void *) list_make4(a->p[0], a->p[1], a->p[2], a->p[3]) : sub == 9 ? (void *) list_make5(a->p[0], a->p[1], a->p[2], a->p[3], a->p[4]) : sub == 10 ? (void *) list_make1_int((int) a->i[0]) : sub == 11 ? (void *) list_make1_oid((Oid) a->u[1]) : sub == 12 ? (void *) list_copy(l) : sub == 13 ? (void *) list_copy_head(l, (int) a->i[0]) : sub == 14 ? (void *) list_copy_tail(l, (int) a->i[0]) : sub == 15 ? (void *) list_concat(l, (List *) a->p[1]) : sub == 16 ? (void *) list_concat_copy(l, (const List *) a->p[1]) : sub == 17 ? (void *) list_concat_unique_ptr(l, (const List *) a->p[1]) : sub == 18 ? (void *) list_append_unique_ptr(l, a->p[1]) : sub == 19 ? (void *) list_append_unique_oid(l, (Oid) a->u[1]) : sub == 20 ? (void *) list_append_unique_int(l, (int) a->i[0]) : sub == 21 ? (void *) list_insert_nth(l, (int) a->i[0], a->p[1]) : sub == 22 ? (void *) list_delete_ptr(l, a->p[1]) : sub == 23 ? (void *) list_delete_first(l) : sub == 24 ? (void *) list_delete_last(l) : sub == 25 ? (void *) list_delete_nth_cell(l, (int) a->i[0]) : sub == 26 ? (void *) list_difference_ptr(l, (const List *) a->p[1]) : (void *) list_truncate(l, (int) a->i[0]);
+	return (uint64) is_andclause(n);
 }
-
-static void
-ap_bms_mut(SiftApArgs *a)
+uint64
+sift_ap_ast_is_or(Node *n)
 {
-	uint64		sub = a->u[0];
-	Bitmapset  *bs = (Bitmapset *) a->p[0];
-
-	if (sub == 11)
-		bms_free(bs);
-	else if (sub == 12)
-	{
-		const uint64 *in = (const uint64 *) a->p[0];
-		Bitmapset  *res = NULL;
-
-		for (int k = 0; k < (int) a->i[0]; k++)
-			res = bms_add_member(res, (int) (int64) in[k]);
-		a->p[0] = res;
-	}
-	else
-		a->p[0] = sub == 0 ? (void *) bms_make_singleton((int) a->i[0]) : sub == 1 ? (void *) bms_add_member(bs, (int) a->i[0]) : sub == 2 ? (void *) bms_del_member(bs, (int) a->i[0]) : sub == 3 ? (void *) bms_add_range(bs, (int) a->i[0], (int) a->i[1]) : sub == 4 ? (void *) bms_union(bs, (const Bitmapset *) a->p[1]) : sub == 5 ? (void *) bms_add_members(bs, (const Bitmapset *) a->p[1]) : sub == 6 ? (void *) bms_intersect(bs, (const Bitmapset *) a->p[1]) : sub == 7 ? (void *) bms_int_members(bs, (const Bitmapset *) a->p[1]) : sub == 8 ? (void *) bms_difference(bs, (const Bitmapset *) a->p[1]) : sub == 9 ? (void *) bms_del_members(bs, (const Bitmapset *) a->p[1]) : (void *) bms_copy(bs);
+	return (uint64) is_orclause(n);
 }
-
-static void
-ap_mem_op(SiftApArgs *a)
+uint64
+sift_ap_ast_is_not(Node *n)
 {
-	uint64		sub = a->u[0];
-	MemoryContext cx = a->p[0] != NULL ? (MemoryContext) a->p[0] : CurrentMemoryContext;
-
-	if (sub == 3)
-		pfree(a->p[0]);
-	else if (sub == 10)
-		MemoryContextDelete((MemoryContext) a->p[0]);
-	else if (sub == 11)
-		MemoryContextReset((MemoryContext) a->p[0]);
-	else if (sub == 15)
-		sift_rs_owned_drop((SiftRsOwned *) a->p[0]);
-	else if (sub == 16)
-	{
-		MemoryContextCallback *cb = MemoryContextAllocZero(cx, sizeof(MemoryContextCallback));
-
-		cb->func = (MemoryContextCallbackFunction) a->p[1];
-		cb->arg = a->p[2] != NULL ? a->p[2] : cx;
-		MemoryContextRegisterResetCallback(cx, cb);
-	}
-	else if (sub == 19)
-		a->u[0] = (uint64) MemoryContextMemAllocated(cx, a->u[1] != 0);
-	else
-		a->p[0] = sub == 0 ? palloc((Size) a->u[1]) : sub == 1 ? palloc0((Size) a->u[1]) : sub == 2 ? repalloc(a->p[0], (Size) a->u[1]) : sub == 4 ? (void *) pstrdup((const char *) a->p[0]) : sub == 5 ? (void *) pnstrdup((const char *) a->p[0], (Size) a->u[1]) : sub == 6 ? (void *) MemoryContextSwitchTo((MemoryContext) a->p[0]) : sub == 7 ? MemoryContextAlloc(cx, (Size) a->u[1]) : sub == 8 ? MemoryContextAllocZero(cx, (Size) a->u[1]) : sub == 9 ? MemoryContextAllocAligned(cx, (Size) a->u[1], (Size) a->u[2], (int) a->i[0]) : sub == 12 ? (void *) GetMemoryChunkContext(a->p[0]) : sub == 13 ? (void *) sift_mem_allocset_create(cx, (const char *) a->p[1]) : sub == 14 ? (void *) sift_rs_own(cx, a->p[1], (void (*) (void *)) a->p[2]) : sub == 17 ? MemoryContextAllocExtended(cx, (Size) a->u[1], MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO) : sub == 20 ? (void *) AllocSetContextCreateInternal(cx, (const char *) a->p[1], ALLOCSET_SMALL_SIZES) : (void *) sift_cache_create_context_in(cx, (const char *) a->p[1]);
+	return (uint64) is_notclause(n);
 }
-
-static void
-ap_ast_op(SiftApArgs *a)
+AP_PG_CALL(sift_ap_ast_has_vars, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_var_clause(n))
+AP_PG_CALL(sift_ap_ast_vars_at_level, (Node *n, int64 index, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_vars_of_level(n, (int) index))
+AP_PG_CALL(sift_ap_ast_volatile, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_volatile_functions(n))
+AP_PG_CALL(sift_ap_ast_mutable, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_mutable_functions(n))
+AP_PG_CALL(sift_ap_ast_subplans, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_subplans(n))
+AP_PG_CALL(sift_ap_ast_agg, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_agg_clause(n))
+AP_PG_CALL(sift_ap_ast_aggs_at_level, (Node *n, int64 index, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_aggs_of_level(n, (int) index))
+AP_PG_CALL(sift_ap_ast_window, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_window_function(n))
+AP_PG_CALL(sift_ap_ast_sublink, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) checkExprHasSubLink(n))
+AP_PG_CALL(sift_ap_ast_returns_set, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) expression_returns_set(n))
+AP_PG_CALL(sift_ap_ast_leaked_vars, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) contain_leaked_vars(n))
+uint64
+sift_ap_ast_const_list(Node *n)
 {
-	uint64		sub = a->u[0];
-	Node	   *n = (Node *) a->p[0];
-
-	if (sub == 28)
-		ChangeVarNodes(n, (Index) a->u[1], (Index) a->u[2], (int) a->i[0]);
-	else if (sub == 29)
-		IncrementVarSublevelsUp(n, (int) a->i[0], (int) a->i[1]);
-	else if (sub == 30)
-		OffsetVarNodes(n, (int) a->i[0], (int) a->i[1]);
-	else if (sub == 31)
-		fix_opfuncids(n);
-	else if (sub == 32)
-		set_opfuncid((OpExpr *) n);
-	else if (sub == 33)
-	{
-		CHECK_FOR_INTERRUPTS();
-		check_stack_depth();
-	}
-	else if (sub == 34)
-	{
-		Bitmapset  *vars = NULL;
-
-		pull_varattnos(n, (Index) a->u[1], &vars);
-		a->p[0] = vars;
-	}
-	else if (sub == 35)
-		CombineRangeTables(&((Query *) a->p[0])->rtable, &((Query *) a->p[0])->rteperminfos, ((const Query *) a->p[1])->rtable, ((const Query *) a->p[1])->rteperminfos);
-	else if (sub == 36)
-	{
-		bool		wr = false;
-
-		a->p[0] = map_variable_attnos(n, (int) a->i[0], (int) a->i[1], (const AttrMap *) a->p[1], (Oid) a->u[1], &wr);
-		a->u[0] = wr;
-	}
-	else if (sub == 37)
-	{
-		List	   *names = NIL;
-		List	   *cols = NIL;
-
-		sift_expand_rte_dropped((RangeTblEntry *) a->p[0], (int) a->i[0], &names, &cols);
-		a->p[0] = names;
-		a->p[1] = cols;
-	}
-	else if (sub <= 19)
-		a->u[0] = sub == 0 ? (uint64) equal(a->p[0], a->p[1]) : sub == 1 ? (uint64) is_andclause(n) : sub == 2 ? (uint64) is_orclause(n) : sub == 3 ? (uint64) is_notclause(n) : sub == 4 ? (uint64) contain_var_clause(n) : sub == 5 ? (uint64) contain_vars_of_level(n, (int) a->i[0]) : sub == 6 ? (uint64) contain_volatile_functions(n) : sub == 7 ? (uint64) contain_mutable_functions(n) : sub == 8 ? (uint64) contain_subplans(n) : sub == 9 ? (uint64) contain_agg_clause(n) : sub == 10 ? (uint64) contain_aggs_of_level(n, (int) a->i[0]) : sub == 11 ? (uint64) contain_window_function(n) : sub == 12 ? (uint64) checkExprHasSubLink(n) : sub == 13 ? (uint64) expression_returns_set(n) : sub == 14 ? (uint64) contain_leaked_vars(n) : sub == 15 ? (uint64) sift_const_list(n) : sub == 16 ? (uint64) predicate_implied_by((List *) a->p[0], (List *) a->p[1], a->u[1] != 0) : sub == 17 ? (uint64) predicate_refuted_by((List *) a->p[0], (List *) a->p[1], a->u[1] != 0) : (uint64) check_functions_in_node(n, ap_leader_only_fn, NULL);
-	else
-		a->p[0] = sub == 20 ? copyObject(a->p[0]) : sub == 21 ? (void *) negate_clause(n) : sub == 22 ? (void *) eval_const_expressions((PlannerInfo *) a->p[1], n) : sub == 23 ? (void *) make_ands_implicit((Expr *) n) : sub == 24 ? (void *) make_ands_explicit((List *) a->p[0]) : sub == 25 ? (void *) make_andclause((List *) a->p[0]) : sub == 26 ? (void *) make_orclause((List *) a->p[0]) : sub == 27 ? (void *) make_notclause((Expr *) n) : sub == 38 ? (void *) make_and_qual(n, (Node *) a->p[1]) : sub == 39 ? (void *) get_notclausearg((Expr *) n) : sub == 40 ? (void *) strip_implicit_coercions(n) : sub == 41 ? (void *) sift_strip_relabel(n) : sub == 42 ? (void *) func_args(n) : sub == 43 ? (void *) pull_varnos((PlannerInfo *) a->p[1], n) : sub == 44 ? (void *) pull_varnos_of_level((PlannerInfo *) a->p[1], n, (int) a->i[0]) : sub == 45 ? (void *) pull_var_clause(n, (int) a->i[0]) : sub == 46 ? (void *) pull_vars_of_level(n, (int) a->i[0]) : sub == 47 ? (void *) find_nonnullable_vars(n) : sub == 48 ? (void *) get_relids_in_jointree(n, a->u[1] != 0, a->u[2] != 0) : sub == 49 ? (void *) add_nulling_relids(n, (Relids) a->p[1], (Relids) a->p[2]) : sub == 50 ? (void *) get_tle_by_resno((List *) a->p[0], (AttrNumber) a->i[0]) : sub == 51 ? (void *) getRTEPermissionInfo((List *) a->p[0], (RangeTblEntry *) a->p[1]) : sub == 52 ? (void *) make_attrmap((int) a->i[0]) : sub == 53 ? (void *) coerce_to_target_type(NULL, n, (Oid) a->u[1], (Oid) a->u[2], (int32) a->i[0], a->u[3] != 0 ? COERCION_EXPLICIT : COERCION_IMPLICIT, COERCE_IMPLICIT_CAST, -1) : sub == 54 ? (void *) extract_actual_clauses((List *) a->p[0], a->u[1] != 0) : (void *) adjust_appendrel_attrs_multilevel((PlannerInfo *) a->p[1], n, (RelOptInfo *) a->p[2], (RelOptInfo *) a->p[3]);
+	return (uint64) sift_const_list(n);
 }
+AP_PG_CALL(sift_ap_ast_implied, (Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err), *out = (uint64) predicate_implied_by((List *) n, (List *) other, first != 0))
+AP_PG_CALL(sift_ap_ast_refuted, (Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err), *out = (uint64) predicate_refuted_by((List *) n, (List *) other, first != 0))
+AP_PG_CALL(sift_ap_ast_leader_only, (Node *n, uint64 *out, SiftErrBuf *err), *out = (uint64) check_functions_in_node(n, ap_leader_only_fn, NULL))
+AP_PG_CALL(sift_ap_ast_copy, (Node *n, void **out, SiftErrBuf *err), *out = copyObject(n))
+AP_PG_CALL(sift_ap_ast_negate, (Node *n, void **out, SiftErrBuf *err), *out = (void *) negate_clause(n))
+AP_PG_CALL(sift_ap_ast_eval_const, (Node *n, void *other, void **out, SiftErrBuf *err), *out = (void *) eval_const_expressions((PlannerInfo *) other, n))
+AP_PG_CALL(sift_ap_ast_ands_implicit, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_ands_implicit((Expr *) n))
+AP_PG_CALL(sift_ap_ast_ands_explicit, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_ands_explicit((List *) n))
+AP_PG_CALL(sift_ap_ast_make_and, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_andclause((List *) n))
+AP_PG_CALL(sift_ap_ast_make_or, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_orclause((List *) n))
+AP_PG_CALL(sift_ap_ast_make_not, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_notclause((Expr *) n))
+AP_PG_CALL(sift_ap_ast_change_vars, (Node *n, uint64 first, uint64 second, int64 index, SiftErrBuf *err), ChangeVarNodes(n, (Index) first, (Index) second, (int) index))
+AP_PG_CALL(sift_ap_ast_increment_levels, (Node *n, int64 index, int64 level, SiftErrBuf *err), IncrementVarSublevelsUp(n, (int) index, (int) level))
+AP_PG_CALL(sift_ap_ast_offset_vars, (Node *n, int64 index, int64 level, SiftErrBuf *err), OffsetVarNodes(n, (int) index, (int) level))
+AP_PG_CALL(sift_ap_ast_fix_ops, (Node *n, SiftErrBuf *err), fix_opfuncids(n))
+AP_PG_CALL(sift_ap_ast_set_op, (Node *n, SiftErrBuf *err), set_opfuncid((OpExpr *) n))
+AP_PG_CALL(sift_ap_ast_check_stack, (SiftErrBuf *err), CHECK_FOR_INTERRUPTS(); check_stack_depth())
+AP_PG_CALL(sift_ap_ast_varattnos, (Node *n, uint64 first, void **out, SiftErrBuf *err), Bitmapset *vars = NULL; pull_varattnos(n, (Index) first, &vars); *out = vars)
+AP_PG_CALL(sift_ap_ast_combine_tables, (Query *query, const Query *source, SiftErrBuf *err), CombineRangeTables(&query->rtable, &query->rteperminfos, source->rtable, source->rteperminfos))
+AP_PG_CALL(sift_ap_ast_map_attnos, (Node *n, void *other, uint64 first, int64 index, int64 level, void **out, SiftErrBuf *err), bool whole_row = false; *out = map_variable_attnos(n, (int) index, (int) level, (const AttrMap *) other, (Oid) first, &whole_row))
+AP_PG_CALL(sift_ap_ast_expand_rte, (Node *n, int64 index, ApExpandedRte *out, SiftErrBuf *err), sift_expand_rte_dropped((RangeTblEntry *) n, (int) index, &out->names, &out->columns))
+AP_PG_CALL(sift_ap_ast_and_qual, (Node *n, void *other, void **out, SiftErrBuf *err), *out = (void *) make_and_qual(n, (Node *) other))
+void *
+sift_ap_ast_not_arg(Node *n)
+{
+	return (void *) get_notclausearg((Expr *) n);
+}
+AP_PG_CALL(sift_ap_ast_strip_coercions, (Node *n, void **out, SiftErrBuf *err), *out = (void *) strip_implicit_coercions(n))
+void *
+sift_ap_ast_strip_relabel(Node *n)
+{
+	return (void *) sift_strip_relabel(n);
+}
+AP_PG_CALL(sift_ap_ast_func_args, (Node *n, void **out, SiftErrBuf *err), *out = (void *) func_args(n))
+AP_PG_CALL(sift_ap_ast_varnos, (Node *n, void *other, void **out, SiftErrBuf *err), *out = (void *) pull_varnos((PlannerInfo *) other, n))
+AP_PG_CALL(sift_ap_ast_varnos_at_level, (Node *n, void *other, int64 index, void **out, SiftErrBuf *err), *out = (void *) pull_varnos_of_level((PlannerInfo *) other, n, (int) index))
+AP_PG_CALL(sift_ap_ast_var_clause, (Node *n, int64 index, void **out, SiftErrBuf *err), *out = (void *) pull_var_clause(n, (int) index))
+AP_PG_CALL(sift_ap_ast_vars_of_level, (Node *n, int64 index, void **out, SiftErrBuf *err), *out = (void *) pull_vars_of_level(n, (int) index))
+AP_PG_CALL(sift_ap_ast_nonnullable, (Node *n, void **out, SiftErrBuf *err), *out = (void *) find_nonnullable_vars(n))
+AP_PG_CALL(sift_ap_ast_jointree_relids, (Node *n, uint64 first, uint64 second, void **out, SiftErrBuf *err), *out = (void *) get_relids_in_jointree(n, first != 0, second != 0))
+AP_PG_CALL(sift_ap_ast_add_nulling, (Node *n, void *other, void *parent, void **out, SiftErrBuf *err), *out = (void *) add_nulling_relids(n, (Relids) other, (Relids) parent))
+void *
+sift_ap_ast_tle_by_resno(Node *n, int64 index)
+{
+	return (void *) get_tle_by_resno((List *) n, (AttrNumber) index);
+}
+AP_PG_CALL(sift_ap_ast_permissions, (Node *n, void *other, void **out, SiftErrBuf *err), *out = (void *) getRTEPermissionInfo((List *) n, (RangeTblEntry *) other))
+AP_PG_CALL(sift_ap_ast_attrmap, (int64 index, void **out, SiftErrBuf *err), *out = (void *) make_attrmap((int) index))
+AP_PG_CALL(sift_ap_ast_coerce, (Node *n, uint64 first, uint64 second, int64 index, uint64 explicit_cast, void **out, SiftErrBuf *err), *out = (void *) coerce_to_target_type(NULL, n, (Oid) first, (Oid) second, (int32) index, explicit_cast != 0 ? COERCION_EXPLICIT : COERCION_IMPLICIT, COERCE_IMPLICIT_CAST, -1))
+AP_PG_CALL(sift_ap_ast_actual_clauses, (Node *n, uint64 first, void **out, SiftErrBuf *err), *out = (void *) extract_actual_clauses((List *) n, first != 0))
+AP_PG_CALL(sift_ap_ast_adjust_appendrel, (Node *n, void *other, void *parent, void *child, void **out, SiftErrBuf *err), *out = (void *) adjust_appendrel_attrs_multilevel((PlannerInfo *) other, n, (RelOptInfo *) parent, (RelOptInfo *) child))
 
 /* `pl_cte_tree::WalkCtrl`: what the Rust visitor of a deep walk answers per node. */
 enum { AP_WALK_RECURSE, AP_WALK_SKIP, AP_WALK_STOP };
@@ -773,91 +775,91 @@ static bool ap_deep_walk_cb(Node *n, ApDeepWalk *w) {
 	return ctrl == AP_WALK_RECURSE ? expression_tree_walker(n, ap_deep_walk_cb, w) : ctrl == AP_WALK_STOP;
 }
 
-static void
-ap_walk_mut_op(SiftApArgs *a, SiftStatus *st, SiftErrBuf *err)
-{
-	uint64		sub = a->u[0];
-	Node	   *n = (Node *) a->p[0];
+AP_PG_CALL(sift_ap_walk_expr_buffer, (Node *node, uint64 *buffer, size_t capacity, uint64 *out, SiftErrBuf *err),
+	ApTreeBuf tb = {buffer, 0, capacity, false};
+	expression_tree_walker(node, ap_walk_buf_cb, &tb); *out = tb.n)
+AP_PG_CALL(sift_ap_mutate_expr_buffer, (Node *node, uint64 *buffer, size_t capacity, bool apply, uint64 *out, SiftErrBuf *err),
+	ApTreeBuf tb = {buffer, 0, capacity, apply};
+	Node *result = (Node *) expression_tree_mutator(node, ap_mut_buf_cb, &tb);
+	if (!apply && !IsA(node, List) && result != node && result != NULL) pfree(result);
+	*out = apply ? SIFT_U64_PTR(result) : tb.n)
+AP_PG_CALL(sift_ap_walk_expr_children, (Node *node, List **out, SiftErrBuf *err),
+	List *kids = NIL; expression_tree_walker(node, ap_collect_child_cb, &kids); *out = kids)
+AP_PG_CALL(sift_ap_walk_expr, (Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err),
+	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+	*out = expression_tree_walker(node, ap_cb_walk, &cb); st = cb.st)
+AP_PG_CALL(sift_ap_mutate_expr_children, (Node *node, List **out, SiftErrBuf *err),
+	List *kids = NIL; expression_tree_mutator(node, ap_collect_mut_cb, &kids); *out = kids)
+AP_PG_CALL(sift_ap_mutate_expr, (Node *node, void *callback, void *context, Node **out, SiftErrBuf *err),
+	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+	*out = (Node *) expression_tree_mutator(node, ap_cb_mut, &cb); st = cb.st)
+AP_PG_CALL(sift_ap_deep_expr, (Node *node, void *callback, void *context, bool skip, uint64 *out, SiftErrBuf *err),
+	ApDeepWalk w = {(uint32 (*) (Node *, void *)) callback, context, skip};
+	*out = ap_deep_walk_cb(node, &w))
+AP_PG_CALL(sift_ap_raw_walk_expr, (Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err),
+	*out = expression_tree_walker(node, (bool (*) (Node *, void *)) callback, context))
+AP_PG_CALL(sift_ap_walk_query_buffer, (Query *node, uint64 *buffer, size_t capacity, int flags, uint64 *out, SiftErrBuf *err),
+	ApTreeBuf tb = {buffer, 0, capacity, false};
+	query_tree_walker(node, ap_walk_buf_cb, &tb, flags); *out = tb.n)
+AP_PG_CALL(sift_ap_mutate_query_buffer, (Query *node, uint64 *buffer, size_t capacity, bool apply, int flags, uint64 *out, SiftErrBuf *err),
+	ApTreeBuf tb = {buffer, 0, capacity, apply};
+	Node *result = (Node *) query_tree_mutator(node, ap_mut_buf_cb, &tb, flags);
+	*out = apply ? SIFT_U64_PTR(result) : tb.n)
+AP_PG_CALL(sift_ap_walk_query_children, (Query *node, int flags, List **out, SiftErrBuf *err),
+	List *kids = NIL; query_tree_walker(node, ap_collect_child_cb, &kids, flags); *out = kids)
+AP_PG_CALL(sift_ap_walk_query, (Query *node, void *callback, void *context, int flags, uint64 *out, SiftErrBuf *err),
+	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+	*out = query_tree_walker(node, ap_cb_walk, &cb, flags); st = cb.st)
+AP_PG_CALL(sift_ap_mutate_query_children, (Query *node, int flags, List **out, SiftErrBuf *err),
+	List *kids = NIL; query_tree_mutator(node, ap_collect_mut_cb, &kids, flags & ~QTW_DONT_COPY_QUERY); *out = kids)
+AP_PG_CALL(sift_ap_mutate_query, (Query *node, void *callback, void *context, int flags, Node **out, SiftErrBuf *err),
+	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+	*out = (Node *) query_tree_mutator(node, ap_cb_mut, &cb, flags); st = cb.st)
+AP_PG_CALL(sift_ap_deep_query, (Query *node, void *callback, void *context, bool skip, int flags, uint64 *out, SiftErrBuf *err),
+	ApDeepWalk w = {(uint32 (*) (Node *, void *)) callback, context, skip};
+	*out = query_tree_walker(node, ap_deep_walk_cb, &w, flags))
+AP_PG_CALL(sift_ap_raw_walk_query, (Query *node, void *callback, void *context, uint64 *out, SiftErrBuf *err),
+	*out = query_tree_walker(node, (bool (*) (Node *, void *)) callback, context, 0))
+AP_PG_CALL(sift_ap_walk_rte_children, (RangeTblEntry *node, int flags, List **out, SiftErrBuf *err),
+	List *kids = NIL; range_table_entry_walker(node, ap_collect_child_cb, &kids, flags); *out = kids)
+AP_PG_CALL(sift_ap_short_mutate, (Node *node, void *callback, void *context, PlannerInfo *root, int *count, Node **out, SiftErrBuf *err),
+	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
+	*out = sift_agg_short_mutator(node, (Node *(*) (Node *, void *)) ap_cb_mut, &cb, root, count); st = cb.st)
+AP_PG_CALL(sift_ap_raw_mutate_expr, (Node *node, void *callback, void *context, Node **out, SiftErrBuf *err),
+	*out = expression_tree_mutator(node, (Node *(*) (Node *, void *)) callback, context))
 
-	if (sub <= 1)
-	{
-		ApTreeBuf	tb = {(uint64_t *) a->p[1], 0, (size_t) a->u[2], sub == 1 && a->u[3] != 0};
-
-		if (sub == 0)
-		{
-			if (a->u[1] != 0)
-				query_tree_walker((Query *) n, ap_walk_buf_cb, &tb, (int) a->i[0]);
-			else
-				expression_tree_walker(n, ap_walk_buf_cb, &tb);
-			a->u[0] = tb.n;
-		}
-		else
-		{
-			Node	   *r = a->u[1] != 0 ? (Node *) query_tree_mutator((Query *) n, ap_mut_buf_cb, &tb, (int) a->i[0]) : expression_tree_mutator(n, ap_mut_buf_cb, &tb);
-
-			if (!tb.apply && a->u[1] == 0 && !IsA(n, List) && r != n && r != NULL)
-				pfree(r);
-			a->u[0] = tb.apply ? SIFT_U64_PTR(r) : tb.n;
-		}
-		return;
-	}
-	if (sub == 2)
-	{
-		List	   *kids = NIL;
-		int			fl = (int) a->i[0];
-
-		if (a->u[1] == 0)
-			expression_tree_walker(n, ap_collect_child_cb, &kids);
-		else if (a->u[1] == 1)
-			expression_tree_mutator(n, ap_collect_mut_cb, &kids);
-		else if (a->u[1] == 2)
-			query_tree_walker((Query *) n, ap_collect_child_cb, &kids, fl);
-		else if (a->u[1] == 3)
-			query_tree_mutator((Query *) n, ap_collect_mut_cb, &kids, fl & ~QTW_DONT_COPY_QUERY);
-		else
-			range_table_entry_walker((RangeTblEntry *) n, ap_collect_child_cb, &kids, fl);
-		a->p[0] = kids;
-		return;
-	}
-	if (sub == 7)
-	{
-		ApDeepWalk	w = {(uint32 (*) (Node *, void *)) a->p[1], a->p[2], a->u[2] != 0};
-
-		a->u[0] = a->u[1] == 0 ? ap_deep_walk_cb(n, &w) : query_tree_walker((Query *) n, ap_deep_walk_cb, &w, (int) a->i[0]);
-		return;
-	}
-	{
-		ApCbCtx		cb = {a->p[1], a->p[2], SIFT_STATUS_OK, err};
-
-		if (sub == 3)
-			a->p[0] = a->u[1] == 0 ? expression_tree_mutator(n, ap_cb_mut, &cb) : a->u[1] == 1 ? (Node *) query_tree_mutator((Query *) n, ap_cb_mut, &cb, (int) a->i[0]) : sift_agg_short_mutator(n, (Node *(*) (Node *, void *)) ap_cb_mut, &cb, (PlannerInfo *) a->p[3], (int *) a->p[4]);
-		else if (sub == 4)
-			a->u[0] = a->u[1] == 0 ? (uint64) expression_tree_walker(n, ap_cb_walk, &cb) : (uint64) query_tree_walker((Query *) n, ap_cb_walk, &cb, (int) a->i[0]);
-		else if (sub == 5)
-			a->p[0] = expression_tree_mutator(n, (Node *(*) (Node *, void *)) a->p[1], a->p[2]);
-		else
-			a->u[0] = a->u[1] == 0 ? (uint64) expression_tree_walker(n, (bool (*) (Node *, void *)) a->p[1], a->p[2]) : (uint64) query_tree_walker((Query *) n, (bool (*) (Node *, void *)) a->p[1], a->p[2], (int) a->i[0]);
-		if (cb.st != SIFT_STATUS_OK)
-			*st = cb.st;
-	}
-}
-
-static void
-ap_make_node_op(SiftApArgs *a)
-{
-	uint64		sub = a->u[0];
-
-	if (sub == 3)
-	{
-		OpExpr	   *oe = (OpExpr *) make_opclause((Oid) a->u[1], (Oid) a->u[2], a->u[5] != 0, (Expr *) a->p[0], (Expr *) a->p[1], (Oid) a->u[3], (Oid) a->u[4]);
-
-		if (a->i[0] != 0)
-			set_opfuncid(oe);
-		a->p[0] = oe;
-		return;
-	}
-	a->p[0] = sub == 0 ? ap_make_or_copy((uint32) a->u[1], a->p[0]) : sub == 1 ? (void *) makeVar((Index) a->u[1], (AttrNumber) a->i[0], (Oid) a->u[2], (int32) a->i[1], (Oid) a->u[3], (Index) a->u[4]) : sub == 2 ? (void *) makeConst((Oid) a->u[1], (int32) a->i[0], (Oid) a->u[2], (int) a->i[1], (Datum) a->u[3], a->u[4] != 0, a->u[5] != 0) : sub == 4 ? (void *) makeFuncExpr((Oid) a->u[1], (Oid) a->u[2], (List *) a->p[0], (Oid) a->u[3], (Oid) a->u[4], (CoercionForm) a->i[0]) : sub == 5 ? (void *) makeBoolConst(a->u[1] != 0, a->u[2] != 0) : sub == 6 ? (void *) makeNullConst((Oid) a->u[1], (int32) a->i[0], (Oid) a->u[2]) : sub == 7 ? (void *) makeBoolExpr((BoolExprType) a->i[0], (List *) a->p[0], (int) a->i[1]) : sub == 8 ? (void *) makeTargetEntry((Expr *) a->p[0], (AttrNumber) a->i[0], a->p[1] != NULL ? (a->u[1] != 0 ? pstrdup((const char *) a->p[1]) : (char *) a->p[1]) : NULL, a->i[1] != 0) : sub == 9 ? (void *) makeVarFromTargetEntry((Index) a->u[1], (TargetEntry *) a->p[0]) : sub == 10 ? (void *) makeRelabelType((Expr *) a->p[0], (Oid) a->u[1], (int32) a->i[0], (Oid) a->u[2], (CoercionForm) a->i[1]) : sub == 11 ? (void *) makeFromExpr((List *) a->p[0], (Node *) a->p[1]) : sub == 12 ? (void *) makeString(a->u[1] != 0 ? pstrdup((const char *) a->p[0]) : (char *) a->p[0]) : sub == 13 ? (void *) makeInteger((int) a->i[0]) : sub == 14 ? (void *) makeAlias(a->u[1] != 0 ? pstrdup((const char *) a->p[0]) : (char *) a->p[0], (List *) a->p[1]) : sub == 16 ? (void *) flatCopyTargetEntry((TargetEntry *) a->p[0]) : (void *) makeGroupingSet((GroupingSetKind) a->i[0], (List *) a->p[0], (int) a->i[1]);
-}
+AP_PG_CALL(sift_ap_make_var, (uint64 varno, int64 attno, uint64 type, int64 typmod, uint64 coll, uint64 level, void **out, SiftErrBuf *err),
+	*out = (void *) makeVar((Index) varno, (AttrNumber) attno, (Oid) type, (int32) typmod, (Oid) coll, (Index) level))
+AP_PG_CALL(sift_ap_make_const, (uint64 type, int64 typmod, uint64 coll, int64 length, uint64 value, uint64 is_null, uint64 byval, void **out, SiftErrBuf *err),
+	*out = (void *) makeConst((Oid) type, (int32) typmod, (Oid) coll, (int) length, (Datum) value, is_null != 0, byval != 0))
+AP_PG_CALL(sift_ap_make_op, (uint64 op, uint64 type, uint64 returns_set, void *left, void *right, uint64 coll, uint64 input_coll, int64 resolve, void **out, SiftErrBuf *err),
+	OpExpr *oe = (OpExpr *) make_opclause((Oid) op, (Oid) type, returns_set != 0, (Expr *) left, (Expr *) right, (Oid) coll, (Oid) input_coll); if (resolve != 0) set_opfuncid(oe); *out = oe)
+AP_PG_CALL(sift_ap_make_func, (uint64 fn, uint64 type, void *args, uint64 coll, uint64 input_coll, int64 form, void **out, SiftErrBuf *err),
+	*out = (void *) makeFuncExpr((Oid) fn, (Oid) type, (List *) args, (Oid) coll, (Oid) input_coll, (CoercionForm) form))
+AP_PG_CALL(sift_ap_bool_const, (uint64 value, uint64 is_null, void **out, SiftErrBuf *err),
+	*out = (void *) makeBoolConst(value != 0, is_null != 0))
+AP_PG_CALL(sift_ap_null_const, (uint64 type, int64 typmod, uint64 coll, void **out, SiftErrBuf *err),
+	*out = (void *) makeNullConst((Oid) type, (int32) typmod, (Oid) coll))
+AP_PG_CALL(sift_ap_bool_expr, (int64 kind, void *args, int64 location, void **out, SiftErrBuf *err),
+	*out = (void *) makeBoolExpr((BoolExprType) kind, (List *) args, (int) location))
+AP_PG_CALL(sift_ap_target_entry, (void *expr, int64 resno, void *name, uint64 duplicate, int64 junk, void **out, SiftErrBuf *err),
+	*out = (void *) makeTargetEntry((Expr *) expr, (AttrNumber) resno, name != NULL ? (duplicate != 0 ? pstrdup((const char *) name) : (char *) name) : NULL, junk != 0))
+AP_PG_CALL(sift_ap_var_from_entry, (uint64 varno, void *entry, void **out, SiftErrBuf *err),
+	*out = (void *) makeVarFromTargetEntry((Index) varno, (TargetEntry *) entry))
+AP_PG_CALL(sift_ap_relabel, (void *expr, uint64 type, int64 typmod, uint64 coll, int64 form, void **out, SiftErrBuf *err),
+	*out = (void *) makeRelabelType((Expr *) expr, (Oid) type, (int32) typmod, (Oid) coll, (CoercionForm) form))
+AP_PG_CALL(sift_ap_from_expr, (void *from_list, void *quals, void **out, SiftErrBuf *err),
+	*out = (void *) makeFromExpr((List *) from_list, (Node *) quals))
+AP_PG_CALL(sift_ap_make_string, (void *value, uint64 duplicate, void **out, SiftErrBuf *err),
+	*out = (void *) makeString(duplicate != 0 ? pstrdup((const char *) value) : (char *) value))
+AP_PG_CALL(sift_ap_make_integer, (int64 value, void **out, SiftErrBuf *err),
+	*out = (void *) makeInteger((int) value))
+AP_PG_CALL(sift_ap_make_alias, (void *name, uint64 duplicate, void *columns, void **out, SiftErrBuf *err),
+	*out = (void *) makeAlias(duplicate != 0 ? pstrdup((const char *) name) : (char *) name, (List *) columns))
+AP_PG_CALL(sift_ap_grouping_set, (int64 kind, void *content, int64 location, void **out, SiftErrBuf *err),
+	*out = (void *) makeGroupingSet((GroupingSetKind) kind, (List *) content, (int) location))
+AP_PG_CALL(sift_ap_copy_entry, (void *entry, void **out, SiftErrBuf *err),
+	*out = (void *) flatCopyTargetEntry((TargetEntry *) entry))
 
 static char *
 ap_fmt_one(const char *fmt, const char *sarg, int iarg, bool is_str)
@@ -880,68 +882,7 @@ ap_fmt_one(const char *fmt, const char *sarg, int iarg, bool is_str)
 	return buf.data;
 }
 
-static void
-ap_str_op(SiftApArgs *a)
-{
-	uint64		sub = a->u[0];
-
-	if (sub == 0)
-		initStringInfo((StringInfo) a->p[0]);
-	else if (sub == 2)
-		appendStringInfoString((StringInfo) a->p[0], (const char *) a->p[1]);
-	else if (sub == 3)
-		appendStringInfoChar((StringInfo) a->p[0], (char) a->i[0]);
-	else if (sub == 7)
-	{
-		int			code = (int) a->i[0];
-
-		ereport(ERROR, (errcode(code), errmsg("%s", (const char *) a->p[0])));
-	}
-	else
-		a->p[0] = sub == 1 ? (void *) makeStringInfo() : sub == 4 ? (void *) quote_identifier((const char *) a->p[0]) : (void *) ap_fmt_one((const char *) a->p[0], (const char *) a->p[1], (int) a->i[0], sub == 5);
-}
-
-static void
-ap_dispatch(uint32 op, SiftApArgs *a, SiftStatus *st, SiftErrBuf *err)
-{
-	if (op == 1)
-		ap_list_mut(a);
-	else if (op == 2)
-		ap_bms_mut(a);
-	else if (op == 3)
-		ap_mem_op(a);
-	else if (op == 4)
-		ap_ast_op(a);
-	else if (op == 5)
-		ap_walk_mut_op(a, st, err);
-	else if (op == 6)
-		ap_make_node_op(a);
-	else if (op == 7)
-		ap_str_op(a);
-	else if (op < 200)
-		sift_ap_b_op(op, a);
-	else if (op < 300)
-		sift_ap_c_op(op, a);
-	else if (op < 400)
-		sift_ap_d_op(op, a);
-	else
-		sift_ap_e_op(op, a);
-}
-
-SiftStatus
-sift_ap_op(uint32 op, SiftApArgs *a, SiftErrBuf *err)
-{
-	SiftStatus	st = SIFT_STATUS_OK;
-
-	if (op == 4 && ((a->u[0] >= 1 && a->u[0] <= 3) || a->u[0] == 15 || a->u[0] == 39 || a->u[0] == 41 || a->u[0] == 50))
-	{
-		ap_ast_op(a);
-		return st;
-	}
-	SIFT_HOST_TRY(err, st)
-	{
-		ap_dispatch(op, a, &st, err);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
+AP_PG_CALL(sift_ap_quote_name, (const char *name, char **out, SiftErrBuf *err), *out = (char *) quote_identifier(name))
+AP_PG_CALL(sift_ap_format_string, (const char *fmt, const char *value, char **out, SiftErrBuf *err), *out = ap_fmt_one(fmt, value, 0, true))
+AP_PG_CALL(sift_ap_format_int, (const char *fmt, int value, char **out, SiftErrBuf *err), *out = ap_fmt_one(fmt, NULL, value, false))
+AP_PG_CALL(sift_ap_report_error, (int code, const char *msg, SiftErrBuf *err), ereport(ERROR, (errcode(code), errmsg("%s", msg))))

@@ -7,7 +7,7 @@ macro_rules! getter {
     ($name:ident, $field:ident, $owner:ident, $result:ty) => {
         /// # Safety
         #[doc = concat!("The pointer must address a live ", stringify!($owner), " with this field initialized and readable.")]
-        #[inline]
+        #[inline(always)]
         pub unsafe fn $name(ptr: *const $owner) -> $result {
             // SAFETY: The host supplies the offset for this field of the caller's live object.
             unsafe { ptr.byte_add(pg_layout().$field).cast::<$result>().read() }
@@ -21,7 +21,7 @@ unsafe extern "C" {
     static sift_pg_layout: SiftPgLayout;
 }
 
-#[inline]
+#[inline(always)]
 pub fn pg_layout() -> &'static SiftPgLayout {
     // SAFETY: The host defines immutable storage from the same pg_sys_layout.inc.
     unsafe { &sift_pg_layout }
@@ -29,7 +29,7 @@ pub fn pg_layout() -> &'static SiftPgLayout {
 
 /// # Safety
 /// The list must be NIL or a live PostgreSQL list.
-#[inline]
+#[inline(always)]
 pub unsafe fn pg_list_len(list: *const List) -> usize {
     if list.is_null() {
         return 0;
@@ -40,7 +40,7 @@ pub unsafe fn pg_list_len(list: *const List) -> usize {
 
 /// # Safety
 /// The list must be NIL or a live pointer list.
-#[inline]
+#[inline(always)]
 pub unsafe fn pg_list_nth_ptr(list: *const List, index: usize) -> Option<*mut c_void> {
     // SAFETY: the list contains pointer cells.
     unsafe { pg_list_nth_cell(list, index).map(|cell| pg_cell_ptr(cell)) }
@@ -48,7 +48,7 @@ pub unsafe fn pg_list_nth_ptr(list: *const List, index: usize) -> Option<*mut c_
 
 /// # Safety
 /// The list must be NIL or a live PostgreSQL list.
-#[inline]
+#[inline(always)]
 pub unsafe fn pg_list_nth_cell(list: *const List, index: usize) -> Option<*mut ListCell> {
     // SAFETY: the indexed cell exists when index is below the live list length.
     unsafe {
@@ -59,7 +59,7 @@ pub unsafe fn pg_list_nth_cell(list: *const List, index: usize) -> Option<*mut L
 
 /// # Safety
 /// The descriptor and its inline attributes must be live and initialized.
-#[inline]
+#[inline(always)]
 pub unsafe fn pg_tupdesc_attr(
     desc: *const TupleDescData,
     index: usize,
@@ -80,7 +80,7 @@ pub unsafe fn pg_tupdesc_attr(
 
 /// # Safety
 /// The caller must have exclusive write access to both costs of a live path.
-#[inline]
+#[inline(always)]
 pub unsafe fn pg_path_set_costs(path: *mut Path, startup: f64, total: f64) {
     let layout = pg_layout();
     // SAFETY: The host supplies both Cost offsets for this writable path.
@@ -94,7 +94,7 @@ pub unsafe fn pg_path_set_costs(path: *mut Path, startup: f64, total: f64) {
 
 /// # Safety
 /// The descriptor must be live and index must name one of its attributes.
-#[inline]
+#[inline(always)]
 pub unsafe fn pg_tupdesc_full_attr(
     desc: *const TupleDescData,
     index: usize,
@@ -131,7 +131,7 @@ unsafe extern "C" {
     static sift_pg_tag_count: usize;
 }
 
-#[inline]
+#[inline(always)]
 pub fn pg_tag_code(tag: usize) -> u64 {
     // SAFETY: Both symbols describe the same immutable, tag-indexed host array.
     let codes = unsafe { core::slice::from_raw_parts(sift_pg_tag_codes, sift_pg_tag_count) };
@@ -142,7 +142,7 @@ pub fn pg_tag_code(tag: usize) -> u64 {
         .map_or(99, u64::from)
 }
 
-#[inline]
+#[inline(always)]
 pub fn pg_ap_field(id: u16) -> ApField {
     // SAFETY: the immutable host table and length come from the same C array.
     let fields =
@@ -153,7 +153,7 @@ pub fn pg_ap_field(id: u16) -> ApField {
         .unwrap_or(ApField::element(0, false))
 }
 
-#[inline]
+#[inline(always)]
 pub fn pg_ap_tags(tag: i32) -> [u8; 3] {
     // SAFETY: the host supplies one three-byte entry per tag up to ntags.
     let layout = unsafe { &sift_ap_layout };
@@ -163,7 +163,7 @@ pub fn pg_ap_tags(tag: i32) -> [u8; 3] {
 }
 
 impl ApField {
-    #[inline]
+    #[inline(always)]
     pub fn element(size: u8, signed: bool) -> Self {
         Self {
             offset: 0,
@@ -172,7 +172,7 @@ impl ApField {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     pub fn addr(self, base: *mut c_void) -> *mut c_void {
         if base.is_null() {
             base
@@ -183,7 +183,7 @@ impl ApField {
 
     /// # Safety
     /// A non-null base must have initialized storage for this field.
-    #[inline]
+    #[inline(always)]
     pub unsafe fn read(self, base: *const c_void) -> u64 {
         if base.is_null() {
             return 0;
@@ -205,7 +205,7 @@ impl ApField {
 
     /// # Safety
     /// A non-null base must allow exclusive writes to this field.
-    #[inline]
+    #[inline(always)]
     pub unsafe fn write(self, base: *mut c_void, value: u64) {
         if base.is_null() {
             return;
@@ -221,5 +221,21 @@ impl ApField {
                 _ => {}
             }
         }
+    }
+}
+
+/// # Safety
+/// The set must be NULL or live and immutable for the returned lifetime.
+#[inline(always)]
+pub unsafe fn pg_bitmap_words<'a>(set: *const Bitmapset) -> &'a [usize] {
+    if set.is_null() {
+        return &[];
+    }
+    // SAFETY: PostgreSQL stores nwords machine words inline in each live set.
+    unsafe {
+        core::slice::from_raw_parts(
+            set.byte_add(pg_layout().bitmap_words).cast(),
+            pg_bitmap_nwords(set) as usize,
+        )
     }
 }

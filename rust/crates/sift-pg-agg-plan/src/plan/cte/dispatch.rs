@@ -51,7 +51,7 @@ use crate::plan::cte::cols_api::{
     plan_table_rs, read_numeric_path_rs, read_of_rs, resolve_column_rs, resolve_datum_col_rs,
     single_refused_rs,
 };
-use crate::plan::cte::engines::{pg_cb_rs, run_resolve_rte_values_rows_rs};
+use crate::plan::cte::engines::run_resolve_rte_values_rows_rs;
 use crate::plan::cte::fold::folded_query_cached_rs;
 use crate::plan::cte::gsets_prune::window_isolates_key_rs;
 use crate::plan::cte::hoist::{
@@ -87,7 +87,7 @@ unsafe fn read_ptr<T: Copy>(addr: u64) -> T {
 ///
 /// # Safety
 /// `a` must cover `na` readable `u64` values; `o` must cover at least 8 writable `u64`
-/// values (or 4 for `op == 91`); `err` must be null or writable.
+/// values; `err` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pl_cte_call(
     op: u16,
@@ -99,9 +99,8 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
     ffi_guard!(err, {
         // SAFETY: caller guarantees `a` has `na` readable elements and `o` has output slots.
         let args = unsafe { opt_slice(a, na as usize) };
-        let out_cap = if op == 91 { 4 } else { 8 };
-        // SAFETY: caller guarantees `o` has at least `out_cap` writable `u64` slots.
-        let out = unsafe { opt_slice_mut(o, out_cap) };
+        // SAFETY: caller guarantees `o` has at least eight writable `u64` slots.
+        let out = unsafe { opt_slice_mut(o, 8) };
         let g = |i: usize| args.get(i).copied().unwrap_or(0);
         let mut h = PgCteHost;
         match op {
@@ -371,10 +370,6 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                     PgPtr(g(1)),
                     PgPtr(orig),
                 )?);
-            }
-            91 => {
-                let r = pg_cb_rs(g(1) as u32, g(2), g(3), g(4) as i32)?;
-                out[..4].copy_from_slice(&r);
             }
             _ => {
                 return Err(SiftError::InvalidParam {

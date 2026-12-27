@@ -730,12 +730,12 @@ pub fn p_list_nth(l: u64, i: usize) -> u64 {
 
 #[inline]
 pub fn p_list_nth_int(l: u64, i: usize) -> i32 {
-    ap_host::list_q(2, u2p(l), i as i64, core::ptr::null_mut(), 0) as i32
+    crate::plan::host::client::list_int(u2p(l), i as i64) as i32
 }
 
 #[inline]
 pub fn p_list_nth_oid(l: u64, i: usize) -> u32 {
-    ap_host::list_q(3, u2p(l), i as i64, core::ptr::null_mut(), 0) as u32
+    crate::plan::host::client::list_oid(u2p(l), i as i64) as u32
 }
 
 #[inline]

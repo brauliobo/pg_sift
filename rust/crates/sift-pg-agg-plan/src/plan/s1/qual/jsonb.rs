@@ -2,7 +2,10 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::plan::host::client::list_length;
-use crate::plan::host::inlines::{guc_args, host_op, pack, read_fields, scalar_op, unary_ast};
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 
 pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
@@ -45,15 +48,13 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 }
             } else {
                 let jb = fd_get(u2p(ops), FD_SIFTSTOREOPS_JSONB);
-                let mut oa = SiftApArgs::default();
-                oa.u[0] = 11;
-                oa.p[0] = u2p(ops);
-                ap_q(11, &mut oa);
-                let g6 = guc_args(6);
-                let ncr = (g6.u[6] >> 6) & 1;
+                let features = inspect::features(u2p(ops));
+                let g6 = crate::plan::host::snapshot::path_settings();
+                let ncr = (g6.flags >> 6) & 1;
                 io.out[1] = u64::from(jb != 0);
-                io.out[2] =
-                    u64::from((oa.u[2] & (1 << 15)) != 0 || (jb != 0 && (oa.u[2] & 2) != 0));
+                io.out[2] = u64::from(
+                    (features.json & (1 << 15)) != 0 || (jb != 0 && (features.json & 2) != 0),
+                );
                 io.out[3] = if tbl != 0 {
                     fd_get(u2p(tbl), FD_SIFTSTORESCHEMA_LEAVES)
                 } else {
@@ -63,24 +64,16 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         }
         3 => {
-            host_op!(ap, 106, u = [12], p = [u2p(a0)], i = [a1 as i64])?;
-            Ok(p2u(ap.p[0]))
+            let ap = pg_leaf::text_with_len(u2p(a0), a1 as i64)?;
+            Ok(p2u(ap))
         }
         4 => {
-            let s = mem_op(5, u2p(a0), ptr::null_mut(), ptr::null_mut(), a1, 0, 0)?;
-            ap.u[0] = 12;
-            ap.p[0] = s;
-            Ok(p2u(make_node_op(&mut ap)?))
+            let s = pg_leaf::duplicate_n(u2p(a0), a1)?;
+            Ok(p2u(pg_leaf::make_string(s, 0)?))
         }
-        5 => {
-            ap.u[0] = 13;
-            ap.i[0] = i1;
-            Ok(p2u(make_node_op(&mut ap)?))
-        }
+        5 => Ok(p2u(pg_leaf::make_integer(i1)?)),
         6 => {
-            ap.u[0] = 3;
-            ap.p[0] = u2p(a0);
-            let s = ap_q(11, &mut ap);
+            let s = inspect::string_value(u2p(a0));
             let len = if s == 0 {
                 0
             } else {
@@ -112,25 +105,24 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         8 => {
             let [ct, cv] = fd_batch(u2p(a0), [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
             if ct == 25 {
-                host_op!(ap, 106, u = [11, cv])?;
-                let len = if ap.p[0].is_null() {
+                let ap = pg_leaf::text_cstring(cv)?;
+                let len = if ap.is_null() {
                     0
                 } else {
-                    unsafe { CStr::from_ptr(ap.p[0].cast()) }.to_bytes().len()
+                    unsafe { CStr::from_ptr(ap.cast()) }.to_bytes().len()
                 };
                 io.out[1] = len as u64;
-                Ok(p2u(ap.p[0]))
+                Ok(p2u(ap))
             } else if ct == 1009 {
-                host_op!(ap, 107, u = [0, cv])?;
-                let nd = ap.i[0] as i32;
-                io.out[1] = if nd > 0 { ap.i[1] as u64 } else { 0 };
+                let ap = pg_leaf::array_info(cv)?;
+                let nd = ap.dimensions as i32;
+                io.out[1] = if nd > 0 { ap.count as u64 } else { 0 };
                 Ok(nd as u32 as u64)
             } else {
-                host_op!(ap, 109, u = [0, cv])?;
-                if (ap.u[0] & 4) != 0 && !ap.p[1].is_null() {
-                    let mut na = SiftApArgs::default();
-                    host_op!(na, 107, u = [3], p = [ap.p[1]])?;
-                    io.out[1..3].copy_from_slice(&[na.u[0], na.i[0] as u64]);
+                let ap = pg_leaf::json_root(cv, core::ptr::null_mut())?;
+                if (ap.flags & 4) != 0 && !ap.numeric.is_null() {
+                    let na = pg_leaf::exact_integer(ap.numeric)?;
+                    io.out[1..3].copy_from_slice(&[na.exact, na.integer as u64]);
                     Ok(1)
                 } else {
                     Ok(0)
@@ -139,37 +131,30 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         9 => Ok(u64::from(crate::plan::host::inlines::agg_coll_det(a0)?)),
         10 => {
-            host_op!(ap, 102, u = [4, a0])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::operator_info(a0)?;
+            Ok(ap.function)
         }
         11 => {
             let cv = read::const_value(a0);
-            host_op!(ap, 107, u = [0, cv])?;
-            let mut da = SiftApArgs::default();
-            host_op!(
-                da,
-                107,
-                u = [1, 25],
-                p = [ap.p[0]],
-                i = [-1, 0, b'i' as i64]
-            )?;
-            let n = da.i[0];
+            let ap = pg_leaf::array_info(cv)?;
+            let da = pg_leaf::array_values(ap.array, 25, -1, 0, b'i' as i64)?;
+            let n = da.count;
             if i1 < 0 || i1 >= n {
                 return Ok(0);
             }
-            // SAFETY: `da.p[1]` is `bool[n]` and `da.p[0]` is `Datum[n]` from `deconstruct_array`.
-            let isnull = unsafe { *da.p[1].cast::<bool>().add(i1 as usize) };
+            // SAFETY: `da.nulls` is `bool[n]` and `da.values` is `Datum[n]` from `deconstruct_array`.
+            let isnull = unsafe { *da.nulls.cast::<bool>().add(i1 as usize) };
             if isnull {
                 return Ok(0);
             }
-            let d = unsafe { *da.p[0].cast::<u64>().add(i1 as usize) };
-            let ta = scalar_op(106, &[11, d])?;
-            let len = if ta.p[0].is_null() {
+            let d = unsafe { *da.values.cast::<u64>().add(i1 as usize) };
+            let ta = pg_leaf::text_cstring(d)?;
+            let len = if ta.is_null() {
                 0
             } else {
-                unsafe { CStr::from_ptr(ta.p[0].cast()) }.to_bytes().len()
+                unsafe { CStr::from_ptr(ta.cast()) }.to_bytes().len()
             };
-            io.out[1..3].copy_from_slice(&[p2u(ta.p[0]), len as u64]);
+            io.out[1..3].copy_from_slice(&[p2u(ta), len as u64]);
             Ok(1)
         }
         12 => {
@@ -179,18 +164,18 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(r.u[0])
         }
         13 => {
-            host_op!(ap, 102, u = [10, a0, a1, a2], i = [a3 as i16 as i64])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::family_member(a0, a1, a2, a3 as i16 as i64)?;
+            Ok(ap)
         }
         14 => {
             fd_set(u2p(a0), FD_OPEXPR_OPNO, a1);
             fd_set(u2p(a0), FD_OPEXPR_OPFUNCID, 0);
-            let _ = unary_ast(32, u2p(a0), 0)?;
+            let _ = pg_leaf::ast_set_op(u2p(a0))?;
             Ok(0)
         }
         17 => {
-            host_op!(ap, 109, u = [4], p = [u2p(a0)])?;
-            Ok(ap.u[0])
+            let ap = pg_leaf::json_datum(u2p(a0))?;
+            Ok(ap)
         }
         18 => {
             let mut lit = ApLit {
@@ -200,13 +185,8 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 s: ptr::null(),
                 len: 0,
             };
-            host_op!(
-                ap,
-                109,
-                u = [6],
-                p = [u2p(a0), (&mut lit as *mut ApLit).cast()]
-            )?;
-            if ap.u[0] == 0 {
+            let ap = pg_leaf::json_literal(u2p(a0), (&mut lit as *mut ApLit).cast())?;
+            if ap == 0 {
                 return Ok((-1i64) as u64);
             }
             match lit.kind {
@@ -221,25 +201,22 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     Ok(2)
                 }
                 b'n' => {
-                    let mut na = SiftApArgs::default();
-                    host_op!(na, 107, u = [3], p = [lit.num])?;
-                    io.out[1..3].copy_from_slice(&[na.u[0], na.i[0] as u64]);
+                    let na = pg_leaf::exact_integer(lit.num)?;
+                    io.out[1..3].copy_from_slice(&[na.exact, na.integer as u64]);
                     Ok(3)
                 }
                 _ => Ok((-1i64) as u64),
             }
         }
         19 => {
-            let mut it_a = SiftApArgs::default();
-            host_op!(it_a, 109, u = [1], p = [u2p(a0)])?;
-            let mut nx = SiftApArgs::default();
-            host_op!(nx, 109, u = [2], p = [it_a.p[0]], i = [1])?;
+            let it_a = pg_leaf::json_iter(u2p(a0))?;
+            let nx = pg_leaf::json_next(it_a, core::ptr::null_mut(), 1)?;
             // WJB_BEGIN_OBJECT == 6 in PG jsonb.h; check non-empty via container header != 0
             // SAFETY: `a0` is `JsonbContainer *` whose first u32 has `JB_CMASK = 0x0FFFFFFF` count.
             let cnt = unsafe { *u2p(a0).cast::<u32>() } & 0x0FFF_FFFF;
-            if cnt != 0 && nx.i[0] == 6 {
+            if cnt != 0 && nx.token == 6 {
                 // SAFETY: `a1` is `*mut *mut JsonbIterator`.
-                unsafe { *u2p(a1).cast::<*mut c_void>() = nx.p[0] };
+                unsafe { *u2p(a1).cast::<*mut c_void>() = nx.iterator };
                 Ok(1)
             } else {
                 Ok(0)
@@ -248,88 +225,79 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         20 => {
             // SAFETY: `a0` is `*mut *mut JsonbIterator`.
             let it = unsafe { *u2p(a0).cast::<*mut c_void>() };
-            let mut ka = SiftApArgs::default();
-            host_op!(ka, 109, u = [2], p = [it], i = [1])?;
+            let ka = pg_leaf::json_next(it, core::ptr::null_mut(), 1)?;
             // WJB_KEY == 1
-            if ka.i[0] != 1 {
-                unsafe { *u2p(a0).cast::<*mut c_void>() = ka.p[0] };
+            if ka.token != 1 {
+                unsafe { *u2p(a0).cast::<*mut c_void>() = ka.iterator };
                 return Ok(0);
             }
-            let (ks, klen) = (ka.p[1], ka.i[2]);
-            let mut va = SiftApArgs::default();
-            host_op!(va, 109, u = [2], p = [ka.p[0], u2p(a1)], i = [1])?;
-            unsafe { *u2p(a0).cast::<*mut c_void>() = va.p[0] };
+            let (ks, klen) = (ka.data, ka.len);
+            let va = pg_leaf::json_next(ka.iterator, u2p(a1), 1)?;
+            unsafe { *u2p(a0).cast::<*mut c_void>() = va.iterator };
             io.out[1..3].copy_from_slice(&[p2u(ks), klen as u32 as u64]);
             // jbvBinary == 18
-            io.out[3] = if va.i[1] == 18 {
-                if (va.u[0] & 1) != 0 { p2u(va.p[1]) } else { 1 }
+            io.out[3] = if va.kind == 18 {
+                if (va.flags & 1) != 0 { p2u(va.data) } else { 1 }
             } else {
                 0
             };
             Ok(1)
         }
         21 => {
-            host_op!(ap, 109, u = [0, read::const_value(a0)])?;
-            io.out[1..3].copy_from_slice(&[u64::from((ap.u[0] & 2) != 0), ap.i[0] as u64]);
-            Ok(p2u(ap.p[0]))
+            let ap = pg_leaf::json_root(read::const_value(a0), core::ptr::null_mut())?;
+            io.out[1..3].copy_from_slice(&[u64::from((ap.flags & 2) != 0), ap.count as u64]);
+            Ok(p2u(ap.root))
         }
         22 => {
-            host_op!(ap, 109, u = [0, read::const_value(a0)], p[2] = [u2p(a1)])?;
-            Ok(u64::from((ap.u[0] & 8) != 0))
+            let ap = pg_leaf::json_root(read::const_value(a0), u2p(a1))?;
+            Ok(u64::from((ap.flags & 8) != 0))
         }
-        23 => Ok(bms_q(
-            2,
-            u2p(fd_get(u2p(a0), FD_SIFTAGGREL_NOTNULL)),
-            ptr::null(),
-            i1,
+        23 => Ok(u64::from(
+            crate::plan::host::client::bitmap(u2p(fd_get(u2p(a0), FD_SIFTAGGREL_NOTNULL)))
+                .member((i1) as i32),
         )),
         24 => {
             if i1 == 0 {
                 let vars = if a2 != 0 {
-                    let mut va = SiftApArgs::default();
-                    host_op!(va, 109, u = [15], p = [u2p(a2)])?;
-                    if va.u[0] == 0 {
+                    let va = pg_leaf::path_vars(u2p(a2))?;
+                    if va.ok == 0 {
                         return Ok(0);
                     }
-                    va.p[0]
+                    va.vars
                 } else {
                     ptr::null_mut()
                 };
-                let jp = scalar_op(109, &[8, read::const_value(a0)])?;
+                let jp = pg_leaf::json_path(read::const_value(a0))?;
                 // JSONPATH_LAX == 0x80000000
-                if (jp.u[0] & 0x8000_0000) != 0 {
+                if (jp.header & 0x8000_0000) != 0 {
                     return Ok(0);
                 }
-                let mut ia = SiftApArgs::default();
-                host_op!(ia, 109, u = [9], p = [jp.p[0], u2p(a1)])?;
+                pg_leaf::path_init(jp.path, u2p(a1))?;
                 io.out[1] = p2u(vars);
                 Ok(1)
             } else if i1 == 1 {
-                let mut na = SiftApArgs::default();
-                host_op!(na, 109, u = [10], p = [u2p(a0), u2p(a1)])?;
-                if na.u[0] == 0 {
+                let na = pg_leaf::path_next(u2p(a0), u2p(a1))?;
+                if na.found == 0 {
                     return Ok(0);
                 }
                 // ap_jpi_code: 2 == jpiKey, 3 == jpiFilter, 1 == jpiRoot
-                if na.i[0] == 2 {
-                    let mut sa = SiftApArgs::default();
-                    host_op!(sa, 109, u = [13], p = [u2p(a1)])?;
-                    io.out[1..3].copy_from_slice(&[p2u(sa.p[0]), sa.i[0] as u32 as u64]);
-                    let sz = scalar_op(109, &[7])?;
-                    // SAFETY: `a0` and `a1` are valid `JsonPathItem *` of size `sz.u[2]`.
+                if na.kind == 2 {
+                    let sa = pg_leaf::path_string(u2p(a1))?;
+                    io.out[1..3].copy_from_slice(&[p2u(sa.data), sa.len as u32 as u64]);
+                    let sz = pg_leaf::json_sizes()?;
+                    // SAFETY: `a0` and `a1` are valid `JsonPathItem *` of size `sz.item`.
                     unsafe {
                         ptr::copy_nonoverlapping(
                             u2p(a1).cast::<u8>(),
                             u2p(a0).cast::<u8>(),
-                            sz.u[2] as usize,
+                            sz.item as usize,
                         )
                     };
                     Ok(1)
                 } else {
-                    let mut hn = SiftApArgs::default();
-                    host_op!(hn, 109, u = [16], p = [u2p(a1)])?;
+                    let hn = pg_leaf::path_has_next(u2p(a1))?;
                     // ap_jpi_code: 1 == jpiRoot, 4 == jpiFilter
-                    Ok(if na.i[1] != 1 && na.i[0] == 4 && hn.u[0] == 0 {
+                    Ok(if na.current != 1 && na.kind == 4 && hn == 0 {
                         2
                     } else {
                         0
@@ -339,24 +307,17 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 let mut cmp = [0u64; 16];
                 let mut lhs = [0u64; 16];
                 let mut rhs = [0u64; 16];
-                let mut ga = SiftApArgs::default();
-                host_op!(ga, 109, u = [11], p = [u2p(a0), cmp.as_mut_ptr().cast()])?;
+                let ga = pg_leaf::path_arg(u2p(a0), cmp.as_mut_ptr().cast())?;
                 // ap_jpi_code: 9 == jpiEqual, 10 == jpiNotEqual
-                let is_eq = ga.i[0] == 9;
-                let is_ne = ga.i[0] == 10;
+                let is_eq = ga == 9;
+                let is_ne = ga == 10;
                 if !is_eq && !is_ne {
                     return Ok(0);
                 }
-                let mut lr = SiftApArgs::default();
-                host_op!(
-                    lr,
-                    109,
-                    u = [12],
-                    p = [
-                        cmp.as_mut_ptr().cast(),
-                        lhs.as_mut_ptr().cast(),
-                        rhs.as_mut_ptr().cast()
-                    ]
+                let lr = pg_leaf::path_args(
+                    cmp.as_mut_ptr().cast(),
+                    lhs.as_mut_ptr().cast(),
+                    rhs.as_mut_ptr().cast(),
                 )?;
                 let mut lit = ApLit {
                     kind: 0,
@@ -373,28 +334,21 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     if cur_code != 8 {
                         return Ok(false); // 8 == jpiCurrent
                     }
-                    let mut hn = SiftApArgs::default();
-                    host_op!(hn, 109, u = [16], p = [cur])?;
-                    if hn.u[0] != 0 {
+                    let hn = pg_leaf::path_has_next(cur)?;
+                    if hn != 0 {
                         return Ok(false);
                     }
-                    let mut la = SiftApArgs::default();
-                    host_op!(
-                        la,
-                        109,
-                        u = [18],
-                        p = [val, u2p(a1), (lit as *mut ApLit).cast()]
-                    )?;
-                    Ok(la.u[0] != 0)
+                    let la = pg_leaf::path_literal(val, u2p(a1), (lit as *mut ApLit).cast())?;
+                    Ok(la != 0)
                 };
                 if !try_side(
                     lhs.as_mut_ptr().cast(),
-                    lr.i[0],
+                    lr.lhs,
                     rhs.as_mut_ptr().cast(),
                     &mut lit,
                 )? && !try_side(
                     rhs.as_mut_ptr().cast(),
-                    lr.i[1],
+                    lr.rhs,
                     lhs.as_mut_ptr().cast(),
                     &mut lit,
                 )? {
@@ -405,10 +359,9 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 o[1] = u64::from(is_ne);
                 o[2] = u64::from(lit.kind);
                 if lit.kind == b'n' {
-                    let mut na = SiftApArgs::default();
-                    host_op!(na, 107, u = [3], p = [lit.num])?;
-                    o[3] = na.u[0];
-                    o[4] = na.i[0] as u64;
+                    let na = pg_leaf::exact_integer(lit.num)?;
+                    o[3] = na.exact;
+                    o[4] = na.integer as u64;
                 } else {
                     o[3] = 0;
                     o[4] = 0;
@@ -428,30 +381,28 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         }
         25 => {
-            if unary_ast(3, u2p(a0), 0)?.u[0] != 0 {
-                Ok(p2u(unary_ast(39, u2p(a0), 0)?.p[0]))
+            if pg_leaf::ast_is_not(u2p(a0)) != 0 {
+                Ok(p2u(pg_leaf::ast_not_arg(u2p(a0))))
             } else {
                 Ok(0)
             }
         }
         26 => {
-            let mut oa = SiftApArgs::default();
-            host_op!(
+            let oa = pg_leaf::lookup_operator(3802, 25, 1, c"->".as_ptr().cast_mut().cast())?;
+            Ok(p2u(pg_leaf::make_op(
                 oa,
-                102,
-                u = [7, 3802, 25, 1],
-                p = [c"->".as_ptr().cast_mut().cast()]
-            )?;
-            ap.u[0] = 3;
-            ap.u[1] = oa.u[0];
-            ap.u[2] = 3802;
-            ap.p[0] = u2p(a0);
-            ap.p[1] = u2p(a1);
-            Ok(p2u(make_node_op(&mut ap)?))
+                3802,
+                0,
+                u2p(a0),
+                u2p(a1),
+                0,
+                0,
+                0,
+            )?))
         }
         27 => {
             let mut ty: u32 = 0;
-            let r = tfn(144, u2p(a0), &[a1, a2, p2u((&mut ty as *mut u32).cast())])?;
+            let r = invoke::int_ptr_ptr_ptr(u2p(a0), a1, a2, p2u((&mut ty as *mut u32).cast()))?;
             io.out[1] = u64::from(ty);
             Ok(r)
         }
@@ -472,12 +423,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         33 => {
             if node_tags(u2p(a0), false).1 == 21
-                && bms_q(
-                    0,
-                    u2p(fd_get(u2p(a0), FD_PLACEHOLDERVAR_PHNULLINGRELS)),
-                    ptr::null(),
-                    0,
-                ) != 0
+                && u2p(fd_get(u2p(a0), FD_PLACEHOLDERVAR_PHNULLINGRELS)).is_null()
             {
                 Ok(fd_get(u2p(a0), FD_PLACEHOLDERVAR_PHEXPR))
             } else {
@@ -485,13 +431,10 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         }
         34 => {
-            let mut sa = SiftApArgs::default();
-            sa.u[0] = 3;
-            sa.p[0] = u2p(a1);
-            let ks = ap_q(11, &mut sa);
-            host_op!(ap, 109, u = [19], p = [u2p(a0), u2p(ks)])?;
-            io.out[1] = ap.u[0];
-            Ok(p2u(ap.p[0]))
+            let ks = inspect::string_value(u2p(a1));
+            let ap = pg_leaf::json_find(u2p(a0), u2p(ks))?;
+            io.out[1] = ap.size;
+            Ok(p2u(ap.value))
         }
         37 => {
             pack!(ap, p = [a0, a3, a4].map(u2p), u[1] = [a1, a2]);

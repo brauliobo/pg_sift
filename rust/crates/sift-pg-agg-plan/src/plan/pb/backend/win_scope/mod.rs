@@ -5,18 +5,20 @@ pub mod range_win;
 #[cfg(feature = "host-pg")]
 pub mod scope_summary;
 
-use crate::plan::host::inlines::{alloc_bytes, host_op, read_fields, scalar_op, unary_ast};
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use super::{op_e, p2u, pb_cb, tfn, u2p};
+use super::{op_e, p2u, pb_cb, u2p};
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_length, list_op, list_ptr, list_q, make_node_op, mem_op, node_tags, read,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
+    node_tags, read,
 };
 use crate::plan::host::fields::*;
 
@@ -58,19 +60,12 @@ pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
     if list_length(u2p(args)) != 4 {
         return Ok(false);
     }
-    let fa = scalar_op(102, &[5, fid])?;
-    if fa.p[0].is_null() || unsafe { CStr::from_ptr(fa.p[0].cast()) }.to_bytes() != b"in_scope" {
+    let fa = pg_leaf::function_info(fid)?;
+    if fa.name.is_null() || unsafe { CStr::from_ptr(fa.name.cast()) }.to_bytes() != b"in_scope" {
         return Ok(false);
     }
-    let mut ns = SiftApArgs::default();
-    host_op!(
-        ns,
-        104,
-        u = [6],
-        p = [c"sift".as_ptr().cast_mut().cast()],
-        i = [4]
-    )?;
-    Ok(fa.u[0] == ns.u[0])
+    let ns = pg_leaf::namespace(c"sift".as_ptr().cast_mut().cast())?;
+    Ok(fa.namespace == ns)
 }
 
 pub unsafe extern "C" fn holds_marker_walk(
@@ -90,9 +85,7 @@ pub unsafe extern "C" fn holds_marker_walk(
                 hit = true;
                 return Ok(());
             }
-            let mut wa = SiftApArgs::default();
-            host_op!(wa, 5, u = [4, 0], p = [n, holds_marker_walk as *mut c_void])?;
-            hit = wa.u[0] != 0;
+            hit = pg_leaf::walk_expr(n, holds_marker_walk as *mut c_void, ptr::null_mut())? != 0;
             Ok(())
         })
     };
@@ -111,23 +104,24 @@ pub fn scope_tbl_oid(sp: *mut c_void) -> Result<u64, SiftError> {
         fc = FD_SCOPEPLAN_FACT
     );
     let relid = fd_get(u2p(if lf != 0 { lf } else { fc }), FD_RELOPTINFO_RELID);
-    let mut ra = SiftApArgs::default();
-    host_op!(ra, 201, u = [3, relid], p = [u2p(rt)])?;
-    Ok(fd_get(ra.p[0], FD_RANGETBLENTRY_RELID))
+    let ra = pg_leaf::planner_rte(u2p(rt), relid)?;
+    Ok(fd_get(ra, FD_RANGETBLENTRY_RELID))
 }
 
 pub fn collect_legs_buf(ix: *mut c_void, out: *mut u64, cnt: &mut i64) -> Result<bool, SiftError> {
-    let ss = u2p(tfn(21, sift_scope_specs as *mut c_void, &[p2u(ix)])?);
+    let ss = u2p(invoke::call!(sift_scope_specs, ptr_ptr, p2u(ix))?);
     if ss.is_null() {
         return Ok(false);
     }
     let nsp = fd_get(ss, FD_SIFTSCOPESPECS_N) as i64;
     let mut leg_buf = [0u64; 32]; // 2 * SiftScopeLeg (each <= 128 bytes)
     for o in 0..nsp {
-        let n = tfn(
-            206,
-            sift_scope_legs as *mut c_void,
-            &[p2u(ix), o as u64, p2u(leg_buf.as_mut_ptr().cast())],
+        let n = invoke::call!(
+            sift_scope_legs,
+            int_ptr_u32_ptr,
+            p2u(ix),
+            o as u64,
+            p2u(leg_buf.as_mut_ptr().cast())
         )? as i64;
         for l in 0..n {
             if *cnt >= 64 {
@@ -156,9 +150,13 @@ pub fn collect_legs_buf(ix: *mut c_void, out: *mut u64, cnt: &mut i64) -> Result
 pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let sp = a.p[0];
     let bind_ops = |oid, table| -> Result<bool, SiftError> {
-        let ops = tfn(27, sift_store_ops_for_oid as *mut c_void, &[oid, table])?;
+        let ops = invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, oid, table)?;
         fd_set(sp, FD_SCOPEPLAN_OPS, ops);
         Ok(ops != 0 && fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE) == fd_get(sp, FD_SCOPEPLAN_SCOPE))
+    };
+    let bind_relation = |rel| -> Result<u64, SiftError> {
+        let ap = SiftApArgs::default().with_p(&[sp, rel]);
+        Ok(op_e(1, 12, ap)?.u[0])
     };
     let mut ap = SiftApArgs::default();
     match a.u[0] {
@@ -171,15 +169,13 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             );
             let (mut m, mut bm): (c_int, c_int) = (0, 0);
             if me != 0
-                || tfn(
-                    149,
-                    sift_agg_scope_bin_filter as *mut c_void,
-                    &[
-                        p2u(sp),
-                        p2u(a.p[1]),
-                        p2u((&mut m as *mut c_int).cast()),
-                        p2u((&mut bm as *mut c_int).cast()),
-                    ],
+                || invoke::call!(
+                    sift_agg_scope_bin_filter,
+                    bool_ptr_ptr_ptr_ptr,
+                    p2u(sp),
+                    p2u(a.p[1]),
+                    p2u((&mut m as *mut c_int).cast()),
+                    p2u((&mut bm as *mut c_int).cast())
                 )? == 0
                 || ((bqm as i64) >= 0 && bqm as i64 != i64::from(m))
             {
@@ -199,7 +195,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.u[0] = 1;
         }
         1 => {
-            let br = unary_ast(41, a.p[1], 0)?.p[0];
+            let br = pg_leaf::ast_strip_relabel(a.p[1]);
             let [nbb, me] = fd_batch(
                 sp,
                 [FD_SCOPEPLAN_SPEC_NBIN_BANDS, FD_SCOPEPLAN_SPEC_MAP_EACH],
@@ -223,11 +219,12 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             *a = SiftPbLeafArgs::default();
         }
         2 => {
-            let l1 = list_op(5, a.p[0], ptr::null_mut(), 0, 0)?.p[0];
-            a.u[0] = tfn(
-                1,
-                sift_agg_scope_const_lists_equal as *mut c_void,
-                &[p2u(l1), p2u(a.p[1])],
+            let l1 = pg_leaf::list1(a.p[0])?;
+            a.u[0] = invoke::call!(
+                sift_agg_scope_const_lists_equal,
+                bool_ptr_ptr,
+                p2u(l1),
+                p2u(a.p[1])
             )?;
         }
         3 => {
@@ -236,21 +233,21 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let ok = res != 0
                 && node_tags(u2p(res), false).1 == 7
                 && if a.u[1] != 0 {
-                    tfn(
-                        3,
-                        sift_agg_scope_map_bin_filter as *mut c_void,
-                        &[p2u(sp), ex, p2u((&mut pm as *mut c_int).cast())],
+                    invoke::call!(
+                        sift_agg_scope_map_bin_filter,
+                        bool_ptr_ptr_ptr,
+                        p2u(sp),
+                        ex,
+                        p2u((&mut pm as *mut c_int).cast())
                     )? != 0
                 } else {
-                    tfn(
-                        149,
-                        sift_agg_scope_bin_filter as *mut c_void,
-                        &[
-                            p2u(sp),
-                            ex,
-                            p2u((&mut m as *mut c_int).cast()),
-                            p2u((&mut pm as *mut c_int).cast()),
-                        ],
+                    invoke::call!(
+                        sift_agg_scope_bin_filter,
+                        bool_ptr_ptr_ptr_ptr,
+                        p2u(sp),
+                        ex,
+                        p2u((&mut m as *mut c_int).cast()),
+                        p2u((&mut pm as *mut c_int).cast())
                     )? != 0
                 };
             *a = if ok {
@@ -289,9 +286,9 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 }
             }
             let nau = na as usize;
-            let ks = alloc_bytes(0, (nau.max(1) * 4) as u64)?;
-            let fs = alloc_bytes(0, (nau.max(1) * 4) as u64)?;
-            let as_ = alloc_bytes(0, (nau.max(1) * 4) as u64)?;
+            let ks = pg_leaf::alloc((nau.max(1) * 4) as u64)?;
+            let fs = pg_leaf::alloc((nau.max(1) * 4) as u64)?;
+            let as_ = pg_leaf::alloc((nau.max(1) * 4) as u64)?;
             for j in 0..nau {
                 let ag = (aggs + (j as u64) * 424) as usize as *mut c_void;
                 read_fields!(
@@ -352,7 +349,9 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             if ix == 0 && to == 0 && ops != 0 {
                 let sfn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA));
                 let mut sch = [0u64; 32];
-                if !sfn.is_null() && tfn(232, sfn, &[rid, 1, p2u(sch.as_mut_ptr().cast())])? != 0 {
+                if !sfn.is_null()
+                    && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr().cast()))? != 0
+                {
                     fd_set(
                         sp,
                         FD_SCOPEPLAN_TABLE_OPFAMILY,
@@ -360,24 +359,17 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     );
                 }
             }
-            let mut ro = SiftApArgs::default();
-            host_op!(ro, 103, u = [19, rid], i = [1])?;
+            let ro = pg_leaf::relation_open(rid, 1, 0)?;
             let sum = if six != 0 {
-                let mut io_a = SiftApArgs::default();
-                host_op!(
-                    io_a,
-                    103,
-                    u = [20, fd_get(u2p(six), FD_INDEXOPTINFO_INDEXOID)],
-                    i = [1]
-                )?;
-                io_a.p[0]
+                let io_a = pg_leaf::index_open(fd_get(u2p(six), FD_INDEXOPTINFO_INDEXOID), 1)?;
+                io_a
             } else {
                 ptr::null_mut()
             };
             fd_set_batch(
                 sp,
                 [
-                    (FD_SCOPEPLAN_IREL, p2u(ro.p[0])),
+                    (FD_SCOPEPLAN_IREL, p2u(ro)),
                     (FD_SCOPEPLAN_SUMMARY, p2u(sum)),
                 ],
             );
@@ -388,14 +380,9 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.u[0] = 0;
                 return Ok(());
             }
-            let mut to = SiftApArgs::default();
-            host_op!(to, 103, u = [18, rid], i = [1])?;
-            ap.p[0] = sp;
-            ap.p[1] = to.p[0];
-            ap.u[2] = 0;
-            a.u[0] = op_e(1, 12, ap)?.u[0];
-            let mut tc = SiftApArgs::default();
-            host_op!(tc, 103, u = [10], p = [to.p[0]], i = [0])?;
+            let to = pg_leaf::table_open(rid, 1)?;
+            a.u[0] = bind_relation(to)?;
+            pg_leaf::table_close(to, 0)?;
         }
         10 => {
             let ix = a.p[1];
@@ -409,7 +396,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             );
             if (pred != 0 && pok == 0)
                 || hyp != 0
-                || tfn(7, sift_store_ops_may_own as *mut c_void, &[am, 0])? == 0
+                || invoke::call!(sift_store_ops_may_own, bool_u32_bool, am, 0)? == 0
             {
                 a.u[0] = 0;
                 return Ok(());
@@ -429,14 +416,9 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     return Ok(());
                 }
             }
-            let mut io_a = SiftApArgs::default();
-            host_op!(io_a, 103, u = [20, ioid], i = [1])?;
-            ap.p[0] = sp;
-            ap.p[1] = io_a.p[0];
-            ap.u[2] = 0;
-            a.u[0] = op_e(1, 12, ap)?.u[0];
-            let mut ic = SiftApArgs::default();
-            host_op!(ic, 103, u = [12], p = [io_a.p[0]], i = [0])?;
+            let io_a = pg_leaf::index_open(ioid, 1)?;
+            a.u[0] = bind_relation(io_a)?;
+            pg_leaf::index_close(io_a, 0)?;
         }
         11 => {
             let [rl, ix] = [a.p[1], a.p[2]];
@@ -460,15 +442,9 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.u[0] = 1;
                 return Ok(());
             }
-            let mut ho = SiftApArgs::default();
-            host_op!(ho, 103, u = [18, to], i = [1])?;
-            let oid = tfn(
-                61,
-                sift_derived_plan_base_oid as *mut c_void,
-                &[p2u(ho.p[0]), ioid],
-            )?;
-            let mut hc = SiftApArgs::default();
-            host_op!(hc, 103, u = [10], p = [ho.p[0]], i = [0])?;
+            let ho = pg_leaf::table_open(to, 1)?;
+            let oid = invoke::call!(sift_derived_plan_base_oid, u32_ptr_int, p2u(ho), ioid)?;
+            pg_leaf::table_close(ho, 0)?;
             if oid == 0 {
                 a.u[0] = 2;
                 return Ok(());
@@ -498,27 +474,23 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 a.u[0] = 0;
                 return Ok(());
             }
-            let mut bo = SiftApArgs::default();
-            host_op!(bo, 103, u = [19, oid], i = [1])?;
+            let bo = pg_leaf::relation_open(oid, 1, 0)?;
             let sr = if (sc_fl & 2) != 0 {
-                let mut so = SiftApArgs::default();
-                host_op!(so, 103, u = [20, ioid], i = [1])?;
-                so.p[0]
+                let so = pg_leaf::index_open(ioid, 1)?;
+                so
             } else {
                 ptr::null_mut()
             };
             let mut rd = SiftApArgs::default();
             rd.p[0] = sp;
-            rd.p[1] = bo.p[0];
+            rd.p[1] = bo;
             rd.p[2] = sr;
             rd.u[2] = 1;
             let st = op_e(1, 12, rd)?.u[0];
             if !sr.is_null() {
-                let mut sc = SiftApArgs::default();
-                host_op!(sc, 103, u = [12], p = [sr], i = [0])?;
+                pg_leaf::index_close(sr, 0)?;
             }
-            let mut bc = SiftApArgs::default();
-            host_op!(bc, 103, u = [11], p = [bo.p[0]], i = [0])?;
+            pg_leaf::relation_close(bo, 0)?;
             *a = SiftPbLeafArgs::default().with_p(&[bs]).with_u(&[3, st]);
         }
         12 => {
@@ -531,10 +503,13 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let fid = read::relopt_relid(fc);
             let sum_ix = if !a.p[2].is_null() {
                 if lf != 0 {
-                    tfn(
-                        231,
-                        sift_agg_index_as_parent as *mut c_void,
-                        &[rt, lf, fid, p2u(a.p[2])],
+                    invoke::call!(
+                        sift_agg_index_as_parent,
+                        ptr_ptr_ptr_u32_ptr,
+                        rt,
+                        lf,
+                        fid,
+                        p2u(a.p[2])
                     )?
                 } else {
                     p2u(a.p[2])
@@ -548,10 +523,13 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 return Ok(());
             }
             let ix = if !a.p[1].is_null() && lf != 0 {
-                tfn(
-                    231,
-                    sift_agg_index_as_parent as *mut c_void,
-                    &[rt, lf, fid, p2u(a.p[1])],
+                invoke::call!(
+                    sift_agg_index_as_parent,
+                    ptr_ptr_ptr_u32_ptr,
+                    rt,
+                    lf,
+                    fid,
+                    p2u(a.p[1])
                 )?
             } else {
                 p2u(a.p[1])
@@ -582,12 +560,9 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 let te = u2p(list_ptr(u2p(tl), i));
                 let ex = u2p(read::tle_expr(te as u64));
                 if node_tags(ex, false).1 == 6 && read::var_attno(ex as u64) == lkey {
-                    let vr = u2p(list_q(
-                        1,
+                    let vr = u2p(crate::plan::host::client::list_ptr(
                         u2p(art),
                         read::var_no(ex as u64) as i64 - 1,
-                        ptr::null_mut(),
-                        0,
                     ));
                     if read::rte_relid(vr as u64) == lrel {
                         a.i[0] = read::tle_resno(te as u64) as i64;

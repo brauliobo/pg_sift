@@ -3,7 +3,10 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::inlines::{alloc_bytes, copy_string, host_op, pack, scalar_op, unary_ast};
+use crate::plan::host::inlines::{copy_string, host_op};
+use crate::plan::host::inspect;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 use std::ffi::CString;
@@ -14,9 +17,7 @@ use crate::abi::consts::{
     PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS,
 };
 use crate::plan::host::client as ap_host;
-use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_op, bms_q, list_q, make_node_op, mem_op,
-};
+use crate::plan::host::client::SiftApArgs;
 
 #[inline]
 fn u2p(v: u64) -> *mut c_void {
@@ -29,11 +30,11 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
     let p2 = u2p(a[2]);
     let p3 = u2p(a[3]);
     match sub {
-        0 => out[0] = unary_ast(8, p1, 0)?.u[0],
-        1 => out[0] = unary_ast(9, p1, 0)?.u[0],
-        2 => out[0] = unary_ast(10, p1, a[2] as i64)?.u[0],
-        3 => out[0] = unary_ast(11, p1, 0)?.u[0],
-        4 => out[0] = unary_ast(13, p1, 0)?.u[0],
+        0 => out[0] = pg_leaf::ast_subplans(p1)?,
+        1 => out[0] = pg_leaf::ast_agg(p1)?,
+        2 => out[0] = pg_leaf::ast_aggs_at_level(p1, a[2] as i64)?,
+        3 => out[0] = pg_leaf::ast_window(p1)?,
+        4 => out[0] = pg_leaf::ast_returns_set(p1)?,
         5 | 6 | 10 | 11 | 12 | 22 | 29 | 107 | 108 => {
             ap.u[0] = 10;
             ap.i[0] = match sub {
@@ -47,17 +48,17 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
                 107 => 4,
                 _ => 0,
             };
-            host_op!(ap, 300, p = [p1, p2], i[1] = [a[2] as i64])?;
+            host_op!(ap, unnest_plan, p = [p1, p2], i[1] = [a[2] as i64])?;
             out[0] = ap.u[0];
         }
-        40 => out[0] = unary_ast(18, p1, 0)?.u[0],
+        40 => out[0] = pg_leaf::ast_leader_only(p1)?,
         41 => {
-            let l1 = ap_host::list_op(5, p1, ptr::null_mut(), 0, 0)?.p[0];
-            out[0] = ap_host::ast_op(17, l1, p2, ptr::null_mut(), 0, 0, 0, 0)?.u[0];
+            let l1 = pg_leaf::list1(p1)?;
+            out[0] = pg_leaf::ast_refuted(l1, p2, 0)?;
         }
         42 => {
-            host_op!(ap, 201, u = [12], p = [p1, p2])?;
-            out[0] = ap.p[0] as usize as u64;
+            let ap = pg_leaf::sort_expression(p1, p2)?;
+            out[0] = ap as usize as u64;
         }
         43 => {
             let [gs, gd] = ap_host::fd_batch(
@@ -67,126 +68,114 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
                     crate::plan::host::fields::FD_QUERY_GROUPDISTINCT,
                 ],
             );
-            host_op!(ap, 201, u = [17, gd], p = [u2p(gs)], i = [a[2] as i64])?;
-            out[0] = ap.p[0] as usize as u64;
+            let ap = pg_leaf::group_sets(u2p(gs), gd, a[2] as i64)?;
+            out[0] = ap as usize as u64;
         }
-        44 => out[0] = unary_ast(15, p1, 0)?.u[0],
-        45 => out[0] = unary_ast(24, p1, 0)?.p[0] as usize as u64,
+        44 => out[0] = pg_leaf::ast_const_list(p1),
+        45 => out[0] = pg_leaf::ast_ands_explicit(p1)? as usize as u64,
         46 => {
-            out[0] = ap_host::ast_op(
-                48,
-                p1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                u64::from(a[2] != 0),
-                u64::from(a[2] != 0),
-                0,
-                0,
-            )?
-            .p[0] as usize as u64
+            out[0] = pg_leaf::ast_jointree_relids(p1, u64::from(a[2] != 0), u64::from(a[2] != 0))?
+                as usize as u64
         }
-        47 => out[0] = ap_host::ast_op(49, p1, p2, p3, 0, 0, 0, 0)?.p[0] as usize as u64,
+        47 => out[0] = pg_leaf::ast_add_nulling(p1, p2, p3)? as usize as u64,
         53 => {
-            host_op!(ap, 300, u = [9], i = [0])?;
+            host_op!(ap, unnest_plan, u = [9], i = [0])?;
             out[0] = ap.u[0];
         }
         60 => {
-            ap_q(10, &mut ap);
-            out[0] = (ap.u[0] >> 7) & 1;
+            let settings = crate::plan::host::snapshot::planner_settings();
+            out[0] = (settings.flags >> 7) & 1;
         }
         61 => {
-            ap.u[0] = 7;
-            ap.p[0] = p1;
-            out[0] = ap_q(11, &mut ap) & 3;
+            out[0] = inspect::scan_flags(p1) & 3;
         }
-        62 => out[0] = scalar_op(102, &[4, a[1]])?.u[0],
-        63 => out[0] = unary_ast(20, p1, 0)?.p[0] as usize as u64,
-        64 => out[0] = alloc_bytes(1, a[1])? as usize as u64,
+        62 => out[0] = pg_leaf::operator_info(a[1])?.function,
+        63 => out[0] = pg_leaf::ast_copy(p1)? as usize as u64,
+        64 => out[0] = pg_leaf::alloc_zero(a[1])? as usize as u64,
         65 => out[0] = copy_string(p1)? as usize as u64,
         66 => {
-            ap_q(10, &mut ap);
-            out[0] = ap.p[0] as usize as u64;
+            let settings = crate::plan::host::snapshot::planner_settings();
+            out[0] = settings.current_context as usize as u64;
         }
-        67 => out[0] = mem_op(6, p1, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)? as usize as u64,
+        67 => out[0] = pg_leaf::switch(p1) as usize as u64,
         68 => {
             let name = CString::new("sift cte proof").unwrap_or_default();
-            out[0] = mem_op(
-                13,
-                p1,
-                name.as_ptr().cast_mut().cast(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-            )? as usize as u64;
+            out[0] = pg_leaf::create_context(p1, name.as_ptr().cast_mut().cast())? as usize as u64;
         }
-        69 => out[0] = mem_op(14, ptr::null_mut(), p1, p2, 0, 0, 0)? as usize as u64,
+        69 => out[0] = pg_leaf::own(ptr::null_mut(), p1, p2)? as usize as u64,
         70 => {
-            ap.u[0] = 2;
-            ap_q(10, &mut ap);
-            out[0] = ap.u[0];
-            out[1] = ap.u[1];
-            ap = SiftApArgs::default();
-            ap_q(10, &mut ap);
-            out[2] = u64::from((ap.u[5] & 0xFFFF_FFFF) >= 180_000);
+            let settings = crate::plan::host::snapshot::plan_limits();
+            out[0] = settings.cte_steps;
+            out[1] = settings.derived;
+            let settings = crate::plan::host::snapshot::planner_settings();
+            out[2] = u64::from((settings.version & 0xFFFF_FFFF) >= 180_000);
         }
         71 => {
-            host_op!(ap, 100, p = [p1])?;
-            out[0] = ap.u[0];
-            out[1] = ap.i[0] as u64;
-            out[2] = ap.u[1];
+            let ap = pg_leaf::expression_info(p1)?;
+            out[0] = ap.ty;
+            out[1] = ap.typmod as u64;
+            out[2] = ap.collation;
         }
-        76 => out[0] = ap_host::list_op(0, p1, p2, 0, 0)?.p[0] as usize as u64,
-        77 => out[0] = ap_host::list_op(18, p1, p2, 0, 0)?.p[0] as usize as u64,
-        78 => out[0] = list_q(6, p1, 0, p2, 0),
-        79 => out[0] = ap_host::list_op(12, p1, ptr::null_mut(), 0, 0)?.p[0] as usize as u64,
-        80 => {
-            out[0] = ap_host::list_op(14, p1, ptr::null_mut(), a[2] as i64, 0)?.p[0] as usize as u64
+        76 => out[0] = pg_leaf::append(p1, p2)? as usize as u64,
+        77 => out[0] = pg_leaf::unique_ptr(p1, p2)? as usize as u64,
+        78 => out[0] = crate::plan::host::client::contains_ptr(p1, p2),
+        79 => out[0] = pg_leaf::copy_list(p1)? as usize as u64,
+        80 => out[0] = pg_leaf::copy_tail(p1, a[2] as i64)? as usize as u64,
+        81 => out[0] = pg_leaf::prepend(p2, p1)? as usize as u64,
+        82 => out[0] = pg_leaf::append_int(p1, a[2] as i64)? as usize as u64,
+        83 => out[0] = pg_leaf::append_oid(p1, a[2])? as usize as u64,
+        84 => out[0] = pg_leaf::insert(p1, a[2] as i64, p3)? as usize as u64,
+        85 => out[0] = pg_leaf::concat(p1, p2)? as usize as u64,
+        86 => out[0] = pg_leaf::unique_oid(p1, a[2])? as usize as u64,
+        87 => {
+            out[0] = u64::from(crate::plan::host::client::bitmap(p1).member((a[2] as i64) as i32))
         }
-        81 => out[0] = ap_host::list_op(3, p2, p1, 0, 0)?.p[0] as usize as u64,
-        82 => {
-            out[0] = ap_host::list_op(1, p1, ptr::null_mut(), a[2] as i64, 0)?.p[0] as usize as u64
+        88 => out[0] = u64::from(p1.is_null()),
+        89 => {
+            out[0] =
+                crate::plan::host::client::bitmap(p1).next((i64::from(a[2] as i32)) as i32) as u64
         }
-        83 => out[0] = ap_host::list_op(2, p1, ptr::null_mut(), 0, a[2])?.p[0] as usize as u64,
-        84 => out[0] = ap_host::list_op(21, p1, p3, a[2] as i64, 0)?.p[0] as usize as u64,
-        85 => out[0] = ap_host::list_op(15, p1, p2, 0, 0)?.p[0] as usize as u64,
-        86 => out[0] = ap_host::list_op(19, p1, ptr::null_mut(), 0, a[2])?.p[0] as usize as u64,
-        87 => out[0] = bms_q(2, p1, ptr::null(), a[2] as i64),
-        88 => out[0] = bms_q(0, p1, ptr::null(), 0),
-        89 => out[0] = bms_q(3, p1, ptr::null(), i64::from(a[2] as i32)),
-        90 => out[0] = bms_op(1, p1, ptr::null_mut(), a[2] as i64, 0)? as usize as u64,
-        91 => out[0] = bms_q(8, p1, p2, 0),
-        92 => out[0] = bms_q(7, p1, p2, 0),
-        93 => out[0] = bms_q(1, p1, ptr::null(), 0),
-        94 => out[0] = bms_op(10, p1, ptr::null_mut(), 0, 0)? as usize as u64,
-        95 => out[0] = bms_op(2, p1, ptr::null_mut(), a[2] as i64, 0)? as usize as u64,
-        96 => out[0] = bms_op(9, p1, p2, 0, 0)? as usize as u64,
-        97 => out[0] = bms_op(4, p1, p2, 0, 0)? as usize as u64,
-        98 => out[0] = bms_op(5, p1, p2, 0, 0)? as usize as u64,
-        99 => out[0] = bms_op(0, ptr::null_mut(), ptr::null_mut(), a[1] as i64, 0)? as usize as u64,
-        101 => out[0] = ap_host::ast_op(0, p1, p2, ptr::null_mut(), 0, 0, 0, 0)?.u[0],
-        102 => out[0] = unary_ast(23, p1, 0)?.p[0] as usize as u64,
+        90 => out[0] = pg_leaf::bms_add_member(p1, a[2] as i64)? as usize as u64,
+        91 => {
+            out[0] = u64::from(
+                crate::plan::host::client::bitmap(p1)
+                    .overlaps(crate::plan::host::client::bitmap(p2)),
+            )
+        }
+        92 => {
+            out[0] = u64::from(
+                crate::plan::host::client::bitmap(p1).subset(crate::plan::host::client::bitmap(p2)),
+            )
+        }
+        93 => out[0] = crate::plan::host::client::bitmap(p1).count(),
+        94 => out[0] = pg_leaf::bms_copy(p1)? as usize as u64,
+        95 => out[0] = pg_leaf::bms_del_member(p1, a[2] as i64)? as usize as u64,
+        96 => out[0] = pg_leaf::bms_del_members(p1, p2)? as usize as u64,
+        97 => out[0] = pg_leaf::bms_union(p1, p2)? as usize as u64,
+        98 => out[0] = pg_leaf::bms_add_members(p1, p2)? as usize as u64,
+        99 => out[0] = pg_leaf::bms_singleton(a[1] as i64)? as usize as u64,
+        101 => out[0] = pg_leaf::ast_equal(p1, p2)?,
+        102 => out[0] = pg_leaf::ast_ands_implicit(p1)? as usize as u64,
         103 => {
             let flags = PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
             out[0] = ap_host::pull_vars(p1, flags)? as usize as u64;
         }
-        104 => out[0] = unary_ast(43, p1, 0)?.p[0] as usize as u64,
-        105 => out[0] = unary_ast(50, p1, a[2] as i64)?.p[0] as usize as u64,
-        106 => out[0] = unary_ast(6, p1, 0)?.u[0],
-        109 => out[0] = unary_ast(4, p1, 0)?.u[0],
-        110 => out[0] = unary_ast(5, p1, a[2] as i64)?.u[0],
-        111 => out[0] = unary_ast(12, p1, 0)?.u[0],
-        113 => out[0] = unary_ast(46, p1, a[2] as i64)?.p[0] as usize as u64,
-        114 => out[0] = unary_ast(3, p1, 0)?.u[0],
-        115 => out[0] = unary_ast(39, p1, 0)?.p[0] as usize as u64,
+        104 => out[0] = pg_leaf::ast_varnos(p1, ptr::null_mut())? as usize as u64,
+        105 => out[0] = pg_leaf::ast_tle_by_resno(p1, a[2] as i64) as usize as u64,
+        106 => out[0] = pg_leaf::ast_volatile(p1)?,
+        109 => out[0] = pg_leaf::ast_has_vars(p1)?,
+        110 => out[0] = pg_leaf::ast_vars_at_level(p1, a[2] as i64)?,
+        111 => out[0] = pg_leaf::ast_sublink(p1)?,
+        113 => out[0] = pg_leaf::ast_vars_of_level(p1, a[2] as i64)? as usize as u64,
+        114 => out[0] = pg_leaf::ast_is_not(p1),
+        115 => out[0] = pg_leaf::ast_not_arg(p1) as usize as u64,
         117 => {
-            host_op!(ap, 300, u = [12, 35], p = [p1])?;
+            host_op!(ap, unnest_plan, u = [12, 35], p = [p1])?;
             out[0] = ap.p[0] as usize as u64;
         }
-        118 => out[0] = list_q(5, p1, a[2] as i64, ptr::null_mut(), 0),
+        118 => out[0] = crate::plan::host::client::list_slot(p1, a[2] as i64),
         119..=125 => {
-            ap.u[0] = 0;
-            ap.u[1] = match sub {
+            let kind = match sub {
                 119 => 1,
                 120 => 2,
                 121 => 6,
@@ -195,88 +184,76 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
                 124 => 9,
                 _ => 33,
             };
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::make_or_copy(kind, core::ptr::null_mut())? as u64;
         }
         126 => {
-            pack!(
-                ap,
-                u = [1, a[1], a[3], a[5], a[6]],
-                i = [a[2] as i64, i64::from(a[4] as i32)]
-            );
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::make_var(a[1], a[2] as i64, a[3], i64::from(a[4] as i32), a[5], a[6])?
+                as usize as u64;
         }
         127 => {
-            ap.u[0] = 2;
-            ap.u[1] = a[1];
-            ap.i[0] = -1;
-            ap.i[1] = if a[2] == 1 { 4 } else { 8 };
-            ap.u[3] = if a[2] == 1 { a[3] as u32 as u64 } else { a[3] };
-            ap.u[5] = 1;
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::make_const(
+                a[1],
+                -1,
+                0,
+                if a[2] == 1 { 4 } else { 8 },
+                if a[2] == 1 { a[3] as u32 as u64 } else { a[3] },
+                0,
+                1,
+            )? as usize as u64;
         }
         128 => {
-            pack!(ap, u = [6, a[1], a[3]], i = [i64::from(a[2] as i32)]);
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::null_const(a[1], i64::from(a[2] as i32), a[3])? as usize as u64;
         }
         129 => {
-            pack!(ap, u = [5, u64::from(a[1] != 0)]);
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::bool_const(u64::from(a[1] != 0), 0)? as usize as u64;
         }
         130 => {
-            pack!(
-                ap,
-                u = [8, u64::from(a[3] != 0)],
-                p = [p1, p3],
-                i = [a[2] as i64, i64::from(a[4] != 0)]
-            );
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::target_entry(
+                p1,
+                a[2] as i64,
+                p3,
+                u64::from(a[3] != 0),
+                i64::from(a[4] != 0),
+            )? as usize as u64;
         }
         131 => {
-            pack!(ap, u = [11], p = [p1, p2]);
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::from_expr(p1, p2)? as usize as u64;
         }
         132 => {
-            pack!(ap, u = [7], i = [a[1] as i64, -1], p = [p2]);
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::bool_expr(a[1] as i64, p2, -1)? as usize as u64;
         }
         134 => {
-            pack!(ap, u = [14, 1], p = [p1, p2]);
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::make_alias(p1, 1, p2)? as usize as u64;
         }
         135 => {
-            pack!(ap, u = [12, 1], p = [p1]);
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::make_string(p1, 1)? as usize as u64;
         }
         136 => {
-            pack!(ap, u = [13], i = [a[1] as i64]);
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::make_integer(a[1] as i64)? as usize as u64;
         }
         137 => {
-            pack!(ap, u = [15], i = [a[1] as i64, -1], p = [p2]);
-            out[0] = make_node_op(&mut ap)? as usize as u64;
+            out[0] = pg_leaf::grouping_set(a[1] as i64, p2, -1)? as usize as u64;
         }
         142 => {
-            host_op!(ap, 103, u = [18, a[1]], i = [a[2] as i64])?;
-            out[0] = ap.p[0] as usize as u64;
+            let ap = pg_leaf::table_open(a[1], a[2] as i64)?;
+            out[0] = ap as usize as u64;
         }
         143 => {
-            host_op!(ap, 103, u = [16], p = [p1])?;
-            out[0] = ap.p[0] as usize as u64;
+            let ap = pg_leaf::relation_indexes(p1)?;
+            out[0] = ap as usize as u64;
         }
         144 => {
-            host_op!(ap, 103, u = [20, a[1]], i = [1])?;
-            out[0] = ap.p[0] as usize as u64;
+            let ap = pg_leaf::index_open(a[1], 1)?;
+            out[0] = ap as usize as u64;
         }
-        145 => out[0] = unary_ast(52, ptr::null_mut(), a[1] as i64)?.p[0] as usize as u64,
+        145 => out[0] = pg_leaf::ast_attrmap(a[1] as i64)? as usize as u64,
         146 => {
-            host_op!(ap, 103, u = [21], p = [p1], i = [a[2] as i64])?;
-            out[0] = ap.p[0] as usize as u64;
+            let ap = pg_leaf::column_default(p1, a[2] as i64)?;
+            out[0] = ap as usize as u64;
         }
         149 => {
-            ap.u[0] = 10;
-            ap.p[0] = p1;
-            ap_q(11, &mut ap);
-            out[0] = ap.u[4];
+            let relation_info = inspect::relation_info(p1);
+            out[0] = relation_info.oid;
         }
         150 => {
             // SAFETY: caller guarantees `p1` and `p2` are valid non-overlapping buffers of length `a[3]`.
@@ -284,21 +261,17 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             out[0] = a[1];
         }
         151 => {
-            ap.u[0] = 3;
-            ap_q(10, &mut ap);
-            out[0] = ap.u[5];
+            let settings = crate::plan::host::snapshot::planner_constants();
+            out[0] = settings.plan_sizes;
         }
         152 => {
-            ap.u[0] = 3;
-            ap_q(10, &mut ap);
-            out[0] = ap.u[6];
+            let settings = crate::plan::host::snapshot::planner_constants();
+            out[0] = settings.store_sizes;
         }
         157 => {
             let ops = ap_host::fd_get(p1, crate::plan::host::fields::FD_AGGPLAN_OPS);
-            ap.u[0] = 11;
-            ap.p[0] = u2p(ops);
-            ap_q(11, &mut ap);
-            let j = ap.u[2];
+            let features = inspect::features(u2p(ops));
+            let j = features.json;
             out[0] = ((j >> 5) & 1)
                 | ((j & 1) << 1)
                 | (((j >> 6) & 1) << 2)
@@ -336,7 +309,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             if sub == 154 {
                 ap.p[3] = u2p(a[5]);
             }
-            ap_op(301, &mut ap)?;
+            operations::cte_predicate(&mut ap)?;
             out[0] = ap.u[0];
         }
     }
@@ -347,93 +320,90 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
     let mut out = [0u64; 8];
     let mut ap = SiftApArgs::default();
     match op {
-        0 | 1 => {
-            host_op!(
-                ap,
-                5,
-                u = [u64::from(op), a[1], a[4], a[5]],
-                p = [u2p(a[0]), u2p(a[3])],
-                i = [a[2] as i64]
-            )?;
-            out[0] = ap.u[0];
-        }
         7 => eval_pred(a[0], a, &mut out)?,
         8 => match a[0] {
             0 | 1 => {
-                ap_host::ast_op(
-                    29 + a[0],
-                    u2p(a[1]),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    i64::from(a[2] as i32),
-                    i64::from(a[3] as i32),
-                )?;
+                if a[0] == 0 {
+                    pg_leaf::ast_increment_levels(
+                        u2p(a[1]),
+                        i64::from(a[2] as i32),
+                        i64::from(a[3] as i32),
+                    )?
+                } else {
+                    pg_leaf::ast_offset_vars(
+                        u2p(a[1]),
+                        i64::from(a[2] as i32),
+                        i64::from(a[3] as i32),
+                    )?
+                };
             }
             2 => {
-                ap_host::ast_op(
-                    28,
-                    u2p(a[1]),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    a[2],
-                    a[3],
-                    i64::from(a[4] as i32),
-                    0,
-                )?;
+                pg_leaf::ast_change_vars(u2p(a[1]), a[2], a[3], i64::from(a[4] as i32))?;
             }
             3 => {
-                host_op!(ap, 301, u = [163, a[2]], p = [u2p(a[1]), u2p(a[3])])?;
+                host_op!(
+                    ap,
+                    cte_predicate,
+                    u = [163, a[2]],
+                    p = [u2p(a[1]), u2p(a[3])]
+                )?;
             }
             4 => {
-                ap_host::ast_op(35, u2p(a[1]), u2p(a[2]), ptr::null_mut(), 0, 0, 0, 0)?;
+                pg_leaf::ast_combine_tables(u2p(a[1]), u2p(a[2]))?;
             }
             5 => {
-                mem_op(3, u2p(a[1]), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                pg_leaf::free(u2p(a[1]))?;
             }
             6 => {
                 host_op!(
                     ap,
-                    301,
+                    cte_predicate,
                     u = [164],
                     p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[4]), u2p(a[5])]
                 )?;
             }
             7 => {
-                host_op!(ap, 301, u = [165], p = [u2p(a[1]), u2p(a[2])])?;
+                host_op!(ap, cte_predicate, u = [165], p = [u2p(a[1]), u2p(a[2])])?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
             8 => {
-                unary_ast(32, u2p(a[1]), 0)?;
+                pg_leaf::ast_set_op(u2p(a[1]))?;
             }
             9 => {
-                ap_host::list_op(28, u2p(a[1]), ptr::null_mut(), 0, 0)?;
+                pg_leaf::free_list(u2p(a[1]))?;
             }
             10 => {
-                bms_op(11, u2p(a[1]), ptr::null_mut(), 0, 0)?;
+                pg_leaf::bms_free(u2p(a[1]))?;
             }
             11 => {
-                host_op!(ap, 103, u = [10], p = [u2p(a[1])])?;
+                pg_leaf::table_close(u2p(a[1]), 0)?;
             }
             12 => {
-                host_op!(ap, 103, u = [12], p = [u2p(a[1])])?;
+                pg_leaf::index_close(u2p(a[1]), 0)?;
             }
             13 => {
-                unary_ast(33, ptr::null_mut(), 0)?;
+                pg_leaf::ast_check_stack()?;
             }
             _ => {}
         },
         10 => {
-            host_op!(ap, 106, u = [0], p = [u2p(a[0])], i = [a[1] as i64])?;
-            out[0..7].copy_from_slice(&ap.u[0..7]);
+            let ap = pg_leaf::constant_value(u2p(a[0]), a[1] as i64)?;
+            out[0..7].copy_from_slice(&[
+                ap.is_null,
+                ap.ty,
+                ap.value,
+                ap.finite,
+                ap.date_or_sign,
+                ap.months_days,
+                ap.time,
+            ]);
         }
         11 => match a[0] {
             0 | 1 => {
-                host_op!(ap, 107, u = [9], i = [a[0] as i64], p = [u2p(a[1])])?;
-                out[0] = ap.u[0];
-                out[1] = ap.p[0] as usize as u64;
+                let ap = pg_leaf::evaluate_node(a[0] as i64, u2p(a[1]))?;
+                out[0] = ap.ok;
+                out[1] = ap.node as usize as u64;
             }
             2 => {
                 let c1 = ap_host::fd_get(u2p(a[1]), crate::plan::host::fields::FD_CONST_CONSTVALUE);
@@ -441,142 +411,127 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                 out[0] = if a[3] != 0 {
                     let c3 =
                         ap_host::fd_get(u2p(a[3]), crate::plan::host::fields::FD_CONST_CONSTVALUE);
-                    host_op!(ap, 107, u = [5, c3], i = [0])?;
-                    ap.i[0] as u64
+                    let ap = pg_leaf::numeric_compare(c3, 0, 0)?;
+                    ap as u64
                 } else {
                     1
                 };
-                ap = SiftApArgs::default();
-                host_op!(ap, 107, u = [5, c1, c2])?;
-                out[1] = ap.i[0] as u64;
+                let ap = pg_leaf::numeric_compare(c1, c2, 0)?;
+                out[1] = ap as u64;
             }
             3 | 4 => {
-                host_op!(
-                    ap,
-                    107,
-                    u = [10, a[4]],
-                    i = [i64::from(a[0] == 4)],
-                    p = [u2p(a[1]), u2p(a[2]), u2p(a[3])]
+                let ap = pg_leaf::evaluate_step(
+                    a[4],
+                    i64::from(a[0] == 4),
+                    u2p(a[1]),
+                    u2p(a[2]),
+                    u2p(a[3]),
                 )?;
-                out[0] = ap.u[0];
-                out[1] = ap.u[1];
-                out[2] = ap.p[0] as usize as u64;
-                out[3] = ap.u[2];
+                out[0] = ap.ok;
+                out[1] = ap.comparison;
+                out[2] = ap.node as usize as u64;
+                out[3] = ap.next;
             }
             5 => {
-                host_op!(
-                    ap,
-                    107,
-                    u = [8, a[1]],
-                    p = [u2p(a[2]), u2p(a[5])],
-                    i = [a[3] as i64, a[4] as i64]
+                let ap = pg_leaf::timestamp_bounds(
+                    a[1],
+                    u2p(a[2]),
+                    u2p(a[5]),
+                    a[3] as i64,
+                    a[4] as i64,
                 )?;
-                out[0..3].copy_from_slice(&ap.u[0..3]);
+                out[0..3].copy_from_slice(&[ap.lo, ap.hi, ap.next]);
             }
             _ => {}
         },
         12 => match a[0] {
             0 => {
-                host_op!(ap, 104, u = [0, a[1]])?;
-                let pf = ap.u[1];
-                out[0] = if ap.u[0] != 0 {
+                let ap = pg_leaf::lookup_procedure(a[1])?;
+                let pf = ap.flags;
+                out[0] = if ap.found != 0 {
                     (pf & 15) | (((pf >> 5) & 1) << 4)
                 } else {
                     0
                 };
-                out[1] = ap.u[3];
-                if a[2] != 0 && ap.u[0] != 0 {
-                    out[2] = ap.u[4];
+                out[1] = ap.json_builder;
+                if a[2] != 0 && ap.found != 0 {
+                    out[2] = ap.series;
                 }
             }
             1 => {
                 if a[1] != 0 {
                     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
-                    ap = SiftApArgs::default();
-                    host_op!(ap, 102, u = [4, a[1]])?;
-                    let imm = a[1] < fno && ap.u[5] == u64::from(b'i');
-                    ap = SiftApArgs::default();
-                    host_op!(ap, 102, u = [2, a[1], a[2]])?;
-                    let hm = ap.u[0];
+                    let ap = pg_leaf::operator_info(a[1])?;
+                    let imm = a[1] < fno && ap.volatility == u64::from(b'i');
+                    let ap = pg_leaf::join_support(a[1], a[2])?;
+                    let hm = ap.flags;
                     out[0] = u64::from(imm) | ((hm & 1) << 1) | (((hm >> 1) & 1) << 2);
                 }
             }
             2 => {
                 if a[3] == 1 {
-                    host_op!(ap, 301, u = [166, a[1]])?;
+                    host_op!(ap, cte_predicate, u = [166, a[1]])?;
                     out[0] = if (ap.u[0] & 1) != 0 { 4 } else { 0 };
                 } else if a[2] == 0 && a[3] == 0 {
-                    host_op!(ap, 103, u = [7, a[1]])?;
-                    let hs = ap.u[0];
+                    let hs = pg_leaf::has_subclass(a[1])?;
                     ap = SiftApArgs::default();
-                    host_op!(ap, 301, u = [166, a[1]])?;
+                    host_op!(ap, cte_predicate, u = [166, a[1]])?;
                     out[0] = u64::from(hs != 0) | if (ap.u[0] & 2) != 0 { 2 } else { 0 };
                 }
                 if a[3] == 2 {
-                    ap = SiftApArgs::default();
-                    host_op!(ap, 103, u = [6, a[1]])?;
-                    out[1] = ap.u[0];
+                    let ap = pg_leaf::relation_am(a[1])?;
+                    out[1] = ap;
                 }
                 if a[2] != 0 {
-                    ap = SiftApArgs::default();
-                    host_op!(ap, 103, u = [4, a[1]], i = [a[2] as i64])?;
-                    out[2] = ap.u[0];
+                    let ap = pg_leaf::attribute_type(a[1], a[2] as i64)?;
+                    out[2] = ap;
                 }
             }
             3 => {
-                host_op!(ap, 303, u = [19], p = [u2p(a[1])])?;
+                host_op!(ap, cte_host, u = [19], p = [u2p(a[1])])?;
                 out[0] = ap.u[0];
                 out[1] = ap.i[0] as u64;
             }
             4 => {
-                host_op!(ap, 107, u = [11], p = [u2p(a[1])])?;
-                out[0] = ap.u[0];
-                out[1] = ap.i[0] as u64;
-                out[2] = ap.i[1] as u64;
+                let ap = pg_leaf::interval_bounds(u2p(a[1]))?;
+                out[0] = ap.ok;
+                out[1] = ap.lo as u64;
+                out[2] = ap.hi as u64;
             }
             5 => {
-                ap_q(10, &mut ap);
-                out[0] = ap.d[1].to_bits();
-                out[1] = ap.d[3].to_bits();
-                out[2] = (ap.i[0] as f64).to_bits();
-                out[3] = ((ap.u[4] & 0xFFFF_FFFF) as f64).to_bits();
+                let settings = crate::plan::host::snapshot::planner_settings();
+                out[0] = settings.tuple_cost.to_bits();
+                out[1] = settings.seq_cost.to_bits();
+                out[2] = (settings.work_mem as f64).to_bits();
+                out[3] = ((settings.block_size & 0xFFFF_FFFF) as f64).to_bits();
             }
             6 => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a[1]);
-                ap.i[0] = a[2] as i64;
-                ap_q(11, &mut ap);
+                let rel = u2p(a[1]);
                 if a[2] == 0 {
-                    out[0] = ap.u[0];
+                    out[0] = inspect::relation_info(rel).natts;
                 } else {
-                    out[0] = (ap.u[3] >> 2) & 1;
-                    out[1] = ap.u[0];
-                    out[2] = ap.u[1];
-                    out[3] = ap.u[2];
+                    let attr = inspect::relation_attr(rel, a[2] as i64);
+                    out[..4].copy_from_slice(&[
+                        (attr.flags >> 2) & 1,
+                        attr.ty,
+                        attr.typmod,
+                        attr.collation,
+                    ]);
                 }
             }
             7 => {
-                let vars =
-                    ap_host::ast_op(34, u2p(a[1]), ptr::null_mut(), ptr::null_mut(), 1, 0, 0, 0)?.p
-                        [0];
+                let vars = pg_leaf::ast_varattnos(u2p(a[1]), 1)?;
                 out[0] = vars as usize as u64;
                 out[1] = crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT as u64;
             }
             8 => {
-                out[0] = ap_host::ast_op(36, u2p(a[1]), u2p(a[2]), ptr::null_mut(), 0, 0, 1, 0)?.p
-                    [0] as usize as u64;
+                out[0] = pg_leaf::ast_map_attnos(u2p(a[1]), u2p(a[2]), 0, 1, 0)? as usize as u64;
             }
             _ => {}
         },
         13 => {
             if a[0] == 11 {
-                host_op!(
-                    ap,
-                    103,
-                    u = [3],
-                    p = [u2p(a[1]), u2p(a[2])],
-                    i = [a[3] as i64]
-                )?;
+                pg_leaf::attribute_statistics(u2p(a[1]), u2p(a[2]), a[3] as i64)?;
             } else {
                 ap.u[0] = a[0];
                 ap.p[0] = u2p(a[1]);
@@ -593,7 +548,7 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                     ap.u[1] = a[1];
                     ap.p[1] = u2p(a[2]);
                 }
-                ap_op(303, &mut ap)?;
+                operations::cte_host(&mut ap)?;
                 match a[0] {
                     0 | 2 | 3 | 9 => out[0] = ap.p[0] as usize as u64,
                     4 => {
@@ -619,7 +574,7 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
             if a[0] == 4 {
                 host_op!(
                     ap,
-                    302,
+                    cte_columns,
                     u = [a[4], a[5], a[6]],
                     p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[5])]
                 )?;
@@ -649,7 +604,7 @@ pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
                     ap.i[1] = a[6] as i64;
                     ap.u[2] = a[3];
                 }
-                ap_op(303, &mut ap)?;
+                operations::cte_host(&mut ap)?;
                 match a[0] {
                     5 => {
                         out[0] = ap.u[0];

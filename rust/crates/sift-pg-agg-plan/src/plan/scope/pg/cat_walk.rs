@@ -4,7 +4,8 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::inlines::{host_op, read_fields, scalar_op, unary_ast};
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::pg_leaf;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
@@ -12,10 +13,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use super::{p2u, u2p};
-use crate::plan::host::client as ap_host;
-use crate::plan::host::client::{
-    SiftApArgs, ap_op, fd_batch, fd_set, list_length, list_ptr, make_node_op, mem_op, node_tags,
-};
+use crate::plan::host::client::{fd_batch, fd_set, list_length, list_ptr, node_tags};
 use crate::plan::host::fields::*;
 
 #[derive(Debug)]
@@ -37,25 +35,13 @@ pub unsafe extern "C" fn reads_rel_cb(
     let tag = node_tags(n, false).1;
     let res = (|| -> Result<bool, SiftError> {
         if tag == 1 {
-            let mut a = SiftApArgs::default();
-            a.u[0] = 4;
-            a.u[1] = 1; // query_tree_walker
-            a.i[0] = 1 << 4; // QTW_EXAMINE_RTES_BEFORE
-            host_op!(a, 5, p = [n, reads_rel_cb as *const () as *mut c_void, ctx])?;
-            return Ok(a.u[0] != 0);
+            return Ok(pg_leaf::walk_query(n, reads_rel_cb as *mut c_void, ctx, 1 << 4)? != 0);
         }
         if tag == 23 {
             let [rk, rid] = fd_batch(n, [FD_RANGETBLENTRY_RTEKIND, FD_RANGETBLENTRY_RELID]);
             return Ok(rk == 0 && rid as u32 == c.rel);
         }
-        let mut a = SiftApArgs::default();
-        host_op!(
-            a,
-            5,
-            u = [4],
-            p = [n, reads_rel_cb as *const () as *mut c_void, ctx]
-        )?;
-        Ok(a.u[0] != 0)
+        Ok(pg_leaf::walk_expr(n, reads_rel_cb as *mut c_void, ctx)? != 0)
     })();
     res.unwrap_or_else(|e| {
         // SAFETY: `st` and `err` are valid C callback error slots.
@@ -93,13 +79,8 @@ pub unsafe extern "C" fn sublink_id_cb(
             return true;
         }
     }
-    let mut a = SiftApArgs::default();
-    a.u[0] = 4;
-    a.p[0] = n;
-    a.p[1] = sublink_id_cb as *const () as *mut c_void;
-    a.p[2] = ctx;
-    match ap_op(5, &mut a) {
-        Ok(()) => a.u[0] != 0,
+    match pg_leaf::walk_expr(n, sublink_id_cb as *mut c_void, ctx) {
+        Ok(hit) => hit != 0,
         Err(e) => {
             // SAFETY: `st` and `err` are valid C callback error slots.
             unsafe {
@@ -142,14 +123,14 @@ pub unsafe extern "C" fn var_mut_cb(
             for i in 0..m.npairs {
                 // SAFETY: `origs` and `vals` cover `npairs` entries per caller contract.
                 let (o, v) = unsafe { (*m.origs.add(i as usize), *m.vals.add(i as usize)) };
-                if ap_host::ast_op(0, n, u2p(o), ptr::null_mut(), 0, 0, 0, 0)?.u[0] != 0 {
-                    return Ok(unary_ast(20, u2p(v), 0)?.p[0]);
+                if pg_leaf::ast_equal(n, u2p(o))? != 0 {
+                    return Ok(pg_leaf::ast_copy(u2p(v))?);
                 }
             }
         }
         if node_tags(n, false).1 == 6 {
             if m.mode == 0 {
-                let nv = unary_ast(20, n, 0)?.p[0];
+                let nv = pg_leaf::ast_copy(n)?;
                 fd_set(nv, FD_VAR_VARNULLINGRELS, 0);
                 return Ok(nv);
             }
@@ -164,15 +145,10 @@ pub unsafe extern "C" fn var_mut_cb(
             );
             if vno as u32 == m.varno && lvl == 0 {
                 if m.mode == 1 {
-                    let mut ma = SiftApArgs::default();
-                    ma.u[0] = 6;
-                    ma.u[1] = ty;
-                    ma.i[0] = tm as i64;
-                    ma.u[2] = co;
-                    return make_node_op(&mut ma);
+                    return pg_leaf::null_const(ty, tm as i64, co);
                 }
                 if m.mode == 2 && (m.attno == 0 || att as i16 == m.attno) {
-                    return Ok(unary_ast(20, m.repl, 0)?.p[0]);
+                    return Ok(pg_leaf::ast_copy(m.repl)?);
                 }
                 if m.mode == 3 || (m.mode == 4 && !m.row.is_null()) {
                     let len = list_length(m.row) as i32;
@@ -186,24 +162,16 @@ pub unsafe extern "C" fn var_mut_cb(
                         m.ok = false;
                         return Ok(n);
                     }
-                    let mut ta = SiftApArgs::default();
-                    host_op!(ta, 100, p = [k])?;
-                    if ta.u[0] != ty {
+                    let ta = pg_leaf::expression_info(k)?;
+                    if ta.ty != ty {
                         m.ok = false;
                         return Ok(n);
                     }
-                    return Ok(unary_ast(20, k, 0)?.p[0]);
+                    return Ok(pg_leaf::ast_copy(k)?);
                 }
             }
         }
-        let mut a = SiftApArgs::default();
-        host_op!(
-            a,
-            5,
-            u = [3],
-            p = [n, var_mut_cb as *const () as *mut c_void, ctx]
-        )?;
-        Ok(a.p[0])
+        pg_leaf::mutate_expr(n, var_mut_cb as *mut c_void, ctx)
     })();
     match res {
         Ok(p) => p,
@@ -225,90 +193,73 @@ pub fn match_lax_jsonpath_filter(
     vars_node: u64,
     out: &mut [u64; 4],
 ) -> Result<u64, SiftError> {
-    let mut a = scalar_op(109, &[7])?;
-    let jpi_sz = a.u[2] as usize;
     let mut vars = ptr::null_mut();
     if vars_node != 0 {
-        a = SiftApArgs::default();
-        host_op!(a, 109, u = [15], p = [u2p(vars_node)])?;
-        if a.u[0] == 0 {
+        let a = pg_leaf::path_vars(u2p(vars_node))?;
+        if a.ok == 0 {
             return Ok(0);
         }
-        vars = a.p[0];
+        vars = a.vars;
     }
-    a = SiftApArgs::default();
-    host_op!(a, 109, u = [8, jp_datum])?;
-    let jp = a.p[0];
-    if (a.u[0] & 0x8000_0000) == 0 {
+
+    let a = pg_leaf::json_path(jp_datum)?;
+    let jp = a.path;
+    if (a.header & 0x8000_0000) == 0 {
         return Ok(0);
     }
-    let mut rt = vec![0u8; jpi_sz];
-    let mut any = vec![0u8; jpi_sz];
-    let mut flt = vec![0u8; jpi_sz];
-    let mut cmp = vec![0u8; jpi_sz];
-    let mut lhs = vec![0u8; jpi_sz];
-    let mut rhs = vec![0u8; jpi_sz];
-    let mut cur = vec![0u8; jpi_sz];
+    let mut rt = [0u64; 8];
+    let mut any = [0u64; 8];
+    let mut flt = [0u64; 8];
+    let mut cmp = [0u64; 8];
+    let mut lhs = [0u64; 8];
+    let mut rhs = [0u64; 8];
+    let mut cur = [0u64; 8];
     // jspInit(&rt, jp)
-    a = SiftApArgs::default();
-    host_op!(a, 109, u = [9], p = [jp, rt.as_mut_ptr().cast()])?;
-    if a.i[0] != 1 {
+
+    let a = pg_leaf::path_init(jp, rt.as_mut_ptr().cast())?;
+    if a != 1 {
         return Ok(0);
     }
     // jspGetNext(&rt, &any)
-    a = path_step(10, &mut rt, &mut any)?;
-    if a.u[0] == 0 {
+    let step = pg_leaf::path_next(rt.as_mut_ptr().cast(), any.as_mut_ptr().cast())?;
+    if step.found == 0 {
         return Ok(0);
     }
     let mut ak = ptr::null_mut();
-    let mut any_t = a.i[0];
+    let mut any_t = step.kind;
     if any_t == 2 {
-        a = SiftApArgs::default();
-        host_op!(a, 109, u = [13], p = [any.as_mut_ptr().cast()])?;
-        ak = mem_op(
-            5,
-            a.p[0],
-            ptr::null_mut(),
-            ptr::null_mut(),
-            a.i[0] as u64,
-            0,
-            0,
-        )?;
+        let a = pg_leaf::path_string(any.as_mut_ptr().cast())?;
+        ak = pg_leaf::duplicate_n(a.data, a.len as u64)?;
         cur.copy_from_slice(&any);
-        a = path_step(10, &mut cur, &mut any)?;
-        if a.u[0] == 0 {
+        let step = pg_leaf::path_next(cur.as_mut_ptr().cast(), any.as_mut_ptr().cast())?;
+        if step.found == 0 {
             return Ok(0);
         }
-        any_t = a.i[0];
+        any_t = step.kind;
     }
     if any_t != 3 {
         return Ok(0);
     }
-    a = path_step(10, &mut any, &mut flt)?;
-    if a.u[0] == 0 || a.i[0] != 4 {
+    let step = pg_leaf::path_next(any.as_mut_ptr().cast(), flt.as_mut_ptr().cast())?;
+    if step.found == 0 || step.kind != 4 {
         return Ok(0);
     }
-    a = path_step(10, &mut flt, &mut cur)?;
-    if a.u[0] != 0 {
+    let step = pg_leaf::path_next(flt.as_mut_ptr().cast(), cur.as_mut_ptr().cast())?;
+    if step.found != 0 {
         return Ok(0);
     }
-    path_step(11, &mut flt, &mut cmp)?;
-    a = SiftApArgs::default();
-    host_op!(a, 109, u = [17], p = [cmp.as_mut_ptr().cast()])?;
-    if a.u[0] as i64 != 3 {
+    pg_leaf::path_arg(flt.as_mut_ptr().cast(), cmp.as_mut_ptr().cast())?;
+
+    let a = pg_leaf::path_compare(cmp.as_mut_ptr().cast())?;
+    if a as i64 != 3 {
         // BTEqualStrategyNumber == 3
         return Ok(0);
     }
-    a = SiftApArgs::default();
-    host_op!(
-        a,
-        109,
-        u = [12],
-        p = [
-            cmp.as_mut_ptr().cast(),
-            lhs.as_mut_ptr().cast(),
-            rhs.as_mut_ptr().cast()
-        ]
+
+    let _args = pg_leaf::path_args(
+        cmp.as_mut_ptr().cast(),
+        lhs.as_mut_ptr().cast(),
+        rhs.as_mut_ptr().cast(),
     )?;
     let mut lit = crate::plan::abi::unnest::CLit {
         kind: 0,
@@ -317,31 +268,20 @@ pub fn match_lax_jsonpath_filter(
         num: ptr::null_mut(),
         b: false,
     };
-    let try_side = |k_buf: &mut [u8],
-                    l_buf: &mut [u8],
+    let try_side = |k_buf: &mut [u64],
+                    l_buf: &mut [u64],
                     lit: &mut crate::plan::abi::unnest::CLit|
      -> Result<*mut c_void, SiftError> {
-        let mut ka = SiftApArgs::default();
-        host_op!(ka, 109, u = [14], p = [k_buf.as_mut_ptr().cast()])?;
-        if ka.p[0].is_null() {
+        let ka = pg_leaf::path_key(k_buf.as_mut_ptr().cast())?;
+        if ka.is_null() {
             return Ok(ptr::null_mut());
         }
-        let mut la = SiftApArgs::default();
-        host_op!(
-            la,
-            109,
-            u = [18],
-            p = [
-                l_buf.as_mut_ptr().cast(),
-                vars,
-                (lit as *mut crate::plan::abi::unnest::CLit).cast()
-            ]
+        let la = pg_leaf::path_literal(
+            l_buf.as_mut_ptr().cast(),
+            vars,
+            (lit as *mut crate::plan::abi::unnest::CLit).cast(),
         )?;
-        Ok(if la.u[0] != 0 {
-            ka.p[0]
-        } else {
-            ptr::null_mut()
-        })
+        Ok(if la != 0 { ka } else { ptr::null_mut() })
     };
     let mut fld = try_side(&mut lhs, &mut rhs, &mut lit)?;
     if fld.is_null() {
@@ -350,28 +290,9 @@ pub fn match_lax_jsonpath_filter(
     if fld.is_null() || lit.kind != b's' as c_char {
         return Ok(0);
     }
-    let val_dup = mem_op(
-        5,
-        lit.s.cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        lit.len as u64,
-        0,
-        0,
-    )?;
+    let val_dup = pg_leaf::duplicate_n(lit.s.cast_mut().cast(), lit.len as u64)?;
     out[1] = p2u(ak);
     out[2] = p2u(fld);
     out[3] = p2u(val_dup);
     Ok(1)
-}
-
-fn path_step(op: u64, from: &mut [u8], to: &mut [u8]) -> Result<SiftApArgs, SiftError> {
-    let mut args = SiftApArgs::default();
-    host_op!(
-        args,
-        109,
-        u = [op],
-        p = [from.as_mut_ptr().cast(), to.as_mut_ptr().cast()]
-    )?;
-    Ok(args)
 }

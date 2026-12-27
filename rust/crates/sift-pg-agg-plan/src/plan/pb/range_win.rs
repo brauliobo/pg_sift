@@ -629,9 +629,13 @@ fn scope_rw_collect_queries(n: *mut c_void, qs: &mut *mut c_void) -> Result<bool
     pg_query_walk(n, 0, &mut |ch| scope_rw_collect_queries(ch, qs))
 }
 
-pub fn scope_rw_ext_cb_rs(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let (op, ua, ub, c) = (a.u[0] as u32, a.u[1], a.u[2], a.i[0] as i32);
-    let out = a.p[4].cast::<u64>();
+pub fn scope_rw_ext_cb_rs(
+    op: u32,
+    ua: u64,
+    ub: u64,
+    c: i32,
+    out: *mut u64,
+) -> Result<(), SiftError> {
     match op {
         100 => {
             let mut seen = Vec::new();

@@ -1,7 +1,10 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::read;
-use crate::plan::host::inlines::{alloc_bytes, host_op, pointer_op, scalar_op};
+use crate::plan::host::inlines::host_op;
+use crate::plan::host::inspect;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 
 pub fn cat_ap_part(
     op: u32,
@@ -17,24 +20,24 @@ pub fn cat_ap_part(
     match code {
         25 => match b {
             0 => {
-                host_op!(ap, 103, u = [0, a], i = [g(0) as i64])?;
-                out = [ap.u[0], ap.i[0] as u64, ap.u[1], 0];
+                let ap = pg_leaf::attribute_layout(a, g(0) as i64)?;
+                out = [ap.ty, ap.typmod as u64, ap.collation, 0];
             }
             1 => {
-                host_op!(ap, 101, u = [0, a])?;
-                out = [ap.i[0] as u64, ap.u[0], ap.u[1], 0];
+                let ap = pg_leaf::type_layout(a as u32)?;
+                out = [ap.len as u64, ap.byval, ap.align, 0];
             }
             2 => {
-                host_op!(ap, 103, u = [4, a], i = [g(0) as i64])?;
-                out[0] = ap.u[0];
+                let ap = pg_leaf::attribute_type(a, g(0) as i64)?;
+                out[0] = ap;
             }
             3 => {
-                host_op!(ap, 103, u = [13, a], i = [g(0) as i64])?;
-                out[0] = p2u(ap.p[0]);
+                let ap = pg_leaf::attribute_name(a, g(0) as i64, 0)?;
+                out[0] = p2u(ap);
             }
             4 => {
-                host_op!(ap, 103, u = [14, a])?;
-                out[0] = p2u(ap.p[0]);
+                let ap = pg_leaf::relation_name(a)?;
+                out[0] = p2u(ap);
             }
             5..=7 | 11 => {
                 ap.u[0] = 6;
@@ -45,92 +48,85 @@ pub fn cat_ap_part(
                     7 => 25,
                     _ => 26,
                 };
-                host_op!(ap, 304, u[1] = [a], p = [u2p(a)])?;
+                host_op!(ap, scope_catalog, u[1] = [a], p = [u2p(a)])?;
                 out[0] = ap.u[0];
             }
-            8 => out[0] = scalar_op(102, &[5, a])?.u[0],
-            9 => out[0] = scalar_op(103, &[8, a])?.u[0],
-            10 => out[0] = scalar_op(103, &[7, a])?.u[0],
+            8 => out[0] = pg_leaf::function_info(a)?.namespace,
+            9 => out[0] = pg_leaf::index_relation(a, 0)?,
+            10 => out[0] = pg_leaf::has_subclass(a)?,
             13 => {
-                host_op!(ap, 304, u = [1, a, g(0)], i = [8])?;
+                host_op!(ap, scope_catalog, u = [1, a, g(0)], i = [8])?;
                 out = [ap.u[0], ap.u[1], p2u(ap.p[0]), p2u(ap.p[1])];
             }
             _ => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a);
-                ap_q(11, &mut ap);
-                out[0] = ap.u[4];
+                let relation_info = inspect::relation_info(u2p(a));
+                out[0] = relation_info.oid;
             }
         },
         26 => match b {
-            0 => out[0] = pointer_op(103, 16, &[a])?,
-            1 => out[0] = pointer_op(103, 17, &[a])?,
+            0 => out[0] = pg_leaf::relation_indexes(u2p(a))? as u64,
+            1 => out[0] = pg_leaf::index_predicate(u2p(a))? as u64,
             2 => out = cat_ops::rel_misc(2, a, 0, 0)?,
             3 => out = cat_ops::rel_misc(3, a, 0, 0)?,
             4 => {
-                host_op!(ap, 304, u = [1], i = [1], p = [u2p(a)])?;
+                host_op!(ap, scope_catalog, u = [1], i = [1], p = [u2p(a)])?;
                 out = [ap.u[0], ap.u[1], ap.u[2], p2u(ap.p[0])];
             }
             5 => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a);
-                ap.i[0] = g(0) as i64;
-                ap_q(11, &mut ap);
-                let tid = ap.u[0];
-                let ta = scalar_op(101, &[0, tid])?;
+                let relation_attr = inspect::relation_attr(u2p(a), g(0) as i64);
+                let tid = relation_attr.ty;
+                let ta = pg_leaf::type_layout(tid as u32)?;
                 let mut ra = SiftApArgs::default();
-                host_op!(ra, 304, u = [1], i = [1], p = [u2p(a)])?;
+                host_op!(ra, scope_catalog, u = [1], i = [1], p = [u2p(a)])?;
                 out = [
                     tid,
-                    ta.i[0] as u64,
-                    u64::from(ta.u[0] != 0) | ((ta.u[1] & 0xFF) << 8),
+                    ta.len as u64,
+                    u64::from(ta.byval != 0) | ((ta.align & 0xFF) << 8),
                     ra.u[3],
                 ];
             }
             _ => {
-                host_op!(ap, 304, u = [1], i = [0], p = [u2p(a)])?;
+                host_op!(ap, scope_catalog, u = [1], i = [0], p = [u2p(a)])?;
                 out[0] = p2u(ap.p[0]);
             }
         },
         27 => match b {
             0 => {
-                host_op!(ap, 104, u = [3, a])?;
-                if ap.u[0] != 0 {
-                    let fl = ap.u[1];
-                    out[1] = ap.i[2] as u64;
+                let ap = pg_leaf::lookup_index(a, 0)?;
+                if ap.found != 0 {
+                    let fl = ap.flags;
+                    out[1] = ap.first as u64;
                     out[0] = u64::from(
                         (fl & 4) != 0
                             && (fl & 8) != 0
                             && (fl & 1) != 0
                             && (fl & 2) != 0
-                            && ap.i[0] == 1
+                            && ap.keys == 1
                             && (fl & 16) != 0,
                     );
                 }
             }
             1 => {
-                host_op!(ap, 304, u = [1, a], i = [5])?;
+                host_op!(ap, scope_catalog, u = [1, a], i = [5])?;
                 out[0] = ap.u[0];
             }
             2 => {
-                host_op!(ap, 104, u = [2, a])?;
-                if ap.u[0] != 0 {
-                    let am = ap.u[1];
-                    ap = SiftApArgs::default();
-                    host_op!(ap, 103, u = [5, a])?;
-                    out[0] = if ap.u[0] == u64::from(b'i') { am } else { 0 };
+                let ap = pg_leaf::lookup_class(a)?;
+                if ap.found != 0 {
+                    let am = ap.am;
+                    let ap = pg_leaf::relation_kind(a)?;
+                    out[0] = if ap == u64::from(b'i') { am } else { 0 };
                 }
             }
             3 => {
                 if g(1) != 0 {
-                    host_op!(ap, 304, u = [1], i = [1], p = [u2p(g(1))])?;
+                    host_op!(ap, scope_catalog, u = [1], i = [1], p = [u2p(g(1))])?;
                     out[2] = ap.d[0].to_bits();
                 }
-                ap = SiftApArgs::default();
-                host_op!(ap, 104, u = [5, a], i = [i64::from(g(0) as i16)])?;
-                if ap.u[0] != 0 {
+                let ap = pg_leaf::lookup_column_stats(a, i64::from(g(0) as i16), 0)?;
+                if ap.found != 0 {
                     out[0] = 1;
-                    out[1] = ap.d[0].to_bits();
+                    out[1] = ap.distinct_count.to_bits();
                 }
             }
             _ => out = cat_ops::rel_misc(4, a, 0, 0)?,
@@ -140,7 +136,7 @@ pub fn cat_ap_part(
             ap.p[0] = u2p(a);
             ap.u[2] = b;
             ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-            ap_op(304, &mut ap)?;
+            operations::scope_catalog(&mut ap)?;
             if a == 0 && b != 101 {
                 out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
             } else if b == 102 {
@@ -151,29 +147,24 @@ pub fn cat_ap_part(
         }
         32 => match b {
             0 => {
-                host_op!(ap, 106, u = [11, a])?;
-                out[0] = p2u(ap.p[0]);
+                let ap = pg_leaf::text_cstring(a)?;
+                out[0] = p2u(ap);
             }
             1 => {
-                host_op!(ap, 106, u = [10], p = [u2p(a)])?;
-                out[0] = ap.u[0];
+                let ap = pg_leaf::text_datum(u2p(a))?;
+                out[0] = ap;
             }
             2 => {
-                host_op!(ap, 106, u = [12], p = [u2p(a)], i = [g(0) as i64])?;
-                out[0] = p2u(ap.p[0]);
+                let ap = pg_leaf::text_with_len(u2p(a), g(0) as i64)?;
+                out[0] = p2u(ap);
             }
             4 => {
-                host_op!(ap, 106, u = [9, a])?;
-                out[0] = ap.d[0].to_bits();
+                let ap = pg_leaf::widen(a)?;
+                out[0] = ap.to_bits();
             }
             5 => {
-                host_op!(
-                    ap,
-                    106,
-                    u = [4, g(0), g(1)],
-                    i = [i64::from(g(2) != 0), g(3) as i64]
-                )?;
-                out[0] = ap.u[0];
+                let ap = pg_leaf::image_equal(g(0), g(1), i64::from(g(2) != 0), g(3) as i64)?;
+                out[0] = ap;
             }
             _ => {
                 ap.u[0] = 3;
@@ -185,7 +176,7 @@ pub fn cat_ap_part(
                 };
                 host_op!(
                     ap,
-                    304,
+                    scope_catalog,
                     u[1] = [a],
                     p[2] = [in_u64.as_ptr().cast_mut().cast()]
                 )?;
@@ -197,9 +188,7 @@ pub fn cat_ap_part(
                 let mut ca = SiftApArgs::default();
                 ca.u[0] = 12;
                 let mut fake_c = [0u64; 8];
-                // Interval is passed as Datum directly: read via ap_q? Wait: op 106 sub 8 copies Interval!
-                let mut ia = SiftApArgs::default();
-                host_op!(ia, 106, u = [8, a], p = [fake_c.as_mut_ptr().cast()])?;
+                pg_leaf::copy_interval(a, fake_c.as_mut_ptr().cast())?;
                 let time = fake_c[0] as i64;
                 let day = (fake_c[1] & 0xFFFF_FFFF) as i32;
                 let month = (fake_c[1] >> 32) as i32;
@@ -213,7 +202,7 @@ pub fn cat_ap_part(
             1 => {
                 host_op!(
                     ap,
-                    304,
+                    scope_catalog,
                     u = [3, a],
                     i = [4],
                     p[2] = [in_u64.as_ptr().cast_mut().cast()]
@@ -222,21 +211,21 @@ pub fn cat_ap_part(
                 out[1] = ap.u[1];
             }
             _ => {
-                host_op!(ap, 304, u = [3], i = [3], p = [u2p(a)])?;
+                host_op!(ap, scope_catalog, u = [3], i = [3], p = [u2p(a)])?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
         },
         34 => {
             // sift_int_key array loop in Rust!
-            host_op!(ap, 107, u = [0, b])?;
-            let arr = ap.p[0];
-            let ety = ap.u[0];
-            let nitems = ap.i[1] as usize;
+            let ap = pg_leaf::array_info(b)?;
+            let arr = ap.array;
+            let ety = ap.element;
+            let nitems = ap.count as usize;
             let da = crate::plan::host::inlines::array_elements(arr, ety)?;
-            let elems = da.p[0].cast::<u64>();
-            let nulls = da.p[1].cast::<bool>();
-            let ne = da.i[0] as usize;
+            let elems = da.values.cast::<u64>();
+            let nulls = da.nulls.cast::<bool>();
+            let ne = da.count as usize;
             let mut ks = u2p(g(0)).cast::<i64>();
             let mut cap = g(1) as usize;
             let mut n = 0usize;
@@ -247,7 +236,7 @@ pub fn cat_ap_part(
                 if !is_null {
                     if n == cap {
                         cap = nitems.max(n + 1);
-                        let new_ks = alloc_bytes(0, (cap * 8) as u64)?.cast::<i64>();
+                        let new_ks = pg_leaf::alloc((cap * 8) as u64)?.cast::<i64>();
                         // SAFETY: copy `n` existing `i64` keys into newly palloc'd buffer.
                         unsafe { ptr::copy_nonoverlapping(u2p(g(0)).cast::<i64>(), new_ks, n) };
                         ks = new_ks;
@@ -258,7 +247,7 @@ pub fn cat_ap_part(
                     let k_in = [d];
                     host_op!(
                         ka,
-                        304,
+                        scope_catalog,
                         u = [3, a],
                         i = [5],
                         p[2] = [k_in.as_ptr().cast_mut().cast()]
@@ -269,70 +258,66 @@ pub fn cat_ap_part(
                 }
             }
             if !elems.is_null() {
-                mem_op(3, elems.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                pg_leaf::free(elems.cast())?;
             }
             if !nulls.is_null() {
-                mem_op(3, nulls.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                pg_leaf::free(nulls.cast())?;
             }
             if p2u(arr) != b {
-                mem_op(3, arr, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                pg_leaf::free(arr)?;
             }
             out[0] = n as u64;
             out[1] = p2u(ks.cast());
         }
         35 => match b {
             0 => {
-                host_op!(ap, 107, u = [0, a])?;
-                out[0] = u64::from(ap.i[0] == 0 || ap.i[1] == 0);
+                let ap = pg_leaf::array_info(a)?;
+                out[0] = u64::from(ap.dimensions == 0 || ap.count == 0);
             }
             1 | 2 => {
-                host_op!(ap, 107, u = [0, a])?;
-                let arr = ap.p[0];
-                let ndim = ap.i[0];
+                let ap = pg_leaf::array_info(a)?;
+                let arr = ap.array;
+                let ndim = ap.dimensions;
                 if b == 1 && ndim != 1 {
                     out = [u64::from(ndim <= 1), 0, 0, 0];
                 } else {
-                    let mut da = SiftApArgs::default();
-                    host_op!(
-                        da,
-                        107,
-                        u = [1, if b == 1 { 25 } else { g(0) }],
-                        p = [arr],
-                        i = [
-                            if b == 1 { -1 } else { g(1) as i64 },
-                            if b == 1 { 0 } else { i64::from(g(2) != 0) },
-                            if b == 1 { i64::from(b'i') } else { g(3) as i64 }
-                        ]
+                    let da = pg_leaf::array_values(
+                        arr,
+                        if b == 1 { 25 } else { g(0) },
+                        if b == 1 { -1 } else { g(1) as i64 },
+                        if b == 1 { 0 } else { i64::from(g(2) != 0) },
+                        if b == 1 { i64::from(b'i') } else { g(3) as i64 },
                     )?;
                     out = [
-                        if b == 1 { 1 } else { da.i[0] as u64 },
-                        da.i[0] as u64,
-                        p2u(da.p[0]),
-                        p2u(da.p[1]),
+                        if b == 1 { 1 } else { da.count as u64 },
+                        da.count as u64,
+                        p2u(da.values),
+                        p2u(da.nulls),
                     ];
                 }
             }
             3 => {
-                host_op!(
-                    ap,
-                    107,
-                    u = [2, g(0), u64::from(g(2) != 0) | ((g(3) & 0xFF) << 8)],
-                    p = [u2p(a)],
-                    i = [g(4) as i64, g(1) as i64]
+                let ap = pg_leaf::construct_array(
+                    u2p(a),
+                    core::ptr::null_mut(),
+                    g(0),
+                    u64::from(g(2) != 0) | ((g(3) & 0xFF) << 8),
+                    g(4) as i64,
+                    g(1) as i64,
                 )?;
-                out[0] = p2u(ap.p[0]);
+                out[0] = p2u(ap);
             }
             4 => {
                 ap.u[0] = 3;
                 ap.i[0] = 1;
                 ap.p[0] = u2p(a);
                 ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                operations::scope_catalog(&mut ap)?;
                 out[0] = ap.u[0];
             }
             _ => {
-                host_op!(ap, 103, u = [1, a], i = [0x800])?;
-                let rngelem = ap.p[1];
+                let ap = pg_leaf::type_cache(a, 0x800)?;
+                let rngelem = ap.element;
                 if rngelem.is_null() {
                     out[0] = 0;
                 } else {
@@ -341,10 +326,10 @@ pub fn cat_ap_part(
                     let ety = unsafe { *rngelem.cast::<u32>() };
                     out[0] = u64::from(ety);
                     if g(1) != 0 {
-                        let ra = scalar_op(108, &[2, a, g(0)])?;
-                        out[1] = ra.u[0];
-                        out[2] = ra.u[1];
-                        out[3] = ra.u[2];
+                        let ra = pg_leaf::range_bounds(a, g(0))?;
+                        out[1] = ra.flags;
+                        out[2] = ra.lo;
+                        out[3] = ra.hi;
                     }
                 }
             }
@@ -356,14 +341,14 @@ pub fn cat_ap_part(
                 ap.i[0] = 0;
                 ap.p[0] = u2p(a);
                 ap.u[2] = b;
-                ap_op(304, &mut ap)?;
+                operations::scope_catalog(&mut ap)?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
             2 => {
                 host_op!(
                     ap,
-                    300,
+                    unnest_plan,
                     u = [11],
                     i = [0, i64::from(g(0) != 0)],
                     p = [u2p(a)]
@@ -377,11 +362,11 @@ pub fn cat_ap_part(
                 ap.u[2] = 22;
                 ap.p[0] = u2p(a);
                 ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                operations::scope_catalog(&mut ap)?;
                 out[0] = ap.u[0];
             }
             _ => {
-                host_op!(ap, 302, u = [8], p[2] = [u2p(a)])?;
+                host_op!(ap, cte_columns, u = [8], p[2] = [u2p(a)])?;
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
@@ -395,7 +380,7 @@ pub fn cat_ap_part(
                 ap.p[1] = u2p(b);
                 ap.u[2] = b;
                 ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                operations::scope_catalog(&mut ap)?;
                 out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
             }
         }
@@ -403,7 +388,7 @@ pub fn cat_ap_part(
             if b == 5 {
                 host_op!(
                     ap,
-                    304,
+                    scope_catalog,
                     u = [6, a, b],
                     i = [1],
                     p = [u2p(a)],
@@ -416,21 +401,15 @@ pub fn cat_ap_part(
         }
         43 => {
             if b == 15 {
-                host_op!(
-                    ap,
-                    105,
-                    u = [3],
-                    p = [u2p(a), u2p(g(0))],
-                    d = [f64::from_bits(g(1))]
-                )?;
-                out[0] = ap.d[0].to_bits();
+                let ap = pg_leaf::estimate_groups(u2p(a), u2p(g(0)), f64::from_bits(g(1)))?;
+                out[0] = ap.to_bits();
             } else {
                 ap.u[0] = 6;
                 ap.i[0] = 4;
                 ap.p[0] = u2p(a);
                 ap.u[2] = b;
                 ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                operations::scope_catalog(&mut ap)?;
                 out[0] = ap.u[0];
             }
         }
@@ -438,7 +417,7 @@ pub fn cat_ap_part(
             if b == 5 {
                 host_op!(
                     ap,
-                    304,
+                    scope_catalog,
                     u = [6, a],
                     i = [3],
                     p[2] = [in_u64.as_ptr().cast_mut().cast()]
@@ -446,7 +425,7 @@ pub fn cat_ap_part(
             } else {
                 host_op!(
                     ap,
-                    304,
+                    scope_catalog,
                     u = [6, a, b],
                     i = [5],
                     p = [u2p(a)],
@@ -461,7 +440,7 @@ pub fn cat_ap_part(
                 ap.p[0] = u2p(a);
                 ap.u[2] = 0;
                 ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                operations::scope_catalog(&mut ap)?;
                 out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
             } else {
                 out = cat_ops::plan_cost_op(a, b, in_u64)?;

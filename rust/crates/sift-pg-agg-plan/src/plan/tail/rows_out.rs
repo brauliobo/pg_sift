@@ -4,6 +4,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::c_void;
 
 use sift_abi::pg::INT8OID;
@@ -32,7 +33,7 @@ use crate::plan::bridge::pg_ops::{
     tag_of, tlist_add,
 };
 use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::SAGG_OUT_KEY;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -47,7 +48,7 @@ use crate::plan::rewrites::plan_compile::{
 use crate::plan::star::plan::sift_agg_star_column;
 
 fn window_aggref(wf: u64) -> Result<u64, SiftError> {
-    let a = pg_try(21, &[20, 0])?[0];
+    let a = crate::plan::host::pg_leaf::make_or_copy(20, core::ptr::null_mut())? as u64;
     let w0 = node_get(39, wf, 0);
     let w1 = node_get(39, wf, 1);
     let (mut args, mut argtypes) = (0u64, 0u64);
@@ -145,7 +146,7 @@ fn dim_wide_ref(p: *mut CAggPlan, v: u64, entry: u64) -> Result<bool, SiftError>
     let ctp = node_get(48, drel, 1)[3];
     // T_IndexOnlyScan = 84 in pl_tag_code
     if ((dr0 >> 16) & 0xFF) as u32 != RELOPT_BASEREL
-        || try_fn(1, sift_agg_in_target as *mut c_void, &[drel, v])?[0] == 0
+        || invoke::call!(sift_agg_in_target, bool_ptr_ptr, drel, v)? == 0
         || ctp == 0
         || tag_of(ctp) == 84
     {
@@ -194,14 +195,12 @@ fn rows_out_ext(
             if b == 0 {
                 let msg =
                     b"a window has PARTITION BY, ORDER BY or a frame that is not all the rows\0";
-                let _ = try_fn(
-                    72,
-                    sift_agg_arm_refused_by as *mut c_void,
-                    &[
-                        p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
-                        u64::from(AGG_REFUSE_TOPN_SHAPE),
-                        p2u(msg.as_ptr()),
-                    ],
+                let _ = invoke::call!(
+                    sift_agg_arm_refused_by,
+                    void_ptr_u32_ptr,
+                    p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
+                    u64::from(AGG_REFUSE_TOPN_SHAPE),
+                    p2u(msg.as_ptr())
                 )?;
                 return Ok(out);
             }
@@ -209,14 +208,12 @@ fn rows_out_ext(
             if ((w0[1] >> 32) & 1) == 0 {
                 let fnm = pg_try(69, &[fnoid])?[0];
                 let msg = pg_try(126, &[0, fnm, 0, 10])?[0];
-                let _ = try_fn(
-                    72,
-                    sift_agg_arm_refused_by as *mut c_void,
-                    &[
-                        p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
-                        u64::from(AGG_REFUSE_TOPN_SHAPE),
-                        msg,
-                    ],
+                let _ = invoke::call!(
+                    sift_agg_arm_refused_by,
+                    void_ptr_u32_ptr,
+                    p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
+                    u64::from(AGG_REFUSE_TOPN_SHAPE),
+                    msg
                 )?;
                 return Ok(out);
             }
@@ -224,14 +221,12 @@ fn rows_out_ext(
             if !compile_agg_native_impl(p, ag)? {
                 let fnm = pg_try(69, &[fnoid])?[0];
                 let msg = pg_try(126, &[0, fnm, 0, 11])?[0];
-                let _ = try_fn(
-                    72,
-                    sift_agg_arm_refused_by as *mut c_void,
-                    &[
-                        p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
-                        u64::from(AGG_REFUSE_AGGREGATE),
-                        msg,
-                    ],
+                let _ = invoke::call!(
+                    sift_agg_arm_refused_by,
+                    void_ptr_u32_ptr,
+                    p2u(SIFT_AGG_ARM_TOPN.as_ptr()),
+                    u64::from(AGG_REFUSE_AGGREGATE),
+                    msg
                 )?;
                 return Ok(out);
             }
@@ -244,11 +239,13 @@ fn rows_out_ext(
             let named = copy_object(ag)?;
             let vnos = pg_try(51, &[p2u(ap.root), ag, u64::MAX, 1])?[0];
             let desc = if !bms_is_subset(vnos, rel0[1])? {
-                try_fn(
-                    24,
-                    sift_agg_deparse_planning as *mut c_void,
-                    &[p2u(ap.root), ag, 1],
-                )?[0]
+                invoke::call!(
+                    sift_agg_deparse_planning,
+                    ptr_ptr_ptr_bool,
+                    p2u(ap.root),
+                    ag,
+                    1
+                )?
             } else {
                 let _ = pg_try(47, &[named, rel0[0] & 0xFFFF, 1, 0, 1])?;
                 pg_try(57, &[named, relid, 0, 7])?[0]
@@ -266,24 +263,26 @@ fn rows_out_ext(
             )?);
         }
         3 => {
-            if try_fn(
-                3,
-                sift_agg_score_col as *mut c_void,
-                &[p2u(p), a, p2u(&raw mut col)],
-            )?[0]
-                != 0
+            if invoke::call!(
+                sift_agg_score_col,
+                bool_ptr_ptr_ptr,
+                p2u(p),
+                a,
+                p2u(&raw mut col)
+            )? != 0
             {
                 out[0] = u64::from(push_col_key(p, &col, true, b)?);
             }
         }
         4 => {
             let ok = dim_wide_ref(p, a, b)?
-                || (try_fn(
-                    3,
-                    sift_agg_star_column as *mut c_void,
-                    &[p2u(p), a, p2u(&raw mut col)],
-                )?[0]
-                    != 0
+                || (invoke::call!(
+                    sift_agg_star_column,
+                    bool_ptr_ptr_ptr,
+                    p2u(p),
+                    a,
+                    p2u(&raw mut col)
+                )? != 0
                     && add_dim_key(p, col, SAGG_OUT_KEY, b)?);
             out[0] = u64::from(ok);
         }
@@ -294,23 +293,20 @@ fn rows_out_ext(
         }
         6 => {
             let rel = plan_rel_impl(p)?;
-            if try_fn(
-                0,
-                sift_agg_values_exact as *mut c_void,
-                &[p2u(&raw const rel)],
-            )?[0]
-                != 0
+            if invoke::call!(sift_agg_values_exact, bool_ptr, p2u(&raw const rel))? != 0
                 && compile_sort_key_impl(p, a, &raw mut col)?
             {
                 out[0] = u64::from(push_col_key(p, &col, false, b)?);
             }
         }
         7 => {
-            out[0] = try_fn(
-                3,
-                sift_agg_score_col as *mut c_void,
-                &[p2u(p), a, p2u(&raw mut col)],
-            )?[0]
+            out[0] = invoke::call!(
+                sift_agg_score_col,
+                bool_ptr_ptr_ptr,
+                p2u(p),
+                a,
+                p2u(&raw mut col)
+            )?
         }
         8 => {
             // SAFETY: `p` is valid.
@@ -463,7 +459,7 @@ fn ph_ext(
     let mut out = [0u64; 4];
     match d {
         1 => out[0] = pg_try(126, &[a, b, 0, 6])?[0],
-        2 => out[0] = try_fn(1, sift_agg_placeholder_is_expr as *mut c_void, &[a, b])?[0],
+        2 => out[0] = invoke::call!(sift_agg_placeholder_is_expr, bool_ptr_ptr, a, b)?,
         3 => out[0] = node_get(47, a, 1)[3],
         4 => {
             let rte = pg_try(116, &[b, a, 0, 0, 8])?[0];
@@ -571,7 +567,7 @@ fn nonstrict_below_join_walk(n: u64) -> Result<bool, SiftError> {
     }
     if ph_below_join(n) {
         let pe = node_get(38, n, 0)[0];
-        return Ok(try_fn(0, agg_node_null_on_null as *mut c_void, &[pe])?[0] == 0);
+        return Ok(invoke::call!(agg_node_null_on_null, bool_ptr, pe)? == 0);
     }
     for k in expr_kids(n, false)? {
         if nonstrict_below_join_walk(k)? {

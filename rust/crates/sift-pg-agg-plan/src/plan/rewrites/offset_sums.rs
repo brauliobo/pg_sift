@@ -5,6 +5,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
@@ -25,7 +26,7 @@ use crate::plan::bridge::pg_ops::{
     make_opclause, run_pg, tag_of,
 };
 use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::{F_COUNT_ANY, SVD_NUM_EXPR};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -109,8 +110,8 @@ fn rw_ext_dispatch(
             );
             node_set(18, cnt, 1, make_arg_list(copy_object(b)?)?, 0);
             node_set(18, cnt, 2, (-1i64) as u64, (-1i64) as u64);
-            let w = pg_try(21, &[12, 0])?[0];
-            let cx = pg_try(21, &[11, 0])?[0];
+            let w = crate::plan::host::pg_leaf::make_or_copy(12, core::ptr::null_mut())? as u64;
+            let cx = crate::plan::host::pg_leaf::make_or_copy(11, core::ptr::null_mut())? as u64;
             let eq0 = int8_op(b"=\0", copy_object(cnt)?, make_int8_const(0)?, BOOLOID)?;
             node_set(22, w, 4, eq0, make_null_const(INT8OID, -1, 0)?);
             node_set(22, w, 24, (-1i64) as u64, 0);
@@ -252,7 +253,7 @@ fn rw_ext_dispatch(
             } else {
                 let rs = node_get(54, a, 6);
                 let mut col = zero_col();
-                if try_fn(4, u2p(rs[0]), &[rs[1], b, 0, p2u(&raw mut col)])?[0] != 0 {
+                if invoke::bool_ptr_ptr_bool_ptr(u2p(rs[0]), rs[1], b, 0, p2u(&raw mut col))? != 0 {
                     let jf = i32::from(col.jtype)
                         | (i32::from(col.jsonb_cast) << 1)
                         | (i32::from(col.jint) << 2)
@@ -282,18 +283,10 @@ fn rw_ext_dispatch(
         609 => {
             let mut us = 0i64;
             out[0] = if c == 0 {
-                try_fn(
-                    1,
-                    sift_agg_date_trunc_unit as *mut c_void,
-                    &[a, p2u(&raw mut us)],
-                )?[0]
+                invoke::call!(sift_agg_date_trunc_unit, bool_ptr_ptr, a, p2u(&raw mut us))?
             } else {
-                let s = try_fn(21, sift_agg_strip_zero_interval as *mut c_void, &[a])?[0];
-                try_fn(
-                    22,
-                    sift_agg_date_trunc_source as *mut c_void,
-                    &[s, p2u(&raw mut us)],
-                )?[0]
+                let s = invoke::call!(sift_agg_strip_zero_interval, ptr_ptr, a)?;
+                invoke::call!(sift_agg_date_trunc_source, ptr_ptr_ptr, s, p2u(&raw mut us))?
             };
             out[1] = us as u64;
         }
@@ -320,7 +313,7 @@ fn rw_ext_dispatch(
         612 => {
             if let Some(rc) = rc
                 && !rc.d_out.is_null()
-                && try_fn(3, sift_vn_derive_of as *mut c_void, &[a, b, p2u(rc.d_out)])?[0] != 0
+                && invoke::call!(sift_vn_derive_of, bool_ptr_ptr_ptr, a, b, p2u(rc.d_out))? != 0
             {
                 // SAFETY: `d_out` is valid writable.
                 unsafe { (*rc.d_out).kind = SVD_NUM_EXPR };

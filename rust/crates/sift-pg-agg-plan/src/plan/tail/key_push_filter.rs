@@ -63,9 +63,9 @@ pub fn key_sublink_impl(
         list_make1(copy_object(pg_try(57, &[qp, drte, 0, 8])?[0])?)?
     };
     let k = make_key_subquery(drte, perms, d, dv, dconds)?;
-    let sl = pg_try(21, &[19, 0])?[0];
+    let sl = crate::plan::host::pg_leaf::make_or_copy(19, core::ptr::null_mut())? as u64;
     let op = copy_object(eq)?;
-    let p = pg_try(21, &[8, 0])?[0];
+    let p = crate::plan::host::pg_leaf::make_or_copy(8, core::ptr::null_mut())? as u64;
     let v0 = node_get(11, dv, 0);
     let v1 = node_get(11, dv, 1);
     node_set(22, p, 28, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
@@ -100,7 +100,7 @@ fn make_key_array_saop(
     if pg_try(78, &[u64::from(vt), 0, 0, 0, 0])?[2] == 0 {
         return Ok(0);
     }
-    let arr = pg_try(21, &[19, 0])?[0];
+    let arr = crate::plan::host::pg_leaf::make_or_copy(19, core::ptr::null_mut())? as u64;
     node_set(16, arr, 0, 4, 0);
     node_set(
         16,

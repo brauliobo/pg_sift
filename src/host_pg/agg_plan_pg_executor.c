@@ -1,7 +1,6 @@
 /*
  * host_pg/agg_plan_pg_executor.c - Thin PG Executor, Slot, ScanKey, Fmgr, RecFn,
  * Hybrid, Gen, Star-Exec, Unnest-Exec, Scope-Exec, and Join-Exec leaves
- * (called inside `sift_ap_op()`'s single `SIFT_HOST_TRY` boundary).
  */
 /* check-memory: allow-allocs executor slots and buffers follow PG query context */
 #include "postgres.h"
@@ -33,8 +32,6 @@
 #include "core/ring.h"
 #include "host_pg/agg_plan_pg.h"
 
-#define AP_C(T, x) ((const T *) (x))
-#define AP_M(T, x) ((T *) (x))
 #define AP_U2P(x) ((void *) (uintptr_t) (x))
 
 extern void sift_rs_scope_route_cx_gone(void *cx);
@@ -122,164 +119,125 @@ ap_recfn_open_body(SiftAggRecFn *f, Datum doc, MemoryContext cx, bool is_members
 	MemoryContextSwitchTo(old);
 }
 
-static void
-ap_e_recfn(SiftApArgs *a)
+static ErrorData *
+ap_record_call(SiftAggRecFn *f, Datum value, MemoryContext context, bool open_record, bool ordinal)
 {
-	int32		k = (int32) a->i[0];
-	SiftAggRecFn *f = AP_M(SiftAggRecFn, a->p[0]);
+	ErrorData  *volatile caught = NULL;
 
-	if (k == 4 && a->p[2] == NULL)
-		ap_recfn_open_body(f, (Datum) a->u[0], (MemoryContext) a->p[1], a->i[1] != 0);
-	else if (k == 4 || k == 9)
+	SIFT_PG_TRY_QUIET();
 	{
-		ErrorData  *volatile caught = NULL;
-
-		SIFT_PG_TRY_QUIET();
+		if (open_record)
+			ap_recfn_open_body(f, (Datum) value, (MemoryContext) context, ordinal != 0);
+		else
 		{
-			if (k == 4)
-				ap_recfn_open_body(f, (Datum) a->u[0], (MemoryContext) a->p[1], a->i[1] != 0);
-			else
-			{
-				LOCAL_FCINFO(fcinfo, 1);
+			LOCAL_FCINFO(fcinfo, 1);
 
-				InitFunctionCallInfoData(*fcinfo, &f->vfn, 1, InvalidOid, NULL, NULL);
-				fcinfo->args[0] = (NullableDatum) {(Datum) a->u[0], false};
-				(void) FunctionCallInvoke(fcinfo);
+			InitFunctionCallInfoData(*fcinfo, &f->vfn, 1, InvalidOid, NULL, NULL);
+			fcinfo->args[0] = (NullableDatum) {(Datum) value, false};
+			(void) FunctionCallInvoke(fcinfo);
+		}
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
+			PG_RE_THROW();
+		{
+			MemoryContext old = MemoryContextSwitchTo((MemoryContext) context);
+
+			caught = CopyErrorData();
+			MemoryContextSwitchTo(old);
+			FlushErrorState();
+			if (open_record)
+			{
+				f->rsinfo.setResult = NULL;
+				f->flinfo.fn_extra = NULL;
+				f->jb = NULL;
+				f->jit = NULL;
+				f->jrem = 0;
 			}
 		}
-		SIFT_PG_CATCH_QUIET();
-		{
-			if (ERRCODE_TO_CATEGORY(geterrcode()) != ERRCODE_DATA_EXCEPTION)
-				PG_RE_THROW();
-			{
-				MemoryContext old = MemoryContextSwitchTo((MemoryContext) a->p[1]);
-
-				caught = CopyErrorData();
-				MemoryContextSwitchTo(old);
-				FlushErrorState();
-				if (k == 4)
-				{
-					f->rsinfo.setResult = NULL;
-					f->flinfo.fn_extra = NULL;
-					f->jb = NULL;
-					f->jit = NULL;
-					f->jrem = 0;
-				}
-			}
-		}
-		SIFT_PG_END_TRY_QUIET();
-		if (k == 4 && caught)
-			*(ErrorData **) a->p[2] = caught;
-		else if (k == 9)
-			a->p[0] = caught;
 	}
-	else if (k == 10)
-	{
-		ErrorSaveContext es = {.type = T_ErrorSaveContext, .details_wanted = true};
-		Datum		od = 0;
-		bool		ok = InputFunctionCallSafe(&f->vin[a->i[1]], AP_M(char, a->p[1]), f->vio[a->i[1]], -1, (Node *) &es, &od);
-
-		*a = (SiftApArgs) {.p = {es.error_data}, .u = {ok, (uint64) od}};
-	}
-	else if (k == 11)
-	{
-		LOCAL_FCINFO(fcinfo, 2);
-
-		InitFunctionCallInfoData(*fcinfo, &f->vfn, 2, InvalidOid, NULL, NULL);
-		fcinfo->args[0] = (NullableDatum) {(Datum) a->u[0], false};
-		fcinfo->args[1] = (NullableDatum) {f->empty_path, false};
-		a->u[1] = (uint64) FunctionCallInvoke(fcinfo);
-		a->u[0] = !fcinfo->isnull;
-	}
+	SIFT_PG_END_TRY_QUIET();
+	return caught;
 }
+AP_PG_CALL(sift_ap_record_open, (void *record, uint64 value, void *context, int64 ordinal, void *error, SiftErrBuf *err),
+	if (!error) ap_recfn_open_body(record,value,context,ordinal); else { ErrorData *caught=ap_record_call(record,value,context,true,ordinal); if (caught) *(ErrorData **)error=caught; })
+AP_PG_CALL(sift_ap_record_check, (void *record, uint64 value, void *context, void **out, SiftErrBuf *err),
+	*out=ap_record_call(record,value,context,false,false))
+AP_PG_CALL(sift_ap_record_input, (void *record, void *text, int64 index, ApRecordInput *out, SiftErrBuf *err),
+	SiftAggRecFn *f=record; ErrorSaveContext es={.type=T_ErrorSaveContext,.details_wanted=true}; Datum value=0; bool ok=InputFunctionCallSafe(&f->vin[index],text,f->vio[index],-1,(Node *)&es,&value); *out=(ApRecordInput){es.error_data,ok,value})
+AP_PG_CALL(sift_ap_record_value, (void *record, uint64 value, ApRecordValue *out, SiftErrBuf *err),
+	SiftAggRecFn *f=record; LOCAL_FCINFO(fcinfo,2); InitFunctionCallInfoData(*fcinfo,&f->vfn,2,InvalidOid,NULL,NULL); fcinfo->args[0]=(NullableDatum){value,false}; fcinfo->args[1]=(NullableDatum){f->empty_path,false}; out->value=FunctionCallInvoke(fcinfo);out->valid=!fcinfo->isnull)
+AP_PG_CALL(sift_ap_pipe_filter, (void *pipe, void *callback, void *context, void **out, SiftErrBuf *err),
+	*out=sift_agg_pipe_filter_raising(pipe,(int (*)(void *,int))callback,context))
+AP_PG_CALL(sift_ap_raise_error, (void *error, SiftErrBuf *err),
+	sift_error_throw(error))
+AP_PG_CALL(sift_ap_extra_slot, (void *estate, void *desc, void **out, SiftErrBuf *err),
+	*out=ExecInitExtraTupleSlot(estate,desc,&TTSOpsVirtual))
+void *sift_ap_raise_reader(void) { return (void *) ap_un_raise_read; }
 
-static void
-ap_e_unnest_exec(uint32 op, SiftApArgs *a)
-{
-	int32		k = (int32) a->i[0];
-
-	if (op == 402)
-	{
-		if (k == 6)
-			a->p[0] = sift_agg_pipe_filter_raising(AP_C(SiftAggPipe, a->p[0]), (int (*) (void *, int)) a->p[1], a->p[2]);
-		else if (k == 11)
-			a->p[0] = (void *) ap_un_raise_read;
-		else if (k == 12)
-			sift_error_throw(AP_M(ErrorData, a->p[0]));
-	}
-	else if (op == 403 && k == 5)
-		a->p[0] = ExecInitExtraTupleSlot(AP_M(EState, a->p[0]), (TupleDesc) a->p[1], &TTSOpsVirtual);
-}
-
-/* op 404: Irreducible PG Executor inline/vtable leaves (rest in Rust ap_host_e) */
-static void
-ap_e_pg_exec(SiftApArgs *a)
-{
-	uint64		sub = a->u[0];
-	void	   *p0 = a->p[0], *p1 = a->p[1];
-
-	if (sub == 3)
-	{
-		TupleTableSlot *s = ExecProcNode((PlanState *) p0);
-
-		a->p[0] = s;
-		a->u[0] = TupIsNull(s);
-	}
-	else if (sub == 6 || sub == 17)
-	{
-		bool		nl = false;
-
-		if (sub == 6)
-			a->u[2] = exprType((Node *) ((ExprState *) p0)->expr);
-		a->u[0] = (uint64) (sub == 6 ? ExecEvalExprSwitchContext((ExprState *) p0, (ExprContext *) p1, &nl) : ExecEvalExpr((ExprState *) p0, (ExprContext *) p1, &nl));
-		a->u[1] = nl;
-	}
-	else if (sub == 7)
-	{
-		ExprContext *ec = (ExprContext *) p1;
-		TupleTableSlot *sv = ec->ecxt_scantuple;
-
-		if (a->p[2] != NULL)
-			ec->ecxt_scantuple = (TupleTableSlot *) a->p[2];
-		a->u[0] = ExecQual((ExprState *) p0, ec);
-		ec->ecxt_scantuple = sv;
-	}
-	else if (sub == 9)
-		sift_cscan_rescan((CustomScanState *) p0);
-	else if (sub == 10)
-		ExecClearTuple((TupleTableSlot *) p0);
-	else if (sub == 12)
-		a->p[0] = ExecCopySlot((TupleTableSlot *) p0, (TupleTableSlot *) p1);
-	else if (sub == 13)
-		a->p[0] = ExecProject((ProjectionInfo *) p0);
-	else if (sub == 14)
-	{
-		TupleTableSlot *s = (TupleTableSlot *) p0;
-
-		if (a->i[0] != 0)
-			slot_getallattrs(s);
-		*a = (SiftApArgs) {.p = {s->tts_values, s->tts_isnull, s->tts_tupleDescriptor}, .u = {TupIsNull(s), s->tts_tupleDescriptor ? (uint64) s->tts_tupleDescriptor->natts : 0}};
-	}
-	else if (sub == 15)
-	{
-		bool		nl = false;
-
-		a->u[0] = (uint64) slot_getattr((TupleTableSlot *) p0, (int) a->i[0], &nl);
-		a->u[1] = nl;
-	}
-	else if (sub == 19)
-		a->p[0] = MakeSingleTupleTableSlot((TupleDesc) p0, a->i[0] != 0 ? &TTSOpsMinimalTuple : &TTSOpsVirtual);
-	else if (sub == 32)
-	{
-		ApScopeShell *sh = (ApScopeShell *) p0;
-
-		if (a->i[0] != 0)
-			sh->rs = p1;
-		a->p[0] = sh->rs;
-	}
-	else if (sub == 33)
-		a->p[0] = (void *) ap_shared_route_gone_cb;
-}
+AP_PG_CALL(sift_ap_init_node, (void *plan, void *estate, int64 flags, void **out, SiftErrBuf *err),
+	*out=ExecInitNode(plan,estate,flags))
+AP_PG_CALL(sift_ap_init_expr, (void *expr, void *state, void **out, SiftErrBuf *err),
+	*out=ExecInitExpr(expr,state))
+AP_PG_CALL(sift_ap_init_qual, (void *qual, void *state, void **out, SiftErrBuf *err),
+	*out=ExecInitQual(qual,state))
+AP_PG_CALL(sift_ap_store_virtual, (void *slot, void **out, SiftErrBuf *err),
+	*out=ExecStoreVirtualTuple(slot))
+AP_PG_CALL(sift_ap_copy_slot, (void *dest, void *src, void **out, SiftErrBuf *err),
+	*out=ExecCopySlot(dest,src))
+AP_PG_CALL(sift_ap_project, (void *projection, void **out, SiftErrBuf *err),
+	*out=ExecProject(projection))
+AP_PG_CALL(sift_ap_single_slot, (void *desc, int64 minimal, void **out, SiftErrBuf *err),
+	*out=MakeSingleTupleTableSlot(desc,minimal ? &TTSOpsMinimalTuple : &TTSOpsVirtual))
+AP_PG_CALL(sift_ap_null_tuple, (void *slot, void **out, SiftErrBuf *err),
+	*out=ExecStoreAllNullTuple(slot))
+AP_PG_CALL(sift_ap_template_desc, (int64 natts, void **out, SiftErrBuf *err),
+	*out=CreateTemplateTupleDesc(natts))
+AP_PG_CALL(sift_ap_create_estate, (void **out, SiftErrBuf *err),
+	*out=CreateExecutorState())
+AP_PG_CALL(sift_ap_expr_context, (void *estate, void **out, SiftErrBuf *err),
+	*out=CreateExprContext(estate))
+AP_PG_CALL(sift_ap_result_desc, (void *state, void **out, SiftErrBuf *err),
+	*out=ExecGetResultType(state))
+AP_PG_CALL(sift_ap_route_callback, (void **out, SiftErrBuf *err),
+	*out=(void *)ap_shared_route_gone_cb)
+AP_PG_CALL(sift_ap_end_node, (void *state, SiftErrBuf *err),
+	ExecEndNode(state))
+AP_PG_CALL(sift_ap_rescan, (void *state, SiftErrBuf *err),
+	ExecReScan(state))
+AP_PG_CALL(sift_ap_runtime_keys, (void *context, void *keys, int64 count, SiftErrBuf *err),
+	ExecIndexEvalRuntimeKeys(context,keys,count))
+AP_PG_CALL(sift_ap_custom_rescan, (void *state, SiftErrBuf *err),
+	sift_cscan_rescan(state))
+AP_PG_CALL(sift_ap_clear_tuple, (void *slot, SiftErrBuf *err),
+	ExecClearTuple(slot))
+AP_PG_CALL(sift_ap_drop_slot, (void *slot, SiftErrBuf *err),
+	ExecDropSingleTupleTableSlot(slot))
+AP_PG_CALL(sift_ap_store_minimal, (void *tuple, void *slot, SiftErrBuf *err),
+	ExecStoreMinimalTuple(tuple,slot,false))
+AP_PG_CALL(sift_ap_init_attribute, (void *desc, int64 att, uint64 ty, SiftErrBuf *err),
+	TupleDescInitEntry(desc,att,NULL,ty,-1,0))
+AP_PG_CALL(sift_ap_free_estate, (void *estate, SiftErrBuf *err),
+	FreeExecutorState(estate))
+AP_PG_CALL(sift_ap_proc_node, (void *state, ApProcNode *out, SiftErrBuf *err),
+	TupleTableSlot *s=ExecProcNode(state);*out=(ApProcNode){s,TupIsNull(s)})
+AP_PG_CALL(sift_ap_eval_switch, (void *expr, void *context, ApEvalValue *out, SiftErrBuf *err),
+	bool nl=false; ExprState *state=expr; out->ty=exprType((Node *)state->expr); out->value=ExecEvalExprSwitchContext(state,context,&nl);out->is_null=nl)
+AP_PG_CALL(sift_ap_eval_expr, (void *expr, void *context, ApEvalValue *out, SiftErrBuf *err),
+	bool nl=false;out->value=ExecEvalExpr(expr,context,&nl);out->is_null=nl;out->ty=0)
+AP_PG_CALL(sift_ap_exec_qual, (void *expr, void *context, void *slot, uint64 *out, SiftErrBuf *err),
+	ExprContext *ec=context; TupleTableSlot *saved=ec->ecxt_scantuple; if(slot) ec->ecxt_scantuple=slot; *out=ExecQual(expr,ec); ec->ecxt_scantuple=saved)
+AP_PG_CALL(sift_ap_slot_info, (void *slot, int64 all, ApSlotInfo *out, SiftErrBuf *err),
+	TupleTableSlot *s=slot; if(all)slot_getallattrs(s); *out=(ApSlotInfo){s->tts_values,s->tts_isnull,s->tts_tupleDescriptor,TupIsNull(s),s->tts_tupleDescriptor?s->tts_tupleDescriptor->natts:0})
+AP_PG_CALL(sift_ap_slot_attr, (void *slot, int64 att, ApEvalValue *out, SiftErrBuf *err),
+	bool nl=false; out->value=slot_getattr(slot,att,&nl);out->is_null=nl;out->ty=0)
+AP_PG_CALL(sift_ap_minimal_tuple, (void *slot, ApMinimalTuple *out, SiftErrBuf *err),
+	bool free_tuple=false;MinimalTuple mt=ExecFetchSlotMinimalTuple(slot,&free_tuple);*out=(ApMinimalTuple){mt,mt->t_len})
+AP_PG_CALL(sift_ap_result_count, (void *state, uint64 *out, SiftErrBuf *err),
+	*out=ExecGetResultType(state)->natts)
+AP_PG_CALL(sift_ap_scope_shell, (void *shell, void *state, int64 write, void **out, SiftErrBuf *err),
+	ApScopeShell *sh=shell;if(write)sh->rs=state;*out=sh->rs)
 
 /* op 405: Irreducible Scope exec leaves (rest in Rust ap_host_e) */
 static void
@@ -847,26 +805,11 @@ ap_e_pb_exec(SiftApArgs *a)
 		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
 }
 
-void
-sift_ap_e_op(uint32 op, SiftApArgs *a)
-{
-	if (op == 400)
-		ap_e_recfn(a);
-	else if (op <= 403)
-		ap_e_unnest_exec(op, a);
-	else if (op == 404)
-		ap_e_pg_exec(a);
-	else if (op == 405)
-		ap_e_scope_exec(a);
-	else if (op == 406)
-		ap_e_join_exec(a);
-	else if (op == 407)
-		ap_e_s1_gen(a);
-	else if (op == 408)
-		ap_e_s1_exec(a);
-	else if (op == 409)
-		ap_e_pb_exec(a);
-}
+AP_PG_CALL(sift_ap_scope_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_scope_exec(a))
+AP_PG_CALL(sift_ap_join_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_join_exec(a))
+AP_PG_CALL(sift_ap_star_build, (SiftApArgs *a, SiftErrBuf *err), ap_e_s1_gen(a))
+AP_PG_CALL(sift_ap_star_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_s1_exec(a))
+AP_PG_CALL(sift_ap_bridge_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_pb_exec(a))
 
 static inline uint64
 ap_cut_u64(SiftCut c)
@@ -874,118 +817,103 @@ ap_cut_u64(SiftCut c)
 	return (uint64) (uint32) c.kind | ((uint64) (uint32) c.n << 32);
 }
 
-#define AP_P(i) ((void *) (uintptr_t) a[(i)])
 #define AP_V0(expr) ((expr), (uint64) 0)
 
-uint64
-sift_ap_try_fn_e(uint32 sig, void *fn, const uint64 *a, uint64 *out)
-{
-	(void) out;
-	switch (sig)
-	{
-		case 300: return SIFT_U64_PTR(((void *(*) (void *, void *, void *, void *, int, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), (int) a[4], AP_P(5)));
-		case 301: return SIFT_U64_PTR(((void *(*) (void *, void *, void *, int, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), (int) a[3], AP_P(4)));
-		case 302: return SIFT_U64_PTR(((void *(*) (void *, uint32, int, void *)) fn)(AP_P(0), (uint32) a[1], (int) a[2], AP_P(3)));
-		case 303: return ((bool (*) (void *, uint32, int, void *)) fn)(AP_P(0), (uint32) a[1], (int) a[2], AP_P(3));
-		case 304: return ((bool (*) (void *, void *, void *, void *, void *, bool, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), a[5] != 0, AP_P(6));
-		case 305: return AP_V0(((void (*) (void *, int16, void *, uint32, int32, int)) fn)(AP_P(0), (int16) a[1], AP_P(2), (uint32) a[3], (int32) a[4], (int) a[5]));
-		case 306: return AP_V0(((void (*) (void *, int16, uint32)) fn)(AP_P(0), (int16) a[1], (uint32) a[2]));
-		case 307: return ((bool (*) (void *, bool, bool, void *)) fn)(AP_P(0), a[1] != 0, a[2] != 0, AP_P(3));
-		case 309: return AP_V0(((void (*) (void *, void *, int)) fn)(AP_P(0), AP_P(1), (int) a[2]));
-		case 311: return SIFT_U64_PTR(((void *(*) (int)) fn)((int) a[0]));
-		case 312: return AP_V0(((void (*) (void *, int, void *, bool, void *)) fn)(AP_P(0), (int) a[1], AP_P(2), a[3] != 0, AP_P(4)));
-		case 314: return AP_V0(((void (*) (void *, int16, uint16, uint32, uint64)) fn)(AP_P(0), (int16) a[1], (uint16) a[2], (uint32) a[3], a[4]));
-		case 315: return SIFT_U64_PTR(((void *(*) (void *, void *, void *, int)) fn)(AP_P(0), AP_P(1), AP_P(2), (int) a[3]));
-		case 316: return AP_V0(((void (*) (void *, void *, int, void *, int)) fn)(AP_P(0), AP_P(1), (int) a[2], AP_P(3), (int) a[4]));
-		case 318: return SIFT_U64_PTR(((void *(*) (void *, void *, void *, void *, void *, void *, int, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), AP_P(5), (int) a[6], AP_P(7)));
-		case 319: return ((uint32 (*) (void *, int, void *, void *)) fn)(AP_P(0), (int) a[1], AP_P(2), AP_P(3));
-		case 320: return AP_V0(((void (*) (void *, void *, void *, void *, int, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), (int) a[4], AP_P(5), AP_P(6), AP_P(7), AP_P(8)));
-		case 321: return SIFT_U64_PTR(((void *(*) (void *, void *, int, void *, void *, int, void *)) fn)(AP_P(0), AP_P(1), (int) a[2], AP_P(3), AP_P(4), (int) a[5], AP_P(6)));
-		case 322: return ((bool (*) (uint32, uint32, int, void *, int, void *)) fn)((uint32) a[0], (uint32) a[1], (int) a[2], AP_P(3), (int) a[4], AP_P(5));
-		case 323: return ((bool (*) (uint32, int, void *, int, void *)) fn)((uint32) a[0], (int) a[1], AP_P(2), (int) a[3], AP_P(4));
-		case 324: return ((bool (*) (void *, void *, void *, void *, int16, int16, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), (int16) a[4], (int16) a[5], AP_P(6), AP_P(7), AP_P(8));
-		case 325: return ((bool (*) (uint32, uint32, int, int64, void *, int)) fn)((uint32) a[0], (uint32) a[1], (int) a[2], (int64) a[3], AP_P(4), (int) a[5]);
-		case 326: return ((bool (*) (uint32, uint32, int, void *, int, int64, int)) fn)((uint32) a[0], (uint32) a[1], (int) a[2], AP_P(3), (int) a[4], (int64) a[5], (int) a[6]);
-		case 327: return ((bool (*) (uint32, uint32, int, void *, int, void *, void *, void *)) fn)((uint32) a[0], (uint32) a[1], (int) a[2], AP_P(3), (int) a[4], AP_P(5), AP_P(6), AP_P(7));
-		case 328: return AP_V0(((void (*) (void *, void *, void *, void *, void *, void *, int, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), AP_P(5), (int) a[6], AP_P(7), AP_P(8), AP_P(9), AP_P(10)));
-		case 329: return AP_V0(((void (*) (void *, void *, void *, void *, void *, int, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), (int) a[5], AP_P(6), AP_P(7), AP_P(8), AP_P(9)));
-		case 330: return AP_V0(((void (*) (void *, void *, int, void *, uint32, void *, int, uint32, void *, int, void *, bool, void *, void *)) fn)(AP_P(0), AP_P(1), (int) a[2], AP_P(3), (uint32) a[4], AP_P(5), (int) a[6], (uint32) a[7], AP_P(8), (int) a[9], AP_P(10), a[11] != 0, AP_P(12), AP_P(13)));
-		case 331: return SIFT_U64_PTR(((void *(*) (void *, int, void *, void *, void *, void *, int, void *, int)) fn)(AP_P(0), (int) a[1], AP_P(2), AP_P(3), AP_P(4), AP_P(5), (int) a[6], AP_P(7), (int) a[8]));
-		case 332: return ((bool (*) (void *, bool, bool, void *, void *)) fn)(AP_P(0), a[1] != 0, a[2] != 0, AP_P(3), AP_P(4));
-		case 334: return AP_V0(((void (*) (void *, void *, int64, void *)) fn)(AP_P(0), AP_P(1), (int64) a[2], AP_P(3)));
-		case 335: return AP_V0(((void (*) (void *, void *, uint64, void *)) fn)(AP_P(0), AP_P(1), a[2], AP_P(3)));
-		case 336: return (uint64) (int64) ((int (*) (void *, void *, int16, uint32, int16, void *)) fn)(AP_P(0), AP_P(1), (int16) a[2], (uint32) a[3], (int16) a[4], AP_P(5));
-		case 338: return AP_V0(((void (*) (void *, void *, void *, void *, void *, int, void *, void *, int, void *, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), (int) a[5], AP_P(6), AP_P(7), (int) a[8], AP_P(9), AP_P(10), AP_P(11), AP_P(12), AP_P(13)));
-		case 339: return AP_V0(((void (*) (void *, int, uint64)) fn)(AP_P(0), (int) a[1], a[2]));
-		case 340: return SIFT_U64_PTR(((void *(*) (bool)) fn)(a[0] != 0));
-		case 341: return (uint64) (int64) ((int (*) (void *, int, off_t, int)) fn)(AP_P(0), (int) a[1], (off_t) a[2], (int) a[3]);
-		case 342: return AP_V0(((void (*) (void *, void *, size_t)) fn)(AP_P(0), AP_P(1), (size_t) a[2]));
-		case 343: return AP_V0(((void (*) (uint32, void *, void *)) fn)((uint32) a[0], AP_P(1), AP_P(2)));
-		case 344: return SIFT_U64_PTR(((void *(*) (void *, void *, int, void *, void *, void *, void *, uint64, int64, bool)) fn)(AP_P(0), AP_P(1), (int) a[2], AP_P(3), AP_P(4), AP_P(5), AP_P(6), a[7], (int64) a[8], a[9] != 0));
-		case 345: return SIFT_U64_PTR(((void *(*) (void *, uint64, int64, bool, bool, void *, void *)) fn)(AP_P(0), a[1], (int64) a[2], a[3] != 0, a[4] != 0, AP_P(5), AP_P(6)));
-		case 346: return AP_V0(((void (*) (void *, uint32, uint64, int64)) fn)(AP_P(0), (uint32) a[1], a[2], (int64) a[3]));
-		case 347: return ((bool (*) (void *, void *, int, void *, void *, int, void *, int, void *)) fn)(AP_P(0), AP_P(1), (int) a[2], AP_P(3), AP_P(4), (int) a[5], AP_P(6), (int) a[7], AP_P(8));
-		case 348: return (uint64) (int64) ((int (*) (uint32, uint64, void *, int, void *)) fn)((uint32) a[0], a[1], AP_P(2), (int) a[3], AP_P(4));
-		case 352: return ((bool (*) (void *, void *, int, int64, void *)) fn)(AP_P(0), AP_P(1), (int) a[2], (int64) a[3], AP_P(4));
-		case 353: return AP_V0(((void (*) (void *, void *, int, uint32)) fn)(AP_P(0), AP_P(1), (int) a[2], (uint32) a[3]));
-		case 354: return AP_V0(((void (*) (void *, int, uint32)) fn)(AP_P(0), (int) a[1], (uint32) a[2]));
-		case 355: return AP_V0(((void (*) (void *, void *, void *, size_t)) fn)(AP_P(0), AP_P(1), AP_P(2), (size_t) a[3]));
-		case 357: return SIFT_U64_PTR(((void *(*) (void *, int64, void *, void *)) fn)(AP_P(0), (int64) a[1], AP_P(2), AP_P(3)));
-		case 358: return SIFT_U64_PTR(((void *(*) (void *, uint32, void *, size_t, void *, void *)) fn)(AP_P(0), (uint32) a[1], AP_P(2), (size_t) a[3], AP_P(4), AP_P(5)));
-		case 359: return AP_V0(((void (*) (void *, uint64, uint64, int64)) fn)(AP_P(0), a[1], a[2], (int64) a[3]));
-		case 360: return ((uint64 (*) (void *, void *, void *, bool, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), a[3] != 0, AP_P(4), AP_P(5));
-		case 361: return SIFT_U64_PTR(((void *(*) (void *, void *, void *, void *, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), AP_P(5), AP_P(6), AP_P(7)));
-		case 362: return AP_V0(((void (*) (void *, void *, void *, void *, void *, void *, int, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), AP_P(5), (int) a[6], AP_P(7), AP_P(8)));
-		case 363: return AP_V0(((void (*) (void *, void *, uint32, int, int, size_t, int, int, double, uint64)) fn)(AP_P(0), AP_P(1), (uint32) a[2], (int) a[3], (int) a[4], (size_t) a[5], (int) a[6], (int) a[7], ap_u64_f64(a[8]), a[9]));
-		case 364: return SIFT_U64_PTR(((void *(*) (bool, bool, int)) fn)(a[0] != 0, a[1] != 0, (int) a[2]));
-		case 365: return AP_V0(((void (*) (void *, int16, void *, int16)) fn)(AP_P(0), (int16) a[1], AP_P(2), (int16) a[3]));
-		case 366: return ((uint32 (*) (uint32, int)) fn)((uint32) a[0], (int) a[1]);
-		case 367: return AP_V0(((void (*) (void *, int, int16, uint16, uint32, uint32, uint32, uint64)) fn)(AP_P(0), (int) a[1], (int16) a[2], (uint16) a[3], (uint32) a[4], (uint32) a[5], (uint32) a[6], a[7]));
-		case 368: return ap_f64_u64(((double (*) (double, double, void *)) fn)(ap_u64_f64(a[0]), ap_u64_f64(a[1]), AP_P(2)));
-		case 369: return SIFT_U64_PTR(((void *(*) (size_t, size_t, int)) fn)((size_t) a[0], (size_t) a[1], (int) a[2]));
-		case 370: return ((uint32 (*) (void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2));
-		case 371: return ap_f64_u64(((double (*) (uint32, void *)) fn)((uint32) a[0], AP_P(1)));
-		case 372: return ap_f64_u64(((double (*) (uint32, bool, void *, void *)) fn)((uint32) a[0], a[1] != 0, AP_P(2), AP_P(3)));
-		case 373: return AP_V0(((void (*) (void *, int64, int64)) fn)(AP_P(0), (int64) a[1], (int64) a[2]));
-		case 374: return (uint64) ((int64 (*) (void *, int64)) fn)(AP_P(0), (int64) a[1]);
-		case 375: return (uint64) (int64) ((int (*) (void *, void *, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), AP_P(5));
-		case 376: return AP_V0(((void (*) (size_t, int, void *, void *, void *)) fn)((size_t) a[0], (int) a[1], AP_P(2), AP_P(3), AP_P(4)));
-		case 377: return AP_V0(((void (*) (void *, int16, void *)) fn)(AP_P(0), (int16) a[1], AP_P(2)));
-		case 378: return (uint64) (int64) ((int (*) (void *, void *, void *, int16, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), (int16) a[3], AP_P(4), AP_P(5), AP_P(6));
-		case 379: return AP_V0(((void (*) (int)) fn)((int) a[0]));
-		case 380: return SIFT_U64_PTR(((void *(*) (void *, size_t, int)) fn)(AP_P(0), (size_t) a[1], (int) a[2]));
-		case 381: return (uint64) (int64) ((int (*) (uint32, uint32, uint32, uint32)) fn)((uint32) a[0], (uint32) a[1], (uint32) a[2], (uint32) a[3]);
-		case 382: return AP_V0(((void (*) (int, int, void *)) fn)((int) a[0], (int) a[1], AP_P(2)));
-		case 383: return ((uint32 (*) (uint32, uint32, void *, int)) fn)((uint32) a[0], (uint32) a[1], AP_P(2), (int) a[3]);
-		case 384: return AP_V0(((void (*) (void *, int, int, bool, uint32, uint32, uint32, uint32, void *, void *)) fn)(AP_P(0), (int) a[1], (int) a[2], a[3] != 0, (uint32) a[4], (uint32) a[5], (uint32) a[6], (uint32) a[7], AP_P(8), AP_P(9)));
-		case 385: return AP_V0(((void (*) (void *, int, uint32, uint32, uint32, uint32, void *)) fn)(AP_P(0), (int) a[1], (uint32) a[2], (uint32) a[3], (uint32) a[4], (uint32) a[5], AP_P(6)));
-		case 386: return AP_V0(((void (*) (uint32, void *)) fn)((uint32) a[0], AP_P(1)));
-		case 387: return ((uint64 (*) (uint32, void *, uint32, int32)) fn)((uint32) a[0], AP_P(1), (uint32) a[2], (int32) a[3]);
-		case 388: return ((size_t (*) (uint64, bool, bool, int)) fn)(a[0], a[1] != 0, a[2] != 0, (int) a[3]);
-		case 389: return AP_V0(((void (*) (uint64, bool, bool, int, void *)) fn)(a[0], a[1] != 0, a[2] != 0, (int) a[3], AP_P(4)));
-		case 390: return ((uint64 (*) (void *, void *)) fn)(AP_P(0), AP_P(1));
-		case 391: return ((uint32 (*) (uint32, bool, void *, uint32, void *, void *)) fn)((uint32) a[0], a[1] != 0, AP_P(2), (uint32) a[3], AP_P(4), AP_P(5));
-		case 392: return ((uint64 (*) (SiftI128, int)) fn)((SiftI128) {.lo = a[0], .hi = (int64) a[1]}, (int) a[2]);
-		case 393: return ((uint64 (*) (void *, uint16)) fn)(AP_P(0), (uint16) a[1]);
-		case 394: return AP_V0(((void (*) (uint32, int32, uint64, void *)) fn)((uint32) a[0], (int32) a[1], a[2], AP_P(3)));
-		case 395: return ((uint64 (*) (void *, int, bool, int)) fn)(AP_P(0), (int) a[1], a[2] != 0, (int) a[3]);
-		case 396: return AP_V0(((void (*) (void *, uint64, bool, bool, bool, void *, void *, void *, void *)) fn)(AP_P(0), a[1], a[2] != 0, a[3] != 0, a[4] != 0, AP_P(5), AP_P(6), AP_P(7), AP_P(8)));
-		case 397: return (uint64) (int64) ((int (*) (uint32, uint32, bool)) fn)((uint32) a[0], (uint32) a[1], a[2] != 0);
-		case 398: return ((bool (*) (void *, void *, void *, bool, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), a[3] != 0, AP_P(4), AP_P(5), AP_P(6));
-		case 399: return ((bool (*) (int, uint64)) fn)((int) a[0], a[1]);
-		case 400: return (uint64) (int64) ((int (*) (int, void *)) fn)((int) a[0], AP_P(1));
-		case 401: return AP_V0(((void (*) (void *, void *, void *, void *, void *, void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3), AP_P(4), AP_P(5), AP_P(6), AP_P(7), AP_P(8)));
-		case 402: return SIFT_U64_PTR(((void *(*) (void *, int, void *)) fn)(AP_P(0), (int) a[1], AP_P(2)));
-		case 403: return ap_f64_u64(((double (*) (void *, void *, int, int, void *)) fn)(AP_P(0), AP_P(1), (int) a[2], (int) a[3], AP_P(4)));
-		case 404: return ap_cut_u64(((SiftCut (*) (void *)) fn)(AP_P(0)));
-		case 405: return ((bool (*) (void *, uint8)) fn)(AP_P(0), (uint8) a[1]);
-		case 406: return ((bool (*) (void *, int, int)) fn)(AP_P(0), (int) a[1], (int) a[2]);
-		case 407: return (uint64) (int64) ((int16 (*) (void *, void *)) fn)(AP_P(0), AP_P(1));
-		case 408: return AP_V0(((void (*) (void *, double, double)) fn)(AP_P(0), ap_u64_f64(a[1]), ap_u64_f64(a[2])));
-		case 409: return ((uint32 (*) (void)) fn)();
-		case 410: return (uint64) (int64) ((int (*) (void *, void *, void *, void *)) fn)(AP_P(0), AP_P(1), AP_P(2), AP_P(3));
-		case 411: return AP_V0(((void (*) (void *, void *, int, void *, void *)) fn)(AP_P(0), AP_P(1), (int) a[2], AP_P(3), AP_P(4)));
-		case 412: return ((bool (*) (void *, int16)) fn)(AP_P(0), (int16) a[1]);
-		default: return 0;
-	}
-}
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_int_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int v4, void * v5, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, void *, void *, void *, int, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_u32_int_ptr, (void * fn_ptr, void * v0, uint32 v1, int v2, void * v3, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, uint32, int, void *)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_u32_int_ptr, (void * fn_ptr, void * v0, uint32 v1, int v2, void * v3, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, uint32, int, void *)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr_ptr_ptr_ptr_bool_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, bool v5, void * v6, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, void *, void *, void *, void *, bool, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6))
+AP_PG_CALL(sift_ap_invoke_void_ptr_i16_ptr_u32_i32_int, (void * fn_ptr, void * v0, int16 v1, void * v2, uint32 v3, int32 v4, int v5, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int16, void *, uint32, int32, int)) fn_ptr)(v0, v1, v2, v3, v4, v5)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_i16_u32, (void * fn_ptr, void * v0, int16 v1, uint32 v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int16, uint32)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_bool_bool_ptr, (void * fn_ptr, void * v0, bool v1, bool v2, void * v3, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, bool, bool, void *)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_int, (void * fn_ptr, void * v0, void * v1, int v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, int)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_ptr_int, (void * fn_ptr, int v0, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (int)) fn_ptr)(v0)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_int_ptr_bool_ptr, (void * fn_ptr, void * v0, int v1, void * v2, bool v3, void * v4, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int, void *, bool, void *)) fn_ptr)(v0, v1, v2, v3, v4)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_i16_u16_u32_u64, (void * fn_ptr, void * v0, int16 v1, uint16 v2, uint32 v3, uint64 v4, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int16, uint16, uint32, uint64)) fn_ptr)(v0, v1, v2, v3, v4)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_int_ptr_int, (void * fn_ptr, void * v0, void * v1, int v2, void * v3, int v4, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, int, void *, int)) fn_ptr)(v0, v1, v2, v3, v4)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, int v6, void * v7, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, void *, void *, void *, void *, void *, int, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7)))
+AP_PG_CALL(sift_ap_invoke_u32_ptr_int_ptr_ptr, (void * fn_ptr, void * v0, int v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err), *out=((uint32 (*) (void *, int, void *, void *)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int v4, void * v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, void *, void *, int, void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_int_ptr_ptr_int_ptr, (void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, int v5, void * v6, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, void *, int, void *, void *, int, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6)))
+AP_PG_CALL(sift_ap_invoke_bool_u32_u32_int_ptr_int_ptr, (void * fn_ptr, uint32 v0, uint32 v1, int v2, void * v3, int v4, void * v5, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, uint32, int, void *, int, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5))
+AP_PG_CALL(sift_ap_invoke_bool_u32_int_ptr_int_ptr, (void * fn_ptr, uint32 v0, int v1, void * v2, int v3, void * v4, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, int, void *, int, void *)) fn_ptr)(v0, v1, v2, v3, v4))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr_ptr_ptr_i16_i16_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int16 v4, int16 v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, void *, void *, void *, int16, int16, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8))
+AP_PG_CALL(sift_ap_invoke_bool_u32_u32_int_i64_ptr_int, (void * fn_ptr, uint32 v0, uint32 v1, int v2, int64 v3, void * v4, int v5, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, uint32, int, int64, void *, int)) fn_ptr)(v0, v1, v2, v3, v4, v5))
+AP_PG_CALL(sift_ap_invoke_bool_u32_u32_int_ptr_int_i64_int, (void * fn_ptr, uint32 v0, uint32 v1, int v2, void * v3, int v4, int64 v5, int v6, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, uint32, int, void *, int, int64, int)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6))
+AP_PG_CALL(sift_ap_invoke_bool_u32_u32_int_ptr_int_ptr_ptr_ptr, (void * fn_ptr, uint32 v0, uint32 v1, int v2, void * v3, int v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, uint32, int, void *, int, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, int v6, void * v7, void * v8, void * v9, void * v10, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, void *, void *, void *, void *, int, void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, int v5, void * v6, void * v7, void * v8, void * v9, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, void *, void *, void *, int, void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_int_ptr_u32_ptr_int_u32_ptr_int_ptr_bool_ptr_ptr, (void * fn_ptr, void * v0, void * v1, int v2, void * v3, uint32 v4, void * v5, int v6, uint32 v7, void * v8, int v9, void * v10, bool v11, void * v12, void * v13, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, int, void *, uint32, void *, int, uint32, void *, int, void *, bool, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_int_ptr_ptr_ptr_ptr_int_ptr_int, (void * fn_ptr, void * v0, int v1, void * v2, void * v3, void * v4, void * v5, int v6, void * v7, int v8, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, int, void *, void *, void *, void *, int, void *, int)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8)))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_bool_bool_ptr_ptr, (void * fn_ptr, void * v0, bool v1, bool v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, bool, bool, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_i64_ptr, (void * fn_ptr, void * v0, void * v1, int64 v2, void * v3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, int64, void *)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_u64_ptr, (void * fn_ptr, void * v0, void * v1, uint64 v2, void * v3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, uint64, void *)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_int_ptr_ptr_i16_u32_i16_ptr, (void * fn_ptr, void * v0, void * v1, int16 v2, uint32 v3, int16 v4, void * v5, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (void *, void *, int16, uint32, int16, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, int v5, void * v6, void * v7, int v8, void * v9, void * v10, void * v11, void * v12, void * v13, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, void *, void *, void *, int, void *, void *, int, void *, void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_int_u64, (void * fn_ptr, void * v0, int v1, uint64 v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int, uint64)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_ptr_bool, (void * fn_ptr, bool v0, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (bool)) fn_ptr)(v0)))
+AP_PG_CALL(sift_ap_invoke_int_ptr_int_offset_int, (void * fn_ptr, void * v0, int v1, off_t v2, int v3, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (void *, int, off_t, int)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_size, (void * fn_ptr, void * v0, void * v1, size_t v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, size_t)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_void_u32_ptr_ptr, (void * fn_ptr, uint32 v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (uint32, void *, void *)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr_u64_i64_bool, (void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, void * v5, void * v6, uint64 v7, int64 v8, bool v9, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, void *, int, void *, void *, void *, void *, uint64, int64, bool)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_u64_i64_bool_bool_ptr_ptr, (void * fn_ptr, void * v0, uint64 v1, int64 v2, bool v3, bool v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, uint64, int64, bool, bool, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_u32_u64_i64, (void * fn_ptr, void * v0, uint32 v1, uint64 v2, int64 v3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, uint32, uint64, int64)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr_int_ptr_ptr_int_ptr_int_ptr, (void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, int v5, void * v6, int v7, void * v8, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, void *, int, void *, void *, int, void *, int, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8))
+AP_PG_CALL(sift_ap_invoke_int_u32_u64_ptr_int_ptr, (void * fn_ptr, uint32 v0, uint64 v1, void * v2, int v3, void * v4, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (uint32, uint64, void *, int, void *)) fn_ptr)(v0, v1, v2, v3, v4))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr_int_i64_ptr, (void * fn_ptr, void * v0, void * v1, int v2, int64 v3, void * v4, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, void *, int, int64, void *)) fn_ptr)(v0, v1, v2, v3, v4))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_int_u32, (void * fn_ptr, void * v0, void * v1, int v2, uint32 v3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, int, uint32)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_int_u32, (void * fn_ptr, void * v0, int v1, uint32 v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int, uint32)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr_size, (void * fn_ptr, void * v0, void * v1, void * v2, size_t v3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, void *, size_t)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_i64_ptr_ptr, (void * fn_ptr, void * v0, int64 v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, int64, void *, void *)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_u32_ptr_size_ptr_ptr, (void * fn_ptr, void * v0, uint32 v1, void * v2, size_t v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, uint32, void *, size_t, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_u64_u64_i64, (void * fn_ptr, void * v0, uint64 v1, uint64 v2, int64 v3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, uint64, uint64, int64)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_u64_ptr_ptr_ptr_bool_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, bool v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err), *out=((uint64 (*) (void *, void *, void *, bool, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, void *, void *, void *, void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, int v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, void *, void *, void *, void *, int, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_u32_int_int_size_int_int_f64_u64, (void * fn_ptr, void * v0, void * v1, uint32 v2, int v3, int v4, size_t v5, int v6, int v7, double v8, uint64 v9, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, uint32, int, int, size_t, int, int, double, uint64)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9)))
+AP_PG_CALL(sift_ap_invoke_ptr_bool_bool_int, (void * fn_ptr, bool v0, bool v1, int v2, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (bool, bool, int)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_i16_ptr_i16, (void * fn_ptr, void * v0, int16 v1, void * v2, int16 v3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int16, void *, int16)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_u32_u32_int, (void * fn_ptr, uint32 v0, int v1, uint64 *out, SiftErrBuf *err), *out=((uint32 (*) (uint32, int)) fn_ptr)(v0, v1))
+AP_PG_CALL(sift_ap_invoke_void_ptr_int_i16_u16_u32_u32_u32_u64, (void * fn_ptr, void * v0, int v1, int16 v2, uint16 v3, uint32 v4, uint32 v5, uint32 v6, uint64 v7, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int, int16, uint16, uint32, uint32, uint32, uint64)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7)))
+AP_PG_CALL(sift_ap_invoke_f64_f64_f64_ptr, (void * fn_ptr, double v0, double v1, void * v2, uint64 *out, SiftErrBuf *err), *out=ap_f64_u64(((double (*) (double, double, void *)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_ptr_size_size_int, (void * fn_ptr, size_t v0, size_t v1, int v2, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (size_t, size_t, int)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_u32_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err), *out=((uint32 (*) (void *, void *, void *)) fn_ptr)(v0, v1, v2))
+AP_PG_CALL(sift_ap_invoke_f64_u32_ptr, (void * fn_ptr, uint32 v0, void * v1, uint64 *out, SiftErrBuf *err), *out=ap_f64_u64(((double (*) (uint32, void *)) fn_ptr)(v0, v1)))
+AP_PG_CALL(sift_ap_invoke_f64_u32_bool_ptr_ptr, (void * fn_ptr, uint32 v0, bool v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err), *out=ap_f64_u64(((double (*) (uint32, bool, void *, void *)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_i64_i64, (void * fn_ptr, void * v0, int64 v1, int64 v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int64, int64)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_i64_ptr_i64, (void * fn_ptr, void * v0, int64 v1, uint64 *out, SiftErrBuf *err), *out=(uint64) ((int64 (*) (void *, int64)) fn_ptr)(v0, v1))
+AP_PG_CALL(sift_ap_invoke_int_ptr_ptr_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (void *, void *, void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5))
+AP_PG_CALL(sift_ap_invoke_void_ptr_i16_ptr, (void * fn_ptr, void * v0, int16 v1, void * v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int16, void *)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_int_ptr_ptr_ptr_i16_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, int16 v3, void * v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (void *, void *, void *, int16, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6))
+AP_PG_CALL(sift_ap_invoke_void_int, (void * fn_ptr, int v0, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (int)) fn_ptr)(v0)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_size_int, (void * fn_ptr, void * v0, size_t v1, int v2, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, size_t, int)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_int_u32_u32_u32_u32, (void * fn_ptr, uint32 v0, uint32 v1, uint32 v2, uint32 v3, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (uint32, uint32, uint32, uint32)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_void_int_int_ptr, (void * fn_ptr, int v0, int v1, void * v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (int, int, void *)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_u32_u32_u32_ptr_int, (void * fn_ptr, uint32 v0, uint32 v1, void * v2, int v3, uint64 *out, SiftErrBuf *err), *out=((uint32 (*) (uint32, uint32, void *, int)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_void_ptr_int_int_bool_u32_u32_u32_u32_ptr_ptr, (void * fn_ptr, void * v0, int v1, int v2, bool v3, uint32 v4, uint32 v5, uint32 v6, uint32 v7, void * v8, void * v9, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int, int, bool, uint32, uint32, uint32, uint32, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8, v9)))
+AP_PG_CALL(sift_ap_invoke_void_ptr_int_u32_u32_u32_u32_ptr, (void * fn_ptr, void * v0, int v1, uint32 v2, uint32 v3, uint32 v4, uint32 v5, void * v6, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, int, uint32, uint32, uint32, uint32, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6)))
+AP_PG_CALL(sift_ap_invoke_void_u32_ptr, (void * fn_ptr, uint32 v0, void * v1, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (uint32, void *)) fn_ptr)(v0, v1)))
+AP_PG_CALL(sift_ap_invoke_u64_u32_ptr_u32_i32, (void * fn_ptr, uint32 v0, void * v1, uint32 v2, int32 v3, uint64 *out, SiftErrBuf *err), *out=((uint64 (*) (uint32, void *, uint32, int32)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_size_u64_bool_bool_int, (void * fn_ptr, uint64 v0, bool v1, bool v2, int v3, uint64 *out, SiftErrBuf *err), *out=((size_t (*) (uint64, bool, bool, int)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_void_u64_bool_bool_int_ptr, (void * fn_ptr, uint64 v0, bool v1, bool v2, int v3, void * v4, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (uint64, bool, bool, int, void *)) fn_ptr)(v0, v1, v2, v3, v4)))
+AP_PG_CALL(sift_ap_invoke_u64_ptr_ptr, (void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err), *out=((uint64 (*) (void *, void *)) fn_ptr)(v0, v1))
+AP_PG_CALL(sift_ap_invoke_u32_u32_bool_ptr_u32_ptr_ptr, (void * fn_ptr, uint32 v0, bool v1, void * v2, uint32 v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err), *out=((uint32 (*) (uint32, bool, void *, uint32, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5))
+AP_PG_CALL(sift_ap_invoke_u64_wide_int, (void * fn_ptr, uint64 v0, int64 v1, int v2, uint64 *out, SiftErrBuf *err), *out=((uint64 (*) (SiftI128, int)) fn_ptr)((SiftI128){.lo=v0,.hi=v1},v2))
+AP_PG_CALL(sift_ap_invoke_u64_ptr_u16, (void * fn_ptr, void * v0, uint16 v1, uint64 *out, SiftErrBuf *err), *out=((uint64 (*) (void *, uint16)) fn_ptr)(v0, v1))
+AP_PG_CALL(sift_ap_invoke_void_u32_i32_u64_ptr, (void * fn_ptr, uint32 v0, int32 v1, uint64 v2, void * v3, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (uint32, int32, uint64, void *)) fn_ptr)(v0, v1, v2, v3)))
+AP_PG_CALL(sift_ap_invoke_u64_ptr_int_bool_int, (void * fn_ptr, void * v0, int v1, bool v2, int v3, uint64 *out, SiftErrBuf *err), *out=((uint64 (*) (void *, int, bool, int)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_void_ptr_u64_bool_bool_bool_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, uint64 v1, bool v2, bool v3, bool v4, void * v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, uint64, bool, bool, bool, void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8)))
+AP_PG_CALL(sift_ap_invoke_int_u32_u32_bool, (void * fn_ptr, uint32 v0, uint32 v1, bool v2, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (uint32, uint32, bool)) fn_ptr)(v0, v1, v2))
+AP_PG_CALL(sift_ap_invoke_bool_int_u64, (void * fn_ptr, int v0, uint64 v1, uint64 *out, SiftErrBuf *err), *out=((bool (*) (int, uint64)) fn_ptr)(v0, v1))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, void *, void *, void *, void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4, v5, v6, v7, v8)))
+AP_PG_CALL(sift_ap_invoke_ptr_ptr_int_ptr, (void * fn_ptr, void * v0, int v1, void * v2, uint64 *out, SiftErrBuf *err), *out=SIFT_U64_PTR(((void *(*) (void *, int, void *)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_f64_ptr_ptr_int_int_ptr, (void * fn_ptr, void * v0, void * v1, int v2, int v3, void * v4, uint64 *out, SiftErrBuf *err), *out=ap_f64_u64(((double (*) (void *, void *, int, int, void *)) fn_ptr)(v0, v1, v2, v3, v4)))
+AP_PG_CALL(sift_ap_invoke_cut_ptr, (void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err), *out=ap_cut_u64(((SiftCut (*) (void *)) fn_ptr)(v0)))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_u8, (void * fn_ptr, void * v0, uint8 v1, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, uint8)) fn_ptr)(v0, v1))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_int_int, (void * fn_ptr, void * v0, int v1, int v2, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, int, int)) fn_ptr)(v0, v1, v2))
+AP_PG_CALL(sift_ap_invoke_i16_ptr_ptr, (void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int16 (*) (void *, void *)) fn_ptr)(v0, v1))
+AP_PG_CALL(sift_ap_invoke_void_ptr_f64_f64, (void * fn_ptr, void * v0, double v1, double v2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, double, double)) fn_ptr)(v0, v1, v2)))
+AP_PG_CALL(sift_ap_invoke_u32, (void * fn_ptr, uint64 *out, SiftErrBuf *err), *out=((uint32 (*) (void)) fn_ptr)())
+AP_PG_CALL(sift_ap_invoke_int_ptr_ptr_ptr_ptr, (void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (void *, void *, void *, void *)) fn_ptr)(v0, v1, v2, v3))
+AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_int_ptr_ptr, (void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, void *, int, void *, void *)) fn_ptr)(v0, v1, v2, v3, v4)))
+AP_PG_CALL(sift_ap_invoke_bool_ptr_i16, (void * fn_ptr, void * v0, int16 v1, uint64 *out, SiftErrBuf *err), *out=((bool (*) (void *, int16)) fn_ptr)(v0, v1))

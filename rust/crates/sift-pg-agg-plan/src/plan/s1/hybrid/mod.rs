@@ -5,16 +5,17 @@ pub mod custom_scan;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 
-use crate::plan::host::inlines::{guc_args, host_op, pack, read_fields, scalar_op, unary_ast};
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
-use super::{op_d, op_e, p2u, tfn, u2p};
+use super::{op_d, op_e, p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_op, list_ptr,
-    list_q, make_node_op, node_tags, read,
+    SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -104,27 +105,31 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let mut ap = SiftApArgs::default();
     match k {
         0 => {
-            let ok = (sub == 0 || tfn(3, sift_agg_plan_shape as *mut c_void, &[a0, a1, a2])? != 0)
+            let ok = (sub == 0
+                || invoke::call!(sift_agg_plan_shape, bool_ptr_ptr_ptr, a0, a1, a2)? != 0)
                 && a3 != 0
-                && tfn(
-                    143,
-                    sift_hybrid_par_shape_ok as *mut c_void,
-                    &[a0, a1, a3, u64::from(sub != 0)],
+                && invoke::call!(
+                    sift_hybrid_par_shape_ok,
+                    bool_ptr_ptr_ptr_bool,
+                    a0,
+                    a1,
+                    a3,
+                    u64::from(sub != 0)
                 )? != 0;
-            io.out[1] = tfn(22, score_exprs as *mut c_void, &[a0, a1])?;
+            io.out[1] = invoke::call!(score_exprs, ptr_ptr_ptr, a0, a1)?;
             let [relid, il] = fd_batch(u2p(a1), [FD_RELOPTINFO_RELID, FD_RELOPTINFO_INDEXLIST]);
-            let touches = tfn(0, sift_query_touches_sift as *mut c_void, &[a0])?;
+            let touches = invoke::call!(sift_query_touches_sift, bool_ptr, a0)?;
             io.out[2] = relid | (touches << 32);
             io.out[3] = il;
-            let is_part = tfn(0, is_partition as *mut c_void, &[a1])?;
-            let sing = bms_q(
-                9,
-                u2p(fd_get(u2p(a0), FD_PLANNERINFO_ALL_BASERELS)),
-                ptr::null(),
-                0,
-            ) == 1;
-            let g7 = guc_args(7);
-            Ok(u64::from(ok) | (is_part << 1) | (u64::from(sing) << 2) | (g7.u[5] << 32))
+            let is_part = invoke::call!(is_partition, bool_ptr, a1)?;
+            let sing = crate::plan::host::client::bitmap(u2p(fd_get(
+                u2p(a0),
+                FD_PLANNERINFO_ALL_BASERELS,
+            )))
+            .membership()
+                == 1;
+            let g7 = crate::plan::host::snapshot::store_settings();
+            Ok(u64::from(ok) | (is_part << 1) | (u64::from(sing) << 2) | (g7.format_version << 32))
         }
         1 => {
             read_fields!(
@@ -140,14 +145,15 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             let opf = fd_get(u2p(a0), FD_INDEXOPTINFO_OPFAMILY);
             let cand = (pred == 0 || pok != 0) && hyp == 0 && {
-                tfn(7, sift_store_ops_may_own as *mut c_void, &[am, 0])? != 0
-                    && hyb_serves(u2p(tfn(
-                        27,
-                        sift_store_ops_for_oid as *mut c_void,
-                        &[oid, 0],
+                invoke::call!(sift_store_ops_may_own, bool_u32_bool, am, 0)? != 0
+                    && hyb_serves(u2p(invoke::call!(
+                        sift_store_ops_for_oid,
+                        ptr_u32_bool,
+                        oid,
+                        0
                     )?))
             };
-            let ti = tfn(0, sift_agg_text_index as *mut c_void, &[a0])?;
+            let ti = invoke::call!(sift_agg_text_index, bool_ptr, a0)?;
             io.out[1] = ti
                 | (u64::from(cand) << 1)
                 | (u64::from(am == 403 && pred == 0) << 2)
@@ -162,21 +168,15 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 u2p(a0),
                 [FD_RESTRICTINFO_CLAUSE, FD_RESTRICTINFO_PSEUDOCONSTANT],
             );
-            let vol = unary_ast(6, u2p(cl), 0)?.u[0];
-            let is_or = unary_ast(2, u2p(cl), 0)?.u[0];
+            let vol = pg_leaf::ast_volatile(u2p(cl))?;
+            let is_or = pg_leaf::ast_is_or(u2p(cl));
             ap.p[0] = u2p(cl);
             ap.u[1] = a1;
             ap.i[0] = 0;
             let has_sc = op_d(11, ap)?.u[0];
             io.out[1] = pc | (vol << 1) | (is_or << 2) | (has_sc << 3);
             io.out[2] = if is_or != 0 {
-                list_q(
-                    0,
-                    u2p(fd_get(u2p(cl), FD_BOOLEXPR_ARGS)),
-                    0,
-                    ptr::null_mut(),
-                    0,
-                )
+                crate::plan::host::client::list_length(u2p(fd_get(u2p(cl), FD_BOOLEXPR_ARGS)))
             } else {
                 0
             };
@@ -184,10 +184,12 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         3 => {
             let mut q = ptr::null_mut::<c_void>();
-            let ok = tfn(
-                3,
-                sift_match_clause as *mut c_void,
-                &[a0, a1, p2u((&mut q as *mut *mut c_void).cast())],
+            let ok = invoke::call!(
+                sift_match_clause,
+                bool_ptr_ptr_ptr,
+                a0,
+                a1,
+                p2u((&mut q as *mut *mut c_void).cast())
             )?;
             io.out[1] = p2u(q);
             Ok(ok)
@@ -211,9 +213,8 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             };
             io.out[3] = if a1 != 0 {
                 if sub != 0 {
-                    let mut ra = SiftApArgs::default();
-                    host_op!(ra, 201, u = [3, read::relopt_relid(a1)], p = [u2p(a0)])?;
-                    p2u(ra.p[0])
+                    let ra = pg_leaf::planner_rte(u2p(a0), read::relopt_relid(a1))?;
+                    p2u(ra)
                 } else {
                     fd_get(u2p(a1), FD_RELOPTINFO_BASERESTRICTINFO)
                 }
@@ -236,13 +237,14 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         5 => {
             let rid = read::rte_relid(a0);
             let ops = if crate::plan::host::inlines::sift_relid_is_sift_table(rid)? {
-                u2p(tfn(27, sift_store_ops_for_oid as *mut c_void, &[rid, 1])?)
+                u2p(invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, rid, 1)?)
             } else {
                 ptr::null_mut()
             };
             let tbl = hyb_serves(ops)
                 && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0
-                && tfn(232, u2p(fd_get(ops, FD_SIFTSTOREOPS_SCHEMA)), &[rid, 1, a1])? != 0;
+                && invoke::bool_u32_bool_ptr(u2p(fd_get(ops, FD_SIFTSTOREOPS_SCHEMA)), rid, 1, a1)?
+                    != 0;
             let nk = tbl
                 && fd_get(
                     u2p(fd_get(ops, FD_SIFTSTOREOPS_HYBRID)),
@@ -259,17 +261,17 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             1 => Ok(u64::from(crate::plan::host::inlines::sift_collate_is_c(
                 a2,
             )?)),
-            2 => tfn(21, sift_store_bool_qual as *mut c_void, &[a2]),
+            2 => invoke::call!(sift_store_bool_qual, ptr_ptr, a2),
             3 => {
                 let opf = crate::plan::host::client::arr_rw(u2p(a0), 4, a3, false, 0);
-                host_op!(ap, 102, u = [8, a2, opf])?;
-                Ok(ap.u[0])
+                let ap = pg_leaf::operator_strategy(a2, opf)?;
+                Ok(ap)
             }
             4 => {
                 pack!(ap, u[1] = [a2], i = [3, 3]);
                 Ok(op_d(11, ap)?.u[0])
             }
-            5 => tfn(22, sift_store_table_qual as *mut c_void, &[a0, a1]),
+            5 => invoke::call!(sift_store_table_qual, ptr_ptr_ptr, a0, a1),
             6 => {
                 pack!(ap, p[1] = [u2p(a1), u2p(a2)], u[2] = [a3], i = [3, 2]);
                 Ok(op_d(11, ap)?.u[0])
@@ -277,7 +279,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             7 => {
                 let [ct, cv] = fd_batch(u2p(a2), [FD_CONST_CONSTTYPE, FD_CONST_CONSTVALUE]);
                 let f = if ct == 700 {
-                    scalar_op(106, &[9, cv])?.d[0]
+                    pg_leaf::widen(cv)?
                 } else {
                     f64::from_bits(cv)
                 };
@@ -291,13 +293,13 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     return Ok(0);
                 }
                 Ok(u64::from(
-                    unary_ast(4, u2p(a2), 0)?.u[0] == 0
-                        && unary_ast(6, u2p(a2), 0)?.u[0] == 0
-                        && unary_ast(8, u2p(a2), 0)?.u[0] == 0,
+                    pg_leaf::ast_has_vars(u2p(a2))? == 0
+                        && pg_leaf::ast_volatile(u2p(a2))? == 0
+                        && pg_leaf::ast_subplans(u2p(a2))? == 0,
                 ))
             }
             _ => {
-                if unary_ast(7, u2p(a2), 0)?.u[0] != 0 {
+                if pg_leaf::ast_mutable(u2p(a2))? != 0 {
                     return Ok(1);
                 }
                 pack!(ap, p = [u2p(a2)], u[1] = [a3], i = [0]);
@@ -306,25 +308,27 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         7 => match sub {
             0 => {
-                let g0 = guc_args(0);
-                let g6 = guc_args(6);
-                let g7 = guc_args(7);
-                let en_nl_ix = ((g6.u[6] >> 2) & 1) != 0 && ((g6.u[6] >> 3) & 1) != 0;
-                io.out[1] = g0.i[2] as u64;
-                io.out[2] = (g0.i[1] as u32 as u64)
+                let g0 = crate::plan::host::snapshot::planner_settings();
+                let g6 = crate::plan::host::snapshot::path_settings();
+                let g7 = crate::plan::host::snapshot::store_settings();
+                let en_nl_ix = ((g6.flags >> 2) & 1) != 0 && ((g6.flags >> 3) & 1) != 0;
+                io.out[1] = g0.cache_pages as u64;
+                io.out[2] = (g0.max_workers as u32 as u64)
                     | (u64::from(en_nl_ix) << 32)
-                    | ((g7.u[0] & 0xFFFF) << 40);
-                io.f = [g6.d[2], g0.d[0], g0.d[4], g0.d[1]];
-                Ok(g0.i[0] as u64)
+                    | ((g7.block_limits & 0xFFFF) << 40);
+                io.f = [
+                    g6.granule_rows,
+                    g0.operator_cost,
+                    g0.random_cost,
+                    g0.tuple_cost,
+                ];
+                Ok(g0.work_mem as u64)
             }
             1 => {
                 io.out[1] = fd_get(u2p(a0), FD_SUBPLAN_PLAN_ID) as u32 as u64;
-                Ok(list_q(
-                    7,
+                Ok(crate::plan::host::client::contains_int(
                     u2p(fd_get(u2p(a0), FD_SUBPLAN_SETPARAM)),
                     a1 as i32 as i64,
-                    ptr::null_mut(),
-                    0,
                 ))
             }
             2 => {
@@ -340,9 +344,9 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             3 => {
                 let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
-                let ok = tfn(3, sorted_by_score as *mut c_void, &[a0, a1, p2u(pk_ptr)])?;
-                io.out[1] = tfn(238, scan_limit as *mut c_void, &[a0, 1])?;
-                let se = tfn(22, score_exprs as *mut c_void, &[a0, a1])?;
+                let ok = invoke::call!(sorted_by_score, bool_ptr_ptr_ptr, a0, a1, p2u(pk_ptr))?;
+                io.out[1] = invoke::call!(scan_limit, i64_ptr_bool, a0, 1)?;
+                let se = invoke::call!(score_exprs, ptr_ptr_ptr, a0, a1)?;
                 Ok(ok | (u64::from(se != 0) << 1))
             }
             _ => {
@@ -352,14 +356,12 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         8 => match sub {
             0 | 1 => {
-                host_op!(
-                    ap,
-                    105,
-                    u = [u64::from(sub == 0)],
-                    p = [u2p(a0), u2p(a1)],
-                    i = [a2 as i64, 0]
-                )?;
-                io.f[0] = ap.d[0];
+                let select = if sub == 0 {
+                    pg_leaf::clause_selectivity
+                } else {
+                    pg_leaf::clauselist_selectivity
+                };
+                io.f[0] = select(u2p(a0), u2p(a1), a2 as i64, 0, core::ptr::null_mut())?;
                 Ok(0)
             }
             2 => {
@@ -372,16 +374,14 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 let mut docs = f64::from_bits(tups).max(1.0) * io.f[0];
                 let mut posts = docs;
                 let mut dict = 0.0f64;
-                let ok = tfn(
-                    151,
-                    sift_query_estimate as *mut c_void,
-                    &[
-                        a1,
-                        a2,
-                        p2u((&mut docs as *mut f64).cast()),
-                        p2u((&mut posts as *mut f64).cast()),
-                        p2u((&mut dict as *mut f64).cast()),
-                    ],
+                let ok = invoke::call!(
+                    sift_query_estimate,
+                    bool_ptr_ptr_ptr_ptr_ptr,
+                    a1,
+                    a2,
+                    p2u((&mut docs as *mut f64).cast()),
+                    p2u((&mut posts as *mut f64).cast()),
+                    p2u((&mut dict as *mut f64).cast())
                 )?;
                 io.f = [docs, posts, dict, f64::from_bits(avf)];
                 io.out[1..3].copy_from_slice(&[pgs, tups]);
@@ -389,10 +389,10 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             _ => {
                 let s = if a4 != 0 {
-                    let ld = tfn(189, sift_agg_table_lead as *mut c_void, &[a3])?;
-                    tfn(190, sift_agg_table_prune as *mut c_void, &[a0, a1, a2, ld])?
+                    let ld = invoke::call!(sift_agg_table_lead, i16_u32, a3)?;
+                    invoke::call!(sift_agg_table_prune, f64_ptr_u32_ptr_i16, a0, a1, a2, ld)?
                 } else {
-                    tfn(191, sift_agg_index_prune as *mut c_void, &[a0, a1, a3, a2])?
+                    invoke::call!(sift_agg_index_prune, f64_ptr_ptr_ptr_ptr, a0, a1, a3, a2)?
                 };
                 io.f[0] = f64::from_bits(s);
                 Ok(0)
@@ -401,55 +401,56 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         9 => {
             let ls = u2p(a2);
             let l = |i| list_ptr(ls, i);
-            tfn(
-                192,
-                sift_hybrid_par_can_parallel as *mut c_void,
-                &[
-                    a0,
-                    a1,
-                    u64::from((a3 & 1) != 0),
-                    u64::from((a3 & 2) != 0),
-                    sub as u64,
-                    l(0),
-                    l(1),
-                    l(2),
-                    l(3),
-                ],
+            invoke::call!(
+                sift_hybrid_par_can_parallel,
+                bool_ptr_ptr_bool_bool_i64_ptr_ptr_ptr_ptr,
+                a0,
+                a1,
+                u64::from((a3 & 1) != 0),
+                u64::from((a3 & 2) != 0),
+                sub as u64,
+                l(0),
+                l(1),
+                l(2),
+                l(3)
             )
         }
         10 => {
             let [_, _, pk_ptr, _, _] = hyb_scratch_ptrs(a2)?;
             let pk = if (sub & 1) != 0 {
                 let p = unsafe { *pk_ptr.cast::<*mut c_void>() };
-                list_op(5, p, ptr::null_mut(), 0, 0)?.p[0]
+                pg_leaf::list1(p)?
             } else {
                 ptr::null_mut()
             };
             let meth = unsafe { sift_ap_s1_cb(0) };
-            let cp = u2p(tfn(
-                239,
-                sift_agg_make_path as *mut c_void,
-                &[
-                    a1,
-                    p2u(meth),
-                    io.f[0].to_bits(),
-                    io.f[1].to_bits(),
-                    io.f[2].to_bits(),
-                    p2u(pk),
-                    a4,
-                    0,
-                ],
+            let cp = u2p(invoke::call!(
+                sift_agg_make_path,
+                ptr_ptr_ptr_f64_f64_f64_ptr_ptr_ptr,
+                a1,
+                p2u(meth),
+                io.f[0].to_bits(),
+                io.f[1].to_bits(),
+                io.f[2].to_bits(),
+                p2u(pk),
+                a4,
+                0
             )?);
             fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
             if (sub & 4) != 0 {
                 let rw = read::path_rows(cp as u64);
-                tfn(
-                    240,
-                    sift_hybrid_par_add_partial as *mut c_void,
-                    &[a0, a1, a3, p2u(cp), io.f[1].to_bits(), rw],
+                invoke::call!(
+                    sift_hybrid_par_add_partial,
+                    void_ptr_ptr_ptr_ptr_f64_f64,
+                    a0,
+                    a1,
+                    a3,
+                    p2u(cp),
+                    io.f[1].to_bits(),
+                    rw
                 )?;
             }
-            host_op!(ap, 200, u = [0], p = [u2p(a1), cp])?;
+            pg_leaf::add_path(u2p(a1), cp)?;
             Ok(0)
         }
         11 => {
@@ -460,28 +461,27 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         12 => {
             if sub < 0 {
-                tfn(81, sift_agg_refuse as *mut c_void, &[p2u(c"search".as_ptr().cast()), 11, p2u(c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings".as_ptr().cast()), 0.0f64.to_bits(), (-1.0f64).to_bits()])?;
+                invoke::call!(sift_agg_refuse, void_ptr_u32_ptr_f64_f64, p2u(c"search".as_ptr().cast()), 11, p2u(c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings".as_ptr().cast()), 0.0f64.to_bits(), (-1.0f64).to_bits())?;
                 return Ok(0);
             }
             if sub == 0 {
                 io.f[0] = 1.0;
             } else {
                 let [_, _, _, _, ge_ptr] = hyb_scratch_ptrs(a2)?;
-                let mut eg = SiftApArgs::default();
-                host_op!(
-                    eg,
-                    105,
-                    u = [3],
-                    p = [u2p(a0), unsafe { *ge_ptr.cast::<*mut c_void>() }],
-                    d = [io.f[1]]
+                let eg = pg_leaf::estimate_groups(
+                    u2p(a0),
+                    unsafe { *ge_ptr.cast::<*mut c_void>() },
+                    io.f[1],
                 )?;
-                io.f[0] = eg.d[0];
+                io.f[0] = eg;
             }
             Ok(if a3 != 0 {
-                tfn(
-                    11,
-                    sift_agg_search_key_first as *mut c_void,
-                    &[a0, a1, io.f[2].to_bits()],
+                invoke::call!(
+                    sift_agg_search_key_first,
+                    bool_ptr_ptr_f64,
+                    a0,
+                    a1,
+                    io.f[2].to_bits()
                 )?
             } else {
                 0

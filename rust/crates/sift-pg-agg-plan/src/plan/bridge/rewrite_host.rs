@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+pub use crate::hooks::sift_agg_pgexpr_item;
 pub use crate::hooks::sift_agg_preagg_has_elem_distinct;
 pub use crate::hooks::sift_agg_price_preagg;
 pub use crate::hooks::sift_agg_threads_price;
@@ -146,30 +147,6 @@ pub use crate::plan::unnest::plan_cost::{
     sift_agg_unnest_floor_groups, sift_agg_unnest_native_wins, sift_agg_unnest_rows,
     sift_agg_unnest_upper_paths,
 };
-use core::ffi::{c_int, c_void};
-use core::ptr;
-
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-
-use crate::guard::host_try;
-
-pub use crate::hooks::sift_agg_pgexpr_item;
-
-pub use crate::plan::host::client::sift_ap_try_fn;
-
-unsafe extern "C" {
-
-    pub fn sift_cte_pg_cb(
-        ctx: *mut c_void,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: c_int,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
 
 #[inline]
 pub fn p2u<T>(p: *const T) -> u64 {
@@ -184,17 +161,5 @@ pub fn u2p<T>(u: u64) -> *mut T {
 pub use crate::plan::host::rewrite::node_get;
 pub use crate::plan::host::rewrite::node_set::node_set;
 pub use crate::plan::host::rewrite::throwing::pg_try;
-
-pub use crate::plan::host::client::try_fn;
-
-#[inline]
-pub fn cte_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    host_try(|eb| {
-        // SAFETY: `sift_cte_pg_cb` runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_cte_pg_cb(ptr::null_mut(), op, a, b, c, out.as_mut_ptr(), eb) }
-    })?;
-    Ok(out)
-}
 
 pub use super::pg_ops::*;

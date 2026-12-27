@@ -1,6 +1,7 @@
 //! Ergonomic Rust wrappers around the 6 `SIFT_HOST_TRY`-guarded C leaf
 //! functions in `src/host_pg/agg_plan_pg_unnest.c`.
 
+use crate::plan::host::{client, pg_leaf};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -8,7 +9,7 @@ use sift_host::SiftError;
 
 use crate::plan::abi::unnest::CLit;
 pub use crate::plan::host::unnest::node_inspect_hint;
-pub use crate::plan::host::unnest::ops::{ast_op, cat_op, list_op};
+pub use crate::plan::host::unnest::ops::{ast_op, cat_op};
 pub use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 pub use crate::plan::unnest::host_plan::*;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -112,83 +113,48 @@ pub fn node_inspect(n: *const c_void) -> Result<SiftUnPgNode, SiftError> {
 /* ---- List & Bitmapset convenience wrappers ---- */
 
 pub fn list_len(l: *const c_void) -> Result<i32, SiftError> {
-    if l.is_null() {
-        return Ok(0);
-    }
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    Ok(list_op(1, r)?.i64s[0] as i32)
+    Ok(client::list_length(l) as i32)
 }
 
 pub fn list_nth(l: *const c_void, i: i32) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    r.i32s[0] = i;
-    Ok(list_op(2, r)?.p[0])
+    Ok(client::list_ptr(l, i.into()) as *mut c_void)
 }
 
 pub fn list_nth_int(l: *const c_void, i: i32) -> Result<i32, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    r.i32s[0] = i;
-    Ok(list_op(3, r)?.i64s[0] as i32)
+    Ok(crate::plan::host::client::list_int(l, i.into()) as i32)
 }
 
 pub fn list_nth_oid(l: *const c_void, i: i32) -> Result<u32, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    r.i32s[0] = i;
-    Ok(list_op(4, r)?.i64s[0] as u32)
+    Ok(crate::plan::host::client::list_oid(l, i.into()) as u32)
 }
 
 pub fn list_nth_cell_ptr_addr(l: *const c_void, i: i32) -> Result<*mut *mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    r.i32s[0] = i;
-    Ok(list_op(5, r)?.p[0].cast())
+    Ok(crate::plan::host::client::list_slot(l, i.into()) as *mut *mut c_void)
 }
 
 pub fn list_set_nth(l: *mut c_void, i: i32, val: *mut c_void) -> Result<(), SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l;
-    r.i32s[0] = i;
-    r.p[1] = val;
-    list_op(6, r)?;
+    crate::plan::host::client::list_replace(l, i.into(), val);
     Ok(())
 }
 
 pub fn lappend(l: *mut c_void, x: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l;
-    r.p[1] = x;
-    Ok(list_op(7, r)?.p[0])
+    pg_leaf::append(l, x)
 }
 
 pub fn lappend_int(l: *mut c_void, x: i32) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l;
-    r.i32s[0] = x;
-    Ok(list_op(8, r)?.p[0])
+    pg_leaf::append_int(l, x.into())
 }
 
 pub fn lappend_oid(l: *mut c_void, x: u32) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l;
-    r.u32s[0] = x;
-    Ok(list_op(9, r)?.p[0])
+    pg_leaf::append_oid(l, x.into())
 }
 
 pub fn list_make1(a: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a;
-    Ok(list_op(10, r)?.p[0])
+    pg_leaf::list1(a)
 }
 
 pub fn list_make2(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a;
-    r.p[1] = b;
-    Ok(list_op(11, r)?.p[0])
+    pg_leaf::list2(a, b)
 }
 
 pub fn list_make3(
@@ -196,145 +162,86 @@ pub fn list_make3(
     b: *mut c_void,
     c: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a;
-    r.p[1] = b;
-    r.p[2] = c;
-    Ok(list_op(12, r)?.p[0])
+    pg_leaf::list3(a, b, c)
 }
 
 pub fn list_copy(l: *const c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    Ok(list_op(13, r)?.p[0])
+    pg_leaf::copy_list(l.cast_mut())
 }
 
 pub fn list_concat(a: *mut c_void, b: *const c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a;
-    r.p[1] = b.cast_mut();
-    Ok(list_op(14, r)?.p[0])
+    pg_leaf::concat(a, b.cast_mut())
 }
 
 pub fn list_concat_copy(a: *const c_void, b: *const c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a.cast_mut();
-    r.p[1] = b.cast_mut();
-    Ok(list_op(15, r)?.p[0])
+    pg_leaf::concat_copy(a.cast_mut(), b.cast_mut())
 }
 
 pub fn list_insert_nth(l: *mut c_void, pos: i32, x: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l;
-    r.i32s[0] = pos;
-    r.p[1] = x;
-    Ok(list_op(16, r)?.p[0])
+    pg_leaf::insert(l, pos.into(), x)
 }
 
 pub fn list_free(l: *mut c_void) -> Result<(), SiftError> {
-    if l.is_null() {
-        return Ok(());
-    }
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l;
-    list_op(17, r)?;
+    pg_leaf::free_list(l)?;
     Ok(())
 }
 
 pub fn list_member(l: *const c_void, x: *const c_void) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    r.p[1] = x.cast_mut();
-    Ok(list_op(18, r)?.i64s[0] != 0)
+    Ok(pg_leaf::list_member(l.cast_mut(), x.cast_mut())? != 0)
 }
 
 pub fn list_member_ptr(l: *const c_void, x: *const c_void) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    r.p[1] = x.cast_mut();
-    Ok(list_op(19, r)?.i64s[0] != 0)
+    Ok(crate::plan::host::client::contains_ptr(l, x.cast_mut()) != 0)
 }
 
 pub fn list_member_int(l: *const c_void, x: i32) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = l.cast_mut();
-    r.i32s[0] = x;
-    Ok(list_op(20, r)?.i64s[0] != 0)
+    Ok(crate::plan::host::client::contains_int(l, x.into()) != 0)
 }
 
 pub fn bms_is_empty(a: *const c_void) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a.cast_mut();
-    Ok(list_op(21, r)?.i64s[0] != 0)
+    Ok(a.is_null())
 }
 
 pub fn bms_is_member(x: i32, a: *const c_void) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.i32s[0] = x;
-    r.p[0] = a.cast_mut();
-    Ok(list_op(22, r)?.i64s[0] != 0)
+    Ok(client::bitmap(a).member(x))
 }
 
 pub fn bms_equal(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a.cast_mut();
-    r.p[1] = b.cast_mut();
-    Ok(list_op(23, r)?.i64s[0] != 0)
+    Ok(client::bitmap(a).equals(client::bitmap(b)))
 }
 
 pub fn bms_is_subset(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a.cast_mut();
-    r.p[1] = b.cast_mut();
-    Ok(list_op(24, r)?.i64s[0] != 0)
+    Ok(client::bitmap(a).subset(client::bitmap(b)))
 }
 
 pub fn bms_overlap(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a.cast_mut();
-    r.p[1] = b.cast_mut();
-    Ok(list_op(25, r)?.i64s[0] != 0)
+    Ok(client::bitmap(a).overlaps(client::bitmap(b)))
 }
 
 pub fn bms_num_members(a: *const c_void) -> Result<i32, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a.cast_mut();
-    Ok(list_op(26, r)?.i64s[0] as i32)
+    Ok(client::bitmap(a).count() as i32)
 }
 
 pub fn bms_next_member(a: *const c_void, prev: i32) -> Result<i32, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a.cast_mut();
-    r.i32s[0] = prev;
-    Ok(list_op(27, r)?.i64s[0] as i32)
+    Ok(client::bitmap(a).next(prev))
 }
 
 pub fn bms_singleton_member(a: *const c_void) -> Result<i32, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a.cast_mut();
-    Ok(list_op(28, r)?.i64s[0] as i32)
+    Ok(client::bitmap(a).next(-1))
 }
 
 pub fn bms_make_singleton(x: i32) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.i32s[0] = x;
-    Ok(list_op(29, r)?.p[0])
+    pg_leaf::bms_singleton(x.into())
 }
 
 pub fn bms_add_member(a: *mut c_void, x: i32) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a;
-    r.i32s[0] = x;
-    Ok(list_op(30, r)?.p[0])
+    pg_leaf::bms_add_member(a, x.into())
 }
 
 pub fn bms_free(a: *mut c_void) -> Result<(), SiftError> {
-    if a.is_null() {
-        return Ok(());
+    if !a.is_null() {
+        pg_leaf::bms_free(a)?;
     }
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = a;
-    list_op(32, r)?;
     Ok(())
 }
 

@@ -5,20 +5,22 @@ pub mod fuse;
 #[cfg(feature = "host-pg")]
 pub mod join_inputs;
 
-use crate::plan::host::inlines::{host_op, new_node, pack, read_fields, scalar_op};
+use crate::plan::host::inlines::{host_op, new_node, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
-use super::{op_e, p2u, pb_cb, tfn, u2p};
+use super::{op_e, p2u, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    fd_set_batch, list_length, list_op, list_ptr, list_q, make_node_op, mem_op, node_tags,
-    pull_vars, read,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
+    node_tags, pull_vars, read,
 };
 use crate::plan::host::fields::*;
 use sift_agg_vexpr::pipe_ops::PIPE_SERIES_DIM;
@@ -71,22 +73,24 @@ pub fn member_flags(
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
     }
-    let ms = u2p(tfn(
-        22,
-        sift_agg_unnest_path_members as *mut c_void,
-        &[p2u(c), p2u(rs.cast())],
+    let ms = u2p(invoke::call!(
+        sift_agg_unnest_path_members,
+        ptr_ptr_ptr,
+        p2u(c),
+        p2u(rs.cast())
     )?);
     let mut fl = ptr::null_mut();
     for i in 0..list_length(ms) as i64 {
-        let q = u2p(tfn(
-            22,
-            sift_agg_unnest_test_qual as *mut c_void,
-            &[p2u(p), list_ptr(ms, i)],
+        let q = u2p(invoke::call!(
+            sift_agg_unnest_test_qual,
+            ptr_ptr_ptr,
+            p2u(p),
+            list_ptr(ms, i)
         )?);
         if q.is_null() {
             return Ok(ptr::null_mut());
         }
-        fl = list_op(0, fl, q, 0, 0)?.p[0];
+        fl = pg_leaf::append(fl, q)?;
     }
     Ok(fl)
 }
@@ -94,19 +98,18 @@ pub fn member_flags(
 pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, SiftError> {
     if !tb {
         let mut r2 = SiftApArgs::default();
-        host_op!(r2, 408, u = [2], p = [rel], i = [2])?;
+        host_op!(r2, star_exec, u = [2], p = [rel], i = [2])?;
         return Ok(arr_rw(r2.p[3], 4, (att - 1) as u64, false, 0));
     }
-    let mut td = SiftApArgs::default();
-    td.u[0] = 10;
-    td.p[0] = rel;
-    ap_q(11, &mut td);
-    let rid = td.u[4];
-    let ops = u2p(tfn(27, sift_store_ops_for_oid as *mut c_void, &[rid, 1])?);
+    let relation_info = inspect::relation_info(rel);
+    let rid = relation_info.oid;
+    let ops = u2p(invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, rid, 1)?);
     if !ops.is_null() {
         let sfn = u2p(fd_get(ops, FD_SIFTSTOREOPS_SCHEMA));
         let mut sch = [0u64; 32];
-        if !sfn.is_null() && tfn(232, sfn, &[rid, 1, p2u(sch.as_mut_ptr().cast())])? != 0 {
+        if !sfn.is_null()
+            && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr().cast()))? != 0
+        {
             let [natts, opfs] = fd_batch(
                 sch.as_ptr().cast(),
                 [FD_SIFTSTORESCHEMA_NATTS, FD_SIFTSTORESCHEMA_ATT_OPFAMILY],
@@ -119,18 +122,16 @@ pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, Sif
             }
         }
     }
-    let mut tc = SiftApArgs::default();
-    host_op!(tc, 103, u = [1, ty], i = [0x200])?;
-    Ok(tc.u[3])
+    let tc = pg_leaf::type_cache(ty, 0x200)?;
+    Ok(tc.btree_family)
 }
 
 pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
-            let ti = scalar_op(101, &[1, a.u[1]])?;
-            a.u[0] =
-                u64::from(crate::plan::node::datum::type_native(a.u[1] as u32)? || ti.i[0] > 0);
+            let ti = pg_leaf::type_len(a.u[1] as u32)?;
+            a.u[0] = u64::from(crate::plan::node::datum::type_native(a.u[1] as u32)? || ti > 0);
         }
         3 => {
             ap.p = a.p;
@@ -181,10 +182,11 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
 
             for sd in 0..2 {
                 let bd = u2p(list_ptr(u2p(args), sd));
-                let e = u2p(tfn(
-                    22,
-                    sift_agg_pair_expr as *mut c_void,
-                    &[p2u(p), p2u(bd)],
+                let e = u2p(invoke::call!(
+                    sift_agg_pair_expr,
+                    ptr_ptr_ptr,
+                    p2u(p),
+                    p2u(bd)
                 )?);
                 if e.is_null() {
                     a.u[0] = 0;
@@ -202,7 +204,7 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         return Ok(());
                     }
                 }
-                let kx = list_op(0, u2p(fd_get(xs, FD_SIFTAGGEXT_KEXPR)), e, 0, 0)?.p[0];
+                let kx = pg_leaf::append(u2p(fd_get(xs, FD_SIFTAGGEXT_KEXPR)), e)?;
                 fd_set(xs, FD_SIFTAGGEXT_KEXPR, p2u(kx));
                 let rz = if root != 0 {
                     u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(
@@ -256,11 +258,9 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 sop = FD_SPECIALJOININFO_SEMI_OPERATORS,
                 sr = FD_SPECIALJOININFO_SYN_RIGHTHAND
             );
-            let mut sm = SiftApArgs::default();
-            sm.u[0] = 5;
-            sm.p[0] = u2p(sr);
-            let is_sing = ap_q(9, &mut sm) != 0;
-            let rid = sm.i[0];
+            let relids = crate::plan::host::client::bitmap(u2p(sr));
+            let is_sing = relids.membership() == 1;
+            let rid = i64::from(relids.next(-1));
             let [sras, srels] = fd_batch(
                 rt,
                 [
@@ -280,21 +280,19 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
             let n = list_length(u2p(sop)).min(list_length(u2p(sre))) as i64;
             for i in 0..n {
-                let on = list_q(3, u2p(sop), i, ptr::null_mut(), 0);
+                let on = crate::plan::host::client::list_oid(u2p(sop), i);
                 let e = u2p(list_ptr(u2p(sre), i));
-                let mut et = SiftApArgs::default();
-                host_op!(et, 100, p = [e])?;
-                let hc = scalar_op(102, &[3, on])?;
-                let eq = hc.u[2];
-                let mut tc = SiftApArgs::default();
-                host_op!(tc, 103, u = [1, et.u[0]], i = [1])?;
-                let det = if et.u[1] != 0 {
-                    let da = scalar_op(101, &[5, et.u[1]])?;
-                    da.u[0] != 0
+                let et = pg_leaf::expression_info(e)?;
+                let hc = pg_leaf::hash_operators(on)?;
+                let eq = hc.rhs;
+                let tc = pg_leaf::type_cache(et.ty, 1)?;
+                let det = if et.collation != 0 {
+                    let da = pg_leaf::deterministic(et.collation as u32)?;
+                    da != 0
                 } else {
                     true
                 };
-                if on >= fno || hc.u[0] == 0 || eq >= fno || eq != tc.u[0] || !det {
+                if on >= fno || hc.compatible == 0 || eq >= fno || eq != tc.eq || !det {
                     a.u[0] = 0;
                     return Ok(());
                 }
@@ -317,47 +315,31 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 FD_PATHTARGET_EXPRS,
             ));
             for i in 0..list_length(rtex) as i64 {
-                if list_op(30, sre, u2p(list_ptr(rtex, i)), 0, 0)?.u[0] == 0 {
+                if pg_leaf::list_member(sre, u2p(list_ptr(rtex, i)))? == 0 {
                     return Ok(());
                 }
             }
             let rids = u2p(fd_get(rl, FD_RELOPTINFO_RELIDS));
-            if tfn(
-                1,
-                sift_agg_rels_have_index as *mut c_void,
-                &[p2u(rt), p2u(rids)],
-            )? == 0
-            {
+            if invoke::call!(sift_agg_rels_have_index, bool_ptr_ptr, p2u(rt), p2u(rids))? == 0 {
                 return Ok(());
             }
-            let mut mk = SiftApArgs::default();
-            pack!(mk, u[1] = [26]);
-            let ks = make_node_op(&mut mk)?;
-            let et = scalar_op(200, &[10])?;
-            let krt = et.p[0];
+            let ks = pg_leaf::make_or_copy(26, core::ptr::null_mut())?;
+            let et = pg_leaf::empty_target()?;
+            let krt = et;
             for i in 0..list_length(sre) as i64 {
-                let mut ac = SiftApArgs::default();
-                host_op!(ac, 200, u = [12], p = [krt, u2p(list_ptr(sre, i))])?;
+                pg_leaf::add_column(krt, u2p(list_ptr(sre, i)), 0)?;
             }
-            let mut sc = SiftApArgs::default();
-            host_op!(sc, 200, u = [13], p = [rt, krt])?;
+            pg_leaf::cost_target(rt, krt)?;
             fd_set_batch(
                 ks,
                 [
                     (FD_RELOPTINFO_RELOPTKIND, 4),
-                    (
-                        FD_RELOPTINFO_RELIDS,
-                        p2u(bms_op(10, rids, ptr::null_mut(), 0, 0)?),
-                    ),
+                    (FD_RELOPTINFO_RELIDS, p2u(pg_leaf::bms_copy(rids)?)),
                     (FD_RELOPTINFO_RELTARGET, p2u(krt)),
                 ],
             );
-            let mut msb = SiftApArgs::default();
-            pack!(msb, u[1] = [35], p = [rt]);
-            let sb = make_node_op(&mut msb)?;
-            let mut mq = SiftApArgs::default();
-            pack!(mq, u[1] = [1], p = [u2p(read::planner_parse(rt as u64))]);
-            let q = make_node_op(&mut mq)?;
+            let sb = pg_leaf::make_or_copy(35, rt)?;
+            let q = pg_leaf::make_or_copy(1, u2p(read::planner_parse(rt as u64)))?;
             for fields in [
                 [
                     FD_QUERY_GROUPCLAUSE,
@@ -388,16 +370,19 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     (FD_PLANNERINFO_PROCESSED_DISTINCTCLAUSE, 0),
                 ],
             );
-            tfn(
-                35,
-                sift_agg_scan_paths as *mut c_void,
-                &[p2u(sb), p2u(rl), p2u(ks), 0, p2u(sre)],
+            invoke::call!(
+                sift_agg_scan_paths,
+                void_ptr_ptr_ptr_ptr_ptr,
+                p2u(sb),
+                p2u(rl),
+                p2u(ks),
+                0,
+                p2u(sre)
             )?;
             if fd_get(ks, FD_RELOPTINFO_PATHLIST) == 0 {
                 return Ok(());
             }
-            let mut ch = SiftApArgs::default();
-            host_op!(ch, 200, u = [2], p = [ks])?;
+            pg_leaf::cheapest(ks)?;
             let (ou, inn) = if a.u[1] == 9 {
                 (
                     u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
@@ -433,24 +418,42 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 if cj == 0 || ho == 0 || ho >= fno {
                     continue;
                 }
-                if bms_q(7, u2p(lr), ou_r, 0) != 0 && bms_q(7, u2p(rr), in_r, 0) != 0 {
+                if crate::plan::host::client::bitmap(u2p(lr))
+                    .subset(crate::plan::host::client::bitmap(ou_r))
+                    && crate::plan::host::client::bitmap(u2p(rr))
+                        .subset(crate::plan::host::client::bitmap(in_r))
+                {
                     fd_set(ri, FD_RESTRICTINFO_OUTER_IS_LEFT, 1);
-                } else if bms_q(7, u2p(lr), in_r, 0) != 0 && bms_q(7, u2p(rr), ou_r, 0) != 0 {
+                } else if crate::plan::host::client::bitmap(u2p(lr))
+                    .subset(crate::plan::host::client::bitmap(in_r))
+                    && crate::plan::host::client::bitmap(u2p(rr))
+                        .subset(crate::plan::host::client::bitmap(ou_r))
+                {
                     fd_set(ri, FD_RESTRICTINFO_OUTER_IS_LEFT, 0);
                 } else {
                     continue;
                 }
-                cl = list_op(0, cl, ri, 0, 0)?.p[0];
+                cl = pg_leaf::append(cl, ri)?;
             }
             if !cl.is_null() {
-                let mut hj = SiftApArgs::default();
-                host_op!(hj, 200, u = [21], p = [rt, jr, ou, inn, ex, cl, u2p(rlist)])?;
-                let mut add = SiftApArgs::default();
-                host_op!(add, 200, u = [0], p = [jr, hj.p[0]])?;
+                let hj = pg_leaf::hashjoin_path(
+                    rt,
+                    jr,
+                    0,
+                    ou,
+                    inn,
+                    ex,
+                    cl,
+                    0,
+                    0,
+                    u2p(rlist),
+                    core::ptr::null_mut(),
+                )?;
+                pg_leaf::add_path(jr, hj)?;
             }
         }
         8 => {
-            let rz = tfn(0, agg_rte_raises_itself as *mut c_void, &[p2u(a.p[1])])? != 0
+            let rz = invoke::call!(agg_rte_raises_itself, bool_ptr, p2u(a.p[1]))? != 0
                 || crate::ile::safety_pred::planned_dim_may_raise_impl(a.p[0], a.p[2])?
                 || (a.u[1] != 0
                     && if !a.p[3].is_null() {
@@ -473,10 +476,7 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     opfs = FD_EQUIVALENCECLASS_EC_OPFAMILIES
                 );
                 let ms = if srcs != 0 {
-                    let mut ma = SiftApArgs::default();
-                    ma.u[0] = 4;
-                    ma.p[0] = ec;
-                    u2p(ap_q(11, &mut ma))
+                    u2p(inspect::parent_members(ec)?)
                 } else {
                     ptr::null_mut()
                 };
@@ -488,8 +488,11 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         em,
                         [FD_EQUIVALENCEMEMBER_EM_RELIDS, FD_EQUIVALENCEMEMBER_EM_EXPR],
                     );
-                    if bms_q(0, u2p(er), ptr::null(), 0) == 0 && bms_q(7, u2p(er), rl, 0) != 0 {
-                        cl = list_op(0, cl, u2p(ex), 0, 0)?.p[0];
+                    if !u2p(er).is_null()
+                        && crate::plan::host::client::bitmap(u2p(er))
+                            .subset(crate::plan::host::client::bitmap(rl))
+                    {
+                        cl = pg_leaf::append(cl, u2p(ex))?;
                         inn += 1;
                     }
                 }
@@ -502,30 +505,37 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         rr = FD_RESTRICTINFO_REQUIRED_RELIDS,
                         r_cl = FD_RESTRICTINFO_CLAUSE
                     );
-                    if bms_q(7, u2p(cr), rl, 0) != 0 && (pc == 0 || bms_q(7, u2p(rr), rl, 0) != 0) {
-                        cl = list_op(0, cl, u2p(r_cl), 0, 0)?.p[0];
+                    if crate::plan::host::client::bitmap(u2p(cr))
+                        .subset(crate::plan::host::client::bitmap(rl))
+                        && (pc == 0
+                            || crate::plan::host::client::bitmap(u2p(rr))
+                                .subset(crate::plan::host::client::bitmap(rl)))
+                    {
+                        cl = pg_leaf::append(cl, u2p(r_cl))?;
                     }
                 }
                 if inn >= 2 || (inn > 0 && hc != 0) {
                     for oi in 0..list_length(u2p(opfs)) as i64 {
-                        let opf = list_q(3, u2p(opfs), oi, ptr::null_mut(), 0);
+                        let opf = crate::plan::host::client::list_oid(u2p(opfs), oi);
                         for ja in 0..nm {
                             let da =
                                 fd_get(u2p(list_ptr(ms, ja)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
                             for jb in 0..nm {
                                 let db =
                                     fd_get(u2p(list_ptr(ms, jb)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
-                                rz |= tfn(
-                                    134,
-                                    agg_btree_pair_user_proc as *mut c_void,
-                                    &[opf, da, db],
+                                rz |= invoke::call!(
+                                    agg_btree_pair_user_proc,
+                                    bool_u32_u32_u32,
+                                    opf,
+                                    da,
+                                    db
                                 )? != 0;
                             }
                         }
                     }
                     for j in 0..nm {
                         let dt = fd_get(u2p(list_ptr(ms, j)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
-                        rz |= tfn(5, agg_type_user_compared as *mut c_void, &[dt])? != 0;
+                        rz |= invoke::call!(agg_type_user_compared, bool_u32, dt)? != 0;
                     }
                 }
             }

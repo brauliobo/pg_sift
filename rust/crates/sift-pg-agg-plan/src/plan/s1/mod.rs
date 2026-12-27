@@ -19,29 +19,28 @@ pub mod qual;
 #[cfg(feature = "host-pg")]
 pub mod star_plan;
 
-use core::ffi::c_void;
+use crate::plan::host::operations;
 
 use sift_host::SiftError;
 
-use crate::plan::host::client::{SiftApArgs, ap_op, try_fn};
+use crate::plan::host::client::SiftApArgs;
 use crate::plan::s1::host::S1Io;
-
-#[inline]
-pub fn tfn(sig: u32, f: *mut c_void, args: &[u64]) -> Result<u64, SiftError> {
-    Ok(try_fn(sig, f, args)?[0])
-}
 
 #[inline]
 pub fn op_d(sub: u64, mut a: SiftApArgs) -> Result<SiftApArgs, SiftError> {
     a.u[0] = sub;
-    ap_op(305, &mut a)?;
+    operations::star_plan(&mut a)?;
     Ok(a)
 }
 
 #[inline]
-pub fn op_e(op: u32, sub: u64, mut a: SiftApArgs) -> Result<SiftApArgs, SiftError> {
+pub fn op_e(
+    op: crate::plan::host::operations::Operation,
+    sub: u64,
+    mut a: SiftApArgs,
+) -> Result<SiftApArgs, SiftError> {
     a.u[0] = sub;
-    ap_op(op, &mut a)?;
+    op(&mut a)?;
     Ok(a)
 }
 

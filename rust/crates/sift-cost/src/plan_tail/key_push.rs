@@ -16,10 +16,10 @@ fn inner_items<H: PlanTailHost>(
 ) -> Result<(), H::Error> {
     match h.tag(n)? {
         PT_TAG_RTREF => {
-            rtis.push(h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_RTREF)?[0] as u32);
+            rtis.push(h.read_rtref(n)?[0] as u32);
         }
         PT_TAG_FROM => {
-            let f = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_FROM)?;
+            let f = h.read_from(n)?;
             if f[1] != 0 {
                 quals.extend(h.list_collect(h.ands_implicit(f[1])?)?);
             }
@@ -28,7 +28,7 @@ fn inner_items<H: PlanTailHost>(
             }
         }
         PT_TAG_JOIN => {
-            let j = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_JOIN)?;
+            let j = h.read_join(n)?;
             if j[0] == PT_JOIN_INNER {
                 if j[3] != 0 {
                     quals.extend(h.list_collect(h.ands_implicit(j[3])?)?);
@@ -63,22 +63,21 @@ fn window_sub_quiet<H: PlanTailHost>(h: &H, sub: u64) -> Result<bool, H::Error> 
         return Ok(false);
     }
     if qi.jointree != 0
-        && (h.is_volatile(qi.jointree)?
-            || h.pg(PT_OP_EXPR, sub, qi.jointree, 0, PT_EX_QUERY_RAISES)?[0] != 0)
+        && (h.is_volatile(qi.jointree)? || h.expr_query_raises(sub, qi.jointree)?[0] != 0)
     {
         return Ok(false);
     }
-    if h.pg(PT_OP_EXPR, sub, 0, 0, PT_EX_QUERY_RAISES)?[2] != 0
-        || h.pg(PT_OP_EXPR, sub, qi.target_list, 0, PT_EX_QUERY_RAISES)?[1] != 0
-        || (hav != 0 && h.pg(PT_OP_EXPR, sub, hav, 0, PT_EX_QUERY_RAISES)?[1] != 0)
+    if h.expr_query_raises(sub, 0)?[2] != 0
+        || h.expr_query_raises(sub, qi.target_list)?[1] != 0
+        || (hav != 0 && h.expr_query_raises(sub, hav)?[1] != 0)
     {
         return Ok(false);
     }
     let wcs = h.query_part(sub, 3)?[1];
     for wc in h.list_collect(wcs)? {
-        let wi = h.pg(PT_OP_NODE_GET, wc, 0, 0, PT_NG_WINCLAUSE)?;
+        let wi = h.read_winclause(wc, 0)?;
         if wi[3] != 0 {
-            let so = h.pg(PT_OP_NODE_GET, wc, 1, 0, PT_NG_WINCLAUSE)?;
+            let so = h.read_winclause(wc, 1)?;
             if h.is_volatile(so[0])? || h.is_volatile(so[1])? {
                 return Ok(false);
             }
@@ -94,16 +93,16 @@ fn group_key_of<H: PlanTailHost>(h: &H, sub: u64, attno: i32) -> Result<u64, H::
     }
     let te = h.list_nth(qi.target_list, (attno - 1) as usize)?;
     let ti = h.tle_info(te)?;
-    let e = h.pg(PT_OP_EXPR, sub, ti.expr, 0, PT_EX_UNGROUP)?[0];
+    let e = h.expr_ungroup(sub, ti.expr)?;
     if ti.resjunk || ti.ressortgroupref == 0 || h.is_volatile(e)? {
         return Ok(0);
     }
     let gc = h.query_part(sub, 1)?[0];
     for sgc in h.list_collect(gc)? {
-        let sref = h.pg(PT_OP_NODE_GET, sgc, 0, 0, PT_NG_SGC)?[0] as u32;
+        let sref = h.read_sgc(sgc)?[0] as u32;
         if sref == ti.ressortgroupref {
             if (qi.flags & PT_QF_HAS_WINFUNCS) != 0
-                && (h.pg(PT_OP_EXPR, sub, sref as u64, e, PT_EX_WIN_ISOLATES_KEY)?[0] == 0
+                && (h.expr_win_isolates_key(sub, sref as u64, e)? == 0
                     || !window_sub_quiet(h, sub)?)
             {
                 return Ok(0);
@@ -150,7 +149,7 @@ fn join_equality<H: PlanTailHost>(
     {
         return Ok(None);
     }
-    let eq_opr = h.pg(PT_OP_EXPR, lv.vartype, 0, 0, PT_EX_TYPECACHE)?[0];
+    let eq_opr = h.expr_typecache(lv.vartype)?[0];
     if eq_opr != op.opno {
         return Ok(None);
     }
@@ -161,7 +160,7 @@ fn fixed_operand<H: PlanTailHost>(h: &H, n_in: u64) -> Result<bool, H::Error> {
     let (t, n) = h.strip_relabel(n_in, 4)?;
     match t {
         PT_TAG_ARRAY => {
-            let elems = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_ARGS)?[0];
+            let elems = h.read_args(n)?[0];
             for e in h.list_collect(elems)? {
                 if !fixed_operand(h, e)? {
                     return Ok(false);
@@ -170,21 +169,21 @@ fn fixed_operand<H: PlanTailHost>(h: &H, n_in: u64) -> Result<bool, H::Error> {
             Ok(true)
         }
         PT_TAG_CONST => Ok(true),
-        PT_TAG_PARAM => Ok(h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_PARAM)?[0] == PT_PARAM_EXTERN),
+        PT_TAG_PARAM => Ok(h.read_param(n)?[0] == PT_PARAM_EXTERN),
         _ => Ok(false),
     }
 }
 
 fn picks_rows<H: PlanTailHost>(h: &H, mut c: u64) -> Result<bool, H::Error> {
     if h.tag(c)? == PT_TAG_BOOL {
-        let b = h.pg(PT_OP_NODE_GET, c, 0, 0, PT_NG_BOOL)?;
+        let b = h.read_bool(c)?;
         if b[0] == PT_BOOL_NOT {
             c = h.list_nth(b[1], 0)?;
         }
     }
     let tag = h.tag(c)?;
     if tag == PT_TAG_NULLTEST {
-        let nt = h.pg(PT_OP_NODE_GET, c, 0, 0, PT_NG_NULLTEST)?;
+        let nt = h.read_nulltest(c)?;
         return Ok(nt[2] == 0 && h.strip_relabel(nt[1], 4)?.0 == PT_TAG_VAR);
     }
     if tag == PT_TAG_VAR {
@@ -193,7 +192,7 @@ fn picks_rows<H: PlanTailHost>(h: &H, mut c: u64) -> Result<bool, H::Error> {
     let args = if tag == PT_TAG_OP {
         h.op_info(c)?.args
     } else if tag == PT_TAG_SAOP {
-        h.pg(PT_OP_NODE_GET, c, 0, 0, PT_NG_DIST_SAOP)?[2]
+        h.read_dist_saop(c)?[2]
     } else {
         0
     };
@@ -215,10 +214,8 @@ fn alone_conds<H: PlanTailHost>(h: &H, quals: &[u64], d: u32, join: u64) -> Resu
         if c == join || h.has_sublink(c)? || h.is_volatile(c)? || h.vars_of_level(c, 1)? {
             continue;
         }
-        let rels = h.pg(PT_OP_EXPR, 0, c, 0, PT_EX_PULL_VARNOS)?[0];
-        if h.pg(PT_OP_EXPR, rels, 0, 1, PT_EX_BMS)?[0] != BMS_SINGLETON
-            || h.pg(PT_OP_EXPR, rels, d as u64, 3, PT_EX_BMS)?[0] == 0
-        {
+        let rels = h.expr_pull_varnos(0, c, 0)?;
+        if h.bitmap_membership(rels)? != BMS_SINGLETON || !h.bitmap_contains(rels, d as i32)? {
             continue;
         }
         r = h.lappend(r, c)?;
@@ -232,7 +229,7 @@ fn key_coll_ok<H: PlanTailHost>(h: &H, key: u64, op_coll: u64) -> Result<bool, H
     if op_coll == kc {
         return Ok(true);
     }
-    Ok(h.pg(PT_OP_EXPR, kc, 0, 0, PT_EX_COLL_DET)?[0] != 0 && op_coll != PT_OID_INVALID)
+    Ok(h.expr_coll_det(kc)? != 0 && op_coll != PT_OID_INVALID)
 }
 
 fn keys_of<H: PlanTailHost>(
@@ -251,7 +248,7 @@ fn keys_of<H: PlanTailHost>(
     if dri.kind() != PT_RK_RELATION
         || (dri.relkind() != PT_RELKIND_RELATION && dri.relkind() != PT_RELKIND_PARTITIONED)
         || dri.flag(PT_RF_TABLESAMPLE | PT_RF_SEC_QUALS)
-        || h.pg(PT_OP_EXPR, q, drte, 0, PT_EX_RLS_PROPS)?[0] != 0
+        || h.expr_rpg_list_props(q, drte)?[0] != 0
     {
         return Ok(0);
     }
@@ -274,12 +271,12 @@ fn keys_of<H: PlanTailHost>(
             return Ok(0);
         }
         if has_win {
-            if h.pg(PT_OP_EXPR, q, dconds, 0, PT_EX_QUERY_RAISES)?[0] != 0 {
+            if h.expr_query_raises(q, dconds)?[0] != 0 {
                 return Ok(0);
             }
             let a0 = h.strip_relabel(h.list_nth(op.args, 0)?, 4)?.1;
             let opno = if h.var_info(a0)?.varno == d {
-                let cm = h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_META)?[1];
+                let cm = h.expr_op_meta(op.opno)?[1];
                 if cm == PT_OID_INVALID {
                     return Ok(0);
                 }
@@ -311,7 +308,7 @@ fn keys_of<H: PlanTailHost>(
 }
 
 fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<u64, H::Error> {
-    let s = h.pg(PT_OP_NODE_GET, sl, 0, 0, PT_NG_SUBLINK)?;
+    let s = h.read_sublink(sl)?;
     let (sl_type, testexpr, sq) = (s[0], s[1], s[2]);
     if (sl_type != PT_SL_ANY && sl_type != PT_SL_EXISTS) || h.tag(sq)? != PT_TAG_QUERY {
         return Ok(0);
@@ -333,12 +330,12 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
     if (sqi.flags & PT_QF_SELECT) == 0 || (sqi.flags & forbid) != 0 || sqi.jointree == 0 {
         return Ok(0);
     }
-    let f = h.pg(PT_OP_NODE_GET, sqi.jointree, 0, 0, PT_NG_FROM)?;
+    let f = h.read_from(sqi.jointree)?;
     if h.list_len(f[0])? != 1 || h.list_len(sqi.rtable)? != 1 {
         return Ok(0);
     }
     let r0 = h.list_nth(f[0], 0)?;
-    if h.tag(r0)? != PT_TAG_RTREF || h.pg(PT_OP_NODE_GET, r0, 0, 0, PT_NG_RTREF)?[0] != 1 {
+    if h.tag(r0)? != PT_TAG_RTREF || h.read_rtref(r0)?[0] != 1 {
         return Ok(0);
     }
     let drte = h.list_nth(sqi.rtable, 0)?;
@@ -346,7 +343,7 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
     if dri.kind() != PT_RK_RELATION
         || (dri.relkind() != PT_RELKIND_RELATION && dri.relkind() != PT_RELKIND_PARTITIONED)
         || dri.flag(PT_RF_TABLESAMPLE | PT_RF_SEC_QUALS)
-        || h.pg(PT_OP_EXPR, sq, drte, 0, PT_EX_RLS_PROPS)?[0] != 0
+        || h.expr_rpg_list_props(sq, drte)?[0] != 0
     {
         return Ok(0);
     }
@@ -361,17 +358,17 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
         let (lt, l) = h.strip_relabel(h.list_nth(op.args, 0)?, 4)?;
         let (rt, r) = h.strip_relabel(h.list_nth(op.args, 1)?, 4)?;
         let (av, opno) = if lt == PT_TAG_VAR && rt == PT_TAG_PARAM {
-            let p = h.pg(PT_OP_NODE_GET, r, 0, 0, PT_NG_PARAM)?;
+            let p = h.read_param(r)?;
             if p[0] != PT_PARAM_SUBLINK || p[1] != 1 {
                 return Ok(0);
             }
             (l, op.opno)
         } else if rt == PT_TAG_VAR && lt == PT_TAG_PARAM {
-            let p = h.pg(PT_OP_NODE_GET, l, 0, 0, PT_NG_PARAM)?;
+            let p = h.read_param(l)?;
             if p[0] != PT_PARAM_SUBLINK || p[1] != 1 {
                 return Ok(0);
             }
-            (r, h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_META)?[1])
+            (r, h.expr_op_meta(op.opno)?[1])
         } else {
             return Ok(0);
         };
@@ -402,7 +399,7 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
             || avi.varattno <= 0
             || dvi.vartype != avi.vartype
             || opno == PT_OID_INVALID
-            || h.pg(PT_OP_EXPR, dvi.vartype, 0, 0, PT_EX_TYPECACHE)?[0] != opno
+            || h.expr_typecache(dvi.vartype)?[0] != opno
         {
             return Ok(0);
         }
@@ -442,7 +439,7 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
                             av = r;
                             eq = c;
                             eq_coll = op.inputcollid;
-                            opno = h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_META)?[1];
+                            opno = h.expr_op_meta(op.opno)?[1];
                             continue;
                         }
                         if rv.varno == 1
@@ -475,7 +472,7 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
             || avi.varattno <= 0
             || dvi.vartype != avi.vartype
             || opno == PT_OID_INVALID
-            || h.pg(PT_OP_EXPR, dvi.vartype, 0, 0, PT_EX_TYPECACHE)?[0] != opno
+            || h.expr_typecache(dvi.vartype)?[0] != opno
         {
             return Ok(0);
         }
@@ -488,7 +485,7 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
     if key == 0 || !key_coll_ok(h, key, eq_coll)? {
         return Ok(0);
     }
-    if h.pg(PT_OP_EXPR, sq, dconds, 0, PT_EX_QUERY_RAISES)?[0] != 0 {
+    if h.expr_query_raises(sq, dconds)?[0] != 0 {
         return Ok(0);
     }
     Ok(h.ext(
@@ -504,15 +501,15 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
 
 fn attach_pred<H: PlanTailHost>(h: &H, sub: u64, pred: u64) -> Result<(), H::Error> {
     let jt = h.query_info(sub)?.jointree;
-    let cur = h.pg(PT_OP_NODE_GET, jt, 0, 0, PT_NG_FROM)?[1];
+    let cur = h.read_from(jt)?[1];
     let nq = if cur == 0 {
         pred
     } else {
         let pair = h.list_make2(cur, pred)?;
-        h.pg(PT_OP_BUILD, PT_BOOL_AND, pair, 0, PT_BLD_BOOL)?[0]
+        h.build_bool(PT_BOOL_AND, pair)?
     };
-    let _ = h.pg(PT_OP_SET, sub, nq, 0, PT_SET_Q_QUALS)?;
-    let _ = h.pg(PT_OP_SET, sub, PT_QF_HAS_SUBLINKS, 1, PT_SET_Q_FLAGS)?;
+    h.set_q_quals(sub, nq)?;
+    h.set_q_flags(sub, PT_QF_HAS_SUBLINKS, 1)?;
     Ok(())
 }
 

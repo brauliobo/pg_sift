@@ -1,14 +1,18 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::read;
-use crate::plan::host::inlines::{guc_args, read_fields};
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 
 pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
     let p0 = a.p[0];
     let p1 = a.p[1];
     let u0 = a.u[0];
     let i0 = a.i[0];
-    let mut ap = SiftApArgs::default();
+
     match op {
         44 => match u0 {
             0 => {
@@ -69,17 +73,14 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             15 => {
                 let ids = u2p(fd_get(p1, FD_PLANNERINFO_CTE_PLAN_IDS));
                 let sr = if i0 < list_length(ids) as i64 {
-                    let pid = list_q(2, ids, i0, ptr::null_mut(), 0) as i64;
+                    let pid = crate::plan::host::client::list_int(ids, i0) as i64;
                     if pid > 0 {
-                        list_q(
-                            1,
+                        crate::plan::host::client::list_ptr(
                             u2p(fd_get(
                                 u2p(fd_get(p0, FD_PLANNERINFO_GLOB)),
                                 FD_PLANNERGLOBAL_SUBROOTS,
                             )),
                             pid - 1,
-                            ptr::null_mut(),
-                            0,
                         )
                     } else {
                         0
@@ -135,10 +136,10 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 let [ptl, parse] =
                     fd_batch(p0, [FD_PLANNERINFO_PROCESSED_TLIST, FD_PLANNERINFO_PARSE]);
                 let hq = fd_get(u2p(parse), FD_QUERY_HAVINGQUAL);
-                let g8 = guc_args(8);
+                let g8 = crate::plan::host::snapshot::scan_settings();
                 *a = SiftPbLeafArgs::default()
                     .with_p(&[u2p(ptl), u2p(hq)])
-                    .with_u(&[g8.u[5], g8.u[6]]);
+                    .with_u(&[g8.score, g8.max_score]);
                 0
             }
             24 => {
@@ -192,15 +193,13 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             }
         },
         45 => {
-            ap.u[0] = 10;
-            ap.p[0] = p0;
-            ap_q(11, &mut ap);
-            let rid = ap.u[4];
+            let relation_info = inspect::relation_info(p0);
+            let rid = relation_info.oid;
             let mut r2 = SiftApArgs::default();
             r2.u[0] = 1;
             r2.p[0] = p0;
             r2.i[0] = 1;
-            let _ = crate::plan::host::client::ap_op(304, &mut r2);
+            let _ = operations::scope_catalog(&mut r2);
             let k0 = if !r2.p[0].is_null() {
                 arr_rw(r2.p[0], 2, 0, false, 1) as i64
             } else {
@@ -211,16 +210,23 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 .with_i(&[k0]);
             0
         }
-        48 => {
-            ap.u[0] = 16;
-            ap.u[1] = u0;
-            ap.p[0] = p0;
-            ap_q(11, &mut ap)
-        }
+        48 => match u0 {
+            0 => inspect::agg_path(p0),
+            8 => inspect::group_path(p0),
+            6 => inspect::scan_order(p0),
+            1..=5 => (inspect::method_flags(p0) >> u0) & 1,
+            _ => (inspect::method_flags(p0) >> 7) & 1,
+        },
         50 => {
-            ap.u[0] = 4;
-            ap.u[1] = if u0 == 0 { 4 } else { 5 };
-            ap_q(10, &mut ap);
+            use crate::plan::host::snapshot::*;
+            // SAFETY: these counters are local to the current backend.
+            unsafe {
+                if u0 == 0 {
+                    sift_ap_count_specs()
+                } else {
+                    sift_ap_count_legs()
+                }
+            }
             0
         }
         51 => {
@@ -238,7 +244,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             } else {
                 let [cx, us] = fd_batch(p0, [FD_SIFTSCOPEMEMOSLOT_CX, FD_SIFTSCOPEMEMOSLOT_USED]);
                 let in_x = if cx != 0 {
-                    tfn(246, sift_cache_used_in_xact as *mut c_void, &[us]).unwrap_or(0)
+                    invoke::call!(sift_cache_used_in_xact, bool_u64, us).unwrap_or(0)
                 } else {
                     0
                 };
@@ -308,11 +314,8 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         56 => {
-            ap.u[0] = 15;
-            ap.p[0] = p0;
-            ap.i[0] = 0;
-            ap_q(11, &mut ap);
-            ap.u[3] >> 32
+            let tuple_attr = inspect::tuple_attr(p0, 0);
+            tuple_attr.flags >> 32
         }
         57 => {
             read_fields!(
@@ -356,11 +359,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             0
         }
         61 => {
-            let mut ma = SiftApArgs::default();
-            ma.u[0] = 12;
-            ma.p[0] = p0;
-            let _ = crate::plan::host::client::ap_op(3, &mut ma);
-            a.p[0] = ma.p[0];
+            a.p[0] = pg_leaf::chunk_context(p0);
             0
         }
         62 => {
@@ -380,11 +379,7 @@ pub fn dispatch_part(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             }
             0
         }
-        63 => {
-            ap.u[0] = 14;
-            ap.p[0] = p0;
-            ap_q(11, &mut ap)
-        }
+        63 => inspect::group_entry(p0),
         _ => 0,
     }
 }

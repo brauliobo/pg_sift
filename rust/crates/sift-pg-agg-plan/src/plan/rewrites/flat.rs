@@ -5,6 +5,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::c_void;
 
 use sift_abi::pg::{BOOLOID, BTEQUAL_STRATEGY_NUMBER};
@@ -37,7 +38,7 @@ use crate::plan::bridge::pg_ops::{
     make_var, pg_equal, pstrdup_bytes, query_kids, query_replace_kids, rt_fetch, run_pg, tag_of,
     tlist_add,
 };
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -150,8 +151,8 @@ fn whole_row_walk(n: u64, rti: u32, jrti: u32, depth: &mut i32) -> Result<bool, 
 }
 
 pub fn make_join_expr(q: u64, jtype_code: u64, larg: u64, rarg: u64) -> Result<u64, SiftError> {
-    let jrte = pg_try(21, &[2, 0])?[0];
-    let j = pg_try(21, &[5, 0])?[0];
+    let jrte = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
+    let j = crate::plan::host::pg_leaf::make_or_copy(5, core::ptr::null_mut())? as u64;
     node_set(15, jrte, 0, 3, 0);
     node_set(15, jrte, 6, jtype_code, 0);
     node_set(15, jrte, 8, make_alias(b"unnamed_join", 0)?, 0);
@@ -174,7 +175,7 @@ fn make_case_when_expr(
 }
 
 fn coalesce_const(e: u64, def: u64) -> Result<u64, SiftError> {
-    let ce = pg_try(21, &[13, 0])?[0];
+    let ce = crate::plan::host::pg_leaf::make_or_copy(13, core::ptr::null_mut())? as u64;
     let k = node_get(13, def, 0);
     node_set(22, ce, 27, k[0], k[2] & 0xFFFF_FFFF);
     node_set(22, ce, 15, list_make2(e, copy_object(def)?)?, 0);
@@ -193,11 +194,7 @@ fn group_by_ties(
     let mut on = 0u64;
     let mut junk = 0u64;
     let mut unique = false;
-    let k = try_fn(
-        58,
-        sift_agg_topk_limit as *mut c_void,
-        &[g, p2u(&raw mut unique)],
-    )?[0] as i64 as i32;
+    let k = invoke::call!(sift_agg_topk_limit, int_ptr_ptr, g, p2u(&raw mut unique))? as i64 as i32;
     if k > 0 {
         let mut out_tl = 0u64;
         for te in list_to_vec(node_get(1, g, 0)[3])? {
@@ -258,11 +255,13 @@ fn group_by_ties(
         node_set(1, g, 2, tl, 0);
     }
     let sub = if k > 0 {
-        try_fn(
-            28,
-            sift_agg_grouped_topk as *mut c_void,
-            &[g, k as i64 as u64, u64::from(unique)],
-        )?[0]
+        invoke::call!(
+            sift_agg_grouped_topk,
+            ptr_ptr_i32_bool,
+            g,
+            k as i64 as u64,
+            u64::from(unique)
+        )?
     } else {
         g
     };
@@ -336,7 +335,8 @@ fn decor_mutator(n: u64, d: &mut DecorState) -> Result<u64, SiftError> {
                 let zero = kind == SubselectDecorKind::CountZeroAgg;
                 let q = d.q;
                 let g = node_get(19, n, 0)[2];
-                let rte = pg_try(21, &[2, 0])?[0];
+                let rte =
+                    crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
                 let rti = (list_len(node_get(1, q, 0)[1]) + 1) as u32;
                 let e = if lookup {
                     node_get(28, list_nth(node_get(1, g, 0)[3], 0)?, 0)[0]
@@ -571,7 +571,7 @@ impl FlatRewriteHost for PlIrHost {
     }
 
     fn topk_limit(&mut self, s: PgPtr) -> Result<i32, SiftError> {
-        Ok(try_fn(58, sift_agg_topk_limit as *mut c_void, &[ptr_u(s), 0])?[0] as i64 as i32)
+        Ok(invoke::call!(sift_agg_topk_limit, int_ptr_ptr, ptr_u(s), 0)? as i64 as i32)
     }
 
     fn count_nonjunk_tlist(&self, tlist: PgPtr) -> usize {
@@ -610,18 +610,15 @@ impl FlatRewriteHost for PlIrHost {
                 null_safe: false,
             });
         }
-        Ok(try_fn(
-            76,
-            sift_agg_unique_key as *mut c_void,
-            &[
-                u64::from(relid),
-                1,
-                keys.len() as u64,
-                0,
-                p2u(keys.as_ptr()),
-            ],
-        )?[0]
-            != 0)
+        Ok(invoke::call!(
+            sift_agg_unique_key,
+            bool_u32_u32_int_int_ptr,
+            u64::from(relid),
+            1,
+            keys.len() as u64,
+            0,
+            p2u(keys.as_ptr())
+        )? != 0)
     }
 
     fn tlist_empty_agg_kind(&mut self, s: PgPtr) -> Result<(bool, bool), SiftError> {
@@ -650,7 +647,13 @@ impl FlatRewriteHost for PlIrHost {
             if (node_get(2, last_rte, 0)[0] & 0xFF) == 7 {
                 let ntl = ungroup_expr_impl(s, q0[3])?;
                 node_set(1, s, 2, ntl, 0);
-                node_set(1, s, 4, pg_try(2, &[q0[1], 0, 0, 8])?[0], 0);
+                node_set(
+                    1,
+                    s,
+                    4,
+                    crate::plan::host::pg_leaf::delete_last(q0[1] as *mut _)? as u64,
+                    0,
+                );
                 node_set(1, s, 5, 3, 0);
             }
         }
@@ -721,7 +724,10 @@ impl FlatRewriteHost for PlIrHost {
             let larg = if list_len(fl) == 2 {
                 list_nth(fl, 0)?
             } else {
-                make_from_expr(pg_try(2, &[list_copy(fl)?, 0, 0, 8])?[0], 0)?
+                make_from_expr(
+                    crate::plan::host::pg_leaf::delete_last(list_copy(fl)? as *mut _)? as u64,
+                    0,
+                )?
             };
             j = make_join_expr(qu, 0, larg, make_rtr(lrti)?)?;
             node_set(1, qu, 6, list_make1(j)?, 0);

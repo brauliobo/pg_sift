@@ -5,6 +5,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -26,7 +27,7 @@ use crate::plan::bridge::pg_ops::{
     list_nth, list_to_vec, make_var, run_pg, tag_of,
 };
 use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
 use crate::plan::host::rewrite::throwing::pg_try;
@@ -164,12 +165,14 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
             return Ok(false);
         }
         if ap.is_table
-            && try_fn(
-                20,
-                sift_store_table_operand_exact as *mut c_void,
-                &[u64::from(col.typid), strat as i64 as u64, kc, 1],
-            )?[0]
-                == 0
+            && invoke::call!(
+                sift_store_table_operand_exact,
+                bool_u32_int_ptr_bool,
+                u64::from(col.typid),
+                strat as i64 as u64,
+                kc,
+                1
+            )? == 0
         {
             return Ok(false);
         }
@@ -180,7 +183,7 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
             node_get(14, q, 0)[3]
         };
         let iv = idx_var_rs(v, col.attno - 1)?;
-        let _ = pg_try(1, &[args, 0, iv, 18])?;
+        crate::plan::host::client::list_replace(args as *mut _, 0, iv as *mut _);
         node_set(22, q, 5, args, u64::from(eff_op));
         node_set(22, q, 6, pg_try(70, &[u64::from(eff_op)])?[0], 0);
         iqs = lappend(iqs, q)?;
@@ -234,12 +237,13 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
             }
             let rel = plan_rel_impl(p)?;
             let mut a_out: c_int = 0;
-            if try_fn(
-                3,
-                sift_agg_json_doc_att as *mut c_void,
-                &[p2u(&raw const rel), p2u(doc), p2u(&raw mut a_out)],
-            )?[0]
-                == 0
+            if invoke::call!(
+                sift_agg_json_doc_att,
+                bool_ptr_ptr_ptr,
+                p2u(&raw const rel),
+                p2u(doc),
+                p2u(&raw mut a_out)
+            )? == 0
             {
                 return Ok(0);
             }

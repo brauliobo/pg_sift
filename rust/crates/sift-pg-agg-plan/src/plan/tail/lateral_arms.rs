@@ -4,6 +4,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
@@ -33,7 +34,7 @@ use crate::plan::bridge::pg_ops::{
     tag_of, vec_to_list,
 };
 use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::F_UNNEST_ANYARRAY;
 use crate::plan::cte::exports::sift_agg_lateral_raising_ok;
 use crate::plan::host::rewrite::node_get;
@@ -91,7 +92,7 @@ fn lu_tag_info(a: u64) -> Result<[u64; 4], SiftError> {
 
 fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftError> {
     let copy_set = |kind: u64, sub: u64, v1: u64, v2: u64| -> Result<u64, SiftError> {
-        let nd = pg_try(21, &[kind, a])?[0];
+        let nd = crate::plan::host::pg_leaf::make_or_copy(kind, a as *mut _)? as u64;
         node_set(22, nd, sub, v1, v2);
         Ok(nd)
     };
@@ -100,7 +101,7 @@ fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftEr
             let cx = copy_set(11, 3, in_u64[0], in_u64[1])?;
             let mut args = 0u64;
             for (idx, w) in list_to_vec(node_get(33, cx, 0)[1])?.into_iter().enumerate() {
-                let nw = pg_try(21, &[12, w])?[0];
+                let nw = crate::plan::host::pg_leaf::make_or_copy(12, w as *mut _)? as u64;
                 node_set(22, nw, 4, in_u64[2 + idx * 2], in_u64[3 + idx * 2]);
                 args = lappend(args, nw)?;
             }
@@ -114,7 +115,7 @@ fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftEr
             let je = copy_set(16, 18, in_u64[0], in_u64[1])?;
             let jb = node_get(45, a, 2);
             let oe = if jb[0] != 0 {
-                let n = pg_try(21, &[17, 0])?[0];
+                let n = crate::plan::host::pg_leaf::make_or_copy(17, core::ptr::null_mut())? as u64;
                 node_set(22, n, 21, in_u64[3], 0);
                 n
             } else {
@@ -122,7 +123,7 @@ fn lu_rebuild_node(c: i32, a: u64, b: u64, in_u64: &[u64]) -> Result<u64, SiftEr
             };
             node_set(22, je, 19, in_u64[2], oe);
             if jb[2] != 0 {
-                let n = pg_try(21, &[17, 0])?[0];
+                let n = crate::plan::host::pg_leaf::make_or_copy(17, core::ptr::null_mut())? as u64;
                 node_set(22, n, 21, in_u64[4], 0);
                 node_set(22, je, 20, n, 0);
             }
@@ -242,7 +243,7 @@ fn lu_ext_dispatch(
             }
         },
         205 => {
-            let vals = pg_try(21, &[2, 0])?[0];
+            let vals = crate::plan::host::pg_leaf::make_or_copy(2, core::ptr::null_mut())? as u64;
             node_set(15, vals, 0, 5, 0);
             let mut vlists = 0u64;
             for k in 1..=in_u64[1] as i32 {
@@ -320,11 +321,13 @@ fn lu_ext_dispatch(
             for &m in in_i32 {
                 r = bms_add_member(r, m)?;
             }
-            out[0] = try_fn(
-                15,
-                sift_agg_lateral_raising_ok as *mut c_void,
-                &[a, c as u32 as u64, r],
-            )?[0];
+            out[0] = invoke::call!(
+                sift_agg_lateral_raising_ok,
+                bool_ptr_u32_ptr,
+                a,
+                c as u32 as u64,
+                r
+            )?;
             bms_free(r)?;
         }
         208 => {
@@ -371,11 +374,12 @@ fn lu_ext_dispatch(
                 if neg != 0 {
                     let lt = expr_type_mod_coll(list_nth(e[3], 0)?)?.0;
                     let hj = pg_try(72, &[u64::from(neg), 0, u64::from(lt)])?[3] != 0;
-                    let ne = try_fn(
-                        59,
-                        agg_op_strategy as *mut c_void,
-                        &[u64::from(opno), u64::from(lt)],
-                    )?[0] as i64 as i32
+                    let ne = invoke::call!(
+                        agg_op_strategy,
+                        int_u32_u32,
+                        u64::from(opno),
+                        u64::from(lt)
+                    )? as i64 as i32
                         == AGG_OP_NE;
                     out[0] = u64::from(hj || ne);
                 }
@@ -428,15 +432,15 @@ fn lu_ext_dispatch(
                 unsafe { *in_short += 1 };
             }
             let r = if b != 0 {
-                try_fn(94, u2p(short_fn), &[a, short_ctx])
+                invoke::mutate_expression(u2p(short_fn), a, short_ctx)
             } else {
-                try_fn(22, u2p(short_fn), &[a, short_ctx])
+                invoke::ptr_ptr_ptr(u2p(short_fn), a, short_ctx)
             };
             if c != 0 && !in_short.is_null() {
                 // SAFETY: restore `in_short` even on error.
                 unsafe { *in_short -= 1 };
             }
-            out[0] = r?[0];
+            out[0] = r?;
         }
         219 => out[0] = lu_rebuild_node(c, a, b, in_u64)?,
         _ => {}

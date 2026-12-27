@@ -28,7 +28,7 @@ fn remap_setop_to_fact<H: PlanTailHost>(
             && (v.varattno as usize) <= sr.ncols
             && sr.is_fact_col[(v.varattno - 1) as usize]
         {
-            let tm = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_VAR2)?[0] as i64 as i32;
+            let tm = h.read_var2(n)?[0] as i64 as i32;
             let fatt = sr.fact_att_of[(v.varattno - 1) as usize];
             return h.make_var(1, fatt, v.vartype, tm, v.varcollid);
         }
@@ -58,45 +58,39 @@ fn build_states_query<H: PlanTailHost>(h: &H, sr: &mut SharedReducePlan) -> Resu
         if kind == SharedAggKind::DistKey {
             continue;
         }
-        let a1 = h.pg(PT_OP_NODE_GET, orig, 0, 0, PT_NG_AGGREF)?;
+        let a1 = h.read_aggref(orig)?;
         let filter = remap_setop_to_fact(h, sr, h.copy_obj(a1[3])?)?;
         if kind == SharedAggKind::Avg {
             let arg0 = h.tle_info(h.list_nth(a1[2], 0)?)?.expr;
             let arg = remap_setop_to_fact(h, sr, h.copy_obj(arg0)?)?;
-            let a2 = h.pg(PT_OP_NODE_GET, orig, 0, 0, PT_NG_AGGREF2)?;
+            let a2 = h.read_aggref2(orig)?;
             let argtype = h.list_nth_oid(a2[0], 0)?;
-            let sagg = h.pg(PT_OP_BUILD, arg, argtype, filter, PT_BLD_SUM_OF_EXPR)?[0];
+            let sagg = h.build_sum_of_expr(arg, argtype, filter)?;
             let arg_c = h.copy_obj(arg)?;
             let filt_c = h.copy_obj(filter)?;
-            let cagg = h.pg(PT_OP_BUILD, arg_c, argtype, filt_c, PT_BLD_SIMPLE_AGG)?[0];
+            let cagg = h.build_simple_agg(arg_c, argtype, filt_c)?;
             resno += 1;
             sr.aggs[idx].state_col = resno;
-            let tle1 = h.pg(PT_OP_BUILD, sagg, resno as u64, 1, PT_BLD_TLE)?[0];
+            let tle1 = h.build_tle(sagg, resno as u64, 1)?;
             tlist = h.lappend(tlist, tle1)?;
             sr.state_aggs.push(sagg);
             resno += 1;
             sr.aggs[idx].state_col2 = resno;
-            let tle2 = h.pg(PT_OP_BUILD, cagg, resno as u64, 1, PT_BLD_TLE)?[0];
+            let tle2 = h.build_tle(cagg, resno as u64, 1)?;
             tlist = h.lappend(tlist, tle2)?;
             sr.state_aggs.push(cagg);
         } else {
             let sagg = remap_setop_to_fact(h, sr, h.copy_obj(orig)?)?;
-            let _ = h.pg(PT_OP_SET, sagg, 0, 1, PT_SET_AGG_ARGS)?;
+            h.set_agg_args(sagg, 0, 1)?;
             resno += 1;
             sr.aggs[idx].state_col = resno;
-            let tle = h.pg(PT_OP_BUILD, sagg, resno as u64, 1, PT_BLD_TLE)?[0];
+            let tle = h.build_tle(sagg, resno as u64, 1)?;
             tlist = h.lappend(tlist, tle)?;
             sr.state_aggs.push(sagg);
         }
     }
-    let _ = h.pg(PT_OP_SET, sq, tlist, 0, PT_SET_Q_TLIST)?;
-    let _ = h.pg(
-        PT_OP_SET,
-        sq,
-        PT_QF_HAS_AGGS,
-        u64::from(!sr.state_aggs.is_empty()),
-        PT_SET_Q_FLAGS,
-    )?;
+    h.set_q_tlist(sq, tlist)?;
+    h.set_q_flags(sq, PT_QF_HAS_AGGS, u64::from(!sr.state_aggs.is_empty()))?;
     Ok(sq)
 }
 
@@ -112,23 +106,23 @@ fn build_outer_agg<H: PlanTailHost>(
     match it.kind {
         SharedAggKind::DistKey => {
             let c = h.copy_obj(it.orig)?;
-            let te0 = h.list_nth(h.pg(PT_OP_NODE_GET, c, 0, 0, PT_NG_AGGREF)?[2], 0)?;
+            let te0 = h.list_nth(h.read_aggref(c)?[2], 0)?;
             let (t, m, coll) = h.expr_type_info(h.tle_info(te0)?.expr)?;
             let kv = h.make_var(sr.setop_rti, ndim + 1, t, m, coll)?;
-            let _ = h.pg(PT_OP_SET, te0, kv, 0, PT_SET_TLE_EXPR)?;
+            h.set_tle_expr(te0, kv, 0)?;
             Ok(c)
         }
         SharedAggKind::DistUnique => {
             let dv = h.make_var(sr.setop_rti, att, PT_OID_INT8, -1, PT_OID_INVALID)?;
-            let s = h.pg(PT_OP_BUILD, dv, PT_OID_INT8, 0, PT_BLD_SUM_OF_EXPR)?[0];
-            Ok(h.pg(PT_OP_BUILD, 1, PT_OID_INT8, s, PT_BLD_FUNC1)?[0])
+            let s = h.build_sum_of_expr(dv, PT_OID_INT8, 0)?;
+            Ok(h.build_func1(1, PT_OID_INT8, s)?)
         }
         SharedAggKind::MinMax => {
             let c = h.copy_obj(it.orig)?;
-            let a1 = h.pg(PT_OP_NODE_GET, c, 0, 0, PT_NG_AGGREF)?;
+            let a1 = h.read_aggref(c)?;
             let mv = h.make_var(sr.setop_rti, att, a1[0] >> 32, -1, a1[1] & 0xFFFF_FFFF)?;
-            let _ = h.pg(PT_OP_SET, c, mv, 0, PT_SET_AGG_ARGS)?;
-            let _ = h.pg(PT_OP_SET, c, 0, 0, PT_SET_AGG_FILTER)?;
+            h.set_agg_args(c, mv, 0)?;
+            h.set_agg_filter(c, 0, 0)?;
             Ok(c)
         }
         SharedAggKind::Count => {
@@ -142,22 +136,22 @@ fn build_outer_agg<H: PlanTailHost>(
                 &[],
                 &[],
             )?[0];
-            let s = h.pg(PT_OP_BUILD, mul, PT_OID_INT8, 0, PT_BLD_SUM_OF_EXPR)?[0];
-            Ok(h.pg(PT_OP_BUILD, 1, PT_OID_INT8, s, PT_BLD_FUNC1)?[0])
+            let s = h.build_sum_of_expr(mul, PT_OID_INT8, 0)?;
+            Ok(h.build_func1(1, PT_OID_INT8, s)?)
         }
         SharedAggKind::Sum => {
-            let st = h.pg(PT_OP_NODE_GET, it.orig, 0, 0, PT_NG_AGGREF)?[0] >> 32;
+            let st = h.read_aggref(it.orig)?[0] >> 32;
             let sv = h.make_var(sr.setop_rti, att, st, -1, PT_OID_INVALID)?;
             let mul = h.ext(SR_EXT_APPLY_C, sv, st, copies, SRB_OP_MUL_COPIES, &[], &[])?[0];
-            let s = h.pg(PT_OP_BUILD, mul, st, 0, PT_BLD_SUM_OF_EXPR)?[0];
-            let s_type = h.pg(PT_OP_NODE_GET, s, 0, 0, PT_NG_AGGREF)?[0] >> 32;
-            Ok(h.pg(PT_OP_BUILD, s, s_type, st, PT_BLD_COERCE)?[0])
+            let s = h.build_sum_of_expr(mul, st, 0)?;
+            let s_type = h.read_aggref(s)?[0] >> 32;
+            Ok(h.build_coerce(s, s_type, st)?)
         }
         SharedAggKind::Avg => {
             let sidx = (it.state_col - sr.fact_gcols.len() as i32 - 1) as usize;
             let sagg = sr.state_aggs[sidx];
-            let st = h.pg(PT_OP_NODE_GET, sagg, 0, 0, PT_NG_AGGREF)?[0] >> 32;
-            let out_t = h.pg(PT_OP_NODE_GET, it.orig, 0, 0, PT_NG_AGGREF)?[0] >> 32;
+            let st = h.read_aggref(sagg)?[0] >> 32;
+            let out_t = h.read_aggref(it.orig)?[0] >> 32;
             Ok(h.ext(
                 SR_EXT_APPLY_C,
                 sr.setop_rti as u64,
@@ -192,30 +186,26 @@ fn rewrite_outer_expr<H: PlanTailHost>(
             let v = h.var_info(n)?;
             if v.varlevelsup == 0 && v.varno == sr.setop_rti {
                 let ndim = sr.dim_gcols.len() as i32;
-                let tm = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_VAR2)?[0] as i64 as i32;
+                let tm = h.read_var2(n)?[0] as i64 as i32;
                 if sr.is_fact_col[(v.varattno - 1) as usize] {
                     let fatt = sr.fact_att_of[(v.varattno - 1) as usize];
                     for (pos, &g) in sr.fact_gcols.iter().enumerate() {
                         if g == fatt {
-                            return Ok(h.pg(
-                                PT_OP_BUILD,
+                            return Ok(h.build_var(
                                 (sr.setop_rti as u64) | (((ndim + pos as i32 + 1) as u64) << 32),
                                 v.vartype | (u64::from(tm as u32) << 32),
                                 v.varcollid,
-                                PT_BLD_VAR,
-                            )?[0]);
+                            )?);
                         }
                     }
                 } else {
                     for (pos, &d) in sr.dim_gcols.iter().enumerate() {
                         if d == v.varattno {
-                            return Ok(h.pg(
-                                PT_OP_BUILD,
+                            return Ok(h.build_var(
                                 (sr.setop_rti as u64) | (((pos as i32 + 1) as u64) << 32),
                                 v.vartype | (u64::from(tm as u32) << 32),
                                 v.varcollid,
-                                PT_BLD_VAR,
-                            )?[0]);
+                            )?);
                         }
                     }
                 }
@@ -311,16 +301,16 @@ pub fn apply_shared_reduce<H: PlanTailHost>(
         if h.rte_info(rte)?.kind() == PT_RK_GROUP {
             let ge = h.rte_part(rte, 2)?[2];
             let nge = rewrite_outer_expr(h, sr, ge)?;
-            let _ = h.pg(PT_OP_SET, rte, nge, 0, PT_SET_RTE_GROUPEXPRS)?;
+            h.set_rte_groupexprs(rte, nge)?;
         }
     }
     for te in h.list_collect(qi.target_list)? {
         let e = h.tle_info(te)?.expr;
         let ne = rewrite_outer_expr(h, sr, e)?;
-        let _ = h.pg(PT_OP_SET, te, ne, 0, PT_SET_TLE_EXPR)?;
+        h.set_tle_expr(te, ne, 0)?;
     }
     let hav = h.query_part(sr.q, 1)?[2];
     let nhav = rewrite_outer_expr(h, sr, hav)?;
-    let _ = h.pg(PT_OP_SET, sr.q, nhav, 0, PT_SET_Q_HAVING)?;
+    h.set_q_having(sr.q, nhav)?;
     Ok(true)
 }

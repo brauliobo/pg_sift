@@ -180,16 +180,16 @@ pub fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error> {
     let mut scan_tlist = 0u64;
     for n in vars {
         let entry = run_rows_window_aggs(h, n)?;
-        if h.pg(PT_OP_EXPR, entry, scan_tlist, 0, PT_EX_TLIST_MEMBER)?[0] != 0 {
+        if h.expr_tlist_member(entry, scan_tlist)? != 0 {
             continue;
         }
         let ok = match h.tag(n)? {
             PT_TAG_WINFUNC => {
-                let wf = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_WINFUNC)?;
+                let wf = h.read_winfunc(n)?;
                 let winref = wf[1] & 0xFFFF_FFFF;
                 let mut whole = false;
                 for &wc in &wcs {
-                    let wi = h.pg(PT_OP_NODE_GET, wc, 0, 0, PT_NG_WINCLAUSE)?;
+                    let wi = h.read_winclause(wc, 0)?;
                     if (wi[0] & 0xFFFF_FFFF) == winref {
                         whole = window_is_whole_set(
                             wi[1] != 0,
@@ -250,15 +250,10 @@ fn strip_score_null<H: PlanTailHost>(
     scored: bool,
 ) -> Result<Option<u64>, H::Error> {
     if scored && h.ext(RT_EXT_OP, n, relid as u64, 1, RT_OP_IS_SCORE, &[], &[])?[0] != 0 {
-        return Ok(Some(
-            h.pg(
-                PT_OP_BUILD,
-                PT_OID_FLOAT4 | (u64::from((-1i32) as u32) << 32),
-                PT_OID_INVALID,
-                0,
-                PT_BLD_CONST_NULL,
-            )?[0],
-        ));
+        return Ok(Some(h.build_const_null(
+            PT_OID_FLOAT4 | (u64::from((-1i32) as u32) << 32),
+            PT_OID_INVALID,
+        )?));
     }
     Ok(None)
 }
@@ -286,14 +281,14 @@ fn row_part<H: PlanTailHost>(h: &H, n: u64, relid: u32, scored: bool) -> Result<
     }
     let branchy = match tag {
         PT_TAG_CASE | PT_TAG_COALESCE | PT_TAG_ROWCMP | PT_TAG_JSONEXPR => true,
-        PT_TAG_BOOL => h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_BOOL)?[0] != PT_BOOL_NOT,
+        PT_TAG_BOOL => h.read_bool(n)?[0] != PT_BOOL_NOT,
         _ => false,
     };
     if branchy {
         return no_windows(h, n, relid, scored);
     }
-    if tag == PT_TAG_SUBPLAN && h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_SUBPLAN)?[3] != 0 {
-        let te = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_SUBPLAN_TEST)?[0];
+    if tag == PT_TAG_SUBPLAN && h.read_subplan(n)?[3] != 0 {
+        let te = h.read_subplan_test(n)?[0];
         return row_part(h, te, relid, scored);
     }
     if let Some(null) = strip_score_null(h, n, relid, scored)? {
@@ -301,7 +296,7 @@ fn row_part<H: PlanTailHost>(h: &H, n: u64, relid: u32, scored: bool) -> Result<
     }
     if tag == PT_TAG_WINFUNC
         || (!matches!(tag, PT_TAG_LIST | PT_TAG_TLE | PT_TAG_CONST)
-            && h.pg(PT_OP_EXPR, n, 0, 0, PT_EX_MISC_CONTAINS)?[2] == 0)
+            && h.expr_misc_contains(n)?[2] == 0)
     {
         return h.make_null_like(n);
     }
@@ -338,7 +333,7 @@ pub fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::Error> 
     let with_ties = (qi.flags & PT_QF_LIMIT_TIES) != 0;
     let mut clauses = 0u64;
     for ri in h.list_collect(rinfos)? {
-        let info = h.pg(PT_OP_NODE_GET, ri, 0, 0, PT_NG_RINFO)?;
+        let info = h.read_rinfo(ri)?;
         if info[1] == 0 {
             let s = h.ext(RT_EXT_OP, info[0], 0, 0, RT_OP_STRIP_JSON_CASTS, &[], &[])?[0];
             clauses = h.lappend(clauses, s)?;
@@ -359,13 +354,13 @@ pub fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::Error> 
         let mut key_sgc = 0u64;
         if ti.ressortgroupref != 0 {
             for &sgc in &sc_list {
-                if h.pg(PT_OP_NODE_GET, sgc, 0, 0, PT_NG_SGC)?[0] as u32 == ti.ressortgroupref {
+                if h.read_sgc(sgc)?[0] as u32 == ti.ressortgroupref {
                     key_sgc = sgc;
                     break;
                 }
             }
         }
-        if unbounded && h.pg(PT_OP_EXPR, ti.expr, 0, 0, PT_EX_HAS_WINFUNC)?[0] != 0 {
+        if unbounded && h.expr_has_winfunc(ti.expr)? != 0 {
             let s = h.ext(RT_EXT_OP, ti.expr, 0, 0, RT_OP_STRIP_JSON_CASTS, &[], &[])?[0];
             if h.ext(RT_EXT_OP, s, 0, 0, RT_OP_PLANNED_RAISE, &[], &[])?[0] != 0 {
                 raises = true;

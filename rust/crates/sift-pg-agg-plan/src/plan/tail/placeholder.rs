@@ -321,7 +321,8 @@ fn up_ext_dispatch(
                     let nm = pstrdup_bytes(format!("d{rn}").as_bytes())?;
                     let te = make_tlist_entry(dex, rn, nm, false)?;
                     node_set(22, te, 1, i64::from(rn) as u64, rn as u64);
-                    let g = pg_try(21, &[7, 0])?[0];
+                    let g =
+                        crate::plan::host::pg_leaf::make_or_copy(7, core::ptr::null_mut())? as u64;
                     let ops = pg_try(59, &[u64::from(expr_type_mod_coll(dex)?.0), 1, 1])?;
                     node_set(
                         22,

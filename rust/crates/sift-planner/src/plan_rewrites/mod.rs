@@ -15,17 +15,6 @@ pub mod rewrite;
 pub mod rewrite_derive;
 pub mod union_partial;
 
-/// Shared generic PG AST callback opcodes (`sift_cte_pg_cb`).
-pub const OP_TAG: u32 = 1;
-pub const OP_LIST: u32 = 2;
-pub const OP_BMS: u32 = 3;
-pub const OP_QUERY: u32 = 4;
-pub const OP_RTE: u32 = 5;
-pub const OP_CTE: u32 = 6;
-pub const OP_FIELDS: u32 = 7;
-pub const OP_EXPR: u32 = 8;
-
-/// Node tag codes returned by `OP_TAG`.
 pub const NT_NULL: u64 = 0;
 pub const NT_VAR: u64 = 3;
 pub const NT_CONST: u64 = 4;
@@ -72,17 +61,6 @@ pub const QF_HAS_SORT: u64 = 1 << 16;
 pub const QF_HAS_MOD_CTE: u64 = 1 << 17;
 pub const QF_ONE_FROM_REF: u64 = 1 << 21;
 pub const QF_ONE_FROM_JOIN: u64 = 1 << 22;
-
-/// Sub-opcodes for `OP_EXPR`.
-pub const EX_OP_EQUAL: i32 = 0;
-pub const EX_OP_ANDS_IMPLICIT: i32 = 2;
-pub const EX_OP_PULL_VARNOS: i32 = 4;
-pub const EX_OP_GET_TLE: i32 = 6;
-pub const EX_OP_VOLATILE: i32 = 7;
-pub const EX_OP_MAY_RAISE: i32 = 10;
-pub const EX_OP_CONTAIN_VAR: i32 = 11;
-pub const EX_OP_HAS_SUBLINK: i32 = 19;
-pub const EX_OP_NONSTRICT: i32 = 20;
 
 pub use sift_abi::pg::{DATEOID, TIMESTAMPOID};
 
@@ -238,10 +216,42 @@ pub struct JoinHead {
 pub trait PlanHost {
     type Error;
 
-    /// Invokes the shared generic PG AST callback (`sift_cte_pg_cb`).
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error>;
-
-    /// Invokes the shared PG AST/catalog/constructor bridge (`sift_plan_bridge_cb`).
+    fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error>;
+    fn not_arg(&self, ptr: u64) -> Result<Option<u64>, Self::Error>;
+    fn len_of(&self, list: u64) -> Result<usize, Self::Error>;
+    fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error>;
+    fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error>;
+    fn push_ptr(&self, list: u64, elem: u64) -> Result<u64, Self::Error>;
+    fn drop_list(&self, list: u64) -> Result<(), Self::Error>;
+    fn bms_member(&self, bms: u64, member: i32) -> Result<bool, Self::Error>;
+    fn bms_count(&self, bms: u64) -> Result<usize, Self::Error>;
+    fn drop_bms(&self, bms: u64) -> Result<(), Self::Error>;
+    fn query_head(&self, q: u64) -> Result<QueryHead, Self::Error>;
+    fn query_tail(&self, q: u64) -> Result<QueryTail, Self::Error>;
+    fn rte_head(&self, rte: u64) -> Result<RteHead, Self::Error>;
+    fn ref_rtindex(&self, node: u64) -> Result<u32, Self::Error>;
+    fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error>;
+    fn join_head(&self, node: u64) -> Result<JoinHead, Self::Error>;
+    fn tle_head(&self, node: u64) -> Result<TleHead, Self::Error>;
+    fn var_head(&self, node: u64) -> Result<VarHead, Self::Error>;
+    fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error>;
+    fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error>;
+    fn nulltest_fields(&self, node: u64) -> Result<(u64, u64), Self::Error>;
+    fn func_fields(&self, node: u64) -> Result<[u64; 4], Self::Error>;
+    fn nodes_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error>;
+    fn is_volatile(&self, node: u64) -> Result<bool, Self::Error>;
+    fn may_raise(&self, node: u64) -> Result<bool, Self::Error>;
+    fn has_sublink(&self, node: u64) -> Result<bool, Self::Error>;
+    fn is_nonstrict(&self, node: u64) -> Result<bool, Self::Error>;
+    fn pull_varnos(&self, node: u64) -> Result<u64, Self::Error>;
+    fn ands_implicit(&self, node: u64) -> Result<u64, Self::Error>;
+    fn join_index(&self, node: u64) -> Result<u32, Self::Error>;
+    fn cte_matches(&self, cte: u64, rte: u64) -> Result<bool, Self::Error>;
+    fn cte_query(&self, cte: u64) -> Result<u64, Self::Error>;
+    fn set_children(&self, node: u64) -> Result<(u64, u64), Self::Error>;
+    fn contains_var(&self, node: u64) -> Result<bool, Self::Error>;
+    fn next_member(&self, bms: u64, member: i32) -> Result<i32, Self::Error>;
+    fn target_entry(&self, list: u64, attno: i16) -> Result<u64, Self::Error>;
     #[allow(clippy::too_many_arguments)]
     fn br(
         &self,
@@ -270,104 +280,6 @@ pub trait PlanHost {
 
 /// Typed read/query helpers over [`PlanHost`].
 pub trait PlanHostOps: PlanHost {
-    fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error> {
-        if ptr == 0 {
-            return Ok(NT_NULL);
-        }
-        Ok(self.pg(OP_TAG, ptr, 0, 0)?[0])
-    }
-
-    fn not_arg(&self, ptr: u64) -> Result<Option<u64>, Self::Error> {
-        if ptr == 0 {
-            return Ok(None);
-        }
-        let r = self.pg(OP_TAG, ptr, 0, 0)?;
-        Ok((r[0] == NT_NOT).then_some(r[1]))
-    }
-
-    fn len_of(&self, list: u64) -> Result<usize, Self::Error> {
-        if list == 0 {
-            return Ok(0);
-        }
-        Ok(self.pg(OP_LIST, list, 0, -1)?[0] as usize)
-    }
-
-    fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error> {
-        Ok(self.pg(OP_LIST, list, 0, idx as i32)?[0])
-    }
-
-    fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error> {
-        Ok(self.pg(OP_LIST, list, 2, idx as i32)?[0] as u32)
-    }
-
-    fn push_ptr(&self, list: u64, elem: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(OP_LIST, list, elem, -2)?[0])
-    }
-
-    fn drop_list(&self, list: u64) -> Result<(), Self::Error> {
-        if list != 0 {
-            let _ = self.pg(OP_LIST, list, 0, -3)?;
-        }
-        Ok(())
-    }
-
-    fn bms_member(&self, bms: u64, member: i32) -> Result<bool, Self::Error> {
-        if bms == 0 {
-            return Ok(false);
-        }
-        Ok(self.pg(OP_BMS, bms, member as u64, 1)?[0] != 0)
-    }
-
-    fn bms_count(&self, bms: u64) -> Result<usize, Self::Error> {
-        if bms == 0 {
-            return Ok(0);
-        }
-        Ok(self.pg(OP_BMS, bms, 0, 6)?[0] as usize)
-    }
-
-    fn drop_bms(&self, bms: u64) -> Result<(), Self::Error> {
-        if bms != 0 {
-            let _ = self.pg(OP_BMS, bms, 0, 5)?;
-        }
-        Ok(())
-    }
-
-    fn query_head(&self, q: u64) -> Result<QueryHead, Self::Error> {
-        if q == 0 {
-            return Ok(QueryHead::default());
-        }
-        let r = self.pg(OP_QUERY, q, 0, 0)?;
-        Ok(QueryHead {
-            flags: r[0],
-            rtable: r[1],
-            jointree: r[2],
-            tlist: r[3],
-        })
-    }
-
-    fn query_tail(&self, q: u64) -> Result<QueryTail, Self::Error> {
-        if q == 0 {
-            return Ok(QueryTail::default());
-        }
-        let r = self.pg(OP_QUERY, q, 0, 1)?;
-        Ok(QueryTail {
-            setops: r[0],
-            ctes: r[1],
-            having: r[2],
-            sort: r[3],
-        })
-    }
-
-    fn rte_head(&self, rte: u64) -> Result<RteHead, Self::Error> {
-        let r = self.pg(OP_RTE, rte, 0, 0)?;
-        Ok(RteHead {
-            kind: (r[0] & 0xF) as u8,
-            flags: r[0] as u16,
-            payload: r[1],
-            ctelevelsup: r[2] as u32,
-        })
-    }
-
     fn fetch_rte(&self, rtable: u64, rti: u32) -> Result<Option<(u64, RteHead)>, Self::Error> {
         if rtable == 0 || rti == 0 {
             return Ok(None);
@@ -378,96 +290,6 @@ pub trait PlanHostOps: PlanHost {
         }
         let ptr = self.nth_ptr(rtable, (rti - 1) as usize)?;
         Ok(Some((ptr, self.rte_head(ptr)?)))
-    }
-
-    fn ref_rtindex(&self, node: u64) -> Result<u32, Self::Error> {
-        Ok(self.pg(OP_FIELDS, node, 0, 0)?[0] as u32)
-    }
-
-    fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
-        let r = self.pg(OP_FIELDS, node, 0, 1)?;
-        Ok((r[0], r[1]))
-    }
-
-    fn join_head(&self, node: u64) -> Result<JoinHead, Self::Error> {
-        let r = self.pg(OP_FIELDS, node, 0, 2)?;
-        Ok(JoinHead {
-            kind: r[0] as u8,
-            larg: r[1],
-            rarg: r[2],
-            quals: r[3],
-        })
-    }
-
-    fn tle_head(&self, node: u64) -> Result<TleHead, Self::Error> {
-        let r = self.pg(OP_FIELDS, node, 0, 4)?;
-        Ok(TleHead {
-            expr: r[0],
-            resno: r[1] as i16,
-            resjunk: r[2] != 0,
-            sortgroupref: r[3] as u32,
-        })
-    }
-
-    fn var_head(&self, node: u64) -> Result<VarHead, Self::Error> {
-        let r = self.pg(OP_FIELDS, node, 0, 5)?;
-        Ok(VarHead {
-            varno: r[0] as u32,
-            attno: r[1] as i16,
-            levelsup: r[2] as u32,
-            nullingrels: r[3],
-        })
-    }
-
-    fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
-        let r = self.pg(OP_FIELDS, node, 0, 6)?;
-        Ok(ConstHead {
-            is_null: r[0] != 0,
-            typid: r[1] as u32,
-            datum: r[2],
-            is_true: r[3] != 0,
-        })
-    }
-
-    fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        self.pg(OP_FIELDS, node, 0, 7)
-    }
-
-    fn nulltest_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
-        let r = self.pg(OP_FIELDS, node, 0, 8)?;
-        Ok((r[0], r[1]))
-    }
-
-    fn func_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
-        self.pg(OP_FIELDS, node, 0, 9)
-    }
-
-    fn nodes_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(self.pg(OP_EXPR, a, b, EX_OP_EQUAL)?[0] != 0)
-    }
-
-    fn is_volatile(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && self.pg(OP_EXPR, node, 0, EX_OP_VOLATILE)?[0] != 0)
-    }
-
-    fn may_raise(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && self.pg(OP_EXPR, node, 0, EX_OP_MAY_RAISE)?[0] != 0)
-    }
-
-    fn has_sublink(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && self.pg(OP_EXPR, node, 0, EX_OP_HAS_SUBLINK)?[0] != 0)
-    }
-
-    fn is_nonstrict(&self, node: u64) -> Result<bool, Self::Error> {
-        Ok(node != 0 && self.pg(OP_EXPR, node, 0, EX_OP_NONSTRICT)?[0] != 0)
-    }
-
-    fn pull_varnos(&self, node: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(OP_EXPR, node, 0, EX_OP_PULL_VARNOS)?[0])
-    }
-
-    fn ands_implicit(&self, node: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg(OP_EXPR, node, 0, EX_OP_ANDS_IMPLICIT)?[0])
     }
 
     fn br0(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {

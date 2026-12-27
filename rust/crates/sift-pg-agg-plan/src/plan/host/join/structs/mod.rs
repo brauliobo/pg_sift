@@ -3,7 +3,8 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
-use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::pg_leaf;
 use core::ffi::{CStr, c_char, c_void};
 
 use sift_host::SiftError;
@@ -11,8 +12,7 @@ use sift_host::SiftError;
 use super::{p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
-    node_tags,
+    SiftApArgs, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -25,10 +25,9 @@ pub fn datum_i64_leaf(ty: u32, v: u64) -> i64 {
 }
 
 pub fn path_whole_sub(p: *const c_void, mode: u64) -> Result<u64, SiftError> {
-    let mut ap = SiftApArgs::default();
-    host_op!(ap, 202, u = [3], i = [7], p = [p.cast_mut()])?;
-    if !ap.p[0].is_null() {
-        return Ok(p2u(ap.p[0]));
+    let ap = pg_leaf::unique_subpath(p.cast_mut())?;
+    if !ap.is_null() {
+        return Ok(p2u(ap));
     }
     let pt = node_tags(p, false).3;
     Ok(match pt {
@@ -72,13 +71,12 @@ pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
 }
 
 pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    let mut ap = SiftApArgs::default();
     let p = u2p(a);
     let mut out = [0u64; 4];
     match op {
         30 => {
-            host_op!(ap, 100, p = [p])?;
-            out = [ap.u[0], ap.i[0] as u64, ap.u[1], 0];
+            let ap = crate::plan::host::pg_leaf::expression_info(p)?;
+            out = [ap.ty, ap.typmod as u64, ap.collation, 0];
         }
         31 => {
             read_fields!(
@@ -196,20 +194,19 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
         38 => {
             let [ex, lvl] = fd_batch(p, [FD_PLACEHOLDERVAR_PHEXPR, FD_PLACEHOLDERVAR_PHLEVELSUP]);
             let ev = if b != 0 {
-                host_op!(ap, 201, u = [4], p = [u2p(b), p])?;
-                p2u(ap.p[0])
+                let ap = pg_leaf::placeholder_eval(u2p(b), p)?;
+                p2u(ap)
             } else {
                 0
             };
             out = [ex, lvl, ev, 0];
         }
         39 => {
-            host_op!(ap, 102, u = [4, a])?;
-            let (oc, cm, st) = (ap.u[0], ap.u[2], ap.u[1]);
+            let ap = pg_leaf::operator_info(a)?;
+            let (oc, cm, st) = (ap.function, ap.commutator, ap.strict);
             let in_opf = if b != 0 {
-                ap = SiftApArgs::default();
-                host_op!(ap, 102, u = [9, a, b])?;
-                ap.u[0]
+                let ap = pg_leaf::in_family(a, b)?;
+                ap
             } else {
                 0
             };
@@ -227,11 +224,10 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             )
         }
         41 => {
-            host_op!(ap, 201, u = [12], p = [p, u2p(b)])?;
-            let ex = p2u(ap.p[0]);
-            ap = SiftApArgs::default();
-            host_op!(ap, 200, u = [29], p = [p, u2p(b)])?;
-            let tle = p2u(ap.p[0]);
+            let ap = pg_leaf::sort_expression(p, u2p(b))?;
+            let ex = p2u(ap);
+            let ap = pg_leaf::sort_tle(p, u2p(b))?;
+            let tle = p2u(ap);
             let [so, rf] = fd_batch(
                 p,
                 [
@@ -316,8 +312,8 @@ pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             let [cl, cj, hj, mop, ipd, pc, icl, cr] = fd_batch(p, JOIN_RESTRICTION_FIELDS);
             let rr = fd_get(p, FD_RESTRICTINFO_REQUIRED_RELIDS);
             let rpd = if b != 0 {
-                host_op!(ap, 202, u = [3], i = [11], p = [p, u2p(b)])?;
-                ap.u[0]
+                let ap = pg_leaf::pushed_down(p, u2p(b))?;
+                ap
             } else {
                 0
             };

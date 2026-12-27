@@ -8,14 +8,11 @@ use super::cat_walk::{
     var_mut_cb,
 };
 use super::{p2u, u2p};
-use crate::plan::host::client as ap_host;
-use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, fd_get, fd_set, fd_set_batch, make_node_op, mem_op,
-};
+use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::{
-    copy_string, host_op, new_node, pack, pointer_call, pointer_op, unary_ast,
-};
+use crate::plan::host::inlines::{copy_string, host_op, new_node};
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -28,73 +25,60 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
     match code {
         8 => match b {
             0 => {
-                pack!(
-                    ap,
-                    u = [1, a, g(0), g(2)],
-                    i = [g(4) as i64, i64::from(g(1) as i32)]
-                );
-                let v = make_node_op(&mut ap)?;
+                let v = pg_leaf::make_var(a, g(4) as i64, g(0), i64::from(g(1) as i32), g(2), 0)?;
                 if g(3) != 0 {
                     fd_set_batch(v, [(FD_VAR_VARNOSYN, a), (FD_VAR_VARATTNOSYN, g(4))]);
                 }
                 out[0] = p2u(v);
             }
             1 => {
-                ap.u[0] = 2;
-                ap.u[1] = a;
-                ap.i[0] = i64::from(g(5) as i32);
-                ap.u[2] = g(0);
-                ap.i[1] = g(1) as i64;
-                ap.u[3] = g(2);
-                ap.u[4] = u64::from(g(3) != 0);
-                ap.u[5] = u64::from(g(4) != 0);
-                out[0] = p2u(make_node_op(&mut ap)?);
+                out[0] = p2u(pg_leaf::make_const(
+                    a,
+                    i64::from(g(5) as i32),
+                    g(0),
+                    g(1) as i64,
+                    g(2),
+                    u64::from(g(3) != 0),
+                    u64::from(g(4) != 0),
+                )?);
             }
             2 => {
-                ap.u[0] = 6;
-                ap.u[1] = a;
-                ap.i[0] = i64::from(g(0) as i32);
-                ap.u[2] = g(1);
-                out[0] = p2u(make_node_op(&mut ap)?);
+                out[0] = p2u(pg_leaf::null_const(a, i64::from(g(0) as i32), g(1))?);
             }
             3 => {
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a);
-                ap.u[1] = 1;
-                out[0] = p2u(make_node_op(&mut ap)?);
+                out[0] = p2u(pg_leaf::make_string(u2p(a), 1)?);
             }
             4 => {
-                ap.u[0] = 13;
-                ap.i[0] = a as i64;
-                out[0] = p2u(make_node_op(&mut ap)?);
+                out[0] = p2u(pg_leaf::make_integer(a as i64)?);
             }
-            5 | 6 => {
-                host_op!(
-                    ap,
-                    200,
-                    u = [28, u64::from(b == 6), u64::from(a != 0)],
-                    d = [f64::from_bits(a)]
-                )?;
-                out[0] = p2u(ap.p[0]);
-            }
+            5 => out[0] = p2u(pg_leaf::boolean_node(a)?),
+            6 => out[0] = p2u(pg_leaf::float_node(f64::from_bits(a))?),
             7 => {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a);
-                ap.u[1] = g(0);
-                ap.i[0] = i64::from(g(1) as i32);
-                ap.u[2] = g(2);
-                ap.i[1] = 2; // COERCE_IMPLICIT_CAST
-                out[0] = p2u(make_node_op(&mut ap)?);
+                out[0] = p2u(pg_leaf::relabel(
+                    u2p(a),
+                    g(0),
+                    i64::from(g(1) as i32),
+                    g(2),
+                    2,
+                )?);
             }
             8 => {
-                ap.u[0] = 8;
-                ap.p[0] = u2p(a);
-                ap.i[0] = g(0) as i64;
-                out[0] = p2u(make_node_op(&mut ap)?);
+                out[0] = p2u(pg_leaf::target_entry(
+                    u2p(a),
+                    g(0) as i64,
+                    core::ptr::null_mut(),
+                    0,
+                    0,
+                )?);
             }
             9 => out[0] = p2u(copy_string(u2p(a))?),
             10 => {
-                host_op!(ap, 301, u = [140], p = [u2p(a), u2p(g(0)), u2p(g(1))])?;
+                host_op!(
+                    ap,
+                    cte_predicate,
+                    u = [140],
+                    p = [u2p(a), u2p(g(0)), u2p(g(1))]
+                )?;
                 out[0] = ap.u[0];
             }
             11 => {
@@ -108,37 +92,39 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 out[0] = p2u(nt);
             }
             _ => {
-                mem_op(3, u2p(a), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                pg_leaf::free(u2p(a))?;
             }
         },
         9 => match b {
-            0 => out[0] = pointer_op(200, 10, &[])?,
-            1 => out[0] = pointer_op(200, 23, &[a])?,
-            2 => out[0] = pointer_op(200, 11, &[a])?,
-            3 => out[0] = pointer_op(201, 1, &[a, g(0)])?,
-            4 => out[0] = pointer_op(200, 6, &[a, g(0), g(1), g(2)])?,
-            5 => out[0] = pointer_call(200, 4, &[a, g(0), g(1), g(2)], &[-1.0])?,
+            0 => out[0] = pg_leaf::empty_target()? as u64,
+            1 => out[0] = pg_leaf::target_from_list(u2p(a))? as u64,
+            2 => out[0] = pg_leaf::copy_target(u2p(a))? as u64,
+            3 => out[0] = pg_leaf::join_rel(u2p(a), u2p(g(0)))? as u64,
+            4 => out[0] = pg_leaf::project_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)))? as u64,
+            5 => out[0] = pg_leaf::sort_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)), -1.0)? as u64,
             6 => {
-                out[0] = pointer_call(
-                    200,
-                    24,
-                    &[a, g(3), g(4), g(5), g(6)],
-                    &[
-                        f64::from_bits(g(0)),
-                        f64::from_bits(g(1)),
-                        f64::from_bits(g(2)),
-                    ],
-                )?
+                out[0] = pg_leaf::custom_path(
+                    u2p(a),
+                    u2p(g(3)),
+                    u2p(g(4)),
+                    u2p(g(5)),
+                    u2p(g(6)),
+                    f64::from_bits(g(0)),
+                    f64::from_bits(g(1)),
+                    f64::from_bits(g(2)),
+                )? as u64
             }
             7 => {
-                out[0] = pointer_call(
-                    200,
-                    25,
-                    &[a, g(0), g(1), g(2), g(3)],
-                    &[f64::from_bits(g(4))],
-                )?
+                out[0] = pg_leaf::postgres_path(
+                    u2p(a),
+                    u2p(g(0)),
+                    u2p(g(1)),
+                    u2p(g(2)),
+                    u2p(g(3)),
+                    f64::from_bits(g(4)),
+                )? as u64
             }
-            8 => out[0] = pointer_op(200, 27, &[a])?,
+            8 => out[0] = pg_leaf::copy_path(u2p(a))? as u64,
             9 => {
                 let cs = new_node(
                     22,
@@ -168,20 +154,20 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 );
                 out[0] = p2u(cs);
             }
-            10 => out[0] = pointer_op(200, 26, &[a, g(0), g(1), g(2)])?,
+            10 => out[0] = pg_leaf::unique_path(u2p(a), u2p(g(0)), u2p(g(1)), u2p(g(2)))? as u64,
             20 => {
-                host_op!(ap, 200, u = [12], p = [u2p(a), u2p(g(0))])?;
+                pg_leaf::add_column(u2p(a), u2p(g(0)), 0)?;
             }
             21 => {
-                host_op!(ap, 200, u = [13], p = [u2p(a), u2p(g(0))])?;
+                pg_leaf::cost_target(u2p(a), u2p(g(0)))?;
             }
             22 => {
-                host_op!(ap, 200, u = [0], p = [u2p(a), u2p(g(0))])?;
+                pg_leaf::add_path(u2p(a), u2p(g(0)))?;
             }
             23 => {
                 let glob = u2p(fd_get(u2p(a), FD_PLANNERINFO_GLOB));
                 let cur = u2p(fd_get(glob, FD_PLANNERGLOBAL_RELATIONOIDS));
-                let nw = ap_host::list_op(2, cur, ptr::null_mut(), 0, g(0))?.p[0];
+                let nw = pg_leaf::append_oid(cur, g(0))?;
                 fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, p2u(nw));
             }
             24 => fd_set_batch(
@@ -210,14 +196,14 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
         },
         16 => match g(7) {
             1 => {
-                ap_host::ast_op(28, u2p(a), ptr::null_mut(), ptr::null_mut(), b, g(0), 0, 0)?;
+                pg_leaf::ast_change_vars(u2p(a), b, g(0), 0)?;
             }
-            2 => out[0] = pointer_op(5, 2, &[a])?,
+            2 => out[0] = pg_leaf::walk_expr_children(u2p(a))? as u64,
             3 => {
                 let mut rcx = ReadsRelCtx { rel: b as u32 };
                 let mut st = SiftStatus::Ok;
                 let mut eb = SiftErrBuf::default();
-                // SAFETY: `reads_rel_cb` runs inside `ap_op(5)`'s `SIFT_HOST_TRY`.
+                // SAFETY: the callback receives live node, context and error pointers.
                 let hit = unsafe { reads_rel_cb(u2p(a), (&raw mut rcx).cast(), &mut st, &mut eb) };
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -231,7 +217,7 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 };
                 let mut st = SiftStatus::Ok;
                 let mut eb = SiftErrBuf::default();
-                // SAFETY: `sublink_id_cb` runs inside `ap_op(5)`'s `SIFT_HOST_TRY`.
+                // SAFETY: the callback receives live node, context and error pointers.
                 let hit = unsafe { sublink_id_cb(u2p(a), (&raw mut scx).cast(), &mut st, &mut eb) };
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -242,16 +228,16 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                     (-1i64) as u64
                 };
             }
-            5 => out[0] = pointer_op(201, 12, &[a, b])?,
-            6 => out[0] = p2u(unary_ast(50, u2p(a), b as i64)?.p[0]),
+            5 => out[0] = pg_leaf::sort_expression(u2p(a), u2p(b))? as u64,
+            6 => out[0] = p2u(pg_leaf::ast_tle_by_resno(u2p(a), b as i64)),
             7 => {
-                host_op!(
-                    ap,
-                    201,
-                    u = [19, if b != 0 { b } else { g(0) }, u64::from(g(1) != 0)],
-                    p = [u2p(a)]
+                let ap = pg_leaf::deparse(
+                    u2p(a),
+                    if b != 0 { b } else { g(0) },
+                    u64::from(g(1) != 0),
+                    0,
                 )?;
-                out[0] = p2u(ap.p[0]);
+                out[0] = p2u(ap);
             }
             9 => {
                 let mut mcx = VarMutCtx {
@@ -267,7 +253,7 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 };
                 let mut st = SiftStatus::Ok;
                 let mut eb = SiftErrBuf::default();
-                // SAFETY: `var_mut_cb` runs inside `ap_op(5)`'s `SIFT_HOST_TRY`.
+                // SAFETY: the callback receives live node, context and error pointers.
                 let res = unsafe { var_mut_cb(u2p(a), (&raw mut mcx).cast(), &mut st, &mut eb) };
                 if st != SiftStatus::Ok {
                     return Err(SiftError::from_err_buf(st, &eb));
@@ -283,34 +269,43 @@ pub fn cat_ap(op: u32, a: u64, b: u64, c: i32, in_u64: &[u64; 9]) -> Result<[u64
                 ap.p[0] = u2p(a);
                 ap.p[1] = u2p(b);
                 ap.p[2] = in_u64.as_ptr().cast_mut().cast();
-                ap_op(304, &mut ap)?;
+                operations::scope_catalog(&mut ap)?;
                 out[0] = ap.u[0];
             }
         },
         24 => match b {
             0 => {
-                host_op!(ap, 103, u = [18, a], i = [g(0) as i64])?;
-                out[0] = p2u(ap.p[0]);
+                let ap = pg_leaf::table_open(a, g(0) as i64)?;
+                out[0] = p2u(ap);
             }
             1 => {
-                host_op!(ap, 103, u = [20, a], i = [g(0) as i64])?;
-                out[0] = p2u(ap.p[0]);
+                let ap = pg_leaf::index_open(a, g(0) as i64)?;
+                out[0] = p2u(ap);
             }
             2 => out = cat_ops::rel_misc(6, a, g(0), 0)?,
             3 | 4 => {
-                host_op!(ap, 103, u = [19, a, u64::from(b == 4)], i = [g(0) as i64])?;
-                out[0] = p2u(ap.p[0]);
+                let ap = pg_leaf::relation_open(a, g(0) as i64, u64::from(b == 4))?;
+                out[0] = p2u(ap);
             }
             5 => {
-                host_op!(ap, 300, u = [12, 15, a], i = [i64::from(g(0) != 0)])?;
+                host_op!(ap, unnest_plan, u = [12, 15, a], i = [i64::from(g(0) != 0)])?;
                 out[0] = p2u(ap.p[0]);
             }
             6..=8 => {
-                let sub = [10, 12, 11][(b - 6) as usize];
-                host_op!(ap, 103, u = [sub], p = [u2p(a)], i = [g(0) as i64])?;
+                (match b - 6 {
+                    0 => pg_leaf::table_close,
+                    1 => pg_leaf::index_close,
+                    _ => pg_leaf::relation_close,
+                })(u2p(a), g(0) as i64)?;
             }
             9 => {
-                host_op!(ap, 300, u = [4], p = [u2p(a)], i = [i64::from(g(0) != 0)])?;
+                host_op!(
+                    ap,
+                    unnest_plan,
+                    u = [4],
+                    p = [u2p(a)],
+                    i = [i64::from(g(0) != 0)]
+                )?;
             }
             _ => {
                 cat_ops::rel_misc(7, a, g(0), g(1))?;

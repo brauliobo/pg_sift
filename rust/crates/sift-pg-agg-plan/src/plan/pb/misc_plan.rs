@@ -7,9 +7,10 @@ use core::ptr;
 
 use sift_host::SiftError;
 
+use crate::plan::bridge::pt_bridge::PtRestHost;
 use crate::plan::cte::window::sift_rs_cte_window_subquery_props;
-use crate::plan::tail::plan::sift_rs_pt_run;
 use crate::plan::tail::plan_ops::sift_rs_pt_date_shift_place_keys;
+use sift_cost::plan_tail::date_shift;
 
 use super::misc::{
     cut_desc_rs, cut_find_rs, hybrid_par_add_partial_rs, hybrid_par_can_parallel_rs,
@@ -303,37 +304,18 @@ fn union_day_shifts_rs(
         // SAFETY: caller provides `narms` readable pointers.
         args[i] = unsafe { *exprs.add(i) } as usize as u64;
     }
-    let mut out = vec![0u64; n + 2];
-    use crate::plan::bridge::pt_bridge::sift_pt_pg_cb;
-    let mut eb = sift_abi::SiftErrBuf::zeroed();
-    // SAFETY: `sift_rs_pt_run` takes valid slice pointers and `sift_pt_pg_cb`.
-    let st = unsafe {
-        sift_rs_pt_run(
-            7,
-            ptr::null_mut(),
-            sift_pt_pg_cb,
-            None,
-            args.as_ptr(),
-            narms,
-            out.as_mut_ptr(),
-            narms + 2,
-            &raw mut eb,
-        )
+    let host = PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+    let Some((base, values)) = date_shift::union_day_shifts(&host, &args[..n])? else {
+        return Ok(false);
     };
-    if st != sift_abi::SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
-    let ok = out[0] != 0;
-    if ok {
-        // SAFETY: caller provides writable `base_out` and `shifts[0..n]`.
-        unsafe {
-            *base_out = out[1] as usize as *mut c_void;
-            for i in 0..n {
-                *shifts.add(i) = out[2 + i] as usize as *mut c_void;
-            }
+    // SAFETY: caller provides writable base and shift outputs for each arm.
+    unsafe {
+        *base_out = base as *mut c_void;
+        for (i, value) in values.into_iter().enumerate() {
+            *shifts.add(i) = value as *mut c_void;
         }
     }
-    Ok(ok)
+    Ok(true)
 }
 
 pub fn date_shift_ext_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
@@ -400,15 +382,23 @@ fn place_date_shift_key_rs(
     if tag == TAG_VAR || tag == TAG_CONST {
         return Ok(false);
     }
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 6; // run sift_pt_run(8, &cx, pb_date_shift_ext_cb, ...)
-    a.p[0] = p;
-    a.p[1] = out_e;
-    a.p[2] = group_exprs.cast_mut();
-    a.p[3] = has_var;
-    a.p[4] = add_var;
-    pb_op(PBO_DATE_SHIFT_EXT, &mut a)?;
-    Ok(a.u[0] != 0)
+    let context = [p, has_var, add_var];
+    let host = PtRestHost::new(|op, a, b, c, d, u, i| {
+        let mut out = [0; 4];
+        let mut args = SiftPbLeafArgs::default()
+            .with_p(&[
+                context.as_ptr().cast_mut().cast(),
+                u.as_ptr().cast_mut().cast(),
+                i.as_ptr().cast_mut().cast(),
+                ptr::null_mut(),
+                out.as_mut_ptr().cast(),
+            ])
+            .with_u(&[u64::from(op), a, b, c])
+            .with_i(&[i64::from(d), u.len() as i64, i.len() as i64]);
+        date_shift_ext_cb(&mut args)?;
+        Ok(out)
+    });
+    date_shift::run_place_date_shift_key(&host, out_e as u64, group_exprs as u64)
 }
 
 pub fn pg_win_op_rs(

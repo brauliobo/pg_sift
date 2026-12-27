@@ -229,14 +229,14 @@ pub fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Err
     if a == 0 || h.tag(a)? != PT_TAG_AGGREF {
         return Ok(false);
     }
-    let a1 = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF)?;
-    let a2 = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF2)?;
+    let a1 = h.read_aggref(a)?;
+    let a2 = h.read_aggref2(a)?;
     let fnoid = a1[0] & 0xFFFF_FFFF;
     let agg_flags = a2[3];
     // F_COUNT_ (star count), level 0, no filter/order/distinct
     let is_count_star = ((agg_flags >> 24) & 1) != 0
-        && h.pg(PT_OP_EXPR, fnoid, 0, 0, PT_EX_FUNC_NAME_KIND)?[0] == PT_FN_COUNT
-        && h.pg(PT_OP_EXPR, fnoid, 0, 0, PT_EX_FUNC_NAME_KIND)?[1] == PT_OID_PG_CATALOG;
+        && h.expr_func_name_kind(fnoid)?[0] == PT_FN_COUNT
+        && h.expr_func_name_kind(fnoid)?[1] == PT_OID_PG_CATALOG;
     if !is_count_star || (agg_flags & 0xFFFF) != 0 || a1[3] != 0 || a2[2] != 0 || a2[1] != 0 {
         return Ok(false);
     }
@@ -260,7 +260,7 @@ pub fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Err
     {
         return Ok(false);
     }
-    let jf = h.pg(PT_OP_NODE_GET, qi.jointree, 0, 0, PT_NG_FROM)?;
+    let jf = h.read_from(qi.jointree)?;
     if h.list_len(jf[0])? != 1 || h.tag(h.list_nth(jf[0], 0)?)? != PT_TAG_RTREF || jf[1] == 0 {
         return Ok(false);
     }
@@ -268,7 +268,7 @@ pub fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Err
     let ri = h.rte_info(rte)?;
     if ri.kind() != PT_RK_RELATION
         || ri.relkind() != PT_RELKIND_RELATION
-        || h.pg(PT_OP_EXPR, ri.relid, 0, 0, PT_EX_REL_PROPS)?[1] != 0
+        || h.expr_rel_props(ri.relid)?[1] != 0
         || ri.flag(PT_RF_TABLESAMPLE)
     {
         return Ok(false);
@@ -277,13 +277,10 @@ pub fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Err
     let mut is_not = false;
     let mut prest = 0u64;
     for c in h.list_collect(h.ands_implicit(jf[1])?)? {
-        let isn = h.pg(PT_OP_EXPR, c, 0, 0, PT_EX_IS_NOT)?;
+        let isn = h.expr_is_not(c)?;
         let nt = isn[0] != 0;
         let n = if nt { isn[1] } else { c };
-        if link == 0
-            && h.tag(n)? == PT_TAG_SUBLINK
-            && h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_SUBLINK)?[0] == PT_SL_EXISTS
-        {
+        if link == 0 && h.tag(n)? == PT_TAG_SUBLINK && h.read_sublink(n)?[0] == PT_SL_EXISTS {
             link = n;
             is_not = nt;
         } else if h.has_sublink(c)? || h.is_volatile(c)? || h.may_raise(c)? {
@@ -295,19 +292,19 @@ pub fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Err
     if link == 0 {
         return Ok(false);
     }
-    let sub = h.pg(PT_OP_NODE_GET, link, 0, 0, PT_NG_SUBLINK)?[2];
+    let sub = h.read_sublink(link)?[2];
     let sqi = h.query_info(sub)?;
-    if h.pg(PT_OP_EXPR, sub, 0, 0, PT_EX_ONE_TABLE_TIES)?[0] == 0
+    if h.expr_one_table_ties(sub, 0)?[0] == 0
         || (sqi.flags & (PT_QF_HAS_GROUP | PT_QF_HAS_AGGS)) != 0
     {
         return Ok(false);
     }
-    let sp = h.pg(PT_OP_EXPR, sub, 1, 0, PT_EX_ONE_TABLE_TIES)?;
+    let sp = h.expr_one_table_ties(sub, 1)?;
     if sp[0] == 0 || h.list_len(sp[1])? != 1 {
         return Ok(false);
     }
     let eq = h.list_nth(sp[1], 0)?;
-    let ke = h.pg(PT_OP_EXPR, eq, 0, 0, PT_EX_KEY_EQUALITY)?;
+    let ke = h.expr_key_equality(eq)?;
     let (ckey, pkey) = (ke[1], ke[2]);
     let pv = h.var_info(pkey)?;
     let cv = h.var_info(ckey)?;
@@ -354,12 +351,12 @@ fn mutate_distinct_key<H: PlanTailHost>(
     }
     h.check_interrupts()?;
     if h.tag(n)? == PT_TAG_AGGREF {
-        let a1 = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_AGGREF)?;
-        let a2 = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_AGGREF2)?;
+        let a1 = h.read_aggref(n)?;
+        let a2 = h.read_aggref2(n)?;
         let fnoid = a1[0] & 0xFFFF_FFFF;
         let aggtype = a1[0] >> 32;
         let flags = a2[3];
-        let fnk = h.pg(PT_OP_EXPR, fnoid, 0, 0, PT_EX_FUNC_NAME_KIND)?;
+        let fnk = h.expr_func_name_kind(fnoid)?;
         let is_count_any = fnk[0] == PT_FN_COUNT
             && fnk[1] == PT_OID_PG_CATALOG
             && aggtype == PT_OID_INT8
@@ -373,7 +370,7 @@ fn mutate_distinct_key<H: PlanTailHost>(
             && h.list_len(a2[1])? == 1
         {
             let te = h.tle_info(h.list_nth(a1[2], 0)?)?;
-            let dsgc = h.pg(PT_OP_NODE_GET, h.list_nth(a2[1], 0)?, 0, 0, PT_NG_SGC)?;
+            let dsgc = h.read_sgc(h.list_nth(a2[1], 0)?)?;
             let mut gexpr = 0u64;
             if te.ressortgroupref != 0
                 && dsgc[0] as u32 == te.ressortgroupref
@@ -381,14 +378,12 @@ fn mutate_distinct_key<H: PlanTailHost>(
                 && te.expr != 0
                 && !h.is_volatile(te.expr)?
                 && !h.has_sublink(te.expr)?
-                && h.pg(PT_OP_EXPR, te.expr, 0, 0, PT_EX_RET_SET)?[0] == 0
+                && h.expr_ret_set(te.expr)? == 0
             {
                 let ac = h.expr_type_info(te.expr)?.2;
-                let ab = h
-                    .strip_relabel(h.pg(PT_OP_EXPR, q, te.expr, 0, PT_EX_UNGROUP)?[0], 4)?
-                    .1;
+                let ab = h.strip_relabel(h.expr_ungroup(q, te.expr)?, 4)?.1;
                 for &sgc in group_clause {
-                    let si = h.pg(PT_OP_NODE_GET, sgc, 0, 0, PT_NG_SGC)?;
+                    let si = h.read_sgc(sgc)?;
                     let mut in_all = true;
                     if has_gsets {
                         for &set in sets {
@@ -401,11 +396,9 @@ fn mutate_distinct_key<H: PlanTailHost>(
                     if !in_all || si[1] == PT_OID_INVALID || si[1] != dsgc[1] {
                         continue;
                     }
-                    let ge = h.pg(PT_OP_EXPR, sgc, tlist, 0, PT_EX_SGC_EXPR)?[0];
+                    let ge = h.expr_sgc_expr(sgc, tlist)?;
                     if ge != 0 && h.expr_type_info(ge)?.2 == ac {
-                        let gb = h
-                            .strip_relabel(h.pg(PT_OP_EXPR, q, ge, 0, PT_EX_UNGROUP)?[0], 4)?
-                            .1;
+                        let gb = h.strip_relabel(h.expr_ungroup(q, ge)?, 4)?.1;
                         if h.equal(ab, gb)? {
                             gexpr = ge;
                             break;
@@ -479,7 +472,7 @@ pub fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Result<bool,
                 qi.target_list,
                 &mut changed,
             )?;
-            let _ = h.pg(PT_OP_SET, q, ntl, 0, PT_SET_Q_TLIST)?;
+            h.set_q_tlist(q, ntl)?;
             if qp1[2] != 0 {
                 let nhav = mutate_distinct_key(
                     h,
@@ -491,19 +484,13 @@ pub fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Result<bool,
                     qp1[2],
                     &mut changed,
                 )?;
-                let _ = h.pg(PT_OP_SET, q, nhav, 0, PT_SET_Q_HAVING)?;
+                h.set_q_having(q, nhav)?;
             }
             if changed {
                 let cur_tl = h.query_info(q)?.target_list;
                 let cur_hav = h.query_part(q, 1)?[2];
                 let still_aggs = h.aggs_of_level(cur_tl, 0)? || h.aggs_of_level(cur_hav, 0)?;
-                let _ = h.pg(
-                    PT_OP_SET,
-                    q,
-                    PT_QF_HAS_AGGS,
-                    u64::from(still_aggs),
-                    PT_SET_Q_FLAGS,
-                )?;
+                h.set_q_flags(q, PT_QF_HAS_AGGS, u64::from(still_aggs))?;
                 found = true;
             }
         }

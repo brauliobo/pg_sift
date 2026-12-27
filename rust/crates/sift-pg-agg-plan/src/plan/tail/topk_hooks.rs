@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::c_void;
 
 use sift_abi::pg::{BOOLOID, INT8OID};
@@ -33,7 +34,7 @@ use crate::plan::bridge::pg_ops::{
     make_tlist_entry, pg_equal, run_pg, tag_of,
 };
 use crate::plan::bridge::pt_bridge::PtRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::F_COUNT_ANY;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -148,7 +149,7 @@ pub fn limit_of_impl(q: u64) -> Result<u32, SiftError> {
         || b(5)
         || b(8)
         || b(17)
-        || try_fn(0, agg_query_aggs_may_raise as *mut c_void, &[q])?[0] != 0
+        || invoke::call!(agg_query_aggs_may_raise, bool_ptr, q)? != 0
     {
         return Ok(0);
     }
@@ -200,7 +201,7 @@ pub fn order_items_impl(
         if pos < sp.nkeys {
             // SAFETY: `pos < sp.nkeys`.
             let kp = unsafe { sp.key.add(pos as usize) };
-            if try_fn(1, sift_agg_key_generic as *mut c_void, &[p2u(s), p2u(kp)])?[0] != 0 {
+            if invoke::call!(sift_agg_key_generic, bool_ptr_ptr, p2u(s), p2u(kp))? != 0 {
                 return Ok(false);
             }
         }
@@ -326,8 +327,8 @@ fn constant_for(rel: u64, pk: u64, rti: u32) -> Result<bool, SiftError> {
 }
 
 fn make_zero_or_one(is_zero: u64, loc: i32) -> Result<u64, SiftError> {
-    let w = pg_try(21, &[12, 0])?[0];
-    let ce = pg_try(21, &[11, 0])?[0];
+    let w = crate::plan::host::pg_leaf::make_or_copy(12, core::ptr::null_mut())? as u64;
+    let ce = crate::plan::host::pg_leaf::make_or_copy(11, core::ptr::null_mut())? as u64;
     node_set(22, w, 4, is_zero, make_int8_const(0)?);
     node_set(22, ce, 22, u64::from(INT8OID), (loc as u32 as u64) << 32);
     node_set(22, ce, 23, list_make1(w)?, 0);
@@ -369,11 +370,15 @@ fn pg_hooks_ext(
                 collid: (eo[2] >> 32) as u32,
                 null_safe: false,
             };
-            out[0] = try_fn(
-                76,
-                sift_agg_unique_key as *mut c_void,
-                &[a, 1, 1, 0, p2u(&raw const key)],
-            )?[0];
+            out[0] = invoke::call!(
+                sift_agg_unique_key,
+                bool_u32_u32_int_int_ptr,
+                a,
+                1,
+                1,
+                0,
+                p2u(&raw const key)
+            )?;
         }
         9 => {
             let (cnt, eqc, ckey, prest, crest) = (
@@ -402,11 +407,11 @@ fn pg_hooks_ext(
                 list_make1(make_tlist_entry(make_int4_const(1)?, 1, 0, false)?)?,
             )?;
             node_set(1, parents, 5, 4, can_set_tag);
-            let esl = pg_try(21, &[19, 0])?[0];
+            let esl = crate::plan::host::pg_leaf::make_or_copy(19, core::ptr::null_mut())? as u64;
             node_set(16, esl, 0, 0, 0);
             node_set(16, esl, 1, parents, 0);
             node_set(16, esl, 2, (-1i64) as u64, 0);
-            let cd = pg_try(21, &[20, 0])?[0];
+            let cd = crate::plan::host::pg_leaf::make_or_copy(20, core::ptr::null_mut())? as u64;
             let arg = make_tlist_entry(copy_object(ckey)?, 1, 0, false)?;
             let args = list_make1(arg)?;
             let ctype = (node_get(11, ckey, 0)[2] >> 32) as u32;
@@ -445,7 +450,8 @@ fn pg_hooks_ext(
                         3,
                     ],
                 )?[0] as u32;
-                let xsl = pg_try(21, &[19, 0])?[0];
+                let xsl =
+                    crate::plan::host::pg_leaf::make_or_copy(19, core::ptr::null_mut())? as u64;
                 node_set(16, xsl, 0, 3, 0);
                 node_set(16, xsl, 1, keys, 0);
                 node_set(16, xsl, 2, (-1i64) as u64, 0);
@@ -493,7 +499,7 @@ fn pg_hooks_ext(
         }
         12 => out[0] = u64::from(constant_for(a, b, c as u32)?),
         13 => {
-            let np = pg_try(21, &[24, b])?[0];
+            let np = crate::plan::host::pg_leaf::make_or_copy(24, b as *mut _)? as u64;
             node_set(23, np, 5, list_copy_head(c, in_i32[0])?, 0);
             let _ = pg_try(103, &[a, np, 0, 0])?;
         }

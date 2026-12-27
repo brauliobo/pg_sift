@@ -15,7 +15,7 @@ use sift_host::SiftError;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var_impl;
-use crate::plan::host::client::{fd_get, list_length, list_ptr, list_q, read};
+use crate::plan::host::client::{fd_get, list_int, list_length, list_ptr, read};
 use crate::plan::host::fields::FD_STRING_SVAL;
 use sift_pg_agg_abi::agg::{
     CSiftAggCall, CSiftAggExt, CSiftAggRowOut, CSiftAggSpec, CSiftAggXDim, SIFT_AGG_MAX_FCOLS,
@@ -52,7 +52,7 @@ fn list_nth(list: *const c_void, index: i32) -> *mut c_void {
 }
 
 fn int_at(list: *const c_void, index: i32) -> i32 {
-    list_q(2, list, i64::from(index), ptr::null_mut(), 0) as i32
+    list_int(list, i64::from(index)) as i32
 }
 
 fn list_to_ints(l: *const c_void) -> Vec<i32> {

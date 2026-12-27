@@ -25,7 +25,7 @@ use sift_cost::plan_tail::{
 struct MockHost {
     tags: HashMap<u64, u64>,
     lists: RefCell<HashMap<u64, Vec<u64>>>,
-    node_get: HashMap<(u64, i32), [u64; 4]>,
+    node_get: HashMap<(u64, &'static str), [u64; 4]>,
     expr_type: HashMap<u64, (u64, i32, u64)>,
     date_kinds: HashMap<u64, u64>,
     ext_map: HashMap<(u32, u64, u64, i32), [u64; 4]>,
@@ -54,69 +54,235 @@ impl MockHost {
     }
 }
 
+macro_rules! mock_defaults {
+ ($( $name:ident($($arg:ident),*) -> $ret:ty; )*) => { $(fn $name(&self,$($arg:u64),*) ->Result<$ret,Self::Error>{Ok(Default::default())})* }
+}
 impl PlanTailHost for MockHost {
     type Error = &'static str;
 
-    fn pg(&self, op: u32, a: u64, b: u64, c: u64, d: i32) -> Result<[u64; 4], Self::Error> {
-        let mut out = [0u64; 4];
-        match op {
-            PT_OP_TAG => {
-                out[0] = self.tags.get(&a).copied().unwrap_or(PT_TAG_NULL);
-                out[1] = a;
-            }
-            PT_OP_LIST => {
-                let lists = self.lists.borrow();
-                match d {
-                    PT_LS_LEN => out[0] = lists.get(&a).map_or(0, Vec::len) as u64,
-                    PT_LS_NTH => {
-                        out[0] = lists
-                            .get(&a)
-                            .and_then(|v| v.get(b as usize).copied())
-                            .unwrap_or(0);
-                    }
-                    _ => {}
-                }
-            }
-            PT_OP_NODE_GET => {
-                if let Some(&v) = self.node_get.get(&(a, d)) {
-                    out = v;
-                }
-            }
-            PT_OP_EXPR => match d {
-                PT_EX_EQUAL => out[0] = u64::from(a == b),
-                PT_EX_TYPE_INFO => {
-                    if let Some(&(t, m, coll)) = self.expr_type.get(&a) {
-                        out[0] = t;
-                        out[1] = m as i64 as u64;
-                        out[2] = coll;
-                    }
-                }
-                PT_EX_DATE_OP_KIND => {
-                    out[0] = self.date_kinds.get(&a).copied().unwrap_or(PT_DATE_OP_NONE);
-                }
-                PT_EX_BMS => match c {
-                    0 => out[0] = u64::from(a == 0),
-                    1 => out[0] = u64::from(a != 0),
-                    2 => out[0] = a,
-                    _ => {}
-                },
-                PT_EX_VOLATILE | PT_EX_MISC_CONTAINS => out[0] = 0,
-                _ => {}
-            },
-            PT_OP_WALK_LIST => {
-                out[0] = self.add_list(Vec::new());
-            }
-            PT_OP_BUILD => {
-                let id = self.alloc();
-                if d == PT_BLD_CONST_INT4 || d == PT_BLD_CONST_NULL {
-                    out[0] = id;
-                }
-            }
-            _ => {}
-        }
-        Ok(out)
+    fn inspect_tag(&self, n: u64, _: u64) -> Result<(u64, u64), Self::Error> {
+        Ok((self.tags.get(&n).copied().unwrap_or(PT_TAG_NULL), n))
     }
-
+    fn walk_list(&self, _: u64, _: u64, _: i32) -> Result<u64, Self::Error> {
+        Ok(self.add_list(Vec::new()))
+    }
+    fn read_query(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        Ok([0; 4])
+    }
+    fn read_rte(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        Ok([0; 4])
+    }
+    fn build_const_int4(&self, _a: u64) -> Result<u64, Self::Error> {
+        Ok(self.alloc())
+    }
+    fn build_const_null(&self, _a: u64, _b: u64) -> Result<u64, Self::Error> {
+        Ok(self.alloc())
+    }
+    fn bitmap_empty(&self, a: u64) -> Result<bool, Self::Error> {
+        Ok(a == 0)
+    }
+    fn bitmap_membership(&self, a: u64) -> Result<u64, Self::Error> {
+        Ok(u64::from(a != 0))
+    }
+    fn bitmap_first(&self, a: u64) -> Result<i32, Self::Error> {
+        Ok(a as i32)
+    }
+    fn bitmap_contains(&self, _a: u64, _b: i32) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+    fn bitmap_equal(&self, _a: u64, _b: u64) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+    fn bitmap_subset(&self, _a: u64, _b: u64) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+    fn bitmap_next(&self, _a: u64, _b: i32) -> Result<i32, Self::Error> {
+        Ok(0)
+    }
+    fn bitmap_singleton(&self, _a: u64) -> Result<u64, Self::Error> {
+        Ok(0)
+    }
+    fn bitmap_copy(&self, _a: u64) -> Result<u64, Self::Error> {
+        Ok(0)
+    }
+    fn bitmap_union(&self, _a: u64, _b: u64) -> Result<u64, Self::Error> {
+        Ok(0)
+    }
+    fn expr_date_op_kind(&self, a: u64) -> Result<u64, Self::Error> {
+        Ok(self.date_kinds.get(&a).copied().unwrap_or(PT_DATE_OP_NONE))
+    }
+    fn expr_equal(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
+        Ok(u64::from(a == b))
+    }
+    fn expr_type_info(&self, a: u64) -> Result<(u64, i32, u64), Self::Error> {
+        Ok(self.expr_type.get(&a).copied().unwrap_or_default())
+    }
+    fn pg_list_len(&self, a: u64) -> Result<u64, Self::Error> {
+        Ok(self.lists.borrow().get(&a).map_or(0, Vec::len) as u64)
+    }
+    fn pg_list_nth(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
+        Ok(self
+            .lists
+            .borrow()
+            .get(&a)
+            .and_then(|v| v.get(b as usize))
+            .copied()
+            .unwrap_or(0))
+    }
+    fn read_const(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(self
+            .node_get
+            .get(&(a, "read_const"))
+            .copied()
+            .unwrap_or_default())
+    }
+    fn read_op(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(self
+            .node_get
+            .get(&(a, "read_op"))
+            .copied()
+            .unwrap_or_default())
+    }
+    fn read_phv(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(self
+            .node_get
+            .get(&(a, "read_phv"))
+            .copied()
+            .unwrap_or_default())
+    }
+    mock_defaults! {build_bool(_a,_b)->u64;
+    build_booltest(_a,_b)->u64;
+    build_case_when(_a,_b)->u64;
+    build_coalesce_zero(_a)->u64;
+    build_coerce(_a,_b,_c)->u64;
+    build_const_bool(_a)->u64;
+    build_func1(_a,_b,_c)->u64;
+    build_nulltest(_a,_b)->u64;
+    build_opclause(_a,_b,_c)->u64;
+    build_simple_agg(_a,_b,_c)->u64;
+    build_sublink(_a,_b,_c)->u64;
+    build_sum_of_expr(_a,_b,_c)->u64;
+    build_tle(_a,_b,_c)->u64;
+    build_var(_a,_b,_c)->u64;
+    expr_aggs_count_zero(_a)->[u64;4];
+    expr_aggs_lvl(_a,_b)->u64;
+    expr_ands_explicit(_a)->u64;
+    expr_ands_implicit(_a)->u64;
+    expr_and_qual(_a,_b)->u64;
+    expr_call1_datum(_a,_b)->u64;
+    expr_call2_bool(_a,_b,_c)->u64;
+    expr_check_int()->();
+    expr_coll_det(_a)->u64;
+    expr_conjuncts(_a)->u64;
+    expr_const_eq(_a,_b)->[u64;4];
+    expr_copy(_a)->u64;
+    expr_eq_compat(_a,_b)->u64;
+    expr_eval_const(_a,_b)->u64;
+    expr_fix_opfuncids(_a)->();
+    expr_func_name_kind(_a)->[u64;4];
+    expr_func_props(_a)->[u64;4];
+    expr_has_outer_vars(_a,_b)->u64;
+    expr_has_sublink(_a)->u64;
+    expr_has_winfunc(_a)->u64;
+    expr_inc_varlevels(_a,_b,_c)->();
+    expr_is_not(_a)->[u64;4];
+    expr_is_pg_count(_a)->u64;
+    expr_is_simple_arm(_a,_b,_c)->u64;
+    expr_key_equality(_a)->[u64;4];
+    expr_may_raise(_a)->u64;
+    expr_misc_contains(_a)->[u64;4];
+    expr_nonnullable(_a)->u64;
+    expr_nonstrict(_a)->u64;
+    expr_not_clause(_a)->u64;
+    expr_one_table_ties(_a,_b)->[u64;4];
+    expr_opfam_member(_a,_b,_c)->[u64;4];
+    expr_op_meta(_a)->[u64;4];
+    expr_op_props(_a,_b,_c)->[u64;4];
+    expr_or_clause(_a)->u64;
+    expr_pull_varnos(_a,_b,_c)->u64;
+    expr_pull_var_clause(_a,_b)->[u64;4];
+    expr_query_raises(_a,_b)->[u64;4];
+    expr_rel_props(_a)->[u64;4];
+    expr_ret_set(_a)->u64;
+    expr_rpg_list_props(_a,_b)->[u64;4];
+    expr_sgc_expr(_a,_b)->u64;
+    expr_str_eq(_a,_b)->u64;
+    expr_tle_by_resno(_a,_b)->u64;
+    expr_tlist_member(_a,_b)->u64;
+    expr_typecache(_a)->[u64;4];
+    expr_type_eq_image(_a,_b)->[u64;4];
+    expr_ungroup(_a,_b)->u64;
+    expr_vars_lvl(_a,_b)->u64;
+    expr_volatile(_a)->u64;
+    expr_win_isolates_key(_a,_b,_c)->u64;
+    pg_list_append(_a,_b)->u64;
+    pg_list_concat(_a,_b)->u64;
+    pg_list_copy(_a)->u64;
+    pg_list_copy_tail(_a,_b)->u64;
+    pg_list_free(_a)->();
+    pg_list_make1(_a)->u64;
+    pg_list_make2(_a,_b)->u64;
+    pg_list_make3(_a,_b,_c)->u64;
+    pg_list_member(_a,_b)->u64;
+    pg_list_member_int(_a,_b)->u64;
+    pg_list_member_ptr(_a,_b)->u64;
+    pg_list_nth_int(_a,_b)->u64;
+    pg_list_nth_oid(_a,_b)->u64;
+    pg_list_set_nth(_a,_b,_c)->();
+    read_aggref(_a)->[u64;4];
+    read_aggref2(_a)->[u64;4];
+    read_args(_a)->[u64;4];
+    read_bool(_a)->[u64;4];
+    read_booltest(_a)->[u64;4];
+    read_case(_a)->[u64;4];
+    read_casewhen(_a)->[u64;4];
+    read_cte(_a)->[u64;4];
+    read_dist_saop(_a)->[u64;4];
+    read_from(_a)->[u64;4];
+    read_func(_a)->[u64;4];
+    read_interval(_a)->[u64;4];
+    read_join(_a)->[u64;4];
+    read_nulltest(_a)->[u64;4];
+    read_op_flags(_a)->[u64;4];
+    read_param(_a)->[u64;4];
+    read_relabel(_a)->[u64;4];
+    read_rinfo(_a)->[u64;4];
+    read_rowcmp(_a)->[u64;4];
+    read_rowcmp_coll(_a)->[u64;4];
+    read_rtref(_a)->[u64;4];
+    read_setop(_a)->[u64;4];
+    read_setop2(_a)->[u64;4];
+    read_sgc(_a)->[u64;4];
+    read_sjinfo(_a)->[u64;4];
+    read_sublink(_a)->[u64;4];
+    read_subplan(_a)->[u64;4];
+    read_subplan_test(_a)->[u64;4];
+    read_tle(_a)->[u64;4];
+    read_var(_a)->[u64;4];
+    read_var2(_a)->[u64;4];
+    read_winclause(_a,_b)->[u64;4];
+    read_winfunc(_a)->[u64;4];
+    set_agg_args(_a,_b,_c)->();
+    set_agg_filter(_a,_b,_c)->();
+    set_cte_query(_a,_b)->();
+    set_join_larg(_a,_b,_c)->();
+    set_join_quals(_a,_b,_c)->();
+    set_op_args(_a,_b)->();
+    set_phv_clear_nulling(_a)->();
+    set_q_flags(_a,_b,_c)->();
+    set_q_fromlist(_a,_b)->();
+    set_q_having(_a,_b)->();
+    set_q_quals(_a,_b)->();
+    set_q_rtable(_a,_b)->();
+    set_q_setop(_a,_b)->();
+    set_q_tlist(_a,_b)->();
+    set_rte_groupexprs(_a,_b)->();
+    set_rte_subq(_a,_b)->();
+    set_sl_fields(_a,_b,_c)->();
+    set_tle_expr(_a,_b,_c)->();
+    set_var_no_att(_a,_b,_c)->();
+    set_var_nulling(_a,_b)->();
+    }
     fn ext(
         &self,
         op: u32,
@@ -251,11 +417,11 @@ fn date_shift_recognizes_add_sub_and_day_shifts() {
     h.expr_type.insert(op_add, (PT_OID_DATE, -1, 0));
     h.expr_type.insert(op_sub, (PT_OID_DATE, -1, 0));
     h.node_get
-        .insert((delta, PT_NG_CONST), [PT_OID_INT4, u64::MAX, 0, 7]);
+        .insert((delta, "read_const"), [PT_OID_INT4, u64::MAX, 0, 7]);
     h.node_get
-        .insert((op_add, PT_NG_OP), [100, 1001, PT_OID_DATE, args_add]);
+        .insert((op_add, "read_op"), [100, 1001, PT_OID_DATE, args_add]);
     h.node_get
-        .insert((op_sub, PT_NG_OP), [101, 1002, PT_OID_DATE, args_sub]);
+        .insert((op_sub, "read_op"), [101, 1002, PT_OID_DATE, args_sub]);
     h.date_kinds.insert(1001, PT_DATE_OP_PLI);
     h.date_kinds.insert(1002, PT_DATE_OP_MII);
 
@@ -330,9 +496,9 @@ fn placeholder_unwrap_and_nulled_detection() {
     h.tags.insert(phv_clean, PT_TAG_PHV);
     h.tags.insert(phv_nulled, PT_TAG_PHV);
     h.node_get
-        .insert((phv_clean, PT_NG_PHV), [inner_var, 1, 0, 0]);
+        .insert((phv_clean, "read_phv"), [inner_var, 1, 0, 0]);
     h.node_get
-        .insert((phv_nulled, PT_NG_PHV), [inner_var, 1, 5, 0]);
+        .insert((phv_nulled, "read_phv"), [inner_var, 1, 5, 0]);
     h.expr_type.insert(phv_clean, (PT_OID_INT4, -1, 0));
 
     h.ext_map.insert((1, root, phv_clean, 1), [0, 0, 0, 0]);

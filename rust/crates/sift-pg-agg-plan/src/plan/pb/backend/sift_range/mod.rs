@@ -5,17 +5,20 @@ pub mod index_paths;
 #[cfg(feature = "host-pg")]
 pub mod range;
 
-use crate::plan::host::inlines::{host_op, pack, read_fields, scalar_op, unary_ast};
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
-use super::{op_d, op_e, p2u, tfn, u2p};
+use super::{op_d, op_e, p2u, u2p};
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, arr_rw, ast_op, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set,
-    list_length, list_op, list_ptr, list_q, make_node_op, node_tags, read,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
 
@@ -81,7 +84,7 @@ pub fn card_col_stats(
         ov = FD_SIFTCOLCARDSTATS_ZONE_OVERLAP_RATIO
     );
     let mean = if tot > 0 {
-        f64::from_bits(tfn(41, sift_card_mean as *mut c_void, &[p2u(cs)])?)
+        f64::from_bits(invoke::call!(sift_card_mean, f64_ptr, p2u(cs))?)
     } else {
         0.0
     };
@@ -97,33 +100,33 @@ pub fn card_col_stats(
 }
 
 pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
-    let mut tc = SiftApArgs::default();
-    host_op!(tc, 103, u = [1, u64::from(ty)], i = [0x200])?;
-    if tc.u[3] == 0 {
+    let tc = pg_leaf::type_cache(u64::from(ty), 0x200)?;
+    if tc.btree_family == 0 {
         return Ok(0);
     }
-    let mut om = SiftApArgs::default();
-    host_op!(om, 102, u = [10, tc.u[3], tc.u[7], tc.u[7]], i = [strat])?;
-    Ok(om.u[0])
+    let om = pg_leaf::family_member(tc.btree_family, tc.input_type, tc.input_type, strat)?;
+    Ok(om)
 }
 
 pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
-            a.u[0] = tfn(
-                1,
-                sift_agg_nulled_placeholder as *mut c_void,
-                &[p2u(a.p[0]), p2u(a.p[1])],
+            a.u[0] = invoke::call!(
+                sift_agg_nulled_placeholder,
+                bool_ptr_ptr,
+                p2u(a.p[0]),
+                p2u(a.p[1])
             )?
         }
         1 => {
             let hit = crate::ile::safety::query_has_rls_root_impl(a.p[0])?
                 || !crate::ile::safety::rel_security_ok_impl(a.p[0], a.p[1])?
-                || tfn(
-                    9,
-                    sift_agg_reads_other_score as *mut c_void,
-                    &[p2u(a.p[0]), a.u[1]],
+                || invoke::call!(
+                    sift_agg_reads_other_score,
+                    bool_ptr_u32,
+                    p2u(a.p[0]),
+                    a.u[1]
                 )? != 0;
             a.u[0] = u64::from(hit);
         }
@@ -139,12 +142,12 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         4 => {
             a.p[0] = crate::plan::host::inlines::sift_pg_catalog_opname(a.u[1], a.u[2])?;
-            a.u[0] = tfn(5, sift_text_bytes_equal as *mut c_void, &[a.u[3]])?;
+            a.u[0] = invoke::call!(sift_text_bytes_equal, bool_u32, a.u[3])?;
         }
         5 => {
-            let p0 = unary_ast(41, a.p[0], 0)?.p[0];
+            let p0 = pg_leaf::ast_strip_relabel(a.p[0]);
             let p1 = if !a.p[1].is_null() {
-                unary_ast(41, a.p[1], 0)?.p[0]
+                pg_leaf::ast_strip_relabel(a.p[1])
             } else {
                 ptr::null_mut()
             };
@@ -154,30 +157,23 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         6 => a.u[0] = crate::plan::host::inlines::sift_base_type(a.u[1])?,
         7 => {
             let cs = a.p[0];
-            let po = tfn(
-                199,
-                sift_agg_proj_sort_derived_oid as *mut c_void,
-                &[p2u(cs)],
-            )?;
+            let po = invoke::call!(sift_agg_proj_sort_derived_oid, u32_ptr, p2u(cs))?;
             let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
             let mut so = ptr::null_mut();
-            let mut id_a = SiftApArgs::default();
-            id_a.u[0] = 7;
-            id_a.p[0] = cs;
-            let flags = ap_q(11, &mut id_a);
+            let flags = inspect::scan_flags(cs);
             let cp = u2p(fd_get(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE));
             if (flags & 8) != 0 && !cp.is_null() {
                 let scopes = u2p(list_ptr(cp, 0));
                 for i in 0..list_length(scopes) as i64 {
-                    let sc = u2p(tfn(
-                        21,
-                        sift_agg_scope_spec_unpack as *mut c_void,
-                        &[list_ptr(scopes, i)],
+                    let sc = u2p(invoke::call!(
+                        sift_agg_scope_spec_unpack,
+                        ptr_ptr,
+                        list_ptr(scopes, i)
                     )?);
                     if !sc.is_null() {
                         let soid = fd_get(sc, FD_SCOPESPEC_SUMMARY_OID);
                         if soid != 0 {
-                            so = list_op(2, so, ptr::null_mut(), 0, soid)?.p[0];
+                            so = pg_leaf::append_oid(so, soid)?;
                         }
                     }
                 }
@@ -204,24 +200,18 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         8 => a.u[0] = u64::from(crate::plan::host::inlines::sift_collate_is_c(a.u[1])?),
         9 => {
-            host_op!(ap, 103, u = [8, a.u[1]])?;
-            a.u[0] = tfn(5, sift_tbl_is_f1_oid as *mut c_void, &[ap.u[0]])?;
+            let ap = pg_leaf::index_relation(a.u[1], 0)?;
+            a.u[0] = invoke::call!(sift_tbl_is_f1_oid, bool_u32, ap)?;
         }
-        10 => a.u[0] = tfn(199, sift_agg_const_array_len as *mut c_void, &[p2u(a.p[0])])?,
+        10 => a.u[0] = invoke::call!(sift_agg_const_array_len, u32_ptr, p2u(a.p[0]))?,
         11 => a.u[0] = u64::from(crate::ile::keys_src::rel_scannable_impl(a.u[1] as u32)?),
-        12 => a.u[0] = tfn(0, sift_agg_index_owned as *mut c_void, &[p2u(a.p[0])])?,
-        13 => {
-            a.d[0] = f64::from_bits(tfn(
-                50,
-                sift_agg_unforced as *mut c_void,
-                &[a.d[0].to_bits()],
-            )?)
-        }
+        12 => a.u[0] = invoke::call!(sift_agg_index_owned, bool_ptr, p2u(a.p[0]))?,
+        13 => a.d[0] = f64::from_bits(invoke::call!(sift_agg_unforced, f64_f64, a.d[0].to_bits())?),
         14 => {
-            a.d[0] = f64::from_bits(tfn(
-                194,
-                sift_agg_par_participants as *mut c_void,
-                &[a.i[0] as u64],
+            a.d[0] = f64::from_bits(invoke::call!(
+                sift_agg_par_participants,
+                f64_int,
+                a.i[0] as u64
             )?)
         }
         15 => {
@@ -248,10 +238,11 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         img = FD_SIFTAGGEXT_ELEM_IMAGE
                     );
                     if un != 0 && (gl as i64) >= 0 && img == 0 {
-                        let vw = u2p(tfn(
-                            27,
-                            sift_agg_rel_card_view as *mut c_void,
-                            &[rid, u64::from(it != 0)],
+                        let vw = u2p(invoke::call!(
+                            sift_agg_rel_card_view,
+                            ptr_u32_bool,
+                            rid,
+                            u64::from(it != 0)
                         )?);
                         if !vw.is_null() {
                             if let Some((_, tot, nl, _, _, mean, _)) =
@@ -293,10 +284,11 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             } else {
                 (-1.0f64).to_bits()
             };
-            let kp = f64::from_bits(tfn(
-                43,
-                sift_agg_plan_read_share as *mut c_void,
-                &[p2u(p), a.d[0].to_bits()],
+            let kp = f64::from_bits(invoke::call!(
+                sift_agg_plan_read_share,
+                f64_ptr_f64,
+                p2u(p),
+                a.d[0].to_bits()
             )?);
             if rt != 0 {
                 fd_set(u2p(rt), FD_SIFTAGGSCOPEROUTE_SHARE, sv);
@@ -339,13 +331,15 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 d: [kp, riu, gr, f64::from_bits(ks), 0.0, 0.0],
             };
         }
-        18 => a.i[0] = tfn(56, sift_argext_aggref_dir as *mut c_void, &[p2u(a.p[0])])? as i64,
+        18 => a.i[0] = invoke::call!(sift_argext_aggref_dir, int_ptr, p2u(a.p[0]))? as i64,
         19 => {
             let mut k = 0u32;
-            a.u[0] = tfn(
-                15,
-                sift_agg_ext_kind as *mut c_void,
-                &[p2u(a.p[0]), a.u[1], p2u((&mut k as *mut u32).cast())],
+            a.u[0] = invoke::call!(
+                sift_agg_ext_kind,
+                bool_ptr_u32_ptr,
+                p2u(a.p[0]),
+                a.u[1],
+                p2u((&mut k as *mut u32).cast())
             )?;
             a.u[1] = u64::from(k);
         }
@@ -354,8 +348,8 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let sep = if fd_get(a.p[1], FD_CONST_CONSTISNULL) != 0 {
                 0
             } else {
-                host_op!(ap, 106, u = [6, fd_get(a.p[1], FD_CONST_CONSTVALUE)])?;
-                p2u(ap.p[1])
+                let ap = pg_leaf::packed_bytes(fd_get(a.p[1], FD_CONST_CONSTVALUE))?;
+                p2u(ap.packed)
             };
             fd_set(a.p[0], FD_SIFTAGGCALL_SEP, sep);
         }
@@ -366,11 +360,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let dk = u64::from(sift_dkey_datum_type(ty as u32));
             let av = u64::from(crate::plan::host::inlines::sift_agg_arg_val_type(ty));
             let pa = if is22 {
-                tfn(
-                    0,
-                    sift_agg_path_avg_needs_check as *mut c_void,
-                    &[p2u(a.p[0])],
-                )?
+                invoke::call!(sift_agg_path_avg_needs_check, bool_ptr, p2u(a.p[0]))?
             } else {
                 0
             };
@@ -382,16 +372,16 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ))
         }
         24 => {
-            host_op!(ap, 103, u = [15, a.u[1]], i = [1])?;
-            a.p[0] = ap.p[0];
+            let ap = pg_leaf::inheritors(a.u[1], 1)?;
+            a.p[0] = ap;
         }
         25 => {
-            let xs = [p2u(a.p[0]), p2u(a.p[1])];
-            a.p[0] = u2p(crate::plan::host::inlines::sift_pt_run(
-                16,
-                ptr::null_mut(),
-                None,
-                &xs,
+            let host =
+                crate::plan::bridge::pt_bridge::PtRestHost::new(|_, _, _, _, _, _, _| Ok([0; 4]));
+            a.p[0] = u2p(sift_cost::plan_tail::shared_reduce::flatten_join_vars(
+                &host,
+                p2u(a.p[0]),
+                p2u(a.p[1]),
             )?);
         }
         26 => {
@@ -400,24 +390,25 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             } else {
                 0
             };
-            a.i[0] = tfn(
-                215,
-                agg_index_col as *mut c_void,
-                &[p2u(a.p[0]), a.i[0] as u64],
-            )? as i64;
+            a.i[0] = invoke::call!(agg_index_col, int_ptr_i16, p2u(a.p[0]), a.i[0] as u64)? as i64;
         }
         27 => {
             let ix = a.p[0];
-            let ic = tfn(215, agg_index_col as *mut c_void, &[p2u(ix), a.i[0] as u64])? as i64;
+            let ic = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), a.i[0] as u64)? as i64;
             let lf = if ic >= 0 {
-                tfn(57, sift_agg_card_leaf as *mut c_void, &[p2u(ix), ic as u64])? as i64
+                invoke::call!(sift_agg_card_leaf, int_ptr_int, p2u(ix), ic as u64)? as i64
             } else {
                 -1
             };
             let [hyp, ioid] =
                 fd_batch(ix, [FD_INDEXOPTINFO_HYPOTHETICAL, FD_INDEXOPTINFO_INDEXOID]);
             let vw = if hyp == 0 && lf >= 0 {
-                u2p(tfn(27, sift_agg_rel_card_view as *mut c_void, &[ioid, 0])?)
+                u2p(invoke::call!(
+                    sift_agg_rel_card_view,
+                    ptr_u32_bool,
+                    ioid,
+                    0
+                )?)
             } else {
                 ptr::null_mut()
             };
@@ -431,11 +422,12 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         cv = FD_CONST_CONSTVALUE
                     );
                     if (fl & 512) != 0 && cnl == 0 && (cty == 25 || cty == 1043) {
-                        let dt = scalar_op(106, &[6, cv])?;
-                        let h = tfn(
-                            216,
-                            sift_mstats_hash_bytes as *mut c_void,
-                            &[p2u(dt.p[0]), dt.u[0]],
+                        let dt = pg_leaf::packed_bytes(cv)?;
+                        let h = invoke::call!(
+                            sift_mstats_hash_bytes,
+                            u64_ptr_u32,
+                            p2u(dt.data),
+                            dt.len
                         )?;
                         *a = SiftPbLeafArgs::default().with_u(&[1, h]).with_i(&[lf]);
                         hit = true;
@@ -450,9 +442,9 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         29 => {
             let e = a.p[0];
             let ix = a.p[1];
-            let is_not = unary_ast(3, e, 0)?.u[0] != 0;
+            let is_not = pg_leaf::ast_is_not(e) != 0;
             let not_arg = if is_not {
-                unary_ast(39, e, 0)?.p[0]
+                pg_leaf::ast_not_arg(e)
             } else {
                 ptr::null_mut()
             };
@@ -463,26 +455,16 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             if itag == 9 {
                 let [args, opno] = fd_batch(inn, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
                 if list_length(u2p(args)) == 2 {
-                    let oa = scalar_op(102, &[4, opno])?;
+                    let oa = pg_leaf::operator_info(opno)?;
                     let a2 = u2p(list_ptr(u2p(args), 1));
                     // F_JSONB_EXISTS == 4047
-                    if oa.u[0] == 4047
+                    if oa.function == 4047
                         && node_tags(a2, false).1 == 7
                         && read::const_isnull(a2 as u64) == 0
                     {
-                        dc = ast_op(
-                            41,
-                            u2p(list_ptr(u2p(args), 0)),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            0,
-                            0,
-                            0,
-                            0,
-                        )?
-                        .p[0];
-                        let ta = scalar_op(106, &[11, read::const_value(a2 as u64)])?;
-                        ky = ta.p[0];
+                        dc = pg_leaf::ast_strip_relabel(u2p(list_ptr(u2p(args), 0)));
+                        let ta = pg_leaf::text_cstring(read::const_value(a2 as u64))?;
+                        ky = ta;
                     }
                 }
             } else if itag == 11 {
@@ -494,18 +476,16 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 );
                 if air == 0 && ntt == 1 {
                     let (mut v, mut k) = (ptr::null::<c_void>(), ptr::null::<core::ffi::c_char>());
-                    if tfn(
-                        249,
-                        sift_agg_json_member as *mut c_void,
-                        &[
-                            arg,
-                            1,
-                            p2u((&mut v as *mut *const c_void).cast()),
-                            p2u((&mut k as *mut *const core::ffi::c_char).cast()),
-                        ],
+                    if invoke::call!(
+                        sift_agg_json_member,
+                        bool_ptr_bool_ptr_ptr,
+                        arg,
+                        1,
+                        p2u((&mut v as *mut *const c_void).cast()),
+                        p2u((&mut k as *mut *const core::ffi::c_char).cast())
                     )? != 0
                     {
-                        dc = unary_ast(41, v.cast_mut(), 0)?.p[0];
+                        dc = pg_leaf::ast_strip_relabel(v.cast_mut());
                         ky = k.cast_mut().cast();
                     }
                 }
@@ -520,26 +500,26 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     va = FD_VAR_VARATTNO
                 );
                 if vn == a.u[1] && vl == 0 && vt == 3802 {
-                    let cl = tfn(215, agg_index_col as *mut c_void, &[p2u(ix), va])? as i64;
+                    let cl = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), va)? as i64;
                     if cl >= 0 {
                         let ioid = fd_get(ix, FD_INDEXOPTINFO_INDEXOID);
-                        let ops = u2p(tfn(27, sift_store_ops_for_oid as *mut c_void, &[ioid, 0])?);
-                        let mut oa = SiftApArgs::default();
-                        oa.u[0] = 11;
-                        oa.p[0] = ops;
-                        ap_q(11, &mut oa);
-                        if (oa.u[2] & (1 << 14)) != 0 {
-                            let mut ms = SiftApArgs::default();
-                            pack!(ms, u = [12, 1], p = [ky]);
-                            let ks = make_node_op(&mut ms)?;
-                            let kl = list_op(5, ks, ptr::null_mut(), 0, 0)?.p[0];
+                        let ops = u2p(invoke::call!(
+                            sift_store_ops_for_oid,
+                            ptr_u32_bool,
+                            ioid,
+                            0
+                        )?);
+                        let features = inspect::features(ops);
+                        if (features.json & (1 << 14)) != 0 {
+                            let ks = pg_leaf::make_string(ky, 1)?;
+                            let kl = pg_leaf::list1(ks)?;
                             let ins = [ioid, 0, (cl + 1) as u64, p2u(kl)];
                             let mut ka = SiftApArgs::default();
                             ka.u[0] = 7;
                             ka.u[1] = 13;
                             ka.p[0] = ops;
                             ka.p[2] = ins.as_ptr().cast_mut().cast();
-                            ap_op(405, &mut ka)?;
+                            operations::scope_exec(&mut ka)?;
                             lf = ka.u[0] as i64;
                         }
                     }
@@ -554,13 +534,7 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             pack!(ap, u[2] = [a.u[1], a.u[2]]);
             let _ = op_d(4, 2, ap)?;
         }
-        31 => {
-            a.u[0] = tfn(
-                1,
-                agg_rte_has_rls as *mut c_void,
-                &[p2u(a.p[0]), p2u(a.p[1])],
-            )?
-        }
+        31 => a.u[0] = invoke::call!(agg_rte_has_rls, bool_ptr_ptr, p2u(a.p[0]), p2u(a.p[1]))?,
         32 => {
             let mut mr = 0u32;
             a.u[0] = unique_bound(a.p[0], &mut mr)?;
@@ -574,10 +548,11 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             );
         }
         34 => {
-            a.p[0] = u2p(tfn(
-                27,
-                sift_agg_rel_card_view as *mut c_void,
-                &[a.u[1], u64::from(a.u[2] != 0)],
+            a.p[0] = u2p(invoke::call!(
+                sift_agg_rel_card_view,
+                ptr_u32_bool,
+                a.u[1],
+                u64::from(a.u[2] != 0)
             )?)
         }
         _ => return index_paths::op_sift_call_part(a),
@@ -594,9 +569,10 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
 }
 
 fn unique_bound(rel: *mut c_void, rows: &mut u32) -> Result<u64, SiftError> {
-    tfn(
-        1,
-        sift_agg_rel_unique_in_bound as *mut c_void,
-        &[p2u(rel), p2u(core::ptr::from_mut(rows).cast())],
+    invoke::call!(
+        sift_agg_rel_unique_in_bound,
+        bool_ptr_ptr,
+        p2u(rel),
+        p2u(core::ptr::from_mut(rows).cast())
     )
 }

@@ -2,6 +2,7 @@
 //! Replaces `sift_pl_node_get`, `sift_pl_node_set`, and `sift_pl_pg_try` from
 //! the retired `src/host_pg/agg_plan_pg_pl_rest.c`.
 
+use crate::plan::host::inspect;
 pub use crate::plan::host::join::u2p;
 #[cfg(feature = "host-pg")]
 pub mod catalog;
@@ -14,7 +15,7 @@ pub mod throwing;
 
 use core::ffi::c_void;
 
-use crate::plan::host::client::{SiftApArgs, ap_q, fd_addr, fd_batch, fd_get, node_tags, read};
+use crate::plan::host::client::{fd_addr, fd_batch, fd_get, node_tags, read};
 use crate::plan::host::fields::*;
 
 use crate::plan::host::rewrite::nodes::{get_planner_path, get_query_rte};
@@ -432,10 +433,7 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             if b == 1 {
                 [fd_get(p, FD_ROWCOMPAREEXPR_INPUTCOLLIDS), 0, 0, 0]
             } else {
-                let mut ra = SiftApArgs::default();
-                ra.p[0] = p.cast_mut();
-                ra.u[0] = 2;
-                let rk = ap_q(11, &mut ra);
+                let rk = inspect::row_kind(p.cast_mut());
                 let [opf, la, rarg] = fd_batch(
                     p,
                     [
@@ -525,11 +523,13 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             }
         }
         41 => {
-            let mut ia = SiftApArgs::default();
-            ia.p[0] = p.cast_mut();
-            ia.u[0] = 12;
-            ap_q(11, &mut ia);
-            [ia.u[0], ia.u[1], ia.u[2], ia.u[3]]
+            let interval = inspect::interval(p.cast_mut());
+            [
+                interval.infinite,
+                interval.month,
+                interval.day,
+                interval.time,
+            ]
         }
         42 => match b {
             1 => fd_batch(
@@ -622,12 +622,7 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             3 => [fd_get(p, FD_RANGETBLFUNCTION_FUNCEXPR), 0, 0, 0],
             4 => [fd_get(p, FD_ALTERNATIVESUBPLAN_SUBPLANS), 0, 0, 0],
             5 => [fd_get(p, FD_PLANNERPARAMITEM_PARAMID), 0, 0, 0],
-            6 => {
-                let mut sa = SiftApArgs::default();
-                sa.p[0] = p.cast_mut();
-                sa.u[0] = 3;
-                [ap_q(11, &mut sa), 0, 0, 0]
-            }
+            6 => [inspect::string_value(p.cast_mut()), 0, 0, 0],
             _ => [fd_get(p, FD_GROUPPATHEXTRADATA_HAVINGQUAL), 0, 0, 0],
         },
         46 => match b {
@@ -771,15 +766,12 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             }
         },
         53 => {
-            let mut ra = SiftApArgs::default();
-            ra.p[0] = p.cast_mut();
-            ra.u[0] = 10;
-            ra.i[0] = b as i64;
-            ap_q(11, &mut ra);
             if b == 0 {
-                [ra.u[0], ra.u[1], ra.u[2], ra.u[3]]
+                let rel = inspect::relation_info(p);
+                [rel.natts, rel.generated, rel.options, rel.size]
             } else {
-                [ra.u[0] | ((ra.u[1] & 0xFFFF_FFFF) << 32), 0, 0, 0]
+                let attr = inspect::relation_attr(p, b as i64);
+                [attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32), 0, 0, 0]
             }
         }
         54 => match b {
@@ -793,11 +785,13 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
                 ],
             ),
             1 => {
-                let mut sa = SiftApArgs::default();
-                sa.p[0] = p.cast_mut();
-                sa.u[0] = 11;
-                ap_q(11, &mut sa);
-                [sa.u[0], sa.u[1], sa.u[2] & 0x1F, sa.u[3] & 3]
+                let features = inspect::features(p.cast_mut());
+                [
+                    features.zone,
+                    features.order,
+                    features.json & 0x1F,
+                    features.scope & 3,
+                ]
             }
             2 => {
                 let [nc, cn, cs] = fd_batch(
@@ -838,40 +832,56 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
                 [co, cx, ao, 0]
             }
         },
-        55 => {
-            let mut ga = SiftApArgs::default();
-            ga.u[0] = match b {
-                0 | 1 => 0,
-                2 | 3 => 1,
-                4 => 5,
-                _ => 3,
-            };
-            ap_q(10, &mut ga);
-            match b {
-                0 => [
-                    ga.d[0].to_bits(),
-                    ga.d[1].to_bits(),
-                    ga.i[0] as u64,
-                    ga.i[1] as u64,
-                ],
-                1 => [
-                    u64::from((ga.u[0] & 1) != 0),
-                    u64::from((ga.u[0] & 2) != 0),
-                    ga.u[1],
-                    ga.p[0] as usize as u64,
-                ],
-                2 => [ga.u[0], ga.u[1], ga.u[2], ga.u[3]],
-                3 => [ga.u[4], ga.u[5], ga.u[6], ga.u[7]],
-                4 => [
-                    ga.p[0] as usize as u64,
-                    ga.p[1] as usize as u64,
-                    ga.p[2] as usize as u64,
-                    ga.p[3] as usize as u64,
-                ],
-                5 => [(ga.u[4] >> 16) & 1, (ga.u[4] >> 24) & 0xFF, 0, 0],
-                _ => [ga.u[0], ga.u[1], ga.u[2], ga.u[3]],
+        55 => match b {
+            0 => {
+                let ga = crate::plan::host::snapshot::planner_settings();
+                [
+                    ga.operator_cost.to_bits(),
+                    ga.tuple_cost.to_bits(),
+                    ga.work_mem as u64,
+                    ga.max_workers as u64,
+                ]
             }
-        }
+            1 => {
+                let ga = crate::plan::host::snapshot::planner_settings();
+                [
+                    u64::from((ga.flags & 1) != 0),
+                    u64::from((ga.flags & 2) != 0),
+                    ga.work_budget,
+                    ga.current_context as usize as u64,
+                ]
+            }
+            2 => {
+                let ga = crate::plan::host::snapshot::expression_limits();
+                [
+                    ga.case_conds,
+                    ga.arith_tokens,
+                    ga.arith_stack,
+                    ga.topk_items,
+                ]
+            }
+            3 => {
+                let ga = crate::plan::host::snapshot::expression_limits();
+                [ga.topk_k, ga.lock_k, ga.union_arms, ga.union_distinct]
+            }
+            4 => {
+                let ga = crate::plan::host::snapshot::plan_methods();
+                [
+                    ga.group as usize as u64,
+                    ga.scan as usize as u64,
+                    ga.ordered as usize as u64,
+                    ga.push as usize as u64,
+                ]
+            }
+            5 => {
+                let ga = crate::plan::host::snapshot::planner_constants();
+                [(ga.encoding >> 16) & 1, (ga.encoding >> 24) & 0xFF, 0, 0]
+            }
+            _ => {
+                let ga = crate::plan::host::snapshot::planner_constants();
+                [ga.group_agg, ga.distinct, ga.ordered, ga.final_stage]
+            }
+        },
         56 => {
             if b == 0 {
                 fd_batch(
@@ -884,11 +894,7 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
                     ],
                 )
             } else {
-                let mut ra = SiftApArgs::default();
-                ra.p[0] = p.cast_mut();
-                ra.u[0] = 13;
-                ra.i[0] = (b - 1) as i64;
-                [ap_q(11, &mut ra), 0, 0, 0]
+                [inspect::source(p.cast_mut(), (b - 1) as i64), 0, 0, 0]
             }
         }
         _ => [0; 4],

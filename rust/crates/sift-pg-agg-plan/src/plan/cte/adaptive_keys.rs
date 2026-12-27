@@ -4,21 +4,19 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::bridge::pt_bridge::sift_pt_pg_cb;
+use crate::plan::bridge::pt_bridge::PtRestHost;
 use crate::plan::host::client::read;
-use core::ffi::c_void;
+
 use core::sync::atomic::Ordering;
 
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_cost::plan_tail::adaptive_keys::run_try_adaptive_key_plan;
-use sift_cost::plan_tail::host::PlanTailHost;
+
 use sift_host::SiftError;
 use sift_plan_ir::cte_projection_driver::run_prune_materialized_outputs;
 use sift_plan_ir::cte_scan_driver::run_move_readers;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_planner::r3_plan_core::adaptive_branch_from_alias;
-
-use crate::guard::host_try_uninit;
 
 use crate::plan::bridge::pg_ast_host::PgCteHost;
 use crate::plan::cte::leaf::{
@@ -466,132 +464,98 @@ fn build_adaptive_query(
     Ok(adaptive)
 }
 
-struct AdaptiveHost {
+fn adaptive_ext(
     ac_ptr: u64,
-}
-
-impl PlanTailHost for AdaptiveHost {
-    type Error = SiftError;
-
-    fn pg(&self, op: u32, a: u64, b: u64, c: u64, d: i32) -> Result<[u64; 4], SiftError> {
-        let mut out = [0u64; 4];
-        // SAFETY: `sift_pt_pg_cb` is a `SIFT_HOST_TRY`-guarded C callback; `out` has 4 slots.
-        host_try_uninit(|eb| unsafe {
-            sift_pt_pg_cb(
-                self.ac_ptr as usize as *mut c_void,
-                op,
-                a,
-                b,
-                c,
-                d,
-                core::ptr::null(),
-                0,
-                out.as_mut_ptr(),
-                eb,
-            )
-        })?;
-        Ok(out)
-    }
-
-    fn mutate_children(&self, node: u64, new_children: &[u64]) -> Result<u64, SiftError> {
-        crate::plan::cte::tree::mut_apply(node, false, 0, new_children)
-    }
-
-    fn ext(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: u64,
-        d: i32,
-        _in_u64: &[u64],
-        _in_i32: &[i32],
-    ) -> Result<[u64; 4], SiftError> {
-        let mut out = [0u64; 4];
-        match op {
-            1 => {
-                if d == 1 {
-                    out[0] = fd_get(a, FD_CTESCAN_ID);
-                } else if d == 2 {
-                    out[0] = fd_get(a, FD_PLAN_COST);
-                    out[1] = fd_get(a, FD_PLAN_ROWS);
-                } else {
-                    let (_, _, pk) = node_tags(a);
-                    let mut flags = 0u64;
-                    if pk == 20 && (pred(61, a, 0, 0)? & 2) != 0 {
-                        flags |= 1;
-                    }
-                    let rt = fd_get(a, FD_PLAN_RIGHT);
-                    if pk == 3
-                        && (fd_get(a, FD_NL_PARAMS) != 0
-                            || (rt != 0 && !p_bms_empty(fd_get(rt, FD_PLAN_EXTPARAM))))
-                    {
-                        flags |= 2;
-                    }
-                    out[0] = flags;
-                    out[1] = fd_get(a, FD_PLAN_LEFT);
-                    out[2] = rt;
-                    out[3] = match pk {
-                        21 => fd_get(a, FD_APP_PLANS),
-                        22 => fd_get(a, FD_MAPP_PLANS),
-                        7 => fd_get(a, FD_SUBQ_SUBPLAN),
-                        20 => fd_get(a, FD_CSCAN_PLANS),
-                        _ => 0,
-                    };
+    op: u32,
+    a: u64,
+    b: u64,
+    c: u64,
+    d: i32,
+) -> Result<[u64; 4], SiftError> {
+    let mut out = [0u64; 4];
+    match op {
+        1 => {
+            if d == 1 {
+                out[0] = fd_get(a, FD_CTESCAN_ID);
+            } else if d == 2 {
+                out[0] = fd_get(a, FD_PLAN_COST);
+                out[1] = fd_get(a, FD_PLAN_ROWS);
+            } else {
+                let (_, _, pk) = node_tags(a);
+                let mut flags = 0u64;
+                if pk == 20 && (pred(61, a, 0, 0)? & 2) != 0 {
+                    flags |= 1;
                 }
+                let rt = fd_get(a, FD_PLAN_RIGHT);
+                if pk == 3
+                    && (fd_get(a, FD_NL_PARAMS) != 0
+                        || (rt != 0 && !p_bms_empty(fd_get(rt, FD_PLAN_EXTPARAM))))
+                {
+                    flags |= 2;
+                }
+                out[0] = flags;
+                out[1] = fd_get(a, FD_PLAN_LEFT);
+                out[2] = rt;
+                out[3] = match pk {
+                    21 => fd_get(a, FD_APP_PLANS),
+                    22 => fd_get(a, FD_MAPP_PLANS),
+                    7 => fd_get(a, FD_SUBQ_SUBPLAN),
+                    20 => fd_get(a, FD_CSCAN_PLANS),
+                    _ => 0,
+                };
             }
-            2 => out[0] = fd_get(a, FD_PSTMT_TREE),
-            3 => {
-                let cname = cstr_u64(c);
-                let pname = format!("CTE {cname}");
-                let subplans = fd_get(a, FD_PSTMT_SUBPLANS);
-                let nsub = p_list_len(subplans) as i32;
-                for sp in p_list_vec(fd_get(b, FD_PLAN_INIT)) {
-                    if fd_get(sp, FD_SP_SL_TYPE) == PG_SL_CTE {
-                        let pn = fd_get(sp, FD_SP_NAME);
-                        let pid = fd_get(sp, FD_SP_PLAN_ID) as i32;
-                        if pn != 0 && pid >= 1 && pid <= nsub {
-                            let s = cstr_u64(pn);
-                            if s == pname || s == cname {
-                                out[0] = p_list_nth(subplans, (pid - 1) as usize);
-                                out[1] = pid as i64 as u64;
-                                break;
-                            }
+        }
+        2 => out[0] = fd_get(a, FD_PSTMT_TREE),
+        3 => {
+            let cname = cstr_u64(c);
+            let pname = format!("CTE {cname}");
+            let subplans = fd_get(a, FD_PSTMT_SUBPLANS);
+            let nsub = p_list_len(subplans) as i32;
+            for sp in p_list_vec(fd_get(b, FD_PLAN_INIT)) {
+                if fd_get(sp, FD_SP_SL_TYPE) == PG_SL_CTE {
+                    let pn = fd_get(sp, FD_SP_NAME);
+                    let pid = fd_get(sp, FD_SP_PLAN_ID) as i32;
+                    if pn != 0 && pid >= 1 && pid <= nsub {
+                        let s = cstr_u64(pn);
+                        if s == pname || s == cname {
+                            out[0] = p_list_nth(subplans, (pid - 1) as usize);
+                            out[1] = pid as i64 as u64;
+                            break;
                         }
                     }
                 }
             }
-            4 => out[0] = pred(153, self.ac_ptr, a, 0)?,
-            5 => {
-                let ctxs = leaf(13, &[4, self.ac_ptr])?;
-                pred(67, ctxs[0], 0, 0)?;
-                let probe_alt = pred(63, a, 0, 0)?;
-                let mut host = PgCteHost;
-                run_move_readers(&mut host, PgPtr(probe_alt))?;
-                out[0] = leaf(13, &[2, self.ac_ptr, probe_alt, b])?[0];
-            }
-            6 => {
-                let ctxs = leaf(13, &[4, self.ac_ptr])?;
-                pred(67, ctxs[0], 0, 0)?;
-                let adaptive = build_adaptive_query(a, b, d, c as i64)?;
-                if adaptive != 0 {
-                    let mut host = PgCteHost;
-                    run_prune_materialized_outputs(&mut host, PgPtr(adaptive))?;
-                    run_move_readers(&mut host, PgPtr(adaptive))?;
-                }
-                pred(67, ctxs[1], 0, 0)?;
-                out[0] = adaptive;
-            }
-            7 => {
-                let prev = ADAPTIVE_ROUTING_ACTIVE.swap(b != 0, Ordering::Relaxed);
-                let res = leaf(13, &[3, self.ac_ptr, a]);
-                ADAPTIVE_ROUTING_ACTIVE.store(prev, Ordering::Relaxed);
-                out[0] = res?[0];
-            }
-            _ => {}
         }
-        Ok(out)
+        4 => out[0] = pred(153, ac_ptr, a, 0)?,
+        5 => {
+            let ctxs = leaf(13, &[4, ac_ptr])?;
+            pred(67, ctxs[0], 0, 0)?;
+            let probe_alt = pred(63, a, 0, 0)?;
+            let mut host = PgCteHost;
+            run_move_readers(&mut host, PgPtr(probe_alt))?;
+            out[0] = leaf(13, &[2, ac_ptr, probe_alt, b])?[0];
+        }
+        6 => {
+            let ctxs = leaf(13, &[4, ac_ptr])?;
+            pred(67, ctxs[0], 0, 0)?;
+            let adaptive = build_adaptive_query(a, b, d, c as i64)?;
+            if adaptive != 0 {
+                let mut host = PgCteHost;
+                run_prune_materialized_outputs(&mut host, PgPtr(adaptive))?;
+                run_move_readers(&mut host, PgPtr(adaptive))?;
+            }
+            pred(67, ctxs[1], 0, 0)?;
+            out[0] = adaptive;
+        }
+        7 => {
+            let prev = ADAPTIVE_ROUTING_ACTIVE.swap(b != 0, Ordering::Relaxed);
+            let res = leaf(13, &[3, ac_ptr, a]);
+            ADAPTIVE_ROUTING_ACTIVE.store(prev, Ordering::Relaxed);
+            out[0] = res?[0];
+        }
+        _ => {}
     }
+    Ok(out)
 }
 
 pub fn try_adaptive_key_plan_rs(
@@ -601,7 +565,7 @@ pub fn try_adaptive_key_plan_rs(
     plain: u64,
     rewritten: u64,
 ) -> Result<u64, SiftError> {
-    let host = AdaptiveHost { ac_ptr };
+    let host = PtRestHost::new(|op, a, b, c, d, _, _| adaptive_ext(ac_ptr, op, a, b, c, d));
     run_try_adaptive_key_plan(&host, parse, alt_snap, plain, rewritten)
 }
 

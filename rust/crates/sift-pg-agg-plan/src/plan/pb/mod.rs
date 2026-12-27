@@ -1,14 +1,6 @@
-//! Unified PG host leaf bridge for the demolished `src/host_pg/plan_bridge*.c`
-//! files (`plan_bridge_pg.c` + `plan_bridge_pg_ext.c`).
-//!
-//! All PG-throwing leaf operations run through a single `SIFT_HOST_TRY` boundary
-//! (`sift_pb_leaf_op`), and non-throwing PG struct/GUC queries run through
-//! `sift_pb_leaf_query`. Every C-to-Rust throwing entrypoint enters via
-//! `SIFT_RS_CALL(..., sift_rs_pb_call(...))` so zero `siglongjmp` ever crosses
-//! a Rust stack frame.
-
 #[cfg(feature = "host-pg")]
 pub mod backend;
+mod callbacks;
 #[cfg(feature = "host-pg")]
 pub mod card;
 #[cfg(feature = "host-pg")]
@@ -174,7 +166,6 @@ pub const PBO_SIFT_PLAN_CALL: u32 = 1012;
 pub const PBO_REWRITE_PASS: u32 = 1013;
 pub const PBO_WIN_PG_OP: u32 = 1014;
 pub const PBO_DATE_SHIFT_EXT: u32 = 1015;
-pub const PBO_SHARED_REDUCE_EXT: u32 = 1016;
 pub const PBO_FREG_OWN: u32 = 1017;
 pub const PBO_CARD_ENSURE_COL: u32 = 1018;
 pub const PBO_REFUSE_INIT_PG: u32 = 1019;
@@ -406,20 +397,6 @@ pub const PB_CALL_MARKER_PACK: u32 = 1510;
 pub const PB_CALL_MARKER_UNPACK: u32 = 1511;
 pub const PB_CALL_MARKER_BEGIN: u32 = 1512;
 pub const PB_CALL_MARKER_EXPLAIN: u32 = 1513;
-
-// Callback IDs (`PB_CB_*`)
-pub const PB_CB_FORGET_CX: u32 = 1;
-pub const PB_CB_FORGET_ARMS: u32 = 2;
-pub const PB_CB_ASSIGN_NOTICE: u32 = 3;
-pub const PB_CB_ASSIGN_COUNT: u32 = 4;
-pub const PB_CB_NORMAL_RELS_RESET: u32 = 5;
-pub const PB_CB_DATE_SHIFT_EXT: u32 = 6;
-pub const PB_CB_ALL_REWRITE_EXT: u32 = 7;
-pub const PB_CB_SHARED_REDUCE_EXT: u32 = 8;
-pub const PB_CB_MARK_CTE: u32 = 9;
-pub const PB_CB_BOUNDED_KEYS: u32 = 10;
-pub const PB_CB_MAY_UNION: u32 = 11;
-pub const PB_CB_SCOPE_RW: u32 = 12;
 
 // Dense NodeTag codes mapped by `PBQ_NODE_TAG`
 pub const TAG_OTHER: u64 = 0;
@@ -885,91 +862,5 @@ pub unsafe fn sift_rs_pb_mut_step(
         // SAFETY: `out` is a valid stack pointer in `pb_mut_cb`.
         unsafe { *out = res };
         Ok(())
-    })
-}
-
-/// Unified C-to-Rust dispatcher invoked by `SIFT_RS_CALL` trampolines in
-/// `src/host_pg/plan_bridge_pg.c`.
-///
-/// # Safety
-/// `a` and `err` must be valid writable pointers for the duration of the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pb_call(
-    op: u32,
-    a: *mut SiftPbLeafArgs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a valid `SiftPbLeafArgs`.
-        let args = unsafe { &mut *a };
-        match op {
-            100..=199 => core_bridge::dispatch(op, args),
-            200..=299 => refuse::dispatch(op, args),
-            300..=399 => misc_plan::dispatch(op, args),
-            400..=499 => rules_cte::dispatch(op, args),
-            500..=599 => card_prune::dispatch(op, args),
-            600..=699 => cost_share::dispatch(op, args),
-            700..=799 => price::dispatch(op, args),
-            800..=899 => read_plan::dispatch(op, args),
-            900..=999 => cte::dispatch(op, args),
-            1000..=1099 => gsets::dispatch(op, args),
-            1100..=1199 => join_star::dispatch(op, args),
-            1200..=1299 => qual_fuse::dispatch(op, args),
-            1300..=1399 => range::dispatch(op, args),
-            1400..=1499 => range_win::dispatch(op, args),
-            1500..=1599 => scope::dispatch(op, args),
-            _ => Err(SiftError::InvalidParam {
-                msg: format!("unknown pb call op {op}"),
-            }),
-        }
-    })
-}
-
-/// Callback dispatcher invoked from static C callbacks in `plan_bridge_pg.c`.
-///
-/// # Safety
-/// `a` and `err` must be valid writable pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_pb_cb(
-    cb: u32,
-    a: *mut SiftPbLeafArgs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a valid `SiftPbLeafArgs`.
-        let args = unsafe { &mut *a };
-        match cb {
-            PB_CB_FORGET_CX => {
-                refuse::on_forget_cx(args.p[0]);
-                Ok(())
-            }
-            PB_CB_FORGET_ARMS => {
-                refuse::forget_arms();
-                Ok(())
-            }
-            PB_CB_ASSIGN_NOTICE => {
-                refuse::on_assign_notice(args.u[0] != 0);
-                Ok(())
-            }
-            PB_CB_ASSIGN_COUNT => {
-                refuse::on_assign_count(args.u[0] != 0);
-                Ok(())
-            }
-            PB_CB_NORMAL_RELS_RESET => {
-                rules::on_normal_rels_reset(args.p[0]);
-                Ok(())
-            }
-            PB_CB_DATE_SHIFT_EXT => misc_plan::date_shift_ext_cb(args),
-            PB_CB_ALL_REWRITE_EXT => rules_cte::all_rewrite_ext_cb(args),
-            PB_CB_SHARED_REDUCE_EXT => rules_cte::shared_reduce_ext_cb(args),
-            PB_CB_MARK_CTE => cte::mark_cte_cb(args.p[0], args.p[1], args.p[2], args.p[3]),
-            PB_CB_BOUNDED_KEYS => qual_fuse::bounded_keys_cb(args),
-            PB_CB_MAY_UNION => {
-                args.u[0] = u64::from(fuse::may_union_rs(args.p[0], args.p[1])?);
-                Ok(())
-            }
-            PB_CB_SCOPE_RW => range_win::scope_rw_ext_cb_rs(args),
-            _ => Ok(()),
-        }
     })
 }

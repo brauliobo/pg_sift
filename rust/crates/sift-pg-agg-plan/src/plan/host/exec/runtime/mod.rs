@@ -5,6 +5,9 @@ use crate::hooks::sift_agg_group_update_cells;
 use crate::hooks::sift_agg_pipe_cells;
 use crate::hooks::sift_scope_members;
 use crate::hooks::{sift_scope_changed, sift_scope_take};
+use crate::plan::host::invoke;
+
+use crate::plan::host::pg_leaf;
 #[cfg(feature = "host-pg")]
 pub mod scope_join;
 
@@ -14,9 +17,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use super::{p2u, u2p};
-use crate::plan::host::client::{
-    SiftApArgs, ap_op_raw, fd_addr, fd_batch, fd_get, fd_set, mem_op, struct_size, tfn,
-};
+use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_set, struct_size};
 use crate::plan::host::fields::*;
 
 #[repr(C)]
@@ -69,7 +70,6 @@ use crate::plan::star::run_exports::sift_agg_star_attach;
 use crate::plan::star::run_exports::sift_agg_star_dim;
 
 use crate::plan::host::externs::CreateStandaloneExprContext;
-use crate::plan::host::externs::ExecInitQual;
 use crate::plan::host::externs::ExecPrepareExpr;
 use crate::plan::host::externs::ScanKeyInit;
 use crate::plan::host::externs::getTypeInputInfo;
@@ -77,13 +77,9 @@ use crate::plan::host::externs::index_getnext_slot;
 use crate::plan::host::externs::index_rescan;
 use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::node::direct::tuplestore_gettupleslot;
-use sift_pg_agg_abi::externs::CreateExecutorState;
-use sift_pg_agg_abi::externs::CreateExprContext;
 use sift_pg_agg_abi::externs::CreateTemplateTupleDesc;
 use sift_pg_agg_abi::externs::ExecDropSingleTupleTableSlot;
 use sift_pg_agg_abi::externs::ExecIndexEvalRuntimeKeys;
-use sift_pg_agg_abi::externs::ExecInitExpr;
-use sift_pg_agg_abi::externs::ExecStoreMinimalTuple;
 use sift_pg_agg_abi::externs::ExplainPropertyBool;
 use sift_pg_agg_abi::externs::ExplainPropertyInteger;
 use sift_pg_agg_abi::externs::FreeExprContext;
@@ -94,25 +90,18 @@ use sift_pg_agg_abi::externs::index_endscan;
 use sift_pg_agg_abi::externs::table_slot_create;
 use sift_pg_agg_abi::externs::tuplestore_end;
 
-use crate::pg::externs::FreeExecutorState;
-use sift_pg_agg_abi::externs::ExecEndNode;
 use sift_pg_agg_abi::externs::tuplesort_begin_heap;
 use sift_pg_agg_abi::externs::tuplesort_end;
 use sift_pg_agg_abi::externs::tuplesort_gettupleslot;
 use sift_pg_agg_abi::externs::tuplesort_performsort;
 use sift_pg_agg_abi::externs::tuplesort_puttupleslot;
 
-use sift_pg_agg_abi::externs::ExecGetResultType;
-use sift_pg_agg_abi::externs::ExecStoreAllNullTuple;
 use sift_pg_agg_abi::externs::ExplainPropertyUInteger;
 
 unsafe extern "C" {
     fn sift_agg_pipe_gated(p: *mut c_void, gt: *const c_void, cb: *mut c_void, arg: *mut c_void);
     fn ExecPrepareQual(qs: *mut c_void, es: *mut c_void) -> *mut c_void;
-    fn ExecInitNode(p: *mut c_void, es: *mut c_void, fl: c_int) -> *mut c_void;
-    fn ExecReScan(ps: *mut c_void);
     fn ExecStoreVirtualTuple(sl: *mut c_void) -> *mut c_void;
-    fn ExecFetchSlotMinimalTuple(sl: *mut c_void, sf: *mut bool) -> *mut c_void;
     fn InstrEndLoop(ins: *mut c_void);
     fn planstate_tree_walker_impl(ps: *mut c_void, cb: *mut c_void, ctx: *mut c_void) -> bool;
     fn BlessTupleDesc(td: *mut c_void) -> *mut c_void;
@@ -121,25 +110,21 @@ unsafe extern "C" {
     fn pg_detoast_datum(d: *mut c_void) -> *mut c_void;
 }
 
-use crate::plan::host::exec::runtime::scope_join::{op_405, op_406};
-
-pub fn op_400(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+use crate::plan::unnest::host::SiftUnPgReq;
+pub fn record_function(a: &mut SiftUnPgReq) -> Result<(), SiftError> {
     let f = a.p[0];
-    match a.i[0] {
+    let k = a.i32s[0];
+    if !matches!(k, 4 | 9 | 11 | 12) {
+        a.u64s[0] = u64::from(a.u32s[0]);
+    }
+    a.u64s[1] = u64::from(a.u32s[1]);
+    match k {
         0 => {
-            let nf = mem_op(
-                1,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                struct_size(SZ_SIFTAGGRECFN),
-                0,
-                0,
-            )?;
-            let desc = u2p(tfn(
-                311,
-                CreateTemplateTupleDesc as *mut c_void,
-                &[a.i[1] as u64],
+            let nf = pg_leaf::alloc_zero(struct_size(SZ_SIFTAGGRECFN))?;
+            let desc = u2p(invoke::call!(
+                CreateTemplateTupleDesc,
+                ptr_int,
+                a.i32s[1] as u64
             )?);
             fd_set(nf, FD_SIFTAGGRECFN_DESC, p2u(desc));
             a.p[0] = nf;
@@ -147,16 +132,23 @@ pub fn op_400(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         1 => {
             let desc = fd_get(f, FD_SIFTAGGRECFN_DESC);
-            tfn(
-                305,
-                TupleDescInitEntry as *mut c_void,
-                &[desc, a.i[1] as u64, p2u(a.p[1]), a.u[0], (-1i64) as u64, 0],
+            invoke::call!(
+                TupleDescInitEntry,
+                void_ptr_i16_ptr_u32_i32_int,
+                desc,
+                a.i32s[1] as u64,
+                p2u(a.p[1]),
+                a.u64s[0],
+                (-1i64) as u64,
+                0
             )?;
-            if a.u[1] != 0 {
-                tfn(
-                    306,
-                    TupleDescInitEntryCollation as *mut c_void,
-                    &[desc, a.i[1] as u64, a.u[1]],
+            if a.u64s[1] != 0 {
+                invoke::call!(
+                    TupleDescInitEntryCollation,
+                    void_ptr_i16_u32,
+                    desc,
+                    a.i32s[1] as u64,
+                    a.u64s[1]
                 )?;
             }
         }
@@ -166,47 +158,37 @@ pub fn op_400(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let vin = unsafe {
                 crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VIN)
                     .cast::<u8>()
-                    .add(a.i[1] as usize * struct_size(SZ_FMGRINFO) as usize)
+                    .add(a.i32s[1] as usize * struct_size(SZ_FMGRINFO) as usize)
             };
-            tfn(
-                343,
-                getTypeInputInfo as *mut c_void,
-                &[
-                    a.u[0],
-                    p2u((&mut ti as *mut u32).cast()),
-                    p2u(unsafe { vio.add(a.i[1] as usize) }.cast()),
-                ],
+            invoke::call!(
+                getTypeInputInfo,
+                void_u32_ptr_ptr,
+                a.u64s[0],
+                p2u((&mut ti as *mut u32).cast()),
+                p2u(unsafe { vio.add(a.i32s[1] as usize) }.cast())
             )?;
-            tfn(
-                386,
-                fmgr_info as *mut c_void,
-                &[u64::from(ti), p2u(vin.cast())],
-            )?;
+            invoke::call!(fmgr_info, void_u32_ptr, u64::from(ti), p2u(vin.cast()))?;
         }
         3 => {
             let desc = fd_get(f, FD_SIFTAGGRECFN_DESC);
             crate::plan::host::inlines::sift_tupdesc_finalize(u2p(desc))?;
-            tfn(21, BlessTupleDesc as *mut c_void, &[desc])?;
-            if a.u[0] != 0 {
+            invoke::call!(BlessTupleDesc, ptr_ptr, desc)?;
+            if a.u64s[0] != 0 {
                 let vfn = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VFN);
-                tfn(386, fmgr_info as *mut c_void, &[a.u[0], p2u(vfn)])?;
-                let rt = tfn(60, get_func_rettype as *mut c_void, &[a.u[0]])?;
+                invoke::call!(fmgr_info, void_u32_ptr, a.u64s[0], p2u(vfn))?;
+                let rt = invoke::call!(get_func_rettype, u32_u32, a.u64s[0])?;
                 fd_set(f, FD_SIFTAGGRECFN_VTYPE, rt);
             }
-            if a.i[1] != 0 {
-                let ea = tfn(67, construct_empty_array as *mut c_void, &[25])?;
+            if a.i32s[1] != 0 {
+                let ea = invoke::call!(construct_empty_array, ptr_u32, 25)?;
                 fd_set(f, FD_SIFTAGGRECFN_EMPTY_PATH, ea);
             }
             let fl = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_FLINFO);
-            tfn(386, fmgr_info as *mut c_void, &[a.u[1], p2u(fl)])?;
-            let ec = tfn(69, CreateStandaloneExprContext as *mut c_void, &[])?;
-            let mut sa = SiftApArgs::default();
-            sa.u[0] = 19;
-            sa.p[0] = u2p(desc);
-            sa.i[0] = 1;
-            ap_op_raw(404, &mut sa)?;
+            invoke::call!(fmgr_info, void_u32_ptr, a.u64s[1], p2u(fl))?;
+            let ec = invoke::call!(CreateStandaloneExprContext, ptr)?;
+            let sa = pg_leaf::single_slot(u2p(desc), 1)?;
             fd_set(f, FD_SIFTAGGRECFN_ECONTEXT, ec);
-            fd_set(f, FD_SIFTAGGRECFN_SLOT, p2u(sa.p[0]));
+            fd_set(f, FD_SIFTAGGRECFN_SLOT, p2u(sa));
         }
         13 => {
             let fa = crate::plan::host::client::fd_addr;
@@ -238,7 +220,7 @@ pub fn op_400(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             unsafe { ptr::copy_nonoverlapping(ptrs.as_ptr(), a.p[1].cast::<*mut c_void>(), 23) };
         }
         12 => {
-            let doc = u2p(tfn(21, pg_detoast_datum as *mut c_void, &[a.u[0]])?);
+            let doc = u2p(invoke::call!(pg_detoast_datum, ptr_ptr, a.u64s[0])?);
             let vsz = u32::from_ne_bytes(unsafe {
                 [
                     *doc.cast::<u8>(),
@@ -249,42 +231,47 @@ pub fn op_400(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }) >> 2;
             let mut val = [0u64; 3]; // SiftAggJsonValue: { text: *const, tlen: u32, value: u64 } -> value at [2]
             let vt = fd_get(f, FD_SIFTAGGRECFN_VTYPE);
-            let ex = tfn(
-                391,
-                sift_agg_json_exception_read as *mut c_void,
-                &[
-                    vt,
-                    1,
-                    p2u(doc),
-                    u64::from(vsz),
-                    p2u(a.p[1]),
-                    p2u(val.as_mut_ptr().cast()),
-                ],
+            let ex = invoke::call!(
+                sift_agg_json_exception_read,
+                u32_u32_bool_ptr_u32_ptr_ptr,
+                vt,
+                1,
+                p2u(doc),
+                u64::from(vsz),
+                p2u(a.p[1]),
+                p2u(val.as_mut_ptr().cast())
             )?;
-            *a = SiftApArgs::default().with_u(&[ex, val[2]]);
+            *a = SiftUnPgReq::default();
+            a.u32s[0] = ex as u32;
+            a.u64s[0] = val[2];
         }
         5 => {
             let sr = fd_get(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT);
             let cnt = if sr != 0 {
-                tfn(62, tuplestore_tuple_count as *mut c_void, &[sr])?
+                invoke::call!(tuplestore_tuple_count, u64_ptr, sr)?
             } else {
                 0
             };
-            *a = SiftApArgs::default().with_p(&[u2p(sr)]).with_u(&[cnt]);
+            *a = SiftUnPgReq::default();
+            a.p[0] = u2p(sr);
+            a.u64s[0] = cnt;
         }
         6 => {
             let [sr, sl] = fd_batch(f, [FD_SIFTAGGRECFN_RSINFO_SETRESULT, FD_SIFTAGGRECFN_SLOT]);
-            let ok =
-                sr != 0 && tfn(307, tuplestore_gettupleslot as *mut c_void, &[sr, 1, 0, sl])? != 0;
-            a.u[0] = u64::from(ok);
+            let ok = sr != 0
+                && invoke::call!(
+                    tuplestore_gettupleslot,
+                    bool_ptr_bool_bool_ptr,
+                    sr,
+                    1,
+                    0,
+                    sl
+                )? != 0;
+            a.u64s[0] = u64::from(ok);
             if ok {
-                let mut sa = SiftApArgs::default();
-                sa.u[0] = 14;
-                sa.p[0] = u2p(sl);
-                sa.i[0] = 1;
-                ap_op_raw(404, &mut sa)?;
-                a.p[0] = sa.p[0];
-                a.p[1] = sa.p[1];
+                let sa = pg_leaf::slot_info(u2p(sl), 1)?;
+                a.p[0] = sa.values;
+                a.p[1] = sa.nulls;
             }
         }
         7 => {
@@ -293,148 +280,199 @@ pub fn op_400(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 [FD_SIFTAGGRECFN_RSINFO_SETRESULT, FD_SIFTAGGRECFN_ECONTEXT],
             );
             if sr != 0 {
-                tfn(31, tuplestore_end as *mut c_void, &[sr])?;
+                invoke::call!(tuplestore_end, void_ptr, sr)?;
             }
             fd_set(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT, 0);
             crate::plan::host::inlines::reset_expr_context(u2p(ec))?;
         }
         8 => {
             let [ec, sl] = fd_batch(f, [FD_SIFTAGGRECFN_ECONTEXT, FD_SIFTAGGRECFN_SLOT]);
-            tfn(260, FreeExprContext as *mut c_void, &[ec, 1])?;
-            tfn(31, ExecDropSingleTupleTableSlot as *mut c_void, &[sl])?;
+            invoke::call!(FreeExprContext, void_ptr_bool, ec, 1)?;
+            invoke::call!(ExecDropSingleTupleTableSlot, void_ptr, sl)?;
         }
-        _ => return Ok(false),
+        4 => pg_leaf::record_open(f, a.u64s[0], a.p[1], i64::from(a.i32s[1]), a.p[2])?,
+        9 => a.p[0] = pg_leaf::record_check(f, a.u64s[0], a.p[1])?,
+        10 => {
+            let v = pg_leaf::record_input(f, a.p[1], i64::from(a.i32s[1]))?;
+            *a = SiftUnPgReq::default();
+            a.u64s[..2].copy_from_slice(&[v.ok, v.value]);
+            a.p[0] = v.error;
+        }
+        11 => {
+            let v = pg_leaf::record_value(f, a.u64s[0])?;
+            a.u64s[..2].copy_from_slice(&[v.valid, v.value]);
+        }
+        _ => {}
     }
-    Ok(true)
+    Ok(())
 }
 
-pub fn op_401_403(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    let k = a.i[0];
-    let [p0, p1, p2, p3, p4] = [
-        p2u(a.p[0]),
-        p2u(a.p[1]),
-        p2u(a.p[2]),
-        p2u(a.p[3]),
-        p2u(a.p[4]),
-    ];
-    if op == 401 {
-        match k {
-            0 => a.u[0] = tfn(222, sift_agg_pgexpr_vec_type as *mut c_void, &[p0, p1])?,
-            1 => {
-                tfn(33, sift_agg_pgexpr_item as *mut c_void, &[p0, p1, p2])?;
-            }
-            2 => {
-                a.p[0] = u2p(tfn(
-                    178,
-                    sift_agg_pgexpr_of as *mut c_void,
-                    &[p0, p1, p2, p3, p4],
-                )?)
-            }
-            3 => {
-                a.p[0] = u2p(tfn(
-                    301,
-                    sift_agg_pgexpr_open as *mut c_void,
-                    &[p0, p1, p2, a.i[1] as u64, p3],
-                )?)
-            }
-            4 => {
-                tfn(33, sift_agg_pgexpr_eval as *mut c_void, &[p0, p1, p2])?;
-            }
-            5 => {
-                tfn(34, sift_agg_pgexpr_derive as *mut c_void, &[p0, p1, p2, p3])?;
-            }
-            6 => a.u[0] = tfn(1, sift_agg_pgexpr_plan_ok as *mut c_void, &[p0, p1])?,
-            7 => a.u[0] = tfn(0, sift_agg_pgexpr_exec as *mut c_void, &[p0])?,
-            8 => {
-                a.u[0] = tfn(
-                    303,
-                    sift_agg_pgexpr_vars as *mut c_void,
-                    &[p0, a.u[0], a.i[1] as u64, p1],
-                )?
-            }
-            9 => {
-                a.p[0] = u2p(tfn(
-                    302,
-                    sift_agg_pgexpr_renumber as *mut c_void,
-                    &[p0, a.u[0], a.i[1] as u64, p1],
-                )?)
-            }
-            _ => {
-                if !a.p[2].is_null() {
-                    let ec = u2p(fd_get(a.p[0], FD_SIFTAGGPGEXPR_ECONTEXT));
-                    fd_set(ec, FD_EXPRCONTEXT_ECXT_PARAM_LIST_INFO, p2);
-                }
-                if a.u[0] != 0 {
-                    fd_set(a.p[0], FD_SIFTAGGPGEXPR_RESTYPE, a.u[0]);
-                }
-                let nl = fd_addr(a.p[0], FD_SIFTAGGPGEXPR_ISNULL);
-                let vl = fd_addr(a.p[0], FD_SIFTAGGPGEXPR_VALS);
-                let nin = fd_get(a.p[0], FD_SIFTAGGPGEXPR_NIN);
-                *a = SiftApArgs::default()
-                    .with_p(&[nl, vl])
-                    .with_i(&[nin as i64]);
-            }
-        }
-        return Ok(true);
-    }
-    if op == 402 {
-        match k {
-            0 => {
-                a.p[0] = u2p(tfn(
-                    300,
-                    sift_agg_pipe_new as *mut c_void,
-                    &[p0, p1, p2, p3, a.i[1] as u64, p4],
-                )?)
-            }
-            1 => {
-                tfn(40, sift_agg_pipe_semi as *mut c_void, &[p0, a.i[1] as u64])?;
-            }
-            2 => {
-                tfn(32, sift_agg_star_attach as *mut c_void, &[p0, p1])?;
-            }
-            3 => {
-                tfn(33, sift_agg_pipe_run as *mut c_void, &[p0, p1, p2])?;
-            }
-            4 => {
-                tfn(34, sift_agg_pipe_cells as *mut c_void, &[p0, p1, p2, p3])?;
-            }
-            5 => {
-                tfn(34, sift_agg_pipe_gated as *mut c_void, &[p0, p1, p2, p3])?;
-            }
-            7 => {
-                tfn(34, sift_agg_group_update as *mut c_void, &[p0, p1, p2, p3])?;
-            }
-            8 => {
-                tfn(34, a.p[0], &[p1, p2, p3, p4])?;
-            }
-            9 => {
-                a.p[0] = u2p(tfn(
-                    26,
-                    sift_agg_star_dim as *mut c_void,
-                    &[p0, a.i[1] as u64],
-                )?)
-            }
-            10 => {
-                tfn(370, sift_star_probe as *mut c_void, &[p0, p1, p2])?;
-            }
-            _ => return Ok(false),
-        }
-        return Ok(true);
-    }
+pub fn vector_expr(a: &mut SiftUnPgReq) -> Result<(), SiftError> {
+    let k = a.i32s[0];
+    a.u64s[0] = u64::from(a.u32s[0]);
+    let [p0, p1, p2, p3, p4] = std::array::from_fn(|i| p2u(a.p[i]));
     match k {
-        0 => a.u[0] = tfn(149, sift_agg_clause_bind as *mut c_void, &[p0, p1, p2, p3])?,
+        0 => a.u64s[0] = invoke::call!(sift_agg_pgexpr_vec_type, u32_ptr_ptr, p0, p1)?,
         1 => {
-            a.u[0] = tfn(
-                304,
-                sift_agg_clause_make_exec as *mut c_void,
-                &[p0, p1, p2, p3, p4, u64::from(a.i[1] != 0), p2u(a.p[5])],
+            invoke::call!(sift_agg_pgexpr_item, void_ptr_ptr_ptr, p0, p1, p2)?;
+        }
+        2 => {
+            a.p[0] = u2p(invoke::call!(
+                sift_agg_pgexpr_of,
+                ptr_ptr_ptr_ptr_ptr_ptr,
+                p0,
+                p1,
+                p2,
+                p3,
+                p4
+            )?)
+        }
+        3 => {
+            a.p[0] = u2p(invoke::call!(
+                sift_agg_pgexpr_open,
+                ptr_ptr_ptr_ptr_int_ptr,
+                p0,
+                p1,
+                p2,
+                a.i32s[1] as u64,
+                p3
+            )?)
+        }
+        4 => {
+            invoke::call!(sift_agg_pgexpr_eval, void_ptr_ptr_ptr, p0, p1, p2)?;
+        }
+        5 => {
+            invoke::call!(sift_agg_pgexpr_derive, void_ptr_ptr_ptr_ptr, p0, p1, p2, p3)?;
+        }
+        6 => a.u64s[0] = invoke::call!(sift_agg_pgexpr_plan_ok, bool_ptr_ptr, p0, p1)?,
+        7 => a.u64s[0] = invoke::call!(sift_agg_pgexpr_exec, bool_ptr, p0)?,
+        8 => {
+            a.u64s[0] = invoke::call!(
+                sift_agg_pgexpr_vars,
+                bool_ptr_u32_int_ptr,
+                p0,
+                a.u64s[0],
+                a.i32s[1] as u64,
+                p1
+            )?
+        }
+        9 => {
+            a.p[0] = u2p(invoke::call!(
+                sift_agg_pgexpr_renumber,
+                ptr_ptr_u32_int_ptr,
+                p0,
+                a.u64s[0],
+                a.i32s[1] as u64,
+                p1
+            )?)
+        }
+        _ => {
+            if !a.p[2].is_null() {
+                let ec = u2p(fd_get(a.p[0], FD_SIFTAGGPGEXPR_ECONTEXT));
+                fd_set(ec, FD_EXPRCONTEXT_ECXT_PARAM_LIST_INFO, p2);
+            }
+            if a.u64s[0] != 0 {
+                fd_set(a.p[0], FD_SIFTAGGPGEXPR_RESTYPE, a.u64s[0]);
+            }
+            let nl = fd_addr(a.p[0], FD_SIFTAGGPGEXPR_ISNULL);
+            let vl = fd_addr(a.p[0], FD_SIFTAGGPGEXPR_VALS);
+            let nin = fd_get(a.p[0], FD_SIFTAGGPGEXPR_NIN);
+            *a = SiftUnPgReq::default();
+            a.p[..2].copy_from_slice(&[nl, vl]);
+            a.i32s[0] = nin as i32;
+        }
+    }
+    Ok(())
+}
+pub fn pipe_exec(a: &mut SiftUnPgReq) -> Result<(), SiftError> {
+    let k = a.i32s[0];
+    let [p0, p1, p2, p3, p4] = std::array::from_fn(|i| p2u(a.p[i]));
+    match k {
+        0 => {
+            a.p[0] = u2p(invoke::call!(
+                sift_agg_pipe_new,
+                ptr_ptr_ptr_ptr_ptr_int_ptr,
+                p0,
+                p1,
+                p2,
+                p3,
+                a.i32s[1] as u64,
+                p4
+            )?)
+        }
+        1 => {
+            invoke::call!(sift_agg_pipe_semi, void_ptr_u32, p0, a.i32s[1] as u64)?;
+        }
+        2 => {
+            invoke::call!(sift_agg_star_attach, void_ptr_ptr, p0, p1)?;
+        }
+        3 => {
+            invoke::call!(sift_agg_pipe_run, void_ptr_ptr_ptr, p0, p1, p2)?;
+        }
+        4 => {
+            invoke::call!(sift_agg_pipe_cells, void_ptr_ptr_ptr_ptr, p0, p1, p2, p3)?;
+        }
+        5 => {
+            invoke::call!(sift_agg_pipe_gated, void_ptr_ptr_ptr_ptr, p0, p1, p2, p3)?;
+        }
+        7 => {
+            invoke::call!(sift_agg_group_update, void_ptr_ptr_ptr_ptr, p0, p1, p2, p3)?;
+        }
+        8 => {
+            invoke::void_ptr_ptr_ptr_ptr(a.p[0], p1, p2, p3, p4)?;
+        }
+        9 => {
+            a.p[0] = u2p(invoke::call!(
+                sift_agg_star_dim,
+                ptr_ptr_int,
+                p0,
+                a.i32s[1] as u64
+            )?)
+        }
+        10 => {
+            invoke::call!(sift_star_probe, u32_ptr_ptr_ptr, p0, p1, p2)?;
+        }
+        6 => a.p[0] = pg_leaf::pipe_filter(a.p[0], a.p[1], a.p[2])?,
+        11 => {
+            // SAFETY: returns the static PostgreSQL error reader.
+            a.p[0] = unsafe { pg_leaf::sift_ap_raise_reader() };
+        }
+        12 => pg_leaf::raise_error(a.p[0])?,
+        13 => a.p[0] = pg_leaf::own(a.p[0], a.p[1], a.p[2])?,
+        14 => {
+            pg_leaf::drop_owned(a.p[0])?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+pub fn tuple_exec(a: &mut SiftUnPgReq) -> Result<(), SiftError> {
+    let k = a.i32s[0];
+    let [p0, p1, p2, p3, p4] = std::array::from_fn(|i| p2u(a.p[i]));
+    match k {
+        0 => a.u64s[0] = invoke::call!(sift_agg_clause_bind, bool_ptr_ptr_ptr_ptr, p0, p1, p2, p3)?,
+        1 => {
+            a.u64s[0] = invoke::call!(
+                sift_agg_clause_make_exec,
+                bool_ptr_ptr_ptr_ptr_ptr_bool_ptr,
+                p0,
+                p1,
+                p2,
+                p3,
+                p4,
+                u64::from(a.i32s[1] != 0),
+                p2u(a.p[5])
             )?
         }
         2 => {
-            a.u[0] = tfn(
-                151,
-                sift_agg_clause_make_params as *mut c_void,
-                &[p0, p1, p2, p3, 0],
+            a.u64s[0] = invoke::call!(
+                sift_agg_clause_make_params,
+                bool_ptr_ptr_ptr_ptr_ptr,
+                p0,
+                p1,
+                p2,
+                p3,
+                0
             )?
         }
         3 | 4 => {
@@ -463,137 +501,44 @@ pub fn op_401_403(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
             } else {
                 ptr::null_mut()
             };
-            *a = SiftApArgs::default().with_p(&[qc, pl]);
+            *a = SiftUnPgReq::default();
+            a.p[..2].copy_from_slice(&[qc, pl]);
         }
-        6 => a.p[0] = u2p(tfn(22, ExecPrepareQual as *mut c_void, &[p0, p1])?),
-        7 => a.p[0] = u2p(tfn(22, ExecPrepareExpr as *mut c_void, &[p0, p1])?),
-        8 => {
-            let mut ea = SiftApArgs::default();
-            ea.u[0] = 7;
-            ea.p[0] = a.p[0];
-            ea.p[1] = a.p[1];
-            ea.p[2] = u2p(fd_get(a.p[1], FD_EXPRCONTEXT_ECXT_SCANTUPLE));
-            ap_op_raw(404, &mut ea)?;
-            a.u[0] = ea.u[0];
-        }
+        6 => a.p[0] = u2p(prepare_qual(p0, p1)?),
+        7 => a.p[0] = u2p(invoke::call!(ExecPrepareExpr, ptr_ptr_ptr, p0, p1)?),
+        8 => a.u64s[0] = eval_qual(a.p[0], a.p[1])?,
         9 => {
-            let mut ea = SiftApArgs::default();
-            ea.u[0] = 6;
-            ea.p[0] = a.p[0];
-            ea.p[1] = a.p[1];
-            ap_op_raw(404, &mut ea)?;
+            pg_leaf::eval_switch(a.p[0], a.p[1])?;
         }
         10 => {
             let sl = a.p[0];
-            let mut ca = SiftApArgs::default();
-            ca.u[0] = 10;
-            ca.p[0] = sl;
-            ap_op_raw(404, &mut ca)?;
+            pg_leaf::clear_tuple(sl)?;
             let [vals, nulls] = fd_batch(
                 sl,
                 [FD_TUPLETABLESLOT_TTS_VALUES, FD_TUPLETABLESLOT_TTS_ISNULL],
             );
-            if a.i[1] == 1 {
+            if a.i32s[1] == 1 {
                 unsafe {
-                    *u2p(vals).cast::<u64>() = a.u[0];
+                    *u2p(vals).cast::<u64>() = a.u64s[0];
                     *u2p(nulls).cast::<bool>() = false;
                 }
             }
             unsafe {
-                *u2p(vals).cast::<u64>().add(a.i[1] as usize) = a.u[1];
-                *u2p(nulls).cast::<bool>().add(a.i[1] as usize) = a.i[2] != 0;
+                *u2p(vals).cast::<u64>().add(a.i32s[1] as usize) = a.u64s[1];
+                *u2p(nulls).cast::<bool>().add(a.i32s[1] as usize) = a.i32s[2] != 0;
             }
-            let vs = tfn(21, ExecStoreVirtualTuple as *mut c_void, &[p0])?;
+            let vs = invoke::call!(ExecStoreVirtualTuple, ptr_ptr, p0)?;
             fd_set(a.p[1], FD_EXPRCONTEXT_ECXT_INNERTUPLE, vs);
         }
-        _ => return Ok(false),
+        5 => a.p[0] = pg_leaf::extra_slot(a.p[0], a.p[1])?,
+        _ => {}
     }
-    Ok(true)
+    Ok(())
 }
 
-pub fn op_404(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    let [p0, p1] = [p2u(a.p[0]), p2u(a.p[1])];
-    match a.u[0] {
-        0 => {
-            a.p[0] = u2p(tfn(
-                138,
-                ExecInitNode as *mut c_void,
-                &[p0, p1, a.i[0] as u64],
-            )?)
-        }
-        1 => {
-            tfn(31, ExecEndNode as *mut c_void, &[p0])?;
-        }
-        2 => {
-            tfn(31, ExecReScan as *mut c_void, &[p0])?;
-        }
-        4 => a.p[0] = u2p(tfn(22, ExecInitExpr as *mut c_void, &[p0, p1])?),
-        5 => a.p[0] = u2p(tfn(22, ExecInitQual as *mut c_void, &[p0, p1])?),
-        8 => {
-            tfn(
-                309,
-                ExecIndexEvalRuntimeKeys as *mut c_void,
-                &[p0, p1, a.i[0] as u64],
-            )?;
-        }
-        11 => a.p[0] = u2p(tfn(21, ExecStoreVirtualTuple as *mut c_void, &[p0])?),
-        16 => crate::plan::host::inlines::pgstat_count_index_scan(a.p[0])?,
-        18 => {
-            let mut sf = false;
-            let mt = u2p(tfn(
-                22,
-                ExecFetchSlotMinimalTuple as *mut c_void,
-                &[p0, p2u((&mut sf as *mut bool).cast())],
-            )?);
-            a.p[0] = mt;
-            // MinimalTupleData.t_len is first u32 field
-            a.u[0] = u64::from(unsafe { *mt.cast::<u32>() });
-        }
-        20 => {
-            tfn(31, ExecDropSingleTupleTableSlot as *mut c_void, &[p0])?;
-        }
-        21 => a.p[0] = u2p(tfn(21, ExecStoreAllNullTuple as *mut c_void, &[p0])?),
-        22 => {
-            tfn(24, ExecStoreMinimalTuple as *mut c_void, &[p0, p1, 0])?;
-        }
-        23 => {
-            a.p[0] = u2p(tfn(
-                311,
-                CreateTemplateTupleDesc as *mut c_void,
-                &[a.i[0] as u64],
-            )?)
-        }
-        24 => {
-            tfn(
-                305,
-                TupleDescInitEntry as *mut c_void,
-                &[p0, a.i[0] as u64, 0, a.u[1], (-1i64) as u64, 0],
-            )?;
-        }
-        25 => crate::plan::host::inlines::sift_tupdesc_finalize(a.p[0])?,
-        26 => a.p[0] = u2p(tfn(69, CreateExecutorState as *mut c_void, &[])?),
-        27 => {
-            tfn(31, FreeExecutorState as *mut c_void, &[p0])?;
-        }
-        28 => a.p[0] = u2p(tfn(21, CreateExprContext as *mut c_void, &[p0])?),
-        29 => crate::plan::host::inlines::reset_expr_context(a.p[0])?,
-        30 => {
-            let td = u2p(tfn(21, ExecGetResultType as *mut c_void, &[p0])?);
-            a.u[0] = fd_get(td, FD_TUPLEDESCDATA_NATTS);
-        }
-        31 => a.p[0] = u2p(tfn(21, ExecGetResultType as *mut c_void, &[p0])?),
-        _ => return Ok(false),
-    }
-    Ok(true)
+pub fn prepare_qual(expr: u64, estate: u64) -> Result<u64, SiftError> {
+    invoke::call!(ExecPrepareQual, ptr_ptr_ptr, expr, estate)
 }
-
-pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    match op {
-        400 => op_400(a),
-        401..=403 => op_401_403(op, a),
-        404 => op_404(a),
-        405 => op_405(a),
-        406 => op_406(a),
-        _ => Ok(false),
-    }
+pub fn eval_qual(expr: *mut c_void, context: *mut c_void) -> Result<u64, SiftError> {
+    pg_leaf::exec_qual(expr, context, core::ptr::null_mut())
 }

@@ -14,7 +14,6 @@ use sift_host::SiftError;
 use sift_plan_ir::{
     bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group, step_unit_lookup,
 };
-use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
 
 use super::{
     PB_CALL_CALENDAR_STEP, PB_CALL_FUSE_DESCRIBE, PB_CALL_FUSE_GATES_FIT, PB_CALL_FUSE_PREP_PASS,
@@ -28,7 +27,6 @@ use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 
 use crate::abi::consts::USECS_PER_MINUTE;
 use sift_agg_vexpr::cal::USECS_PER_HOUR;
-use sift_pg_agg_abi::plan_consts::SIFT_FUSE_MAX_SPANS;
 
 const F_DATE_TRUNC_TS: u64 = 2020;
 const F_DATE_TRUNC_TSTZ: u64 = 1217;
@@ -44,51 +42,6 @@ const F_DATE_TSTZ: u64 = 1178;
 const F_DATE_BIN_TS: u64 = 6177;
 const F_DATE_BIN_TSTZ: u64 = 6178;
 const F_TIMEZONE_TEXT_TSTZ: u64 = 1159;
-
-// ============================================================================
-// 1. Fuse Lead-Key Spans & Qual Sets
-// ============================================================================
-
-fn fuse_bounded_keys_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let n_ops = a.i[0] as usize;
-    let has_array = a.u[0] != 0;
-    let mut lo = i64::MIN;
-    let mut hi = i64::MAX;
-    let op_strats = a.p[0].cast::<i32>();
-    let op_vals = a.p[1].cast::<i64>();
-    for (i, &strat) in unsafe { sift_pg_base::guard::opt_slice(op_strats, n_ops) }
-        .iter()
-        .enumerate()
-    {
-        let val = unsafe { *op_vals.add(i) };
-        if !fuse_narrow_bound(strat, val, &mut lo, &mut hi) {
-            a.u[0] = 0;
-            return Ok(());
-        }
-    }
-    let sn = a.u[1] as usize;
-    let slo_ptr = a.p[2].cast::<i64>();
-    let shi_ptr = a.p[3].cast::<i64>();
-    let mut slo = [0i64; SIFT_FUSE_MAX_SPANS];
-    let mut shi = [0i64; SIFT_FUSE_MAX_SPANS];
-    if sn > 0 && !slo_ptr.is_null() && !shi_ptr.is_null() {
-        let m = sn.min(SIFT_FUSE_MAX_SPANS);
-        // SAFETY: `slo_ptr`/`shi_ptr` hold `m` readable `i64`.
-        slo[..m].copy_from_slice(unsafe { slice::from_raw_parts(slo_ptr, m) });
-        shi[..m].copy_from_slice(unsafe { slice::from_raw_parts(shi_ptr, m) });
-    }
-    let fn_cnt = fuse_finalize_spans(has_array, lo, hi, &mut slo, &mut shi, sn);
-    if fn_cnt > 0 && !slo_ptr.is_null() && !shi_ptr.is_null() {
-        // SAFETY: `slo_ptr`/`shi_ptr` have room for `SIFT_FUSE_MAX_SPANS`.
-        unsafe {
-            slice::from_raw_parts_mut(slo_ptr, fn_cnt).copy_from_slice(&slo[..fn_cnt]);
-            slice::from_raw_parts_mut(shi_ptr, fn_cnt).copy_from_slice(&shi[..fn_cnt]);
-        }
-    }
-    a.u[0] = 1;
-    a.u[1] = fn_cnt as u64;
-    Ok(())
-}
 
 // ============================================================================
 // 2. Calendar Step & Run Grouping
@@ -579,8 +532,4 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             msg: format!("unknown qual_fuse op {op}"),
         }),
     }
-}
-
-pub fn bounded_keys_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    fuse_bounded_keys_cb(a)
 }

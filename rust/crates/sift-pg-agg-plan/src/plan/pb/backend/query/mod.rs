@@ -5,18 +5,19 @@ pub mod node_fields;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
-use crate::plan::host::inlines::{guc_args, read_fields};
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::inspect;
 use core::ffi::c_void;
 use core::ptr;
 
-use super::{p2u, tfn, u2p};
+use super::{p2u, u2p};
 use crate::hooks::sift_cache_used_in_xact;
 
 use crate::plan::cost::model::SiftRsPbCostParams;
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, arr_rw, bms_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length,
-    list_ptr, list_q, node_tags,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
+    node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -124,7 +125,6 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
     let p1 = a.p[1];
     let u0 = a.u[0];
     let i0 = a.i[0];
-    let mut ap = SiftApArgs::default();
     match op {
         1 => map_pb_tag(p0),
         2 => list_length(p0),
@@ -132,65 +132,62 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             a.p[0] = u2p(list_ptr(p0, i0));
             0
         }
-        4 => list_q(2, p0, i0, ptr::null_mut(), 0),
-        5 => list_q(3, p0, i0, ptr::null_mut(), 0),
+        4 => crate::plan::host::client::list_int(p0, i0),
+        5 => crate::plan::host::client::list_oid(p0, i0),
         6 => {
-            list_q(4, p0, i0, p1, 0);
+            crate::plan::host::client::list_replace(p0, i0, p1);
             0
         }
-        7 => list_q(6, p0, 0, p1, 0),
-        8 => list_q(7, p0, i0, ptr::null_mut(), 0),
-        9 => list_q(8, p0, 0, ptr::null_mut(), u0),
-        10 => bms_q(
-            if u0 == 0 {
-                0
-            } else if u0 == 1 {
-                1
-            } else {
-                9
-            },
-            p0,
-            ptr::null(),
-            0,
-        ),
-        11 => bms_q(3, p0, ptr::null(), i0),
-        12 => bms_q(2, p0, ptr::null(), i0),
-        13 => bms_q(if u0 == 0 { 6 } else { 7 }, p0, p1, 0),
+        7 => crate::plan::host::client::contains_ptr(p0, p1),
+        8 => crate::plan::host::client::contains_int(p0, i0),
+        9 => crate::plan::host::client::contains_oid(p0, u0),
+        10 => match u0 {
+            0 => u64::from(p0.is_null()),
+            1 => crate::plan::host::client::bitmap(p0).count(),
+            _ => crate::plan::host::client::bitmap(p0).membership(),
+        },
+        11 => crate::plan::host::client::bitmap(p0).next((i0) as i32) as u64,
+        12 => u64::from(crate::plan::host::client::bitmap(p0).member((i0) as i32)),
+        13 => u64::from(if u0 == 0 {
+            crate::plan::host::client::bitmap(p0).equals(crate::plan::host::client::bitmap(p1))
+        } else {
+            crate::plan::host::client::bitmap(p0).subset(crate::plan::host::client::bitmap(p1))
+        }),
         14 => {
-            let g0 = guc_args(0);
-            let g6 = guc_args(6);
-            let g8 = guc_args(8);
-            let wm = (g0.i[0].max(64) as u64) * 1024;
-            let hm = ((wm as f64) * g8.d[0]) as u64;
+            let g0 = crate::plan::host::snapshot::planner_settings();
+            let g6 = crate::plan::host::snapshot::path_settings();
+            let g8 = crate::plan::host::snapshot::scan_settings();
+            let wm = (g0.work_mem.max(64) as u64) * 1024;
+            let hm = ((wm as f64) * g8.hash_multiplier) as u64;
             let params = SiftRsPbCostParams {
-                seq_page_cost: g0.d[3],
-                random_page_cost: g0.d[4],
-                cpu_tuple_cost: g0.d[1],
-                cpu_index_tuple_cost: g0.d[2],
-                cpu_operator_cost: g0.d[0],
-                parallel_setup_cost: g0.d[5],
-                parallel_tuple_cost: g6.d[1],
-                effective_cache_pages: g0.i[2] as f64,
-                shared_buffers_pages: g8.i[0] as f64,
+                seq_page_cost: g0.seq_cost,
+                random_page_cost: g0.random_cost,
+                cpu_tuple_cost: g0.tuple_cost,
+                cpu_index_tuple_cost: g0.index_cost,
+                cpu_operator_cost: g0.operator_cost,
+                parallel_setup_cost: g0.setup_cost,
+                parallel_tuple_cost: g6.parallel_cost,
+                effective_cache_pages: g0.cache_pages as f64,
+                shared_buffers_pages: g8.buffers as f64,
                 work_mem_bytes: wm,
                 hash_mem_bytes: hm,
-                max_parallel_workers: g0.i[1] as i32,
-                granule_rows: g6.d[2] as u32,
+                max_parallel_workers: g0.max_workers as i32,
+                granule_rows: g6.granule_rows as u32,
             };
             // SAFETY: `p0` is valid writable `*mut SiftRsPbCostParams`.
             unsafe { *p0.cast::<SiftRsPbCostParams>() = params };
             0
         }
         15 => {
-            let g0 = guc_args(0);
-            let g6 = guc_args(6);
-            let g7 = guc_args(7);
-            let g8 = guc_args(8);
-            let f0 = g0.u[0];
-            let f8 = g8.u[7];
+            let g0 = crate::plan::host::snapshot::planner_settings();
+            let g6 = crate::plan::host::snapshot::path_settings();
+            let g7 = crate::plan::host::snapshot::store_settings();
+            let g8 = crate::plan::host::snapshot::scan_settings();
+            let f0 = g0.flags;
+            let f8 = g8.flags;
             let flags = (f0 & 1) // sift_enable_agg
                 | (((f0 >> 6) & 1) << 1) // sift_planning_without_sift_agg
-                | (((g6.u[6] >> 5) & 1) << 2) // sift_enable_scan
+                | (((g6.flags >> 5) & 1) << 2) // sift_enable_scan
                 | (((f0 >> 2) & 1) << 3) // sift_agg_scope
                 | (((f0 >> 1) & 1) << 4) // sift_agg_force
                 | (((f0 >> 3) & 1) << 5) // sift_agg_exact_float
@@ -199,44 +196,57 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 | (((f8 >> 2) & 1) << 8) // sift_explain_refusals
                 | (((f0 >> 11) & 1) << 9); // enable_hashjoin
             *a = SiftPbLeafArgs::default()
-                .with_u(&[flags, g7.u[5], g6.u[6] >> 32])
-                .with_i(&[g0.i[1], g0.i[0]]);
+                .with_u(&[flags, g7.format_version, g6.flags >> 32])
+                .with_i(&[g0.max_workers, g0.work_mem]);
             0
         }
         16 => {
-            let g0 = guc_args(0);
-            let g6 = guc_args(6);
+            let g0 = crate::plan::host::snapshot::planner_settings();
+            let g6 = crate::plan::host::snapshot::path_settings();
             *a = SiftPbLeafArgs::default()
-                .with_u(&[g6.d[2] as u64])
-                .with_d(&[g0.d[0], g0.d[1], g0.d[2], g0.d[4], g0.d[3]]);
+                .with_u(&[g6.granule_rows as u64])
+                .with_d(&[
+                    g0.operator_cost,
+                    g0.tuple_cost,
+                    g0.index_cost,
+                    g0.random_cost,
+                    g0.seq_cost,
+                ]);
             0
         }
         18 => {
-            ap.u[0] = 4;
-            ap.u[1] = if u0 == 0 {
-                2
-            } else if u0 == 1 {
-                0
-            } else {
-                3
-            };
-            ap.u[2] = a.u[1];
-            ap_q(10, &mut ap);
+            use crate::plan::host::snapshot::*;
+            // SAFETY: only the current backend's planner settings are changed.
+            unsafe {
+                match u0 {
+                    0 => sift_ap_set_explain_refusals(a.u[1] != 0),
+                    1 => sift_ap_set_without_agg(a.u[1] != 0),
+                    _ => sift_ap_set_hashjoin(a.u[1] != 0),
+                }
+            }
+
             0
         }
         19 => {
-            let g8 = guc_args(8);
+            let g8 = crate::plan::host::snapshot::scan_settings();
             match u0 {
-                0 => (g8.u[7] >> 8) & 0xFFFF,
-                1 => (g8.u[7] >> 24) & 0xFFFF,
-                _ => (g8.u[7] >> 40) & 0xFFFF,
+                0 => (g8.flags >> 8) & 0xFFFF,
+                1 => (g8.flags >> 24) & 0xFFFF,
+                _ => (g8.flags >> 40) & 0xFFFF,
             }
         }
         20 => {
-            let g7 = guc_args(7);
-            let g8 = guc_args(8);
+            let g7 = crate::plan::host::snapshot::store_settings();
+            let g8 = crate::plan::host::snapshot::scan_settings();
             *a = SiftPbLeafArgs::default().with_u(&[
-                g8.u[0], g8.u[1], g8.u[2], g8.u[3], g8.u[4], g7.u[2], g7.u[3], g7.u[4],
+                g8.col_am,
+                g8.scope_am,
+                g8.table_am,
+                g8.preagg_am,
+                g8.proj_am,
+                g7.match_op,
+                g7.match_func,
+                g7.match_index,
             ]);
             0
         }
@@ -395,9 +405,7 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
             let u3 = if nl != 0 {
                 0
             } else if ct == 27 {
-                ap.u[0] = 17;
-                ap.p[0] = p0;
-                ap_q(11, &mut ap)
+                inspect::tid(p0)
             } else if ct == 26 {
                 cv & 0xFFFF_FFFF
             } else {

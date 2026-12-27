@@ -1,0 +1,283 @@
+use super::*;
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_forget_cx(
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        refuse::on_forget_cx(arg);
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_forget_arms(err: *mut SiftErrBuf) -> SiftStatus {
+    ffi_guard!(err, {
+        refuse::forget_arms();
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_assign_notice(v: bool, err: *mut SiftErrBuf) -> SiftStatus {
+    ffi_guard!(err, {
+        refuse::on_assign_notice(v);
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_assign_count(v: bool, err: *mut SiftErrBuf) -> SiftStatus {
+    ffi_guard!(err, {
+        refuse::on_assign_count(v);
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_normal_reset(
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        rules::on_normal_rels_reset(arg);
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_mark_cte(
+    q: *mut c_void,
+    c: *mut c_void,
+    r: *mut c_void,
+    w: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, { cte::mark_cte_cb(q, c, r, w) })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_scope_rw(
+    op: u32,
+    a: u64,
+    b: u64,
+    c: i32,
+    out: *mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, { range_win::scope_rw_ext_cb_rs(op, a, b, c, out) })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_agg_explain_why(
+    fcinfo: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, { refuse_why::explain_why_rs(fcinfo) })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_agg_refusal_slugs(
+    fcinfo: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, { refuse_why::refusal_slugs_rs(fcinfo) })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_agg_price(
+    root: *mut c_void,
+    rel: *mut c_void,
+    ix: *const c_void,
+    spec: *const c_void,
+    out: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let price = price_bytes::agg_price_rs(root, rel, ix.cast_mut(), spec.cast_mut())?;
+        // SAFETY: out points to the C caller’s aggregate price.
+        unsafe { *out.cast::<price_bytes::CSiftAggAggPrice>() = price };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_may_union(
+    a: *const c_void,
+    b: *const c_void,
+    out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let value = fuse::may_union_rs(a, b)?;
+        // SAFETY: PostgreSQL supplied the writable result slot.
+        unsafe { *out = value };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_star_fit(
+    x: *const c_void,
+    d: *const c_void,
+    k: i32,
+    ps: *const c_void,
+    result: *mut c_void,
+    out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let value = join_star::star_fit_push_rs(x, d, k, ps, result)?;
+        // SAFETY: PostgreSQL supplied the writable result slot.
+        unsafe { *out = value };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_plan_query(
+    parse: *mut c_void,
+    query_string: *const c_char,
+    cursor_options: i32,
+    bound_params: *mut c_void,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let value = {
+            let pp = planner_params(parse, query_string, cursor_options, bound_params);
+            cte::cte_plan_query_rs(pp)
+        }?;
+        // SAFETY: PostgreSQL supplied the writable result slot.
+        unsafe { *out = value };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
+    parse: *mut c_void,
+    query_string: *const c_char,
+    cursor_options: i32,
+    bound_params: *mut c_void,
+    ca: *mut c_void,
+    pcx: *mut c_void,
+    w: *mut c_void,
+    pg: *mut c_void,
+    si: bool,
+    iso: bool,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let value = {
+            let pp = planner_params(parse, query_string, cursor_options, bound_params);
+            cte::cte_plan_plain_in_rs(pp, ca, pcx.cast(), w, pg, si, iso)
+        }?;
+        // SAFETY: PostgreSQL supplied the writable result slot.
+        unsafe { *out = value };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
+    parse: *mut c_void,
+    query_string: *const c_char,
+    cursor_options: i32,
+    bound_params: *mut c_void,
+    ao: *mut c_void,
+    w: *mut c_void,
+    ca: *mut c_void,
+    cx: *mut c_void,
+    po: *mut c_void,
+    pcx: *mut c_void,
+    bcx: *mut c_void,
+    pg: *mut c_void,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let value = {
+            let pp = planner_params(parse, query_string, cursor_options, bound_params);
+            cte_alt::plan_cte_alt_rs(pp, ao, w, ca, cx, po.cast(), pcx.cast(), bcx.cast(), pg)
+        }?;
+        // SAFETY: PostgreSQL supplied the writable result slot.
+        unsafe { *out = value };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
+    parse: *mut c_void,
+    query_string: *const c_char,
+    cursor_options: i32,
+    bound_params: *mut c_void,
+    op: *const c_void,
+    w: *mut c_void,
+    md: bool,
+    cx: *mut c_void,
+    pl: *mut c_void,
+    po: *mut c_void,
+    pcx: *mut c_void,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let value = {
+            let pp = planner_params(parse, query_string, cursor_options, bound_params);
+            cte_alt::plan_dim_alt_rs(pp, op, w, md, cx, pl, po.cast(), pcx.cast())
+        }?;
+        // SAFETY: PostgreSQL supplied the writable result slot.
+        unsafe { *out = value };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
+    parse: *mut c_void,
+    query_string: *const c_char,
+    cursor_options: i32,
+    bound_params: *mut c_void,
+    lt: *mut c_void,
+    lcx: *mut c_void,
+    mm: *mut c_void,
+    jo: *const c_void,
+    ca: *mut c_void,
+    bt: *mut c_void,
+    bcx: *mut c_void,
+    pl: *const c_void,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let value = {
+            let pp = planner_params(parse, query_string, cursor_options, bound_params);
+            cte_alt::plan_lateral_share_alt_rs(pp, lt, lcx, mm, jo, ca, bt, bcx, pl)
+        }?;
+        // SAFETY: PostgreSQL supplied the writable result slot.
+        unsafe { *out = value };
+        Ok(())
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
+    parse: *mut c_void,
+    query_string: *const c_char,
+    cursor_options: i32,
+    bound_params: *mut c_void,
+    ca: *mut c_void,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    ffi_guard!(err, {
+        let value = {
+            let pp = planner_params(parse, query_string, cursor_options, bound_params);
+            cte_alt::plan_union_buckets_alt_rs(pp, ca)
+        }?;
+        // SAFETY: PostgreSQL supplied the writable result slot.
+        unsafe { *out = value };
+        Ok(())
+    })
+}
+
+fn planner_params(
+    parse: *mut c_void,
+    query_string: *const c_char,
+    cursor_options: i32,
+    bound_params: *mut c_void,
+) -> cte::PlannerParams {
+    cte::PlannerParams {
+        parse,
+        query_string: query_string.cast(),
+        cursor_options,
+        bound_params,
+        explain_state: ptr::null_mut(),
+    }
+}

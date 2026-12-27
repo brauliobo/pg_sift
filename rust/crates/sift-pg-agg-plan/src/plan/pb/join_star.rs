@@ -3,6 +3,7 @@
 //! distinct right-side paths, dimension raise-order proofs, unnest containment
 //! flag rewriting, and lazy star-dimension index matching.
 
+use crate::plan::host::pg_leaf;
 use crate::plan::pb::leaf_helpers::{
     pb_op_run, pb_op1, pb_op2, pb_op3, pb_q_i0, pb_q_sub, pb_q0, pb_q1, set_b, set_u,
 };
@@ -72,7 +73,7 @@ fn plain_int_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID)
 }
 
-fn star_fit_push_rs(
+pub(super) fn star_fit_push_rs(
     xd_p: *const c_void,
     d_p: *const c_void,
     k: i32,
@@ -734,7 +735,7 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
 }
 
 unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
-    use crate::plan::host::client::{SiftApArgs, ap_op, arr_rw, fd_get};
+    use crate::plan::host::client::{arr_rw, fd_get};
     use crate::plan::host::fields::descriptors::{
         FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY,
     };
@@ -752,37 +753,18 @@ unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typi
         false,
         0,
     );
-    let mut oa = SiftApArgs::default();
-    oa.u[0] = 10;
-    oa.u[1] = opf;
-    oa.u[2] = opc;
-    oa.u[3] = u64::from(key_typid);
-    oa.i[0] = 3;
-    let Ok(()) = ap_op(102, &mut oa) else {
+    let ty = u64::from(key_typid);
+    let Ok(mut eq) = pg_leaf::family_member(opf, opc, ty, 3) else {
         return 0;
     };
-    let mut eq = oa.u[0];
     if eq == 0 {
-        let mut o2 = SiftApArgs::default();
-        o2.u[0] = 10;
-        o2.u[1] = opf;
-        o2.u[2] = u64::from(key_typid);
-        o2.u[3] = u64::from(key_typid);
-        o2.i[0] = 3;
-        let Ok(()) = ap_op(102, &mut o2) else {
+        let Ok(fallback) = pg_leaf::family_member(opf, ty, ty, 3) else {
             return 0;
         };
-        eq = o2.u[0];
+        eq = fallback;
     }
     if eq == 0 {
         return 0;
     }
-    let mut oc = SiftApArgs::default();
-    oc.u[0] = 4;
-    oc.u[1] = eq;
-    if ap_op(102, &mut oc).is_ok() {
-        oc.u[0] as u32
-    } else {
-        0
-    }
+    pg_leaf::operator_info(eq).map_or(0, |operator| operator.function as u32)
 }

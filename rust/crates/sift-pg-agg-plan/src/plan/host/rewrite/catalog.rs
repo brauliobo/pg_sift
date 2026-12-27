@@ -1,343 +1,276 @@
 //! Catalog / stats / planner `pg_try` arms (`op >= 59`) for `agg::plan::host::rewrite`.
 #![cfg(feature = "host-pg")]
 use super::u2p;
-use crate::plan::host::client as ap_host;
-use crate::plan::host::client::{SiftApArgs, ap_op, mem_op};
-use core::ptr;
+use crate::plan::host::inspect;
+use crate::plan::host::pg_leaf;
 use sift_host::SiftError;
 use std::ffi::CString;
-
-fn catalog_call(
-    op: u32,
-    words: &[u64],
-    pointers: &[u64],
-    ints: &[i64],
-    costs: &[f64],
-) -> Result<SiftApArgs, SiftError> {
-    let mut a = SiftApArgs::default();
-    a.u[..words.len()].copy_from_slice(words);
-    for (slot, &value) in a.p.iter_mut().zip(pointers) {
-        *slot = u2p(value);
-    }
-    a.i[..ints.len()].copy_from_slice(ints);
-    a.d[..costs.len()].copy_from_slice(costs);
-    ap_op(op, &mut a)?;
-    Ok(a)
-}
-
-fn oid_word(op: u32, sub: u64, oid: u64, index: usize) -> Result<u64, SiftError> {
-    if oid == 0 {
-        return Ok(0);
-    }
-    Ok(catalog_call(op, &[sub, oid], &[], &[], &[])?.u[index])
-}
 
 pub fn pg_try_cat(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| args.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];
     match op {
         59 => {
-            let a = catalog_call(102, &[0, g(0), g(1), g(2)], &[], &[], &[])?;
-            out[0..3].copy_from_slice(&a.u[0..3]);
+            let a = pg_leaf::sort_operators(g(0), g(1), g(2))?;
+            out[0..3].copy_from_slice(&[a.sort,a.eq,a.hashable]);
         }
         68 => {
-            let a = catalog_call(100, &[], &[g(0)], &[], &[])?;
-            out[0] = a.u[0];
-            out[1] = a.i[0] as u64;
-            out[2] = a.u[1];
+            let a=pg_leaf::expression_info(u2p(g(0)))?;
+            out[0] = a.ty;
+            out[1] = a.typmod as u64;
+            out[2] = a.collation;
         }
         69 => {
             if g(0) != 0 {
-                let a = catalog_call(102, &[5, g(0)], &[], &[], &[])?;
-                out[0] = a.p[0] as u64;
-                out[1] = a.u[0];
-                out[2] = a.u[1];
+                let a = pg_leaf::function_info(g(0))?;
+                out[0] = a.name as u64;
+                out[1] = a.namespace;
+                out[2] = a.result_type;
             }
         }
         70 | 71 => {
             if g(0) != 0 {
-                let a = catalog_call(102, &[4, g(0)], &[], &[], &[])?;
+                let a = pg_leaf::operator_info(g(0))?;
                 if op == 70 {
-                    out.copy_from_slice(&a.u[..4]);
+                    out=[a.function,a.strict,a.commutator,a.negator];
                 } else {
-                    out[..2].copy_from_slice(&[a.p[0] as u64, a.u[4]]);
+                    out[..2].copy_from_slice(&[a.name as u64, a.restriction]);
                 }
             }
             if op == 71 {
-                out[2] = oid_word(102, 5, g(1), 2)?;
-                out[3] = oid_word(101, 9, g(2), 0)?;
+                out[2] = pg_leaf::function_info(g(1))?.strict;
+                out[3] = if g(2)==0{0}else{pg_leaf::opclass_family(g(2) as u32)?};
             }
         }
         72 => {
             if g(0) != 0 && g(1) != 0 {
-                out[0] = catalog_call(102, &[8, g(0), g(1)], &[], &[], &[])?.u[0];
-                out[1] = catalog_call(102, &[9, g(0), g(1)], &[], &[], &[])?.u[0];
+                out[0] = pg_leaf::operator_strategy(g(0), g(1))?;
+                out[1] = pg_leaf::in_family(g(0), g(1))?;
             }
             if g(0) != 0 && g(2) != 0 {
-                let a = catalog_call(102, &[2, g(0), g(2)], &[], &[], &[])?;
-                out[2] = (a.u[0] >> 1) & 1;
-                out[3] = a.u[0] & 1;
+                let a = pg_leaf::join_support(g(0), g(2))?;
+                out[2] = (a.flags >> 1) & 1;
+                out[3] = a.flags & 1;
             }
         }
         73 => {
-            let a = match g(4) {
+            out[0] = match g(4) {
                 0 => {
-                    catalog_call(102, &[10, g(0), g(1), g(2)], &[], &[g(3) as i64], &[])?
+                    pg_leaf::family_member(g(0), g(1), g(2), g(3) as i64)?
                 }
                 1 => {
-                    catalog_call(102, &[12, g(0), g(1)], &[], &[], &[])?
+                    pg_leaf::compatible_equality(g(0), g(1))?
                 }
                 2 => {
-                    catalog_call(101, &[4, g(0), g(1)], &[], &[], &[])?
+                    pg_leaf::binary_coercible(g(0) as u32, g(1) as u32)?
                 }
                 _ => {
-                    catalog_call(102, &[7, g(2), g(3), u64::from(g(0) != 0)], &[g(1)], &[], &[])?
+                    pg_leaf::lookup_operator(g(2), g(3), u64::from(g(0) != 0), u2p(g(1)))?
                 }
             };
-            out[0] = a.u[0];
+
         }
         75 => {
-            let a = catalog_call(102, &[1, g(0)], &[], &[], &[])?;
-            out[0] = a.u[0];
-            out[1] = a.u[1];
+            let a = pg_leaf::equality_operator(g(0))?;
+            out[0] = a.eq;
+            out[1] = a.reverse;
         }
-        77 => out[0] = catalog_call(102, &[6, g(1)], &[g(0)], &[], &[])?.u[0],
+        77 => out[0] = pg_leaf::lookup_function(g(1), u2p(g(0)))?,
         78 => match g(4) {
             0 => {
                 if g(0) != 0 {
-                    let a = catalog_call(101, &[1, g(0)], &[], &[], &[])?;
-                    out[0..4].copy_from_slice(&a.u[0..4]);
+                    let oid=g(0) as u32;out=[pg_leaf::type_base(oid)?,pg_leaf::type_element(oid)?,pg_leaf::type_array(oid)?,pg_leaf::type_row(oid)?];
                 }
             }
             1 => {
                 if g(0) != 0 && g(1) != 0 {
-                    out[0] = catalog_call(103, &[4, g(0)], &[], &[g(1) as i64], &[])?.u[0];
+                    out[0] = pg_leaf::attribute_type(g(0), g(1) as i64)?;
                 }
-                out[1] = oid_word(101, 1, g(2), 6)?;
-                out[2] = oid_word(101, 5, g(3), 0)?;
-                out[3] = oid_word(103, 7, g(0), 0)?;
+                out[1] = if g(2)==0{0}else{pg_leaf::type_collatable(g(2) as u32)?};
+                out[2] = if g(3)==0{0}else{pg_leaf::deterministic(g(3) as u32)?};
+                out[3] = if g(0)==0{0}else{pg_leaf::has_subclass(g(0))?};
             }
             3 => {
-                out[0] = oid_word(101, 11, g(0), 0)?;
+                out[0] = if g(0)==0{0}else{pg_leaf::type_array(g(0) as u32)?};
             }
             _ => {
                 if g(0) != 0 {
-                    out[0] = catalog_call(103, &[14, g(0)], &[], &[], &[])?.p[0] as u64;
-                        out[1] = catalog_call(103, &[5, g(0)], &[], &[], &[])?.u[0];
+                    out[0] = pg_leaf::relation_name(g(0))? as u64;
+                        out[1] = pg_leaf::relation_kind(g(0))?;
                 }
             }
         },
         80 => {
-            let a = catalog_call(103, &[0, g(0)], &[], &[g(1) as i64], &[])?;
-            out[0] = a.u[0];
-            out[1] = a.i[0] as u64;
-            out[2] = a.u[1];
+            let a = pg_leaf::attribute_layout(g(0), g(1) as i64)?;
+            out[0] = a.ty;
+            out[1] = a.typmod as u64;
+            out[2] = a.collation;
         }
         81 => {
-            let a = catalog_call(101, &[0, g(0)], &[], &[], &[])?;
-            out[0] = a.i[0] as u64;
-            out[1] = a.u[0];
-            out[2] = a.u[1];
-            out[3] = a.i[1] as u64;
+            let a = pg_leaf::type_layout(g(0) as u32)?;
+            out[0] = a.len as u64;
+            out[1] = a.byval;
+            out[2] = a.align;
+            out[3] = a.width as u64;
         }
         83 => {
-            let a = catalog_call(103, &[1, g(0)], &[], &[g(1) as i64], &[])?;
+            let a = pg_leaf::type_cache(g(0), g(1) as i64)?;
             if g(2) == 1 {
-                out[0..4].copy_from_slice(&a.u[0..4]);
+                out[0..4].copy_from_slice(&[a.eq,a.lt,a.gt,a.btree_family]);
             } else {
-                out[0] = a.u[4];
-                out[1] = a.p[0] as u64;
-                out[2] = a.u[5];
+                out[0] = a.hash_proc;
+                out[1] = a.cache as u64;
+                out[2] = a.collation;
             }
         }
         84 => {
-            let a = catalog_call(104, &[if g(0) == 0 { 1 } else { 0 }, g(1)], &[], &[], &[])?;
-            if a.u[0] != 0 {
-                if g(0) == 0 {
-                    out[0] = 1;
-                    out[1] = a.u[1];
-                } else {
-                    out[0] = 1;
-                    out[1] = (a.u[1] >> 1) & 1;
-                    out[2] = (a.u[1] >> 4) & 1;
-                    out[3] = a.u[2];
-                }
-            }
+            if g(0)==0 {
+ let a=pg_leaf::lookup_aggregate(g(1),core::ptr::null_mut())?;
+ if a.found!=0 {out[0]=1;out[1]=a.transition;}
+} else {
+ let a=pg_leaf::lookup_procedure(g(1))?;
+ if a.found!=0 {out[0]=1;out[1]=(a.flags>>1)&1;out[2]=(a.flags>>4)&1;out[3]=a.namespace;}
+}
         }
         85 => {
-            let a = catalog_call(103, &[2, g(1), g(3), g(5), g(6), g(7)], &[], &[i64::from(g(0) != 0), g(2) as i64, g(4) as i64], &[])?;
-            out[0..3].copy_from_slice(&a.u[0..3]);
+            let a = pg_leaf::constraint_info(i64::from(g(0) != 0), g(1), g(2) as i64, g(3), g(4) as i64, g(5), g(6), g(7))?;
+            out[0..3].copy_from_slice(&[a.ok,a.family,a.collation]);
         }
         86 => match g(0) {
-            0 => out[0] = catalog_call(106, &[13, g(1), g(2), g(3)], &[], &[], &[])?.u[0],
-            1 => out[0] = catalog_call(106, &[14, g(1), g(2), g(3), g(4)], &[], &[], &[])?.u[0],
-            _ => out[0] = catalog_call(106, &[15, g(2), g(3)], &[g(1)], &[], &[])?.i[0] as u64,
+            0 => out[0] = pg_leaf::call_unary(g(1), g(2), g(3))?,
+            1 => out[0] = pg_leaf::call_binary_bool(g(1), g(2), g(3), g(4))?,
+            _ => out[0] = pg_leaf::compare_range(u2p(g(1)), g(2), g(3))? as u64,
         },
         87 => match g(0) {
-            0 => out[0] = catalog_call(106, &[2, g(1), g(2)], &[], &[i64::from(g(3) != 0), g(4) as i64], &[])?.u[0],
-            1 => out[0] = catalog_call(106, &[3, g(1)], &[], &[i64::from(g(2) != 0), g(3) as i64], &[])?.u[0],
-            2 => out[0] = catalog_call(106, &[4, g(1), g(2)], &[], &[i64::from(g(3) != 0), g(4) as i64], &[])?.u[0],
-            3 => out[0] = catalog_call(108, &[0, g(1)], &[], &[], &[])?.u[0],
-            _ => out[0] = catalog_call(106, &[12], &[g(1)], &[g(2) as i64], &[])?.p[0] as u64,
+            0 => out[0] = pg_leaf::datum_equal(g(1), g(2), i64::from(g(3) != 0), g(4) as i64)?,
+            1 => out[0] = pg_leaf::image_hash(g(1), i64::from(g(2) != 0), g(3) as i64)?,
+            2 => out[0] = pg_leaf::image_equal(g(1), g(2), i64::from(g(3) != 0), g(4) as i64)?,
+            3 => out[0] = pg_leaf::range_empty(g(1))?,
+            _ => out[0] = pg_leaf::text_with_len(u2p(g(1)), g(2) as i64)? as u64,
         },
-        88 => out[0] = catalog_call(107, &[2, g(3), g(5)], &[g(0), if g(6) != 0 { g(1) } else { 0 }], &[g(2) as i64, g(4) as i64], &[])?.p[0] as u64,
-        89 => out[0] = catalog_call(108, &[1, g(1), g(2), g(3)], &[g(0)], &[], &[])?.u[0],
+        88 => out[0] = pg_leaf::construct_array(u2p(g(0)), u2p(if g(6) != 0 { g(1) } else { 0 }), g(3), g(5), g(2) as i64, g(4) as i64)? as u64,
+        89 => out[0] = pg_leaf::make_range(u2p(g(0)), g(1), g(2), g(3))?,
         91 => {
-            let a = catalog_call(106, &[6, g(0)], &[], &[], &[])?;
-            out[0] = a.p[0] as u64;
-            out[1] = a.u[0];
+            let a = pg_leaf::packed_bytes(g(0))?;
+            out[0] = a.data as u64;
+            out[1] = a.len;
         }
-        93 => out[0] = catalog_call(106, &[5, g(0)], &[], &[i64::from(g(1) != 0), g(2) as i64], &[])?.u[0],
+        93 => out[0] = pg_leaf::datum_hash(g(0), i64::from(g(1) != 0), g(2) as i64)?,
         94 => match g(0) {
-            0 => out[0] = catalog_call(103, &[20, g(1)], &[], &[1], &[])?.p[0] as u64,
+            0 => out[0] = pg_leaf::index_open(g(1), 1)? as u64,
             1 => {
-                catalog_call(103, &[12], &[g(1)], &[0], &[])?;
+                pg_leaf::index_close(u2p(g(1)), 0)?;
             }
             2 => {
-                catalog_call(201, &[20], &[g(3), g(1), g(2)], &[], &[])?;
+                pg_leaf::explain_text(u2p(g(3)), u2p(g(1)), u2p(g(2)))?;
             }
             3 => {
-                catalog_call(201, &[21], &[g(3), g(1)], &[g(2) as i64], &[])?;
+                pg_leaf::explain_integer(u2p(g(3)), u2p(g(1)), g(2) as i64)?;
             }
             _ => {
-                catalog_call(201, &[22], &[g(3), g(1), g(2)], &[], &[])?;
+                pg_leaf::explain_list(u2p(g(3)), u2p(g(1)), u2p(g(2)))?;
             }
         },
         96 => {
-            ap_host::ast_op(
-                33,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                0,
-            )?;
+            pg_leaf::ast_check_stack()?;
         }
-        97 => {
-            let mut a = SiftApArgs::default();
-            a.p[..3].copy_from_slice(&[u2p(g(0)), u2p(g(1)), u2p(g(2))]);
-            a.p[3] = u2p(g(3));
-            a.u[0] = 4 + g(6).min(3);
-            match g(6) {
-                0 => a.d[0] = f64::from_bits(g(4)),
-                1 => {
-                    a.i[0] = g(4) as i64;
-                    a.d[0] = f64::from_bits(g(5));
-                }
-                2 => {}
-                _ => {
-                    a.u[1] = u64::from(g(3) != 0);
-                    a.p[3] = u2p(g(4));
-                    a.p[4] = u2p(g(5));
-                }
-            }
-            ap_op(200, &mut a)?;
-            out[0] = a.p[0] as u64;
-        }
-        99 | 100 => out[0] = catalog_call(200, &[if op == 99 { 8 } else { 9 }, g(4)], &[g(0), g(1), g(2), g(3), g(5), g(6)], &[], &[f64::from_bits(g(7))])?.p[0] as u64,
+        97=>{let (root,rel,path,arg)=(u2p(g(0)),u2p(g(1)),u2p(g(2)),u2p(g(3)));out[0]=match g(6){
+0=>pg_leaf::sort_path(root,rel,path,arg,f64::from_bits(g(4)))?,
+1=>pg_leaf::incremental_sort(root,rel,path,arg,g(4) as i64,f64::from_bits(g(5)))?,
+2=>pg_leaf::project_path(root,rel,path,arg)?,
+_=>pg_leaf::subquery_path(root,rel,path,u64::from(g(3)!=0),u2p(g(4)),u2p(g(5)))?,
+} as u64;}
+99=>out[0]=pg_leaf::aggregate_path(u2p(g(0)),u2p(g(1)),u2p(g(2)),u2p(g(3)),g(4),u2p(g(5)),u2p(g(6)),f64::from_bits(g(7)))? as u64,
+100=>out[0]=pg_leaf::grouping_path(u2p(g(0)),u2p(g(1)),u2p(g(2)),u2p(g(3)),g(4),u2p(g(5)))? as u64,
         103 => match g(3) {
             0 => {
-                catalog_call(200, &[0], &[g(0), g(1)], &[], &[])?;
+                pg_leaf::add_path(u2p(g(0)), u2p(g(1)))?;
             }
             1 => {
-                catalog_call(200, &[2], &[g(0)], &[], &[])?;
+                pg_leaf::cheapest(u2p(g(0)))?;
             }
-            2 => out[0] = catalog_call(200, &[3], &[g(0), g(1)], &[], &[])?.i[0] as u64,
-            3 => out[0] = catalog_call(105, &[2], &[], &[], &[f64::from_bits(g(0))])?.d[0].to_bits(),
-            4 => out[0] = catalog_call(201, &[5], &[g(0), g(1)], &[], &[])?.u[0],
-            5 => out[0] = catalog_call(201, &[7], &[g(0), g(1), g(2)], &[], &[])?.p[0] as u64,
-            6 => out[0] = catalog_call(200, &[11], &[g(0)], &[], &[])?.p[0] as u64,
+            2 => out[0] = pg_leaf::compare_total(u2p(g(0)), u2p(g(1)))? as u64,
+            3 => out[0] = pg_leaf::clamp_rows(f64::from_bits(g(0)))?.to_bits(),
+            4 => out[0] = pg_leaf::pathkeys_contained(u2p(g(0)), u2p(g(1)))?,
+            5 => out[0] = pg_leaf::sort_pathkeys(u2p(g(0)), u2p(g(1)), u2p(g(2)))? as u64,
+            6 => out[0] = pg_leaf::copy_target(u2p(g(0)))? as u64,
             7 => {
-                catalog_call(200, &[13], &[g(0), g(1)], &[], &[])?;
+                pg_leaf::cost_target(u2p(g(0)), u2p(g(1)))?;
             }
-            8 => out[0] = catalog_call(105, &[3], &[g(0), g(1)], &[], &[f64::from_bits(g(2))])?.d[0].to_bits(),
-            _ => out[0] = catalog_call(201, &[9], &[], &[], &[])?.u[0],
+            8 => out[0] = pg_leaf::estimate_groups(u2p(g(0)), u2p(g(1)), f64::from_bits(g(2)))?.to_bits(),
+            _ => out[0] = pg_leaf::hash_limit()?,
         },
         108 => {
-            let a = catalog_call(201, &[6], &[g(0), g(1)], &[], &[])?;
-            out[0] = a.u[0];
-            out[1] = a.i[0] as u64;
+            let a = pg_leaf::pathkeys_prefix(u2p(g(0)), u2p(g(1)))?;
+            out[0] = a.contained;
+            out[1] = a.prefix as u64;
         }
         112 => {
-            let a = catalog_call(105, &[4], &[g(0), g(1)], &[], &[])?;
-            out[0] = a.d[0].to_bits();
-            out[1] = a.d[1].to_bits();
+            let a = pg_leaf::qual_cost(u2p(g(0)), u2p(g(1)), 0)?;
+            out[0] = a.startup.to_bits();
+            out[1] = a.per_tuple.to_bits();
         }
-        114 => out[0] = catalog_call(105, &[5, g(0)], &[], &[], &[])?.d[0].to_bits(),
+        114 => out[0] = pg_leaf::page_costs(g(0))?.random.to_bits(),
         116 => match g(4) {
-            0 => out[0] = catalog_call(201, &[0], &[g(0)], &[g(1) as i64], &[])?.p[0] as u64,
-            1 => out[0] = catalog_call(201, &[1], &[g(0), g(1)], &[], &[])?.p[0] as u64,
-            2 => out[0] = catalog_call(201, &[2, g(1)], &[g(0)], &[], &[])?.p[0] as u64,
-            3 => out[0] = catalog_call(201, &[4], &[g(0), g(1)], &[], &[])?.p[0] as u64,
+            0 => out[0] = pg_leaf::base_rel(u2p(g(0)), g(1) as i64)? as u64,
+            1 => out[0] = pg_leaf::join_rel(u2p(g(0)), u2p(g(1)))? as u64,
+            2 => out[0] = pg_leaf::upper_rel(u2p(g(0)), g(1), core::ptr::null_mut())? as u64,
+            3 => out[0] = pg_leaf::placeholder_eval(u2p(g(0)), u2p(g(1)))? as u64,
             4 => {
-                out[0] = ap_host::ast_op(49, u2p(g(0)), u2p(g(1)), u2p(g(2)), 0, 0, 0, 0)?.p[0]
+                out[0] = pg_leaf::ast_add_nulling(u2p(g(0)),u2p(g(1)),u2p(g(2)))?
                     as u64
             }
-            5 => out[0] = catalog_call(4, &[55], &[g(1), g(0), g(2), g(3)], &[], &[])?.p[0] as u64,
+            5 => out[0] = pg_leaf::ast_adjust_appendrel(u2p(g(1)),u2p(g(0)),u2p(g(2)),u2p(g(3)))? as u64,
             6 => {
                 out[0] =
-                    ap_host::ast_op(16, u2p(g(0)), u2p(g(1)), ptr::null_mut(), 0, 0, 0, 0)?.u[0]
+                    pg_leaf::ast_implied(u2p(g(0)),u2p(g(1)),0)?
             }
             7 => {
                 out[0] =
-                    ap_host::ast_op(54, u2p(g(0)), ptr::null_mut(), ptr::null_mut(), 0, 0, 0, 0)?.p
-                        [0] as u64
+                    pg_leaf::ast_actual_clauses(u2p(g(0)),0)? as u64
             }
-            _ => out[0] = catalog_call(201, &[3, g(0)], &[g(1)], &[], &[])?.p[0] as u64,
+            _ => out[0] = pg_leaf::planner_rte(u2p(g(1)), g(0))? as u64,
         },
-        124 => out[0] = catalog_call(201, &[11], &[g(0)], &[g(1) as i64], &[])?.p[0] as u64,
+        124 => out[0] = pg_leaf::equivalent_members(u2p(g(0)), g(1) as i64)? as u64,
         125 => {
-            let a = catalog_call(200, &[14], &[g(0)], &[g(3) as i64, g(5) as i64], &[f64::from_bits(g(1)), f64::from_bits(g(2)), f64::from_bits(g(4)), f64::from_bits(g(6))])?;
-            out[0] = a.d[0].to_bits();
-            out[1] = a.d[1].to_bits();
+            let a = pg_leaf::sort_cost(u2p(g(0)), f64::from_bits(g(1)), f64::from_bits(g(2)), g(3) as i64, f64::from_bits(g(4)), g(5) as i64, f64::from_bits(g(6)))?;
+            out[0] = a.startup.to_bits();
+            out[1] = a.total.to_bits();
         }
         126 => match g(3) {
-            0 => out[0] = catalog_call(201, &[8], &[g(0)], &[], &[])?.u[0],
+            0 => out[0] = pg_leaf::group_hashable(u2p(g(0)))?,
             1 => {
-                let mut a = SiftApArgs::default();
-                a.u[0] = 5;
-                a.p[0] = u2p(g(0));
-                out[0] = ap_host::ap_q(11, &mut a);
+                out[0] = inspect::disabled(u2p(g(0)));
             }
             2 => {
-                catalog_call(200, &[15], &[g(0), g(1), g(2)], &[], &[])?;
+                pg_leaf::adjust_disabled(u2p(g(0)), u2p(g(1)), u2p(g(2)))?;
             }
-            3 => out[0] = catalog_call(200, &[16], &[], &[], &[])?.d[0].to_bits(),
-            4 => out[0] = catalog_call(200, &[17, g(1)], &[g(0)], &[], &[])?.u[0],
-            5 => out[0] = catalog_call(200, &[18], &[g(0)], &[], &[])?.u[0],
-            6 => out[0] = catalog_call(200, &[19], &[g(0), g(1)], &[], &[])?.p[0] as u64,
-            7 => out[0] = catalog_call(200, &[20], &[g(0)], &[], &[])?.p[0] as u64,
-            8 => out[0] = catalog_call(7, &[6], &[g(0)], &[g(1) as i64], &[])?.p[0] as u64,
+            3 => out[0] = pg_leaf::disabled_sort_cost()?.to_bits(),
+            4 => out[0] = pg_leaf::sort_operator(u2p(g(0)), g(1))?,
+            5 => out[0] = pg_leaf::nulls_equal(u2p(g(0)))?,
+            6 => out[0] = pg_leaf::outer_nulling(u2p(g(0)), u2p(g(1)))? as u64,
+            7 => out[0] = pg_leaf::copy_custom(u2p(g(0)))? as u64,
+            8 => out[0] = pg_leaf::format_int(u2p(g(0)),g(1) as i32)? as u64,
             9 => {
-                let a = catalog_call(201, &[9], &[], &[], &[])?;
-                let lim_kb = a.u[0] / 1024;
+                let a = pg_leaf::hash_limit()?;
+                let lim_kb = a / 1024;
                 let msg = format!(
                     "{:.0} groups need {:.0} kB, a hash aggregate gets {lim_kb} kB",
                     f64::from_bits(g(0)),
                     f64::from_bits(g(1))
                 );
                 if let Ok(cs) = CString::new(msg) {
-                    out[0] = mem_op(
-                        4,
-                        cs.as_ptr().cast_mut().cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        0,
-                        0,
-                        0,
-                    )? as u64;
+                    out[0] = pg_leaf::duplicate(cs.as_ptr().cast_mut().cast())? as u64;
                 }
             }
-            10 => out[0] = catalog_call(7, &[5], &[c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr() as u64, g(1)], &[], &[])?.p[0] as u64,
+            10 => out[0] = pg_leaf::format_string(c"%s() OVER is not an aggregate: only aggregates over the whole set are computed with the top-N".as_ptr().cast_mut().cast(),u2p(g(1)))? as u64,
             _ => {
                 let msg = if g(0) != 0 {
                     u2p(g(0))
                 } else {
                     c"%s OVER () is not an aggregate the scan computes over its arguments and filter".as_ptr().cast_mut().cast()
                 };
-                out[0] = catalog_call(7, &[5], &[msg as u64, g(1)], &[], &[])?.p[0] as u64;
+                out[0] = pg_leaf::format_string(msg,u2p(g(1)))? as u64;
             }
         },
         _ => {}

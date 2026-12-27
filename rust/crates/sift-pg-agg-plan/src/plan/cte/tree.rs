@@ -3,7 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::host::inlines::host_op;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
@@ -32,56 +32,45 @@ use crate::plan::cte::leaf::{
     p_lappend, p_list_free, p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_vec, pred,
     pred_full, void_op, with_cstr,
 };
-use crate::plan::host::client::{SiftApArgs, read};
+use crate::plan::host::client::read;
 
 fn collect_tree_children(
-    op: u16,
     node: u64,
-    is_query: bool,
-    qtw_flags: u64,
+    collect: impl Fn(*mut c_void, usize) -> Result<u64, SiftError>,
 ) -> Result<Vec<u64>, SiftError> {
     if node == 0 {
         return Ok(Vec::new());
     }
     let mut stack = [0u64; 32];
-    let cnt = leaf(
-        op,
-        &[
-            node,
-            u64::from(is_query),
-            qtw_flags,
-            stack.as_mut_ptr() as usize as u64,
-            stack.len() as u64,
-            0,
-        ],
-    )?[0] as usize;
+    let cnt = collect(stack.as_mut_ptr().cast(), stack.len())? as usize;
     if cnt <= stack.len() {
         return Ok(stack[..cnt].to_vec());
     }
     let mut buf = vec![0u64; cnt];
-    let cnt2 = leaf(
-        op,
-        &[
-            node,
-            u64::from(is_query),
-            qtw_flags,
-            buf.as_mut_ptr() as usize as u64,
-            buf.len() as u64,
-            0,
-        ],
-    )?[0] as usize;
-    buf.truncate(cnt2);
+    let n = collect(buf.as_mut_ptr().cast(), cnt)?;
+    buf.truncate(n as usize);
     Ok(buf)
 }
-
 /// Collects direct children of `node` via PG's `expression_tree_walker` or `query_tree_walker`.
 pub fn walk_children(node: u64, is_query: bool, qtw_flags: u64) -> Result<Vec<u64>, SiftError> {
-    collect_tree_children(0, node, is_query, qtw_flags)
+    collect_tree_children(node, |buf, cap| {
+        if is_query {
+            pg_leaf::walk_query_buffer(node as *mut _, buf, cap, qtw_flags as i32)
+        } else {
+            pg_leaf::walk_expr_buffer(node as *mut _, buf, cap)
+        }
+    })
 }
 
 /// Collects direct child slots of `node` in exact `expression_tree_mutator`/`query_tree_mutator` order.
 pub fn mut_children(node: u64, is_query: bool, qtw_flags: u64) -> Result<Vec<u64>, SiftError> {
-    collect_tree_children(1, node, is_query, qtw_flags)
+    collect_tree_children(node, |buf, cap| {
+        if is_query {
+            pg_leaf::mutate_query_buffer(node as *mut _, buf, cap, false, qtw_flags as i32)
+        } else {
+            pg_leaf::mutate_expr_buffer(node as *mut _, buf, cap, false)
+        }
+    })
 }
 
 /// Walks a node tree tracking Query sublevel depth, passing `(node, depth)` to `f`.
@@ -127,17 +116,12 @@ pub fn mut_apply(
     if node == 0 {
         return Ok(0);
     }
-    Ok(leaf(
-        1,
-        &[
-            node,
-            u64::from(is_query),
-            qtw_flags,
-            repls.as_ptr() as usize as u64,
-            repls.len() as u64,
-            1,
-        ],
-    )?[0])
+    let buffer = repls.as_ptr().cast_mut().cast();
+    if is_query {
+        pg_leaf::mutate_query_buffer(node as *mut _, buffer, repls.len(), true, qtw_flags as i32)
+    } else {
+        pg_leaf::mutate_expr_buffer(node as *mut _, buffer, repls.len(), true)
+    }
 }
 
 /// What a `walk_expr` visitor answers per node (`AP_WALK_*` in `agg_plan_pg_ast.c`).
@@ -186,22 +170,23 @@ where
         return Ok(false);
     }
     let mut cx = Visitor { f, failed: None };
-    let mut a = SiftApArgs::default();
-    host_op!(
-        a,
-        5,
-        p = [
-            node as usize as *mut c_void,
-            visit::<F> as *const () as *mut c_void,
-            (&raw mut cx).cast()
-        ],
-        u = [7, u64::from(is_query), u64::from(skip_const_list)],
-        i = [qtw_flags as i64]
-    )?;
+    let callback = visit::<F> as *mut c_void;
+    let context = (&raw mut cx).cast();
+    let hit = if is_query {
+        pg_leaf::deep_query(
+            node as *mut _,
+            callback,
+            context,
+            skip_const_list,
+            qtw_flags as i32,
+        )?
+    } else {
+        pg_leaf::deep_expr(node as *mut _, callback, context, skip_const_list)?
+    };
     match cx.failed {
         Some(Ok(e)) => Err(e),
         Some(Err(panic)) => resume_unwind(panic),
-        None => Ok(a.u[0] != 0),
+        None => Ok(hit != 0),
     }
 }
 

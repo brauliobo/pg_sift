@@ -3,17 +3,20 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
-use crate::plan::host::inlines::{host_op, pack, read_fields, scalar_op, unary_ast};
+use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
-use super::{op_d, p2u, tfn, u2p};
+use super::{op_d, p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, arr_rw, bms_op, bms_q, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
-    list_length, list_op, list_q, read, struct_size,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, read,
+    struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -67,7 +70,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let i1 = io.i[1];
     let mut ap = SiftApArgs::default();
     match sub {
-        1 => tfn(134, sift_agg_key_types_agree as *mut c_void, &[a0, a1, a2]),
+        1 => invoke::call!(sift_agg_key_types_agree, bool_u32_u32_u32, a0, a1, a2),
         2 => Ok(fd_get(u2p(a0), FD_PLANNERINFO_EQ_CLASSES)),
         3 => {
             read_fields!(
@@ -81,14 +84,14 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             if hc != 0
                 || hv != 0
                 || br != 0
-                || tfn(0, sift_agg_ec_equates as *mut c_void, &[a0])? == 0
+                || invoke::call!(sift_agg_ec_equates, bool_ptr, a0)? == 0
             {
                 return Ok(0);
             }
             io.out[1..4].copy_from_slice(&[
                 ms,
                 co,
-                tfn(0, sift_agg_std_ec_ops as *mut c_void, &[a0])?,
+                invoke::call!(sift_agg_std_ec_ops, bool_ptr, a0)?,
             ]);
             Ok(1)
         }
@@ -102,9 +105,8 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             let v = crate::plan::bridge::ast_helpers::plain_var_impl(ex);
             let eq = if v != 0 {
-                let mut tc = SiftApArgs::default();
-                host_op!(tc, 103, u = [1, read::var_type(v)], i = [1])?;
-                tc.u[0]
+                let tc = pg_leaf::type_cache(read::var_type(v), 1)?;
+                tc.eq
             } else {
                 0
             };
@@ -134,8 +136,8 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 col.as_ptr().cast(),
                 [FD_SIFTAGGCOL_ATTNO, FD_SIFTAGGCOL_TYPID],
             );
-            if tfn(5, sift_agg_key_type_ok as *mut c_void, &[ty])? == 0
-                || tfn(1, sift_agg_in_target as *mut c_void, &[a2, a3])? == 0
+            if invoke::call!(sift_agg_key_type_ok, bool_u32, ty)? == 0
+                || invoke::call!(sift_agg_in_target, bool_ptr_ptr, a2, a3)? == 0
             {
                 return Ok(0);
             }
@@ -147,11 +149,11 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let cur = fd_get(u2p(a0), FD_AGGPLAN_EXT_NO_FANOUT) != 0;
             let keep = cur
                 && rid != 0
-                && bms_q(9, u2p(rids), ptr::null(), 0) == 1
-                && tfn(15, sift_agg_rel_unique_on as *mut c_void, &[a1, a3, a2])? != 0;
+                && crate::plan::host::client::bitmap(u2p(rids)).membership() == 1
+                && invoke::call!(sift_agg_rel_unique_on, bool_ptr_u32_ptr, a1, a3, a2)? != 0;
             fd_set(u2p(a0), FD_AGGPLAN_EXT_NO_FANOUT, u64::from(keep));
             let dr = u2p(fd_get(u2p(a0), FD_AGGPLAN_DIM_RELS));
-            let nw = list_op(0, dr, u2p(a1), 0, 0)?.p[0];
+            let nw = pg_leaf::append(dr, u2p(a1))?;
             fd_set(u2p(a0), FD_AGGPLAN_DIM_RELS, p2u(nw));
             Ok(0)
         }
@@ -162,11 +164,9 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         9 => {
             let [it, ops] = fd_batch(u2p(a0), [FD_AGGPLAN_IS_TABLE, FD_AGGPLAN_OPS]);
-            ap.u[0] = 11;
-            ap.p[0] = u2p(ops);
-            ap_q(11, &mut ap);
-            let morsels = u64::from((ap.u[1] & 1) != 0);
-            let urr = u64::from((ap.u[2] & 8) != 0);
+            let features = inspect::features(u2p(ops));
+            let morsels = u64::from((features.order & 1) != 0);
+            let urr = u64::from((features.json & 8) != 0);
             Ok(u64::from(it != 0) | (morsels << 1) | (urr << 2))
         }
         10 => match i1 {
@@ -191,10 +191,10 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(u64::from(ok_t) | (raises << 1))
             }
             2 => {
-                let v = unary_ast(20, u2p(a1), 0)?.p[0];
+                let v = pg_leaf::ast_copy(u2p(a1))?;
                 let nr = read::var_nulling(v as u64);
                 let rr = fd_get(u2p(a2), FD_RELOPTINFO_RELIDS);
-                let inter = bms_op(6, u2p(nr), u2p(rr), 0, 0)?;
+                let inter = pg_leaf::bms_intersect(u2p(nr), u2p(rr))?;
                 fd_set(v, FD_VAR_VARNULLINGRELS, p2u(inter));
                 Ok(p2u(v))
             }
@@ -208,10 +208,10 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(0)
             }
         },
-        11 => tfn(21, sift_agg_placeholder_above_join as *mut c_void, &[a0]),
+        11 => invoke::call!(sift_agg_placeholder_above_join, ptr_ptr, a0),
         12 => {
-            host_op!(ap, 102, u = [5, a0])?;
-            Ok(ap.u[2])
+            let ap = pg_leaf::function_info(a0)?;
+            Ok(ap.strict)
         }
         13 => Ok(fd_get(u2p(a0), FD_ALTERNATIVESUBPLAN_SUBPLANS)),
         14 => {
@@ -226,16 +226,11 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             let sp = ap_host::fd_addr(u2p(a0), FD_AGGPLAN_SPEC);
             let gw = fd_get(sp, FD_SIFTAGGSPEC_GEN_WRITTEN);
-            let mut ta = SiftApArgs::default();
-            host_op!(ta, 100, p = [u2p(a1)])?;
-            let bt = scalar_op(101, &[1, ta.u[0]])?;
-            let rt = bt.u[0];
+            let ta = pg_leaf::expression_info(u2p(a1))?;
+            let bt = pg_leaf::type_base(ta.ty as u32)?;
+            let rt = bt;
             let raises = if root != 0 {
-                tfn(
-                    1,
-                    agg_planned_virtual_expr_may_raise as *mut c_void,
-                    &[root, a1],
-                )? != 0
+                invoke::call!(agg_planned_virtual_expr_may_raise, bool_ptr_ptr, root, a1)? != 0
             } else {
                 crate::ile::safety_pred::node_may_raise_impl(a1 as *mut _)?
             };
@@ -246,9 +241,9 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             };
             let piped = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(ext)));
             let gr = u64::from(crate::plan::cte::cols_api::gen_raises_rs(gw)?);
-            let abj = tfn(21, sift_agg_placeholder_above_join as *mut c_void, &[a1])?;
-            let pgok = tfn(1, sift_agg_pgexpr_plan_ok as *mut c_void, &[root, abj])?;
-            let cvc = unary_ast(4, u2p(a1), 0)?.u[0];
+            let abj = invoke::call!(sift_agg_placeholder_above_join, ptr_ptr, a1)?;
+            let pgok = invoke::call!(sift_agg_pgexpr_plan_ok, bool_ptr_ptr, root, abj)?;
+            let cvc = pg_leaf::ast_has_vars(u2p(a1))?;
             let nat = u64::from(crate::plan::node::datum::type_native(rt as u32)?);
             let gen_ok =
                 u64::from(a2 != 0 && type_generic(rt as u32)? && genkey_supported(rt as u32)?);
@@ -281,7 +276,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(bits | (rt << 32))
         }
         15 => {
-            let je = tfn(22, sift_agg_pair_expr as *mut c_void, &[a0, a1])?;
+            let je = invoke::call!(sift_agg_pair_expr, ptr_ptr_ptr, a0, a1)?;
             if je == 0 {
                 return Ok(0);
             }
@@ -295,25 +290,23 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let ext = u2p(fd_get(u2p(a0), FD_AGGPLAN_SPEC_EXT));
             fd_set(ext, FD_SIFTAGGEXT_JEXPR_ROW, u64::from((a2 & 2) != 0));
             let cur = u2p(fd_get(ext, FD_SIFTAGGEXT_JEXPR));
-            let nw = list_op(0, cur, u2p(je), 0, 0)?.p[0];
+            let nw = pg_leaf::append(cur, u2p(je))?;
             fd_set(ext, FD_SIFTAGGEXT_JEXPR, p2u(nw));
             io.out[1] = list_length(nw) - 1;
             Ok(1)
         }
-        16 => tfn(3, sift_agg_series_column as *mut c_void, &[a0, a1, a2]),
-        17 => tfn(1, sift_agg_in_target as *mut c_void, &[a0, a1]),
-        18 => tfn(1, sift_agg_unnest_exists_seed as *mut c_void, &[a0, a1]),
+        16 => invoke::call!(sift_agg_series_column, bool_ptr_ptr_ptr, a0, a1, a2),
+        17 => invoke::call!(sift_agg_in_target, bool_ptr_ptr, a0, a1),
+        18 => invoke::call!(sift_agg_unnest_exists_seed, bool_ptr_ptr, a0, a1),
         19 => {
             fd_set(u2p(a0), FD_AGGPLAN_PG_INPUT, a1);
             let ops = u2p(fd_get(u2p(a0), FD_AGGPLAN_OPS));
             let zn = fd_get(ops, FD_SIFTSTOREOPS_ZONE);
-            ap.u[0] = 11;
-            ap.p[0] = ops;
-            ap_q(11, &mut ap);
+            let features = inspect::features(ops);
             fd_set(
                 u2p(a0),
                 FD_AGGPLAN_CHECK_PATH_AVG,
-                u64::from(zn != 0 && (ap.u[2] & (1 << 13)) != 0),
+                u64::from(zn != 0 && (features.json & (1 << 13)) != 0),
             );
             Ok(0)
         }
@@ -322,22 +315,14 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let cut_eq = (a4 & 2) != 0;
             let topk = a3 as u32;
             let ok = if tests && topk == 0 {
-                tfn(
-                    3,
-                    sift_agg_unnest_exists_compile as *mut c_void,
-                    &[a0, a1, a2],
-                )? != 0
+                invoke::call!(sift_agg_unnest_exists_compile, bool_ptr_ptr_ptr, a0, a1, a2)? != 0
             } else {
                 let c = if topk > 0 {
-                    tfn(
-                        9,
-                        sift_agg_rows_compile as *mut c_void,
-                        &[a0, u64::from(topk)],
-                    )? != 0
+                    invoke::call!(sift_agg_rows_compile, bool_ptr_u32, a0, u64::from(topk))? != 0
                 } else {
                     crate::plan::rewrites::plan_core::compile_on_impl(a0 as *mut _, a1, a2)?
                 };
-                c && (!tests || tfn(0, sift_agg_unnest_ready as *mut c_void, &[a0])? != 0)
+                c && (!tests || invoke::call!(sift_agg_unnest_ready, bool_ptr, a0)? != 0)
             };
             if !ok {
                 return Ok(0);
@@ -351,7 +336,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let sp = ap_host::fd_addr(u2p(a0), FD_AGGPLAN_SPEC);
             let iq = fd_get(sp, FD_SIFTAGGSPEC_INDEXQUAL);
             if cut_eq && iq != 0 {
-                let stripped = tfn(22, sift_agg_strip_safe_json_casts as *mut c_void, &[a0, iq])?;
+                let stripped = invoke::call!(sift_agg_strip_safe_json_casts, ptr_ptr_ptr, a0, iq)?;
                 if crate::ile::safety_pred::planned_expr_may_raise_after_impl(
                     root as *mut _,
                     stripped as *mut _,
@@ -374,7 +359,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             // SAGG_EMPTY_FIRST == 1
             let fq = if er == 1 {
-                tfn(22, sift_agg_join_first_quals as *mut c_void, &[root, rel])?
+                invoke::call!(sift_agg_join_first_quals, ptr_ptr_ptr, root, rel)?
             } else {
                 0
             };
@@ -402,22 +387,30 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 rel = FD_AGGPLAN_REL
             );
             let f = it == 0
-                && tfn(
-                    155,
-                    sift_agg_found_planned as *mut c_void,
-                    &[root, ops, relid, ext, i1 as u64, a1],
+                && invoke::call!(
+                    sift_agg_found_planned,
+                    bool_ptr_ptr_u32_ptr_int_ptr,
+                    root,
+                    ops,
+                    relid,
+                    ext,
+                    i1 as u64,
+                    a1
                 )? != 0;
             if a3 != 0 {
-                tfn(
-                    34,
-                    sift_agg_join_key_prune_one as *mut c_void,
-                    &[a0, a3, a2, a4],
+                invoke::call!(
+                    sift_agg_join_key_prune_one,
+                    void_ptr_ptr_ptr_ptr,
+                    a0,
+                    a3,
+                    a2,
+                    a4
                 )?;
             }
             io.out[1] = if f {
                 0.0f64.to_bits()
             } else {
-                tfn(141, sift_agg_dim_cost as *mut c_void, &[root, a1, rel])?
+                invoke::call!(sift_agg_dim_cost, f64_ptr_ptr_ptr, root, a1, rel)?
             };
             io.out[2] = read::path_rows(a1);
             Ok(u64::from(f))
@@ -425,40 +418,47 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         23 => {
             fd_set(u2p(a0), FD_AGGPLAN_LIFT_ROWS, a1);
             if a3 == 0 {
-                tfn(136, sift_agg_scope_route_price as *mut c_void, &[a0, a2])?;
+                invoke::call!(sift_agg_scope_route_price, void_ptr_f64, a0, a2)?;
             } else {
-                tfn(31, sift_agg_scope_route_attach as *mut c_void, &[a0])?;
+                invoke::call!(sift_agg_scope_route_attach, void_ptr, a0)?;
             }
             let xs = u2p(fd_get(u2p(a0), FD_AGGPLAN_XSEED));
             let rt = fd_get(xs, FD_SIFTAGGEXT_ROW_TESTS);
             io.out[1] = rt;
             io.out[2] = if rt != 0 {
-                tfn(41, sift_agg_unnest_exists_cost as *mut c_void, &[a0])?
+                invoke::call!(sift_agg_unnest_exists_cost, f64_ptr, a0)?
             } else {
                 0.0f64.to_bits()
             };
             io.out[3] = fd_get(u2p(a0), FD_AGGPLAN_SPEC_KEY_SHARE);
-            ap_q(10, &mut ap);
-            Ok(ap.d[0].to_bits())
+            let settings = crate::plan::host::snapshot::planner_settings();
+            Ok(settings.operator_cost.to_bits())
         }
         24 => {
-            tfn(
-                156,
-                sift_agg_join_add_result as *mut c_void,
-                &[a0, i1 as u32 as u64, a1, a2, a3, a4, a5, io.f[0].to_bits()],
+            invoke::call!(
+                sift_agg_join_add_result,
+                void_ptr_u32_ptr_ptr_ptr_f64_f64_f64,
+                a0,
+                i1 as u32 as u64,
+                a1,
+                a2,
+                a3,
+                a4,
+                a5,
+                io.f[0].to_bits()
             )?;
             Ok(0)
         }
         25 => {
             let oid = fd_get(u2p(a0), FD_INDEXOPTINFO_INDEXOID);
-            let ops = tfn(27, sift_store_ops_for_oid as *mut c_void, &[oid, 0])?;
+            let ops = invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, oid, 0)?;
             Ok(u64::from(
                 ops != 0 && fd_get(u2p(ops), FD_SIFTSTOREOPS_CONN) != 0,
             ))
         }
         26 => {
-            ap_q(10, &mut ap);
-            let force = (ap.u[0] & (1 << 1)) != 0;
+            let settings = crate::plan::host::snapshot::planner_settings();
+            let force = (settings.flags & (1 << 1)) != 0;
             let [il, ps] = fd_batch(
                 u2p(a0),
                 [FD_RELOPTINFO_INDEXLIST, FD_RELOPTINFO_PART_SCHEME],
@@ -466,32 +466,26 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             io.out[1..3].copy_from_slice(&[il, fd_get(u2p(a1), FD_RELOPTINFO_PATHLIST)]);
             Ok(u64::from(force || ps != 0))
         }
-        27 => tfn(141, sift_agg_dim_cost as *mut c_void, &[a0, a1, a2]),
+        27 => invoke::call!(sift_agg_dim_cost, f64_ptr_ptr_ptr, a0, a1, a2),
         28 => {
             io.out[1] = read::path_total(a1);
-            ap.u[0] = 5;
-            ap.p[0] = u2p(a1);
-            let dis = ap_q(11, &mut ap);
+            let dis = inspect::disabled(u2p(a1));
             let noted = crate::plan::pb::refuse::arms_noted() && sift_agg_path_is_agg(u2p(a1));
-            let mut pk = SiftApArgs::default();
-            host_op!(
-                pk,
-                201,
-                u = [5],
-                p = [
-                    u2p(fd_get(u2p(a0), FD_PLANNERINFO_QUERY_PATHKEYS)),
-                    u2p(fd_get(u2p(a1), FD_PATH_PATHKEYS))
-                ]
+            let pk = pg_leaf::pathkeys_contained(
+                u2p(fd_get(u2p(a0), FD_PLANNERINFO_QUERY_PATHKEYS)),
+                u2p(fd_get(u2p(a1), FD_PATH_PATHKEYS)),
             )?;
-            Ok(dis | (u64::from(noted) << 1) | (pk.u[0] << 2))
+            Ok(dis | (u64::from(noted) << 1) | (pk << 2))
         }
-        29 => tfn(1, sift_agg_join_fact_ok as *mut c_void, &[a0, a1]),
+        29 => invoke::call!(sift_agg_join_fact_ok, bool_ptr_ptr, a0, a1),
         30 => {
             let mut ok = false;
-            io.out[1] = tfn(
-                3,
-                sift_agg_dim_rel_readable_lim as *mut c_void,
-                &[a0, a1, p2u((&mut ok as *mut bool).cast())],
+            io.out[1] = invoke::call!(
+                sift_agg_dim_rel_readable_lim,
+                bool_ptr_ptr_ptr,
+                a0,
+                a1,
+                p2u((&mut ok as *mut bool).cast())
             )?;
             io.out[2] = u64::from(ok);
             Ok(u64::from(ok))
@@ -504,9 +498,9 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 sl = FD_SPECIALJOININFO_SYN_LEFTHAND,
                 sr = FD_SPECIALJOININFO_SYN_RIGHTHAND
             );
-            let sing = bms_q(9, u2p(sr), ptr::null(), 0) == 1;
+            let sing = crate::plan::host::client::bitmap(u2p(sr)).membership() == 1;
             io.out[1] = if sing {
-                bms_q(4, u2p(sr), ptr::null(), 0)
+                crate::plan::host::client::bitmap(u2p(sr)).next(-1) as u64
             } else {
                 0
             };

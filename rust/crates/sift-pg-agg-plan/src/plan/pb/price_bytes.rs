@@ -771,7 +771,7 @@ pub fn agg_cost_rs(
     Ok((st, tot))
 }
 
-fn scan_price_rs(
+pub(super) fn scan_price_rs(
     root: *mut c_void,
     rel: *mut c_void,
     ix: *const c_void,

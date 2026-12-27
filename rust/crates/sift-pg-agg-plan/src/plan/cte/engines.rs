@@ -4,6 +4,7 @@
 #![cfg(feature = "host-pg")]
 #![allow(unused_imports)]
 
+mod rewrite_ast;
 use core::cell::RefCell;
 
 use sift_abi::pg::BOOLOID;
@@ -144,40 +145,121 @@ fn pack_qflags_rs(q: u64) -> u64 {
         | bit(rlen == 1 && rti0 == 1 && f0_fn, 29)
 }
 
+pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let mut out = [0; 4];
+    let n = if b == 1 { unwrap_relabel(a) } else { a };
+    if n != 0 {
+        if pred(114, n, 0, 0)? != 0 {
+            out[0] = 14;
+            out[1] = pred(115, n, 0, 0)?;
+        } else {
+            let (_, k, _) = node_tags(n);
+            out[0] = match k {
+                NK_QUERY => 1,
+                NK_RTE => 2,
+                NK_VAR => 3,
+                NK_CONST => 4,
+                NK_RELABEL => 5,
+                NK_FROM => 6,
+                NK_JOIN => 7,
+                NK_RTR => 8,
+                NK_SETOP => 9,
+                NK_OP => 10,
+                NK_NULLTEST => 11,
+                NK_FUNC => 12,
+                NK_DISTINCT => 13,
+                NK_SUBLINK => 15,
+                NK_LIST => 16,
+                _ => 17,
+            };
+            out[1] = n;
+        }
+    }
+    Ok(out)
+}
+pub(super) fn rewrite_rte(a: u64) -> Result<[u64; 4], SiftError> {
+    let rk = read::rte_kind(a);
+    let k = match rk {
+        PG_RTE_VALUES => 1,
+        PG_RTE_SUBQUERY => 2,
+        PG_RTE_CTE => 3,
+        PG_RTE_FUNCTION => 4,
+        PG_RTE_RELATION => 5,
+        PG_RTE_GROUP if pg_is_18_plus() => 6,
+        _ => 0,
+    };
+    let flags = k
+        | (u64::from(fd_get(a, FD_RTE_LATERAL) != 0) << 4)
+        | (u64::from(fd_get(a, FD_RTE_SEC_QUALS) != 0) << 5)
+        | (u64::from(fd_get(a, FD_RTE_SELF_REF) != 0) << 6)
+        | (u64::from(fd_get(a, FD_RTE_VALUES) != 0) << 7)
+        | (u64::from(fd_get(a, FD_RTE_SEC_BARRIER) != 0) << 8);
+    let aux = match k {
+        2 => fd_get(a, FD_RTE_SUBQUERY),
+        1 => fd_get(a, FD_RTE_VALUES),
+        4 => fd_get(a, FD_RTE_FUNCS),
+        6 => fd_get(a, FD_RTE_GROUPEXPRS),
+        _ => fd_get(a, FD_RTE_CTENAME),
+    };
+    Ok([flags, aux, fd_get(a, FD_RTE_CTE_LVL), a])
+}
+pub(super) fn rewrite_join(a: u64) -> Result<[u64; 4], SiftError> {
+    let jt = match fd_get(a, FD_JOIN_TYPE) {
+        PG_JOIN_INNER => 0,
+        PG_JOIN_LEFT => 1,
+        PG_JOIN_FULL => 2,
+        PG_JOIN_RIGHT => 3,
+        _ => 4,
+    };
+    Ok([
+        jt,
+        fd_get(a, FD_JOIN_LARG),
+        fd_get(a, FD_JOIN_RARG),
+        fd_get(a, FD_JOIN_QUALS),
+    ])
+}
+pub(super) fn rewrite_const(a: u64) -> Result<[u64; 4], SiftError> {
+    let isnull = read::const_isnull(a);
+    let ty = read::const_type(a);
+    let val = read::const_value(a);
+    let is_true = if isnull == 0 && ty as u32 == BOOLOID {
+        leaf(10, &[a, 0])?[2]
+    } else {
+        0
+    };
+    Ok([isnull, ty, val, is_true])
+}
+pub(super) fn rewrite_operator(a: u64) -> Result<[u64; 4], SiftError> {
+    let args = read::op_args(a);
+    let opno = read::op_no(a) as u32;
+    let hj = if p_list_len(args) == 2 {
+        let t0 = pred(71, p_list_nth(args, 0), 0, 0)?;
+        u64::from((leaf(12, &[1, u64::from(opno), t0])?[0] & 2) != 0)
+    } else {
+        0
+    };
+    Ok([
+        args,
+        u64::from(opno),
+        u64::from(opno < PL_FIRST_NORMAL_OID),
+        hj,
+    ])
+}
+pub(super) fn rewrite_function(a: u64) -> Result<[u64; 4], SiftError> {
+    let fid = read::func_id(a) as u32;
+    Ok([
+        read::func_args(a),
+        u64::from(fid),
+        fd_get(a, FD_FE_RETSET),
+        u64::from(is_jsonb_srf_oid_rs(fid)?),
+    ])
+}
+
 /// Core PG AST callback logic (`sift_cte_pg_cb`) implemented in Rust via `pl_cte_leaf`.
 pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     match op {
-        1 => {
-            let n = if b == 1 { unwrap_relabel(a) } else { a };
-            if n != 0 {
-                if pred(114, n, 0, 0)? != 0 {
-                    out[0] = 14;
-                    out[1] = pred(115, n, 0, 0)?;
-                } else {
-                    let (_, k, _) = node_tags(n);
-                    out[0] = match k {
-                        NK_QUERY => 1,
-                        NK_RTE => 2,
-                        NK_VAR => 3,
-                        NK_CONST => 4,
-                        NK_RELABEL => 5,
-                        NK_FROM => 6,
-                        NK_JOIN => 7,
-                        NK_RTR => 8,
-                        NK_SETOP => 9,
-                        NK_OP => 10,
-                        NK_NULLTEST => 11,
-                        NK_FUNC => 12,
-                        NK_DISTINCT => 13,
-                        NK_SUBLINK => 15,
-                        NK_LIST => 16,
-                        _ => 17,
-                    };
-                    out[1] = n;
-                }
-            }
-        }
+        1 => out = rewrite_tag(a, b)?,
         2 => match c {
             -1 => out[0] = p_list_len(a) as u64,
             -2 => out[0] = p_lappend(a, b)?,
@@ -221,32 +303,7 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
                 ];
             }
         }
-        5 => {
-            let rk = read::rte_kind(a);
-            let k = match rk {
-                PG_RTE_VALUES => 1,
-                PG_RTE_SUBQUERY => 2,
-                PG_RTE_CTE => 3,
-                PG_RTE_FUNCTION => 4,
-                PG_RTE_RELATION => 5,
-                PG_RTE_GROUP if pg_is_18_plus() => 6,
-                _ => 0,
-            };
-            let flags = k
-                | (u64::from(fd_get(a, FD_RTE_LATERAL) != 0) << 4)
-                | (u64::from(fd_get(a, FD_RTE_SEC_QUALS) != 0) << 5)
-                | (u64::from(fd_get(a, FD_RTE_SELF_REF) != 0) << 6)
-                | (u64::from(fd_get(a, FD_RTE_VALUES) != 0) << 7)
-                | (u64::from(fd_get(a, FD_RTE_SEC_BARRIER) != 0) << 8);
-            let aux = match k {
-                2 => fd_get(a, FD_RTE_SUBQUERY),
-                1 => fd_get(a, FD_RTE_VALUES),
-                4 => fd_get(a, FD_RTE_FUNCS),
-                6 => fd_get(a, FD_RTE_GROUPEXPRS),
-                _ => fd_get(a, FD_RTE_CTENAME),
-            };
-            out = [flags, aux, fd_get(a, FD_RTE_CTE_LVL), a];
-        }
+        5 => out = rewrite_rte(a)?,
         6 => {
             let mut host = PgCteHost;
             let inl = run_cte_inlined(&mut host, PgPtr(a))?;
@@ -269,21 +326,7 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
                 out[0] = fd_get(a, FD_JOIN_RTI);
                 out[1] = u64::from(fd_get(a, FD_JOIN_ALIAS) == 0 && fd_get(a, FD_JOIN_USING) == 0);
             }
-            2 => {
-                let jt = match fd_get(a, FD_JOIN_TYPE) {
-                    PG_JOIN_INNER => 0,
-                    PG_JOIN_LEFT => 1,
-                    PG_JOIN_FULL => 2,
-                    PG_JOIN_RIGHT => 3,
-                    _ => 4,
-                };
-                out = [
-                    jt,
-                    fd_get(a, FD_JOIN_LARG),
-                    fd_get(a, FD_JOIN_RARG),
-                    fd_get(a, FD_JOIN_QUALS),
-                ];
-            }
+            2 => out = rewrite_join(a)?,
             3 => {
                 out[0] = u64::from(
                     fd_get(a, FD_SETOP_OP) == PG_SETOP_UNION && fd_get(a, FD_SETOP_ALL) != 0,
@@ -307,33 +350,8 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
                     read::var_nulling(a),
                 ];
             }
-            6 => {
-                let isnull = read::const_isnull(a);
-                let ty = read::const_type(a);
-                let val = read::const_value(a);
-                let is_true = if isnull == 0 && ty as u32 == BOOLOID {
-                    leaf(10, &[a, 0])?[2]
-                } else {
-                    0
-                };
-                out = [isnull, ty, val, is_true];
-            }
-            7 => {
-                let args = read::op_args(a);
-                let opno = read::op_no(a) as u32;
-                let hj = if p_list_len(args) == 2 {
-                    let t0 = pred(71, p_list_nth(args, 0), 0, 0)?;
-                    u64::from((leaf(12, &[1, u64::from(opno), t0])?[0] & 2) != 0)
-                } else {
-                    0
-                };
-                out = [
-                    args,
-                    u64::from(opno),
-                    u64::from(opno < PL_FIRST_NORMAL_OID),
-                    hj,
-                ];
-            }
+            6 => out = rewrite_const(a)?,
+            7 => out = rewrite_operator(a)?,
             8 => {
                 let nt = fd_get(a, FD_NTEST_TYPE);
                 out[0] = fd_get(a, FD_NTEST_ARG);
@@ -342,15 +360,7 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
                     | (u64::from(fd_get(a, FD_NTEST_ISROW) != 0) << 2);
             }
             9 if b == 1 => out[0] = fd_get(a, FD_RTF_EXPR),
-            9 => {
-                let fid = read::func_id(a) as u32;
-                out = [
-                    read::func_args(a),
-                    u64::from(fid),
-                    fd_get(a, FD_FE_RETSET),
-                    u64::from(is_jsonb_srf_oid_rs(fid)?),
-                ];
-            }
+            9 => out = rewrite_function(a)?,
             _ => {}
         },
         8 => match c {

@@ -5,7 +5,7 @@
 #![cfg(feature = "host-pg")]
 #![allow(unused_imports)]
 
-use crate::plan::bridge::pt_bridge::sift_plan_bridge_cb;
+use crate::plan::bridge::pt_bridge::PlanRestHost;
 use crate::plan::host::client::read;
 use core::ffi::{c_int, c_void};
 
@@ -16,16 +16,14 @@ use sift_abi::pg::{
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
-use sift_planner::plan_rewrites::{PlanHost, dispatch_entry};
+use sift_planner::plan_rewrites::PlanHost;
 
-use crate::guard::host_try;
-use crate::hooks::invoke_ext;
 use crate::plan::rewrites::planner::{add_derive_rs, remap_parent_schema_rs};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 
 use crate::plan::bridge::pg_ast_host::pg_equal;
-use crate::plan::cte::engines::pg_cb_rs;
+
 use crate::plan::cte::leaf::{
     FD_AGG_ARGS, FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_FNOID, FD_AGG_KIND,
     FD_AGG_ORDER, FD_AP_COLREL, FD_AP_DERIVE_RAISES, FD_AP_ELEM_REL, FD_AP_GEN, FD_AP_GEN_LOADED,
@@ -341,58 +339,11 @@ fn commit_derive_col(
     Ok(true)
 }
 
-#[derive(Debug)]
-pub struct ColsHost {
-    pub col_out: u64,
-}
-
-impl PlanHost for ColsHost {
-    type Error = SiftError;
-
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
-        pg_cb_rs(op, a, b, c)
-    }
-
-    fn br(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        in_u64: &[u64],
-        in_i32: &[i32],
-        io_u8: &mut [u8],
-    ) -> Result<[u64; 4], SiftError> {
-        let mut out = [0u64; 4];
-        // SAFETY: `sift_plan_bridge_cb` is `SIFT_HOST_TRY`-guarded; slices and `out` are valid.
-        host_try(|eb| unsafe {
-            invoke_ext(
-                sift_plan_bridge_cb,
-                self.col_out as usize as *mut c_void,
-                (op, a, b, c),
-                in_u64,
-                in_i32,
-                io_u8,
-                &mut out,
-                eb,
-            )
-        })?;
-        Ok(out)
-    }
-
-    fn ext(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        _in_u64: &[u64],
-        _in_i32: &[i32],
-        _io_u8: &mut [u8],
-    ) -> Result<[u64; 4], SiftError> {
+pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
+    PlanRestHost::new(move |op, a, b, c, _, _, _| {
         let mut out = [0u64; 4];
         let p = a;
-        let co = self.col_out;
+
         match op {
             800 => {
                 let x = fd_get(p, FD_AP_XSEED);
@@ -760,7 +711,7 @@ impl PlanHost for ColsHost {
             _ => {}
         }
         Ok(out)
-    }
+    })
 }
 
 pub use crate::plan::cte::cols_api::*;

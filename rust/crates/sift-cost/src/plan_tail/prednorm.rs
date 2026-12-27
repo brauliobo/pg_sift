@@ -26,7 +26,7 @@ pub fn escape_like_infix(run: &[u8]) -> Vec<u8> {
 }
 
 fn row_compare_lead<H: PlanTailHost>(h: &H, rc: u64) -> Result<u64, H::Error> {
-    let r = h.pg(PT_OP_NODE_GET, rc, 0, 0, PT_NG_ROWCMP)?;
+    let r = h.read_rowcmp(rc)?;
     let (kind, opfams, largs, rargs) = (r[0], r[1], r[2], r[3]);
     let strat = match kind {
         1 | 2 => BT_LE_STRAT,
@@ -38,27 +38,19 @@ fn row_compare_lead<H: PlanTailHost>(h: &H, rc: u64) -> Result<u64, H::Error> {
     let lt = h.expr_type_info(l)?.0;
     let rt = h.expr_type_info(r0)?.0;
     let opfam = h.list_nth_oid(opfams, 0)?;
-    let opno = h.pg(
-        PT_OP_EXPR,
-        opfam,
-        lt,
-        (rt & 0xFFFF_FFFF) | (strat << 32),
-        PT_EX_OPFAM_MEMBER,
-    )?[0];
+    let opno = h.expr_opfam_member(opfam, lt, (rt & 0xFFFF_FFFF) | (strat << 32))?[0];
     if opno == PT_OID_INVALID {
         return Ok(0);
     }
-    let colls = h.pg(PT_OP_NODE_GET, rc, 0, 0, PT_NG_ROWCMP_COLL)?[0];
+    let colls = h.read_rowcmp_coll(rc)?[0];
     let coll = h.list_nth_oid(colls, 0)?;
     let lc = h.copy_obj(l)?;
     let rcopy = h.copy_obj(r0)?;
-    Ok(h.pg(
-        PT_OP_BUILD,
+    Ok(h.build_opclause(
         (opno & 0xFFFF_FFFF) | ((coll & 0xFFFF_FFFF) << 32),
         lc,
         rcopy,
-        PT_BLD_OPCLAUSE,
-    )?[0])
+    )?)
 }
 
 fn default_passes<H: PlanTailHost>(
@@ -75,8 +67,8 @@ fn default_passes<H: PlanTailHost>(
     } else {
         h.list_make2(other, dflt)?
     };
-    let _ = h.pg(PT_OP_SET, test, args, 0, PT_SET_OP_ARGS)?;
-    let v = h.pg(PT_OP_EXPR, root, test, 0, PT_EX_EVAL_CONST)?[0];
+    h.set_op_args(test, args)?;
+    let v = h.expr_eval_const(root, test)?;
     if h.tag(v)? != PT_TAG_CONST {
         return Ok(true);
     }
@@ -93,7 +85,7 @@ fn with_operand<H: PlanTailHost>(h: &H, op: u64, side: usize, n: u64) -> Result<
     } else {
         h.list_make2(h.list_nth(qa, 0)?, nc)?
     };
-    let _ = h.pg(PT_OP_SET, q, args, 0, PT_SET_OP_ARGS)?;
+    h.set_op_args(q, args)?;
     Ok(q)
 }
 
@@ -106,7 +98,7 @@ fn coalesce_column<H: PlanTailHost>(
     let oa = h.op_info(op)?.args;
     let ce = h.list_nth(oa, side)?;
     let other = h.list_nth(oa, 1 - side)?;
-    let cea = h.pg(PT_OP_NODE_GET, ce, 0, 0, PT_NG_ARGS)?[0];
+    let cea = h.read_args(ce)?[0];
     if h.list_len(cea)? != 2 {
         return Ok(0);
     }
@@ -128,11 +120,9 @@ fn coalesce_column<H: PlanTailHost>(
 fn nullif_column<H: PlanTailHost>(h: &H, op: u64, side: usize) -> Result<u64, H::Error> {
     let oi = h.op_info(op)?;
     let ni = h.list_nth(oi.args, side)?;
-    let nia = h.pg(PT_OP_NODE_GET, ni, 0, 0, PT_NG_ARGS)?[0];
+    let nia = h.read_args(ni)?[0];
     let ni0 = h.list_nth(nia, 0)?;
-    if h.strip_relabel(ni0, 4)?.0 == PT_TAG_VAR
-        && h.pg(PT_OP_EXPR, oi.opno, 0, 0, PT_EX_OP_PROPS)?[0] != 0
-    {
+    if h.strip_relabel(ni0, 4)?.0 == PT_TAG_VAR && h.expr_op_props(oi.opno, 0, 0)?[0] != 0 {
         with_operand(h, op, side, ni0)
     } else {
         Ok(0)
@@ -140,7 +130,7 @@ fn nullif_column<H: PlanTailHost>(h: &H, op: u64, side: usize) -> Result<u64, H:
 }
 
 fn not_distinct_equal<H: PlanTailHost>(h: &H, root: u64, b: u64) -> Result<u64, H::Error> {
-    let bi = h.pg(PT_OP_NODE_GET, b, 0, 0, PT_NG_BOOL)?;
+    let bi = h.read_bool(b)?;
     if bi[0] != PT_BOOL_NOT {
         return Ok(0);
     }
@@ -148,13 +138,13 @@ fn not_distinct_equal<H: PlanTailHost>(h: &H, root: u64, b: u64) -> Result<u64, 
     if h.tag(d)? != PT_TAG_DISTINCT {
         return Ok(0);
     }
-    let di = h.pg(PT_OP_NODE_GET, d, 0, 0, PT_NG_DIST_SAOP)?;
+    let di = h.read_dist_saop(d)?;
     let (opno, coll, args) = (di[0], di[1], di[2]);
     let mut l = h.list_nth(args, 0)?;
     let mut r = h.list_nth(args, 1)?;
     let flip = h.strip_relabel(r, 4)?.0 == PT_TAG_VAR;
     let resolved_op = if flip {
-        let cm = h.pg(PT_OP_EXPR, opno, 0, 0, PT_EX_OP_META)?[1];
+        let cm = h.expr_op_meta(opno)?[1];
         if cm == PT_OID_INVALID {
             return Ok(0);
         }
@@ -167,20 +157,18 @@ fn not_distinct_equal<H: PlanTailHost>(h: &H, root: u64, b: u64) -> Result<u64, 
         return Ok(0);
     }
     if h.tag(r)? == PT_TAG_PARAM {
-        r = h.pg(PT_OP_EXPR, root, r, 0, PT_EX_EVAL_CONST)?[0];
+        r = h.expr_eval_const(root, r)?;
     }
     if h.tag(r)? != PT_TAG_CONST || h.const_info(r)?.isnull {
         return Ok(0);
     }
     let lc = h.copy_obj(l)?;
     let rc = h.copy_obj(r)?;
-    Ok(h.pg(
-        PT_OP_BUILD,
+    Ok(h.build_opclause(
         (resolved_op & 0xFFFF_FFFF) | ((coll & 0xFFFF_FFFF) << 32),
         lc,
         rc,
-        PT_BLD_OPCLAUSE,
-    )?[0])
+    )?)
 }
 
 /// Entrypoint for `sift_agg_implied_qual`.
@@ -218,14 +206,14 @@ pub fn run_implied_qual<H: PlanTailHost>(h: &H, root: u64, clause: u64) -> Resul
         _ => 0,
     };
     if q != 0 {
-        let _ = h.pg(PT_OP_EXPR, q, 0, 0, PT_EX_FIX_OPFUNCIDS)?;
+        let _ = h.expr_fix_opfuncids(q)?;
     }
     Ok(q)
 }
 
 /// Entrypoint for `sift_agg_distinct_tests`.
 pub fn run_distinct_tests<H: PlanTailHost>(h: &H, d: u64) -> Result<u64, H::Error> {
-    let di = h.pg(PT_OP_NODE_GET, d, 0, 0, PT_NG_DIST_SAOP)?;
+    let di = h.read_dist_saop(d)?;
     let (opno, coll, args) = (di[0], di[1], di[2]);
     let a0 = h.list_nth(args, 0)?;
     let a1 = h.list_nth(args, 1)?;
@@ -236,12 +224,8 @@ pub fn run_distinct_tests<H: PlanTailHost>(h: &H, d: u64) -> Result<u64, H::Erro
         return Ok(0);
     }
     let ci = h.const_info(c_raw)?;
-    let eff_op = if flip {
-        h.pg(PT_OP_EXPR, opno, 0, 0, PT_EX_OP_META)?[1]
-    } else {
-        opno
-    };
-    let ne = h.pg(PT_OP_EXPR, eff_op, 0, 0, PT_EX_OP_META)?[0];
+    let eff_op = if flip { h.expr_op_meta(opno)?[1] } else { opno };
+    let ne = h.expr_op_meta(eff_op)?[0];
     if !ci.isnull && ne == PT_OID_INVALID {
         return Ok(0);
     }
@@ -251,21 +235,15 @@ pub fn run_distinct_tests<H: PlanTailHost>(h: &H, d: u64) -> Result<u64, H::Erro
     } else {
         PT_NT_IS_NULL
     };
-    let nt = h.pg(PT_OP_BUILD, nt_type, a, 0, PT_BLD_NULLTEST)?[0];
+    let nt = h.build_nulltest(nt_type, a)?;
     if ci.isnull {
         return Ok(nt);
     }
     let ac = h.copy_obj(a)?;
     let cc = h.copy_obj(c_raw)?;
-    let neq = h.pg(
-        PT_OP_BUILD,
-        (ne & 0xFFFF_FFFF) | ((coll & 0xFFFF_FFFF) << 32),
-        ac,
-        cc,
-        PT_BLD_OPCLAUSE,
-    )?[0];
-    let or_q = h.pg(PT_OP_EXPR, h.list_make2(neq, nt)?, 0, 0, PT_EX_OR_CLAUSE)?[0];
-    let _ = h.pg(PT_OP_EXPR, or_q, 0, 0, PT_EX_FIX_OPFUNCIDS)?;
+    let neq = h.build_opclause((ne & 0xFFFF_FFFF) | ((coll & 0xFFFF_FFFF) << 32), ac, cc)?;
+    let or_q = h.expr_or_clause(h.list_make2(neq, nt)?)?;
+    let _ = h.expr_fix_opfuncids(or_q)?;
     Ok(or_q)
 }
 
@@ -286,7 +264,7 @@ fn extract_or_eq<H: PlanTailHost>(h: &H, n: u64) -> Result<Option<OrEqTerm>, H::
         return Ok(None);
     }
     let oi = h.op_info(n)?;
-    let opretset = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_OP_FLAGS)?[0] != 0;
+    let opretset = h.read_op_flags(n)?[0] != 0;
     if oi.resulttype != PT_OID_BOOL || opretset || h.list_len(oi.args)? != 2 {
         return Ok(None);
     }
@@ -297,7 +275,7 @@ fn extract_or_eq<H: PlanTailHost>(h: &H, n: u64) -> Result<Option<OrEqTerm>, H::
     let (key, val, opno) = if rt == PT_TAG_CONST && lt != PT_TAG_CONST {
         (l, r, oi.opno)
     } else if lt == PT_TAG_CONST && rt != PT_TAG_CONST {
-        let cm = h.pg(PT_OP_EXPR, oi.opno, 0, 0, PT_EX_OP_META)?[1];
+        let cm = h.expr_op_meta(oi.opno)?[1];
         if cm == PT_OID_INVALID {
             return Ok(None);
         }
@@ -308,22 +286,22 @@ fn extract_or_eq<H: PlanTailHost>(h: &H, n: u64) -> Result<Option<OrEqTerm>, H::
     if h.strip_relabel(key, 4)?.0 != PT_TAG_VAR || opno >= PT_OID_FIRST_NORMAL {
         return Ok(None);
     }
-    let opfuncid = h.pg(PT_OP_EXPR, opno, 0, 0, PT_EX_OP_META)?[2];
+    let opfuncid = h.expr_op_meta(opno)?[2];
     if opfuncid == PT_OID_INVALID {
         return Ok(None);
     }
-    let fstrict = h.pg(PT_OP_EXPR, 0, 0, opfuncid, PT_EX_OP_PROPS)?[3] != 0;
-    let fvol = h.pg(PT_OP_EXPR, opfuncid, 0, 0, PT_EX_FUNC_PROPS)?[0];
+    let fstrict = h.expr_op_props(0, 0, opfuncid)?[3] != 0;
+    let fvol = h.expr_func_props(opfuncid)?[0];
     if !fstrict || fvol != 1 {
         return Ok(None);
     }
     let kt = h.expr_type_info(key)?.0;
-    let op_p = h.pg(PT_OP_EXPR, opno, kt, 0, PT_EX_OP_PROPS)?;
+    let op_p = h.expr_op_props(opno, kt, 0)?;
     if op_p[1] == 0 && op_p[2] == 0 {
         return Ok(None);
     }
     let ci = h.const_info(val)?;
-    let arrtype = h.pg(PT_OP_EXPR, ci.consttype, 0, 0, PT_EX_FUNC_PROPS)?[3];
+    let arrtype = h.expr_func_props(ci.consttype)?[3];
     if arrtype == PT_OID_INVALID {
         return Ok(None);
     }
@@ -356,7 +334,7 @@ fn flatten_or_terms<H: PlanTailHost>(h: &H, root: u64) -> Result<Vec<u64>, H::Er
     let mut terms = Vec::new();
     while let Some(cur) = stack.pop() {
         if h.tag(cur)? == PT_TAG_BOOL {
-            let bi = h.pg(PT_OP_NODE_GET, cur, 0, 0, PT_NG_BOOL)?;
+            let bi = h.read_bool(cur)?;
             if bi[0] == PT_BOOL_OR {
                 let args = h.list_collect(bi[1])?;
                 for &a in args.iter().rev() {
@@ -432,7 +410,7 @@ fn normalize_or_clause<H: PlanTailHost>(h: &H, root: u64) -> Result<u64, H::Erro
     for item in out {
         ol = h.lappend(ol, item)?;
     }
-    Ok(h.pg(PT_OP_EXPR, ol, 0, 0, PT_EX_OR_CLAUSE)?[0])
+    Ok(h.expr_or_clause(ol)?)
 }
 
 fn normalize_or_list<H: PlanTailHost>(h: &H, list: u64) -> Result<(), H::Error> {
@@ -441,17 +419,23 @@ fn normalize_or_list<H: PlanTailHost>(h: &H, list: u64) -> Result<(), H::Error> 
         let cur = h.list_nth(list, i)?;
         let nxt = normalize_or_node(h, cur)?;
         if nxt != cur {
-            let _ = h.pg(PT_OP_LIST, list, i as u64, nxt, PT_LS_SET_NTH)?;
+            h.pg_list_set_nth(list, i as u64, nxt)?;
         }
     }
     Ok(())
 }
 
-fn norm_pair<H: PlanTailHost>(h: &H, n: u64, a: u64, b: u64, set_op: i32) -> Result<(), H::Error> {
+fn norm_pair<H: PlanTailHost>(
+    h: &H,
+    n: u64,
+    a: u64,
+    b: u64,
+    set_op: fn(&H, u64, u64, u64) -> Result<(), H::Error>,
+) -> Result<(), H::Error> {
     let na = normalize_or_node(h, a)?;
     let nb = normalize_or_node(h, b)?;
     if na != a || nb != b {
-        let _ = h.pg(PT_OP_SET, n, na, nb, set_op)?;
+        set_op(h, n, na, nb)?;
     }
     Ok(())
 }
@@ -461,11 +445,11 @@ fn norm_one<H: PlanTailHost>(
     n: u64,
     a: u64,
     extra: u64,
-    set_op: i32,
+    set_op: fn(&H, u64, u64, u64) -> Result<(), H::Error>,
 ) -> Result<(), H::Error> {
     let na = normalize_or_node(h, a)?;
     if na != a {
-        let _ = h.pg(PT_OP_SET, n, na, extra, set_op)?;
+        set_op(h, n, na, extra)?;
     }
     Ok(())
 }
@@ -477,55 +461,49 @@ fn normalize_or_node<H: PlanTailHost>(h: &H, n: u64) -> Result<u64, H::Error> {
     h.check_interrupts()?;
     match h.tag(n)? {
         PT_TAG_BOOL => {
-            let bi = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_BOOL)?;
+            let bi = h.read_bool(n)?;
             if bi[0] == PT_BOOL_OR {
                 return normalize_or_clause(h, n);
             }
             normalize_or_list(h, bi[1])?;
         }
         PT_TAG_BOOLTEST => {
-            norm_one(
-                h,
-                n,
-                h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_BOOLTEST)?[1],
-                0,
-                PT_SET_TLE_EXPR,
-            )?;
+            norm_one(h, n, h.read_booltest(n)?[1], 0, H::set_tle_expr)?;
         }
         PT_TAG_LIST => normalize_or_list(h, n)?,
         PT_TAG_FROM => {
-            let f = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_FROM)?;
+            let f = h.read_from(n)?;
             normalize_or_list(h, f[0])?;
-            norm_one(h, n, f[1], 1, PT_SET_JOIN_QUALS)?;
+            norm_one(h, n, f[1], 1, H::set_join_quals)?;
         }
         PT_TAG_JOIN => {
-            let j = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_JOIN)?;
-            norm_pair(h, n, j[1], j[2], PT_SET_JOIN_LARG)?;
-            norm_one(h, n, j[3], 0, PT_SET_JOIN_QUALS)?;
+            let j = h.read_join(n)?;
+            norm_pair(h, n, j[1], j[2], H::set_join_larg)?;
+            norm_one(h, n, j[3], 0, H::set_join_quals)?;
         }
-        PT_TAG_TLE => norm_one(h, n, h.tle_info(n)?.expr, 0, PT_SET_TLE_EXPR)?,
+        PT_TAG_TLE => norm_one(h, n, h.tle_info(n)?.expr, 0, H::set_tle_expr)?,
         PT_TAG_AGGREF => {
-            let a = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_AGGREF)?;
+            let a = h.read_aggref(n)?;
             normalize_or_list(h, a[2])?;
-            norm_one(h, n, a[3], 0, PT_SET_AGG_FILTER)?;
+            norm_one(h, n, a[3], 0, H::set_agg_filter)?;
         }
         PT_TAG_CASE => {
-            let c = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_CASE)?;
+            let c = h.read_case(n)?;
             normalize_or_list(h, c[1])?;
-            norm_pair(h, n, c[0], c[2], PT_SET_TLE_EXPR)?;
+            norm_pair(h, n, c[0], c[2], H::set_tle_expr)?;
         }
         PT_TAG_CASEWHEN => {
-            let c = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_CASEWHEN)?;
-            norm_pair(h, n, c[0], c[1], PT_SET_TLE_EXPR)?;
+            let c = h.read_casewhen(n)?;
+            norm_pair(h, n, c[0], c[1], H::set_tle_expr)?;
         }
-        PT_TAG_COALESCE => normalize_or_list(h, h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_ARGS)?[0])?,
+        PT_TAG_COALESCE => normalize_or_list(h, h.read_args(n)?[0])?,
         PT_TAG_OP => normalize_or_list(h, h.op_info(n)?.args)?,
-        PT_TAG_FUNC => normalize_or_list(h, h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_FUNC)?[3])?,
+        PT_TAG_FUNC => normalize_or_list(h, h.read_func(n)?[3])?,
         PT_TAG_SUBLINK => {
-            let s = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_SUBLINK)?;
+            let s = h.read_sublink(n)?;
             let nt = normalize_or_node(h, s[1])?;
             if nt != s[1] {
-                let _ = h.pg(PT_OP_SET, n, s[2], nt, PT_SET_SL_FIELDS)?;
+                h.set_sl_fields(n, s[2], nt)?;
             }
             if s[2] != 0 && h.tag(s[2])? == PT_TAG_QUERY {
                 normalize_or_query(h, s[2])?;
@@ -545,7 +523,7 @@ fn normalize_or_query<H: PlanTailHost>(h: &H, q: u64) -> Result<(), H::Error> {
     let qi = h.query_info(q)?;
     let ctes = h.query_part(q, 3)?[0];
     for cte in h.list_collect(ctes)? {
-        let cq = h.pg(PT_OP_NODE_GET, cte, 0, 0, PT_NG_CTE)?[1];
+        let cq = h.read_cte(cte)?[1];
         if cq != 0 && h.tag(cq)? == PT_TAG_QUERY {
             normalize_or_query(h, cq)?;
         }
@@ -564,7 +542,7 @@ fn normalize_or_query<H: PlanTailHost>(h: &H, q: u64) -> Result<(), H::Error> {
     let hav = h.query_part(q, 1)?[2];
     let nhav = normalize_or_node(h, hav)?;
     if nhav != hav {
-        let _ = h.pg(PT_OP_SET, q, nhav, 0, PT_SET_Q_HAVING)?;
+        h.set_q_having(q, nhav)?;
     }
     normalize_or_list(h, qi.target_list)?;
     Ok(())

@@ -1,29 +1,45 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
-use crate::plan::host::inlines::{guc_args, host_op, read_fields, scalar_op};
+use crate::plan::host::inlines::{host_op, read_fields, scalar_op};
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 
 pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    macro_rules! join_call {
+        ($target:path, $sig:ident, $($index:literal),+) => {
+            invoke::call!($target, $sig, a, b, $(g($index)),+)
+        };
+    }
     let mut out = [0u64; 4];
     match op {
         144 => {
             out[0] = match c {
-                0 => tf!(
-                    105,
+                0 => join_call!(
                     sift_agg_scope_route_build,
+                    ptr_ptr_ptr_u32_int_ptr_ptr_ptr_ptr,
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5
+                )?,
+                1 => join_call!(sift_jrnl_vouches, int_ptr_ptr_ptr_ptr, 0, 1)?,
+                2 => join_call!(sift_jrnl_inserted_rows, u64_ptr_ptr_ptr_ptr, 0, 1)?,
+                3 => invoke::call!(
+                    sift_jrnl_changed,
+                    u32_ptr_ptr_ptr_ptr_u32_bool_ptr,
                     a,
                     b,
                     g(0),
                     g(1),
                     g(2),
-                    g(3),
-                    g(4),
-                    g(5)
-                ),
-                1 => tf!(410, sift_jrnl_vouches, a, b, g(0), g(1)),
-                2 => tf!(129, sift_jrnl_inserted_rows, a, b, g(0), g(1)),
-                3 => tf!(106, sift_jrnl_changed, a, b, g(0), g(1), g(2), 0, g(3)),
-                4 => tf!(264, sift_mem_alloc, a, b, g(0)),
+                    0,
+                    g(3)
+                )?,
+                4 => join_call!(sift_mem_alloc, ptr_ptr_size_size, 0)?,
                 5 => {
                     let mut ap = SiftApArgs::default();
                     let args = [b, g(0), g(1), g(2)];
@@ -31,7 +47,7 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
                     ap.u[1] = 10;
                     ap.p[0] = u2p(a);
                     ap.p[2] = args.as_ptr().cast_mut().cast();
-                    ap_op(405, &mut ap)?;
+                    operations::scope_exec(&mut ap)?;
                     ap.u[0]
                 }
                 _ => {
@@ -44,7 +60,7 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
                     ap.u[1] = 7;
                     ap.p[0] = u2p(a);
                     ap.p[2] = args.as_ptr().cast_mut().cast();
-                    ap_op(405, &mut ap)?;
+                    operations::scope_exec(&mut ap)?;
                     if ap.u[0] != 0 {
                         // SAFETY: `in[5..=7]` are valid out pointers per caller contract.
                         unsafe {
@@ -65,9 +81,9 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
         }
         145 => {
             if c == 0 {
-                out[0] = try_fn(1, u2p(a), &[b, g(0)])?[0];
+                out[0] = invoke::bool_ptr_ptr(u2p(a), b, g(0))?;
             } else if c == 1 {
-                out[0] = try_fn(1, u2p(a), &[b, g(0)])?[0];
+                out[0] = invoke::bool_ptr_ptr(u2p(a), b, g(0))?;
             } else {
                 out = [
                     p2u(join_cb(7)?),
@@ -79,44 +95,64 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
         }
         146 => match c {
             0 => {
-                tf!(33, sift_agg_pgexpr_item, a, b, g(0));
+                join_call!(sift_agg_pgexpr_item, void_ptr_ptr_ptr, 0)?;
             }
             1 => {
                 crate::plan::host::inlines::sift_agg_spec_free(u2p(a))?;
             }
             2 => {
-                tf!(32, sift_agg_spec_collect_params, a, b);
+                invoke::call!(sift_agg_spec_collect_params, void_ptr_ptr, a, b)?;
             }
             3 => {
-                tf!(145, sift_agg_arm_refused_cat, a, b, g(0), g(1));
+                join_call!(sift_agg_arm_refused_cat, void_ptr_u32_u32_ptr, 0, 1)?;
             }
             4 => {
-                tf!(80, sift_agg_arm_refused_rows, a, b, g(0), g(1));
+                join_call!(sift_agg_arm_refused_rows, void_ptr_u32_ptr_f64, 0, 1)?;
             }
             5 => {
-                tf!(32, sift_agg_dim_keys_join, a, b);
+                invoke::call!(sift_agg_dim_keys_join, void_ptr_ptr, a, b)?;
             }
             6 => {
-                tf!(34, sift_agg_exists_collect_filter_dims, a, b, g(0), g(1));
+                join_call!(
+                    sift_agg_exists_collect_filter_dims,
+                    void_ptr_ptr_ptr_ptr,
+                    0,
+                    1
+                )?;
             }
             7 => {
-                tf!(35, sift_agg_unnest_tests_beside, a, b, g(0), g(1), g(2));
+                join_call!(
+                    sift_agg_unnest_tests_beside,
+                    void_ptr_ptr_ptr_ptr_ptr,
+                    0,
+                    1,
+                    2
+                )?;
             }
             _ => {
-                tf!(1, sift_agg_unnest_exists_seed, a, b);
+                invoke::call!(sift_agg_unnest_exists_seed, bool_ptr_ptr, a, b)?;
             }
         },
         147 => match c {
             0 => {
                 let fc = join_cb(0)?;
                 let fa = join_cb(1)?;
-                tf!(36, sift_agg_fact_paths, a, b, g(0), p2u(fc), p2u(fa), g(1));
+                invoke::call!(
+                    sift_agg_fact_paths,
+                    void_ptr_ptr_ptr_ptr_ptr_ptr,
+                    a,
+                    b,
+                    g(0),
+                    p2u(fc),
+                    p2u(fa),
+                    g(1)
+                )?;
             }
             1 => {
-                let pr = tf!(43, sift_agg_plan_rows_scan_price, a, g(0));
-                tf!(
-                    107,
+                let pr = invoke::call!(sift_agg_plan_rows_scan_price, f64_ptr_f64, a, g(0))?;
+                invoke::call!(
                     sift_agg_rows_add,
+                    void_ptr_u32_f64_f64_f64_ptr_f64_f64,
                     a,
                     b,
                     g(0),
@@ -125,7 +161,7 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
                     g(1),
                     g(2),
                     g(3)
-                );
+                )?;
             }
             2 => {
                 let hv = if g(0) != 0 {
@@ -133,9 +169,9 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
                 } else {
                     0
                 };
-                tf!(
-                    108,
+                invoke::call!(
                     sift_agg_add_join_path,
+                    void_ptr_ptr_ptr_ptr_f64_f64_f64,
                     a,
                     b,
                     hv,
@@ -143,55 +179,53 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
                     g(2),
                     g(3),
                     g(4)
-                );
+                )?;
             }
             3 => {
-                tf!(
-                    109,
+                join_call!(
                     sift_agg_star_upper_paths,
-                    a,
-                    b,
-                    g(0),
-                    g(1),
-                    g(2),
-                    g(3),
-                    g(4)
-                );
+                    void_ptr_ptr_ptr_ptr_ptr_ptr_ptr,
+                    0,
+                    1,
+                    2,
+                    3,
+                    4
+                )?;
             }
             4 => {
-                tf!(136, sift_agg_scope_route_price, a, b);
+                invoke::call!(sift_agg_scope_route_price, void_ptr_f64, a, b)?;
             }
             5 => {
-                tf!(31, sift_agg_scope_route_attach, a);
+                invoke::call!(sift_agg_scope_route_attach, void_ptr, a)?;
             }
             _ => {
-                tf!(33, sift_agg_order_push_paths, a, b, g(0));
+                join_call!(sift_agg_order_push_paths, void_ptr_ptr_ptr, 0)?;
             }
         },
         148 => match c {
             0 => {
-                tf!(115, sift_agg_result_put, a, b, g(0), g(1));
+                join_call!(sift_agg_result_put, void_u32_ptr_u16_u64, 0, 1)?;
             }
             1 => {
-                tf!(34, sift_agg_group_update, a, b, g(0), g(1));
+                join_call!(sift_agg_group_update, void_ptr_ptr_ptr_ptr, 0, 1)?;
             }
             2 => {
-                tf!(31, sift_agg_group_finish, a);
+                invoke::call!(sift_agg_group_finish, void_ptr, a)?;
             }
             3 => {
-                tf!(31, sift_agg_group_free, a);
+                invoke::call!(sift_agg_group_free, void_ptr, a)?;
             }
             4 => {
-                tf!(31, sift_agg_order_end, a);
+                invoke::call!(sift_agg_order_end, void_ptr, a)?;
             }
             5 => {
-                tf!(32, sift_agg_exec_begin, a, b);
+                invoke::call!(sift_agg_exec_begin, void_ptr_ptr, a, b)?;
             }
             6 => {
-                tf!(31, sift_agg_exec_reset, a);
+                invoke::call!(sift_agg_exec_reset, void_ptr, a)?;
             }
             7 => {
-                tf!(32, sift_agg_rescan_child, a, b);
+                invoke::call!(sift_agg_rescan_child, void_ptr_ptr, a, b)?;
             }
             _ => {
                 crate::plan::host::inlines::sift_cscan_rescan(u2p(a))?;
@@ -199,103 +233,120 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
         },
         149 => match c {
             0 => {
-                tf!(146, sift_agg_source_enter, a, b, g(0));
+                join_call!(sift_agg_source_enter, void_ptr_bool_ptr, 0)?;
             }
             1 => {
-                tf!(32, sift_agg_input_init_table, a, b);
+                invoke::call!(sift_agg_input_init_table, void_ptr_ptr, a, b)?;
             }
             2 => {
-                tf!(32, sift_agg_input_init_info, a, b);
+                invoke::call!(sift_agg_input_init_info, void_ptr_ptr, a, b)?;
             }
             3 => {
-                tf!(32, sift_agg_input_init_rel, a, b);
+                invoke::call!(sift_agg_input_init_rel, void_ptr_ptr, a, b)?;
             }
             4 => {
                 let mut ap = SiftApArgs::default();
-                host_op!(ap, 406, u = [15], p = [u2p(a)])?;
+                host_op!(ap, join_exec, u = [15], p = [u2p(a)])?;
             }
             5 => {
-                tf!(31, sift_asof_close, a);
+                invoke::call!(sift_asof_close, void_ptr, a)?;
             }
             6 => {
                 let cb = join_cb(2)?;
-                tf!(33, sift_gjoin_set_filter, a, p2u(cb), b);
+                invoke::call!(sift_gjoin_set_filter, void_ptr_ptr_ptr, a, p2u(cb), b)?;
             }
             7 => {
-                tf!(110, sift_gjoin_build, a, b, g(0), g(1), g(2), g(3));
+                join_call!(sift_gjoin_build, void_ptr_ptr_u32_bool_ptr_u32, 0, 1, 2, 3)?;
             }
             8 => {
-                tf!(31, sift_gjoin_build_done, a);
+                invoke::call!(sift_gjoin_build_done, void_ptr, a)?;
             }
             9 => {
-                tf!(110, sift_gjoin_probe, a, b, g(0), g(1), g(2), g(3));
+                join_call!(sift_gjoin_probe, void_ptr_ptr_u32_bool_ptr_u32, 0, 1, 2, 3)?;
             }
             _ => {
-                tf!(31, sift_gjoin_free, a);
+                invoke::call!(sift_gjoin_free, void_ptr, a)?;
             }
         },
         150 => match c {
             0 => {
-                tf!(147, sift_distinct_row_key, a, b, g(0), g(1), g(2));
+                join_call!(sift_distinct_row_key, void_ptr_int_ptr_ptr_ptr, 0, 1, 2)?;
             }
             1 => {
-                tf!(31, sift_dkey_null, a);
+                invoke::call!(sift_dkey_null, void_ptr, a)?;
             }
             2 => {
                 let cb = join_cb(3)?;
-                tf!(36, sift_jpar_run_build, a, b, g(0), p2u(cb), g(1), g(2));
+                invoke::call!(
+                    sift_jpar_run_build,
+                    void_ptr_ptr_ptr_ptr_ptr_ptr,
+                    a,
+                    b,
+                    g(0),
+                    p2u(cb),
+                    g(1),
+                    g(2)
+                )?;
             }
             3 => {
-                tf!(131, sift_jpar_record_stats, a, b, g(0));
+                join_call!(sift_jpar_record_stats, void_ptr_ptr_bool, 0)?;
             }
             4 => {
-                tf!(125, sift_jpar_dsm_init, a, b, g(0));
+                join_call!(sift_jpar_dsm_init, void_ptr_u64_int, 0)?;
             }
             5 => {
-                tf!(31, sift_jpar_dsm_reinit, a);
+                invoke::call!(sift_jpar_dsm_reinit, void_ptr, a)?;
             }
             6 => {
-                tf!(32, sift_jpar_finish_stats, a, b);
+                invoke::call!(sift_jpar_finish_stats, void_ptr_ptr, a, b)?;
             }
             _ => {
-                tf!(32, sift_jpar_read_stats, a, b);
+                invoke::call!(sift_jpar_read_stats, void_ptr_ptr, a, b)?;
             }
         },
         151 => match c {
             0 => {
-                tf!(132, sift_agg_explain_index, a, b, g(0));
+                join_call!(sift_agg_explain_index, void_ptr_u32_bool, 0)?;
             }
             1 => {
-                tf!(130, sift_agg_explain_count, a, b, g(0));
+                join_call!(sift_agg_explain_count, void_ptr_ptr_i64, 0)?;
             }
             2 => {
-                tf!(72, sift_agg_explain_join_names, a, b, g(0));
+                join_call!(sift_agg_explain_join_names, void_ptr_u32_ptr, 0)?;
             }
             3 => {
-                tf!(34, sift_agg_explain_groups, a, b, 0, g(0));
+                invoke::call!(sift_agg_explain_groups, void_ptr_ptr_ptr_ptr, a, b, 0, g(0))?;
             }
             4 => {
-                tf!(72, sift_agg_scope_route_explain, a, b, g(0));
+                join_call!(sift_agg_scope_route_explain, void_ptr_u32_ptr, 0)?;
             }
             5 => {
                 let mut ap = SiftApArgs::default();
-                host_op!(ap, 406, u = [17], p = [u2p(a), u2p(b)])?;
+                host_op!(ap, join_exec, u = [17], p = [u2p(a), u2p(b)])?;
             }
             6 => {
-                let pb = tf!(122, sift_conn_probe_begin, a, b, g(0), g(1));
-                tf!(38, sift_conn_probe_batch, pb, g(2), 0, g(3), g(4));
+                let pb = join_call!(sift_conn_probe_begin, ptr_ptr_ptr_i16_ptr, 0, 1)?;
+                invoke::call!(
+                    sift_conn_probe_batch,
+                    void_ptr_ptr_ptr_u32_ptr,
+                    pb,
+                    g(2),
+                    0,
+                    g(3),
+                    g(4)
+                )?;
             }
             #[cfg(feature = "testing")]
             7 => {
-                tf!(31, sift_mem_assert_within, a);
+                invoke::call!(sift_mem_assert_within, void_ptr, a)?;
             }
             #[cfg(not(feature = "testing"))]
             7 => {}
             8 => {
-                let ap = scalar_op(406, &[16])?;
+                let ap = scalar_op(operations::join_exec, &[16])?;
             }
             _ => {
-                try_fn(31, u2p(a), &[b])?;
+                invoke::void_ptr(u2p(a), b)?;
             }
         },
         152 => match c {
@@ -355,21 +406,20 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
                 cpr = FD_CUSTOMPATH_CUSTOM_PRIVATE,
                 fl = FD_CUSTOMPATH_FLAGS
             );
-            let g5 = guc_args(5);
-            let is_grp = m == p2u(g5.p[0]);
+            let g5 = crate::plan::host::snapshot::plan_methods();
+            let is_grp = m == p2u(g5.group);
             let is_bagg = m == p2u(join_cb(19)?);
             let is_join = m == p2u(join_cb(17)?);
             let is_sip = m == p2u(join_cb(25)?);
             let is_tt = m == p2u(join_cb(26)?) || m == p2u(join_cb(27)?);
-            let mut ap = SiftApArgs::default();
-            host_op!(ap, 202, u = [3], i = [12], p = [u2p(a)])?;
+            let ap = pg_leaf::is_aggregate(u2p(a))?;
             out = [
                 u64::from(is_grp)
                     | (u64::from(is_bagg) << 1)
                     | (u64::from(is_join) << 2)
                     | (u64::from(is_sip) << 3)
                     | (u64::from(is_tt) << 4)
-                    | (u64::from(ap.u[0] != 0) << 5),
+                    | (u64::from(ap != 0) << 5),
                 cp,
                 cpr,
                 fl,
@@ -377,39 +427,34 @@ pub fn jpg_ext_part(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64
         }
         154 => {
             if a == 2 {
-                let mut ap = SiftApArgs::default();
-                host_op!(ap, 202, u = [3], i = [0])?;
+                pg_leaf::count_join()?;
             } else {
-                crate::plan::host::client::ast_op(
-                    33,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    0,
-                    0,
-                )?;
+                pg_leaf::ast_check_stack()?;
             }
         }
         155 => {
             if c == 0 {
-                out[0] = p2u(mem_op(14, u2p(a), u2p(b), u2p(g(0)), 0, 0, 0)?);
+                out[0] = p2u(pg_leaf::own(u2p(a), u2p(b), u2p(g(0)))?);
             } else {
-                mem_op(15, u2p(a), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                pg_leaf::drop_owned(u2p(a))?;
             }
         }
         156 => {
             out[0] = match c {
-                0 => tf!(1, sift_agg_join_dim_quals_raise, a, b),
-                1 => tf!(1, sift_agg_join_eclasses_raise, a, b),
-                2 => tf!(22, sift_agg_join_fact_probe_quals, a, b),
-                3 => tf!(3, sift_agg_join_dim_raises, a, b, g(0)),
-                4 => tf!(1, sift_agg_join_memoize_params_may_raise, a, b),
-                5 => tf!(3, sift_agg_join_rel_raises, a, b, g(0)),
-                6 => tf!(143, sift_agg_join_path_always_read_first, a, b, g(0), g(1)),
-                7 => tf!(3, sift_agg_join_dim_always_read, a, b, g(0)),
-                _ => tf!(22, initplan_of, a, b),
+                0 => invoke::call!(sift_agg_join_dim_quals_raise, bool_ptr_ptr, a, b)?,
+                1 => invoke::call!(sift_agg_join_eclasses_raise, bool_ptr_ptr, a, b)?,
+                2 => invoke::call!(sift_agg_join_fact_probe_quals, ptr_ptr_ptr, a, b)?,
+                3 => join_call!(sift_agg_join_dim_raises, bool_ptr_ptr_ptr, 0)?,
+                4 => invoke::call!(sift_agg_join_memoize_params_may_raise, bool_ptr_ptr, a, b)?,
+                5 => join_call!(sift_agg_join_rel_raises, bool_ptr_ptr_ptr, 0)?,
+                6 => join_call!(
+                    sift_agg_join_path_always_read_first,
+                    bool_ptr_ptr_ptr_bool,
+                    0,
+                    1
+                )?,
+                7 => join_call!(sift_agg_join_dim_always_read, bool_ptr_ptr_ptr, 0)?,
+                _ => invoke::call!(initplan_of, ptr_ptr_ptr, a, b)?,
             }
         }
         _ => {}

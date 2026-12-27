@@ -25,13 +25,13 @@ use super::{
     PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
     PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, PBO_CAT_OID,
     PBO_EXPR_BUILD, PBO_EXPR_EXTRACT, PBO_LIST, PBO_REL_OPEN_CLOSE, PBO_REWRITE_PASS,
-    PBO_SHARED_REDUCE_EXT, PBO_SIFT_PLAN_CALL, PBO_SYSCACHE, PBQ_AGGPLAN_INFO, PBQ_AGGREF_INFO,
-    PBQ_CONST_INFO, PBQ_GUC_FLAGS, PBQ_MISC_NODE_INFO, PBQ_NODE_SET_PTR, PBQ_PLANNER_INFO,
-    PBQ_QUERY_INFO, PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_RTE_INFO, PBQ_RTE_IS_GROUP, PBQ_SGC_INFO,
-    PBQ_SPEC_INFO, PBQ_TLE_INFO, SiftPbLeafArgs, list_len, list_member_int, list_member_ptr,
-    list_nth, list_nth_int, list_nth_oid, node_tag, pb_op, pb_q, pg_cat_oid, pg_cat_str,
-    pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut, pg_expr_walk, pg_lappend,
-    pg_list_make1, pg_list_op, pg_pred, pg_query_walk,
+    PBO_SIFT_PLAN_CALL, PBO_SYSCACHE, PBQ_AGGPLAN_INFO, PBQ_AGGREF_INFO, PBQ_CONST_INFO,
+    PBQ_GUC_FLAGS, PBQ_MISC_NODE_INFO, PBQ_NODE_SET_PTR, PBQ_PLANNER_INFO, PBQ_QUERY_INFO,
+    PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_RTE_INFO, PBQ_RTE_IS_GROUP, PBQ_SGC_INFO, PBQ_SPEC_INFO,
+    PBQ_TLE_INFO, SiftPbLeafArgs, list_len, list_member_int, list_member_ptr, list_nth,
+    list_nth_int, list_nth_oid, node_tag, pb_op, pb_q, pg_cat_oid, pg_cat_str, pg_check_interrupts,
+    pg_copy_object, pg_equal, pg_expr_mut, pg_expr_walk, pg_lappend, pg_list_make1, pg_list_op,
+    pg_pred, pg_query_walk,
 };
 use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
 
@@ -636,13 +636,21 @@ fn rel_att_notnull(rte: *const c_void, att: i16) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-pub fn all_rewrite_ext_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    if a.u[0] == 1 {
-        let ok = rel_att_notnull(a.u[1] as usize as *const c_void, a.u[2] as i64 as i16)?;
-        // SAFETY: `a.p[4]` points to caller's `uint64 *out`.
-        unsafe { *a.p[4].cast::<u64>() = u64::from(ok) };
-    }
-    Ok(())
+pub fn all_rewrite_ext(
+    _: u32,
+    a: u64,
+    b: u64,
+    _: u64,
+    _: i32,
+    _: &[u64],
+    _: &[i32],
+) -> Result<[u64; 4], SiftError> {
+    Ok([
+        u64::from(rel_att_notnull(a as *const c_void, b as i16)?),
+        0,
+        0,
+        0,
+    ])
 }
 
 fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
@@ -682,25 +690,21 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
     Ok(ok)
 }
 
-pub fn shared_reduce_ext_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let op = a.u[0];
-    let out = a.p[4].cast::<u64>();
-    if op == 1 {
-        let ok = rel_att_unique_notnull(a.u[1] as u32, a.u[2] as i64 as i16)?;
-        // SAFETY: `out` points to caller's output buffer.
-        unsafe { *out = u64::from(ok) };
-        return Ok(());
-    }
-    if op == 2 {
-        let gf = pb_q0(PBQ_GUC_FLAGS);
-        // SAFETY: `out` points to caller's output buffer.
-        unsafe { *out = u64::from((gf.u[0] & (1 << 5)) != 0) };
-        return Ok(());
-    }
-    if op == 3 {
-        pb_op(PBO_SHARED_REDUCE_EXT, a)?;
-    }
-    Ok(())
+pub fn shared_reduce_ext(
+    op: u32,
+    a: u64,
+    b: u64,
+    c: u64,
+    d: i32,
+    u: &[u64],
+    i: &[i32],
+) -> Result<[u64; 4], SiftError> {
+    let flag = match op {
+        1 => rel_att_unique_notnull(a as u32, b as i16)?,
+        2 => pb_q0(PBQ_GUC_FLAGS).u[0] & (1 << 5) != 0,
+        _ => return crate::plan::tail::order_push::shared_reduce_build_impl(a, b, c, d, u, i),
+    };
+    Ok([u64::from(flag), 0, 0, 0])
 }
 
 pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {

@@ -3,19 +3,17 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
-use crate::plan::host::inlines::{
-    guc_args, host_op, new_node, pack, pointer_op, scalar_op, unary_ast,
-};
+use crate::plan::host::inlines::new_node;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
 use super::{ext, join_cb, p2u, u2p};
-use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_op, ap_q, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
-    make_node_op, mem_op, node_tags, read, try_fn,
+    SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
 
@@ -79,50 +77,25 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
     match op {
         500 => {
             if c == 3 {
-                ap.u[0] = 10;
-                ap.p[0] = u2p(a);
-                ap.i[0] = b as i64;
-                ap_q(9, &mut ap);
-                out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
-            } else if c == 2 {
-                host_op!(
-                    ap,
-                    2,
-                    u = [12],
-                    p = [inp.as_ptr().cast_mut().cast()],
-                    i = [inp.len() as i64]
-                )?;
-                out[0] = p2u(ap.p[0]);
+                out = crate::plan::host::client::bitmap(u2p(a)).window(b as i32);
             } else {
-                host_op!(
-                    ap,
-                    1,
-                    u = [32, u64::from(c == 1)],
-                    p = [inp.as_ptr().cast_mut().cast()],
-                    i = [inp.len() as i64]
-                )?;
-                out[0] = p2u(ap.p[0]);
+                let input = inp.as_ptr().cast_mut().cast();
+                let count = inp.len() as u64;
+                out[0] = p2u(match c {
+                    2 => pg_leaf::make_bitmap(input, count)?,
+                    1 => pg_leaf::make_ints(input, count)?,
+                    _ => pg_leaf::make_list(input, count)?,
+                });
             }
         }
         501 => match c {
-            0 => {
-                out[0] =
-                    p2u(
-                        ap_host::ast_op(34, u2p(a), ptr::null_mut(), ptr::null_mut(), b, 0, 0, 0)?
-                            .p[0],
-                    )
-            }
-            1 => out[0] = pointer_op(5, 2, &[a])?,
+            0 => out[0] = p2u(pg_leaf::ast_varattnos(u2p(a), b)?),
+            1 => out[0] = pg_leaf::walk_expr_children(u2p(a))? as u64,
             2..=5 => {
                 let v = if c == 2 {
-                    pack!(
-                        ap,
-                        u = [1, a, g(0), g(2), g(3)],
-                        i = [b as i64, i64::from(g(1) as i32)]
-                    );
-                    make_node_op(&mut ap)?
+                    pg_leaf::make_var(a, b as i64, g(0), i64::from(g(1) as i32), g(2), g(3))?
                 } else {
-                    unary_ast(20, u2p(a), 0)?.p[0]
+                    pg_leaf::ast_copy(u2p(a))?
                 };
                 if c == 2 && inp.len() >= 5 && g(4) != 0 {
                     fd_set_batch(v, [(FD_VAR_VARNOSYN, a), (FD_VAR_VARATTNOSYN, b)]);
@@ -158,14 +131,14 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                     );
                     p
                 } else {
-                    let p = unary_ast(20, u2p(a), 0)?.p[0];
+                    let p = pg_leaf::ast_copy(u2p(a))?;
                     fd_set(p, FD_PARAM_PARAMID, b);
                     p
                 };
                 out[0] = p2u(pa);
             }
             8 => {
-                let cp = unary_ast(20, u2p(a), 0)?.p[0];
+                let cp = pg_leaf::ast_copy(u2p(a))?;
                 fd_set(cp, FD_NULLTEST_ARG, b);
                 out[0] = p2u(cp);
             }
@@ -177,7 +150,7 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 ap.i[0] = 0;
                 ap.p[0] = u2p(a);
                 ap.u[2] = 1; // strip filter -> sift_agg_agg_kind
-                ap_op(304, &mut ap)?;
+                operations::scope_catalog(&mut ap)?;
                 let (pk_ok, pkind) = (ap.u[0] != 0, ap.u[1]);
                 let alen = list_length(u2p(args));
                 let a0_ex = if alen == 1 {
@@ -203,34 +176,24 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 ];
             }
             _ => {
-                let gr = unary_ast(20, u2p(a), 0)?.p[0];
+                let gr = pg_leaf::ast_copy(u2p(a))?;
                 fd_set(gr, FD_AGGREF_AGGFILTER, 0);
-                pack!(ap, u = [1, 1, g(0)], i = [b as i64, -1]);
-                let v = make_node_op(&mut ap)?;
-                let mut ta = SiftApArgs::default();
-                pack!(ta, u = [8], p = [v], i = [1]);
-                let tle = make_node_op(&mut ta)?;
-                let l1 = ap_host::list_op(5, tle, ptr::null_mut(), 0, 0)?.p[0];
+                let v = pg_leaf::make_var(1, b as i64, g(0), -1, 0, 0)?;
+                let tle = pg_leaf::target_entry(v, 1, core::ptr::null_mut(), 0, 0)?;
+                let l1 = pg_leaf::list1(tle)?;
                 fd_set(gr, FD_AGGREF_ARGS, p2u(l1));
                 out[0] = p2u(gr);
             }
         },
         502 => match c {
             0 => {
-                ap.u[0] = 3;
-                ap.u[1] = a;
-                ap.u[2] = g(0);
-                ap.p[0] = u2p(b);
-                ap.p[1] = u2p(g(1));
-                ap.u[4] = g(2);
-                ap.i[0] = 1; // set_opfuncid
-                let e = make_node_op(&mut ap)?;
+                let e = pg_leaf::make_op(a, g(0), 0, u2p(b), u2p(g(1)), 0, g(2), 1)?;
                 if g(3) == 1 || g(3) == 2 {
-                    let g6 = guc_args(6);
+                    let g6 = crate::plan::host::snapshot::path_settings();
                     let tag = if g(3) == 1 {
-                        g6.u[2] as u32
+                        g6.null_if as u32
                     } else {
-                        g6.u[0] as u32
+                        g6.distinct_expr as u32
                     };
                     // SAFETY: `e` is a valid newly allocated PG `OpExpr *`.
                     unsafe { *e.cast::<u32>() = tag };
@@ -242,10 +205,9 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
             }
             1 | 4 => {
                 let cx = if c == 1 {
-                    pack!(ap, u = [0, 11]);
-                    make_node_op(&mut ap)?
+                    pg_leaf::make_or_copy(11, core::ptr::null_mut())?
                 } else {
-                    unary_ast(20, u2p(a), 0)?.p[0]
+                    pg_leaf::ast_copy(u2p(a))?
                 };
                 fd_set_batch(
                     cx,
@@ -268,7 +230,7 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                                 (FD_CASEWHEN_LOCATION, (-1i64) as u64),
                             ],
                         )?;
-                        args = ap_host::list_op(0, args, w, 0, 0)?.p[0];
+                        args = pg_leaf::append(args, w)?;
                         i += 2;
                     }
                     fd_set(cx, FD_CASEEXPR_ARGS, p2u(args));
@@ -288,15 +250,14 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
                 out[0] = p2u(co);
             }
             _ => {
-                pack!(ap, u = [0, 18]);
-                let q = make_node_op(&mut ap)?;
-                let oc = scalar_op(102, &[4, a])?;
-                let l2 = ap_host::list_op(6, u2p(b), u2p(g(0)), 0, 0)?.p[0];
+                let q = pg_leaf::make_or_copy(18, core::ptr::null_mut())?;
+                let oc = pg_leaf::operator_info(a)?;
+                let l2 = pg_leaf::list2(u2p(b), u2p(g(0)))?;
                 fd_set_batch(
                     q,
                     [
                         (FD_SCALARARRAYOPEXPR_OPNO, a),
-                        (FD_SCALARARRAYOPEXPR_OPFUNCID, oc.u[0]),
+                        (FD_SCALARARRAYOPEXPR_OPFUNCID, oc.function),
                         (FD_SCALARARRAYOPEXPR_USEOR, 1),
                         (FD_SCALARARRAYOPEXPR_ARGS, p2u(l2)),
                     ],
@@ -307,60 +268,59 @@ pub fn jpg_complex(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64;
         },
         503 => match c {
             0 => {
-                host_op!(ap, 101, u = [0, a])?;
-                out = [ap.i[0] as u64, ap.u[0], ap.u[1], ap.u[2]];
+                let ap = pg_leaf::type_layout(a as u32)?;
+                out = [ap.len as u64, ap.byval, ap.align, ap.collation];
             }
             1 => {
-                host_op!(ap, 103, u = [1, a], i = [0x800 | 0x200 | 2])?;
+                let ap = pg_leaf::type_cache(a, 0x800 | 0x200 | 2)?;
                 out = [
-                    ap.u[3],
-                    ap.u[1],
-                    if !ap.p[1].is_null() { p2u(ap.p[0]) } else { 0 },
+                    ap.btree_family,
+                    ap.lt,
+                    if !ap.element.is_null() {
+                        p2u(ap.cache)
+                    } else {
+                        0
+                    },
                     0,
                 ];
             }
             2 => {
-                host_op!(ap, 102, u = [2, a, b])?;
-                out = [ap.u[0], ap.u[1], ap.u[2], 0];
+                let ap = pg_leaf::join_support(a, b)?;
+                out = [ap.flags, ap.lhs, ap.rhs, 0];
             }
-            3 => out[0] = scalar_op(101, &[2, a])?.u[0],
+            3 => out[0] = pg_leaf::equal_image(a as u32)?,
             4 => {
                 if b == 0 {
-                    out[0] = scalar_op(101, &[1, a])?.u[2]
+                    out[0] = pg_leaf::type_array(a as u32)?
                 } else {
-                    host_op!(ap, 103, u = [0, a], i = [b as i64])?;
-                    let (t1, tm, co) = (ap.u[0], ap.i[0] as u64, ap.u[1]);
-                    ap = SiftApArgs::default();
-                    host_op!(ap, 103, u = [4, a], i = [b as i64])?;
-                    out = [t1, tm, co, ap.u[0]];
+                    let ap = pg_leaf::attribute_layout(a, b as i64)?;
+                    let (t1, tm, co) = (ap.ty, ap.typmod as u64, ap.collation);
+                    let ap = pg_leaf::attribute_type(a, b as i64)?;
+                    out = [t1, tm, co, ap];
                 }
             }
             5 => {
-                host_op!(ap, 108, u = [2, a, b])?;
-                out = [ap.u[0], ap.u[1], ap.u[2], 0];
+                let ap = pg_leaf::range_bounds(a, b)?;
+                out = [ap.flags, ap.lo, ap.hi, 0];
             }
             6 => {
-                host_op!(
-                    ap,
-                    108,
-                    u = [3],
-                    p = [u2p(a), u2p(b), u2p(g(0))],
-                    i = [g(1) as i64]
-                )?;
-                out[0] = if g(1) == 0 { ap.i[0] as u64 } else { ap.u[0] };
+                out[0] = if g(1) == 0 {
+                    pg_leaf::range_compare(u2p(a), u2p(b), u2p(g(0)))? as u64
+                } else {
+                    pg_leaf::range_overlap(u2p(a), u2p(b), u2p(g(0)))?
+                };
             }
             7 => {
-                host_op!(ap, 102, u = [1, a])?;
-                out = [u64::from(ap.u[0] != 0), ap.u[1], 0, 0];
+                let ap = pg_leaf::equality_operator(a)?;
+                out = [u64::from(ap.eq != 0), ap.reverse, 0, 0];
             }
             _ => {
-                host_op!(ap, 108, u = [6, a])?;
-                out = [ap.u[0], ap.u[1], ap.u[2], ap.u[3]];
+                let ap = pg_leaf::transaction_info(a)?;
+                out = [ap.subclass, ap.user_id, ap.finite, ap.timestamp];
             }
         },
         _ => return tail::jpg_complex_part(op, a, b, c, inp),
     }
-    let _ = bms_q;
     Ok(out)
 }
 

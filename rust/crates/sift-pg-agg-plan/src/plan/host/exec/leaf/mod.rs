@@ -4,7 +4,10 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
-use crate::plan::host::inlines::{host_op, pack, read_fields};
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -12,8 +15,7 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_op_raw, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch,
-    make_node_op, mem_op, node_tags, struct_size, tfn,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, node_tags, struct_size,
 };
 use crate::plan::host::fields::*;
 
@@ -90,7 +92,7 @@ unsafe extern "C" {
     pub fn getRTEPermissionInfo(list: *mut c_void, rte: *mut c_void) -> *mut c_void;
 }
 
-pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn star_build(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     let ga = a.p[1];
     match sub {
@@ -102,11 +104,10 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 tl = FD_AGGGENAGG_TLEN
             );
             let ptm = fd_get(u2p(cx), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
-            let old = mem_op(6, u2p(ptm), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-            let mut cp = SiftApArgs::default();
-            host_op!(cp, 106, u = [1, a.u[1]], i = [bv as i64, tl as i64])?;
-            let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-            a.u[0] = cp.u[0];
+            let old = pg_leaf::switch(u2p(ptm));
+            let cp = pg_leaf::copy_datum(a.u[1], bv as i64, tl as i64)?;
+            let _ = pg_leaf::switch(old);
+            a.u[0] = cp;
             Ok(true)
         }
         5 if a.i[0] < 0 => {
@@ -114,15 +115,13 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         6 if a.i[0] == 1 => {
-            let mut ma = SiftApArgs::default();
-            pack!(ma, u = [0, 41]);
-            let as_p = make_node_op(&mut ma)?;
+            let as_p = pg_leaf::make_or_copy(41, core::ptr::null_mut())?;
             fd_set(as_p, FD_AGGSTATE_TMPCONTEXT, p2u(a.p[0]));
             a.p[0] = as_p;
             Ok(true)
         }
         6 if a.i[0] == 2 => {
-            a.u[0] = tfn(404, sift_agg_cut_of as *mut c_void, &[p2u(a.p[0])])?;
+            a.u[0] = invoke::call!(sift_agg_cut_of, cut_ptr, p2u(a.p[0]))?;
             Ok(true)
         }
         6 if a.i[0] == 3 => {
@@ -133,11 +132,7 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 return Ok(true);
             }
             let pl = fd_get(st, FD_PLANSTATE_PLAN);
-            let mut hs = SiftApArgs::default();
-            hs.u[0] = 16;
-            hs.u[1] = 2;
-            hs.p[0] = u2p(pl);
-            let has_sp = ap_q(11, &mut hs) != 0;
+            let has_sp = ((inspect::method_flags(u2p(pl)) >> 2) & 1) != 0;
             read_fields!(
                 st,
                 sp = FD_SIFTAGGSTATE_SPEC,
@@ -161,7 +156,7 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 return Ok(true);
             }
             let [rid, it] = fd_batch(u2p(sp), [FD_SIFTAGGSPEC_RELID, FD_SIFTAGGSPEC_IS_TABLE]);
-            a.u[0] = tfn(7, u2p(kc), &[rid, it])?;
+            a.u[0] = invoke::bool_u32_bool(u2p(kc), rid, it)?;
             Ok(true)
         }
         _ => {
@@ -171,39 +166,38 @@ pub fn op_407(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
 }
 
-fn op_408_0_3(a: &mut SiftApArgs) -> Result<bool, SiftError> {
+pub fn star_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let sub = a.u[0];
     let [p0, p1, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
     match sub {
         0 => {
             match a.i[0] {
-                0 => a.p[0] = u2p(tfn(340, BufFileCreateTemp as *mut c_void, &[0])?),
+                0 => a.p[0] = u2p(invoke::call!(BufFileCreateTemp, ptr_bool, 0)?),
                 1 => {
-                    tfn(31, BufFileClose as *mut c_void, &[p0])?;
+                    invoke::call!(BufFileClose, void_ptr, p0)?;
                 }
                 2 => {
                     let (mut fn_, mut off): (c_int, i64) = (0, 0);
-                    tfn(
-                        33,
-                        BufFileTell as *mut c_void,
-                        &[
-                            p0,
-                            p2u((&mut fn_ as *mut c_int).cast()),
-                            p2u((&mut off as *mut i64).cast()),
-                        ],
+                    invoke::call!(
+                        BufFileTell,
+                        void_ptr_ptr_ptr,
+                        p0,
+                        p2u((&mut fn_ as *mut c_int).cast()),
+                        p2u((&mut off as *mut i64).cast())
                     )?;
                     *a = SiftApArgs::default().with_u(&[fn_ as u32 as u64, off as u64]);
                 }
                 3 => {
                     a.u[0] = u64::from(
-                        tfn(341, BufFileSeek as *mut c_void, &[p0, a.u[1], a.u[2], 0])? != 0,
+                        invoke::call!(BufFileSeek, int_ptr_int_offset_int, p0, a.u[1], a.u[2], 0)?
+                            != 0,
                     )
                 }
                 4 => {
-                    tfn(342, BufFileWrite as *mut c_void, &[p0, p1, a.u[2]])?;
+                    invoke::call!(BufFileWrite, void_ptr_ptr_size, p0, p1, a.u[2])?;
                 }
                 _ => {
-                    tfn(342, BufFileReadExact as *mut c_void, &[p0, p1, a.u[2]])?;
+                    invoke::call!(BufFileReadExact, void_ptr_ptr_size, p0, p1, a.u[2])?;
                 }
             }
             Ok(true)
@@ -211,83 +205,83 @@ fn op_408_0_3(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         1 if a.i[0] != 11 && a.i[0] != 14 => {
             match a.i[0] {
                 0 => {
-                    tfn(
-                        306,
-                        TupleDescInitEntryCollation as *mut c_void,
-                        &[p0, a.u[1], a.u[2]],
+                    invoke::call!(
+                        TupleDescInitEntryCollation,
+                        void_ptr_i16_u32,
+                        p0,
+                        a.u[1],
+                        a.u[2]
                     )?;
                 }
-                1 => a.p[0] = u2p(tfn(21, CreateTupleDescCopy as *mut c_void, &[p0])?),
-                2 => a.p[0] = u2p(tfn(21, ExecTypeFromTL as *mut c_void, &[p0])?),
+                1 => a.p[0] = u2p(invoke::call!(CreateTupleDescCopy, ptr_ptr, p0)?),
+                2 => a.p[0] = u2p(invoke::call!(ExecTypeFromTL, ptr_ptr, p0)?),
                 3 => {
                     let td = fd_get(a.p[4], FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR);
-                    a.p[0] = u2p(tfn(
-                        178,
-                        ExecBuildProjectionInfo as *mut c_void,
-                        &[p0, p1, p2, p3, td],
+                    a.p[0] = u2p(invoke::call!(
+                        ExecBuildProjectionInfo,
+                        ptr_ptr_ptr_ptr_ptr_ptr,
+                        p0,
+                        p1,
+                        p2,
+                        p3,
+                        td
                     )?);
                 }
-                4 => a.p[0] = u2p(tfn(69, CreateStandaloneExprContext as *mut c_void, &[])?),
+                4 => a.p[0] = u2p(invoke::call!(CreateStandaloneExprContext, ptr)?),
                 5 => {
-                    tfn(31, ReScanExprContext as *mut c_void, &[p0])?;
+                    invoke::call!(ReScanExprContext, void_ptr, p0)?;
                 }
                 6 => {
-                    tfn(260, FreeExprContext as *mut c_void, &[p0, 1])?;
+                    invoke::call!(FreeExprContext, void_ptr_bool, p0, 1)?;
                 }
                 7 => {
-                    let mut ea = SiftApArgs::default();
-                    ea.u[0] = 6;
-                    ea.p[0] = a.p[0];
-                    ea.p[1] = a.p[1];
-                    ap_op_raw(404, &mut ea)?;
-                    a.u[0] = ea.u[0];
-                    a.u[1] = ea.u[1];
+                    let ea = pg_leaf::eval_switch(a.p[0], a.p[1])?;
+                    a.u[0] = ea.value;
+                    a.u[1] = ea.is_null;
                 }
                 8 => {
-                    let fi = mem_op(
-                        8,
-                        a.p[0],
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        struct_size(SZ_FMGRINFO),
-                        0,
-                        0,
-                    )?;
-                    tfn(343, fmgr_info_cxt as *mut c_void, &[a.u[1], p2u(fi), p0])?;
+                    let fi = pg_leaf::context_zero(a.p[0], struct_size(SZ_FMGRINFO))?;
+                    invoke::call!(fmgr_info_cxt, void_u32_ptr_ptr, a.u[1], p2u(fi), p0)?;
                     a.p[0] = fi;
                 }
                 9 => {
-                    tfn(
-                        305,
-                        TupleDescInitEntry as *mut c_void,
-                        &[p0, a.u[1], p1, a.u[2], a.i[1] as u64, 0],
+                    invoke::call!(
+                        TupleDescInitEntry,
+                        void_ptr_i16_ptr_u32_i32_int,
+                        p0,
+                        a.u[1],
+                        p1,
+                        a.u[2],
+                        a.i[1] as u64,
+                        0
                     )?;
                 }
                 10 => {
                     a.u[0] = u64::from(
-                        tfn(
-                            267,
-                            FunctionCall2Coll as *mut c_void,
-                            &[p0, a.u[1], a.u[2], a.u[3]],
+                        invoke::call!(
+                            FunctionCall2Coll,
+                            u64_ptr_u32_u64_u64,
+                            p0,
+                            a.u[1],
+                            a.u[2],
+                            a.u[3]
                         )? != 0,
                     )
                 }
                 12 => {
                     let mut raw: *const u8 = ptr::null();
                     let mut len: u32 = 0;
-                    a.u[0] = tfn(
-                        3,
-                        sift_bsort_next_raw as *mut c_void,
-                        &[
-                            p0,
-                            p2u((&mut raw as *mut *const u8).cast()),
-                            p2u((&mut len as *mut u32).cast()),
-                        ],
+                    a.u[0] = invoke::call!(
+                        sift_bsort_next_raw,
+                        bool_ptr_ptr_ptr,
+                        p0,
+                        p2u((&mut raw as *mut *const u8).cast()),
+                        p2u((&mut len as *mut u32).cast())
                     )?;
                     a.p[0] = raw.cast_mut().cast();
                 }
                 13 => {
-                    tfn(346, a.p[0], &[p1, a.u[1], a.u[2], a.i[1] as u64])?;
+                    invoke::void_ptr_u32_u64_i64(a.p[0], p1, a.u[1], a.u[2], a.i[1] as u64)?;
                 }
                 15 => {
                     let [rcx, ec] = fd_batch(
@@ -299,37 +293,44 @@ fn op_408_0_3(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     } else {
                         fd_get(u2p(ec), FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY)
                     };
-                    let old = mem_op(6, u2p(cx), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-                    tfn(
-                        115,
-                        sift_agg_result_put as *mut c_void,
-                        &[a.u[1], p0, a.u[2], a.u[3]],
+                    let old = pg_leaf::switch(u2p(cx));
+                    invoke::call!(
+                        sift_agg_result_put,
+                        void_u32_ptr_u16_u64,
+                        a.u[1],
+                        p0,
+                        a.u[2],
+                        a.u[3]
                     )?;
-                    let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                    let _ = pg_leaf::switch(old);
                 }
                 16 => {
-                    a.p[0] = u2p(tfn(
-                        344,
-                        sift_bsort_begin_tuple as *mut c_void,
-                        &[
-                            p0,
-                            p1,
-                            (a.i[1] & 0xFFFF) as u64,
-                            p2,
-                            p3,
-                            p2u(a.p[4]),
-                            p2u(a.p[5]),
-                            (a.i[1] >> 16) as u64,
-                            (-1i64) as u64,
-                            0,
-                        ],
+                    a.p[0] = u2p(invoke::call!(
+                        sift_bsort_begin_tuple,
+                        ptr_ptr_ptr_int_ptr_ptr_ptr_ptr_u64_i64_bool,
+                        p0,
+                        p1,
+                        (a.i[1] & 0xFFFF) as u64,
+                        p2,
+                        p3,
+                        p2u(a.p[4]),
+                        p2u(a.p[5]),
+                        (a.i[1] >> 16) as u64,
+                        (-1i64) as u64,
+                        0
                     )?)
                 }
                 _ => {
-                    a.p[0] = u2p(tfn(
-                        345,
-                        sift_bsort_begin_raw as *mut c_void,
-                        &[p0, a.u[1], (-1i64) as u64, 0, 1, p1, p2],
+                    a.p[0] = u2p(invoke::call!(
+                        sift_bsort_begin_raw,
+                        ptr_ptr_u64_i64_bool_bool_ptr_ptr,
+                        p0,
+                        a.u[1],
+                        (-1i64) as u64,
+                        0,
+                        1,
+                        p1,
+                        p2
                     )?)
                 }
             }
@@ -337,8 +338,4 @@ fn op_408_0_3(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         _ => return tail::op_408_0_3_part(a),
     }
-}
-
-pub fn handle(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    if op == 407 { op_407(a) } else { op_408_0_3(a) }
 }

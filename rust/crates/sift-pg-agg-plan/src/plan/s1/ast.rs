@@ -1,18 +1,18 @@
 //! Core `s1_ast` leaf ops (`1..=26`, `100..=106`) over `ap_host`.
 
-use crate::plan::host::inlines::{
-    copy_string, guc_args, host_op, new_node, pack, read_fields, scalar_op, unary_ast,
-};
+use crate::plan::host::inlines::{copy_string, new_node, pack, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
-use super::{op_d, p2u, tfn, u2p};
+use super::{op_d, p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, ast_op, bms_op, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_length,
-    list_op, list_ptr, list_q, make_node_op, mem_op, node_tags, read,
+    SiftApArgs, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -36,7 +36,6 @@ unsafe extern "C" {
 fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
     let k = io.i[0];
     let [a0, a1, a2, a3, a4, _] = io.a;
-    let mut ap = SiftApArgs::default();
     match k {
         1 => new_node(
             12,
@@ -96,14 +95,15 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
             };
             new_node(tag, [(arg, a0), (kind, a1), (location, offset as u64)]).map(|node| p2u(node))
         }
-        6 => {
-            ap.u[0] = 8; // makeTargetEntry
-            ap.p[0] = u2p(a0);
-            ap.i[0] = io.i[1];
-            Ok(p2u(make_node_op(&mut ap)?))
-        }
+        6 => Ok(p2u(pg_leaf::target_entry(
+            u2p(a0),
+            io.i[1],
+            core::ptr::null_mut(),
+            0,
+            0,
+        )?)),
         8 => {
-            let cp = unary_ast(20, u2p(a0), 0)?.p[0];
+            let cp = pg_leaf::ast_copy(u2p(a0))?;
             let fl = io.i[1];
             if a1 != 0 {
                 fd_set(cp, FD_AGGREF_AGGFNOID, a1);
@@ -116,31 +116,27 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
                 fd_set_batch(cp, [(FD_AGGREF_ARGS, 0), (FD_AGGREF_AGGARGTYPES, 0)]);
             } else if (fl & 8) != 0 {
                 let args = p2u(crate::plan::host::inlines::sift_agg_arg_list(u2p(a3))?);
-                let mut ta = SiftApArgs::default();
-                host_op!(ta, 100, p = [u2p(a3)])?;
-                let atypes = list_op(11, ptr::null_mut(), ptr::null_mut(), 0, ta.u[0])?.p[0];
+                let ta = pg_leaf::expression_info(u2p(a3))?;
+                let atypes = pg_leaf::oid_list(ta.ty)?;
                 fd_set_batch(
                     cp,
                     [
                         (FD_AGGREF_ARGS, args),
                         (FD_AGGREF_AGGARGTYPES, p2u(atypes)),
-                        (FD_AGGREF_INPUTCOLLID, ta.u[1]),
+                        (FD_AGGREF_INPUTCOLLID, ta.collation),
                     ],
                 );
             } else if (fl & 16) != 0 {
                 let args = u2p(read::agg_args(cp as u64));
                 let tle = u2p(list_ptr(args, 0));
                 fd_set(tle, FD_TARGETENTRY_EXPR, a3);
-                let mut ta = SiftApArgs::default();
-                host_op!(ta, 100, p = [u2p(a3)])?;
-                let atypes = list_op(11, ptr::null_mut(), ptr::null_mut(), 0, ta.u[0])?.p[0];
+                let ta = pg_leaf::expression_info(u2p(a3))?;
+                let atypes = pg_leaf::oid_list(ta.ty)?;
                 fd_set(cp, FD_AGGREF_AGGARGTYPES, p2u(atypes));
             } else if (fl & 32) != 0 {
-                let mut te = SiftApArgs::default();
-                pack!(te, u = [8], p = [u2p(a3)], i = [1]);
-                let tle = make_node_op(&mut te)?;
-                let args = list_op(5, tle, ptr::null_mut(), 0, 0)?.p[0];
-                let atypes = list_op(11, ptr::null_mut(), ptr::null_mut(), 0, 23)?.p[0];
+                let tle = pg_leaf::target_entry(u2p(a3), 1, core::ptr::null_mut(), 0, 0)?;
+                let args = pg_leaf::list1(tle)?;
+                let atypes = pg_leaf::oid_list(23)?;
                 fd_set_batch(
                     cp,
                     [
@@ -160,16 +156,7 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
             fd_set_batch(cp, [(FD_AGGREF_AGGNO, neg1), (FD_AGGREF_AGGTRANSNO, neg1)]);
             Ok(p2u(cp))
         }
-        _ => {
-            ap.u[0] = 4; // makeFuncExpr
-            ap.u[1] = a0;
-            ap.u[2] = a1;
-            ap.p[0] = u2p(a2);
-            ap.u[3] = a3;
-            ap.u[4] = a4;
-            ap.i[0] = io.i[1];
-            Ok(p2u(make_node_op(&mut ap)?))
-        }
+        _ => Ok(p2u(pg_leaf::make_func(a0, a1, u2p(a2), a3, a4, io.i[1])?)),
     }
 }
 
@@ -183,27 +170,19 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             let _ = op_d(10, ap)?;
             Ok(0)
         }
-        2 => Ok(list_q(2, u2p(a0), i0, ptr::null_mut(), 0)),
+        2 => Ok(crate::plan::host::client::list_int(u2p(a0), i0)),
         3 => {
-            host_op!(ap, 101, u = [3, a0])?;
-            Ok(p2u(ap.p[0]))
+            let ap = crate::plan::host::inlines::sift_op_strategies(a0)?;
+            Ok(p2u(ap))
         }
         4 => {
-            host_op!(ap, 106, u = [6, a0])?;
-            let len = ap.u[0] as u32;
-            let dst = mem_op(
-                7,
-                u2p(a1),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                u64::from(len.max(1)),
-                0,
-                0,
-            )?;
+            let ap = pg_leaf::packed_bytes(a0)?;
+            let len = ap.len as u32;
+            let dst = pg_leaf::context_alloc(u2p(a1), u64::from(len.max(1)))?;
             if len > 0 {
-                // SAFETY: `ap.p[0]` holds `len` bytes of detoasted varlena data; `dst` is freshly allocated.
+                // SAFETY: `ap.data` holds `len` bytes of detoasted varlena data; `dst` is freshly allocated.
                 unsafe {
-                    ptr::copy_nonoverlapping(ap.p[0].cast::<u8>(), dst.cast::<u8>(), len as usize)
+                    ptr::copy_nonoverlapping(ap.data.cast::<u8>(), dst.cast::<u8>(), len as usize)
                 };
             }
             io.out[1] = u64::from(len);
@@ -213,14 +192,14 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             if a1 == 0 {
                 Ok(read::const_value(a0))
             } else {
-                host_op!(ap, 106, u = [9, a0])?;
-                Ok(ap.d[0].to_bits())
+                let ap = pg_leaf::widen(a0)?;
+                Ok(ap.to_bits())
             }
         }
         6 => {
-            host_op!(ap, 107, u = [12, a0], i = [i0])?;
-            io.out[1] = ap.i[0] as u64;
-            Ok(ap.u[0])
+            let ap = pg_leaf::numeric_key(a0, 0, i0)?;
+            io.out[1] = ap.lo as u64;
+            Ok(ap.key)
         }
         7 => {
             let [arg, bt] = fd_batch(u2p(a0), [FD_BOOLEANTEST_ARG, FD_BOOLEANTEST_BOOLTESTTYPE]);
@@ -235,20 +214,20 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         }
         9 => {
             if i0 == 0 {
-                host_op!(ap, 107, u = [0, a0])?;
-                let (arr, et) = (ap.p[0], ap.u[0]);
+                let ap = pg_leaf::array_info(a0)?;
+                let (arr, et) = (ap.array, ap.element);
                 let da = crate::plan::host::inlines::array_elements(arr, et)?;
                 io.out[1..4].copy_from_slice(&[
-                    p2u(da.p[1]),
-                    (da.i[0] as u32 as u64) | (et << 32),
+                    p2u(da.nulls),
+                    (da.count as u32 as u64) | (et << 32),
                     p2u(arr),
                 ]);
-                Ok(p2u(da.p[0]))
+                Ok(p2u(da.values))
             } else {
-                let _ = mem_op(3, u2p(a0), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
-                let _ = mem_op(3, u2p(a1), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                let _ = pg_leaf::free(u2p(a0))?;
+                let _ = pg_leaf::free(u2p(a1))?;
                 if a2 != a3 {
-                    let _ = mem_op(3, u2p(a2), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                    let _ = pg_leaf::free(u2p(a2))?;
                 }
                 Ok(0)
             }
@@ -262,9 +241,9 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             let iv_ov =
                 u64::from(layout.inner_var as u32) | (u64::from(layout.outer_var as u32) << 32);
             let idxv = u64::from(layout.index_var as u32);
-            let g3 = guc_args(3);
-            let utf8 = ((g3.u[4] >> 16) & 1) != 0;
-            let maxl = (g3.u[4] >> 24) & 0xFF;
+            let g3 = crate::plan::host::snapshot::planner_constants();
+            let utf8 = ((g3.encoding >> 16) & 1) != 0;
+            let maxl = (g3.encoding >> 24) & 0xFF;
             io.out[1..3].copy_from_slice(&[iv_ov, idxv]);
             Ok(u64::from(utf8 || maxl == 1))
         }
@@ -285,33 +264,33 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 if nl != 0 || ty != 1186 {
                     return Ok(0);
                 }
-                ap.u[0] = 12;
-                ap.p[0] = u2p(a0);
-                ap_q(11, &mut ap);
-                Ok(u64::from(ap.u[1] == 0 && ap.u[2] == 0 && ap.u[3] == 0))
+                let interval = inspect::interval(u2p(a0));
+                Ok(u64::from(
+                    interval.month == 0 && interval.day == 0 && interval.time == 0,
+                ))
             }
             3 => {
-                let v = unary_ast(6, u2p(a0), 0)?.u[0];
+                let v = pg_leaf::ast_volatile(u2p(a0))?;
                 if v != 0 {
                     return Ok(1);
                 }
-                Ok(unary_ast(13, u2p(a0), 0)?.u[0])
+                Ok(pg_leaf::ast_returns_set(u2p(a0))?)
             }
-            4 => tfn(
-                1,
+            4 => invoke::bool_ptr_ptr(
                 if i1 == 0 {
                     initplan_ok as *mut c_void
                 } else {
                     lut_subplan_ok as *mut c_void
                 },
-                &[a0, a1],
+                a0,
+                a1,
             ),
             5 => {
                 let pids = u2p(fd_get(u2p(a0), FD_SUBPLAN_PARAMIDS));
                 Ok(if i1 < 0 {
                     list_length(pids)
                 } else {
-                    list_q(2, pids, i1, ptr::null_mut(), 0)
+                    crate::plan::host::client::list_int(pids, i1)
                 })
             }
             6 => {
@@ -351,25 +330,25 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     return Ok(0);
                 }
                 let pl = u2p(list_ptr(sps, pid_i - 1));
-                Ok(bms_q(0, u2p(fd_get(pl, FD_PLAN_EXTPARAM)), ptr::null(), 0))
+                Ok(u64::from(u2p(fd_get(pl, FD_PLAN_EXTPARAM)).is_null()))
             }
             7 => {
                 let cv = read::const_value(a0);
                 if a1 == 0 {
                     Ok(cv)
                 } else {
-                    host_op!(ap, 106, u = [6, cv])?;
-                    Ok(p2u(ap.p[1]))
+                    let ap = pg_leaf::packed_bytes(cv)?;
+                    Ok(p2u(ap.packed))
                 }
             }
             _ => {
-                host_op!(ap, 201, u = [10], p = [u2p(a0), u2p(a1)])?;
-                Ok(ap.u[0])
+                let ap = pg_leaf::parallel_safe(u2p(a0), u2p(a1))?;
+                Ok(ap)
             }
         },
         19 => {
-            let v = unary_ast(20, u2p(a0), 0)?.p[0];
-            host_op!(ap, 101, u = [1, read::var_type(v as u64)])?;
+            let v = pg_leaf::ast_copy(u2p(a0))?;
+            let ap = pg_leaf::type_base(read::var_type(v as u64) as u32)?;
             fd_set_batch(
                 v,
                 [
@@ -379,7 +358,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     (FD_VAR_VARATTNOSYN, i0 as u64),
                 ],
             );
-            fd_set(v, FD_VAR_VARTYPE, ap.u[0]);
+            fd_set(v, FD_VAR_VARTYPE, ap);
             Ok(p2u(v))
         }
         20 => {
@@ -388,7 +367,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             } else {
                 let [cfn, ctx] =
                     fd_batch(u2p(a0), [FD_SIFTAGGRESOLVER_COLUMN, FD_SIFTAGGRESOLVER_CTX]);
-                let ok = tfn(4, u2p(cfn), &[ctx, a1, 1, a2])?;
+                let ok = invoke::bool_ptr_ptr_bool_ptr(u2p(cfn), ctx, a1, 1, a2)?;
                 if ok != 0 {
                     io.out[1] =
                         crate::plan::host::inlines::sift_agg_col_input_attno(u2p(a2)) as u64;
@@ -400,24 +379,23 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             0 => {
                 let nat = u64::from(crate::plan::node::datum::type_native(a0 as u32)?);
                 io.out[1] = if nat != 0 {
-                    tfn(60, sift_agg_result_vec_type as *mut c_void, &[a0])?
+                    invoke::call!(sift_agg_result_vec_type, u32_u32, a0)?
                 } else {
                     0
                 };
                 Ok(nat)
             }
             1 => {
-                host_op!(ap, 101, u = [0, a0])?;
-                Ok(((ap.i[0] as u16) as u64) | ((ap.u[0] & 1) << 16))
+                let ap = pg_leaf::type_layout(a0 as u32)?;
+                Ok(((ap.len as u16) as u64) | ((ap.byval & 1) << 16))
             }
-            2 => tfn(1, sift_agg_key_generic as *mut c_void, &[a0, a1]),
+            2 => invoke::call!(sift_agg_key_generic, bool_ptr_ptr, a0, a1),
             3 => Ok(u64::from(
                 crate::plan::host::inlines::sift_agg_kind_distinct(a0),
             )),
-            4 => tfn(21, sift_agg_collapse_offset_sums as *mut c_void, &[a0]),
+            4 => invoke::call!(sift_agg_collapse_offset_sums, ptr_ptr, a0),
             5 => {
-                pack!(ap, u = [16], p = [u2p(a0)]);
-                let cp = make_node_op(&mut ap)?;
+                let cp = pg_leaf::copy_entry(u2p(a0))?;
                 fd_set(cp, FD_TARGETENTRY_EXPR, a1);
                 Ok(p2u(cp))
             }
@@ -434,13 +412,12 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 }
             }
             7 => {
-                ap.u[0] = 7;
-                ap_q(10, &mut ap);
-                Ok((ap.u[0] >> 16) & 0xFFFF)
+                let settings = crate::plan::host::snapshot::store_settings();
+                Ok((settings.block_limits >> 16) & 0xFFFF)
             }
             8 => {
-                host_op!(ap, 107, u = [6, read::const_value(a0)])?;
-                Ok(p2u(ap.p[0]))
+                let ap = pg_leaf::numeric_out(read::const_value(a0))?;
+                Ok(p2u(ap))
             }
             9 => {
                 let [nxt, ks] = fd_batch(
@@ -457,7 +434,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         },
         25 => {
             if i0 == 1 {
-                let dep = tfn(24, sift_agg_deparse_planning as *mut c_void, &[a0, a1, 1])?;
+                let dep = invoke::call!(sift_agg_deparse_planning, ptr_ptr_ptr_bool, a0, a1, 1)?;
                 // Format "%s: %s" in Rust and pstrdup via mem_op(4)
                 let s1 = if dep == 0 {
                     ""
@@ -494,40 +471,39 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     spl = FD_AGGREF_AGGSPLIT
                 );
                 io.out[1..3].copy_from_slice(&[da, list_length(u2p(dd))]);
-                let ffs = tfn(0, sift_agg_float_factor_sum as *mut c_void, &[a1])? != 0;
-                let osa = tfn(0, sift_agg_osa_eligible as *mut c_void, &[a1])?;
+                let ffs = invoke::call!(sift_agg_float_factor_sum, bool_ptr, a1)? != 0;
+                let osa = invoke::call!(sift_agg_osa_eligible, bool_ptr, a1)?;
                 Ok(u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1))
             }
             5 => {
-                let g0 = guc_args(0);
-                let g7 = guc_args(7);
-                let hm = scalar_op(201, &[9])?;
+                let g0 = crate::plan::host::snapshot::planner_settings();
+                let g7 = crate::plan::host::snapshot::store_settings();
+                let hm = pg_leaf::hash_limit()?;
                 io.out[1..4].copy_from_slice(&[
-                    g7.u[1] & 0xFFFF,
-                    (g7.u[1] >> 16) & 0xFFFF,
-                    g0.i[0] as u64,
+                    g7.slot_sizes & 0xFFFF,
+                    (g7.slot_sizes >> 16) & 0xFFFF,
+                    g0.work_mem as u64,
                 ]);
-                Ok(hm.u[0])
+                Ok(hm)
             }
             1 => {
                 let jv =
                     crate::plan::cte::cols_api::plan_json_vars_or_test_rs(a0, a2, true, false)?;
-                let st = tfn(21, sift_agg_placeholder_strip_strict as *mut c_void, &[jv])?;
+                let st = invoke::call!(sift_agg_placeholder_strip_strict, ptr_ptr, jv)?;
                 fd_set(u2p(a1), FD_TARGETENTRY_EXPR, st);
                 Ok(st)
             }
-            3 => tfn(
-                4,
-                sift_agg_plan_read_column as *mut c_void,
-                &[a0, a1, 1, a2],
+            3 => invoke::call!(
+                sift_agg_plan_read_column,
+                bool_ptr_ptr_bool_ptr,
+                a0,
+                a1,
+                1,
+                a2
             ),
             4 => {
                 let root = fd_get(u2p(a0), FD_AGGPLAN_ROOT);
-                tfn(
-                    40,
-                    record_plan_function_dependency as *mut c_void,
-                    &[root, a1],
-                )?;
+                invoke::call!(record_plan_function_dependency, void_ptr_u32, root, a1)?;
                 Ok(0)
             }
             7 => Ok(fd_get(u2p(a0), FD_AGGPLAN_GEN_VARS)),
@@ -542,144 +518,100 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         },
         100 => {
             if a2 != 0 {
-                ap.u[0] = 6;
-                ap.u[1] = a0;
-                ap.u[2] = a4;
-                ap.i[0] = i0;
-                Ok(p2u(make_node_op(&mut ap)?))
+                Ok(p2u(pg_leaf::null_const(a0, i0, a4)?))
             } else {
                 let val = if a5 != 0 {
-                    let mut ca = SiftApArgs::default();
-                    host_op!(ca, 106, u = [16], i = [5, a1 as i64])?;
-                    ca.u[0]
+                    let ca = pg_leaf::numeric(a1 as i64)?;
+                    ca
                 } else {
                     a1
                 };
-                ap.u[0] = 2;
-                ap.u[1] = a0;
-                ap.u[2] = a4;
-                ap.u[3] = val;
-                ap.u[4] = 0;
-                ap.u[5] = u64::from(a3 != 0);
-                ap.i[0] = i0;
-                ap.i[1] = i1;
-                Ok(p2u(make_node_op(&mut ap)?))
+                Ok(p2u(pg_leaf::make_const(
+                    a0,
+                    i0,
+                    a4,
+                    i1,
+                    val,
+                    0,
+                    u64::from(a3 != 0),
+                )?))
             }
         }
-        101 => {
-            ap.u[0] = 1;
-            ap.u[1] = a0;
-            ap.u[2] = a1;
-            ap.u[3] = a2;
-            ap.i[0] = i0;
-            ap.i[1] = i1;
-            Ok(p2u(make_node_op(&mut ap)?))
-        }
+        101 => Ok(p2u(pg_leaf::make_var(a0, i0, a1, i1, a2, 0)?)),
         102 => {
             let opno = if a0 != 0 {
                 a0
             } else {
-                let mut oa = SiftApArgs::default();
-                host_op!(oa, 102, u = [7, i0 as u64, i1 as u64], p = [u2p(a5)])?;
-                oa.u[0]
+                let oa = pg_leaf::lookup_operator(i0 as u64, i1 as u64, 0, u2p(a5))?;
+                oa
             };
-            ap.u[0] = 3;
-            ap.u[1] = opno;
-            ap.u[2] = a1;
-            ap.u[3] = 0;
-            ap.u[4] = a4;
-            ap.p[0] = u2p(a2);
-            ap.p[1] = u2p(a3);
-            ap.i[0] = 1;
-            Ok(p2u(make_node_op(&mut ap)?))
+            Ok(p2u(pg_leaf::make_op(
+                opno,
+                a1,
+                0,
+                u2p(a2),
+                u2p(a3),
+                0,
+                a4,
+                1,
+            )?))
         }
         103 => make_node_s1(io),
         104 => match i0 {
-            0 => Ok(p2u(list_op(
-                10,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                a0 as i32 as i64,
-                0,
-            )?
-            .p[0])),
+            0 => Ok(p2u(pg_leaf::int_list(a0 as i32 as i64)?)),
             1 => {
                 let mut l = u2p(a0);
                 for x in [a1, a2, a3, a4, a5] {
-                    l = list_op(1, l, ptr::null_mut(), x as i32 as i64, 0)?.p[0];
+                    l = pg_leaf::append_int(l, x as i32 as i64)?;
                 }
                 Ok(p2u(l))
             }
-            2 => Ok(p2u(list_op(6, u2p(a0), u2p(a1), 0, 0)?.p[0])),
-            3 => Ok(p2u(list_op(0, u2p(a0), u2p(a1), 0, 0)?.p[0])),
-            5 => Ok(p2u(list_op(5, u2p(a0), ptr::null_mut(), 0, 0)?.p[0])),
-            6 => Ok(p2u(list_op(15, u2p(a0), u2p(a1), 0, 0)?.p[0])),
-            7 => Ok(p2u(list_op(12, u2p(a0), ptr::null_mut(), 0, 0)?.p[0])),
-            8 => Ok(p2u(list_op(
-                1,
-                u2p(a0),
-                ptr::null_mut(),
-                a1 as i32 as i64,
-                0,
-            )?
-            .p[0])),
+            2 => Ok(p2u(pg_leaf::list2(u2p(a0), u2p(a1))?)),
+            3 => Ok(p2u(pg_leaf::append(u2p(a0), u2p(a1))?)),
+            5 => Ok(p2u(pg_leaf::list1(u2p(a0))?)),
+            6 => Ok(p2u(pg_leaf::concat(u2p(a0), u2p(a1))?)),
+            7 => Ok(p2u(pg_leaf::copy_list(u2p(a0))?)),
+            8 => Ok(p2u(pg_leaf::append_int(u2p(a0), a1 as i32 as i64)?)),
             9 => {
-                let _ = list_op(28, u2p(a0), ptr::null_mut(), 0, 0)?;
+                let _ = pg_leaf::free_list(u2p(a0))?;
                 Ok(0)
             }
-            _ => Ok(p2u(ast_op(
-                if a1 == 0 {
-                    26
-                } else if a1 == 1 {
-                    27
-                } else {
-                    21
-                },
-                u2p(a0),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                0,
-            )?
-            .p[0])),
+            _ => Ok(p2u(match a1 {
+                0 => pg_leaf::ast_make_or(u2p(a0))?,
+                1 => pg_leaf::ast_make_not(u2p(a0))?,
+                _ => pg_leaf::ast_negate(u2p(a0))?,
+            })),
         },
         105 => {
             pack!(ap, p = [u2p(a0)], u[1] = [a1, a2], i = [i0]);
             Ok(p2u(op_d(0, ap)?.p[0]))
         }
         106 => match i0 {
-            0 => Ok(bms_q(2, u2p(a0), ptr::null(), i1)),
-            1 => Ok(p2u(bms_op(1, u2p(a0), ptr::null_mut(), i1, 0)?)),
+            0 => Ok(u64::from(
+                crate::plan::host::client::bitmap(u2p(a0)).member((i1) as i32),
+            )),
+            1 => Ok(p2u(pg_leaf::bms_add_member(u2p(a0), i1)?)),
             2 => {
-                let _ = bms_op(11, u2p(a0), ptr::null_mut(), 0, 0)?;
+                let _ = pg_leaf::bms_free(u2p(a0))?;
                 Ok(0)
             }
-            3 => Ok(bms_q(3, u2p(a0), ptr::null(), i1)),
-            4 => Ok(p2u(bms_op(6, u2p(a0), u2p(a1), 0, 0)?)),
-            5 => Ok(p2u(bms_op(5, u2p(a0), u2p(a1), 0, 0)?)),
-            6 => Ok(bms_q(8, u2p(a0), u2p(a1), 0)),
-            7 => Ok(bms_q(9, u2p(a0), ptr::null(), 0)),
-            8 => Ok(bms_q(1, u2p(a0), ptr::null(), 0)),
-            9 => Ok(bms_q(4, u2p(a0), ptr::null(), 0)),
-            10 => Ok(p2u(list_op(27, u2p(a0), ptr::null_mut(), i1, 0)?.p[0])),
-            11 => Ok(list_q(7, u2p(a0), i1, ptr::null_mut(), 0)),
-            12 => Ok(p2u(unary_ast(45, u2p(a0), i1)?.p[0])),
-            13 => Ok(unary_ast(4, u2p(a0), 0)?.u[0]),
-            14 => Ok(p2u(ast_op(
-                43,
-                u2p(a1),
-                u2p(a0),
-                ptr::null_mut(),
-                0,
-                0,
-                0,
-                0,
-            )?
-            .p[0])),
+            3 => Ok(crate::plan::host::client::bitmap(u2p(a0)).next((i1) as i32) as u64),
+            4 => Ok(p2u(pg_leaf::bms_intersect(u2p(a0), u2p(a1))?)),
+            5 => Ok(p2u(pg_leaf::bms_add_members(u2p(a0), u2p(a1))?)),
+            6 => Ok(u64::from(
+                crate::plan::host::client::bitmap(u2p(a0))
+                    .overlaps(crate::plan::host::client::bitmap(u2p(a1))),
+            )),
+            7 => Ok(crate::plan::host::client::bitmap(u2p(a0)).membership()),
+            8 => Ok(crate::plan::host::client::bitmap(u2p(a0)).count()),
+            9 => Ok(crate::plan::host::client::bitmap(u2p(a0)).next(-1) as u64),
+            10 => Ok(p2u(pg_leaf::truncate(u2p(a0), i1)?)),
+            11 => Ok(crate::plan::host::client::contains_int(u2p(a0), i1)),
+            12 => Ok(p2u(pg_leaf::ast_var_clause(u2p(a0), i1)?)),
+            13 => Ok(pg_leaf::ast_has_vars(u2p(a0))?),
+            14 => Ok(p2u(pg_leaf::ast_varnos(u2p(a1), u2p(a0))?)),
             15 => Ok(crate::plan::bridge::ast_helpers::plain_var_impl(a0)),
-            _ => Ok(bms_q(0, u2p(a0), ptr::null(), 0)),
+            _ => Ok(u64::from(u2p(a0).is_null())),
         },
         _ => Ok(0),
     }

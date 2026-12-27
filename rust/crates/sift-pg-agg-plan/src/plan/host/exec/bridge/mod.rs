@@ -3,7 +3,10 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
-use crate::plan::host::inlines::{alloc_bytes, read_fields, set_pointers};
+use crate::plan::host::inlines::{read_fields, set_pointers};
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -11,8 +14,7 @@ use sift_host::SiftError;
 
 use super::{p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
-    make_node_op, mem_op, struct_size, tfn,
+    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, struct_size,
 };
 use crate::plan::host::fields::*;
 
@@ -131,20 +133,23 @@ pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
     ea.u[2] = 1;
     ea.u[4] = ln;
     ea.p[0] = pl;
-    crate::plan::host::client::ap_op_raw(409, &mut ea)?;
+    operations::pg_bridge_exec(&mut ea)?;
     if ea.u[0] == 0 {
         return Ok(ea.p[0]);
     }
     match ea.u[1] {
-        1 => Ok(u2p(tfn(
-            245,
-            pnstrdup as *mut c_void,
-            &[p2u(ea.p[0]), ea.u[2]],
+        1 => Ok(u2p(invoke::call!(
+            pnstrdup,
+            ptr_ptr_u64,
+            p2u(ea.p[0]),
+            ea.u[2]
         )?)),
-        2 => Ok(u2p(tfn(
-            266,
-            DirectFunctionCall1Coll as *mut c_void,
-            &[p2u(numeric_out as *mut c_void), 0, p2u(ea.p[0])],
+        2 => Ok(u2p(invoke::call!(
+            DirectFunctionCall1Coll,
+            u64_ptr_u32_u64,
+            p2u(numeric_out as *mut c_void),
+            0,
+            p2u(ea.p[0])
         )?)),
         3 => {
             let s = if ea.u[2] != 0 {
@@ -152,7 +157,7 @@ pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
             } else {
                 c"false".as_ptr()
             };
-            Ok(u2p(tfn(21, pstrdup as *mut c_void, &[p2u(s.cast())])?))
+            Ok(u2p(invoke::call!(pstrdup, ptr_ptr, p2u(s.cast()))?))
         }
         _ => Ok(ptr::null_mut()),
     }
@@ -232,9 +237,9 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         }
                     }
                     if lo <= hi {
-                        tfn(373, zone_cover as *mut c_void, &[zn, lo as u64, hi as u64])?;
+                        invoke::call!(zone_cover, void_ptr_i64_i64, zn, lo as u64, hi as u64)?;
                     }
-                    let ob = alloc_bytes(0, 2048 * 8)?.cast::<i64>();
+                    let ob = pg_leaf::alloc(2048 * 8)?.cast::<i64>();
                     for w in 0..nw {
                         let mut b = unsafe { *bmask.add(w) };
                         while b != 0 {
@@ -242,7 +247,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             b &= b - 1;
                             let tv = unsafe { *t.add(r) };
                             let ov = if valid_at(r) && tv != i64::MIN && tv != i64::MAX {
-                                tfn(374, zone_offset_at as *mut c_void, &[zn, tv as u64])? as i64
+                                invoke::call!(zone_offset_at, i64_ptr_i64, zn, tv as u64)? as i64
                             } else {
                                 0
                             };
@@ -277,7 +282,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     ea.u[1] = 98;
                     ea.u[4] = ln;
                     ea.p[0] = a.p[0];
-                    crate::plan::host::client::ap_op_raw(409, &mut ea)?;
+                    operations::pg_bridge_exec(&mut ea)?;
                     let want = if ty == 16 { 3 } else { 2 };
                     if ea.u[0] == 0 || (ea.u[1] != want && ea.u[1] != 0) {
                         a.u[0] = 2;
@@ -310,13 +315,15 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     ea.u[1] = 98;
                     ea.u[4] = ln;
                     ea.p[0] = a.p[0];
-                    crate::plan::host::client::ap_op_raw(409, &mut ea)?;
+                    operations::pg_bridge_exec(&mut ea)?;
                     let bad = ea.u[0] == 0 || (ea.u[1] != 2 && ea.u[1] != 0);
                     let sp = if ea.u[0] != 0 && ea.u[1] == 2 {
-                        u2p(tfn(
-                            266,
-                            DirectFunctionCall1Coll as *mut c_void,
-                            &[p2u(numeric_out as *mut c_void), 0, p2u(ea.p[0])],
+                        u2p(invoke::call!(
+                            DirectFunctionCall1Coll,
+                            u64_ptr_u32_u64,
+                            p2u(numeric_out as *mut c_void),
+                            0,
+                            p2u(ea.p[0])
                         )?)
                     } else {
                         ptr::null_mut()
@@ -346,7 +353,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     ia.u[1] = 97;
                     ia.p[0] = text_in_fn(ty);
                     ia.p[1] = s;
-                    crate::plan::host::client::ap_op_raw(409, &mut ia)?;
+                    operations::pg_bridge_exec(&mut ia)?;
                     if ia.u[0] == 0 {
                         res = 2;
                     } else {
@@ -356,10 +363,10 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 a.u[0] = res;
             }
             2 => {
-                let old = mem_op(6, a.p[1], ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                let old = pg_leaf::switch(a.p[1]);
                 let ty = a.u[2] as u32;
                 if a.u[3] != 0 {
-                    let jb = alloc_bytes(0, a.u[4])?;
+                    let jb = pg_leaf::alloc(a.u[4])?;
                     unsafe {
                         ptr::copy_nonoverlapping(
                             a.p[0].cast::<u8>(),
@@ -375,51 +382,51 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         700 => jsonb_float4 as *mut c_void,
                         _ => jsonb_float8 as *mut c_void,
                     };
-                    tfn(
-                        266,
-                        DirectFunctionCall1Coll as *mut c_void,
-                        &[p2u(f), 0, p2u(jb)],
-                    )?;
+                    invoke::call!(DirectFunctionCall1Coll, u64_ptr_u32_u64, p2u(f), 0, p2u(jb))?;
                 } else {
                     let s = jb_exc_text(a.p[0], a.u[4])?;
                     if !s.is_null() {
-                        tfn(
-                            266,
-                            DirectFunctionCall1Coll as *mut c_void,
-                            &[p2u(text_in_fn(ty)), 0, p2u(s)],
+                        invoke::call!(
+                            DirectFunctionCall1Coll,
+                            u64_ptr_u32_u64,
+                            p2u(text_in_fn(ty)),
+                            0,
+                            p2u(s)
                         )?;
                     }
                 }
-                let _ = mem_op(6, old, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                let _ = pg_leaf::switch(old);
                 let _ = DirectInputFunctionCallSafe as *const c_void;
             }
             3 => {
                 let ty = a.u[2] as u32;
-                let num = tfn(
-                    266,
-                    DirectFunctionCall1Coll as *mut c_void,
-                    &[p2u(float8_numeric as *mut c_void), 0, a.d[0].to_bits()],
+                let num = invoke::call!(
+                    DirectFunctionCall1Coll,
+                    u64_ptr_u32_u64,
+                    p2u(float8_numeric as *mut c_void),
+                    0,
+                    a.d[0].to_bits()
                 )?;
                 let f = match ty {
                     21 => numeric_int2 as *mut c_void,
                     23 => numeric_int4 as *mut c_void,
                     _ => numeric_int8 as *mut c_void,
                 };
-                tfn(
-                    266,
-                    DirectFunctionCall1Coll as *mut c_void,
-                    &[p2u(f), 0, num],
-                )?;
+                invoke::call!(DirectFunctionCall1Coll, u64_ptr_u32_u64, p2u(f), 0, num)?;
             }
             4 => {
                 let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
-                let sp = alloc_bytes(0, ssz as u64)?;
+                let sp = pg_leaf::alloc(ssz as u64)?;
                 unsafe { ptr::copy_nonoverlapping(a.p[2].cast::<u8>(), sp.cast::<u8>(), ssz) };
-                let gt = alloc_bytes(1, struct_size(SZ_SIFTCLAUSE))?;
-                a.u[0] = tfn(
-                    151,
-                    sift_agg_clause_make as *mut c_void,
-                    &[p2u(a.p[0]), p2u(a.p[1]), p2u(sp), p2u(gt), 0],
+                let gt = pg_leaf::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
+                a.u[0] = invoke::call!(
+                    sift_agg_clause_make,
+                    bool_ptr_ptr_ptr_ptr_ptr,
+                    p2u(a.p[0]),
+                    p2u(a.p[1]),
+                    p2u(sp),
+                    p2u(gt),
+                    0
                 )?;
             }
             5 => {
@@ -445,14 +452,11 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         let zn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_ZONE));
                         if fd_get(zn, FD_SIFTZONEOPS_TABLE_JSON) == 0 {
                             unsafe { *nk_p = 0 };
-                        } else if tfn(
-                            3,
+                        } else if invoke::bool_ptr_ptr_ptr(
                             u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
-                            &[
-                                sq_cur,
-                                p2u((&mut ks as *mut *mut c_void).cast()),
-                                p2u(a.p[4]),
-                            ],
+                            sq_cur,
+                            p2u((&mut ks as *mut *mut c_void).cast()),
+                            p2u(a.p[4]),
                         )? == 0
                         {
                             unsafe { *nk_p = -1 };
@@ -462,27 +466,27 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
                     let mut rt: *mut c_void = ptr::null_mut();
                     let mut nrt: c_int = 0;
-                    tfn(
-                        320,
-                        sift_agg_qual_scankeys as *mut c_void,
-                        &[
-                            p2u(ps),
-                            jq,
-                            ix,
-                            p2u(a.p[3]),
-                            0,
-                            p2u((&mut ks as *mut *mut c_void).cast()),
-                            p2u(a.p[4]),
-                            p2u((&mut rt as *mut *mut c_void).cast()),
-                            p2u((&mut nrt as *mut c_int).cast()),
-                        ],
+                    invoke::call!(
+                        sift_agg_qual_scankeys,
+                        void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr,
+                        p2u(ps),
+                        jq,
+                        ix,
+                        p2u(a.p[3]),
+                        0,
+                        p2u((&mut ks as *mut *mut c_void).cast()),
+                        p2u(a.p[4]),
+                        p2u((&mut rt as *mut *mut c_void).cast()),
+                        p2u((&mut nrt as *mut c_int).cast())
                     )?;
                     if nrt > 0 {
                         let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
-                        tfn(
-                            309,
-                            ExecIndexEvalRuntimeKeys as *mut c_void,
-                            &[ec, p2u(rt), nrt as u64],
+                        invoke::call!(
+                            ExecIndexEvalRuntimeKeys,
+                            void_ptr_ptr_int,
+                            ec,
+                            p2u(rt),
+                            nrt as u64
                         )?;
                     }
                 } else {
@@ -491,21 +495,25 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         unsafe { *nk_p = 0 };
                     } else {
                         let jq = fd_get(u2p(sp), FD_SIFTAGGSPEC_JSONQUAL);
-                        let sq = tfn(
-                            29,
+                        let sq = invoke::ptr_ptr_ptr_ptr_ptr(
                             u2p(fd_get(zn, FD_SIFTZONEOPS_COMPILE_QUALS)),
-                            &[hp, p2u(a.p[3]), jq, p2u(a.p[1])],
+                            hp,
+                            p2u(a.p[3]),
+                            jq,
+                            p2u(a.p[1]),
                         )?;
                         let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
-                        tfn(
-                            33,
+                        invoke::void_ptr_ptr_ptr(
                             u2p(fd_get(zn, FD_SIFTZONEOPS_BIND_QUALS)),
-                            &[hp, sq, ec],
+                            hp,
+                            sq,
+                            ec,
                         )?;
-                        if tfn(
-                            3,
+                        if invoke::bool_ptr_ptr_ptr(
                             u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
-                            &[sq, p2u((&mut ks as *mut *mut c_void).cast()), p2u(a.p[4])],
+                            sq,
+                            p2u((&mut ks as *mut *mut c_void).cast()),
+                            p2u(a.p[4]),
                         )? == 0
                         {
                             unsafe { *nk_p = -1 };
@@ -519,30 +527,18 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 fd_set(ar, FD_SIFTAGGSCANARM_GATE, 0);
                 if !a.p[2].is_null() {
                     let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
-                    let ps = mem_op(
-                        7,
-                        a.p[0],
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ssz as u64,
-                        0,
-                        0,
-                    )?;
-                    let gt = mem_op(
-                        7,
-                        a.p[0],
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        struct_size(SZ_SIFTCLAUSE),
-                        0,
-                        0,
-                    )?;
+                    let ps = pg_leaf::context_alloc(a.p[0], ssz as u64)?;
+                    let gt = pg_leaf::context_alloc(a.p[0], struct_size(SZ_SIFTCLAUSE))?;
                     let old_sp = u2p(fd_get(ar, FD_SIFTAGGSCANARM_SPEC));
                     unsafe { ptr::copy_nonoverlapping(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
-                    tfn(
-                        151,
-                        sift_agg_clause_make as *mut c_void,
-                        &[p2u(a.p[0]), p2u(a.p[2]), p2u(ps), p2u(gt), 0],
+                    invoke::call!(
+                        sift_agg_clause_make,
+                        bool_ptr_ptr_ptr_ptr_ptr,
+                        p2u(a.p[0]),
+                        p2u(a.p[2]),
+                        p2u(ps),
+                        p2u(gt),
+                        0
                     )?;
                     fd_set_batch(
                         ar,
@@ -565,19 +561,17 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 );
             }
             9 => {
-                tfn(
-                    367,
-                    ScanKeyEntryInitialize as *mut c_void,
-                    &[
-                        p2u(a.p[0]),
-                        a.u[2],
-                        a.i[0] as u64,
-                        a.i[1] as u64,
-                        a.u[3],
-                        a.u[4],
-                        a.u[5],
-                        a.u[6],
-                    ],
+                invoke::call!(
+                    ScanKeyEntryInitialize,
+                    void_ptr_int_i16_u16_u32_u32_u32_u64,
+                    p2u(a.p[0]),
+                    a.u[2],
+                    a.i[0] as u64,
+                    a.i[1] as u64,
+                    a.u[3],
+                    a.u[4],
+                    a.u[5],
+                    a.u[6]
                 )?;
             }
             _ => return Ok(false),
@@ -586,10 +580,11 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     }
     match k {
         0 => {
-            a.d[0] = f64::from_bits(tfn(
-                368,
+            a.d[0] = f64::from_bits(invoke::f64_f64_f64_ptr(
                 a.p[0],
-                &[a.d[0].to_bits(), a.d[1].to_bits(), p2u(a.p[1])],
+                a.d[0].to_bits(),
+                a.d[1].to_bits(),
+                p2u(a.p[1]),
             )?)
         }
         1 => {
@@ -604,7 +599,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         2 => {
             let s = a.p[0];
             let (np, no, nf) = (a.i[0] as usize, a.i[1] as usize, a.i[2] as usize);
-            let pa = |n: usize| alloc_bytes(0, n as u64);
+            let pa = |n: usize| pg_leaf::alloc(n as u64);
             fd_set_batch(
                 s,
                 [
@@ -628,10 +623,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             if fd_get(s, FD_SIFTAGGWINDOWSPEC_WINX) != 0 {
                 return Ok(true);
             }
-            let funcs = tfn(
-                369,
-                palloc_aligned as *mut c_void,
-                &[(nf as u64) * struct_size(SZ_SIFTWINFUNCSPEC), 16, 0],
+            let funcs = invoke::call!(
+                palloc_aligned,
+                ptr_size_size_int,
+                (nf as u64) * struct_size(SZ_SIFTWINFUNCSPEC),
+                16,
+                0
             )?;
             fd_set_batch(
                 s,
@@ -653,29 +650,29 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             );
         }
         3 => {
-            a.u[0] = tfn(
-                392,
-                sift_agg_scaled_numeric as *mut c_void,
-                &[a.u[2], a.i[0] as u64, a.i[1] as u64],
+            a.u[0] = invoke::call!(
+                sift_agg_scaled_numeric,
+                u64_wide_int,
+                a.u[2],
+                a.i[0] as u64,
+                a.i[1] as u64
             )?
         }
         5 => {
             // SiftAggWindowRun first field is SiftWindowExec *w
             let w = unsafe { *a.p[0].cast::<*mut c_void>() };
-            a.u[0] = tfn(0, sift_window_step as *mut c_void, &[p2u(w)])?;
+            a.u[0] = invoke::call!(sift_window_step, bool_ptr, p2u(w))?;
         }
         7 => {
             let na = unsafe { &*a.p[0].cast::<SiftNumAvg>() };
             let ws = na.mag;
-            a.u[0] = tfn(
-                395,
-                sift_agg_numeric_from_words as *mut c_void,
-                &[
-                    p2u(ws.as_ptr().cast()),
-                    2,
-                    u64::from(na.neg),
-                    na.scale as u64,
-                ],
+            a.u[0] = invoke::call!(
+                sift_agg_numeric_from_words,
+                u64_ptr_int_bool_int,
+                p2u(ws.as_ptr().cast()),
+                2,
+                u64::from(na.neg),
+                na.scale as u64
             )?;
         }
         8 => {
@@ -683,18 +680,18 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let ec = a.p[1].cast::<c_int>();
             let e = |i: usize| unsafe { *ec.add(i) as usize };
             if a.u[2] == 0 {
-                let alloc = |i, mode, size| {
+                let alloc = |i, allocate: fn(u64) -> Result<*mut c_void, SiftError>, size| {
                     if e(i) == 0 {
                         Ok(ptr::null_mut())
                     } else {
-                        alloc_bytes(mode, e(i) as u64 * struct_size(size))
+                        allocate(e(i) as u64 * struct_size(size))
                     }
                 };
-                let p0 = alloc(0, 0, SZ_SCOPEKEYGROUP)?;
-                let p1 = alloc(1, 0, SZ_SCOPETOPKDIM)?;
-                let p2 = alloc(2, 0, SZ_INTERVAL)?;
-                let p3 = alloc(3, 1, SZ_SCOPELOOKUPJOIN)?;
-                let p4 = alloc(4, 1, SZ_SCOPELOOKUPGROUP)?;
+                let p0 = alloc(0, pg_leaf::alloc, SZ_SCOPEKEYGROUP)?;
+                let p1 = alloc(1, pg_leaf::alloc, SZ_SCOPETOPKDIM)?;
+                let p2 = alloc(2, pg_leaf::alloc, SZ_INTERVAL)?;
+                let p3 = alloc(3, pg_leaf::alloc_zero, SZ_SCOPELOOKUPJOIN)?;
+                let p4 = alloc(4, pg_leaf::alloc_zero, SZ_SCOPELOOKUPGROUP)?;
                 set_pointers(
                     s,
                     [
@@ -708,16 +705,16 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 *a = SiftApArgs::default().with_p(&[p0, p1, p2, p3, p4]);
             } else if a.u[2] == 1 {
                 let p0 = if e(0) > 0 {
-                    alloc_bytes(0, (e(0) * 4) as u64)?
+                    pg_leaf::alloc((e(0) * 4) as u64)?
                 } else {
                     ptr::null_mut()
                 };
                 let p1 = if e(1) > 0 {
-                    alloc_bytes(0, (e(1) * 4) as u64)?
+                    pg_leaf::alloc((e(1) * 4) as u64)?
                 } else {
                     ptr::null_mut()
                 };
-                let p2 = alloc_bytes(0, (e(2).max(1) as u64) * struct_size(SZ_SIFTAGGCALL))?;
+                let p2 = pg_leaf::alloc((e(2).max(1) as u64) * struct_size(SZ_SIFTAGGCALL))?;
                 set_pointers(
                     s,
                     [

@@ -23,6 +23,8 @@
 #include "table/dispatch.h"
 #include "table/f1/scan_int.h"
 
+_Static_assert(sizeof(bitmapword) == sizeof(uintptr_t), "bitmap word size");
+
 typedef struct SiftScanShell {
 	SiftTblScanHeader hdr;
 	void *rs;

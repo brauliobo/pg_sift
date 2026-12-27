@@ -40,7 +40,7 @@ fn filter_expr_safe<H: PlanTailHost>(
     }
     Ok(!h.is_volatile(filter)?
         && !h.may_raise(filter)?
-        && h.pg(PT_OP_EXPR, filter, 0, 0, PT_EX_RET_SET)?[0] == 0
+        && h.expr_ret_set(filter)? == 0
         && !h.aggs_of_level(filter, 0)?
         && !h.has_sublink(filter)?
         && !has_group_rte_var(h, filter, rtable, rlen)?)
@@ -59,8 +59,8 @@ fn collect_aggs<H: PlanTailHost>(
     }
     h.check_interrupts()?;
     if h.tag(n)? == PT_TAG_AGGREF {
-        let a1 = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_AGGREF)?;
-        let a2 = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_AGGREF2)?;
+        let a1 = h.read_aggref(n)?;
+        let a2 = h.read_aggref2(n)?;
         let lvl = a2[3] & 0xFFFF;
         let kind = (a2[3] >> 16) & 0xFF;
         if lvl != 0 || kind != 0 || !filter_expr_safe(h, rtable, rlen, a1[3])? {
@@ -80,15 +80,15 @@ fn collect_aggs<H: PlanTailHost>(
 }
 
 fn agg_null_on_empty<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
-    let a1 = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF)?;
-    let a2 = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF2)?;
+    let a1 = h.read_aggref(a)?;
+    let a2 = h.read_aggref2(a)?;
     let fnoid = a1[0] & 0xFFFF_FFFF;
     let lvl = a2[3] & 0xFFFF;
     let kind = (a2[3] >> 16) & 0xFF;
     if lvl != 0 || kind != 0 || fnoid >= PT_OID_FIRST_NORMAL {
         return Ok(false);
     }
-    let fnk = h.pg(PT_OP_EXPR, fnoid, 0, 0, PT_EX_FUNC_NAME_KIND)?;
+    let fnk = h.expr_func_name_kind(fnoid)?;
     Ok(fnk[1] == PT_OID_PG_CATALOG
         && matches!(fnk[0], PT_FN_SUM | PT_FN_AVG | PT_FN_MIN | PT_FN_MAX))
 }
@@ -101,12 +101,12 @@ fn expr_null_on_empty<H: PlanTailHost>(h: &H, n: u64) -> Result<bool, H::Error> 
     match h.tag(n)? {
         PT_TAG_AGGREF => agg_null_on_empty(h, n),
         PT_TAG_RELABEL => {
-            let arg = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_RELABEL)?[0];
+            let arg = h.read_relabel(n)?[0];
             expr_null_on_empty(h, arg)
         }
         PT_TAG_OP => {
             let op = h.op_info(n)?;
-            if h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_PROPS)?[0] == 0 {
+            if h.expr_op_props(op.opno, 0, 0)?[0] == 0 {
                 return Ok(false);
             }
             for arg in h.list_collect(op.args)? {
@@ -117,8 +117,8 @@ fn expr_null_on_empty<H: PlanTailHost>(h: &H, n: u64) -> Result<bool, H::Error> 
             Ok(false)
         }
         PT_TAG_FUNC => {
-            let f = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_FUNC)?;
-            if h.pg(PT_OP_EXPR, 0, 0, f[0], PT_EX_OP_PROPS)?[3] == 0 {
+            let f = h.read_func(n)?;
+            if h.expr_op_props(0, 0, f[0])?[3] == 0 {
                 return Ok(false);
             }
             for arg in h.list_collect(f[3])? {
@@ -129,17 +129,14 @@ fn expr_null_on_empty<H: PlanTailHost>(h: &H, n: u64) -> Result<bool, H::Error> 
             Ok(false)
         }
         PT_TAG_SAOP => {
-            let s = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_DIST_SAOP)?;
-            if s[3] == 0
-                || h.pg(PT_OP_EXPR, s[0], 0, 0, PT_EX_OP_PROPS)?[0] == 0
-                || h.list_len(s[2])? != 2
-            {
+            let s = h.read_dist_saop(n)?;
+            if s[3] == 0 || h.expr_op_props(s[0], 0, 0)?[0] == 0 || h.list_len(s[2])? != 2 {
                 return Ok(false);
             }
             expr_null_on_empty(h, h.list_nth(s[2], 0)?)
         }
         PT_TAG_BOOL => {
-            let b = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_BOOL)?;
+            let b = h.read_bool(n)?;
             if b[0] != PT_BOOL_NOT || h.list_len(b[1])? != 1 {
                 return Ok(false);
             }
@@ -152,34 +149,31 @@ fn expr_null_on_empty<H: PlanTailHost>(h: &H, n: u64) -> Result<bool, H::Error> 
 fn count_zero_value<H: PlanTailHost>(h: &H, n: u64) -> Result<Option<u64>, H::Error> {
     match h.tag(n)? {
         PT_TAG_RELABEL => {
-            let arg = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_RELABEL)?[0];
+            let arg = h.read_relabel(n)?[0];
             count_zero_value(h, arg)
         }
         PT_TAG_AGGREF => {
-            let r = h.pg(PT_OP_EXPR, n, 0, 0, PT_EX_AGGS_COUNT_ZERO)?;
+            let r = h.expr_aggs_count_zero(n)?;
             if r[0] != 0 { Ok(Some(r[1])) } else { Ok(None) }
         }
         PT_TAG_FUNC => {
-            let f = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_FUNC)?;
+            let f = h.read_func(n)?;
             let (funcid, collid, args) = (f[0], f[2], f[3]);
             if h.list_len(args)? != 1 || funcid >= PT_OID_FIRST_NORMAL {
                 return Ok(None);
             }
-            let strict = h.pg(PT_OP_EXPR, 0, 0, funcid, PT_EX_OP_PROPS)?[3] != 0;
-            let fvol = h.pg(PT_OP_EXPR, funcid, 0, 0, PT_EX_FUNC_PROPS)?[0];
+            let strict = h.expr_op_props(0, 0, funcid)?[3] != 0;
+            let fvol = h.expr_func_props(funcid)?[0];
             if !strict || fvol != 1 || h.may_raise(n)? {
                 return Ok(None);
             }
             let Some(inner) = count_zero_value(h, h.list_nth(args, 0)?)? else {
                 return Ok(None);
             };
-            let out = h.pg(
-                PT_OP_EXPR,
+            let out = h.expr_call1_datum(
                 (funcid & 0xFFFF_FFFF) | ((collid & 0xFFFF_FFFF) << 32),
                 inner,
-                0,
-                PT_EX_CALL1_DATUM,
-            )?[0];
+            )?;
             Ok(Some(out))
         }
         _ => Ok(None),
@@ -191,7 +185,7 @@ fn count_op_rejects_zero<H: PlanTailHost>(h: &H, op_node: u64) -> Result<bool, H
     if h.list_len(op.args)? != 2
         || op.opno >= PT_OID_FIRST_NORMAL
         || op.resulttype != PT_OID_BOOL
-        || h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_PROPS)?[0] == 0
+        || h.expr_op_props(op.opno, 0, 0)?[0] == 0
     {
         return Ok(false);
     }
@@ -216,11 +210,8 @@ fn count_op_rejects_zero<H: PlanTailHost>(h: &H, op_node: u64) -> Result<bool, H
     if ci.isnull {
         return Ok(true);
     }
-    let opfuncid = h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_META)?[2];
-    if opfuncid == PT_OID_INVALID
-        || h.pg(PT_OP_EXPR, opfuncid, 0, 0, PT_EX_FUNC_PROPS)?[0] != 1
-        || h.may_raise(op_node)?
-    {
+    let opfuncid = h.expr_op_meta(op.opno)?[2];
+    if opfuncid == PT_OID_INVALID || h.expr_func_props(opfuncid)?[0] != 1 || h.may_raise(op_node)? {
         return Ok(false);
     }
     let (lhs_d, rhs_d) = if lhs_count {
@@ -228,13 +219,11 @@ fn count_op_rejects_zero<H: PlanTailHost>(h: &H, op_node: u64) -> Result<bool, H
     } else {
         (ci.value, zero)
     };
-    let res = h.pg(
-        PT_OP_EXPR,
+    let res = h.expr_call2_bool(
         (opfuncid & 0xFFFF_FFFF) | ((op.inputcollid & 0xFFFF_FFFF) << 32),
         lhs_d,
         rhs_d,
-        PT_EX_CALL2_BOOL,
-    )?[0];
+    )?;
     Ok(res == 0)
 }
 
@@ -244,7 +233,7 @@ fn clause_rejects_empty<H: PlanTailHost>(h: &H, clause: u64) -> Result<bool, H::
     }
     match h.tag(clause)? {
         PT_TAG_BOOLTEST => {
-            let bt = h.pg(PT_OP_NODE_GET, clause, 0, 0, PT_NG_BOOLTEST)?;
+            let bt = h.read_booltest(clause)?;
             if bt[0] == PT_BT_IS_TRUE {
                 return clause_rejects_empty(h, bt[1]);
             }
@@ -254,7 +243,7 @@ fn clause_rejects_empty<H: PlanTailHost>(h: &H, clause: u64) -> Result<bool, H::
             Ok(false)
         }
         PT_TAG_NULLTEST => {
-            let nt = h.pg(PT_OP_NODE_GET, clause, 0, 0, PT_NG_NULLTEST)?;
+            let nt = h.read_nulltest(clause)?;
             Ok(nt[0] == PT_NT_IS_NOT_NULL && nt[2] == 0 && expr_null_on_empty(h, nt[1])?)
         }
         tag => {
@@ -276,22 +265,18 @@ fn query_quiet_for_filter_push<H: PlanTailHost>(
     hav: u64,
 ) -> Result<bool, H::Error> {
     for rte in h.list_collect(qi.rtable)? {
-        if h.rte_info(rte)?.flag(PT_RF_SEC_QUALS)
-            || h.pg(PT_OP_EXPR, q, rte, 0, PT_EX_RLS_PROPS)?[2] != 0
-        {
+        if h.rte_info(rte)?.flag(PT_RF_SEC_QUALS) || h.expr_rpg_list_props(q, rte)?[2] != 0 {
             return Ok(false);
         }
     }
     if h.is_volatile(qi.target_list)? || h.is_volatile(hav)? || h.is_volatile(qi.jointree)? {
         return Ok(false);
     }
-    let qr_jt = h.pg(PT_OP_EXPR, q, qi.jointree, 0, PT_EX_QUERY_RAISES)?;
+    let qr_jt = h.expr_query_raises(q, qi.jointree)?;
     if qr_jt[0] != 0 || qr_jt[2] != 0 {
         return Ok(false);
     }
-    if h.pg(PT_OP_EXPR, q, qi.target_list, 0, PT_EX_QUERY_RAISES)?[1] != 0
-        || h.pg(PT_OP_EXPR, q, hav, 0, PT_EX_QUERY_RAISES)?[1] != 0
-    {
+    if h.expr_query_raises(q, qi.target_list)?[1] != 0 || h.expr_query_raises(q, hav)?[1] != 0 {
         return Ok(false);
     }
     Ok(true)
@@ -323,10 +308,10 @@ fn push_having_filter<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> 
     if bad || aggs.is_empty() {
         return Ok(false);
     }
-    let f0 = h.pg(PT_OP_NODE_GET, aggs[0], 0, 0, PT_NG_AGGREF)?[3];
+    let f0 = h.read_aggref(aggs[0])?[3];
     let mut shared = h.list_collect(h.ands_implicit(f0)?)?;
     for &a in &aggs[1..] {
-        let af = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF)?[3];
+        let af = h.read_aggref(a)?[3];
         let cur = h.ands_implicit(af)?;
         let mut next = Vec::with_capacity(shared.len());
         for &e in &shared {
@@ -354,7 +339,7 @@ fn push_having_filter<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> 
         shared_list = h.lappend(shared_list, e)?;
     }
     for &a in &aggs {
-        let af = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF)?[3];
+        let af = h.read_aggref(a)?[3];
         let mut keep = 0u64;
         for e in h.list_collect(h.ands_implicit(af)?)? {
             if !h.list_member(shared_list, e)? {
@@ -362,9 +347,9 @@ fn push_having_filter<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> 
             }
         }
         let nf = if keep == 0 { 0 } else { h.ands_explicit(keep)? };
-        let _ = h.pg(PT_OP_SET, a, nf, 0, PT_SET_AGG_FILTER)?;
+        h.set_agg_filter(a, nf, 0)?;
     }
-    let cur_q = h.pg(PT_OP_NODE_GET, qi.jointree, 0, 0, PT_NG_FROM)?[1];
+    let cur_q = h.read_from(qi.jointree)?[1];
     let existing = h.ands_implicit(cur_q)?;
     let mut add = 0u64;
     for &e in &shared {
@@ -375,7 +360,7 @@ fn push_having_filter<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> 
     }
     if add != 0 {
         let merged = h.ands_explicit(h.list_concat(existing, add)?)?;
-        let _ = h.pg(PT_OP_SET, q, merged, 0, PT_SET_Q_QUALS)?;
+        h.set_q_quals(q, merged)?;
     }
     Ok(true)
 }

@@ -8,10 +8,10 @@ use sift_abi::pg::{
 use std::collections::HashMap;
 
 use sift_planner::plan_rewrites::{
-    BR_CATALOG, BR_NODE_META, BR_READ_NODE, DATEOID, FN_AVG_FLOAT4, FN_AVG_FLOAT8, FN_COUNT_ANY,
-    FN_COUNT_STAR, FN_FLOAT8_FLOAT4, FN_INT2_NUMERIC, FN_INT4_INT2, FN_INT4_NUMERIC, FN_INT8_INT2,
-    FN_INT8_INT4, FN_INT8_NUMERIC, NT_CONST, NT_OP, NT_VAR, OP_FIELDS, OP_LIST, OP_TAG, PlanHost,
-    TIMESTAMPOID,
+    BR_CATALOG, BR_NODE_META, BR_READ_NODE, ConstHead, DATEOID, FN_AVG_FLOAT4, FN_AVG_FLOAT8,
+    FN_COUNT_ANY, FN_COUNT_STAR, FN_FLOAT8_FLOAT4, FN_INT2_NUMERIC, FN_INT4_INT2, FN_INT4_NUMERIC,
+    FN_INT8_INT2, FN_INT8_INT4, FN_INT8_NUMERIC, JoinHead, NT_CONST, NT_OP, NT_VAR, PlanHost,
+    QueryHead, QueryTail, RteHead, TIMESTAMPOID, TleHead, VarHead,
     cols::{
         SAGG_J_LEFT_EQUI, SAGG_J_RANGE_LEFT, SIFT_COLS_F4, SIFT_COLS_F8, piped_dims_keep_fact,
         unnest_member_allowed, unnest_member_type_ok,
@@ -668,35 +668,130 @@ struct MockHost {
 impl PlanHost for MockHost {
     type Error = ();
 
-    fn pg(&self, op: u32, a: u64, _b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-        match op {
-            OP_TAG => Ok([*self.tags.get(&a).unwrap_or(&0), a, 0, 0]),
-            OP_LIST => {
-                let l = self.lists.get(&a);
-                if c == -1 {
-                    Ok([l.map_or(0, Vec::len) as u64, 0, 0, 0])
-                } else {
-                    Ok([
-                        l.and_then(|v| v.get(c as usize)).copied().unwrap_or(0),
-                        0,
-                        0,
-                        0,
-                    ])
-                }
-            }
-            OP_FIELDS if c == 5 => Ok([1, 2, 0, 0]),
-            OP_FIELDS if c == 6 => {
-                let (n, t, d) = self.consts.get(&a).copied().unwrap_or((true, 0, 0));
-                Ok([u64::from(n), u64::from(t), d, 0])
-            }
-            OP_FIELDS if c == 7 => {
-                let (args, opno) = self.op_args.get(&a).copied().unwrap_or((0, 0));
-                Ok([args, u64::from(opno), 1, 0])
-            }
-            _ => Ok([0; 4]),
-        }
+    fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error> {
+        Ok(self.tags.get(&ptr).copied().unwrap_or_default())
     }
-
+    fn not_arg(&self, _ptr: u64) -> Result<Option<u64>, Self::Error> {
+        Ok(Default::default())
+    }
+    fn len_of(&self, list: u64) -> Result<usize, Self::Error> {
+        Ok(self.lists.get(&list).map_or(0, Vec::len))
+    }
+    fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error> {
+        Ok(self
+            .lists
+            .get(&list)
+            .and_then(|l| l.get(idx))
+            .copied()
+            .unwrap_or_default())
+    }
+    fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error> {
+        Ok(self.nth_ptr(list, idx)? as u32)
+    }
+    fn push_ptr(&self, _list: u64, _elem: u64) -> Result<u64, Self::Error> {
+        Ok(Default::default())
+    }
+    fn drop_list(&self, _list: u64) -> Result<(), Self::Error> {
+        Ok(Default::default())
+    }
+    fn bms_member(&self, _bms: u64, _member: i32) -> Result<bool, Self::Error> {
+        Ok(Default::default())
+    }
+    fn bms_count(&self, _bms: u64) -> Result<usize, Self::Error> {
+        Ok(Default::default())
+    }
+    fn drop_bms(&self, _bms: u64) -> Result<(), Self::Error> {
+        Ok(Default::default())
+    }
+    fn query_head(&self, _q: u64) -> Result<QueryHead, Self::Error> {
+        Ok(Default::default())
+    }
+    fn query_tail(&self, _q: u64) -> Result<QueryTail, Self::Error> {
+        Ok(Default::default())
+    }
+    fn rte_head(&self, _rte: u64) -> Result<RteHead, Self::Error> {
+        Ok(Default::default())
+    }
+    fn ref_rtindex(&self, _node: u64) -> Result<u32, Self::Error> {
+        Ok(Default::default())
+    }
+    fn jointree_from_fields(&self, _node: u64) -> Result<(u64, u64), Self::Error> {
+        Ok(Default::default())
+    }
+    fn join_head(&self, _node: u64) -> Result<JoinHead, Self::Error> {
+        Ok(Default::default())
+    }
+    fn tle_head(&self, _node: u64) -> Result<TleHead, Self::Error> {
+        Ok(Default::default())
+    }
+    fn var_head(&self, _node: u64) -> Result<VarHead, Self::Error> {
+        Ok(VarHead {
+            varno: 1,
+            attno: 2,
+            ..Default::default()
+        })
+    }
+    fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
+        let (is_null, typid, datum) = self.consts.get(&node).copied().unwrap_or((true, 0, 0));
+        Ok(ConstHead {
+            is_null,
+            typid,
+            datum,
+            is_true: false,
+        })
+    }
+    fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
+        let (args, opno) = self.op_args.get(&node).copied().unwrap_or_default();
+        Ok([args, opno.into(), 1, 0])
+    }
+    fn nulltest_fields(&self, _node: u64) -> Result<(u64, u64), Self::Error> {
+        Ok(Default::default())
+    }
+    fn func_fields(&self, _node: u64) -> Result<[u64; 4], Self::Error> {
+        Ok(Default::default())
+    }
+    fn nodes_equal(&self, _a: u64, _b: u64) -> Result<bool, Self::Error> {
+        Ok(Default::default())
+    }
+    fn is_volatile(&self, _node: u64) -> Result<bool, Self::Error> {
+        Ok(Default::default())
+    }
+    fn may_raise(&self, _node: u64) -> Result<bool, Self::Error> {
+        Ok(Default::default())
+    }
+    fn has_sublink(&self, _node: u64) -> Result<bool, Self::Error> {
+        Ok(Default::default())
+    }
+    fn is_nonstrict(&self, _node: u64) -> Result<bool, Self::Error> {
+        Ok(Default::default())
+    }
+    fn pull_varnos(&self, _node: u64) -> Result<u64, Self::Error> {
+        Ok(Default::default())
+    }
+    fn ands_implicit(&self, _node: u64) -> Result<u64, Self::Error> {
+        Ok(Default::default())
+    }
+    fn join_index(&self, _node: u64) -> Result<u32, Self::Error> {
+        Ok(Default::default())
+    }
+    fn cte_matches(&self, _cte: u64, _rte: u64) -> Result<bool, Self::Error> {
+        Ok(Default::default())
+    }
+    fn cte_query(&self, _cte: u64) -> Result<u64, Self::Error> {
+        Ok(Default::default())
+    }
+    fn set_children(&self, _node: u64) -> Result<(u64, u64), Self::Error> {
+        Ok(Default::default())
+    }
+    fn contains_var(&self, _node: u64) -> Result<bool, Self::Error> {
+        Ok(Default::default())
+    }
+    fn next_member(&self, _bms: u64, _member: i32) -> Result<i32, Self::Error> {
+        Ok(Default::default())
+    }
+    fn target_entry(&self, _list: u64, _attno: i16) -> Result<u64, Self::Error> {
+        Ok(Default::default())
+    }
     fn br(
         &self,
         op: u32,

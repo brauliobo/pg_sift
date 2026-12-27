@@ -102,7 +102,7 @@ fn key_mutator<H: PlanTailHost>(h: &H, n: u64, w: &mut KeyWalk) -> Result<u64, H
                 w.key_varno = v.varno;
                 w.key_attno = v.varattno;
             }
-            let _ = h.pg(PT_OP_SET, ph, 1, 1, PT_SET_VAR_NO_ATT)?;
+            h.set_var_no_att(ph, 1, 1)?;
             Ok(ph)
         }
         PT_TAG_QUERY => {
@@ -160,7 +160,7 @@ fn inner_quals<H: PlanTailHost>(h: &H, jt: u64, quals: &mut Vec<u64>) -> Result<
     match h.tag(jt)? {
         PT_TAG_RTREF => Ok(true),
         PT_TAG_FROM => {
-            let f = h.pg(PT_OP_NODE_GET, jt, 0, 0, PT_NG_FROM)?;
+            let f = h.read_from(jt)?;
             for item in h.list_collect(f[0])? {
                 if !inner_quals(h, item, quals)? {
                     return Ok(false);
@@ -172,7 +172,7 @@ fn inner_quals<H: PlanTailHost>(h: &H, jt: u64, quals: &mut Vec<u64>) -> Result<
             Ok(true)
         }
         PT_TAG_JOIN => {
-            let j = h.pg(PT_OP_NODE_GET, jt, 0, 0, PT_NG_JOIN)?;
+            let j = h.read_join(jt)?;
             if j[0] != PT_JOIN_INNER
                 || !inner_quals(h, j[1], quals)?
                 || !inner_quals(h, j[2], quals)?
@@ -207,7 +207,7 @@ fn equal_columns<H: PlanTailHost>(
             let a = h.list_nth(op.args, 0)?;
             let b = h.list_nth(op.args, 1)?;
             let (at, _, _) = h.expr_type_info(a)?;
-            if h.pg(PT_OP_EXPR, op.opno, at, 0, PT_EX_OP_PROPS)?[2] == 0 {
+            if h.expr_op_props(op.opno, at, 0)?[2] == 0 {
                 continue;
             }
             if h.tag(a)? != PT_TAG_VAR || h.tag(b)? != PT_TAG_VAR {
@@ -259,8 +259,8 @@ fn rte_filtered<H: PlanTailHost>(
         return Ok(false);
     }
     for (pos, &cte) in ctes.iter().enumerate() {
-        let ci = h.pg(PT_OP_NODE_GET, cte, 0, 0, PT_NG_CTE)?;
-        if h.pg(PT_OP_EXPR, ci[0], rp[1], 0, PT_EX_STR_EQ)?[0] != 0 {
+        let ci = h.read_cte(cte)?;
+        if h.expr_str_eq(ci[0], rp[1])? != 0 {
             if h.tag(ci[1])? != PT_TAG_QUERY {
                 return Ok(false);
             }
@@ -331,7 +331,7 @@ fn drop_restated_slice<H: PlanTailHost>(
     ctes: &[u64],
     level: i32,
 ) -> Result<bool, H::Error> {
-    let s = h.pg(PT_OP_NODE_GET, sl, 0, 0, PT_NG_SUBLINK)?;
+    let s = h.read_sublink(sl)?;
     if (s[0] != PT_SL_ANY && s[0] != PT_SL_EXISTS) || h.tag(s[2])? != PT_TAG_QUERY {
         return Ok(false);
     }
@@ -340,7 +340,7 @@ fn drop_restated_slice<H: PlanTailHost>(
         return Ok(false);
     }
     let qi = h.query_info(sub)?;
-    let f = h.pg(PT_OP_NODE_GET, qi.jointree, 0, 0, PT_NG_FROM)?;
+    let f = h.read_from(qi.jointree)?;
     if h.list_len(f[0])? != 1 {
         return Ok(false);
     }
@@ -348,7 +348,7 @@ fn drop_restated_slice<H: PlanTailHost>(
     if h.tag(r0)? != PT_TAG_RTREF {
         return Ok(false);
     }
-    let rti = h.pg(PT_OP_NODE_GET, r0, 0, 0, PT_NG_RTREF)?[0] as u32;
+    let rti = h.read_rtref(r0)?[0] as u32;
     let rte = h.rt_fetch(rti, qi.rtable)?;
     let mut keep = 0u64;
     let mut dropped = false;
@@ -366,7 +366,7 @@ fn drop_restated_slice<H: PlanTailHost>(
     }
     if dropped {
         let nq = if keep == 0 { 0 } else { h.ands_explicit(keep)? };
-        let _ = h.pg(PT_OP_SET, sub, nq, 0, PT_SET_Q_QUALS)?;
+        h.set_q_quals(sub, nq)?;
     }
     Ok(dropped)
 }
@@ -398,7 +398,7 @@ fn lineage_walk<H: PlanTailHost>(
             let (inner_ctes, inner_level): (&[u64], i32) = if !q_ctes.is_empty() {
                 for (i, &cte) in q_ctes.iter().enumerate() {
                     if i > 0 {
-                        let cq = h.pg(PT_OP_NODE_GET, cte, 0, 0, PT_NG_CTE)?[1];
+                        let cq = h.read_cte(cte)?[1];
                         if h.tag(cq)? == PT_TAG_QUERY {
                             for k in h.walk_children(cq, 2, QTW_EXAMINE_RTES_BEFORE)? {
                                 lineage_walk(h, k, &q_ctes[..i], 1, changed)?;

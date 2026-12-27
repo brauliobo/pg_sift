@@ -4,6 +4,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::{c_char, c_void};
 
 use sift_abi::pg::NUMERICOID;
@@ -24,7 +25,7 @@ use crate::plan::bridge::pg_ops::{
     pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add, vec_to_list,
 };
 use crate::plan::bridge::pt_bridge::PlanRestHost;
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::cte::exports::sift_cte_cols_read;
 use crate::plan::host::rewrite::node_get;
@@ -251,14 +252,18 @@ fn lp_ext_dispatch(
         }
         302 => out[0] = node_get(2, rt_fetch(b as u32, node_get(1, a, 0)[1])?, 4)[0] & 0xFFFF_FFFF,
         303 => {
-            let inputs = pg_try(21, &[1, b])?[0];
+            let inputs = crate::plan::host::pg_leaf::make_or_copy(1, b as *mut _)? as u64;
             node_set(1, inputs, 2, 0, 0);
             let mut all = false;
-            let read = try_fn(
-                30,
-                sift_cte_cols_read as *mut c_void,
-                &[a, c as u32 as u64, 1, 0, p2u(&raw mut all)],
-            )?[0];
+            let read = invoke::call!(
+                sift_cte_cols_read,
+                ptr_ptr_u32_bool_ptr_ptr,
+                a,
+                c as u32 as u64,
+                1,
+                0,
+                p2u(&raw mut all)
+            )?;
             let mut kept = 0u64;
             let parents = list_make1(a)?;
             for te in list_to_vec(node_get(1, b, 0)[3])? {
@@ -407,11 +412,15 @@ fn lp_ext_dispatch(
                     };
                     let q_quals = make_ands_implicit(node_get(24, node_get(1, a, 0)[2], 0)[1])?;
                     let all_q = list_concat(list_copy(in_u64[0])?, q_quals)?;
-                    out[0] = try_fn(
-                        77,
-                        sift_agg_unique_key_under as *mut c_void,
-                        &[r0[1], u64::from(lno), 1, p2u(&raw const key), all_q],
-                    )?[0];
+                    out[0] = invoke::call!(
+                        sift_agg_unique_key_under,
+                        bool_u32_u32_int_ptr_ptr,
+                        r0[1],
+                        u64::from(lno),
+                        1,
+                        p2u(&raw const key),
+                        all_q
+                    )?;
                 }
             }
         }
@@ -424,7 +433,8 @@ fn lp_ext_dispatch(
         }
         312 => match c {
             2 => {
-                let ag = pg_try(21, &[20, 0])?[0];
+                let ag =
+                    crate::plan::host::pg_leaf::make_or_copy(20, core::ptr::null_mut())? as u64;
                 let (et, _, ec) = expr_type_mod_coll(a)?;
                 node_set(18, ag, 3, in_u64[0], in_u64[1]);
                 node_set(18, ag, 5, u64::from(ec), u64::from(ec));
@@ -585,7 +595,10 @@ fn lp_ext_dispatch(
                         1,
                         a,
                         9,
-                        pg_try(2, &[node_get(1, a, 3)[0], cte, 0, 9])?[0],
+                        crate::plan::host::pg_leaf::delete_ptr(
+                            node_get(1, a, 3)[0] as *mut _,
+                            cte as *mut _,
+                        )? as u64,
                         0,
                     );
                     node_set(15, rte, 0, 2, 0);
@@ -608,7 +621,8 @@ fn lp_ext_dispatch(
                 );
                 node_set(15, jrte, 9, 0, 1);
                 let jq = make_ands_implicit(node_get(23, join, 0)[3])?;
-                let rem = pg_try(2, &[jq, pushed, 0, 11])?[0];
+                let rem =
+                    crate::plan::host::pg_leaf::difference(jq as *mut _, pushed as *mut _)? as u64;
                 node_set(21, join, 2, make_ands_explicit(rem)?, 0);
             }
         },

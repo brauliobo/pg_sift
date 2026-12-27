@@ -17,9 +17,9 @@ fn op_date_kind<H: PlanTailHost>(h: &H, op: u64) -> Result<u64, H::Error> {
     let fnoid = if oi.opfuncid != PT_OID_INVALID {
         oi.opfuncid
     } else {
-        h.pg(PT_OP_EXPR, oi.opno, 0, 0, PT_EX_OP_META)?[2]
+        h.expr_op_meta(oi.opno)?[2]
     };
-    Ok(h.pg(PT_OP_EXPR, fnoid, 0, 0, PT_EX_DATE_OP_KIND)?[0])
+    Ok(h.expr_date_op_kind(fnoid)?)
 }
 
 fn pure_day_interval_const<H: PlanTailHost>(h: &H, n: u64) -> Result<Option<i32>, H::Error> {
@@ -30,7 +30,7 @@ fn pure_day_interval_const<H: PlanTailHost>(h: &H, n: u64) -> Result<Option<i32>
     if ci.isnull || ci.consttype != PT_OID_INTERVAL {
         return Ok(None);
     }
-    let iv = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_INTERVAL)?;
+    let iv = h.read_interval(n)?;
     if iv[0] != 0 || iv[1] != 0 || iv[3] != 0 {
         return Ok(None);
     }
@@ -86,8 +86,8 @@ pub fn union_date_shift_day<H: PlanTailHost>(
         }
         (b, neg, ci.value as i32)
     } else if tag == PT_TAG_FUNC {
-        let f = h.pg(PT_OP_NODE_GET, e, 0, 0, PT_NG_FUNC)?;
-        let fk = h.pg(PT_OP_EXPR, f[0], 0, 0, PT_EX_DATE_OP_KIND)?[0];
+        let f = h.read_func(e)?;
+        let fk = h.expr_date_op_kind(f[0])?;
         if fk != PT_DATE_OP_DATE_TS || h.list_len(f[3])? != 1 {
             return Ok(None);
         }
@@ -146,7 +146,7 @@ pub fn union_day_shifts<H: PlanTailHost>(
             }
             ad
         };
-        shifts.push(h.pg(PT_OP_BUILD, days as i64 as u64, 0, 0, PT_BLD_CONST_INT4)?[0]);
+        shifts.push(h.build_const_int4(days as i64 as u64)?);
     }
     Ok(Some((base, shifts)))
 }
@@ -160,7 +160,7 @@ fn const_not_distinct<H: PlanTailHost>(h: &H, a: u64, b: u64) -> Result<bool, H:
     if ca.consttype != cb.consttype {
         return Ok(false);
     }
-    Ok(h.pg(PT_OP_EXPR, a, b, 0, PT_EX_CONST_EQ)?[0] != 0)
+    Ok(h.expr_const_eq(a, b)?[0] != 0)
 }
 
 fn values_shift_fd_ok<H: PlanTailHost>(
@@ -270,7 +270,7 @@ fn date_in_range_or<H: PlanTailHost>(
             Ok(false)
         }
         PT_TAG_BOOL => {
-            let b = h.pg(PT_OP_NODE_GET, qual, 0, 0, PT_NG_BOOL)?;
+            let b = h.read_bool(qual)?;
             if b[0] != PT_BOOL_OR || b[1] == 0 {
                 return Ok(false);
             }
@@ -302,13 +302,13 @@ fn date_shift_safe_to_place<H: PlanTailHost>(
     if lo <= hi {
         let mut quals = 0u64;
         if qi.jointree != 0 {
-            let jq = h.pg(PT_OP_NODE_GET, qi.jointree, 0, 0, PT_NG_FROM)?[1];
+            let jq = h.read_from(qi.jointree)?[1];
             if jq != 0 {
                 quals = h.ext(DS_EXT_APPEND_AND, quals, jq, 0, 0, &[], &[])?[0];
             }
         }
         for ri in h.list_collect(baserestrict)? {
-            let clause = h.pg(PT_OP_NODE_GET, ri, 0, 0, PT_NG_RINFO)?[0];
+            let clause = h.read_rinfo(ri)?[0];
             quals = h.ext(DS_EXT_APPEND_AND, quals, clause, 0, 0, &[], &[])?[0];
         }
         if quals != 0 && date_in_range_or(h, base, lo as i32, hi as i32, quals, qi.rtable)? {
@@ -367,7 +367,7 @@ pub fn run_place_date_shift_key<H: PlanTailHost>(
             if ci.isnull || ci.consttype != PT_OID_INTERVAL {
                 return Ok(false);
             }
-            let iv = h.pg(PT_OP_NODE_GET, ivn, 0, 0, PT_NG_INTERVAL)?;
+            let iv = h.read_interval(ivn)?;
             if iv[0] != 0 || iv[1] != 0 {
                 return Ok(false);
             }

@@ -8,14 +8,14 @@ pub const UB_EXT_BUILD_KEY_FILTER: u32 = 1;
 pub const UB_EXT_BUILD_VALUES_AND_JOIN: u32 = 2;
 
 fn null_on_empty_agg<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
-    let a1 = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF)?;
-    let a2 = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF2)?;
+    let a1 = h.read_aggref(a)?;
+    let a2 = h.read_aggref2(a)?;
     let fnoid = a1[0] & 0xFFFF_FFFF;
     let flags = a2[3];
     if (flags & 0xFFFF) != 0 || ((flags >> 16) & 0xFF) != 0 || ((flags >> 25) & 3) != 0 {
         return Ok(false);
     }
-    let fnk = h.pg(PT_OP_EXPR, fnoid, 0, 0, PT_EX_FUNC_NAME_KIND)?;
+    let fnk = h.expr_func_name_kind(fnoid)?;
     Ok(fnk[1] == PT_OID_PG_CATALOG
         && matches!(
             fnk[0],
@@ -31,22 +31,22 @@ fn null_on_empty_agg<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
 }
 
 fn scalar_agg_arm_ok<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
-    if h.pg(PT_OP_EXPR, a, 1, 0, PT_EX_IS_SIMPLE_ARM)?[0] == 0 {
+    if h.expr_is_simple_arm(a, 1, 0)? == 0 {
         return Ok(false);
     }
     let qi = h.query_info(a)?;
     if h.list_len(qi.rtable)? != 1 || qi.jointree == 0 {
         return Ok(false);
     }
-    let f = h.pg(PT_OP_NODE_GET, qi.jointree, 0, 0, PT_NG_FROM)?;
+    let f = h.read_from(qi.jointree)?;
     if h.list_len(f[0])? != 1 {
         return Ok(false);
     }
     let r0 = h.list_nth(f[0], 0)?;
-    if h.tag(r0)? != PT_TAG_RTREF || h.pg(PT_OP_NODE_GET, r0, 0, 0, PT_NG_RTREF)?[0] != 1 {
+    if h.tag(r0)? != PT_TAG_RTREF || h.read_rtref(r0)?[0] != 1 {
         return Ok(false);
     }
-    Ok(h.pg(PT_OP_EXPR, a, 0, 0, PT_EX_HAS_OUTER_VARS)?[0] == 0
+    Ok(h.expr_has_outer_vars(a, 0)? == 0
         && !h.is_volatile(a)?
         && !h.may_raise(qi.target_list)?
         && !h.may_raise(f[1])?)
@@ -77,7 +77,7 @@ fn matching_base_rel<H: PlanTailHost>(h: &H, arms: &[u64]) -> Result<bool, H::Er
     if ri0.kind() != PT_RK_RELATION
         || ri0.flag(PT_RF_TABLESAMPLE | PT_RF_SEC_QUALS | PT_RF_SEC_BARRIER)
         || ri0.relkind() == PT_RELKIND_FOREIGN
-        || h.pg(PT_OP_EXPR, ri0.relid, 0, 0, PT_EX_REL_PROPS)?[0] == 0
+        || h.expr_rel_props(ri0.relid)?[0] == 0
     {
         return Ok(false);
     }
@@ -113,7 +113,7 @@ fn collect_supported_aggs<H: PlanTailHost>(
     h.check_interrupts()?;
     match h.tag(n)? {
         PT_TAG_AGGREF => {
-            if !null_on_empty_agg(h, n)? && h.pg(PT_OP_EXPR, n, 0, 0, PT_EX_IS_PG_COUNT)?[0] == 0 {
+            if !null_on_empty_agg(h, n)? && h.expr_is_pg_count(n)? == 0 {
                 *ok = false;
                 return Ok(());
             }
@@ -176,20 +176,18 @@ fn rewrite_outer_agg_expr<H: PlanTailHost>(
                 break;
             }
         }
-        let a1 = h.pg(PT_OP_NODE_GET, n, 0, 0, PT_NG_AGGREF)?;
+        let a1 = h.read_aggref(n)?;
         let aggtype = a1[0] >> 32;
         let aggcoll = a1[1] & 0xFFFF_FFFF;
-        let v = h.pg(
-            PT_OP_BUILD,
+        let v = h.build_var(
             (2u64) | (((2 + idx) as u64) << 32),
             aggtype | (u64::from((-1i32) as u32) << 32),
             aggcoll,
-            PT_BLD_VAR,
-        )?[0];
-        let nb = h.pg(PT_OP_EXPR, nulled_bms, 0, 8, PT_EX_BMS)?[0];
-        let _ = h.pg(PT_OP_SET, v, nb, 0, PT_SET_VAR_NULLING)?;
-        if h.pg(PT_OP_EXPR, n, 0, 0, PT_EX_IS_PG_COUNT)?[0] != 0 {
-            return Ok(h.pg(PT_OP_BUILD, v, 0, 0, PT_BLD_COALESCE_ZERO)?[0]);
+        )?;
+        let nb = h.bitmap_copy(nulled_bms)?;
+        h.set_var_nulling(v, nb)?;
+        if h.expr_is_pg_count(n)? != 0 {
+            return Ok(h.build_coalesce_zero(v)?);
         }
         return Ok(v);
     }
@@ -222,7 +220,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     {
         return Ok(0);
     }
-    let f = h.pg(PT_OP_NODE_GET, qi.jointree, 0, 0, PT_NG_FROM)?;
+    let f = h.read_from(qi.jointree)?;
     if f[0] != 0 || f[1] != 0 {
         return Ok(0);
     }
@@ -240,8 +238,8 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     let mut arm_quals: Vec<Vec<u64>> = Vec::with_capacity(arms.len());
     for &aq in &arms {
         let jt = h.query_info(aq)?.jointree;
-        let qn = h.pg(PT_OP_NODE_GET, jt, 0, 0, PT_NG_FROM)?[1];
-        let cl = h.pg(PT_OP_EXPR, qn, 0, 0, PT_EX_CONJUNCTS)?[0];
+        let qn = h.read_from(jt)?[1];
+        let cl = h.expr_conjuncts(qn)?;
         arm_quals.push(h.list_collect(cl)?);
     }
     let mut common_quals = 0u64;
@@ -293,8 +291,8 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
         }
         let op = h.op_info(aq[0])?;
         if h.list_len(op.args)? != 2
-            || h.pg(PT_OP_EXPR, op.inputcollid, 0, 0, PT_EX_COLL_DET)?[0] == 0
-            || h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_PROPS)?[0] == 0
+            || h.expr_coll_det(op.inputcollid)? == 0
+            || h.expr_op_props(op.opno, 0, 0)?[0] == 0
         {
             return Ok(0);
         }
@@ -303,7 +301,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
         let mut opno = op.opno;
         if h.tag(lhs)? == PT_TAG_CONST && h.tag(rhs)? == PT_TAG_VAR {
             core::mem::swap(&mut lhs, &mut rhs);
-            opno = h.pg(PT_OP_EXPR, opno, 0, 0, PT_EX_OP_META)?[1];
+            opno = h.expr_op_meta(opno)?[1];
             if opno == PT_OID_INVALID {
                 return Ok(0);
             }
@@ -316,15 +314,15 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
         if vi.varlevelsup != 0
             || vi.varno != 1
             || vi.varattno <= 0
-            || h.pg(PT_OP_EXPR, vi.varcollid, 0, 0, PT_EX_COLL_DET)?[0] == 0
+            || h.expr_coll_det(vi.varcollid)? == 0
             || ci.consttype != vi.vartype
             || op.inputcollid != vi.varcollid
         {
             return Ok(0);
         }
         if key_var == 0 {
-            let tc = h.pg(PT_OP_EXPR, vi.vartype, 0, 0, PT_EX_TYPECACHE)?;
-            let arr = h.pg(PT_OP_EXPR, vi.vartype, 0, 0, PT_EX_FUNC_PROPS)?[3];
+            let tc = h.expr_typecache(vi.vartype)?;
+            let arr = h.expr_func_props(vi.vartype)?[3];
             if tc[0] == PT_OID_INVALID
                 || tc[1] == PT_OID_INVALID
                 || arr == PT_OID_INVALID
@@ -334,7 +332,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
             }
             key_var = lhs;
             key_type = vi.vartype;
-            key_typmod = h.pg(PT_OP_NODE_GET, lhs, 0, 0, PT_NG_VAR2)?[0] as i64 as i32;
+            key_typmod = h.read_var2(lhs)?[0] as i64 as i32;
             key_coll = vi.varcollid;
             eq_op = tc[0];
             array_type = arr;
@@ -346,8 +344,8 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     if key_var == 0 {
         return Ok(0);
     }
-    let so1 = h.pg(PT_OP_NODE_GET, setop, 0, 0, PT_NG_SETOP)?;
-    let so2 = h.pg(PT_OP_NODE_GET, setop, 0, 0, PT_NG_SETOP2)?;
+    let so1 = h.read_setop(setop)?;
+    let so2 = h.read_setop2(setop)?;
     let ncols = h.list_len(so1[3])?;
     if ncols == 0 {
         return Ok(0);
@@ -450,7 +448,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
             val_att[c] = vc;
         }
     }
-    let nulled_bms = h.pg(PT_OP_EXPR, 3, 0, 7, PT_EX_BMS)?[0];
+    let nulled_bms = h.bitmap_singleton(3)?;
     let mut outputs = 0u64;
     for orig_tle in h.list_collect(qi.target_list)? {
         let te = h.copy_obj(orig_tle)?;
@@ -464,27 +462,25 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
             let wt = h.list_nth_oid(so1[3], c)?;
             let wm = h.list_nth_int(so2[0], c)?;
             let wc = h.list_nth_oid(so2[1], c)?;
-            h.pg(
-                PT_OP_BUILD,
+            h.build_var(
                 1u64 | ((val_att[c] as u64) << 32),
                 wt | (u64::from(wm as u32) << 32),
                 wc,
-                PT_BLD_VAR,
-            )?[0]
+            )?
         } else {
             let src = h.copy_obj(h.tle_info(arm_tles[0][c])?.expr)?;
             rewrite_outer_agg_expr(h, src, &inner_aggs, nulled_bms)?
         };
-        let _ = h.pg(PT_OP_SET, te, new_expr, 0, PT_SET_TLE_EXPR)?;
+        h.set_tle_expr(te, new_expr, 0)?;
         outputs = h.lappend(outputs, te)?;
     }
-    let _ = h.pg(PT_OP_SET, q, 0, 0, PT_SET_Q_SETOP)?;
+    h.set_q_setop(q, 0)?;
     let new_rt = h.list_make3(rte_val, rte_sub, rte_join)?;
-    let _ = h.pg(PT_OP_SET, q, new_rt, 0, PT_SET_Q_RTABLE)?;
+    h.set_q_rtable(q, new_rt)?;
     let fl1 = h.list_make1(join_expr)?;
-    let _ = h.pg(PT_OP_SET, q, fl1, 0, PT_SET_Q_FROMLIST)?;
-    let _ = h.pg(PT_OP_SET, q, 0, 0, PT_SET_Q_QUALS)?;
-    let _ = h.pg(PT_OP_SET, q, outputs, 0, PT_SET_Q_TLIST)?;
+    h.set_q_fromlist(q, fl1)?;
+    h.set_q_quals(q, 0)?;
+    h.set_q_tlist(q, outputs)?;
     Ok(arms.len())
 }
 
@@ -510,7 +506,7 @@ fn walk_union_buckets<H: PlanTailHost>(
             }
         }
         for cte in h.list_collect(h.query_part(n, 3)?[0])? {
-            let cq = h.pg(PT_OP_NODE_GET, cte, 0, 0, PT_NG_CTE)?[1];
+            let cq = h.read_cte(cte)?[1];
             walk_union_buckets(h, cq, changed, max_arms)?;
         }
         for rte in h.list_collect(qi.rtable)? {

@@ -57,12 +57,12 @@ fn strip_nulling<H: PlanTailHost>(h: &H, n: u64) -> Result<u64, H::Error> {
     match h.tag(n)? {
         PT_TAG_VAR => {
             let v = h.copy_obj(n)?;
-            let _ = h.pg(PT_OP_SET, v, 0, 0, PT_SET_VAR_NULLING)?;
+            h.set_var_nulling(v, 0)?;
             Ok(v)
         }
         PT_TAG_PHV => {
             let ph = mutate_kids(h, n, 0, |k| strip_nulling(h, k))?;
-            let _ = h.pg(PT_OP_SET, ph, 0, 0, PT_SET_PHV_CLEAR_NULLING)?;
+            h.set_phv_clear_nulling(ph)?;
             Ok(ph)
         }
         _ => mutate_kids(h, n, 0, |k| strip_nulling(h, k)),
@@ -105,13 +105,11 @@ fn key_ref<H: PlanTailHost>(h: &H, n: u64, k: &mut KeyRef) -> Result<u64, H::Err
             let (t, m, c) = h.expr_type_info(ke)?;
             k.ok = k.pos < 0 || k.pos == pos;
             k.pos = pos;
-            return Ok(h.pg(
-                PT_OP_BUILD,
+            return Ok(h.build_var(
                 INDEX_VAR | (((pos + 1) as u64) << 32),
                 t | (u64::from(m as u32) << 32),
                 c,
-                PT_BLD_VAR,
-            )?[0]);
+            )?);
         }
     }
     let allowed = match tag {
@@ -121,9 +119,9 @@ fn key_ref<H: PlanTailHost>(h: &H, n: u64, k: &mut KeyRef) -> Result<u64, H::Err
             let fnoid = if oi.opfuncid != PT_OID_INVALID {
                 oi.opfuncid
             } else {
-                h.pg(PT_OP_EXPR, oi.opno, 0, 0, PT_EX_OP_META)?[2]
+                h.expr_op_meta(oi.opno)?[2]
             };
-            fnoid != PT_OID_INVALID && h.pg(PT_OP_EXPR, fnoid, 0, 0, PT_EX_FUNC_PROPS)?[1] != 0
+            fnoid != PT_OID_INVALID && h.expr_func_props(fnoid)?[1] != 0
         }
         _ => false,
     };
@@ -230,13 +228,7 @@ fn sub_var<H: PlanTailHost>(
         PT_TAG_VAR => {
             let v = h.var_info(n)?;
             let te = if v.varno == relid && v.varlevelsup == 0 && v.varattno > 0 {
-                h.pg(
-                    PT_OP_EXPR,
-                    sub_tlist,
-                    v.varattno as u64,
-                    0,
-                    PT_EX_TLE_BY_RESNO,
-                )?[0]
+                h.expr_tle_by_resno(sub_tlist, v.varattno as u64)?
             } else {
                 0
             };
@@ -305,7 +297,7 @@ fn of_partition<H: PlanTailHost>(
     part: &[u64],
     colls: &[u64],
 ) -> Result<bool, H::Error> {
-    let det_c = h.pg(PT_OP_EXPR, coll, 0, 0, PT_EX_COLL_DET)?[0] != 0;
+    let det_c = h.expr_coll_det(coll)? != 0;
     if !det_c {
         let be = bare(h, e)?;
         let mut in_part = false;
@@ -319,14 +311,12 @@ fn of_partition<H: PlanTailHost>(
             return Ok(false);
         }
     }
-    let vars = h.pg(PT_OP_EXPR, e, PVC_ALL, 0, PT_EX_PULL_VAR_CLAUSE)?[0];
+    let vars = h.expr_pull_var_clause(e, PVC_ALL)?[0];
     for x in h.list_collect(vars)? {
         let bx = bare(h, x)?;
         let mut found = false;
         for (&p, &pc) in part.iter().zip(colls.iter()) {
-            if h.equal(p, bx)?
-                && (coll == pc || (det_c && h.pg(PT_OP_EXPR, pc, 0, 0, PT_EX_COLL_DET)?[0] != 0))
-            {
+            if h.equal(p, bx)? && (coll == pc || (det_c && h.expr_coll_det(pc)? != 0)) {
                 found = true;
                 break;
             }
@@ -389,7 +379,7 @@ fn window_wants<H: PlanTailHost>(
     let mut part = Vec::new();
     let mut colls = Vec::new();
     for sgc in h.list_collect(part_clause)? {
-        let key = h.pg(PT_OP_EXPR, sgc, proc_tlist, 0, PT_EX_SGC_EXPR)?[0];
+        let key = h.expr_sgc_expr(sgc, proc_tlist)?;
         part.push(bare(h, key)?);
         colls.push(h.expr_type_info(key)?.2);
     }

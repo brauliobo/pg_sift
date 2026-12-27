@@ -170,9 +170,9 @@ fn extract_equijoin_key<H: PlanTailHost>(
     let fnoid = if op.opfuncid != PT_OID_INVALID {
         op.opfuncid
     } else {
-        h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_META)?[2]
+        h.expr_op_meta(op.opno)?[2]
     };
-    if h.pg(PT_OP_EXPR, 0, 0, fnoid, PT_EX_OP_PROPS)?[3] == 0 {
+    if h.expr_op_props(0, 0, fnoid)?[3] == 0 {
         return Ok(None);
     }
     let lv = h.var_info(a0)?;
@@ -184,7 +184,7 @@ fn extract_equijoin_key<H: PlanTailHost>(
         return Ok(Some((lv.varattno, h.copy_obj(a1)?, op.opno)));
     }
     if rv.varno == fact_rti && lv.varno != fact_rti {
-        let comm = h.pg(PT_OP_EXPR, op.opno, 0, 0, PT_EX_OP_META)?[1];
+        let comm = h.expr_op_meta(op.opno)?[1];
         if comm == PT_OID_INVALID {
             return Ok(None);
         }
@@ -204,22 +204,19 @@ fn detach_fact_from_jointree<H: PlanTailHost>(
 ) -> Result<Option<u64>, H::Error> {
     match h.tag(node)? {
         PT_TAG_RTREF => {
-            if h.pg(PT_OP_NODE_GET, node, 0, 0, PT_NG_RTREF)?[0] as u32 == fact_rti {
+            if h.read_rtref(node)?[0] as u32 == fact_rti {
                 return Ok(None);
             }
             Ok(Some(h.copy_obj(node)?))
         }
         PT_TAG_JOIN => {
-            let j = h.pg(PT_OP_NODE_GET, node, 0, 0, PT_NG_JOIN)?;
+            let j = h.read_join(node)?;
             let (jtype, larg, rarg, quals) = (j[0], j[1], j[2], j[3]);
             if jtype == PT_JOIN_INNER && !*detached {
                 let mut other = 0u64;
-                if h.tag(larg)? == PT_TAG_RTREF
-                    && h.pg(PT_OP_NODE_GET, larg, 0, 0, PT_NG_RTREF)?[0] as u32 == fact_rti
-                {
+                if h.tag(larg)? == PT_TAG_RTREF && h.read_rtref(larg)?[0] as u32 == fact_rti {
                     other = rarg;
-                } else if h.tag(rarg)? == PT_TAG_RTREF
-                    && h.pg(PT_OP_NODE_GET, rarg, 0, 0, PT_NG_RTREF)?[0] as u32 == fact_rti
+                } else if h.tag(rarg)? == PT_TAG_RTREF && h.read_rtref(rarg)?[0] as u32 == fact_rti
                 {
                     other = larg;
                 }
@@ -248,7 +245,7 @@ fn detach_fact_from_jointree<H: PlanTailHost>(
                     return Ok(None);
                 }
                 let nj = h.copy_obj(node)?;
-                let _ = h.pg(PT_OP_SET, nj, sub, rarg, PT_SET_JOIN_LARG)?;
+                h.set_join_larg(nj, sub, rarg)?;
                 return Ok(Some(nj));
             }
             Ok(None)
@@ -364,8 +361,8 @@ fn trace_unique_for_key<H: PlanTailHost>(
                 };
                 let cname = h.rte_part(rte, 1)?[1];
                 for cte in h.list_collect(h.query_part(owner, 3)?[0])? {
-                    let ci = h.pg(PT_OP_NODE_GET, cte, 0, 0, PT_NG_CTE)?;
-                    if h.pg(PT_OP_EXPR, ci[0], cname, 0, PT_EX_STR_EQ)?[0] != 0
+                    let ci = h.read_cte(cte)?;
+                    if h.expr_str_eq(ci[0], cname)? != 0
                         && (ci[2] >> 8) == 0
                         && h.tag(ci[1])? == PT_TAG_QUERY
                     {
@@ -417,11 +414,11 @@ fn classify_agg<H: PlanTailHost>(
     a: u64,
     exact_float: bool,
 ) -> Result<(SharedAggKind, i32), H::Error> {
-    let a1 = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF)?;
-    let a2 = h.pg(PT_OP_NODE_GET, a, 0, 0, PT_NG_AGGREF2)?;
+    let a1 = h.read_aggref(a)?;
+    let a2 = h.read_aggref2(a)?;
     let fnoid = a1[0] & 0xFFFF_FFFF;
     let flags = a2[3];
-    let fnk = h.pg(PT_OP_EXPR, fnoid, 0, 0, PT_EX_FUNC_NAME_KIND)?;
+    let fnk = h.expr_func_name_kind(fnoid)?;
     if fnk[0] == PT_FN_OTHER
         || fnk[1] != PT_OID_PG_CATALOG
         || a2[2] != 0
@@ -445,7 +442,7 @@ fn classify_agg<H: PlanTailHost>(
         if datt == sr.key_attno && a1[3] == 0 {
             return Ok((SharedAggKind::DistKey, datt));
         }
-        let fq = h.pg(PT_OP_NODE_GET, sr.fact_cte, 0, 0, PT_NG_CTE)?[1];
+        let fq = h.read_cte(sr.fact_cte)?[1];
         if trace_unique_for_key(h, &[sr.q], fq, datt, sr.key_attno, 0)?.is_some() {
             return Ok((SharedAggKind::DistUnique, datt));
         }
@@ -529,7 +526,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     if (qi.flags & need) != need || (qi.flags & forbid) != 0 || qi.jointree == 0 {
         return Ok(None);
     }
-    let jf = h.pg(PT_OP_NODE_GET, qi.jointree, 0, 0, PT_NG_FROM)?;
+    let jf = h.read_from(qi.jointree)?;
     if jf[1] != 0 || h.list_len(jf[0])? != 1 {
         return Ok(None);
     }
@@ -537,7 +534,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     if h.tag(r0)? != PT_TAG_RTREF {
         return Ok(None);
     }
-    let setop_rti = h.pg(PT_OP_NODE_GET, r0, 0, 0, PT_NG_RTREF)?[0] as u32;
+    let setop_rti = h.read_rtref(r0)?[0] as u32;
     let srte = h.rt_fetch(setop_rti, qi.rtable)?;
     let sri = h.rte_info(srte)?;
     if sri.kind() != PT_RK_SUBQUERY || sri.flag(PT_RF_LATERAL | PT_RF_SEC_BARRIER) {
@@ -555,7 +552,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     if !collect_union_arms(h, sqi.rtable, top_so, &mut ref_rtis)? || ref_rtis.len() < 2 {
         return Ok(None);
     }
-    let ncols = h.list_len(h.pg(PT_OP_NODE_GET, top_so, 0, 0, PT_NG_SETOP)?[3])?;
+    let ncols = h.list_len(h.read_setop(top_so)?[3])?;
     let mut fact_name = 0u64;
     let mut arms = Vec::with_capacity(ref_rtis.len());
     for &rti in &ref_rtis {
@@ -564,7 +561,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
         if h.is_volatile(arm)? || aqi.jointree == 0 {
             return Ok(None);
         }
-        let af = h.pg(PT_OP_NODE_GET, aqi.jointree, 0, 0, PT_NG_FROM)?;
+        let af = h.read_from(aqi.jointree)?;
         if h.list_len(af[0])? != 1 {
             return Ok(None);
         }
@@ -581,7 +578,7 @@ fn analyze_shared_reduce<H: PlanTailHost>(
                 let cname = h.rte_part(arte, 1)?[1];
                 if fact_name == 0 {
                     fact_name = cname;
-                } else if h.pg(PT_OP_EXPR, fact_name, cname, 0, PT_EX_STR_EQ)?[0] == 0 {
+                } else if h.expr_str_eq(fact_name, cname)? == 0 {
                     return Ok(None);
                 }
             }
@@ -608,8 +605,8 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     let mut fact_cte_idx = -1i32;
     let ctes = h.list_collect(h.query_part(q, 3)?[0])?;
     for (idx, &cte) in ctes.iter().enumerate() {
-        let ci = h.pg(PT_OP_NODE_GET, cte, 0, 0, PT_NG_CTE)?;
-        if h.pg(PT_OP_EXPR, ci[0], fact_name, 0, PT_EX_STR_EQ)?[0] != 0 {
+        let ci = h.read_cte(cte)?;
+        if h.expr_str_eq(ci[0], fact_name)? != 0 {
             if (ci[2] >> 8) != 0
                 || (ci[2] & 0xFF) == PT_CTE_MAT_ALWAYS
                 || (ci[3] as usize) != arms.len()
@@ -630,16 +627,14 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     let mut key_attno = 0i32;
     for sa in &mut arms {
         let aqi = h.query_info(sa.orig)?;
-        let af = h.pg(PT_OP_NODE_GET, aqi.jointree, 0, 0, PT_NG_FROM)?;
+        let af = h.read_from(aqi.jointree)?;
         let from = h.list_nth(af[0], 0)?;
         let quals = flatten_join_vars(h, h.copy_obj(af[1])?, aqi.rtable)?;
         if node_refs_rti(h, quals, sa.fact_rti)? {
             return Ok(None);
         }
         sa.dim_quals = quals;
-        if h.tag(from)? == PT_TAG_RTREF
-            && h.pg(PT_OP_NODE_GET, from, 0, 0, PT_NG_RTREF)?[0] as u32 == sa.fact_rti
-        {
+        if h.tag(from)? == PT_TAG_RTREF && h.read_rtref(from)?[0] as u32 == sa.fact_rti {
             sa.has_dim = false;
         } else {
             let mut katt = 0i32;
@@ -721,8 +716,8 @@ fn analyze_shared_reduce<H: PlanTailHost>(
     let mut dim_gcols = Vec::new();
     let gc = h.query_part(q, 1)?[0];
     for sgc in h.list_collect(gc)? {
-        let raw = h.pg(PT_OP_EXPR, sgc, qi.target_list, 0, PT_EX_SGC_EXPR)?[0];
-        let ge = h.pg(PT_OP_EXPR, q, raw, 0, PT_EX_UNGROUP)?[0];
+        let raw = h.expr_sgc_expr(sgc, qi.target_list)?;
+        let ge = h.expr_ungroup(q, raw)?;
         if h.tag(ge)? != PT_TAG_VAR {
             return Ok(None);
         }

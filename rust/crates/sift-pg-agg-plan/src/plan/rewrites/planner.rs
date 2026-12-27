@@ -1,13 +1,11 @@
 //! Thin C-ABI FFI bridge for `sift_planner::plan_rewrites` backing
 //! `src/agg/plan/{cols,qual,left_partials,pk_strip,rewrite,part,lateral_union,union_partial}.c`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::{
-    PlanHost, dispatch_entry,
     rewrite::SIFT_AGG_ELSE_BYTES,
     rewrite_derive::{
         DeriveCol, DeriveEntry, DerivePackSpec, SortItemSpec, decode_derive_spec,
@@ -15,134 +13,12 @@ use sift_planner::plan_rewrites::{
     },
 };
 
-use crate::ffi_guard;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
-use crate::hooks::invoke_ext;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::bridge::pg_common::host_alloc_in;
 use crate::plan::expr::numeric::sift_vn_derive_restore;
 use sift_pg_agg_abi::agg::{CSiftAggRowOut, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
-use sift_pg_agg_abi::sys_shm_agg_join::{PgCb, PgExtCb};
-
-struct BridgeHost {
-    ctx: *mut c_void,
-    pg_cb: PgCb,
-    br_cb: Option<PgExtCb>,
-    ext_cb: Option<PgExtCb>,
-}
-
-impl BridgeHost {
-    #[allow(clippy::too_many_arguments)]
-    fn call_ext(
-        &self,
-        cb: Option<PgExtCb>,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        in_u64: &[u64],
-        in_i32: &[i32],
-        io_u8: &mut [u8],
-    ) -> Result<[u64; 4], SiftError> {
-        let mut out = [0u64; 4];
-        let Some(cb) = cb else {
-            return Ok(out);
-        };
-        host_try(|eb| {
-            // SAFETY: `cb` is the host's extension callback for `self.ctx`.
-            unsafe {
-                invoke_ext(
-                    cb,
-                    self.ctx,
-                    (op, a, b, c),
-                    in_u64,
-                    in_i32,
-                    io_u8,
-                    &mut out,
-                    eb,
-                )
-            }
-        })?;
-        Ok(out)
-    }
-}
-
-impl PlanHost for BridgeHost {
-    type Error = SiftError;
-
-    fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-        let mut out = [0u64; 4];
-        host_try(|eb| {
-            // SAFETY: `self.pg_cb` is a valid `SIFT_HOST_TRY`-wrapped C callback.
-            unsafe { (self.pg_cb)(self.ctx, op, a, b, c, out.as_mut_ptr(), eb) }
-        })?;
-        Ok(out)
-    }
-
-    fn br(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        in_u64: &[u64],
-        in_i32: &[i32],
-        io_u8: &mut [u8],
-    ) -> Result<[u64; 4], Self::Error> {
-        self.call_ext(self.br_cb, op, a, b, c, in_u64, in_i32, io_u8)
-    }
-
-    fn ext(
-        &self,
-        op: u32,
-        a: u64,
-        b: u64,
-        c: i32,
-        in_u64: &[u64],
-        in_i32: &[i32],
-        io_u8: &mut [u8],
-    ) -> Result<[u64; 4], Self::Error> {
-        self.call_ext(self.ext_cb, op, a, b, c, in_u64, in_i32, io_u8)
-    }
-}
-
-/// Unified safe-Rust entry point for `src/agg/plan` rewrite and planning modules.
-///
-/// # Safety
-/// `pg_cb` and optional `br_cb`/`ext_cb` must be valid `SIFT_HOST_TRY`-wrapped C
-/// callbacks; `args`/`n_args` and `out_vals`/`out_cap` must refer to valid memory
-/// for the call duration; `err` must be null or a valid writable `SiftErrBuf`.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_plan_rewrite_run(
-    entry: u32,
-    ctx: *mut c_void,
-    pg_cb: PgCb,
-    br_cb: Option<PgExtCb>,
-    ext_cb: Option<PgExtCb>,
-    args: *const u64,
-    n_args: c_int,
-    out_vals: *mut u64,
-    out_cap: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let n_in = usize::try_from(n_args).unwrap_or(0);
-        let n_out = usize::try_from(out_cap).unwrap_or(0);
-        // SAFETY: caller upholds pointer/length contract for `args`.
-        let arg_slice = unsafe { opt_slice(args, n_in) };
-        // SAFETY: caller upholds pointer/length contract for `out_vals`.
-        let out_slice = unsafe { opt_slice_mut(out_vals, n_out) };
-        let host = BridgeHost {
-            ctx,
-            pg_cb,
-            br_cb,
-            ext_cb,
-        };
-        dispatch_entry(entry, &host, arg_slice, out_slice)
-    })
-}
-
 fn col_to_rs(c: &CSiftAggCol) -> DeriveCol {
     let jflags = i32::from(c.jtype)
         | (i32::from(c.jsonb_cast) << 1)

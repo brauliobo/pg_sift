@@ -73,7 +73,7 @@ fn plan_adaptive_alt(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn plan_cte_alt_rs(
+pub(super) fn plan_cte_alt_rs(
     pp: PlannerParams,
     alt_orig: *mut c_void,
     w: *mut c_void,
@@ -280,7 +280,7 @@ fn plan_cte_alt_rs(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn plan_dim_alt_rs(
+pub(super) fn plan_dim_alt_rs(
     pp: PlannerParams,
     orig_parse: *const c_void,
     w: *mut c_void,
@@ -429,7 +429,7 @@ fn plan_dim_alt_rs(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn plan_lateral_share_alt_rs(
+pub(super) fn plan_lateral_share_alt_rs(
     pp: PlannerParams,
     lat: *mut c_void,
     lcx: *mut c_void,
@@ -531,7 +531,7 @@ fn query_has_setops_walk(n: *mut c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-fn plan_union_buckets_alt_rs(
+pub(super) fn plan_union_buckets_alt_rs(
     pp: PlannerParams,
     caller: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {

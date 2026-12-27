@@ -5,12 +5,11 @@
 use super::{
     BR_CATALOG, BR_MAKE_EXPR, BR_NODE_META, FN_AVG_FLOAT4, FN_AVG_FLOAT8, FN_COUNT_ANY,
     FN_COUNT_STAR, FN_INT8_NUMERIC, FN_MAX_FLOAT8, FN_MIN_INT8, FN_SUM_INT2, FN_SUM_INT4,
-    FN_SUM_INT8, FN_SUM_NUMERIC, NT_CONST, NT_REF, NT_VAR, OP_CTE, PlanHost, PlanHostOps,
-    QF_HAS_AGGS, QF_HAS_CTES, QF_HAS_DISTINCT, QF_HAS_GROUP, QF_HAS_GSETS, QF_HAS_HAVING,
-    QF_HAS_LIMIT, QF_HAS_MOD_CTE, QF_HAS_OFFSET, QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SORT,
-    QF_HAS_SRFS, QF_HAS_SUBLINKS, QF_HAS_WINDOW, QF_ONE_FROM_JOIN, QF_SELECT, RTE_F_HAS_SEC,
-    RTE_F_LATERAL, RTE_F_SEC_BARRIER, RTE_F_SELF_REF, RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY,
-    RTE_K_VALUES,
+    FN_SUM_INT8, FN_SUM_NUMERIC, NT_CONST, NT_REF, NT_VAR, PlanHost, PlanHostOps, QF_HAS_AGGS,
+    QF_HAS_CTES, QF_HAS_DISTINCT, QF_HAS_GROUP, QF_HAS_GSETS, QF_HAS_HAVING, QF_HAS_LIMIT,
+    QF_HAS_MOD_CTE, QF_HAS_OFFSET, QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SORT, QF_HAS_SRFS,
+    QF_HAS_SUBLINKS, QF_HAS_WINDOW, QF_ONE_FROM_JOIN, QF_SELECT, RTE_F_HAS_SEC, RTE_F_LATERAL,
+    RTE_F_SEC_BARRIER, RTE_F_SELF_REF, RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY, RTE_K_VALUES,
 };
 use sift_abi::pg::FLOAT8OID;
 use sift_abi::pg::INT2OID;
@@ -280,12 +279,7 @@ fn check_values_unique<H: PlanHost>(
     }
     let lvh = host.var_head(lv_ptr)?;
     let lv_type = host.br0(BR_NODE_META, lv_ptr, 0, 0)?[0] as u32;
-    let te = host.pg(
-        super::OP_EXPR,
-        sh.tlist,
-        lvh.attno as u64,
-        super::EX_OP_GET_TLE,
-    )?[0];
+    let te = host.target_entry(sh.tlist, lvh.attno)?;
     if te == 0 {
         return Ok(false);
     }
@@ -380,7 +374,7 @@ pub fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::
     let (fromlist, outer_where) = host.jointree_from_fields(qh.jointree)?;
     let join_ptr = host.nth_ptr(fromlist, 0)?;
     let jh = host.join_head(join_ptr)?;
-    let jrti = host.pg(super::OP_FIELDS, join_ptr, 1, 2)?[0] as u32;
+    let jrti = host.join_index(join_ptr)?;
     if jh.kind != 1
         || host.node_tag(jh.rarg)? != NT_REF
         || host.ext0(LP_JOIN_MERGED, q, u64::from(jrti), 0)?[0] != 0
@@ -404,7 +398,7 @@ pub fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::
         let nc = host.len_of(qt.ctes)?;
         for i in 0..nc {
             let c = host.nth_ptr(qt.ctes, i)?;
-            if (host.pg(OP_CTE, c, rte_ptr, 0)?[0] & 8) != 0 {
+            if host.cte_matches(c, rte_ptr)? {
                 cte_ptr = c;
                 let chk = host.ext0(LP_CTE_ELIGIBLE, c, 0, 0)?;
                 if chk[0] != 0 {

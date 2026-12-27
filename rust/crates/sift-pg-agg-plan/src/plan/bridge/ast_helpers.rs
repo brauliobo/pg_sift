@@ -1,10 +1,8 @@
-//! Rust implementations of `sift_pt_pg_cb`, `sift_plan_bridge_cb`, and shared
-//! PG AST/Query/Plan helpers (replacing `agg_plan_pl_pg_hooks.c`,
-//! `agg_plan_pl_path_build.c` builder dispatch, `agg_plan_pl_tail_{b,c}.c`
-//! inspection dispatchers, and `agg_plan_pl_rewrite.c` bridge).
+//! Planner expression helpers.
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::invoke;
 use core::ffi::{CStr, c_char, c_int, c_void};
 
 use sift_host::SiftError;
@@ -30,7 +28,7 @@ use crate::plan::bridge::pg_ops::{
     make_from_expr, make_null_const, make_rtr, query_kids, query_replace_kids, rt_fetch, rte_kids,
     run_pg, tag_of,
 };
-use crate::plan::bridge::rewrite_host::{p2u, try_fn, u2p};
+use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -56,7 +54,7 @@ pub fn make_simple_agg(
     filter: u64,
     star: bool,
 ) -> Result<u64, SiftError> {
-    let a = pg_try(21, &[20, 0])?[0];
+    let a = crate::plan::host::pg_leaf::make_or_copy(20, core::ptr::null_mut())? as u64;
     let rettype = pg_try(69, &[u64::from(fnoid)])?[2] as u32;
     let tr_out = pg_try(84, &[0, u64::from(fnoid)])?;
     let transtype = if tr_out[0] != 0 { tr_out[1] as u32 } else { 0 };
@@ -90,7 +88,7 @@ pub fn make_query_impl(
     quals: u64,
     tlist: u64,
 ) -> Result<u64, SiftError> {
-    let q = pg_try(21, &[1, 0])?[0];
+    let q = crate::plan::host::pg_leaf::make_or_copy(1, core::ptr::null_mut())? as u64;
     // CMD_SELECT = 1, QSRC_ORIGINAL = 0
     node_set(1, q, 13, 0, 0);
     node_set(1, q, 5, 4, 1);
@@ -142,7 +140,7 @@ pub fn sort_clause_impl(q: u64, tle: u64) -> Result<u64, SiftError> {
     if lt_opr == 0 || eq_opr == 0 {
         return Ok(0);
     }
-    let sgc = pg_try(21, &[7, 0])?[0];
+    let sgc = crate::plan::host::pg_leaf::make_or_copy(7, core::ptr::null_mut())? as u64;
     let tl = node_get(1, q, 0)[3];
     let sref = pg_try(57, &[tle, tl, 0, 2])?[0] as u32;
     node_set(
@@ -317,7 +315,7 @@ pub fn collect_union_arms_impl(
         if rkind != 2 || (rej_sb && sb) {
             return Ok(false);
         }
-        if arm_ok_fn != 0 && try_fn(3, u2p(arm_ok_fn), &[rte, sub, arm_ok_arg])?[0] == 0 {
+        if arm_ok_fn != 0 && invoke::bool_ptr_ptr_ptr(u2p(arm_ok_fn), rte, sub, arm_ok_arg)? == 0 {
             return Ok(false);
         }
         *refs = lappend(*refs, node)?;
@@ -477,10 +475,12 @@ pub fn col_only_elem_slot0_impl(
         return col_only_elem_slot0_impl(spec, &raw const d.src, reject_empty);
     }
     let mut it: CSiftAggPgItem = unsafe { core::mem::MaybeUninit::zeroed().assume_init() };
-    let _ = try_fn(
-        33,
-        sift_agg_pgexpr_item as *mut c_void,
-        &[p2u(spec), p2u(d), p2u(&raw mut it)],
+    let _ = invoke::call!(
+        sift_agg_pgexpr_item,
+        void_ptr_ptr_ptr,
+        p2u(spec),
+        p2u(d),
+        p2u(&raw mut it)
     )?;
     if reject_empty && it.nin == 0 {
         return Ok(false);
@@ -505,12 +505,11 @@ pub fn mapped_distinct_cells_impl(p: *const CAggPlan) -> Result<bool, SiftError>
                     if (x.elem.r#fn == SAGG_E_EACH || x.elem.r#fn == SAGG_E_EACH_TEXT)
                         && x.dim[d].mode == SAGG_J_LEFT_EQUI
                     {
-                        return Ok(try_fn(
-                            0,
-                            sift_agg_preagg_has_elem_distinct as *mut c_void,
-                            &[p2u(ap.rel)],
-                        )?[0]
-                            != 0);
+                        return Ok(invoke::call!(
+                            sift_agg_preagg_has_elem_distinct,
+                            bool_ptr,
+                            p2u(ap.rel)
+                        )? != 0);
                     }
                     return Ok(true);
                 }
@@ -524,12 +523,7 @@ pub fn mapped_distinct_cells_impl(p: *const CAggPlan) -> Result<bool, SiftError>
             return Ok(false);
         }
     }
-    Ok(try_fn(
-        0,
-        sift_agg_preagg_has_elem_distinct as *mut c_void,
-        &[p2u(ap.rel)],
-    )?[0]
-        != 0)
+    Ok(invoke::call!(sift_agg_preagg_has_elem_distinct, bool_ptr, p2u(ap.rel))? != 0)
 }
 
 fn stmt_walk_plan(
@@ -544,13 +538,13 @@ fn stmt_walk_plan(
     }
     let _ = pg_try(96, &[])?;
     let act = if is_pred {
-        if try_fn(1, u2p(visit_fn), &[p, arg])?[0] != 0 {
+        if invoke::bool_ptr_ptr(u2p(visit_fn), p, arg)? != 0 {
             2
         } else {
             0
         }
     } else {
-        try_fn(65, u2p(visit_fn), &[p, u64::from(in_nl_inner), arg])?[0]
+        invoke::u32_ptr_bool_ptr(u2p(visit_fn), p, u64::from(in_nl_inner), arg)?
     };
     if act != 0 {
         return Ok(act == 2);

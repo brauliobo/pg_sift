@@ -259,9 +259,7 @@ fn fixed_by_restrict<H: PlanHost>(
         } else {
             continue;
         };
-        if host.pg(super::OP_EXPR, other, 0, super::EX_OP_CONTAIN_VAR)?[0] != 0
-            || host.is_volatile(other)?
-        {
+        if host.contains_var(other)? || host.is_volatile(other)? {
             continue;
         }
         let incoll = host.ext0(RW_RI_INFO, clause, 1, 0)?[0] as u32;
@@ -530,7 +528,7 @@ pub fn run_count_present_vars<H: PlanHost>(host: &H, root: u64, agg: u64) -> Res
     let mut present_atts = std::collections::BTreeSet::new();
     let mut m = -1i32;
     loop {
-        let nxt = host.pg(super::OP_BMS, notnull, m as u64, 0)?[0] as i32;
+        let nxt = host.next_member(notnull, m)?;
         if nxt < 0 {
             break;
         }

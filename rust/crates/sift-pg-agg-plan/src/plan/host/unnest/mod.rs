@@ -1,21 +1,16 @@
-//! Unified `agg_plan_pg_{a,b,c,d,e}.c` backend for `agg::plan::unnest::host`.
-//! Replaces the retired `src/host_pg/agg_plan_pg_unnest.c` dispatcher with
-//! shared `ap_host` (`sift_ap_query` / `sift_ap_op`) calls.
-
 #[cfg(feature = "host-pg")]
 pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
 
 use crate::plan::host::inlines::{pack, read_fields};
+use crate::plan::host::inspect;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::plan::host::client::{
-    SiftApArgs, ap_q, fd_batch, fd_get, list_length, list_ptr, node_tags,
-};
+use crate::plan::host::client::{fd_batch, fd_get, list_length, list_ptr, node_tags};
 use crate::plan::host::fields::*;
 use crate::plan::unnest::host::SiftUnPgNode;
 
@@ -234,11 +229,8 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
             out.i32s[0] = list_length(n) as i32;
         }
         43 => {
-            let mut a = SiftApArgs::default();
-            a.p[0] = n.cast_mut();
-            a.u[0] = 3;
             out.tag = 31;
-            out.cstr = ap_q(11, &mut a) as usize as *const c_char;
+            out.cstr = inspect::string_value(n) as usize as *const c_char;
         }
         18 => {
             out.tag = 32;

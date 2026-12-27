@@ -2,6 +2,7 @@
 #![allow(unused_imports)]
 use super::*;
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
+use crate::plan::host::inspect;
 
 pub fn get_query_rte(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
     let a = p as u64;
@@ -273,20 +274,14 @@ pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
                 [lt, tf, arl, 0]
             }
             _ => {
-                let mut a = SiftApArgs::default();
-                a.p[0] = p.cast_mut();
-                a.u[0] = 8;
-                if b < 200 {
-                    a.u[1] = 0;
-                    a.i[0] = (b - 100) as i64;
+                let rel = if b < 200 {
+                    inspect::upper_target(p, b - 100)
                 } else if b < 100_000 {
-                    a.u[1] = 1;
-                    a.i[0] = (b - 1000) as i64;
+                    inspect::simple_rel(p, (b - 1000) as i64)
                 } else {
-                    a.u[1] = 2;
-                    a.i[0] = (b - 100_000) as i64;
-                }
-                [ap_q(11, &mut a), 0, 0, 0]
+                    inspect::append_rel(p, b - 100_000)
+                };
+                [rel, 0, 0, 0]
             }
         }
     } else if op == 48 {
@@ -301,10 +296,7 @@ pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
                     read::relopt_notnullattnums(a),
                     read::relopt_baserestrictinfo(a),
                 ];
-                let mut a = SiftApArgs::default();
-                a.p[0] = p.cast_mut();
-                a.u[0] = 0;
-                let ds = ap_q(11, &mut a);
+                let ds = inspect::rel_flags(p.cast_mut());
                 [
                     rid | (rok << 16)
                         | (rk << 24)
@@ -365,25 +357,14 @@ pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
                     read::relopt_lateral_relids(a),
                     read::relopt_top_parent_relids(a),
                 ];
-                let mut a = SiftApArgs::default();
-                a.p[0] = p.cast_mut();
-                a.u[0] = 9;
-                a.u[1] = 1;
-                [lr, tpr, ap_q(11, &mut a), 0]
+                [lr, tpr, inspect::part_count(p.cast_mut()), 0]
             }
             _ => {
-                let mut a = SiftApArgs::default();
-                a.p[0] = p.cast_mut();
-                a.u[0] = 9;
                 if b < 10_000 {
-                    a.u[1] = 0;
-                    a.i[0] = (b - 100) as i64;
-                    [ap_q(11, &mut a), 0, 0, 0]
+                    [inspect::partition_rel(p, b - 100), 0, 0, 0]
                 } else {
-                    a.u[1] = 2;
-                    a.i[0] = (b - 10_000) as i64;
-                    ap_q(11, &mut a);
-                    [a.u[0], a.u[1], a.u[2], 0]
+                    let key = inspect::part_key(p, (b - 10_000) as i64);
+                    [key.exprs, key.family, key.collation, 0]
                 }
             }
         }
@@ -410,10 +391,7 @@ pub fn get_planner_path(op: u32, p: *const c_void, b: u64) -> [u64; 4] {
         ]
     } else if b == 1 {
         let [rw, sc, tc] = fd_batch(p, [FD_PATH_ROWS, FD_PATH_STARTUP_COST, FD_PATH_TOTAL_COST]);
-        let mut a = SiftApArgs::default();
-        a.p[0] = p.cast_mut();
-        a.u[0] = 1;
-        [rw, sc, tc, ap_q(11, &mut a)]
+        [rw, sc, tc, inspect::path_outer(p.cast_mut())]
     } else if b != 2 {
         let [ex, w] = fd_batch(p, [FD_PATHTARGET_EXPRS, FD_PATHTARGET_WIDTH]);
         [ex, w & 0xFFFF_FFFF, 0, 0]

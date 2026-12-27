@@ -3,16 +3,19 @@
 #[cfg(feature = "host-pg")]
 pub mod jsonb;
 
-use crate::plan::host::inlines::{alloc_bytes, host_op, pack, read_fields, scalar_op, unary_ast};
+use crate::plan::host::inlines::{host_op, pack, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
 
-use super::{op_d, p2u, tfn, u2p};
+use super::{op_d, p2u, u2p};
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, arr_rw, ast_op, bms_q, fd_batch, fd_get, fd_set, fd_set_batch, list_op,
-    list_ptr, make_node_op, mem_op, node_tags, read, struct_size,
+    SiftApArgs, arr_rw, fd_batch, fd_get, fd_set, fd_set_batch, list_ptr, node_tags, read,
+    struct_size,
 };
 use crate::plan::host::fields::*;
 use crate::plan::s1::host::S1Io;
@@ -59,21 +62,14 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             } else if is_tbl == 0 {
                 false
             } else {
-                let ops = tfn(27, sift_store_ops_for_oid as *mut c_void, &[idx_oid, 1])?;
-                let mut oa = SiftApArgs::default();
-                oa.u[0] = 11;
-                oa.p[0] = u2p(ops);
-                ap_q(11, &mut oa);
-                (oa.u[2] & 1) != 0
+                let ops = invoke::call!(sift_store_ops_for_oid, ptr_u32_bool, idx_oid, 1)?;
+                let features = inspect::features(u2p(ops));
+                (features.json & 1) != 0
             };
-            if !ok_jb || tfn(68, sift_store_ops_any as *mut c_void, &[])? == 0 {
+            if !ok_jb || invoke::call!(sift_store_ops_any, bool)? == 0 {
                 return Ok(0);
             }
-            tfn(
-                406,
-                sift_agg_input_holds as *mut c_void,
-                &[a0, i1 as u64, a2],
-            )
+            invoke::call!(sift_agg_input_holds, bool_ptr_int_int, a0, i1 as u64, a2)
         }
         2 => {
             pack!(ap, u[1] = [a0, a1], i = [11]);
@@ -88,29 +84,25 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let mut qbuf = [0u64; 16];
             let mut col: *const c_void = ptr::null();
             if i1 != 0 {
-                let is_tq = tfn(
-                    19,
-                    sift_text_qual_of as *mut c_void,
-                    &[
-                        a0,
-                        1,
-                        p2u(qbuf.as_mut_ptr().cast()),
-                        p2u((&mut col as *mut *const c_void).cast()),
-                    ],
+                let is_tq = invoke::call!(
+                    sift_text_qual_of,
+                    bool_ptr_u32_ptr_ptr,
+                    a0,
+                    1,
+                    p2u(qbuf.as_mut_ptr().cast()),
+                    p2u((&mut col as *mut *const c_void).cast())
                 )?;
                 if is_tq != 0 {
                     return Ok(0);
                 }
                 let mut loc = false;
-                return Ok(tfn(
-                    154,
-                    sift_agg_calendar_step as *mut c_void,
-                    &[
-                        a0,
-                        1,
-                        p2u((&mut col as *mut *const c_void).cast()),
-                        p2u((&mut loc as *mut bool).cast()),
-                    ],
+                return Ok(invoke::call!(
+                    sift_agg_calendar_step,
+                    i64_ptr_u32_ptr_ptr,
+                    a0,
+                    1,
+                    p2u((&mut col as *mut *const c_void).cast()),
+                    p2u((&mut loc as *mut bool).cast())
                 )?);
             }
             let dst = if a2 != 0 {
@@ -118,44 +110,33 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             } else {
                 p2u(qbuf.as_mut_ptr().cast())
             };
-            let ok = tfn(
-                19,
-                sift_text_qual_of as *mut c_void,
-                &[a1, 1, dst, p2u((&mut col as *mut *const c_void).cast())],
+            let ok = invoke::call!(
+                sift_text_qual_of,
+                bool_ptr_u32_ptr_ptr,
+                a1,
+                1,
+                dst,
+                p2u((&mut col as *mut *const c_void).cast())
             )?;
             if ok == 0 {
                 return Ok((-1i64) as u64);
             }
-            tfn(58, sift_agg_input_add_text as *mut c_void, &[a0, p2u(col)])
+            invoke::call!(sift_agg_input_add_text, int_ptr_ptr, a0, p2u(col))
         }
-        8 => Ok(p2u(mem_op(
-            8,
-            u2p(a0),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            128,
-            0,
-            0,
-        )?)),
+        8 => Ok(p2u(pg_leaf::context_zero(u2p(a0), 128)?)),
         9 => {
-            let st = mem_op(8, u2p(a0), ptr::null_mut(), ptr::null_mut(), 128, 0, 0)?;
+            let st = pg_leaf::context_zero(u2p(a0), 128)?;
             let mut v: *const c_void = ptr::null();
-            tfn(
-                79,
-                sift_agg_step_open as *mut c_void,
-                &[
-                    a0,
-                    a1,
-                    1,
-                    p2u(st),
-                    p2u((&mut v as *mut *const c_void).cast()),
-                ],
+            invoke::call!(
+                sift_agg_step_open,
+                bool_ptr_ptr_u32_ptr_ptr,
+                a0,
+                a1,
+                1,
+                p2u(st),
+                p2u((&mut v as *mut *const c_void).cast())
             )?;
-            io.out[1] = tfn(
-                58,
-                sift_agg_input_add_var as *mut c_void,
-                &[a2, p2u(v.cast_mut())],
-            )?;
+            io.out[1] = invoke::call!(sift_agg_input_add_var, int_ptr_ptr, a2, p2u(v.cast_mut()))?;
             Ok(p2u(st))
         }
         10 => {
@@ -178,36 +159,34 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 vm = FD_VAR_VARTYPMOD,
                 vc = FD_VAR_VARCOLLID
             );
-            let bt = scalar_op(101, &[1, vt])?;
+            let bt = pg_leaf::type_base(vt as u32)?;
             let idx_var = sift_pg_sys::pg_layout().index_var as u32 as u64;
-            let mut va = SiftApArgs::default();
-            pack!(va, u = [1, idx_var, bt.u[0], vc], i = [i1, vm as i64]);
-            let nv = make_node_op(&mut va)?;
-            let cp_arg = unary_ast(20, u2p(a3), 0)?.p[0];
-            let args = list_op(6, nv, cp_arg, 0, 0)?.p[0];
-            let q = unary_ast(20, u2p(a0), 0)?.p[0];
+            let nv = pg_leaf::make_var(idx_var, i1, bt, vm as i64, vc, 0)?;
+            let cp_arg = pg_leaf::ast_copy(u2p(a3))?;
+            let args = pg_leaf::list2(nv, cp_arg)?;
+            let q = pg_leaf::ast_copy(u2p(a0))?;
             if sub == 11 {
-                let oa = scalar_op(102, &[4, a1])?;
+                let oa = pg_leaf::operator_info(a1)?;
                 fd_set(q, FD_OPEXPR_OPNO, a1);
-                fd_set(q, FD_OPEXPR_OPFUNCID, oa.u[0]);
+                fd_set(q, FD_OPEXPR_OPFUNCID, oa.function);
                 fd_set(q, FD_OPEXPR_ARGS, p2u(args));
             } else {
                 fd_set(q, FD_SCALARARRAYOPEXPR_ARGS, p2u(args));
             }
             Ok(p2u(q))
         }
-        16 => tfn(0, agg_node_has_param as *mut c_void, &[a0]),
+        16 => invoke::call!(agg_node_has_param, bool_ptr, a0),
         18 => {
-            let _ = ast_op(28, u2p(a0), ptr::null_mut(), ptr::null_mut(), a1, a2, 0, 0)?;
+            let _ = pg_leaf::ast_change_vars(u2p(a0), a1, a2, 0)?;
             Ok(0)
         }
         19 => {
             let cur = u2p(fd_get(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT));
-            let nw = list_op(0, cur, u2p(a1), 0, 0)?.p[0];
+            let nw = pg_leaf::append(cur, u2p(a1))?;
             fd_set(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT, p2u(nw));
             Ok(0)
         }
-        20 => tfn(21, sift_vexpr_ctx_new as *mut c_void, &[a0]),
+        20 => invoke::call!(sift_vexpr_ctx_new, ptr_ptr, a0),
         21 => {
             pack!(ap, p = [a0, a2, a3].map(u2p), u[1] = [a1], i = [12]);
             Ok(p2u(op_d(10, ap)?.p[0]))
@@ -222,7 +201,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 FD_SIFTAGGINPUT_INDEXOID,
                 fd_get(u2p(a0), FD_INDEXOPTINFO_INDEXOID),
             );
-            tfn(32, sift_agg_input_init_info as *mut c_void, &[a1, a0])?;
+            invoke::call!(sift_agg_input_init_info, void_ptr_ptr, a1, a0)?;
             Ok(a1)
         }
         26 => {
@@ -236,8 +215,8 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 struct_size(SZ_SCANKEYDATA) as usize,
                 struct_size(SZ_INDEXRUNTIMEKEYINFO) as usize,
             );
-            let dst = alloc_bytes(0, (((nstd as usize + a3 as usize).max(1)) * sk_sz) as u64)?;
-            let drt = alloc_bytes(0, (((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64)?;
+            let dst = pg_leaf::alloc((((nstd as usize + a3 as usize).max(1)) * sk_sz) as u64)?;
+            let drt = pg_leaf::alloc((((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64)?;
             // SAFETY: `sk`/`rt` hold `nstd`/`nrt` initialized structs from `ExecIndexBuildScanKeys`.
             unsafe {
                 if nstd > 0 {
@@ -298,13 +277,8 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     false,
                     0,
                 );
-                let strat = tfn(
-                    59,
-                    sift_agg_qual_private_strategy as *mut c_void,
-                    &[opno, opf],
-                )?;
-                let mut aty = SiftApArgs::default();
-                host_op!(aty, 100, p = [arg])?;
+                let strat = invoke::call!(sift_agg_qual_private_strategy, int_u32_u32, opno, opf)?;
+                let aty = pg_leaf::expression_info(arg)?;
                 let k = u2p(a3 + (i1 as u64) * sk_sz);
                 // SAFETY: `k` points to a writable `ScanKeyData` slot.
                 unsafe { ptr::write_bytes(k.cast::<u8>(), 0, sk_sz as usize) };
@@ -313,7 +287,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     [
                         (FD_SCANKEYDATA_SK_ATTNO, vatt as u64),
                         (FD_SCANKEYDATA_SK_STRATEGY, strat),
-                        (FD_SCANKEYDATA_SK_SUBTYPE, aty.u[0]),
+                        (FD_SCANKEYDATA_SK_SUBTYPE, aty.ty),
                         (FD_SCANKEYDATA_SK_COLLATION, coll),
                     ],
                 );
@@ -321,22 +295,21 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     fd_set(k, FD_SCANKEYDATA_SK_ARGUMENT, read::const_value(arg as u64));
                     Ok(0)
                 } else {
-                    let mut ei = SiftApArgs::default();
-                    host_op!(ei, 404, u = [4], p = [arg, u2p(a0)])?;
-                    let ti = scalar_op(101, &[0, aty.u[0]])?;
+                    let ei = pg_leaf::init_expr(arg, u2p(a0))?;
+                    let ti = pg_leaf::type_layout(aty.ty as u32)?;
                     let rk = u2p(a4 + a5 * rt_sz);
                     fd_set_batch(
                         rk,
                         [
                             (FD_INDEXRUNTIMEKEYINFO_SCAN_KEY, p2u(k)),
-                            (FD_INDEXRUNTIMEKEYINFO_KEY_EXPR, p2u(ei.p[0])),
+                            (FD_INDEXRUNTIMEKEYINFO_KEY_EXPR, p2u(ei)),
                             (
                                 FD_INDEXRUNTIMEKEYINFO_KEY_TOASTABLE,
-                                u64::from(ti.i[0] == -1),
+                                u64::from(ti.len == -1),
                             ),
                             (
                                 FD_INDEXRUNTIMEKEYINFO_KEY_TOASTABLE,
-                                u64::from(ti.i[0] == -1),
+                                u64::from(ti.len == -1),
                             ),
                         ],
                     );
@@ -345,15 +318,13 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         }
         33 => {
-            host_op!(ap, 406, u = [14], p = [u2p(a0), u2p(a1)])?;
+            host_op!(ap, join_exec, u = [14], p = [u2p(a0), u2p(a1)])?;
             Ok(ap.u[0])
         }
         34 => {
-            ap.u[0] = 10;
-            ap.p[0] = u2p(a0);
-            ap_q(11, &mut ap);
-            Ok(ap.u[4])
+            let relation_info = inspect::relation_info(u2p(a0));
+            Ok(relation_info.oid)
         }
-        _ => tfn(58, sift_agg_input_add_text as *mut c_void, &[a0, a1]),
+        _ => invoke::call!(sift_agg_input_add_text, int_ptr_ptr, a0, a1),
     }
 }

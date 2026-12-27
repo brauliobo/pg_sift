@@ -5,9 +5,9 @@
 use std::collections::BTreeSet;
 
 use super::{
-    BR_WALK_COLLECT, NT_CONST, NT_FROM, NT_JOIN, NT_OP, NT_REF, NT_VAR, OP_CTE, PlanHost,
-    PlanHostOps, QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SUBLINKS, QF_SELECT, RTE_F_HAS_SEC,
-    RTE_F_LATERAL, RTE_F_SEC_BARRIER, RTE_F_SELF_REF, RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY,
+    BR_WALK_COLLECT, NT_CONST, NT_FROM, NT_JOIN, NT_OP, NT_REF, NT_VAR, PlanHost, PlanHostOps,
+    QF_HAS_ROWMARKS, QF_HAS_SETOPS, QF_HAS_SUBLINKS, QF_SELECT, RTE_F_HAS_SEC, RTE_F_LATERAL,
+    RTE_F_SEC_BARRIER, RTE_F_SELF_REF, RTE_K_CTE, RTE_K_RELATION, RTE_K_SUBQUERY,
 };
 
 /// Module-local extension opcodes handled by `src/agg/plan/pk_strip.c`.
@@ -249,7 +249,7 @@ fn remove_from_jointree<H: PlanHost>(
                     }
                     rem.extend_from_slice(&child_lifted);
                     if nl == 0 || nr == 0 {
-                        let jrti = host.pg(super::OP_FIELDS, jt, 1, 2)?[0] as u32;
+                        let jrti = host.join_index(jt)?;
                         if jrti != 0 {
                             *collapsed_jrti = jrti;
                         }
@@ -466,7 +466,7 @@ fn outer_selfref<H: PlanHost>(
         let mut read_cte = 0u64;
         for j in 0..nc {
             let c = host.nth_ptr(ctes, j)?;
-            if (host.pg(OP_CTE, c, rte_ptr, 0)?[0] & 8) != 0 {
+            if host.cte_matches(c, rte_ptr)? {
                 read_cte = c;
             }
         }
@@ -539,7 +539,7 @@ fn strip_query<H: PlanHost>(host: &H, q: u64, qstack: &mut Vec<u64>) -> Result<b
     for i in 0..nc {
         let cte = host.nth_ptr(qt.ctes, i)?;
         null_unread_outputs(host, qstack, cte)?;
-        let cq = host.pg(OP_CTE, cte, 0, 0)?[1];
+        let cq = host.cte_query(cte)?;
         found |= strip_query(host, cq, qstack)?;
     }
     let nr = host.len_of(qh.rtable)?;

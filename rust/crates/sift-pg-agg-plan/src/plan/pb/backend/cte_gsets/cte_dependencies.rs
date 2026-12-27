@@ -1,7 +1,9 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::plan::host::client::read;
-use crate::plan::host::inlines::{alloc_bytes, pack, read_fields, unary_ast};
+use crate::plan::host::inlines::read_fields;
+use crate::plan::host::invoke;
+use crate::plan::host::pg_leaf;
 
 pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let w = a.p[1];
@@ -25,77 +27,72 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
         10 => {
             if fd_get(a.p[3], FD_CTEWALK_FULL_JOIN_ORDER_NEEDED) != 0 {
-                tfn(
-                    32,
-                    sift_cte_tag_join_inputs as *mut c_void,
-                    &[p2u(a.p[0]), fd_get(a.p[3], FD_CTEWALK_JOIN_ORIGINS)],
+                invoke::call!(
+                    sift_cte_tag_join_inputs,
+                    void_ptr_ptr,
+                    p2u(a.p[0]),
+                    fd_get(a.p[3], FD_CTEWALK_JOIN_ORIGINS)
                 )?;
             }
-            tfn(31, sift_cte_move_readers as *mut c_void, &[p2u(a.p[0])])?;
-            a.p[0] = u2p(tfn(
-                244,
+            invoke::call!(sift_cte_move_readers, void_ptr, p2u(a.p[0]))?;
+            a.p[0] = u2p(invoke::hybrid_plan(
                 ptr::null_mut(),
-                &[p2u(a.p[0]), p2u(a.p[1]), a.i[0] as u64, p2u(a.p[2])],
+                p2u(a.p[0]),
+                p2u(a.p[1]),
+                a.i[0] as u64,
+                p2u(a.p[2]),
             )?);
         }
         11 => {
-            let h = u2p(tfn(
-                26,
-                sift_cte_hit_deferred_fences as *mut c_void,
-                &[p2u(a.p[0]), a.i[0] as u64],
+            let h = u2p(invoke::call!(
+                sift_cte_hit_deferred_fences,
+                ptr_ptr_int,
+                p2u(a.p[0]),
+                a.i[0] as u64
             )?);
             *a = SiftPbLeafArgs::default()
                 .with_p(&[h])
                 .with_i(&[if h.is_null() {
                     0
                 } else {
-                    bms_q(1, h, ptr::null(), 0) as i64
+                    crate::plan::host::client::bitmap(h).count() as i64
                 }]);
         }
         12 => {
             let mut pq = a.p[2];
-            tfn(
-                32,
-                sift_cte_wrap_deferred_fences as *mut c_void,
-                &[p2u(a.p[0]), p2u(a.p[1])],
+            invoke::call!(
+                sift_cte_wrap_deferred_fences,
+                void_ptr_ptr,
+                p2u(a.p[0]),
+                p2u(a.p[1])
             )?;
             if a.u[1] != 0 {
-                tfn(
-                    32,
-                    sift_cte_tag_deferred_fences as *mut c_void,
-                    &[p2u(a.p[0]), p2u(a.p[1])],
+                invoke::call!(
+                    sift_cte_tag_deferred_fences,
+                    void_ptr_ptr,
+                    p2u(a.p[0]),
+                    p2u(a.p[1])
                 )?;
-                pq = unary_ast(20, a.p[2], 0)?.p[0];
-                tfn(
-                    31,
-                    sift_cte_restore_deferred_fences as *mut c_void,
-                    &[p2u(a.p[0])],
-                )?;
+                pq = pg_leaf::ast_copy(a.p[2])?;
+                invoke::call!(sift_cte_restore_deferred_fences, void_ptr, p2u(a.p[0]))?;
             }
-            let _ = bms_op(11, a.p[1], ptr::null_mut(), 0, 0)?;
+            let _ = pg_leaf::bms_free(a.p[1])?;
             a.p[0] = pq;
         }
         13 => {
             let df = fd_get(w, FD_CTEWALK_DEFERRED_FENCE_RTES);
-            let fn_ = u2p(tfn(
-                22,
-                sift_cte_collect_deferred_fences as *mut c_void,
-                &[p2u(a.p[0]), df],
+            let fn_ = u2p(invoke::call!(
+                sift_cte_collect_deferred_fences,
+                ptr_ptr_ptr,
+                p2u(a.p[0]),
+                df
             )?);
-            let _ = list_op(28, u2p(df), ptr::null_mut(), 0, 0)?;
+            let _ = pg_leaf::free_list(u2p(df))?;
             fd_set(w, FD_CTEWALK_DEFERRED_FENCE_RTES, 0);
             let q = if !fn_.is_null() {
-                tfn(
-                    32,
-                    sift_cte_tag_deferred_fences as *mut c_void,
-                    &[p2u(fn_), 0],
-                )?;
-                let cp = unary_ast(20, a.p[0], 0)?.p[0];
-                tfn(
-                    31,
-                    sift_cte_restore_deferred_fences as *mut c_void,
-                    &[p2u(fn_)],
-                )?;
+                invoke::call!(sift_cte_tag_deferred_fences, void_ptr_ptr, p2u(fn_), 0)?;
+                let cp = pg_leaf::ast_copy(a.p[0])?;
+                invoke::call!(sift_cte_restore_deferred_fences, void_ptr, p2u(fn_))?;
                 cp
             } else {
                 a.p[0]
@@ -109,64 +106,54 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 sift_cte_swapped_join_order as *mut c_void
             };
             let origins = fd_get(a.p[2], FD_CTEWALK_JOIN_ORIGINS);
-            a.u[0] = tfn(3, compare, &[p2u(a.p[0]), p2u(a.p[1]), origins])?;
+            a.u[0] = invoke::bool_ptr_ptr_ptr(compare, p2u(a.p[0]), p2u(a.p[1]), origins)?;
         }
         15 => {
-            a.u[0] = tfn(
-                2,
-                sift_agg_union_scans_safe as *mut c_void,
-                &[
-                    p2u(a.p[0]),
-                    fd_get(w, FD_CTEWALK_UNION_RAISING_RELS),
-                    u64::from(a.u[1] != 0),
-                ],
+            a.u[0] = invoke::call!(
+                sift_agg_union_scans_safe,
+                bool_ptr_ptr_bool,
+                p2u(a.p[0]),
+                fd_get(w, FD_CTEWALK_UNION_RAISING_RELS),
+                u64::from(a.u[1] != 0)
             )?
         }
         16 => {
-            tfn(
-                32,
-                sift_cte_tag_join_inputs as *mut c_void,
-                &[p2u(a.p[0]), fd_get(w, FD_CTEWALK_JOIN_ORIGINS)],
+            invoke::call!(
+                sift_cte_tag_join_inputs,
+                void_ptr_ptr,
+                p2u(a.p[0]),
+                fd_get(w, FD_CTEWALK_JOIN_ORIGINS)
             )?;
         }
-        17 => a.p[0] = mem_op(13, a.p[0], a.p[1], ptr::null_mut(), 0, 0, 0)?,
+        17 => a.p[0] = pg_leaf::create_context(a.p[0], a.p[1])?,
         18 => {
-            let km = tfn(
-                23,
-                sift_cte_prepare_filters as *mut c_void,
-                &[p2u(a.p[0]), 1],
-            )?;
+            let km = invoke::call!(sift_cte_prepare_filters, ptr_ptr_bool, p2u(a.p[0]), 1)?;
             fd_set(w, FD_CTEWALK_KEEP_MATERIALIZED, km);
-            let uc = tfn(
-                3,
-                sift_agg_union_cte_collapse as *mut c_void,
-                &[
-                    p2u(a.p[0]),
-                    p2u(fd_addr(w, FD_CTEWALK_UNION_RAISING_RELS)),
-                    p2u(fd_addr(w, FD_CTEWALK_UNION_EXACT_BOUNDED)),
-                ],
+            let uc = invoke::call!(
+                sift_agg_union_cte_collapse,
+                bool_ptr_ptr_ptr,
+                p2u(a.p[0]),
+                p2u(fd_addr(w, FD_CTEWALK_UNION_RAISING_RELS)),
+                p2u(fd_addr(w, FD_CTEWALK_UNION_EXACT_BOUNDED))
             )?;
             fd_set(w, FD_CTEWALK_UNION_COLLAPSED, uc);
         }
         19 => {
             let mut vl = ptr::null_mut();
-            a.u[0] = tfn(
-                225,
-                sift_cte_resolve_rte_values_rows as *mut c_void,
-                &[
-                    p2u(a.p[0]),
-                    p2u(a.p[1]),
-                    p2u(a.p[2]),
-                    0,
-                    p2u((&mut vl as *mut *mut c_void).cast()),
-                ],
+            a.u[0] = invoke::call!(
+                sift_cte_resolve_rte_values_rows,
+                bool_ptr_ptr_ptr_int_ptr,
+                p2u(a.p[0]),
+                p2u(a.p[1]),
+                p2u(a.p[2]),
+                0,
+                p2u((&mut vl as *mut *mut c_void).cast())
             )?;
             a.p[0] = vl;
         }
         20 => {
             let [cp, rt, vl] = [a.p[0], a.p[1], a.p[2]];
-            pack!(ap, u[1] = [2]);
-            let vr = make_node_op(&mut ap)?;
+            let vr = pg_leaf::make_or_copy(2, core::ptr::null_mut())?;
             read_fields!(
                 rt,
                 ct = FD_RANGETBLENTRY_COLTYPES,
@@ -176,8 +163,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 er = FD_RANGETBLENTRY_EREF,
                 ifc = FD_RANGETBLENTRY_INFROMCL
             );
-            let cpy =
-                |v: u64| -> Result<u64, SiftError> { Ok(p2u(unary_ast(20, u2p(v), 0)?.p[0])) };
+            let cpy = |v: u64| -> Result<u64, SiftError> { Ok(p2u(pg_leaf::ast_copy(u2p(v))?)) };
             fd_set_batch(
                 vr,
                 [
@@ -196,7 +182,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                     (FD_RANGETBLENTRY_INFROMCL, ifc),
                 ],
             );
-            list_q(4, u2p(read::query_rtable(cp as u64)), a.i[0], vr, 0);
+            crate::plan::host::client::list_replace(u2p(read::query_rtable(cp as u64)), a.i[0], vr);
         }
         21 => {
             ap.p = a.p;
@@ -205,19 +191,16 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         }
 
         23 => {
-            a.u[0] = tfn(
-                1,
-                sift_cte_fact_has_competing_index as *mut c_void,
-                &[p2u(a.p[0]), p2u(a.p[1])],
+            a.u[0] = invoke::call!(
+                sift_cte_fact_has_competing_index,
+                bool_ptr_ptr,
+                p2u(a.p[0]),
+                p2u(a.p[1])
             )?
         }
         24 => {
-            let lw = alloc_bytes(1, struct_size(SZ_CTEWALK))?;
-            let km = tfn(
-                23,
-                sift_cte_prepare_filters as *mut c_void,
-                &[p2u(a.p[0]), 1],
-            )?;
+            let lw = pg_leaf::alloc_zero(struct_size(SZ_CTEWALK))?;
+            let km = invoke::call!(sift_cte_prepare_filters, ptr_ptr_bool, p2u(a.p[0]), 1)?;
             fd_set_batch(
                 lw,
                 [
@@ -230,26 +213,30 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.p[0] = lw;
         }
         25 => {
-            a.d[0] = f64::from_bits(tfn(
-                42,
-                sift_cte_tuplestore_cost as *mut c_void,
-                &[p2u(a.p[0]), fd_get(w, FD_CTEWALK_SHARED_LATERAL_NAMES)],
+            a.d[0] = f64::from_bits(invoke::call!(
+                sift_cte_tuplestore_cost,
+                f64_ptr_ptr,
+                p2u(a.p[0]),
+                fd_get(w, FD_CTEWALK_SHARED_LATERAL_NAMES)
             )?)
         }
         26 => {
             let mut ma: c_int = 0;
-            a.u[0] = tfn(
-                1,
-                sift_agg_union_buckets_rewrite as *mut c_void,
-                &[p2u(a.p[0]), p2u((&mut ma as *mut c_int).cast())],
+            a.u[0] = invoke::call!(
+                sift_agg_union_buckets_rewrite,
+                bool_ptr_ptr,
+                p2u(a.p[0]),
+                p2u((&mut ma as *mut c_int).cast())
             )?;
             a.i[0] = i64::from(ma);
         }
         27 => {
-            a.p[0] = u2p(tfn(
-                244,
+            a.p[0] = u2p(invoke::hybrid_plan(
                 ptr::null_mut(),
-                &[p2u(a.p[0]), p2u(a.p[1]), a.i[0] as u64, p2u(a.p[2])],
+                p2u(a.p[0]),
+                p2u(a.p[1]),
+                a.i[0] as u64,
+                p2u(a.p[2]),
             )?)
         }
         28 => a.u[0] = u64::from(fd_get(a.p[0], FD_QUERY_ROWMARKS) != 0),
@@ -259,7 +246,10 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             ap.p[1] = cte;
             ap.p[2] = wk;
             if op_d(3, 4, ap)?.u[0] == 0
-                || list_q(6, u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)), 0, cte, 0) != 0
+                || crate::plan::host::client::contains_ptr(
+                    u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)),
+                    cte,
+                ) != 0
             {
                 a.u[0] = 0;
                 return Ok(());
@@ -271,12 +261,16 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 sq = FD_CTEWALK_SAFE_QUERIES,
                 fc = FD_CTEWALK_FOLDED_CACHE
             );
-            let kd = tfn(
-                139,
-                sift_cte_quiet_dimension as *mut c_void,
-                &[p2u(cte), top, p2u(ow), sq, fc],
+            let kd = invoke::call!(
+                sift_cte_quiet_dimension,
+                u32_ptr_ptr_ptr_ptr_ptr,
+                p2u(cte),
+                top,
+                p2u(ow),
+                sq,
+                fc
             )?;
-            let _ = mem_op(6, oc, ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+            let _ = pg_leaf::switch(oc);
             if kd == 0 {
                 a.u[0] = 0;
                 return Ok(());
@@ -305,7 +299,7 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 fr = FD_CTEWALK_FENCE_RTES
             );
             if pcx != 0 {
-                let _ = mem_op(10, u2p(pcx), ptr::null_mut(), ptr::null_mut(), 0, 0, 0)?;
+                let _ = pg_leaf::delete_context(u2p(pcx))?;
             }
             fd_set_batch(
                 w,
@@ -316,9 +310,9 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 ],
             );
             let wq = fd_get(u2p(mm), FD_SCANMEMO_WITH_QUERIES);
-            let _ = list_op(28, u2p(wq), ptr::null_mut(), 0, 0)?;
+            let _ = pg_leaf::free_list(u2p(wq))?;
             fd_set(u2p(mm), FD_SCANMEMO_WITH_QUERIES, 0);
-            let _ = list_op(28, u2p(km), ptr::null_mut(), 0, 0)?;
+            let _ = pg_leaf::free_list(u2p(km))?;
             if a.u[1] == 0 {
                 let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as c_int;
                 for i in 0..list_length(u2p(hr)) as i64 {
@@ -329,36 +323,34 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                         cte = FD_CTEREAD_KEY_CTE,
                         deps = FD_CTEREAD_DEPS
                     );
-                    tfn(
-                        35,
-                        sift_cte_hoist_in_body_and_deps as *mut c_void,
-                        &[
-                            p2u(a.p[0]),
-                            ow,
-                            cte,
-                            deps,
-                            p2u((&mut h as *mut c_int).cast()),
-                        ],
+                    invoke::call!(
+                        sift_cte_hoist_in_body_and_deps,
+                        void_ptr_ptr_ptr_ptr_ptr,
+                        p2u(a.p[0]),
+                        ow,
+                        cte,
+                        deps,
+                        p2u((&mut h as *mut c_int).cast())
                     )?;
                 }
                 fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);
-                let _ = list_op(28, u2p(hr), ptr::null_mut(), 0, 0)?;
+                let _ = pg_leaf::free_list(u2p(hr))?;
                 fd_set(w, FD_CTEWALK_HOIST_READS, 0);
                 for i in 0..list_length(u2p(fr)) as i64 {
-                    tfn(
-                        31,
-                        sift_cte_wrap_rte_offset_zero as *mut c_void,
-                        &[list_ptr(u2p(fr), i)],
+                    invoke::call!(
+                        sift_cte_wrap_rte_offset_zero,
+                        void_ptr,
+                        list_ptr(u2p(fr), i)
                     )?;
                 }
-                let _ = list_op(28, u2p(fr), ptr::null_mut(), 0, 0)?;
+                let _ = pg_leaf::free_list(u2p(fr))?;
                 fd_set(w, FD_CTEWALK_FENCE_RTES, 0);
             }
             ap.p[0] = w;
             let _ = op_d(3, 5, ap)?;
         }
         31 => {
-            let aw = alloc_bytes(1, struct_size(SZ_CTEWALK))?;
+            let aw = pg_leaf::alloc_zero(struct_size(SZ_CTEWALK))?;
             fd_set(aw, FD_CTEWALK_MEMO, fd_get(a.p[0], FD_CTEWALK_MEMO));
             a.p[0] = aw;
         }

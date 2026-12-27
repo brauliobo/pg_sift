@@ -15,6 +15,8 @@ pub mod nodes;
 
 use crate::plan::consts::LIMIT_OPTION_COUNT;
 use crate::plan::host::inlines::{host_op, read_fields};
+use crate::plan::host::inspect;
+use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -24,8 +26,7 @@ use sift_host::SiftError;
 use crate::ffi_guard;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, ap_q, bms_op, bms_q, fd_batch, fd_get, fd_set, list_length, list_ptr, list_q,
-    node_tags,
+    SiftApArgs, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -128,81 +129,73 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
         2 => {
             let l = u2p(a);
             out[0] = if c >= 0 {
-                list_q(
-                    if b == 1 {
-                        2
-                    } else if b == 2 {
-                        3
-                    } else {
-                        1
-                    },
-                    l,
-                    i64::from(c),
-                    ptr::null_mut(),
-                    0,
-                )
+                match b {
+                    1 => crate::plan::host::client::list_int(l, c.into()),
+                    2 => crate::plan::host::client::list_oid(l, c.into()),
+                    _ => crate::plan::host::client::list_ptr(l, c.into()),
+                }
             } else {
                 match c {
                     -1 => list_length(l),
-                    -2 => ap_host::list_op(0, l, u2p(b), 0, 0)?.p[0] as usize as u64,
+                    -2 => pg_leaf::append(l, u2p(b))? as usize as u64,
                     -3 => {
-                        ap_host::list_op(28, l, ptr::null_mut(), 0, 0)?;
+                        pg_leaf::free_list(l)?;
                         0
                     }
-                    -4 => ap_host::list_op(15, l, u2p(b), 0, 0)?.p[0] as usize as u64,
-                    -5 => ap_host::list_op(16, l, u2p(b), 0, 0)?.p[0] as usize as u64,
-                    -6 => ap_host::list_op(5, l, ptr::null_mut(), 0, 0)?.p[0] as usize as u64,
-                    -7 => ap_host::list_op(30, l, u2p(b), 0, 0)?.u[0],
-                    -8 => list_q(7, l, b as i64, ptr::null_mut(), 0),
-                    -9 => ap_host::list_op(12, l, ptr::null_mut(), 0, 0)?.p[0] as usize as u64,
-                    -10 => ap_host::list_op(22, l, u2p(b), 0, 0)?.p[0] as usize as u64,
-                    -12 => ap_host::list_op(3, l, u2p(b), 0, 0)?.p[0] as usize as u64,
-                    -13 => {
-                        ap_host::list_op(1, l, ptr::null_mut(), b as i64, 0)?.p[0] as usize as u64
-                    }
-                    -14 => ap_host::list_op(2, l, ptr::null_mut(), 0, b)?.p[0] as usize as u64,
-                    -15 => list_q(8, l, 0, ptr::null_mut(), b),
-                    -16 => ap_host::list_op(19, l, ptr::null_mut(), 0, b)?.p[0] as usize as u64,
-                    -17 => {
-                        ap_host::list_op(14, l, ptr::null_mut(), b as i64, 0)?.p[0] as usize as u64
-                    }
-                    -18 => list_q(6, l, 0, u2p(b), 0),
+                    -4 => pg_leaf::concat(l, u2p(b))? as usize as u64,
+                    -5 => pg_leaf::concat_copy(l, u2p(b))? as usize as u64,
+                    -6 => pg_leaf::list1(l)? as usize as u64,
+                    -7 => pg_leaf::list_member(l, u2p(b))?,
+                    -8 => crate::plan::host::client::contains_int(l, b as i64),
+                    -9 => pg_leaf::copy_list(l)? as usize as u64,
+                    -10 => pg_leaf::delete_ptr(l, u2p(b))? as usize as u64,
+                    -12 => pg_leaf::prepend(l, u2p(b))? as usize as u64,
+                    -13 => pg_leaf::append_int(l, b as i64)? as usize as u64,
+                    -14 => pg_leaf::append_oid(l, b)? as usize as u64,
+                    -15 => crate::plan::host::client::contains_oid(l, b),
+                    -16 => pg_leaf::unique_oid(l, b)? as usize as u64,
+                    -17 => pg_leaf::copy_tail(l, b as i64)? as usize as u64,
+                    -18 => crate::plan::host::client::contains_ptr(l, u2p(b)),
                     -19 => {
-                        list_q(4, l, 0, u2p(b), 0);
+                        crate::plan::host::client::list_replace(l, 0, u2p(b));
                         0
                     }
-                    _ => {
-                        ap_host::list_op(10, ptr::null_mut(), ptr::null_mut(), a as i64, 0)?.p[0]
-                            as usize as u64
-                    }
+                    _ => pg_leaf::int_list(a as i64)? as usize as u64,
                 }
             };
         }
         3 => {
             let bs = u2p(a);
             out[0] = match c {
-                0 => bms_q(3, bs, ptr::null(), b as i64),
-                1 => bms_q(2, bs, ptr::null(), b as i64),
-                2 => bms_op(1, bs, ptr::null_mut(), b as i64, 0)? as usize as u64,
-                3 => bms_q(8, bs, u2p(b), 0),
-                4 => bms_q(7, bs, u2p(b), 0),
+                0 => crate::plan::host::client::bitmap(bs).next((b as i64) as i32) as u64,
+                1 => u64::from(crate::plan::host::client::bitmap(bs).member((b as i64) as i32)),
+                2 => pg_leaf::bms_add_member(bs, b as i64)? as usize as u64,
+                3 => u64::from(
+                    crate::plan::host::client::bitmap(bs)
+                        .overlaps(crate::plan::host::client::bitmap(u2p(b))),
+                ),
+                4 => u64::from(
+                    crate::plan::host::client::bitmap(bs)
+                        .subset(crate::plan::host::client::bitmap(u2p(b))),
+                ),
                 5 => {
-                    bms_op(11, bs, ptr::null_mut(), 0, 0)?;
+                    pg_leaf::bms_free(bs)?;
                     0
                 }
-                6 => bms_q(1, bs, ptr::null(), 0),
-                7 => bms_op(2, bs, ptr::null_mut(), b as i64, 0)? as usize as u64,
-                8 => bms_op(10, bs, ptr::null_mut(), 0, 0)? as usize as u64,
-                9 => bms_op(4, bs, u2p(b), 0, 0)? as usize as u64,
-                10 => bms_op(6, bs, u2p(b), 0, 0)? as usize as u64,
-                11 => bms_op(0, ptr::null_mut(), ptr::null_mut(), a as i64, 0)? as usize as u64,
-                12 => bms_q(0, bs, ptr::null(), 0),
-                13 => bms_q(9, bs, ptr::null(), 0),
-                14 => bms_q(4, bs, ptr::null(), 0),
-                15 => {
-                    bms_op(3, ptr::null_mut(), ptr::null_mut(), a as i64, b as i64)? as usize as u64
-                }
-                _ => bms_q(6, bs, u2p(b), 0),
+                6 => crate::plan::host::client::bitmap(bs).count(),
+                7 => pg_leaf::bms_del_member(bs, b as i64)? as usize as u64,
+                8 => pg_leaf::bms_copy(bs)? as usize as u64,
+                9 => pg_leaf::bms_union(bs, u2p(b))? as usize as u64,
+                10 => pg_leaf::bms_intersect(bs, u2p(b))? as usize as u64,
+                11 => pg_leaf::bms_singleton(a as i64)? as usize as u64,
+                12 => u64::from(bs.is_null()),
+                13 => crate::plan::host::client::bitmap(bs).membership(),
+                14 => crate::plan::host::client::bitmap(bs).next(-1) as u64,
+                15 => pg_leaf::bms_add_range(ptr::null_mut(), a as i64, b as i64)? as usize as u64,
+                _ => u64::from(
+                    crate::plan::host::client::bitmap(bs)
+                        .equals(crate::plan::host::client::bitmap(u2p(b))),
+                ),
             };
         }
         4 => {
@@ -395,12 +388,7 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
         10 => {
             let p = u2p(a);
             if c >= 100 {
-                let mut ra = SiftApArgs::default();
-                ra.u[0] = 8;
-                ra.u[1] = 1;
-                ra.p[0] = p;
-                ra.i[0] = i64::from(c - 100);
-                out[0] = ap_q(11, &mut ra);
+                out[0] = inspect::simple_rel(p, i64::from(c - 100));
             } else if c == 0 {
                 read_fields!(
                     p,
@@ -457,13 +445,13 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     ],
                 );
             } else if c == 9 {
-                let mut ap = SiftApArgs::default();
-                if b == 0 {
-                    host_op!(ap, 300, u = [12, 32], p = [p, ctx])?;
+                out[0] = if b == 0 {
+                    let mut ap = SiftApArgs::default();
+                    host_op!(ap, unnest_plan, u = [12, 32], p = [p, ctx])?;
+                    ap.p[0]
                 } else {
-                    host_op!(ap, 201, u = [3, b], p = [p])?;
-                }
-                out[0] = ap.p[0] as usize as u64;
+                    pg_leaf::planner_rte(p, b)?
+                } as u64;
             } else if c == 1 {
                 let [ec, ji] = fd_batch(
                     p,
@@ -493,13 +481,8 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     ],
                 );
             } else if c == 7 {
-                let mut g1 = SiftApArgs::default();
-                g1.u[0] = 8;
-                g1.p[0] = p;
-                g1.i[0] = 2; // UPPERREL_GROUP_AGG
-                let u_ga = ap_q(11, &mut g1);
-                g1.i[0] = 6; // UPPERREL_ORDERED
-                let u_ord = ap_q(11, &mut g1);
+                let u_ga = inspect::upper_target(p, 2);
+                let u_ord = inspect::upper_target(p, 6);
                 let [gpk, spk] = fd_batch(
                     p,
                     [FD_PLANNERINFO_GROUP_PATHKEYS, FD_PLANNERINFO_SORT_PATHKEYS],
@@ -535,12 +518,10 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     rids = FD_EQUIVALENCECLASS_EC_RELIDS,
                     co = FD_EQUIVALENCECLASS_EC_COLLATION
                 );
-                let mut pa = SiftApArgs::default();
-                pa.u[0] = 4;
-                pa.p[0] = p;
+
                 out = [
                     u64::from(bk != 0) | (u64::from(hc != 0) << 1) | (u64::from(hv != 0) << 2),
-                    ap_q(11, &mut pa),
+                    inspect::parent_members(p)?,
                     rids,
                     co,
                 ];

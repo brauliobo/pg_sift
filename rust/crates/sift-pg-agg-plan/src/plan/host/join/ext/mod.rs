@@ -1,19 +1,21 @@
 //! External Sift C-API leaf dispatch (`op 120..=156`) for `agg::plan::host::join`
-//! routed through `ap_host::try_fn` (zero per-function C code!).
 
 pub use crate::hooks::{sift_conn_probe_batch, sift_conn_probe_begin};
 pub use crate::hooks::{sift_jrnl_changed, sift_jrnl_inserted_rows, sift_jrnl_vouches};
+use crate::plan::host::inspect;
+use crate::plan::host::invoke;
+use crate::plan::host::operations;
+use crate::plan::host::pg_leaf;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
 use crate::plan::host::inlines::{host_op, scalar_op};
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
 
 use sift_host::SiftError;
 
 use super::{join_cb, p2u, u2p};
-use crate::plan::host::client::{SiftApArgs, ap_op, ap_q, fd_get, fd_set_batch, mem_op, try_fn};
+use crate::plan::host::client::{SiftApArgs, fd_get, fd_set_batch};
 use crate::plan::host::fields::*;
 
 pub use crate::hooks::sift_agg_has_numeric_paths;
@@ -221,107 +223,117 @@ pub use crate::plan::unnest::test_dim_plan::sift_agg_unnest_seed_test_dims;
 pub use crate::plan::unnest::test_dim_plan::sift_agg_unnest_test_elem_col;
 
 pub fn call_short_mutator(a: &mut [u64; 5]) -> Result<u64, SiftError> {
-    Ok(try_fn(
-        178,
-        sift_agg_short_mutator as *const () as *mut c_void,
-        &[a[0], a[1], a[2], a[3], a[4]],
-    )?[0])
+    Ok(invoke::call!(
+        sift_agg_short_mutator,
+        ptr_ptr_ptr_ptr_ptr_ptr,
+        a[0],
+        a[1],
+        a[2],
+        a[3],
+        a[4]
+    )?)
 }
 
 pub fn detoast_range_datum(d: u64) -> Result<u64, SiftError> {
-    let ap = scalar_op(108, &[5, d])?;
-    Ok(p2u(ap.p[0]))
+    let ap = pg_leaf::range_value(d)?;
+    Ok(p2u(ap))
 }
 
 pub fn tupdesc_attr(td: u64, idx: u64) -> Result<[u64; 4], SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.u[0] = 15;
-    ap.p[0] = u2p(td);
-    ap.i[0] = idx as i64;
-    ap_q(11, &mut ap);
-    Ok([ap.u[0], ap.u[1], ap.u[2], ap.u[3]])
+    let tuple_attr = inspect::tuple_attr(u2p(td), idx as i64);
+    Ok([
+        tuple_attr.ty,
+        tuple_attr.typmod,
+        tuple_attr.collation,
+        tuple_attr.flags,
+    ])
 }
 
 pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    macro_rules! join_call {
+        ($target:path, $sig:ident, $($index:literal),+) => {
+            invoke::call!($target, $sig, a, b, $(g($index)),+)
+        };
+    }
     let value = match (op, c) {
-        (120, 0) => tf!(1, agg_planned_qual_may_raise, a, b),
-        (120, 1) => tf!(1, agg_planned_expr_may_raise, a, b),
-        (120, 2) => tf!(1, agg_planned_rinfos_may_raise, a, b),
-        (120, 3) => tf!(3, agg_planned_expr_may_raise_after, a, b, g(0)),
-        (120, 4) => tf!(3, agg_planned_virtual_expr_may_raise_after, a, b, g(0)),
-        (120, _) => {
-            tf!(
-                133,
-                agg_planned_support_call_may_raise,
-                a,
-                b,
-                g(0),
-                g(1),
-                g(2)
-            )
-        }
-        (121, 0) => tf!(0, agg_node_may_raise, a),
-        (121, 1) => tf!(0, agg_node_nonstrict, a),
-        (121, 2) => tf!(0, agg_node_null_on_null, a),
-        (121, 3) => tf!(0, agg_rinfos_may_raise, a),
-        (121, 4) => tf!(0, agg_query_has_rls, a),
-        (121, 5) => tf!(1, agg_rte_has_rls, a, b),
-        (121, _) => tf!(1, agg_rel_security_ok, a, b),
-        (122, 0) => tf!(0, agg_query_sorts_raise, a),
-        (122, 1) => tf!(0, agg_query_aggs_may_raise, a),
-        (122, 2) => tf!(1, agg_sort_raises, a, b),
-        (122, 3) => tf!(1, agg_query_expr_may_raise, a, b),
-        (122, 4) => tf!(0, agg_planned_query_has_outer_refs, a),
-        (122, 5) => tf!(5, agg_type_user_compared, a),
-        (122, 6) => tf!(134, agg_btree_pair_user_proc, a, b, g(0)),
+        (120, 0) => invoke::call!(agg_planned_qual_may_raise, bool_ptr_ptr, a, b)?,
+        (120, 1) => invoke::call!(agg_planned_expr_may_raise, bool_ptr_ptr, a, b)?,
+        (120, 2) => invoke::call!(agg_planned_rinfos_may_raise, bool_ptr_ptr, a, b)?,
+        (120, 3) => join_call!(agg_planned_expr_may_raise_after, bool_ptr_ptr_ptr, 0)?,
+        (120, 4) => join_call!(
+            agg_planned_virtual_expr_may_raise_after,
+            bool_ptr_ptr_ptr,
+            0
+        )?,
+        (120, _) => join_call!(
+            agg_planned_support_call_may_raise,
+            bool_ptr_u32_ptr_u32_u32,
+            0,
+            1,
+            2
+        )?,
+        (121, 0) => invoke::call!(agg_node_may_raise, bool_ptr, a)?,
+        (121, 1) => invoke::call!(agg_node_nonstrict, bool_ptr, a)?,
+        (121, 2) => invoke::call!(agg_node_null_on_null, bool_ptr, a)?,
+        (121, 3) => invoke::call!(agg_rinfos_may_raise, bool_ptr, a)?,
+        (121, 4) => invoke::call!(agg_query_has_rls, bool_ptr, a)?,
+        (121, 5) => invoke::call!(agg_rte_has_rls, bool_ptr_ptr, a, b)?,
+        (121, _) => invoke::call!(agg_rel_security_ok, bool_ptr_ptr, a, b)?,
+        (122, 0) => invoke::call!(agg_query_sorts_raise, bool_ptr, a)?,
+        (122, 1) => invoke::call!(agg_query_aggs_may_raise, bool_ptr, a)?,
+        (122, 2) => invoke::call!(agg_sort_raises, bool_ptr_ptr, a, b)?,
+        (122, 3) => invoke::call!(agg_query_expr_may_raise, bool_ptr_ptr, a, b)?,
+        (122, 4) => invoke::call!(agg_planned_query_has_outer_refs, bool_ptr, a)?,
+        (122, 5) => invoke::call!(agg_type_user_compared, bool_u32, a)?,
+        (122, 6) => join_call!(agg_btree_pair_user_proc, bool_u32_u32_u32, 0)?,
         (122, 7) => u64::from(crate::plan::host::inlines::agg_coll_det(a)?),
         (122, _) => u64::from(crate::plan::host::inlines::agg_refused_at(
             u2p(a),
             b,
             u2p(g(0)),
         )),
-        (123, 0) => tf!(21, sift_agg_plain_var, a),
+        (123, 0) => invoke::call!(sift_agg_plain_var, ptr_ptr, a)?,
         (123, 1) => crate::plan::host::inlines::sift_strip_relabel_const(u2p(a)) as usize as u64,
-        (123, 2) => tf!(1, sift_agg_pgexpr_plan_ok, a, b),
-        (123, 3) => tf!(0, sift_agg_session_dependent, a),
-        (123, 4) => tf!(0, sift_agg_piped_keeps_fact, a),
-        (123, 5) => tf!(69, sift_agg_ext_new),
-        (123, 6) => tf!(21, sift_agg_spec_pack, a),
-        (123, 7) => tf!(22, sift_agg_spec_unpack, a, b),
-        (123, _) => tf!(0, sift_agg_has_numeric_paths, a),
+        (123, 2) => invoke::call!(sift_agg_pgexpr_plan_ok, bool_ptr_ptr, a, b)?,
+        (123, 3) => invoke::call!(sift_agg_session_dependent, bool_ptr, a)?,
+        (123, 4) => invoke::call!(sift_agg_piped_keeps_fact, bool_ptr, a)?,
+        (123, 5) => invoke::call!(sift_agg_ext_new, ptr)?,
+        (123, 6) => invoke::call!(sift_agg_spec_pack, ptr_ptr, a)?,
+        (123, 7) => invoke::call!(sift_agg_spec_unpack, ptr_ptr_ptr, a, b)?,
+        (123, _) => invoke::call!(sift_agg_has_numeric_paths, bool_ptr, a)?,
         (124, _) => {
             if c == 0 {
                 return Ok([
                     crate::plan::host::inlines::sift_agg_class(a),
                     0,
-                    tf!(5, sift_agg_type_native, a),
+                    invoke::call!(sift_agg_type_native, bool_u32, a)?,
                     0,
                 ]);
             } else {
                 return Ok([
                     0,
-                    tf!(5, sift_text_bytes_equal, a),
+                    invoke::call!(sift_text_bytes_equal, bool_u32, a)?,
                     0,
-                    tf!(5, sift_distinct_collation_ok, a),
+                    invoke::call!(sift_distinct_collation_ok, bool_u32, a)?,
                 ]);
             }
         }
         (125, _) => {
             return Ok([
                 if a != 0 {
-                    tf!(60, sift_agg_result_vec_type, a)
+                    invoke::call!(sift_agg_result_vec_type, u32_u32, a)?
                 } else {
                     0
                 },
                 crate::plan::host::inlines::sift_vec_cell_size(b),
                 if c != 0 {
-                    tf!(21, sift_agg_placeholder_strip, c)
+                    invoke::call!(sift_agg_placeholder_strip, ptr_ptr, c)?
                 } else {
                     0
                 },
                 if c != 0 {
-                    tf!(0, sift_agg_placeholder_below_join, c)
+                    invoke::call!(sift_agg_placeholder_below_join, bool_ptr, c)?
                 } else {
                     0
                 },
@@ -330,12 +342,12 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
         (126, _) => {
             return Ok([
                 if a != 0 {
-                    tf!(0, sift_agg_gen_raises, a)
+                    invoke::call!(sift_agg_gen_raises, bool_ptr, a)?
                 } else {
                     0
                 },
                 if b != 0 {
-                    tf!(0, sift_agg_group_order_may_raise, b)
+                    invoke::call!(sift_agg_group_order_may_raise, bool_ptr, b)?
                 } else {
                     0
                 },
@@ -348,7 +360,7 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
             ]);
         }
         (127, _) => {
-            let ap = scalar_op(406, &[18])?;
+            let ap = scalar_op(operations::join_exec, &[18])?;
             return Ok([ap.u[0], ap.u[1], ap.u[2], ap.u[3]]);
         }
         (128, _) => {
@@ -356,7 +368,7 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
                 crate::plan::host::inlines::sift_hash_budget()?,
                 crate::plan::host::inlines::sift_work_budget(),
                 if a != 0 {
-                    tf!(126, sift_agg_star_budget, a)
+                    invoke::call!(sift_agg_star_budget, u64_int, a)?
                 } else {
                     0
                 },
@@ -368,31 +380,29 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
         (129, 2) => crate::plan::host::inlines::sift_op_strategies(a)? as usize as u64,
         (129, 3) => crate::plan::host::inlines::sift_int_key(a, b) as u64,
         (129, 4) => crate::plan::host::inlines::sift_int_key_datum(a, b as i64),
-        (129, _) => {
-            tf!(
-                100,
-                sift_agg_star_dim_bytes,
-                a,
-                b,
-                g(0),
-                g(1),
-                g(2),
-                g(3),
-                g(4),
-                g(5)
-            )
-        }
-        (130, 0) => tf!(7, sift_agg_rel_owned, a, b),
-        (130, 1) => tf!(0, sift_agg_index_owned, a),
+        (129, _) => invoke::call!(
+            sift_agg_star_dim_bytes,
+            f64_u32_u32_ptr_int_f64_f64_f64_u64,
+            a,
+            b,
+            g(0),
+            g(1),
+            g(2),
+            ((g(3)) as i32 as f64).to_bits(),
+            g(4),
+            g(5)
+        )?,
+        (130, 0) => invoke::call!(sift_agg_rel_owned, bool_u32_bool, a, b)?,
+        (130, 1) => invoke::call!(sift_agg_index_owned, bool_ptr, a)?,
         (130, 2) => u64::from(crate::plan::host::inlines::sift_agg_rte_stored(u2p(a))),
-        (130, 3) => tf!(5, sift_agg_rel_scannable, a),
-        (130, 4) => tf!(7, sift_agg_rel_ordered, a, b),
-        (130, 5) => tf!(17, sift_agg_rel_sorted_by, a, b, g(0), g(1)),
-        (130, 6) => tf!(15, sift_agg_rel_unique_on, a, b, g(0)),
-        (130, _) => tf!(22, sift_agg_cte_root, a, b),
+        (130, 3) => invoke::call!(sift_agg_rel_scannable, bool_u32, a)?,
+        (130, 4) => invoke::call!(sift_agg_rel_ordered, bool_u32_bool, a, b)?,
+        (130, 5) => join_call!(sift_agg_rel_sorted_by, bool_u32_bool_ptr_int, 0, 1)?,
+        (130, 6) => join_call!(sift_agg_rel_unique_on, bool_ptr_u32_ptr, 0)?,
+        (130, _) => invoke::call!(sift_agg_cte_root, ptr_ptr_ptr, a, b)?,
         (131, _) => {
             return Ok([
-                tf!(8, sift_agg_att_not_null, a, b),
+                invoke::call!(sift_agg_att_not_null, bool_u32_int, a, b)?,
                 u64::from(crate::plan::host::inlines::sift_att_notnull_validated(
                     a, b as i64,
                 )?),
@@ -400,131 +410,162 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
                 0,
             ]);
         }
-        (132, 0) => tf!(116, sift_agg_lookups_guess, a, b, g(0), g(1), g(2), g(3)),
-        (132, 1) => tf!(140, sift_agg_lookup_keys_guess, a, b, g(0), g(1)),
-        (132, 2) => tf!(46, sift_agg_key_skew, a, b, g(0)),
-        (132, 3) => tf!(141, sift_agg_dim_cost, a, b, g(0)),
-        (132, _) => tf!(141, sift_agg_read_cost, a, b, g(0)),
-        (133, 0) => tf!(117, sift_agg_dim_join_paths, a, b, g(0), g(1), g(2)),
-        (133, 1) => tf!(101, sift_agg_dim_path, a, b, g(0), g(1), g(2), g(3), g(4)),
-        (133, 2) => tf!(142, sift_agg_dim_project_pexprs, a, b, g(0), g(1)),
-        (133, 3) => tf!(102, sift_agg_lateral_join_dim, a, a, 0, b, g(0), g(1), g(2)),
-        (133, _) => tf!(1, sift_agg_is_lateral_arm_case, a, b),
-        (134, 0) => tf!(22, sift_agg_quals_in_order, a, b),
-        (134, 1) => tf!(45, sift_agg_quals_sel, a, b, g(0)),
-        (134, 2) => tf!(25, sift_agg_guarded_qual, a, b, g(0)),
-        (134, 3) => tf!(22, sift_agg_strip_safe_json_casts, a, b),
-        (134, 4) => tf!(21, sift_agg_group_exprs_of, a),
-        (134, 5) => tf!(9, sift_agg_reads_other_score, a, b),
-        (134, 6) => tf!(56, sift_agg_two_dead_left_dim, a),
-        (134, 7) => tf!(0, sift_agg_json_cast_order_ok, a),
-        (134, _) => {
-            tf!(
-                79,
-                sift_agg_jsonb_expr_typeof_checked,
-                a,
-                b,
-                g(0),
-                g(1),
-                g(2)
-            )
-        }
-        (135, 0) => tf!(3, sift_agg_exists_join_clause, a, b, g(0)),
-        (135, 1) => tf!(25, sift_agg_exists_test_subplan, a, b, g(0)),
-        (135, 2) => tf!(3, sift_agg_exists_join, a, b, g(0)),
-        (135, 3) => tf!(3, sift_agg_exists_test_dim, a, b, g(0)),
-        (135, 4) => tf!(21, sift_agg_exists_subplan, a),
-        (135, 5) => tf!(3, sift_agg_exists_split, a, b, g(0)),
-        (135, 6) => tf!(21, sift_agg_exists_split_else, a),
-        (135, 7) => tf!(1, sift_agg_exists_main_unique, a, b),
-        (135, 8) => tf!(22, sift_agg_exists_test_dim_of, a, b),
-        (135, _) => tf!(3, sift_agg_exists_in_stmt, a, b, g(0)),
-        (136, 0) => tf!(149, sift_agg_unnest_rte_joined, a, b, g(0), g(1)),
-        (136, 1) => tf!(149, sift_agg_series_rte, a, b, g(0), g(1)),
-        (136, 2) => tf!(0, sift_agg_series_quals, a),
-        (136, 3) => tf!(50, sift_agg_series_cost, a),
-        (136, 4) => tf!(42, sift_agg_unnest_pairs_cost, a, b),
-        (136, 5) => tf!(143, sift_agg_series_seed, a, b, g(0), g(1)),
-        (136, 6) => tf!(143, sift_agg_unnest_seed, a, b, g(0), g(1)),
-        (136, 7) => tf!(3, sift_agg_unnest_tests_seed, a, b, g(0)),
-        (136, _) => tf!(1, sift_agg_unnest_seed_test_dims, a, b),
-        (137, 0) => tf!(0, sift_agg_unnest_ready, a),
-        (137, 1) => tf!(1, sift_agg_unnest_test_ri, a, b),
-        (137, 2) => tf!(0, sift_agg_unnest_tests_exact_safe, a),
-        (137, 3) => tf!(1, sift_agg_unnest_where_order_unsafe, a, b),
-        (137, 4) => tf!(0, sift_agg_test_dim_keys_exact_safe, a),
-        (137, 5) => tf!(144, sift_agg_unnest_split_flag, a, b, g(0)),
-        (137, 6) => tf!(3, sift_agg_unnest_column, a, b, g(0)),
-        (137, 7) => tf!(64, sift_agg_unnest_test_elem_col, a, b, g(0), g(1)),
-        (137, _) => {
-            tf!(
-                103,
-                sift_agg_unnest_test_info,
-                a,
-                b,
-                1,
-                g(0),
-                g(1),
-                g(2),
-                0,
-                0
-            )
-        }
-        (138, 0) => tf!(4, sift_agg_plan_read_column, a, b, g(0), g(1)),
-        (138, 1) => tf!(3, sift_agg_plan_doc_column, a, b, g(0)),
-        (138, 2) => tf!(3, sift_agg_star_column, a, b, g(0)),
-        (138, 3) => tf!(4, sift_agg_pg_derived_col, a, b, 0, g(0)),
-        (138, 4) => tf!(4, sift_agg_read_of, a, b, 0, g(0)),
-        (138, 5) => tf!(1, sift_agg_each_value_read, a, b),
-        (138, 6) => tf!(0, sift_agg_plan_unnest_keys, a),
-        (138, _) => tf!(24, sift_agg_plan_json_vars, a, b, 0),
-        (139, 0) => tf!(22, sift_agg_plan_base_relids, a, b),
-        (139, 1) => tf!(1, sift_agg_plan_fact_ok, a, b),
-        (139, 2) => tf!(1, sift_agg_partitioned_rel_ok, a, b),
-        (139, 3) => tf!(1, sift_agg_plan_query_ok, a, b),
-        (139, 4) => tf!(3, sift_agg_compile_on, a, b, g(0)),
-        (139, 5) => tf!(9, sift_agg_rows_compile, a, b),
-        (139, 6) => {
-            tf!(
-                104,
-                sift_agg_compile_fact,
-                a,
-                b,
-                g(0),
-                g(1),
-                g(2),
-                g(3),
-                g(4)
-            )
-        }
-        (139, _) => tf!(42, sift_agg_aggs_row_cost, a, b),
-        (140, 0) => tf!(1, sift_cte_series_nonempty, a, 0),
-        (140, 1) => tf!(0, sift_cte_func_series_nonempty, a),
-        (140, _) => tf!(3, sift_agg_plan_scan_quals, a, b, g(0)),
+        (132, 0) => join_call!(
+            sift_agg_lookups_guess,
+            f64_ptr_ptr_ptr_ptr_int_f64,
+            0,
+            1,
+            2,
+            3
+        )?,
+        (132, 1) => join_call!(sift_agg_lookup_keys_guess, f64_ptr_ptr_i16_ptr, 0, 1)?,
+        (132, 2) => join_call!(sift_agg_key_skew, f64_ptr_ptr_i16, 0)?,
+        (132, 3) => join_call!(sift_agg_dim_cost, f64_ptr_ptr_ptr, 0)?,
+        (132, _) => join_call!(sift_agg_read_cost, f64_ptr_ptr_ptr, 0)?,
+        (133, 0) => join_call!(sift_agg_dim_join_paths, ptr_ptr_ptr_ptr_ptr_bool, 0, 1, 2)?,
+        (133, 1) => join_call!(
+            sift_agg_dim_path,
+            ptr_ptr_ptr_ptr_u32_int_ptr_ptr,
+            0,
+            1,
+            2,
+            3,
+            4
+        )?,
+        (133, 2) => join_call!(sift_agg_dim_project_pexprs, ptr_ptr_int_ptr_ptr, 0, 1)?,
+        (133, 3) => invoke::call!(
+            sift_agg_lateral_join_dim,
+            bool_ptr_ptr_ptr_ptr_u32_ptr_int,
+            a,
+            a,
+            0,
+            b,
+            g(0),
+            g(1),
+            g(2)
+        )?,
+        (133, _) => invoke::call!(sift_agg_is_lateral_arm_case, bool_ptr_ptr, a, b)?,
+        (134, 0) => invoke::call!(sift_agg_quals_in_order, ptr_ptr_ptr, a, b)?,
+        (134, 1) => join_call!(sift_agg_quals_sel, f64_ptr_ptr_int, 0)?,
+        (134, 2) => join_call!(sift_agg_guarded_qual, ptr_ptr_ptr_ptr, 0)?,
+        (134, 3) => invoke::call!(sift_agg_strip_safe_json_casts, ptr_ptr_ptr, a, b)?,
+        (134, 4) => invoke::call!(sift_agg_group_exprs_of, ptr_ptr, a)?,
+        (134, 5) => invoke::call!(sift_agg_reads_other_score, bool_ptr_u32, a, b)?,
+        (134, 6) => invoke::call!(sift_agg_two_dead_left_dim, int_ptr, a)?,
+        (134, 7) => invoke::call!(sift_agg_json_cast_order_ok, bool_ptr, a)?,
+        (134, _) => join_call!(
+            sift_agg_jsonb_expr_typeof_checked,
+            bool_ptr_ptr_u32_ptr_ptr,
+            0,
+            1,
+            2
+        )?,
+        (135, 0) => join_call!(sift_agg_exists_join_clause, bool_ptr_ptr_ptr, 0)?,
+        (135, 1) => join_call!(sift_agg_exists_test_subplan, ptr_ptr_ptr_ptr, 0)?,
+        (135, 2) => join_call!(sift_agg_exists_join, bool_ptr_ptr_ptr, 0)?,
+        (135, 3) => join_call!(sift_agg_exists_test_dim, bool_ptr_ptr_ptr, 0)?,
+        (135, 4) => invoke::call!(sift_agg_exists_subplan, ptr_ptr, a)?,
+        (135, 5) => join_call!(sift_agg_exists_split, bool_ptr_ptr_ptr, 0)?,
+        (135, 6) => invoke::call!(sift_agg_exists_split_else, ptr_ptr, a)?,
+        (135, 7) => invoke::call!(sift_agg_exists_main_unique, bool_ptr_ptr, a, b)?,
+        (135, 8) => invoke::call!(sift_agg_exists_test_dim_of, ptr_ptr_ptr, a, b)?,
+        (135, _) => join_call!(sift_agg_exists_in_stmt, bool_ptr_ptr_ptr, 0)?,
+        (136, 0) => join_call!(sift_agg_unnest_rte_joined, bool_ptr_ptr_ptr_ptr, 0, 1)?,
+        (136, 1) => join_call!(sift_agg_series_rte, bool_ptr_ptr_ptr_ptr, 0, 1)?,
+        (136, 2) => invoke::call!(sift_agg_series_quals, bool_ptr, a)?,
+        (136, 3) => invoke::call!(sift_agg_series_cost, f64_f64, a)?,
+        (136, 4) => invoke::call!(sift_agg_unnest_pairs_cost, f64_ptr_ptr, a, b)?,
+        (136, 5) => join_call!(sift_agg_series_seed, bool_ptr_ptr_ptr_bool, 0, 1)?,
+        (136, 6) => join_call!(sift_agg_unnest_seed, bool_ptr_ptr_ptr_bool, 0, 1)?,
+        (136, 7) => join_call!(sift_agg_unnest_tests_seed, bool_ptr_ptr_ptr, 0)?,
+        (136, _) => invoke::call!(sift_agg_unnest_seed_test_dims, bool_ptr_ptr, a, b)?,
+        (137, 0) => invoke::call!(sift_agg_unnest_ready, bool_ptr, a)?,
+        (137, 1) => invoke::call!(sift_agg_unnest_test_ri, bool_ptr_ptr, a, b)?,
+        (137, 2) => invoke::call!(sift_agg_unnest_tests_exact_safe, bool_ptr, a)?,
+        (137, 3) => invoke::call!(sift_agg_unnest_where_order_unsafe, bool_ptr_ptr, a, b)?,
+        (137, 4) => invoke::call!(sift_agg_test_dim_keys_exact_safe, bool_ptr, a)?,
+        (137, 5) => join_call!(sift_agg_unnest_split_flag, int_ptr_ptr_ptr, 0)?,
+        (137, 6) => join_call!(sift_agg_unnest_column, bool_ptr_ptr_ptr, 0)?,
+        (137, 7) => join_call!(sift_agg_unnest_test_elem_col, bool_ptr_int_ptr_ptr, 0, 1)?,
+        (137, _) => invoke::call!(
+            sift_agg_unnest_test_info,
+            bool_ptr_int_bool_ptr_ptr_ptr_ptr_ptr,
+            a,
+            b,
+            1,
+            g(0),
+            g(1),
+            g(2),
+            0,
+            0
+        )?,
+        (138, 0) => join_call!(sift_agg_plan_read_column, bool_ptr_ptr_bool_ptr, 0, 1)?,
+        (138, 1) => join_call!(sift_agg_plan_doc_column, bool_ptr_ptr_ptr, 0)?,
+        (138, 2) => join_call!(sift_agg_star_column, bool_ptr_ptr_ptr, 0)?,
+        (138, 3) => invoke::call!(
+            sift_agg_pg_derived_col,
+            bool_ptr_ptr_bool_ptr,
+            a,
+            b,
+            0,
+            g(0)
+        )?,
+        (138, 4) => invoke::call!(sift_agg_read_of, bool_ptr_ptr_bool_ptr, a, b, 0, g(0))?,
+        (138, 5) => invoke::call!(sift_agg_each_value_read, bool_ptr_ptr, a, b)?,
+        (138, 6) => invoke::call!(sift_agg_plan_unnest_keys, bool_ptr, a)?,
+        (138, _) => invoke::call!(sift_agg_plan_json_vars, ptr_ptr_ptr_bool, a, b, 0)?,
+        (139, 0) => invoke::call!(sift_agg_plan_base_relids, ptr_ptr_ptr, a, b)?,
+        (139, 1) => invoke::call!(sift_agg_plan_fact_ok, bool_ptr_ptr, a, b)?,
+        (139, 2) => invoke::call!(sift_agg_partitioned_rel_ok, bool_ptr_ptr, a, b)?,
+        (139, 3) => invoke::call!(sift_agg_plan_query_ok, bool_ptr_ptr, a, b)?,
+        (139, 4) => join_call!(sift_agg_compile_on, bool_ptr_ptr_ptr, 0)?,
+        (139, 5) => invoke::call!(sift_agg_rows_compile, bool_ptr_u32, a, b)?,
+        (139, 6) => join_call!(
+            sift_agg_compile_fact,
+            bool_ptr_ptr_ptr_ptr_ptr_ptr_ptr,
+            0,
+            1,
+            2,
+            3,
+            4
+        )?,
+        (139, _) => invoke::call!(sift_agg_aggs_row_cost, f64_ptr_ptr, a, b)?,
+        (140, 0) => invoke::call!(sift_cte_series_nonempty, bool_ptr_ptr, a, 0)?,
+        (140, 1) => invoke::call!(sift_cte_func_series_nonempty, bool_ptr, a)?,
+        (140, _) => join_call!(sift_agg_plan_scan_quals, bool_ptr_ptr_ptr, 0)?,
         (141, 0) => {
             if g(0) != 0 {
-                tf!(112, sift_agg_group_new_within, a, b, g(1), g(2))
+                join_call!(sift_agg_group_new_within, ptr_ptr_ptr_ptr_u64, 1, 2)?
             } else {
-                tf!(25, sift_agg_group_new, a, b, g(1))
+                join_call!(sift_agg_group_new, ptr_ptr_ptr_ptr, 1)?
             }
         }
-        (141, 1) => tf!(3, sift_agg_group_next, a, b, g(0)),
+        (141, 1) => join_call!(sift_agg_group_next, bool_ptr_ptr_ptr, 0)?,
         (141, 2) => {
             let cb = join_cb(6)?;
-            tf!(113, sift_agg_order_run, a, b, g(0), 0, p2u(cb), g(1))
+            invoke::call!(
+                sift_agg_order_run,
+                ptr_ptr_ptr_ptr_ptr_ptr_ptr,
+                a,
+                b,
+                g(0),
+                0,
+                p2u(cb),
+                g(1)
+            )?
         }
-        (141, 3) => tf!(1, sift_agg_order_next, a, b),
-        (141, 4) => tf!(123, sift_agg_rel_open, a, b, 0, g(0)),
+        (141, 3) => invoke::call!(sift_agg_order_next, bool_ptr_ptr, a, b)?,
+        (141, 4) => invoke::call!(sift_agg_rel_open, ptr_ptr_ptr_ptr_bool, a, b, 0, g(0))?,
         (141, 5) => {
             if g(0) == 0 {
-                tf!(58, sift_agg_input_add_var, a, b)
+                invoke::call!(sift_agg_input_add_var, int_ptr_ptr, a, b)?
             } else {
-                tf!(58, sift_agg_input_add_value, a, b)
+                invoke::call!(sift_agg_input_add_value, int_ptr_ptr, a, b)?
             }
         }
         (141, _) => {
             let mut ap = SiftApArgs::default();
-            host_op!(ap, 406, u = [14], p = [u2p(a), u2p(b)])?;
+            host_op!(ap, join_exec, u = [14], p = [u2p(a), u2p(b)])?;
             ap.u[0]
         }
         (142, 0) => {
@@ -535,25 +576,25 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
             ap.p[1] = join_cb(4)?;
             ap.p[3] = join_cb(5)?;
             ap.p[2] = inp.as_ptr().cast_mut().cast();
-            ap_op(406, &mut ap)?;
+            operations::join_exec(&mut ap)?;
             p2u(ap.p[0])
         }
-        (142, 1) => tf!(114, sift_gjoin_create, a, b, g(0), g(1)),
-        (142, 2) => tf!(1, sift_gjoin_probe_next, a, b),
-        (142, 3) => tf!(1, sift_gjoin_next, a, b),
-        (142, _) => tf!(21, sift_gjoin_stats, a),
-        (143, 0) => tf!(62, sift_jpar_worker_work_mem, a),
-        (143, 1) => tf!(111, sift_jpar_buf_append, a, b, g(0), g(1), g(2), g(3)),
-        (143, 2) => tf!(124, sift_jpar_dsm_estimate, a, b),
-        (143, _) => tf!(21, sift_jpar_worker_attach, a),
+        (142, 1) => join_call!(sift_gjoin_create, ptr_ptr_u32_u64_u64, 0, 1)?,
+        (142, 2) => invoke::call!(sift_gjoin_probe_next, bool_ptr_ptr, a, b)?,
+        (142, 3) => invoke::call!(sift_gjoin_next, bool_ptr_ptr, a, b)?,
+        (142, _) => invoke::call!(sift_gjoin_stats, ptr_ptr, a)?,
+        (143, 0) => invoke::call!(sift_jpar_worker_work_mem, u64_ptr, a)?,
+        (143, 1) => join_call!(
+            sift_jpar_buf_append,
+            bool_ptr_ptr_u32_bool_ptr_u32,
+            0,
+            1,
+            2,
+            3
+        )?,
+        (143, 2) => invoke::call!(sift_jpar_dsm_estimate, u64_u64_int, a, b)?,
+        (143, _) => invoke::call!(sift_jpar_worker_attach, ptr_ptr, a)?,
         _ => return tail::jpg_ext_part(op, a, b, c, inp),
     };
     Ok([value, 0, 0, 0])
 }
-
-macro_rules! tf {
-    ($sig:expr, $fn:expr $(, $arg:expr)*) => {
-        try_fn($sig, $fn as *const () as *mut c_void, &[$($arg),*])?[0]
-    };
-}
-pub(super) use tf;
