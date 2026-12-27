@@ -10,7 +10,6 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SAGG_E_UNNEST;
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::elements::{
     array_test_array_inner, array_test_call_inner, array_test_ops_inner,
 };
@@ -19,10 +18,10 @@ use crate::plan::unnest::exists::{
     EXISTS_ROW_OPERATORS, TestBuilt, TestCand, TestStreams, VECTOR_TEST_ROW_OPERATORS,
     collect_cands, exists_quals, sub_rel, test_node,
 };
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_SUBSCRIPTING, UNNEST_TAG_AGGREF as TAG_AGGREF,
-    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
-    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_PHV as TAG_PHV,
+    TAG_SUBSCRIPTING, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_PHV as TAG_PHV,
     UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
     UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR, bms_is_subset, lappend,
     list_copy, list_len, list_make1, list_make3, list_nth, list_nth_cell_ptr_addr, list_nth_oid,
@@ -179,14 +178,14 @@ unsafe fn build_exists(
             one = td.rte;
         } else {
             b.elem_rel = sub_rel(c.sub)?;
-            let mut rr = SiftUnPgReq::default();
-            rr.p[0] = b.elem_rel;
-            let relid = plan_op(5, rr)?.i32s[0] as u32;
-            let mut rter = SiftUnPgReq::default();
-            rter.p[0] = c.sub.cast_mut();
+            let mut rr = requests::RelationPaths::default();
+            rr.arg0 = b.elem_rel;
+            let relid = rr.execute()?.i32s[0] as u32;
+            let mut rter = requests::PlannerRelation::default();
+            rter.arg0 = c.sub.cast_mut();
             rter.i32s[0] = 1;
             rter.u32s[0] = relid;
-            let rte = plan_op(4, rter)?.p[0];
+            let rte = rter.execute()?.arg0;
             if !unnest_exists_rte_inner(rte, c.sp, &mut one)?
                 || !unnest_array_ok_inner((*pv.root).cast(), *pv.rel, one.array)?
             {
@@ -270,9 +269,9 @@ unsafe fn build_tests(
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = *pv.rel;
-        let rel_relids = plan_op(5, rr)?.p[0];
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        let rel_relids = rr.execute()?.arg0;
         for i in 0..list_len(cands)? {
             let c_ptr = list_nth(cands, i)?.cast::<TestCand>();
             let c = &*c_ptr;
@@ -666,9 +665,9 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut c_void) -> Result<f64, SiftError>
             };
             parts[i] = list_len(b.parts)?;
         }
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = *pv.rel;
-        let rel_i = plan_op(5, rr)?;
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        let rel_i = rr.execute()?;
         let read_share = unnest_read_share_inner(p, rel_i.f64s[0])?;
         let (cpu_op, _, _, _, _) = pg_globals()?;
         let inits_cost = if !(*pv.xseed).is_null() {
@@ -863,12 +862,12 @@ pub unsafe extern "C" fn sift_agg_unnest_exists_paths(
     group_exprs: *mut c_void,
 ) {
     pg_call(|| {
-        let subplans = root_info(root)?.p[2];
+        let subplans = root_info(root)?.arg2;
         let rel_i = rel_info(rel)?;
-        let out_exprs = rel_info(out)?.p[5];
+        let out_exprs = rel_info(out)?.arg5;
         let having = extra_having(extra)?;
         if subplans.is_null()
-            && !unnest_cand_hint_walk(rel_i.p[3])?
+            && !unnest_cand_hint_walk(rel_i.arg3)?
             && !unnest_cand_hint_walk(out_exprs)?
             && (having.is_null() || !unnest_cand_hint_walk(having)?)
         {

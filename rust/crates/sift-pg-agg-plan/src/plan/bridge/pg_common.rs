@@ -1,4 +1,5 @@
-mod planner_pg;
+pub(crate) mod planner_pg;
+use planner_pg::Request;
 mod planner_reads_pg;
 
 pub use crate::plan::cte::exports::{
@@ -99,47 +100,15 @@ pub unsafe fn host_free_ptr(p: *mut c_void) {
 
 use core::ffi::{c_char, c_int};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_host::SiftError;
 
-use crate::guard::host_try;
 use crate::plan::abi::star::{
     SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_date_to_ts_key, star_filters,
     star_keeps_fact, star_period,
 };
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_agg_abi::vector::CSiftBytes;
-
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPmLeafArgs {
-    pub p: [*mut c_void; 10],
-    pub u: [u64; 8],
-    pub i: [i64; 4],
-}
-
-impl SiftPmLeafArgs {
-    #[inline]
-    pub fn with_u(mut self, v: &[u64]) -> Self {
-        self.u[..v.len()].copy_from_slice(v);
-        self
-    }
-    #[inline]
-    pub fn with_i(mut self, v: &[i64]) -> Self {
-        self.i[..v.len()].copy_from_slice(v);
-        self
-    }
-}
-
-impl Default for SiftPmLeafArgs {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 10],
-            u: [0; 8],
-            i: [0; 4],
-        }
-    }
-}
 
 unsafe extern "C" {
 
@@ -304,16 +273,6 @@ pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
 }
 
 #[inline]
-pub fn leaf_op(op: u32, a: &mut SiftPmLeafArgs) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { leaf_op_st(op, a, eb) })
-}
-
-#[inline]
-pub unsafe fn leaf_op_st(op: u32, a: &mut SiftPmLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { planner_pg::invoke(op, a, err) }
-}
-
-#[inline]
 pub fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe { planner_reads_pg::invoke(op, p0, p1, i0) }
 }
@@ -421,30 +380,30 @@ pub fn text_const_datum(node: *const c_void) -> Option<u64> {
 
 #[inline]
 pub fn leaf_expr_type(node: *const c_void) -> Result<u32, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 5;
-    a.p[0] = node.cast_mut();
-    leaf_op(6, &mut a)?;
-    Ok(a.u[0] as u32)
+    let mut a = planner_pg::ExprType::default();
+
+    a.arg0 = node.cast_mut();
+    a.execute()?;
+    Ok(a.value0 as u32)
 }
 
 #[inline]
 pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 3;
-    a.u[0] = u64::from(typid);
-    leaf_op(6, &mut a)?;
-    Ok(a.u[0] as u32)
+    let mut a = planner_pg::LookupTypeCache::default();
+
+    a.value0 = u64::from(typid);
+    a.execute()?;
+    Ok(a.value0 as u32)
 }
 
 #[inline]
 pub fn walk_ast_sub(sub: i64, node: *mut c_void, ctx: *mut c_void) -> Result<bool, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = sub;
-    a.p[0] = node;
-    a.p[1] = ctx;
-    leaf_op(23, &mut a)?;
-    Ok(a.u[0] != 0)
+    let mut a = planner_pg::TreeWalk::default();
+    a.variant = sub;
+    a.arg0 = node;
+    a.arg1 = ctx;
+    a.execute()?;
+    Ok(a.value0 != 0)
 }
 
 #[inline]

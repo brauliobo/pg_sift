@@ -14,6 +14,7 @@ pub mod two_map;
 #[cfg(feature = "host-pg")]
 pub mod vqual;
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -28,9 +29,8 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
-use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_ALTSUBPLAN, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
+    TAG_ALTSUBPLAN, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, agg_type_native, cb_finish, contain_volatile, get_base_type,
     list_concat_copy, list_free, list_len, list_member_int, list_nth, make_bool_const,
     mcxt_current, mutator_recurse, node_children, node_inspect, pull_var_clause,
@@ -287,10 +287,10 @@ pub fn cells_pgexpr_ok_inner(e: *const c_void) -> Result<bool, SiftError> {
     if e.is_null() || contain_volatile(e)? {
         return Ok(false);
     }
-    let mut er = SiftUnPgReq::default();
+    let mut er = requests::VectorExpr::default();
     er.i32s[0] = 7;
-    er.p[0] = e.cast_mut();
-    if exec_op(5, er)?.u64s[0] == 0 {
+    er.arg0 = e.cast_mut();
+    if er.execute()?.u64s[0] == 0 {
         return Ok(!agg_node_may_raise(e)?);
     }
     let mut bad = false;

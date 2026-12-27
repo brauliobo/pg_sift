@@ -3,6 +3,7 @@
 //! Runtime execution of `test_dim` lookup probes, ON predicates, and residual
 //! predicates for EXISTS with lookup dimensions beside an outer unnest.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -21,13 +22,12 @@ use crate::plan::abi::unnest::{
     CSiftAggPgIn, SAGG_J_INNER_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS,
     SIFT_VEC_ALIGN, SIFT_VEC_PAD, batch_sel_zero, sift_vec_dense, sift_vec_zero, xdim_key_is_col,
 };
-use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::star::probe::{
     sift_star_apply, sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str,
 };
 use crate::plan::unnest::host::{
-    SiftUnPgReq, agg_type_native, expr_type, get_base_type, get_typlenbyvalalign, list_len,
-    list_nth, mcxt_alloc, mcxt_alloc_aligned, node_inspect,
+    agg_type_native, expr_type, get_base_type, get_typlenbyvalalign, list_len, list_nth,
+    mcxt_alloc, mcxt_alloc_aligned, node_inspect,
 };
 use crate::plan::unnest::host_plan::{
     pgexpr_derive, pgexpr_eval, pgexpr_info, pgexpr_open, pgexpr_renumber, pgexpr_vars, star_dim,
@@ -133,11 +133,11 @@ unsafe fn open_pred(
     unsafe {
         let pr = mcxt_alloc(cx, size_of::<DimTestPred>(), true)?.cast::<DimTestPred>();
         let ccols = node_inspect(list_nth(spec, 1)?)?;
-        let mut dr = SiftUnPgReq::default();
+        let mut dr = requests::Datum::default();
         dr.i32s[0] = 5;
         dr.u64s[0] = ccols.u64s[0];
-        let detoast = exec_op(3, dr)?;
-        let bptr = detoast.p[0].cast::<u8>();
+        let detoast = dr.execute()?;
+        let bptr = detoast.arg0.cast::<u8>();
         let blen = detoast.u32s[0] as usize;
         let nin = (blen / size_of::<CSiftAggCol>()) as c_int;
         let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];

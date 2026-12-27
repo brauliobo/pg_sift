@@ -15,15 +15,14 @@ use crate::plan::consts::{
     DEFAULT_COLLATION_OID, F_JSONB_EXISTS, F_JSONB_EXISTS_ANY, F_JSONB_PATH_EXISTS,
     INTEGER_BTREE_FAM_OID,
 };
-use crate::plan::host::unnest::ops::cat_op;
-use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::elements::{array_test_call_inner, array_test_parts_inner};
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_VAR as TAG_VAR, check_stack_and_interrupts, deconstruct_array_datum, func_args,
-    get_negator, get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len,
-    list_make1, list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var,
-    mcxt_alloc, node_children, node_inspect, strip_relabel,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR,
+    check_stack_and_interrupts, deconstruct_array_datum, func_args, get_negator,
+    get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len, list_make1,
+    list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc,
+    node_children, node_inspect, strip_relabel,
 };
 use crate::plan::unnest::jsonb::unnest_rte_col_inner;
 use crate::plan::unnest::jsonb_seed::unnest_member_type_inner;
@@ -50,11 +49,11 @@ fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, Si
             let l = lit.ok_or_else(|| SiftError::Invariant {
                 msg: "missing text literal".to_owned(),
             })?;
-            let mut tr = SiftUnPgReq::default();
+            let mut tr = requests::Datum::default();
             tr.i32s[0] = 3;
             tr.i32s[1] = l.len;
-            tr.p[0] = l.s.cast_mut().cast();
-            Ok(exec_op(3, tr)?.p[0] as usize as u64)
+            tr.arg0 = l.s.cast_mut().cast();
+            Ok(tr.execute()?.arg0 as usize as u64)
         }
         BOOLOID => Ok(u64::from(lit.is_some_and(|l| l.b))),
         INT2OID => Ok((iv as i16) as u16 as u64),
@@ -79,9 +78,9 @@ pub fn unnest_cmp_pred_inner(
         BTGREATEREQUAL_STRATEGY_NUMBER,
     ];
     let family = if typid == FLOAT8OID {
-        let mut fr = SiftUnPgReq::default();
+        let mut fr = requests::TypeCache::default();
         fr.u32s[0] = typid;
-        cat_op(16, fr)?.u64s[0] as u32
+        fr.execute(16)?.u64s[0] as u32
     } else if typid == TEXTOID {
         TEXT_BTREE_FAM_OID
     } else if typid == BOOLOID {
@@ -94,21 +93,21 @@ pub fn unnest_cmp_pred_inner(
     } else {
         0
     };
-    let mut eqr = SiftUnPgReq::default();
+    let mut eqr = requests::FamilyMember::default();
     eqr.u32s[0] = family;
     eqr.u32s[1] = typid;
     eqr.u32s[2] = typid;
     eqr.i32s[0] = BTEQUAL_STRATEGY_NUMBER;
-    let eq = cat_op(20, eqr)?.u64s[0] as u32;
+    let eq = eqr.execute()?.u64s[0] as u32;
     let opno = if op == SCMP_NE {
         get_negator(eq)?
     } else {
-        let mut or = SiftUnPgReq::default();
+        let mut or = requests::FamilyMember::default();
         or.u32s[0] = family;
         or.u32s[1] = typid;
         or.u32s[2] = typid;
         or.i32s[0] = STRAT[op as usize];
-        cat_op(20, or)?.u64s[0] as u32
+        or.execute()?.u64s[0] as u32
     };
     let (len, byval, _) = get_typlenbyvalalign(typid)?;
     let lhs = make_var(
@@ -160,20 +159,20 @@ unsafe fn fill_atom_spec(
         return Ok(false);
     }
     if lit.kind as u8 == b's' && astext {
-        let mut dr = SiftUnPgReq::default();
+        let mut dr = requests::Datum::default();
         dr.i32s[0] = 4;
         dr.i32s[1] = lit.len;
-        dr.p[0] = lit.s.cast_mut().cast();
-        let dup = exec_op(3, dr)?.p[0];
-        let mut ur = SiftUnPgReq::default();
-        ur.p[0] = dup;
-        out.text_unambiguous = plan_op(48, ur)?.u64s[0] != 0;
+        dr.arg0 = lit.s.cast_mut().cast();
+        let dup = dr.execute()?.arg0;
+        let mut ur = requests::PlanAction::default();
+        ur.arg0 = dup;
+        out.text_unambiguous = ur.execute(48)?.u64s[0] != 0;
     } else if lit.kind as u8 == b'n' {
         if typ == FLOAT8OID {
-            let mut fr = SiftUnPgReq::default();
+            let mut fr = requests::Array::default();
             fr.i32s[0] = 3;
-            fr.p[0] = lit.num;
-            let fo = exec_op(4, fr)?;
+            fr.arg0 = lit.num;
+            let fo = fr.execute()?;
             out.num_f8_val = fo.f64s[0];
             out.num_f8_ok = fo.u64s[0] != 0;
         } else if matches!(typ, INT2OID | INT4OID | INT8OID)
@@ -261,21 +260,21 @@ unsafe fn parse_filter_ast(
     v_type: i32,
 ) -> Result<i32, SiftError> {
     check_stack_and_interrupts()?;
-    let mut hr = SiftUnPgReq::default();
+    let mut hr = requests::JsonPath::default();
     hr.i32s[0] = 3;
-    hr.p[0] = v_buf.as_mut_ptr().cast();
-    if exec_op(10, hr)?.u64s[0] != 0 || nodes.len() >= PATH_AST_MAX_NODES {
+    hr.arg0 = v_buf.as_mut_ptr().cast();
+    if hr.execute()?.u64s[0] != 0 || nodes.len() >= PATH_AST_MAX_NODES {
         c.ok = false;
         return Ok(-1);
     }
     let sz = v_buf.len();
     if v_type == UN_JPI_NOT {
         let mut l_buf = vec![0u8; sz];
-        let mut ar = SiftUnPgReq::default();
+        let mut ar = requests::JsonPath::default();
         ar.i32s[0] = 4;
-        ar.p[0] = v_buf.as_mut_ptr().cast();
-        ar.p[1] = l_buf.as_mut_ptr().cast();
-        let lt = exec_op(10, ar)?.i32s[0];
+        ar.arg0 = v_buf.as_mut_ptr().cast();
+        ar.arg1 = l_buf.as_mut_ptr().cast();
+        let lt = ar.execute()?.i32s[0];
         // SAFETY: recursion on child.
         let li = unsafe { parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lt)? };
         if !c.ok || nodes.len() >= PATH_AST_MAX_NODES {
@@ -291,22 +290,22 @@ unsafe fn parse_filter_ast(
         });
         return Ok(idx);
     }
-    let mut cr = SiftUnPgReq::default();
+    let mut cr = requests::JsonPath::default();
     cr.i32s[0] = 7;
-    cr.p[0] = v_buf.as_mut_ptr().cast();
-    let mut op = exec_op(10, cr)?.u64s[0] as i32;
+    cr.arg0 = v_buf.as_mut_ptr().cast();
+    let mut op = cr.execute()?.u64s[0] as i32;
     if op < 0 && v_type != UN_JPI_AND && v_type != UN_JPI_OR {
         c.ok = false;
         return Ok(-1);
     }
     let mut l_buf = vec![0u8; sz];
     let mut r_buf = vec![0u8; sz];
-    let mut lr = SiftUnPgReq::default();
+    let mut lr = requests::JsonPath::default();
     lr.i32s[0] = 5;
-    lr.p[0] = v_buf.as_mut_ptr().cast();
-    lr.p[1] = l_buf.as_mut_ptr().cast();
-    lr.p[2] = r_buf.as_mut_ptr().cast();
-    let lo = exec_op(10, lr)?;
+    lr.arg0 = v_buf.as_mut_ptr().cast();
+    lr.arg1 = l_buf.as_mut_ptr().cast();
+    lr.arg2 = r_buf.as_mut_ptr().cast();
+    let lo = lr.execute()?;
     if op < 0 {
         // SAFETY: recursion on children.
         let li = unsafe { parse_filter_ast(c, nodes, atoms, lits, &mut l_buf, lo.i32s[0])? };
@@ -337,19 +336,19 @@ unsafe fn parse_filter_ast(
         b: false,
     };
     let get_key = |buf: &mut [u8]| -> Result<*mut c_char, SiftError> {
-        let mut kr = SiftUnPgReq::default();
+        let mut kr = requests::JsonPath::default();
         kr.i32s[0] = 8;
-        kr.p[0] = buf.as_mut_ptr().cast();
-        Ok(exec_op(10, kr)?.p[0].cast())
+        kr.arg0 = buf.as_mut_ptr().cast();
+        Ok(kr.execute()?.arg0.cast())
     };
     let get_lit =
         |buf: &mut [u8], vars: *const c_void, out: &mut CLit| -> Result<bool, SiftError> {
-            let mut lreq = SiftUnPgReq::default();
+            let mut lreq = requests::JsonPath::default();
             lreq.i32s[0] = 9;
-            lreq.p[0] = buf.as_mut_ptr().cast();
-            lreq.p[1] = vars.cast_mut();
-            lreq.p[2] = (out as *mut CLit).cast();
-            Ok(exec_op(10, lreq)?.u64s[0] != 0)
+            lreq.arg0 = buf.as_mut_ptr().cast();
+            lreq.arg1 = vars.cast_mut();
+            lreq.arg2 = (out as *mut CLit).cast();
+            Ok(lreq.execute()?.u64s[0] != 0)
         };
     let lk = get_key(&mut l_buf)?;
     let key = if !lk.is_null() && get_lit(&mut r_buf, c.vars, &mut lit)? {
@@ -399,11 +398,11 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
             return Ok(ptr::null_mut());
         }
         silent = arg.u64s[0] != 0;
-        let mut vr = SiftUnPgReq::default();
+        let mut vr = requests::JsonPath::default();
         vr.i32s[0] = 10;
-        vr.p[0] = list_nth(args, 2)?;
-        let vo = exec_op(10, vr)?;
-        c.vars = vo.p[0];
+        vr.arg0 = list_nth(args, 2)?;
+        let vo = vr.execute()?;
+        c.vars = vo.arg0;
         c.ok = vo.u64s[0] != 0;
     }
     let Some((jp, hdr)) = call_path(e)? else {
@@ -421,26 +420,26 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
     if !path_head(jp, &mut any_buf, &mut key)? || (c.strict && !key.is_null() && !silent) {
         return Ok(ptr::null_mut());
     }
-    let mut nr = SiftUnPgReq::default();
+    let mut nr = requests::JsonPath::default();
     nr.i32s[0] = 2;
-    nr.p[0] = any_buf.as_mut_ptr().cast();
-    nr.p[1] = filt_buf.as_mut_ptr().cast();
-    let no = exec_op(10, nr)?;
+    nr.arg0 = any_buf.as_mut_ptr().cast();
+    nr.arg1 = filt_buf.as_mut_ptr().cast();
+    let no = nr.execute()?;
     if no.u64s[0] == 0 || no.i32s[0] != UN_JPI_FILTER {
         return Ok(ptr::null_mut());
     }
-    let mut hr = SiftUnPgReq::default();
+    let mut hr = requests::JsonPath::default();
     hr.i32s[0] = 3;
-    hr.p[0] = filt_buf.as_mut_ptr().cast();
-    if exec_op(10, hr)?.u64s[0] != 0 {
+    hr.arg0 = filt_buf.as_mut_ptr().cast();
+    if hr.execute()?.u64s[0] != 0 {
         return Ok(ptr::null_mut());
     }
     c.keyed = !key.is_null();
-    let mut ar = SiftUnPgReq::default();
+    let mut ar = requests::JsonPath::default();
     ar.i32s[0] = 4;
-    ar.p[0] = filt_buf.as_mut_ptr().cast();
-    ar.p[1] = expr_buf.as_mut_ptr().cast();
-    let et = exec_op(10, ar)?.i32s[0];
+    ar.arg0 = filt_buf.as_mut_ptr().cast();
+    ar.arg1 = expr_buf.as_mut_ptr().cast();
+    let et = ar.execute()?.i32s[0];
     let mut nodes = Vec::new();
     let mut atoms = Vec::new();
     let mut lits = Vec::new();
@@ -502,19 +501,19 @@ unsafe fn object_clauses(
     let mut k_buf = vec![0u8; jbv_sz];
     let mut v_buf = vec![0u8; jbv_sz];
     let o0 = jb_iter_next(it, v_buf.as_mut_ptr().cast(), true)?;
-    it = o0.p[0];
+    it = o0.arg0;
     if o0.i32s[0] != WJB_BEGIN_OBJECT {
         return Ok(ptr::null_mut());
     }
     let mut out = ptr::null_mut();
     loop {
         let ok = jb_iter_next(it, k_buf.as_mut_ptr().cast(), true)?;
-        it = ok.p[0];
+        it = ok.arg0;
         if ok.i32s[0] != WJB_KEY {
             break;
         }
         let ov = jb_iter_next(it, v_buf.as_mut_ptr().cast(), true)?;
-        it = ov.p[0];
+        it = ov.arg0;
         let mut lit = CLit {
             kind: 0,
             s: ptr::null(),
@@ -525,11 +524,11 @@ unsafe fn object_clauses(
         if ov.i32s[0] != WJB_VALUE || !jb_lit(v_buf.as_ptr().cast(), &mut lit)? {
             return Ok(ptr::null_mut());
         }
-        let mut dr = SiftUnPgReq::default();
+        let mut dr = requests::Datum::default();
         dr.i32s[0] = 4;
         dr.i32s[1] = ok.i32s[2];
-        dr.p[0] = ok.p[1];
-        let key_cstr = exec_op(3, dr)?.p[0].cast();
+        dr.arg0 = ok.arg1;
+        let key_cstr = dr.execute()?.arg0.cast();
         // SAFETY: `c.p` is valid.
         let clause = unsafe { atom_clause(c, key_cstr, SCMP_EQ, &lit, false)? };
         if !c.ok {
@@ -548,22 +547,22 @@ unsafe fn contains_parts(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c
         return Ok(ptr::null_mut());
     }
     let jbv_sz = {
-        let mut r = SiftUnPgReq::default();
+        let mut r = requests::JsonValue::default();
         r.i32s[0] = 7;
-        exec_op(9, r)?.u64s[0] as usize
+        r.execute()?.u64s[0] as usize
     };
     let mut it = jb_iter_init(arr)?;
-    it = jb_iter_next(it, ptr::null_mut(), true)?.p[0];
+    it = jb_iter_next(it, ptr::null_mut(), true)?.arg0;
     let mut parts = ptr::null_mut();
     loop {
         let o = jb_iter_next(it, ptr::null_mut(), true)?;
-        it = o.p[0];
+        it = o.arg0;
         if o.i32s[0] != WJB_ELEM {
             break;
         }
         // SAFETY: `c.p` is valid.
         let part = if o.i32s[1] == JBV_BINARY {
-            unsafe { object_clauses(c, o.p[1], jbv_sz)? }
+            unsafe { object_clauses(c, o.arg1, jbv_sz)? }
         } else {
             ptr::null_mut()
         };
@@ -598,14 +597,14 @@ fn exists_keys(e: *const c_void) -> Result<*mut c_void, SiftError> {
     if call_func(e)? == F_JSONB_EXISTS {
         return list_make1(k.u64s[0] as usize as *mut c_void);
     }
-    let mut ar = SiftUnPgReq::default();
+    let mut ar = requests::Array::default();
     ar.i32s[0] = 0;
     ar.u64s[0] = k.u64s[0];
-    let ainfo = exec_op(4, ar)?;
-    let (dec, _, _) = deconstruct_array_datum(ainfo.p[0], TEXTOID)?;
+    let ainfo = ar.execute()?;
+    let (dec, _, _) = deconstruct_array_datum(ainfo.arg0, TEXTOID)?;
     let n = dec.i32s[0];
-    let el = dec.p[0].cast::<u64>();
-    let nl = dec.p[1].cast::<bool>();
+    let el = dec.arg0.cast::<u64>();
+    let nl = dec.arg1.cast::<bool>();
     let mut keys = ptr::null_mut();
     for i in 0..n as usize {
         // SAFETY: `deconstruct_array` populated `n` elements.

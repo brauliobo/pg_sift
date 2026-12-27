@@ -13,12 +13,11 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SIFT_OPEN_OPS};
 use crate::plan::cost::model::sift_card_mean;
-use crate::plan::host::unnest::ops::cat_op;
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_SAOP as TAG_SAOP, bms_next_member, bms_num_members,
-    bms_singleton_member, lappend, list_len, list_member_ptr, list_nth, node_inspect, pg_globals,
+    UNNEST_TAG_SAOP as TAG_SAOP, bms_next_member, bms_num_members, bms_singleton_member, lappend,
+    list_len, list_member_ptr, list_nth, node_inspect, pg_globals,
 };
 use crate::plan::unnest::host_plan::{
     agg_plan_view, extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view,
@@ -99,9 +98,9 @@ pub unsafe fn unnest_rows_inner(p: *mut c_void, input_rows: f64) -> Result<f64, 
         if per_row < 0.0 {
             return Ok(input_rows);
         }
-        let mut er = SiftUnPgReq::default();
-        er.p[0] = *pv.elem_rel;
-        let etuples = plan_op(5, er)?.f64s[1];
+        let mut er = requests::RelationPaths::default();
+        er.arg0 = *pv.elem_rel;
+        let etuples = er.execute()?.f64s[1];
         if etuples <= 0.0 {
             return Ok(input_rows);
         }
@@ -111,9 +110,9 @@ pub unsafe fn unnest_rows_inner(p: *mut c_void, input_rows: f64) -> Result<f64, 
         } else {
             input_rows / etuples
         }) * per_row;
-        let mut cr = SiftUnPgReq::default();
+        let mut cr = requests::ClampRows::default();
         cr.f64s[0] = raw;
-        Ok(cat_op(30, cr)?.f64s[0])
+        Ok(cr.execute()?.f64s[0])
     }
 }
 
@@ -144,9 +143,9 @@ pub unsafe extern "C" fn sift_agg_unnest_floor_groups(p: *const c_void, input_ro
             } else {
                 -1.0
             };
-            let mut rr = SiftUnPgReq::default();
-            rr.p[0] = *pv.rel;
-            let rel_rows = plan_op(5, rr)?.f64s[0];
+            let mut rr = requests::RelationPaths::default();
+            rr.arg0 = *pv.rel;
+            let rel_rows = rr.execute()?.f64s[0];
             let scan = rel_rows * per_row;
             if v.is_null()
                 || per_row < 0.0
@@ -157,9 +156,9 @@ pub unsafe extern "C" fn sift_agg_unnest_floor_groups(p: *const c_void, input_ro
                 return Ok(-1.0);
             }
             let ix_oid = if !(*pv.index).is_null() {
-                let mut ir = SiftUnPgReq::default();
-                ir.p[0] = *pv.index;
-                plan_op(8, ir)?.u32s[0]
+                let mut ir = requests::PathInfo::default();
+                ir.arg0 = *pv.index;
+                ir.execute()?.u32s[0]
             } else {
                 0
             };
@@ -167,11 +166,11 @@ pub unsafe extern "C" fn sift_agg_unnest_floor_groups(p: *const c_void, input_ro
             for j in 0..(*pv.spec).nkeys as usize {
                 let k = &*(*pv.spec).key.add(j);
                 let idx_leaf = if k.src == SAGG_SRC_ATTR && ix_oid != 0 {
-                    let mut lr = SiftUnPgReq::default();
+                    let mut lr = requests::PlanOutput::default();
                     lr.i32s[0] = 10;
                     lr.u32s[0] = ix_oid;
                     lr.i32s[1] = k.attno - 1;
-                    plan_op(57, lr)?.u64s[0] as i32
+                    lr.execute()?.u64s[0] as i32
                 } else {
                     -1
                 };
@@ -209,9 +208,9 @@ unsafe fn unheld_rows(p: *mut c_void) -> Result<f64, SiftError> {
                 }
             }
         }
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = *pv.rel;
-        Ok(rows.min(plan_op(5, rr)?.f64s[0]))
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        Ok(rows.min(rr.execute()?.f64s[0]))
     }
 }
 
@@ -219,14 +218,14 @@ pub unsafe fn unnest_read_share_inner(p: *mut c_void, join_rows: f64) -> Result<
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv.rel` is valid.
     unsafe {
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = *pv.rel;
-        let tuples = plan_op(5, rr)?.f64s[1];
-        let mut gr = SiftUnPgReq::default();
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        let tuples = rr.execute()?.f64s[1];
+        let mut gr = requests::PlanOutput::default();
         gr.i32s[0] = 8;
-        gr.p[0] = p;
+        gr.arg0 = p;
         gr.f64s[2] = join_rows;
-        let go = plan_op(57, gr)?;
+        let go = gr.execute()?;
         Ok((go.f64s[0] / tuples.max(1.0)).min(1.0).min(go.f64s[1]))
     }
 }
@@ -238,31 +237,31 @@ pub unsafe fn unnest_pairs_cost_inner(
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = *pv.rel;
-        let rel_i = plan_op(5, rr)?;
-        let mut ir = SiftUnPgReq::default();
-        ir.p[0] = input_rel.cast_mut();
-        let in_rows = plan_op(5, ir)?.f64s[0];
-        let mut selr = SiftUnPgReq::default();
-        selr.p[0] = *pv.root;
-        selr.p[1] = quals_of(rel_i.p[3], true)?;
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        let rel_i = rr.execute()?;
+        let mut ir = requests::RelationPaths::default();
+        ir.arg0 = input_rel.cast_mut();
+        let in_rows = ir.execute()?.f64s[0];
+        let mut selr = requests::Selectivity::default();
+        selr.arg0 = *pv.root;
+        selr.arg1 = quals_of(rel_i.arg3, true)?;
         selr.i32s[0] = 0;
         selr.i32s[1] = JOIN_INNER;
-        let guess = cat_op(32, selr)?.f64s[0];
+        let guess = selr.execute()?.f64s[0];
         let unnest_rows = unnest_rows_inner(p, in_rows)?;
         let read = unnest_read_share_inner(p, in_rows)?;
         let mut res_qual = 0.0f64;
-        for i in 0..list_len(rel_i.p[3])? {
-            let ri_ptr = list_nth(rel_i.p[3], i)?;
+        for i in 0..list_len(rel_i.arg3)? {
+            let ri_ptr = list_nth(rel_i.arg3, i)?;
             if !list_member_ptr(*pv.key_quals, ri_ptr)? {
                 let cl = node_inspect(ri_ptr)?.ptrs[0];
                 let cn = node_inspect(cl)?;
                 if cn.tag == TAG_SAOP && cn.i32s[0] == 0 {
-                    let mut cr = SiftUnPgReq::default();
-                    cr.p[0] = cl;
-                    cr.p[1] = *pv.root;
-                    res_qual += cat_op(31, cr)?.f64s[1];
+                    let mut cr = requests::QualCost::default();
+                    cr.arg0 = cl;
+                    cr.arg1 = *pv.root;
+                    res_qual += cr.execute()?.f64s[1];
                 }
             }
         }
@@ -290,12 +289,12 @@ pub unsafe fn unnest_pairs_cost_inner(
         let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
         let has_elem = !(*pv.elem_rel).is_null();
         let (elem_tuples, elem_rows, fn_total) = if has_elem {
-            let mut er = SiftUnPgReq::default();
-            er.p[0] = *pv.elem_rel;
-            let ei = plan_op(5, er)?;
-            let mut pr = SiftUnPgReq::default();
-            pr.p[0] = ei.p[6];
-            let fc = plan_op(7, pr)?.f64s[0];
+            let mut er = requests::RelationPaths::default();
+            er.arg0 = *pv.elem_rel;
+            let ei = er.execute()?;
+            let mut pr = requests::PathRows::default();
+            pr.arg0 = ei.arg6;
+            let fc = pr.execute()?.f64s[0];
             (ei.f64s[1], ei.f64s[0], fc)
         } else {
             (0.0, 0.0, 0.0)
@@ -306,10 +305,10 @@ pub unsafe fn unnest_pairs_cost_inner(
             -1
         };
         let uh = if gl >= 0 { unheld_rows(p)? } else { 0.0 };
-        let mut fcr = SiftUnPgReq::default();
+        let mut fcr = requests::PlanOutput::default();
         fcr.i32s[0] = 6;
         fcr.i32s[1] = i32::from(*pv.is_table);
-        let fetch_c = plan_op(57, fcr)?.f64s[0];
+        let fetch_c = fcr.execute()?.f64s[0];
         let reread = if has_elem {
             sift_rs_un_reread_cost(
                 gl,
@@ -374,21 +373,21 @@ pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_c
             if per_row < 0.0 {
                 return Ok(false);
             }
-            let mut pr = SiftUnPgReq::default();
-            pr.p[0] = *pv.root;
-            let all_base = plan_op(3, pr)?.p[3];
+            let mut pr = requests::PlannerInfo::default();
+            pr.arg0 = *pv.root;
+            let all_base = pr.execute()?.arg3;
             if bms_num_members(all_base)? != 2 {
                 return Ok(false);
             }
-            let mut rr = SiftUnPgReq::default();
-            rr.p[0] = *pv.rel;
-            let rel_i = plan_op(5, rr)?;
-            if rel_i.p[6].is_null() {
+            let mut rr = requests::RelationPaths::default();
+            rr.arg0 = *pv.rel;
+            let rel_i = rr.execute()?;
+            if rel_i.arg6.is_null() {
                 return Ok(false);
             }
-            let mut cpr = SiftUnPgReq::default();
-            cpr.p[0] = rel_i.p[6];
-            if plan_op(7, cpr)?.u64s[0] != 0 {
+            let mut cpr = requests::PathRows::default();
+            cpr.arg0 = rel_i.arg6;
+            if cpr.execute()?.u64s[0] != 0 {
                 return Ok(false);
             }
             let v = rel_card_view(*pv.relid, *pv.is_table)?;
@@ -398,20 +397,20 @@ pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_c
                 } else {
                     1.0
                 };
-            let mut tr = SiftUnPgReq::default();
+            let mut tr = requests::PageCost::default();
             tr.u32s[0] = rel_i.u32s[0];
-            let spc_random = cat_op(23, tr)?.f64s[0];
-            let mut nrr = SiftUnPgReq::default();
+            let spc_random = tr.execute()?.f64s[0];
+            let mut nrr = requests::PlanOutput::default();
             nrr.i32s[0] = 7;
-            nrr.p[0] = *pv.root;
-            nrr.p[1] = *pv.rel;
-            let native_read = plan_op(57, nrr)?.f64s[0];
-            let mut er = SiftUnPgReq::default();
-            er.p[0] = *pv.elem_rel;
-            let ecp = plan_op(5, er)?.p[6];
-            let mut epr = SiftUnPgReq::default();
-            epr.p[0] = ecp;
-            let elem_total = plan_op(7, epr)?.f64s[0];
+            nrr.arg0 = *pv.root;
+            nrr.arg1 = *pv.rel;
+            let native_read = nrr.execute()?.f64s[0];
+            let mut er = requests::RelationPaths::default();
+            er.arg0 = *pv.elem_rel;
+            let ecp = er.execute()?.arg6;
+            let mut epr = requests::PathRows::default();
+            epr.arg0 = ecp;
+            let elem_total = epr.execute()?.f64s[0];
             let (cpu_op, cpu_tup, _, _, _) = pg_globals()?;
             let cost = sift_rs_un_native_map_cost(
                 native_read,
@@ -422,14 +421,14 @@ pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_c
                 cpu_op,
             );
             if cost < startup_cost + open_pages * spc_random {
-                let mut ref_r = SiftUnPgReq::default();
+                let mut ref_r = requests::PricePlan::default();
                 ref_r.i32s[0] = 3;
                 ref_r.u32s[0] = AGG_REFUSE_COST;
-                ref_r.p[0] = c"single".as_ptr().cast_mut().cast();
-                ref_r.p[1] = c"a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan".as_ptr().cast_mut().cast();
+                ref_r.arg0 = c"single".as_ptr().cast_mut().cast();
+                ref_r.arg1 = c"a btree read of the few cached fact rows and the pairs of their maps costs less than opening the scan".as_ptr().cast_mut().cast();
                 ref_r.f64s[0] = 0.0;
                 ref_r.f64s[1] = -1.0;
-                plan_op(55, ref_r)?;
+                ref_r.execute()?;
                 return Ok(true);
             }
             Ok(false)
@@ -475,11 +474,11 @@ unsafe fn try_fact(
                     *pv.check_path_avg = pv.has_float8_paths_bounded();
                     unnest_tests_beside_inner(p, &rte, output_rel.cast(), extra, ptr::null())?;
                 }
-                let mut cr = SiftUnPgReq::default();
-                cr.p[0] = p;
-                cr.p[1] = extra;
-                cr.p[2] = group_exprs;
-                if plan_op(18, cr)?.u64s[0] != 0
+                let mut cr = requests::PlanAction::default();
+                cr.arg0 = p;
+                cr.arg1 = extra;
+                cr.arg2 = group_exprs;
+                if cr.execute(18)?.u64s[0] != 0
                     // SAFETY: `p` is valid.
                     && unsafe { unnest_ready_inner(p)? }
                 {
@@ -504,50 +503,50 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
 ) {
     pg_call(|| {
         let rte = node_inspect(rte_ptr)?;
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = rel.cast();
-        let ri = plan_op(5, rr)?;
-        let mut pr = SiftUnPgReq::default();
-        pr.p[0] = root.cast();
-        let pi = plan_op(3, pr)?;
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = rel.cast();
+        let ri = rr.execute()?;
+        let mut pr = requests::PlannerInfo::default();
+        pr.arg0 = root.cast();
+        let pi = pr.execute()?;
         if rte.i32s[0] != RTE_FUNCTION
             || rte.i32s[5] == 0
             || ri.i32s[1] != RELOPT_BASEREL
-            || !ri.p[3].is_null()
-            || bms_num_members(ri.p[1])? != 1
-            || bms_num_members(pi.p[3])? != 2
+            || !ri.arg3.is_null()
+            || bms_num_members(ri.arg1)? != 1
+            || bms_num_members(pi.arg3)? != 2
         {
             return Ok(());
         }
-        let fact_rti = bms_singleton_member(ri.p[1])?;
+        let fact_rti = bms_singleton_member(ri.arg1)?;
         if fact_rti <= 0 || fact_rti >= pi.i32s[0] {
             return Ok(());
         }
-        let mut srr = SiftUnPgReq::default();
-        srr.p[0] = root.cast();
+        let mut srr = requests::PlannerRelation::default();
+        srr.arg0 = root.cast();
         srr.i32s[0] = 0;
         srr.i32s[1] = fact_rti;
-        let fact = plan_op(4, srr)?.p[0];
+        let fact = srr.execute()?.arg0;
         if fact.is_null() {
             return Ok(());
         }
-        let mut fr = SiftUnPgReq::default();
-        fr.p[0] = fact;
-        let fi = plan_op(5, fr)?;
-        if fi.i32s[1] != RELOPT_BASEREL || fi.p[3].is_null() || fi.p[6].is_null() {
+        let mut fr = requests::RelationPaths::default();
+        fr.arg0 = fact;
+        let fi = fr.execute()?;
+        if fi.i32s[1] != RELOPT_BASEREL || fi.arg3.is_null() || fi.arg6.is_null() {
             return Ok(());
         }
-        let mut cpr = SiftUnPgReq::default();
-        cpr.p[0] = fi.p[6];
-        if plan_op(7, cpr)?.u64s[0] != 0 {
+        let mut cpr = requests::PathRows::default();
+        cpr.arg0 = fi.arg6;
+        if cpr.execute()?.u64s[0] != 0 {
             return Ok(());
         }
         let (cpu_op, _, _, _, _) = pg_globals()?;
-        let mut nrr = SiftUnPgReq::default();
+        let mut nrr = requests::PlanOutput::default();
         nrr.i32s[0] = 7;
-        nrr.p[0] = root.cast();
-        nrr.p[1] = fact;
-        if plan_op(57, nrr)?.f64s[0] >= SIFT_OPEN_OPS * cpu_op {
+        nrr.arg0 = root.cast();
+        nrr.arg1 = fact;
+        if nrr.execute()?.f64s[0] >= SIFT_OPEN_OPS * cpu_op {
             return Ok(());
         }
         if !fact_ok(root, fact)? {
@@ -574,19 +573,19 @@ pub unsafe extern "C" fn sift_agg_unnest_apply_rel(
                     -1.0
                 };
                 if per_row > 0.0 && per_row < ri.f64s[0] {
-                    let mut cl = SiftUnPgReq::default();
+                    let mut cl = requests::ClampRows::default();
                     cl.f64s[0] = per_row;
-                    let clamped = cat_op(30, cl)?.f64s[0];
-                    let mut wr = SiftUnPgReq::default();
-                    wr.p[0] = rel.cast();
+                    let clamped = cl.execute()?.f64s[0];
+                    let mut wr = requests::SetRows::default();
+                    wr.arg0 = rel.cast();
                     wr.f64s[0] = clamped;
-                    plan_op(6, wr)?;
-                    for pi_idx in 0..list_len(ri.p[7])? {
-                        let mut pwr = SiftUnPgReq::default();
-                        pwr.p[0] = list_nth(ri.p[7], pi_idx)?;
+                    wr.execute()?;
+                    for pi_idx in 0..list_len(ri.arg7)? {
+                        let mut pwr = requests::PathRows::default();
+                        pwr.arg0 = list_nth(ri.arg7, pi_idx)?;
                         pwr.i32s[0] = 1;
                         pwr.f64s[0] = clamped;
-                        plan_op(7, pwr)?;
+                        pwr.execute()?;
                     }
                     return Ok(false);
                 }
@@ -607,24 +606,24 @@ pub unsafe extern "C" fn sift_agg_unnest_upper_paths(
     extra: *mut c_void,
 ) {
     pg_call(|| {
-        let mut qr = SiftUnPgReq::default();
-        qr.p[0] = root.cast();
-        qr.p[1] = output_rel.cast();
-        if plan_op(21, qr)?.u64s[0] == 0 {
+        let mut qr = requests::PlanAction::default();
+        qr.arg0 = root.cast();
+        qr.arg1 = output_rel.cast();
+        if qr.execute(21)?.u64s[0] == 0 {
             return Ok(());
         }
-        let mut br = SiftUnPgReq::default();
-        br.p[0] = root.cast();
-        br.p[1] = input_rel.cast();
-        let base = plan_op(22, br)?.p[0];
+        let mut br = requests::PlanAction::default();
+        br.arg0 = root.cast();
+        br.arg1 = input_rel.cast();
+        let base = br.execute(22)?.arg0;
         if bms_num_members(base)? != 2 {
             return Ok(());
         }
         let a = bms_next_member(base, -1)?;
         let b = bms_next_member(base, a)?;
-        let mut gr = SiftUnPgReq::default();
-        gr.p[0] = root.cast();
-        let group_exprs = plan_op(23, gr)?.p[0];
+        let mut gr = requests::PlanAction::default();
+        gr.arg0 = root.cast();
+        let group_exprs = gr.execute(23)?.arg0;
         let rel_a = simple_rel(root, a)?;
         let rel_b = simple_rel(root, b)?;
         // SAFETY: valid planner pointers.

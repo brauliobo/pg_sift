@@ -23,7 +23,7 @@ use crate::abi::pg_req::pg_rs_call;
 use crate::build::choices::{sift_rs_col_choices_say, sift_rs_col_index_choices, sift_rs_help};
 use crate::build::choices_orch::SiftMsgRowC;
 use crate::build::pg_build_spill::colb_scope_say_rollup;
-use crate::col::pg_prim::CpgCall;
+
 use crate::col::scope::decl::sift_rs_scope_coded;
 use crate::col::scope::journal::sift_rs_scope_two_paths;
 use crate::col::track::swap::sift_col_ric_origin;
@@ -276,348 +276,415 @@ unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) -> Result<(),
     Ok(())
 }
 
-pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
-    match op {
-        0 => {
-            let mut rd = pg_leaf!(RootOptions; i32s_0: 4, p0: c.p[0]);
-            unsafe { rd.try_call()? };
-            let mut rm = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1);
-            unsafe { rm.try_call()? };
-            c.p[1] = unsafe { cur_mcxt() }.cast();
-            c.p[2] = rm.p1;
-            c.i[0] = i64::from(rm.i32s_3);
-            c.p[3] = rd.p1;
-            c.i[1] = i64::from(rd.i32s_3);
-        }
-        1 => {
-            let idx = c.p[0];
-            let _ = unsafe { pg::invalidate(idx) };
-            let (ls, _, _, _) = leaf_cache_entry(idx.cast(), ptr::null())?;
-            c.p[1] = ls.cast_mut().cast();
-        }
-        2 => {
-            let w = match c.i[0] {
-                0 => 2,
-                1 => 10,
-                2 => 6,
-                _ => 8,
-            };
-            c.p[1] = unsafe { opt_str(c.p[0].cast(), w) }.cast_mut().cast();
-        }
-        3 => {
-            let mut out: *const c_char = ptr::null();
-            unsafe { sift_rs_col_scope_key(c.p[0].cast(), c.p[1].cast(), false, &mut out) }?;
-            c.p[2] = out.cast_mut().cast();
-        }
-        4 => {
-            let idx = c.p[0];
-            c.p[1] = ptr::null_mut();
-            let mut ro = pg_leaf!(RootOptions; i32s_0: 0, p0: idx);
-            unsafe { ro.try_call()? };
-            if ro.b3 {
-                let im = unsafe { rel_meta_info(idx.cast())? };
-                let mut nm = String::new();
-                for i in 0..im.nkeyatts {
-                    let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i + 1, p0: idx);
-                    unsafe { rtd.try_call()? };
-                    if unsafe { sift_flip7_types_is_array(rtd.u32s_0) } {
-                        if !nm.is_empty() {
-                            nm.push_str(", ");
-                        }
-                        nm.push_str(
-                            unsafe { CStr::from_ptr(rtd.p1.cast()) }
-                                .to_str()
-                                .unwrap_or(""),
-                        );
-                    }
-                }
-                if !nm.is_empty() {
-                    let cnm = cstr_of(&nm);
-                    c.p[1] = unsafe { pstrdup(cnm.as_ptr())? }.cast();
-                }
-            }
-        }
-        5 => {
-            let idx = c.p[0];
-            let raw = unsafe { ch_str_op(3, idx, ptr::null_mut(), 0)? };
-            let is_auto = unsafe { sift_col_paths_auto(raw) }
-                && !raw.is_null()
-                && unsafe { CStr::from_ptr(raw).to_bytes().get(4) == Some(&b':') };
-            c.b[0] = is_auto;
-            if is_auto {
-                c.p[1] = unsafe { ch_str_op(4, idx, ptr::null_mut(), 0)? }
-                    .cast_mut()
-                    .cast();
-            }
-        }
-        6 => {
-            let idx = c.p[0];
-            let opt = unsafe { opt_str(idx.cast(), 1) };
-            let mut al = false;
-            c.p[1] = opt.cast_mut().cast();
-            c.p[2] = unsafe { sift_cpagg_auto_list(opt, &mut al) }
-                .cast_mut()
-                .cast();
-            c.p[3] = if row_key_on_impl(idx.cast()) {
-                unsafe { opt_str(idx.cast(), 0) }.cast_mut().cast()
-            } else {
-                ptr::null_mut()
-            };
-            c.b[0] = al;
-            let kc = unsafe { opt_str(idx.cast(), 5) };
-            c.b[1] = !kc.is_null() && unsafe { *kc != 0 };
-        }
-        7 => {
-            let idx = c.p[0];
-            let opt = unsafe { opt_str(idx.cast(), 11) };
-            let mut al = false;
-            let mut ga = false;
-            let _ = unsafe { sift_cpagg_auto_list(opt, &mut al) };
-            let grp = unsafe { sift_cpagg_auto_list(opt_str(idx.cast(), 13), &mut ga) };
-            c.p[1] = opt.cast_mut().cast();
-            c.p[2] = unsafe { pstrdup(grp)? }.cast();
-            c.b[0] = al;
-            c.b[1] = ga;
-            let ol = unsafe { opt_str(idx.cast(), 12) };
-            c.b[2] = !ol.is_null() && unsafe { *ol != 0 };
-        }
-        8 => {
-            let (heap, idx) = (c.p[0], c.p[1]);
-            let rk = unsafe { pstrdup(opt_str(idx.cast(), 0))? };
-            let on = unsafe { sift_col_track_on(idx.cast()) };
-            let ctid = on && unsafe { sift_col_track_ctid(idx.cast()) };
-            let mut inc = false;
-            if on {
-                unsafe { sift_rs_col_track_incomplete(idx.cast(), &mut inc) }?;
-            }
-            let why =
-                if !on && !heap.is_null() && unsafe { CStr::from_ptr(rk).to_bytes() } == b"auto" {
-                    let mut pk = 0i16;
-                    row_key_why_impl(heap.cast(), idx.cast(), &mut pk)?
-                } else {
-                    ptr::null()
-                };
-            c.p[2] = rk.cast();
-            c.b[0] = on;
-            c.b[1] = ctid;
-            c.b[2] = inc;
-            c.p[3] = why.cast_mut().cast();
-        }
-        9 => {
-            c.p[1] = unsafe { col_key_cut_note_impl(c.p[0].cast())? }.cast();
-        }
-        10 => {
-            let (heap, idx) = (c.p[0], c.p[1]);
-            let hm = unsafe { rel_meta_info(heap.cast())? };
-            let im = unsafe { rel_meta_info(idx.cast())? };
-            let mut rfk = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 5, u32s_0: hm.oid);
-            unsafe { rfk.try_call()? };
-            let mut fk = rfk.p1;
-            for i in 0..im.natts as usize {
-                let rdel = unsafe { pg::bms_del_member(fk, i32::from(*im.indkey.add(i))) }?;
-                fk = rdel;
-            }
-            let mut nm = String::new();
-            let mut an = -1;
-            loop {
-                let rnx = unsafe { pg::bms_next_member(fk, an) };
-                an = rnx;
-                if an < 0 {
-                    break;
-                }
-                let mut ran =
-                    pg_leaf!(RootFormat; i32s_0: 1, u32s_0: hm.oid, i32s_2: an, b0: false);
-                unsafe { ran.try_call()? };
-                let qn = unsafe { ch_str_op(1, ran.p1, ptr::null_mut(), 0)? };
+crate::col::build_request!(ReadOptions {
+    number0: i64, number1: i64, arg0: *mut c_void, arg1: *mut c_void,
+    arg2: *mut c_void, arg3: *mut c_void
+} |c| {
+    let mut rd = pg_leaf!(RootOptions; i32s_0: 4, p0: c.arg0);
+    unsafe { rd.try_call()? };
+    let mut rm = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1);
+    unsafe { rm.try_call()? };
+    c.arg1 = unsafe { cur_mcxt() }.cast();
+    c.arg2 = rm.p1;
+    c.number0 = i64::from(rm.i32s_3);
+    c.arg3 = rd.p1;
+    c.number1 = i64::from(rd.i32s_3);
+});
+
+crate::col::build_request!(Invalidate {
+    arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    let idx = c.arg0;
+    let _ = unsafe { pg::invalidate(idx) };
+    let (ls, _, _, _) = leaf_cache_entry(idx.cast(), ptr::null())?;
+    c.arg1 = ls.cast_mut().cast();
+});
+
+crate::col::build_request!(LayoutWidth {
+    number0: i64, arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    let w = match c.number0 {
+        0 => 2,
+        1 => 10,
+        2 => 6,
+        _ => 8,
+    };
+    c.arg1 = unsafe { opt_str(c.arg0.cast(), w) }.cast_mut().cast();
+});
+
+crate::col::build_request!(ScopeKind {
+    arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
+} |c| {
+    let mut out: *const c_char = ptr::null();
+    unsafe { sift_rs_col_scope_key(c.arg0.cast(), c.arg1.cast(), false, &mut out) }?;
+    c.arg2 = out.cast_mut().cast();
+});
+
+crate::col::build_request!(LayoutOptions {
+    arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    let idx = c.arg0;
+    c.arg1 = ptr::null_mut();
+    let mut ro = pg_leaf!(RootOptions; i32s_0: 0, p0: idx);
+    unsafe { ro.try_call()? };
+    if ro.b3 {
+        let im = unsafe { rel_meta_info(idx.cast())? };
+        let mut nm = String::new();
+        for i in 0..im.nkeyatts {
+            let mut rtd = pg_leaf!(RootDescriptor; i32s_0: i + 1, p0: idx);
+            unsafe { rtd.try_call()? };
+            if unsafe { sift_flip7_types_is_array(rtd.u32s_0) } {
                 if !nm.is_empty() {
                     nm.push_str(", ");
                 }
-                nm.push_str(unsafe { CStr::from_ptr(qn) }.to_str().unwrap_or(""));
-            }
-            c.p[2] = if nm.is_empty() {
-                ptr::null_mut()
-            } else {
-                let cnm = cstr_of(&nm);
-                unsafe { pstrdup(cnm.as_ptr())? }.cast()
-            };
-        }
-        11 => {
-            let (heap, idx) = (c.p[0], c.p[1]);
-            let hm = unsafe { rel_meta_info(heap.cast())? };
-            let im = unsafe { rel_meta_info(idx.cast())? };
-            let n = im.natts as usize;
-            let names = unsafe { palloc_cur(n.max(1) * size_of::<*const c_char>(), false)? }
-                .cast::<*const c_char>();
-            for (i, &a) in unsafe { sift_pg_base::guard::opt_slice(im.indkey, n) }
-                .iter()
-                .enumerate()
-            {
-                let p = if a > 0 {
-                    let mut ran = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: hm.oid, i32s_2: i32::from(a), b0: true);
-                    unsafe { ran.try_call()? };
-                    ran.p1.cast()
-                } else {
-                    ptr::null()
-                };
-                unsafe { *names.add(i) = p };
-            }
-            c.p[2] = names.cast();
-            c.i[0] = i64::from(im.natts);
-        }
-        12 => {
-            let mut rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1, p0: c.p[0], p2: c.p[1], p3: c.p[2], b0: true);
-            unsafe { rc.try_call()? };
-        }
-        13 => {
-            let idx = c.p[0];
-            let rsp = unsafe { pg::scan_scope_specs(idx.cast()) }?;
-            let has = !rsp.is_null();
-            let mut coded = false;
-            let mut two = false;
-            if has {
-                unsafe { sift_rs_scope_coded(idx.cast(), &mut coded) }?;
-                if !coded {
-                    unsafe { sift_rs_scope_two_paths(idx.cast(), &mut two) }?;
-                }
-            }
-            c.b[0] = has;
-            c.b[1] = coded;
-            c.b[2] = two;
-        }
-        14 => unsafe { say_same_layout(c.p[0].cast(), c.p[1].cast())? },
-        15 => {
-            let idx = c.p[0];
-            let rsp = unsafe { pg::scan_scope_specs(idx.cast()) }?;
-            c.p[1] = unsafe { col_final_name_impl(idx.cast())? }
-                .cast_mut()
-                .cast();
-            c.b[0] = !rsp.is_null();
-            c.i[0] = i64::from(
-                crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed),
-            );
-        }
-        16 => {
-            let idx = c.p[0];
-            let s_of = |p: *mut c_void| {
-                if p.is_null() {
-                    ""
-                } else {
-                    unsafe { CStr::from_ptr(p.cast()) }.to_str().unwrap_or("")
-                }
-            };
-            let (name, head, detail, mc, lib) = (
-                s_of(c.p[1]),
-                s_of(c.p[2]),
-                s_of(c.p[3]),
-                s_of(c.p[4]),
-                s_of(c.p[5]),
-            );
-            let iref = unsafe { col_index_ref_impl(idx.cast())? };
-            let qlit_c = unsafe { ch_str_op(2, iref.cast_mut().cast(), ptr::null_mut(), 0)? };
-            let qlit = unsafe { CStr::from_ptr(qlit_c) }.to_str().unwrap_or("");
-            let minor = c.i[0] as c_int;
-            unsafe {
-                pg_notice(
-                    &format!("sift_col index \"{name}\": {head}"),
-                    Some(detail),
-                    Some(&format!(
-                        "Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices({qlit});"
-                    )),
-                )?;
-            }
-            if c.b[0] {
-                unsafe { colb_scope_say_rollup(idx.cast())? };
-            }
-            if minor >= c.i[3] as c_int && c.b[1] {
-                unsafe {
-                    pg_notice(
-                        &format!(
-                            "sift_col index \"{name}\" has a scope: column format minor {minor}, which a library before {lib} cannot read"
-                        ),
-                        None,
-                        Some(
-                            "The scope option needs this format: build the index without it for the older library.",
-                        ),
-                    )?;
-                }
-            } else if minor > 0 && c.b[1] {
-                unsafe {
-                    pg_notice(
-                        &format!(
-                            "sift_col index \"{name}\" is column format minor {minor}, which a library before {lib} cannot read"
-                        ),
-                        Some(&format!(
-                            "The choice {mc} writes it; sift.col_format_minor ({}) numbers the formats of 3.x only, up to {}. sift.index_choices({qlit}) says how to turn each choice off.",
-                            c.i[1], c.i[2]
-                        )),
-                        Some(
-                            "A superuser can SET sift.col_format_minor = 14 before the build to skip the choices that need it.",
-                        ),
-                    )?;
-                }
+                nm.push_str(
+                    unsafe { CStr::from_ptr(rtd.p1.cast()) }
+                        .to_str()
+                        .unwrap_or(""),
+                );
             }
         }
-        18 => {
-            let fc = c.p[0];
-            let mut ra = pg_leaf!(RootArgument; i32s_0: 0, p0: fc, b0: true, b5: true);
-            unsafe { ra.try_call()? };
-            let mut rop = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: ra.u32s_0);
-            unsafe { rop.try_call()? };
-            let idx = rop.p0;
-            let im = unsafe { rel_meta_info(idx.cast())? };
-            let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
-            let qn = unsafe { ch_str_op(1, im.name.cast_mut().cast(), ptr::null_mut(), 0)? };
-            c.p[1] = idx;
-            c.p[2] = heap.cast();
-            c.p[3] = qn.cast_mut().cast();
+        if !nm.is_empty() {
+            let cnm = cstr_of(&nm);
+            c.arg1 = unsafe { pstrdup(cnm.as_ptr())? }.cast();
         }
-        19 => {
-            let fc = c.p[0];
-            let row = unsafe { &*c.p[1].cast::<SiftMsgRowC>() };
-            let (val, cost, name) = (c.p[2], c.p[3], c.p[4]);
-            let off_s = unsafe { ch_str_op(5, row.off.cast_mut().cast(), name, 0)? };
-            let cells: [*const c_char; 9] = [
-                row.choice,
-                row.kind,
-                val.cast(),
-                cost.cast(),
-                row.typical,
-                row.why,
-                off_s,
-                row.id,
-                row.doc,
-            ];
-            let mut rf = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc, b1: true);
-            unsafe { rf.try_call()? };
-            let mut rp = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut().cast(), i32s_2: 9);
-            unsafe { rp.try_call()? };
-        }
-        20 => unsafe {
-            table_close(c.p[0].cast(), ACCESS_SHARE_LOCK)?;
-            index_close(c.p[1].cast(), ACCESS_SHARE_LOCK)?;
-        },
-        21 => {
-            let fc = c.p[0];
-            let mut rarg = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc);
-            unsafe { rarg.try_call()? };
-            let mut rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fc, b5: true);
-            unsafe { rsrf.try_call()? };
-            let mut rm = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1);
-            unsafe { rm.try_call()? };
-            c.p[1] = rsrf.p1;
-            c.p[2] = rm.p1;
-            c.i[0] = i64::from(rm.i32s_3);
-            c.b[0] = rarg.b0;
-            c.p[3] = if rarg.b0 {
-                c"".as_ptr().cast_mut().cast()
-            } else {
-                rarg.p1
-            };
-        }
-        _ => {}
     }
-    Ok(())
-}
+});
+
+crate::col::build_request!(KeyOptions {
+    flag0: bool, arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    let idx = c.arg0;
+    let raw = unsafe { ch_str_op(3, idx, ptr::null_mut(), 0)? };
+    let is_auto = unsafe { sift_col_paths_auto(raw) }
+        && !raw.is_null()
+        && unsafe { CStr::from_ptr(raw).to_bytes().get(4) == Some(&b':') };
+    c.flag0 = is_auto;
+    if is_auto {
+        c.arg1 = unsafe { ch_str_op(4, idx, ptr::null_mut(), 0)? }
+            .cast_mut()
+            .cast();
+    }
+});
+
+crate::col::build_request!(FilterOptions {
+    flag0: bool, flag1: bool, arg0: *mut c_void, arg1: *mut c_void,
+    arg2: *mut c_void, arg3: *mut c_void
+} |c| {
+    let idx = c.arg0;
+    let opt = unsafe { opt_str(idx.cast(), 1) };
+    let mut al = false;
+    c.arg1 = opt.cast_mut().cast();
+    c.arg2 = unsafe { sift_cpagg_auto_list(opt, &mut al) }
+        .cast_mut()
+        .cast();
+    c.arg3 = if row_key_on_impl(idx.cast()) {
+        unsafe { opt_str(idx.cast(), 0) }.cast_mut().cast()
+    } else {
+        ptr::null_mut()
+    };
+    c.flag0 = al;
+    let kc = unsafe { opt_str(idx.cast(), 5) };
+    c.flag1 = !kc.is_null() && unsafe { *kc != 0 };
+});
+
+crate::col::build_request!(GroupOptions {
+    flag0: bool, flag1: bool, flag2: bool, arg0: *mut c_void,
+    arg1: *mut c_void, arg2: *mut c_void
+} |c| {
+    let idx = c.arg0;
+    let opt = unsafe { opt_str(idx.cast(), 11) };
+    let mut al = false;
+    let mut ga = false;
+    let _ = unsafe { sift_cpagg_auto_list(opt, &mut al) };
+    let grp = unsafe { sift_cpagg_auto_list(opt_str(idx.cast(), 13), &mut ga) };
+    c.arg1 = opt.cast_mut().cast();
+    c.arg2 = unsafe { pstrdup(grp)? }.cast();
+    c.flag0 = al;
+    c.flag1 = ga;
+    let ol = unsafe { opt_str(idx.cast(), 12) };
+    c.flag2 = !ol.is_null() && unsafe { *ol != 0 };
+});
+
+crate::col::build_request!(RowKey {
+    flag0: bool, flag1: bool, flag2: bool, arg0: *mut c_void,
+    arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void
+} |c| {
+    let (heap, idx) = (c.arg0, c.arg1);
+    let rk = unsafe { pstrdup(opt_str(idx.cast(), 0))? };
+    let on = unsafe { sift_col_track_on(idx.cast()) };
+    let ctid = on && unsafe { sift_col_track_ctid(idx.cast()) };
+    let mut inc = false;
+    if on {
+        unsafe { sift_rs_col_track_incomplete(idx.cast(), &mut inc) }?;
+    }
+    let why = if !on && !heap.is_null() && unsafe { CStr::from_ptr(rk).to_bytes() } == b"auto" {
+        let mut pk = 0i16;
+        row_key_why_impl(heap.cast(), idx.cast(), &mut pk)?
+    } else {
+        ptr::null()
+    };
+    c.arg2 = rk.cast();
+    c.flag0 = on;
+    c.flag1 = ctid;
+    c.flag2 = inc;
+    c.arg3 = why.cast_mut().cast();
+});
+
+crate::col::build_request!(KeyCut {
+    arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    c.arg1 = unsafe { col_key_cut_note_impl(c.arg0.cast())? }.cast();
+});
+
+crate::col::build_request!(HeapOptions {
+    arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
+} |c| {
+    let (heap, idx) = (c.arg0, c.arg1);
+    let hm = unsafe { rel_meta_info(heap.cast())? };
+    let im = unsafe { rel_meta_info(idx.cast())? };
+    let mut rfk = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 5, u32s_0: hm.oid);
+    unsafe { rfk.try_call()? };
+    let mut fk = rfk.p1;
+    for i in 0..im.natts as usize {
+        let rdel = unsafe { pg::bms_del_member(fk, i32::from(*im.indkey.add(i))) }?;
+        fk = rdel;
+    }
+    let mut nm = String::new();
+    let mut an = -1;
+    loop {
+        let rnx = unsafe { pg::bms_next_member(fk, an) };
+        an = rnx;
+        if an < 0 {
+            break;
+        }
+        let mut ran = pg_leaf!(RootFormat; i32s_0: 1, u32s_0: hm.oid, i32s_2: an, b0: false);
+        unsafe { ran.try_call()? };
+        let qn = unsafe { ch_str_op(1, ran.p1, ptr::null_mut(), 0)? };
+        if !nm.is_empty() {
+            nm.push_str(", ");
+        }
+        nm.push_str(unsafe { CStr::from_ptr(qn) }.to_str().unwrap_or(""));
+    }
+    c.arg2 = if nm.is_empty() {
+        ptr::null_mut()
+    } else {
+        let cnm = cstr_of(&nm);
+        unsafe { pstrdup(cnm.as_ptr())? }.cast()
+    };
+});
+
+crate::col::build_request!(IndexOptions {
+    number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
+} |c| {
+    let (heap, idx) = (c.arg0, c.arg1);
+    let hm = unsafe { rel_meta_info(heap.cast())? };
+    let im = unsafe { rel_meta_info(idx.cast())? };
+    let n = im.natts as usize;
+    let names = unsafe { palloc_cur(n.max(1) * size_of::<*const c_char>(), false)? }
+        .cast::<*const c_char>();
+    for (i, &a) in unsafe { sift_pg_base::guard::opt_slice(im.indkey, n) }
+        .iter()
+        .enumerate()
+    {
+        let p = if a > 0 {
+            let mut ran =
+                pg_leaf!(RootFormat; i32s_0: 1, u32s_0: hm.oid, i32s_2: i32::from(a), b0: true);
+            unsafe { ran.try_call()? };
+            ran.p1.cast()
+        } else {
+            ptr::null()
+        };
+        unsafe { *names.add(i) = p };
+    }
+    c.arg2 = names.cast();
+    c.number0 = i64::from(im.natts);
+});
+
+crate::col::build_request!(ParallelInfo {
+    arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
+} |c| {
+    let mut rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1, p0: c.arg0, p2: c.arg1, p3: c.arg2, b0: true);
+    unsafe { rc.try_call()? };
+});
+
+crate::col::build_request!(ScopeSpecs {
+    flag0: bool, flag1: bool, flag2: bool, arg0: *mut c_void
+} |c| {
+    let idx = c.arg0;
+    let rsp = unsafe { pg::scan_scope_specs(idx.cast()) }?;
+    let has = !rsp.is_null();
+    let mut coded = false;
+    let mut two = false;
+    if has {
+        unsafe { sift_rs_scope_coded(idx.cast(), &mut coded) }?;
+        if !coded {
+            unsafe { sift_rs_scope_two_paths(idx.cast(), &mut two) }?;
+        }
+    }
+    c.flag0 = has;
+    c.flag1 = coded;
+    c.flag2 = two;
+});
+
+crate::col::build_request!(ExplainLayout {
+    arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    unsafe { say_same_layout(c.arg0.cast(), c.arg1.cast())? }
+});
+
+crate::col::build_request!(ScopeLayout {
+    flag0: bool, number0: i64, arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    let idx = c.arg0;
+    let rsp = unsafe { pg::scan_scope_specs(idx.cast()) }?;
+    c.arg1 = unsafe { col_final_name_impl(idx.cast())? }
+        .cast_mut()
+        .cast();
+    c.flag0 = !rsp.is_null();
+    c.number0 = i64::from(
+        crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed),
+    );
+});
+
+crate::col::build_request!(FinalLayout {
+    flag0: bool, flag1: bool, number0: i64, number1: i64,
+    number2: i64, number3: i64, arg0: *mut c_void, arg1: *mut c_void,
+    arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void
+} |c| {
+    let idx = c.arg0;
+    let s_of = |p: *mut c_void| {
+        if p.is_null() {
+            ""
+        } else {
+            unsafe { CStr::from_ptr(p.cast()) }.to_str().unwrap_or("")
+        }
+    };
+    let (name, head, detail, mc, lib) = (
+        s_of(c.arg1),
+        s_of(c.arg2),
+        s_of(c.arg3),
+        s_of(c.arg4),
+        s_of(c.arg5),
+    );
+    let iref = unsafe { col_index_ref_impl(idx.cast())? };
+    let qlit_c = unsafe { ch_str_op(2, iref.cast_mut().cast(), ptr::null_mut(), 0)? };
+    let qlit = unsafe { CStr::from_ptr(qlit_c) }.to_str().unwrap_or("");
+    let minor = c.number0 as c_int;
+    unsafe {
+        pg_notice(
+            &format!("sift_col index \"{name}\": {head}"),
+            Some(detail),
+            Some(&format!(
+                "Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices({qlit});"
+            )),
+        )?;
+    }
+    if c.flag0 {
+        unsafe { colb_scope_say_rollup(idx.cast())? };
+    }
+    if minor >= c.number3 as c_int && c.flag1 {
+        unsafe {
+            pg_notice(
+                &format!(
+                    "sift_col index \"{name}\" has a scope: column format minor {minor}, which a library before {lib} cannot read"
+                ),
+                None,
+                Some(
+                    "The scope option needs this format: build the index without it for the older library.",
+                ),
+            )?;
+        }
+    } else if minor > 0 && c.flag1 {
+        unsafe {
+            pg_notice(
+                &format!(
+                    "sift_col index \"{name}\" is column format minor {minor}, which a library before {lib} cannot read"
+                ),
+                Some(&format!(
+                    "The choice {mc} writes it; sift.col_format_minor ({}) numbers the formats of 3.x only, up to {}. sift.index_choices({qlit}) says how to turn each choice off.",
+                    c.number1, c.number2
+                )),
+                Some(
+                    "A superuser can SET sift.col_format_minor = 14 before the build to skip the choices that need it.",
+                ),
+            )?;
+        }
+    }
+});
+
+crate::col::build_request!(OpenChoices {
+    arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void
+} |c| {
+    let fc = c.arg0;
+    let mut ra = pg_leaf!(RootArgument; i32s_0: 0, p0: fc, b0: true, b5: true);
+    unsafe { ra.try_call()? };
+    let mut rop = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: ra.u32s_0);
+    unsafe { rop.try_call()? };
+    let idx = rop.p0;
+    let im = unsafe { rel_meta_info(idx.cast())? };
+    let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
+    let qn = unsafe { ch_str_op(1, im.name.cast_mut().cast(), ptr::null_mut(), 0)? };
+    c.arg1 = idx;
+    c.arg2 = heap.cast();
+    c.arg3 = qn.cast_mut().cast();
+});
+
+crate::col::build_request!(WriteChoice {
+    arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void,
+    arg4: *mut c_void
+} |c| {
+    let fc = c.arg0;
+    let row = unsafe { &*c.arg1.cast::<SiftMsgRowC>() };
+    let (val, cost, name) = (c.arg2, c.arg3, c.arg4);
+    let off_s = unsafe { ch_str_op(5, row.off.cast_mut().cast(), name, 0)? };
+    let cells: [*const c_char; 9] = [
+        row.choice,
+        row.kind,
+        val.cast(),
+        cost.cast(),
+        row.typical,
+        row.why,
+        off_s,
+        row.id,
+        row.doc,
+    ];
+    let mut rf = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc, b1: true);
+    unsafe { rf.try_call()? };
+    let mut rp = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 3, p0: rf.p2, p1: cells.as_ptr().cast_mut().cast(), i32s_2: 9);
+    unsafe { rp.try_call()? };
+});
+
+crate::col::build_request!(CloseChoices {
+    arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    unsafe {
+        table_close(c.arg0.cast(), ACCESS_SHARE_LOCK)?;
+        index_close(c.arg1.cast(), ACCESS_SHARE_LOCK)?;
+    }
+});
+
+crate::col::build_request!(ExplainOptions {
+    flag0: bool, number0: i64, arg0: *mut c_void, arg1: *mut c_void,
+    arg2: *mut c_void, arg3: *mut c_void
+} |c| {
+    let fc = c.arg0;
+    let mut rarg = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 2, p0: fc);
+    unsafe { rarg.try_call()? };
+    let mut rsrf = pg_leaf!(RootArgument; i32s_0: 0, p0: fc, b5: true);
+    unsafe { rsrf.try_call()? };
+    let mut rm = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 1);
+    unsafe { rm.try_call()? };
+    c.arg1 = rsrf.p1;
+    c.arg2 = rm.p1;
+    c.number0 = i64::from(rm.i32s_3);
+    c.flag0 = rarg.b0;
+    c.arg3 = if rarg.b0 {
+        c"".as_ptr().cast_mut().cast()
+    } else {
+        rarg.p1
+    };
+});
 
 /// Public C entrypoint `sift_col_choices_say`.
 #[unsafe(no_mangle)]

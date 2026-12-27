@@ -1,4 +1,5 @@
 mod maintenance_pg;
+use maintenance_pg::Request;
 mod maintenance_reads_pg;
 
 pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
@@ -17,7 +18,6 @@ pub mod vacuum;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 pub(crate) use crate::abi::consts::{
@@ -28,8 +28,6 @@ pub(crate) use crate::abi::consts::{
     SIFT_SKIP_PACER_OLTP, SIFT_SKIP_PAUSED, SIFT_SKIP_PREPARED_XACT, SIFT_SKIP_QUARANTINED,
     SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM, SIFT_WK_TBL_SETTLE,
 };
-use crate::guard::host_try;
-pub(crate) use sift_pg_agg_plan::plan::bridge::pg_common::SiftPmLeafArgs;
 
 pub(crate) use sift_pg_col::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 
@@ -132,27 +130,6 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     }
 }
 
-fn maint_args(p: impl sift_pg_base::frame::FramePointers, u: &[u64], i: &[i64]) -> SiftPmLeafArgs {
-    let mut args = SiftPmLeafArgs::default().with_u(u).with_i(i);
-    p.write(&mut args.p);
-    args
-}
-
-#[inline]
-pub(crate) fn leaf_op(op: u32, a: &mut SiftPmLeafArgs) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { leaf_op_st(op, a, eb) })
-}
-
-#[inline]
-pub(crate) unsafe fn leaf_op_st(
-    op: u32,
-    a: &mut SiftPmLeafArgs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { maintenance_pg::invoke(op, a, err) }
-}
-
-#[inline]
 pub(crate) fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe { maintenance_reads_pg::invoke(op, p0, p1, i0) }
 }
@@ -208,8 +185,8 @@ pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
 
 pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut c_void {
     pg_call(|| {
-        let mut a = maint_args((), &[], &[2, sig_die]);
-        leaf_op(4, &mut a)
+        let mut a = maintenance_pg::Pqsignal { number1: sig_die };
+        a.execute()
     });
     step_drain_ops::sift_maint_check_worker_build();
     let m = runtime::sift_maint_table();
@@ -217,17 +194,6 @@ pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut c_void {
         let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
     }
     m
-}
-
-pub(crate) fn leaf_op4_sub2(
-    sub: u64,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    i1: i64,
-) -> Result<u64, SiftError> {
-    let mut a = maint_args((p0, p1), &[sub], &[2, i1]);
-    leaf_op(4, &mut a)?;
-    Ok(a.u[1])
 }
 
 pub(crate) fn visit_bgw_types(mut f: impl FnMut(&CBackendActivity, &[u8])) {

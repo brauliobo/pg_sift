@@ -3,6 +3,7 @@
 //! Lateral `unnest` / `jsonb_to_recordset` / `jsonb_each*` / `jsonb_object_keys`
 //! RTE recognition, leaf seeding, and element column resolution.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
@@ -20,16 +21,14 @@ use crate::plan::consts::{
     F_JSONB_OBJECT_FIELD, F_UNNEST_ANYARRAY, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS,
     SAGG_E_UNNEST,
 };
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::elements::members_rte_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_SUBSCRIPTING, UNNEST_TAG_CONST as TAG_CONST,
-    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_VAR as TAG_VAR, bms_equal,
-    bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts, expr_type,
-    get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_len, list_nth,
-    list_nth_int, list_nth_oid, make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal,
-    pull_varnos, text_datum_to_cstr,
+    TAG_SUBSCRIPTING, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
+    UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_is_empty, bms_make_singleton, cb_finish,
+    check_stack_and_interrupts, expr_type, get_element_type, get_opcode, lappend, lappend_int,
+    lappend_oid, list_len, list_nth, list_nth_int, list_nth_oid, make_string_cstr, mutator_recurse,
+    node_inspect, pg_copy, pg_equal, pull_varnos, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, rte_fetch};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -45,9 +44,9 @@ pub fn unnest_rte_inner(
     rel: *mut c_void,
     out: &mut CSiftAggElemRte,
 ) -> Result<bool, SiftError> {
-    let mut rr = SiftUnPgReq::default();
-    rr.p[0] = rel;
-    if !plan_op(5, rr)?.p[2].is_null() {
+    let mut rr = requests::RelationPaths::default();
+    rr.arg0 = rel;
+    if !rr.execute()?.arg2.is_null() {
         return Ok(false);
     }
     unnest_rte_joined_inner(root, fact, rel, out)
@@ -74,15 +73,15 @@ fn field_key(e_in: *const c_void, doc: &mut *const c_void) -> Result<*const c_ch
     }
     let ni = node_inspect(e)?;
     if ni.tag == TAG_SUBSCRIPTING {
-        let mut jr = SiftUnPgReq::default();
-        jr.p[0] = e.cast_mut();
+        let mut jr = requests::PlanCosts::default();
+        jr.arg0 = e.cast_mut();
         jr.i32s[0] = 0;
-        let out = plan_op(47, jr)?;
+        let out = jr.execute()?;
         if out.u64s[0] == 0 {
             return Ok(ptr::null());
         }
-        *doc = out.p[0];
-        return Ok(out.p[1].cast());
+        *doc = out.arg0;
+        return Ok(out.arg1.cast());
     }
     if ni.tag != TAG_OPEXPR
         || get_opcode(ni.u32s[0])? != F_JSONB_OBJECT_FIELD
@@ -180,11 +179,11 @@ pub fn unnest_rte_function_inner(
             && matches!(out.elem, TEXTOID | VARCHAROID | INT2OID | INT4OID | INT8OID));
     }
     if fe.u32s[0] == F_JSONB_ARRAY_ELEMENTS_TEXT {
-        let mut r = SiftUnPgReq::default();
-        r.p[0] = rtf.cast_mut();
-        r.p[1] = v.cast_mut();
-        r.p[2] = (out as *mut CSiftAggElemRte).cast();
-        return Ok(plan_op(49, r)?.u64s[0] != 0);
+        let mut r = requests::PlanAction::default();
+        r.arg0 = rtf.cast_mut();
+        r.arg1 = v.cast_mut();
+        r.arg2 = (out as *mut CSiftAggElemRte).cast();
+        return Ok(r.execute(49)?.u64s[0] != 0);
     }
     if fe.u32s[0] == F_JSONB_OBJECT_KEYS {
         out.r#fn = SAGG_E_OBJECT_KEYS;
@@ -240,9 +239,9 @@ pub fn unnest_array_ok_inner(
     fact: *const c_void,
     e: *const c_void,
 ) -> Result<bool, SiftError> {
-    let mut fr = SiftUnPgReq::default();
-    fr.p[0] = fact.cast_mut();
-    let fact_id = plan_op(5, fr)?.i32s[0];
+    let mut fr = requests::RelationPaths::default();
+    fr.arg0 = fact.cast_mut();
+    let fact_id = fr.execute()?.i32s[0];
     let en = node_inspect(e)?;
     if en.tag == TAG_VAR {
         return Ok(en.i32s[0] == fact_id && en.i32s[2] == 0);
@@ -275,7 +274,7 @@ pub fn unnest_rte_joined_inner(
     if ri.i32s[1] != RELOPT_BASEREL
         || rte.i32s[0] != RTE_FUNCTION
         || list_len(rte.ptrs[0])? != 1
-        || !bms_equal(ri.p[1], bms_make_singleton(fact_id)?)?
+        || !bms_equal(ri.arg1, bms_make_singleton(fact_id)?)?
     {
         return Ok(false);
     }
@@ -452,12 +451,12 @@ pub unsafe fn seed_recordset(
 }
 
 fn array_column(ix: *const c_void, array: *const c_void, exprs: bool) -> Result<c_int, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = ix.cast_mut();
-    let info = plan_op(8, r)?;
+    let mut r = requests::PathInfo::default();
+    r.arg0 = ix.cast_mut();
+    let info = r.execute()?;
     let ncols = info.i32s[0];
-    let keys = info.p[0].cast::<i32>();
-    let indexprs = info.p[1];
+    let keys = info.arg0.cast::<i32>();
+    let indexprs = info.arg1;
     let an = node_inspect(array)?;
     let mut k = 0;
     for i in 0..ncols {

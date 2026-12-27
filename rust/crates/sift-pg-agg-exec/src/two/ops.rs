@@ -194,12 +194,7 @@ pub(super) unsafe fn dimension_info(
 
         use crate::abi::pg_leaves::{list_len, node_fields, u64_p};
         let dr = dimension;
-        let mut ca = crate::shared::plan_node::CoreAArgs::default();
-        let [planner, _, _, _, rel, ..] = &mut ca.p;
-        *planner = root;
-        *rel = dr;
-        crate::host::ca_op(32, &mut ca)?;
-        let [_, _, dp, ..] = ca.p;
+        let dp = crate::host::dimension_path(root, dr)?;
         let lat = node_fields(18, dr)?[3];
         relids = c_try(|| sift_agg_plan_base_relids(root, dr))?;
         cheapest = dp;
@@ -274,8 +269,7 @@ pub(super) fn group_position(pgc: *mut c_void, sort_ref: u32) -> Result<c_int, S
     use crate::abi::pg_leaves::{list_len, list_nth_ptr};
     for idx in 0..list_len(pgc) {
         let sgc = list_nth_ptr(pgc, idx);
-        let group = crate::host::ca_call(32, 3, 0, ptr::null_mut(), sgc)?;
-        if group.w[2] == sort_ref {
+        if crate::host::group_sort_ref(sgc)? == sort_ref {
             return Ok(idx);
         }
     }
@@ -447,7 +441,7 @@ pub(super) unsafe fn stored_share(spec: &CSiftAggSpec) -> Result<(f64, f64), Sif
         } else {
             0.0
         };
-        Ok((share, f64::from_bits(super::direct::ile_op(202, &[])?[3])))
+        Ok((share, super::direct::granule_rows()?))
     }
 }
 

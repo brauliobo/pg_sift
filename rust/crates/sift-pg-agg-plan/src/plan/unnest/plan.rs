@@ -3,6 +3,7 @@
 //! Unnest scan compilation, WHERE ordering safety, cost estimation, native-map
 //! comparison, relation row narrowing, and upper-path registration.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -22,15 +23,13 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, SAGG_E_EACH};
 use crate::plan::expr::lower::sift_agg_vec_type;
-use crate::plan::host::unnest::ops::{ast_op, cat_op};
-use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::node::pipe::exports::sift_agg_vec_col;
 use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_make_singleton, expr_type,
-    get_base_type, lappend, list_free, list_insert_nth, list_len, list_make2, list_nth,
-    make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, pull_varnos,
+    UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_make_singleton, expr_type, get_base_type, lappend,
+    list_free, list_insert_nth, list_len, list_make2, list_nth, make_null_const, mcxt_current,
+    node_inspect, pg_copy, pull_var_clause, pull_varnos,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, pgexpr_item, safety_flag, xdim_key_col};
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
@@ -45,9 +44,9 @@ pub fn join_kind(
     root: *mut sift_abi::HostPlannerInfo,
     elem_rti: i32,
 ) -> Result<(bool, bool), SiftError> {
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root.cast();
-    let ji = plan_op(3, pr)?.p[5];
+    let mut pr = requests::PlannerInfo::default();
+    pr.arg0 = root.cast();
+    let ji = pr.execute()?.arg5;
     let mut left = false;
     for i in 0..list_len(ji)? {
         let sj = node_inspect(list_nth(ji, i)?)?;
@@ -68,18 +67,18 @@ pub fn quals_in_order_inner(
     for i in 0..list_len(infos)? {
         let ri = list_nth(infos, i)?;
         let rin = node_inspect(ri)?;
-        let mut cr = SiftUnPgReq::default();
-        cr.p[0] = rin.ptrs[0];
-        cr.p[1] = root.cast();
-        let c_pt = cat_op(31, cr)?.f64s[1];
+        let mut cr = requests::QualCost::default();
+        cr.arg0 = rin.ptrs[0];
+        cr.arg1 = root.cast();
+        let c_pt = cr.execute()?.f64s[1];
         let olen = list_len(ordered)?;
         let mut at = 0;
         while at < olen {
             let ori = node_inspect(list_nth(ordered, at)?)?;
-            let mut or = SiftUnPgReq::default();
-            or.p[0] = ori.ptrs[0];
-            or.p[1] = root.cast();
-            if c_pt < cat_op(31, or)?.f64s[1] {
+            let mut or = requests::QualCost::default();
+            or.arg0 = ori.ptrs[0];
+            or.arg1 = root.cast();
+            if c_pt < or.execute()?.f64s[1] {
                 break;
             }
             at += 1;
@@ -208,11 +207,11 @@ unsafe fn any_col(
                 }
                 let fourth = list_nth(tq, 3)?;
                 let ccols = node_inspect(list_nth(fourth, 1)?)?;
-                let mut dr = SiftUnPgReq::default();
+                let mut dr = requests::Datum::default();
                 dr.i32s[0] = 5;
                 dr.u64s[0] = ccols.u64s[0];
-                let det = exec_op(3, dr)?;
-                let bptr = det.p[0].cast::<u8>();
+                let det = dr.execute()?;
+                let bptr = det.arg0.cast::<u8>();
                 let n = (det.u32s[0] as usize) / size_of::<CSiftAggCol>();
                 for i in 0..n {
                     let mut col = CSiftAggCol::zeroed();
@@ -278,10 +277,10 @@ unsafe fn agg_refuse_where(p: *mut c_void) -> Result<bool, SiftError> {
         if *pv.why == AGG_REFUSE_NONE {
             *pv.why = AGG_REFUSE_WHERE;
             *pv.why_at = ptr::null_mut();
-            let mut r = SiftUnPgReq::default();
+            let mut r = requests::PricePlan::default();
             r.i32s[0] = 2;
-            r.p[0] = p;
-            plan_op(55, r)?;
+            r.arg0 = p;
+            r.execute()?;
         }
         Ok(false)
     }
@@ -309,10 +308,10 @@ pub unsafe fn where_order_unsafe_inner(
                 if unnest_test_ri_inner(p, ri_ptr)? {
                     where_test = true;
                 } else {
-                    let mut sr = SiftUnPgReq::default();
-                    sr.p[0] = p;
-                    sr.p[1] = ri.ptrs[0];
-                    let stripped = plan_op(45, sr)?.p[0];
+                    let mut sr = requests::PlanAction::default();
+                    sr.arg0 = p;
+                    sr.arg1 = ri.ptrs[0];
+                    let stripped = sr.execute(45)?.arg0;
                     if safety_flag(6, *pv.root, stripped, 0)? {
                         nontest_raises = true;
                         late_nontest |= where_test;
@@ -351,9 +350,9 @@ pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
         if *pv.heap_rows {
             sift_rs_un_rows_from_heap(spec.ext);
         }
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = *pv.rel;
-        let br = plan_op(5, rr)?.p[3];
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        let br = rr.execute()?.arg3;
         let ordered = quals_in_order_inner((*pv.root).cast(), br)?;
         for i in 0..list_len(ordered)? {
             let ri_ptr = list_nth(ordered, i)?;
@@ -384,13 +383,13 @@ pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
         let mut clause =
             core::mem::MaybeUninit::<sift_pg_agg_abi::core_filter_eval::CSiftClause>::zeroed()
                 .assume_init();
-        let mut cr = SiftUnPgReq::default();
+        let mut cr = requests::TupleExec::default();
         cr.i32s[0] = 2;
-        cr.p[0] = mcxt_current()?;
-        cr.p[1] = spec.indexqual;
-        cr.p[2] = pv.spec.cast();
-        cr.p[3] = (&raw mut clause).cast();
-        if exec_op(7, cr)?.u64s[0] == 0 {
+        cr.arg0 = mcxt_current()?;
+        cr.arg1 = spec.indexqual;
+        cr.arg2 = pv.spec.cast();
+        cr.arg3 = (&raw mut clause).cast();
+        if cr.execute()?.u64s[0] == 0 {
             return agg_refuse_where(p);
         }
         (*spec.ext).r#where = spec.indexqual;
@@ -491,12 +490,12 @@ pub unsafe fn unnest_compile_inner(
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = p;
-    r.p[1] = extra;
-    r.p[2] = group_exprs;
+    let mut r = requests::PlanAction::default();
+    r.arg0 = p;
+    r.arg1 = extra;
+    r.arg2 = group_exprs;
     // SAFETY: `p` is valid.
-    Ok(plan_op(18, r)?.u64s[0] != 0 && unsafe { unnest_computes(p)? })
+    Ok(r.execute(18)?.u64s[0] != 0 && unsafe { unnest_computes(p)? })
 }
 
 pub unsafe fn unnest_ready_inner(p: *mut c_void) -> Result<bool, SiftError> {
@@ -548,9 +547,9 @@ pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
             }
             let te = node_inspect(list_nth(an.ptrs[0], 0)?)?;
             let expr = te.ptrs[0];
-            let mut er = SiftUnPgReq::default();
-            er.p[0] = *pv.elem_rel;
-            let elem_id = plan_op(5, er)?.i32s[0];
+            let mut er = requests::RelationPaths::default();
+            er.arg0 = *pv.elem_rel;
+            let elem_id = er.execute()?.i32s[0];
             if node_inspect(expr)?.tag == TAG_VAR
                 || expr_type(expr)? != FLOAT8OID
                 || !bms_equal(
@@ -560,20 +559,20 @@ pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
             {
                 return Ok(a);
             }
-            let mut cr = SiftUnPgReq::default();
+            let mut cr = requests::EditNode::default();
             cr.i32s[0] = 3;
             cr.u32s[0] = FLOAT8OID;
-            cr.p[0] = an.ptrs[1];
-            cr.p[1] = expr;
-            cr.p[2] = make_null_const(FLOAT8OID, -1, 0)?;
-            let case_expr = ast_op(35, cr)?.p[0];
+            cr.arg0 = an.ptrs[1];
+            cr.arg1 = expr;
+            cr.arg2 = make_null_const(FLOAT8OID, -1, 0)?;
+            let case_expr = cr.execute(35)?.arg0;
             let plain = pg_copy(a)?;
-            let mut sr = SiftUnPgReq::default();
+            let mut sr = requests::EditNode::default();
             sr.i32s[0] = 7;
-            sr.p[0] = plain;
-            sr.p[1] = ptr::null_mut();
-            sr.p[2] = case_expr;
-            ast_op(36, sr)?;
+            sr.arg0 = plain;
+            sr.arg1 = ptr::null_mut();
+            sr.arg2 = case_expr;
+            sr.execute(36)?;
             Ok(plain)
         }
     })

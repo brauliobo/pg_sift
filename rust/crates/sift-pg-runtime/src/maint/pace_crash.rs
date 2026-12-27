@@ -1,6 +1,7 @@
 //! Rust replacement for standby evaluation, horizon ring, F2 WAL/page pacing, and
 //! crash tracker host bridge (formerly in `maint_pg_exec.c`).
 
+use super::maintenance_pg::{self, Request};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -29,8 +30,8 @@ use super::runtime::{sift_maint_step_active, sift_maint_table, sift_maint_waitin
 use super::sched::{sift_maint_begin, sift_maint_end};
 use super::step_drain::{sift_maint_step_cap_yield, sift_maint_step_lock_waiter};
 use super::{
-    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, leaf_op, leaf_q,
-    my_proc_pid, now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
+    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, leaf_q, my_proc_pid,
+    now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
 };
 
 /// Mirror of `SiftParPace` (`src/core/maint/maint.h`).
@@ -208,14 +209,23 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(
     let mut raw = 0u64;
     let mut urgent_wrap = false;
     pg_call(|| {
-        let mut ha = super::maint_args((index,), &[], &[3]);
-        leaf_op(3, &mut ha)?;
-        raw = ha.u[0];
-        let mut wa = super::maint_args((index,), &[], &[6]);
-        leaf_op(3, &mut wa)?;
-        if wa.u[0] != 0 {
-            urgent_wrap =
-                sift_rs_horizon_wraparound_urgent(wa.u[1] as u32, wa.u[2] as u32, wa.i[1] as i32);
+        let mut ha = maintenance_pg::Horizon {
+            arg0: (index).cast(),
+            ..Default::default()
+        };
+        ha.execute()?;
+        raw = ha.value0;
+        let mut wa = maintenance_pg::RelationGetRelid {
+            arg0: (index).cast(),
+            ..Default::default()
+        };
+        wa.execute()?;
+        if wa.value0 != 0 {
+            urgent_wrap = sift_rs_horizon_wraparound_urgent(
+                wa.value1 as u32,
+                wa.value2 as u32,
+                wa.number1 as i32,
+            );
         }
         Ok(())
     });
@@ -256,9 +266,9 @@ pub fn sift_standby_horizon_heartbeat() {
     }
     let mut fxid = 0u64;
     pg_call(|| {
-        let mut a = super::maint_args((), &[], &[4]);
-        leaf_op(3, &mut a)?;
-        fxid = a.u[0];
+        let mut a = maintenance_pg::U64FromFullTransactionId::default();
+        a.execute()?;
+        fxid = a.value0;
         Ok(())
     });
     with_ring(|r| {
@@ -355,8 +365,8 @@ pub unsafe fn sift_f2_pace_attach_parallel(p: *const CParPace) {
     let need_hook = PACE.with(|st| !st.borrow().exit_hooked);
     if need_hook {
         pg_call(|| {
-            let mut a = super::maint_args((), &[2], &[8, 0]);
-            leaf_op(3, &mut a)
+            let mut a = maintenance_pg::ShmRegisterBeforeExit { number1: 0 };
+            a.execute()
         });
         PACE.with(|st| st.borrow_mut().exit_hooked = true);
     }
@@ -521,8 +531,8 @@ fn reload_pending() -> Result<(), sift_host::SiftError> {
     let btype = leaf_q(1, ptr::null(), ptr::null(), 4) as i64;
     let is_av = leaf_q(1, ptr::null(), ptr::null(), 9) != 0;
     if reload && !in_par && (btype == B_BG_WORKER || is_av) {
-        let mut a = super::maint_args((), &[0, 1], &[8]);
-        leaf_op(3, &mut a)?;
+        let mut a = maintenance_pg::ProcessConfigFile { value1: 1 };
+        a.execute()?;
     }
     Ok(())
 }
@@ -570,8 +580,8 @@ pub extern "C" fn sift_f2_pace_pay() {
             delay_ms = sift_pacer_pause_ms(tier, 0);
             if delay_ms > 0 {
                 for _ in 0..units {
-                    let mut ta = super::maint_args((), &[2], &[5]);
-                    leaf_op(2, &mut ta)?;
+                    let mut ta = maintenance_pg::Elog::default();
+                    ta.execute()?;
                 }
             }
         }
@@ -584,8 +594,10 @@ pub extern "C" fn sift_f2_pace_pay() {
         let res = (|| -> Result<(), sift_host::SiftError> {
             loop {
                 let slice = if sift_maint_step_active() { 100 } else { 1000 };
-                let mut wa = super::maint_args((), &[1], &[8, ((wait + 999) / 1000).min(slice)]);
-                leaf_op(3, &mut wa)?;
+                let mut wa = maintenance_pg::Wait {
+                    number1: ((wait + 999) / 1000).min(slice),
+                };
+                wa.execute()?;
                 reload_pending()?;
                 if pace_should_yield() {
                     break;
@@ -617,12 +629,12 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
 /* ---- 3. Crash Tracker Host Bridge ---- */
 
 fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
-    let mut a = super::maint_args(
-        (err.as_ptr().cast_mut(),),
-        &[],
-        &[9, i64::from(rc != 2 && rc != -2)],
-    );
-    leaf_op(3, &mut a)
+    let mut a = maintenance_pg::SiftDamageOtherData {
+        arg0: (err.as_ptr().cast_mut()).cast(),
+        number1: i64::from(rc != 2 && rc != -2),
+        ..Default::default()
+    };
+    a.execute()
 }
 
 pub(crate) unsafe fn sift_maint_crash_begin(worker: c_int, claim: *const CMaintClaim) {
@@ -759,14 +771,17 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(m: *mut c_void, host: *cons
             } else {
                 [9, 3, ev.backoff_us / 1000]
             };
-            let fields = [
-                0,
-                u64::from(ev.db),
-                u64::from(ev.rel),
-                u64::from(ev.kind),
-                u64::from(ev.crashes),
-            ];
-            leaf_op(3, &mut super::maint_args((), &fields, &detail))?;
+            let mut crash = maintenance_pg::SiftDamageOtherData {
+                number1: detail[1],
+                number2: detail[2],
+                value0: 0,
+                value1: u64::from(ev.db),
+                value2: u64::from(ev.rel),
+                value3: u64::from(ev.kind),
+                value4: u64::from(ev.crashes),
+                ..Default::default()
+            };
+            crash.execute()?;
         }
         Ok(())
     });

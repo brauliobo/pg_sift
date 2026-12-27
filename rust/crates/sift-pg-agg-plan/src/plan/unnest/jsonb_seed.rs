@@ -20,10 +20,10 @@ use crate::plan::consts::{
     F_FLOAT8_JSONB, F_JSONB_EXTRACT_PATH_TEXT, F_JSONB_TYPEOF, SAGG_E_EACH, SAGG_E_EACH_TEXT,
     SAGG_E_OBJECT_KEYS, SAGG_E_UNNEST,
 };
-use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::elements::{members_column_inner, members_seed_inner};
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_CASETESTEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
+    TAG_CASETESTEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
     UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_VAR as TAG_VAR, expr_type, get_opcode, lappend, list_len, list_make1, list_nth,
@@ -126,13 +126,13 @@ unsafe fn fn_seed(
                 *pv.is_table,
             )),
             SAGG_E_ELEMS_TEXT | SAGG_E_ELEMS_INT => {
-                let mut r = SiftUnPgReq::default();
-                r.p[0] = pv.leaves.cast();
-                r.p[1] = (e as *mut CSiftAggXElem).cast();
-                r.p[2] = key.cast_mut().cast();
-                r.p[3] = (names as *mut *mut c_void).cast();
+                let mut r = requests::PlanAction::default();
+                r.arg0 = pv.leaves.cast();
+                r.arg1 = (e as *mut CSiftAggXElem).cast();
+                r.arg2 = key.cast_mut().cast();
+                r.arg3 = (names as *mut *mut c_void).cast();
                 r.i32s[0] = att;
-                Ok(plan_op(50, r)?.u64s[0] != 0)
+                Ok(r.execute(50)?.u64s[0] != 0)
             }
             SAGG_E_OBJECT_KEYS => {
                 if !sift_rs_un_seed_object_keys(pv.leaves, e, key, att) {
@@ -183,12 +183,12 @@ pub unsafe fn unnest_elem_seed_inner(
         if !*pv.is_table {
             return Ok(false);
         }
-        let mut r = SiftUnPgReq::default();
-        r.p[0] = p;
-        r.p[1] = (e as *mut CSiftAggXElem).cast();
-        r.p[2] = (rte as *const CSiftAggElemRte).cast_mut().cast();
-        r.p[3] = (names as *mut *mut c_void).cast();
-        Ok(plan_op(51, r)?.u64s[0] != 0)
+        let mut r = requests::PlanAction::default();
+        r.arg0 = p;
+        r.arg1 = (e as *mut CSiftAggXElem).cast();
+        r.arg2 = (rte as *const CSiftAggElemRte).cast_mut().cast();
+        r.arg3 = (names as *mut *mut c_void).cast();
+        Ok(r.execute(51)?.u64s[0] != 0)
     }
 }
 
@@ -201,8 +201,10 @@ pub unsafe fn unnest_seed_inner(
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let x =
-            plan_op(24, SiftUnPgReq::default())?.p[0].cast::<sift_pg_agg_abi::agg::CSiftAggExt>();
+        let x = requests::PlanAction::default()
+            .execute(24)?
+            .arg0
+            .cast::<sift_pg_agg_abi::agg::CSiftAggExt>();
         if !unnest_elem_seed_inner(p, rte, left, &mut (*x).elem, &mut (*x).elem_names)? {
             return Ok(false);
         }
@@ -216,9 +218,9 @@ pub unsafe fn unnest_seed_inner(
         *pv.elem_rel = elem_rel;
         *pv.elem_ord_attno = rte.ord_attno;
         let bn = node_inspect(rte.base)?;
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = *pv.rel;
-        let relid = plan_op(5, rr)?.i32s[0];
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.rel;
+        let relid = rr.execute()?.i32s[0];
         *pv.pair_doc = if !elem_rel.is_null() && !left && bn.tag == TAG_VAR && bn.i32s[0] == relid {
             bn.i32s[1] as i16
         } else {
@@ -253,9 +255,9 @@ unsafe fn is_value_var(p: *mut c_void, n: *const c_void, typid: u32) -> Result<b
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv.elem_rel` is valid.
     unsafe {
-        let mut er = SiftUnPgReq::default();
-        er.p[0] = *pv.elem_rel;
-        Ok(vn.i32s[0] == plan_op(5, er)?.i32s[0])
+        let mut er = requests::RelationPaths::default();
+        er.arg0 = *pv.elem_rel;
+        Ok(vn.i32s[0] == er.execute()?.i32s[0])
     }
 }
 
@@ -273,10 +275,10 @@ unsafe fn is_value_text(p: *mut c_void, n: *const c_void) -> Result<bool, SiftEr
     if path.tag != TAG_CONST || path.i32s[2] != 0 {
         return Ok(false);
     }
-    let mut ar = SiftUnPgReq::default();
+    let mut ar = requests::Array::default();
     ar.i32s[0] = 0;
     ar.u64s[0] = path.u64s[0];
-    Ok(exec_op(4, ar)?.i32s[0] == 0)
+    Ok(ar.execute()?.i32s[0] == 0)
 }
 
 unsafe fn is_typeof_number(
@@ -526,9 +528,9 @@ pub unsafe fn unnest_column_inner(
             return Ok(false);
         }
         let el = ext_stream(&*(*pv.xseed), *pv.elem_stream);
-        let mut er = SiftUnPgReq::default();
-        er.p[0] = *pv.elem_rel;
-        let elem_relid = plan_op(5, er)?.i32s[0];
+        let mut er = requests::RelationPaths::default();
+        er.arg0 = *pv.elem_rel;
+        let elem_relid = er.execute()?.i32s[0];
         let en = node_inspect(e)?;
         if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] == SIFT_AGG_ELEM_PRESENT {
             return present_column(p, out);

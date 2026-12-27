@@ -2,6 +2,7 @@
 //! OLTP pacer DSM telemetry (`"sift_pacer_2"`), PG backend activity visitor,
 //! WAL rate / defer / starve / pause / worker-budget policy glue.
 
+use super::maintenance_pg::{self, Request};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -21,8 +22,8 @@ use super::pace_crash::sift_maint_sync_standby_lag;
 use super::runtime::sift_maint_active_workers;
 use super::{
     CBackendActivity, SIFT_MEM_MIN_MAINT_BYTES, SIFT_PACE_DEFERRED, SIFT_PACE_FULL,
-    SIFT_PACE_MODERATE, SIFT_PACE_THROTTLED, fetch_shmem_ptrs, leaf_op, leaf_q, maint_opts,
-    my_db_id, now_ts, pg_call, rel_id, sift_am_oid_is_derived,
+    SIFT_PACE_MODERATE, SIFT_PACE_THROTTLED, fetch_shmem_ptrs, leaf_q, maint_opts, my_db_id,
+    now_ts, pg_call, rel_id, sift_am_oid_is_derived,
 };
 use crate::abi::consts::{LOCK_YIELD_SLOTS, PACER_DB_SLOTS, WAL_REL_SLOTS};
 
@@ -185,16 +186,13 @@ fn telemetry() -> &'static PacerTelemetry {
     }
     let mut ptr_out: *mut PacerTelemetry = ptr::null_mut();
     pg_call(|| {
-        let mut a = super::maint_args(
-            (
-                ptr::null_mut::<c_void>(),
-                c"sift_pacer_2".as_ptr().cast_mut(),
-            ),
-            &[(size_of::<PacerTelemetry>() + 64) as u64, 0],
-            &[0],
-        );
-        leaf_op(3, &mut a)?;
-        let raw = a.u[0] as usize;
+        let mut a = maintenance_pg::DsmTry {
+            arg1: (c"sift_pacer_2".as_ptr().cast_mut()).cast(),
+            value0: (size_of::<PacerTelemetry>() + 64) as u64,
+            value1: 0,
+        };
+        a.execute()?;
+        let raw = a.value0 as usize;
         if raw != 0 {
             ptr_out = ((raw + 63) & !63) as *mut PacerTelemetry;
         }
@@ -635,16 +633,14 @@ pub fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
         )
     };
     pg_call(|| {
-        let mut a = super::maint_args(
-            (),
-            &[
-                u64::from(log_due),
-                u64::from(w.active_oltp.load(Ordering::Relaxed)),
-                u64::from(w.eff_delay_ms.load(Ordering::Relaxed)),
-            ],
-            &[9, 5],
-        );
-        leaf_op(3, &mut a)
+        let mut a = maintenance_pg::SiftDamageOtherData {
+            number1: 5,
+            value0: u64::from(log_due),
+            value1: u64::from(w.active_oltp.load(Ordering::Relaxed)),
+            value2: u64::from(w.eff_delay_ms.load(Ordering::Relaxed)),
+            ..Default::default()
+        };
+        a.execute()
     });
     true
 }
@@ -731,8 +727,12 @@ pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut sift_abi::HostRel) 
     {
         let wr = sift_pacer_wal_rate_kbps();
         pg_call(|| {
-            let mut a = super::maint_args((rel,), &[1], &[5, i64::from(opts.delay), i64::from(wr)]);
-            leaf_op(2, &mut a)
+            let mut a = maintenance_pg::AmOidIsDerived {
+                arg0: (rel).cast(),
+                number1: i64::from(opts.delay),
+                number2: i64::from(wr),
+            };
+            a.execute()
         });
     }
     opts.enabled
@@ -796,8 +796,8 @@ pub extern "C" fn sift_maint_ring_open() {
         return;
     }
     pg_call(|| {
-        let mut a = super::maint_args((), &[], &[7]);
-        leaf_op(3, &mut a)
+        let mut a = maintenance_pg::CacheCreateContext::default();
+        a.execute()
     });
     PACER_LOC.with(|l| l.borrow_mut().ring_cached = true);
 }
@@ -823,17 +823,13 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
     let mut out = 0usize;
     pg_call(|| {
         let paced = sift_worker_paced();
-        let mut a = super::maint_args(
-            (),
-            &[],
-            &[
-                2,
-                if paced { 1 } else { i64::from(nparticipants) },
-                if paced { 1 } else { i64::from(noperators) },
-            ],
-        );
-        leaf_op(3, &mut a)?;
-        let raw = a.u[0] as usize;
+        let mut a = maintenance_pg::MemBudgetBytes {
+            number1: if paced { 1 } else { i64::from(nparticipants) },
+            number2: if paced { 1 } else { i64::from(noperators) },
+            ..Default::default()
+        };
+        a.execute()?;
+        let raw = a.value0 as usize;
         out = if !paced {
             raw
         } else {

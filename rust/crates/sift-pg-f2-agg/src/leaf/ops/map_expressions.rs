@@ -1,5 +1,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
@@ -7,7 +8,6 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::two::star_read::CSiftPreaggReadSpec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
-use sift_pg_f2_storage::storage::leaf_bridge::{A_MEM_TRACKER, F2AggLeafArgs, call_a, call_b};
 
 use sift_pg_base::abi::consts::SIFT_BUDGET_WORK_MEM;
 
@@ -16,12 +16,12 @@ pub(crate) unsafe fn sift_pg_map_pgexpr_vars(
     vars_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::ws(2, 4).ptrs((expr.cast_mut(),));
-    if unsafe { call_b(104, &mut a, err) } != SiftStatus::Ok {
+    let mut a = leaf::preaggregate_pg::AggPgexprVars::new(expr.cast_mut().cast());
+    if unsafe { a.call(err) } != SiftStatus::Ok {
         return false;
     }
-    unsafe { *vars_out = a.p[1] };
-    a.b[0]
+    unsafe { *vars_out = a.arg1 };
+    a.flag0
 }
 
 pub(crate) unsafe fn sift_pg_map_month_invariant_derive(
@@ -29,11 +29,8 @@ pub(crate) unsafe fn sift_pg_map_month_invariant_derive(
     k: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([2])
-        .ss_arr([6, k])
-        .ptrs((spec.cast_mut(),));
-    unsafe { call_b(104, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::AggMonthInvariantDerive::new(k, spec.cast_mut().cast());
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 pub(crate) unsafe fn sift_pg_map_pgexpr_of<S, I, P>(
@@ -43,16 +40,16 @@ pub(crate) unsafe fn sift_pg_map_pgexpr_of<S, I, P>(
     pin: *const P,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut a = F2AggLeafArgs::ws(2, 5).ptrs((
-        spec.cast_mut(),
-        d.cast_mut(),
-        it.cast_mut(),
-        pin.cast_mut(),
-    ));
-    if unsafe { call_b(104, &mut a, err) } != SiftStatus::Ok {
+    let mut a = leaf::preaggregate_pg::AggPgexprOf::new(
+        spec.cast_mut().cast(),
+        d.cast_mut().cast(),
+        it.cast_mut().cast(),
+        pin.cast_mut().cast(),
+    );
+    if unsafe { a.call(err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
-    a.p[0]
+    a.arg0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -66,11 +63,16 @@ pub(crate) unsafe fn sift_pg_map_month_expr_jexpr(
     civ: *mut u8,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([2])
-        .ss_arr([7, jslot, rdim])
-        .ptrs((spec.cast_mut(), u, rc, ivp, civ));
-    unsafe { call_b(104, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::AggMonthExprJexpr::new(
+        jslot,
+        rdim,
+        spec.cast_mut().cast(),
+        u.cast(),
+        rc.cast(),
+        ivp.cast(),
+        civ.cast(),
+    );
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 pub(crate) unsafe fn sift_pg_map_month_expr_derive(
@@ -82,11 +84,15 @@ pub(crate) unsafe fn sift_pg_map_month_expr_derive(
     civ: *mut u8,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([2])
-        .ss_arr([8, didx, rdim])
-        .ptrs((spec.cast_mut(), u, ivp, civ));
-    unsafe { call_b(104, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::AggMonthExprDerive::new(
+        didx,
+        rdim,
+        spec.cast_mut().cast(),
+        u.cast(),
+        ivp.cast(),
+        civ.cast(),
+    );
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 pub(crate) unsafe fn sift_pg_map_elem_cells_ok_f2(
@@ -95,19 +101,23 @@ pub(crate) unsafe fn sift_pg_map_elem_cells_ok_f2(
     dims: *mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::ws(1, 3).ptrs((spec.cast_mut(), eev.cast_mut(), dims));
-    unsafe { call_b(104, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::AggElemCellsOkF2::new(
+        spec.cast_mut().cast(),
+        eev.cast_mut().cast(),
+        dims.cast(),
+    );
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 pub(crate) unsafe fn sift_pg_map_elem_eval_open(
     quals: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut a = F2AggLeafArgs::ws(1, 2).ptrs((quals,));
-    if unsafe { call_b(104, &mut a, err) } != SiftStatus::Ok {
+    let mut a = leaf::preaggregate_pg::AggElemEvalOpen::new(quals.cast());
+    if unsafe { a.call(err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
-    a.p[0]
+    a.arg0
 }
 
 pub(crate) unsafe fn sift_pg_map_family_meta_read<O>(
@@ -116,8 +126,12 @@ pub(crate) unsafe fn sift_pg_map_family_meta_read<O>(
     out: *mut O,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::ws(3, 3).ptrs((idx, part.cast_mut(), out));
-    unsafe { call_b(103, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::PreaggFamilyMetaRead::new(
+        idx.cast(),
+        part.cast_mut().cast(),
+        out.cast(),
+    );
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -130,11 +144,15 @@ pub(crate) unsafe fn sift_pg_map_read_projected<G>(
     g: *mut G,
     err: *mut SiftErrBuf,
 ) {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([5, slot])
-        .ss_arr([12, cube])
-        .ptrs((rel, pp.cast_mut(), rs.cast_mut(), g));
-    unsafe { call_b(103, &mut a, err) };
+    let mut a = leaf::preaggregate_pg::PreaggGranReadProjected::new(
+        slot,
+        cube,
+        rel.cast(),
+        pp.cast_mut().cast(),
+        rs.cast_mut().cast(),
+        g.cast(),
+    );
+    unsafe { a.call(err) };
 }
 
 pub(crate) unsafe fn sift_pg_map_exceeds_budget(
@@ -145,11 +163,14 @@ pub(crate) unsafe fn sift_pg_map_exceeds_budget(
     ls: *const CSiftPreaggReadSpec,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([5, slot])
-        .ss_arr([13, cube])
-        .ptrs((rel, pp.cast_mut(), ls.cast_mut()));
-    unsafe { call_b(103, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::PreaggGranExceedsBudget::new(
+        slot,
+        cube,
+        rel.cast(),
+        pp.cast_mut().cast(),
+        ls.cast_mut().cast(),
+    );
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 pub(crate) unsafe fn sift_pg_map_where_bin_mask<P, C>(
@@ -160,16 +181,14 @@ pub(crate) unsafe fn sift_pg_map_where_bin_mask<P, C>(
     out: *mut u8,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([1])
-        .ss_arr([4, bcol])
-        .ptrs((
-            eev.cast_mut(),
-            cb as usize as *mut c_void,
-            cd.cast_mut(),
-            out,
-        ));
-    unsafe { call_b(104, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::AggElemEvalWhereMask::new(
+        bcol,
+        eev.cast_mut().cast(),
+        (cb as usize as *mut c_void).cast(),
+        cd.cast_mut().cast(),
+        out.cast(),
+    );
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -184,11 +203,18 @@ pub(crate) unsafe fn sift_pg_map_vqual_bind<E, S>(
     bcx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([6])
-        .ss_arr([5, rl, np])
-        .ptrs((eb, spec.cast_mut(), o.cast_mut(), rdim.cast_mut(), vqe, bcx));
-    unsafe { call_b(103, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::AggPreaggMapVqualBind {
+        index1: rl,
+        index2: np,
+        arg0: eb.cast(),
+        arg1: spec.cast_mut().cast(),
+        arg2: o.cast_mut().cast(),
+        arg3: rdim.cast_mut().cast(),
+        arg4: vqe.cast(),
+        arg5: bcx.cast(),
+        ..Default::default()
+    };
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 pub(crate) unsafe fn sift_pg_map_cube_skipped_grans(
@@ -197,14 +223,16 @@ pub(crate) unsafe fn sift_pg_map_cube_skipped_grans(
     k: c_int,
     err: *mut SiftErrBuf,
 ) -> u32 {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([5])
-        .ss_arr([14, k])
-        .ptrs((rel, cubes.cast_mut()));
-    if unsafe { call_b(103, &mut a, err) } != SiftStatus::Ok {
+    let mut a = leaf::preaggregate_pg::PreaggCubeSkippedGrans::new(
+        5,
+        k,
+        rel.cast(),
+        cubes.cast_mut().cast(),
+    );
+    if unsafe { a.call(err) } != SiftStatus::Ok {
         return 0;
     }
-    a.w[0]
+    a.oid0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -218,16 +246,16 @@ pub(crate) unsafe fn sift_pg_map_injective(
     keep: *mut u64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::ws(6, 6).ptrs((
-        spec.cast_mut(),
-        em.cast_mut(),
-        eev.cast_mut(),
-        pipe.cast_mut(),
-        dict.cast_mut(),
-        bcx,
-        keep,
-    ));
-    unsafe { call_b(103, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::AggPreaggMapInjective::new(
+        spec.cast_mut().cast(),
+        em.cast_mut().cast(),
+        eev.cast_mut().cast(),
+        pipe.cast_mut().cast(),
+        dict.cast_mut().cast(),
+        bcx.cast(),
+        keep.cast(),
+    );
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -240,11 +268,15 @@ pub(crate) unsafe fn sift_pg_map_stored_open(
     gl: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = F2AggLeafArgs::default()
-        .ws_arr([5, oid])
-        .ss_arr([15, gl])
-        .ptrs((st, heap, base, fq));
-    unsafe { call_b(103, &mut a, err) == SiftStatus::Ok && a.b[0] }
+    let mut a = leaf::preaggregate_pg::PreaggStoredOpen::new(
+        oid,
+        gl,
+        st.cast(),
+        heap.cast(),
+        base.cast(),
+        fq.cast(),
+    );
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -257,12 +289,18 @@ pub(crate) unsafe fn sift_pg_map_derived_list_bind_part<O>(
     rec: *const SiftDerivedRecord,
     err: *mut SiftErrBuf,
 ) -> *mut O {
-    let mut a =
-        F2AggLeafArgs::ws(6, 2).ptrs((lb, o.cast_mut(), rel, part.cast_mut(), st, rec.cast_mut()));
-    if unsafe { call_b(103, &mut a, err) } != SiftStatus::Ok {
+    let mut a = leaf::preaggregate_pg::DerivedListBindPart::new(
+        lb.cast(),
+        o.cast_mut().cast(),
+        rel.cast(),
+        part.cast_mut().cast(),
+        st.cast(),
+        rec.cast_mut().cast(),
+    );
+    if unsafe { a.call(err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
-    a.p[0].cast()
+    a.arg0.cast()
 }
 
 pub(crate) unsafe fn sift_pg_map_record_open<S, O>(
@@ -273,17 +311,17 @@ pub(crate) unsafe fn sift_pg_map_record_open<S, O>(
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> *const O {
-    let mut a = F2AggLeafArgs::ws(5, 16).ptrs((
-        st.cast_mut(),
-        rel,
-        part.cast_mut(),
-        rec.cast_mut(),
-        o.cast_mut(),
-    ));
-    if unsafe { call_b(103, &mut a, err) } != SiftStatus::Ok {
+    let mut a = leaf::preaggregate_pg::PreaggRecordOpen::new(
+        st.cast_mut().cast(),
+        rel.cast(),
+        part.cast_mut().cast(),
+        rec.cast_mut().cast(),
+        o.cast_mut().cast(),
+    );
+    if unsafe { a.call(err) } != SiftStatus::Ok {
         return ptr::null();
     }
-    a.p[0].cast()
+    a.arg0.cast()
 }
 
 pub(crate) unsafe fn sift_pg_map_two_filter_dims_ok<S, X>(
@@ -312,19 +350,23 @@ pub(crate) unsafe fn sift_pg_map_stored_elem_record(
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> *const SiftDerivedRecord {
-    let mut a = F2AggLeafArgs::ws(5, 17).ptrs((st, o.cast_mut()));
-    if unsafe { call_b(103, &mut a, err) } != SiftStatus::Ok {
+    let mut a = leaf::preaggregate_pg::PreaggStoredElemRecord::new(st.cast(), o.cast_mut().cast());
+    if unsafe { a.call(err) } != SiftStatus::Ok {
         return ptr::null();
     }
-    a.p[0].cast()
+    a.arg0.cast()
 }
 
 pub(crate) unsafe fn sift_pg_map_mem_init_validation(tr: *mut c_void, err: *mut SiftErrBuf) {
-    let mut a = F2AggLeafArgs::default()
-        .ptrs((tr, c"sift map lookup validation".as_ptr().cast_mut()))
-        .bs_arr([true])
-        .ss_arr([SIFT_BUDGET_WORK_MEM, 1, 1]);
-    unsafe { call_a(A_MEM_TRACKER, &mut a, err) };
+    let mut a = leaf::primitives_pg::MemInit::new(
+        tr.cast(),
+        (c"sift map lookup validation".as_ptr().cast_mut()).cast(),
+        true,
+        SIFT_BUDGET_WORK_MEM,
+        1,
+        1,
+    );
+    unsafe { a.call(err) };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -339,9 +381,18 @@ pub(crate) unsafe fn sift_pg_map_cover_parts<M>(
     m: *mut M,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
-    let mut a = F2AggLeafArgs::ws(5, 18).ptrs((heap, host, snap, rtr.cast_mut(), st, sk, nsk, m));
-    if unsafe { call_b(103, &mut a, err) } != SiftStatus::Ok {
+    let mut a = leaf::preaggregate_pg::PreaggCoverParts {
+        arg0: heap.cast(),
+        arg1: host.cast(),
+        arg2: snap.cast(),
+        arg3: rtr.cast_mut().cast(),
+        arg4: st.cast(),
+        arg5: sk.cast(),
+        arg6: nsk.cast(),
+        arg7: m.cast(),
+    };
+    if unsafe { a.call(err) } != SiftStatus::Ok {
         return ptr::null();
     }
-    a.p[0]
+    a.arg0
 }

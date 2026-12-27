@@ -17,9 +17,9 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
-use crate::plan::host::unnest::plan_exec::exec_op;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, get_typlenbyvalalign, list_len, list_nth, mcxt_alloc, mcxt_switch, node_inspect,
+    get_typlenbyvalalign, list_len, list_nth, mcxt_alloc, mcxt_switch, node_inspect,
     pull_var_clause, rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_derive, pgexpr_info, pipe_gated, pipe_run};
@@ -225,13 +225,13 @@ pub unsafe extern "C" fn sift_un_emit_cells(
             }
             emit_derive_pairs_inner(em, m)?;
             if (*bs).n_active > 0 {
-                let mut r = SiftUnPgReq::default();
+                let mut r = requests::PipeExec::default();
                 r.i32s[0] = 4;
-                r.p[0] = em.pipe;
-                r.p[1] = em.out.cast();
-                r.p[2] = bs.cast();
-                r.p[3] = acc.cast_mut();
-                exec_op(6, r)?;
+                r.arg0 = em.pipe;
+                r.arg1 = em.out.cast();
+                r.arg2 = bs.cast();
+                r.arg3 = acc.cast_mut();
+                r.execute()?;
             }
             Ok(())
         }
@@ -388,22 +388,22 @@ unsafe extern "C" fn reach_late_cb(
             let em = &*lp.em;
             late_probe_check_inner(em.probe, em.econtext, lp.member, lp.err)?;
             let pipe = &*em.pipe.cast::<CSiftAggPipe>();
-            let mut r = SiftUnPgReq::default();
+            let mut r = requests::PipeExec::default();
             if !pipe.sink.is_null() {
                 r.i32s[0] = 8;
-                r.p[0] = pipe.sink.cast_mut();
-                r.p[1] = pipe.sink_arg;
-                r.p[2] = bs.cast_mut().cast();
-                r.p[3] = keyvec.cast_mut().cast();
-                r.p[4] = argvec.cast_mut().cast();
+                r.arg0 = pipe.sink.cast_mut();
+                r.arg1 = pipe.sink_arg;
+                r.arg2 = bs.cast_mut().cast();
+                r.arg3 = keyvec.cast_mut().cast();
+                r.arg4 = argvec.cast_mut().cast();
             } else {
                 r.i32s[0] = 7;
-                r.p[0] = pipe.group;
-                r.p[1] = bs.cast_mut().cast();
-                r.p[2] = keyvec.cast_mut().cast();
-                r.p[3] = argvec.cast_mut().cast();
+                r.arg0 = pipe.group;
+                r.arg1 = bs.cast_mut().cast();
+                r.arg2 = keyvec.cast_mut().cast();
+                r.arg3 = argvec.cast_mut().cast();
             }
-            exec_op(6, r)?;
+            r.execute()?;
             Ok(())
         }
     });
@@ -469,9 +469,9 @@ unsafe fn emit_late_pair_inner(
             g.reach_arg = (&raw mut lp).cast();
         }
         if x.late_joined {
-            let mut raise_req = SiftUnPgReq::default();
+            let mut raise_req = requests::PipeExec::default();
             raise_req.i32s[0] = 11;
-            let raise_fn = exec_op(6, raise_req)?.p[0];
+            let raise_fn = raise_req.execute()?.arg0;
             read[di.ncols as usize] = err;
             di.late_elem = &x.elem;
             g.raise = raise_fn;
@@ -621,12 +621,12 @@ unsafe extern "C" fn pair_buf_copy_cb(
         unsafe {
             let c = &*arg.cast::<PairBufCtx>();
             let old = mcxt_switch((*c.buf).str_cx)?;
-            let mut dr = SiftUnPgReq::default();
+            let mut dr = requests::Datum::default();
             dr.i32s[0] = 0;
             dr.u64s[0] = orig;
             dr.i32s[1] = 0;
             dr.i32s[2] = i32::from((*c.buf).typlen[col as usize]);
-            let copied = exec_op(3, dr);
+            let copied = dr.execute();
             let _ = mcxt_switch(old);
             *out = copied?.u64s[0];
             Ok(())
@@ -657,15 +657,15 @@ unsafe fn pair_buf_ensure_init(
         if !(*buf).rs.is_null() {
             return Ok(());
         }
-        let mut mr = SiftUnPgReq::default();
+        let mut mr = requests::Allocate::default();
         mr.i32s[0] = 5;
-        mr.p[1] = (*em).pipe;
-        let parent = exec_op(2, mr)?.p[0];
-        let mut cr = SiftUnPgReq::default();
+        mr.arg1 = (*em).pipe;
+        let parent = mr.execute()?.arg0;
+        let mut cr = requests::Allocate::default();
         cr.i32s[0] = 6;
-        cr.p[0] = parent;
-        cr.p[1] = c"sift unnest pair buf strings".as_ptr().cast_mut().cast();
-        (*buf).str_cx = exec_op(2, cr)?.p[0];
+        cr.arg0 = parent;
+        cr.arg1 = c"sift unnest pair buf strings".as_ptr().cast_mut().cast();
+        (*buf).str_cx = cr.execute()?.arg0;
         let mut types = [0u32; SIFT_AGG_XELEM_COLS];
         let mut widths = [0usize; SIFT_AGG_XELEM_COLS];
         let mut typids = [0u32; SIFT_AGG_XELEM_COLS];
@@ -708,10 +708,10 @@ pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
             if (*buf).rs.is_null() {
                 return Ok(());
             }
-            let mut r = SiftUnPgReq::default();
+            let mut r = requests::PipeExec::default();
             r.i32s[0] = 14;
-            r.p[0] = (*buf).own;
-            exec_op(6, r)?;
+            r.arg0 = (*buf).own;
+            r.execute()?;
             if !(*buf).str_cx.is_null() {
                 let mut eb = SiftErrBuf::zeroed();
                 let st = crate::hooks::sift_host_pg_mcxt_delete((*buf).str_cx.cast(), &mut eb);

@@ -301,13 +301,6 @@ unsafe extern "C" {
         u_1: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_sift_backend_visit(
-        p_0: *mut c_void,
-        p_1: *mut c_void,
-        p_2: *mut c_void,
-        u_0: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(super) fn sift_pg_maint_mem_budget_bytes(
         i_1: i64,
         i_2: i64,

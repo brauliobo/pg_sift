@@ -74,25 +74,14 @@ unsafe extern "C" {
 
 pub(super) unsafe fn find_arm_agg_st(mut p: *mut c_void) -> Result<*mut c_void, SiftError> {
     while !p.is_null() {
-        let info = crate::host::ca_call(23, 1, 0, p, ptr::null_mut())?;
-        if info.w[1] == 3 {
-            let [_, child, ..] = info.p;
+        let (scan_kind, child) = crate::host::arm_scan(p)?;
+        if scan_kind == 3 {
             p = child;
             continue;
         }
-        let [_, _, outer, _, plan, ..] = crate::host::ca_call(23, 0, 0, p, ptr::null_mut())?.p;
-        let meta = crate::host::ca_call(24, 1, 0, plan, ptr::null_mut())?;
-        let [_, _, _, tag, kind, ..] = meta.w;
-        let [_, _, custom, ..] = meta.b;
-        if tag == 7
-            || (tag == 8
-                && (kind == 3
-                    || (kind == 0 && {
-                        let [_, _, _, sort, ..] =
-                            crate::host::ca_call(24, 0, 0, plan, ptr::null_mut())?.b;
-                        sort
-                    })))
-        {
+        let (outer, plan) = crate::host::arm_state(p)?;
+        let (tag, kind, custom) = crate::host::arm_details(plan)?;
+        if tag == 7 || (tag == 8 && (kind == 3 || (kind == 0 && crate::host::arm_tree(plan)?.0))) {
             p = outer;
             continue;
         }
@@ -668,11 +657,11 @@ pub(super) unsafe fn end_sort(sort: *mut c_void) -> Result<(), SiftError> {
 }
 
 fn arm_plan(state: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let [_, _, _, _, plan, ..] = crate::host::ca_call(23, 0, 0, state, ptr::null_mut())?.p;
+    let (_, plan) = crate::host::arm_state(state)?;
     Ok(plan)
 }
 fn has_qual(plan: *mut c_void) -> Result<bool, SiftError> {
-    let [_, _, _, _, _, qual, ..] = crate::host::ca_call(24, 0, 0, plan, ptr::null_mut())?.p;
+    let (_, qual) = crate::host::arm_tree(plan)?;
     Ok(!qual.is_null())
 }
 
@@ -680,9 +669,8 @@ pub(super) fn inspect_arm(
     arm: *mut c_void,
 ) -> Result<Option<(*mut c_void, *mut c_void)>, SiftError> {
     let plan = arm_plan(arm)?;
-    let info = crate::host::ca_call(23, 1, 0, arm, ptr::null_mut())?;
-    let (sub, css, scan_plan) = if info.w[1] == 3 {
-        let [_, child, ..] = info.p;
+    let (scan_kind, child) = crate::host::arm_scan(arm)?;
+    let (sub, css, scan_plan) = if scan_kind == 3 {
         if child.is_null() || has_qual(plan)? {
             return Ok(None);
         }
@@ -690,9 +678,8 @@ pub(super) fn inspect_arm(
     } else {
         (ptr::null_mut(), arm, plan)
     };
-    let meta = crate::host::ca_call(24, 1, 0, scan_plan, ptr::null_mut())?;
-    let [_, _, custom, ..] = meta.b;
-    Ok((meta.w[3] == 15 && custom && !has_qual(scan_plan)?).then_some((sub, css)))
+    let (tag, _, custom) = crate::host::arm_details(scan_plan)?;
+    Ok((tag == 15 && custom && !has_qual(scan_plan)?).then_some((sub, css)))
 }
 
 pub(super) unsafe fn clear_star(
@@ -831,15 +818,7 @@ pub(super) unsafe fn next_row(state: *mut c_void) -> Result<*mut c_void, SiftErr
         let _ = fast(17, css_i[1], p_u64(sl_i.as_mut_ptr()), 0);
         let (vals, nulls) = (u64_p::<u64>(sl_i[0]), u64_p::<bool>(sl_i[1]));
         let _ = fast(6, css_i[1], 0, 0);
-        let mut ca_ec = crate::shared::plan_node::CoreAArgs::default();
-        ca_ec.w[0] = 8;
-        ca_ec.s[0] = 2;
-        let [_, expr_context, slot, projection, ..] = &mut ca_ec.p;
-        *expr_context = u64_p(css_i[2]);
-        *slot = sl;
-        *projection = u64_p(css_i[3]);
-        crate::host::ca_op(32, &mut ca_ec)?;
-        let [_, _, _, _, _, _, context, ..] = ca_ec.p;
+        let context = crate::host::projection_context(u64_p(css_i[2]), sl, u64_p(css_i[3]))?;
         mcxt_switch(context.cast());
         if !st_p.sorted.is_null() {
             let got = c_try(|| {

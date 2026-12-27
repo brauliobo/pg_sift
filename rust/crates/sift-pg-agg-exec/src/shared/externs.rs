@@ -244,10 +244,19 @@ mod vector;
 pub use vector::vector_leaf;
 
 #[cfg(feature = "host-pg")]
-#[path = "ile.rs"]
-mod ile;
-#[cfg(feature = "host-pg")]
-pub use ile::planner_leaf;
+unsafe extern "C" {
+    pub(crate) fn sift_ile_coercion(node: *mut c_void, out: *mut u64) -> SiftStatus;
+    pub(crate) fn sift_ile_state(
+        node: u64,
+        field: u64,
+        arg2: u64,
+        arg3: u64,
+        arg4: u64,
+        out: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_ile_cost_params(out: *mut u64) -> SiftStatus;
+}
 
 #[cfg(feature = "host-pg")]
 #[path = "two_host.rs"]

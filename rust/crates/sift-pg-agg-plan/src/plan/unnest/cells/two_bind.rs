@@ -7,17 +7,15 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call;
 use crate::plan::host::unnest::node_inspect_hint;
-use crate::plan::host::unnest::ops::{ast_op, cat_op};
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::cells::two_dead::coll_det;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_ALTSUBPLAN, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
-    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
-    UNNEST_TAG_VAR as TAG_VAR, cb_finish, get_tle_by_resno, lappend, lappend_int, list_len,
-    list_member, list_nth, list_nth_int, mcxt_switch, mutator_recurse, node_children, node_inspect,
-    pg_copy, strip_relabel_const, text_bytes_equal,
+    TAG_ALTSUBPLAN, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, get_tle_by_resno,
+    lappend, lappend_int, list_len, list_member, list_nth, list_nth_int, mcxt_switch,
+    mutator_recurse, node_children, node_inspect, pg_copy, strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::{c_int, c_void};
@@ -170,14 +168,14 @@ fn collect_static_qual(
         return Ok(false);
     }
     let copy = pg_copy(qual)?;
-    let mut cr = SiftUnPgReq::default();
-    cr.p[0] = copy;
+    let mut cr = requests::ChangeVars::default();
+    cr.arg0 = copy;
     cr.u32s[0] = rti;
     cr.u32s[1] = 1;
-    ast_op(25, cr)?;
-    let mut fr = SiftUnPgReq::default();
-    fr.p[0] = copy;
-    ast_op(26, fr)?;
+    cr.execute()?;
+    let mut fr = requests::FixOperators::default();
+    fr.arg0 = copy;
+    fr.execute()?;
     if !list_member(out.static_quals, copy)? {
         out.static_quals = lappend(out.static_quals, copy)?;
     }
@@ -228,9 +226,9 @@ fn collect_key_qual(
             continue;
         };
         let pval = node_inspect(nlp.ptrs[0])?;
-        let mut eqr = SiftUnPgReq::default();
+        let mut eqr = requests::TypeCache::default();
         eqr.u32s[0] = v.u32s[0];
-        let eq_opr = cat_op(15, eqr)?.u64s[0] as u32;
+        let eq_opr = eqr.execute(15)?.u64s[0] as u32;
         if v.tag != TAG_VAR
             || v.i32s[0] as u32 != rti
             || v.i32s[1] <= 0
@@ -284,7 +282,7 @@ fn inspect_dead_dim_plan(
     }
     let mut join: *mut c_void = ptr::null_mut();
     let mut distinct_ps: *mut c_void = ptr::null_mut();
-    let mut distinct_info = SiftUnPgReq::default();
+    let mut distinct_info = requests::DistinctKeys::default();
     let mut inner = dim_ps;
     loop {
         let ips = node_inspect_hint(inner, 2)?;
@@ -325,9 +323,9 @@ fn inspect_dead_dim_plan(
                 return Ok(false);
             }
         } else {
-            let mut dr = SiftUnPgReq::default();
-            dr.p[0] = ips.ptrs[0];
-            let dout = plan_op(53, dr)?;
+            let mut dr = requests::DistinctKeys::default();
+            dr.arg0 = ips.ptrs[0];
+            let dout = dr.execute()?;
             if dout.u64s[0] != 0 {
                 if !distinct_ps.is_null() {
                     return Ok(false);
@@ -351,9 +349,9 @@ fn inspect_dead_dim_plan(
     let pl = node_inspect_hint(ips.ptrs[0], 1)?;
     let (index_quals, index_pred) = match pl.i32s[0] {
         2 | 3 => {
-            let mut pr = SiftUnPgReq::default();
-            pr.p[0] = ips.ptrs[5];
-            (pl.ptrs[2], cat_op(26, pr)?.p[0])
+            let mut pr = requests::IndexPredicate::default();
+            pr.arg0 = ips.ptrs[5];
+            (pl.ptrs[2], pr.execute()?.arg0)
         }
         4 => {
             let outer_ps = ips.ptrs[1];
@@ -364,9 +362,9 @@ fn inspect_dead_dim_plan(
             if ops.i32s[0] != 5 {
                 return Ok(false);
             }
-            let mut pr = SiftUnPgReq::default();
-            pr.p[0] = ops.ptrs[5];
-            (pl.ptrs[2], cat_op(26, pr)?.p[0])
+            let mut pr = requests::IndexPredicate::default();
+            pr.arg0 = ops.ptrs[5];
+            (pl.ptrs[2], pr.execute()?.arg0)
         }
         1 => (ptr::null_mut(), ptr::null_mut()),
         _ => return Ok(false),
@@ -378,20 +376,20 @@ fn inspect_dead_dim_plan(
         }
         let dchild = lookup_child(distinct_ps)?;
         let nkey = distinct_info.i32s[0] as usize;
-        let katt = distinct_info.p[0].cast::<i16>();
-        let keq = distinct_info.p[1].cast::<u32>();
-        let kcoll = distinct_info.p[2].cast::<u32>();
+        let katt = distinct_info.arg0.cast::<i16>();
+        let keq = distinct_info.arg1.cast::<u32>();
+        let kcoll = distinct_info.arg2.cast::<u32>();
         for k in 0..nkey {
             // SAFETY: `k < nkey`.
             let (att, eqop, coll) = unsafe { (*katt.add(k), *keq.add(k), *kcoll.add(k)) };
             let Some(v) = lookup_var(dchild, inner, i32::from(att))? else {
                 return Ok(false);
             };
-            let mut eqr = SiftUnPgReq::default();
+            let mut eqr = requests::TypeCache::default();
             eqr.u32s[0] = v.u32s[0];
             if v.i32s[0] as u32 != scanrelid
                 || v.i32s[1] <= 0
-                || eqop != cat_op(15, eqr)?.u64s[0] as u32
+                || eqop != eqr.execute(15)?.u64s[0] as u32
                 || coll != v.u32s[1]
                 || !coll_det(coll)?
             {
@@ -453,9 +451,9 @@ fn inspect_dead_dim_plan(
         out.out_attnum[npay] = vn.i32s[1] as i16;
         npay += 1;
     }
-    let mut rr = SiftUnPgReq::default();
-    rr.p[0] = ips.ptrs[4];
-    out.lookup_relid = cat_op(25, rr)?.u64s[0] as u32;
+    let mut rr = requests::RelationInfo::default();
+    rr.arg0 = ips.ptrs[4];
+    out.lookup_relid = rr.execute()?.u64s[0] as u32;
     Ok(true)
 }
 
@@ -666,10 +664,10 @@ pub fn elem_single_eq_slot_inner(s: *const c_void) -> Result<c_int, SiftError> {
             coll = sn.u32s[3];
         }
     } else if sn.tag == TAG_SAOP && sn.i32s[0] != 0 && list_len(sn.ptrs[0])? == 2 {
-        let mut ar = SiftUnPgReq::default();
+        let mut ar = requests::PlanOutput::default();
         ar.i32s[0] = 4;
-        ar.p[0] = list_nth(sn.ptrs[0], 1)?;
-        if plan_op(57, ar)?.u64s[0] as i32 == 1 {
+        ar.arg0 = list_nth(sn.ptrs[0], 1)?;
+        if ar.execute()?.u64s[0] as i32 == 1 {
             slot = elem_var_slot(list_nth(sn.ptrs[0], 0)?, &mut vt)?;
             if slot >= 0 {
                 opno = sn.u32s[0];
@@ -680,16 +678,16 @@ pub fn elem_single_eq_slot_inner(s: *const c_void) -> Result<c_int, SiftError> {
     if slot < 0 {
         return Ok(-1);
     }
-    let mut fr = SiftUnPgReq::default();
+    let mut fr = requests::BtreeFamily::default();
     fr.u32s[0] = vt;
-    let opf = cat_op(18, fr)?.u64s[0] as u32;
+    let opf = fr.execute()?.u64s[0] as u32;
     if opf == 0 {
         return Ok(-1);
     }
-    let mut sr = SiftUnPgReq::default();
+    let mut sr = requests::OperatorStrategy::default();
     sr.u32s[0] = opno;
     sr.u32s[1] = opf;
-    if cat_op(19, sr)?.u64s[0] as i32 != BTEQUAL_STRATEGY_NUMBER {
+    if sr.execute()?.u64s[0] as i32 != BTEQUAL_STRATEGY_NUMBER {
         return Ok(-1);
     }
     if matches!(vt, TEXTOID | VARCHAROID | BPCHAROID) && !text_bytes_equal(coll)? {

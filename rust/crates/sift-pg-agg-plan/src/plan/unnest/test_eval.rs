@@ -3,6 +3,7 @@
 //! Element filter evaluation (`SiftAggElemEval`), row-level EXISTS/jsonpath
 //! tests (`SiftAggRowTests`), and required-element leaf predicate helpers.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -24,15 +25,13 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SPO_EQ;
-use crate::plan::host::unnest::ops::cat_op;
-use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::cursor::CSiftUnnestIn;
 use crate::plan::unnest::cursor::sift_unnest_elem_mask;
 use crate::plan::unnest::elements_quals::unnest_elem_clause_exec_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_LIST as TAG_LIST,
-    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR, lappend, list_len, list_make1,
-    list_nth, list_nth_int, make_bool_expr, mcxt_alloc, mcxt_repalloc, node_inspect, rs_own,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_VAR as TAG_VAR, lappend, list_len, list_make1, list_nth, list_nth_int,
+    make_bool_expr, mcxt_alloc, mcxt_repalloc, node_inspect, rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
 use crate::plan::unnest::test_dim_exec::{
@@ -475,12 +474,12 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
     pg_call_ret(ptr::null_mut(), || {
         // SAFETY: allocates `SiftAggRowTests` in `cx`.
         unsafe {
-            let mut er = SiftUnPgReq::default();
+            let mut er = requests::TupleExec::default();
             er.i32s[0] = 4;
-            er.p[0] = spec.cast_mut().cast();
-            let er_out = exec_op(7, er)?;
-            let estate = er_out.p[0];
-            let params = er_out.p[1];
+            er.arg0 = spec.cast_mut().cast();
+            let er_out = er.execute()?;
+            let estate = er_out.arg0;
+            let params = er_out.arg1;
             let x = (*spec).ext;
             let t = mcxt_alloc(cx, size_of::<SiftAggRowTests>(), true)?.cast::<SiftAggRowTests>();
             (*t).cx = cx;
@@ -827,10 +826,10 @@ fn part_equalities(quals: *const c_void, mut eqs: *mut c_void) -> Result<*mut c_
                 && c.i32s[2] == 0
                 && qn.u32s[0] < FIRST_NORMAL_OID
             {
-                let mut cr = SiftUnPgReq::default();
+                let mut cr = requests::JoinSupport::default();
                 cr.u32s[0] = qn.u32s[0];
                 cr.u32s[1] = v.u32s[0];
-                if cat_op(10, cr)?.u64s[0] != 0 {
+                if cr.execute()?.u64s[0] != 0 {
                     eqs = lappend(eqs, q)?;
                 }
             }
@@ -896,13 +895,13 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
             if el.image != 0 || el.col_kind[c] || el.col_leaf[c] < 0 {
                 return Ok(false);
             }
-            let mut r = SiftUnPgReq::default();
+            let mut r = requests::PlanOutput::default();
             r.i32s[0] = 5;
             r.i32s[1] = el.col_leaf[c];
-            r.p[0] = eq.cast_mut();
-            r.p[1] = p;
-            r.p[2] = v;
-            Ok(plan_op(57, r)?.u64s[0] != 0)
+            r.arg0 = eq.cast_mut();
+            r.arg1 = p;
+            r.arg2 = v;
+            Ok(r.execute()?.u64s[0] != 0)
         }
     })
 }

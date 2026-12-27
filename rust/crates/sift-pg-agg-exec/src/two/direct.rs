@@ -27,7 +27,7 @@ use crate::guard::host_try;
 use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_store_slot, spine_rows_equal};
 use crate::pg::externs::MemoryContextReset;
-use crate::shared::externs::planner_leaf;
+use crate::shared::externs::{sift_ile_coercion, sift_ile_cost_params, sift_ile_state};
 use crate::shared::plan_consts::TAG_VAR;
 use crate::shared::plan_consts::{TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR};
 use crate::shared::plan_pb_gsets::F_FLOAT8EQ;
@@ -63,13 +63,16 @@ const BOP_NE: i32 = 7;
 const HTAG_SUBQUERY_SCAN: u64 = 81;
 
 #[inline]
-pub(super) fn ile_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
-    let mut inp = [0u64; 10];
-    let n = args.len().min(inp.len());
-    inp[..n].copy_from_slice(&args[..n]);
-    let mut out = [0u64; 8];
-    host_try(|eb| unsafe { planner_leaf(op, &inp, out.as_mut_ptr(), eb) })?;
-    Ok(out)
+pub(super) fn granule_rows() -> Result<f64, SiftError> {
+    let mut costs = [0; 6];
+    host_try(|_| unsafe { sift_ile_cost_params(costs.as_mut_ptr()) })?;
+    Ok(f64::from_bits(costs[3]))
+}
+
+fn plan_field(node: u64, field: u64) -> Result<u64, SiftError> {
+    let mut fields = [0; 4];
+    host_try(|err| unsafe { sift_ile_state(node, field, 0, 0, 0, fields.as_mut_ptr(), err) })?;
+    Ok(fields[0])
 }
 
 #[inline]
@@ -271,9 +274,10 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
                     inp.spine_expr = true;
                     n = a0;
                 } else if t == TAG_COERCEVIAIO {
-                    let cr = ile_op(18, &[n])?;
-                    let arg = cr[0];
-                    let rty = cr[1] as u32;
+                    let mut coercion = [0; 3];
+                    host_try(|_| sift_ile_coercion(u64_p(n), coercion.as_mut_ptr()))?;
+                    let [arg, result_type, _] = coercion;
+                    let rty = result_type as u32;
                     if (rty != DATEOID && rty != JSONBOID)
                         || node_tag(arg)? != TAG_VAR
                         || var_fields(arg)?.0 != PG_OUTER_VAR
@@ -329,14 +333,14 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
 pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            let plan = ile_op(41, &[p_u64(arm), 2])?[0];
-            let tl = ile_op(41, &[plan, 0])?[0];
+            let plan = plan_field(p_u64(arm), 2)?;
+            let tl = plan_field(plan, 0)?;
             if host_op(8, tl, 0, 3)? != 0 {
                 return Ok(true);
             }
             if node_tag(plan)? == HTAG_SUBQUERY_SCAN {
-                let sub = ile_op(41, &[plan, 1])?[0];
-                let stl = ile_op(41, &[sub, 0])?[0];
+                let sub = plan_field(plan, 1)?;
+                let stl = plan_field(sub, 0)?;
                 return Ok(host_op(8, stl, 0, 3)? != 0);
             }
             Ok(false)

@@ -21,9 +21,9 @@ use crate::abi::bm::{
 use crate::bm25::SiftSegEntry;
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_dir_free, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_current, sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_register_drop,
-    sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
+    sift_cpg_dir_free, sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
+    sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_register_drop, sift_cpg_mcxt_switch,
+    sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
 };
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
@@ -123,9 +123,7 @@ impl Default for MergeRelInfoC {
     }
 }
 
-pub(crate) use super::merge_hooks::{
-    sift_cpg_mrg_exec_op, sift_cpg_mrg_rel_info, sift_cpg_mrg_same_leaves_cb,
-};
+pub(crate) use super::merge_hooks::{sift_cpg_mrg_rel_info, sift_cpg_mrg_same_leaves_cb};
 
 fn seg_xstamp_of(e: &SiftSegEntry) -> SiftXStampC {
     if (e.flags & SIFT_SEG_XSTAMP) != 0 {
@@ -248,11 +246,14 @@ pub(crate) fn merge_segments_rs(
         let mi_bytes = if has_from {
             in_b
         } else {
-            let mut mc = CpgCall::default()
-                .ptrs((index, in_segs.cast_mut()))
-                .i(0, i64::from(n));
-            cpg_call(sift_cpg_mrg_exec_op, 11, &mut mc)?;
-            mc.u[0]
+            let mut mc = crate::maint::merge_hooks::ReadInputs {
+                arg0: (index).cast(),
+                arg1: (in_segs.cast_mut()).cast(),
+                number0: i64::from(n),
+                ..Default::default()
+            };
+            mc.execute()?;
+            mc.value0
         };
         let wcx = unsafe { create_context(cx, c"sift_col merge window", false) }?;
         let win = unsafe { sift_rs_mw_begin(wcx, schema, n, mb / 5) };
@@ -326,9 +327,12 @@ pub(crate) fn merge_segments_rs(
         let dir_snap = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_rs_col_dir_read(dir_rel.cast(), 0, scope, ptr::null(), output, err)
         })?;
-        let mut dc = CpgCall::default().p(0, dir_snap);
-        cpg_call(sift_cpg_mrg_exec_op, 12, &mut dc)?;
-        let (d_segs, d_n) = (dc.p[1].cast::<SiftSegEntry>(), dc.i[0] as c_int);
+        let mut dc = crate::maint::merge_hooks::ReadSegments {
+            arg0: (dir_snap).cast(),
+            ..Default::default()
+        };
+        dc.execute()?;
+        let (d_segs, d_n) = (dc.arg1.cast::<SiftSegEntry>(), dc.number0 as c_int);
         let mut largest = 0u64;
         let mut nimm: c_int = 0;
         for &e in unsafe { sift_pg_base::guard::opt_slice(d_segs, d_n.max(0) as usize) } {
@@ -371,11 +375,15 @@ pub(crate) fn merge_segments_rs(
                 &mut lr,
             )
         }?;
-        let mut mtc = CpgCall::default().ptrs((cx, icx));
-        mtc.p[2] = unsafe { sift_rs_mw_context(win) }.cast();
-        mtc.u[0] = mb as u64;
-        cpg_call(sift_cpg_mrg_exec_op, 13, &mut mtc)?;
-        let (mt_i, mt_w) = (mtc.p[3], mtc.p[4]);
+        let mut mtc = crate::maint::merge_hooks::AllocateTrackers {
+            arg0: (cx).cast(),
+            arg1: (icx).cast(),
+            ..Default::default()
+        };
+        mtc.arg2 = unsafe { sift_rs_mw_context(win) }.cast();
+        mtc.value0 = mb as u64;
+        mtc.execute()?;
+        let (mt_i, mt_w) = (mtc.arg3, mtc.arg4);
         if !part.is_null() {
             let pr = unsafe { &*part };
             if !pr.win.is_null() && pr.bytes > 0 && pr.bytes < lb {
@@ -466,11 +474,14 @@ pub(crate) fn merge_segments_rs(
         let mut by_key = false;
         if lr > 0 {
             if scope {
-                let mut cc = CpgCall::default()
-                    .ptrs((info.r.cast_mut(), cut.as_mut_ptr()))
-                    .i(0, i64::from(o.scope));
-                cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
-                ncut = cc.i[1] as c_int;
+                let mut cc = crate::maint::merge_hooks::CloseScope {
+                    arg0: (info.r.cast_mut()).cast(),
+                    arg1: (cut.as_mut_ptr()).cast(),
+                    number0: i64::from(o.scope),
+                    ..Default::default()
+                };
+                cc.execute()?;
+                ncut = cc.number1 as c_int;
             } else if kc {
                 ncut = info.ncut;
                 cut = info.cut;
@@ -624,16 +635,22 @@ pub(crate) fn merge_segments_rs(
             }
             #[cfg(feature = "testing")]
             {
-                let mut tc = CpgCall::default().i(0, 2);
-                tc.b[0] = !part.is_null() && unsafe { (*part).i } == 0;
-                cpg_call(sift_cpg_mrg_exec_op, 9, &mut tc)?;
+                let mut tc = crate::maint::merge_hooks::MergeGate {
+                    number0: 2,
+                    ..Default::default()
+                };
+                tc.flag0 = !part.is_null() && unsafe { (*part).i } == 0;
+                tc.execute()?;
             }
             return Ok(nneu);
         }
         #[cfg(feature = "testing")]
         {
-            let mut tc = CpgCall::default().i(0, 3);
-            cpg_call(sift_cpg_mrg_exec_op, 9, &mut tc)?;
+            let mut tc = crate::maint::merge_hooks::MergeGate {
+                number0: 3,
+                ..Default::default()
+            };
+            tc.execute()?;
         }
         let pn = if part_bytes > 0 && kc && !scope && info.is_index && n == nimm {
             nneu
@@ -657,8 +674,12 @@ pub(crate) fn merge_segments_rs(
             ptr::null(),
             known,
         )?;
-        let mut ac = CpgCall::default().ptrs((mt_w, ptr::null_mut::<c_void>()));
-        cpg_call(sift_cpg_mrg_exec_op, 10, &mut ac)?;
+        let mut ac = crate::maint::merge_hooks::CheckMemory {
+            arg0: (mt_w).cast(),
+            arg1: (ptr::null_mut::<c_void>()).cast(),
+            ..Default::default()
+        };
+        ac.execute()?;
         Ok(nneu)
     })();
     unsafe { sift_cpg_mcxt_switch(old) };

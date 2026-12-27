@@ -1,6 +1,36 @@
-mod custom_scan_pg;
-mod preaggregate_pg;
-mod primitives_pg;
+macro_rules! leaf_request {
+    ($name:ident $(($($input:ident: $param:ty),*))?, $function:ident, $($mode:ident $field:ident: $ty:ty),*) => {
+        #[derive(Default, Debug, Clone, Copy)]
+        pub struct $name {
+            $(pub $field: $ty,)*
+        }
+        impl $name {
+            $(
+                pub fn new($($input: $param),*) -> Self {
+                    Self { $($input,)* ..Self::default() }
+                }
+            )?
+
+            #[inline]
+            pub unsafe fn query(mut self) -> Self {
+                unsafe { self.call(core::ptr::null_mut()) };
+                self
+            }
+            #[inline]
+            pub unsafe fn with_status(mut self, err: *mut SiftErrBuf) -> (SiftStatus, Self) {
+                (unsafe { self.call(err) }, self)
+            }
+
+            #[inline]
+            pub unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+                unsafe { $function($(sift_pg_base::pg_leaf!(@arg $mode self $field),)* err) }
+            }
+        }
+    };
+}
+pub mod custom_scan_pg;
+pub mod preaggregate_pg;
+pub mod primitives_pg;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

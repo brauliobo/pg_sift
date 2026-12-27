@@ -26,9 +26,9 @@ use crate::planner_maintenance::pg_syms::{
     RELKIND_HAS_STORAGE_I, cstring_to_text, find_all_inheritors, fmgr_info_cxt, get_rel_relkind,
     getTypeOutputInfo, index_close, index_open, lappend, list_copy, make_opclause, makeConst,
     makeFuncExpr, pg_detoast_datum_packed, pull_vars_of_level, relation_close, relation_open,
-    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_detach, shm_mq_receive, shm_mq_send,
-    shm_mq_set_receiver, shm_mq_set_sender, sift_spool_arena_init, table_close, table_open,
-    table_slot_create, try_index_open, tuplestore_putvalues,
+    set_opfuncid, shm_mq_attach, shm_mq_create, shm_mq_receive, shm_mq_send, shm_mq_set_receiver,
+    shm_mq_set_sender, sift_spool_arena_init, table_close, table_open, table_slot_create,
+    try_index_open, tuplestore_putvalues,
 };
 use crate::planner_maintenance::plan_ast::{list_len, list_nth, node_inspect};
 
@@ -154,75 +154,64 @@ pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void, err: *mut SiftErrBuf)
     st
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn shm_mq_op_rs(
-    sub: i64,
-    sh: *mut c_void,
-    p1: *mut c_void,
-    i1: i64,
-    u0: u64,
-    out_p: *mut *mut c_void,
-    out_u: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(super) enum QueueEndpoint {
+    Receiver { context: *mut c_void, worker: c_int },
+    Sender { segment: *mut c_void },
+}
+
+pub(super) unsafe fn attach_queue(shared: *mut c_void, endpoint: QueueEndpoint) -> *mut c_void {
+    let mut args = match endpoint {
+        QueueEndpoint::Receiver { context, worker } => {
+            Bm25aCall::new((shared, context)).ints([0, i64::from(worker)])
+        }
+        QueueEndpoint::Sender { segment } => Bm25aCall::new((shared, segment)).ints([1]),
+    };
+    let mut err = SiftErrBuf::zeroed();
     unsafe {
-        guarded_status(err, || {
-            if sub == 0 || sub == 1 {
-                let mut a = Bm25aCall::new((sh, p1)).ints([sub, i1]);
-                let mut eb = SiftErrBuf::zeroed();
-                check_st(bm25a_leaf_ranges(12, &mut a, &mut eb), &eb);
-                let (rq, myproc, seg, hdl, qbytes) =
-                    (a.p[2], a.p[3], a.p[4], a.p[5], a.u[0] as usize);
-                let mq = if sub == 0 {
-                    let m = shm_mq_create(rq, qbytes);
-                    shm_mq_set_receiver(m, myproc);
-                    m
-                } else {
-                    shm_mq_set_sender(rq, myproc);
-                    rq
-                };
-                *out_p = shm_mq_attach(mq, seg, hdl);
-            } else if sub == 2 {
-                let rc = shm_mq_send(sh, u0 as usize, p1, false, true);
-                if rc != 0 {
-                    let mut eb = SiftErrBuf::zeroed();
-                    check_st(
-                        bm25a_ereport_try(
-                            0,
-                            c"posting range receiver detached".as_ptr(),
-                            ptr::null(),
-                            ptr::null(),
-                            &mut eb,
-                        ),
-                        &eb,
-                    );
-                }
-            } else if sub == 3 {
-                let mut eb = SiftErrBuf::zeroed();
-                check_st(bm25a_check_interrupts_try(&mut eb), &eb);
-                let mut n = 0usize;
-                let mut ch = ptr::null_mut();
-                let rc = shm_mq_receive(sh, &mut n, &mut ch, false);
-                if rc != 0 {
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    check_st(
-                        bm25a_ereport_try(
-                            0,
-                            c"posting range sender detached".as_ptr(),
-                            ptr::null(),
-                            ptr::null(),
-                            &mut eb2,
-                        ),
-                        &eb2,
-                    );
-                }
-                *out_p = ch;
-                *out_u = n as u64;
-            } else if sub == 4 {
-                shm_mq_detach(sh);
+        check_st(bm25a_leaf_ranges(12, &mut args, &mut err), &err);
+        let [_, _, queue, process, segment, handle, ..] = args.p;
+        let mq = match endpoint {
+            QueueEndpoint::Receiver { .. } => {
+                let mq = shm_mq_create(queue, args.u[0] as usize);
+                shm_mq_set_receiver(mq, process);
+                mq
             }
-        })
+            QueueEndpoint::Sender { .. } => {
+                shm_mq_set_sender(queue, process);
+                queue
+            }
+        };
+        shm_mq_attach(mq, segment, handle)
     }
+}
+
+unsafe fn queue_error(message: &CStr) {
+    let mut err = SiftErrBuf::zeroed();
+    unsafe {
+        check_st(
+            bm25a_ereport_try(0, message.as_ptr(), ptr::null(), ptr::null(), &mut err),
+            &err,
+        )
+    };
+}
+
+pub(super) unsafe fn send_range(queue: *mut c_void, bytes: &[u8]) {
+    if unsafe { shm_mq_send(queue, bytes.len(), bytes.as_ptr().cast(), false, true) } != 0 {
+        unsafe { queue_error(c"posting range receiver detached") };
+    }
+}
+
+pub(super) unsafe fn receive_range(queue: *mut c_void) -> (*const u8, usize) {
+    let mut err = SiftErrBuf::zeroed();
+    let mut len = 0;
+    let mut data = ptr::null_mut();
+    unsafe {
+        check_st(bm25a_check_interrupts_try(&mut err), &err);
+        if shm_mq_receive(queue, &mut len, &mut data, false) != 0 {
+            queue_error(c"posting range sender detached");
+        }
+    }
+    (data.cast(), len)
 }
 
 pub(crate) unsafe fn build_wt_begin_rs(

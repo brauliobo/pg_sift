@@ -32,7 +32,8 @@ use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use crate::plan::bridge::pg_common::{SiftPmLeafArgs, err_internal, leaf_op, leaf_op_st};
+use crate::plan::bridge::pg_common::planner_pg::Request;
+use crate::plan::bridge::pg_common::{err_internal, planner_pg};
 
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
@@ -71,16 +72,16 @@ pub unsafe fn spill_create(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default()
-        .with_i(&[9])
-        .with_u(&[u64::from(nparts)]);
-    a.p[0] = cx.cast();
-    // SAFETY: `leaf_op_st` runs under `SIFT_HOST_TRY`.
-    let st = unsafe { leaf_op_st(1, &mut a, err) };
+    let mut a = planner_pg::SpillCreate {
+        value0: u64::from(nparts),
+        ..Default::default()
+    };
+    a.arg0 = cx.cast();
+    let st = unsafe { a.call(err) };
     // SAFETY: caller guarantees `out` is null or writable.
     if let Some(slot) = unsafe { out.as_mut() } {
         *slot = if st.is_ok() {
-            a.u[0] as usize as *mut c_void
+            a.value0 as usize as *mut c_void
         } else {
             ptr::null_mut()
         };
@@ -96,24 +97,22 @@ pub unsafe fn spill_put(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 3;
-    a.p[0] = s;
-    a.p[1] = bytes.cast_mut().cast();
-    a.u[0] = u64::from(part);
-    a.u[1] = tag;
-    a.u[2] = u64::from(len);
-    // SAFETY: `leaf_op_st` runs under `SIFT_HOST_TRY`.
-    unsafe { leaf_op_st(2, &mut a, err) }
+    let mut a = planner_pg::SpillPut::default();
+
+    a.arg0 = s;
+    a.arg1 = bytes.cast_mut().cast();
+    a.value0 = u64::from(part);
+    a.value1 = tag;
+    a.value2 = u64::from(len);
+    unsafe { a.call(err) }
 }
 
 pub unsafe fn spill_rewind(s: *mut c_void, part: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 4;
-    a.p[0] = s;
-    a.u[0] = u64::from(part);
-    // SAFETY: `leaf_op_st` runs under `SIFT_HOST_TRY`.
-    unsafe { leaf_op_st(2, &mut a, err) }
+    let mut a = planner_pg::SpillRewind::default();
+
+    a.arg0 = s;
+    a.value0 = u64::from(part);
+    unsafe { a.call(err) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -127,48 +126,40 @@ pub unsafe fn spill_get(
     got: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs {
-        p: [
-            s,
-            tag.cast(),
-            buf.cast(),
-            cap.cast(),
-            len.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ],
-        u: [u64::from(part), 0, 0, 0, 0, 0, 0, 0],
-        i: [6, 0, 0, 0],
+    let mut a = planner_pg::SpillGet {
+        arg0: s,
+        arg1: tag.cast(),
+        arg2: buf.cast(),
+        arg3: cap.cast(),
+        arg4: len.cast(),
+        value0: u64::from(part),
+        ..Default::default()
     };
-    // SAFETY: `leaf_op_st` runs under `SIFT_HOST_TRY`.
-    let st = unsafe { leaf_op_st(1, &mut a, err) };
+    let st = unsafe { a.call(err) };
     if !got.is_null() {
         // SAFETY: `got` is writable.
-        unsafe { *got = st.is_ok() && a.u[0] != 0 };
+        unsafe { *got = st.is_ok() && a.value0 != 0 };
     }
     st
 }
 
 pub unsafe fn spill_drop(s: *mut c_void, part: u32) {
-    let mut a = SiftPmLeafArgs::default();
+    let mut a = planner_pg::SpillDrop::default();
     let mut eb = SiftErrBuf::zeroed();
-    a.i[0] = 5;
-    a.p[0] = s;
-    a.u[0] = u64::from(part);
+
+    a.arg0 = s;
+    a.value0 = u64::from(part);
     // SAFETY: best-effort cleanup inside `SIFT_HOST_TRY`.
-    let _ = unsafe { leaf_op_st(2, &mut a, &mut eb) };
+    let _ = unsafe { a.call(&mut eb) };
 }
 
 pub unsafe fn spill_free(s: *mut c_void) {
-    let mut a = SiftPmLeafArgs::default();
+    let mut a = planner_pg::SpillFree::default();
     let mut eb = SiftErrBuf::zeroed();
-    a.i[0] = 6;
-    a.p[0] = s;
+
+    a.arg0 = s;
     // SAFETY: best-effort cleanup inside `SIFT_HOST_TRY`.
-    let _ = unsafe { leaf_op_st(2, &mut a, &mut eb) };
+    let _ = unsafe { a.call(&mut eb) };
 }
 
 pub unsafe fn gj_bits_open(
@@ -176,16 +167,15 @@ pub unsafe fn gj_bits_open(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 10;
-    a.p[0] = cx.cast();
-    // SAFETY: `leaf_op_st` runs under `SIFT_HOST_TRY`.
-    let st = unsafe { leaf_op_st(1, &mut a, err) };
+    let mut a = planner_pg::GjBitsOpen::default();
+
+    a.arg0 = cx.cast();
+    let st = unsafe { a.call(err) };
     if !out.is_null() {
         // SAFETY: `out` is writable.
         unsafe {
             *out = if st.is_ok() {
-                a.u[0] as usize as *mut c_void
+                a.value0 as usize as *mut c_void
             } else {
                 ptr::null_mut()
             }
@@ -200,35 +190,33 @@ pub unsafe fn gj_bits_get(
     val: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 7;
-    a.p[0] = b;
-    a.u[0] = ord;
-    // SAFETY: `leaf_op_st` runs under `SIFT_HOST_TRY`.
-    let st = unsafe { leaf_op_st(1, &mut a, err) };
+    let mut a = planner_pg::GjBitsGet::default();
+
+    a.arg0 = b;
+    a.value0 = ord;
+    let st = unsafe { a.call(err) };
     if !val.is_null() {
         // SAFETY: `val` is writable.
-        unsafe { *val = st.is_ok() && a.u[0] != 0 };
+        unsafe { *val = st.is_ok() && a.value0 != 0 };
     }
     st
 }
 
 pub unsafe fn gj_bits_set(b: *mut c_void, ord: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 7;
-    a.p[0] = b;
-    a.u[0] = ord;
-    // SAFETY: `leaf_op_st` runs under `SIFT_HOST_TRY`.
-    unsafe { leaf_op_st(2, &mut a, err) }
+    let mut a = planner_pg::GjBitsSet::default();
+
+    a.arg0 = b;
+    a.value0 = ord;
+    unsafe { a.call(err) }
 }
 
 pub unsafe fn gj_bits_close(b: *mut c_void) {
-    let mut a = SiftPmLeafArgs::default();
+    let mut a = planner_pg::GjBitsClose::default();
     let mut eb = SiftErrBuf::zeroed();
-    a.i[0] = 8;
-    a.p[0] = b;
+
+    a.arg0 = b;
     // SAFETY: best-effort cleanup inside `SIFT_HOST_TRY`.
-    let _ = unsafe { leaf_op_st(2, &mut a, &mut eb) };
+    let _ = unsafe { a.call(&mut eb) };
 }
 
 pub unsafe fn probe_numeric_wire(
@@ -239,18 +227,17 @@ pub unsafe fn probe_numeric_wire(
     len_out: *mut u32,
     wire_out: *mut *mut c_void,
 ) -> bool {
-    let mut a = SiftPmLeafArgs::default();
+    let mut a = planner_pg::AggNumericNan::default();
     let mut eb = SiftErrBuf::zeroed();
-    a.p[0] = v.cast_mut();
-    a.u[0] = u64::from(r);
-    a.u[1] = u64::from(is_nan);
-    // SAFETY: `leaf_op_st` runs under `SIFT_HOST_TRY`.
-    let ok = unsafe { leaf_op_st(3, &mut a, &mut eb) }.is_ok();
+    a.arg0 = v.cast_mut();
+    a.value0 = u64::from(r);
+    a.value1 = u64::from(is_nan);
+    let ok = unsafe { a.call(&mut eb) }.is_ok();
     // SAFETY: caller provides writable out pointers.
     unsafe {
-        *wire_out = if ok { a.p[1] } else { ptr::null_mut() };
-        *p_out = if ok { a.p[2].cast() } else { ptr::null() };
-        *len_out = if ok { a.u[2] as u32 } else { 0 };
+        *wire_out = if ok { a.arg1 } else { ptr::null_mut() };
+        *p_out = if ok { a.arg2.cast() } else { ptr::null() };
+        *len_out = if ok { a.value2 as u32 } else { 0 };
     }
     ok
 }
@@ -268,22 +255,22 @@ pub fn hybrid_b_loop(
 ) -> Result<u64, SiftError> {
     let mut chunks = 0u64;
     loop {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = chunk_sub;
-        a.p[0] = run;
-        a.p[1] = src_fn.cast_mut();
-        a.p[2] = src_arg;
-        a.u[0] = u64::from(reads_score);
-        leaf_op(1, &mut a)?;
-        if a.u[0] == 0 {
+        let mut a = planner_pg::HybridChunk::default();
+        a.variant = chunk_sub;
+        a.arg0 = run;
+        a.arg1 = src_fn.cast_mut();
+        a.arg2 = src_arg;
+        a.value0 = u64::from(reads_score);
+        a.execute()?;
+        if a.value0 == 0 {
             break;
         }
-        let mut e = SiftPmLeafArgs::default();
-        e.i[0] = 0;
-        e.p[0] = run;
-        e.p[1] = fold.cast_mut();
-        e.p[2] = fold_arg;
-        leaf_op(2, &mut e)?;
+        let mut e = planner_pg::HybridBEmit::default();
+
+        e.arg0 = run;
+        e.arg1 = fold.cast_mut();
+        e.arg2 = fold_arg;
+        e.execute()?;
         chunks += 1;
     }
     Ok(chunks)
@@ -379,29 +366,29 @@ pub unsafe extern "C" fn sift_asof_probe(
                 ));
             }
             if step == SIFT_ASOF_ACT_NEED_RETAIN {
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 1;
+                let mut a = planner_pg::SiftAsofRetain::default();
+
                 // SAFETY: `s` is valid.
                 unsafe {
-                    a.p[0] = (*s).retain.cast_mut();
-                    a.p[1] = (*s).ctx;
+                    a.arg0 = (*s).retain.cast_mut();
+                    a.arg1 = (*s).ctx;
                 }
-                a.u[0] = retain_tag;
-                leaf_op(2, &mut a)?;
+                a.value0 = retain_tag;
+                a.execute()?;
                 continue;
             }
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 2;
+            let mut a = planner_pg::SiftAsofNext::default();
+
             // SAFETY: `s` is valid.
             unsafe {
-                a.p[0] = (*s).next.cast_mut();
-                a.p[1] = (*s).ctx;
-                a.p[2] = (&raw mut (*s).b).cast();
+                a.arg0 = (*s).next.cast_mut();
+                a.arg1 = (*s).ctx;
+                a.arg2 = (&raw mut (*s).b).cast();
             }
-            leaf_op(1, &mut a)?;
+            a.execute()?;
             // SAFETY: `s` is valid.
             unsafe {
-                if a.u[0] == 0 {
+                if a.value0 == 0 {
                     (*s).eof = true;
                     (*s).b.n = 0;
                 }
@@ -433,10 +420,10 @@ pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
         // SAFETY: no Drop locals live across `pg_rs_call`.
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 2;
-                a.p[0] = lazy;
-                leaf_op_st(2, &mut a, eb)
+                let mut a = planner_pg::StarLazyClose::default();
+
+                a.arg0 = lazy;
+                a.call(eb)
             });
             (*d).lazy = ptr::null_mut();
         }
@@ -457,14 +444,14 @@ pub unsafe extern "C" fn sift_star_probe(
         // SAFETY: no Drop locals live across `pg_rs_call`.
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 3;
-                a.p[0] = d.cast_mut().cast();
-                a.p[1] = p.cast_mut().cast();
-                a.p[2] = match_out.cast();
-                let st = leaf_op_st(1, &mut a, eb);
+                let mut a = planner_pg::StarLazyProbe::default();
+
+                a.arg0 = d.cast_mut().cast();
+                a.arg1 = p.cast_mut().cast();
+                a.arg2 = match_out.cast();
+                let st = a.call(eb);
                 if st.is_ok() {
-                    n = a.u[0] as u32;
+                    n = a.value0 as u32;
                 }
                 st
             });
@@ -590,19 +577,19 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
             let dm = unsafe { inp.dim.add(di) };
             let mut out_p = item.push;
             if fit {
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = if item.used { 4 } else { 5 };
-                a.i[1] = item.key_idx as i64;
-                a.p[0] = (xd as *const CSiftAggXDim).cast_mut().cast();
-                a.p[1] = dm.cast_mut().cast();
+                let mut a = planner_pg::FitPush::default();
+                a.variant = if item.used { 4 } else { 5 };
+                a.number1 = item.key_idx as i64;
+                a.arg0 = (xd as *const CSiftAggXDim).cast_mut().cast();
+                a.arg1 = dm.cast_mut().cast();
                 if item.used {
-                    a.p[2] = (&raw const item.push).cast_mut().cast();
-                    a.p[3] = (&raw mut out_p).cast();
+                    a.arg2 = (&raw const item.push).cast_mut().cast();
+                    a.arg3 = (&raw mut out_p).cast();
                 } else {
-                    a.p[2] = (&raw mut out_p).cast();
+                    a.arg2 = (&raw mut out_p).cast();
                 }
-                leaf_op(1, &mut a)?;
-                if a.u[0] == 0 {
+                a.execute()?;
+                if a.value0 == 0 {
                     continue;
                 }
             } else if out_p.kind == SSP_NONE {

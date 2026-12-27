@@ -1,7 +1,3 @@
-//! `SIFT_HOST_TRY`-guarded PG leaf adapters for Format 1 connections:
-//! journal recording/creation, dependency/catalog queries, and `cn_op`
-//! (`src/host_pg/f1_pg_parallel_build.c` op 1 + `f1_pg_root_hooks.c`).
-
 use crate::abi::pg_req::{ParallelBuild, ParallelWorker, RootDescriptor, RootFormat, RootOptions};
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_void};

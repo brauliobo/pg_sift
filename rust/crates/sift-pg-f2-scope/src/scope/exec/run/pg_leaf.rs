@@ -12,6 +12,7 @@ pub(crate) use crate::f2::scope::leaf::plan_ops::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -159,10 +160,7 @@ pub unsafe fn pg_realloc(
 
 pub use crate::host::{pg_list_len as list_len, pg_list_nth as list_nth};
 use crate::host::{pg_list_nth_int, pg_mcxt_switch};
-use crate::shared::{
-    A_DATUM_OP, A_FUNC_TZ_OP, A_NODE_UNPACK, A_REL_META, A_STR_NODE, A_TYPE_OP,
-    F2AggLeafArgs as Args,
-};
+use crate::shared::{A_DATUM_OP, A_FUNC_TZ_OP, A_STR_NODE, F2AggLeafArgs as Args};
 
 pub unsafe fn list_const(l: *const c_void, idx: i32) -> (Datum, bool) {
     let node = unsafe { node_view(list_nth(l, idx), false) };
@@ -212,11 +210,19 @@ pub struct CssMeta {
 
 #[inline]
 pub unsafe fn css_meta(css: *mut c_void) -> CssMeta {
-    let meta = unsafe { crate::host::qc(201, 0, 0, &[css]) };
-    let [_, ps_list, expr_list, tlist, ec, snap, ps, ..] = meta.p;
+    let meta = unsafe { leaf::custom_scan_pg::Spec::new(css).query() };
+    let leaf::custom_scan_pg::Spec {
+        arg1: ps_list,
+        arg2: expr_list,
+        arg3: tlist,
+        arg4: ec,
+        arg5: snap,
+        arg6: ps,
+        ..
+    } = meta;
     CssMeta {
-        nps: meta.s[0],
-        nexprs: meta.s[1],
+        nps: meta.index0,
+        nexprs: meta.index1,
         ps_list,
         expr_list,
         tlist,
@@ -232,9 +238,10 @@ unsafe fn child_run(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let estate = unsafe { *child.cast::<*mut c_void>().add(2) };
-    let (status, query) = unsafe { Args::ws(2, 22).ptrs((estate,)).run_b(108, err) };
+    let (status, query) =
+        unsafe { leaf::preaggregate_pg::EsQueryCxt::new(estate.cast()).with_status(err) };
     crate::check_status(status)?;
-    let old = unsafe { pg_mcxt_switch(query.p[0].cast()) };
+    let old = unsafe { pg_mcxt_switch(query.arg0.cast()) };
     let (status, slot) = unsafe {
         Args::ws(2, if rescan { 2 } else { 1 })
             .ptrs((child,))
@@ -266,19 +273,19 @@ pub(super) unsafe fn output_attrs(
     byval: &mut [bool],
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    let (status, desc) = unsafe { Args::ws(2, 6).ptrs((plan,)).run_c(201, err) };
+    let (status, desc) =
+        unsafe { leaf::custom_scan_pg::ExecGetResultType::new(plan.cast()).with_status(err) };
     crate::check_status(status)?;
-    let natts = desc.s[1];
-    if !desc.p[0].is_null() && natts >= skip + lengths.len() as i32 {
+    let natts = desc.index1;
+    if !desc.arg0.is_null() && natts >= skip + lengths.len() as i32 {
         for (i, (len, byval)) in lengths.iter_mut().zip(byval).enumerate() {
             let (status, attr) = unsafe {
-                Args::ws(9, skip + i as i32 + 1)
-                    .ptrs((desc.p[0],))
-                    .run_a(A_REL_META, err)
+                leaf::primitives_pg::TupleDescAttr::new(9, skip + i as i32 + 1, (desc.arg0).cast())
+                    .with_status(err)
             };
             crate::check_status(status)?;
-            *len = attr.s[1] as i16;
-            *byval = attr.b[0];
+            *len = attr.index1 as i16;
+            *byval = attr.flag0;
         }
     }
     Ok(natts)
@@ -289,25 +296,19 @@ pub unsafe fn slot_col(
     attno: i32,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32, i16, bool), SiftStatus> {
-    let (status, value) = unsafe {
-        Args::ws(2, 7)
-            .ss_arr([7, attno])
-            .ptrs((slot,))
-            .run_c(201, err)
-    };
+    let (status, value) =
+        unsafe { leaf::custom_scan_pg::SlotGetattr::new(attno, slot.cast()).with_status(err) };
     crate::check_status(status)?;
     let (status, attr) = unsafe {
-        Args::ws(9, attno)
-            .ptrs((value.p[1],))
-            .run_a(A_REL_META, err)
+        leaf::primitives_pg::TupleDescAttr::new(9, attno, (value.arg1).cast()).with_status(err)
     };
     crate::check_status(status)?;
     Ok((
-        value.u[0] as Datum,
-        value.b[0],
-        attr.w[0],
-        attr.s[1] as i16,
-        attr.b[0],
+        value.value0 as Datum,
+        value.flag0,
+        attr.oid0,
+        attr.index1 as i16,
+        attr.flag0,
     ))
 }
 
@@ -317,9 +318,17 @@ unsafe fn eval_in_plan(
     ps: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
-    let (status, value) = unsafe { Args::ws(2, 5).ptrs((es, ec, ps)).run_c(201, err) };
+    let (status, value) = unsafe {
+        leaf::custom_scan_pg::ExecEvalExprSwitchContext {
+            arg0: es.cast(),
+            arg1: ec.cast(),
+            arg2: ps.cast(),
+            ..Default::default()
+        }
+        .with_status(err)
+    };
     crate::check_status(status)?;
-    Ok((value.u[0] as Datum, value.b[0]))
+    Ok((value.value0 as Datum, value.flag0))
 }
 
 pub unsafe fn eval_expr(
@@ -335,11 +344,13 @@ pub unsafe fn init_expr(
     expr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, u32), SiftStatus> {
-    let (status, typ) = unsafe { Args::ws(3, 0).ptrs((expr,)).run_a(A_NODE_UNPACK, err) };
+    let (status, typ) =
+        unsafe { leaf::primitives_pg::ExprType::new(3, expr.cast()).with_status(err) };
     crate::check_status(status)?;
-    let (status, state) = unsafe { Args::ws(2, 4).ptrs((expr, ps)).run_c(201, err) };
+    let (status, state) =
+        unsafe { leaf::custom_scan_pg::ExecInitExpr::new(expr.cast(), ps.cast()).with_status(err) };
     crate::check_status(status)?;
-    Ok((state.p[0], typ.w[0]))
+    Ok((state.arg0, typ.oid0))
 }
 pub unsafe fn init_and_eval_expr(
     ps: *mut c_void,
@@ -356,11 +367,12 @@ pub unsafe fn type_ops(
     typid: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void, i16, bool, bool), SiftStatus> {
-    let (status, ops) = unsafe { Args::default().ws_arr([5, typid]).run_a(A_TYPE_OP, err) };
+    let (status, ops) =
+        unsafe { leaf::primitives_pg::LookupTypeCache::new(5, typid).with_status(err) };
     crate::check_status(status)?;
-    let (status, ty) = unsafe { Args::default().ws_arr([3, typid]).run_a(A_TYPE_OP, err) };
+    let (status, ty) = unsafe { leaf::primitives_pg::GetTyplenbyval::new(typid).with_status(err) };
     crate::check_status(status)?;
-    Ok((ops.p[0], ops.p[1], ty.s[0] as i16, ty.b[0], ops.b[0]))
+    Ok((ops.arg0, ops.arg1, ty.index0 as i16, ty.flag0, ops.flag0))
 }
 
 pub unsafe fn hash1_coll(

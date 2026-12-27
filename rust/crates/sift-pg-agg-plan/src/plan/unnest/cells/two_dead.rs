@@ -3,6 +3,7 @@
 //! Dead-LEFT JOIN mapped-granule recognition, dead lookup plan binding,
 //! injective `jsonb_build_object` detection, and single-equality elem slots.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::TEXTOID;
@@ -20,11 +21,9 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
-use crate::plan::host::unnest::ops::cat_op;
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR, ast_set_lhs, contain_volatile,
@@ -367,9 +366,9 @@ pub fn coll_det(collid: u32) -> Result<bool, SiftError> {
     if collid == 0 {
         return Ok(true);
     }
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::Deterministic::default();
     r.u32s[0] = collid;
-    Ok(cat_op(9, r)?.u64s[0] != 0)
+    Ok(r.execute()?.u64s[0] != 0)
 }
 
 fn resid_arg(q_raw: *const c_void) -> Result<*mut c_void, SiftError> {
@@ -535,10 +534,10 @@ unsafe fn dead_resid_ok(
             ext.mapped_elem_quals = lappend(ext.mapped_elem_quals, copy)?;
             ext.mapped_elem_where_cols |= 1u64 << (slot as u32);
             if !is_op && qn.i32s[0] != 0 {
-                let mut ar = SiftUnPgReq::default();
+                let mut ar = requests::PlanOutput::default();
                 ar.i32s[0] = 4;
-                ar.p[0] = list_nth(qn.ptrs[0], 1)?;
-                if plan_op(57, ar)?.u64s[0] as i32 > 1 {
+                ar.arg0 = list_nth(qn.ptrs[0], 1)?;
+                if ar.execute()?.u64s[0] as i32 > 1 {
                     ext.mapped_elem_multi_in_cols |= 1u64 << (slot as u32);
                 }
             }

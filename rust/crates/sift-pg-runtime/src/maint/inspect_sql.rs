@@ -5,6 +5,7 @@
 //! `sift_runtime_capabilities`, `sift_maint_rss`, `sift_maint_history`),
 //! `sift_maint_worker_blocker`, and `sift_maint_collect_blockers`.
 
+use super::maintenance_pg::{self, Request};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -37,7 +38,7 @@ use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};
 use super::runtime::{sift_maint_blocker_reason, sift_maint_diag, sift_maint_table};
 use super::{
     RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_SLOTS, SIFT_SKIP_NONE,
-    SIFT_SKIP_STANDBY_STREAM, fetch_shmem_ptrs, leaf_op, leaf_q, my_db_id, now_ts, pg_call,
+    SIFT_SKIP_STANDBY_STREAM, fetch_shmem_ptrs, leaf_q, my_db_id, now_ts, pg_call,
     recovery_in_progress, server_host_ptr, sift_cache_discard_all, sift_cache_total_bytes,
     sift_may_read_stats, sift_vm_rmgr_active,
 };
@@ -135,8 +136,15 @@ pub fn host_rss_trim(full_trim: bool) -> u64 {
 
 pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
     pg_call(|| {
-        let mut a = super::maint_args((), &[before, after, released, budget], &[9, 6]);
-        leaf_op(3, &mut a)
+        let mut a = maintenance_pg::SiftDamageOtherData {
+            number1: 6,
+            value0: before,
+            value1: after,
+            value2: released,
+            value3: budget,
+            ..Default::default()
+        };
+        a.execute()
     });
 }
 
@@ -182,10 +190,15 @@ pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
 pub fn host_rel_am_id(rel: u32) -> u8 {
     let mut am_id = 0u8;
     pg_call(|| {
-        let mut a = super::maint_args((), &[0, 0, u64::from(rel)], &[3]);
-        leaf_op(5, &mut a)?;
-        if a.u[0] != 0 {
-            am_id = (a.i[1] + 1) as u8;
+        let mut a = maintenance_pg::ApiAmByOid {
+            value0: 0,
+            value1: 0,
+            value2: u64::from(rel),
+            ..Default::default()
+        };
+        a.execute()?;
+        if a.value0 != 0 {
+            am_id = (a.number1 + 1) as u8;
         }
         Ok(())
     });
@@ -199,19 +212,34 @@ pub fn host_now() -> i64 {
 /* ---- Helpers for PG text/row/SRF building ---- */
 
 fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
-    let mut a = super::maint_args((p.cast_mut(),), &[], &[5]);
-    leaf_op(5, &mut a)?;
-    Ok(a.u[0] as usize)
+    let mut a = maintenance_pg::CstringToText {
+        arg0: (p.cast_mut()).cast(),
+        ..Default::default()
+    };
+    a.execute()?;
+    Ok(a.value0 as usize)
 }
 
 fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
-    let mut a = super::maint_args(
-        (fc, v.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()),
-        &[],
-        &[op],
-    );
-    leaf_op(5, &mut a)?;
-    Ok(a.u[0] as usize)
+    let pointers = (fc, v.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
+    if op == 1 {
+        let mut put = maintenance_pg::TuplestorePutvalues {
+            arg0: (pointers.0).cast(),
+            arg1: (pointers.1).cast(),
+            arg2: (pointers.2).cast(),
+        };
+        put.execute()?;
+        Ok(0)
+    } else {
+        let mut row = maintenance_pg::ResultRow {
+            arg0: (pointers.0).cast(),
+            arg1: (pointers.1).cast(),
+            arg2: (pointers.2).cast(),
+            ..Default::default()
+        };
+        row.execute()?;
+        Ok(row.value0 as usize)
+    }
 }
 
 fn check_stats_row(
@@ -221,13 +249,17 @@ fn check_stats_row(
     read_stats: bool,
     relid: u32,
 ) -> Result<bool, SiftError> {
-    let mut a = super::maint_args(
-        (fc, types.as_ptr().cast_mut(), fn_name.as_ptr().cast_mut()),
-        &[0, u64::from(read_stats), u64::from(relid)],
-        &[2, types.len() as i64],
-    );
-    leaf_op(5, &mut a)?;
-    Ok(a.u[0] != 0)
+    let mut a = maintenance_pg::ApiCheckDesc52 {
+        arg0: (fc).cast(),
+        arg1: (types.as_ptr().cast_mut()).cast(),
+        arg2: (fn_name.as_ptr().cast_mut()).cast(),
+        number1: types.len() as i64,
+        value0: 0,
+        value1: u64::from(read_stats),
+        value2: u64::from(relid),
+    };
+    a.execute()?;
+    Ok(a.value0 != 0)
 }
 
 fn queue_copy(rows: *mut CMaintRow, status: &mut CMaintStatus) -> c_int {
@@ -261,9 +293,12 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
     }
     let mut out = ptr::null();
     pg_call(|| {
-        let mut a = super::maint_args((buf.as_mut_ptr(),), &[], &[7]);
-        leaf_op(5, &mut a)?;
-        out = a.u[0] as usize as *const c_char;
+        let mut a = maintenance_pg::Pstrdup {
+            arg0: (buf.as_mut_ptr()).cast(),
+            ..Default::default()
+        };
+        a.execute()?;
+        out = a.value0 as usize as *const c_char;
         Ok(())
     });
     out
@@ -346,12 +381,13 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
         TEXTOID,
         INT8OID,
     ];
-    let mut ia = super::maint_args(
-        (fc, MAINT_STATUS_TYPES.as_ptr().cast_mut()),
-        &[],
-        &[0, 11, 28],
-    );
-    leaf_op(5, &mut ia)?;
+    let mut ia = maintenance_pg::ApiCheckDesc {
+        arg0: (fc).cast(),
+        arg1: (MAINT_STATUS_TYPES.as_ptr().cast_mut()).cast(),
+        number1: 11,
+        number2: 28,
+    };
+    ia.execute()?;
     // SAFETY: `CMaintRow` is POD.
     let mut rows: Vec<CMaintRow> = vec![unsafe { core::mem::zeroed() }; SIFT_MAINT_SLOTS];
     let mut status = CMaintStatus::default();
@@ -361,9 +397,13 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
         if q.db != my_db {
             continue;
         }
-        let mut ma = super::maint_args((), &[0, u64::from(q.rel), 0], &[6]);
-        leaf_op(5, &mut ma)?;
-        if ma.u[0] == 0 {
+        let mut ma = maintenance_pg::MayInspectRel {
+            value0: 0,
+            value1: u64::from(q.rel),
+            value2: 0,
+        };
+        ma.execute()?;
+        if ma.value0 == 0 {
             continue;
         }
         let (mut committed, mut idle, mut ended) = (0u64, 0u64, 0u64);
@@ -376,9 +416,12 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
                 &mut ended,
             )
         };
-        let mut sa = super::maint_args((), &[], &[8, i64::from(q.last_sqlstate as i32)]);
-        leaf_op(5, &mut sa)?;
-        let sqlst = sa.u[0] as usize as *const c_char;
+        let mut sa = maintenance_pg::UnpackSqlState {
+            number1: i64::from(q.last_sqlstate as i32),
+            ..Default::default()
+        };
+        sa.execute()?;
+        let sqlst = sa.value0 as usize as *const c_char;
         let v: [usize; 28] = [
             q.pid as isize as usize,
             q.rel as usize,
@@ -428,8 +471,13 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
     let mut args = [0u64; 4];
     let _ = leaf_q(3, fc, args.as_mut_ptr().cast(), 12);
     let filter_rel = if args[1] != 0 { 0 } else { args[2] as u32 };
-    let mut ia = super::maint_args((fc, HISTORY_TYPES.as_ptr().cast_mut()), &[], &[0, 19, 19]);
-    leaf_op(5, &mut ia)?;
+    let mut ia = maintenance_pg::ApiCheckDesc {
+        arg0: (fc).cast(),
+        arg1: (HISTORY_TYPES.as_ptr().cast_mut()).cast(),
+        number1: 19,
+        number2: 19,
+    };
+    ia.execute()?;
     let m = sift_maint_table();
     if m.is_null() {
         return Ok(0);
@@ -438,18 +486,27 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
     // SAFETY: `m` and `rows` are valid.
     let n = unsafe { sift_rs_maint_history_collect(m, my_db_id(), filter_rel, rows.as_mut_ptr()) };
     for e in rows.iter().take(n.max(0) as usize) {
-        let mut ma = super::maint_args((), &[0, u64::from(e.rel), 1], &[6]);
-        leaf_op(5, &mut ma)?;
-        if ma.u[0] == 0 {
+        let mut ma = maintenance_pg::MayInspectRel {
+            value0: 0,
+            value1: u64::from(e.rel),
+            value2: 1,
+        };
+        ma.execute()?;
+        if ma.value0 == 0 {
             continue;
         }
         let am_name = if e.am > 0 {
             sift_api_am_name(u32::from(e.am - 1))
         } else {
-            let mut aa = super::maint_args((), &[0, 1, u64::from(e.rel)], &[3]);
-            leaf_op(5, &mut aa)?;
-            if aa.u[0] != 0 {
-                sift_api_am_name(aa.i[1] as u32)
+            let mut aa = maintenance_pg::ApiAmByOid {
+                value0: 0,
+                value1: 1,
+                value2: u64::from(e.rel),
+                ..Default::default()
+            };
+            aa.execute()?;
+            if aa.value0 != 0 {
+                sift_api_am_name(aa.number1 as u32)
             } else {
                 ptr::null()
             }
@@ -507,9 +564,12 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         }
         nulls[18] = e.sqlstate == 0;
         if e.sqlstate != 0 {
-            let mut sa = super::maint_args((), &[], &[8, i64::from(e.sqlstate as i32)]);
-            leaf_op(5, &mut sa)?;
-            v[18] = cstr_datum(sa.u[0] as usize as *const c_char)?;
+            let mut sa = maintenance_pg::UnpackSqlState {
+                number1: i64::from(e.sqlstate as i32),
+                ..Default::default()
+            };
+            sa.execute()?;
+            v[18] = cstr_datum(sa.value0 as usize as *const c_char)?;
         }
         emit_row(1, fc, &v, &nulls)?;
     }

@@ -5,6 +5,7 @@
 //! `e.col = ANY(ARRAY(SELECT ...))`, plus unique left-lookup LATERAL rewrite
 //! and InitPlan validation/adoption.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, INT4OID, TEXTOID, VARCHAROID};
@@ -18,10 +19,8 @@ use crate::plan::abi::unnest::{
     RELKIND_RELATION, RTE_FUNCTION, RTE_RELATION,
 };
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-use crate::plan::host::unnest::ops::{ast_op, cat_op};
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_RELABELTYPE, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
+    TAG_RELABELTYPE, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_JOINEXPR as TAG_JOINEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
@@ -58,11 +57,11 @@ pub fn initplan_of(
     root: *mut sift_abi::HostPlannerInfo,
     pr: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::PlanInput::default();
     r.i32s[0] = 15;
-    r.p[0] = root.cast();
-    r.p[1] = pr;
-    Ok(plan_op(56, r)?.p[0])
+    r.arg0 = root.cast();
+    r.arg1 = pr;
+    Ok(r.execute()?.arg0)
 }
 
 fn walk_subroot(w: &mut TablesampleWalk, plan_id: i32) -> Result<bool, SiftError> {
@@ -73,9 +72,9 @@ fn walk_subroot(w: &mut TablesampleWalk, plan_id: i32) -> Result<bool, SiftError
     let sub = list_nth(w.subroots, plan_id - 1)?;
     let prev = w.inits;
     w.inits = sub;
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = sub;
-    let parse = plan_op(3, pr)?.p[0];
+    let mut pr = requests::PlannerInfo::default();
+    pr.arg0 = sub;
+    let parse = pr.execute()?.arg0;
     let _ = run_tablesample_walk(parse, w)?;
     w.inits = prev;
     Ok(w.found)
@@ -103,23 +102,23 @@ unsafe extern "C" fn tablesample_walk_cb(
         }
         if ni.tag == TAG_QUERY {
             check_stack_and_interrupts()?;
-            let mut wr = SiftUnPgReq::default();
+            let mut wr = requests::Walk::default();
             wr.i32s[0] = 1;
             wr.i32s[1] = QTW_EXAMINE_RTES_BEFORE;
-            wr.p[0] = n;
-            wr.p[1] = tablesample_walk_cb as *mut c_void;
-            wr.p[2] = ctx;
-            return Ok(ast_op(34, wr)?.u64s[0] != 0);
+            wr.arg0 = n;
+            wr.arg1 = tablesample_walk_cb as *mut c_void;
+            wr.arg2 = ctx;
+            return Ok(wr.execute()?.u64s[0] != 0);
         }
         if ni.tag == TAG_SUBPLAN {
             if walk_subroot(w, ni.i32s[2])? {
                 return Ok(true);
             }
-            let mut wr = SiftUnPgReq::default();
-            wr.p[0] = n;
-            wr.p[1] = tablesample_walk_cb as *mut c_void;
-            wr.p[2] = ctx;
-            return Ok(ast_op(34, wr)?.u64s[0] != 0);
+            let mut wr = requests::Walk::default();
+            wr.arg0 = n;
+            wr.arg1 = tablesample_walk_cb as *mut c_void;
+            wr.arg2 = ctx;
+            return Ok(wr.execute()?.u64s[0] != 0);
         }
         if ni.tag == TAG_PARAM {
             if !w.inits.is_null() && ni.i32s[0] == PARAM_EXEC {
@@ -130,11 +129,11 @@ unsafe extern "C" fn tablesample_walk_cb(
             }
             return Ok(false);
         }
-        let mut wr = SiftUnPgReq::default();
-        wr.p[0] = n;
-        wr.p[1] = tablesample_walk_cb as *mut c_void;
-        wr.p[2] = ctx;
-        Ok(ast_op(34, wr)?.u64s[0] != 0)
+        let mut wr = requests::Walk::default();
+        wr.arg0 = n;
+        wr.arg1 = tablesample_walk_cb as *mut c_void;
+        wr.arg2 = ctx;
+        Ok(wr.execute()?.u64s[0] != 0)
     })();
     res.unwrap_or_else(|e| {
         // SAFETY: `st` and `err` are valid.
@@ -203,22 +202,22 @@ pub fn join_op_ok(fn_type: u32, lk_expr: *const c_void, opno: u32) -> Result<boo
     if get_opcode(opno)? == 0 {
         return Ok(false);
     }
-    let mut ar = SiftUnPgReq::default();
+    let mut ar = requests::ArrayType::default();
     ar.u32s[0] = lk_type;
-    if cat_op(3, ar)?.u64s[0] == 0 {
+    if ar.execute()?.u64s[0] == 0 {
         return Ok(false);
     }
-    let mut mr = SiftUnPgReq::default();
+    let mut mr = requests::JoinSupport::default();
     mr.u32s[0] = opno;
     mr.u32s[1] = fn_type;
-    if cat_op(10, mr)?.u64s[0] == 0 {
+    if mr.execute()?.u64s[0] == 0 {
         return Ok(false);
     }
-    let mut sr = SiftUnPgReq::default();
+    let mut sr = requests::PlanInput::default();
     sr.i32s[0] = 5;
     sr.u32s[0] = opno;
     sr.u32s[1] = fn_type;
-    Ok(plan_op(56, sr)?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
+    Ok(sr.execute()?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
 }
 
 pub fn fn_rte_ok(rte_ptr: *const c_void) -> Result<bool, SiftError> {
@@ -232,9 +231,9 @@ pub fn fn_rte_ok(rte_ptr: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let arg = list_nth(fe.ptrs[0], 0)?;
-    let mut sr = SiftUnPgReq::default();
-    sr.p[0] = arg;
-    if ast_op(31, sr)?.u64s[0] != 0 || safety_flag(4, arg, ptr::null(), 1)? {
+    let mut sr = requests::Sublinks::default();
+    sr.arg0 = arg;
+    if sr.execute()?.u64s[0] != 0 || safety_flag(4, arg, ptr::null(), 1)? {
         return Ok(false);
     }
     bms_is_empty(pull_varnos_of_level(ptr::null_mut(), arg, 0)?)
@@ -275,40 +274,40 @@ unsafe extern "C" fn strip_nulling_cb(
         if ni.tag == TAG_VAR {
             let v = pg_copy(n)?;
             if c.join_rti > 0 && ni.i32s[2] == c.depth {
-                let mut mr = SiftUnPgReq::default();
+                let mut mr = requests::EditNode::default();
                 mr.i32s[0] = 1;
                 mr.i32s[4] = 2;
                 mr.u32s[0] = c.join_rti;
-                mr.p[0] = v;
-                ast_op(36, mr)?;
+                mr.arg0 = v;
+                mr.execute(36)?;
             }
             return Ok(v);
         }
         if ni.tag == TAG_PHV {
             let phv = pg_copy(n)?;
             let inner = run_strip_nulling(ni.ptrs[0], c)?;
-            let mut mr = SiftUnPgReq::default();
+            let mut mr = requests::EditNode::default();
             mr.i32s[0] = 2;
             mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth {
                 c.join_rti
             } else {
                 0
             };
-            mr.p[0] = phv;
-            mr.p[1] = inner;
-            ast_op(36, mr)?;
+            mr.arg0 = phv;
+            mr.arg1 = inner;
+            mr.execute(36)?;
             return Ok(phv);
         }
         if ni.tag == TAG_QUERY {
             c.depth += 1;
-            let mut mr = SiftUnPgReq::default();
+            let mut mr = requests::Mutate::default();
             mr.i32s[0] = 1;
-            mr.p[0] = n;
-            mr.p[1] = strip_nulling_cb as *mut c_void;
-            mr.p[2] = ctx;
-            let q = ast_op(33, mr);
+            mr.arg0 = n;
+            mr.arg1 = strip_nulling_cb as *mut c_void;
+            mr.arg2 = ctx;
+            let q = mr.execute();
             c.depth -= 1;
-            return Ok(q?.p[0]);
+            return Ok(q?.arg0);
         }
         mutator_recurse(n, strip_nulling_cb as *mut c_void, ctx)
     })();
@@ -328,15 +327,15 @@ fn run_strip_nulling(n: *mut c_void, c: &mut StripNullingCtx) -> Result<*mut c_v
 }
 
 pub fn op_strict(opno: u32) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::OperatorInfo::default();
     r.u32s[0] = opno;
-    Ok(cat_op(11, r)?.u64s[0] != 0)
+    Ok(r.execute(11)?.u64s[0] != 0)
 }
 
 fn func_strict(fnid: u32) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::FunctionInfo::default();
     r.u32s[0] = fnid;
-    Ok(cat_op(12, r)?.u64s[0] != 0)
+    Ok(r.execute(12)?.u64s[0] != 0)
 }
 
 fn clause_null_on_rel(expr: *const c_void, lk_rti: u32) -> Result<bool, SiftError> {
@@ -446,14 +445,14 @@ pub fn make_array_saop(
     arr_q: *mut c_void,
     location: i32,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::EditNode::default();
     r.i32s[0] = 1;
     r.i32s[1] = location;
     r.u32s[0] = eq_opno;
     r.u32s[1] = inputcollid;
-    r.p[0] = e_var.cast_mut();
-    r.p[1] = arr_q;
-    Ok(ast_op(35, r)?.p[0])
+    r.arg0 = e_var.cast_mut();
+    r.arg1 = arr_q;
+    Ok(r.execute(35)?.arg0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -462,11 +461,11 @@ fn remap_lk_node(
     lk_rti: u32,
     sn: &mut StripNullingCtx,
 ) -> Result<*mut c_void, SiftError> {
-    let mut c = SiftUnPgReq::default();
-    c.p[0] = node;
+    let mut c = requests::ChangeVars::default();
+    c.arg0 = node;
     c.u32s[0] = lk_rti;
     c.u32s[1] = 1;
-    ast_op(25, c)?;
+    c.execute()?;
     run_strip_nulling(node, sn)
 }
 
@@ -485,40 +484,40 @@ fn build_array_saop(
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
     let mut quals = remap_lk_node(pg_copy(lk_quals)?, lk_rti, &mut sn)?;
     let target = remap_lk_node(pg_copy(lk_expr)?, lk_rti, &mut sn)?;
-    let mut nr = SiftUnPgReq::default();
+    let mut nr = requests::EditNode::default();
     nr.i32s[0] = 2;
     nr.i32s[1] = IS_NOT_NULL;
-    nr.p[0] = pg_copy(target)?;
-    let nonnull = ast_op(35, nr)?.p[0];
+    nr.arg0 = pg_copy(target)?;
+    let nonnull = nr.execute(35)?.arg0;
     quals = lappend(quals, nonnull)?;
     let lk_info = node_inspect(lk_rte)?;
     let perm_idx = lk_info.i32s[7];
-    let mut sr = SiftUnPgReq::default();
+    let mut sr = requests::EditNode::default();
     sr.i32s[0] = 9;
     sr.i32s[1] = 1 | 2;
     sr.i32s[2] = 1;
     sr.i32s[3] = i32::from(perm_idx != 0);
-    sr.p[0] = lk_copy;
-    ast_op(36, sr)?;
+    sr.arg0 = lk_copy;
+    sr.execute(36)?;
     let perms = if perm_idx == 0 {
         ptr::null_mut()
     } else {
-        let mut pr = SiftUnPgReq::default();
-        pr.p[0] = sub_rteperminfos;
-        pr.p[1] = lk_rte;
-        list_make1(pg_copy(ast_op(39, pr)?.p[0])?)?
+        let mut pr = requests::Permissions::default();
+        pr.arg0 = sub_rteperminfos;
+        pr.arg1 = lk_rte;
+        list_make1(pg_copy(pr.execute()?.arg0)?)?
     };
-    let mut ter = SiftUnPgReq::default();
-    ter.p[0] = target;
+    let mut ter = requests::TargetEntry::default();
+    ter.arg0 = target;
     ter.i32s[0] = 1;
-    ter.p[1] = c"k".as_ptr().cast_mut().cast();
-    let te = ast_op(19, ter)?.p[0];
-    let mut qr = SiftUnPgReq::default();
-    qr.p[0] = lk_copy;
-    qr.p[1] = perms;
-    qr.p[2] = make_ands_explicit(quals)?;
-    qr.p[3] = list_make1(te)?;
-    let arr_q = plan_op(54, qr)?.p[0];
+    ter.arg1 = c"k".as_ptr().cast_mut().cast();
+    let te = ter.execute()?.arg0;
+    let mut qr = requests::PlanAction::default();
+    qr.arg0 = lk_copy;
+    qr.arg1 = perms;
+    qr.arg2 = make_ands_explicit(quals)?;
+    qr.arg3 = list_make1(te)?;
+    let arr_q = qr.execute(54)?.arg0;
     make_array_saop(e_var, eq_opno, inputcollid, arr_q, -1)
 }
 
@@ -528,11 +527,11 @@ fn match_join_eq(
     lk_rti: u32,
 ) -> Result<Option<(*mut c_void, *mut c_void, u32, u32)>, SiftError> {
     let op = node_inspect(c)?;
-    let mut sr = SiftUnPgReq::default();
-    sr.p[0] = c;
+    let mut sr = requests::Sublinks::default();
+    sr.arg0 = c;
     if op.tag != TAG_OPEXPR
         || list_len(op.ptrs[0])? != 2
-        || ast_op(31, sr)?.u64s[0] != 0
+        || sr.execute()?.u64s[0] != 0
         || safety_flag(4, c, ptr::null(), 0)?
         || !safety_flag(1, c, ptr::null(), 0)?
     {
@@ -678,9 +677,9 @@ pub fn try_rewrite_join(sub: *mut c_void) -> Result<bool, SiftError> {
     let mut eq_match: Option<(*mut c_void, *mut c_void, u32, u32)> = None;
     for i in 0..list_len(all_quals)? {
         let c = list_nth(all_quals, i)?;
-        let mut sr = SiftUnPgReq::default();
-        sr.p[0] = c;
-        if ast_op(31, sr)?.u64s[0] != 0 {
+        let mut sr = requests::Sublinks::default();
+        sr.arg0 = c;
+        if sr.execute()?.u64s[0] != 0 {
             return Ok(false);
         }
         let (mut has_fn, mut has_lk, mut has_join) = (false, false, false);
@@ -730,47 +729,47 @@ pub fn try_rewrite_join(sub: *mut c_void) -> Result<bool, SiftError> {
             return Ok(false);
         }
     }
-    let mut rtr_req = SiftUnPgReq::default();
+    let mut rtr_req = requests::EditNode::default();
     rtr_req.i32s[0] = 4;
     rtr_req.u32s[0] = fn_rti;
-    let fn_rtr = ast_op(35, rtr_req)?.p[0];
+    let fn_rtr = rtr_req.execute(35)?.arg0;
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
     let saop = build_array_saop(
         e_var, eq_opno, collid, lk_expr, lk_rte, qn.ptrs[5], lk_rti, join_rti, lk_quals,
     )?;
     elem_quals = run_strip_nulling(elem_quals, &mut sn)?;
-    let mut fe_req = SiftUnPgReq::default();
-    fe_req.p[0] = list_make1(fn_rtr)?;
-    fe_req.p[1] = make_ands_explicit(lappend(elem_quals, saop)?)?;
-    let new_jt = ast_op(18, fe_req)?.p[0];
-    let mut lkr = SiftUnPgReq::default();
+    let mut fe_req = requests::FromExpression::default();
+    fe_req.arg0 = list_make1(fn_rtr)?;
+    fe_req.arg1 = make_ands_explicit(lappend(elem_quals, saop)?)?;
+    let new_jt = fe_req.execute()?.arg0;
+    let mut lkr = requests::EditNode::default();
     lkr.i32s[0] = 9;
     lkr.i32s[1] = 1;
     lkr.i32s[2] = 0;
-    lkr.p[0] = lk_rte;
-    ast_op(36, lkr)?;
+    lkr.arg0 = lk_rte;
+    lkr.execute(36)?;
     if join_rti > 0 {
         let jrte = list_nth(rtable, (join_rti - 1) as i32)?;
-        let mut jrr = SiftUnPgReq::default();
+        let mut jrr = requests::EditNode::default();
         jrr.i32s[0] = 9;
         jrr.i32s[1] = 1 | 4;
         jrr.i32s[2] = 0;
         jrr.i32s[4] = JOIN_INNER;
-        jrr.p[0] = jrte;
-        ast_op(36, jrr)?;
+        jrr.arg0 = jrte;
+        jrr.execute(36)?;
     }
     let c1 = make_const(INT4OID, -1, 0, 4, 1, false, true)?;
-    let mut ter = SiftUnPgReq::default();
-    ter.p[0] = c1;
+    let mut ter = requests::TargetEntry::default();
+    ter.arg0 = c1;
     ter.i32s[0] = 1;
-    let te = ast_op(19, ter)?.p[0];
-    let mut qr = SiftUnPgReq::default();
+    let te = ter.execute()?.arg0;
+    let mut qr = requests::EditNode::default();
     qr.i32s[0] = 8;
     qr.i32s[1] = 1 | 2 | 4;
     qr.i32s[2] = 1;
-    qr.p[0] = sub;
-    qr.p[1] = new_jt;
-    qr.p[2] = list_make1(te)?;
-    ast_op(36, qr)?;
+    qr.arg0 = sub;
+    qr.arg1 = new_jt;
+    qr.arg2 = list_make1(te)?;
+    qr.execute(36)?;
     Ok(true)
 }

@@ -32,10 +32,10 @@ use crate::plan::star::radix::{
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::pg::frame::pg_rs_call;
 
+use crate::plan::bridge::pg_common::planner_pg::Request;
 use crate::plan::bridge::pg_common::sift_rs_owned_drop;
 use crate::plan::bridge::pg_common::{
-    SiftPmLeafArgs, err_limit, leaf_op, leaf_op_st, leaf_q, list_len, list_nth, node_kind,
-    sift_bytes_free,
+    err_limit, leaf_q, list_len, list_nth, node_kind, planner_pg, sift_bytes_free,
 };
 
 use crate::plan::bridge::shells::*;
@@ -51,16 +51,16 @@ pub unsafe extern "C" fn sift_gjoin_create(
     crate::plan::bridge::pg_common::pg_call(|| {
         let j = pg_alloc_in(cx, size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
         let rs = sift_rs_gjoin_create(cx.cast(), jtype, hash_mem_bytes, est_build_bytes);
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 11;
-        a.p[0] = cx;
-        a.p[1] = rs.cast();
-        a.p[3] = (sift_rs_gjoin_drop as unsafe extern "C" fn(*mut c_void) as usize) as *mut c_void;
-        leaf_op(1, &mut a)?;
+        let mut a = planner_pg::RsOwn::default();
+
+        a.arg0 = cx;
+        a.arg1 = rs.cast();
+        a.arg3 = (sift_rs_gjoin_drop as unsafe extern "C" fn(*mut c_void) as usize) as *mut c_void;
+        a.execute()?;
         // SAFETY: `j` is freshly allocated.
         unsafe {
             (*j).rs = rs;
-            (*j).owned = a.u[0] as usize as *mut c_void;
+            (*j).owned = a.value0 as usize as *mut c_void;
         }
         out = j;
         Ok(())
@@ -156,16 +156,16 @@ unsafe fn gjoin_drive(j: *mut CSiftGraceJoin, is_next: bool, pair: *mut CSiftJoi
                     got = true;
                     return SiftStatus::Ok;
                 }
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 8;
-                a.p[0] = (*j).match_fn.cast_mut();
-                a.p[1] = (*j).match_ctx;
-                a.p[2] = pair.cast();
-                let st = leaf_op_st(1, &mut a, eb);
+                let mut a = planner_pg::SiftJoinMatchFn::default();
+
+                a.arg0 = (*j).match_fn.cast_mut();
+                a.arg1 = (*j).match_ctx;
+                a.arg2 = pair.cast();
+                let st = a.call(eb);
                 if !st.is_ok() {
                     return st;
                 }
-                let act2 = sift_rs_gjoin_probe_confirm((*j).rs, a.u[0] != 0, pair, eb);
+                let act2 = sift_rs_gjoin_probe_confirm((*j).rs, a.value0 != 0, pair, eb);
                 if act2 == -1 {
                     return SiftStatus::from_u32((*eb).status);
                 }
@@ -324,11 +324,11 @@ pub unsafe extern "C" fn sift_star_radix_fit(
 }
 
 fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 13;
-    a.p[0] = cx;
-    leaf_op(1, &mut a)?;
-    Ok(a.u[0] as usize as *mut c_void)
+    let mut a = planner_pg::MemoryContextSwitchTo::default();
+
+    a.arg0 = cx;
+    a.execute()?;
+    Ok(a.value0 as usize as *mut c_void)
 }
 
 pub unsafe extern "C" fn sift_star_radix_stream_nulls(
@@ -339,13 +339,13 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
     ctx: *mut c_void,
 ) {
     crate::plan::bridge::pg_common::pg_call(|| {
-        let mut ca = SiftPmLeafArgs::default();
-        ca.i[0] = 12;
+        let mut ca = planner_pg::MemAllocsetCreate::default();
+
         // SAFETY: `rx` is valid.
-        ca.p[0] = unsafe { (*rx).cx }.cast();
-        ca.p[2] = c"sift agg star NULL keys".as_ptr().cast_mut().cast();
-        leaf_op(1, &mut ca)?;
-        let cx = ca.u[0] as usize as *mut c_void;
+        ca.arg0 = unsafe { (*rx).cx }.cast();
+        ca.arg2 = c"sift agg star NULL keys".as_ptr().cast_mut().cast();
+        ca.execute()?;
+        let cx = ca.value0 as usize as *mut c_void;
         let old = mcxt_switch(cx)?;
         // SAFETY: `rx` is valid.
         let nulls = unsafe { (*rx).nulls };
@@ -374,13 +374,13 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
                     unsafe { sift_rs_star_dim_finish(&mut batch, e2) }
                 })?;
                 let _ = mcxt_switch(old)?;
-                let mut ea = SiftPmLeafArgs::default();
-                ea.i[0] = 9;
-                ea.i[1] = i64::from(d);
-                ea.p[0] = emit.cast_mut();
-                ea.p[1] = ctx;
-                ea.p[2] = (&raw mut batch).cast();
-                leaf_op(2, &mut ea)?;
+                let mut ea = planner_pg::SiftStarUnmatchedFn::default();
+
+                ea.number1 = i64::from(d);
+                ea.arg0 = emit.cast_mut();
+                ea.arg1 = ctx;
+                ea.arg2 = (&raw mut batch).cast();
+                ea.execute()?;
                 let _ = mcxt_switch(cx)?;
                 // SAFETY: `cx` is valid.
                 unsafe { pg_mcxt_reset(cx) };
@@ -417,15 +417,15 @@ pub unsafe extern "C" fn sift_agg_elems_rte(
     // SAFETY: no Drop locals live across `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 11;
-            a.p[0] = v.cast_mut();
-            a.p[1] = out.cast();
-            a.p[2] = rtf.cast_mut();
-            let st = leaf_op_st(2, &mut a, eb);
+            let mut a = planner_pg::AggUnnestArrayRte::default();
+
+            a.arg0 = v.cast_mut();
+            a.arg1 = out.cast();
+            a.arg2 = rtf.cast_mut();
+            let st = a.call(eb);
             if st.is_ok() {
                 (*out).r#fn = SAGG_E_ELEMS_TEXT;
-                ok = a.u[0] as u32 == JSONBOID && a.i[1] == 1;
+                ok = a.value0 as u32 == JSONBOID && a.number1 == 1;
             }
             st
         });
@@ -483,14 +483,14 @@ pub unsafe extern "C" fn sift_agg_elems_seed(
         if typ == 0 {
             return Ok(());
         }
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 14;
-        a.p[0] = c"value".as_ptr().cast_mut().cast();
-        leaf_op(1, &mut a)?;
+        let mut a = planner_pg::ListMake1::default();
+
+        a.arg0 = c"value".as_ptr().cast_mut().cast();
+        a.execute()?;
         // SAFETY: `e` and `names` are valid.
         unsafe {
             (*e).ncols = 1;
-            *names = a.u[0] as usize as *mut c_void;
+            *names = a.value0 as usize as *mut c_void;
         }
         ok = true;
         Ok(())
@@ -566,25 +566,25 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                             )
                         };
                         if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
-                            let mut a = SiftPmLeafArgs::default();
-                            a.i[0] = 17;
-                            a.u[0] = u64::from(relid);
-                            a.i[1] = i64::from(SIFT_AGG_JHELD_VATT + leaf);
-                            a.u[1] = u64::from(INT4OID);
-                            leaf_op(1, &mut a)?;
-                            out = a.u[0] as usize as *mut c_void;
+                            let mut a = planner_pg::MakeVar::default();
+
+                            a.value0 = u64::from(relid);
+                            a.number1 = i64::from(SIFT_AGG_JHELD_VATT + leaf);
+                            a.value1 = u64::from(INT4OID);
+                            a.execute()?;
+                            out = a.value0 as usize as *mut c_void;
                             return Ok(());
                         }
                     }
                 }
             }
         }
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 15;
-        a.p[0] = n;
-        a.p[2] = p;
-        leaf_op(1, &mut a)?;
-        out = a.u[0] as usize as *mut c_void;
+        let mut a = planner_pg::ExpressionTreeMutator::default();
+
+        a.arg0 = n;
+        a.arg2 = p;
+        a.execute()?;
+        out = a.value0 as usize as *mut c_void;
         Ok(())
     });
     out

@@ -14,7 +14,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::src::SiftColSourceC;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::CpgCall;
+
 use crate::core::chunk::sift_rs_cchunk_istr_codes;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
@@ -302,7 +302,6 @@ pub(crate) unsafe fn dir_read_segs_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = CpgCall::default().p(0, index);
     let st = unsafe {
         {
             let mut snap = ptr::null_mut();
@@ -313,7 +312,6 @@ pub(crate) unsafe fn dir_read_segs_try(
             st
         }
     };
-    let _ = c;
     st
 }
 

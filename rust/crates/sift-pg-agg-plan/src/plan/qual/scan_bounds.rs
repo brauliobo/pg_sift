@@ -25,8 +25,9 @@ use crate::plan::unnest::rules::{
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 
 use crate::plan::abi::join::CSiftAggElemRte;
+use crate::plan::bridge::pg_common::planner_pg::Request;
 use crate::plan::bridge::pg_common::{
-    SiftPmLeafArgs, leaf_op, leaf_q, list_len, list_nth, list_nth_oid, node_kind, sift_agg_class,
+    leaf_q, list_len, list_nth, list_nth_oid, node_kind, planner_pg, sift_agg_class,
     sift_agg_key_bin, sift_f4_datum_wide, sift_strip_relabel_const, strip_relabel_node,
 };
 use crate::plan::bridge::shells::CSiftAggXElem;
@@ -46,11 +47,11 @@ fn tb_peel_shift(
     let fn_oid = if (oi[1] as u32) != 0 {
         oi[1] as u32
     } else {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 0;
-        a.u[0] = oi[0];
-        leaf_op(6, &mut a)?;
-        a.u[0] as u32
+        let mut a = planner_pg::GetOpcode::default();
+
+        a.value0 = oi[0];
+        a.execute()?;
+        a.value0 as u32
     };
     if ti.typ == DATEOID
         && (fn_oid == F_DATE_PLI || fn_oid == F_DATE_MII || fn_oid == F_INTEGER_PL_DATE)
@@ -94,15 +95,15 @@ fn tb_peel_shift(
         if dt != INTERVALOID {
             return Ok(None);
         }
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 1;
-        a.u[0] = dval as u64;
-        leaf_op(7, &mut a)?;
+        let mut a = planner_pg::DatumGetIntervalP::default();
+
+        a.value0 = dval as u64;
+        a.execute()?;
         let is_sub = matches!(fn_oid, F_TIMESTAMP_MI_INTERVAL | F_TIMESTAMPTZ_MI_INTERVAL);
         // SAFETY: `ti` is valid.
-        if a.u[1] == 0
+        if a.value1 == 0
             || !unsafe {
-                sift_rs_tb_peel_shift_ts(ti, a.i[1] as i32, a.i[2] as i32, a.i[3], is_sub)
+                sift_rs_tb_peel_shift_ts(ti, a.number1 as i32, a.number2 as i32, a.number3, is_sub)
             }
         {
             return Ok(None);
@@ -203,11 +204,11 @@ fn time_bound_of_impl(
     let (lhs, rhs_type, rhs_val) = if let Some((rt, rv)) = tb_eval_const(r, params) {
         (l, rt, rv)
     } else if let Some((rt, rv)) = tb_eval_const(l, params) {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 1;
-        a.u[0] = u64::from(opno);
-        leaf_op(6, &mut a)?;
-        opno = a.u[0] as u32;
+        let mut a = planner_pg::GetCommutator::default();
+
+        a.value0 = u64::from(opno);
+        a.execute()?;
+        opno = a.value0 as u32;
         if opno == 0 {
             return Ok(None);
         }
@@ -223,12 +224,12 @@ fn time_bound_of_impl(
     if opf == 0 {
         return Ok(None);
     }
-    let mut st_a = SiftPmLeafArgs::default();
-    st_a.i[0] = 4;
-    st_a.u[0] = u64::from(opno);
-    st_a.u[1] = u64::from(opf);
-    leaf_op(6, &mut st_a)?;
-    let mut strat = st_a.u[0] as c_int;
+    let mut st_a = planner_pg::GetOpOpfamilyStrategy::default();
+
+    st_a.value0 = u64::from(opno);
+    st_a.value1 = u64::from(opf);
+    st_a.execute()?;
+    let mut strat = st_a.value0 as c_int;
     if !(BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat) {
         return Ok(None);
     }
@@ -260,16 +261,16 @@ fn time_bound_of_impl(
             return Ok(None);
         }
     } else if xtime_pair(lhs_type, rhs_type) {
-        let mut xa = SiftPmLeafArgs::default();
-        xa.i[0] = 2;
-        xa.i[1] = i64::from(strat);
-        xa.u[0] = u64::from(lhs_type);
-        xa.u[1] = u64::from(rhs_type);
-        xa.u[2] = rhs_val as u64;
-        leaf_op(7, &mut xa)?;
-        let rc = xa.i[2];
-        strat = xa.i[1] as c_int;
-        let k = xa.i[3];
+        let mut xa = planner_pg::XtimeBound::default();
+
+        xa.number1 = i64::from(strat);
+        xa.value0 = u64::from(lhs_type);
+        xa.value1 = u64::from(rhs_type);
+        xa.value2 = rhs_val as u64;
+        xa.execute()?;
+        let rc = xa.number2;
+        strat = xa.number1 as c_int;
+        let k = xa.number3;
         if rc == 3 {
             ti = TimeInterval {
                 typ: lhs_type,
@@ -349,14 +350,14 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
             FLOAT4OID => unsafe { sift_f4_datum_wide(val) },
             FLOAT8OID => f64::from_bits(c[3]),
             NUMERICOID => {
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 3;
-                a.u[0] = c[2];
-                leaf_op(7, &mut a)?;
-                if a.u[0] == 0 {
+                let mut a = planner_pg::DatumGetFloat8::default();
+
+                a.value0 = c[2];
+                a.execute()?;
+                if a.value0 == 0 {
                     return Ok(());
                 }
-                f64::from_bits(a.u[1])
+                f64::from_bits(a.value1)
             }
             _ => return Ok(()),
         };
@@ -377,11 +378,11 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         if clause.is_null() {
             return Ok(());
         }
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 12;
-        a.p[0] = clause.cast_mut();
-        leaf_op(6, &mut a)?;
-        let vars = a.u[0] as usize as *mut c_void;
+        let mut a = planner_pg::ContainVolatileFunctions::default();
+
+        a.arg0 = clause.cast_mut();
+        a.execute()?;
+        let vars = a.value0 as usize as *mut c_void;
         if vars.is_null() {
             return Ok(());
         }
@@ -413,10 +414,10 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
                 first = (vno, vatt, vty);
             }
         }
-        let mut fa = SiftPmLeafArgs::default();
-        fa.i[0] = 10;
-        fa.p[0] = vars;
-        leaf_op(2, &mut fa)?;
+        let mut fa = planner_pg::ListFree::default();
+
+        fa.arg0 = vars;
+        fa.execute()?;
         Ok(())
     });
     ref_var
@@ -502,14 +503,14 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 xe.col_type[c as usize] = t;
                 let snode = list_nth(r.names, c);
                 let sptr = leaf_q(1, snode, ptr::null(), 3) as usize as *mut c_void;
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 16;
+                let mut a = planner_pg::Lappend::default();
+
                 // SAFETY: `names` is valid.
-                a.p[0] = unsafe { *names };
-                a.p[1] = sptr;
-                leaf_op(1, &mut a)?;
+                a.arg0 = unsafe { *names };
+                a.arg1 = sptr;
+                a.execute()?;
                 // SAFETY: `names` is writable.
-                unsafe { *names = a.u[0] as usize as *mut c_void };
+                unsafe { *names = a.value0 as usize as *mut c_void };
             }
             xe.ncols = n;
             ok = true;
@@ -523,12 +524,12 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
             } else {
                 c"value"
             };
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 14;
-            a.p[0] = lbl.as_ptr().cast_mut().cast();
-            leaf_op(1, &mut a)?;
+            let mut a = planner_pg::ListMake1::default();
+
+            a.arg0 = lbl.as_ptr().cast_mut().cast();
+            a.execute()?;
             // SAFETY: `names` is writable.
-            unsafe { *names = a.u[0] as usize as *mut c_void };
+            unsafe { *names = a.value0 as usize as *mut c_void };
             ok = true;
             return Ok(());
         }

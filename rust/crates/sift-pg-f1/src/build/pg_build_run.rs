@@ -1,6 +1,3 @@
-//! `ColBuild` lifecycle, batch/page flushing, heap/SB scanning, serial build,
-//! and `bld_op` driver.
-
 use crate::abi::pg_req::ParallelWorker;
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};

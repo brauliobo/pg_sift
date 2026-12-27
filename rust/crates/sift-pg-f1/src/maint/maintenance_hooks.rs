@@ -1,8 +1,3 @@
-//! Rust orchestration for Format 1 maintenance ops (`sift_cpg_mnt_op`,
-//! `sift_cpg_mnt_*` callbacks, `sift_col_dv_settle_*`, `sift_col_net_write`,
-//! `rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
-//! and `f1_pg_maint_fold.c`.
-
 use crate::leaf::helpers::cpg_out;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
@@ -726,6 +721,4 @@ pub(super) struct WorkerStepArg {
     pub(crate) res: c_int,
 }
 
-// ---- `run_worker_body_rs` & `sift_cpg_mnt_op` (cases 1..34 moved from `f1_pg_maint.c`) ----
-
-pub(crate) use super::maintenance_dispatch::{run_worker_body_rs, sift_cpg_mnt_op};
+pub(crate) use super::maintenance_dispatch::run_worker_body_rs;

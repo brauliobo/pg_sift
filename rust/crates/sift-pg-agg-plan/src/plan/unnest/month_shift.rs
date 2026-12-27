@@ -3,6 +3,7 @@
 //! Shared shifted-month derive and jexpr recognizer for `map_preagg` and
 //! `two_preagg`.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT4OID, INTERVALOID, TEXTOID};
@@ -26,10 +27,8 @@ use crate::plan::consts::{
     F_DATE_PL_INTERVAL, F_DATE_PLI, F_EXTRACT_TEXT_DATE, F_EXTRACT_TEXT_TIMESTAMP,
     F_EXTRACT_TEXT_TIMESTAMPTZ, F_INTEGER_PL_DATE, F_INTERVAL_PL_DATE, SIFT_AGG_PGX_RELID,
 };
-use crate::plan::host::unnest::ops::cat_op;
-use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_ARRAYEXPR, TAG_CASETESTEXPR, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    TAG_ARRAYEXPR, TAG_CASETESTEXPR, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COALESCE as TAG_COALESCE,
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
@@ -274,11 +273,11 @@ fn match_month_expr(
         if ivi.i32s[2] != 0 || ivi.u32s[0] != INTERVALOID {
             return Ok(false);
         }
-        let mut ir = SiftUnPgReq::default();
+        let mut ir = requests::Datum::default();
         ir.i32s[0] = 7;
         ir.u64s[0] = ivi.u64s[0];
-        ir.p[0] = (const_iv as *mut CPgInterval).cast();
-        exec_op(3, ir)?;
+        ir.arg0 = (const_iv as *mut CPgInterval).cast();
+        ir.execute()?;
         let iv_ok = if check_iv_bound {
             // SAFETY: `const_iv` is valid.
             unsafe { sift_agg_shift_interval_ok(const_iv) }
@@ -586,9 +585,9 @@ fn month_inv_node(
         {
             return Ok(true);
         }
-        let mut vr = SiftUnPgReq::default();
+        let mut vr = requests::FunctionInfo::default();
         vr.u32s[0] = fid;
-        if cat_op(13, vr)?.u64s[0] as i32 == PROVOLATILE_VOLATILE {
+        if vr.execute(13)?.u64s[0] as i32 == PROVOLATILE_VOLATILE {
             return Ok(false);
         }
         return month_inv_list(ni.ptrs[0], cols, date_attno);
@@ -630,9 +629,9 @@ fn month_inv_node(
         if opfn == 0 {
             return Ok(false);
         }
-        let mut vr = SiftUnPgReq::default();
+        let mut vr = requests::FunctionInfo::default();
         vr.u32s[0] = opfn;
-        if cat_op(13, vr)?.u64s[0] as i32 == PROVOLATILE_VOLATILE {
+        if vr.execute(13)?.u64s[0] as i32 == PROVOLATILE_VOLATILE {
             return Ok(false);
         }
         return month_inv_list(ni.ptrs[0], cols, date_attno);

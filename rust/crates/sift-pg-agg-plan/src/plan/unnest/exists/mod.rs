@@ -10,6 +10,7 @@ pub mod lookup;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -25,14 +26,12 @@ use crate::plan::abi::unnest::{
     CSiftAggExistsSplit, EXISTS_SUBLINK, IS_TRUE, NOT_EXPR, OR_EXPR, PARAM_EXEC, RELOPT_BASEREL,
     vatt_is_json,
 };
-use crate::plan::host::unnest::ops::cat_op;
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::elements_quals::{elem_qual_inner, unnest_elem_clause_exec_inner};
 use crate::plan::unnest::exists::inits::{
     exists_collect_inits_inner, exists_has_subplan_param_inner,
 };
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, bms_is_empty, cb_finish,
@@ -102,22 +101,22 @@ impl TestStreams {
 }
 
 pub fn sub_rel(sub: *const c_void) -> Result<*mut c_void, SiftError> {
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = sub.cast_mut();
-    let sz = plan_op(3, pr)?.i32s[0];
+    let mut pr = requests::PlannerInfo::default();
+    pr.arg0 = sub.cast_mut();
+    let sz = pr.execute()?.i32s[0];
     let mut one: *mut c_void = ptr::null_mut();
     for r in 1..sz {
-        let mut srr = SiftUnPgReq::default();
-        srr.p[0] = sub.cast_mut();
+        let mut srr = requests::PlannerRelation::default();
+        srr.arg0 = sub.cast_mut();
         srr.i32s[0] = 0;
         srr.i32s[1] = r;
-        let rel = plan_op(4, srr)?.p[0];
+        let rel = srr.execute()?.arg0;
         if rel.is_null() {
             continue;
         }
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = rel;
-        if !one.is_null() || plan_op(5, rr)?.i32s[1] != RELOPT_BASEREL {
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = rel;
+        if !one.is_null() || rr.execute()?.i32s[1] != RELOPT_BASEREL {
             return Ok(ptr::null_mut());
         }
         one = rel;
@@ -140,14 +139,14 @@ fn exists_subplan(
     {
         return Ok(ptr::null());
     }
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root.cast_mut();
-    let subroots = plan_op(3, pr)?.p[1];
+    let mut pr = requests::PlannerInfo::default();
+    pr.arg0 = root.cast_mut();
+    let subroots = pr.execute()?.arg1;
     let sub = list_nth(subroots, sp.i32s[2] - 1)?;
     *sub_out = sub;
-    let mut spr = SiftUnPgReq::default();
-    spr.p[0] = sub;
-    let q = node_inspect(plan_op(3, spr)?.p[0])?;
+    let mut spr = requests::PlannerInfo::default();
+    spr.arg0 = sub;
+    let q = node_inspect(spr.execute()?.arg0)?;
     let fl = q.u32s[0];
     if !sift_rs_un_exists_subplan_flags_ok(
         !sub_rel(sub)?.is_null(),
@@ -169,10 +168,10 @@ fn exists_subplan(
 }
 
 fn phv_unwrap(root: *const c_void, c: *const c_void) -> Result<*const c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = root.cast_mut();
-    r.p[1] = c.cast_mut();
-    Ok(plan_op(36, r)?.p[0])
+    let mut r = requests::PlanAction::default();
+    r.arg0 = root.cast_mut();
+    r.arg1 = c.cast_mut();
+    Ok(r.execute(36)?.arg0)
 }
 
 pub fn test_node(
@@ -213,15 +212,15 @@ fn cand_of(
         (*c).node = test_node(root, clause, table, &mut (*c).negated)?;
         (*c).r#where = r#where;
         let td = if !r#where.is_null() {
-            let mut r = SiftUnPgReq::default();
-            r.p[0] = test_dims.cast_mut();
-            r.p[1] = r#where.cast_mut();
-            plan_op(41, r)?.p[0].cast::<CSiftAggExistsTestDim>()
+            let mut r = requests::PlanAction::default();
+            r.arg0 = test_dims.cast_mut();
+            r.arg1 = r#where.cast_mut();
+            r.execute(41)?.arg0.cast::<CSiftAggExistsTestDim>()
         } else if !(*c).node.is_null() && node_inspect((*c).node)?.tag == TAG_SUBPLAN {
-            let mut r = SiftUnPgReq::default();
-            r.p[0] = test_dims.cast_mut();
-            r.p[1] = (*c).node.cast_mut();
-            plan_op(42, r)?.p[0].cast::<CSiftAggExistsTestDim>()
+            let mut r = requests::PlanAction::default();
+            r.arg0 = test_dims.cast_mut();
+            r.arg1 = (*c).node.cast_mut();
+            r.execute(42)?.arg0.cast::<CSiftAggExistsTestDim>()
         } else {
             ptr::null()
         };
@@ -253,10 +252,10 @@ fn cand_of(
             }
         }
         if !aggplan_for_pres.is_null() && (*c).sp.is_null() {
-            let mut pr = SiftUnPgReq::default();
-            pr.p[0] = aggplan_for_pres.cast_mut();
-            pr.p[1] = (*c).node.cast_mut();
-            if plan_op(46, pr)?.i32s[0] != 0 {
+            let mut pr = requests::PlanTarget::default();
+            pr.arg0 = aggplan_for_pres.cast_mut();
+            pr.arg1 = (*c).node.cast_mut();
+            if pr.execute(46)?.i32s[0] != 0 {
                 return Ok(ptr::null_mut());
             }
         }
@@ -439,9 +438,9 @@ fn split_cands(
         let sx_ptr = list_nth(splits, si)?.cast::<CSiftAggExistsSplit>();
         // SAFETY: `sx_ptr` is valid `SiftAggExistsSplit`.
         let sx = unsafe { &*sx_ptr };
-        let mut vr = SiftUnPgReq::default();
-        vr.p[0] = sx_ptr.cast();
-        let vals = plan_op(11, vr)?.p[0];
+        let mut vr = requests::PlanAction::default();
+        vr.arg0 = sx_ptr.cast();
+        let vals = vr.execute(11)?.arg0;
         for vi in 0..list_len(vals)? {
             let value = list_nth(vals, vi)?;
             let c = cand_of(
@@ -479,10 +478,10 @@ fn exists_unnest(
         return Ok(false);
     }
     if node_inspect(n)?.tag == TAG_SUBPLAN {
-        let mut r = SiftUnPgReq::default();
-        r.p[0] = test_dims.cast_mut();
-        r.p[1] = n.cast_mut();
-        let td = plan_op(42, r)?.p[0].cast::<CSiftAggExistsTestDim>();
+        let mut r = requests::PlanAction::default();
+        r.arg0 = test_dims.cast_mut();
+        r.arg1 = n.cast_mut();
+        let td = r.execute(42)?.arg0.cast::<CSiftAggExistsTestDim>();
         if !td.is_null() {
             // SAFETY: `td` is valid.
             *one = unsafe { (*td).rte };
@@ -496,15 +495,15 @@ fn exists_unnest(
         return Ok(false);
     }
     let srel = sub_rel(sub)?;
-    let mut rr = SiftUnPgReq::default();
-    rr.p[0] = srel;
-    let ri = plan_op(5, rr)?;
-    *raises = safety_flag(7, sub, ri.p[3], 0)?;
-    let mut rter = SiftUnPgReq::default();
-    rter.p[0] = sub.cast_mut();
+    let mut rr = requests::RelationPaths::default();
+    rr.arg0 = srel;
+    let ri = rr.execute()?;
+    *raises = safety_flag(7, sub, ri.arg3, 0)?;
+    let mut rter = requests::PlannerRelation::default();
+    rter.arg0 = sub.cast_mut();
     rter.i32s[0] = 1;
     rter.u32s[0] = ri.i32s[0] as u32;
-    let rte = plan_op(4, rter)?.p[0];
+    let rte = rter.execute()?.arg0;
     unnest_exists_rte_inner(rte, sp, one)
 }
 
@@ -554,10 +553,10 @@ fn filter_exists_ordered(
     exprs: *mut c_void,
     test_dims: *const c_void,
 ) -> Result<bool, SiftError> {
-    let mut lr = SiftUnPgReq::default();
-    lr.p[0] = filters.cast_mut();
-    lr.p[1] = exprs;
-    let mut ordered = plan_op(43, lr)?.u64s[0] == 0;
+    let mut lr = requests::PlanAction::default();
+    lr.arg0 = filters.cast_mut();
+    lr.arg1 = exprs;
+    let mut ordered = lr.execute(43)?.u64s[0] == 0;
     for i in 0..list_len(filters)? {
         let f = list_nth(filters, i)?;
         ordered &=
@@ -580,20 +579,20 @@ pub fn collect_cands(
 ) -> Result<*mut c_void, SiftError> {
     let mut cands = ptr::null_mut();
     let mut filters = ptr::null_mut();
-    let mut rr = SiftUnPgReq::default();
-    rr.p[0] = rel;
-    let br = plan_op(5, rr)?.p[3];
+    let mut rr = requests::RelationPaths::default();
+    rr.arg0 = rel;
+    let br = rr.execute()?.arg3;
     for i in 0..list_len(br)? {
         let ri_ptr = list_nth(br, i)?;
         let ri = node_inspect(ri_ptr)?;
         let c = if ri.i32s[0] != 0 {
             ptr::null_mut()
         } else {
-            let mut gr = SiftUnPgReq::default();
-            gr.p[0] = root.cast();
-            gr.p[1] = rel;
-            gr.p[2] = ri_ptr;
-            let gq = plan_op(44, gr)?.p[0];
+            let mut gr = requests::PlanAction::default();
+            gr.arg0 = root.cast();
+            gr.arg1 = rel;
+            gr.arg2 = ri_ptr;
+            let gq = gr.execute(44)?.arg0;
             cand_of(root.cast(), gq, table, ri_ptr, aggplan_for_pres, test_dims)?
         };
         if !c.is_null() {
@@ -632,11 +631,11 @@ pub fn collect_cands(
                 && bms_is_empty(rin.ptrs[1])?
                 && !list_member_ptr(br, td.ri)?
             {
-                let mut gr = SiftUnPgReq::default();
-                gr.p[0] = root.cast();
-                gr.p[1] = rel;
-                gr.p[2] = td.ri.cast_mut();
-                let gq = plan_op(44, gr)?.p[0];
+                let mut gr = requests::PlanAction::default();
+                gr.arg0 = root.cast();
+                gr.arg1 = rel;
+                gr.arg2 = td.ri.cast_mut();
+                let gq = gr.execute(44)?.arg0;
                 let c = cand_of(root.cast(), gq, table, td.ri, aggplan_for_pres, test_dims)?;
                 if !c.is_null() {
                     cands = lappend(cands, c.cast())?;
@@ -644,21 +643,21 @@ pub fn collect_cands(
             }
         }
     }
-    let mut or = SiftUnPgReq::default();
-    or.p[0] = out;
-    let out_exprs = plan_op(5, or)?.p[5];
+    let mut or = requests::RelationPaths::default();
+    or.arg0 = out;
+    let out_exprs = or.execute()?.arg5;
     collect_filters_walk(out_exprs, &mut filters)?;
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root.cast();
-    let parse = plan_op(3, pr)?.p[0];
+    let mut pr = requests::PlannerInfo::default();
+    pr.arg0 = root.cast();
+    let parse = pr.execute()?.arg0;
     if (node_inspect(parse)?.u32s[0] & 64) != 0 {
-        let mut gpr = SiftUnPgReq::default();
-        gpr.p[0] = root.cast();
-        collect_filters_walk(plan_op(23, gpr)?.p[0], &mut filters)?;
+        let mut gpr = requests::PlanAction::default();
+        gpr.arg0 = root.cast();
+        collect_filters_walk(gpr.execute(23)?.arg0, &mut filters)?;
     }
-    let mut hr = SiftUnPgReq::default();
-    hr.p[0] = extra;
-    let having = plan_op(9, hr)?.p[0];
+    let mut hr = requests::PathTarget::default();
+    hr.arg0 = extra;
+    let having = hr.execute()?.arg0;
     if !having.is_null() {
         collect_filters_walk(having, &mut filters)?;
     }
@@ -690,18 +689,18 @@ fn cmp_op_of(opno: u32, op_out: &mut c_int) -> Result<bool, SiftError> {
     let neg = get_negator(opno)?;
     let mut os = [0i32; 16];
     let mut ns = [0i32; 16];
-    let mut sr1 = SiftUnPgReq::default();
+    let mut sr1 = requests::Strategies::default();
     sr1.u32s[0] = opno;
-    let l1 = cat_op(27, sr1)?.p[0];
+    let l1 = sr1.execute()?.arg0;
     let no = (list_len(l1)? as usize).min(16);
     for i in 0..no {
         os[i] = list_nth_int(l1, i as i32)?;
     }
     let mut nn = 0usize;
     if neg != 0 {
-        let mut sr2 = SiftUnPgReq::default();
+        let mut sr2 = requests::Strategies::default();
         sr2.u32s[0] = neg;
-        let l2 = cat_op(27, sr2)?.p[0];
+        let l2 = sr2.execute()?.arg0;
         nn = (list_len(l2)? as usize).min(16);
         for i in 0..nn {
             ns[i] = list_nth_int(l2, i as i32)?;
@@ -728,9 +727,9 @@ unsafe fn outer_cmp(
     }
     let ln = node_inspect(l)?;
     let rn = node_inspect(r)?;
-    let mut er = SiftUnPgReq::default();
-    er.p[0] = b.elem_rel;
-    let elem_relid = plan_op(5, er)?.i32s[0];
+    let mut er = requests::RelationPaths::default();
+    er.arg0 = b.elem_rel;
+    let elem_relid = er.execute()?.i32s[0];
     if opno == 0
         || ln.tag != TAG_VAR
         || rn.tag != TAG_PARAM
@@ -751,12 +750,12 @@ unsafe fn outer_cmp(
         return Ok(false);
     }
     let mut col = CSiftAggCol::zeroed();
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = p;
-    pr.p[1] = list_nth(sp.ptrs[2], k)?;
-    pr.p[2] = (&raw mut col).cast();
+    let mut pr = requests::PlanAction::default();
+    pr.arg0 = p;
+    pr.arg1 = list_nth(sp.ptrs[2], k)?;
+    pr.arg2 = (&raw mut col).cast();
     pr.i32s[0] = 0;
-    if plan_op(25, pr)?.u64s[0] == 0 || col.jmember > 0 || vatt_is_json(col.attno) {
+    if pr.execute(25)?.u64s[0] == 0 || col.jmember > 0 || vatt_is_json(col.attno) {
         return Ok(false);
     }
     if !sift_rs_un_exists_outer_cmp_types_ok(ln.u32s[0], col.typid)
@@ -879,9 +878,9 @@ pub unsafe fn exists_quals(p: *mut c_void, b: &mut TestBuilt) -> Result<bool, Si
     // SAFETY: `b.cand` and `pv.xseed` are valid.
     unsafe {
         let cand = &*b.cand;
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = b.elem_rel;
-        let br = plan_op(5, rr)?.p[3];
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = b.elem_rel;
+        let br = rr.execute()?.arg3;
         for i in 0..list_len(br)? {
             let ri = node_inspect(list_nth(br, i)?)?;
             if ri.i32s[0] != 0 {

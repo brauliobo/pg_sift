@@ -22,8 +22,9 @@ use crate::plan::fuse::planner::{
     sift_rs_fuse_union_keys, sift_rs_fuse_union_time,
 };
 
+use crate::plan::bridge::pg_common::planner_pg::Request;
 use crate::plan::bridge::pg_common::{
-    SiftPmLeafArgs, bms_member, leaf_op, leaf_q, list_len, list_nth, sift_agg_scope_route_same,
+    bms_member, leaf_q, list_len, list_nth, planner_pg, sift_agg_scope_route_same,
     sift_agg_spec_part_info,
 };
 use crate::plan::fuse::api::sift_agg_fuse_cursor_exec;
@@ -146,13 +147,9 @@ pub unsafe fn sift_agg_fuse_parts_sig(spec: *const c_void, nsources: c_int) -> u
     crate::plan::bridge::pg_common::pg_call(|| {
         for k in 0..nsources {
             let (oid, is_tbl) = sift_agg_spec_part_info(spec, k);
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 5;
-            a.u[0] = u64::from(oid);
-            a.u[1] = u64::from(is_tbl);
-            a.u[3] = (k as u64) + 1;
-            leaf_op(23, &mut a)?;
-            sig ^= a.u[2];
+            let mut part = [u64::from(oid), u64::from(is_tbl), 0];
+            planner_pg::hash_part(&mut part, k as u64 + 1)?;
+            sig ^= part[2];
         }
         Ok(())
     });
@@ -234,11 +231,11 @@ pub fn fuse_reg_get_or_create(estate: *mut c_void) -> Result<*mut CSiftAggFuseRe
     if let Some(reg) = fuse_find_reg(estate) {
         return Ok(reg);
     }
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 0;
-    a.p[0] = estate;
-    leaf_op(24, &mut a)?;
-    let reg = a.p[1].cast::<CSiftAggFuseReg>();
+    let mut a = planner_pg::MemoryContextAllocZero::default();
+
+    a.arg0 = estate;
+    a.execute()?;
+    let reg = a.arg1.cast::<CSiftAggFuseReg>();
     FUSE_REGS.with(|r| r.borrow_mut().push((estate, reg)));
     Ok(reg)
 }
@@ -257,12 +254,12 @@ pub unsafe extern "C" fn sift_agg_fuse_reg(estate: *mut c_void) -> *mut CSiftAgg
 pub unsafe extern "C" fn sift_agg_fuse_arm_add(estate: *mut c_void, arm: *mut CSiftAggFuseArm) {
     crate::plan::bridge::pg_common::pg_call(|| {
         let r = fuse_reg_get_or_create(estate)?;
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 1;
-        a.p[0] = estate;
-        a.p[1] = r.cast();
-        a.p[2] = arm.cast();
-        leaf_op(24, &mut a)?;
+        let mut a = planner_pg::MemoryContextSwitchTo241::default();
+
+        a.arg0 = estate;
+        a.arg1 = r.cast();
+        a.arg2 = arm.cast();
+        a.execute()?;
         // SAFETY: `arm` is valid.
         unsafe {
             (*arm).started = false;
@@ -323,15 +320,15 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
         }
         walk.scope = saved_scope;
         walk.nested = child_nested;
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 4;
-        a.p[0] = ps;
-        a.p[1] = ctx;
-        let r = leaf_op(23, &mut a);
+        let mut a = planner_pg::CheckStackDepth::default();
+
+        a.arg0 = ps;
+        a.arg1 = ctx;
+        let r = a.execute();
         walk.scope = saved_scope;
         walk.nested = saved_nested;
         r?;
-        ret = a.u[0] != 0;
+        ret = a.value0 != 0;
         Ok(())
     });
     ret
@@ -434,11 +431,11 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             {
                 continue;
             }
-            let mut eq_a = SiftPmLeafArgs::default();
-            eq_a.i[0] = 2;
-            eq_a.p[0] = b.jsonqual;
-            eq_a.p[1] = lead.jsonqual;
-            leaf_op(24, &mut eq_a)?;
+            let mut eq_a = planner_pg::Equal::default();
+
+            eq_a.arg0 = b.jsonqual;
+            eq_a.arg1 = lead.jsonqual;
+            eq_a.execute()?;
             // SAFETY: pure route comparison.
             let route_ok = unsafe {
                 let ls = lead.spec;
@@ -455,7 +452,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 };
                 sift_agg_scope_route_same(lr, br)
             };
-            if !route_ok || eq_a.u[0] == 0 {
+            if !route_ok || eq_a.value0 == 0 {
                 continue;
             }
             let different = b.scan_sig != lead.scan_sig;
@@ -465,12 +462,12 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 if shared_keys_only {
                     continue;
                 }
-                let mut mu = SiftPmLeafArgs::default();
-                mu.i[0] = 3;
-                mu.p[0] = arm.cast();
-                mu.p[1] = b_ptr.cast();
-                leaf_op(24, &mut mu)?;
-                if mu.u[0] == 0 {
+                let mut mu = planner_pg::MayUnion::default();
+
+                mu.arg0 = arm.cast();
+                mu.arg1 = b_ptr.cast();
+                mu.execute()?;
+                if mu.value0 == 0 {
                     continue;
                 }
                 // SAFETY: `c` is valid.
@@ -493,11 +490,11 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             // SAFETY: `c` is valid.
             let same_now = unsafe { (*c).same_keys };
             if !lead.unnest && (!same_now || different) {
-                let mut ga = SiftPmLeafArgs::default();
-                ga.i[0] = 4;
-                ga.p[0] = c.cast();
-                leaf_op(24, &mut ga)?;
-                if ga.u[0] == 0 {
+                let mut ga = planner_pg::AggFuseGatesFit::default();
+
+                ga.arg0 = c.cast();
+                ga.execute()?;
+                if ga.value0 == 0 {
                     // SAFETY: `c` is valid.
                     unsafe { (*c).narms -= 1 };
                     continue;
@@ -599,12 +596,12 @@ pub fn explain_text(
     val: *const c_char,
     es: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 10;
-    a.p[0] = lbl.as_ptr().cast_mut().cast();
-    a.p[1] = val.cast_mut().cast();
-    a.p[2] = es;
-    leaf_op(24, &mut a)
+    let mut a = planner_pg::ExplainPropertyText::default();
+
+    a.arg0 = lbl.as_ptr().cast_mut().cast();
+    a.arg1 = val.cast_mut().cast();
+    a.arg2 = es;
+    a.execute()
 }
 
 pub fn explain_int(
@@ -612,12 +609,12 @@ pub fn explain_int(
     val: i64,
     es: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 11;
-    a.i[1] = val;
-    a.p[0] = lbl.as_ptr().cast_mut().cast();
-    a.p[2] = es;
-    leaf_op(24, &mut a)
+    let mut a = planner_pg::ExplainPropertyInteger::default();
+
+    a.number1 = val;
+    a.arg0 = lbl.as_ptr().cast_mut().cast();
+    a.arg2 = es;
+    a.execute()
 }
 
 pub fn explain_uint(
@@ -625,12 +622,12 @@ pub fn explain_uint(
     val: u64,
     es: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 12;
-    a.u[0] = val;
-    a.p[0] = lbl.as_ptr().cast_mut().cast();
-    a.p[2] = es;
-    leaf_op(24, &mut a)
+    let mut a = planner_pg::ExplainPropertyUinteger::default();
+
+    a.value0 = val;
+    a.arg0 = lbl.as_ptr().cast_mut().cast();
+    a.arg2 = es;
+    a.execute()
 }
 
 #[unsafe(no_mangle)]
@@ -693,26 +690,26 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
         };
         let mut mask = [0u64; SIFT_VEC_WORDS];
         for i in 0..narms {
-            let mut ma = SiftPmLeafArgs::default();
-            ma.i[0] = 5;
-            ma.i[1] = i64::from(i);
-            ma.p[0] = ops.cast_mut();
-            ma.p[1] = ctx;
-            ma.p[2] = live.cast_mut().cast();
-            ma.p[3] = mask.as_mut_ptr().cast();
-            leaf_op(24, &mut ma)?;
-            let n = ma.u[0] as u16;
+            let mut ma = planner_pg::ArmMask::default();
+
+            ma.number1 = i64::from(i);
+            ma.arg0 = ops.cast_mut();
+            ma.arg1 = ctx;
+            ma.arg2 = live.cast_mut().cast();
+            ma.arg3 = mask.as_mut_ptr().cast();
+            ma.execute()?;
+            let n = ma.value0 as u16;
             if n == 0 {
                 continue;
             }
-            let mut ca = SiftPmLeafArgs::default();
-            ca.i[0] = 9;
-            ca.i[1] = i64::from(i);
-            ca.p[0] = ops.cast_mut();
-            ca.p[1] = ctx;
-            ca.p[2] = mask.as_mut_ptr().cast();
-            ca.u[0] = u64::from(n);
-            leaf_op(24, &mut ca)?;
+            let mut ca = planner_pg::Consume::default();
+
+            ca.number1 = i64::from(i);
+            ca.arg0 = ops.cast_mut();
+            ca.arg1 = ctx;
+            ca.arg2 = mask.as_mut_ptr().cast();
+            ca.value0 = u64::from(n);
+            ca.execute()?;
             consumed += 1;
         }
         Ok(())

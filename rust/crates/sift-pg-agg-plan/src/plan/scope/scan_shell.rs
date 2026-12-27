@@ -25,9 +25,10 @@ use crate::plan::star::row::{
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 
+use crate::plan::bridge::pg_common::planner_pg::Request;
 use crate::plan::bridge::pg_common::{
-    SiftPmLeafArgs, err_sqlstate, leaf_op, leaf_q, sift_f2_tid, sift_f4_datum_wide,
-    sift_hash_budget, sift_star_date_to_ts_key, sift_stat_add,
+    err_sqlstate, leaf_q, planner_pg, sift_f2_tid, sift_f4_datum_wide, sift_hash_budget,
+    sift_star_date_to_ts_key, sift_stat_add,
 };
 use crate::plan::bridge::shells::CSiftGraceJoin;
 
@@ -84,10 +85,10 @@ pub fn jpar_barrier_event() -> Result<u32, SiftError> {
     if cur != 0 {
         return Ok(cur);
     }
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 7;
-    leaf_op(6, &mut a)?;
-    let ev = a.u[0] as u32;
+    let mut a = planner_pg::WaitEventExtensionNew::default();
+
+    a.execute()?;
+    let ev = a.value0 as u32;
     JPAR_GUARDS.with(|g| g.borrow_mut().ev = ev);
     Ok(ev)
 }
@@ -159,11 +160,11 @@ pub unsafe fn sift_jpar_attach(dsm: *mut c_void, attached: &mut bool) -> c_int {
     *attached = true;
     let mut phase = 0;
     crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 1;
-        a.p[0] = dsm;
-        leaf_op(8, &mut a)?;
-        phase = a.i[1] as c_int;
+        let mut a = planner_pg::BarrierAttach::default();
+
+        a.arg0 = dsm;
+        a.execute()?;
+        phase = a.number1 as c_int;
         Ok(())
     });
     phase
@@ -177,10 +178,10 @@ pub unsafe fn sift_jpar_detach(dsm: *mut c_void, attached: *mut bool) {
     // SAFETY: `attached` is writable.
     unsafe { *attached = false };
     crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 2;
-        a.p[0] = dsm;
-        leaf_op(8, &mut a)
+        let mut a = planner_pg::BarrierDetach::default();
+
+        a.arg0 = dsm;
+        a.execute()
     });
 }
 
@@ -190,9 +191,9 @@ pub unsafe fn sift_jpar_guard_push(dsm: *mut c_void, attached: *mut bool, is_bui
         // SAFETY: no Drop locals live across `pg_rs_call`.
         unsafe {
             pg_result(ptr::null_mut(), || {
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 4;
-                leaf_op(8, &mut a)
+                let mut a = planner_pg::ShmRegisterBeforeExit::default();
+
+                a.execute()
             });
         }
         JPAR_GUARDS.with(|g| g.borrow_mut().hooked = true);
@@ -298,25 +299,25 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                 let _ = leaf_q(3, dsm, info.as_mut_ptr().cast(), 6);
                 // SAFETY: `is_builder` is writable.
                 unsafe { *is_builder = true };
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 5;
-                a.p[0] = build_fn.cast_mut();
-                a.p[1] = arg;
-                a.u[0] = u64::from(info[1] > 0);
-                leaf_op(8, &mut a)?;
+                let mut a = planner_pg::SiftJparBuildFn::default();
+
+                a.arg0 = build_fn.cast_mut();
+                a.arg1 = arg;
+                a.value0 = u64::from(info[1] > 0);
+                a.execute()?;
                 // SAFETY: `dsm` is valid.
-                unsafe { sift_jpar_publish(dsm, a.u[1] != 0) };
+                unsafe { sift_jpar_publish(dsm, a.value1 != 0) };
             }
             if leaf_q(3, dsm, ptr::null(), 3) != 0 {
                 return Ok(SJPAR_ABORTED);
             }
             if phase == 0 {
                 let ev = jpar_barrier_event()?;
-                let mut ba = SiftPmLeafArgs::default();
-                ba.i[0] = 3;
-                ba.p[0] = dsm;
-                ba.u[0] = u64::from(ev);
-                leaf_op(8, &mut ba)?;
+                let mut ba = planner_pg::BarrierArriveAndWait::default();
+
+                ba.arg0 = dsm;
+                ba.value0 = u64::from(ev);
+                ba.execute()?;
             }
             let ready = leaf_q(3, dsm, ptr::null(), 5) != 0;
             if leaf_q(3, dsm, ptr::null(), 3) != 0 {
@@ -336,10 +337,10 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                 // SAFETY: cleans up guard stack.
                 unsafe { sift_jpar_guard_pop() };
                 if attached {
-                    let mut da = SiftPmLeafArgs::default();
-                    da.i[0] = 2;
-                    da.p[0] = dsm;
-                    let _ = leaf_op(8, &mut da);
+                    let mut da = planner_pg::BarrierDetach::default();
+
+                    da.arg0 = dsm;
+                    let _ = da.execute();
                 }
                 return Err(e);
             }
@@ -347,10 +348,10 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                 // SAFETY: cleans up guard stack.
                 unsafe { sift_jpar_guard_pop() };
                 if attached {
-                    let mut da = SiftPmLeafArgs::default();
-                    da.i[0] = 2;
-                    da.p[0] = dsm;
-                    leaf_op(8, &mut da)?;
+                    let mut da = planner_pg::BarrierDetach::default();
+
+                    da.arg0 = dsm;
+                    da.execute()?;
                 }
                 if pstate == SJPAR_ABORTED {
                     return Err(err_sqlstate(
@@ -362,27 +363,27 @@ pub unsafe extern "C" fn sift_jpar_run_build(
                 }
                 if !claimed {
                     if pstate == SJPAR_SHARED_READY {
-                        let mut sa = SiftPmLeafArgs::default();
-                        sa.i[0] = 13;
-                        sa.p[0] = cx;
-                        leaf_op(1, &mut sa)?;
-                        let old = sa.u[0] as usize as *mut c_void;
+                        let mut sa = planner_pg::MemoryContextSwitchTo::default();
+
+                        sa.arg0 = cx;
+                        sa.execute()?;
+                        let old = sa.value0 as usize as *mut c_void;
                         let r = replay_into_impl(dsm, gj);
-                        let mut ra = SiftPmLeafArgs::default();
-                        ra.i[0] = 13;
-                        ra.p[0] = old;
-                        let _ = leaf_op(1, &mut ra);
+                        let mut ra = planner_pg::MemoryContextSwitchTo::default();
+
+                        ra.arg0 = old;
+                        let _ = ra.execute();
                         r?;
                     } else {
                         let is_pw = leaf_q(3, dsm, ptr::null(), 10) != 0;
                         // SAFETY: `is_builder` is writable.
                         unsafe { *is_builder = !is_pw };
-                        let mut a = SiftPmLeafArgs::default();
-                        a.i[0] = 5;
-                        a.p[0] = build_fn.cast_mut();
-                        a.p[1] = arg;
-                        a.u[0] = 0;
-                        leaf_op(8, &mut a)?;
+                        let mut a = planner_pg::SiftJparBuildFn::default();
+
+                        a.arg0 = build_fn.cast_mut();
+                        a.arg1 = arg;
+                        a.value0 = 0;
+                        a.execute()?;
                     }
                 }
             }
@@ -500,11 +501,16 @@ pub struct CStarRead {
 }
 
 pub fn star_type_info(typid: u32) -> Result<(bool, bool, u32, i16), SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 0;
-    a.u[0] = u64::from(typid);
-    leaf_op(9, &mut a)?;
-    Ok((a.u[1] != 0, a.u[2] != 0, a.u[3] as u32, a.i[1] as i16))
+    let mut a = planner_pg::AggTypeNative::default();
+
+    a.value0 = u64::from(typid);
+    a.execute()?;
+    Ok((
+        a.value1 != 0,
+        a.value2 != 0,
+        a.value3 as u32,
+        a.number1 as i16,
+    ))
 }
 
 pub unsafe fn sift_star_cls_of_type(typid: u32) -> u32 {
@@ -535,25 +541,25 @@ pub fn put_cell_impl(
         return Ok(());
     }
     if is_key && c.typid == NUMERICOID {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 1;
-        a.u[0] = v as u64;
-        leaf_op(9, &mut a)?;
+        let mut a = planner_pg::DistinctNumericWire::default();
+
+        a.value0 = v as u64;
+        a.execute()?;
         // SAFETY: out pointers are writable.
         unsafe {
-            *p_out = a.p[1].cast();
-            *len_out = a.u[1] as u32;
+            *p_out = a.arg1.cast();
+            *len_out = a.value1 as u32;
         }
     } else if c.cls == SSC_STR && !c.native {
         if c.typlen == -1 {
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 2;
-            a.u[0] = v as u64;
-            leaf_op(9, &mut a)?;
+            let mut a = planner_pg::PgDetoastDatum::default();
+
+            a.value0 = v as u64;
+            a.execute()?;
             // SAFETY: out pointers are writable.
             unsafe {
-                *p_out = a.p[1].cast();
-                *len_out = a.u[1] as u32;
+                *p_out = a.arg1.cast();
+                *len_out = a.value1 as u32;
             }
         } else {
             // SAFETY: out pointers are writable.
@@ -563,14 +569,14 @@ pub fn put_cell_impl(
             }
         }
     } else if c.cls == SSC_STR {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 3;
-        a.u[0] = v as u64;
-        leaf_op(9, &mut a)?;
+        let mut a = planner_pg::PgDetoastDatumPacked::default();
+
+        a.value0 = v as u64;
+        a.execute()?;
         // SAFETY: out pointers are writable.
         unsafe {
-            *p_out = a.p[1].cast();
-            *len_out = a.u[1] as u32;
+            *p_out = a.arg1.cast();
+            *len_out = a.value1 as u32;
         }
     } else if c.cls == SSC_F64 {
         // SAFETY: `v` is a float4/float8 Datum.
@@ -590,13 +596,13 @@ pub fn put_cell_impl(
         // SAFETY: `i_out` is writable and `sift_star_date_to_ts_key` is pure.
         unsafe { *i_out = sift_star_date_to_ts_key(v as i32) };
     } else {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 4;
-        a.u[0] = v as u64;
-        a.u[1] = u64::from(c.typid);
-        leaf_op(9, &mut a)?;
+        let mut a = planner_pg::IntKey::default();
+
+        a.value0 = v as u64;
+        a.value1 = u64::from(c.typid);
+        a.execute()?;
         // SAFETY: `i_out` is writable.
-        unsafe { *i_out = a.i[1] };
+        unsafe { *i_out = a.number1 };
     }
     Ok(())
 }
@@ -706,11 +712,11 @@ pub unsafe extern "C" fn sift_star_read_of(
             };
         }
         if star_period(xd.mode) {
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 6;
-            a.u[0] = u64::from(xd.ktype[0]);
-            leaf_op(6, &mut a)?;
-            r.range_tc = a.u[0] as usize as *mut c_void;
+            let mut a = planner_pg::LookupTypeCache66::default();
+
+            a.value0 = u64::from(xd.ktype[0]);
+            a.execute()?;
+            r.range_tc = a.value0 as usize as *mut c_void;
         } else {
             r.range_tc = ptr::null_mut();
         }
@@ -732,31 +738,31 @@ pub unsafe extern "C" fn sift_star_take_row(
         let (xd, r, rw) = unsafe { (&(*x).dim[d as usize], &*rd, &mut *row) };
         let is_per = star_period(xd.mode);
         for k in 0..(xd.nkeys as usize) {
-            let mut ga = SiftPmLeafArgs::default();
-            ga.i[0] = 6;
-            ga.p[0] = slot;
-            ga.i[1] = i64::from(xd.kcol[k]);
-            leaf_op(9, &mut ga)?;
-            let (v, isnull) = (ga.u[0] as usize, ga.u[1] != 0);
+            let mut ga = planner_pg::SlotGetattr::default();
+
+            ga.arg0 = slot;
+            ga.number1 = i64::from(xd.kcol[k]);
+            ga.execute()?;
+            let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
             if is_per {
                 let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
                     (isnull, false, false, false, false);
                 let (mut lo_k, mut hi_k) = (0i64, 0i64);
                 if !isnull {
-                    let mut ra = SiftPmLeafArgs::default();
-                    ra.i[0] = 7;
-                    ra.p[0] = r.range_tc;
-                    ra.u[0] = v as u64;
-                    ra.u[1] = u64::from(xd.ftype[0]);
-                    leaf_op(9, &mut ra)?;
-                    let f = ra.u[2];
+                    let mut ra = planner_pg::IntKey97::default();
+
+                    ra.arg0 = r.range_tc;
+                    ra.value0 = v as u64;
+                    ra.value1 = u64::from(xd.ftype[0]);
+                    ra.execute()?;
+                    let f = ra.value2;
                     empty = (f & 1) != 0;
                     lo_inf = (f & 2) != 0;
                     lo_inc = (f & 4) != 0;
                     hi_inf = (f & 8) != 0;
                     hi_inc = (f & 16) != 0;
-                    lo_k = ra.i[1];
-                    hi_k = ra.i[2];
+                    lo_k = ra.number1;
+                    hi_k = ra.number2;
                 }
                 rw.key_null[0] = isnull;
                 // SAFETY: out pointers are valid.
@@ -791,12 +797,12 @@ pub unsafe extern "C" fn sift_star_take_row(
             return Ok(());
         }
         for c in 0..(xd.npay as usize) {
-            let mut ga = SiftPmLeafArgs::default();
-            ga.i[0] = 6;
-            ga.p[0] = slot;
-            ga.i[1] = i64::from(xd.pcol[c]);
-            leaf_op(9, &mut ga)?;
-            let (v, isnull) = (ga.u[0] as usize, ga.u[1] != 0);
+            let mut ga = planner_pg::SlotGetattr::default();
+
+            ga.arg0 = slot;
+            ga.number1 = i64::from(xd.pcol[c]);
+            ga.execute()?;
+            let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
             if (xd.prow_ref & (1u32 << c)) != 0 {
                 rw.pay_null[c] = isnull;
                 rw.pay_i[c] = if isnull {

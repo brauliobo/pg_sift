@@ -2,6 +2,7 @@
 //! DSM table attach/configure, GUC assign hooks, server host callbacks,
 //! step accounting & progress bridge, worker main loop, and launcher main loop.
 
+use super::maintenance_pg::{self, Request};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering, fence};
@@ -59,8 +60,8 @@ use super::step_drain::{
 };
 use super::{
     SIFT_DTRIG_NONE, SIFT_MAINT_IDLE_NAPS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_MODE_LAUNCHER,
-    SIFT_SKIP_PREPARED_XACT, fetch_shmem_ptrs, leaf_op, leaf_q, my_db_id, my_proc_num, my_proc_pid,
-    now_ts, pg_call, server_host_ptr, wal_bytes_now,
+    SIFT_SKIP_PREPARED_XACT, fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_num, my_proc_pid, now_ts,
+    pg_call, server_host_ptr, wal_bytes_now,
 };
 
 use super::init_bgw_signals_and_table;
@@ -130,12 +131,10 @@ pub extern "C" fn sift_maint_stage(phase: u32, done: u64, total: u64) {
     let is_deriv = RT.with(|r| r.borrow().step_claim.kind == SIFT_MK_DERIVED_REFRESH);
     if done > 0 && is_deriv {
         pg_call(|| {
-            let mut a = super::maint_args(
-                (),
-                &[3, u64::from(phase == SIFT_PHASE_SCOPE_REFRESH as u32)],
-                &[5],
-            );
-            leaf_op(2, &mut a)
+            let mut a = maintenance_pg::TestPhaseWait {
+                value1: u64::from(phase == SIFT_PHASE_SCOPE_REFRESH as u32),
+            };
+            a.execute()
         });
     }
 }
@@ -195,8 +194,10 @@ pub extern "C" fn sift_maint_step_end() {
     let was = sift_rs_maint_acct_end(&mut peak);
     if was && leaf_q(1, ptr::null(), ptr::null(), 9) != 0 {
         pg_call(|| {
-            let mut a = super::maint_args((), &[4], &[5, i64::from(peak)]);
-            leaf_op(2, &mut a)
+            let mut a = maintenance_pg::Elog25 {
+                number1: i64::from(peak),
+            };
+            a.execute()
         });
     }
     sift_maint_step_lock_reset();
@@ -414,9 +415,14 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
         // SAFETY: `claim` is valid.
         unsafe { sift_maint_crash_begin(worker_id, claim) };
         sift_maint_stage(u32::from(SIFT_PHASE_SCAN), 0, 0);
-        let mut sa = super::maint_args((stepper.cast_mut(), claim.cast_mut(), arg), &[20], &[2]);
-        leaf_op(4, &mut sa)?;
-        r = sa.u[1] as u32;
+        let mut sa = maintenance_pg::SiftMaintStepFn {
+            arg0: (stepper.cast_mut()).cast(),
+            arg1: (claim.cast_mut()).cast(),
+            arg2: (arg).cast(),
+            ..Default::default()
+        };
+        sa.execute()?;
+        r = sa.value1 as u32;
         sift_maint_crash_end(worker_id);
         if r == SIFT_MSTEP_DONE || r == SIFT_MSTEP_MORE {
             sift_maint_crash_count_delete(c.db, c.rel, c.kind as u8);
@@ -533,12 +539,12 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(m: *mut c_void, ed: *const c
         )
     } {
         pg_call(|| {
-            let mut fa = super::maint_args(
-                ((&raw const claim).cast_mut(), ed.cast_mut()),
-                &[1],
-                &[4, 0],
-            );
-            leaf_op(4, &mut fa)
+            let mut fa = maintenance_pg::MaintStepFailed {
+                arg0: ((&raw const claim).cast_mut()).cast(),
+                arg1: (ed.cast_mut()).cast(),
+                number1: 0,
+            };
+            fa.execute()
         });
     }
     // SAFETY: `m` is valid.
@@ -548,9 +554,13 @@ pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(m: *mut c_void, ed: *const c
 fn nap_ms(ms: i64) -> bool {
     let mut timed_out = false;
     pg_call(|| {
-        let mut a = super::maint_args((), &[0], &[0, ms]);
-        leaf_op(4, &mut a)?;
-        timed_out = a.u[1] != 0;
+        let mut a = maintenance_pg::WaitEvent {
+            number1: ms,
+            value0: 0,
+            ..Default::default()
+        };
+        a.execute()?;
+        timed_out = a.value1 != 0;
         Ok(())
     });
     timed_out
@@ -573,10 +583,12 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
         return;
     }
     pg_call(|| {
-        let mut ea = super::maint_args((), &[2], &[8, 1]);
-        leaf_op(3, &mut ea)?;
-        let mut ca = super::maint_args((), &[1, u64::from(db)], &[2]);
-        leaf_op(4, &mut ca)
+        let mut ea = maintenance_pg::ShmRegisterBeforeExit { number1: 1 };
+        ea.execute()?;
+        let mut ca = maintenance_pg::ShmExitAfterConnect {
+            value1: u64::from(db),
+        };
+        ca.execute()
     });
     RT.with(|r| r.borrow_mut().worker_connected = true);
     sift_worker_queue_enter();
@@ -607,9 +619,14 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
         let mut yielded = false;
         let mut ran: c_int = 0;
         pg_call(|| {
-            let mut ra = super::maint_args((m, &raw mut yielded), &[0, u64::from(db)], &[4]);
-            leaf_op(4, &mut ra)?;
-            ran = ra.i[1] as c_int;
+            let mut ra = maintenance_pg::MaintRun {
+                arg0: (m).cast(),
+                arg1: (&raw mut yielded).cast(),
+                value1: u64::from(db),
+                ..Default::default()
+            };
+            ra.execute()?;
+            ran = ra.number1 as c_int;
             Ok(())
         });
         sift_pacer_queue_relation(0);
@@ -634,8 +651,11 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
             idle = 0;
         } else if unsafe { sift_maint_take_rescan(m, db) } {
             pg_call(|| {
-                let mut ra = super::maint_args((), &[1], &[4, 1]);
-                leaf_op(4, &mut ra)
+                let mut ra = maintenance_pg::MaintStepFailed {
+                    number1: 1,
+                    ..Default::default()
+                };
+                ra.execute()
             });
             rescan_only = !worked;
             idle = 0;
@@ -695,16 +715,14 @@ pub fn sift_maint_launcher_register() {
     RT.with(|r| r.borrow_mut().launcher_registered = true);
     sift_rs_sched_cfg_set_launcher(true);
     pg_call(|| {
-        let mut a = super::maint_args(
-            (
-                c"sift_maint_sched_launcher_main".as_ptr().cast_mut(),
-                c"sift maintenance launcher".as_ptr().cast_mut(),
-                c"sift maintenance launcher".as_ptr().cast_mut(),
-            ),
-            &[0],
-            &[1],
-        );
-        leaf_op(4, &mut a)
+        let mut a = maintenance_pg::DsmCodeId {
+            arg0: (c"sift_maint_sched_launcher_main".as_ptr().cast_mut()).cast(),
+            arg1: (c"sift maintenance launcher".as_ptr().cast_mut()).cast(),
+            arg2: (c"sift maintenance launcher".as_ptr().cast_mut()).cast(),
+            value0: 0,
+            ..Default::default()
+        };
+        a.execute()
     });
 }
 
@@ -728,8 +746,8 @@ fn spawn_startup_rescan(m: *mut c_void) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rs_maint_sched_launcher_main() {
     pg_call(|| {
-        let mut a = super::maint_args((), &[0], &[2, 1]);
-        leaf_op(4, &mut a)
+        let mut a = maintenance_pg::Pqsignal { number1: 1 };
+        a.execute()
     });
     let m = sift_maint_table();
     if m.is_null() {
@@ -744,8 +762,8 @@ pub extern "C" fn sift_rs_maint_sched_launcher_main() {
         (*p[5].cast::<AtomicU32>()).store((my_proc_num() + 1) as u32, Ordering::Relaxed);
     }
     pg_call(|| {
-        let mut ea = super::maint_args((), &[2], &[8, 2]);
-        leaf_op(3, &mut ea)
+        let mut ea = maintenance_pg::ShmRegisterBeforeExit { number1: 2 };
+        ea.execute()
     });
     spawn_startup_rescan(m);
     let mut cleared_gen = 0u32;

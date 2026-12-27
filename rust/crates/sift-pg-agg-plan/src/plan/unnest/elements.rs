@@ -3,6 +3,7 @@
 //! Array test predicates, `jsonb_array_elements` members (`SAGG_E_MEMBERS`),
 //! element column vectors, null-cast-raises checks, and element WHERE quals.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -25,10 +26,8 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
-use crate::plan::host::unnest::ops::{ast_op, cat_op};
-use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
     cb_finish, deconstruct_array_datum, expr_collation, expr_input_collation, expr_type,
@@ -73,10 +72,10 @@ fn call_sides(e: *const c_void) -> Result<Option<(*mut c_void, *mut c_void, bool
         {
             return Ok(None);
         }
-        let mut mr = SiftUnPgReq::default();
+        let mut mr = requests::JoinSupport::default();
         mr.u32s[0] = opno;
         mr.u32s[1] = ln.u32s[0];
-        if cat_op(10, mr)?.u64s[0] == 0 {
+        if mr.execute()?.u64s[0] == 0 {
             return Ok(None);
         }
         return Ok(Some((l, r, true)));
@@ -102,9 +101,9 @@ fn collation_ok(e: *const c_void) -> Result<bool, SiftError> {
     if coll == 0 {
         return Ok(true);
     }
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::Deterministic::default();
     r.u32s[0] = coll;
-    Ok(cat_op(9, r)?.u64s[0] != 0)
+    Ok(r.execute()?.u64s[0] != 0)
 }
 
 fn const_values(c_ptr: *mut c_void, scalar: bool, elem: u32) -> Result<*mut c_void, SiftError> {
@@ -119,20 +118,20 @@ fn const_values(c_ptr: *mut c_void, scalar: bool, elem: u32) -> Result<*mut c_vo
             Ok(ptr::null_mut())
         };
     }
-    let mut ar = SiftUnPgReq::default();
+    let mut ar = requests::Array::default();
     ar.i32s[0] = 0;
     ar.u64s[0] = c.u64s[0];
-    let ainfo = exec_op(4, ar)?;
+    let ainfo = ar.execute()?;
     if ainfo.i32s[0] != 1 || ainfo.u32s[0] != elem {
         return Ok(ptr::null_mut());
     }
-    let (dec, len, byval) = deconstruct_array_datum(ainfo.p[0], elem)?;
+    let (dec, len, byval) = deconstruct_array_datum(ainfo.arg0, elem)?;
     let n = dec.i32s[0];
     if n == 0 || n as usize > SIFT_AGG_XPARTS {
         return Ok(ptr::null_mut());
     }
-    let el = dec.p[0].cast::<u64>();
-    let nl = dec.p[1].cast::<bool>();
+    let el = dec.arg0.cast::<u64>();
+    let nl = dec.arg1.cast::<bool>();
     let mut out = ptr::null_mut();
     for i in 0..n as usize {
         // SAFETY: `deconstruct_array` populated `n` elements.
@@ -196,11 +195,11 @@ pub fn array_test_ops_inner(
     e: *const c_void,
 ) -> Result<f64, SiftError> {
     let (vals, arr) = call_values(e)?;
-    let mut sr = SiftUnPgReq::default();
-    sr.p[0] = root.cast();
-    sr.p[1] = arr;
+    let mut sr = requests::VariableStats::default();
+    sr.arg0 = root.cast();
+    sr.arg1 = arr;
     sr.f64s[0] = ARRAY_DEFAULT_ELEMS;
-    let n = cat_op(33, sr)?.f64s[0];
+    let n = sr.execute()?.f64s[0];
     Ok(1.0 + n * f64::from(list_len(vals)?))
 }
 
@@ -321,9 +320,9 @@ fn reads_nulls_only(
     root: *mut sift_abi::HostPlannerInfo,
     e: *const c_void,
 ) -> Result<bool, SiftError> {
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root.cast();
-    let parse = plan_op(3, pr)?.p[0];
+    let mut pr = requests::PlannerInfo::default();
+    pr.arg0 = root.cast();
+    let parse = pr.execute()?.arg0;
     let qn = node_inspect(parse)?;
     let mut nulls = 0;
     let mut values = 0;
@@ -549,9 +548,9 @@ unsafe extern "C" fn elem_reads_mut_cb(
             let skip = c.in_short > 0 && !*pv.in_filter_case && agg_node_may_raise(n)?;
             let mut col = CSiftAggCol::zeroed();
             if !skip && unnest_column_inner(c.p, n, &mut col)? && col.src == SAGG_SRC_ELEM {
-                let mut er = SiftUnPgReq::default();
-                er.p[0] = *pv.elem_rel;
-                let relid = plan_op(5, er)?.i32s[0] as u32;
+                let mut er = requests::RelationPaths::default();
+                er.arg0 = *pv.elem_rel;
+                let relid = er.execute()?.i32s[0] as u32;
                 return make_var(
                     relid,
                     SIFT_AGG_ELEM_VATT + col.slot,
@@ -561,14 +560,14 @@ unsafe extern "C" fn elem_reads_mut_cb(
                     0,
                 );
             }
-            let mut mr = SiftUnPgReq::default();
+            let mut mr = requests::Mutate::default();
             mr.i32s[0] = 2;
-            mr.p[0] = n;
-            mr.p[1] = elem_reads_mut_cb as *mut c_void;
-            mr.p[2] = ctx;
-            mr.p[3] = *pv.root;
-            mr.p[4] = (&raw mut c.in_short).cast();
-            Ok(ast_op(33, mr)?.p[0])
+            mr.arg0 = n;
+            mr.arg1 = elem_reads_mut_cb as *mut c_void;
+            mr.arg2 = ctx;
+            mr.arg3 = *pv.root;
+            mr.arg4 = (&raw mut c.in_short).cast();
+            Ok(mr.execute()?.arg0)
         }
     })();
     // SAFETY: `st` and `err` are valid C callback error slots.

@@ -8,7 +8,6 @@ unsafe extern "C" {
         p_1: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_maint_maint_rescan_db(err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_pg_maint_relation_close(
         p_0: *mut c_void,
         i_1: i64,

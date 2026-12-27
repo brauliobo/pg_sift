@@ -22,8 +22,9 @@ use crate::plan::ir::builder::{
 };
 
 use crate::ile::keys_src::sift_agg_rel_scannable;
+use crate::plan::bridge::pg_common::planner_pg::Request;
 use crate::plan::bridge::pg_common::{
-    SiftPmLeafArgs, leaf_op, leaf_q, list_len, list_nth, node_kind, sift_pg_cost_params,
+    leaf_q, list_len, list_nth, node_kind, planner_pg, sift_pg_cost_params,
     sift_pg_path_disabled_nodes, sift_pg_plan_caps, strip_relabel_node,
 };
 
@@ -205,11 +206,11 @@ pub fn extract_expr_ir(
                 });
             }
             if typ == TEXTOID {
-                let mut a = SiftPmLeafArgs::default();
-                a.i[0] = 14;
-                a.u[0] = c[2];
-                leaf_op(6, &mut a)?;
-                let sp = a.u[0] as usize as *mut c_char;
+                let mut a = planner_pg::TextDatumGetCstring::default();
+
+                a.value0 = c[2];
+                a.execute()?;
+                let sp = a.value0 as usize as *mut c_char;
                 // SAFETY: `sp` is a valid C string from `TextDatumGetCString`.
                 let len = unsafe { CStr::from_ptr(sp) }.to_bytes().len();
                 // SAFETY: `ir` and `sp` are valid.
@@ -361,16 +362,16 @@ pub fn extract_expr_ir(
             })
         }
         _ => {
-            let mut et = SiftPmLeafArgs::default();
-            et.i[0] = 5;
-            et.p[0] = node.cast_mut();
-            leaf_op(6, &mut et)?;
+            let mut et = planner_pg::ExprType::default();
+
+            et.arg0 = node.cast_mut();
+            et.execute()?;
             // SAFETY: `ir` is valid.
             Ok(unsafe {
                 sift_rs_query_ir_add_node_expr(
                     ir,
                     nid,
-                    et.u[0] as u32,
+                    et.value0 as u32,
                     0,
                     0.0,
                     7,

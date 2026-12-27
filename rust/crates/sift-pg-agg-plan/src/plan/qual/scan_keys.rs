@@ -22,9 +22,10 @@ use crate::plan::qual::time_bounds::{
 use sift_abi::ffi::CSiftInterval16;
 use sift_pg_agg_abi::core_tseries_win::CSiftDateBin;
 
+use crate::plan::bridge::pg_common::planner_pg::Request;
 use crate::plan::bridge::pg_common::{
-    SiftPmLeafArgs, leaf_op, leaf_q, list_len, list_nth, node_kind, pg_str_eq_ci,
-    sift_agg_param_value, sift_f4_datum_wide, strip_relabel_node,
+    leaf_q, list_len, list_nth, node_kind, pg_str_eq_ci, planner_pg, sift_agg_param_value,
+    sift_f4_datum_wide, strip_relabel_node,
 };
 use crate::plan::pb::exports::part3::sift_agg_utc_zone;
 
@@ -88,28 +89,31 @@ pub fn tb_eval_const(n: *const c_void, params: *const c_void) -> Option<(u32, us
 }
 
 pub fn tb_date_to_tz_exact(d: i32) -> Result<Option<i64>, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.u[0] = 3;
-    a.i[0] = i64::from(d);
-    leaf_op(4, &mut a)?;
-    Ok((a.u[0] != 0).then_some(a.i[1]))
+    let mut a = planner_pg::DateToTs::default();
+    a.number0 = i64::from(d);
+    a.value0 = 3;
+
+    a.execute()?;
+    Ok((a.value0 != 0).then_some(a.number1))
 }
 
 pub fn tb_year_to_bound(typ: u32, year: i64, tz_dep: &mut bool) -> Result<Option<i64>, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.u[0] = 0;
-    a.i[0] = year;
-    leaf_op(4, &mut a)?;
-    let day = a.i[1] as i32;
+    let mut a = planner_pg::DateToTs::default();
+    a.number0 = year;
+    a.value0 = 0;
+
+    a.execute()?;
+    let day = a.number1 as i32;
     if typ == DATEOID {
         return Ok(Some(i64::from(day)));
     }
     if typ == TIMESTAMPOID {
-        let mut b = SiftPmLeafArgs::default();
-        b.u[0] = 1;
-        b.i[0] = i64::from(day);
-        leaf_op(4, &mut b)?;
-        return Ok((b.i[2] == 0).then_some(b.i[1]));
+        let mut b = planner_pg::DateToTs::default();
+        b.number0 = i64::from(day);
+        b.value0 = 1;
+
+        b.execute()?;
+        return Ok((b.number2 == 0).then_some(b.number1));
     }
     if typ == TIMESTAMPTZOID {
         if let Some(tz) = tb_date_to_tz_exact(day)? {
@@ -141,11 +145,11 @@ pub fn tb_parse_year_const(typid: u32, val: usize) -> Result<Option<(i64, bool)>
         return Ok(sift_rs_tb_parse_year_f64(d, &mut y, &mut frac).then_some((y, frac)));
     }
     if typid == NUMERICOID {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 13;
-        a.u[0] = val as u64;
-        leaf_op(6, &mut a)?;
-        let s = a.u[0] as usize as *mut c_char;
+        let mut a = planner_pg::DatumGetCstring::default();
+
+        a.value0 = val as u64;
+        a.execute()?;
+        let s = a.value0 as usize as *mut c_char;
         let (mut y, mut frac) = (0i64, false);
         // SAFETY: `s` is a valid C string returned by `numeric_out`.
         let ok = unsafe { sift_rs_tb_parse_year_numeric(s, &mut y, &mut frac) };
@@ -163,11 +167,11 @@ pub fn tb_text_const_cstring(
     else {
         return Ok(None);
     };
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 14;
-    a.u[0] = datum;
-    leaf_op(6, &mut a)?;
-    Ok(Some((datum as usize, a.u[0] as usize as *mut c_char)))
+    let mut a = planner_pg::TextDatumGetCstring::default();
+
+    a.value0 = datum;
+    a.execute()?;
+    Ok(Some((datum as usize, a.value0 as usize as *mut c_char)))
 }
 
 pub fn tb_extract_year_init(
@@ -249,14 +253,15 @@ pub fn tb_extract_year_init(
 }
 
 pub fn tb_call_trunc(funcid: u32, unit_d: usize, tz_d: usize, v: i64) -> Result<i64, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.u[0] = u64::from(funcid);
-    a.u[1] = unit_d as u64;
-    a.u[2] = tz_d as u64;
-    a.u[3] = 0;
-    a.i[0] = v;
-    leaf_op(5, &mut a)?;
-    Ok(a.i[1])
+    let mut a = planner_pg::DatumGetTimestamp::default();
+    a.number0 = v;
+    a.value0 = u64::from(funcid);
+    a.value1 = unit_d as u64;
+    a.value2 = tz_d as u64;
+    a.value3 = 0;
+
+    a.execute()?;
+    Ok(a.number1)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -279,16 +284,17 @@ pub fn tb_trunc_bucket(
     {
         return Ok(None);
     }
-    let mut a = SiftPmLeafArgs::default();
-    a.u[0] = u64::from(funcid);
-    a.u[1] = tz_d as u64;
-    a.u[3] = 1;
-    a.i[0] = fl;
-    a.i[1] = i64::from(step.0);
-    a.i[2] = i64::from(step.1);
-    a.i[3] = step.2;
-    leaf_op(5, &mut a)?;
-    let nxt = a.i[0];
+    let mut a = planner_pg::DatumGetTimestamp::default();
+    a.number0 = fl;
+    a.value0 = u64::from(funcid);
+    a.value1 = tz_d as u64;
+    a.value3 = 1;
+
+    a.number1 = i64::from(step.0);
+    a.number2 = i64::from(step.1);
+    a.number3 = step.2;
+    a.execute()?;
+    let nxt = a.number0;
     if tb_not_finite(TIMESTAMPOID, nxt) || nxt <= fl || nxt > END_TIMESTAMP - 1 - USECS_PER_DAY {
         return Ok(None);
     }
@@ -423,17 +429,17 @@ pub fn tb_peel_datebin(
     if st_t != INTERVALOID || or_t != ti.typ {
         return Ok(None);
     }
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 1;
-    a.u[0] = st_v as u64;
-    leaf_op(7, &mut a)?;
-    if a.u[1] == 0 {
+    let mut a = planner_pg::DatumGetIntervalP::default();
+
+    a.value0 = st_v as u64;
+    a.execute()?;
+    if a.value1 == 0 {
         return Ok(None);
     }
     let siv = CSiftInterval16 {
-        time: a.i[3],
-        day: a.i[2] as i32,
-        month: a.i[1] as i32,
+        time: a.number3,
+        day: a.number2 as i32,
+        month: a.number1 as i32,
     };
     // SAFETY: `CSiftDateBin` is POD.
     let mut db: CSiftDateBin = unsafe { core::mem::zeroed() };
@@ -468,6 +474,31 @@ pub fn tb_peel_datebin(
     Ok(Some(next))
 }
 
+fn date_bounds(
+    ti: &mut TimeInterval,
+    lower: i64,
+    upper: i64,
+    mode: u64,
+) -> Result<bool, SiftError> {
+    let convert = |day| {
+        let mut result = planner_pg::DateToTs {
+            number0: day,
+            value0: mode,
+            ..Default::default()
+        };
+        result.execute()?;
+        Ok::<_, SiftError>(result)
+    };
+    let lo = convert(lower)?;
+    let hi = convert(upper)?;
+    if lo.number2 != 0 || hi.number2 != 0 {
+        return Ok(false);
+    }
+    ti.safe_lo = lo.number1;
+    ti.safe_hi = hi.number1 - 1;
+    Ok(true)
+}
+
 pub fn tb_peel_cast(
     funcid: u32,
     args: *const c_void,
@@ -479,40 +510,36 @@ pub fn tb_peel_cast(
     let next = list_nth(args, 0);
     if funcid == F_DATE_TIMESTAMP && ti.typ == DATEOID {
         if ti.may_raise {
-            let mut a1 = SiftPmLeafArgs::default();
-            a1.u[0] = 1;
-            a1.i[0] = ti.safe_lo.max(SIFT_TB_DATE_MIN);
-            leaf_op(4, &mut a1)?;
-            let mut a2 = SiftPmLeafArgs::default();
-            a2.u[0] = 1;
-            a2.i[0] = (ti.safe_hi + 1).min(SIFT_TB_DATE_TS_MAX);
-            leaf_op(4, &mut a2)?;
-            if a1.i[2] != 0 || a2.i[2] != 0 {
+            let (lo, hi) = (
+                ti.safe_lo.max(SIFT_TB_DATE_MIN),
+                (ti.safe_hi + 1).min(SIFT_TB_DATE_TS_MAX),
+            );
+            if !date_bounds(ti, lo, hi, 1)? {
                 return Ok(None);
             }
-            ti.safe_lo = a1.i[1];
-            ti.safe_hi = a2.i[1] - 1;
         }
         if !ti.empty {
             if ti.has_lo {
-                let mut a = SiftPmLeafArgs::default();
-                a.u[0] = 1;
-                a.i[0] = ti.lo;
-                leaf_op(4, &mut a)?;
-                if a.i[2] != 0 {
+                let mut a = planner_pg::DateToTs::default();
+                a.number0 = ti.lo;
+                a.value0 = 1;
+
+                a.execute()?;
+                if a.number2 != 0 {
                     return Ok(None);
                 }
-                ti.lo = a.i[1];
+                ti.lo = a.number1;
             }
             if ti.has_hi {
-                let mut a = SiftPmLeafArgs::default();
-                a.u[0] = 1;
-                a.i[0] = ti.hi;
-                leaf_op(4, &mut a)?;
-                if a.i[2] != 0 {
+                let mut a = planner_pg::DateToTs::default();
+                a.number0 = ti.hi;
+                a.value0 = 1;
+
+                a.execute()?;
+                if a.number2 != 0 {
                     return Ok(None);
                 }
-                ti.hi = a.i[1];
+                ti.hi = a.number1;
             }
         }
         ti.typ = TIMESTAMPOID;
@@ -521,19 +548,13 @@ pub fn tb_peel_cast(
     if funcid == F_DATE_TIMESTAMPTZ && ti.typ == DATEOID {
         ti.tz_dependent = true;
         if ti.may_raise {
-            let mut a1 = SiftPmLeafArgs::default();
-            a1.u[0] = 2;
-            a1.i[0] = (ti.safe_lo + 1).max(SIFT_TB_DATE_MIN + 1);
-            leaf_op(4, &mut a1)?;
-            let mut a2 = SiftPmLeafArgs::default();
-            a2.u[0] = 2;
-            a2.i[0] = ti.safe_hi.min(SIFT_TB_DATE_TS_MAX - 1);
-            leaf_op(4, &mut a2)?;
-            if a1.i[2] != 0 || a2.i[2] != 0 {
+            let (lo, hi) = (
+                (ti.safe_lo + 1).max(SIFT_TB_DATE_MIN + 1),
+                ti.safe_hi.min(SIFT_TB_DATE_TS_MAX - 1),
+            );
+            if !date_bounds(ti, lo, hi, 2)? {
                 return Ok(None);
             }
-            ti.safe_lo = a1.i[1];
-            ti.safe_hi = a2.i[1] - 1;
         }
         if !ti.empty {
             if ti.has_lo {

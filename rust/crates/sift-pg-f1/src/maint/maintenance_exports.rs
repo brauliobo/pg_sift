@@ -1,8 +1,3 @@
-//! Format 1 merge hooks (
-//! `sift_cpg_mrg_exec_op`, `sift_cpg_mrg_rel_info`, `view_open`, `sift_cpg_mrg_*`)
-//! and direct C-ABI maint/merge exports moved out of `f1_pg_maint.c` and
-//! `f1_pg_maint_fold.c`.
-
 use crate::leaf::pg;
 use crate::leaf::reader_hooks::col_scan_note_try;
 use core::ffi::{c_char, c_int, c_void};

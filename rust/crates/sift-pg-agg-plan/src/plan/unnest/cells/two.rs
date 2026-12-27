@@ -2,6 +2,7 @@
 //!
 //! Two-level post-cube re-aggregation eligibility over per-fact element cubes.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -21,8 +22,6 @@ use crate::plan::abi::unnest::{
     key_bin_idx,
 };
 use crate::plan::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
-use crate::plan::host::unnest::ops::{ast_op, cat_op};
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::cells::two_bind::elem_single_eq_slot_inner;
 use crate::plan::unnest::cells::two_dead::{
     classify_mapping_dim_inner, dead_jexpr_elem_inner, filter_dims_ok_inner,
@@ -33,7 +32,7 @@ use crate::plan::unnest::cells::{
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_LIST as TAG_LIST,
     UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, bms_add_member, bms_free,
@@ -131,12 +130,12 @@ pub fn is_spine_only_expr(n: *const c_void) -> Result<bool, SiftError> {
             return Ok(false);
         }
     }
-    let mut r1 = SiftUnPgReq::default();
-    r1.p[0] = n.cast_mut();
-    let has_agg = ast_op(29, r1)?.u64s[0] != 0;
-    let mut r2 = SiftUnPgReq::default();
-    r2.p[0] = n.cast_mut();
-    let has_win = ast_op(30, r2)?.u64s[0] != 0;
+    let mut r1 = requests::Aggregates::default();
+    r1.arg0 = n.cast_mut();
+    let has_agg = r1.execute()?.u64s[0] != 0;
+    let mut r2 = requests::Windows::default();
+    r2.arg0 = n.cast_mut();
+    let has_win = r2.execute()?.u64s[0] != 0;
     Ok(!has_agg && !has_win && !contain_subplans(n)? && !contain_volatile(n)?)
 }
 
@@ -271,10 +270,10 @@ pub fn resolve_sub_var(
 }
 
 fn two_const_double(n: *const c_void) -> Result<Option<f64>, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::PlanOutput::default();
     r.i32s[0] = 3;
-    r.p[0] = n.cast_mut();
-    let out = plan_op(57, r)?;
+    r.arg0 = n.cast_mut();
+    let out = r.execute()?;
     if out.u64s[0] != 0 {
         Ok(Some(out.f64s[0]))
     } else {
@@ -283,9 +282,9 @@ fn two_const_double(n: *const c_void) -> Result<Option<f64>, SiftError> {
 }
 
 fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::OperatorInfo::default();
     r.u32s[0] = opno;
-    let name = cat_op(8, r)?.p[0].cast();
+    let name = r.execute(8)?.arg0.cast();
     let mut op_out = 0u8;
     // SAFETY: `name` is NUL-terminated or null.
     if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } {
@@ -461,11 +460,11 @@ fn set_ext_month(
 }
 
 pub fn month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::PlanOutput::default();
     r.i32s[0] = 1;
     r.i32s[1] = key_idx;
-    r.p[0] = spec.cast_mut().cast();
-    Ok(plan_op(57, r)?.u64s[0] != 0)
+    r.arg0 = spec.cast_mut().cast();
+    Ok(r.execute()?.u64s[0] != 0)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -835,14 +834,14 @@ pub fn case_count_pred(
     expr: *const c_void,
     is_sum: bool,
 ) -> Result<Option<(*const c_void, *const c_void)>, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::PlanOutput::default();
     r.i32s[0] = 0;
     r.i32s[1] = i32::from(is_sum);
-    r.p[0] = expr.cast_mut();
-    let out = plan_op(57, r)?;
-    if out.p[0].is_null() {
+    r.arg0 = expr.cast_mut();
+    let out = r.execute()?;
+    if out.arg0.is_null() {
         Ok(None)
     } else {
-        Ok(Some((out.p[0], out.p[1])))
+        Ok(Some((out.arg0, out.arg1)))
     }
 }

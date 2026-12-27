@@ -208,12 +208,6 @@ unsafe extern "C" {
         u_0: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_plan_agg_text_cost_21_8(
-        p_0: *mut c_void,
-        u_0: *mut u64,
-        u_1: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(super) fn sift_pg_plan_get_tle_by_resno(
         p_0: *mut c_void,
         i_1: i64,

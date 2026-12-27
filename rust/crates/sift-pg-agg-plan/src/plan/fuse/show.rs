@@ -13,9 +13,9 @@ use crate::plan::cost::scope::{sift_rs_scope_dim_set_elem_ok, sift_rs_scope_repa
 use crate::plan::qual::normalize::sift_rs_json_len_int4_const;
 
 use crate::hooks::sift_explain_wanted;
+use crate::plan::bridge::pg_common::planner_pg::Request;
 use crate::plan::bridge::pg_common::{
-    SiftPmLeafArgs, err_internal, leaf_op, leaf_q, list_len, list_nth, node_kind,
-    strip_relabel_node,
+    err_internal, leaf_q, list_len, list_nth, node_kind, planner_pg, strip_relabel_node,
 };
 use crate::plan::bridge::shells::CSiftAggLeaves;
 
@@ -36,26 +36,26 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
         let opno = si[1] as u32;
         let use_or = si[2] != 0;
         let icoll = si[3] as u32;
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 0;
-        a.u[0] = u64::from(opno);
-        a.p[0] = l.cast_mut();
-        a.p[1] = r.cast_mut();
-        leaf_op(25, &mut a)?;
+        let mut a = planner_pg::AggScopeRuntimeStableExpr::default();
+
+        a.value0 = u64::from(opno);
+        a.arg0 = l.cast_mut();
+        a.arg1 = r.cast_mut();
+        a.execute()?;
         let want = if use_or {
             i64::from(BTEQUAL_STRATEGY_NUMBER)
         } else {
             AGG_OP_NE
         };
-        if a.i[1] != want || a.u[1] == 0 {
+        if a.number1 != want || a.value1 == 0 {
             return Ok(());
         }
-        let mut da = SiftPmLeafArgs::default();
-        da.i[0] = 1;
-        da.p[0] = p;
-        da.p[1] = l.cast_mut();
-        leaf_op(25, &mut da)?;
-        let (mut d, mut kind) = (da.i[1] as c_int, da.u[0] as u32);
+        let mut da = planner_pg::AggScopeScalarDim::default();
+
+        da.arg0 = p;
+        da.arg1 = l.cast_mut();
+        da.execute()?;
+        let (mut d, mut kind) = (da.number1 as c_int, da.value0 as u32);
         let (mut funcid, mut collid) = (0u32, 0u32);
         if d < 0 {
             if node_kind(l) != 3 {
@@ -67,50 +67,50 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
             if list_len(fargs) != 1 || fi[2] != 0 || (fi[1] as u32) != TEXTOID {
                 return Ok(());
             }
-            let mut fa = SiftPmLeafArgs::default();
-            fa.i[0] = 11;
-            fa.u[0] = fi[0];
-            leaf_op(6, &mut fa)?;
-            if fa.u[0] == 0 {
+            let mut fa = planner_pg::FuncVolatile::default();
+
+            fa.value0 = fi[0];
+            fa.execute()?;
+            if fa.value0 == 0 {
                 return Ok(());
             }
-            da.p[1] = strip_relabel_node(list_nth(fargs, 0)).cast_mut();
-            leaf_op(25, &mut da)?;
-            d = da.i[1] as c_int;
-            kind = da.u[0] as u32;
+            da.arg1 = strip_relabel_node(list_nth(fargs, 0)).cast_mut();
+            da.execute()?;
+            d = da.number1 as c_int;
+            kind = da.value0 as u32;
             if d < 0 || kind != SIFT_SLDIM_DICT {
                 return Ok(());
             }
             funcid = fi[0] as u32;
             collid = fi[3] as u32;
         }
-        let mut ea = SiftPmLeafArgs::default();
-        ea.i[0] = 9;
-        ea.p[0] = r.cast_mut();
-        leaf_op(6, &mut ea)?;
-        let elem = ea.u[0] as u32;
-        let mut ca = SiftPmLeafArgs::default();
-        ca.i[0] = 10;
-        ca.u[0] = u64::from(icoll);
-        leaf_op(6, &mut ca)?;
+        let mut ea = planner_pg::GetElementType::default();
+
+        ea.arg0 = r.cast_mut();
+        ea.execute()?;
+        let elem = ea.value0 as u32;
+        let mut ca = planner_pg::OidIsValid::default();
+
+        ca.value0 = u64::from(icoll);
+        ca.execute()?;
         let dk = match kind {
             SIFT_SLDIM_INT => 0u8,
             SIFT_SLDIM_DICT => 1u8,
             _ => 255u8,
         };
-        if !sift_rs_scope_dim_set_elem_ok(dk, elem, icoll != 0, ca.u[0] != 0) {
+        if !sift_rs_scope_dim_set_elem_ok(dk, elem, icoll != 0, ca.value0 != 0) {
             return Ok(());
         }
-        let mut add = SiftPmLeafArgs::default();
-        add.i[0] = 2;
-        add.i[1] = i64::from(d);
-        add.p[0] = p;
-        add.p[1] = r.cast_mut();
-        add.u[1] = u64::from(!use_or);
-        add.u[2] = u64::from(funcid);
-        add.u[3] = u64::from(collid);
-        leaf_op(25, &mut add)?;
-        ok = add.u[0] != 0;
+        let mut add = planner_pg::AggScopeAddDimFilter::default();
+
+        add.number1 = i64::from(d);
+        add.arg0 = p;
+        add.arg1 = r.cast_mut();
+        add.value1 = u64::from(!use_or);
+        add.value2 = u64::from(funcid);
+        add.value3 = u64::from(collid);
+        add.execute()?;
+        ok = add.value0 != 0;
         Ok(())
     });
     ok
@@ -133,19 +133,19 @@ pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
         if ci[0] != 0 {
             return Ok(());
         }
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 3;
-        a.p[0] = c.cast_mut();
-        leaf_op(25, &mut a)?;
-        if a.u[0] == 0 {
+        let mut a = planner_pg::GetElementType253::default();
+
+        a.arg0 = c.cast_mut();
+        a.execute()?;
+        if a.value0 == 0 {
             u = 1;
             return Ok(());
         }
-        let vals = a.p[1].cast::<usize>();
-        let nulls = a.p[2].cast::<bool>();
-        let n = a.i[1] as usize;
-        let typlen = a.i[2];
-        let typbyval = a.u[1];
+        let vals = a.arg1.cast::<usize>();
+        let nulls = a.arg2.cast::<bool>();
+        let n = a.number1 as usize;
+        let typlen = a.number2;
+        let typbyval = a.value1;
         for i in 0..n {
             // SAFETY: `nulls` has `n` entries.
             let mut seen = unsafe { *nulls.add(i) };
@@ -155,16 +155,16 @@ pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
                 }
                 // SAFETY: `nulls` and `vals` have `n` entries.
                 if !unsafe { *nulls.add(j) } {
-                    let mut eq = SiftPmLeafArgs::default();
-                    eq.i[0] = 4;
-                    eq.i[1] = typlen;
+                    let mut eq = planner_pg::DatumIsEqual::default();
+
+                    eq.number1 = typlen;
                     // SAFETY: `vals` has `n` entries.
-                    eq.u[0] = unsafe { *vals.add(i) } as u64;
+                    eq.value0 = unsafe { *vals.add(i) } as u64;
                     // SAFETY: `vals` has `n` entries.
-                    eq.u[1] = unsafe { *vals.add(j) } as u64;
-                    eq.u[2] = typbyval;
-                    leaf_op(25, &mut eq)?;
-                    seen = eq.u[0] != 0;
+                    eq.value1 = unsafe { *vals.add(j) } as u64;
+                    eq.value2 = typbyval;
+                    eq.execute()?;
+                    seen = eq.value0 != 0;
                 }
             }
             if !seen {
@@ -197,32 +197,32 @@ pub unsafe extern "C" fn sift_agg_scope_show(
         let fallback = si[8] as usize as *const c_char;
 
         let summary = if summary_oid != 0 {
-            let mut oa = SiftPmLeafArgs::default();
-            oa.i[0] = 6;
-            oa.u[0] = u64::from(summary_oid);
-            leaf_op(24, &mut oa)?;
-            oa.u[0] as usize as *mut c_void
+            let mut oa = planner_pg::IndexOpen::default();
+
+            oa.value0 = u64::from(summary_oid);
+            oa.execute()?;
+            oa.value0 as usize as *mut c_void
         } else {
             rel
         };
         let body = (|| -> Result<(), SiftError> {
-            let mut spa = SiftPmLeafArgs::default();
-            spa.i[0] = 11;
-            spa.p[0] = summary;
-            leaf_op(10, &mut spa)?;
-            let specs = spa.u[0] as usize as *const CScopeSpecsHead;
+            let mut spa = planner_pg::ScopeSpecs::default();
+
+            spa.arg0 = summary;
+            spa.execute()?;
+            let specs = spa.value0 as usize as *const CScopeSpecsHead;
             let name = if !specs.is_null() && ord < unsafe { (*specs).n } {
                 // SAFETY: `ord < (*specs).n`.
                 unsafe { (*(*specs).s[ord as usize]).key_name }
             } else {
                 c"?".as_ptr()
             };
-            let mut fa = SiftPmLeafArgs::default();
-            fa.i[0] = 7;
-            fa.p[0] = summary;
-            fa.p[2] = name.cast_mut().cast();
-            leaf_op(24, &mut fa)?;
-            explain_text(c"Scope Index", fa.u[0] as usize as *const c_char, es)?;
+            let mut fa = planner_pg::Psprintf::default();
+
+            fa.arg0 = summary;
+            fa.arg2 = name.cast_mut().cast();
+            fa.execute()?;
+            explain_text(c"Scope Index", fa.value0 as usize as *const c_char, es)?;
             if key_rel {
                 explain_text(c"Scope Keys From", c"Joined relations".as_ptr(), es)?;
             }
@@ -237,14 +237,14 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 let cnt = unsafe { sift_agg_scope_const_keys(key) };
                 explain_int(c"Scope Key Count", i64::from(cnt), es)?;
             } else {
-                let mut da = SiftPmLeafArgs::default();
-                da.i[0] = 8;
-                da.p[0] = key.cast_mut();
-                da.p[1] = es;
-                da.p[2] = ps;
-                da.p[4] = ancestors;
-                leaf_op(24, &mut da)?;
-                explain_text(c"Scope Key", da.u[0] as usize as *const c_char, es)?;
+                let mut da = planner_pg::DeparseExpression::default();
+
+                da.arg0 = key.cast_mut();
+                da.arg1 = es;
+                da.arg2 = ps;
+                da.arg4 = ancestors;
+                da.execute()?;
+                explain_text(c"Scope Key", da.value0 as usize as *const c_char, es)?;
                 if nkeys >= 0 {
                     explain_int(c"Scope Key Count", nkeys, es)?;
                 }
@@ -265,10 +265,10 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             Ok(())
         })();
         if summary != rel {
-            let mut ca = SiftPmLeafArgs::default();
-            ca.i[0] = 14;
-            ca.p[0] = summary;
-            let _ = leaf_op(24, &mut ca);
+            let mut ca = planner_pg::IndexClose::default();
+
+            ca.arg0 = summary;
+            let _ = ca.execute();
         }
         body?;
         if !fallback.is_null() {
@@ -305,13 +305,13 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
         // SAFETY: pure check.
         let wanted = unsafe { sift_explain_wanted(es) };
         if vet_rows > 0 && wanted {
-            let mut ha = SiftPmLeafArgs::default();
-            ha.i[0] = 13;
-            ha.p[0] = es;
-            ha.p[1] = vet_why;
-            ha.u[0] = vet_blocks;
-            ha.u[1] = dead;
-            leaf_op(24, &mut ha)?;
+            let mut ha = planner_pg::AggExplainHeapChecks::default();
+
+            ha.arg0 = es;
+            ha.arg1 = vet_why;
+            ha.value0 = vet_blocks;
+            ha.value1 = dead;
+            ha.execute()?;
         }
         if unnest || reread > 0 {
             explain_uint(c"Rows Reread From Heap", reread, es)?;
@@ -351,11 +351,11 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         let mut opno = oi[0] as u32;
         if node_kind(l) == 2 {
             core::mem::swap(&mut l, &mut r);
-            let mut ca = SiftPmLeafArgs::default();
-            ca.i[0] = 1;
-            ca.u[0] = u64::from(opno);
-            leaf_op(6, &mut ca)?;
-            opno = ca.u[0] as u32;
+            let mut ca = planner_pg::GetCommutator::default();
+
+            ca.value0 = u64::from(opno);
+            ca.execute()?;
+            opno = ca.value0 as u32;
         }
         if opno == 0 || node_kind(r) != 2 {
             return Ok(());
@@ -374,22 +374,22 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if !sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) {
             return Ok(());
         }
-        let mut sa = SiftPmLeafArgs::default();
-        sa.i[0] = 4;
-        sa.u[0] = u64::from(opno);
-        sa.u[1] = u64::from(INTEGER_BTREE_FAM_OID);
-        leaf_op(6, &mut sa)?;
-        let mut strat = sa.u[0] as i32;
+        let mut sa = planner_pg::GetOpOpfamilyStrategy::default();
+
+        sa.value0 = u64::from(opno);
+        sa.value1 = u64::from(INTEGER_BTREE_FAM_OID);
+        sa.execute()?;
+        let mut strat = sa.value0 as i32;
         if strat == 0 {
-            let mut na = SiftPmLeafArgs::default();
-            na.i[0] = 2;
-            na.u[0] = u64::from(opno);
-            leaf_op(6, &mut na)?;
-            let neg = na.u[0] as u32;
+            let mut na = planner_pg::GetNegator::default();
+
+            na.value0 = u64::from(opno);
+            na.execute()?;
+            let neg = na.value0 as u32;
             if neg != 0 {
-                sa.u[0] = u64::from(neg);
-                leaf_op(6, &mut sa)?;
-                if sa.u[0] as i32 == BTEQUAL_STRATEGY_NUMBER {
+                sa.value0 = u64::from(neg);
+                sa.execute()?;
+                if sa.value0 as i32 == BTEQUAL_STRATEGY_NUMBER {
                     strat = COL_STRAT_NE;
                 }
             }
@@ -408,29 +408,29 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
             return Ok(());
         }
         let fargs = fi[4] as usize as *const c_void;
-        let mut da = SiftPmLeafArgs::default();
-        da.i[0] = 5;
-        da.p[0] = list_nth(fargs, 0);
-        da.p[1] = rel.cast_mut();
-        leaf_op(25, &mut da)?;
-        if da.u[0] == 0 {
+        let mut da = planner_pg::AggDocChain::default();
+
+        da.arg0 = list_nth(fargs, 0);
+        da.arg1 = rel.cast_mut();
+        da.execute()?;
+        if da.value0 == 0 {
             return Ok(());
         }
-        let att = da.i[1] as c_int;
-        // SAFETY: `leaves` and `da.p[2]` (nullable C string) are valid.
+        let att = da.number1 as c_int;
+        // SAFETY: `leaves` and `da.arg2` (nullable C string) are valid.
         let leaf =
-            unsafe { sift_agg_unnest_group_of((&raw const leaves).cast(), att, da.p[2].cast()) };
+            unsafe { sift_agg_unnest_group_of((&raw const leaves).cast(), att, da.arg2.cast()) };
         if leaf < 0 {
             return Ok(());
         }
-        let mut la = SiftPmLeafArgs::default();
-        la.i[0] = 6;
-        la.i[1] = i64::from(att);
-        la.i[2] = i64::from(leaf);
-        la.i[3] = i64::from(strat);
-        la.u[0] = n_i32 as u64;
-        leaf_op(25, &mut la)?;
-        out = la.p[0];
+        let mut la = planner_pg::ListMake5::default();
+
+        la.number1 = i64::from(att);
+        la.number2 = i64::from(leaf);
+        la.number3 = i64::from(strat);
+        la.value0 = n_i32 as u64;
+        la.execute()?;
+        out = la.arg0;
         Ok(())
     });
     out
@@ -445,15 +445,15 @@ pub unsafe extern "C" fn sift_agg_json_array_length(
 ) -> bool {
     let mut ok = false;
     crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 7;
-        a.p[0] = payload.cast_mut().cast();
-        a.p[1] = cx;
-        a.u[0] = u64::from(len);
-        leaf_op(25, &mut a)?;
+        let mut a = planner_pg::MemoryContextAlloc::default();
+
+        a.arg0 = payload.cast_mut().cast();
+        a.arg1 = cx;
+        a.value0 = u64::from(len);
+        a.execute()?;
         // SAFETY: `n` is writable.
-        unsafe { *n = a.i[1] };
-        ok = a.u[1] != 0;
+        unsafe { *n = a.number1 };
+        ok = a.value1 != 0;
         Ok(())
     });
     ok
@@ -466,12 +466,12 @@ pub unsafe extern "C" fn sift_agg_json_array_length_raise(
     cx: *mut c_void,
 ) {
     crate::plan::bridge::pg_common::pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 8;
-        a.p[0] = payload.cast_mut().cast();
-        a.p[1] = cx;
-        a.u[0] = u64::from(len);
-        leaf_op(25, &mut a)?;
+        let mut a = planner_pg::DirectFunctionCall1::default();
+
+        a.arg0 = payload.cast_mut().cast();
+        a.arg1 = cx;
+        a.value0 = u64::from(len);
+        a.execute()?;
         Err(err_internal(
             "jsonb_array_length of a value that is no array raises",
         ))

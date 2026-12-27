@@ -27,10 +27,9 @@ use crate::build::{
     sift_test_col_from_index_used, sift_test_col_pick_blocks, sift_test_col_pick_entries,
     sift_test_col_pick_random, sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
 };
-use crate::col::pg_prim::CpgCall;
 
-use crate::build::btree_reuse::bt_op;
-use crate::build::pg_build_entry::bld_op;
+use crate::build::btree_reuse;
+use crate::build::pg_build_entry;
 
 struct ChosenPlan {
     source: c_int,
@@ -61,20 +60,24 @@ fn choose_plan(
         sift_test_col_pick_random.store(0, Ordering::Relaxed);
         sift_test_col_pick_spool_bytes.store(0, Ordering::Relaxed);
     }
-    let mut init = CpgCall::default().ptrs((heap, index, info)).b(
-        0,
-        sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed) == SIFT_BUILD_SOURCE_HEAP,
-    );
-    unsafe { bt_op(0, &mut init) }?;
+    let mut init = btree_reuse::BeginRebuild {
+        arg0: heap.cast(),
+        arg1: index.cast(),
+        arg2: info.cast(),
+        flag0: sift_col_build_source.load(core::sync::atomic::Ordering::Relaxed)
+            == SIFT_BUILD_SOURCE_HEAP,
+        ..Default::default()
+    };
+    unsafe { init.execute() }?;
     let (plan_cx, caller, bp, hblks, rows, sp_leaves, early_ret, key_cut) = (
-        init.p[3].cast::<HostMemCtx>(),
-        init.p[4].cast::<HostMemCtx>(),
-        init.i[0] as c_int,
-        init.u[0] as u32,
-        init.u[1],
-        init.i[1] as c_int,
-        init.b[1],
-        init.b[2],
+        init.arg3.cast::<HostMemCtx>(),
+        init.arg4.cast::<HostMemCtx>(),
+        init.number0 as c_int,
+        init.value0 as u32,
+        init.value1,
+        init.number1 as c_int,
+        init.flag1,
+        init.flag2,
     );
     let mut plan = ChosenPlan {
         source: COLB_HEAP,
@@ -94,15 +97,20 @@ fn choose_plan(
     let mut old_blocks = 0u32;
     let mut old_refusal: *const c_char = ptr::null();
     if !heap_only {
-        let mut o = CpgCall::default().ptrs((heap, index, info));
-        unsafe { bt_op(1, &mut o) }?;
-        plan.old = o.p[3];
-        old_rows = o.u[0];
-        old_blocks = o.u[1] as u32;
-        old_refusal = o.p[4].cast();
+        let mut o = btree_reuse::OldIndex {
+            arg0: heap.cast(),
+            arg1: index.cast(),
+            arg2: info.cast(),
+            ..Default::default()
+        };
+        unsafe { o.execute() }?;
+        plan.old = o.arg3;
+        old_rows = o.value0;
+        old_blocks = o.value1 as u32;
+        old_refusal = o.arg4.cast();
         if !plan.old.is_null() {
             if old_refusal.is_null() {
-                old_seq_us = o.d[0];
+                old_seq_us = o.metric0;
                 old_us = unsafe { sift_rs_bld_old_us(old_blocks, old_seq_us, old_rows) };
                 heap_floor_us = unsafe { sift_rs_bld_heap_floor_us(hblks, old_seq_us, rows) };
             }
@@ -123,35 +131,43 @@ fn choose_plan(
     let (mut heap_us, mut heap_mb, mut room_mb) = (0.0, 0.0, 0.0);
 
     if key_cut && !bt_ban {
-        let mut bc = CpgCall::default()
-            .ptrs((heap, index, info, caller))
-            .u(0, u64::from(hblks))
-            .u(1, rows);
-        bc.u[2] = unsafe { sift_rs_colb_budget(1) } as u64;
-        bc.i[0] = i64::from(bp);
-        bc.d[0] = old_us;
-        bc.d[1] = heap_floor_us;
-        unsafe { bt_op(2, &mut bc) }?;
-        btree = bc.p[4];
+        let mut bc = btree_reuse::ReusePlan {
+            arg0: heap.cast(),
+            arg1: index.cast(),
+            arg2: info.cast(),
+            arg3: caller.cast(),
+            value0: u64::from(hblks),
+            value1: rows,
+            ..Default::default()
+        };
+        bc.value2 = unsafe { sift_rs_colb_budget(1) } as u64;
+        bc.number0 = i64::from(bp);
+        bc.metric0 = old_us;
+        bc.metric1 = heap_floor_us;
+        unsafe { bc.execute() }?;
+        btree = bc.arg4;
         plan.bt_owned = btree;
-        btrees = bc.p[5].cast();
+        btrees = bc.arg5.cast();
         if !btree.is_null() {
-            let mut bi = CpgCall::default().p(0, btree);
-            unsafe { bt_op(3, &mut bi) }?;
-            bt_name = bi.p[1].cast();
-            bt_reads = f64::from_bits(bi.u[0]);
-            bt_rand_reads = f64::from_bits(bi.u[1]);
-            bt_rand_us = f64::from_bits(bi.u[2]);
-            bt_us = f64::from_bits(bi.u[3]);
-            bt_be_us = f64::from_bits(bi.u[4]);
-            bt_measured = bi.b[0];
+            let mut bi = btree_reuse::ReuseName {
+                arg0: btree.cast(),
+                ..Default::default()
+            };
+            unsafe { bi.execute() }?;
+            bt_name = bi.arg1.cast();
+            bt_reads = f64::from_bits(bi.value0);
+            bt_rand_reads = f64::from_bits(bi.value1);
+            bt_rand_us = f64::from_bits(bi.value2);
+            bt_us = f64::from_bits(bi.value3);
+            bt_be_us = f64::from_bits(bi.value4);
+            bt_measured = bi.flag0;
             ranges = true;
-            heap_priced = bc.b[0];
+            heap_priced = bc.flag0;
             if heap_priced {
-                heap_us = bi.d[0];
-                heap_mb = bi.d[1];
-                no_room = bc.b[1];
-                room_mb = f64::from_bits(bc.u[3]);
+                heap_us = bi.metric0;
+                heap_mb = bi.metric1;
+                no_room = bc.flag1;
+                room_mb = f64::from_bits(bc.value3);
             }
         }
     }
@@ -198,24 +214,37 @@ fn choose_plan(
                 sp_leaves,
             )
         };
-        let mut say = CpgCall::default()
-            .ptrs((index, det_s, bt_name.cast_mut()))
-            .i(0, i64::from(plan.source))
-            .b(0, no_room);
-        say.d[0] = heap_mb;
-        say.d[1] = room_mb;
-        unsafe { bt_op(4, &mut say) }?;
+        let mut say = btree_reuse::FinalName {
+            arg0: index.cast(),
+            arg1: det_s.cast(),
+            arg2: bt_name.cast_mut().cast(),
+            number0: i64::from(plan.source),
+            flag0: no_room,
+            ..Default::default()
+        };
+        say.metric0 = heap_mb;
+        say.metric1 = room_mb;
+        unsafe { say.execute() }?;
     }
-    let mut fin = CpgCall::default().ptrs((caller, plan_cx));
-    unsafe { bt_op(5, &mut fin) }?;
+    let mut fin = btree_reuse::PrepareBuild {
+        arg0: caller.cast(),
+        arg1: plan_cx.cast(),
+        ..Default::default()
+    };
+    unsafe { fin.execute() }?;
     #[cfg(feature = "testing")]
     sift_test_col_build_source_used.store(plan.source, Ordering::Relaxed);
     Ok(plan)
 }
 
 fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
-    let mut c = CpgCall::default().ptrs((plan.old, plan.cx, plan.bt_owned));
-    unsafe { bt_op(6, &mut c) }
+    let mut c = btree_reuse::CloseIndexes {
+        arg0: plan.old.cast(),
+        arg1: plan.cx.cast(),
+        arg2: plan.bt_owned.cast(),
+        ..Default::default()
+    };
+    unsafe { c.execute() }
 }
 
 pub(crate) fn ambuild_impl(
@@ -223,38 +252,37 @@ pub(crate) fn ambuild_impl(
     index: *mut HostRel,
     info: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let mut pre = CpgCall::default().ptrs((heap, index, info));
-    unsafe { bld_op(0, &mut pre) }?;
-    let (heap_only, chosen, scoped, is_concurrent, journal_empty, par_workers) = (
-        pre.b[0],
-        pre.b[1],
-        pre.b[2],
-        pre.b[3],
-        pre.u[0] != 0,
-        pre.i[0] as c_int,
-    );
-    let plan = choose_plan(heap, index, info, heap_only)?;
+    let mut build = pg_build_entry::F1IndexBuild::default();
+    unsafe { build.prepare(heap, index, info) }?;
+    let plan = choose_plan(heap, index, info, build.heap_only)?;
     let mut res: *mut c_void = ptr::null_mut();
     let run_res = (|| -> Result<(), SiftError> {
         if plan.source == COLB_OLD {
-            let mut ob = CpgCall::default().ptrs((heap, index, plan.old));
-            unsafe { bt_op(7, &mut ob) }?;
-            res = ob.p[3];
+            let mut ob = btree_reuse::BuildOld {
+                arg0: heap.cast(),
+                arg1: index.cast(),
+                arg2: plan.old.cast(),
+                ..Default::default()
+            };
+            unsafe { ob.execute() }?;
+            res = ob.arg3;
         } else if plan.source == COLB_BTREE && plan.participants > 1 {
-            let mut pb = CpgCall::default()
-                .ptrs((heap, index, info, plan.btree))
-                .i(0, i64::from(plan.participants - 1));
-            unsafe { bt_op(8, &mut pb) }?;
-            res = pb.p[4];
-        } else if plan.source == COLB_HEAP && par_workers > 0 && !journal_empty {
-            let mut p = CpgCall::default().ptrs((heap, index, info));
-            unsafe { bld_op(1, &mut p) }?;
-            res = p.p[3];
+            let mut pb = btree_reuse::BuildBtree {
+                arg0: heap.cast(),
+                arg1: index.cast(),
+                arg2: info.cast(),
+                arg3: plan.btree.cast(),
+                number0: i64::from(plan.participants - 1),
+                ..Default::default()
+            };
+            unsafe { pb.execute() }?;
+            res = pb.arg4;
+        } else if plan.source == COLB_HEAP && build.parallel_workers > 0 && !build.journal_empty {
+            res = unsafe { super::pg_choices_par::sift_colp_build_impl(heap, index, info)? };
         }
         if res.is_null() {
-            let mut ser = CpgCall::default().ptrs((heap, index, info, plan.btree));
-            unsafe { bld_op(2, &mut ser) }?;
-            res = ser.p[4];
+            res =
+                unsafe { super::pg_build_run::serial_build(heap, index, info, plan.btree.cast())? };
         }
         Ok(())
     })();
@@ -262,16 +290,12 @@ pub(crate) fn ambuild_impl(
     run_res?;
     cl?;
 
-    let mut post = CpgCall::default()
-        .ptrs((heap, index, info))
-        .b(0, scoped)
-        .b(1, is_concurrent)
-        .b(2, chosen)
-        .i(
-            0,
-            i64::from(SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP),
+    unsafe {
+        build.finish(
+            heap,
+            index,
+            SIFT_CHOICE_AUTO | SIFT_CHOICE_ADVICE | SIFT_CHOICE_CAP,
         )
-        .i(1, pre.i[1]);
-    unsafe { bld_op(3, &mut post) }?;
+    }?;
     Ok(res)
 }

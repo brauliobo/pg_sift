@@ -3,6 +3,7 @@
 //! Month-column truncation cache, `SiftUnEmit` setup, `SiftUnPairs`, gated
 //! late-row / late-pair emission, and batched cross-row pair buffers.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
@@ -25,13 +26,12 @@ use crate::plan::abi::unnest::{
     spec_fvec, spec_nvec, xdim_key_is_col,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
-use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::node::pipe::exports::{
     sift_agg_pipe_dim_slot, sift_agg_vec_col, sift_agg_vec_fclause,
 };
 use crate::plan::unnest::host::{
-    SiftUnPgReq, cstr_to_text_datum, list_concat, list_copy, list_len, list_make2, list_nth,
-    mcxt_alloc, mcxt_alloc_aligned, mcxt_current, mcxt_switch, node_inspect, pull_var_clause,
+    cstr_to_text_datum, list_concat, list_copy, list_len, list_make2, list_nth, mcxt_alloc,
+    mcxt_alloc_aligned, mcxt_current, mcxt_switch, node_inspect, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{pgexpr_item, throw_errdata, xdim_key_col};
 use crate::plan::unnest::pairs_api::sift_rs_un_pairs_op;
@@ -196,11 +196,11 @@ pub unsafe extern "C" fn sift_un_month_column(
                             preq.pm[1] = (&raw mut (*m).cache_stride).cast();
                             preq.i32[0] = day;
                             let val = if sift_rs_un_pairs_op(1, &mut preq) == 0 {
-                                let mut dr = SiftUnPgReq::default();
+                                let mut dr = requests::Datum::default();
                                 dr.i32s[0] = 9;
                                 dr.i32s[1] = day;
                                 dr.u64s[0] = (*v).unit;
-                                let d = exec_op(3, dr)?.i32s[0];
+                                let d = dr.execute()?.i32s[0];
                                 let at = preq.out_u32[0] as usize;
                                 (*m).value[at] = d;
                                 (*m).key[at] = day;
@@ -313,11 +313,11 @@ pub unsafe extern "C" fn sift_un_setup(
             for k in 0..spec.nderive as usize {
                 let d = &spec.derive[k];
                 types[derived as usize + k] = if d.kind == SVD_PG_EXPR {
-                    let mut r = SiftUnPgReq::default();
+                    let mut r = requests::VectorExpr::default();
                     r.i32s[0] = 0;
-                    r.p[0] = em.spec.cast_mut().cast();
-                    r.p[1] = (d as *const CSiftAggDerive).cast_mut().cast();
-                    exec_op(5, r)?.u64s[0] as u32
+                    r.arg0 = em.spec.cast_mut().cast();
+                    r.arg1 = (d as *const CSiftAggDerive).cast_mut().cast();
+                    r.execute()?.u64s[0] as u32
                 } else {
                     SVEC_F64
                 };
@@ -325,28 +325,28 @@ pub unsafe extern "C" fn sift_un_setup(
             for s in flags as usize..nslots as usize {
                 types[s] = SVEC_I64;
             }
-            let mut pr = SiftUnPgReq::default();
+            let mut pr = requests::PipeExec::default();
             pr.i32s[0] = 0;
             pr.i32s[1] = nslots;
-            pr.p[0] = cur_cx;
-            pr.p[1] = em.spec.cast_mut().cast();
-            pr.p[2] = group;
-            pr.p[3] = em.rows;
-            pr.p[4] = types.as_ptr().cast_mut().cast();
-            em.pipe = exec_op(6, pr)?.p[0];
+            pr.arg0 = cur_cx;
+            pr.arg1 = em.spec.cast_mut().cast();
+            pr.arg2 = group;
+            pr.arg3 = em.rows;
+            pr.arg4 = types.as_ptr().cast_mut().cast();
+            em.pipe = pr.execute()?.arg0;
             if em.row_slot >= 0 {
-                let mut sr = SiftUnPgReq::default();
+                let mut sr = requests::PipeExec::default();
                 sr.i32s[0] = 1;
                 sr.i32s[1] = em.row_slot;
-                sr.p[0] = em.pipe;
-                exec_op(6, sr)?;
+                sr.arg0 = em.pipe;
+                sr.execute()?;
             }
             if !star.is_null() {
-                let mut ar = SiftUnPgReq::default();
+                let mut ar = requests::PipeExec::default();
                 ar.i32s[0] = 2;
-                ar.p[0] = star.cast_mut();
-                ar.p[1] = em.pipe;
-                exec_op(6, ar)?;
+                ar.arg0 = star.cast_mut();
+                ar.arg1 = em.pipe;
+                ar.execute()?;
             }
             let pipe = &mut *em.pipe.cast::<CSiftAggPipe>();
             for i in 0..spec.nkeys as usize {
@@ -409,14 +409,14 @@ pub unsafe extern "C" fn sift_un_setup(
                                 scale: it.col[c].scale,
                             };
                         }
-                        let mut ofr = SiftUnPgReq::default();
+                        let mut ofr = requests::VectorExpr::default();
                         ofr.i32s[0] = 2;
-                        ofr.p[0] = cur_cx;
-                        ofr.p[1] = em.spec.cast_mut().cast();
-                        ofr.p[2] = (d as *const CSiftAggDerive).cast_mut().cast();
-                        ofr.p[3] = (&raw const it).cast_mut().cast();
-                        ofr.p[4] = pin.as_ptr().cast_mut().cast();
-                        *em.pg.add(k) = exec_op(5, ofr)?.p[0];
+                        ofr.arg0 = cur_cx;
+                        ofr.arg1 = em.spec.cast_mut().cast();
+                        ofr.arg2 = (d as *const CSiftAggDerive).cast_mut().cast();
+                        ofr.arg3 = (&raw const it).cast_mut().cast();
+                        ofr.arg4 = pin.as_ptr().cast_mut().cast();
+                        *em.pg.add(k) = ofr.execute()?.arg0;
                         crate::hooks::sift_vx_out_init(
                             em.pgout.cast::<CSiftVxOut>().add(k),
                             cur_cx.cast(),
@@ -722,9 +722,9 @@ pub unsafe fn late_row_gate_inner(
         let di = &*di_ptr;
         let spec = &*pipe.spec;
         let x = &*spec.ext;
-        let mut raise_req = SiftUnPgReq::default();
+        let mut raise_req = requests::PipeExec::default();
         raise_req.i32s[0] = 11;
-        let raise_fn = exec_op(6, raise_req)?.p[0];
+        let raise_fn = raise_req.execute()?.arg0;
         let mut g = CSiftAggPipeGate::zeroed();
         g.raise = raise_fn;
         g.raise_arg = read.cast();
@@ -806,12 +806,12 @@ pub unsafe fn late_row_gate_inner(
         g.raise_groups = col >= 0;
         if !g.raise_groups {
             let mut ctx = PairsRaiseCtx { di: di_ptr, read };
-            let mut fr = SiftUnPgReq::default();
+            let mut fr = requests::PipeExec::default();
             fr.i32s[0] = 6;
-            fr.p[0] = pipe_ptr.cast_mut().cast();
-            fr.p[1] = pairs_slot_raising_cb as *mut c_void;
-            fr.p[2] = (&raw mut ctx).cast();
-            g.filter_col = exec_op(6, fr)?.p[0].cast();
+            fr.arg0 = pipe_ptr.cast_mut().cast();
+            fr.arg1 = pairs_slot_raising_cb as *mut c_void;
+            fr.arg2 = (&raw mut ctx).cast();
+            g.filter_col = fr.execute()?.arg0.cast();
         }
         Ok(g)
     }

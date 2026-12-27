@@ -4,6 +4,7 @@
 //! `jsonb_each`, and `jsonb_each_text` rows whose documents the index leaves
 //! cannot hold.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -32,11 +33,9 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{DEFAULT_COLLATION_OID, F_JSONB_EXTRACT_PATH_TEXT, SAGG_E_EACH};
-use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, list_len, list_nth,
-    mcxt_alloc, mcxt_alloc_aligned, mcxt_pfree, mcxt_switch, node_inspect, pg_globals,
-    text_datum_to_cstr,
+    alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, list_len, list_nth, mcxt_alloc,
+    mcxt_alloc_aligned, mcxt_pfree, mcxt_switch, node_inspect, pg_globals, text_datum_to_cstr,
 };
 use sift_pg_agg_abi::agg::CSiftAggXElem;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
@@ -70,11 +69,11 @@ pub struct RecFnView {
 
 pub fn recfn_view(f: *mut c_void) -> Result<RecFnView, SiftError> {
     let mut ptrs = [ptr::null_mut::<c_void>(); 23];
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::RecordFunction::default();
     r.i32s[0] = 13;
-    r.p[0] = f;
-    r.p[1] = ptrs.as_mut_ptr().cast();
-    exec_op(8, r)?;
+    r.arg0 = f;
+    r.arg1 = ptrs.as_mut_ptr().cast();
+    r.execute()?;
     Ok(RecFnView {
         ncols: ptrs[0].cast(),
         ord_slot: ptrs[1].cast(),
@@ -109,14 +108,14 @@ fn td_init_entry(
     typid: u32,
     coll: u32,
 ) -> Result<(), SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::RecordFunction::default();
     r.i32s[0] = 1;
     r.i32s[1] = attno;
-    r.p[0] = f;
-    r.p[1] = name.cast_mut().cast();
+    r.arg0 = f;
+    r.arg1 = name.cast_mut().cast();
     r.u32s[0] = typid;
     r.u32s[1] = coll;
-    exec_op(8, r)?;
+    r.execute()?;
     Ok(())
 }
 
@@ -150,10 +149,10 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     &mut desc_natts,
                     &mut has_late,
                 );
-                let mut ar = SiftUnPgReq::default();
+                let mut ar = requests::RecordFunction::default();
                 ar.i32s[0] = 0;
                 ar.i32s[1] = desc_natts;
-                let f = exec_op(8, ar)?.p[0];
+                let f = ar.execute()?.arg0;
                 let rv = recfn_view(f)?;
                 *rv.ncols = e.ncols;
                 *rv.ord_slot = ord_slot;
@@ -188,17 +187,17 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     }
                     if e.r#fn == SAGG_E_MEMBERS {
                         let slen = CStr::from_ptr(s).to_bytes().len() as i32;
-                        let mut tr = SiftUnPgReq::default();
+                        let mut tr = requests::Datum::default();
                         tr.i32s[0] = 3;
                         tr.i32s[1] = slen;
-                        tr.p[0] = s.cast_mut().cast();
-                        let txt = exec_op(3, tr)?.p[0];
+                        tr.arg0 = s.cast_mut().cast();
+                        let txt = tr.execute()?.arg0;
                         *rv.member.add(c as usize) = txt;
-                        let mut dr = SiftUnPgReq::default();
+                        let mut dr = requests::Datum::default();
                         dr.i32s[0] = 5;
                         dr.u64s[0] = txt as usize as u64;
-                        let det = exec_op(3, dr)?;
-                        *rv.mkey.add(c as usize) = det.p[0].cast();
+                        let det = dr.execute()?;
+                        *rv.mkey.add(c as usize) = det.arg0.cast();
                         *rv.mkeylen.add(c as usize) = det.u32s[0] as c_int;
                     } else {
                         let typ = if e.col_kind[c as usize] {
@@ -226,17 +225,17 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     }
                     *rv.present.add(ci) = e.col_kind[ci];
                     if sift_agg_elem_late(e_ptr, ci as c_int) {
-                        let mut ir = SiftUnPgReq::default();
+                        let mut ir = requests::RecordFunction::default();
                         ir.i32s[0] = 2;
                         ir.i32s[1] = ci as i32;
                         ir.u32s[0] = t;
-                        ir.p[0] = f;
-                        exec_op(8, ir)?;
+                        ir.arg0 = f;
+                        ir.execute()?;
                     }
                 }
-                let mut fr = SiftUnPgReq::default();
+                let mut fr = requests::RecordFunction::default();
                 fr.i32s[0] = 3;
-                fr.p[0] = f;
+                fr.arg0 = f;
                 if e.r#fn >= SAGG_E_EACH {
                     fr.u32s[0] = if e.vread >= SAGG_V_CAST {
                         sift_rs_un_recfn_cast_fn(e.vread, *rv.r#type.add(1))
@@ -250,7 +249,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                 } else {
                     sift_agg_elem_fn_oid(e.r#fn)
                 };
-                exec_op(8, fr)?;
+                fr.execute()?;
                 Ok(f)
             })();
             let _ = mcxt_switch(old);
@@ -276,14 +275,14 @@ unsafe fn put_cell(
         *v.valid.add(ku >> 6) |= 1u64 << (ku & 63);
         match typid {
             TEXTOID | VARCHAROID => {
-                let mut dr = SiftUnPgReq::default();
+                let mut dr = requests::Datum::default();
                 dr.i32s[0] = 5;
                 dr.u64s[0] = d;
-                let det = exec_op(3, dr)?;
+                let det = dr.execute()?;
                 let len = det.u32s[0] as usize;
                 let copy = mcxt_alloc(cx, len.max(1), false)?.cast::<u8>();
                 if len > 0 {
-                    ptr::copy_nonoverlapping(det.p[0].cast::<u8>(), copy, len);
+                    ptr::copy_nonoverlapping(det.arg0.cast::<u8>(), copy, len);
                 }
                 *v.data.cast::<CSiftStrView>().add(ku) =
                     make_strview(core::slice::from_raw_parts(copy, len));
@@ -291,10 +290,10 @@ unsafe fn put_cell(
             NUMERICOID => *v.data.cast::<u64>().add(ku) = d,
             FLOAT8OID => *v.data.cast::<f64>().add(ku) = f64::from_bits(d),
             FLOAT4OID => {
-                let mut fr = SiftUnPgReq::default();
+                let mut fr = requests::Datum::default();
                 fr.i32s[0] = 8;
                 fr.u64s[0] = d;
-                *v.data.cast::<f64>().add(ku) = exec_op(3, fr)?.f64s[0];
+                *v.data.cast::<f64>().add(ku) = fr.execute()?.f64s[0];
             }
             BOOLOID => *v.data.cast::<i64>().add(ku) = i64::from((d & 0xff) != 0),
             INT2OID => *v.data.cast::<i64>().add(ku) = i64::from(d as i16),
@@ -306,10 +305,10 @@ unsafe fn put_cell(
 }
 
 pub fn json_type_inner(d: u64) -> Result<i32, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::JsonValue::default();
     r.i32s[0] = 0;
     r.u64s[0] = d;
-    Ok(exec_op(9, r)?.i32s[1])
+    Ok(r.execute()?.i32s[1])
 }
 
 unsafe fn recfn_open_inner(
@@ -325,14 +324,14 @@ unsafe fn recfn_open_inner(
         *rv.jb = ptr::null_mut();
         *rv.jit = ptr::null_mut();
         *rv.jrem = 0;
-        let mut r = SiftUnPgReq::default();
+        let mut r = requests::RecordFunction::default();
         r.i32s[0] = 4;
         r.i32s[1] = i32::from(*rv.r#fn == SAGG_E_MEMBERS);
-        r.p[0] = f;
-        r.p[1] = cx;
-        r.p[2] = err.cast();
+        r.arg0 = f;
+        r.arg1 = cx;
+        r.arg2 = err.cast();
         r.u64s[0] = doc;
-        exec_op(8, r)?;
+        r.execute()?;
         Ok(())
     }
 }
@@ -368,11 +367,11 @@ unsafe fn recfn_next_inner(
         let ncols = *rv.ncols as usize;
         let ord_slot = *rv.ord_slot;
         let kind_slot = *rv.kind_slot;
-        let mut tsr = SiftUnPgReq::default();
+        let mut tsr = requests::RecordFunction::default();
         tsr.i32s[0] = 5;
-        tsr.p[0] = f;
-        let ts_out = exec_op(8, tsr)?;
-        let ts_ptr = ts_out.p[0];
+        tsr.arg0 = f;
+        let ts_out = tsr.execute()?;
+        let ts_ptr = ts_out.arg0;
         let ts_cnt = ts_out.u64s[0];
         let room = if fn_kind == SAGG_E_MEMBERS {
             (*rv.jrem).min(max)
@@ -411,9 +410,9 @@ unsafe fn recfn_next_inner(
                 e.all_valid = false;
             }
             let jbv_sz = {
-                let mut r = SiftUnPgReq::default();
+                let mut r = requests::JsonValue::default();
                 r.i32s[0] = 7;
-                exec_op(9, r)?.u64s[0] as usize
+                r.execute()?.u64s[0] as usize
             };
             if fn_kind >= SAGG_E_MEMBERS {
                 let need_vals = !(fn_kind == SAGG_E_MEMBERS && !*rv.has_late && !*rv.need_val);
@@ -436,13 +435,13 @@ unsafe fn recfn_next_inner(
                     } else {
                         ptr::null_mut()
                     };
-                    let mut nr = SiftUnPgReq::default();
+                    let mut nr = requests::JsonValue::default();
                     nr.i32s[0] = 2;
                     nr.i32s[1] = 1;
-                    nr.p[0] = *rv.jit;
-                    nr.p[1] = dst;
-                    let nout = exec_op(9, nr)?;
-                    *rv.jit = nout.p[0];
+                    nr.arg0 = *rv.jit;
+                    nr.arg1 = dst;
+                    let nout = nr.execute()?;
+                    *rv.jit = nout.arg0;
                     if nout.i32s[0] != WJB_ELEM {
                         return Err(SiftError::Invariant {
                             msg: "direct jsonb_array_elements iterator yields an element"
@@ -461,15 +460,15 @@ unsafe fn recfn_next_inner(
                         )?;
                     }
                     if nout.i32s[1] == JBV_BINARY && (nout.u32s[0] & 1) != 0 {
-                        let cont = nout.p[1];
+                        let cont = nout.arg1;
                         for c in 0..ncols {
                             if c as c_int != ord_slot && *rv.r#type.add(c) == TEXTOID {
-                                let mut kr = SiftUnPgReq::default();
+                                let mut kr = requests::JsonValue::default();
                                 kr.i32s[0] = 3;
                                 kr.i32s[1] = *rv.mkeylen.add(c);
-                                kr.p[0] = cont;
-                                kr.p[1] = (*rv.mkey.add(c)).cast_mut().cast();
-                                let kout = exec_op(9, kr)?;
+                                kr.arg0 = cont;
+                                kr.arg1 = (*rv.mkey.add(c)).cast_mut().cast();
+                                let kout = kr.execute()?;
                                 let ftype = kout.i32s[0];
                                 if ftype >= 0 && ftype != JBV_NULL {
                                     let v = &mut *ev.add(c);
@@ -478,7 +477,7 @@ unsafe fn recfn_next_inner(
                                     match ftype {
                                         JBV_STRING => {
                                             let sl = core::slice::from_raw_parts(
-                                                kout.p[0].cast::<u8>(),
+                                                kout.arg0.cast::<u8>(),
                                                 kout.i32s[1] as usize,
                                             );
                                             *v.data.cast::<CSiftStrView>().add(ku) =
@@ -494,12 +493,12 @@ unsafe fn recfn_next_inner(
                                                 make_strview(b);
                                         }
                                         JBV_NUMERIC | JBV_BINARY => {
-                                            let sptr = kout.p[0].cast::<c_char>();
+                                            let sptr = kout.arg0.cast::<c_char>();
                                             let sl = CStr::from_ptr(sptr).to_bytes();
                                             *v.data.cast::<CSiftStrView>().add(ku) =
                                                 make_strview(sl);
                                             if sl.len() <= 12 {
-                                                mcxt_pfree(kout.p[0])?;
+                                                mcxt_pfree(kout.arg0)?;
                                             }
                                         }
                                         _ => {
@@ -519,15 +518,15 @@ unsafe fn recfn_next_inner(
                 }
             } else {
                 while k < max && !ts_ptr.is_null() {
-                    let mut gr = SiftUnPgReq::default();
+                    let mut gr = requests::RecordFunction::default();
                     gr.i32s[0] = 6;
-                    gr.p[0] = f;
-                    let gout = exec_op(8, gr)?;
+                    gr.arg0 = f;
+                    let gout = gr.execute()?;
                     if gout.u64s[0] == 0 {
                         break;
                     }
-                    let vals = gout.p[0].cast::<u64>();
-                    let nulls = gout.p[1].cast::<bool>();
+                    let vals = gout.arg0.cast::<u64>();
+                    let nulls = gout.arg1.cast::<bool>();
                     *rv.ord += 1;
                     if ord_slot >= 0 {
                         put_cell(
@@ -541,23 +540,23 @@ unsafe fn recfn_next_inner(
                     }
                     if fn_kind >= SAGG_E_EACH {
                         put_cell(cx, &mut *ev, TEXTOID, k, *vals, *nulls)?;
-                        let mut cr = SiftUnPgReq::default();
+                        let mut cr = requests::Datum::default();
                         cr.i32s[0] = 0;
                         cr.u64s[0] = *vals;
                         cr.i32s[1] = 0;
                         cr.i32s[2] = -1;
-                        *(*rv.key).add(k as usize) = exec_op(3, cr)?.u64s[0];
+                        *(*rv.key).add(k as usize) = cr.execute()?.u64s[0];
                         let vn = *nulls.add(1);
                         *(*rv.val_null).add(k as usize) = vn;
                         *(*rv.val).add(k as usize) = if vn {
                             0
                         } else {
-                            let mut vr = SiftUnPgReq::default();
+                            let mut vr = requests::Datum::default();
                             vr.i32s[0] = 0;
                             vr.u64s[0] = *vals.add(1);
                             vr.i32s[1] = 0;
                             vr.i32s[2] = -1;
-                            exec_op(3, vr)?.u64s[0]
+                            vr.execute()?.u64s[0]
                         };
                         if kind_slot >= 0 {
                             let jt = json_type_inner(*(*rv.val).add(k as usize))?;
@@ -596,10 +595,10 @@ unsafe fn recfn_next_inner(
                 (*ev.add(c)).len = k.min(u32::from(u16::MAX)) as u16;
             }
             if k < max {
-                let mut er = SiftUnPgReq::default();
+                let mut er = requests::RecordFunction::default();
                 er.i32s[0] = 7;
-                er.p[0] = f;
-                exec_op(8, er)?;
+                er.arg0 = f;
+                er.execute()?;
             }
             Ok(k)
         })();
@@ -645,11 +644,11 @@ pub unsafe extern "C" fn sift_agg_recfn_call(
             let max = if *rv.r#fn == SAGG_E_MEMBERS {
                 *rv.jrem
             } else {
-                let mut tsr = SiftUnPgReq::default();
+                let mut tsr = requests::RecordFunction::default();
                 tsr.i32s[0] = 5;
-                tsr.p[0] = f;
-                let out = exec_op(8, tsr)?;
-                if out.p[0].is_null() {
+                tsr.arg0 = f;
+                let out = tsr.execute()?;
+                if out.arg0.is_null() {
                     0
                 } else {
                     out.u64s[0] as u32 + 1
@@ -673,22 +672,22 @@ pub unsafe extern "C" fn sift_agg_recfn_free(f: *mut c_void) {
             *rv.jb = ptr::null_mut();
             *rv.jit = ptr::null_mut();
             *rv.jrem = 0;
-            let mut r = SiftUnPgReq::default();
+            let mut r = requests::RecordFunction::default();
             r.i32s[0] = 8;
-            r.p[0] = f;
-            exec_op(8, r)?;
+            r.arg0 = f;
+            r.execute()?;
             Ok(())
         }
     });
 }
 
 fn json_cast_error(f: *mut c_void, value: u64, cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::RecordFunction::default();
     r.i32s[0] = 9;
-    r.p[0] = f;
-    r.p[1] = cx;
+    r.arg0 = f;
+    r.arg1 = cx;
     r.u64s[0] = value;
-    Ok(exec_op(8, r)?.p[0])
+    Ok(r.execute()?.arg0)
 }
 
 unsafe fn put_cstr_cast(
@@ -701,12 +700,12 @@ unsafe fn put_cstr_cast(
     cstr: *const c_char,
     error: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::RecordFunction::default();
     r.i32s[0] = 10;
     r.i32s[1] = c as i32;
-    r.p[0] = f;
-    r.p[1] = cstr.cast_mut().cast();
-    let out = exec_op(8, r)?;
+    r.arg0 = f;
+    r.arg1 = cstr.cast_mut().cast();
+    let out = r.execute()?;
     if out.u64s[0] != 0 {
         // SAFETY: `ev.add(c)` is valid.
         unsafe {
@@ -720,7 +719,7 @@ unsafe fn put_cstr_cast(
             )?
         };
     } else if (*error).is_null() {
-        *error = out.p[0];
+        *error = out.arg0;
     }
     Ok(())
 }
@@ -748,28 +747,28 @@ unsafe fn member_casts(
             // No: inspect via direct `ev_jbv`: we can pass `ev_jbv` to jb_val_to_jsonb only when needed,
             // wait: let's inspect `ev_jbv` container safely by converting or checking!
             // Actually `JsonbValue` layout varies? No, we can inspect `ev_jbv` via `jb_val_to_jsonb` + `op 9 k=0`!
-            let mut vr = SiftUnPgReq::default();
+            let mut vr = requests::JsonValue::default();
             vr.i32s[0] = 4;
-            vr.p[0] = ev_jbv;
-            let jb_datum = exec_op(9, vr)?.u64s[0];
-            let mut ir = SiftUnPgReq::default();
+            vr.arg0 = ev_jbv;
+            let jb_datum = vr.execute()?.u64s[0];
+            let mut ir = requests::JsonValue::default();
             ir.i32s[0] = 0;
             ir.u64s[0] = jb_datum;
-            let info = exec_op(9, ir)?;
+            let info = ir.execute()?;
             if (info.u32s[0] & 2) != 0 {
-                let cont = info.p[0];
+                let cont = info.arg0;
                 let ncols = *rv.ncols as usize;
                 let ord_slot = *rv.ord_slot;
                 for c in 0..ncols {
                     if c as c_int == ord_slot || *rv.r#type.add(c) == TEXTOID {
                         continue;
                     }
-                    let mut kr = SiftUnPgReq::default();
+                    let mut kr = requests::JsonValue::default();
                     kr.i32s[0] = 3;
                     kr.i32s[1] = *rv.mkeylen.add(c);
-                    kr.p[0] = cont;
-                    kr.p[1] = (*rv.mkey.add(c)).cast_mut().cast();
-                    let kout = exec_op(9, kr)?;
+                    kr.arg0 = cont;
+                    kr.arg1 = (*rv.mkey.add(c)).cast_mut().cast();
+                    let kout = kr.execute()?;
                     let ftype = kout.i32s[0];
                     if ftype < 0 || ftype == JBV_NULL {
                         continue;
@@ -782,7 +781,7 @@ unsafe fn member_casts(
                             if slen < stack.len() {
                                 if slen > 0 {
                                     ptr::copy_nonoverlapping(
-                                        kout.p[0].cast::<u8>(),
+                                        kout.arg0.cast::<u8>(),
                                         stack.as_mut_ptr(),
                                         slen,
                                     );
@@ -791,11 +790,11 @@ unsafe fn member_casts(
                                 stack.as_ptr().cast()
                             } else {
                                 need_free = true;
-                                let mut pr = SiftUnPgReq::default();
+                                let mut pr = requests::Datum::default();
                                 pr.i32s[0] = 4;
                                 pr.i32s[1] = slen as i32;
-                                pr.p[0] = kout.p[0];
-                                exec_op(3, pr)?.p[0].cast()
+                                pr.arg0 = kout.arg0;
+                                pr.execute()?.arg0.cast()
                             }
                         }
                         JBV_BOOL => {
@@ -807,7 +806,7 @@ unsafe fn member_casts(
                         }
                         JBV_NUMERIC | JBV_BINARY => {
                             need_free = true;
-                            kout.p[0].cast()
+                            kout.arg0.cast()
                         }
                         _ => ptr::null(),
                     };
@@ -849,10 +848,10 @@ unsafe fn each_value(
         if vread == SAGG_V_RAW {
             put_cell(cx, &mut *ev.add(1), *rv.r#type.add(1), k, d, false)?;
         } else if vread == SAGG_V_NUMERIC {
-            let mut ir = SiftUnPgReq::default();
+            let mut ir = requests::JsonValue::default();
             ir.i32s[0] = 0;
             ir.u64s[0] = d;
-            let info = exec_op(9, ir)?;
+            let info = ir.execute()?;
             let jt = info.i32s[1];
             let is_scalar = (info.u32s[0] & 4) != 0;
             if !is_scalar || (jt != JBV_NUMERIC && jt != JBV_NULL) {
@@ -862,21 +861,21 @@ unsafe fn each_value(
                     *error = json_cast_error(f, d, cx)?;
                 }
             } else {
-                let num_ptr = info.p[1];
+                let num_ptr = info.arg1;
                 let num_datum = num_ptr as usize as u64;
-                let mut fr = SiftUnPgReq::default();
+                let mut fr = requests::Array::default();
                 fr.i32s[0] = 3;
-                fr.p[0] = num_ptr;
-                let mut fv = exec_op(4, fr)?.f64s[0];
+                fr.arg0 = num_ptr;
+                let mut fv = fr.execute()?.f64s[0];
                 let mut iv = 0i64;
                 if sift_rs_un_numeric_f8_needs_tiebreak(fv)
                     && !sift_col_numeric_key_exact(0, num_datum as usize, &mut iv)
                 {
-                    let mut cr = SiftUnPgReq::default();
+                    let mut cr = requests::Array::default();
                     cr.i32s[0] = 4;
                     cr.u64s[0] = num_datum;
                     cr.i64s[0] = fv as i64;
-                    let cmp = exec_op(4, cr)?.i32s[0];
+                    let cmp = cr.execute()?.i32s[0];
                     fv = sift_rs_un_numeric_f8_tiebreak(fv, cmp);
                 }
                 put_cell(
@@ -889,12 +888,12 @@ unsafe fn each_value(
                 )?;
             }
         } else if vread >= SAGG_V_CAST {
-            let mut xr = SiftUnPgReq::default();
+            let mut xr = requests::RecordFunction::default();
             xr.i32s[0] = 12;
-            xr.p[0] = f;
-            xr.p[1] = cx;
+            xr.arg0 = f;
+            xr.arg1 = cx;
             xr.u64s[0] = d;
-            let xout = exec_op(8, xr)?;
+            let xout = xr.execute()?;
             if xout.u32s[0] == SAGG_JX_VALUE {
                 put_cell(
                     cx,
@@ -909,11 +908,11 @@ unsafe fn each_value(
             }
         } else {
             if *rv.r#fn == SAGG_E_EACH {
-                let mut er = SiftUnPgReq::default();
+                let mut er = requests::RecordFunction::default();
                 er.i32s[0] = 11;
-                er.p[0] = f;
+                er.arg0 = f;
                 er.u64s[0] = d;
-                let eout = exec_op(8, er)?;
+                let eout = er.execute()?;
                 if eout.u64s[0] == 0 {
                     return Ok(());
                 }
@@ -943,9 +942,9 @@ pub unsafe fn recfn_values_inner(
         }
         let (_, _, _, _, null_cast_raises) = pg_globals()?;
         let jbv_sz = if fn_kind == SAGG_E_MEMBERS {
-            let mut r = SiftUnPgReq::default();
+            let mut r = requests::JsonValue::default();
             r.i32s[0] = 7;
-            exec_op(9, r)?.u64s[0] as usize
+            r.execute()?.u64s[0] as usize
         } else {
             0
         };

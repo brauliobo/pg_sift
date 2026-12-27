@@ -1,8 +1,3 @@
-//! Rust orchestration for Format 1 maintenance ops (`sift_cpg_mnt_op`,
-//! `sift_cpg_mnt_*` callbacks, `sift_col_dv_settle_*`, `sift_col_net_write`,
-//! `rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
-//! and `f1_pg_maint_fold.c`.
-
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
 use core::mem::size_of;
@@ -14,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_index_close, sift_cpg_log_maint,
+    sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_index_close, sift_cpg_log_maint,
     sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
     sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
     sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_rel_open,
@@ -517,290 +512,281 @@ pub(super) unsafe fn read_directory(
     SiftStatus::Ok
 }
 
-pub(super) unsafe fn mnt_op_sql_worker(
-    op: c_int,
-    cr: &mut CpgCall,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    match op {
-        25 => {
-            let index = cr.p[0];
-            let mut why = ptr::null();
-            crate::try_status!(unsafe {
-                sift_rs_maint_rewrite_due_idx(index.cast(), &mut why, eb)
-            });
-            cr.p[0] = why.cast_mut().cast();
-            if !cr.b[0] {
-                let heapoid = unsafe { sift_cpg_rel_indrelid(index.cast()) };
-                let mut heap = ptr::null_mut();
-                crate::try_status!(unsafe {
-                    sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb)
-                });
-                let CpgDirRead { snap, meta, .. } = match unsafe { cpg_dir_read(index.cast(), eb) }
-                {
-                    Ok(d) => d,
-                    Err(st) => {
-                        unsafe { sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK) };
-                        return st;
-                    }
-                };
-                let (_, rc) = unsafe { pg::raw::col_index_ref(index, eb) };
-                let (_, tc) = unsafe { pg::raw::pgstat_fetch_stat_tabentry(heap.cast(), eb) };
-                let env = unsafe { pg::worker_env() };
-
-                cr.p[1] = rc;
-                cr.u[0] = u64::from(heapoid);
-                let mq = unsafe { pg::maint_requested_at(meta) };
-                cr.i[3] = mq.4;
-                cr.b[0] = tc.0 != 0;
-                cr.b[1] = env.5;
-                cr.b[2] = unsafe { pg::recovery_in_progress() != 0 };
-                cr.b[3] = unsafe { pg::relpersistence(index) != 0 };
-                if cr.b[0] {
-                    cr.i[0] = tc.1;
-                    cr.i[1] = tc.2;
-                    cr.i[2] = tc.3;
-                }
-                unsafe {
-                    sift_cpg_dir_free(snap);
-                    sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
-                }
-            }
-            SiftStatus::Ok
-        }
-        26 => {
-            if cr.i[1] == 1 {
-                unsafe { pg::isnull(cr.p[0]) };
-                return SiftStatus::Ok;
-            }
-            if cr.i[1] == 2 {
-                let (st, ac) = unsafe { pg::raw::construct_array(cr.p[0], cr.i[0], eb) };
-                if st == SiftStatus::Ok {
-                    cr.u[0] = ac;
-                }
+crate::col::maintenance_request!(SqlStatusAux { flag0: bool, flag1: bool, flag2: bool, flag3: bool, number0: i64, number1: i64, number2: i64, number3: i64, arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |cr, eb| {
+    let index = cr.arg0;
+    let mut why = ptr::null();
+    crate::try_status!(unsafe { sift_rs_maint_rewrite_due_idx(index.cast(), &mut why, eb) });
+    cr.arg0 = why.cast_mut().cast();
+    if !cr.flag0 {
+        let heapoid = unsafe { sift_cpg_rel_indrelid(index.cast()) };
+        let mut heap = ptr::null_mut();
+        crate::try_status!(unsafe { sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb) });
+        let CpgDirRead { snap, meta, .. } = match unsafe { cpg_dir_read(index.cast(), eb) } {
+            Ok(d) => d,
+            Err(st) => {
+                unsafe { sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK) };
                 return st;
             }
-            crate::pg_value!(unsafe {
-                pg::raw::prevent_command_if_read_only(
-                    c"sift.col_maintain()".as_ptr().cast_mut().cast(),
-                    eb,
-                )
-            });
-            let oc = crate::pg_value!(unsafe { pg::raw::mops_open_maintain(cr.u[0], eb) });
-            let idx = oc;
-            let (st, rc) = unsafe { pg::raw::mops_rewrite(idx, eb) };
-            unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
-            if st == SiftStatus::Ok {
-                cr.b[0] = rc != 0;
-            }
-            st
-        }
-        27 => {
-            if cr.b[0] {
-                crate::pg_value!(unsafe {
-                    pg::raw::prevent_command_if_read_only(
-                        c"sift.col_repair()".as_ptr().cast_mut().cast(),
-                        eb,
-                    )
-                });
-                let oc = crate::pg_value!(unsafe { pg::raw::mops_open_maintain(cr.u[0], eb) });
-                let idx = oc;
-                let st = unsafe { sift_cpg_maint_lock(idx.cast(), true, eb) };
-                if st != SiftStatus::Ok {
-                    unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
-                    return st;
-                }
-                cr.p[0] = idx;
-                SiftStatus::Ok
-            } else {
-                let st = unsafe { sift_cpg_maint_unlock(cr.p[0].cast(), eb) };
-                unsafe { sift_cpg_index_close(cr.p[0].cast(), ROW_EXCLUSIVE_LOCK) };
-                st
-            }
-        }
-        28 => {
-            if !cr.b[0] {
-                let index = cr.p[0];
-                let ac = crate::pg_value!(unsafe { pg::raw::dir_alloc(cr.i[0], eb) });
-                let plain = ac;
-                let fc = crate::pg_value!(unsafe { pg::raw::store_free_stats(index, eb) });
-                let mut nsegs = 0;
-                let segs = unsafe { sift_r3_dir_segs(plain, &mut nsegs) };
+        };
+        let (_, rc) = unsafe { pg::raw::col_index_ref(index, eb) };
+        let (_, tc) = unsafe { pg::raw::pgstat_fetch_stat_tabentry(heap.cast(), eb) };
+        let env = unsafe { pg::worker_env() };
 
-                let in_rec = unsafe { pg::recovery_in_progress() != 0 };
-                let mut bc = 0;
-                let _ = if !in_rec {
-                    unsafe {
-                        {
-                            let (status, value) = pg::raw::maintenance_busy(index, eb);
-                            bc = value;
-                            status
-                        }
-                    }
-                } else {
-                    SiftStatus::Ok
-                };
-                cr.p[0] = plain;
-                cr.p[1] = segs.cast();
-                cr.p[2] = unsafe {
-                    (&raw mut (*plain.cast::<crate::store::store_ops::CSiftDirSnapshot>()).nsegs)
-                        .cast()
-                };
-                cr.p[3] = fc.0 as usize as *mut c_void;
-                cr.i[0] = fc.1;
-                cr.i[1] = fc.2;
-                cr.i[2] = fc.3;
-                cr.i[3] = fc.4;
-                cr.b[0] = in_rec;
-                cr.b[1] = !in_rec && bc != 0;
-            } else {
-                let plain = cr.p[0];
-                let uc = unsafe { pg::cseg_dir_units(plain) };
-                unsafe { sift_cpg_dir_free(plain) };
-                cr.i[0] = uc as i64;
-            }
-            SiftStatus::Ok
+        cr.arg1 = rc;
+        cr.value0 = u64::from(heapoid);
+        let mq = unsafe { pg::maint_requested_at(meta) };
+        cr.number3 = mq.4;
+        cr.flag0 = tc.0 != 0;
+        cr.flag1 = env.5;
+        cr.flag2 = unsafe { pg::recovery_in_progress() != 0 };
+        cr.flag3 = unsafe { pg::relpersistence(index) != 0 };
+        if cr.flag0 {
+            cr.number0 = tc.1;
+            cr.number1 = tc.2;
+            cr.number2 = tc.3;
         }
-        29 => {
-            let mut buf = ptr::null_mut();
-            let st = unsafe {
-                sift_cpg_palloc(
-                    ptr::null_mut(),
-                    256 * size_of::<ExtRowC>(),
-                    false,
-                    &mut buf,
-                    eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            let mut rs = ExtRowsC {
-                row: buf.cast(),
-                n: 0,
-                max: 256,
-            };
-            let (st, _) =
-                unsafe { pg::raw::store_extent_map(cr.p[0], false, (&raw mut rs).cast(), eb) };
-            if st == SiftStatus::Ok {
-                cr.p[1] = rs.row.cast();
-                cr.i[0] = i64::from(rs.n);
-            }
-            st
+        unsafe {
+            sift_cpg_dir_free(snap);
+            sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
         }
-        30 => {
-            let mut t = SpaceC::default();
-            crate::pg_value!(unsafe {
-                pg::raw::store_extent_map(cr.p[0], true, (&raw mut t).cast(), eb)
-            });
-            let sc = crate::pg_value!(unsafe { pg::raw::maint_shrink_target(cr.p[0], eb) });
-            cr.u[2] = sc.0;
-            cr.p[1] = t.tail_what.cast_mut().cast();
-            cr.i[0] = t.used;
-            cr.i[1] = t.reusable;
-            cr.i[2] = t.pending;
-            cr.i[3] = i64::from(t.extents);
-            cr.i[4] = t.largest;
-            cr.i[5] = sc.1;
-            cr.u[0] = t.tail_gen;
-            cr.u[1] = t.tail_end;
-            SiftStatus::Ok
-        }
-        31 => {
-            let (index, sc) = (cr.p[0], cr.p[1].cast::<SiftColSchema>());
-            let (paths, types) = (
-                cr.p[2].cast::<*const c_char>(),
-                cr.p[3].cast::<*const c_char>(),
-            );
-            let ncols = unsafe { (*sc).ncols.max(0) as usize };
-            for k in 0..ncols {
-                let lc = crate::pg_value!(unsafe {
-                    pg::raw::col_leaf_path(index, (*sc).cols.add(k).cast(), eb)
-                });
-                unsafe {
-                    *paths.add(k) = lc.0.cast();
-                    *types.add(k) = lc.1.cast();
-                }
-            }
-            SiftStatus::Ok
-        }
-        32 => {
-            crate::pg_value!(unsafe { pg::raw::fill_wait(eb) });
-            let mut rf = false;
-            let st = unsafe { sift_rs_maint_scope_refill(cr.p[0].cast(), true, &mut rf, eb) };
-            if st != SiftStatus::Ok || !rf {
-                return st;
-            }
-            loop {
-                let mut more = false;
-                let st =
-                    unsafe { sift_rs_maint_scope_merge_step(cr.p[0].cast(), true, &mut more, eb) };
-                if st != SiftStatus::Ok || !more {
-                    return st;
-                }
-            }
-        }
-        33 => {
-            let indexoid = cr.u[0] as u32;
-            let cx = unsafe { sift_cpg_mcxt_current() };
-            let oid_s = CString::new(format!("{indexoid}")).unwrap_or_default();
-            let mut name: *const c_char = oid_s.as_ptr();
-            let mut ws = WorkerStepArg {
-                last: cr.b[0],
-                worked: cr.b[1],
-                res: 0,
-            };
-            let wc = crate::pg_value!(unsafe {
-                pg::raw::worker_transaction(
-                    u64::from(indexoid),
-                    cx.cast(),
-                    (&raw mut name).cast(),
-                    (&raw mut ws).cast(),
-                    3,
-                    eb,
-                )
-            });
-            cr.i[0] = i64::from(if wc != 0 { 2 } else { ws.res });
-            SiftStatus::Ok
-        }
-        34 => {
-            let indexoid = cr.u[0] as u32;
-            let cut = cr.i[0] != 0;
-            let mut freed = 0i64;
-            let idx = crate::f1_b2_xact_open_rx!(indexoid, eb);
-            if !idx.is_null() {
-                let q = unsafe { pg::index_state(idx) };
-                if q.1 && unsafe { pg::recovery_in_progress() == 0 } {
-                    if cut {
-                        unsafe { pg::raw::mops_cut_free_end(idx, eb) };
-                    } else if unsafe {
-                        sift_cpg_maint_lock(idx.cast(), false, eb) == SiftStatus::Ok
-                    } {
-                        let (_, swc) = unsafe { pg::raw::maint_orphan_sweep(idx, eb) };
-                        freed = swc as i64;
-                        let _ = unsafe { sift_cpg_maint_unlock(idx.cast(), eb) };
-                        if freed > 0 {
-                            let rname = unsafe { CStr::from_ptr(q.3.cast()) }.to_string_lossy();
-                            let msg = format!(
-                                "sift: returned {freed} blocks that no segment lists to index \"{rname}\""
-                            );
-
-                            let _ = unsafe {
-                                let m = CString::new(msg).unwrap_or_default();
-
-                                // LOG
-
-                                pg::raw::report(15, 0, m.as_ptr().cast_mut().cast(), c"A rewrite or merge that was shut down or failed had written them.".as_ptr().cast_mut().cast(), core::ptr::null_mut(), eb).0
-                            };
-                        }
-                    }
-                }
-                unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
-            }
-            let (st, _) = unsafe { pg::raw::commit_transaction_command(eb) };
-            cr.i[1] = freed;
-            st
-        }
-        _ => SiftStatus::Ok,
     }
-}
+    SiftStatus::Ok
+});
+crate::col::maintenance_request!(SqlMaintain { flag0: bool, number0: i64, number1: i64, arg0: *mut c_void, value0: u64 } |cr, eb| {
+    if cr.number1 == 1 {
+        unsafe { pg::isnull(cr.arg0) };
+        return SiftStatus::Ok;
+    }
+    if cr.number1 == 2 {
+        let (st, ac) = unsafe { pg::raw::construct_array(cr.arg0, cr.number0, eb) };
+        if st == SiftStatus::Ok {
+            cr.value0 = ac;
+        }
+        return st;
+    }
+    crate::pg_value!(unsafe {
+        pg::raw::prevent_command_if_read_only(c"sift.col_maintain()".as_ptr().cast_mut().cast(), eb)
+    });
+    let oc = crate::pg_value!(unsafe { pg::raw::mops_open_maintain(cr.value0, eb) });
+    let idx = oc;
+    let (st, rc) = unsafe { pg::raw::mops_rewrite(idx, eb) };
+    unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
+    if st == SiftStatus::Ok {
+        cr.flag0 = rc != 0;
+    }
+    st
+});
+crate::col::maintenance_request!(SqlRepairLock { flag0: bool, arg0: *mut c_void, value0: u64 } |cr, eb| {
+    if cr.flag0 {
+        crate::pg_value!(unsafe {
+            pg::raw::prevent_command_if_read_only(
+                c"sift.col_repair()".as_ptr().cast_mut().cast(),
+                eb,
+            )
+        });
+        let oc = crate::pg_value!(unsafe { pg::raw::mops_open_maintain(cr.value0, eb) });
+        let idx = oc;
+        let st = unsafe { sift_cpg_maint_lock(idx.cast(), true, eb) };
+        if st != SiftStatus::Ok {
+            unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
+            return st;
+        }
+        cr.arg0 = idx;
+        SiftStatus::Ok
+    } else {
+        let st = unsafe { sift_cpg_maint_unlock(cr.arg0.cast(), eb) };
+        unsafe { sift_cpg_index_close(cr.arg0.cast(), ROW_EXCLUSIVE_LOCK) };
+        st
+    }
+});
+crate::col::maintenance_request!(SqlInfoAux { flag0: bool, flag1: bool, number0: i64, number1: i64, number2: i64, number3: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void } |cr, eb| {
+    if !cr.flag0 {
+        let index = cr.arg0;
+        let ac = crate::pg_value!(unsafe { pg::raw::dir_alloc(cr.number0, eb) });
+        let plain = ac;
+        let fc = crate::pg_value!(unsafe { pg::raw::store_free_stats(index, eb) });
+        let mut nsegs = 0;
+        let segs = unsafe { sift_r3_dir_segs(plain, &mut nsegs) };
+
+        let in_rec = unsafe { pg::recovery_in_progress() != 0 };
+        let mut bc = 0;
+        let _ = if !in_rec {
+            unsafe {
+                {
+                    let (status, value) = pg::raw::maintenance_busy(index, eb);
+                    bc = value;
+                    status
+                }
+            }
+        } else {
+            SiftStatus::Ok
+        };
+        cr.arg0 = plain;
+        cr.arg1 = segs.cast();
+        cr.arg2 = unsafe {
+            (&raw mut (*plain.cast::<crate::store::store_ops::CSiftDirSnapshot>()).nsegs).cast()
+        };
+        cr.arg3 = fc.0 as usize as *mut c_void;
+        cr.number0 = fc.1;
+        cr.number1 = fc.2;
+        cr.number2 = fc.3;
+        cr.number3 = fc.4;
+        cr.flag0 = in_rec;
+        cr.flag1 = !in_rec && bc != 0;
+    } else {
+        let plain = cr.arg0;
+        let uc = unsafe { pg::cseg_dir_units(plain) };
+        unsafe { sift_cpg_dir_free(plain) };
+        cr.number0 = uc as i64;
+    }
+    SiftStatus::Ok
+});
+crate::col::maintenance_request!(SqlExtents { number0: i64, arg0: *mut c_void, arg1: *mut c_void } |cr, eb| {
+    let mut buf = ptr::null_mut();
+    let st = unsafe {
+        sift_cpg_palloc(
+            ptr::null_mut(),
+            256 * size_of::<ExtRowC>(),
+            false,
+            &mut buf,
+            eb,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return st;
+    }
+    let mut rs = ExtRowsC {
+        row: buf.cast(),
+        n: 0,
+        max: 256,
+    };
+    let (st, _) = unsafe { pg::raw::store_extent_map(cr.arg0, false, (&raw mut rs).cast(), eb) };
+    if st == SiftStatus::Ok {
+        cr.arg1 = rs.row.cast();
+        cr.number0 = i64::from(rs.n);
+    }
+    st
+});
+crate::col::maintenance_request!(SqlSpace { number0: i64, number1: i64, number2: i64, number3: i64, number4: i64, number5: i64, arg0: *mut c_void, arg1: *mut c_void, value0: u64, value1: u64, value2: u64 } |cr, eb| {
+    let mut t = SpaceC::default();
+    crate::pg_value!(unsafe { pg::raw::store_extent_map(cr.arg0, true, (&raw mut t).cast(), eb) });
+    let sc = crate::pg_value!(unsafe { pg::raw::maint_shrink_target(cr.arg0, eb) });
+    cr.value2 = sc.0;
+    cr.arg1 = t.tail_what.cast_mut().cast();
+    cr.number0 = t.used;
+    cr.number1 = t.reusable;
+    cr.number2 = t.pending;
+    cr.number3 = i64::from(t.extents);
+    cr.number4 = t.largest;
+    cr.number5 = sc.1;
+    cr.value0 = t.tail_gen;
+    cr.value1 = t.tail_end;
+    SiftStatus::Ok
+});
+crate::col::maintenance_request!(SqlLeavesNames { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void } |cr, eb| {
+    let (index, sc) = (cr.arg0, cr.arg1.cast::<SiftColSchema>());
+    let (paths, types) = (
+        cr.arg2.cast::<*const c_char>(),
+        cr.arg3.cast::<*const c_char>(),
+    );
+    let ncols = unsafe { (*sc).ncols.max(0) as usize };
+    for k in 0..ncols {
+        let lc = crate::pg_value!(unsafe {
+            pg::raw::col_leaf_path(index, (*sc).cols.add(k).cast(), eb)
+        });
+        unsafe {
+            *paths.add(k) = lc.0.cast();
+            *types.add(k) = lc.1.cast();
+        }
+    }
+    SiftStatus::Ok
+});
+crate::col::maintenance_request!(ScopeStampConc { arg0: *mut c_void } |cr, eb| {
+    crate::pg_value!(unsafe { pg::raw::fill_wait(eb) });
+    let mut rf = false;
+    let st = unsafe { sift_rs_maint_scope_refill(cr.arg0.cast(), true, &mut rf, eb) };
+    if st != SiftStatus::Ok || !rf {
+        return st;
+    }
+    loop {
+        let mut more = false;
+        let st = unsafe { sift_rs_maint_scope_merge_step(cr.arg0.cast(), true, &mut more, eb) };
+        if st != SiftStatus::Ok || !more {
+            return st;
+        }
+    }
+});
+crate::col::maintenance_request!(
+    WorkerStepTx {
+        flag0: bool,
+        flag1: bool,
+        number0: i64,
+        value0: u64
+    } | cr,
+    eb | {
+        let indexoid = cr.value0 as u32;
+        let cx = unsafe { sift_cpg_mcxt_current() };
+        let oid_s = CString::new(format!("{indexoid}")).unwrap_or_default();
+        let mut name: *const c_char = oid_s.as_ptr();
+        let mut ws = WorkerStepArg {
+            last: cr.flag0,
+            worked: cr.flag1,
+            res: 0,
+        };
+        let wc = crate::pg_value!(unsafe {
+            pg::raw::worker_transaction(
+                u64::from(indexoid),
+                cx.cast(),
+                (&raw mut name).cast(),
+                (&raw mut ws).cast(),
+                3,
+                eb,
+            )
+        });
+        cr.number0 = i64::from(if wc != 0 { 2 } else { ws.res });
+        SiftStatus::Ok
+    }
+);
+crate::col::maintenance_request!(
+    WorkerFailSweep {
+        number0: i64,
+        number1: i64,
+        value0: u64
+    } | cr,
+    eb | {
+        let indexoid = cr.value0 as u32;
+        let cut = cr.number0 != 0;
+        let mut freed = 0i64;
+        let idx = crate::f1_b2_xact_open_rx!(indexoid, eb);
+        if !idx.is_null() {
+            let q = unsafe { pg::index_state(idx) };
+            if q.1 && unsafe { pg::recovery_in_progress() == 0 } {
+                if cut {
+                    unsafe { pg::raw::mops_cut_free_end(idx, eb) };
+                } else if unsafe { sift_cpg_maint_lock(idx.cast(), false, eb) == SiftStatus::Ok } {
+                    let (_, swc) = unsafe { pg::raw::maint_orphan_sweep(idx, eb) };
+                    freed = swc as i64;
+                    let _ = unsafe { sift_cpg_maint_unlock(idx.cast(), eb) };
+                    if freed > 0 {
+                        let rname = unsafe { CStr::from_ptr(q.3.cast()) }.to_string_lossy();
+                        let msg = format!(
+                            "sift: returned {freed} blocks that no segment lists to index \"{rname}\""
+                        );
+
+                        let _ = unsafe {
+                            let m = CString::new(msg).unwrap_or_default();
+
+                            // LOG
+
+                            pg::raw::report(15, 0, m.as_ptr().cast_mut().cast(), c"A rewrite or merge that was shut down or failed had written them.".as_ptr().cast_mut().cast(), core::ptr::null_mut(), eb).0
+                        };
+                    }
+                }
+            }
+            unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
+        }
+        let (st, _) = unsafe { pg::raw::commit_transaction_command(eb) };
+        cr.number1 = freed;
+        st
+    }
+);

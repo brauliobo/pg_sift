@@ -9,11 +9,10 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, F_JSONB_EQ, F_NUMERIC_JSONB, SAGG_E_EACH};
-use crate::plan::host::unnest::ops::ast_op;
-use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::elements::{col_late, elem_var};
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_DISTINCTEXPR as TAG_DISTINCTEXPR, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
@@ -126,9 +125,9 @@ unsafe fn each_numeric_qual(
             return Ok(ptr::null_mut());
         }
         let vn = node_inspect(list_nth(fe.ptrs[0], 0)?)?;
-        let mut er = SiftUnPgReq::default();
-        er.p[0] = *pv.elem_rel;
-        let elem_relid = plan_op(5, er)?.i32s[0];
+        let mut er = requests::RelationPaths::default();
+        er.arg0 = *pv.elem_rel;
+        let elem_relid = er.execute()?.i32s[0];
         if vn.tag != TAG_VAR
             || vn.i32s[0] != elem_relid
             || vn.i32s[2] != 0
@@ -167,9 +166,9 @@ pub unsafe fn elem_qual_inner(
             }
         }
         if cn.tag == TAG_DISTINCTEXPR {
-            let mut dr = SiftUnPgReq::default();
-            dr.p[0] = clause;
-            let tests = plan_op(52, dr)?.p[0];
+            let mut dr = requests::PlanAction::default();
+            dr.arg0 = clause;
+            let tests = dr.execute(52)?.arg0;
             if !tests.is_null() {
                 return elem_qual_inner(p, tests, allow_param);
             }
@@ -184,11 +183,11 @@ pub unsafe fn elem_qual_inner(
                 }
                 args = lappend(args, t)?;
             }
-            let mut sr = SiftUnPgReq::default();
+            let mut sr = requests::EditNode::default();
             sr.i32s[0] = 5;
-            sr.p[0] = q;
-            sr.p[1] = args;
-            ast_op(36, sr)?;
+            sr.arg0 = q;
+            sr.arg1 = args;
+            sr.execute(36)?;
             return Ok(q);
         }
         if cn.tag == TAG_OPEXPR && list_len(cn.ptrs[0])? == 2 {
@@ -213,13 +212,13 @@ pub unsafe fn elem_qual_inner(
             {
                 return Ok(ptr::null_mut());
             }
-            let mut sr = SiftUnPgReq::default();
+            let mut sr = requests::EditNode::default();
             sr.i32s[0] = 3;
-            sr.p[0] = q;
+            sr.arg0 = q;
             sr.u32s[0] = opno;
             sr.u32s[1] = opfuncid;
-            sr.p[1] = list_make2(var, r)?;
-            ast_op(36, sr)?;
+            sr.arg1 = list_make2(var, r)?;
+            sr.execute(36)?;
             return Ok(q);
         }
         if cn.tag == TAG_SAOP && list_len(cn.ptrs[0])? == 2 {
@@ -311,22 +310,22 @@ unsafe fn elem_pg_step(p: *mut c_void, clause: *mut c_void) -> Result<*mut c_voi
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let mut r1 = SiftUnPgReq::default();
+        let mut r1 = requests::VectorExpr::default();
         r1.i32s[0] = 6;
-        r1.p[0] = *pv.root;
-        r1.p[1] = mut_clause;
-        if exec_op(5, r1)?.u64s[0] == 0 {
+        r1.arg0 = *pv.root;
+        r1.arg1 = mut_clause;
+        if r1.execute()?.u64s[0] == 0 {
             return Ok(ptr::null_mut());
         }
-        let mut r2 = SiftUnPgReq::default();
+        let mut r2 = requests::VectorExpr::default();
         r2.i32s[0] = 7;
-        r2.p[0] = mut_clause;
-        if exec_op(5, r2)?.u64s[0] != 0 {
+        r2.arg0 = mut_clause;
+        if r2.execute()?.u64s[0] != 0 {
             return Ok(ptr::null_mut());
         }
-        let mut er = SiftUnPgReq::default();
-        er.p[0] = *pv.elem_rel;
-        let relid = plan_op(5, er)?.i32s[0] as u32;
+        let mut er = requests::RelationPaths::default();
+        er.arg0 = *pv.elem_rel;
+        let relid = er.execute()?.i32s[0] as u32;
         let (vok, vars) = pgexpr_vars(mut_clause, relid, 0)?;
         if !vok || vars.is_null() {
             return Ok(ptr::null_mut());
@@ -368,16 +367,16 @@ pub unsafe fn unnest_elem_clause_exec_inner(
     // SAFETY: zero-initialized temporary `CSiftAggSpec`.
     unsafe {
         let mut tmp = core::mem::MaybeUninit::<CSiftAggSpec>::zeroed().assume_init();
-        let mut r = SiftUnPgReq::default();
+        let mut r = requests::TupleExec::default();
         r.i32s[0] = 1;
         r.i32s[1] = i32::from(allow_unbound);
-        r.p[0] = cx;
-        r.p[1] = quals.cast_mut();
-        r.p[2] = (&raw mut tmp).cast();
-        r.p[3] = params;
-        r.p[4] = estate;
-        r.p[5] = out.cast();
-        if exec_op(7, r)?.u64s[0] == 0 {
+        r.arg0 = cx;
+        r.arg1 = quals.cast_mut();
+        r.arg2 = (&raw mut tmp).cast();
+        r.arg3 = params;
+        r.arg4 = estate;
+        r.arg5 = out.cast();
+        if r.execute()?.u64s[0] == 0 {
             return Ok(false);
         }
         for i in 0..tmp.nfcols as usize {
@@ -423,23 +422,23 @@ unsafe fn elem_native_step(
 }
 
 fn agg_refused_elem(p: *mut c_void, detail: &CStr) -> Result<bool, SiftError> {
-    let mut r0 = SiftUnPgReq::default();
+    let mut r0 = requests::PricePlan::default();
     r0.i32s[0] = 0;
-    if plan_op(55, r0)?.u64s[0] != 0 {
+    if r0.execute()?.u64s[0] != 0 {
         let pv = agg_plan_view(p)?;
         // SAFETY: `pv.rel` is valid.
         let tuples = unsafe {
-            let mut rr = SiftUnPgReq::default();
-            rr.p[0] = *pv.rel;
-            plan_op(5, rr)?.f64s[1]
+            let mut rr = requests::RelationPaths::default();
+            rr.arg0 = *pv.rel;
+            rr.execute()?.f64s[1]
         };
-        let mut r1 = SiftUnPgReq::default();
+        let mut r1 = requests::PricePlan::default();
         r1.i32s[0] = 1;
         r1.u32s[1] = AGG_REFUSE_WHERE;
-        r1.p[0] = detail.as_ptr().cast_mut().cast();
-        r1.p[1] = c"single".as_ptr().cast_mut().cast();
+        r1.arg0 = detail.as_ptr().cast_mut().cast();
+        r1.arg1 = c"single".as_ptr().cast_mut().cast();
         r1.f64s[0] = tuples;
-        plan_op(55, r1)?;
+        r1.execute()?;
     }
     Ok(false)
 }
@@ -451,9 +450,9 @@ pub unsafe fn unnest_elem_quals_inner(p: *mut c_void) -> Result<bool, SiftError>
         if (*pv.elem_rel).is_null() {
             return Ok(true);
         }
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = *pv.elem_rel;
-        let br = plan_op(5, rr)?.p[3];
+        let mut rr = requests::RelationPaths::default();
+        rr.arg0 = *pv.elem_rel;
+        let br = rr.execute()?.arg3;
         let ordered = quals_in_order_inner((*pv.root).cast(), br)?;
         let mut steps = ptr::null_mut();
         let mut late = false;

@@ -9,7 +9,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{CpgCall, cpg_call};
+
 use crate::ffi_guard;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::c_logic_exports::RollupReqC;
@@ -18,49 +18,53 @@ use crate::root::rollup_orch::{
 };
 use crate::table::col::api::SiftColSchema;
 
-use crate::leaf::rollup_callbacks::sift_cpg_rollup_op;
-
-fn ru_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
-    cpg_call(sift_cpg_rollup_op, op, c)
-}
-
 fn pop_req(db: u32, index: u32) -> Result<Option<RollupReqC>, SiftError> {
     let mut r = RollupReqC::default();
-    let mut c = CpgCall::default()
-        .u(0, u64::from(db))
-        .u(1, u64::from(index))
-        .p(0, ptr::from_mut(&mut r));
-    ru_op(1, &mut c)?;
-    Ok(c.b[0].then_some(r))
+    let mut c = crate::leaf::rollup_callbacks::PopRequest {
+        value0: u64::from(db),
+        value1: u64::from(index),
+        arg0: (ptr::from_mut(&mut r)).cast(),
+        ..Default::default()
+    };
+    c.execute()?;
+    Ok(c.flag0.then_some(r))
 }
 
 fn finish_req(r: &RollupReqC, done: bool, newgen: u64) -> Result<(), SiftError> {
-    let mut c = CpgCall::default()
-        .p(0, ptr::from_ref(r).cast_mut())
-        .b(0, done)
-        .u(0, newgen);
-    ru_op(2, &mut c)
+    let mut c = crate::leaf::rollup_callbacks::FinishRequest {
+        arg0: (ptr::from_ref(r).cast_mut()).cast(),
+        flag0: done,
+        value0: newgen,
+        ..Default::default()
+    };
+    c.execute()
 }
 
 fn remember_done(index: u32, seg_gen: u64, hash: u32) -> Result<(), SiftError> {
-    let mut c = CpgCall::default()
-        .u(0, u64::from(index))
-        .u(1, seg_gen)
-        .u(2, u64::from(hash));
-    ru_op(3, &mut c)
+    let mut c = crate::leaf::rollup_callbacks::RememberDone {
+        value0: u64::from(index),
+        value1: seg_gen,
+        value2: u64::from(hash),
+        ..Default::default()
+    };
+    c.execute()
 }
 
 fn refresh_segment(index: *mut HostRel, rgen: u64) -> Result<u64, SiftError> {
-    let mut c = CpgCall::default().p(0, index);
-    ru_op(7, &mut c)?;
+    let mut c = crate::leaf::rollup_callbacks::ReadSnapshot {
+        arg0: (index).cast(),
+        refresh: true,
+        ..Default::default()
+    };
+    c.execute()?;
     let (schema, policy, pagg, snap, segs_ptr, nsegs, minor) = (
-        c.p[1],
-        c.p[2],
-        c.p[3],
-        c.p[4],
-        c.p[5].cast::<SiftSegEntry>(),
-        c.i[0].max(0) as usize,
-        c.i[1],
+        c.arg1,
+        c.arg2,
+        c.arg3,
+        c.arg4,
+        c.arg5.cast::<SiftSegEntry>(),
+        c.number0.max(0) as usize,
+        c.number1,
     );
     let mut seg_gen = 0u64;
     let res = (|| -> Result<(), SiftError> {
@@ -69,18 +73,29 @@ fn refresh_segment(index: *mut HostRel, rgen: u64) -> Result<u64, SiftError> {
         for s in segs {
             if s.seg_gen == rgen && s.kind == SIFT_SEG_IMMUTABLE {
                 let mut entry = *s;
-                let mut m = CpgCall::default()
-                    .ptrs((index, schema, policy, pagg, ptr::from_mut(&mut entry), snap))
-                    .i(0, minor);
-                ru_op(8, &mut m)?;
-                seg_gen = m.u[0];
+                let mut m = crate::leaf::rollup_callbacks::RefreshSegment {
+                    arg0: (index).cast(),
+                    arg1: (schema).cast(),
+                    arg2: (policy).cast(),
+                    arg3: (pagg).cast(),
+                    arg4: (ptr::from_mut(&mut entry)).cast(),
+                    arg5: (snap).cast(),
+                    number0: minor,
+                    ..Default::default()
+                };
+                m.execute()?;
+                seg_gen = m.value0;
                 break;
             }
         }
         Ok(())
     })();
-    let mut u = CpgCall::default().ptrs((index, snap));
-    let unl = ru_op(9, &mut u);
+    let mut u = crate::leaf::rollup_callbacks::UnlockSnapshot {
+        arg0: (index).cast(),
+        arg1: (snap).cast(),
+        ..Default::default()
+    };
+    let unl = u.execute();
     res?;
     unl?;
     Ok(seg_gen)
@@ -102,20 +117,28 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
     ffi_guard!(eb, {
         // SAFETY: `req` is valid for this request.
         let r = unsafe { &*req };
-        let mut c = CpgCall::default()
-            .u(0, u64::from(r.index))
-            .u(1, u64::from(r.hash))
-            .ptrs((name_slot, rcx));
-        ru_op(5, &mut c)?;
-        let (index, eligible, start) = (c.p[2], c.b[0], c.i[0]);
+        let mut c = crate::leaf::rollup_callbacks::BeginRefresh {
+            value0: u64::from(r.index),
+            value1: u64::from(r.hash),
+            arg0: (name_slot).cast(),
+            arg1: (rcx).cast(),
+            ..Default::default()
+        };
+        c.execute()?;
+        let (index, eligible, start) = (c.arg2, c.flag0, c.number0);
         let mut seg_gen = 0u64;
         let mut ok = false;
         if eligible {
             seg_gen = refresh_segment(index.cast(), r.seg_gen)?;
             ok = seg_gen != 0;
         }
-        let mut fin = CpgCall::default().p(0, index).b(0, ok).i(0, start);
-        ru_op(6, &mut fin)?;
+        let mut fin = crate::leaf::rollup_callbacks::FinishRefresh {
+            arg0: (index).cast(),
+            flag0: ok,
+            number0: start,
+            ..Default::default()
+        };
+        fin.execute()?;
         // SAFETY: output pointers are writable.
         unsafe {
             *gen_out = seg_gen;
@@ -130,19 +153,22 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
 /// # Safety
 /// `eb` must be valid.
 pub unsafe fn sift_rs_col_rollup_worker_main() -> Result<(), SiftError> {
-    let mut init = CpgCall::default();
-    ru_op(0, &mut init)?;
-    if !init.b[0] {
+    let mut init = crate::leaf::rollup_callbacks::RegisterRollup::default();
+    init.execute()?;
+    if !init.flag0 {
         return Ok(());
     }
-    let db = init.u[0] as u32;
+    let db = init.value0 as u32;
     while let Some(req) = pop_req(db, 0)? {
-        let mut run = CpgCall::default().p(0, ptr::from_ref(&req).cast_mut());
-        ru_op(4, &mut run)?;
-        if run.b[1] {
+        let mut run = crate::leaf::rollup_callbacks::RunRequest {
+            arg0: (ptr::from_ref(&req).cast_mut()).cast(),
+            ..Default::default()
+        };
+        run.execute()?;
+        if run.flag1 {
             finish_req(&req, false, 0)?;
         } else {
-            finish_req(&req, run.b[0], run.u[0])?;
+            finish_req(&req, run.flag0, run.value0)?;
         }
     }
     Ok(())
@@ -159,16 +185,21 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {
-        let mut op = CpgCall::default()
-            .p(0, c"sift.col_rollup_refresh()".as_ptr().cast_mut())
-            .u(0, u64::from(index_oid));
-        ru_op(10, &mut op)?;
-        let (index, db, relid) = (op.p[1], op.u[1] as u32, op.u[3] as u32);
+        let mut op = crate::leaf::rollup_callbacks::OpenIndex {
+            arg0: (c"sift.col_rollup_refresh()".as_ptr().cast_mut()).cast(),
+            value0: u64::from(index_oid),
+            ..Default::default()
+        };
+        op.execute()?;
+        let (index, db, relid) = (op.arg1, op.value1 as u32, op.value3 as u32);
         let mut n = 0i32;
         while let Some(r) = pop_req(db, relid)? {
-            let mut h = CpgCall::default().p(0, index);
-            ru_op(15, &mut h)?;
-            let seg_gen = if (h.u[0] as u32) == r.hash {
+            let mut h = crate::leaf::rollup_callbacks::AggregateHash {
+                arg0: (index).cast(),
+                ..Default::default()
+            };
+            h.execute()?;
+            let seg_gen = if (h.value0 as u32) == r.hash {
                 refresh_segment(index.cast(), r.seg_gen)?
             } else {
                 0
@@ -178,8 +209,12 @@ pub unsafe extern "C" fn sift_rs_col_rollup_refresh(
                 n += 1;
             }
         }
-        let mut cl = CpgCall::default().p(0, index).b(0, false);
-        ru_op(11, &mut cl)?;
+        let mut cl = crate::leaf::rollup_callbacks::CloseIndex {
+            arg0: (index).cast(),
+            flag0: false,
+            ..Default::default()
+        };
+        cl.execute()?;
         // SAFETY: `out_n` is writable.
         unsafe { *out_n = n };
         Ok(())
@@ -199,21 +234,28 @@ pub unsafe fn sift_rs_col_f1_refresh(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {
-        let mut op = CpgCall::default()
-            .p(0, c"sift.col_refresh()".as_ptr().cast_mut())
-            .u(0, u64::from(index_oid))
-            .i(0, i64::from(limit))
-            .b(0, true);
-        ru_op(10, &mut op)?;
-        let (index, hash, relid) = (op.p[1], op.u[2] as u32, op.u[3] as u32);
-        let mut snap_op = CpgCall::default().p(0, index).b(0, false);
-        ru_op(12, &mut snap_op)?;
+        let mut op = crate::leaf::rollup_callbacks::OpenIndex {
+            arg0: (c"sift.col_refresh()".as_ptr().cast_mut()).cast(),
+            value0: u64::from(index_oid),
+            number0: i64::from(limit),
+            flag0: true,
+            ..Default::default()
+        };
+        op.execute()?;
+        let (index, hash, relid) = (op.arg1, op.value2 as u32, op.value3 as u32);
+        let mut snap_op = crate::leaf::rollup_callbacks::ReadSnapshot {
+            arg0: (index).cast(),
+            flag0: false,
+            refresh: false,
+            ..Default::default()
+        };
+        snap_op.execute()?;
         let (snap, segs, nsegs, pagg, minor) = (
-            snap_op.p[1],
-            snap_op.p[2].cast::<SiftSegEntry>(),
-            snap_op.i[0].max(0) as usize,
-            snap_op.p[4].cast::<SiftCPaggSpecC>(),
-            snap_op.i[1] as c_int,
+            snap_op.arg1,
+            snap_op.arg2.cast::<SiftSegEntry>(),
+            snap_op.number0.max(0) as usize,
+            snap_op.arg4.cast::<SiftCPaggSpecC>(),
+            snap_op.number1 as c_int,
         );
         let mut gens = vec![0u64; nsegs.max(1)];
         let mut n: c_int = 0;
@@ -230,14 +272,17 @@ pub unsafe fn sift_rs_col_f1_refresh(
                 &mut n,
             )
         };
-        let mut fr = CpgCall::default().p(0, snap);
-        let fr_res = ru_op(13, &mut fr);
+        let mut fr = crate::leaf::rollup_callbacks::FreeDirectory {
+            arg0: (snap).cast(),
+            ..Default::default()
+        };
+        let fr_res = fr.execute();
         st_res?;
         fr_res?;
         let mut visited = 0i32;
         let mut done = 0i32;
         while visited < n && done < limit {
-            ru_op(14, &mut CpgCall::default())?;
+            crate::leaf::rollup_callbacks::CheckInterrupts::default().execute()?;
             let seg_gen = refresh_segment(index.cast(), gens[visited as usize])?;
             if seg_gen != 0 {
                 remember_done(relid, seg_gen, hash)?;
@@ -245,8 +290,12 @@ pub unsafe fn sift_rs_col_f1_refresh(
             }
             visited += 1;
         }
-        let mut cl = CpgCall::default().p(0, index).b(0, true);
-        ru_op(11, &mut cl)?;
+        let mut cl = crate::leaf::rollup_callbacks::CloseIndex {
+            arg0: (index).cast(),
+            flag0: true,
+            ..Default::default()
+        };
+        cl.execute()?;
         *done_out = done;
         *left_out = n - visited;
         Ok(())
@@ -263,23 +312,31 @@ pub unsafe fn sift_rs_col_caps_entry(
     add_fn: ChoiceFn,
     ctx: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut snap_op = CpgCall::default().p(0, index).b(0, true);
-    ru_op(12, &mut snap_op)?;
+    let mut snap_op = crate::leaf::rollup_callbacks::ReadSnapshot {
+        arg0: (index).cast(),
+        flag0: true,
+        refresh: false,
+        ..Default::default()
+    };
+    snap_op.execute()?;
     let (snap, segs, nsegs, schema, pagg, minor) = (
-        snap_op.p[1],
-        snap_op.p[2].cast::<SiftSegEntry>(),
-        snap_op.i[0] as c_int,
-        snap_op.p[3].cast::<SiftColSchema>(),
-        snap_op.p[4].cast::<SiftCPaggSpecC>(),
-        snap_op.i[1] as c_int,
+        snap_op.arg1,
+        snap_op.arg2.cast::<SiftSegEntry>(),
+        snap_op.number0 as c_int,
+        snap_op.arg3.cast::<SiftColSchema>(),
+        snap_op.arg4.cast::<SiftCPaggSpecC>(),
+        snap_op.number1 as c_int,
     );
     let res = unsafe {
         sift_rs_col_caps_run(
             index, schema, pagg, segs, nsegs, minor, label_fn, add_fn, ctx,
         )
     };
-    let mut fr = CpgCall::default().p(0, snap);
-    let fr_res = ru_op(13, &mut fr);
+    let mut fr = crate::leaf::rollup_callbacks::FreeDirectory {
+        arg0: (snap).cast(),
+        ..Default::default()
+    };
+    let fr_res = fr.execute();
     res?;
     fr_res
 }

@@ -6,6 +6,7 @@ pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_sample_family_meta,
 };
 use core::ffi::{c_int, c_void};
+use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 use sift_pg_f2_storage::storage::leaf_bridge::F2AggLeafArgs;
 use std::sync::Mutex;
 
@@ -266,7 +267,7 @@ struct CostHdrKey {
 }
 
 unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdrKey {
-    let rel = unsafe { F2AggLeafArgs::default().ptrs((index,)).qa(21) };
+    let rel = unsafe { leaf::primitives_pg::RelationGetDescr::new(index.cast()).query() };
     let link = unsafe {
         F2AggLeafArgs::default()
             .ptrs((core::ptr::null_mut::<core::ffi::c_void>(), meta.cast_mut()))
@@ -276,9 +277,9 @@ unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdr
         hdr_bytes: link.u[0] as usize,
         fm_bytes: link.u[1] as usize,
         loc: CRelFileLocator {
-            spc_oid: rel.w[3],
-            db_oid: rel.w[4],
-            rel_number: rel.w[5],
+            spc_oid: rel.oid3,
+            db_oid: rel.oid4,
+            rel_number: rel.oid5,
         },
         link_blk: link.w[0],
         nlinks: link.w[1],

@@ -4,9 +4,21 @@ use sift_pg_agg_exec::host::PlanNodeHooks;
 
 pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
-    ca_call: crate::agg::plan::node::ca_call,
+    arm_state: crate::agg::plan::node::arm_state,
     #[cfg(feature = "host-pg")]
-    ca_op: crate::agg::plan::node::ca_op,
+    arm_scan: crate::agg::plan::node::arm_scan,
+    #[cfg(feature = "host-pg")]
+    arm_tree: crate::agg::plan::node::arm_tree,
+    #[cfg(feature = "host-pg")]
+    arm_details: crate::agg::plan::node::arm_details,
+    #[cfg(feature = "host-pg")]
+    group_sort_ref: crate::agg::plan::node::group_sort_ref,
+    #[cfg(feature = "host-pg")]
+    scan_plan_qual: crate::agg::plan::node::scan_plan_qual,
+    #[cfg(feature = "host-pg")]
+    dimension_path: crate::agg::plan::node::dimension_path,
+    #[cfg(feature = "host-pg")]
+    projection_context: crate::agg::plan::node::projection_context,
     #[cfg(feature = "host-pg")]
     exec_agg_bind_params: crate::agg::plan::node::callbacks::exec_agg_bind_params,
     #[cfg(feature = "host-pg")]

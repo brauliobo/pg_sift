@@ -1,8 +1,10 @@
 //! Rust orchestration for parallel BM25 build ranges, FST streaming, and stitching.
 //! thin `SIFT_HOST_TRY` PG leaves for `SiftBuildShared` sync/fields and `shm_mq`.
 
+use super::index_support::{QueueEndpoint, attach_queue, receive_range, send_range};
 use crate::index_access::guarded_call;
 use crate::index_access::host_build::BuildStorage;
+use crate::planner_maintenance::pg_syms::shm_mq_detach;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -144,26 +146,10 @@ pub(crate) unsafe fn build_storage(shared: *const c_void) -> BuildStorage {
 }
 
 #[inline]
-unsafe fn mq_op(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
-    let mut a = Bm25aCall::new(()).ints([sub]);
-    fill(&mut a);
-    let mut eb = SiftErrBuf::zeroed();
-    let mut out_p = ptr::null_mut();
-    let mut out_u = 0u64;
-    let st = unsafe {
-        crate::index_access::build_progress::shm_mq_op_rs(
-            sub, a.p[0], a.p[1], a.i[1], a.u[0], &mut out_p, &mut out_u, &mut eb,
-        )
-    };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_st(st, &eb) };
-    if sub == 0 || sub == 1 {
-        a.p[2] = out_p;
-    } else if sub == 3 {
-        a.p[1] = out_p;
-        a.u[0] = out_u;
-    }
-    a
+unsafe fn queue_call<T: Copy + Default>(mut call: impl FnMut() -> T) -> T {
+    let mut result = T::default();
+    unsafe { crate::query_api::checked_call(|err| guarded_status(err, || result = call())) };
+    result
 }
 
 #[inline]
@@ -189,13 +175,7 @@ struct RangeRecv {
 
 unsafe fn rsend_flush(s: &mut RangeSend) {
     // SAFETY: sends buffered bytes over `shm_mq` via guarded C leaf.
-    let _ = unsafe {
-        mq_op(2, |a| {
-            a.p[0] = s.mq;
-            a.p[1] = s.buf.as_mut_ptr().cast();
-            a.u[0] = s.used as u64;
-        })
-    };
+    unsafe { queue_call(|| send_range(s.mq, &s.buf[..s.used])) };
     s.used = 0;
 }
 
@@ -244,9 +224,7 @@ unsafe extern "C" fn rrecv_bytes(arg: *mut c_void, data: *mut c_void, mut len: u
         let mut d = data.cast::<u8>();
         while len > 0 {
             if r.left == 0 {
-                let res = mq_op(3, |a| a.p[0] = r.mq);
-                r.at = res.p[1].cast();
-                r.left = res.u[0] as usize;
+                (r.at, r.left) = queue_call(|| receive_range(r.mq));
             }
             let n = len.min(r.left);
             ptr::copy_nonoverlapping(r.at, d, n);
@@ -543,11 +521,7 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(sh, &mut rinfo);
             let BuildStorage { ref_p, f21, .. } = build_storage(sh);
-            let mq = mq_op(1, |a| {
-                a.p[0] = sh;
-                a.p[1] = seg;
-            })
-            .p[2];
+            let mq = queue_call(|| attach_queue(sh, QueueEndpoint::Sender { segment: seg }));
             let mut snd = RangeSend {
                 mq,
                 used: 0,
@@ -574,7 +548,7 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
                 pg_mcxt_delete(cx);
                 i += rinfo.writers;
             }
-            let _ = mq_op(4, |a| a.p[0] = snd.mq);
+            queue_call(|| shm_mq_detach(snd.mq));
             let _ = rng_field(sh, 8, |a| a.i[1] = 1);
         })
     }
@@ -849,12 +823,15 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 );
                 let rv = rv_raw.cast::<RangeRecv>();
                 for w in 0..writers {
-                    (*rv.add(w as usize)).mq = mq_op(0, |a| {
-                        a.p[0] = sh;
-                        a.p[1] = pcxt;
-                        a.i[1] = i64::from(w);
-                    })
-                    .p[2];
+                    (*rv.add(w as usize)).mq = queue_call(|| {
+                        attach_queue(
+                            sh,
+                            QueueEndpoint::Receiver {
+                                context: pcxt,
+                                worker: w,
+                            },
+                        )
+                    });
                 }
                 sift_segw_finish_docs(sw);
                 ranges_publish_impl(sh, ncuts, writers, true);
@@ -885,7 +862,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 }
                 rwait_checked(sh, WAIT_STREAM_DONE, rinfo.writers);
                 for w in 0..rinfo.writers {
-                    let _ = mq_op(4, |a| a.p[0] = (*rv.add(w as usize)).mq);
+                    queue_call(|| shm_mq_detach((*rv.add(w as usize)).mq));
                 }
                 sift_runs_close(rs, nruns);
                 sift_segw_finish(sw, entry);

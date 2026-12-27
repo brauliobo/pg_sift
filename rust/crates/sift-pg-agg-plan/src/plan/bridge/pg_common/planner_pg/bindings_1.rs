@@ -271,7 +271,6 @@ unsafe extern "C" {
         u_1: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_plan_barrier_init(p_0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_pg_plan_barrier_attach(
         p_0: *mut c_void,
         i_1: *mut i64,

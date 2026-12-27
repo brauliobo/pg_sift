@@ -1,6 +1,3 @@
-//! Replaced-index rebuild (`colb_old_open`/`close`/`build`) and `bt_op`
-//! dispatcher.
-
 use crate::abi::pg_req::{RootMemory, RootPredicate};
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -31,7 +28,7 @@ use crate::build::pg_choices_par::col_final_name_impl;
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::spill_orch::sift_rs_colb_old_build_bufs;
 use crate::build::{COLB_BTREE, COLB_OLD};
-use crate::col::pg_prim::CpgCall;
+
 use crate::core::SiftColBatchC;
 use crate::host::sift_index_quarantined;
 use crate::root::pg_callbacks::{
@@ -392,231 +389,259 @@ unsafe fn colb_old_build(
     res
 }
 
-pub(super) unsafe fn bt_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
-    match op {
-        0 => {
-            let (heap, index, info) = (c.p[0], c.p[1], c.p[2]);
-            let caller = unsafe { cur_mcxt() };
-            let pcx = unsafe { mcxt_create(caller, c"sift_col build choose", true)? };
-            let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
-            let rsp = unsafe { pg::scan_scope_specs(index.cast()) }?;
-            let par = rii.2 > 0 && rsp.is_null();
-            let env = unsafe { build_env_info() };
-            let early = c.b[0] || env.journal_empty;
-            let cr = unsafe { col_rel_info(index.cast(), ptr::null_mut())? };
-            c.p[3] = pcx.cast();
-            c.p[4] = caller.cast();
-            c.i[0] = i64::from(if par {
-                1 + rii.2.min(SIFT_COL_BTREE_WORKERS)
-            } else {
-                1
-            });
-            c.b[1] = early;
-            c.b[2] = cr.key_cut;
-            if !early {
-                let rest = unsafe { pg::scan_table_relation_estimate_size(heap.cast()) }?;
-                let rows = rest.1.max(0.0) as u64;
-                c.u[0] = u64::from(unsafe { pg_rel_nblocks(heap.cast())? });
-                c.u[1] = rows;
-                let lim =
-                    unsafe { f1_limit_get(c"eset_rows".as_ptr(), SIFT_ESET_ROWS as i64) } as u64;
-                let mut ords = 0;
-                c.i[1] = i64::from(if rows > lim {
-                    unsafe { sift_colw_entry_leaves(cr.pagg, cr.ncols, &mut ords) }
-                } else {
-                    0
-                });
-                unsafe { mcxt_switch(pcx) };
-            }
-        }
-        1 => {
-            let (heap, index, info) = (c.p[0], c.p[1], c.p[2]);
-            if let Some(old) = unsafe { colb_old_open(heap.cast(), index.cast(), info)? } {
-                c.u[0] = old.rows;
-                c.u[1] = u64::from(old.blocks);
-                c.p[4] = old.why.cast_mut().cast();
-                if old.why.is_null() {
-                    c.d[0] = unsafe { colb_seq_us(old.view.cast())? };
-                } else {
-                    let im = unsafe { rel_meta_info(index.cast())? };
-                    let inm = unsafe { CStr::from_ptr(im.name) }.to_str().unwrap_or("");
-                    let why = unsafe { CStr::from_ptr(old.why) }.to_str().unwrap_or("");
-                    let cm = cstr_of(&format!(
-                        "sift_col index \"{inm}\" is built from the heap: {why}"
-                    ));
-
-                    {
-                        {
-                            let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
-                        }
-                    };
-                }
-                c.p[3] = Box::into_raw(old).cast();
-            } else {
-                c.p[3] = ptr::null_mut();
-            }
-        }
-        2 => {
-            let (heap, index, info) = (c.p[0], c.p[1], c.p[2]);
-            c.p[4] = ptr::null_mut();
-            c.p[5] = ptr::null_mut();
-            c.b[0] = false;
-            c.b[1] = false;
-            let cr = unsafe { col_rel_info(index.cast(), ptr::null_mut())? };
-            if unsafe {
-                sift_rs_colb_spill_leaf_of(
-                    cr.schema,
-                    cr.cut,
-                    cr.ncut,
-                    c.u[0],
-                    c.u[1],
-                    c.u[2] as usize,
-                )
-            } >= 0
-            {
-                let mut nm = String::new();
-                let mut price = BtPricing {
-                    old_us: c.d[0],
-                    heap_floor_us: c.d[1],
-                    ..BtPricing::default()
-                };
-                let cands = unsafe { colb_btree_candidates(index.cast(), heap.cast(), info)? };
-                if let Some(bt) = unsafe {
-                    colb_btree_best(
-                        heap.cast(),
-                        index.cast(),
-                        info,
-                        &cands,
-                        c.u[1],
-                        c.i[0] as c_int,
-                        c.p[3].cast(),
-                        &mut nm,
-                        &mut price,
-                    )?
-                } {
-                    let cnm = cstr_of(&nm);
-                    c.p[5] = unsafe { pstrdup(cnm.as_ptr())? }.cast();
-                    c.b[0] = price.files_priced;
-                    if price.files_priced {
-                        let mut al = 0.0;
-                        c.b[1] = !unsafe { colb_spill_fits(bt.spool_mb * 1_048_576.0, &mut al) };
-                        c.u[3] = (al / 1_048_576.0).to_bits();
-                    }
-                    c.p[4] = Box::into_raw(bt).cast();
-                }
-            }
-        }
-        3 => {
-            let bt = unsafe { &*c.p[0].cast::<BtPlan>() };
-            c.p[1] = bt.name.cast_mut().cast();
-            c.u[0] = bt.reads.to_bits();
-            c.u[1] = bt.random_reads.to_bits();
-            c.u[2] = bt.cost.random_us.to_bits();
-            c.u[3] = bt.btree_us.to_bits();
-            c.u[4] = bt.break_even_us.to_bits();
-            c.b[0] = bt.cost.measured;
-            c.d[0] = bt.spool_us;
-            c.d[1] = bt.spool_mb;
-        }
-        4 => {
-            let nm = unsafe { CStr::from_ptr(col_final_name_impl(c.p[0].cast())?) }
-                .to_str()
-                .unwrap_or("");
-            let det = if c.p[1].is_null() {
-                ""
-            } else {
-                unsafe { CStr::from_ptr(c.p[1].cast()) }
-                    .to_str()
-                    .unwrap_or("")
-            };
-            let bt_name = if c.p[2].is_null() {
-                ""
-            } else {
-                unsafe { CStr::from_ptr(c.p[2].cast()) }
-                    .to_str()
-                    .unwrap_or("")
-            };
-            let src = c.i[0] as c_int;
-            let hint =
-                "SET sift.col_build_source = heap reads the heap, as releases before 5.1 did.";
-            if src == COLB_OLD {
-                unsafe {
-                    pg_notice(
-                        &format!(
-                            "sift_col index \"{nm}\": rows taken from the index it replaces, no heap read and no row files"
-                        ),
-                        Some(det),
-                        Some(hint),
-                    )?;
-                }
-            } else if src == COLB_BTREE && c.b[0] {
-                unsafe {
-                    pg_notice(
-                        &format!(
-                            "sift_col index \"{nm}\": no room for the key ranges' files, heap read through the btree \"{bt_name}\""
-                        ),
-                        Some(&format!(
-                            "The key ranges need about {:.0} MB of temporary files, {:.0} MB are allowed. {det}",
-                            c.d[0], c.d[1]
-                        )),
-                        Some(hint),
-                    )?;
-                }
-            } else if src == COLB_BTREE {
-                unsafe {
-                    pg_notice(
-                        &format!(
-                            "sift_col index \"{nm}\": heap read through the btree \"{bt_name}\" in key order, no row files"
-                        ),
-                        Some(det),
-                        Some(hint),
-                    )?;
-                }
-            } else {
-                unsafe {
-                    pg_notice(
-                        &format!(
-                            "sift_col index \"{nm}\": the heap is read, which costs less than the other sources of rows"
-                        ),
-                        Some(det),
-                        Some(hint),
-                    )?;
-                }
-            }
-        }
-        5 => {
-            let mut mt = SiftMemTrackerC::default();
-            unsafe {
-                mcxt_switch(c.p[0].cast());
-                pg_mem_init_sub(
-                    &mut mt,
-                    c"col_build_choose",
-                    c.p[1].cast(),
-                    pg_mem_budget(1),
-                )?;
-                pg_mem_assert_within(&mut mt)?;
-            }
-        }
-        6 => {
-            if !c.p[0].is_null() {
-                unsafe { colb_old_close(c.p[0].cast()) };
-            }
-            if !c.p[2].is_null() {
-                let _ = unsafe { Box::from_raw(c.p[2].cast::<BtPlan>()) };
-            }
-            unsafe { mcxt_delete(c.p[1].cast()) };
-        }
-        7 => {
-            let old = unsafe { &mut *c.p[2].cast::<ColOld>() };
-            c.p[3] = unsafe { colb_old_build(c.p[0].cast(), c.p[1].cast(), old)? };
-        }
-        8 => {
-            let bt = unsafe { &*c.p[3].cast::<BtPlan>() };
-            c.p[4] = unsafe {
-                colb_btree_build_par(c.p[0].cast(), c.p[1].cast(), c.p[2], bt, c.i[0] as c_int)?
-            };
-        }
-        _ => {}
+crate::col::build_request!(BeginRebuild {
+    flag0: bool, flag1: bool, flag2: bool, number0: i64,
+    number1: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
+    arg3: *mut c_void, arg4: *mut c_void, value0: u64, value1: u64
+} |c| {
+    let (heap, index, info) = (c.arg0, c.arg1, c.arg2);
+    let caller = unsafe { cur_mcxt() };
+    let pcx = unsafe { mcxt_create(caller, c"sift_col build choose", true)? };
+    let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
+    let rsp = unsafe { pg::scan_scope_specs(index.cast()) }?;
+    let par = rii.2 > 0 && rsp.is_null();
+    let env = unsafe { build_env_info() };
+    let early = c.flag0 || env.journal_empty;
+    let cr = unsafe { col_rel_info(index.cast(), ptr::null_mut())? };
+    c.arg3 = pcx.cast();
+    c.arg4 = caller.cast();
+    c.number0 = i64::from(if par {
+        1 + rii.2.min(SIFT_COL_BTREE_WORKERS)
+    } else {
+        1
+    });
+    c.flag1 = early;
+    c.flag2 = cr.key_cut;
+    if !early {
+        let rest = unsafe { pg::scan_table_relation_estimate_size(heap.cast()) }?;
+        let rows = rest.1.max(0.0) as u64;
+        c.value0 = u64::from(unsafe { pg_rel_nblocks(heap.cast())? });
+        c.value1 = rows;
+        let lim = unsafe { f1_limit_get(c"eset_rows".as_ptr(), SIFT_ESET_ROWS as i64) } as u64;
+        let mut ords = 0;
+        c.number1 = i64::from(if rows > lim {
+            unsafe { sift_colw_entry_leaves(cr.pagg, cr.ncols, &mut ords) }
+        } else {
+            0
+        });
+        unsafe { mcxt_switch(pcx) };
     }
-    Ok(())
-}
+});
+
+crate::col::build_request!(OldIndex {
+    metric0: f64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
+    arg3: *mut c_void, arg4: *mut c_void, value0: u64, value1: u64
+} |c| {
+    let (heap, index, info) = (c.arg0, c.arg1, c.arg2);
+    if let Some(old) = unsafe { colb_old_open(heap.cast(), index.cast(), info)? } {
+        c.value0 = old.rows;
+        c.value1 = u64::from(old.blocks);
+        c.arg4 = old.why.cast_mut().cast();
+        if old.why.is_null() {
+            c.metric0 = unsafe { colb_seq_us(old.view.cast())? };
+        } else {
+            let im = unsafe { rel_meta_info(index.cast())? };
+            let inm = unsafe { CStr::from_ptr(im.name) }.to_str().unwrap_or("");
+            let why = unsafe { CStr::from_ptr(old.why) }.to_str().unwrap_or("");
+            let cm = cstr_of(&format!(
+                "sift_col index \"{inm}\" is built from the heap: {why}"
+            ));
+
+            {
+                {
+                    let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
+                }
+            };
+        }
+        c.arg3 = Box::into_raw(old).cast();
+    } else {
+        c.arg3 = ptr::null_mut();
+    }
+});
+
+crate::col::build_request!(ReusePlan {
+    flag0: bool, flag1: bool, metric0: f64, metric1: f64,
+    number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
+    arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void, value0: u64,
+    value1: u64, value2: u64, value3: u64
+} |c| {
+    let (heap, index, info) = (c.arg0, c.arg1, c.arg2);
+    c.arg4 = ptr::null_mut();
+    c.arg5 = ptr::null_mut();
+    c.flag0 = false;
+    c.flag1 = false;
+    let cr = unsafe { col_rel_info(index.cast(), ptr::null_mut())? };
+    if unsafe {
+        sift_rs_colb_spill_leaf_of(
+            cr.schema,
+            cr.cut,
+            cr.ncut,
+            c.value0,
+            c.value1,
+            c.value2 as usize,
+        )
+    } >= 0
+    {
+        let mut nm = String::new();
+        let mut price = BtPricing {
+            old_us: c.metric0,
+            heap_floor_us: c.metric1,
+            ..BtPricing::default()
+        };
+        let cands = unsafe { colb_btree_candidates(index.cast(), heap.cast(), info)? };
+        if let Some(bt) = unsafe {
+            colb_btree_best(
+                heap.cast(),
+                index.cast(),
+                info,
+                &cands,
+                c.value1,
+                c.number0 as c_int,
+                c.arg3.cast(),
+                &mut nm,
+                &mut price,
+            )?
+        } {
+            let cnm = cstr_of(&nm);
+            c.arg5 = unsafe { pstrdup(cnm.as_ptr())? }.cast();
+            c.flag0 = price.files_priced;
+            if price.files_priced {
+                let mut al = 0.0;
+                c.flag1 = !unsafe { colb_spill_fits(bt.spool_mb * 1_048_576.0, &mut al) };
+                c.value3 = (al / 1_048_576.0).to_bits();
+            }
+            c.arg4 = Box::into_raw(bt).cast();
+        }
+    }
+});
+
+crate::col::build_request!(ReuseName {
+    flag0: bool, metric0: f64, metric1: f64, arg0: *mut c_void,
+    arg1: *mut c_void, value0: u64, value1: u64, value2: u64,
+    value3: u64, value4: u64
+} |c| {
+    let bt = unsafe { &*c.arg0.cast::<BtPlan>() };
+    c.arg1 = bt.name.cast_mut().cast();
+    c.value0 = bt.reads.to_bits();
+    c.value1 = bt.random_reads.to_bits();
+    c.value2 = bt.cost.random_us.to_bits();
+    c.value3 = bt.btree_us.to_bits();
+    c.value4 = bt.break_even_us.to_bits();
+    c.flag0 = bt.cost.measured;
+    c.metric0 = bt.spool_us;
+    c.metric1 = bt.spool_mb;
+});
+
+crate::col::build_request!(FinalName {
+    flag0: bool, metric0: f64, metric1: f64, number0: i64,
+    arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
+} |c| {
+    let nm = unsafe { CStr::from_ptr(col_final_name_impl(c.arg0.cast())?) }
+        .to_str()
+        .unwrap_or("");
+    let det = if c.arg1.is_null() {
+        ""
+    } else {
+        unsafe { CStr::from_ptr(c.arg1.cast()) }
+            .to_str()
+            .unwrap_or("")
+    };
+    let bt_name = if c.arg2.is_null() {
+        ""
+    } else {
+        unsafe { CStr::from_ptr(c.arg2.cast()) }
+            .to_str()
+            .unwrap_or("")
+    };
+    let src = c.number0 as c_int;
+    let hint = "SET sift.col_build_source = heap reads the heap, as releases before 5.1 did.";
+    if src == COLB_OLD {
+        unsafe {
+            pg_notice(
+                &format!(
+                    "sift_col index \"{nm}\": rows taken from the index it replaces, no heap read and no row files"
+                ),
+                Some(det),
+                Some(hint),
+            )?;
+        }
+    } else if src == COLB_BTREE && c.flag0 {
+        unsafe {
+            pg_notice(
+                &format!(
+                    "sift_col index \"{nm}\": no room for the key ranges' files, heap read through the btree \"{bt_name}\""
+                ),
+                Some(&format!(
+                    "The key ranges need about {:.0} MB of temporary files, {:.0} MB are allowed. {det}",
+                    c.metric0, c.metric1
+                )),
+                Some(hint),
+            )?;
+        }
+    } else if src == COLB_BTREE {
+        unsafe {
+            pg_notice(
+                &format!(
+                    "sift_col index \"{nm}\": heap read through the btree \"{bt_name}\" in key order, no row files"
+                ),
+                Some(det),
+                Some(hint),
+            )?;
+        }
+    } else {
+        unsafe {
+            pg_notice(
+                &format!(
+                    "sift_col index \"{nm}\": the heap is read, which costs less than the other sources of rows"
+                ),
+                Some(det),
+                Some(hint),
+            )?;
+        }
+    }
+});
+
+crate::col::build_request!(PrepareBuild {
+    arg0: *mut c_void, arg1: *mut c_void
+} |c| {
+    let mut mt = SiftMemTrackerC::default();
+    unsafe {
+        mcxt_switch(c.arg0.cast());
+        pg_mem_init_sub(
+            &mut mt,
+            c"col_build_choose",
+            c.arg1.cast(),
+            pg_mem_budget(1),
+        )?;
+        pg_mem_assert_within(&mut mt)?;
+    }
+});
+
+crate::col::build_request!(CloseIndexes {
+    arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void
+} |c| {
+    if !c.arg0.is_null() {
+        unsafe { colb_old_close(c.arg0.cast()) };
+    }
+    if !c.arg2.is_null() {
+        let _ = unsafe { Box::from_raw(c.arg2.cast::<BtPlan>()) };
+    }
+    unsafe { mcxt_delete(c.arg1.cast()) };
+});
+
+crate::col::build_request!(BuildOld {
+    arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void
+} |c| {
+    let old = unsafe { &mut *c.arg2.cast::<ColOld>() };
+    c.arg3 = unsafe { colb_old_build(c.arg0.cast(), c.arg1.cast(), old)? };
+});
+
+crate::col::build_request!(BuildBtree {
+    number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
+    arg3: *mut c_void, arg4: *mut c_void
+} |c| {
+    let bt = unsafe { &*c.arg3.cast::<BtPlan>() };
+    c.arg4 = unsafe {
+        colb_btree_build_par(c.arg0.cast(), c.arg1.cast(), c.arg2, bt, c.number0 as c_int)?
+    };
+});

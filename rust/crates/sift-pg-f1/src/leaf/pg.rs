@@ -359,9 +359,13 @@ leaves! {
     status run_step = sift_pg_f1_run_step(idx: *mut c_void, step: *mut c_void) -> (out_result: u64);
     status repair_gate = sift_pg_f1_repair_gate(num: i64) -> ();
     status fill_wait = sift_pg_f1_fill_wait() -> ();
+    #[cfg(feature = "testing")]
     status test_inval = sift_pg_f1_test_inval(ptr: *mut c_void) -> ();
+    #[cfg(feature = "testing")]
     status merge_panic = sift_pg_f1_merge_panic() -> ();
+    #[cfg(feature = "testing")]
     status refresh_gate = sift_pg_f1_refresh_gate(flag: bool) -> ();
+    #[cfg(feature = "testing")]
     status rollup_gate = sift_pg_f1_rollup_gate() -> ();
     status clear_point = sift_pg_f1_clear_point() -> ();
     result track_gate = sift_pg_f1_track_gate(gate_kind: i64) -> ();

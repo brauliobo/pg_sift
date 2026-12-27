@@ -3,6 +3,7 @@
 //! Jsonpath filters, JSONB containment (`@>`/`<@`), and key-existence (`?`/`?|`/`?&`)
 //! compiled to element predicates and CNF clauses via `sift_agg_exec::unnest_path`.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT8OID, JSONBOID, TEXTOID};
@@ -18,11 +19,9 @@ use crate::plan::consts::{
     DEFAULT_COLLATION_OID, F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EXISTS, F_JSONB_EXISTS_ALL,
     F_JSONB_EXISTS_ANY, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, SAGG_E_UNNEST,
 };
-use crate::plan::host::unnest::ops::cat_op;
-use crate::plan::host::unnest::plan_exec::exec_op;
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, func_args, get_commutator, get_opcode, jb_iter_init,
     jb_iter_next, lappend, list_nth, make_const, make_opclause, node_inspect, pg_copy,
     strip_relabel,
@@ -61,12 +60,12 @@ pub fn pattern_array(e: *const c_void) -> Result<Option<(*mut c_void, i32)>, Sif
     if rn.tag != TAG_CONST || rn.i32s[2] != 0 {
         return Ok(None);
     }
-    let mut jr = SiftUnPgReq::default();
+    let mut jr = requests::JsonValue::default();
     jr.i32s[0] = 0;
     jr.u64s[0] = rn.u64s[0];
-    let ji = exec_op(9, jr)?;
+    let ji = jr.execute()?;
     if (ji.u32s[0] & 1) != 0 && (ji.u32s[0] & 4) == 0 && ji.i32s[0] > 0 {
-        Ok(Some((ji.p[0], ji.i32s[0])))
+        Ok(Some((ji.arg0, ji.i32s[0])))
     } else {
         Ok(None)
     }
@@ -84,10 +83,10 @@ pub fn unnest_path_call_inner(e: *const c_void, table: bool) -> Result<bool, Sif
 }
 
 pub fn numeric_int(num: *mut c_void) -> Result<Option<i64>, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::Array::default();
     r.i32s[0] = 2;
-    r.p[0] = num;
-    let out = exec_op(4, r)?;
+    r.arg0 = num;
+    let out = r.execute()?;
     if out.u64s[0] != 0 {
         Ok(Some(out.i64s[0]))
     } else {
@@ -107,13 +106,13 @@ pub fn pattern_scalars(e: *const c_void, want_type: i32) -> Result<*mut c_void, 
     }
     let mut it = jb_iter_init(arr)?;
     // skip WJB_BEGIN_ARRAY
-    it = jb_iter_next(it, ptr::null_mut(), true)?.p[0];
+    it = jb_iter_next(it, ptr::null_mut(), true)?.arg0;
     let mut seen_str: Vec<Vec<u8>> = Vec::new();
     let mut seen_int: Vec<i64> = Vec::new();
     let mut out = ptr::null_mut();
     loop {
         let step = jb_iter_next(it, ptr::null_mut(), true)?;
-        it = step.p[0];
+        it = step.arg0;
         if step.i32s[0] != WJB_ELEM {
             break;
         }
@@ -123,19 +122,19 @@ pub fn pattern_scalars(e: *const c_void, want_type: i32) -> Result<*mut c_void, 
         if want_type == JBV_STRING {
             // SAFETY: `step.p[1]` points to `step.i32s[2]` bytes.
             let sl = unsafe {
-                core::slice::from_raw_parts(step.p[1].cast::<u8>(), step.i32s[2] as usize)
+                core::slice::from_raw_parts(step.arg1.cast::<u8>(), step.i32s[2] as usize)
             };
             if seen_str.iter().any(|s| s.as_slice() == sl) {
                 continue;
             }
             seen_str.push(sl.to_vec());
-            let mut tr = SiftUnPgReq::default();
+            let mut tr = requests::Datum::default();
             tr.i32s[0] = 3;
             tr.i32s[1] = step.i32s[2];
-            tr.p[0] = step.p[1];
-            out = lappend(out, exec_op(3, tr)?.p[0])?;
+            tr.arg0 = step.arg1;
+            out = lappend(out, tr.execute()?.arg0)?;
         } else {
-            let Some(iv) = numeric_int(step.p[1])? else {
+            let Some(iv) = numeric_int(step.arg1)? else {
                 return Ok(ptr::null_mut());
             };
             if seen_int.contains(&iv) {
@@ -164,9 +163,9 @@ pub fn unnest_path_fn_inner(e: *const c_void) -> Result<u32, SiftError> {
 }
 
 pub fn jpi_size() -> Result<usize, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::JsonPath::default();
     r.i32s[0] = 11;
-    Ok(exec_op(10, r)?.u64s[0] as usize)
+    Ok(r.execute()?.u64s[0] as usize)
 }
 
 pub fn path_head(
@@ -175,40 +174,40 @@ pub fn path_head(
     key_out: &mut *mut c_char,
 ) -> Result<bool, SiftError> {
     let mut root_buf = vec![0u8; any_buf.len()];
-    let mut r1 = SiftUnPgReq::default();
+    let mut r1 = requests::JsonPath::default();
     r1.i32s[0] = 1;
-    r1.p[0] = jp;
-    r1.p[1] = root_buf.as_mut_ptr().cast();
-    let rt = exec_op(10, r1)?.i32s[0];
+    r1.arg0 = jp;
+    r1.arg1 = root_buf.as_mut_ptr().cast();
+    let rt = r1.execute()?.i32s[0];
     *key_out = ptr::null_mut();
     if rt != UN_JPI_ROOT {
         return Ok(false);
     }
-    let mut r2 = SiftUnPgReq::default();
+    let mut r2 = requests::JsonPath::default();
     r2.i32s[0] = 2;
-    r2.p[0] = root_buf.as_mut_ptr().cast();
-    r2.p[1] = any_buf.as_mut_ptr().cast();
-    let o2 = exec_op(10, r2)?;
+    r2.arg0 = root_buf.as_mut_ptr().cast();
+    r2.arg1 = any_buf.as_mut_ptr().cast();
+    let o2 = r2.execute()?;
     if o2.u64s[0] == 0 {
         return Ok(false);
     }
     let mut cur_t = o2.i32s[0];
     if cur_t == UN_JPI_KEY {
-        let mut sr = SiftUnPgReq::default();
+        let mut sr = requests::JsonPath::default();
         sr.i32s[0] = 6;
-        sr.p[0] = any_buf.as_mut_ptr().cast();
-        let so = exec_op(10, sr)?;
-        let mut dr = SiftUnPgReq::default();
+        sr.arg0 = any_buf.as_mut_ptr().cast();
+        let so = sr.execute()?;
+        let mut dr = requests::Datum::default();
         dr.i32s[0] = 4;
         dr.i32s[1] = so.i32s[0];
-        dr.p[0] = so.p[0];
-        *key_out = exec_op(3, dr)?.p[0].cast();
+        dr.arg0 = so.arg0;
+        *key_out = dr.execute()?.arg0.cast();
         let item_buf = any_buf.to_vec();
-        let mut r3 = SiftUnPgReq::default();
+        let mut r3 = requests::JsonPath::default();
         r3.i32s[0] = 2;
-        r3.p[0] = item_buf.as_ptr().cast_mut().cast();
-        r3.p[1] = any_buf.as_mut_ptr().cast();
-        let o3 = exec_op(10, r3)?;
+        r3.arg0 = item_buf.as_ptr().cast_mut().cast();
+        r3.arg1 = any_buf.as_mut_ptr().cast();
+        let o3 = r3.execute()?;
         if o3.u64s[0] == 0 {
             return Ok(false);
         }
@@ -224,11 +223,11 @@ pub fn call_path(e: *const c_void) -> Result<Option<(*mut c_void, u32)>, SiftErr
     if pn.tag != TAG_CONST || pn.i32s[2] != 0 {
         return Ok(None);
     }
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::JsonPath::default();
     r.i32s[0] = 0;
     r.u64s[0] = pn.u64s[0];
-    let o = exec_op(10, r)?;
-    Ok(Some((o.p[0], o.u32s[0])))
+    let o = r.execute()?;
+    Ok(Some((o.arg0, o.u32s[0])))
 }
 
 pub fn unnest_path_keyed_inner(e: *const c_void) -> Result<bool, SiftError> {
@@ -245,11 +244,11 @@ pub fn unnest_path_keyed_inner(e: *const c_void) -> Result<bool, SiftError> {
 }
 
 fn json_field(doc: *const c_void, key_text: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut or = SiftUnPgReq::default();
-    or.p[0] = c"->".as_ptr().cast_mut().cast();
+    let mut or = requests::AttributeName::default();
+    or.arg0 = c"->".as_ptr().cast_mut().cast();
     or.u32s[0] = JSONBOID;
     or.u32s[1] = TEXTOID;
-    let opno = cat_op(22, or)?.u64s[0] as u32;
+    let opno = or.execute()?.u64s[0] as u32;
     let kc = make_const(
         TEXTOID,
         -1,
@@ -300,11 +299,11 @@ pub fn unnest_path_array_inner(e: *const c_void, table: bool) -> Result<*const c
     } else {
         // SAFETY: `key` is NUL-terminated.
         let klen = unsafe { core::ffi::CStr::from_ptr(key).to_bytes().len() as i32 };
-        let mut tr = SiftUnPgReq::default();
+        let mut tr = requests::Datum::default();
         tr.i32s[0] = 3;
         tr.i32s[1] = klen;
-        tr.p[0] = key.cast();
-        let kt = exec_op(3, tr)?.p[0];
+        tr.arg0 = key.cast();
+        let kt = tr.execute()?.arg0;
         Ok(json_field(doc, kt)?)
     }
 }
@@ -329,12 +328,12 @@ fn object_pattern(
     if pn.tag != TAG_CONST || pn.i32s[2] != 0 {
         return Ok(None);
     }
-    let mut jr = SiftUnPgReq::default();
+    let mut jr = requests::JsonValue::default();
     jr.i32s[0] = 0;
     jr.u64s[0] = pn.u64s[0];
-    let ji = exec_op(9, jr)?;
+    let ji = jr.execute()?;
     if (ji.u32s[0] & 2) != 0 {
-        Ok(Some((ji.p[0], doc, opno)))
+        Ok(Some((ji.arg0, doc, opno)))
     } else {
         Ok(None)
     }
@@ -357,15 +356,15 @@ fn member_contains(
     key_len: i32,
     val_jbv: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let mut tr = SiftUnPgReq::default();
+    let mut tr = requests::Datum::default();
     tr.i32s[0] = 3;
     tr.i32s[1] = key_len;
-    tr.p[0] = key_ptr;
-    let kt = exec_op(3, tr)?.p[0];
-    let mut vr = SiftUnPgReq::default();
+    tr.arg0 = key_ptr;
+    let kt = tr.execute()?.arg0;
+    let mut vr = requests::JsonValue::default();
     vr.i32s[0] = 4;
-    vr.p[0] = val_jbv;
-    let jb_d = exec_op(9, vr)?.u64s[0];
+    vr.arg0 = val_jbv;
+    let jb_d = vr.execute()?.u64s[0];
     let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
     make_opclause(opno, BOOLOID, false, json_field(doc, kt)?, rhs, 0, 0, true)
 }
@@ -378,37 +377,37 @@ pub fn unnest_path_members_inner(
         return Ok(ptr::null_mut());
     };
     let jbv_sz = {
-        let mut r = SiftUnPgReq::default();
+        let mut r = requests::JsonValue::default();
         r.i32s[0] = 7;
-        exec_op(9, r)?.u64s[0] as usize
+        r.execute()?.u64s[0] as usize
     };
     let bld_sz = {
-        let mut r = SiftUnPgReq::default();
+        let mut r = requests::JsonValue::default();
         r.i32s[0] = 8;
-        exec_op(9, r)?.u64s[0] as usize
+        r.execute()?.u64s[0] as usize
     };
     let mut st_buf = vec![0u8; bld_sz];
     let mut k_buf = vec![0u8; jbv_sz];
     let mut v_buf = vec![0u8; jbv_sz];
     let mut it = jb_iter_init(pat_root)?;
     let o0 = jb_iter_next(it, k_buf.as_mut_ptr().cast(), true)?;
-    it = o0.p[0];
-    let mut p0 = SiftUnPgReq::default();
+    it = o0.arg0;
+    let mut p0 = requests::JsonValue::default();
     p0.i32s[0] = 5;
     p0.i32s[1] = o0.i32s[0];
-    p0.p[0] = st_buf.as_mut_ptr().cast();
-    exec_op(9, p0)?;
+    p0.arg0 = st_buf.as_mut_ptr().cast();
+    p0.execute()?;
     let mut tests = ptr::null_mut();
     loop {
         let ok = jb_iter_next(it, k_buf.as_mut_ptr().cast(), true)?;
-        it = ok.p[0];
+        it = ok.arg0;
         if ok.i32s[0] != WJB_KEY {
             break;
         }
         let ov = jb_iter_next(it, v_buf.as_mut_ptr().cast(), true)?;
-        it = ov.p[0];
+        it = ov.arg0;
         let test = if ov.i32s[1] == JBV_BINARY && (ov.u32s[0] & 2) != 0 {
-            member_contains(doc, opno, ok.p[1], ok.i32s[2], v_buf.as_mut_ptr().cast())?
+            member_contains(doc, opno, ok.arg1, ok.i32s[2], v_buf.as_mut_ptr().cast())?
         } else {
             ptr::null_mut()
         };
@@ -418,34 +417,34 @@ pub fn unnest_path_members_inner(
         {
             tests = lappend(tests, test)?;
         } else {
-            let mut pk = SiftUnPgReq::default();
+            let mut pk = requests::JsonValue::default();
             pk.i32s[0] = 5;
             pk.i32s[1] = WJB_KEY;
-            pk.p[0] = st_buf.as_mut_ptr().cast();
-            pk.p[1] = k_buf.as_mut_ptr().cast();
-            exec_op(9, pk)?;
-            let mut pv = SiftUnPgReq::default();
+            pk.arg0 = st_buf.as_mut_ptr().cast();
+            pk.arg1 = k_buf.as_mut_ptr().cast();
+            pk.execute()?;
+            let mut pv = requests::JsonValue::default();
             pv.i32s[0] = 5;
             pv.i32s[1] = WJB_VALUE;
-            pv.p[0] = st_buf.as_mut_ptr().cast();
-            pv.p[1] = v_buf.as_mut_ptr().cast();
-            exec_op(9, pv)?;
+            pv.arg0 = st_buf.as_mut_ptr().cast();
+            pv.arg1 = v_buf.as_mut_ptr().cast();
+            pv.execute()?;
         }
     }
-    let mut pe = SiftUnPgReq::default();
+    let mut pe = requests::JsonValue::default();
     pe.i32s[0] = 5;
     pe.i32s[1] = WJB_END_OBJECT;
-    pe.p[0] = st_buf.as_mut_ptr().cast();
-    let oe = exec_op(9, pe)?;
+    pe.arg0 = st_buf.as_mut_ptr().cast();
+    let oe = pe.execute()?;
     // SAFETY: `rest` is a valid writable pointer.
     unsafe {
         *rest = if tests.is_null() || oe.i32s[0] == 0 {
             ptr::null_mut()
         } else {
-            let mut vr = SiftUnPgReq::default();
+            let mut vr = requests::JsonValue::default();
             vr.i32s[0] = 4;
-            vr.p[0] = oe.p[0];
-            let jb_d = exec_op(9, vr)?.u64s[0];
+            vr.arg0 = oe.arg0;
+            let jb_d = vr.execute()?.u64s[0];
             let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
             make_opclause(opno, BOOLOID, false, pg_copy(doc)?, rhs, 0, 0, true)?
         };

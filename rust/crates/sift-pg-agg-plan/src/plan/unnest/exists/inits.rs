@@ -7,14 +7,13 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::host::unnest::node_inspect_hint;
-use crate::plan::host::unnest::ops::{ast_op, cat_op};
-use crate::plan::host::unnest::plan_exec::plan_op;
 use crate::plan::unnest::exists::lookup::{
     fn_rte_ok, initplan_of, is_text_type, join_op_ok, lk_rte_ok, lookup_var_of, make_array_saop,
     op_strict, query_has_tablesample, subroot_of, try_rewrite_join,
 };
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_ALTSUBPLAN, TAG_RELABELTYPE, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    TAG_ALTSUBPLAN, TAG_RELABELTYPE, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_JOINEXPR as TAG_JOINEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_RTR as TAG_RTR,
     UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
@@ -134,13 +133,13 @@ fn try_rewrite_in(sub: *mut c_void) -> Result<bool, SiftError> {
         }
     }
     if changed {
-        let mut qr = SiftUnPgReq::default();
+        let mut qr = requests::EditNode::default();
         qr.i32s[0] = 8;
         qr.i32s[1] = 2 | 16;
         qr.i32s[2] = 1;
-        qr.p[0] = sub;
-        qr.p[4] = make_ands_explicit(out)?;
-        ast_op(36, qr)?;
+        qr.arg0 = sub;
+        qr.arg4 = make_ands_explicit(out)?;
+        qr.execute(36)?;
     }
     Ok(changed)
 }
@@ -160,7 +159,7 @@ unsafe extern "C" fn lookup_probe_qual_cb(
             let v = pg_copy(n)?;
             // SAFETY: `ctx` points to stack `u32` lookup index.
             let lookup = unsafe { *ctx.cast::<u32>() };
-            let mut mr = SiftUnPgReq::default();
+            let mut mr = requests::EditNode::default();
             mr.i32s[0] = 1;
             if ni.i32s[2] == 0 && ni.i32s[0] as u32 == lookup {
                 mr.u32s[1] = 1 | 2;
@@ -169,8 +168,8 @@ unsafe extern "C" fn lookup_probe_qual_cb(
             } else {
                 mr.i32s[3] = 1;
             }
-            mr.p[0] = v;
-            ast_op(36, mr)?;
+            mr.arg0 = v;
+            mr.execute(36)?;
             return Ok(v);
         }
         mutator_recurse(n, lookup_probe_qual_cb as *mut c_void, ctx)
@@ -202,9 +201,9 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
     let fn_ptr = list_nth(rtable, (elem - 1) as i32)?;
     let rte = node_inspect(rte_ptr)?;
     let fn_rte = node_inspect(fn_ptr)?;
-    let mut sub_r = SiftUnPgReq::default();
+    let mut sub_r = requests::HasSubclass::default();
     sub_r.u32s[0] = rte.u32s[0];
-    let has_sub = rte.i32s[4] != 0 && cat_op(24, sub_r)?.u64s[0] != 0;
+    let has_sub = rte.i32s[4] != 0 && sub_r.execute()?.u64s[0] != 0;
     if fn_rte.i32s[0] != RTE_FUNCTION
         || fn_rte.i32s[2] != 0
         || list_len(fn_rte.ptrs[0])? != 1
@@ -232,9 +231,9 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
     for i in 0..list_len(jquals)? {
         let n = list_nth(jquals, i)?;
         let op = node_inspect(n)?;
-        let mut sr = SiftUnPgReq::default();
-        sr.p[0] = n;
-        if op.tag != TAG_OPEXPR || list_len(op.ptrs[0])? != 2 || ast_op(31, sr)?.u64s[0] != 0 {
+        let mut sr = requests::Sublinks::default();
+        sr.arg0 = n;
+        if op.tag != TAG_OPEXPR || list_len(op.ptrs[0])? != 2 || sr.execute()?.u64s[0] != 0 {
             return Ok(false);
         }
         let a0 = list_nth(op.ptrs[0], 0)?;
@@ -283,12 +282,12 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
     if nkeys == 0 {
         return Ok(false);
     }
-    let mut uqr = SiftUnPgReq::default();
+    let mut uqr = requests::PlanAction::default();
     uqr.u32s[0] = rte.u32s[0];
     uqr.u32s[1] = lookup;
     uqr.i32s[0] = nkeys as i32;
-    uqr.p[0] = keys.as_ptr().cast_mut().cast();
-    if plan_op(31, uqr)?.u64s[0] == 0 {
+    uqr.arg0 = keys.as_ptr().cast_mut().cast();
+    if uqr.execute(31)?.u64s[0] == 0 {
         return Ok(false);
     }
     let vars = pull_var_clause(
@@ -303,33 +302,33 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
     }
     let inner = pg_copy(rte_ptr)?;
     let perms = if rte.i32s[7] != 0 {
-        let mut pr = SiftUnPgReq::default();
-        pr.p[0] = qn.ptrs[5];
-        pr.p[1] = rte_ptr;
-        let p = list_make1(pg_copy(ast_op(39, pr)?.p[0])?)?;
-        let mut ir = SiftUnPgReq::default();
+        let mut pr = requests::Permissions::default();
+        pr.arg0 = qn.ptrs[5];
+        pr.arg1 = rte_ptr;
+        let p = list_make1(pg_copy(pr.execute()?.arg0)?)?;
+        let mut ir = requests::EditNode::default();
         ir.i32s[0] = 9;
         ir.i32s[1] = 2;
         ir.i32s[3] = 1;
-        ir.p[0] = inner;
-        ast_op(36, ir)?;
+        ir.arg0 = inner;
+        ir.execute(36)?;
         p
     } else {
         ptr::null_mut()
     };
-    let mut er = SiftUnPgReq::default();
-    er.p[0] = inner;
+    let mut er = requests::ExpandRte::default();
+    er.arg0 = inner;
     er.i32s[0] = 1;
-    let eo = ast_op(38, er)?;
-    let names = eo.p[0];
-    let cols = eo.p[1];
+    let eo = er.execute()?;
+    let names = eo.arg0;
+    let cols = eo.arg1;
     let mut tlist = ptr::null_mut();
     for i in 0..list_len(names)? {
-        let mut ter = SiftUnPgReq::default();
-        ter.p[0] = list_nth(cols, i)?;
+        let mut ter = requests::TargetEntry::default();
+        ter.arg0 = list_nth(cols, i)?;
         ter.i32s[0] = i + 1;
-        ter.p[1] = node_inspect(list_nth(names, i)?)?.cstr.cast_mut().cast();
-        tlist = lappend(tlist, ast_op(19, ter)?.p[0])?;
+        ter.arg1 = node_inspect(list_nth(names, i)?)?.cstr.cast_mut().cast();
+        tlist = lappend(tlist, ter.execute()?.arg0)?;
     }
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::zeroed();
@@ -339,30 +338,30 @@ fn rewrite_unique_left_lookup(q: *mut c_void) -> Result<bool, SiftError> {
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
-    let mut sqr = SiftUnPgReq::default();
-    sqr.p[0] = inner;
-    sqr.p[1] = perms;
-    sqr.p[2] = probe_q;
-    sqr.p[3] = tlist;
-    let subq = plan_op(54, sqr)?.p[0];
+    let mut sqr = requests::PlanAction::default();
+    sqr.arg0 = inner;
+    sqr.arg1 = perms;
+    sqr.arg2 = probe_q;
+    sqr.arg3 = tlist;
+    let subq = sqr.execute(54)?.arg0;
     let lim1 = make_const(INT8OID, -1, 0, 8, 1, false, true)?;
-    let mut qlr = SiftUnPgReq::default();
+    let mut qlr = requests::EditNode::default();
     qlr.i32s[0] = 8;
     qlr.i32s[1] = 8;
-    qlr.p[0] = subq;
-    qlr.p[3] = lim1;
-    ast_op(36, qlr)?;
-    let mut lrr = SiftUnPgReq::default();
+    qlr.arg0 = subq;
+    qlr.arg3 = lim1;
+    qlr.execute(36)?;
+    let mut lrr = requests::EditNode::default();
     lrr.i32s[0] = 5;
-    lrr.p[0] = rte.ptrs[4];
-    lrr.p[1] = rte.ptrs[5];
-    lrr.p[2] = subq;
-    let lateral = ast_op(35, lrr)?.p[0];
+    lrr.arg0 = rte.ptrs[4];
+    lrr.arg1 = rte.ptrs[5];
+    lrr.arg2 = subq;
+    let lateral = lrr.execute(35)?.arg0;
     list_set_nth(rtable, (lookup - 1) as i32, lateral)?;
-    let mut jqr = SiftUnPgReq::default();
+    let mut jqr = requests::EditNode::default();
     jqr.i32s[0] = 10;
-    jqr.p[0] = join_ptr;
-    ast_op(36, jqr)?;
+    jqr.arg0 = join_ptr;
+    jqr.execute(36)?;
     Ok(true)
 }
 
@@ -376,9 +375,9 @@ fn rewrite_exists_sublink(sub: *mut c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let tl = qn.ptrs[2];
-    let mut sr = SiftUnPgReq::default();
-    sr.p[0] = tl;
-    if ast_op(31, sr)?.u64s[0] != 0
+    let mut sr = requests::Sublinks::default();
+    sr.arg0 = tl;
+    if sr.execute()?.u64s[0] != 0
         || safety_flag(4, tl, ptr::null(), 1)?
         || contain_volatile(tl)?
         || safety_flag(9, sub, tl, 0)?
@@ -501,19 +500,19 @@ pub unsafe extern "C" fn sift_agg_exists_has_subplan_param(
 }
 
 fn outer_exec_param(root: *mut sift_abi::HostPlannerInfo, paramid: i32) -> Result<bool, SiftError> {
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root.cast();
-    let mut r = plan_op(3, pr)?.p[6];
+    let mut pr = requests::PlannerInfo::default();
+    pr.arg0 = root.cast();
+    let mut r = pr.execute()?.arg6;
     while !r.is_null() {
-        let mut rr = SiftUnPgReq::default();
-        rr.p[0] = r;
-        let ri = plan_op(3, rr)?;
-        for i in 0..list_len(ri.p[7])? {
-            if node_inspect(list_nth(ri.p[7], i)?)?.i32s[0] == paramid {
+        let mut rr = requests::PlannerInfo::default();
+        rr.arg0 = r;
+        let ri = rr.execute()?;
+        for i in 0..list_len(ri.arg7)? {
+            if node_inspect(list_nth(ri.arg7, i)?)?.i32s[0] == paramid {
                 return Ok(true);
             }
         }
-        r = ri.p[6];
+        r = ri.arg6;
     }
     Ok(false)
 }
@@ -534,18 +533,18 @@ fn adopt_initplan_ok(
     pr: *mut c_void,
     isp: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let mut rr = SiftUnPgReq::default();
-    rr.p[0] = root.cast();
-    let subroots = plan_op(3, rr)?.p[1];
+    let mut rr = requests::PlannerInfo::default();
+    rr.arg0 = root.cast();
+    let subroots = rr.execute()?.arg1;
     let isp_n = node_inspect(isp)?;
     let pid = isp_n.i32s[2];
     if subroots.is_null() || pid < 1 || pid > list_len(subroots)? {
         return Ok(false);
     }
     let isp_sub = list_nth(subroots, pid - 1)?;
-    let mut sr = SiftUnPgReq::default();
-    sr.p[0] = isp_sub;
-    let parse = plan_op(3, sr)?.p[0];
+    let mut sr = requests::PlannerInfo::default();
+    sr.arg0 = isp_sub;
+    let parse = sr.execute()?.arg0;
     let _ = subroot_of(ptr::null(), 0)?;
     Ok(safety_flag(16, root.cast(), pr, 0)?
         && isp_n.i32s[0] == ARRAY_SUBLINK
@@ -617,9 +616,9 @@ pub fn exists_inits_cost_inner(
     root: *const c_void,
     inits: *const c_void,
 ) -> Result<f64, SiftError> {
-    let mut pr = SiftUnPgReq::default();
-    pr.p[0] = root.cast_mut();
-    let subplans = plan_op(3, pr)?.p[2];
+    let mut pr = requests::PlannerInfo::default();
+    pr.arg0 = root.cast_mut();
+    let subplans = pr.execute()?.arg2;
     let nsp = list_len(subplans)?;
     let mut cost = 0.0f64;
     for i in 0..list_len(inits)? {
@@ -647,15 +646,15 @@ pub unsafe extern "C" fn sift_agg_exists_adopt_inits(
         // SAFETY: `ext` is valid.
         unsafe {
             if !(*ext).test_inits.is_null() {
-                let mut pr = SiftUnPgReq::default();
-                pr.p[0] = root.cast();
-                let cur_inits = plan_op(3, pr)?.u64s[1] as usize as *mut c_void;
+                let mut pr = requests::PlannerInfo::default();
+                pr.arg0 = root.cast();
+                let cur_inits = pr.execute()?.u64s[1] as usize as *mut c_void;
                 let merged = list_concat(cur_inits, pg_copy((*ext).test_inits)?)?;
-                let mut sr = SiftUnPgReq::default();
-                sr.p[0] = root.cast();
+                let mut sr = requests::PlannerRelation::default();
+                sr.arg0 = root.cast();
                 sr.i32s[0] = 3;
-                sr.p[1] = merged;
-                plan_op(4, sr)?;
+                sr.arg1 = merged;
+                sr.execute()?;
                 (*ext).test_inits = ptr::null_mut();
             }
             Ok(())

@@ -58,8 +58,6 @@ pub mod plan_ir_shape_refuse;
 #[cfg(feature = "host-pg")]
 pub mod plan_join_series;
 #[cfg(feature = "host-pg")]
-pub mod plan_node;
-#[cfg(feature = "host-pg")]
 pub mod plan_node_gpu;
 #[cfg(feature = "host-pg")]
 pub mod plan_node_misc;

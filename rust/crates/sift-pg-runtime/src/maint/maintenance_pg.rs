@@ -1,121 +1,304 @@
-use super::SiftPmLeafArgs;
+use crate::guard::host_try;
+use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 mod bindings_1;
 use bindings_1::*;
 mod bindings_2;
 use bindings_2::*;
-sift_pg_base::pg_leaf_calls! {
-    fn invoke(op, a: SiftPmLeafArgs, err) match (op, a.i[0], a.u[0]);
-        (1, 0, _) => sift_pg_maint_is_index(p[0], p[1], u[0] out),
-        (1, 1, _) => sift_pg_maint_store_immutable_extents(p[0], p[1], i[1] out, u[0] out),
-        (1, 2, _) => sift_pg_maint_promote_next(p[0], p[1], u[0] out, u[1] out),
-        (1, 3, _) => sift_pg_maint_merge_next(p[0], p[1], i[2], u[0] out, u[1], u[2] out),
-        (1, 4, _) => sift_pg_maint_seal(p[0], p[1], u[0] out),
-        (1, 5, _) => sift_pg_maint_worker_register(p[0], p[1], i[1], u[0] out),
-        (1, 6, _) => sift_pg_maint_index_out(p[0], u[0] out, u[2]),
-        (1, 7, _) => sift_pg_maint_dir_read(p[0], p[1] out, p[2] out, i[1] out, i[2] out, u[0] out, u[1] out),
-        (1, 8, _) => sift_pg_maint_lock_page(p[0], i[1], u[0], u[1] out),
-        (1, 9, _) => sift_pg_maint_claim(p[0], u[0]),
-        (1, 10, _) => sift_pg_maint_progress_begin(p[0], p[1], i[1], u[0] out),
-        (1, 11, _) => sift_pg_maint_rewrite_due(p[0], p[1], p[2] out, u[0] out),
-        (1, 12, _) => sift_pg_maint_log_maint(p[0], p[1], i[1], i[2], u[0], u[1], u[2]),
-        (1, 13, _) => sift_pg_maint_dir_part_replace(p[0], p[1], i[1], i[2]),
-        (1, _, 0) => sift_pg_maint_switching(p[0], p[1], p[2], i[1]),
-        (1, _, 1) => sift_pg_maint_dir_publish(p[1], p[2], p[3], p[4], i[1], i[2]),
-        (1, _, 2) => sift_pg_maint_switched(p[0], p[1]),
-        (1, _, 3) => sift_pg_maint_log_stall(p[0], i[1]),
-        (1, _, 4) => sift_pg_maint_worker_ok(p[0], i[1], i[2]),
-        (1, _, 5) => sift_pg_maint_check_for_interrupts(),
-        (1, _, 6) => sift_pg_maint_meta_update(p[0], i[1] out),
-        (1, _, 7) => sift_pg_maint_worker_nap(i[1]),
-        (1, _, 8) => sift_pg_maint_sift_worker_step(p[0], i[1], u[1] out, u[2], u[3]),
-        (2, 0, _) => sift_pg_maint_rel_missing(p[0] out, i[1], i[2], u[0], u[1], u[2] out),
-        (2, 1, _) => sift_pg_maint_refuse_partitioned_index(p[0], u[0]),
-        (2, 2, _) => sift_pg_maint_set_locktag_advisory(i[1], u[0], u[1], u[2] out),
-        (2, 3, 0) => sift_pg_maint_quarantine_run(p[0], p[1], i[1], u[1] out),
-        (2, 3, 1) => sift_pg_maint_index_known_out(p[0], p[1], i[1], u[1] out),
-        (2, 3, 2) => sift_pg_maint_bulkdelete_tomb(p[0], p[1], i[1]),
-        (2, 3, 3) => sift_pg_maint_dir_update(p[0]),
-        (2, 3, 4) => sift_pg_maint_ereport(i[2], u[1]),
-        (2, 3, 5) => sift_pg_maint_mem_allocset_create(p[0], p[1] out, p[2], i[1]),
-        (2, 3, 6) => sift_pg_maint_relation_get_number_of_blocks(p[0], u[1] out),
-        (2, 3, 7) => sift_pg_maint_mem_init_sub(p[0], p[1]),
-        (2, 3, 8) => sift_pg_maint_mem_assert_within(p[0]),
-        (2, 4, 0) => sift_pg_maint_vacuum_seal(p[0], p[2]),
-        (2, 4, 1) => sift_pg_maint_vacuum_log(p[0], p[1], p[2], u[1]),
-        (2, 4, 2) => sift_pg_maint_sift_test_gate(p[0], p[2]),
-        (2, 4, 3) => sift_pg_maint_recycle(p[2]),
-        (2, 4, 4) => sift_pg_maint_vacuum_owes(p[0], p[1], u[1] out),
-        (2, 4, 5) => sift_pg_maint_vacuum_done(p[0], p[2]),
-        (2, 4, 6) => sift_pg_maint_maint_buffer_above_shrink(p[0], p[2], i[1], u[1] out),
-        (2, 4, 7) => sift_pg_maint_vacuum_truncate(p[0], p[2], u[1] out),
-        (2, 4, 8) => sift_pg_maint_maint_space_rounds(p[2], i[1], u[1]),
-        (2, 4, 9) => sift_pg_maint_maint_space_budget(p[2], i[1], i[2], u[1] out),
-        (2, 4, 10) => sift_pg_maint_maint_report_fallback(p[2], i[1], u[1], u[2]),
-        (2, _, 0) => sift_pg_maint_test_wait(),
-        (2, _, 1) => sift_pg_maint_am_oid_is_derived(p[0], i[1], i[2]),
-        (2, _, 2) => sift_pg_maint_elog(),
-        (2, _, 3) => sift_pg_maint_test_phase_wait(u[1]),
-        (2, _, 4) => sift_pg_maint_elog_2_5(i[1]),
-        (2, _, 5) => sift_pg_maint_test_maint_snapshot_gate(i[1]),
-        (2, _, 6) => sift_pg_maint_elog_2_5_2(i[1], u[1], u[2]),
-        (3, 0, _) => sift_pg_maint_dsm_try(p[1], u[0] out, u[1]),
-        (3, 1, _) => sift_pg_maint_sift_backend_visit(p[0], p[1], p[2], u[0] out),
-        (3, 2, _) => sift_pg_maint_mem_budget_bytes(i[1], i[2], u[0] out),
-        (3, 3, _) => sift_pg_maint_horizon(p[0], u[0] out),
-        (3, 4, _) => sift_pg_maint_u64from_full_transaction_id(u[0] out),
-        (3, 5, _) => sift_pg_maint_get_latest_snapshot(i[1], u[0] out),
-        (3, 6, _) => sift_pg_maint_relation_get_relid(p[0], i[1] out, u[0] out, u[1] out, u[2] out),
-        (3, 7, _) => sift_pg_maint_cache_create_context(),
-        (3, 8, 0) => sift_pg_maint_process_config_file(u[1]),
-        (3, 8, 1) => sift_pg_maint_wait(i[1]),
-        (3, 8, 2) => sift_pg_maint_shm_register_before_exit(i[1]),
-        (3, 8, 3) => sift_pg_maint_xact_callback(i[1]),
-        (3, 8, 4) => sift_pg_maint_table_open(p[0] out, p[1] out, u[1], u[2]),
-        (3, 8, _) => sift_pg_maint_vac_update_relstats(p[0], p[1], u[1]),
-        (3, _, _) => sift_pg_maint_sift_damage_other_data(p[0], p[1], i[1], i[2], u[0], u[1], u[2], u[3], u[4]),
-        (4, 0, _) => sift_pg_maint_wait_event(i[1], u[0], u[1] out),
-        (4, 1, _) => sift_pg_maint_dsm_code_id(p[0], p[1], p[2], p[3], u[0], u[1], u[2] out),
-        (4, 2, 0) => sift_pg_maint_pqsignal(i[1]),
-        (4, 2, 1) => sift_pg_maint_shm_exit_after_connect(u[1]),
-        (4, 2, 2) => sift_pg_maint_shm_exit_after_connect_4_2(),
-        (4, 2, 3) => sift_pg_maint_set_current_statement_start_timestamp(),
-        (4, 2, 4) => sift_pg_maint_commit_transaction_command(),
-        (4, 2, 5) => sift_pg_maint_push_active_snapshot(),
-        (4, 2, 6) => sift_pg_maint_pop_active_snapshot(),
-        (4, 2, 7) => sift_pg_maint_maint_storage_failed(p[0], p[1]),
-        (4, 2, 8) => sift_pg_maint_maint_rescan_db(),
-        (4, 2, 9) => sift_pg_maint_relation_close(p[0], i[1]),
-        (4, 2, 10) => sift_pg_maint_index_close(p[0], i[1]),
-        (4, 2, 11) => sift_pg_maint_require_writable(p[0]),
-        (4, 2, 12) => sift_pg_maint_derived_step(u[1] out, u[2]),
-        (4, 2, 13) => sift_pg_maint_derived_reclaim(p[0], p[1], u[1] out),
-        (4, 2, 14) => sift_pg_maint_maint_storage_step(p[0], p[1], u[1] out),
-        (4, 2, 15) => sift_pg_maint_try_relation_open(u[1] out, u[2]),
-        (4, 2, 16) => sift_pg_maint_rel_must_exist(u[1] out, u[2]),
-        (4, 2, 17) => sift_pg_maint_maintain_f2(p[0], i[1] out, i[2] out, u[1] out, u[2], u[3]),
-        (4, 2, 18) => sift_pg_maint_merge_locked(p[0], p[1], u[1] out, u[2]),
-        (4, 2, 19) => sift_pg_maint_meta_peek_format(p[0], u[1] out),
-        (4, 2, 20) => sift_pg_maint_sift_maint_step_fn(p[0], p[1], p[2], u[1] out),
-        (4, 2, 21) => sift_pg_maint_guc_malloc(u[1] out, u[2]),
-        (4, 2, _) => sift_pg_maint_strcmp(u[1] out),
-        (4, 3, 0) => sift_pg_maint_index_get_relation(i[1], u[1], u[2] out, u[3] out),
-        (4, 3, 1) => sift_pg_maint_maint_rescan_database(p[0]),
-        (4, 3, 2) => sift_pg_maint_sift_pacer_tier(p[0], i[1]),
-        (4, 3, 3) => sift_pg_maint_prev_utility(p[0]),
-        (4, 3, 4) => sift_pg_maint_prev_utility_4_3(),
-        (4, 3, _) => sift_pg_maint_cast_node(p[0], u[1] out, u[2] out),
-        (4, _, 0) => sift_pg_maint_maint_run(p[0], p[1], i[1] out, u[1]),
-        (4, _, 1) => sift_pg_maint_maint_step_failed(p[0], p[1], i[1]),
-        (4, _, 2) => sift_pg_maint_maint_wake_here(p[0], i[1], u[1], u[2], u[3], u[4]),
-        (4, _, _) => sift_pg_maint_rs_maint_vaccleanup_body_cb(p[0], p[1], i[1], i[2], u[1]),
-        (5, 0, _) => sift_pg_maint_api_check_desc(p[0], p[1], i[1], i[2]),
-        (5, 1, _) => sift_pg_maint_tuplestore_putvalues(p[0], p[1], p[2]),
-        (5, 2, _) => sift_pg_maint_api_check_desc_5_2(p[0], p[1], p[2], i[1], u[0] out, u[1], u[2]),
-        (5, 3, _) => sift_pg_maint_api_am_by_oid(i[1] out, u[0] out, u[1], u[2]),
-        (5, 4, _) => sift_pg_maint_result_row(p[0], p[1], p[2], u[0] out),
-        (5, 5, _) => sift_pg_maint_cstring_to_text(p[0], u[0] out),
-        (5, 6, _) => sift_pg_maint_may_inspect_rel(u[0] out, u[1], u[2]),
-        (5, 7, _) => sift_pg_maint_pstrdup(p[0], u[0] out),
-        (5, _, _) => sift_pg_maint_unpack_sql_state(i[1], u[0] out),
+
+pub(crate) trait Request {
+    unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus;
+    fn execute(&mut self) -> Result<(), SiftError> {
+        host_try(|err| unsafe { self.call(err) })
+    }
 }
+macro_rules! request {
+ ($name:ident { $($field:ident: $ty:ty),* } |$a:ident,$err:ident| $call:expr) => {
+  #[derive(Default)]
+  pub(crate) struct $name { $(pub(crate) $field:$ty,)* }
+  impl Request for $name {
+   unsafe fn call(&mut self,$err:*mut SiftErrBuf)->SiftStatus {
+    let $a=self;
+    unsafe { $call }
+   }
+
+  }
+ };
+}
+request!(AmOidIsDerived { arg0: *mut c_void, number1: i64, number2: i64 } |a, err| sift_pg_maint_am_oid_is_derived(a.arg0, a.number1, a.number2, err));
+request!(
+    ApiAmByOid {
+        number1: i64,
+        value0: u64,
+        value1: u64,
+        value2: u64
+    } | a,
+    err | sift_pg_maint_api_am_by_oid(
+        &raw mut a.number1,
+        &raw mut a.value0,
+        a.value1,
+        a.value2,
+        err
+    )
+);
+request!(ApiCheckDesc { arg0: *mut c_void, arg1: *mut c_void, number1: i64, number2: i64 } |a, err| sift_pg_maint_api_check_desc(a.arg0, a.arg1, a.number1, a.number2, err));
+request!(ApiCheckDesc52 { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, number1: i64, value0: u64, value1: u64, value2: u64 } |a, err| sift_pg_maint_api_check_desc_5_2(a.arg0, a.arg1, a.arg2, a.number1, &raw mut a.value0, a.value1, a.value2, err));
+request!(BulkdeleteTomb { arg0: *mut c_void, arg1: *mut c_void, number1: i64 } |a, err| sift_pg_maint_bulkdelete_tomb(a.arg0, a.arg1, a.number1, err));
+request!(
+    CacheCreateContext {} | _a,
+    err | sift_pg_maint_cache_create_context(err)
+);
+request!(CastNode { arg0: *mut c_void, value1: u64, value2: u64 } |a, err| sift_pg_maint_cast_node(a.arg0, &raw mut a.value1, &raw mut a.value2, err));
+request!(
+    CheckForInterrupts {} | _a,
+    err | sift_pg_maint_check_for_interrupts(err)
+);
+request!(Claim { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_maint_claim(a.arg0, a.value0, err));
+request!(
+    CommitTransactionCommand {} | _a,
+    err | sift_pg_maint_commit_transaction_command(err)
+);
+request!(CstringToText { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_maint_cstring_to_text(a.arg0, &raw mut a.value0, err));
+request!(DerivedReclaim { arg0: *mut c_void, arg1: *mut c_void, value1: u64 } |a, err| sift_pg_maint_derived_reclaim(a.arg0, a.arg1, &raw mut a.value1, err));
+request!(
+    DerivedStep {
+        value1: u64,
+        value2: u64
+    } | a,
+    err | sift_pg_maint_derived_step(&raw mut a.value1, a.value2, err)
+);
+request!(DirPartReplace { arg0: *mut c_void, arg1: *mut c_void, number1: i64, number2: i64 } |a, err| sift_pg_maint_dir_part_replace(a.arg0, a.arg1, a.number1, a.number2, err));
+request!(DirPublish { arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, number1: i64, number2: i64 } |a, err| sift_pg_maint_dir_publish(a.arg1, a.arg2, a.arg3, a.arg4, a.number1, a.number2, err));
+request!(DirRead { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, number1: i64, number2: i64, value0: u64, value1: u64 } |a, err| sift_pg_maint_dir_read(a.arg0, &raw mut a.arg1, &raw mut a.arg2, &raw mut a.number1, &raw mut a.number2, &raw mut a.value0, &raw mut a.value1, err));
+request!(DirUpdate { arg0: *mut c_void } |a, err| sift_pg_maint_dir_update(a.arg0, err));
+request!(DsmCodeId { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, value0: u64, value1: u64, value2: u64 } |a, err| sift_pg_maint_dsm_code_id(a.arg0, a.arg1, a.arg2, a.arg3, a.value0, a.value1, &raw mut a.value2, err));
+request!(DsmTry { arg1: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_maint_dsm_try(a.arg1, &raw mut a.value0, a.value1, err));
+request!(Elog {} | _a, err | sift_pg_maint_elog(err));
+request!(
+    Elog25 { number1: i64 } | a,
+    err | sift_pg_maint_elog_2_5(a.number1, err)
+);
+request!(
+    Elog252 {
+        number1: i64,
+        value1: u64,
+        value2: u64
+    } | a,
+    err | sift_pg_maint_elog_2_5_2(a.number1, a.value1, a.value2, err)
+);
+request!(
+    Ereport {
+        number2: i64,
+        value1: u64
+    } | a,
+    err | sift_pg_maint_ereport(a.number2, a.value1, err)
+);
+request!(
+    GetLatestSnapshot {
+        number1: i64,
+        value0: u64
+    } | a,
+    err | sift_pg_maint_get_latest_snapshot(a.number1, &raw mut a.value0, err)
+);
+request!(
+    GucMalloc {
+        value1: u64,
+        value2: u64
+    } | a,
+    err | sift_pg_maint_guc_malloc(&raw mut a.value1, a.value2, err)
+);
+request!(Horizon { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_maint_horizon(a.arg0, &raw mut a.value0, err));
+request!(IndexClose { arg0: *mut c_void, number1: i64 } |a, err| sift_pg_maint_index_close(a.arg0, a.number1, err));
+request!(
+    IndexGetRelation {
+        number1: i64,
+        value1: u64,
+        value2: u64,
+        value3: u64
+    } | a,
+    err | sift_pg_maint_index_get_relation(
+        a.number1,
+        a.value1,
+        &raw mut a.value2,
+        &raw mut a.value3,
+        err
+    )
+);
+request!(IndexKnownOut { arg0: *mut c_void, arg1: *mut c_void, number1: i64, value1: u64 } |a, err| sift_pg_maint_index_known_out(a.arg0, a.arg1, a.number1, &raw mut a.value1, err));
+request!(IndexOut { arg0: *mut c_void, value0: u64, value2: u64 } |a, err| sift_pg_maint_index_out(a.arg0, &raw mut a.value0, a.value2, err));
+request!(IsIndex { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_maint_is_index(a.arg0, a.arg1, &raw mut a.value0, err));
+request!(LockPage { arg0: *mut c_void, number1: i64, value0: u64, value1: u64 } |a, err| sift_pg_maint_lock_page(a.arg0, a.number1, a.value0, &raw mut a.value1, err));
+request!(LogMaint { arg0: *mut c_void, arg1: *mut c_void, number1: i64, number2: i64, value0: u64, value1: u64, value2: u64 } |a, err| sift_pg_maint_log_maint(a.arg0, a.arg1, a.number1, a.number2, a.value0, a.value1, a.value2, err));
+request!(LogStall { arg0: *mut c_void, number1: i64 } |a, err| sift_pg_maint_log_stall(a.arg0, a.number1, err));
+request!(MaintBufferAboveShrink { arg0: *mut c_void, arg2: *mut c_void, number1: i64, value1: u64 } |a, err| sift_pg_maint_maint_buffer_above_shrink(a.arg0, a.arg2, a.number1, &raw mut a.value1, err));
+request!(MaintReportFallback { arg2: *mut c_void, number1: i64, value1: u64, value2: u64 } |a, err| sift_pg_maint_maint_report_fallback(a.arg2, a.number1, a.value1, a.value2, err));
+request!(MaintRescanDatabase { arg0: *mut c_void } |a, err| sift_pg_maint_maint_rescan_database(a.arg0, err));
+request!(MaintRun { arg0: *mut c_void, arg1: *mut c_void, number1: i64, value1: u64 } |a, err| sift_pg_maint_maint_run(a.arg0, a.arg1, &raw mut a.number1, a.value1, err));
+request!(MaintSpaceBudget { arg2: *mut c_void, number1: i64, number2: i64, value1: u64 } |a, err| sift_pg_maint_maint_space_budget(a.arg2, a.number1, a.number2, &raw mut a.value1, err));
+request!(MaintSpaceRounds { arg2: *mut c_void, number1: i64, value1: u64 } |a, err| sift_pg_maint_maint_space_rounds(a.arg2, a.number1, a.value1, err));
+request!(MaintStepFailed { arg0: *mut c_void, arg1: *mut c_void, number1: i64 } |a, err| sift_pg_maint_maint_step_failed(a.arg0, a.arg1, a.number1, err));
+request!(MaintStorageFailed { arg0: *mut c_void, arg1: *mut c_void } |a, err| sift_pg_maint_maint_storage_failed(a.arg0, a.arg1, err));
+request!(MaintStorageStep { arg0: *mut c_void, arg1: *mut c_void, value1: u64 } |a, err| sift_pg_maint_maint_storage_step(a.arg0, a.arg1, &raw mut a.value1, err));
+request!(MaintWakeHere { arg0: *mut c_void, number1: i64, value1: u64, value2: u64, value3: u64, value4: u64 } |a, err| sift_pg_maint_maint_wake_here(a.arg0, a.number1, a.value1, a.value2, a.value3, a.value4, err));
+request!(MaintainF2 { arg0: *mut c_void, number1: i64, number2: i64, value1: u64, value2: u64, value3: u64 } |a, err| sift_pg_maint_maintain_f2(a.arg0, &raw mut a.number1, &raw mut a.number2, &raw mut a.value1, a.value2, a.value3, err));
+request!(
+    MayInspectRel {
+        value0: u64,
+        value1: u64,
+        value2: u64
+    } | a,
+    err | sift_pg_maint_may_inspect_rel(&raw mut a.value0, a.value1, a.value2, err)
+);
+request!(MemAllocsetCreate { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, number1: i64 } |a, err| sift_pg_maint_mem_allocset_create(a.arg0, &raw mut a.arg1, a.arg2, a.number1, err));
+request!(MemAssertWithin { arg0: *mut c_void } |a, err| sift_pg_maint_mem_assert_within(a.arg0, err));
+request!(
+    MemBudgetBytes {
+        number1: i64,
+        number2: i64,
+        value0: u64
+    } | a,
+    err | sift_pg_maint_mem_budget_bytes(a.number1, a.number2, &raw mut a.value0, err)
+);
+request!(MemInitSub { arg0: *mut c_void, arg1: *mut c_void } |a, err| sift_pg_maint_mem_init_sub(a.arg0, a.arg1, err));
+request!(MergeLocked { arg0: *mut c_void, arg1: *mut c_void, value1: u64, value2: u64 } |a, err| sift_pg_maint_merge_locked(a.arg0, a.arg1, &raw mut a.value1, a.value2, err));
+request!(MergeNext { arg0: *mut c_void, arg1: *mut c_void, number2: i64, value0: u64, value1: u64, value2: u64 } |a, err| sift_pg_maint_merge_next(a.arg0, a.arg1, a.number2, &raw mut a.value0, a.value1, &raw mut a.value2, err));
+request!(MetaPeekFormat { arg0: *mut c_void, value1: u64 } |a, err| sift_pg_maint_meta_peek_format(a.arg0, &raw mut a.value1, err));
+request!(MetaUpdate { arg0: *mut c_void, number1: i64 } |a, err| sift_pg_maint_meta_update(a.arg0, &raw mut a.number1, err));
+request!(
+    PopActiveSnapshot {} | _a,
+    err | sift_pg_maint_pop_active_snapshot(err)
+);
+request!(
+    Pqsignal { number1: i64 } | a,
+    err | sift_pg_maint_pqsignal(a.number1, err)
+);
+request!(PrevUtility { arg0: *mut c_void } |a, err| sift_pg_maint_prev_utility(a.arg0, err));
+request!(
+    PrevUtility43 {} | _a,
+    err | sift_pg_maint_prev_utility_4_3(err)
+);
+request!(
+    ProcessConfigFile { value1: u64 } | a,
+    err | sift_pg_maint_process_config_file(a.value1, err)
+);
+request!(ProgressBegin { arg0: *mut c_void, arg1: *mut c_void, number1: i64, value0: u64 } |a, err| sift_pg_maint_progress_begin(a.arg0, a.arg1, a.number1, &raw mut a.value0, err));
+request!(PromoteNext { arg0: *mut c_void, arg1: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_maint_promote_next(a.arg0, a.arg1, &raw mut a.value0, &raw mut a.value1, err));
+request!(Pstrdup { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_maint_pstrdup(a.arg0, &raw mut a.value0, err));
+request!(
+    PushActiveSnapshot {} | _a,
+    err | sift_pg_maint_push_active_snapshot(err)
+);
+request!(QuarantineRun { arg0: *mut c_void, arg1: *mut c_void, number1: i64, value1: u64 } |a, err| sift_pg_maint_quarantine_run(a.arg0, a.arg1, a.number1, &raw mut a.value1, err));
+request!(Recycle { arg2: *mut c_void } |a, err| sift_pg_maint_recycle(a.arg2, err));
+request!(RefusePartitionedIndex { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_maint_refuse_partitioned_index(a.arg0, a.value0, err));
+request!(RelMissing { arg0: *mut c_void, number1: i64, number2: i64, value0: u64, value1: u64, value2: u64 } |a, err| sift_pg_maint_rel_missing(&raw mut a.arg0, a.number1, a.number2, a.value0, a.value1, &raw mut a.value2, err));
+request!(
+    RelMustExist {
+        value1: u64,
+        value2: u64
+    } | a,
+    err | sift_pg_maint_rel_must_exist(&raw mut a.value1, a.value2, err)
+);
+request!(RelationClose { arg0: *mut c_void, number1: i64 } |a, err| sift_pg_maint_relation_close(a.arg0, a.number1, err));
+request!(RelationGetNumberOfBlocks { arg0: *mut c_void, value1: u64 } |a, err| sift_pg_maint_relation_get_number_of_blocks(a.arg0, &raw mut a.value1, err));
+request!(RelationGetRelid { arg0: *mut c_void, number1: i64, value0: u64, value1: u64, value2: u64 } |a, err| sift_pg_maint_relation_get_relid(a.arg0, &raw mut a.number1, &raw mut a.value0, &raw mut a.value1, &raw mut a.value2, err));
+request!(RequireWritable { arg0: *mut c_void } |a, err| sift_pg_maint_require_writable(a.arg0, err));
+request!(ResultRow { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value0: u64 } |a, err| sift_pg_maint_result_row(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err));
+request!(RewriteDue { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value0: u64 } |a, err| sift_pg_maint_rewrite_due(a.arg0, a.arg1, &raw mut a.arg2, &raw mut a.value0, err));
+request!(RsMaintVaccleanupBodyCb { arg0: *mut c_void, arg1: *mut c_void, number1: i64, number2: i64, value1: u64 } |a, err| sift_pg_maint_rs_maint_vaccleanup_body_cb(a.arg0, a.arg1, a.number1, a.number2, a.value1, err));
+request!(Seal { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_maint_seal(a.arg0, a.arg1, &raw mut a.value0, err));
+request!(
+    SetCurrentStatementStartTimestamp {} | _a,
+    err | sift_pg_maint_set_current_statement_start_timestamp(err)
+);
+request!(
+    SetLocktagAdvisory {
+        number1: i64,
+        value0: u64,
+        value1: u64,
+        value2: u64
+    } | a,
+    err | sift_pg_maint_set_locktag_advisory(a.number1, a.value0, a.value1, &raw mut a.value2, err)
+);
+request!(
+    ShmExitAfterConnect { value1: u64 } | a,
+    err | sift_pg_maint_shm_exit_after_connect(a.value1, err)
+);
+request!(
+    ShmExitAfterConnect42 {} | _a,
+    err | sift_pg_maint_shm_exit_after_connect_4_2(err)
+);
+request!(
+    ShmRegisterBeforeExit { number1: i64 } | a,
+    err | sift_pg_maint_shm_register_before_exit(a.number1, err)
+);
+request!(SiftDamageOtherData { arg0: *mut c_void, arg1: *mut c_void, number1: i64, number2: i64, value0: u64, value1: u64, value2: u64, value3: u64, value4: u64 } |a, err| sift_pg_maint_sift_damage_other_data(a.arg0, a.arg1, a.number1, a.number2, a.value0, a.value1, a.value2, a.value3, a.value4, err));
+request!(SiftMaintStepFn { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value1: u64 } |a, err| sift_pg_maint_sift_maint_step_fn(a.arg0, a.arg1, a.arg2, &raw mut a.value1, err));
+request!(SiftPacerTier { arg0: *mut c_void, number1: i64 } |a, err| sift_pg_maint_sift_pacer_tier(a.arg0, a.number1, err));
+request!(SiftTestGate { arg0: *mut c_void, arg2: *mut c_void } |a, err| sift_pg_maint_sift_test_gate(a.arg0, a.arg2, err));
+request!(SiftWorkerStep { arg0: *mut c_void, number1: i64, value1: u64, value2: u64, value3: u64 } |a, err| sift_pg_maint_sift_worker_step(a.arg0, a.number1, &raw mut a.value1, a.value2, a.value3, err));
+request!(StoreImmutableExtents { arg0: *mut c_void, arg1: *mut c_void, number1: i64, value0: u64 } |a, err| sift_pg_maint_store_immutable_extents(a.arg0, a.arg1, &raw mut a.number1, &raw mut a.value0, err));
+request!(
+    Strcmp { value1: u64 } | a,
+    err | sift_pg_maint_strcmp(&raw mut a.value1, err)
+);
+request!(Switched { arg0: *mut c_void, arg1: *mut c_void } |a, err| sift_pg_maint_switched(a.arg0, a.arg1, err));
+request!(Switching { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, number1: i64 } |a, err| sift_pg_maint_switching(a.arg0, a.arg1, a.arg2, a.number1, err));
+request!(TableOpen { arg0: *mut c_void, arg1: *mut c_void, value1: u64, value2: u64 } |a, err| sift_pg_maint_table_open(&raw mut a.arg0, &raw mut a.arg1, a.value1, a.value2, err));
+request!(
+    TestMaintSnapshotGate { number1: i64 } | a,
+    err | sift_pg_maint_test_maint_snapshot_gate(a.number1, err)
+);
+request!(
+    TestPhaseWait { value1: u64 } | a,
+    err | sift_pg_maint_test_phase_wait(a.value1, err)
+);
+request!(TestWait {} | _a, err | sift_pg_maint_test_wait(err));
+request!(
+    TryRelationOpen {
+        value1: u64,
+        value2: u64
+    } | a,
+    err | sift_pg_maint_try_relation_open(&raw mut a.value1, a.value2, err)
+);
+request!(TuplestorePutvalues { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void } |a, err| sift_pg_maint_tuplestore_putvalues(a.arg0, a.arg1, a.arg2, err));
+request!(
+    U64FromFullTransactionId { value0: u64 } | a,
+    err | sift_pg_maint_u64from_full_transaction_id(&raw mut a.value0, err)
+);
+request!(
+    UnpackSqlState {
+        number1: i64,
+        value0: u64
+    } | a,
+    err | sift_pg_maint_unpack_sql_state(a.number1, &raw mut a.value0, err)
+);
+request!(VacUpdateRelstats { arg0: *mut c_void, arg1: *mut c_void, value1: u64 } |a, err| sift_pg_maint_vac_update_relstats(a.arg0, a.arg1, a.value1, err));
+request!(VacuumDone { arg0: *mut c_void, arg2: *mut c_void } |a, err| sift_pg_maint_vacuum_done(a.arg0, a.arg2, err));
+request!(VacuumLog { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value1: u64 } |a, err| sift_pg_maint_vacuum_log(a.arg0, a.arg1, a.arg2, a.value1, err));
+request!(VacuumOwes { arg0: *mut c_void, arg1: *mut c_void, value1: u64 } |a, err| sift_pg_maint_vacuum_owes(a.arg0, a.arg1, &raw mut a.value1, err));
+request!(VacuumSeal { arg0: *mut c_void, arg2: *mut c_void } |a, err| sift_pg_maint_vacuum_seal(a.arg0, a.arg2, err));
+request!(VacuumTruncate { arg0: *mut c_void, arg2: *mut c_void, value1: u64 } |a, err| sift_pg_maint_vacuum_truncate(a.arg0, a.arg2, &raw mut a.value1, err));
+request!(
+    Wait { number1: i64 } | a,
+    err | sift_pg_maint_wait(a.number1, err)
+);
+request!(
+    WaitEvent {
+        number1: i64,
+        value0: u64,
+        value1: u64
+    } | a,
+    err | sift_pg_maint_wait_event(a.number1, a.value0, &raw mut a.value1, err)
+);
+request!(
+    WorkerNap { number1: i64 } | a,
+    err | sift_pg_maint_worker_nap(a.number1, err)
+);
+request!(WorkerOk { arg0: *mut c_void, number1: i64, number2: i64 } |a, err| sift_pg_maint_worker_ok(a.arg0, a.number1, a.number2, err));
+request!(WorkerRegister { arg0: *mut c_void, arg1: *mut c_void, number1: i64, value0: u64 } |a, err| sift_pg_maint_worker_register(a.arg0, a.arg1, a.number1, &raw mut a.value0, err));
+request!(
+    XactCallback { number1: i64 } | a,
+    err | sift_pg_maint_xact_callback(a.number1, err)
+);

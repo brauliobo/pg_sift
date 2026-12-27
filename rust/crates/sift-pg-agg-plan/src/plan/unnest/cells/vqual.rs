@@ -9,15 +9,14 @@ use crate::plan::abi::unnest::{
     SVD_PG_EXPR, key_bin_idx, vatt_is_presence,
 };
 use crate::plan::common::pg_call_ret;
-use crate::plan::host::unnest::ops::cat_op;
-use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::cells::cells_pgexpr_ok_inner;
 use crate::plan::unnest::cells::{
     attr_key_ok, col_dims, derive_dims, derive_f2_ok, filter_cols, filter_dims_f2, rcol_expr_f2_ok,
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
+use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    SiftUnPgReq, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
     UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, contain_subplans,
     contain_volatile, expr_type, get_base_type, get_commutator, get_element_type, get_negator,
@@ -93,13 +92,13 @@ fn vqual_atom_ok(
     } else if *attno != v.i32s[1] || *vartype != v.u32s[0] {
         return Ok(false);
     }
-    let mut fr = SiftUnPgReq::default();
+    let mut fr = requests::BtreeClass::default();
     fr.u32s[0] = v.u32s[0];
-    let family = cat_op(17, fr)?.u64s[0] as u32;
-    let mut sr = SiftUnPgReq::default();
+    let family = fr.execute()?.u64s[0] as u32;
+    let mut sr = requests::OperatorStrategy::default();
     sr.u32s[0] = opno;
     sr.u32s[1] = family;
-    let strat = cat_op(19, sr)?.u64s[0] as i32;
+    let strat = sr.execute()?.u64s[0] as i32;
     Ok((BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat))
 }
 
@@ -143,16 +142,16 @@ fn vqual_array_var_ok(
     {
         return Ok(false);
     }
-    let mut fr = SiftUnPgReq::default();
+    let mut fr = requests::TypeCache::default();
     fr.u32s[0] = v_node.u32s[0];
-    let family = cat_op(16, fr)?.u64s[0] as u32;
+    let family = fr.execute(16)?.u64s[0] as u32;
     if family == 0 {
         return Ok(false);
     }
-    let mut sr = SiftUnPgReq::default();
+    let mut sr = requests::OperatorStrategy::default();
     sr.u32s[0] = eq_opno;
     sr.u32s[1] = family;
-    Ok(cat_op(19, sr)?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
+    Ok(sr.execute()?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
 }
 
 fn vqual_param_array_ok(clause: *const c_void) -> Result<bool, SiftError> {
@@ -187,11 +186,11 @@ fn vqual_excl_ok(clause: *const c_void) -> Result<bool, SiftError> {
     if !vqual_array_var_ok(&lhs, c.u32s[0], get_negator(cn.u32s[0])?)? {
         return Ok(false);
     }
-    let mut ar = SiftUnPgReq::default();
+    let mut ar = requests::Array::default();
     ar.i32s[0] = 0;
     ar.u64s[0] = c.u64s[0];
-    let ainfo = exec_op(4, ar)?;
-    let lim = cat_op(28, SiftUnPgReq::default())?.u64s[0] as i64;
+    let ainfo = ar.execute()?;
+    let lim = requests::WorkLimit::default().execute()?.u64s[0] as i64;
     Ok(i64::from(ainfo.i32s[1]) <= lim && ainfo.i32s[2] == 0)
 }
 
@@ -227,10 +226,10 @@ pub unsafe fn cells_vqual_ok_inner(
             {
                 continue;
             }
-            let mut dvr = SiftUnPgReq::default();
+            let mut dvr = requests::PlanOutput::default();
             dvr.i32s[0] = 2;
-            dvr.p[0] = clause;
-            if !plan_op(57, dvr)?.p[0].is_null() {
+            dvr.arg0 = clause;
+            if !dvr.execute()?.arg0.is_null() {
                 continue;
             }
             let cn = node_inspect(clause)?;
@@ -545,11 +544,11 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 }
             }
             if allow_month {
-                let mut mr = SiftUnPgReq::default();
+                let mut mr = requests::PlanOutput::default();
                 mr.i32s[0] = 1;
                 mr.i32s[1] = i;
-                mr.p[0] = spec_ptr.cast_mut().cast();
-                if plan_op(57, mr)?.u64s[0] != 0 {
+                mr.arg0 = spec_ptr.cast_mut().cast();
+                if mr.execute()?.u64s[0] != 0 {
                     ok = !has_month;
                     has_month = true;
                     continue;

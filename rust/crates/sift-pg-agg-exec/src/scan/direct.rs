@@ -416,8 +416,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
             let info = css_info(a.p0);
             let desc = slot_desc(u64_p(info[1]));
             if sp.nparts == 0 && sp.ext.is_null() && sp.text_indexoid == 0 {
-                let [_, plan, _, _, _, _, qual, ..] =
-                    crate::host::ca_call(35, 0, 0, a.p0, core::ptr::null_mut())?.p;
+                let (plan, qual) = crate::host::scan_plan_qual(a.p0)?;
                 let has_qual = !qual.is_null();
                 let plan_rows = crate::abi::pg_leaves::node_fields(15, plan)
                     .map_or(0.0, |r| f64::from_bits(r[5]));

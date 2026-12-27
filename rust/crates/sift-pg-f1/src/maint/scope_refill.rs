@@ -15,9 +15,9 @@ use sift_host::SiftError;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    CpgCall, cpg_call, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget,
-    sift_cpg_now_ts, sift_cpg_rel_oid, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
+    sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts,
+    sift_cpg_rel_oid, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_create};
@@ -26,8 +26,7 @@ use crate::core::order_bound::sift_colk_unit_rows;
 use crate::guard::host_try;
 use crate::maint::merge_exec::{
     MergeRelInfoC, SIFT_BUDGET_MAINT_MEM, SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS,
-    SIFT_SEG_SCOPE, SIFT_WRITE_SHARED, merge_writer_budget, sift_cpg_mrg_exec_op,
-    sift_cpg_mrg_rel_info,
+    SIFT_SEG_SCOPE, SIFT_WRITE_SHARED, merge_writer_budget, sift_cpg_mrg_rel_info,
 };
 use crate::maint::merge_orch::{
     begin_colw_with_fill, sift_rs_maint_out_full, sift_rs_maint_scope_refill_pass,
@@ -353,9 +352,14 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             return Ok(false);
         }
         let start = unsafe { sift_cpg_now_ts() };
-        let mut fc = CpgCall::default().ptrs((index, cx)).u(0, rows);
-        cpg_call(sift_cpg_mrg_exec_op, 1, &mut fc)?;
-        let (fill, sf) = (fc.p[2], fc.p[3]);
+        let mut fc = crate::maint::merge_hooks::BeginScope {
+            arg0: (index).cast(),
+            arg1: (cx).cast(),
+            value0: rows,
+            ..Default::default()
+        };
+        fc.execute()?;
+        let (fill, sf) = (fc.arg2, fc.arg3);
         let slice_cx = unsafe { create_context(cx, c"sift_col scope run slice", false) }?;
         let mb = unsafe { sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1) };
         let skb = (mb / 2 / 1024) as c_int;
@@ -364,11 +368,14 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
         let mut fk_l: [c_int; SIFT_SCOPE_MAX] = [0; SIFT_SCOPE_MAX];
         for s in 0..ns {
             let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
-            let mut cc = CpgCall::default()
-                .ptrs((info.r.cast_mut(), cut.as_mut_ptr()))
-                .i(0, s as i64);
-            cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
-            let ncut = cc.i[1] as c_int;
+            let mut cc = crate::maint::merge_hooks::CloseScope {
+                arg0: (info.r.cast_mut()).cast(),
+                arg1: (cut.as_mut_ptr()).cast(),
+                number0: s as i64,
+                ..Default::default()
+            };
+            cc.execute()?;
+            let ncut = cc.number1 as c_int;
             unsafe {
                 sift_rs_colsort_begin(
                     info.schema,
@@ -446,11 +453,14 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             pagg.lean = true;
             unsafe { sift_cpagg_spec_keep(&mut pagg, info.schema.cast(), info.scope_cols[s]) };
             let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
-            let mut cc = CpgCall::default()
-                .ptrs((info.r.cast_mut(), cut.as_mut_ptr()))
-                .i(0, s as i64);
-            cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
-            let ncut = cc.i[1] as c_int;
+            let mut cc = crate::maint::merge_hooks::CloseScope {
+                arg0: (info.r.cast_mut()).cast(),
+                arg1: (cut.as_mut_ptr()).cast(),
+                number0: s as i64,
+                ..Default::default()
+            };
+            cc.execute()?;
+            let ncut = cc.number1 as c_int;
             host_try(|eb| unsafe { sift_rs_colsort_done(sorters[s], eb) })?;
             unsafe { sift_colb_peak_note() };
             let mut o = ScopeOutRs {
@@ -513,27 +523,31 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                     .filter(|e| e.pad == s as u32)
                     .map(|e| e.bytes)
                     .sum();
-                let mut rc = CpgCall::default()
-                    .ptrs((index, info.r.cast_mut()))
-                    .i(0, s as i64)
-                    .u(0, rows)
-                    .u(1, cnt)
-                    .u(2, eb_sum)
-                    .u(3, ab);
-                cpg_call(sift_cpg_mrg_exec_op, 3, &mut rc)?;
+                let mut rc = crate::maint::merge_hooks::ReportScope {
+                    arg0: (index).cast(),
+                    arg1: (info.r.cast_mut()).cast(),
+                    number0: s as i64,
+                    value0: rows,
+                    value1: cnt,
+                    value2: eb_sum,
+                    value3: ab,
+                    ..Default::default()
+                };
+                rc.execute()?;
             }
         }
-        let mut uc = CpgCall::default();
-        uc.p[..6].copy_from_slice(&[
+        let mut uc = crate::maint::merge_hooks::UpdateScope::default();
+        [uc.arg0, uc.arg1, uc.arg2, uc.arg3, uc.arg4, uc.arg5] = [
             index.cast(),
             sf,
             fill,
             scopes.as_mut_ptr().cast(),
             out_all.as_mut_ptr().cast(),
             egen.as_mut_ptr().cast(),
-        ]);
-        uc.i[..3].copy_from_slice(&[scopes.len() as i64, out_all.len() as i64, egen.len() as i64]);
-        cpg_call(sift_cpg_mrg_exec_op, 4, &mut uc)?;
+        ];
+        [uc.number0, uc.number1, uc.number2] =
+            [scopes.len() as i64, out_all.len() as i64, egen.len() as i64];
+        uc.execute()?;
         let mut all_snap = ptr::null_mut();
         let mut all_segs = ptr::null_mut();
         let mut all_n: c_int = 0;

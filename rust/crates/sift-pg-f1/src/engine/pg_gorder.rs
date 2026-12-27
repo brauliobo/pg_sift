@@ -1,6 +1,3 @@
-//! `SIFT_HOST_TRY`-guarded Format 1 global-order walk host, `gord_op`,
-//! Top-N source, and `f1_order_ops` callbacks (`src/host_pg/f1_pg_parallel_build.c` op 2/3).
-
 use crate::abi::pg_req::{ParallelPlanner, RootDescriptor, RootPage};
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};

@@ -2,6 +2,7 @@
 //! DSM table attach/configure, GUC assign hooks, server host callbacks,
 //! step accounting & progress bridge, worker main loop, and launcher main loop.
 
+use super::maintenance_pg::{self, Request};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -36,7 +37,7 @@ use super::sched::{
 use super::step_drain::sift_maint_spawn_dynamic;
 use super::{
     B_BACKEND, PGC_S_DATABASE, PGC_S_USER, SIFT_F2_PACE_UNIT_PAGES, SIFT_MAINT_MODE_DYNAMIC,
-    SIFT_SKIP_NONE, fetch_shmem_ptrs, leaf_op, leaf_q, my_db_id, my_proc_pid, now_ts, pg_call,
+    SIFT_SKIP_NONE, fetch_shmem_ptrs, leaf_q, my_db_id, my_proc_pid, now_ts, pg_call,
     recovery_in_progress, server_host_ptr, sift_maint_shmem_init, sift_maint_shmem_size,
 };
 
@@ -122,16 +123,15 @@ pub extern "C" fn sift_maint_table() -> *mut c_void {
     RT.with(|r| r.borrow_mut().table_tried = true);
     let mut tbl = ptr::null_mut();
     pg_call(|| {
-        let mut a = super::maint_args(
-            (ptr::null_mut::<c_void>(), c"sift_maint".as_ptr().cast_mut()),
-            &[],
-            &[0],
-        );
+        let mut a = maintenance_pg::DsmTry {
+            arg1: (c"sift_maint".as_ptr().cast_mut()).cast(),
+            ..Default::default()
+        };
         // SAFETY: pure size getter.
-        a.u[0] = unsafe { sift_maint_shmem_size() } as u64;
-        a.u[1] = 1;
-        leaf_op(3, &mut a)?;
-        tbl = a.u[0] as usize as *mut c_void;
+        a.value0 = unsafe { sift_maint_shmem_size() } as u64;
+        a.value1 = 1;
+        a.execute()?;
+        tbl = a.value0 as usize as *mut c_void;
         Ok(())
     });
     RT.with(|r| r.borrow_mut().table = tbl);
@@ -233,9 +233,12 @@ pub unsafe extern "C" fn sift_maint_check_async(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = super::maint_args((), &[21, 0, core::mem::size_of::<c_int>() as u64], &[2]);
-        leaf_op(4, &mut a)?;
-        let p = a.u[1] as usize as *mut c_int;
+        let mut a = maintenance_pg::GucMalloc {
+            value1: 0,
+            value2: core::mem::size_of::<c_int>() as u64,
+        };
+        a.execute()?;
+        let p = a.value1 as usize as *mut c_int;
         if !p.is_null() {
             // SAFETY: `p` and `extra` are writable.
             unsafe {
@@ -290,8 +293,8 @@ pub(super) fn reload_config() -> bool {
         return false;
     }
     pg_call(|| {
-        let mut a = super::maint_args((), &[0, 0], &[8]);
-        leaf_op(3, &mut a)
+        let mut a = maintenance_pg::ProcessConfigFile { value1: 0 };
+        a.execute()
     });
     true
 }
@@ -530,9 +533,9 @@ pub fn sift_maint_blocker_reason() -> *const c_char {
     let mut reset_off = false;
     if !lreg && !m.is_null() {
         pg_call(|| {
-            let mut a = super::maint_args((), &[22], &[2]);
-            leaf_op(4, &mut a)?;
-            reset_off = a.u[1] != 0;
+            let mut a = maintenance_pg::Strcmp::default();
+            a.execute()?;
+            reset_off = a.value1 != 0;
             Ok(())
         });
     }

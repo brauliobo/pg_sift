@@ -2,8 +2,14 @@
 
 crate::agg_exec_hooks! {
     plan_node: PlanNodeHooks;
-    #[cfg(feature = "host-pg")] [] safe fn ca_call(op: u32, w0: u32, s0: i32, p0: *mut core::ffi::c_void, p1: *mut core::ffi::c_void) -> Result<crate::shared::plan_node::CoreAArgs, sift_host::SiftError>;
-    #[cfg(feature = "host-pg")] [] safe fn ca_op(op: u32, a: &mut crate::shared::plan_node::CoreAArgs) -> Result<(), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn arm_state(state: *mut core::ffi::c_void)->Result<(*mut core::ffi::c_void,*mut core::ffi::c_void), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn arm_scan(state: *mut core::ffi::c_void)->Result<(u32,*mut core::ffi::c_void), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn arm_tree(plan: *mut core::ffi::c_void)->Result<(bool,*mut core::ffi::c_void), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn arm_details(plan: *mut core::ffi::c_void)->Result<(u32,u32,bool), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn group_sort_ref(clause: *mut core::ffi::c_void)->Result<u32, sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn scan_plan_qual(state: *mut core::ffi::c_void)->Result<(*mut core::ffi::c_void,*mut core::ffi::c_void), sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn dimension_path(root: *mut core::ffi::c_void, rel: *mut core::ffi::c_void)->Result<*mut core::ffi::c_void, sift_host::SiftError>;
+    #[cfg(feature = "host-pg")] [] safe fn projection_context(expr_context: *mut core::ffi::c_void, slot: *mut core::ffi::c_void, projection: *mut core::ffi::c_void)->Result<*mut core::ffi::c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn exec_agg_bind_params(st: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_rs_col_scan_opfamily_clause(root: *mut sift_abi::HostPlannerInfo, ix: *const core::ffi::c_void, clause: *const core::ffi::c_void, relid: u32, out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_key_generic(s: *const crate::abi::spec::CSiftAggSpec, c: *const crate::shared::exec_vexpr_expr_str::CSiftAggCol) -> bool;

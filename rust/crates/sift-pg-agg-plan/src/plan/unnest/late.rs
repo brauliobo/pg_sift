@@ -3,6 +3,7 @@
 //! Late-probe planning & execution (`SiftAggLateProbe`) plus `test_dim`
 //! element column resolution and residual compilation.
 
+use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -16,10 +17,8 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SAGG_E_EACH;
-use crate::plan::host::unnest::ops::ast_op;
-use crate::plan::host::unnest::plan_exec::{exec_op, plan_op};
 use crate::plan::unnest::host::{
-    SiftUnPgReq, TAG_JSONEXPR, TAG_ROWCOMPARE, UNNEST_TAG_AGGREF as TAG_AGGREF,
+    TAG_JSONEXPR, TAG_ROWCOMPARE, UNNEST_TAG_AGGREF as TAG_AGGREF,
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
     UNNEST_TAG_COALESCE as TAG_COALESCE, UNNEST_TAG_MINMAX as TAG_MINMAX,
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
@@ -77,15 +76,15 @@ unsafe extern "C" fn to_exec_mut_cb(
             let lv = ni.i32s[2];
             t.foreign |= lv != 0 || (varno != t.fact && varno != t.elem);
             t.elem_read |= varno == t.elem;
-            let mut mr = SiftUnPgReq::default();
+            let mut mr = requests::EditNode::default();
             mr.i32s[0] = 1;
             if varno == t.elem {
                 mr.u32s[1] = 1;
                 mr.i32s[1] = INNER_VAR;
             }
             mr.i32s[4] = 1;
-            mr.p[0] = v;
-            ast_op(36, mr)?;
+            mr.arg0 = v;
+            mr.execute(36)?;
             return Ok(v);
         }
         t.foreign |= matches!(
@@ -125,9 +124,9 @@ fn reads_late(n: *mut c_void, p: *mut c_void) -> Result<bool, SiftError> {
         }
         let ni = node_inspect(n)?;
         if ni.tag == TAG_VAR {
-            let mut rr = SiftUnPgReq::default();
-            rr.p[0] = *pv.elem_rel;
-            let relid = plan_op(5, rr)?.i32s[0];
+            let mut rr = requests::RelationPaths::default();
+            rr.arg0 = *pv.elem_rel;
+            let relid = rr.execute()?.i32s[0];
             return Ok(ni.i32s[0] == relid);
         }
         let kids = node_children(n)?;
@@ -171,10 +170,10 @@ unsafe fn gate_node(p: *mut c_void, n: *mut c_void) -> Result<(u64, *mut c_void)
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         if ni.tag == TAG_CASEEXPR {
-            let mut lr = SiftUnPgReq::default();
-            lr.p[0] = *pv.root;
-            lr.p[1] = n;
-            let lateral = plan_op(33, lr)?.u64s[0] != 0;
+            let mut lr = requests::PlanAction::default();
+            lr.arg0 = *pv.root;
+            lr.arg1 = n;
+            let lateral = lr.execute(33)?.u64s[0] != 0;
             let mut kids = ptr::null_mut();
             if !lateral {
                 kids = lappend(kids, ni.ptrs[0])?;
@@ -253,12 +252,12 @@ unsafe extern "C" fn late_gate_cb(
                 *out = u64::from(reads_late(n, p)?);
             } else if op == GATE_OP_READS_FOREIGN {
                 let pv = agg_plan_view(p)?;
-                let mut rr1 = SiftUnPgReq::default();
-                rr1.p[0] = *pv.rel;
-                let fact = plan_op(5, rr1)?.i32s[0] as u32;
-                let mut rr2 = SiftUnPgReq::default();
-                rr2.p[0] = *pv.elem_rel;
-                let elem = plan_op(5, rr2)?.i32s[0] as u32;
+                let mut rr1 = requests::RelationPaths::default();
+                rr1.arg0 = *pv.rel;
+                let fact = rr1.execute()?.i32s[0] as u32;
+                let mut rr2 = requests::RelationPaths::default();
+                rr2.arg0 = *pv.elem_rel;
+                let elem = rr2.execute()?.i32s[0] as u32;
                 let mut t = ToExec {
                     fact,
                     elem,
@@ -277,16 +276,16 @@ fn resolve_placeholders(p: *mut c_void, n: *mut c_void) -> Result<*mut c_void, S
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
-    let mut r = SiftUnPgReq::default();
-    r.p[0] = p;
-    r.p[1] = n;
-    let out = plan_op(34, r)?;
+    let mut r = requests::PlanAction::default();
+    r.arg0 = p;
+    r.arg1 = n;
+    let out = r.execute(34)?;
     if out.u64s[0] == 0 {
         return Ok(n);
     }
-    let mut sr = SiftUnPgReq::default();
-    sr.p[0] = out.p[2];
-    Ok(plan_op(35, sr)?.p[0])
+    let mut sr = requests::PlanAction::default();
+    sr.arg0 = out.arg2;
+    Ok(sr.execute(35)?.arg0)
 }
 
 fn item_of(
@@ -375,16 +374,16 @@ pub unsafe fn late_probe_plan_inner(
         if (*pv.elem_rel).is_null() {
             return list_make1(list_make1(make_bool_const(true, false)?)?);
         }
-        let mut rr1 = SiftUnPgReq::default();
-        rr1.p[0] = *pv.rel;
-        let fact_id = plan_op(5, rr1)?.i32s[0] as u32;
-        let mut rr2 = SiftUnPgReq::default();
-        rr2.p[0] = *pv.elem_rel;
-        let elem_id = plan_op(5, rr2)?.i32s[0] as u32;
+        let mut rr1 = requests::RelationPaths::default();
+        rr1.arg0 = *pv.rel;
+        let fact_id = rr1.execute()?.i32s[0] as u32;
+        let mut rr2 = requests::RelationPaths::default();
+        rr2.arg0 = *pv.elem_rel;
+        let elem_id = rr2.execute()?.i32s[0] as u32;
         let mut items = ptr::null_mut();
-        let mut gr = SiftUnPgReq::default();
-        gr.p[0] = *pv.root;
-        let gexprs = plan_op(23, gr)?.p[0];
+        let mut gr = requests::PlanAction::default();
+        gr.arg0 = *pv.root;
+        let gexprs = gr.execute(23)?.arg0;
         for i in 0..list_len(gexprs)? {
             let key = list_nth(gexprs, i)?;
             let it = item_of(p, fact_id, elem_id, ptr::null_mut(), list_make1(key)?, ok)?;
@@ -392,15 +391,15 @@ pub unsafe fn late_probe_plan_inner(
                 items = lappend(items, it)?;
             }
         }
-        let reltarget = rel_info(*pv.out)?.p[4];
-        let mut tr = SiftUnPgReq::default();
-        tr.p[0] = reltarget;
-        let exprs = plan_op(38, tr)?.p[0];
-        let parse = root_info((*pv.root).cast())?.p[0];
+        let reltarget = rel_info(*pv.out)?.arg4;
+        let mut tr = requests::PlanAction::default();
+        tr.arg0 = reltarget;
+        let exprs = tr.execute(38)?.arg0;
+        let parse = root_info((*pv.root).cast())?.arg0;
         let having_q = node_inspect(parse)?.ptrs[3];
-        let mut hr = SiftUnPgReq::default();
-        hr.p[0] = having_q;
-        let having = plan_op(39, hr)?.p[0];
+        let mut hr = requests::PlanAction::default();
+        hr.arg0 = having_q;
+        let having = hr.execute(39)?.arg0;
         let all_nodes = pull_var_clause(
             list_make2(exprs, having)?,
             PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS,
@@ -429,12 +428,12 @@ pub unsafe fn late_where_plan_inner(p: *mut c_void) -> Result<*mut c_void, SiftE
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let mut rr1 = SiftUnPgReq::default();
-        rr1.p[0] = *pv.rel;
-        let fact = plan_op(5, rr1)?.i32s[0] as u32;
-        let mut rr2 = SiftUnPgReq::default();
-        rr2.p[0] = *pv.elem_rel;
-        let elem_info = plan_op(5, rr2)?;
+        let mut rr1 = requests::RelationPaths::default();
+        rr1.arg0 = *pv.rel;
+        let fact = rr1.execute()?.i32s[0] as u32;
+        let mut rr2 = requests::RelationPaths::default();
+        rr2.arg0 = *pv.elem_rel;
+        let elem_info = rr2.execute()?;
         let elem = elem_info.i32s[0] as u32;
         let mut t = ToExec {
             fact,
@@ -442,7 +441,7 @@ pub unsafe fn late_where_plan_inner(p: *mut c_void) -> Result<*mut c_void, SiftE
             foreign: false,
             elem_read: false,
         };
-        let ordered = quals_in_order_inner((*pv.root).cast(), elem_info.p[3])?;
+        let ordered = quals_in_order_inner((*pv.root).cast(), elem_info.arg3)?;
         let mut wh = ptr::null_mut();
         for i in 0..list_len(ordered)? {
             let ri = node_inspect(list_nth(ordered, i)?)?;
@@ -489,27 +488,27 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
     pg_call_ret(ptr::null_mut(), || {
         // SAFETY: allocates `SiftAggLateProbe` in `estate->es_query_cxt`.
         unsafe {
-            let mut er = SiftUnPgReq::default();
+            let mut er = requests::TupleExec::default();
             er.i32s[0] = 3;
-            er.p[0] = estate;
-            let qcx = exec_op(7, er)?.p[0];
+            er.arg0 = estate;
+            let qcx = er.execute()?.arg0;
             let old = mcxt_switch(qcx)?;
             let res = (|| -> Result<*mut c_void, SiftError> {
                 let lp = mcxt_alloc(ptr::null_mut(), size_of::<SiftAggLateProbe>(), true)?
                     .cast::<SiftAggLateProbe>();
                 let rv = recfn_view(rec.cast_mut())?;
                 (*lp).rec = rec;
-                let mut sr = SiftUnPgReq::default();
+                let mut sr = requests::TupleExec::default();
                 sr.i32s[0] = 5;
-                sr.p[0] = estate;
-                sr.p[1] = rv.desc;
-                (*lp).member = exec_op(7, sr)?.p[0];
+                sr.arg0 = estate;
+                sr.arg1 = rv.desc;
+                (*lp).member = sr.execute()?.arg0;
                 if !r#where.is_null() {
-                    let mut wr = SiftUnPgReq::default();
+                    let mut wr = requests::TupleExec::default();
                     wr.i32s[0] = 6;
-                    wr.p[0] = r#where.cast_mut();
-                    wr.p[1] = estate;
-                    (*lp).r#where = exec_op(7, wr)?.p[0];
+                    wr.arg0 = r#where.cast_mut();
+                    wr.arg1 = estate;
+                    (*lp).r#where = wr.execute()?.arg0;
                 }
                 let nitems = list_len(items)?;
                 (*lp).nitems = nitems;
@@ -528,11 +527,11 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                     } else {
                         ptr::null_mut()
                     };
-                    let mut qr = SiftUnPgReq::default();
+                    let mut qr = requests::TupleExec::default();
                     qr.i32s[0] = 6;
-                    qr.p[0] = list_make1(list_nth(it, 0)?)?;
-                    qr.p[1] = estate;
-                    li.filter = exec_op(7, qr)?.p[0];
+                    qr.arg0 = list_make1(list_nth(it, 0)?)?;
+                    qr.arg1 = estate;
+                    li.filter = qr.execute()?.arg0;
                     li.raises = it_len == 1;
                     li.nargs = list_len(args)?;
                     li.args = mcxt_alloc(
@@ -542,11 +541,11 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                     )?
                     .cast();
                     for a in 0..li.nargs {
-                        let mut ar = SiftUnPgReq::default();
+                        let mut ar = requests::TupleExec::default();
                         ar.i32s[0] = 7;
-                        ar.p[0] = list_nth(args, a)?;
-                        ar.p[1] = estate;
-                        *li.args.add(a as usize) = exec_op(7, ar)?.p[0];
+                        ar.arg0 = list_nth(args, a)?;
+                        ar.arg1 = estate;
+                        *li.args.add(a as usize) = ar.execute()?.arg0;
                     }
                 }
                 Ok(lp.cast())
@@ -566,27 +565,27 @@ unsafe fn set_member_slot(
     unsafe {
         let rv = recfn_view(lp.rec.cast_mut())?;
         let v = i32::from(*rv.r#fn >= SAGG_E_EACH);
-        let mut r = SiftUnPgReq::default();
+        let mut r = requests::TupleExec::default();
         r.i32s[0] = 10;
         r.i32s[1] = v;
         r.i32s[2] = i32::from(*(*rv.val_null).add(k as usize));
-        r.p[0] = lp.member;
-        r.p[1] = econtext;
+        r.arg0 = lp.member;
+        r.arg1 = econtext;
         if v == 1 {
             r.u64s[0] = *(*rv.key).add(k as usize);
         }
         r.u64s[1] = *(*rv.val).add(k as usize);
-        exec_op(7, r)?;
+        r.execute()?;
         Ok(())
     }
 }
 
 fn exec_qual(state: *mut c_void, econtext: *mut c_void) -> Result<bool, SiftError> {
-    let mut r = SiftUnPgReq::default();
+    let mut r = requests::TupleExec::default();
     r.i32s[0] = 8;
-    r.p[0] = state;
-    r.p[1] = econtext;
-    Ok(exec_op(7, r)?.u64s[0] != 0)
+    r.arg0 = state;
+    r.arg1 = econtext;
+    Ok(r.execute()?.u64s[0] != 0)
 }
 
 pub unsafe fn late_probe_check_inner(
@@ -607,11 +606,11 @@ pub unsafe fn late_probe_check_inner(
                 throw_errdata(err)?;
             }
             for a in 0..li.nargs as usize {
-                let mut er = SiftUnPgReq::default();
+                let mut er = requests::TupleExec::default();
                 er.i32s[0] = 9;
-                er.p[0] = *li.args.add(a);
-                er.p[1] = econtext;
-                exec_op(7, er)?;
+                er.arg0 = *li.args.add(a);
+                er.arg1 = econtext;
+                er.execute()?;
             }
         }
         Ok(())

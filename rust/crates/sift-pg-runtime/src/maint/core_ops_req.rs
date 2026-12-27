@@ -2,6 +2,7 @@
 //! Maintenance page locks,
 //! segment switch/replace/promote, F1 backoff, index open, worker request & stay loop.
 
+use super::maintenance_pg::{self, Request};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -32,9 +33,9 @@ use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::vacuum::cut_free_end;
 use super::{
     RELPERSISTENCE_TEMP, ROW_EXCLUSIVE_LOCK, SIFT_MAINT_MODE_LAUNCHER, SIFT_WK_BM25_READ_PROMOTE,
-    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, SiftPmLeafArgs, fetch_shmem_ptrs, leaf_op,
-    leaf_q, maint_opts, my_db_id, now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr,
-    sift_dir_free, sift_maint_context,
+    SIFT_WK_COL_READ_PROMOTE, SIFT_WK_TBL_SETTLE, fetch_shmem_ptrs, leaf_q, maint_opts, my_db_id,
+    now_ts, pg_call, recovery_in_progress, rel_id, server_host_ptr, sift_dir_free,
+    sift_maint_context,
 };
 
 use super::core_ops::{
@@ -46,46 +47,22 @@ use sift_abi::engine::SIFT_STEP_FAILED;
 use sift_f1_store::wire::SIFT_DIR_WIDE_MAX;
 
 fn step_yields() -> Result<bool, SiftError> {
-    let mut a = super::maint_args((), &[5], &[14]);
-    leaf_op(1, &mut a)?;
+    let mut a = maintenance_pg::CheckForInterrupts::default();
+    a.execute()?;
     Ok(crate::crt::worker::sift_worker_should_yield(0))
 }
 
 fn begin_forced_steps() -> Result<(), SiftError> {
-    let mut a = super::maint_args((), &[], &[5]);
-    leaf_op(2, &mut a)?;
-    let mut b = super::maint_args((), &[0, 2], &[2]);
-    leaf_op(2, &mut b)
+    let mut a = maintenance_pg::TestWait::default();
+    a.execute()?;
+    let mut b = maintenance_pg::SetLocktagAdvisory {
+        value0: 0,
+        value1: 2,
+        ..Default::default()
+    };
+    b.execute()
 }
 
-fn leaf_op1_sub14(
-    sub: u64,
-    i1: i64,
-    i2: i64,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    p3: *mut c_void,
-    p4: *mut c_void,
-) -> Result<(), SiftError> {
-    let mut a = SiftPmLeafArgs {
-        p: [
-            p0,
-            p1,
-            p2,
-            p3,
-            p4,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ],
-        u: [sub, 0, 0, 0, 0, 0, 0, 0],
-        i: [14, i1, i2, 0],
-    };
-    leaf_op(1, &mut a)
-}
 /* ---- Segment switch & publish ---- */
 
 #[unsafe(no_mangle)]
@@ -123,12 +100,13 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
             ));
         }
         if !sw.neu.is_null() {
-            let mut a = super::maint_args(
-                (arg, (d as *mut CDirectoryHead)),
-                &[],
-                &[13, i64::from(at), i64::from(k)],
-            );
-            leaf_op(1, &mut a)?;
+            let mut a = maintenance_pg::DirPartReplace {
+                arg0: (arg).cast(),
+                arg1: (d as *mut CDirectoryHead).cast(),
+                number1: i64::from(at),
+                number2: i64::from(k),
+            };
+            a.execute()?;
         }
         d.nsegs = n as u16;
         m.inserted = m.inserted.wrapping_add(sw.inserted);
@@ -182,53 +160,37 @@ fn replace_n(
         }
         sift_rs_maint_add_written(bytes);
         sift_progress_step(nold as i64, bytes);
-        leaf_op1_sub14(
-            0,
-            i64::from(nold),
-            0,
-            ops.cast_mut(),
-            index.cast(),
-            old.cast_mut().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?;
-        leaf_op1_sub14(
-            1,
-            i64::from(nrelease),
-            i64::from(nneu.max(1)),
-            ptr::null_mut(),
-            index.cast(),
-            (&raw mut sw).cast(),
-            release.cast(),
-            wt,
-        )?;
-        leaf_op1_sub14(
-            2,
-            0,
-            0,
-            ops.cast_mut(),
-            index.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?;
-        let mut lg = SiftPmLeafArgs {
-            p: [
-                index.cast(),
-                what.cast_mut().cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            ],
-            u: [0, 0, bytes, 0, 0, 0, 0, 0],
-            i: [12, start, docs, 0],
+        let mut change = maintenance_pg::Switching {
+            arg0: (ops.cast_mut()).cast(),
+            arg1: (index).cast(),
+            arg2: (old.cast_mut()).cast(),
+            number1: i64::from(nold),
         };
-        leaf_op(1, &mut lg)
+        change.execute()?;
+        let mut change = maintenance_pg::DirPublish {
+            arg1: (index).cast(),
+            arg2: (&raw mut sw).cast(),
+            arg3: (release).cast(),
+            arg4: (wt).cast(),
+            number1: i64::from(nrelease),
+            number2: i64::from(nneu.max(1)),
+        };
+        change.execute()?;
+        let mut change = maintenance_pg::Switched {
+            arg0: (ops.cast_mut()).cast(),
+            arg1: (index).cast(),
+        };
+        change.execute()?;
+        let mut lg = maintenance_pg::LogMaint {
+            arg0: (index).cast(),
+            arg1: (what.cast_mut()).cast(),
+            number1: start,
+            number2: docs,
+            value0: 0,
+            value1: 0,
+            value2: bytes,
+        };
+        lg.execute()
     });
 }
 
@@ -368,12 +330,15 @@ pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
 pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel) -> bool {
     let mut has = false;
     pg_call(|| {
-        let mut a = super::maint_args((index,), &[], &[7]);
-        leaf_op(1, &mut a)?;
-        // SAFETY: `a.p[2]` holds `a.i[1]` segments.
-        has = unsafe { sift_rs_maint_count_sealed(a.p[2].cast(), a.i[1] as c_int) } > 0;
-        // SAFETY: `a.p[1]` is a valid snapshot.
-        unsafe { sift_dir_free(a.p[1]) };
+        let mut a = maintenance_pg::DirRead {
+            arg0: (index).cast(),
+            ..Default::default()
+        };
+        a.execute()?;
+        // SAFETY: `a.arg2` holds `a.number1` segments.
+        has = unsafe { sift_rs_maint_count_sealed(a.arg2.cast(), a.number1 as c_int) } > 0;
+        // SAFETY: `a.arg1` is a valid snapshot.
+        unsafe { sift_dir_free(a.arg1) };
         Ok(())
     });
     has
@@ -394,14 +359,16 @@ fn open_index_table_first(
     missing_ok: bool,
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
     loop {
-        let mut a = super::maint_args(
-            (),
-            &[u64::from(indexoid), u64::from(missing_ok)],
-            &[0, i64::from(table_lock), i64::from(index_lock)],
-        );
-        leaf_op(2, &mut a)?;
-        if a.u[2] == 0 {
-            return Ok(a.p[0].cast());
+        let mut a = maintenance_pg::RelMissing {
+            number1: i64::from(table_lock),
+            number2: i64::from(index_lock),
+            value0: u64::from(indexoid),
+            value1: u64::from(missing_ok),
+            ..Default::default()
+        };
+        a.execute()?;
+        if a.value2 == 0 {
+            return Ok(a.arg0.cast());
         }
     }
 }
@@ -437,15 +404,22 @@ fn mops_open_impl(
     maint: bool,
 ) -> Result<*mut c_void, SiftError> {
     let idx = open_index_table_first(indexoid, lock, lock, false)?;
-    let mut is_a = super::maint_args((ops.cast_mut(), idx), &[], &[0]);
-    leaf_op(1, &mut is_a)?;
-    if is_a.u[0] == 0 {
+    let mut is_a = maintenance_pg::IsIndex {
+        arg0: (ops.cast_mut()).cast(),
+        arg1: (idx).cast(),
+        ..Default::default()
+    };
+    is_a.execute()?;
+    if is_a.value0 == 0 {
         // SAFETY: `ops->name` is a valid C string.
         let on = unsafe { CStr::from_ptr((*ops.cast::<CMaintOpsHead>()).name) }.to_string_lossy();
         return Err(err_wrong_index(idx.cast(), &format!("is not a {on} index")));
     }
-    let mut ca = super::maint_args((idx,), &[u64::from(maint)], &[1]);
-    leaf_op(2, &mut ca)?;
+    let mut ca = maintenance_pg::RefusePartitionedIndex {
+        arg0: (idx).cast(),
+        value0: u64::from(maint),
+    };
+    ca.execute()?;
     Ok(idx.cast())
 }
 
@@ -481,13 +455,14 @@ pub unsafe extern "C" fn sift_maint_register_worker_oid(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = super::maint_args(
-            (subject.cast_mut(),),
-            &[u64::from(indexoid)],
-            &[5, i64::from(kind)],
-        );
-        leaf_op(1, &mut a)?;
-        ok = a.u[0] != 0;
+        let mut a = maintenance_pg::WorkerRegister {
+            arg0: (subject.cast_mut()).cast(),
+            number1: i64::from(kind),
+            value0: u64::from(indexoid),
+            ..Default::default()
+        };
+        a.execute()?;
+        ok = a.value0 != 0;
         Ok(())
     });
     ok
@@ -500,13 +475,14 @@ pub unsafe extern "C" fn sift_maint_register_worker(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = super::maint_args(
-            (ptr::null_mut::<c_void>(), index),
-            &[u64::from(rel_id(index.cast()))],
-            &[5, i64::from(kind)],
-        );
-        leaf_op(1, &mut a)?;
-        ok = a.u[0] != 0;
+        let mut a = maintenance_pg::WorkerRegister {
+            arg0: (ptr::null_mut::<c_void>()).cast(),
+            arg1: (index).cast(),
+            number1: i64::from(kind),
+            value0: u64::from(rel_id(index.cast())),
+        };
+        a.execute()?;
+        ok = a.value0 != 0;
         Ok(())
     });
     ok
@@ -516,9 +492,14 @@ pub unsafe extern "C" fn sift_maint_register_worker(
 pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = super::maint_args((), &[u64::from(indexoid), 1], &[2, i64::from(kind)]);
-        leaf_op(2, &mut a)?;
-        ok = a.u[2] != 0;
+        let mut a = maintenance_pg::SetLocktagAdvisory {
+            number1: i64::from(kind),
+            value0: u64::from(indexoid),
+            value1: 1,
+            ..Default::default()
+        };
+        a.execute()?;
+        ok = a.value2 != 0;
         Ok(())
     });
     ok
@@ -583,21 +564,29 @@ pub(super) fn request_worker_impl(
         return Ok(false);
     }
     if stays {
-        let mut sa = super::maint_args(
-            (),
-            &[u64::from(rel_id(index.cast())), 0],
-            &[2, i64::from(kind)],
-        );
-        leaf_op(2, &mut sa)?;
-        if sa.u[2] != 0 {
+        let mut sa = maintenance_pg::SetLocktagAdvisory {
+            number1: i64::from(kind),
+            value0: u64::from(rel_id(index.cast())),
+            value1: 0,
+            ..Default::default()
+        };
+        sa.execute()?;
+        if sa.value2 != 0 {
             return Ok(false);
         }
     }
-    let mut da = super::maint_args((index,), &[], &[7]);
-    leaf_op(1, &mut da)?;
-    let (snap, flags, req_at) = (da.p[1], da.u[0] as u32, da.u[1] as i64);
-    let mut oa = super::maint_args((index,), &[0, 0, u64::from(flags)], &[6]);
-    let io_res = leaf_op(1, &mut oa);
+    let mut da = maintenance_pg::DirRead {
+        arg0: (index).cast(),
+        ..Default::default()
+    };
+    da.execute()?;
+    let (snap, flags, req_at) = (da.arg1, da.value0 as u32, da.value1 as i64);
+    let mut oa = maintenance_pg::IndexOut {
+        arg0: (index).cast(),
+        value0: 0,
+        value2: u64::from(flags),
+    };
+    let io_res = oa.execute();
     // SAFETY: `snap` is valid.
     unsafe { sift_dir_free(snap) };
     io_res?;
@@ -612,7 +601,7 @@ pub(super) fn request_worker_impl(
         stays,
         p0,
         bo_lim,
-        oa.u[0] != 0,
+        oa.value0 != 0,
         &mut retry_at,
     );
     if !started {
@@ -622,23 +611,19 @@ pub(super) fn request_worker_impl(
         }
         return Ok(false);
     }
-    leaf_op1_sub14(
-        6,
-        now,
-        0,
-        index.cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
-    let mut ra = super::maint_args(
-        (ptr::null_mut::<c_void>(), index),
-        &[u64::from(rel_id(index.cast()))],
-        &[5, i64::from(kind)],
-    );
-    leaf_op(1, &mut ra)?;
-    Ok(ra.u[0] != 0)
+    let mut change = maintenance_pg::MetaUpdate {
+        arg0: (index).cast(),
+        number1: now,
+    };
+    change.execute()?;
+    let mut ra = maintenance_pg::WorkerRegister {
+        arg0: (ptr::null_mut::<c_void>()).cast(),
+        arg1: (index).cast(),
+        number1: i64::from(kind),
+        value0: u64::from(rel_id(index.cast())),
+    };
+    ra.execute()?;
+    Ok(ra.value0 != 0)
 }
 
 #[unsafe(no_mangle)]
@@ -674,13 +659,15 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
         let mut yielded = false;
         let mut r = 0u32;
         let call_step = |final_pass: bool| -> Result<u32, SiftError> {
-            let mut a = super::maint_args(
-                (step.cast_mut(),),
-                &[8, 0, u64::from(indexoid), u64::from(final_pass)],
-                &[14, start],
-            );
-            leaf_op(1, &mut a)?;
-            Ok(a.u[1] as u32)
+            let mut a = maintenance_pg::SiftWorkerStep {
+                arg0: (step.cast_mut()).cast(),
+                number1: start,
+                value1: 0,
+                value2: u64::from(indexoid),
+                value3: u64::from(final_pass),
+            };
+            a.execute()?;
+            Ok(a.value1 as u32)
         };
         loop {
             let nap_guc = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
@@ -706,8 +693,8 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
             ) {
                 break;
             }
-            let mut na = super::maint_args((), &[7], &[14, nap_ms]);
-            leaf_op(1, &mut na)?;
+            let mut na = maintenance_pg::WorkerNap { number1: nap_ms };
+            na.execute()?;
         }
         begin_forced_steps()?;
         while r != SIFT_STEP_FAILED as u32 && !yielded {

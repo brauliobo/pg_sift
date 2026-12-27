@@ -14,7 +14,6 @@ use sift_host::SiftError;
 
 use crate::abi::bm::SiftConnStampC;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::CpgCall;
 use crate::conn::decl::sift_conn_specs_free;
 use crate::conn::fill_found::{
     sift_conn_probe_cheaper, sift_fill_list_limit, sift_rs_conn_stale_one,
@@ -37,7 +36,7 @@ const SQLSTATE_UNDEFINED_COLUMN: u32 = ((b'4' as u32 - 48) & 0x3F)
     | (((b'0' as u32 - 48) & 0x3F) << 18)
     | (((b'3' as u32 - 48) & 0x3F) << 24);
 
-use crate::conn::pg_conn_cpg::cn_op;
+use crate::conn::pg_conn_cpg;
 use crate::conn::pg_conn_walk::sift_r3_conn_wbuf_rows;
 
 fn cstr(p: *const c_char) -> &'static str {
@@ -50,9 +49,12 @@ fn cstr(p: *const c_char) -> &'static str {
 }
 
 fn conn_specs(index: *mut HostRel) -> Result<*mut SiftConnSpecsC, SiftError> {
-    let mut c = CpgCall::default().p(0, index);
-    unsafe { cn_op(0, &mut c) }?;
-    Ok(c.p[1].cast())
+    let mut c = pg_conn_cpg::ReadSpecs {
+        arg0: index.cast(),
+        ..Default::default()
+    };
+    unsafe { c.execute() }?;
+    Ok(c.arg1.cast())
 }
 
 fn connect_each(
@@ -61,19 +63,26 @@ fn connect_each(
     specs: *mut SiftConnSpecsC,
     start: bool,
 ) -> Result<(), SiftError> {
-    let mut c = CpgCall::default().ptrs((heap, index, specs)).b(0, start);
-    unsafe { cn_op(1, &mut c) }?;
-    let n = c.i[0].max(0) as usize;
-    let tables = unsafe { crate::guard::opt_slice(c.p[3].cast::<u32>(), n) }.to_vec();
-    let indexes = unsafe { crate::guard::opt_slice(c.p[4].cast::<u32>(), n) }.to_vec();
+    let mut c = pg_conn_cpg::ParentRelations {
+        arg0: heap.cast(),
+        arg1: index.cast(),
+        arg2: specs.cast(),
+        ..Default::default()
+    };
+    unsafe { c.execute() }?;
+    let n = c.number0.max(0) as usize;
+    let tables = unsafe { crate::guard::opt_slice(c.arg3.cast::<u32>(), n) }.to_vec();
+    let indexes = unsafe { crate::guard::opt_slice(c.arg4.cast::<u32>(), n) }.to_vec();
     let mut seen: Vec<u32> = Vec::with_capacity(n);
     for i in 0..n {
-        let mut step = CpgCall::default()
-            .p(0, index)
-            .u(0, u64::from(tables[i]))
-            .u(1, u64::from(indexes[i]))
-            .b(0, start);
-        unsafe { cn_op(2, &mut step) }?;
+        let mut step = pg_conn_cpg::OpenParent {
+            arg0: index.cast(),
+            value0: u64::from(tables[i]),
+            value1: u64::from(indexes[i]),
+            flag0: start,
+            ..Default::default()
+        };
+        unsafe { step.execute() }?;
         if !start {
             seen.push(indexes[i]);
         }
@@ -81,14 +90,17 @@ fn connect_each(
     // SAFETY: `specs` was allocated by `conn_specs`.
     unsafe { sift_conn_specs_free(specs) };
     if !start {
-        let mut dr = CpgCall::default().p(0, index);
-        dr.p[1] = if seen.is_empty() {
+        let mut dr = pg_conn_cpg::DropParents {
+            arg0: index.cast(),
+            ..Default::default()
+        };
+        dr.arg1 = if seen.is_empty() {
             ptr::null_mut()
         } else {
             seen.as_mut_ptr().cast()
         };
-        dr.i[0] = seen.len() as i64;
-        unsafe { cn_op(3, &mut dr) }?;
+        dr.number0 = seen.len() as i64;
+        unsafe { dr.execute() }?;
     }
     Ok(())
 }
@@ -104,16 +116,22 @@ pub unsafe fn sift_rs_conn_lifecycle(
 ) -> Result<(), SiftError> {
     let mut h = heap;
     if mode == 2 {
-        let mut o = CpgCall::default().p(0, index);
-        unsafe { cn_op(4, &mut o) }?;
-        h = o.p[1].cast();
+        let mut o = pg_conn_cpg::OpenTable {
+            arg0: index.cast(),
+            ..Default::default()
+        };
+        unsafe { o.execute() }?;
+        h = o.arg1.cast();
     }
     let step = (|| -> Result<(), SiftError> {
         if mode == 0 || mode == 2 {
             let s = conn_specs(index)?;
             if s.is_null() {
-                let mut dr = CpgCall::default().p(0, index);
-                unsafe { cn_op(3, &mut dr) }?;
+                let mut dr = pg_conn_cpg::DropParents {
+                    arg0: index.cast(),
+                    ..Default::default()
+                };
+                unsafe { dr.execute() }?;
             } else {
                 connect_each(h, index, s, false)?;
             }
@@ -127,8 +145,11 @@ pub unsafe fn sift_rs_conn_lifecycle(
         Ok(())
     })();
     if mode == 2 {
-        let mut cl = CpgCall::default().p(0, h);
-        let cl_res = unsafe { cn_op(5, &mut cl) };
+        let mut cl = pg_conn_cpg::CloseTable {
+            arg0: h.cast(),
+            ..Default::default()
+        };
+        let cl_res = unsafe { cl.execute() };
         step?;
         return cl_res;
     }
@@ -168,9 +189,13 @@ pub unsafe fn sift_rs_conn_leaves(
     let mut nc: c_int = 0;
     for ci in 0..(sn.max(0) as usize) {
         let sp = unsafe { &*(*specs).c[ci] };
-        let mut q = CpgCall::default().ptrs((index, sp.fk));
-        unsafe { cn_op(6, &mut q) }?;
-        let fk = q.i[0] as i16;
+        let mut q = pg_conn_cpg::CheckIndex {
+            arg0: index.cast(),
+            arg1: sp.fk.cast(),
+            ..Default::default()
+        };
+        unsafe { q.execute() }?;
+        let fk = q.number0 as i16;
         if fk == 0 {
             let fks = cstr(sp.fk);
             return Err(SiftError::HostSqlState {
@@ -194,7 +219,7 @@ pub unsafe fn sift_rs_conn_leaves(
                 lanes: 0,
                 lane: 0,
                 flags: SIFT_COLD_FOUND,
-                path: q.p[2].cast(),
+                path: q.arg2.cast(),
                 name: ptr::null(),
             };
         }
@@ -231,17 +256,21 @@ pub unsafe fn sift_rs_conn_find(
     let sn = unsafe { (*specs).n.max(0) as usize };
     for ci in 0..sn {
         let sp = unsafe { (*specs).c[ci] };
-        let mut q = CpgCall::default()
-            .ptrs((heap, index, sp))
-            .i(0, i64::from(fk))
-            .u(0, u64::from(parent_relid))
-            .i(1, i64::from(parent_key));
-        unsafe { cn_op(7, &mut q) }?;
-        if q.b[0] {
-            if q.i[2] >= 0 {
-                unsafe { *found_out = q.i[2] as c_int };
+        let mut q = pg_conn_cpg::ConnectionKeys {
+            arg0: heap.cast(),
+            arg1: index.cast(),
+            arg2: sp.cast(),
+            number0: i64::from(fk),
+            value0: u64::from(parent_relid),
+            number1: i64::from(parent_key),
+            ..Default::default()
+        };
+        unsafe { q.execute() }?;
+        if q.flag0 {
+            if q.number2 >= 0 {
+                unsafe { *found_out = q.number2 as c_int };
             }
-            let pidx = q.u[1] as u32;
+            let pidx = q.value1 as u32;
             unsafe {
                 *pidx_out = pidx;
                 *out_c = if pidx != 0 { ci as c_int } else { -1 };
@@ -257,13 +286,17 @@ pub unsafe fn sift_rs_conn_find(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
-    let mut init = CpgCall::default().ptrs((heap, index));
-    unsafe { cn_op(8, &mut init) }?;
-    if !init.b[0] {
+    let mut init = pg_conn_cpg::ParentInfo {
+        arg0: heap.cast(),
+        arg1: index.cast(),
+        ..Default::default()
+    };
+    unsafe { init.execute() }?;
+    if !init.flag0 {
         return Ok(());
     }
-    let nfks = init.i[0].max(0) as usize;
-    let fks = unsafe { crate::guard::opt_slice(init.p[2].cast::<*mut c_void>(), nfks) }.to_vec();
+    let nfks = init.number0.max(0) as usize;
+    let fks = unsafe { crate::guard::opt_slice(init.arg2.cast::<*mut c_void>(), nfks) }.to_vec();
     let mut used: Vec<i16> = Vec::new();
     let mut text = String::new();
     let mut n = 0usize;
@@ -271,34 +304,50 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Resu
         if n == SIFT_CONN_MAX_CONNECTIONS {
             break;
         }
-        let mut one = CpgCall::default().ptrs((heap, index, fk));
-        unsafe { cn_op(9, &mut one) }?;
-        let fkatt = one.i[0] as i16;
+        let mut one = pg_conn_cpg::ForeignKey {
+            arg0: heap.cast(),
+            arg1: index.cast(),
+            arg2: fk.cast(),
+            ..Default::default()
+        };
+        unsafe { one.execute() }?;
+        let fkatt = one.number0 as i16;
         if used.contains(&fkatt) {
             continue;
         }
-        if !one.b[0] {
-            let mut logc = CpgCall::default()
-                .ptrs((index, one.p[3], one.p[4]))
-                .b(0, one.b[1]);
-            unsafe { cn_op(10, &mut logc) }?;
+        if !one.flag0 {
+            let mut logc = pg_conn_cpg::LogConnection {
+                arg0: index.cast(),
+                arg1: one.arg3.cast(),
+                arg2: one.arg4.cast(),
+                flag0: one.flag1,
+                ..Default::default()
+            };
+            unsafe { logc.execute() }?;
             continue;
         }
         used.push(fkatt);
         if n > 0 {
             text.push_str("; ");
         }
-        text.push_str(cstr(one.p[5].cast()));
+        text.push_str(cstr(one.arg5.cast()));
         n += 1;
-        let mut say = CpgCall::default()
-            .ptrs((index, one.p[3], one.p[4]))
-            .b(0, true);
-        unsafe { cn_op(11, &mut say) }?;
+        let mut say = pg_conn_cpg::ExplainConnection {
+            arg0: index.cast(),
+            arg1: one.arg3.cast(),
+            arg2: one.arg4.cast(),
+            ..Default::default()
+        };
+        unsafe { say.execute() }?;
     }
     if n > 0 {
         let full = CString::new(format!("auto: {text}")).unwrap_or_default();
-        let mut set = CpgCall::default().ptrs((index, full.as_ptr().cast_mut()));
-        unsafe { cn_op(12, &mut set) }?;
+        let mut set = pg_conn_cpg::SetOptions {
+            arg0: index.cast(),
+            arg1: (full.as_ptr().cast_mut()).cast(),
+            ..Default::default()
+        };
+        unsafe { set.execute() }?;
     }
     Ok(())
 }
@@ -316,26 +365,32 @@ pub unsafe extern "C" fn sift_rs_conn_enable(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {
-        let mut chk = CpgCall::default()
-            .ptrs((heap, index))
-            .i(0, i64::from(tag_att));
-        unsafe { cn_op(13, &mut chk) }?;
-        if chk.b[0] {
+        let mut chk = pg_conn_cpg::CheckKey {
+            arg0: heap.cast(),
+            arg1: index.cast(),
+            number0: i64::from(tag_att),
+            ..Default::default()
+        };
+        unsafe { chk.execute() }?;
+        if chk.flag0 {
             let mut cgen = SiftConnGenC::default();
             let ok = host_out(false, |output, err| unsafe {
                 sift_rs_conn_gen(index, &mut cgen, output, err)
             })?;
-            if ok && chk.b[1] {
+            if ok && chk.flag1 {
                 unsafe { *out_lineage = cgen.lineage };
                 return Ok(());
             }
         }
-        let mut mk = CpgCall::default()
-            .ptrs((heap, index))
-            .b(0, read_after)
-            .i(0, i64::from(tag_att));
-        unsafe { cn_op(14, &mut mk) }?;
-        unsafe { *out_lineage = mk.u[0] };
+        let mut mk = pg_conn_cpg::CreateJournal {
+            arg0: heap.cast(),
+            arg1: index.cast(),
+            flag0: read_after,
+            number0: i64::from(tag_att),
+            ..Default::default()
+        };
+        unsafe { mk.execute() }?;
+        unsafe { *out_lineage = mk.value0 };
         Ok(())
     })
 }
@@ -344,15 +399,21 @@ fn with_conn_dir<F>(index: *mut HostRel, mut f: F) -> Result<(), SiftError>
 where
     F: FnMut(*const SiftSegEntry, usize, u32) -> Result<(), SiftError>,
 {
-    let mut d = CpgCall::default().p(0, index);
-    unsafe { cn_op(15, &mut d) }?;
+    let mut d = pg_conn_cpg::DirectorySnapshot {
+        arg0: index.cast(),
+        ..Default::default()
+    };
+    unsafe { d.execute() }?;
     let step = f(
-        d.p[2].cast::<SiftSegEntry>(),
-        d.i[0].max(0) as usize,
-        d.u[0] as u32,
+        d.arg2.cast::<SiftSegEntry>(),
+        d.number0.max(0) as usize,
+        d.value0 as u32,
     );
-    let mut fr = CpgCall::default().p(0, d.p[1]);
-    let fr_res = unsafe { cn_op(16, &mut fr) };
+    let mut fr = pg_conn_cpg::FreeDirectory {
+        arg0: d.arg1.cast(),
+        ..Default::default()
+    };
+    let fr_res = unsafe { fr.execute() };
     step?;
     fr_res
 }
@@ -387,8 +448,11 @@ pub unsafe fn sift_rs_conn_fill_srf(
     index: *mut HostRel,
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<(), SiftError> {
-    let mut init = CpgCall::default().p(0, fcinfo);
-    unsafe { cn_op(17, &mut init) }?;
+    let mut init = pg_conn_cpg::EnableArgs {
+        arg0: fcinfo.cast(),
+        ..Default::default()
+    };
+    unsafe { init.execute() }?;
     let specs = conn_specs(index)?;
     let nspecs = if specs.is_null() {
         0usize
@@ -398,12 +462,15 @@ pub unsafe fn sift_rs_conn_fill_srf(
     let mut segments = 0i64;
     let mut filled = [0i64; SIFT_CONN_MAX_CONNECTIONS];
     if nspecs > 0 {
-        let mut d = CpgCall::default().p(0, index);
-        unsafe { cn_op(18, &mut d) }?;
+        let mut d = pg_conn_cpg::ReadDirectory {
+            arg0: index.cast(),
+            ..Default::default()
+        };
+        unsafe { d.execute() }?;
         let (segs, nsegs, mcxt) = (
-            d.p[1].cast::<SiftSegEntry>(),
-            d.i[0].max(0) as usize,
-            d.p[2].cast::<HostMemCtx>(),
+            d.arg1.cast::<SiftSegEntry>(),
+            d.number0.max(0) as usize,
+            d.arg2.cast::<HostMemCtx>(),
         );
         for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {
@@ -421,12 +488,14 @@ pub unsafe fn sift_rs_conn_fill_srf(
         }
     }
     for c in 0..nspecs {
-        let mut put = CpgCall::default()
-            .p(0, fcinfo)
-            .i(0, (c + 1) as i64)
-            .i(1, segments)
-            .i(2, filled[c]);
-        unsafe { cn_op(19, &mut put) }?;
+        let mut put = pg_conn_cpg::StampInfo {
+            arg0: fcinfo.cast(),
+            number0: (c + 1) as i64,
+            number1: segments,
+            number2: filled[c],
+            ..Default::default()
+        };
+        unsafe { put.execute() }?;
     }
     Ok(())
 }
@@ -469,8 +538,11 @@ pub unsafe fn sift_rs_conn_fill_one(
         if !no_horizon {
             let mut hz = 0u32;
             unsafe { sift_rs_conn_horizon(pindex.cast(), &mut hz) }?;
-            let mut sh = CpgCall::default().p(0, stamp_out).u(0, u64::from(hz));
-            unsafe { cn_op(20, &mut sh) }?;
+            let mut sh = pg_conn_cpg::StampUpdate {
+                arg0: stamp_out.cast(),
+                value0: u64::from(hz),
+            };
+            unsafe { sh.execute() }?;
         }
         let mut ks: *mut c_void = ptr::null_mut();
         if !sift_conn_probe_cheaper(rows, parent_rows) {
@@ -560,11 +632,14 @@ pub unsafe extern "C" fn sift_rs_conn_inserted_rows(
         let mut since = 0u64;
         with_conn_dir(index, |segs, nsegs, _| {
             for i in 0..nsegs {
-                let mut e = CpgCall::default().p(0, index);
-                e.p[1] = unsafe { segs.add(i) }.cast_mut().cast();
-                e.u[0] = u64::from(xmin);
-                unsafe { cn_op(21, &mut e) }?;
-                since += e.u[1];
+                let mut e = pg_conn_cpg::TrackSegment {
+                    arg0: index.cast(),
+                    arg1: unsafe { segs.add(i) }.cast_mut().cast(),
+                    value0: u64::from(xmin),
+                    ..Default::default()
+                };
+                unsafe { e.execute() }?;
+                since += e.value1;
             }
             Ok(())
         })?;

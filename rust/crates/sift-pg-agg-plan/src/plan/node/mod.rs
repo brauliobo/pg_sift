@@ -491,80 +491,63 @@ pub fn cstring_lossy(s: &str) -> CString {
         CString::new(s.replace('\0', " ")).unwrap_or_else(|_| CString::default())
     })
 }
-use sift_pg_agg_exec::shared::plan_node::CoreAArgs;
 
-pub fn ca_call(
-    op: u32,
-    kind: u32,
-    mode: i32,
-    node: *mut c_void,
-    other: *mut c_void,
-) -> Result<CoreAArgs, SiftError> {
-    let mut out = CoreAArgs::default();
-    match (op, kind, mode) {
-        (23, 0, 0) => {
-            let state = snapshot::plan_state(node, false)?;
-            out.p[2] = state.outer;
-            out.p[4] = state.plan;
-        }
-        (23, 1, 0) => {
-            let scan = snapshot::scan_state(node, ptr::null_mut())?;
-            out.w[1] = scan.kind;
-            out.p[1] = scan.child_or_index;
-        }
-        (24, 0, 0) => {
-            let plan = snapshot::plan_tree(node, other)?;
-            out.b[3] = plan.sort_or_gather;
-            out.p[5] = plan.quals;
-        }
-        (24, 1, 0) => {
-            let plan = snapshot::plan_details(node)?;
-            out.w[3] = plan.kind;
-            out.w[4] = plan.subtype;
-            out.b[2] = plan.aggregate;
-        }
-        (32, 3, 0) => {
-            let group = ca::Sortref {
-                oid0: kind,
-                arg0: node,
-                arg1: other,
-                ..Default::default()
-            }
-            .run()?;
-            out.w[2] = group.oid2;
-        }
-        (35, 0, 0) => {
-            let scan = snapshot::scan_node(node)?;
-            out.p[1] = scan.plan;
-            out.p[6] = scan.arg6;
-        }
-        _ => unreachable!(),
-    }
-    Ok(out)
+pub fn arm_state(state: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let s = snapshot::plan_state(state, false)?;
+    Ok((s.outer, s.plan))
 }
 
-pub fn ca_op(op: u32, args: &mut CoreAArgs) -> Result<(), SiftError> {
-    match (op, args.w[0], args.s[0]) {
-        (32, 0, 0) => {
-            let paths = ca::Paths {
-                arg0: args.p[0],
-                arg4: args.p[4],
-                ..Default::default()
-            }
-            .run()?;
-            args.p[2] = paths.arg2;
-        }
-        (32, 8, 2) => {
-            let slot = ca::Slot {
-                arg1: args.p[1],
-                arg2: args.p[2],
-                arg3: args.p[3],
-                ..Default::default()
-            }
-            .run()?;
-            args.p[6] = slot.arg6;
-        }
-        _ => unreachable!(),
+pub fn arm_scan(state: *mut c_void) -> Result<(u32, *mut c_void), SiftError> {
+    let s = snapshot::scan_state(state, ptr::null_mut())?;
+    Ok((s.kind, s.child_or_index))
+}
+
+pub fn arm_tree(plan: *mut c_void) -> Result<(bool, *mut c_void), SiftError> {
+    let s = snapshot::plan_tree(plan, ptr::null_mut())?;
+    Ok((s.sort_or_gather, s.quals))
+}
+
+pub fn arm_details(plan: *mut c_void) -> Result<(u32, u32, bool), SiftError> {
+    let s = snapshot::plan_details(plan)?;
+    Ok((s.kind, s.subtype, s.aggregate))
+}
+
+pub fn group_sort_ref(clause: *mut c_void) -> Result<u32, SiftError> {
+    Ok(ca::Sortref {
+        oid0: 3,
+        arg1: clause,
+        ..Default::default()
     }
-    Ok(())
+    .run()?
+    .oid2)
+}
+
+pub fn scan_plan_qual(state: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let s = snapshot::scan_node(state)?;
+    Ok((s.plan, s.arg6))
+}
+
+pub fn dimension_path(root: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(ca::Paths {
+        arg0: root,
+        arg4: rel,
+        ..Default::default()
+    }
+    .run()?
+    .arg2)
+}
+
+pub fn projection_context(
+    expr_context: *mut c_void,
+    slot: *mut c_void,
+    projection: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(ca::Slot {
+        arg1: expr_context,
+        arg2: slot,
+        arg3: projection,
+        ..Default::default()
+    }
+    .run()?
+    .arg6)
 }
