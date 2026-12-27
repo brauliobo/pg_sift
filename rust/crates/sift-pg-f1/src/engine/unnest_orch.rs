@@ -502,7 +502,7 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
                         let isum = if flt {
                             0
                         } else {
-                            *rr.sum[mu].cast::<i128>().add(tu)
+                            rr.sum[mu].cast::<i128>().add(tu).read_unaligned()
                         };
                         let fsum = if flt { *rr.sumf[mu].add(tu) } else { 0.0 };
                         sift_f1_sum_acc(flt, nn, isum, fsum, out);

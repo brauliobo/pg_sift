@@ -337,7 +337,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
                 let m = g.slot as usize;
                 let nn = i64::from(*hr.nn[m].add(ru));
                 let (sum, lo, hi) = (
-                    *hr.sum[m].cast::<i128>().add(ru),
+                    hr.sum[m].cast::<i128>().add(ru).read_unaligned(),
                     *hr.min[m].add(ru),
                     *hr.max[m].add(ru),
                 );
@@ -367,7 +367,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
                     let isum = if g.is_float {
                         0
                     } else {
-                        *hr.sum[m].cast::<i128>().add(ru)
+                        hr.sum[m].cast::<i128>().add(ru).read_unaligned()
                     };
                     let fsum = if g.is_float { *hr.sumf[m].add(ru) } else { 0.0 };
                     sift_f1_sum_acc(g.is_float, nn, isum, fsum, o);
