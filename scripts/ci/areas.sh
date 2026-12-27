@@ -133,6 +133,7 @@ areas_owners() {
 			live=1
 			if [[ $value == . ]]; then echo '*'; continue; fi
 			for g in ${AREA_OWNERS[@]+"${AREA_OWNERS[@]}"}; do [[ $value == *"{$g}"* ]] && echo "$g"; done
+			(( ${#JOBS[@]} )) || continue
 			areas_expand "$value"
 			for job in ${JOBS[@]+"${JOBS[@]}"}; do
 				areas_match "$job" "$AREA_JOBS" || continue

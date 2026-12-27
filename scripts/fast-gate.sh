@@ -35,7 +35,7 @@
 # runs the whole corpus. Exit 1 when a step fails. The clusters listen on SIFT_PORT (default 56130) + 1 to + 10.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -uo pipefail
-REPO=$(cd "$(dirname "$0")/.." && pwd)
+REPO=$(cd "${0%/*}/.." && pwd)
 source "$REPO/scripts/ci/procs.sh"
 
 usage() { awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' "$0"; }
@@ -69,7 +69,8 @@ parse() {
 	[[ $FORMAT == f2 || $FORMAT == f1 || $FORMAT == release ]] || { echo "fast-gate: --format is f2, f1 or release, not '$FORMAT'" >&2; exit 2; }
 	local a
 	for a in ${AREA//,/ }; do [[ " $AREAS " == *" $a "* ]] || { echo "fast-gate: --area '$a' is none of: $AREAS" >&2; exit 2; }; done
-	[[ $(printf '%s' "${AREA:+a}${SEL_BASE:+b}${SEL_FILES:+c}" | wc -c) -le 1 ]] || { echo "fast-gate: --area, --diff and --files are alternatives" >&2; exit 2; }
+	local _sel=${AREA:+a}${SEL_BASE:+b}${SEL_FILES:+c}
+	(( ${#_sel} <= 1 )) || { echo "fast-gate: --area, --diff and --files are alternatives" >&2; exit 2; }
 	[[ -z $SEL_FILES || ${#PATHS[@]} -gt 0 ]] || { echo "fast-gate: --files names no path" >&2; exit 2; }
 	[[ -n $AREA$SEL_BASE$SEL_FILES ]] || AREA=all
 	[[ -z $SEL_BASE || -n $(git -C "$REPO" rev-parse --verify -q "$SEL_BASE^{commit}") ]] || { echo "fast-gate: --diff $SEL_BASE is no commit of this checkout" >&2; exit 2; }
@@ -80,8 +81,17 @@ parse() {
 # cassert: the PostgreSQL on PATH was built with assertions
 cassert() { [[ $(pg_config --configure 2>/dev/null) == *--enable-cassert* ]]; }
 # supports FLAG FILE: the harness names the flag (its usage), so that the gate works before and after the harness learns it
-supports() { grep -qF -- "$1" "$REPO/$2" 2>/dev/null; }
-supports_re() { grep -qE -- "$1" "$REPO/$2" 2>/dev/null; }
+declare -A _SUPP_CACHE=()
+_supp_read() {
+	local path=$REPO/$1
+	[[ -v _SUPP_CACHE[$path] ]] && return 0
+	[[ -f $path ]] || return 1
+	local data=''
+	IFS= read -r -d '' data <"$path" || :
+	_SUPP_CACHE[$path]=$data
+}
+supports() { _supp_read "$2" && [[ ${_SUPP_CACHE[$REPO/$2]} == *"$1"* ]]; }
+supports_re() { _supp_read "$2" && [[ ${_SUPP_CACHE[$REPO/$2]} =~ $1 ]]; }
 
 # the steps: S_NAME, S_LANE, S_CMD (quoted words, run by eval in the lane's environment), S_SKIP (why it does not run, or empty)
 S_NAME=() S_LANE=() S_CMD=() S_SKIP=()
@@ -202,7 +212,40 @@ route() {
 		esac
 	done
 	if (( ${#rest[@]} )); then
-		mapfile -t out < <(bash "$REPO/scripts/ci/areas.sh" --owners "$REPO/scripts/ci/areas.tsv" "${OWNER_GROUPS[@]}" -- "${rest[@]}" </dev/null)
+		local -a map_files=()
+		local LC_ALL=C f paths_nl
+		if [[ -d $REPO/scripts/ci/areas.tsv.d ]]; then
+			for f in "$REPO/scripts/ci/areas.tsv.d"/*; do [[ -f $f ]] && map_files+=("$f"); done
+		elif [[ -f $REPO/scripts/ci/areas.tsv ]]; then
+			map_files=("$REPO/scripts/ci/areas.tsv")
+		fi
+		printf -v paths_nl '%s\n' "${rest[@]}"
+		mapfile -t out < <(awk -F'\t' -v owners="${OWNER_GROUPS[*]}" -v paths="${paths_nl%$'\n'}" '
+			BEGIN { n_o = split(owners, O, " "); n_p = split(paths, P, "\n") }
+			/^[ \t]*$/ || /^#/ || /^=/ || $2 ~ /^fast:/ { next }
+			{
+				pat = $1; val = $2
+				for (i = 1; i <= n_p; i++) {
+					if (P[i] ~ pat) {
+						hit[i] = 1
+						if (val == "-" || index(val, "{perf}") || index(val, "{ci}")) continue
+						live[i] = 1
+						if (val == ".") { out[i] = out[i] "*\n"; continue }
+						for (g = 1; g <= n_o; g++) {
+							if (index(val, "{" O[g] "}")) out[i] = out[i] O[g] "\n"
+						}
+					}
+				}
+			}
+			END {
+				for (i = 1; i <= n_p; i++) {
+					if (out[i] != "") printf "%s", out[i]
+					if (!hit[i]) print "*"
+					else if (!live[i]) print "-"
+					print "--"
+				}
+			}
+		' "${map_files[@]}")
 		i=0
 		for line in "${out[@]}"; do
 			if [[ $line == -- ]]; then owner_areas "${owners[@]}"; PATH_AREAS[${rest[i++]}]=$REPLY; owners=(); else owners+=("$line"); fi
@@ -384,7 +427,12 @@ pg_line() { if [[ -z $ASSERT ]]; then echo "pg_config on PATH ($(pg_config --ver
 
 # ---------- the run ----------
 BASE_PORT=${SIFT_PORT:-56130}
-LANE_IDS() { printf '%s\n' "${S_LANE[@]}" | sort -un; }
+LANE_IDS() {
+	local -a seen=()
+	local l
+	for l in "${S_LANE[@]}"; do seen[l]=1; done
+	for l in "${!seen[@]}"; do echo "$l"; done
+}
 lane_tmp() { echo "$WORK/lane$1"; }
 lane_port() { echo $(( BASE_PORT + $1 )); }
 
@@ -407,7 +455,14 @@ print_plan() {
 		for i in "${!S_NAME[@]}"; do
 			[[ ${S_LANE[i]} == "$k" ]] || continue
 			if [[ -n ${S_SKIP[i]} ]]; then printf '  %-15s SKIP: %s\n' "${S_NAME[i]}" "${S_SKIP[i]}"
-			else printf '  %-15s %s\n' "${S_NAME[i]}" "$(sed "s#$REPO/##g; s#$WORK#<work>#g; s#\\\\,#,#g; s# \$##" <<<"${S_CMD[i]}")"; fi
+			else
+				local _c=${S_CMD[i]}
+				_c=${_c//"$REPO/"/}
+				_c=${_c//"$WORK"/<work>}
+				_c=${_c//\\,/,}
+				_c=${_c% }
+				printf '  %-15s %s\n' "${S_NAME[i]}" "$_c"
+			fi
 		done
 		echo "  leakcheck       scripts/pgtest.sh stop (the leak gate of the cluster of lane $k)"
 	done
@@ -652,6 +707,14 @@ selftest() {
 main() {
 	parse "$@"
 	if [[ -n $SELFTEST ]]; then selftest; exit; fi
+	if [[ -n $DRY ]]; then
+		WORK='<work>'
+		resolve_root
+		build_plan
+		print_plan
+		(( ${#S_NAME[@]} )) || echo 'fast-gate: nothing to run'
+		exit 0
+	fi
 	local base=${SIFT_TMP:-${TMPDIR:-/tmp}}
 	mkdir -p "$base" && WORK=$(mktemp -d "$base/fast-gate-XXXXXX") || { echo "fast-gate: no scratch directory in $base" >&2; exit 2; }
 	OUT=$WORK/out
@@ -662,7 +725,6 @@ main() {
 	write_lifecycle_sql
 	build_plan
 	(( ${#S_NAME[@]} )) || { print_plan; echo 'fast-gate: nothing to run'; exit 0; }
-	if [[ -n $DRY ]]; then print_plan; exit 0; fi
 	print_plan
 	T0=$SECONDS
 	run_all

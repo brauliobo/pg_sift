@@ -130,13 +130,21 @@ pub unsafe extern "C" fn sift_rs_fsst_chunk_open(
     unsafe {
         let _f = || {
             let (cr, fr) = (&*c, &mut *f);
-            let ok = chunk_open_impl(cr, fr)?;
-            if !ok && !fr.own.is_null() {
-                sift_f2d_scope_free(fr.own);
-                fr.own = ptr::null_mut();
+            match chunk_open_impl(cr, fr) {
+                Ok(true) => {
+                    *ok_out = true;
+                    Ok(())
+                }
+                Ok(false) => {
+                    sift_fsst_chunk_close(fr);
+                    *ok_out = false;
+                    Ok(())
+                }
+                Err(e) => {
+                    sift_fsst_chunk_close(fr);
+                    Err(e)
+                }
             }
-            *ok_out = ok;
-            Ok(())
         };
         crate::guard::run_ffi(err, _f)
     }
@@ -149,10 +157,14 @@ pub unsafe extern "C" fn sift_fsst_chunk_close(f: *mut CFsstChunk) {
         let fr = &mut *f;
         if !fr.lens.is_null() {
             sift_cc_close(fr.lens);
+            fr.lens = ptr::null_mut();
         }
         sift_f2d_scope_free(fr.own);
+        fr.own = ptr::null_mut();
         sift_f2d_scope_free(fr.clen.cast::<c_void>());
+        fr.clen = ptr::null_mut();
         sift_f2d_scope_free(fr.off.cast::<c_void>());
+        fr.off = ptr::null_mut();
     }
 }
 pub unsafe fn sift_rs_fsst_chunk_offsets(

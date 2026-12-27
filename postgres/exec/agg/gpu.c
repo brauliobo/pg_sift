@@ -184,7 +184,11 @@ SiftStatus sift_pg_f2store_agg_correction_view(void *p_0, void *p_1, void *p_2, 
 		SiftGranuleView gv = sift_agg_correction_view((const SiftF2GranOffer *) p_1, (const bool *) p_3);
 		(*b_0) = sift_preagg_v2_repatch((const SiftPreaggCubeDesc *) p_0, (SiftPreaggGran *) p_2, &gv, s_1, (const uint16 *) p_4, (const int64 *) p_5, (const bool *) p_6, (uint16) w_1);
 	); }
-SiftStatus sift_pg_f2store_group_acc_of_f64_sum(void **p_0, int64 i_0, double f_0, double f_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (*(AggAcc *) (*p_0) = group_acc_of_f64_sum(f_0, f_1, i_0))); }
+SiftStatus sift_pg_f2store_group_acc_of_f64_sum(void **p_0, int64 i_0, double f_0, double f_1, SiftErrBuf *err) {
+	(void) err;
+	*(AggAcc *) (*p_0) = group_acc_of_f64_sum(f_0, f_1, i_0);
+	return SIFT_STATUS_OK;
+}
 SiftStatus sift_pg_f2store_preagg_span_unref(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_span_unref((SiftPreaggSpan *) p_0)); }
 SiftStatus sift_pg_f2store_preagg_span_ref(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_span_ref((SiftPreaggSpan *) p_0)); }
 SiftStatus sift_pg_f2store_preagg_note_elem_hit(void *p_0, void *p_1, void *p_2, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_preagg_note_elem_hit((SiftPreaggStored *) p_0, (const SiftF2GranOffer *) p_1, s_1,
