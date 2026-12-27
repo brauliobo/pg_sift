@@ -338,8 +338,7 @@ pub unsafe extern "C" fn sift_horizon_read_unguard(index: *mut c_void, guarded: 
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_horizon_vacuum_reading(index: *mut c_void) -> bool {
+pub unsafe fn sift_horizon_vacuum_reading(index: *mut c_void) -> bool {
     // SAFETY: `LockHeldByMe` and conditional lock+unlock are infallible.
     unsafe {
         let lr = sift_r3_host_rel_lock_id(index);
@@ -354,8 +353,7 @@ pub unsafe extern "C" fn sift_horizon_vacuum_reading(index: *mut c_void) -> bool
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_horizon_vacuum_reading_other(
+pub unsafe fn sift_horizon_vacuum_reading_other(
     index: *mut c_void,
     self_fence: *mut CFullTransactionId,
 ) -> bool {
@@ -407,8 +405,7 @@ pub extern "C" fn sift_standby_replay_floor() -> u64 {
 }
 
 /// Replaces `sift_standby_feedback_horizon` from `src/core/horizon.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_standby_feedback_horizon() -> CFullTransactionId {
+pub fn sift_standby_feedback_horizon() -> CFullTransactionId {
     // SAFETY: scans PG replication slots & walsenders under PG locks.
     CFullTransactionId {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

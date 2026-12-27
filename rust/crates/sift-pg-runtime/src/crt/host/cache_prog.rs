@@ -16,8 +16,8 @@ use crate::crt::cachebudget_evict::{
     sift_rs_r3_cache_xact_end,
 };
 use crate::crt::cachebudget_ops::{
-    sift_rs_r3_cache_adopt_in, sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash,
-    sift_rs_r3_cache_free, sift_rs_r3_cache_resync_context, sift_rs_r3_cache_retire_context,
+    sift_rs_r3_cache_adopt_in, sift_rs_r3_cache_create_context, sift_rs_r3_cache_free,
+    sift_rs_r3_cache_resync_context, sift_rs_r3_cache_retire_context,
     sift_rs_r3_cache_root_context,
 };
 use crate::crt::pg_rs_call;
@@ -483,8 +483,7 @@ pub unsafe extern "C" fn sift_cache_create_context_in(
     unsafe { super::crt_create_mcxt_mcxt_create_cache_in(parent, name) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_root_context() -> *mut c_void {
+pub unsafe fn sift_cache_root_context() -> *mut c_void {
     // SAFETY: returns or creates backend cache root context.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -513,7 +512,6 @@ pub unsafe extern "C" fn sift_cache_adopt_in(cx: *mut c_void, parent: *mut c_voi
     };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_adopt(cx: *mut c_void) {
     // SAFETY: adopts `cx` under cache root context.
     let root = unsafe { sift_cache_root_context() };
@@ -545,16 +543,6 @@ pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut c_void) {
 pub unsafe extern "C" fn sift_cache_free(ptr: *mut c_void) {
     // SAFETY: frees pointer and updates cache budget tracking.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_cache_free(ptr, eb)) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_destroy_hash(hash: *mut c_void) {
-    // SAFETY: destroys HTAB and updates cache budget tracking.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_cache_destroy_hash(hash, eb)
-        })
-    };
 }
 
 #[unsafe(no_mangle)]
@@ -593,8 +581,7 @@ pub unsafe extern "C" fn sift_cache_discard_all() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_cache_discard_all(eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_budget_define_gucs() {
+pub unsafe fn sift_cache_budget_define_gucs() {
     // SAFETY: registers xact/reclaim callbacks and `sift.backend_cache_kb` GUC.
     unsafe { super::leaf_op_par::init_cache() };
 }

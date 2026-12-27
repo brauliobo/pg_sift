@@ -129,8 +129,7 @@ pub unsafe extern "C" fn sift_plan_scope_map_get(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_plan_scope_map_put`.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_scope_map_put(
+pub unsafe fn sift_plan_scope_map_put(
     snap: *const CSiftPlanSnapshot,
     ord: c_int,
     meta_gen: u64,

@@ -657,41 +657,6 @@ pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
 }
 
 /// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_root_cache_install`.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_transform_root_cache_install(
-    rel: *mut c_void,
-    scope_dir_gen: u64,
-    scope_dir_blk: u32,
-    sref: *const CSiftManifestScopeRef,
-    raw: *const c_void,
-    raw_len: u64,
-    root_ext: *const CExtent,
-    nroot_ext: c_int,
-    pin_out: *mut CSiftTransformRootView,
-) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
-    unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            guard_bool(ok, eb, || {
-                rcache_install_try(
-                    rel,
-                    scope_dir_gen,
-                    scope_dir_blk,
-                    sref,
-                    raw,
-                    raw_len,
-                    root_ext,
-                    nroot_ext,
-                    pin_out,
-                )
-            })
-        })
-    }
-}
-
-/// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_root_cache_repoint`.
 pub unsafe fn sift_transform_root_cache_repoint(
     rel: *mut c_void,

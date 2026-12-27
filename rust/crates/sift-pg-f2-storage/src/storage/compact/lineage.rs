@@ -6,7 +6,6 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_compact::dict::is_code_map_identity;
 use sift_f2_compact::digest::{CompactLineageDict, CompactLineageGran, CompactLineageSrc};
 use sift_f2_compact::lineage_codec::{
     DictMapLookup, lineage_dict_map_lookup, lineage_gmap_is_concat,
@@ -209,29 +208,6 @@ pub(crate) unsafe fn sift_rs_lineage_dict_map(
                 }
             }
         }
-        Ok(())
-    })
-}
-
-/// Checks if a dictionary code map `[0..n)` is the identity mapping.
-///
-/// # Safety
-/// `map` holds `n` readable `u32` elements when non-null; `out_ok` is writable.
-pub(crate) unsafe fn sift_rs_code_map_is_identity(
-    map: *const u32,
-    n: u32,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ok = if map.is_null() {
-            true
-        } else {
-            // SAFETY: `map` holds `n` readable elements.
-            is_code_map_identity(unsafe { opt_slice(map, n as usize) })
-        };
-        // SAFETY: `out_ok` is writable.
-        unsafe { out_ok.write(ok) };
         Ok(())
     })
 }

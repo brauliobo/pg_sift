@@ -107,12 +107,6 @@ pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_may_inspect(heap: u32) -> bool {
-    let uid = unsafe { super::pg_syms::GetUserId() };
-    unsafe { sift_may_inspect_as(uid, heap) }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_may_read_stats() -> bool {
     unsafe { super::leaf_q::may_read_stats() != 0 }
 }
@@ -493,8 +487,7 @@ pub(crate) unsafe extern "C" fn sift_crt_json_build_object(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_json_build_object_calls(q: *mut c_void) -> bool {
+pub unsafe fn sift_json_build_object_calls(q: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             super::return_value(out, |result| pg::sift_crt_pg_json_calls(q, result, eb))
@@ -785,8 +778,7 @@ pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const c_void) -> c_int {
 
 // ---- Tokenize / Facet recheck / FSM struct reuse / Page / Span / Filter ----
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void) {
+pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             super::leaf_actions::analyzer_lookup_idx(cfg, u64::from(indexoid), eb)
@@ -816,8 +808,7 @@ pub unsafe extern "C" fn sift_facet_recheck_begin(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_facet_recheck_verify(
+pub unsafe fn sift_facet_recheck_verify(
     arg: *mut c_void,
     tid: *mut c_void,
     want_doc: bool,

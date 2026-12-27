@@ -244,8 +244,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
 ///
 /// # Safety
 /// `sec` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCdDigestC {
+pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCdDigestC {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SLOT);
     // SAFETY: `sift_granule_state_find` handles null `sec`.
     unsafe {

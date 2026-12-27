@@ -149,9 +149,8 @@ unsafe fn batch_push_xform(b: *mut CSiftCompactBatch, dr: CSiftTransformDraft) {
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_batch_record_xform`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_compact_batch_record_xform(
+pub unsafe fn sift_compact_batch_record_xform(
     b: *mut CSiftCompactBatch,
     draft: *mut CSiftTransformDraft,
     inputs: *const c_char,
@@ -276,8 +275,7 @@ impl Drop for StageCleanupGuard {
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_batch_stage`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_batch_stage(
+pub unsafe fn sift_compact_batch_stage(
     b: *mut CSiftCompactBatch,
     source: *mut c_void,
     n: c_int,
@@ -418,8 +416,7 @@ pub unsafe extern "C" fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -
 
 /// # Safety
 /// `b` must point to a valid `SiftCompactBatch`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
+pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
     // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         let rel = (*b).rel;

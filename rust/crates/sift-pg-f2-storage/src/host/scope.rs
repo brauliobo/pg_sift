@@ -14,7 +14,7 @@ rs_unsafe fn sift_f2_scope_meta_topk_in_reach(
 c_unsafe fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool;
 rs_unsafe fn sift_scope_am_stored_share(base: *mut c_void, summary: *mut c_void) -> f64;
 rs_unsafe fn sift_f2s_bridge_attach();
-c_unsafe fn sift_f2s_bridge_begin(
+rs_unsafe fn sift_f2s_bridge_begin(
     rel: *mut c_void,
     part_id: u64,
     inputs: *const u8,
@@ -80,7 +80,7 @@ c_unsafe fn sift_f2s_commit_lineage_cas(
     nrel: i32,
 );
 c_unsafe fn sift_f2s_lineage_abort(rel: *mut c_void, prep: *mut c_void);
-c_unsafe fn sift_f2s_lineage_attach_run(
+rs_unsafe fn sift_f2s_lineage_attach_run(
     rel: *mut c_void,
     part_id: u64,
     draft: *mut c_void,

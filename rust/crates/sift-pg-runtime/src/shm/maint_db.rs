@@ -248,8 +248,7 @@ pub(crate) unsafe fn db_dir_find_view(v: &CMaintFullView, db: u32) -> i32 {
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_connect_failed(m: *mut c_void, now: i64, db: u32) {
+pub unsafe fn sift_maint_db_connect_failed(m: *mut c_void, now: i64, db: u32) {
     // SAFETY: acquires exclusive writer bracket on `m`.
     unsafe {
         let v = fetch_full_view(m);
@@ -272,8 +271,7 @@ pub unsafe extern "C" fn sift_maint_db_connect_failed(m: *mut c_void, now: i64, 
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_connected(m: *mut c_void, db: u32) {
+pub unsafe fn sift_maint_db_connected(m: *mut c_void, db: u32) {
     // SAFETY: acquires exclusive lock on `m`.
     unsafe {
         let v = fetch_full_view(m);
@@ -288,8 +286,7 @@ pub unsafe extern "C" fn sift_maint_db_connected(m: *mut c_void, db: u32) {
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_hold(m: *mut c_void, db: u32) -> bool {
+pub unsafe fn sift_maint_db_hold(m: *mut c_void, db: u32) -> bool {
     // SAFETY: acquires exclusive lock on `m`.
     unsafe {
         let v = fetch_full_view(m);
@@ -305,8 +302,7 @@ pub unsafe extern "C" fn sift_maint_db_hold(m: *mut c_void, db: u32) -> bool {
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_release(m: *mut c_void, db: u32) {
+pub unsafe fn sift_maint_db_release(m: *mut c_void, db: u32) {
     // SAFETY: acquires exclusive lock on `m`.
     unsafe {
         let v = fetch_full_view(m);
@@ -427,8 +423,7 @@ pub unsafe extern "C" fn sift_maint_rel_held(m: *const c_void, db: u32, rel: u32
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_rel_held_locked(m: *mut c_void, db: u32, rel: u32) -> bool {
+pub unsafe fn sift_maint_rel_held_locked(m: *mut c_void, db: u32, rel: u32) -> bool {
     // SAFETY: acquires shared lock on `m`.
     unsafe {
         sift_maint_host_lock_shared(m);
@@ -460,8 +455,7 @@ pub unsafe extern "C" fn sift_maint_rel_claimed(m: *mut c_void, db: u32, rel: u3
 
 /// # Safety
 /// `m` must be locked and `procnos` must hold at least `SIFT_MAINT_REL_HOLDS` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_rel_hold_wakes(
+pub unsafe fn sift_maint_rel_hold_wakes(
     m: *const c_void,
     db: u32,
     rel: u32,
@@ -540,8 +534,7 @@ pub(crate) unsafe fn sift_maint_db_clear_rescan(m: *mut c_void, db: u32) {
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_take_rescan(m: *mut c_void, db: u32) -> bool {
+pub unsafe fn sift_maint_take_rescan(m: *mut c_void, db: u32) -> bool {
     // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let v = fetch_full_view(m);
@@ -568,8 +561,7 @@ pub unsafe extern "C" fn sift_maint_take_rescan(m: *mut c_void, db: u32) -> bool
 
 /// # Safety
 /// `m` must be null or point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_mark_tail_deferred(m: *mut c_void, db: u32) -> bool {
+pub unsafe fn sift_maint_db_mark_tail_deferred(m: *mut c_void, db: u32) -> bool {
     if m.is_null() || db == 0 {
         return false;
     }
@@ -590,8 +582,7 @@ pub unsafe extern "C" fn sift_maint_db_mark_tail_deferred(m: *mut c_void, db: u3
 
 /// # Safety
 /// `m` must be null or point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_promote_tail_deferred(m: *mut c_void) {
+pub unsafe fn sift_maint_db_promote_tail_deferred(m: *mut c_void) {
     if m.is_null() {
         return;
     }
@@ -775,8 +766,7 @@ pub unsafe extern "C" fn sift_maint_rel_has_other(
 
 /// # Safety
 /// `m` must point to a valid locked `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_dir_acquire(m: *mut c_void, db: u32) -> i32 {
+pub unsafe fn sift_maint_db_dir_acquire(m: *mut c_void, db: u32) -> i32 {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
@@ -812,8 +802,7 @@ pub unsafe extern "C" fn sift_maint_db_dir_acquire(m: *mut c_void, db: u32) -> i
 
 /// # Safety
 /// `m` must point to a valid locked `SiftMaintShmem` and `idx` must be an active `db_dir` index.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_dir_release(m: *mut c_void, idx: i32) {
+pub unsafe fn sift_maint_db_dir_release(m: *mut c_void, idx: i32) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);

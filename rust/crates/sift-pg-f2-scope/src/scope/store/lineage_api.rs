@@ -367,9 +367,8 @@ pub(crate) unsafe fn sift_f2s_lineage_read(rel: *mut c_void, log: *mut CSiftLine
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2s_lineage_attach_run(
+pub unsafe fn sift_f2s_lineage_attach_run(
     rel: *mut c_void,
     part_id: u64,
     draft: *mut c_void,

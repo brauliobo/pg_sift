@@ -340,8 +340,7 @@ unsafe extern "C" fn uncharge_cb(_arg: *mut c_void) {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_charge(cx: *mut c_void) {
+pub unsafe fn sift_cache_charge(cx: *mut c_void) {
     CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
         debug_assert!(s.charged.is_null());

@@ -11,10 +11,10 @@ use super::entry_pg_ops::{
     CATALOG_CELL, CObjectAddress, CSiftCatalog, CSiftOptions, DEFAULT_OPTS,
     DetermineTimeZoneOffset, ERRCODE_INVALID_PARAM_VAL, GetCurrentStatementStartTimestamp,
     PG_ERROR, PG_NOTICE, PgReloptEnumEltDef, PgReloptParseElt, PgTm, RELOPT_SAID, SiftCorePgReq,
-    core_ereport, core_limits, core_op, get_rel_name, get_rel_relam, get_rel_relkind,
-    hash_get_num_entries, j2date, pg_get_timezone_offset, pg_init_core, pg_next_dst_boundary,
-    relopt_bool, relopt_int, relopt_real, relopt_str, sift_am_oid_is_derived,
-    sift_analyze_validate_stemmer, sift_catalog_write_ok, sift_pg_core_op, sysconf,
+    core_ereport, core_limits, core_op, get_rel_name, get_rel_relam, get_rel_relkind, j2date,
+    pg_get_timezone_offset, pg_init_core, pg_next_dst_boundary, relopt_bool, relopt_int,
+    relopt_real, relopt_str, sift_am_oid_is_derived, sift_analyze_validate_stemmer,
+    sift_catalog_write_ok, sift_pg_core_op, sysconf,
 };
 #[cfg(feature = "testing")]
 use super::entry_pg_ops::{
@@ -26,14 +26,12 @@ use crate::crt::cachebudget_evict::{
 };
 use crate::crt::cachebudget_ops::{
     sift_cache_delete_context, sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash,
-    sift_rs_r3_cache_root_context,
 };
 use crate::crt::host::pg_syms::sift_catalog_state;
 
 /* ---- Catalog cache, reloptions, and notices ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_catalog_absent() -> bool {
+pub unsafe fn sift_catalog_absent() -> bool {
     unsafe { sift_catalog_state == 1 }
 }
 
@@ -670,13 +668,6 @@ pub unsafe fn flip7_cache_create_context(name: *const c_char) -> *mut HostMemCtx
     out.cast()
 }
 
-pub(crate) unsafe fn flip7_cache_root_context() -> *mut HostMemCtx {
-    let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_rs_r3_cache_root_context(&mut out, &mut eb) };
-    out.cast()
-}
-
 pub(crate) unsafe fn flip7_cache_register(kind: *const c_void) {
     unsafe { sift_cache_register(kind.cast()) };
 }
@@ -736,10 +727,6 @@ pub(crate) unsafe fn flip7_hash_search(
     r.p[2]
 }
 
-pub(crate) unsafe fn flip7_hash_num_entries(htab: *mut c_void) -> c_long {
-    unsafe { hash_get_num_entries(htab) }
-}
-
 pub unsafe fn flip7_mcxt_register_cb(
     cx: *mut HostMemCtx,
     cb: *mut crate::root::cache::slot::PgMemCtxCallback,
@@ -757,13 +744,6 @@ pub unsafe fn flip7_mcxt_register_cb(
         r.p[1] = cb.cast();
         let _ = sift_pg_core_op(20, &mut r, &mut eb);
     }
-}
-
-pub(crate) unsafe fn flip7_phase_visit_registry_add() {
-    let mut r = SiftCorePgReq::default();
-    let mut eb = SiftErrBuf::zeroed();
-    r.i32s[0] = 3;
-    let _ = unsafe { sift_pg_core_op(20, &mut r, &mut eb) };
 }
 
 /* ---- Reloption registration ---- */

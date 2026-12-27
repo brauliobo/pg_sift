@@ -8,7 +8,7 @@ use crate::crt::pg_rs_call;
 use crate::csys::vis::{
     CSiftVis, SiftTidTestFn, SiftVisNextFn, sift_rs_vis_begin, sift_rs_vis_blocks_allvisible,
     sift_rs_vis_count, sift_rs_vis_fetch, sift_rs_vis_filter_mask, sift_rs_vis_filter_page,
-    sift_rs_vis_range_allvisible, sift_rs_vis_sb_mask, sift_rs_vis_stream_begin,
+    sift_rs_vis_sb_mask, sift_rs_vis_stream_begin,
 };
 
 /// Direct C-ABI export replacing `sift_vis_count` (`core/visibility/visibility.h`).
@@ -64,29 +64,10 @@ pub unsafe extern "C" fn sift_vis_sb_mask(v: *mut CSiftVis, sb: u32, pagemask: *
     }
 }
 
-/// Direct C-ABI export replacing `sift_vis_range_allvisible` (`core/visibility/visibility.h`).
-///
-/// # Safety
-/// `v` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vis_range_allvisible(v: *mut CSiftVis, lo: u32, hi: u32) -> bool {
-    let mut out = false;
-    // SAFETY: `v` is a valid `SiftVis` pointer.
-    let heap = unsafe { (*v).heap };
-    // SAFETY: pushes/pops `SiftFfiFrame` and evaluates range all-visible.
-    unsafe {
-        pg_rs_call(heap, |eb| {
-            sift_rs_vis_range_allvisible(v, lo, hi, &mut out, eb)
-        });
-    }
-    out
-}
-
 /// Direct C-ABI export replacing `sift_vis_blocks_allvisible` (`core/visibility/visibility.h`).
 ///
 /// # Safety
 /// `v`, `blocks`, and `bits` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vis_blocks_allvisible(
     v: *mut CSiftVis,
     blocks: *const u32,

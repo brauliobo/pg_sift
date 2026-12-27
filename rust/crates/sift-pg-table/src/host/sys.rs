@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 host_table! {
 sys SysHost;
 rs_unsafe fn dsm_host_code_id() -> *const c_char;
-c_unsafe fn sift_cache_charge(cx: *mut c_void);
+rs_unsafe fn sift_cache_charge(cx: *mut c_void);
 c_unsafe fn sift_cache_commit() -> bool;
 c_unsafe fn sift_cache_create_context(name: *const c_char) -> *mut c_void;
 c_unsafe fn sift_cache_delete_context(cx: *mut c_void);
@@ -31,7 +31,7 @@ rs_unsafe fn sift_col_shred_leaf(
 rs_unsafe fn sift_col_shred_nleaves(a: *const c_void, attno: c_int) -> c_int;
 rs_unsafe fn sift_col_shred_reset_keys(a: *mut c_void);
 c_safe fn sift_dsm_why() -> *const c_char;
-c_unsafe fn sift_esc_buckets(s: *const c_void) -> u32;
+rs_unsafe fn sift_esc_buckets(s: *const c_void) -> u32;
 c_unsafe fn sift_esc_coarse_enter(
     s: *mut c_void,
     loc: *const sift_shm::RelFileLocator,
@@ -45,7 +45,7 @@ c_unsafe fn sift_esc_coarse_leave(
 c_unsafe fn sift_esc_dir_cap(s: *const c_void) -> u32;
 c_unsafe fn sift_esc_dir_drop(s: *mut c_void, loc: *const sift_shm::RelFileLocator, db: u32);
 c_unsafe fn sift_esc_dir_reap(s: *mut c_void, si: u32);
-c_unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry;
+rs_unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry;
 c_unsafe fn sift_esc_in_the_way(
     s: *mut c_void,
     loc: *const sift_shm::RelFileLocator,
@@ -55,14 +55,14 @@ c_unsafe fn sift_esc_in_the_way(
 c_safe fn sift_f2_pace_pages(npages: u64);
 c_safe fn sift_f2_pace_reset();
 c_safe fn sift_f2_step_budget() -> u64;
-c_safe fn sift_fast_intent_bytes() -> usize;
+rs_safe fn sift_fast_intent_bytes() -> usize;
 c_unsafe fn sift_fast_intent_conflict(
     s: *mut c_void,
     loc: *const sift_shm::RelFileLocator,
     part_id: u64,
     want: CEscModes,
 ) -> u32;
-c_unsafe fn sift_fast_intent_init(s: *mut c_void);
+rs_unsafe fn sift_fast_intent_init(s: *mut c_void);
 c_unsafe fn sift_fast_intent_release_all(s: *mut c_void);
 c_unsafe fn sift_fast_intent_restore(s: *mut c_void, slot: i32, mode: i32);
 c_unsafe fn sift_fast_intent_set(
@@ -77,12 +77,12 @@ c_unsafe fn sift_horizon(index: *mut c_void) -> sift_pg_core::sys::common::CFull
 c_unsafe fn sift_horizon_read_guard(index: *mut c_void) -> bool;
 c_unsafe fn sift_horizon_read_unguard(index: *mut c_void, guarded: bool);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut c_void);
-c_unsafe fn sift_index_retirement_begin();
-c_unsafe fn sift_lease_gen_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
-c_unsafe fn sift_lease_vblock_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
+rs_unsafe fn sift_index_retirement_begin();
+rs_unsafe fn sift_lease_gen_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
+rs_unsafe fn sift_lease_vblock_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
 #[cfg(feature = "testing")]
-c_unsafe fn sift_lease_vblock_forget(loc: *const sift_shm::RelFileLocator);
-c_safe fn sift_maint_busy(max_active: c_int) -> bool;
+rs_unsafe fn sift_lease_vblock_forget(loc: *const sift_shm::RelFileLocator);
+rs_safe fn sift_maint_busy(max_active: c_int) -> bool;
 c_safe fn sift_maint_here_available() -> bool;
 c_unsafe fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool;
 c_unsafe fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, keep_hold: bool);
@@ -100,13 +100,13 @@ c_safe fn sift_mem_release_os(freed_bytes: usize);
 c_safe fn sift_mem_trim_if_free(min_free_bytes: usize);
 c_safe fn sift_mem_trim_os();
 rs_unsafe fn sift_mem_used(t: *mut c_void) -> usize;
-c_unsafe fn sift_names_option_names_column(
+rs_unsafe fn sift_names_option_names_column(
     option: *const c_char,
     text: *const c_char,
     host: u32,
     column: *const c_char,
 ) -> bool;
-c_safe fn sift_new_relation_format_major() -> u16;
+rs_safe fn sift_new_relation_format_major() -> u16;
 c_safe fn sift_pacer_note_lock_yield(rel: u32);
 c_safe fn sift_pacer_record_foreground(usecs: i64);
 c_unsafe fn sift_part_append_counter(loc: *const CRelFileLocator, part_id: u32) -> *mut AtomicU64;

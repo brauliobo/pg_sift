@@ -137,7 +137,6 @@ pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
 ///
 /// # Safety
 /// `z` must be a valid covered `ZoneOff`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_offset_at(z: *const ZoneOff, t: i64) -> i64 {
     // SAFETY: caller guarantees `z` is valid.
     let Some(z) = (unsafe { z.as_ref() }) else {
@@ -158,8 +157,7 @@ pub unsafe extern "C" fn zone_offset_at(z: *const ZoneOff, t: i64) -> i64 {
 ///
 /// # Safety
 /// `z` must be a valid covered `ZoneOff`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn zone_local_offset(z: *const ZoneOff, local: i64) -> i64 {
+pub unsafe fn zone_local_offset(z: *const ZoneOff, local: i64) -> i64 {
     // SAFETY: caller guarantees `z` is valid.
     let Some(z) = (unsafe { z.as_ref() }) else {
         return 0;

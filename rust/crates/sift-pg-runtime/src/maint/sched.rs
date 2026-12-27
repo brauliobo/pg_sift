@@ -312,8 +312,7 @@ pub unsafe extern "C" fn sift_maint_idx_init(m: *mut c_void) {
     unsafe { sift_rs_maint_idx_init(&v) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_idx_insert(m: *mut c_void, i: c_int) {
+pub unsafe fn sift_maint_idx_insert(m: *mut c_void, i: c_int) {
     let v = sched_view(m);
     // SAFETY: `v.slot` has `SIFT_MAINT_SLOTS` entries.
     let db = unsafe { (*v.slot.add(i as usize)).db };
@@ -323,8 +322,7 @@ pub unsafe extern "C" fn sift_maint_idx_insert(m: *mut c_void, i: c_int) {
     unsafe { sift_rs_maint_idx_insert(&v, i, d) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_idx_remove(m: *mut c_void, i: c_int) {
+pub unsafe fn sift_maint_idx_remove(m: *mut c_void, i: c_int) {
     let v = sched_view(m);
     // SAFETY: `v` is valid.
     let rel_dir = unsafe { sift_rs_maint_idx_remove(&v, i) };
@@ -334,8 +332,7 @@ pub unsafe extern "C" fn sift_maint_idx_remove(m: *mut c_void, i: c_int) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_evict_victim(m: *const c_void, score: u32) -> c_int {
+pub unsafe fn sift_maint_evict_victim(m: *const c_void, score: u32) -> c_int {
     let v = sched_view(m);
     // SAFETY: `v` is valid.
     unsafe { sift_rs_maint_evict_victim(&v, score) }
@@ -343,8 +340,7 @@ pub unsafe extern "C" fn sift_maint_evict_victim(m: *const c_void, score: u32) -
 
 /* ---- 2. Picker & Admission Bridge ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_pick(
+pub unsafe fn sift_maint_pick(
     m: *const c_void,
     db: u32,
     allow_cold: bool,
@@ -358,22 +354,19 @@ pub unsafe extern "C" fn sift_maint_pick(
     unsafe { sift_rs_maint_pick(&v, db, allow_cold, borrow_incr, now, mode, defer.cast()) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_has_due_p0(m: *const c_void, db: u32, now: i64) -> bool {
+pub unsafe fn sift_maint_has_due_p0(m: *const c_void, db: u32, now: i64) -> bool {
     let v = sched_view(m);
     // SAFETY: `v` is valid.
     unsafe { sift_rs_maint_has_due_p0(&v, db, now) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_due_soon_idx(m: *const c_void, db: u32, horizon: i64) -> bool {
+pub unsafe fn sift_maint_due_soon_idx(m: *const c_void, db: u32, horizon: i64) -> bool {
     let v = sched_view(m);
     // SAFETY: `v` is valid.
     unsafe { sift_rs_maint_due_soon_idx(&v, db, horizon) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_needs_worker(
+pub unsafe fn sift_maint_needs_worker(
     m: *const c_void,
     db: u32,
     allow_cold: bool,
@@ -384,8 +377,7 @@ pub unsafe extern "C" fn sift_maint_needs_worker(
     unsafe { sift_rs_maint_needs_worker(&v, db, allow_cold, now) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_pick_derived_incr(
+pub unsafe fn sift_maint_pick_derived_incr(
     m: *const c_void,
     now: i64,
     defer: *const CMaintDeferDbs,
@@ -415,15 +407,13 @@ pub unsafe extern "C" fn sift_maint_step_interrupted(
     progressed && tier > SIFT_TIER_P0 && maint_p0_starving(m, now)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_admission(m: *const c_void, now: i64, a: *mut CMaintAdmission) {
+pub unsafe fn sift_maint_admission(m: *const c_void, now: i64, a: *mut CMaintAdmission) {
     let v = sched_view(m);
     // SAFETY: `v` and `a` are valid.
     unsafe { sift_rs_maint_admission(&v, now, a.cast()) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_admission_blocker(
+pub unsafe fn sift_maint_admission_blocker(
     m: *const c_void,
     a: *const CMaintAdmission,
     i: c_int,
@@ -435,8 +425,7 @@ pub unsafe extern "C" fn sift_maint_admission_blocker(
 
 /* ---- 3. Worker Lifecycle, Reaper & Heat ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_worker_starts_blocked(m: *mut c_void) -> bool {
+pub unsafe fn sift_maint_worker_starts_blocked(m: *mut c_void) -> bool {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: `p[1]` is `&m->incompatible`.
     if unsafe { (*p[1].cast::<AtomicU32>()).load(Ordering::Relaxed) } == 0 {
@@ -451,8 +440,7 @@ pub unsafe extern "C" fn sift_maint_worker_starts_blocked(m: *mut c_void) -> boo
     true
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_worker_free(m: *mut c_void, w: c_int) {
+pub unsafe fn sift_maint_worker_free(m: *mut c_void, w: c_int) {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: `p[14]` is `m->worker`, `p[3]` is `&m->active_workers`.
     unsafe { sift_rs_maint_worker_free(p[14].cast(), p[3].cast(), w) };
@@ -528,12 +516,7 @@ pub unsafe extern "C" fn sift_maint_worker_retire_throttled(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_worker_retire_excess(
-    m: *mut c_void,
-    worker: c_int,
-    pid: c_int,
-) -> bool {
+pub unsafe fn sift_maint_worker_retire_excess(m: *mut c_void, worker: c_int, pid: c_int) -> bool {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: acquires maint lock.
     unsafe {
@@ -573,8 +556,7 @@ pub unsafe extern "C" fn sift_maint_worker_exit(m: *mut c_void, worker: c_int, p
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_worker_unconnected(
+pub unsafe fn sift_maint_worker_unconnected(
     m: *mut c_void,
     host: *const CMaintHost,
     t: CMaintTicket,
@@ -774,8 +756,7 @@ pub unsafe extern "C" fn sift_maint_reap(m: *mut c_void, host: *const CMaintHost
     n
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_reap_due(m: *mut c_void, host: *const CMaintHost, now: i64) {
+pub unsafe fn sift_maint_reap_due(m: *mut c_void, host: *const CMaintHost, now: i64) {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: `p[78]` is `&m->last_reap_us`.
     let lr = unsafe { &*p[78].cast::<AtomicU64>() };
@@ -797,22 +778,19 @@ pub unsafe extern "C" fn sift_maint_heat_note(m: *mut c_void, rel: u32) {
     unsafe { sift_rs_maint_heat_note(p[76].cast(), rel) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_heat(m: *mut c_void, rel: u32) -> u32 {
+pub unsafe fn sift_maint_heat(m: *mut c_void, rel: u32) -> u32 {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: `p[76]` is `m->heat`.
     unsafe { sift_rs_maint_heat(p[76].cast(), rel) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_heat_decay_due(m: *mut c_void, now: i64) {
+pub unsafe fn sift_maint_heat_decay_due(m: *mut c_void, now: i64) {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: `p[76]` is `m->heat`, `p[77]` is `&m->heat_decayed_us`, `p[6]` is `&m->naptime_ms`.
     unsafe { sift_rs_maint_heat_decay_due(p[76].cast(), p[77].cast(), *p[6].cast::<u32>(), now) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_idle(m: *mut c_void) -> bool {
+pub unsafe fn sift_maint_idle(m: *mut c_void) -> bool {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: reads `nqueued`, `nclaimed`, `active_workers`, `rescan_needed`.
     unsafe {
@@ -857,8 +835,7 @@ pub unsafe extern "C" fn sift_maint_tail_cursor_set(rel: u32, cursor: *const CTa
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_clean_get(
+pub unsafe fn sift_maint_clean_get(
     db: u32,
     spc: u32,
     relnum: u32,
@@ -882,8 +859,7 @@ pub unsafe extern "C" fn sift_maint_clean_get(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_clean_set(stamp: *const CMaintCleanStamp) {
+pub unsafe fn sift_maint_clean_set(stamp: *const CMaintCleanStamp) {
     // SAFETY: `stamp` is valid.
     if unsafe { (*stamp).relnum } == 0 {
         return;

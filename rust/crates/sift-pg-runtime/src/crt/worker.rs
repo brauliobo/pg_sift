@@ -160,8 +160,7 @@ thread_local! {
 unsafe extern "C" {}
 
 /// Replaces `sift_worker_define` from `src/core/worker.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_worker_define(kind: i32, main: CWorkerMainFn) {
+pub fn sift_worker_define(kind: i32, main: CWorkerMainFn) {
     if (kind as usize) < SIFT_WK_N {
         WORKER.with(|c| c.borrow_mut().mains[kind as usize] = main);
     }
@@ -187,8 +186,7 @@ pub extern "C" fn sift_job_name(job: i32) -> *const c_char {
 }
 
 /// Replaces `sift_worker_stays` from `src/core/worker.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_worker_stays(kind: i32) -> bool {
+pub fn sift_worker_stays(kind: i32) -> bool {
     if (kind as usize) < SIFT_WK_N {
         WORKER_KINDS[kind as usize].stays
     } else {
@@ -456,8 +454,7 @@ pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
 }
 
 /// Replaces `sift_worker_queue_enter` from `src/core/worker.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_worker_queue_enter() {
+pub fn sift_worker_queue_enter() {
     WORKER.with(|c| c.borrow_mut().queue_tier = SIFT_TIER_P0);
     // SAFETY: opens maintenance ring & resets/begins f2 pacing.
     unsafe { sift_r3_host_worker_queue_enter_io() };
@@ -508,8 +505,7 @@ pub extern "C" fn sift_worker_paced() -> bool {
 }
 
 /// Replaces `sift_worker_tier` from `src/core/worker.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_worker_tier() -> i32 {
+pub fn sift_worker_tier() -> i32 {
     WORKER.with(|c| {
         let st = c.borrow();
         if st.queue_tier != NOT_A_QUEUE_WORKER {
@@ -523,8 +519,7 @@ pub extern "C" fn sift_worker_tier() -> i32 {
 }
 
 /// Replaces `sift_worker_should_yield` from `src/core/worker.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_worker_should_yield(db: u32) -> bool {
+pub fn sift_worker_should_yield(db: u32) -> bool {
     let (qt, mk) = WORKER.with(|c| {
         let st = c.borrow();
         (st.queue_tier, st.my_kind)

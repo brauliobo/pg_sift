@@ -59,27 +59,6 @@ pub unsafe extern "C" fn sift_part_lock_stripe(
     unsafe { sift_part_shard_stripe(locator, u64::from(part_id), 0) }
 }
 
-/// Acquires the LWLock stripe for `(locator, part_id)`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub(crate) unsafe extern "C" fn sift_rs_r3_part_lock(
-    locator: *const CRelFileLocator,
-    part_id: u32,
-    mode: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut base: *mut c_void = core::ptr::null_mut();
-    // SAFETY: host helper initializes/joins DSM stripe table inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_part_stripes(&mut base, err) });
-    // SAFETY: stripe index is bounded by `SIFT_PART_LOCK_STRIPES`, each `STRIPE_SIZE` bytes; lock is at offset 0.
-    unsafe {
-        let idx = sift_part_lock_stripe(locator, part_id) as usize;
-        let lock = base.cast::<u8>().add(idx * STRIPE_SIZE).cast::<c_void>();
-        sift_r3_host_lwlock_acquire(lock, mode, err)
-    }
-}
-
 /// Conditionally acquires the LWLock stripe for `(locator, part_id)`.
 ///
 /// # Safety

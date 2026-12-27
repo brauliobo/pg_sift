@@ -122,8 +122,7 @@ pub unsafe fn sift_rs_qset_add(loc: *const RelFileLocator) -> bool {
 
 /// # Safety
 /// `loc` must point to a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_qset_remove(loc: *const RelFileLocator) {
+pub unsafe fn sift_qset_remove(loc: *const RelFileLocator) {
     // SAFETY: inline spinlock fast path, else DSA LWLock path.
     unsafe {
         let v = qset_view();
@@ -202,8 +201,7 @@ unsafe fn qset_refresh(v: &CQSetView) {
 
 /// # Safety
 /// `loc` must point to a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_qset_has(loc: *const RelFileLocator) -> bool {
+pub unsafe fn sift_qset_has(loc: *const RelFileLocator) -> bool {
     // SAFETY: refreshes mirror if generation changed, then queries mirror.
     unsafe {
         let v = qset_view();
@@ -214,14 +212,12 @@ pub unsafe extern "C" fn sift_qset_has(loc: *const RelFileLocator) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_qset_generation() -> u64 {
+pub fn sift_qset_generation() -> u64 {
     // SAFETY: reads shared generation atomic.
     unsafe { (*qset_view().generation).load(Ordering::Relaxed) }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_qset_count() -> i32 {
+pub fn sift_qset_count() -> i32 {
     // SAFETY: refreshes mirror and returns count.
     unsafe {
         let v = qset_view();

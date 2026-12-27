@@ -142,8 +142,7 @@ unsafe fn free_slot(p: *const CFastProc) -> i32 {
 
 /// # Safety
 /// `s` must point to a valid `SiftRowLockShmLayout`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fast_intent_init(s: *mut c_void) {
+pub unsafe fn sift_fast_intent_init(s: *mut c_void) {
     // SAFETY: initializes all fast intent atomics during DSM init.
     unsafe {
         let v = layout_view(s);
@@ -497,8 +496,7 @@ pub unsafe extern "C" fn sift_esc_dir_drop(s: *mut c_void, loc: *const RelFileLo
 ///
 /// # Safety
 /// `s` may be null or point to a valid `SiftRowLockShmLayout`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_buckets(s: *const c_void) -> u32 {
+pub unsafe fn sift_esc_buckets(s: *const c_void) -> u32 {
     if !s.is_null() {
         // SAFETY: `s` is non-null and valid.
         return unsafe { sift_fi_host_layout_buckets(s) };
@@ -524,8 +522,7 @@ pub unsafe extern "C" fn sift_esc_dir_cap(s: *const c_void) -> u32 {
 }
 
 /// Returns shared-memory bytes required for fast-intent slots and active bitmaps (`sift_fast_intent_bytes`).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_fast_intent_bytes() -> usize {
+pub fn sift_fast_intent_bytes() -> usize {
     // SAFETY: reads `MaxBackends + NUM_AUXILIARY_PROCS`.
     let nprocs = sift_fi_host_nprocs().max(0) as usize;
     let active_words = nprocs.div_ceil(64 * SIFT_FAST_SHARDS) * SIFT_FAST_SHARDS;
@@ -536,8 +533,7 @@ pub extern "C" fn sift_fast_intent_bytes() -> usize {
 ///
 /// # Safety
 /// `s` must point to a valid `SiftRowLockShmLayout`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry {
+pub unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry {
     // SAFETY: computes pointer past `SiftRowLockShmLayout` and fast-intent region.
     unsafe {
         let base = s

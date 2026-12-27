@@ -253,8 +253,7 @@ fn queue_copy(rows: *mut CMaintRow, status: &mut CMaintStatus) -> c_int {
 
 /* ---- Exported C helpers ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char {
+pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char {
     let mut buf: [c_char; 256] = [0; 256];
     let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
     // SAFETY: `diag` and `buf` are valid.

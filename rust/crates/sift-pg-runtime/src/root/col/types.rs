@@ -141,8 +141,7 @@ fn numeric_form(typmod: i32) -> (NumericForm, u8) {
 ///
 /// # Safety
 /// `store` must be a valid writable `*mut c_int`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_leaf_store(typid: u32, store: *mut c_int) -> bool {
+pub unsafe fn sift_col_leaf_store(typid: u32, store: *mut c_int) -> bool {
     let s = match typid {
         INT2OID | INT4OID | INT8OID | BOOLOID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
         | NUMERICOID => SIFT_COLS_INT as c_int,
@@ -351,12 +350,7 @@ unsafe fn make_lanes(attname: *const c_char, defs: &mut [SiftColDef], lanes: usi
 ///
 /// # Safety
 /// `att` must be a valid `Form_pg_attribute` and `defs` must have room for `SIFT_COL_MAX_LANES`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_att_leaves(
-    att: *const c_void,
-    defs: *mut SiftColDef,
-    arr: c_int,
-) -> c_int {
+pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr: c_int) -> c_int {
     if att.is_null() || defs.is_null() {
         return 0;
     }
@@ -462,12 +456,7 @@ pub unsafe extern "C" fn sift_col_att_leaves(
 ///
 /// # Safety
 /// `value` must be a valid `Numeric` datum and `key` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_numeric_key_exact(
-    scale: c_int,
-    value: usize,
-    key: *mut i64,
-) -> bool {
+pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i64) -> bool {
     if key.is_null() {
         return false;
     }

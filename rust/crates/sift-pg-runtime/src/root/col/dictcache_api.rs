@@ -56,8 +56,7 @@ pub extern "C" fn sift_stream_dict_count(delta: c_int) {
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_cdict_cache_bytes() -> usize {
+pub fn sift_cdict_cache_bytes() -> usize {
     state().lock().map_or(0, |st| st.cache_bytes)
 }
 
@@ -486,8 +485,7 @@ pub unsafe extern "C" fn sift_cseg_dict_peek(seg: *const c_void, col: c_int) -> 
 ///
 /// # Safety
 /// `seg`, `cx`, and `d` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cseg_dict_keep(
+pub unsafe fn sift_rs_cseg_dict_keep(
     seg: *const c_void,
     col: c_int,
     cx: *mut HostMemCtx,
@@ -584,8 +582,7 @@ pub unsafe extern "C" fn sift_cseg_bisect_slots(
 
 /// # Safety
 /// `seg` and `arena` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_lens_find(
+pub unsafe fn sift_cseg_lens_find(
     seg: *const c_void,
     unit: u32,
     col: c_int,
@@ -608,8 +605,7 @@ pub unsafe extern "C" fn sift_cseg_lens_find(
 
 /// # Safety
 /// `seg` and `counts` must be valid pointers (`counts` of length `n`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cseg_lens_keep(
+pub unsafe fn sift_cseg_lens_keep(
     seg: *const c_void,
     unit: u32,
     col: c_int,

@@ -24,7 +24,7 @@ use sift_pg_agg_plan::plan::maint::orch_ext::{
 };
 use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_maint_eval_request_worker, sift_rs_maint_f1_backoff_ms, sift_rs_maint_f1_in_backoff,
-    sift_rs_maint_f1_retry_at, sift_rs_maint_stay_next_nap, sift_rs_maint_switch_segments,
+    sift_rs_maint_stay_next_nap, sift_rs_maint_switch_segments,
 };
 
 use super::pacer::sift_pacer_running_backends;
@@ -350,17 +350,7 @@ pub unsafe extern "C" fn backoff_ms(meta: *const CMetaPageHead) -> i64 {
     unsafe { sift_maint_kind_backoff_ms(meta, false) }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_f1_retry_at(meta: *const CMetaPageHead, p0: bool) -> i64 {
-    let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
-    let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
-    // SAFETY: `meta` is valid.
-    let m = unsafe { &*meta };
-    sift_rs_maint_f1_retry_at(m.maint_requested_at, m.flags, nap, p0, lim)
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_in_kind_backoff(meta: *const CMetaPageHead, p0: bool) -> bool {
+pub unsafe fn sift_maint_in_kind_backoff(meta: *const CMetaPageHead, p0: bool) -> bool {
     let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
     let lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
     // SAFETY: `meta` is valid.
@@ -651,8 +641,7 @@ pub unsafe extern "C" fn sift_maint_request_worker(index: *mut c_void, kind: u32
     ok
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_busy(max_active: c_int) -> bool {
+pub fn sift_maint_busy(max_active: c_int) -> bool {
     max_active > 0 && sift_pacer_running_backends(my_db_id()) > max_active
 }
 

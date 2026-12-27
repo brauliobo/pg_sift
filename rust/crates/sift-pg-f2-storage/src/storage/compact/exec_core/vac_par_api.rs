@@ -338,8 +338,7 @@ pub unsafe extern "C" fn sift_maint_window(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_maint_index_window`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_index_window(
+pub unsafe fn sift_maint_index_window(
     rel: *mut c_void,
     window: *mut CSiftMaintWindow,
     entries: *const CSiftPartitionEntry,

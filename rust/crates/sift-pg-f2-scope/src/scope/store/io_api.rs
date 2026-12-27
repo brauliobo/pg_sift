@@ -252,8 +252,7 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_lookup(
 ///
 /// # Safety
 /// All pointers must satisfy the C signature contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_route_members_keys(
+pub unsafe fn sift_scope_route_members_keys(
     m: *const c_void,
     members: *const i64,
     nmembers: u32,
@@ -277,8 +276,7 @@ pub unsafe extern "C" fn sift_scope_route_members_keys(
 ///
 /// # Safety
 /// All pointers must satisfy the C signature contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_member_mask_multi(
+pub unsafe fn sift_scope_member_mask_multi(
     m: *const c_void,
     keys: *const i64,
     nkeys: u32,

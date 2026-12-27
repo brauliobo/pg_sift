@@ -69,8 +69,7 @@ fn cold_admit(c: &CMaintClaim) -> bool {
     true
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_step_watch_rel(relid: u32) {
+pub fn sift_maint_step_watch_rel(relid: u32) {
     if sift_maint_step_active() && relid != 0 {
         sift_rs_maint_step_watch_add(relid);
     }
@@ -131,8 +130,7 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
     false
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_step_cap_yield() -> bool {
+pub fn sift_maint_step_cap_yield() -> bool {
     if !sift_maint_step_active() {
         return false;
     }
@@ -173,8 +171,7 @@ pub extern "C" fn sift_maint_step_cap_yield() -> bool {
     false
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int {
+pub fn sift_maint_step_lock(kind: u32, part_id: u64) -> c_int {
     if sift_rs_maint_step_uses_row_excl(kind, part_id) {
         ROW_EXCLUSIVE_LOCK as c_int
     } else {
@@ -275,7 +272,6 @@ fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
     Ok(false)
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c_void) -> u32 {
     // SAFETY: `claim` is valid.
     let c = unsafe { *claim };
@@ -374,8 +370,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
     step
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_classify_error(
+pub unsafe fn sift_maint_classify_error(
     err: *const c_void,
     skip_out: *mut u32,
     step_out: *mut u32,
@@ -406,8 +401,7 @@ pub unsafe extern "C" fn sift_maint_classify_error(
     transient
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_handle_step_error(
+pub unsafe fn sift_maint_handle_step_error(
     m: *mut c_void,
     host: *const CMaintHost,
     claim: *const CMaintClaim,

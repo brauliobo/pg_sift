@@ -138,8 +138,7 @@ unsafe fn slot_at(a: &CCombArena, idx: u32) -> *mut CCombHdr {
 
 /// # Safety
 /// `pool` must be 64-byte aligned and point to a `SiftCombPool`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_comb_pool_init(pool: *mut CCombPool) {
+pub unsafe fn sift_comb_pool_init(pool: *mut CCombPool) {
     // SAFETY: initializes all 16 shard free masks to `u64::MAX`.
     let p = unsafe { &*pool };
     for s in &p.shard {

@@ -268,8 +268,7 @@ pub(crate) unsafe extern "C" fn sift_crt_shm_max_mem_assign(newval: c_int) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_budget_define_gucs() {
+pub unsafe fn sift_shm_budget_define_gucs() {
     unsafe { super::leaf_op_par::init_shm_budget() };
 }
 
@@ -339,8 +338,7 @@ unsafe fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool 
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_shm_register_cache_reclaim(func: Option<CacheReclaimFn>) {
+pub fn sift_shm_register_cache_reclaim(func: Option<CacheReclaimFn>) {
     BUDGET.with(|c| c.borrow_mut().cache_reclaim = func);
 }
 
@@ -400,8 +398,7 @@ pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
     unsafe { sift_rs_admit_sub_sat((&raw const (*l).committed).cast_mut().cast(), give as u64) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
+pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
     let limit = sift_shm_server_memory_limit();
     if limit == 0 {
         bytes = 0;

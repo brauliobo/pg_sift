@@ -66,16 +66,14 @@ fn register_invalidator(
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_shm_manifest_register_invalidator(
+pub fn sift_shm_manifest_register_invalidator(
     on_rel: Option<InvalidateRelFn>,
     on_db: Option<InvalidateDbFn>,
 ) {
     register_invalidator(on_rel, on_db, false);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_shm_manifest_register_drop(
+pub fn sift_shm_manifest_register_drop(
     on_rel: Option<InvalidateRelFn>,
     on_db: Option<InvalidateDbFn>,
 ) {
@@ -109,14 +107,12 @@ pub unsafe extern "C" fn sift_shm_manifest_invalidate(locator: *const RelFileLoc
 
 /// # Safety
 /// `locator` must point to a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_manifest_drop_rel(locator: *const RelFileLocator) {
+pub unsafe fn sift_shm_manifest_drop_rel(locator: *const RelFileLocator) {
     // SAFETY: caller passes valid `locator`.
     unsafe { dispatch_rel(locator, true) };
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_shm_manifest_invalidate_db(db: u32) {
+pub fn sift_shm_manifest_invalidate_db(db: u32) {
     sift_lease_invalidate_db(db);
     let snapshot = INVALIDATORS.with(|cell| {
         let tbl = cell.borrow();

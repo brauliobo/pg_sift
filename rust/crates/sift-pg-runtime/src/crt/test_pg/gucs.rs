@@ -121,8 +121,7 @@ fn reg_string(var_id: u32, name: &str, desc: &'static CStr) {
     reg_guc(3, var_id, name, desc, SiftCoreTestArgs::default());
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_crash_point_gucs() {
+pub fn sift_crash_point_gucs() {
     reg_string(
         119,
         "sift.test_crash_point",
@@ -130,8 +129,7 @@ pub extern "C" fn sift_crash_point_gucs() {
     );
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_store_test_init() {
+pub fn sift_store_test_init() {
     let bools: &[(u32, &str, &CStr)] = &[
         (
             41,
@@ -268,8 +266,7 @@ pub extern "C" fn sift_store_test_init() {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_handler_test_gucs() {
+pub fn sift_handler_test_gucs() {
     reg_int(
         51,
         "sift.grouped_min_df",
@@ -379,8 +376,7 @@ pub extern "C" fn sift_handler_test_gucs() {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_memtrack_define_test_gucs() {
+pub fn sift_memtrack_define_test_gucs() {
     reg_real(
         118,
         "sift.test_mem_budget_scale",

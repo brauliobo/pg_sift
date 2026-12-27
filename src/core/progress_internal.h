@@ -117,6 +117,5 @@ typedef struct ProgressRow
 	ProgressSample participants[PROGRESS_PARTICIPANTS];
 } ProgressRow;
 
-extern void sift_progress_visit(void (*visit) (const ProgressRow *, void *), void *arg, uint64 *loss, TimestampTz *epoch);
 
 #endif

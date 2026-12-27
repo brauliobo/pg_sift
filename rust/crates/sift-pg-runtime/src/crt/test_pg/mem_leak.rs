@@ -246,8 +246,7 @@ fn note_tree_rs(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_leak_test_init() {
+pub unsafe fn sift_leak_test_init() {
     let mut eb = SiftErrBuf::zeroed();
     let mut a = SiftCoreTestArgs::default().counts(&[0, 0]);
     let _ = ct_op(5, &mut a, &mut eb);

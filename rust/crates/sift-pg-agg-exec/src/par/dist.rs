@@ -271,8 +271,7 @@ unsafe extern "C" fn plain_sink(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_out_new(
+pub unsafe fn sift_agg_par_dist_out_new(
     g: *mut CSiftAggGroup,
     share: u64,
     put: SiftAggRecPutFn,
@@ -319,8 +318,7 @@ pub unsafe fn sift_agg_par_dist_load(o: *const CSiftAggParDistOut) -> u64 {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_dist_export(
+pub unsafe fn sift_agg_par_dist_export(
     o: *mut CSiftAggParDistOut,
     put: SiftAggRecPutFn,
     arg: *mut c_void,

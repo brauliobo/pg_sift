@@ -4,7 +4,7 @@ crate::agg_plan_hooks! {
     sys_csys: SysCsysHooks;
     [extern "C" ] safe fn sift_par_pool_threads() -> core::ffi::c_int;
     [extern "C" ] safe fn sift_par_pool_usable() -> bool;
-    [unsafe extern "C" ] unsafe fn sift_dsm_note_mapped_bytes(name: *const core::ffi::c_char, bytes: u64);
+    [unsafe ] unsafe fn sift_dsm_note_mapped_bytes(name: *const core::ffi::c_char, bytes: u64);
     [extern "C" ] safe fn sift_store_ops_any() -> bool;
     [extern "C" ] safe fn sift_store_ops_at(i: core::ffi::c_int) -> *const core::ffi::c_void;
     [extern "C" ] safe fn sift_store_ops_count() -> core::ffi::c_int;

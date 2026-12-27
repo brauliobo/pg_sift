@@ -55,21 +55,6 @@ pub(super) unsafe fn dlist_push_tail(head: *mut DListHead, node: *mut DListNode)
 }
 
 #[inline]
-pub(super) unsafe fn dlist_push_head(head: *mut DListHead, node: *mut DListNode) {
-    // SAFETY: `head` and `node` are valid writable pointers.
-    unsafe {
-        let h = ptr::addr_of_mut!((*head).head);
-        if (*h).next.is_null() {
-            dlist_init(head);
-        }
-        (*node).next = (*h).next;
-        (*node).prev = h;
-        (*(*h).next).prev = node;
-        (*h).next = node;
-    }
-}
-
-#[inline]
 pub(super) unsafe fn dlist_delete(node: *mut DListNode) {
     // SAFETY: `node` is linked in a circular `dlist_head`.
     unsafe {

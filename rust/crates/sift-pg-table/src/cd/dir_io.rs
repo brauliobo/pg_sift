@@ -8,8 +8,7 @@ use crate::cd::dir_cov_pg::{
     sift_cddir_cov_page_hdr, sift_cddir_cov_page_items, sift_cddir_cov_sort_merge,
     sift_cddir_entry_of_page, sift_cddir_page_is_v2, sift_cddir_page_span,
     sift_col_delta_check_link, sift_col_delta_page_check, sift_r3_cdd_extract_blk_try,
-    sift_r3_cdd_page_payload_cap, sift_r3_cdd_read_page_try, sift_r3_cdd_visit_entry_try,
-    sift_rs_decode_cd_page_prev_xids,
+    sift_r3_cdd_page_payload_cap, sift_r3_cdd_read_page_try, sift_rs_decode_cd_page_prev_xids,
 };
 use crate::common::pg_alloc_in;
 use core::ffi::{c_char, c_int, c_void};
@@ -598,89 +597,4 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
         }
         Ok(())
     })
-}
-
-/// Entrypoint for `sift_cddir_chain_walk`.
-///
-/// # Safety
-/// All pointers and callback must be valid.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_cddir_chain_walk(
-    anchor_ptr: *const CSiftColDeltaAnchor,
-    reader_ptr: *const CSiftColDeltaPageReader,
-    start: c_int,
-    dir_blks: *const u32,
-    ndir: c_int,
-    visit: unsafe extern "C" fn(*mut c_void, c_int, *const CSiftColDeltaDirEntry) -> *const c_char,
-    arg: *mut c_void,
-    why_out: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: `anchor_ptr` and `reader_ptr` are valid.
-    let (anchor, reader) = unsafe { (&*anchor_ptr, &*reader_ptr) };
-    let npages = c_int::from(anchor.npages);
-    let mut page = vec![0u8; BLCKSZ];
-    let mut why: *const c_char = ptr::null();
-    let mut next = start;
-
-    for k in (0..ndir).rev() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
-        // SAFETY: `dir_blks` has `ndir` entries.
-        let blk = unsafe { *dir_blks.add(k as usize) };
-        // SAFETY: reads directory page inside `SIFT_HOST_TRY`.
-        unsafe { read_cdd_page_checked(reader.read_dir, reader.ctx, blk, &mut page, &mut why)? };
-        let p_ptr = page.as_ptr().cast::<c_char>();
-        let mut lo = 0;
-        let mut hi = 0;
-        if why.is_null() {
-            // SAFETY: validates span.
-            why = unsafe { sift_cddir_page_span(p_ptr, npages, k == 0, &mut lo, &mut hi) };
-        }
-        if why.is_null()
-            && if k == ndir - 1 {
-                lo > start || hi <= start
-            } else {
-                lo != next
-            }
-        {
-            why = ERR_SPAN.as_ptr();
-        }
-        if !why.is_null() {
-            break;
-        }
-        // SAFETY: gets data pointer of validated page.
-        let dp = unsafe { crate::cd::dir_cov_pg::cdd_page_data_ptr(p_ptr) };
-        // SAFETY: iterates entries `[max(lo, start)..hi)` calling `visit`.
-        let ents = unsafe {
-            dp.add(size_of::<CSiftColDeltaDirHdr>())
-                .cast::<CSiftColDeltaDirEntry>()
-        };
-        for i in lo.max(start)..hi {
-            crate::guard::host_try(|eb| {
-                // SAFETY: calls visitor inside `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_cdd_visit_entry_try(
-                        visit,
-                        arg,
-                        i,
-                        ents.add((i - lo) as usize),
-                        &mut why,
-                        eb,
-                    )
-                }
-            })?;
-            if !why.is_null() {
-                break;
-            }
-        }
-        if !why.is_null() {
-            break;
-        }
-        next = hi;
-    }
-    // SAFETY: caller provides writable `why_out`.
-    unsafe { *why_out = why };
-    Ok(())
 }

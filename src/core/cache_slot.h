@@ -39,6 +39,5 @@ typedef struct SiftPinCache
 /* the least recently used entry nobody pins, NULL when there is none */
 extern uint64 sift_pin_cache_oldest(void *ctx);
 extern bool sift_pin_cache_evict_one(void *ctx);
-extern void sift_pin_cache_drop_if(SiftPinCache *c, bool (*hit) (const SiftCacheSlot *s, const void *arg), const void *arg);
 
 #endif

@@ -12,7 +12,7 @@ use crate::f2::storage::abi::base::{
     CPackedSlot, CPartBuf, CPartDesc, CRangeZone, CSecDirEntry, CVariantExcSummary,
 };
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
-use crate::f2::storage::part::agg_totals::sift_rs_part_agg_totals_join;
+
 use crate::f2::storage::part::granule_state::{
     sift_rs_granule_state_ensure_compat, sift_rs_granule_state_read,
     sift_rs_granule_state_serialize_cols,
@@ -44,24 +44,6 @@ use crate::f2::storage::part::vis::{sift_rs_part_inserts_visible, sift_rs_part_t
 use crate::f2::storage::abi::consts::SIFT_SKIP_MAY_MATCH;
 
 /// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_part_agg_totals_join`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_agg_totals_join(
-    rel: *mut c_void,
-    src: *const *mut c_void,
-    n: c_int,
-    total_ng: u32,
-    len_out: *mut u64,
-) -> *mut c_void {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_part_agg_totals_join(rel, src, n, total_ng, len_out, out, eb)
-        })
-    }
-}
-
-/// # Safety
 /// Caller upholds C-ABI invariants for `sift_granule_state_serialize_cols`.
 pub unsafe fn sift_granule_state_serialize_cols(
     entries: *const GranuleState,
@@ -83,8 +65,7 @@ pub unsafe fn sift_granule_state_serialize_cols(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_granule_state_serialize`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_state_serialize(
+pub unsafe fn sift_granule_state_serialize(
     entries: *const GranuleState,
     count: u32,
     hdr_flags: u16,
@@ -96,11 +77,7 @@ pub unsafe extern "C" fn sift_granule_state_serialize(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_granule_state_read`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_state_read(
-    rel: *mut c_void,
-    part: *const c_void,
-) -> *mut c_void {
+pub unsafe fn sift_granule_state_read(rel: *mut c_void, part: *const c_void) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
@@ -292,8 +269,7 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_dyn`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pin_dyn(rel: *mut c_void, pin: *mut c_void) -> *const c_void {
+pub unsafe fn sift_f2_pin_dyn(rel: *mut c_void, pin: *mut c_void) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, ptr::null(), |out, eb| {

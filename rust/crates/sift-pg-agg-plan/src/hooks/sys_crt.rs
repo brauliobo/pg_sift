@@ -18,10 +18,10 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn guc_enum(name: &'static core::ffi::CStr, short: &'static core::ffi::CStr, long: Option<&'static core::ffi::CStr>, var: *mut core::ffi::c_int, boot: i32, opts: *const sift_pg_agg_abi::sys_crt_entry_pg_ops::PgConfigEnumEntry, ctx: i32);
     [unsafe ] unsafe fn flip7_cache_create_context(name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     [unsafe extern "C" ] unsafe fn sift_catalog() -> *const sift_pg_base::abi::sift_types::CSiftCatalog;
-    [unsafe extern "C" ] unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool;
-    [unsafe extern "C" ] unsafe fn sift_explain_begin(ln: *mut sift_pg_base::abi::engine::CExplainLine, es: *mut core::ffi::c_void, label: *const core::ffi::c_char);
-    [unsafe extern "C" ] unsafe fn sift_explain_end(ln_ptr: *mut sift_pg_base::abi::engine::CExplainLine);
-    [unsafe extern "C" ] unsafe fn sift_explain_int(ln_ptr: *mut sift_pg_base::abi::engine::CExplainLine, prop: *const core::ffi::c_char, unit: *const core::ffi::c_char, words: *const core::ffi::c_char, v: i64, flags: i32);
+    [unsafe ] unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool;
+    [unsafe ] unsafe fn sift_explain_begin(ln: *mut sift_pg_base::abi::engine::CExplainLine, es: *mut core::ffi::c_void, label: *const core::ffi::c_char);
+    [unsafe ] unsafe fn sift_explain_end(ln_ptr: *mut sift_pg_base::abi::engine::CExplainLine);
+    [unsafe ] unsafe fn sift_explain_int(ln_ptr: *mut sift_pg_base::abi::engine::CExplainLine, prop: *const core::ffi::c_char, unit: *const core::ffi::c_char, words: *const core::ffi::c_char, v: i64, flags: i32);
     [unsafe ] unsafe fn eval_one_row_pub(x: &mut sift_pg_agg_abi::sys_crt_expr_eval::CSiftAggPgExpr, inputs: *const *const sift_pg_agg_abi::vector::CSiftVec, r: u16, rcx: u64, to_cache: bool) -> Result<(u64, bool), sift_host::SiftError>;
     [unsafe ] unsafe fn expr_eval_dispatch(mode: core::ffi::c_int, x: *mut sift_pg_agg_abi::sys_crt_expr_eval::CSiftAggPgExpr, inputs: *const *const sift_pg_agg_abi::vector::CSiftVec, bs: *const sift_pg_agg_abi::vector::CSiftBatchSel, out: *mut sift_pg_agg_abi::core_expr_str::CSiftVxOut, mask_override: *const u64, row_or_nw: u16, all_valid_io: *mut bool, res_vec_type: u32) -> Result<(), sift_host::SiftError>;
     [] safe fn expr_num_derive(rs: u64, e: u64, max_factors: usize) -> Result<Option<(Vec<sift_col_am::expr_num::NumFactor>, Vec<sift_pg_agg_abi::core_expr_str::CSiftAggCol>, i32)>, sift_host::SiftError>;

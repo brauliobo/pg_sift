@@ -19,9 +19,7 @@ use crate::shm::shm_manifest_epoch::{
     sift_rs_struct_epoch_leave,
 };
 use crate::shm::shm_retired::CRetiredPoolsView;
-use crate::shm::shm_tid::{
-    CTidDynShardView, CTidIdxView, CTidTableView, sift_rs_shm_tid_lease_floor,
-};
+use crate::shm::shm_tid::{CTidDynShardView, CTidIdxView, CTidTableView};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
@@ -129,23 +127,6 @@ pub(crate) unsafe fn sift_shm_host_usleep_10() {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_tid_lease_floor(
-    locator: *const RelFileLocator,
-    next_vblock: u64,
-    floor: *mut u64,
-) -> bool {
-    loop {
-        let mut interrupted = false;
-        let ok =
-            unsafe { sift_rs_shm_tid_lease_floor(locator, next_vblock, floor, &mut interrupted) };
-        if !interrupted {
-            return ok;
-        }
-        unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_check_interrupts(eb)) };
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_registry() -> *mut c_void {
     unsafe { super::leaf_queries::shm_tid_reg() as usize as *mut c_void }
 }
@@ -215,8 +196,7 @@ pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_clear() {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_struct_epoch_attach() -> bool {
+pub unsafe fn sift_struct_epoch_attach() -> bool {
     unsafe { super::leaf_queries::shm_epoch_attach() != 0 }
 }
 
@@ -295,8 +275,7 @@ pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut c_void, owner: *mut c_
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_struct_epoch_advance(persisted: u64) -> u64 {
+pub unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64 {
     let info = unsafe { epoch_info() };
     unsafe { sift_rs_struct_epoch_advance(info.clock, persisted) }
 }
@@ -576,8 +555,7 @@ pub(crate) extern "C" fn sift_crt_comb_lead_exit() {
     sift_rs_comb_lead_exit();
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int) {
+pub unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int) {
     unsafe {
         super::leaf_queries::shm_comb_qinit(q, i64::from(tranche_id));
     }
@@ -645,13 +623,6 @@ pub(crate) unsafe fn sift_shm_host_retired_ovf_attach(
     unsafe {
         (super::leaf_queries::shm_ret_ovf_attach(pools, i64::from(create)) as usize as *mut c_void)
             .cast()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_retired_pool_init(pools: *mut c_void, tranche: c_int) {
-    unsafe {
-        super::leaf_queries::shm_ret_init(pools, i64::from(tranche));
     }
 }
 

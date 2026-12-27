@@ -12,8 +12,7 @@ use crate::crt::entry_pg_ops::flip7_nan_probe_add as sift_flip7_nan_probe_add;
 
 /// Probes PostgreSQL's `float8pl`, `float4pl`, `float8_accum`, and `float4_accum`
 /// NaN propagation rules and populates `sift_nan_next`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_nan_init() {
+pub fn sift_nan_init() {
     let mut next_masks = [0u8; SIFT_NAN_NOPS];
     for (op, slot) in next_masks.iter_mut().enumerate() {
         let accum = op == SIFT_NAN_ACC8 || op == SIFT_NAN_ACC4;

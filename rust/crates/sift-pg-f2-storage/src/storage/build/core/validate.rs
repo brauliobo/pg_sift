@@ -646,27 +646,6 @@ pub unsafe fn sift_r3_f2_validate_worker(
     })
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_validate_concurrent`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_validate_concurrent(
-    p_0: *mut c_void,
-    p_1: *mut c_void,
-    p_2: *mut c_void,
-    p_3: *mut c_void,
-    p_4: *mut CValidateIndexState,
-    p_5: *mut CBuildSnapshot,
-) -> u64 {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
-            sift_r3_f2_validate_concurrent(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
-        })
-    }
-}
-
 pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
     heap: *mut c_void,
     index: *mut c_void,

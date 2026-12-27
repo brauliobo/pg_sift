@@ -160,24 +160,6 @@ unsafe fn prune_rows_zone(
     Ok(unsafe { sift_f2d_mask_and_gran(rows, rows, zmask.as_ptr(), nrows as u16) } > 0)
 }
 
-/// # Safety
-/// Direct C-ABI entrypoint for `sift_f2_pull_prune_rows`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pull_prune_rows(
-    pr: *const c_void,
-    lg: *mut c_void,
-    v: *const c_void,
-    g: u32,
-    rows: *mut u64,
-) {
-    let idx = unsafe { (*pr.cast::<CSiftF2PullPrune>()).index };
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(idx, |eb| {
-            sift_rs_f2_pull_prune_rows(pr, lg, v, g, rows, eb)
-        });
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_pull_prune_rows(
     pr: *const c_void,

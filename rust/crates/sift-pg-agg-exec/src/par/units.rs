@@ -276,8 +276,7 @@ pub fn sift_agg_par_stream_size() -> usize {
     size_of::<UnitsHdr>() + sift_spool_arena_size(BLCKSZ)
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize) -> u64 {
+pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize) -> u64 {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -491,8 +490,7 @@ pub unsafe fn sift_agg_par_stream_rebalance(h: *mut CSiftAggParDsmHdr, q: *mut C
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_reader(h: *mut CSiftAggParDsmHdr) -> *mut CSiftAggParReader {
+pub unsafe fn sift_agg_par_reader(h: *mut CSiftAggParDsmHdr) -> *mut CSiftAggParReader {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -595,8 +593,7 @@ unsafe extern "C" fn contains_dead_cb(arg: *mut c_void, id: u64) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_begin_unit(
+pub unsafe fn sift_agg_par_begin_unit(
     h: *mut CSiftAggParDsmHdr,
     r: *mut CSiftAggParReader,
     ops: *const CSiftStoreParOps,

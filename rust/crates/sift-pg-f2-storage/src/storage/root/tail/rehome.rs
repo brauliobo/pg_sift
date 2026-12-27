@@ -503,25 +503,3 @@ pub unsafe fn sift_f2_tail_rehome_settled(rel: *mut c_void) -> bool {
         })
     }
 }
-
-/// # Safety
-/// `rel` must be valid; `lock_skipped` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_tail_rehome_run(
-    rel: *mut c_void,
-    lock_skipped: *mut bool,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(rel, true, |out, eb| {
-            run_ffi(eb, || {
-                let (done, skipped) = run_rehome_impl(rel)?;
-                if skipped && !lock_skipped.is_null() {
-                    *lock_skipped = true;
-                }
-                *out = done;
-                Ok(())
-            })
-        })
-    }
-}

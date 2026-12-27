@@ -531,7 +531,6 @@ typedef enum SiftLimitId
 #ifdef SIFT_TESTING
 extern const int64_t sift_limit_default[SIFT_LIM_COUNT];
 extern int64_t sift_limit_eff[SIFT_LIM_COUNT];
-extern void sift_limits_init(void);
 #define sift_limit(id, dflt) (sift_limit_eff[SIFT_LIM_##id])
 #define sift_limit_or(id, derived) (sift_limit_eff[SIFT_LIM_##id] != sift_limit_default[SIFT_LIM_##id] ? sift_limit_eff[SIFT_LIM_##id] : (int64_t) (derived))
 #else

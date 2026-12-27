@@ -7,9 +7,7 @@ use crate::tomb::ops::{
     SIFT_TOMB_PAGE_INIT, f1lt_read_tomb_page_rs, f1lt_tomb_table_count_rs, tomb_corrupt_rs,
     tomb_ents_ptr, tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
 };
-use crate::tomb::rewrite::{
-    tomb_append_seg_rs, tomb_jdir_append_rs, tomb_lock_seg_rs, tomb_prep_rs,
-};
+use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 pub unsafe fn tomb_table_count(
@@ -43,22 +41,6 @@ pub unsafe fn tomb_read_page(
 
 pub unsafe fn tomb_journal_dir_init_page(p: *mut u8, v2: bool) {
     tomb_jdir_init_page_rs(p, v2);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn tomb_journal_dir_append(
-    rel: *mut c_void,
-    log: *mut CSiftTombLog,
-    generation: u64,
-    header_blk: u32,
-    sum: *const CPairJournalPageSummaryV1,
-) {
-    unsafe {
-        let s = *sum;
-        pg_rs_call(rel, |eb| {
-            tomb_jdir_append_rs(rel, log, generation, header_blk, &s, eb)
-        });
-    }
 }
 
 #[unsafe(no_mangle)]

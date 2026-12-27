@@ -166,28 +166,6 @@ pub unsafe extern "C" fn sift_test_open_index_am(
     out
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_test_open_index(relid: u32, mode: c_int) -> *mut c_void {
-    unsafe { sift_test_open_index_am(relid, mode, ptr::null()) }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_test_open_store(relid: u32, mode: c_int) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            match open_store(relid, i64::from(mode), eb) {
-                Ok(r) => {
-                    out = r;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
-        });
-    }
-    out
-}
-
 pub(crate) fn sleep_ms_rs(mut ms: i32, err: *mut SiftErrBuf) -> CtResult<()> {
     while ms > 0 {
         pg_f1_check_int(err)?;

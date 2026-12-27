@@ -24,9 +24,8 @@ use sift_pg_f2_storage::storage::codec::core::{
     CSiftCcInfo, sift_rs_cc_buf_free, sift_rs_cc_decode, sift_rs_cc_decode_f8,
     sift_rs_cc_decode_head, sift_rs_cc_decode_off32, sift_rs_cc_decode_range,
     sift_rs_cc_decode_sel, sift_rs_cc_decode_u32, sift_rs_cc_drop, sift_rs_cc_encode,
-    sift_rs_cc_filter_live, sift_rs_cc_filter_member_live, sift_rs_cc_get, sift_rs_cc_kind,
-    sift_rs_cc_max, sift_rs_cc_min, sift_rs_cc_nrows, sift_rs_cc_off32_bound, sift_rs_cc_open,
-    sift_rs_cc_order, sift_rs_cc_sum, sift_rs_cc_tag,
+    sift_rs_cc_filter_live, sift_rs_cc_get, sift_rs_cc_kind, sift_rs_cc_max, sift_rs_cc_min,
+    sift_rs_cc_nrows, sift_rs_cc_open, sift_rs_cc_order, sift_rs_cc_sum, sift_rs_cc_tag,
 };
 
 const CC_UPGRADE_HINT: &CStr = c"Install, on every node that reads the index, the pg_sift release that wrote it (built with lz4 and zstd when a compression algorithm is missing).";
@@ -512,14 +511,6 @@ pub unsafe extern "C" fn sift_cc_order(c: *const c_void) -> c_int {
 }
 
 /// # Safety
-/// `c` must be null or a valid `SiftCc`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cc_off32_bound(c: *const c_void) -> u32 {
-    // SAFETY: forwarded through `cc_query_rs`.
-    unsafe { cc_query_rs(c, |rs| sift_rs_cc_off32_bound(rs)) }
-}
-
-/// # Safety
 /// Caller upholds `sift_cc_encode` pointer/length contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_encode(
@@ -617,8 +608,7 @@ pub unsafe extern "C" fn sift_cc_decode_off32(c: *const c_void, dst: *mut u32) -
 
 /// # Safety
 /// Caller upholds `sift_cc_filter_live` contracts.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cc_filter_live(
+pub unsafe fn sift_cc_filter_live(
     c: *const c_void,
     lo: i64,
     hi: i64,
@@ -639,37 +629,6 @@ pub unsafe extern "C" fn sift_cc_filter_live(
 pub unsafe extern "C" fn sift_cc_filter(c: *const c_void, lo: i64, hi: i64, bits: *mut u64) {
     // SAFETY: delegates to `sift_cc_filter_live`.
     unsafe { sift_cc_filter_live(c, lo, hi, ptr::null(), bits) };
-}
-
-/// # Safety
-/// Caller upholds `sift_cc_filter_member_live` contracts.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cc_filter_member_live(
-    c: *const c_void,
-    member: *const u64,
-    nmember: u32,
-    live: *const u64,
-    bits: *mut u64,
-) {
-    // SAFETY: forwarded through `cc_call_rs`.
-    unsafe {
-        cc_call_rs(c, |rs, eb| {
-            sift_rs_cc_filter_member_live(rs, member, nmember, live, bits, eb)
-        })
-    };
-}
-
-/// # Safety
-/// Caller upholds `sift_cc_filter_member` contracts.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cc_filter_member(
-    c: *const c_void,
-    member: *const u64,
-    nmember: u32,
-    bits: *mut u64,
-) {
-    // SAFETY: delegates to `sift_cc_filter_member_live`.
-    unsafe { sift_cc_filter_member_live(c, member, nmember, ptr::null(), bits) };
 }
 
 /// # Safety

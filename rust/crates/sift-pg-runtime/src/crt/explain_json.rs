@@ -48,12 +48,7 @@ fn text_item(
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_begin(
-    ln: *mut CExplainLine,
-    es: *mut c_void,
-    label: *const c_char,
-) {
+pub unsafe fn sift_explain_begin(ln: *mut CExplainLine, es: *mut c_void, label: *const c_char) {
     // SAFETY: `ln` is valid writable `SiftExplainLine`.
     unsafe {
         (*ln).es = es;
@@ -67,8 +62,7 @@ pub unsafe extern "C" fn sift_explain_begin(
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_int(
+pub unsafe fn sift_explain_int(
     ln_ptr: *mut CExplainLine,
     prop: *const c_char,
     unit: *const c_char,
@@ -98,8 +92,7 @@ pub unsafe extern "C" fn sift_explain_int(
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_pct(
+pub unsafe fn sift_explain_pct(
     ln_ptr: *mut CExplainLine,
     prop: *const c_char,
     words: *const c_char,
@@ -125,8 +118,7 @@ pub unsafe extern "C" fn sift_explain_pct(
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_end(ln_ptr: *mut CExplainLine) {
+pub unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine) {
     // SAFETY: `ln_ptr` is valid.
     let ln = unsafe { &mut *ln_ptr };
     if ln.open {

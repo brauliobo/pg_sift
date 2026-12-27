@@ -113,8 +113,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_meta_peek_page(
 }
 
 /// Replaces `sift_meta_inspect_compatible` from `src/core/meta_peek.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_meta_inspect_compatible(peek: CMetaPeek, am: i32) -> bool {
+pub fn sift_meta_inspect_compatible(peek: CMetaPeek, am: i32) -> bool {
     // SAFETY: checks derived AM enum.
     !unsafe { sift_r3_host_api_am_is_derived(am) }
         || peek.status != SIFT_FMT_KNOWN
@@ -172,8 +171,7 @@ pub extern "C" fn sift_tbl_pop_new_format() {
 }
 
 /// Replaces `sift_new_relation_format_major` from `src/core/meta_peek.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_new_relation_format_major() -> u16 {
+pub fn sift_new_relation_format_major() -> u16 {
     // SAFETY: reads global bool flags.
     if unsafe { sift_r3_host_meta_new_format_journal() } {
         return SIFT_FORMAT_MAJOR;

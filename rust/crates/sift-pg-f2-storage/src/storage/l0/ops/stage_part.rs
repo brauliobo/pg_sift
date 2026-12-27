@@ -671,8 +671,7 @@ pub unsafe fn sift_r3_stage_drain_updates(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_stage_updates_end_sub(st: *mut c_void, sub: u32, parent: u32) {
+pub unsafe fn sift_stage_updates_end_sub(st: *mut c_void, sub: u32, parent: u32) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0_phase_visit(6) };
     let head = st_updates_slot(st).cast::<*mut UpdateQueue>();

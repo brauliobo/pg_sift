@@ -370,13 +370,3 @@ pub unsafe extern "C" fn sift_shred_spec_parse(text: *const c_char) -> *mut CSif
     // SAFETY: forwarded to `shred_spec_parse_common`.
     unsafe { shred_spec_parse_common(text, false) }
 }
-
-/// # Safety
-/// `text` must be a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shred_spec_parse_one_level(
-    text: *const c_char,
-) -> *mut CSiftShredSpec {
-    // SAFETY: forwarded to `shred_spec_parse_common`.
-    unsafe { shred_spec_parse_common(text, true) }
-}

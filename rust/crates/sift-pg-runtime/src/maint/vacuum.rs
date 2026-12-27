@@ -545,8 +545,7 @@ fn owe(
     true
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_vacuum_snapshot_blocked() -> bool {
+pub fn sift_vacuum_snapshot_blocked() -> bool {
     leaf_q(1, ptr::null(), ptr::null(), 7) != 0
         && sift_rs_vacuum_parallel_defer(true, leaf_q(1, ptr::null(), ptr::null(), 10) != 0)
 }
@@ -611,20 +610,6 @@ fn online_shrink_impl(
     Ok(a.u[1])
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn online_shrink(
-    ops: *const c_void,
-    index: *mut c_void,
-    elevel: c_int,
-) -> u64 {
-    let mut out = 0u64;
-    pg_call(|| {
-        out = online_shrink_impl(ops, index, elevel)?;
-        Ok(())
-    });
-    out
-}
-
 fn online_report(index: *mut c_void, elevel: c_int, u: [u64; 3]) -> Result<u64, SiftError> {
     let mut a = super::maint_args(
         &[core::ptr::null_mut(), core::ptr::null_mut(), index],
@@ -662,11 +647,6 @@ fn online_fallback_impl(
     let res = leaf_op(4, &mut a);
     sift_maint_online_fallback(false);
     res
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn online_fallback(ops: *const c_void, index: *mut c_void, elevel: c_int) {
-    pg_call(|| online_fallback_impl(ops, index, elevel));
 }
 
 fn reclaim_space_impl(
@@ -733,7 +713,6 @@ pub(crate) fn cut_free_end_impl(
     r2
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn cut_free_end(ops: *const c_void, index: *mut c_void, released: bool) {
+pub unsafe fn cut_free_end(ops: *const c_void, index: *mut c_void, released: bool) {
     pg_call(|| cut_free_end_impl(ops, index, released));
 }

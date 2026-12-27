@@ -187,8 +187,7 @@ pub(crate) unsafe fn sift_maint_request_score(
 
 /// # Safety
 /// `prev` and `req` must point to valid `SiftMaintReq` structs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_req_merge(prev: *mut CMaintReq, req: *const CMaintReq) {
+pub unsafe fn sift_maint_req_merge(prev: *mut CMaintReq, req: *const CMaintReq) {
     // SAFETY: caller passes valid mutable `prev` and immutable `req`.
     unsafe {
         let p = &mut *prev;
@@ -206,15 +205,13 @@ pub unsafe extern "C" fn sift_maint_req_merge(prev: *mut CMaintReq, req: *const 
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_job_name(kind: u32, _tier: u32) -> *const c_char {
+pub fn sift_maint_job_name(kind: u32, _tier: u32) -> *const c_char {
     JOB_KINDS
         .get(kind as usize)
         .map_or(c"unknown".as_ptr(), |k| k.name.as_ptr())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_phase_name(phase: u32) -> *const c_char {
+pub fn sift_maint_phase_name(phase: u32) -> *const c_char {
     PHASE_NAMES
         .get(phase as usize)
         .map_or(c"unknown".as_ptr(), |p| p.as_ptr())

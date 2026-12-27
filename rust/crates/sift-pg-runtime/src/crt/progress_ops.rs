@@ -22,20 +22,17 @@ use super::{R3PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_phase_visit};
 pub use sift_pg_f2_scope::preagg::derived_plan_api::CRefreshTelemetry;
 
 /// Replaces `sift_progress_resume` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_resume() {
+pub fn sift_progress_resume() {
     PROG.with(|c| resume_active(&mut c.borrow_mut()));
 }
 
 /// Replaces `sift_progress_pause` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_pause() {
+pub fn sift_progress_pause() {
     PROG.with(|c| pause_active(&mut c.borrow_mut()));
 }
 
 /// Replaces `sift_progress_checkpoint` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_checkpoint() {
+pub fn sift_progress_checkpoint() {
     PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         let Some(idx) = st.active_idx() else { return };
@@ -46,8 +43,7 @@ pub extern "C" fn sift_progress_checkpoint() {
 }
 
 /// Replaces `sift_progress_inputs` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_inputs(phase: i32, units: u32) {
+pub fn sift_progress_inputs(phase: i32, units: u32) {
     let fire = PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         let Some(idx) = st.active_idx() else {
@@ -156,8 +152,7 @@ pub(crate) extern "C" fn sift_rs_r3_progress_set_waiting(waiting: bool) {
 }
 
 /// Replaces `sift_progress_wait` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_wait(event: u32) {
+pub fn sift_progress_wait(event: u32) {
     let has = PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         let Some(idx) = st.active_idx() else {
@@ -215,12 +210,7 @@ pub unsafe extern "C" fn sift_progress_phase(index: *mut c_void, phase: *const c
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_phase_total(
-    _index: *mut c_void,
-    phase: *const c_char,
-    total: u64,
-) {
+pub unsafe fn sift_progress_phase_total(_index: *mut c_void, phase: *const c_char, total: u64) {
     let ok = PROG.with(|c| {
         let st = c.borrow();
         st.active_idx()
@@ -246,8 +236,7 @@ pub unsafe extern "C" fn sift_progress_phase_total(
 }
 
 /// Replaces `sift_progress_step` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_step(done: i64, bytes: u64) {
+pub fn sift_progress_step(done: i64, bytes: u64) {
     let ok = PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         let Some(idx) = st.active_idx() else {
@@ -296,8 +285,7 @@ pub extern "C" fn sift_progress_end(began: bool) {
 }
 
 /// Replaces `sift_progress_in_build` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_in_build() -> bool {
+pub fn sift_progress_in_build() -> bool {
     // SAFETY: reads `SIFT_PHASE_COUNT`.
     let pc = unsafe { sift_r3_host_prog_phase_count() };
     PROG.with(|cell| {
@@ -444,8 +432,7 @@ pub fn sift_progress_build_reused(copied: u64, carried: u64) {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_build_refresh(t: *const CRefreshTelemetry) {
+pub unsafe fn sift_progress_build_refresh(t: *const CRefreshTelemetry) {
     if t.is_null() {
         return;
     }
@@ -597,8 +584,7 @@ pub unsafe extern "C" fn sift_progress_build_phase(phase: *const c_char, total: 
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_subphase(subphase: *const c_char) {
+pub unsafe fn sift_progress_subphase(subphase: *const c_char) {
     // SAFETY: `subphase` is null or NUL-terminated.
     let sub_str = unsafe { cstr_or_empty(subphase) };
     let changed = PROG.with(|cell| {
@@ -636,8 +622,7 @@ pub extern "C" fn sift_progress_build_end() {
 }
 
 /// Replaces `sift_progress_plan` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_plan(workers: i32) -> CProgressHandle {
+pub fn sift_progress_plan(workers: i32) -> CProgressHandle {
     if !sift_progress_in_build() {
         return CProgressHandle {
             generation: 0,
@@ -657,8 +642,7 @@ pub extern "C" fn sift_progress_plan(workers: i32) -> CProgressHandle {
 }
 
 /// Replaces `sift_progress_launched` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_launched(workers: i32) {
+pub fn sift_progress_launched(workers: i32) {
     if !sift_progress_in_build() {
         return;
     }
@@ -676,8 +660,7 @@ pub extern "C" fn sift_progress_launched(workers: i32) {
 }
 
 /// Replaces `sift_progress_attach` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_attach(handle: CProgressHandle, participant: i32) {
+pub fn sift_progress_attach(handle: CProgressHandle, participant: i32) {
     if handle.slot < 0 || (participant as usize) >= PROGRESS_PARTICIPANTS {
         return;
     }
@@ -713,8 +696,7 @@ pub extern "C" fn sift_progress_attach(handle: CProgressHandle, participant: i32
 }
 
 /// Replaces `sift_progress_detach` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_detach() {
+pub fn sift_progress_detach() {
     let is_worker = PROG.with(|c| {
         let st = c.borrow();
         st.active_idx().is_some_and(|i| st.frames[i].ordinal != 0)
@@ -818,8 +800,7 @@ pub extern "C" fn sift_progress_value(id: i32, value: u64) {
 }
 
 /// Replaces `sift_progress_reservation` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_reservation(id: i32, current: u64, reserved: u64) {
+pub fn sift_progress_reservation(id: i32, current: u64, reserved: u64) {
     record_value(id, current, CBoundValue::known(reserved));
 }
 
@@ -827,8 +808,7 @@ pub extern "C" fn sift_progress_reservation(id: i32, current: u64, reserved: u64
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_finish(cx: *mut c_void) -> *mut CProgressRow {
+pub unsafe fn sift_progress_finish(cx: *mut c_void) -> *mut CProgressRow {
     // SAFETY: phase visit hook.
     unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressFinish as i32) };
     let idx_opt = PROG.with(|c| c.borrow().active_idx());
@@ -849,8 +829,7 @@ pub unsafe extern "C" fn sift_progress_finish(cx: *mut c_void) -> *mut CProgress
 /// # Safety
 /// Any non-null out-pointer must be valid and writable for its pointee type.
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_test_state(
+pub unsafe fn sift_progress_test_state(
     idle: *mut bool,
     handle: *mut CProgressHandle,
     ordinal: *mut i32,

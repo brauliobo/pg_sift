@@ -241,8 +241,7 @@ pub unsafe extern "C" fn sift_filter_sb(f: *const SiftFilter, sb: u32) -> *const
 ///
 /// # Safety
 /// `f` must be a valid `SiftFilter`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_filter_has(f: *const SiftFilter, key: u64) -> bool {
+pub unsafe fn sift_filter_has(f: *const SiftFilter, key: u64) -> bool {
     // SAFETY: caller guarantees `f` is valid.
     let Some(filt) = (unsafe { f.as_ref() }) else {
         return false;

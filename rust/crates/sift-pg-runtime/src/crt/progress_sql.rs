@@ -44,8 +44,7 @@ fn merge_counter(loss: &mut i32, v: &mut u64, add: u64) {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_sum(r: *const CProgressRow) -> CProgressSample {
+pub unsafe fn sift_progress_sum(r: *const CProgressRow) -> CProgressSample {
     // SAFETY: phase visit + `r` is a valid `CProgressRow`.
     unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlSum as i32) };
     // SAFETY: `r` is valid.

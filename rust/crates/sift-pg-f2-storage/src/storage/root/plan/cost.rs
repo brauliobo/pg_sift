@@ -152,7 +152,6 @@ unsafe fn cost_part_count(
 /// # Safety
 /// Caller upholds PostgreSQL `amcostestimate` C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_amcostestimate(
     root: *mut c_void,
     path: *mut c_void,

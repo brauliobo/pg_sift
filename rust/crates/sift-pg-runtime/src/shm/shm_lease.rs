@@ -338,8 +338,7 @@ unsafe fn slot_forget(raw: *mut c_void, seq: u64) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_lease_slot_count(max_backends: i32) -> u32 {
+pub fn sift_lease_slot_count(max_backends: i32) -> u32 {
     if max_backends <= 256 {
         SIFT_LEASE_SLOTS as u32
     } else {
@@ -580,16 +579,14 @@ unsafe fn lease_cursor(kind: u32, loc: *const RelFileLocator) -> u64 {
 
 /// # Safety
 /// `loc` must point to a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lease_vblock_cursor(loc: *const RelFileLocator) -> u64 {
+pub unsafe fn sift_lease_vblock_cursor(loc: *const RelFileLocator) -> u64 {
     // SAFETY: delegates to `lease_cursor`.
     unsafe { lease_cursor(1, loc) }
 }
 
 /// # Safety
 /// `loc` must point to a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lease_gen_cursor(loc: *const RelFileLocator) -> u64 {
+pub unsafe fn sift_lease_gen_cursor(loc: *const RelFileLocator) -> u64 {
     // SAFETY: delegates to `lease_cursor`.
     unsafe { lease_cursor(SIFT_LEASE_GEN, loc) }
 }
@@ -628,8 +625,7 @@ pub unsafe extern "C" fn sift_lease_take_try(
 /// # Safety
 /// `loc` must point to a valid `RelFileLocator`.
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lease_vblock_forget(loc: *const RelFileLocator) {
+pub unsafe fn sift_lease_vblock_forget(loc: *const RelFileLocator) {
     // SAFETY: sets `vb_cur = vb_end` for testing.
     unsafe {
         let t = sift_shm_host_lease_registry();
@@ -648,8 +644,7 @@ pub unsafe extern "C" fn sift_lease_vblock_forget(loc: *const RelFileLocator) {
 /// # Safety
 /// `loc` must point to a valid `RelFileLocator`.
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lease_test_evict(loc: *const RelFileLocator) -> i32 {
+pub unsafe fn sift_lease_test_evict(loc: *const RelFileLocator) -> i32 {
     // SAFETY: evicts slot under claim shard + slot lock and retires its pool.
     unsafe {
         let t = sift_shm_host_lease_registry();
@@ -774,8 +769,7 @@ unsafe fn lookup_lease_slot(
 
 /// # Safety
 /// `loc` and `lost` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lease_page_room(loc: *const RelFileLocator, lost: *mut bool) -> bool {
+pub unsafe fn sift_lease_page_room(loc: *const RelFileLocator, lost: *mut bool) -> bool {
     // SAFETY: claims pool filling ownership via CAS on `pool.filling`.
     unsafe {
         let Some((raw, sv, seq)) = lookup_lease_slot(loc, true) else {
@@ -803,8 +797,7 @@ pub unsafe extern "C" fn sift_lease_page_room(loc: *const RelFileLocator, lost: 
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_lease_page_recovered() {
+pub fn sift_lease_page_recovered() {
     let raw = FILLING_SLOT.with(Cell::get);
     if raw.is_null() {
         return;
@@ -819,8 +812,7 @@ pub extern "C" fn sift_lease_page_recovered() {
 
 /// # Safety
 /// `blks` must hold at least `n` `u32`s when `n > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lease_page_fill(blks: *const u32, n: i32) -> i32 {
+pub unsafe fn sift_lease_page_fill(blks: *const u32, n: i32) -> i32 {
     let raw = FILLING_SLOT.with(|c| c.replace(ptr::null_mut()));
     if raw.is_null() {
         return 0;
@@ -869,8 +861,7 @@ pub unsafe extern "C" fn sift_lease_page_fill(blks: *const u32, n: i32) -> i32 {
 
 /// # Safety
 /// `loc` and `blks` (with room for `SIFT_LEASE_PAGES` `u32`s) must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lease_page_drain(loc: *const RelFileLocator, blks: *mut u32) -> i32 {
+pub unsafe fn sift_lease_page_drain(loc: *const RelFileLocator, blks: *mut u32) -> i32 {
     // SAFETY: serializes with `slot_take`/`retire_pool` via claim shard lock.
     unsafe {
         let t = sift_shm_host_lease_registry();
@@ -890,11 +881,7 @@ pub unsafe extern "C" fn sift_lease_page_drain(loc: *const RelFileLocator, blks:
 
 /// # Safety
 /// `loc` and `pages` (with room for `SIFT_LEASE_PAGES` `u32`s) must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_lease_retired_drain(
-    loc: *const RelFileLocator,
-    pages: *mut u32,
-) -> i32 {
+pub unsafe fn sift_lease_retired_drain(loc: *const RelFileLocator, pages: *mut u32) -> i32 {
     // SAFETY: delegates to `sift_retired_pool_take`.
     unsafe {
         let t = sift_shm_host_lease_registry();

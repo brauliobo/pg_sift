@@ -315,7 +315,7 @@ c_unsafe fn sift_f2_scan_tid_part_skip(
     has_col_delta: bool,
     d: *const sift_pg_base::abi::sift_types::CSiftPartDesc,
 ) -> bool;
-c_unsafe fn sift_f2_cfilt_apply_res(
+rs_unsafe fn sift_f2_cfilt_apply_res(
     res: u32,
     mask: *mut u64,
     recheck: *const u64,

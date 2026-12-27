@@ -164,8 +164,7 @@ pub(crate) unsafe extern "C" fn sift_maint_dequeue(m: *mut c_void, s: *mut CMain
 
 /// # Safety
 /// `m` must be locked exclusively and `s` must point to a claimed slot inside `m->slot`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_unclaim(m: *mut c_void, s: *mut CMaintSlot) {
+pub unsafe fn sift_maint_unclaim(m: *mut c_void, s: *mut CMaintSlot) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
@@ -196,8 +195,7 @@ pub(crate) unsafe extern "C" fn sift_maint_slot_free(m: *mut c_void, i: i32) {
 
 /// # Safety
 /// `m` must be locked exclusively and `s` must point to a slot inside `m->slot`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_requeue(m: *mut c_void, s: *mut CMaintSlot, not_before: i64) {
+pub unsafe fn sift_maint_requeue(m: *mut c_void, s: *mut CMaintSlot, not_before: i64) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);

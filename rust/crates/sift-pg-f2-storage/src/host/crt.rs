@@ -4,7 +4,7 @@ fn host() -> &'static CrtHost {
 }
 sift_pg_base::host_table! {
 CrtHost;
-c_unsafe fn sift_cache_cx_bytes(cx: *mut c_void) -> usize;
+rs_unsafe fn sift_cache_cx_bytes(cx: *mut c_void) -> usize;
 c_safe fn sift_cache_limit_bytes() -> usize;
 c_unsafe fn sift_cache_register(kind: *const CCacheKind);
 c_safe fn sift_cache_scan_bytes() -> usize;
@@ -28,8 +28,8 @@ c_unsafe fn sift_errctx_push(ctx: *mut sift_pg_base::abi::engine::CErrCtx, relid
 c_unsafe fn sift_extension_release(rel: *mut c_void);
 c_unsafe fn sift_horizon_read_unguard(index: *mut c_void, guarded: bool);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut c_void);
-c_unsafe fn sift_horizon_vacuum_reading(index: *mut c_void) -> bool;
-c_unsafe fn sift_horizon_vacuum_reading_other(
+rs_unsafe fn sift_horizon_vacuum_reading(index: *mut c_void) -> bool;
+rs_unsafe fn sift_horizon_vacuum_reading_other(
     index: *mut c_void,
     self_fence: *mut sift_pg_core::sys::common::CFullTransactionId,
 ) -> bool;
@@ -38,7 +38,7 @@ c_unsafe fn sift_rs_r3_horizon_vac_acquire(
     pin_existing: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_safe fn sift_standby_feedback_horizon() -> sift_pg_core::sys::common::CFullTransactionId;
+rs_safe fn sift_standby_feedback_horizon() -> sift_pg_core::sys::common::CFullTransactionId;
 c_safe fn sift_standby_replay_floor() -> u64;
 c_unsafe fn sift_cache_adopt(cx: *mut c_void);
 c_unsafe fn sift_cache_adopt_in(cx: *mut c_void, parent: *mut c_void);
@@ -54,7 +54,7 @@ c_unsafe fn sift_wait(w: u32, ms: i64);
 c_unsafe fn sift_wal_snapshot_conflict(index: *mut c_void, blk: u32, horizon: u64) -> bool;
 c_unsafe fn sift_horizon(index: *mut c_void) -> sift_pg_core::sys::common::CFullTransactionId;
 c_unsafe fn sift_horizon_vacuum_read_begin(index: *mut c_void);
-c_unsafe fn sift_mc_init(mc: *mut c_void, tranche_id: c_int);
+rs_unsafe fn sift_mc_init(mc: *mut c_void, tranche_id: c_int);
 c_unsafe fn sift_part_append_counter(
     loc: *const sift_abi::ffi::CRelFileLocator,
     part_id: u32,
@@ -64,14 +64,14 @@ c_unsafe fn sift_part_cd_append_counter(
     loc: *const sift_abi::ffi::CRelFileLocator,
     part_id: u32,
 ) -> *mut core::sync::atomic::AtomicU64;
-c_unsafe fn sift_part_cd_appends(loc: *const sift_abi::ffi::CRelFileLocator, part_id: u32) -> u64;
+rs_unsafe fn sift_part_cd_appends(loc: *const sift_abi::ffi::CRelFileLocator, part_id: u32) -> u64;
 c_unsafe fn sift_part_lock_acquire(rel: *mut c_void, part_id: u32, kind: c_int, mode: c_int, nowait: bool) -> bool;
 c_unsafe fn sift_index_ident(index: *mut c_void) -> *const c_char;
 c_unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void;
 c_unsafe fn sift_mem_allocset_exact_create(parent: *mut c_void, name: *const c_char) -> *mut c_void;
 rs_unsafe fn sift_r3_host_maint_ring() -> *mut c_void;
 c_safe fn sift_shm_is_exiting() -> bool;
-c_unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int);
+rs_unsafe fn sift_comb_queue_init(q: *mut c_void, tranche_id: c_int);
 rs_unsafe fn sift_fc_shm_host_get(out_raw: *mut c_void) -> bool;
 c_unsafe fn sift_shm_dhash_attach(
     loc: *mut c_void,
@@ -80,8 +80,8 @@ c_unsafe fn sift_shm_dhash_attach(
     ctx_name: *const c_char,
 ) -> bool;
 c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut c_void, tranche: c_int, key_size: u32, val_size: u32);
-c_unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64;
-c_unsafe fn sift_struct_epoch_attach() -> bool;
+rs_unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64;
+rs_unsafe fn sift_struct_epoch_attach() -> bool;
 c_unsafe fn sift_struct_epoch_enter(rel: *mut c_void) -> bool;
 c_unsafe fn sift_struct_epoch_floor(rel: *mut c_void) -> u64;
 c_unsafe fn sift_struct_epoch_leave(rel: *mut c_void);
@@ -106,10 +106,10 @@ c_unsafe fn sift_par_setup(
     snapshot: *mut c_void,
 ) -> bool;
 c_unsafe fn sift_par_stop(ldr: *mut c_void);
-c_unsafe fn sift_par_terminate(ldr: *mut c_void);
+rs_unsafe fn sift_par_terminate(ldr: *mut c_void);
 c_unsafe fn sift_par_wait(ldr: *mut c_void);
 c_unsafe fn sift_par_worker_end(w: *mut c_void);
-c_safe fn sift_maint_set_slice_kb(kb: i32) -> i32;
+rs_safe fn sift_maint_set_slice_kb(kb: i32) -> i32;
 c_safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 c_unsafe fn sift_mem_delete_release(cx: *mut c_void);
 c_unsafe fn sift_mem_end(t: *mut sift_pg_base::abi::engine::CMemTracker);
@@ -166,14 +166,14 @@ c_safe fn sift_progress_build_unit();
 c_safe fn sift_progress_end(began: bool);
 c_safe fn sift_progress_page();
 c_unsafe fn sift_progress_phase(index: *mut c_void, phase: *const c_char);
-c_unsafe fn sift_progress_phase_total(_index: *mut c_void, phase: *const c_char, total: u64);
+rs_unsafe fn sift_progress_phase_total(_index: *mut c_void, phase: *const c_char, total: u64);
 c_safe fn sift_progress_requests(count: u64);
 c_safe fn sift_progress_spill(spilling: bool);
-c_safe fn sift_progress_step(done: i64, bytes: u64);
+rs_safe fn sift_progress_step(done: i64, bytes: u64);
 #[cfg(feature = "testing")]
-c_safe fn sift_maint_enq_name(res: u32) -> *const c_char;
+rs_safe fn sift_maint_enq_name(res: u32) -> *const c_char;
 c_safe fn sift_worker_paced() -> bool;
-c_safe fn sift_worker_should_yield(db: u32) -> bool;
+rs_safe fn sift_worker_should_yield(db: u32) -> bool;
 c_unsafe fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut c_void);
 c_unsafe fn sift_xid_cache_status(c: *mut CXidCache, xid: u32) -> i32;
 c_unsafe fn sift_xid_horizon_init(c: *mut CXidHorizonCache, horizon: sift_pg_core::sys::common::CFullTransactionId);

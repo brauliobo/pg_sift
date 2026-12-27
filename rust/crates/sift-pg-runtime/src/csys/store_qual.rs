@@ -76,7 +76,6 @@ const fn table_time_exact(coltype: u32, typid: u32) -> bool {
 ///
 /// # Safety
 /// `schema` must be a valid `SiftStoreSchema` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_table_col_exact(schema: *const c_void, attno: i16) -> bool {
     if schema.is_null() {
         return false;

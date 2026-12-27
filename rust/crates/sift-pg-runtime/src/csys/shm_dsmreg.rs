@@ -519,8 +519,7 @@ fn dyn_table_get() -> *mut [DsmDynBytes; DSM_DYN_MAX] {
 ///
 /// # Safety
 /// `name` may be null or a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dsm_note_mapped_bytes(name: *const c_char, bytes: u64) {
+pub unsafe fn sift_dsm_note_mapped_bytes(name: *const c_char, bytes: u64) {
     let dyn_ptr = dyn_table_get();
     if dyn_ptr.is_null() || name.is_null() {
         return;

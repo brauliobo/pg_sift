@@ -145,11 +145,7 @@ const _: () = {
     assert!(size_of::<CPairProbe>() == 104);
 };
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s_pair_attach(
-    rf: *const CPairRef,
-    pg: *const c_void,
-) -> SiftScopePairMapC {
+pub unsafe fn sift_f2s_pair_attach(rf: *const CPairRef, pg: *const c_void) -> SiftScopePairMapC {
     let mut r: SiftScopePairMapC = unsafe { core::mem::zeroed() };
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {

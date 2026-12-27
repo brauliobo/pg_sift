@@ -68,13 +68,7 @@ const MET_SKIP: [u32; SIFT_MAINT_OUTCOMES] = [
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_recent(
-    m: *mut c_void,
-    db: u32,
-    rel: u32,
-    kind: u32,
-) -> *mut CMaintRecent {
+pub unsafe fn sift_maint_recent(m: *mut c_void, db: u32, rel: u32, kind: u32) -> *mut CMaintRecent {
     let i = (fmix64(fold64(
         (u64::from(db) << 32) | u64::from(rel),
         u64::from(kind),
@@ -394,8 +388,7 @@ unsafe fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32)
 
 /// # Safety
 /// `m` may be null or a valid `SiftMaintShmem`; `detail` may be null or a C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_note_job_err(
+pub unsafe fn sift_maint_note_job_err(
     m: *mut c_void,
     db: u32,
     rel: u32,
@@ -538,8 +531,7 @@ pub unsafe extern "C" fn sift_maint_rel_state(m: *mut c_void, db: u32, rel: u32)
     st
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_skip_name(why: u32) -> *const c_char {
+pub fn sift_maint_skip_name(why: u32) -> *const c_char {
     SKIP_NAMES
         .get(why as usize)
         .map_or(c"unknown".as_ptr(), |s| s.as_ptr())
@@ -547,8 +539,7 @@ pub extern "C" fn sift_maint_skip_name(why: u32) -> *const c_char {
 
 /// # Safety
 /// `m` and `claim` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_note_skip(
+pub unsafe fn sift_maint_note_skip(
     m: *mut c_void,
     claim: *const CMaintClaim,
     pid: i32,
@@ -580,8 +571,7 @@ pub unsafe extern "C" fn sift_maint_note_skip(
 
 /// # Safety
 /// `m` and `claim` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_note_unsettled(
+pub unsafe fn sift_maint_note_unsettled(
     m: *mut c_void,
     claim: *const CMaintClaim,
     pid: i32,
@@ -635,8 +625,7 @@ pub unsafe extern "C" fn sift_maint_progress(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_outcome_name(outcome: i32) -> *const c_char {
+pub fn sift_maint_outcome_name(outcome: i32) -> *const c_char {
     OUTCOME_NAMES
         .get(outcome as usize)
         .map_or(c"unknown".as_ptr(), |s| s.as_ptr())
@@ -644,13 +633,7 @@ pub extern "C" fn sift_maint_outcome_name(outcome: i32) -> *const c_char {
 
 /// # Safety
 /// `m` must be locked exclusively and `0 <= i < MAINT_SLOTS`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_tally_end(
-    m: *mut c_void,
-    i: i32,
-    outcome: i32,
-    wal_bytes: u64,
-) {
+pub unsafe fn sift_maint_tally_end(m: *mut c_void, i: i32, outcome: i32, wal_bytes: u64) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);

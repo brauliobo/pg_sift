@@ -98,19 +98,8 @@ pub extern "C" fn sift_xact_touch() {
     });
 }
 
-/// Replaces `sift_xact_touch_callback` from `src/core/dispatch.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_xact_touch_callback(listener: i32) {
-    if listener >= 0 && (listener as usize) < SIFT_XACT_LISTENERS {
-        DISPATCH.with(|c| {
-            c.borrow_mut().dirty_xact_mask |= 1u128 << (listener as u32);
-        });
-    }
-}
-
 /// Replaces `sift_dispatch_invalidate` from `src/core/dispatch.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_dispatch_invalidate() {
+pub fn sift_dispatch_invalidate() {
     DISPATCH.with(|c| {
         let mut s = c.borrow_mut();
         s.plain_rel_gen = s.plain_rel_gen.wrapping_add(1);

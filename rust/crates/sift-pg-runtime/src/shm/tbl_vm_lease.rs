@@ -193,8 +193,7 @@ pub unsafe fn sift_rs_vm_fractions(
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_active(rel: *mut c_void) -> bool {
+pub unsafe fn sift_tbl_vm_active(rel: *mut c_void) -> bool {
     // SAFETY: reads `sift_vm_rmgr_active`, persistence, and recovery state.
     unsafe { sift_pg_vml_is_active(rel) }
 }
@@ -287,8 +286,7 @@ pub extern "C" fn sift_tbl_vm_lease_evict_cb() {
 ///
 /// # Safety
 /// `rel` and `store` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_lease_wake(rel: *mut c_void, store: *mut c_void) {
+pub unsafe fn sift_tbl_vm_lease_wake(rel: *mut c_void, store: *mut c_void) {
     let mut loc = RelFileLocator::default();
     let mut relid = 0u32;
     let mut relhash = 0u32;
@@ -342,8 +340,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_wake(rel: *mut c_void, store: *mut c_
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_lease_open(rel: *mut c_void) {
+pub unsafe fn sift_tbl_vm_lease_open(rel: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
@@ -437,8 +434,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_open(rel: *mut c_void) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_lease_set(rel: *mut c_void, lo: u64) {
+pub unsafe fn sift_tbl_vm_lease_set(rel: *mut c_void, lo: u64) {
     let mut loc = RelFileLocator::default();
     let mut relid = 0u32;
     let mut relhash = 0u32;
@@ -466,8 +462,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_set(rel: *mut c_void, lo: u64) {
 ///
 /// # Safety
 /// `rel` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_lease_release(rel: *mut c_void) {
+pub unsafe fn sift_tbl_vm_lease_release(rel: *mut c_void) {
     let mut loc = RelFileLocator::default();
     let mut relid = 0u32;
     let mut relhash = 0u32;
@@ -484,8 +479,7 @@ pub unsafe extern "C" fn sift_tbl_vm_lease_release(rel: *mut c_void) {
 ///
 /// # Safety
 /// `rel` and output pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_vm_fractions(
+pub unsafe fn sift_tbl_vm_fractions(
     rel: *mut c_void,
     nblocks: u32,
     allvisible: *mut u32,

@@ -276,8 +276,7 @@ pub unsafe extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) {
+pub unsafe fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent, eb)

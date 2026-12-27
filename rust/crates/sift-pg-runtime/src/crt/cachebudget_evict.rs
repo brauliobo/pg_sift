@@ -56,8 +56,7 @@ pub extern "C" fn sift_cache_limit_bytes() -> usize {
 }
 
 /// Replaces `sift_cache_budget_explicit` from `src/core/cachebudget.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_cache_budget_explicit() -> bool {
+pub fn sift_cache_budget_explicit() -> bool {
     CACHE.with(|c| c.borrow().backend_cache_explicit)
 }
 
@@ -106,7 +105,6 @@ pub extern "C" fn sift_cache_tick() -> u64 {
 }
 
 /// Replaces `sift_cache_used_in_xact` from `src/core/cachebudget.c`.
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_used_in_xact(tick: u64) -> bool {
     CACHE.with(|c| tick > c.borrow().xact_floor)
 }
@@ -131,8 +129,7 @@ pub unsafe extern "C" fn sift_cache_register(kind: *const CCacheKind) {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const CCacheKind {
+pub unsafe fn sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const CCacheKind {
     CACHE.with(|c| {
         let s = c.borrow();
         if i < 0 || (i as usize) >= s.nkinds {
@@ -149,8 +146,7 @@ pub unsafe extern "C" fn sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_cx_bytes(cx: *mut c_void) -> usize {
+pub unsafe fn sift_cache_cx_bytes(cx: *mut c_void) -> usize {
     if cx.is_null() {
         0
     } else {

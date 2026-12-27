@@ -236,8 +236,7 @@ pub unsafe fn sift_granule_state_project_digest(
 
 /// # Safety
 /// `sec` is null or points to a valid `SiftGranuleStateSec`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_state_find(
+pub unsafe fn sift_granule_state_find(
     sec: *const GranuleStateHeader,
     slot: u32,
 ) -> *const GranuleState {

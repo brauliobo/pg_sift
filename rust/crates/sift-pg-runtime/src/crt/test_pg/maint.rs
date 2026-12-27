@@ -131,8 +131,7 @@ fn maint_part_parallel(kind: i32, part_id: u64) -> bool {
     part_id != 0 && (kind == 2 || kind == 3 || kind == 4)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_enq_name(res: u32) -> *const c_char {
+pub fn sift_maint_enq_name(res: u32) -> *const c_char {
     ENQ_NAMES
         .get(res as usize)
         .copied()

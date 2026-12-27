@@ -161,8 +161,7 @@ pub(crate) fn sift_col_shape_of(typid: u32) -> c_int {
 ///
 /// # Safety
 /// `first` and `last` must be valid writable pointers; `d` must be a valid range `Datum`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> bool {
+pub unsafe fn sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> bool {
     let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
         (false, false, false, false, false);
     let (mut lo_val, mut hi_val) = (0i64, 0i64);

@@ -7,7 +7,7 @@ pub const SYS_SHM: SysShmHooks = SysShmHooks {
     sift_maint_effective_max: crate::sys::shm::maint_db::sift_maint_effective_max,
     sift_rs_qset_add: crate::sys::shm::quar_qset::sift_rs_qset_add,
     sift_shm_dhash_insert_capped: {
-        unsafe extern "C" fn sift_shm_dhash_insert_capped(
+        unsafe fn sift_shm_dhash_insert_capped(
             a0: *mut core::ffi::c_void,
             a1: *const core::ffi::c_void,
             a2: u64,
@@ -30,7 +30,7 @@ pub const SYS_SHM: SysShmHooks = SysShmHooks {
         sift_shm_dhash_insert_capped
     },
     sift_shm_dhash_lookup_copy: {
-        unsafe extern "C" fn sift_shm_dhash_lookup_copy(
+        unsafe fn sift_shm_dhash_lookup_copy(
             a0: *mut core::ffi::c_void,
             a1: *const core::ffi::c_void,
             a2: u64,

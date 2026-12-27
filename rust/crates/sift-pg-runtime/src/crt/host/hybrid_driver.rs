@@ -350,13 +350,11 @@ pub unsafe extern "C" fn sift_hybrid_end(run: *mut CSiftHybridRun) {
     unsafe { super::leaf_q::mcxt_delete((*run).mcxt) };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_set_limit(run: *mut CSiftHybridRun, limit: i64) {
     // SAFETY: `run` is valid.
     unsafe { (*run).limit = limit };
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_set_batch_check(
     run: *mut CSiftHybridRun,
     check: Option<SiftHybridBatchCheck>,

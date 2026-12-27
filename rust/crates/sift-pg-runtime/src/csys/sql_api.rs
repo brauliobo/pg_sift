@@ -246,8 +246,7 @@ pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_ch
 ///
 /// # Safety
 /// `space` must point to a valid writable `SiftApiSpace`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool) {
+pub unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool) {
     if space.is_null() {
         return;
     }

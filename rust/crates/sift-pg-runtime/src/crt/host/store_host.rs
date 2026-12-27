@@ -511,7 +511,6 @@ pub unsafe extern "C" fn sift_store_order_ops(relid: u32, is_table: bool) -> *co
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_caps_intersect(
     a: *const CStoreOps,
     b: *const CStoreOps,
@@ -524,7 +523,6 @@ pub unsafe extern "C" fn sift_store_caps_intersect(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_table_operand_exact(
     coltype: u32,
     scale: c_int,
@@ -585,7 +583,6 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut c_void) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {

@@ -370,8 +370,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
 
 /// # Safety
 /// `sec` holds `len` readable bytes when non-null; `hdr_out` and `cols_out` are nullable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_totals_validate(
+pub unsafe fn sift_agg_totals_validate(
     sec: *const c_void,
     len: u64,
     ngranules: u32,
@@ -505,8 +504,7 @@ pub unsafe extern "C" fn sift_agg_totals_check(
 
 /// # Safety
 /// `hdr` is valid and `cols` holds `hdr.ncols` entries sorted by `leaf`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_totals_find(
+pub unsafe fn sift_agg_totals_find(
     hdr: *const AggTotalsHdr,
     cols: *const AggTotalsCol,
     leaf: u16,

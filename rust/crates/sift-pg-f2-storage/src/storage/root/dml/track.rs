@@ -244,8 +244,7 @@ pub unsafe extern "C" fn sift_f2_track_seal(heap: *mut c_void, index: *mut c_voi
     unsafe { pg_rs_call(index, |eb| sift_f2s3_trk_seal_try(heap, index, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_track_seal_step(
+pub unsafe fn sift_f2_track_seal_step(
     index: *mut c_void,
     allow_rearm: bool,
     allow_probe: bool,

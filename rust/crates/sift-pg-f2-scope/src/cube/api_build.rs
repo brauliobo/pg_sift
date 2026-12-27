@@ -365,8 +365,7 @@ pub(crate) unsafe fn sift_scope_rmask_build(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_rmask_members(
+pub unsafe fn sift_scope_rmask_members(
     m: *const c_void,
     keys: *const i64,
     nkeys: u32,

@@ -15,8 +15,7 @@ use crate::f2::storage::compact::xform_ops::{
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_resolve_preagg`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_resolve_preagg(
+pub unsafe fn sift_transform_resolve_preagg(
     base_rel: *mut c_void,
     part: *const CSiftPart,
     previous: *const c_void,
@@ -73,8 +72,7 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_source_gens`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_source_gens(
+pub unsafe fn sift_transform_source_gens(
     base_rel: *mut c_void,
     part: *const CSiftPart,
     gens: *mut c_void,
@@ -91,11 +89,7 @@ pub unsafe extern "C" fn sift_transform_source_gens(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_to_scope_log`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_to_scope_log(
-    rel: *mut c_void,
-    log: *mut CSiftLineageLog,
-) -> bool {
+pub unsafe fn sift_transform_to_scope_log(rel: *mut c_void, log: *mut CSiftLineageLog) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_f2_pg_xform_visit(3);
@@ -107,8 +101,7 @@ pub unsafe extern "C" fn sift_transform_to_scope_log(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_has_folded`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_has_folded(
+pub unsafe fn sift_transform_has_folded(
     rel: *mut c_void,
     retired: *const u64,
     nretired: u32,

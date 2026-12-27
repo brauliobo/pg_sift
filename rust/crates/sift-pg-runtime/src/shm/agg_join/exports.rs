@@ -383,7 +383,6 @@ pub extern "C" fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool {
     pg_call_ret(false, || join_key_types_agree(f, d, c))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_key_type_ok(t: u32) -> bool {
     pg_call_ret(false, || Ok(call_join(2, &[u64::from(t)])? != 0))
 }
@@ -403,7 +402,6 @@ pub extern "C" fn sift_agg_dim_rel_ok(r: *mut c_void, rel: *mut c_void, nd: c_in
     pg_call_ret(false, || join_dim_rel_ok(u64_pm(r), u64_pm(rel), nd))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_in_target(rel: *const c_void, v: *const c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(11, &[u64_p(rel), u64_p(v)])? != 0))
 }
@@ -452,7 +450,6 @@ pub unsafe extern "C" fn sift_agg_join_key_op(
 
 /// # Safety
 /// `limited` must be a valid writable `*mut bool`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_dim_rel_readable_lim(
     root: *mut c_void,
     rel: *mut c_void,
@@ -471,7 +468,6 @@ pub unsafe extern "C" fn sift_agg_dim_rel_readable_lim(
 
 /// # Safety
 /// `span_out` and `sparse_out` are null or valid writable pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_dim_dense_bytes(
     root: *mut c_void,
@@ -511,7 +507,6 @@ pub unsafe extern "C" fn sift_agg_dim_dense_bytes(
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_key_prune_one(
     p: *mut c_void,
     fvar: *const c_void,
@@ -521,7 +516,6 @@ pub extern "C" fn sift_agg_join_key_prune_one(
     pg_call(|| join_key_prune_one(u64_pm(p), u64_p(fvar), u64_pm(dim_rel), u64_p(dvar)));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_charge_and_lift(
     fact: *const c_void,
     out_rel: *mut c_void,
@@ -542,7 +536,6 @@ pub extern "C" fn sift_agg_join_charge_and_lift(
     })
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn sift_agg_join_add_result(
     p: *mut c_void,
@@ -568,7 +561,6 @@ pub extern "C" fn sift_agg_join_add_result(
     });
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_rels_have_index(root: *mut c_void, relids: *mut c_void) -> bool {
     pg_call_ret(false, || {
         Ok(call_join(23, &[u64_pm(root), u64_pm(relids)])? != 0)
@@ -644,8 +636,7 @@ fn run_joinrel_entry(
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_materialize_inner(
+pub fn sift_agg_materialize_inner(
     root: *mut c_void,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
@@ -680,8 +671,7 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_join_paths(
+pub fn sift_agg_join_paths(
     root: *mut c_void,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
@@ -692,12 +682,10 @@ pub extern "C" fn sift_agg_join_paths(
     run_joinrel_entry(111, root, joinrel, outerrel, innerrel, jointype, extra);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_placeholder_is_expr(r: *mut c_void, v: *mut c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(61, &[u64_pm(r), u64_pm(v)])? != 0))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_is_sip_path(p: *const c_void) -> bool {
     pg_call_ret(false, || {
         let a = u64_p(p);
@@ -707,12 +695,10 @@ pub extern "C" fn sift_agg_join_is_sip_path(p: *const c_void) -> bool {
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_has_custom_path(p: *const c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(64, &[u64_p(p), 0])? != 0))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_path_raises(
     r: *mut c_void,
     p: *const c_void,
@@ -723,12 +709,10 @@ pub extern "C" fn sift_agg_join_path_raises(
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_need_block(r: *mut c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(67, &[u64_pm(r)])? != 0))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_whole_input_block(
     r: *mut c_void,
     p: *const c_void,
@@ -739,12 +723,10 @@ pub extern "C" fn sift_agg_join_whole_input_block(
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_subquery_blocking(r: *mut c_void, p: *const c_void) -> bool {
     pg_call_ret(false, || Ok(call_join(69, &[u64_pm(r), u64_p(p)])? != 0))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_pair_expr(p: *mut c_void, e: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(ext_b::pair_expr(u64_pm(p), u64_pm(e))?))
@@ -756,21 +738,18 @@ pub extern "C" fn sift_agg_join_whole_input(p: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || Ok(p_u64(jpg(21, u64_pm(p), 0, 0)?)))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_own_paths(r: *mut c_void, o: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(call_join(130, &[u64_pm(r), u64_pm(o)])?))
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_first_quals(root: *mut c_void, fact: *const c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(join_first_quals(u64_pm(root), u64_p(fact))?))
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_spec_ext(p: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         let root = jpg4(89, u64_pm(p), 0, 0, &[])?[0];
@@ -780,7 +759,6 @@ pub extern "C" fn sift_agg_spec_ext(p: *mut c_void) -> *mut c_void {
 
 /// # Safety
 /// `guards` and `any_row_guards` must be valid writable pointers.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_join_dim_guards(
     root: *mut c_void,
@@ -815,14 +793,12 @@ pub unsafe extern "C" fn sift_agg_join_dim_guards(
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_scan_path(p: *const c_void) -> bool {
     pg_call_ret(false, || {
         Ok(((jpg4(504, u64_p(p), 0, 3, &[])?[0] >> 8) & 1) != 0)
     })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_join_cut_rels(r: *mut c_void, o: *mut c_void) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
         Ok(p_u64(join_cut_rels(u64_pm(r), u64_pm(o))?))

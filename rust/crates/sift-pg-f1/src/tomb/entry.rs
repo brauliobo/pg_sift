@@ -23,8 +23,7 @@ use crate::tomb::iter::{
     sift_rs_f1_tomb_walk_next, sift_rs_f1_tomb_walk_next_rec,
 };
 use crate::tomb::journal::{
-    CSiftJournalWalk, CSiftLaneIter, sift_rs_f1_journal_begin, sift_rs_f1_journal_next,
-    sift_rs_f1_lane_bulkdelete, sift_rs_f1_lane_iter_init, sift_rs_f1_lane_iter_next,
+    CSiftLaneIter, sift_rs_f1_lane_bulkdelete, sift_rs_f1_lane_iter_init, sift_rs_f1_lane_iter_next,
 };
 use crate::tomb::runtime::{
     sift_rs_f1_tomb_any, sift_rs_f1_tomb_find, sift_rs_f1_tomb_flatten,
@@ -559,30 +558,6 @@ pub unsafe fn sift_dv_next(w: *mut CSiftTombKeyWalk, r: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             sift_rs_f1_dv_next(w, r, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_journal_begin(
-    rel: *mut c_void,
-    log: *mut CSiftTombLog,
-    xmin: u32,
-    tag_bits: *const u64,
-    cx: *mut c_void,
-) -> *mut CSiftJournalWalk {
-    unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_f1_journal_begin(rel, log, xmin, tag_bits, cx, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_journal_next(w: *mut CSiftJournalWalk) -> *const CSiftTomb {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
-            sift_rs_f1_journal_next(w, out, eb)
         })
     }
 }

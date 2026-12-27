@@ -249,13 +249,6 @@ pub unsafe fn sift_rs_cc_order(p: *const c_void) -> i32 {
 }
 
 /// # Safety
-/// `p` must point to a live `RsCcHandle`.
-pub unsafe fn sift_rs_cc_off32_bound(p: *const c_void) -> u32 {
-    // SAFETY: caller passes a valid handle.
-    unsafe { p.cast::<RsCcHandle>().as_ref() }.map_or(u32::MAX, |h| h.chunk.off32_bound())
-}
-
-/// # Safety
 /// `p` is a live `RsCcHandle`; `dst` holds `nrows` writable i64s.
 pub unsafe fn sift_rs_cc_decode(
     p: *const c_void,

@@ -33,8 +33,7 @@ fn pg_quote_ident(name: &[u8]) -> Vec<u8> {
 ///
 /// # Safety
 /// All pointers must be valid NUL-terminated C strings.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_names_list_option(
+pub unsafe fn sift_names_list_option(
     option: *const c_char,
     text: *const c_char,
     from: *const c_char,
@@ -131,8 +130,7 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_option_for_am(
 ///
 /// # Safety
 /// `name`, `text`, and `c` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_names_renamed_option(
+pub unsafe fn sift_names_renamed_option(
     name: *const c_char,
     text: *const c_char,
     host: u32,
@@ -157,8 +155,7 @@ pub unsafe extern "C" fn sift_names_renamed_option(
 ///
 /// # Safety
 /// `option`, `text`, and `column` must be valid NUL-terminated C strings.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_names_option_names_column(
+pub unsafe fn sift_names_option_names_column(
     option: *const c_char,
     text: *const c_char,
     host: u32,
@@ -183,8 +180,7 @@ pub unsafe extern "C" fn sift_names_option_names_column(
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation` and `c` must be a valid `SiftNameChange`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_names_renamed_options(
+pub unsafe fn sift_names_renamed_options(
     index: *mut c_void,
     c: *const SiftNameChange,
 ) -> *mut c_void {

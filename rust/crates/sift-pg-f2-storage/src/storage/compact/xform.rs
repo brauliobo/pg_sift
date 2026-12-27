@@ -8,8 +8,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::xform_wire::{
-    OutIdxEntry, RootParseErr, XformEvCache, compact_par_share_slices, find_output_entry,
-    parse_root_bytes_layout,
+    RootParseErr, XformEvCache, compact_par_share_slices, parse_root_bytes_layout,
 };
 
 use crate::ffi_guard;
@@ -74,15 +73,6 @@ pub use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
 
 const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);
 
-#[inline]
-fn to_out_rs(e: &CSiftTransformOutEntry) -> OutIdxEntry {
-    OutIdxEntry {
-        out_gen: e.out_gen,
-        dir_idx: e.dir_idx,
-        dst_idx: e.dst_idx,
-    }
-}
-
 /// Validates and parses `SiftTransformRoot` into `out_view` (`sift_transform_parse_root_bytes`).
 /// `rc_out`: 0 = ok, 1 = not root, 2 = unsupported version (`ver_out` set), 3 = truncated, 4 = invalid len.
 ///
@@ -140,43 +130,6 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
         unsafe {
             rc_out.write(rc);
             ver_out.write(ver);
-        }
-        Ok(())
-    })
-}
-
-/// Binary-searches `out_idx[0..n)` for `out_gen` (`sift_transform_find_output`).
-///
-/// # Safety
-/// `out_idx` holds `n` sorted entries; `dir_out` and `err` valid; `dst_out` nullable.
-pub(crate) unsafe fn sift_rs_xform_find_output(
-    out_idx: *const CSiftTransformOutEntry,
-    n: u32,
-    out_gen: u64,
-    dir_out: *mut c_int,
-    dst_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_idx` holds `n` valid entries.
-        let entries: Vec<OutIdxEntry> = unsafe { opt_slice(out_idx, n as usize) }
-            .iter()
-            .map(to_out_rs)
-            .collect();
-        match find_output_entry(&entries, out_gen) {
-            Some((dir_idx, dst_idx)) => {
-                // SAFETY: `dir_out` is writable; `dst_out` is nullable.
-                unsafe {
-                    dir_out.write(dir_idx as c_int);
-                    if !dst_out.is_null() {
-                        dst_out.write(dst_idx);
-                    }
-                }
-            }
-            None => {
-                // SAFETY: `dir_out` is writable.
-                unsafe { dir_out.write(-1) };
-            }
         }
         Ok(())
     })

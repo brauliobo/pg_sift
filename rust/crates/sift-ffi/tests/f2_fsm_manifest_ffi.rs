@@ -169,8 +169,11 @@ fn fsm_root_slab_coalesce_and_guard_ffi() {
         },
     ];
     // SAFETY: `bad_rel` has 2 readable entries.
-    let st_dup = unsafe { sift_rs_fsm_release_guard_check_batch(bad_rel.as_ptr(), 2, &mut eb) };
-    assert_eq!(st_dup, SiftStatus::ErrCorruptIndex);
+    let st_dup = unsafe { sift_rs_fsm_release_guard_check_batch(bad_rel.as_ptr(), 2) };
+    assert_eq!(
+        st_dup.expect_err("overlapping extents").status(),
+        SiftStatus::ErrCorruptIndex
+    );
 }
 
 #[test]
@@ -250,7 +253,6 @@ fn manifest_partdir_partlist_scopedir_tierdir_tail_ffi() {
         member_max: 0,
         member_bloom: [0; 4],
     };
-    let mut eb = SiftErrBuf::zeroed();
 
     let mut plist = [0u8; SIFT_RS_BLCKSZ];
     format_partlist_checkpoint_page(&mut plist, 1, 9, &[part], BlockNo::new(u32::MAX), None)
@@ -272,17 +274,9 @@ fn manifest_partdir_partlist_scopedir_tierdir_tail_ffi() {
     let mut spage = [0u8; SIFT_RS_BLCKSZ];
     // SAFETY: `spage` is a valid BLCKSZ buffer.
     let st = unsafe {
-        sift_rs_scopedir_format_page(
-            spage.as_mut_ptr(),
-            10,
-            2,
-            u32::MAX,
-            srefs.as_ptr(),
-            1,
-            &mut eb,
-        )
+        sift_rs_scopedir_format_page(spage.as_mut_ptr(), 10, 2, u32::MAX, srefs.as_ptr(), 1)
     };
-    assert_eq!(st, SiftStatus::Ok);
+    st.expect("format scope directory");
     let pr = PageReader::open(&spage).expect("valid scopedir page");
     assert_eq!(
         u32::from_le_bytes(pr.payload()[0..4].try_into().expect("magic")),

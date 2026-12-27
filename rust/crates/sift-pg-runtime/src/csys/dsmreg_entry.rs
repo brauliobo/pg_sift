@@ -54,8 +54,7 @@ pub unsafe extern "C" fn sift_dsm_join(
     p
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dsm_list(i: c_int, name: *mut c_char, size: *mut u64) -> bool {
+pub unsafe fn sift_dsm_list(i: c_int, name: *mut c_char, size: *mut u64) -> bool {
     let mut has_more = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -142,8 +141,7 @@ pub unsafe extern "C" fn sift_dsm_try_warm(
 ///
 /// # Safety
 /// `name` must be a valid NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dsm_unmap(name: *const c_char, size: usize) {
+pub unsafe fn sift_dsm_unmap(name: *const c_char, size: usize) {
     // SAFETY: pushes/pops `SiftFfiFrame` and calls `sift_rs_dsm_unmap`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_rs_dsm_unmap(name, size, eb));
@@ -154,8 +152,7 @@ pub unsafe extern "C" fn sift_dsm_unmap(name: *const c_char, size: usize) {
 ///
 /// # Safety
 /// `name` and `build` must be valid NUL-terminated strings; `size` optional.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dsm_find_build(
+pub unsafe fn sift_dsm_find_build(
     name: *const c_char,
     build: *const c_char,
     size: *mut usize,

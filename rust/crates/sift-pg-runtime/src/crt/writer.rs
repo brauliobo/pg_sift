@@ -9,7 +9,6 @@ pub(crate) use crate::crt::host::io_stream::{
     sift_r3_host_wt_log_batch, sift_r3_host_wt_put_bulk, sift_r3_host_wt_shared_take,
     sift_r3_host_wt_spare_push, sift_r3_host_wt_spare_take,
 };
-pub(crate) use crate::crt::host::misc_host::sift_wait;
 use core::ffi::c_void;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -147,13 +146,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_bulk_trim_spare(
         *nspare = len as i32;
         *next_blk = nxt;
     }
-}
-
-/// Replaces `sift_nap` from `src/core/writer.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_nap(ms: i64) {
-    // SAFETY: `SIFT_WAIT_NAP == 0`.
-    unsafe { sift_wait(0, ms) };
 }
 
 /// Replaces `sift_sw_tell` from `src/core/writer.c`.

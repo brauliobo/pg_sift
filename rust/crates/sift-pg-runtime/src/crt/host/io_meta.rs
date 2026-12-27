@@ -14,14 +14,10 @@ use crate::crt::meta_peek::{
     sift_rs_r3_maint_storage_step, sift_rs_r3_meta_peek_page, sift_rs_r3_meta_resolve_major,
     sift_rs_r3_meta_resolve_minor, sift_rs_r3_quar_meta_info,
 };
-use crate::crt::sortruns::{
-    CSortRun, CSortRunCur, CSortRunSet, sift_rs_r3_srun_add, sift_rs_r3_srun_cur_chunk,
-    sift_rs_r3_srun_cur_init, sift_rs_r3_srun_cur_peek, sift_rs_r3_srun_range,
-};
+
 use crate::crt::verify::{
-    CExtent, CExtentVisitFn, CFreeExtent, CSegEntry, sift_rs_r3_store_block_extents,
-    sift_rs_r3_store_extent_map, sift_rs_r3_store_immutable_extents, sift_rs_r3_store_orphans,
-    sift_rs_r3_store_segment_blocks_since, sift_rs_r3_store_verify,
+    CExtent, CExtentVisitFn, CFreeExtent, CSegEntry, sift_rs_r3_store_extent_map,
+    sift_rs_r3_store_immutable_extents, sift_rs_r3_store_verify,
 };
 use crate::crt::{CRelFileLocator, pg_rs_call};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
@@ -380,46 +376,6 @@ pub unsafe extern "C" fn sift_store_extent_map(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_segment_blocks_since(
-    index: *mut c_void,
-    snap: *const c_void,
-    before: *const c_void,
-) -> *mut c_void {
-    // SAFETY: calls Rust `verify::sift_rs_r3_store_segment_blocks_since`.
-    unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            sift_rs_r3_store_segment_blocks_since(index, snap, before, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_orphans(
-    index: *mut c_void,
-    seen: *mut *mut c_void,
-) -> *mut c_void {
-    // SAFETY: calls Rust `verify::sift_rs_r3_store_orphans`.
-    unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            sift_rs_r3_store_orphans(index, seen, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_block_extents(
-    set: *const c_void,
-    n: *mut c_int,
-) -> *mut CExtent {
-    // SAFETY: calls Rust `verify::sift_rs_r3_store_block_extents`.
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_r3_store_block_extents(set, n, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_verify(index: *mut c_void) {
     // SAFETY: calls Rust `verify::sift_rs_r3_store_verify`.
     unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_verify(index, eb)) };
@@ -541,64 +497,6 @@ pub(crate) unsafe fn sift_r3_host_srun_test_phase(
 ) -> SiftStatus {
     // SAFETY: waits on sortrun test phase gate under `SIFT_TESTING`.
     unsafe { pg::sift_crt_pg_run_phase(i64::from(is_merge), err) }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srun_cur_init(
-    c: *mut CSortRunCur,
-    run: *const CSortRun,
-    recsz: u32,
-    cxt: *mut c_void,
-) {
-    // SAFETY: initializes sort-run cursor.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_srun_cur_init(c, run, recsz, cxt, eb)
-        })
-    };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srun_cur_peek(c: *mut CSortRunCur) -> *const c_void {
-    // SAFETY: peeks next sort-run record.
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
-            sift_rs_r3_srun_cur_peek(c, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srun_cur_chunk(c: *mut CSortRunCur, n: *mut u32) -> *const c_void {
-    // SAFETY: reads contiguous sort-run chunk.
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
-            sift_rs_r3_srun_cur_chunk(c, n, out, eb)
-        })
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srun_add(s: *mut CSortRunSet, recs: *const c_void, n: u64) {
-    // SAFETY: appends records to sort-run set.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_srun_add(s, recs, n, eb)) };
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srun_range(
-    s: *const CSortRunSet,
-    lo: u64,
-    hi: u64,
-    out: *mut *mut c_void,
-    n: *mut u32,
-    cap: *mut u32,
-) {
-    // SAFETY: reads range of sort-run records.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_srun_range(s, lo, hi, out, n, cap, eb)
-        });
-    }
 }
 
 // ---- MetaPeek host adapters & direct C-ABI exports ----
@@ -909,8 +807,7 @@ pub unsafe extern "C" fn sift_maint_rescan_db() {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_meta_restart_maintenance(index: *mut c_void, col: bool) {
+pub unsafe fn sift_meta_restart_maintenance(index: *mut c_void, col: bool) {
     // SAFETY: restarts maintenance for derived, f2, or f1 index.
     unsafe {
         pg_rs_call(index, |eb| {

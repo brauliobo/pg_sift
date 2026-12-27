@@ -287,13 +287,10 @@ fn f2_fold_group_atomic_elem_group_eliminates_null_leaf_crash() {
 fn f2_vac_order_and_vm_words_mark() {
     let mut p0 = CSiftPartDesc {
         part_gen: 1,
-        _hdr_and_dv: [0; 24],
         min_xid: 10,
-        _xid_rows_dead: [0; 32],
         nbytes: 32_768,
-        key_lo: [0; 40],
-        key_hi: [0; 40],
-        _tail: [0; 152],
+        // SAFETY: CSiftPartDesc contains only integers and integer arrays.
+        ..unsafe { core::mem::zeroed() }
     };
     p0.key_lo[0] = 10;
     p0.key_hi[0] = 20;

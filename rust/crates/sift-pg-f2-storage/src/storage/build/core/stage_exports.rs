@@ -196,13 +196,6 @@ pub unsafe fn sift_r3_stage_spill_bucket_name(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_stage_spilled(st: *const CF2Stage, part: c_int) -> bool {
-    // SAFETY: `st` is valid.
-    unsafe { stage_spilled_impl(&*st, part) }
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_claim_order(st: *const CF2Stage, order: *mut u32, rem: *mut u32) {
     // SAFETY: `st`, `order`, `rem` are valid.
     unsafe { stage_claim_order_impl(&*st, order, rem) }
@@ -354,20 +347,6 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
         sift_r3_mcxt_switch(old);
         res
     })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_stage_scan_done`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_stage_scan_done(p_0: *mut CF2Stage) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_f2_stage_scan_done(p_0, eb)
-        })
-    };
 }
 
 pub unsafe fn sift_r3_f2_stage_scan_done(
@@ -532,42 +511,6 @@ pub unsafe fn sift_r3_stage_next(
     })
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_f2_stage_collect_slices`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_stage_collect_slices(
-    p_0: *const CF2Stage,
-    p_1: c_int,
-    p_2: *mut *mut CStageSlice,
-    p_3: *mut u64,
-    p_4: *mut u64,
-) -> c_int {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
-            sift_r3_f2_stage_collect_slices(p_0, p_1, p_2, p_3, p_4, out, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_r3_f2_stage_collect_slices(
-    st: *const CF2Stage,
-    part_idx: c_int,
-    out: *mut *mut CStageSlice,
-    total_rows_out: *mut u64,
-    est_bytes_out: *mut u64,
-    n_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    run_status(err, || unsafe {
-        *n_out = stage_collect_slices_impl(&*st, part_idx, out, total_rows_out, est_bytes_out)?;
-        Ok(())
-    })
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_spill_bucket_name(
     buf: *mut c_char,
@@ -577,10 +520,7 @@ pub unsafe extern "C" fn sift_stage_spill_bucket_name(
 ) {
     unsafe { sift_r3_stage_spill_bucket_name(buf, len, bucket_id, worker_id) };
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_stage_spilled(st: *const CF2Stage, part: c_int) -> bool {
-    unsafe { sift_r3_stage_spilled(st, part) }
-}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_claim_order(
     st: *const CF2Stage,

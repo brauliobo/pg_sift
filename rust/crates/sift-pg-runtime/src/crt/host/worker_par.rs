@@ -180,8 +180,7 @@ pub unsafe extern "C" fn sift_worker_register(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_worker_ok(_index: *mut c_void, _job: c_int, _start: i64) {}
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_worker_init() {
+pub unsafe fn sift_worker_init() {
     unsafe { super::leaf_op_par::init_workers() };
 }
 
@@ -364,8 +363,7 @@ pub unsafe extern "C" fn sift_par_wait(ldr: *mut c_void) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| super::leaf_op_par::par_wait(ldr, eb)) };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_terminate(ldr: *mut c_void) {
+pub unsafe fn sift_par_terminate(ldr: *mut c_void) {
     unsafe {
         super::leaf_q_rt::terminate_workers(ldr, false);
     }
@@ -506,25 +504,21 @@ pub(crate) extern "C" fn sift_crt_ops_subxact_files(is_abort: bool, sub: u32, pa
     sift_rs_r3_ops_subxact_files(is_abort, sub, parent);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dispatch_begin() {
+pub unsafe fn sift_dispatch_begin() {
     unsafe { super::leaf_op_par::init_begin_dispatch() };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dispatch_end() {
+pub unsafe fn sift_dispatch_end() {
     unsafe { super::leaf_op_par::init_end_dispatch() };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_index_retirement_begin() {
+pub unsafe fn sift_index_retirement_begin() {
     unsafe {
         super::leaf_q_rt::pg_index_retire_begin();
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ops_init() {
+pub unsafe fn sift_ops_init() {
     unsafe { super::leaf_op_par::init_ops() };
 }
 
@@ -545,8 +539,7 @@ pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_context(cb: *mut c_void, indexoid: u32) {
+pub unsafe fn sift_maint_context(cb: *mut c_void, indexoid: u32) {
     unsafe {
         super::leaf_q_rt::maint_ctx_push(cb, i64::from(indexoid));
     }

@@ -20,8 +20,8 @@ use crate::crt::manifest_combiner::{
 };
 use crate::crt::part_lock::{
     CAppendSlot, sift_rs_r3_part_append_counter, sift_rs_r3_part_appends_read,
-    sift_rs_r3_part_lock, sift_rs_r3_part_lock_acquire, sift_rs_r3_part_lock_conditional,
-    sift_rs_r3_part_lock_pair, sift_rs_r3_part_unlock, sift_rs_r3_part_unlock_pair,
+    sift_rs_r3_part_lock_acquire, sift_rs_r3_part_lock_conditional, sift_rs_r3_part_lock_pair,
+    sift_rs_r3_part_unlock, sift_rs_r3_part_unlock_pair,
 };
 use crate::crt::reads::{
     CMetaReads, CReadsMetFn, CReadsPendingItem, sift_rs_r3_reads_apply_meta, sift_rs_r3_reads_flush,
@@ -131,8 +131,7 @@ unsafe fn mc_layout() -> CMcLayout {
     l
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mc_init(mc: *mut c_void, tranche_id: c_int) {
+pub unsafe fn sift_mc_init(mc: *mut c_void, tranche_id: c_int) {
     let l = unsafe { mc_layout() };
     unsafe { sift_rs_r3_mc_init(mc, tranche_id, l.total, l.qoff, l.qstride) };
 }
@@ -249,15 +248,6 @@ pub unsafe extern "C" fn sift_part_stripes() -> *mut c_void {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_lock(loc: *const CRelFileLocator, part_id: u32, mode: c_int) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_r3_part_lock(loc, part_id, mode, eb)
-        })
-    };
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_lock_conditional(
     loc: *const CRelFileLocator,
     part_id: u32,
@@ -346,8 +336,7 @@ pub unsafe extern "C" fn sift_part_cd_append_counter(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_cd_appends(loc: *const CRelFileLocator, part_id: u32) -> u64 {
+pub unsafe fn sift_part_cd_appends(loc: *const CRelFileLocator, part_id: u32) -> u64 {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
             sift_rs_r3_part_appends_read(loc, part_id, true, out, eb)
@@ -355,8 +344,7 @@ pub unsafe extern "C" fn sift_part_cd_appends(loc: *const CRelFileLocator, part_
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_lock_held() -> bool {
+pub unsafe fn sift_part_lock_held() -> bool {
     unsafe { pg::sift_crt_pg_lock_held() != 0 }
 }
 
@@ -542,11 +530,7 @@ pub(crate) extern "C" fn sift_crt_horizon_subxact(
     sift_rs_r3_horizon_subxact(is_abort, my_subid, parent_subid);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_horizon_removable(
-    index: *mut c_void,
-    xid: CFullTransactionId,
-) -> bool {
+pub unsafe fn sift_horizon_removable(index: *mut c_void, xid: CFullTransactionId) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             sift_rs_r3_horizon_removable(index, xid.value, out, eb)

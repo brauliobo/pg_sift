@@ -106,29 +106,6 @@ pub fn cdd_inc_v2_neg_hits() {
     );
 }
 
-pub unsafe fn cdd_visit_entry_try(
-    fn_ptr: unsafe extern "C" fn(*mut c_void, c_int, *const CSiftColDeltaDirEntry) -> *const c_char,
-    arg: *mut c_void,
-    idx: c_int,
-    e: *const CSiftColDeltaDirEntry,
-    why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CSiftF2PgIo {
-        a: 7,
-        p1: fn_ptr as *mut c_void,
-        p2: arg,
-        cp0: e.cast(),
-        i0: i64::from(idx),
-        ..Default::default()
-    };
-    let st = unsafe { crate::pg_leaf::sift_f2_pg_cd_op_try(3, &mut io, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *why = io.cp1.cast() };
-    }
-    st
-}
-
 /* ---- Disk writer (`SiftColDeltaDiskChain`) ---- */
 
 fn disk_release_blks_quiet(rel: *mut c_void, blks: &[u32]) {

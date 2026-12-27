@@ -8,22 +8,18 @@ use core::ptr;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftTransformEventView};
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
-use crate::f2::storage::compact::xform::sift_rs_xform_find_output;
+
 use crate::f2::storage::compact::xform_batch::sift_rs_xform_read_part_ev;
 use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
 use crate::f2::storage::compact::xform_gc::{
     sift_rs_xform_move_event_full, sift_rs_xform_part_blocks_full, sift_rs_xform_prune_full,
-    sift_rs_xform_verify_full,
 };
 use crate::f2::storage::compact::xform_log::{
     CSiftTransformPrepared, CSiftU64SetPrefix, sift_rs_xform_encode_inline_full,
     sift_rs_xform_finish_prepared, sift_rs_xform_prepare_batch_full,
-    sift_rs_xform_write_root_merged_part,
 };
 use crate::f2::storage::compact::xform_ops::sift_rs_xform_max_seq_at_ver;
-use crate::f2::storage::compact::xform_root_cache::{
-    CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
-};
+use crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView;
 
 use super::xform_lineage_api::sift_xform_pg_visit;
 pub(crate) use super::xform_rcache_api::{
@@ -91,31 +87,6 @@ pub unsafe fn sift_transform_read_part_event(
 }
 
 /// # Safety
-/// Caller upholds C-ABI invariants for `sift_transform_find_output`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_find_output(
-    rv: *const CSiftTransformRootView,
-    out_gen: u64,
-    dst_idx_out: *mut u32,
-) -> c_int {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
-    unsafe {
-        sift_xform_pg_visit(16);
-        let r = &*rv;
-        pg_rs_call_out(ptr::null_mut(), -1, |dir_idx, eb| {
-            sift_rs_xform_find_output(
-                r.out_idx.cast(),
-                r.dir_hdr.nout_idx,
-                out_gen,
-                dir_idx,
-                dst_idx_out,
-                eb,
-            )
-        })
-    }
-}
-
-/// # Safety
 /// Caller upholds C-ABI invariants for `sift_transform_encode_inline`.
 pub unsafe fn sift_transform_encode_inline(
     d: *mut CSiftTransformDraft,
@@ -131,52 +102,8 @@ pub unsafe fn sift_transform_encode_inline(
 }
 
 /// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_write_root_part_merged`.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_transform_write_root_part_merged(
-    rel: *mut c_void,
-    next_seq: u64,
-    retired_seq: u64,
-    prev_dir: *const CSiftTransformDirEntry,
-    prev_ndir: u32,
-    new_dir: *const CSiftTransformDirEntry,
-    nnew_dir: u32,
-    prev_out: *const CSiftTransformOutEntry,
-    prev_nout: u32,
-    new_out: *const CSiftTransformOutEntry,
-    nnew_out: u32,
-    raw_out: *mut *mut c_void,
-    raw_len_out: *mut u64,
-) -> CSiftManifestScopeRef {
-    // SAFETY: `CSiftManifestScopeRef` is POD; zero live `Drop` locals across `pg_rs_call_out`.
-    unsafe {
-        pg_rs_call_out(rel, zeroed(), |sref, eb| {
-            sift_rs_xform_write_root_merged_part(
-                rel,
-                next_seq,
-                retired_seq,
-                prev_dir,
-                prev_ndir,
-                new_dir,
-                nnew_dir,
-                prev_out,
-                prev_nout,
-                new_out,
-                nnew_out,
-                sref,
-                raw_out,
-                raw_len_out,
-                eb,
-            )
-        })
-    }
-}
-
-/// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_prepare_batch`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_prepare_batch(
+pub unsafe fn sift_transform_prepare_batch(
     rel: *mut c_void,
     drafts: *const CSiftTransformDraft,
     ndrafts: c_int,
@@ -221,8 +148,7 @@ pub unsafe fn sift_transform_abort(rel: *mut c_void, prep: *mut CSiftTransformPr
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_part_blocks`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_part_blocks(
+pub unsafe fn sift_transform_part_blocks(
     rel: *mut c_void,
     part: *const CSiftPart,
     keep: *const CSiftPart,
@@ -239,20 +165,8 @@ pub unsafe extern "C" fn sift_transform_part_blocks(
 }
 
 /// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_verify`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_verify(rel: *mut c_void, root_part: *const CSiftPart) {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call`.
-    unsafe {
-        sift_xform_pg_visit(19);
-        pg_rs_call(rel, |eb| sift_rs_xform_verify_full(rel, root_part, eb));
-    }
-}
-
-/// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_max_seq_at_version`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_max_seq_at_version(
+pub unsafe fn sift_transform_max_seq_at_version(
     rel: *mut c_void,
     max_manifest_version: u64,
 ) -> u64 {
@@ -273,8 +187,7 @@ pub unsafe extern "C" fn sift_transform_max_seq_at_version(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_prune`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_prune(
+pub unsafe fn sift_transform_prune(
     rel: *mut c_void,
     named: *mut CSiftU64SetPrefix,
     min_preagg_version: u64,

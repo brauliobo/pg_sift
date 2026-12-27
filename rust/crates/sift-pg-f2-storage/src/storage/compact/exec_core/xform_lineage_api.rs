@@ -15,7 +15,7 @@ use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::compact::digest::sift_col_lineage_write_allowed;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::lineage::{
-    sift_rs_code_map_is_identity, sift_rs_lineage_dict_map, sift_rs_lineage_gmap_is_concat,
+    sift_rs_lineage_dict_map, sift_rs_lineage_gmap_is_concat,
 };
 use crate::f2::storage::compact::skip::sift_rs_xform_capture_generic;
 use crate::f2::storage::compact::xform_batch::{
@@ -83,8 +83,7 @@ unsafe fn lineage_gmap_is_concat_c(v: *const CSiftCompactLineageView) -> bool {
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_build_hybrid`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_lineage_build_hybrid(
+pub unsafe fn sift_compact_lineage_build_hybrid(
     hx: *const CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
     ng: u32,
@@ -130,9 +129,8 @@ pub unsafe extern "C" fn sift_compact_lineage_build_hybrid(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_build_full`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_compact_lineage_build_full(
+pub unsafe fn sift_compact_lineage_build_full(
     rel: *mut c_void,
     spec: *const CSiftPartSpec,
     at: *const *const CSiftPartDesc,
@@ -180,8 +178,7 @@ pub unsafe extern "C" fn sift_compact_lineage_build_full(
 
 /// # Safety
 /// `rel` and `delta_cut` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_folded_bloom_cut(
+pub unsafe fn sift_transform_folded_bloom_cut(
     rel: *mut c_void,
     fold: *mut c_void,
     delta_cut: *mut u64,
@@ -216,8 +213,7 @@ pub unsafe extern "C" fn sift_transform_folded_bloom_cut(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_granule_state_build`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_granule_state_build(
+pub unsafe fn sift_compact_granule_state_build(
     rel: *mut c_void,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
@@ -257,8 +253,7 @@ pub unsafe extern "C" fn sift_compact_granule_state_build(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_granule_state_build_hybrid`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_granule_state_build_hybrid(
+pub unsafe fn sift_compact_granule_state_build_hybrid(
     hx: *const CSiftHybridCtx,
     len_out: *mut u64,
 ) -> *mut c_void {
@@ -303,8 +298,7 @@ pub unsafe fn sift_compact_lineage_read_desc(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_read_for_ledger`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_lineage_read_for_ledger(
+pub unsafe fn sift_compact_lineage_read_for_ledger(
     rel: *mut c_void,
     part: *const CSiftPart,
     previous: *const c_void,
@@ -328,8 +322,7 @@ pub unsafe extern "C" fn sift_compact_lineage_read_for_ledger(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_source_gens`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_lineage_source_gens(
+pub unsafe fn sift_compact_lineage_source_gens(
     rel: *mut c_void,
     part: *const CSiftPart,
     gens: *mut c_void,
@@ -353,8 +346,7 @@ pub unsafe extern "C" fn sift_compact_lineage_source_gens(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_lineage_dict_map`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_lineage_dict_map(
+pub unsafe fn sift_compact_lineage_dict_map(
     v: *const CSiftCompactLineageView,
     src_idx: u32,
     leaf: u16,
@@ -366,19 +358,6 @@ pub unsafe extern "C" fn sift_compact_lineage_dict_map(
         sift_xform_pg_visit(7);
         pg_rs_call_out(ptr::null_mut(), ptr::null(), |codes_ptr, eb| {
             sift_rs_lineage_dict_map(v.cast(), src_idx, leaf, unmapped, ncodes, codes_ptr, eb)
-        })
-    }
-}
-
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_compact_code_map_is_identity`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_code_map_is_identity(map: *const u32, n: u32) -> bool {
-    // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
-    unsafe {
-        sift_xform_pg_visit(8);
-        pg_rs_call_out(ptr::null_mut(), true, |ok, eb| {
-            sift_rs_code_map_is_identity(map, n, ok, eb)
         })
     }
 }
@@ -447,9 +426,8 @@ unsafe fn capture_draft_core(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_draft_capture_hybrid`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_transform_draft_capture_hybrid(
+pub unsafe fn sift_transform_draft_capture_hybrid(
     d: *mut CSiftTransformDraft,
     hx: *const CSiftHybridCtx,
     grans: *const CSiftHybridOutGran,
@@ -488,9 +466,8 @@ pub unsafe extern "C" fn sift_transform_draft_capture_hybrid(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_draft_capture_full`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_transform_draft_capture_full(
+pub unsafe fn sift_transform_draft_capture_full(
     d: *mut CSiftTransformDraft,
     rel: *mut c_void,
     spec: *const CSiftPartSpec,
@@ -588,8 +565,7 @@ pub unsafe fn sift_transform_capture_inline_full(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_transform_draft_add_folds`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_draft_add_folds(
+pub unsafe fn sift_transform_draft_add_folds(
     d: *mut CSiftTransformDraft,
     fold_buf: *const CSiftLineageFoldBuf,
 ) {
@@ -616,9 +592,8 @@ pub unsafe extern "C" fn sift_transform_draft_add_folds(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_draft_capture_generic`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_transform_draft_capture_generic(
+pub unsafe fn sift_transform_draft_capture_generic(
     d: *mut CSiftTransformDraft,
     rel: *mut c_void,
     part_id: u64,
@@ -670,10 +645,7 @@ pub unsafe extern "C" fn sift_transform_draft_capture_generic(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_transform_draft_clone`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_draft_clone(
-    src: *const CSiftTransformDraft,
-) -> CSiftTransformDraft {
+pub unsafe fn sift_transform_draft_clone(src: *const CSiftTransformDraft) -> CSiftTransformDraft {
     // SAFETY: `CSiftTransformDraft` is POD; zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_xform_pg_visit(13);
@@ -685,8 +657,7 @@ pub unsafe extern "C" fn sift_transform_draft_clone(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_inline_ok`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_inline_ok(
+pub unsafe fn sift_transform_inline_ok(
     rel: *mut c_void,
     need_bridge: bool,
     inputs: *const c_char,
@@ -722,8 +693,7 @@ pub unsafe extern "C" fn sift_transform_inline_ok(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_collect_inline_inputs`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_transform_collect_inline_inputs(
+pub unsafe fn sift_transform_collect_inline_inputs(
     rel: *mut c_void,
     inputs: *const c_char,
     stride: usize,

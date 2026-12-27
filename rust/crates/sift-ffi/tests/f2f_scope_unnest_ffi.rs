@@ -15,7 +15,7 @@ use sift_pg_f2_scope::scope::exec::core::{
     sift_rs_scope_sort_dedup_i64, sift_rs_scope_subset_sorted, sift_rs_scope_topn_merge,
     sift_rs_scope_topn_sort, sift_scope_quarter_end, sift_scope_quarter_of,
 };
-use sift_pg_f2_scope::scope::exec::ext::{
+use sift_pg_f2_scope::scope::exec::dimensions::{
     sift_f2_scope_window_span, sift_rs_scope_check_int_fk_range, sift_rs_scope_dist_window_split,
 };
 use sift_pg_f2_scope::scope::exec::two_scope::{
@@ -298,7 +298,7 @@ fn ffi_unnest_core_and_two_stream() {
     });
     assert_eq!((lo, hi), (0, 4));
 
-    let xt = sift_rs_xtest_new(1);
+    let xt = sift_rs_xtest_new(1).cast();
     // SAFETY: valid handle.
     unsafe {
         sift_rs_xtest_item_begin(xt, 0, 0, 1);

@@ -410,11 +410,7 @@ enum StrayTreeBuf {
     Disk(*mut c_void),
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vac_runs_add(
-    runs_p: *mut CSiftVacRuns,
-    page_p: *mut CSiftSourcePage,
-) {
+pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSourcePage) {
     let runs = unsafe { &mut *runs_p };
     let page = unsafe { &mut *page_p };
     let slice = if page.n > 0 {
@@ -472,8 +468,7 @@ pub unsafe extern "C" fn sift_vac_runs_add(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vac_runs_finish(runs_p: *mut CSiftVacRuns) -> *mut c_void {
+pub unsafe fn sift_vac_runs_finish(runs_p: *mut CSiftVacRuns) -> *mut c_void {
     let runs = unsafe { &mut *runs_p };
     let out = unsafe {
         sift_vac_runs_finish_rs(

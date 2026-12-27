@@ -742,12 +742,7 @@ pub(crate) unsafe extern "C" fn sift_crt_resource_usage(
     out.status
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_explain(
-    es: *mut c_void,
-    phase: c_int,
-    row: *const CProgressRow,
-) {
+pub unsafe fn sift_progress_explain(es: *mut c_void, phase: c_int, row: *const CProgressRow) {
     // SAFETY: pushes/pops `SiftFfiFrame` and emits EXPLAIN resource groups.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -877,12 +872,6 @@ unsafe fn progress_legacy_inner(
             err,
         )
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_legacy(r: *const CProgressRow, arg: *mut c_void) {
-    // SAFETY: emits legacy progress row into `ReturnSetInfo`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| progress_legacy_inner(&*r, arg, eb)) };
 }
 
 pub(super) struct LegacyCtx {

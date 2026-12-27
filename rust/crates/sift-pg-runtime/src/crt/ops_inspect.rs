@@ -70,8 +70,7 @@ fn fmt_dur(us: i64) -> String {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_warn_due(index: *mut c_void, kind: i32) -> bool {
+pub unsafe fn sift_warn_due(index: *mut c_void, kind: i32) -> bool {
     let k = kind as usize;
     if k >= SIFT_WARN_KINDS {
         return true;
@@ -174,8 +173,7 @@ pub unsafe extern "C" fn sift_log_stall(index: *mut c_void, start: i64) {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_xact_track_file(loc: *const CRelFileLocator) {
+pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
     // SAFETY: checks transaction/extension state and pending deletes.
     if !unsafe {
         sift_r3_host_ops_can_track_file() && sift_r3_host_ops_file_in_pending_deletes(loc)

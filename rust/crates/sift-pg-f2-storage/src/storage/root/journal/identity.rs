@@ -14,13 +14,13 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::pg_free;
-use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out, unsupported_err};
+use crate::f2::storage::common::{err_from_buf, pg_rs_call_out, unsupported_err};
 use crate::guard::{opt_slice, run_ffi};
 
 use super::prims::{
     CJournalIdentity, CJrnlColRelCache, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE,
-    SIFT_JID_NOT_INTEGER, SIFT_JID_OK, rel_or_att_name, sift_f2s3_jrnl_check_drop_nn_try,
-    sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_consumer_key_try, sift_f2s3_jrnl_peek_pages_try,
+    SIFT_JID_NOT_INTEGER, SIFT_JID_OK, rel_or_att_name,
+    sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_peek_pages_try,
     sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
 };
 
@@ -256,49 +256,6 @@ pub unsafe extern "C" fn sift_f2_journal_bind_lock(
                 Ok(())
             })
         })
-    }
-}
-
-/// # Safety
-/// `heap` must be a valid open PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_consumer_key(journal_oid: u32, heap: *mut c_void) -> i16 {
-    // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(heap, 0i16, |out, eb| {
-            run_ffi(eb, || {
-                sift_f2s3_jrnl_visit(13, 1);
-                let mut ceb = SiftErrBuf::zeroed();
-                let st = sift_f2s3_jrnl_consumer_key_try(journal_oid, heap, out, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
-                Ok(())
-            })
-        })
-    }
-}
-
-/// # Safety
-/// `heap_oid` is a valid relation OID.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_journal_check_drop_notnull(heap_oid: u32, att: i16) {
-    // SAFETY: `pg_rs_call` drops all Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            run_ffi(eb, || {
-                sift_f2s3_jrnl_visit(14, 1);
-                if att <= 0 {
-                    return Ok(());
-                }
-                let mut ceb = SiftErrBuf::zeroed();
-                let st = sift_f2s3_jrnl_check_drop_nn_try(heap_oid, att, &mut ceb);
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ceb));
-                }
-                Ok(())
-            })
-        });
     }
 }
 

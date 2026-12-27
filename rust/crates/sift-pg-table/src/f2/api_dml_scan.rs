@@ -6,7 +6,6 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 
 use crate::common::rs_void;
-use crate::f2::scan_prune::CScanRoot;
 
 #[inline]
 pub fn item_ptr_bound_pack(t: CItemPointerData) -> u64 {
@@ -26,7 +25,6 @@ pub struct CSiftStageBy {
 }
 
 use crate::pg_leaf::aux::scan_rel as sift_pg_tbl_scan_rel;
-use crate::pg_leaf::dml::dml_rel_ctx;
 
 /* ---- table AM lifecycle ---- */
 
@@ -197,24 +195,6 @@ pub unsafe extern "C" fn sift_tbl_f2_index_validate_scan(
 }
 
 /* ---- DML ---- */
-
-/// Direct C-ABI entrypoint `sift_tbl_f2_tid_ensure`.
-///
-/// # Safety
-/// `rel` and `store` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_tid_ensure(rel: *mut c_void, store: *mut c_void, nrows: u64) {
-    // SAFETY: reads relation context and invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        let (mut relid, mut sub, mut is_temp, mut vm_rmgr) = (0u32, 0u32, false, false);
-        dml_rel_ctx(rel, &mut relid, &mut sub, &mut is_temp, &mut vm_rmgr);
-        crate::common::tbl_pg_void(rel, || {
-            crate::f2::dml::sift_rs_tbl_f2_tid_ensure(
-                rel, relid, sub, is_temp, vm_rmgr, store, nrows,
-            )
-        })
-    }
-}
 
 /// Direct C-ABI entrypoint `sift_tbl_f2_publish_staged`.
 ///
@@ -407,30 +387,6 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
 
 /* ---- scan prune & parallel helpers ---- */
 
-/// Direct C-ABI entrypoint `sift_tbl_f2_prune_part`.
-///
-/// # Safety
-/// `p` and `d` must be valid pointers (or null for `p`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_prune_part(
-    p: *const c_void,
-    has_col_delta: bool,
-    d: *const c_void,
-) -> bool {
-    // SAFETY: forwards to infallible Rust pruner.
-    unsafe { crate::f2::scan_prune::sift_rs_tbl_f2_prune_part(p, has_col_delta, d) }
-}
-
-/// Direct C-ABI entrypoint `sift_scan_freeze_parts`.
-///
-/// # Safety
-/// `par` and `view` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scan_freeze_parts(par: *mut c_void, view: *const c_void, end: usize) {
-    // SAFETY: forwards to infallible Rust freezer.
-    unsafe { crate::f2::scan_prune::sift_rs_scan_freeze_parts(par, view, end) }
-}
-
 /// Direct C-ABI entrypoint `sift_tbl_f2_parallelscan_reinitialize`.
 ///
 /// # Safety
@@ -442,25 +398,6 @@ pub unsafe extern "C" fn sift_tbl_f2_parallelscan_reinitialize(
 ) {
     // SAFETY: forwards to infallible Rust reinitializer.
     unsafe { crate::f2::scan_prune::sift_rs_tbl_f2_parallelscan_reinitialize(pscan) }
-}
-
-/// Direct C-ABI entrypoint `sift_scan_next_partition`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scan_next_partition(
-    rel: *mut c_void,
-    root: CScanRoot,
-    cursor: *mut c_void,
-    work: *mut c_void,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        crate::common::tbl_pg_out(rel, false, |out| {
-            crate::pg_leaf::scan_prune::sp_next_partition_try(rel, root, cursor, work, out)
-        })
-    }
 }
 
 /* ---- scan entrypoints ---- */

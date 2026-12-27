@@ -264,7 +264,6 @@ unsafe extern "C" {
     static sift_cpu: CSiftCpu;
 
     pub(super) fn sysconf(name: c_int) -> c_long;
-    pub(super) fn hash_get_num_entries(h: *mut c_void) -> c_long;
     pub(super) fn pg_get_timezone_offset(tz: *const c_void, gmtoff: *mut c_long) -> bool;
     pub(super) fn pg_next_dst_boundary(
         timep: *const i64,

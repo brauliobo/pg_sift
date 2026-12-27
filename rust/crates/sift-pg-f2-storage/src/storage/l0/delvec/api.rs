@@ -347,22 +347,3 @@ pub unsafe extern "C" fn sift_dvd_serialize(
     unsafe { *len = l as u32 };
     p
 }
-
-/// # Safety
-/// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_prepare_delta`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_prepare_delta(
-    rel: *mut c_void,
-    d: *const CPartDesc,
-    img: *const CDvImage,
-    marks: *const CDvMark,
-    n: c_int,
-    cx: *mut c_void,
-) -> *mut super::CDvAppend {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |a, eb| {
-            super::v2_append::sift_r3_dv_prepare_delta(d, img.cast(), marks, n, cx, a, eb)
-        })
-    }
-}

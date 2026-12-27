@@ -530,8 +530,7 @@ pub(crate) unsafe extern "C" fn sift_crt_explain_print_refusals(
     st
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_init() {
+pub unsafe fn sift_explain_init() {
     // SAFETY: registers PG18+ EXPLAIN extension and hooks.
     unsafe { super::leaf_op_par::init_explain() };
 }
@@ -684,8 +683,7 @@ unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_parallel_check_build() {
+pub unsafe fn sift_parallel_check_build() {
     // SAFETY: checks parallel worker build parity.
     if unsafe { pg::sift_crt_pg_parallel_worker() != 0 } {
         let sess = unsafe { (super::pg_syms::sift_r3_session_build_val).cast::<c_char>() };
@@ -711,8 +709,7 @@ pub unsafe extern "C" fn sift_bgw_check_build() {
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_build_guard_init() {
+pub unsafe fn sift_build_guard_init() {
     // SAFETY: defines `sift.session_build` GUC and hooks `ExecutorStart_hook`.
     unsafe { super::leaf_op_par::init_build_guard() };
 }
@@ -738,15 +735,13 @@ pub(crate) extern "C" fn sift_crt_census_at_exit(has_top: bool) {
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_memcensus_init() {
+pub unsafe fn sift_memcensus_init() {
     // SAFETY: registers memcensus GUC and executor/utility/exit hooks.
     unsafe { super::leaf_op_par::init_census() };
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_limits_init() {
+pub unsafe fn sift_limits_init() {
     // SAFETY: initializes `sift_limit_eff` and registers `sift.test_limits` GUC.
     unsafe { super::leaf_op_par::init_limits() };
 }

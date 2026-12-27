@@ -191,8 +191,7 @@ impl RunWriter {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut c_void, recsz: u32) {
+pub unsafe fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut c_void, recsz: u32) {
     debug_assert!(BLCKSZ.is_multiple_of(recsz as usize) && recsz >= 8);
     // SAFETY: `s` is valid writable `SiftSortRunSet`.
     unsafe {
@@ -267,16 +266,6 @@ pub unsafe extern "C" fn sift_rs_r3_srun_cur_peek(
     SiftStatus::Ok
 }
 
-/// Replaces `sift_srun_cur_next` from `src/core/sortruns.c`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srun_cur_next(c: *mut CSortRunCur) {
-    // SAFETY: `c` is valid.
-    unsafe { (*c).pos += 1 };
-}
-
 /// Fallible Rust core of `sift_srun_cur_chunk`.
 ///
 /// # Safety
@@ -329,8 +318,7 @@ fn run_start_block(r: &CSortRun, lo: u64) -> u32 {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_srun_cur_seek(c: *mut CSortRunCur, run: *const CSortRun, lo: u64) {
+pub unsafe fn sift_srun_cur_seek(c: *mut CSortRunCur, run: *const CSortRun, lo: u64) {
     // SAFETY: `c` and `run` are valid.
     unsafe {
         let cur = &mut *c;

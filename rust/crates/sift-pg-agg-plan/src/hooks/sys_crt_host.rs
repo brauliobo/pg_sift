@@ -33,7 +33,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn sift_shm_host_dsa_detach(area: *mut core::ffi::c_void);
     [unsafe extern "C" ] unsafe fn sift_api_check_desc(desc: *mut core::ffi::c_void, types: *const u32, nmin: core::ffi::c_int, ncols: core::ffi::c_int);
     [unsafe extern "C" ] unsafe fn sift_argext_aggref_dir(a: *const core::ffi::c_void) -> core::ffi::c_int;
-    [unsafe extern "C" ] unsafe fn sift_json_build_object_calls(q: *mut core::ffi::c_void) -> bool;
+    [unsafe ] unsafe fn sift_json_build_object_calls(q: *mut core::ffi::c_void) -> bool;
     [unsafe extern "C" ] unsafe fn sift_may_inspect_rel(rel: u32) -> bool;
     [unsafe extern "C" ] unsafe fn sift_store_bool_qual(clause: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     [unsafe extern "C" ] unsafe fn sift_store_caps_intersect(a: *const core::ffi::c_void, b: *const core::ffi::c_void, cx: *mut core::ffi::c_void) -> *const core::ffi::c_void;

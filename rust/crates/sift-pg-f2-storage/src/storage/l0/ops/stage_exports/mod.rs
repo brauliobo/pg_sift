@@ -113,8 +113,7 @@ pub unsafe fn sift_stage_tid_invalidate(st: *mut c_void) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_stage_bulk_budget() -> u64 {
+pub unsafe fn sift_stage_bulk_budget() -> u64 {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_stg_bulk_budget() }
 }

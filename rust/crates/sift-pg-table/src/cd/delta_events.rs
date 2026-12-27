@@ -290,8 +290,7 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_fold_idx_part_digest` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_fold_idx_part_digest(
+pub unsafe fn sift_col_delta_fold_idx_part_digest(
     x: *mut SiftRsFoldIdx,
     gen_id: c_int,
     page_fn: *mut c_void,
@@ -324,9 +323,8 @@ pub unsafe extern "C" fn sift_col_delta_fold_idx_part_digest(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_fold_idx_gran_state` C signature.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_fold_idx_gran_state(
+pub unsafe fn sift_col_delta_fold_idx_gran_state(
     x: *mut SiftRsFoldIdx,
     gen_id: c_int,
     granule_id: u32,

@@ -494,26 +494,6 @@ fn dv_prepare_delta_impl(
     Ok(app)
 }
 
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dv_read_coverage`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_read_coverage(
-    p_0: *mut c_void,
-    p_1: *const CPartDesc,
-    p_2: *mut *mut u64,
-    p_3: *mut u32,
-    p_4: *mut u32,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_r3_dv_read_coverage(p_0, p_1, p_2, p_3, p_4, out, eb)
-        })
-    }
-}
-
 pub unsafe fn sift_r3_dv_read_coverage(
     rel: *mut c_void,
     d: *const CPartDesc,
@@ -525,43 +505,6 @@ pub unsafe fn sift_r3_dv_read_coverage(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let ok = dv_read_coverage_impl(rel, d, bits_out, nwords_out, stream_len_out)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_dv_v2_dirty_granules`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dv_v2_dirty_granules(
-    p_0: *mut c_void,
-    p_1: *const CPartDesc,
-    p_2: u32,
-    p_3: *mut u64,
-    p_4: *mut u32,
-) -> bool {
-    // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_r3_dv_v2_dirty_granules(p_0, p_1, p_2, p_3, p_4, out, eb)
-        })
-    }
-}
-
-pub unsafe fn sift_r3_dv_v2_dirty_granules(
-    rel: *mut c_void,
-    d: *const CPartDesc,
-    ngranules: u32,
-    dirty_bits: *mut u64,
-    ndirty_out: *mut u32,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let ok = dv_v2_dirty_granules_impl(rel, d, ngranules, dirty_bits, ndirty_out)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *ok_out = ok };
         Ok(())

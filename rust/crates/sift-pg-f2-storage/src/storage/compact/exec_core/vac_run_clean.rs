@@ -478,9 +478,8 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_compact_foreground(
+pub unsafe fn sift_compact_foreground(
     rel: *mut c_void,
     spec: *const CSiftPartSpec,
     initial: *const CSiftPartitionEntry,

@@ -758,8 +758,7 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_l0_batch_tids`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_batch_tids`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_batch_tids(
+pub unsafe fn sift_l0_batch_tids(
     p_0: *mut c_void,
     p_1: *const u8,
     p_2: *const c_void,
@@ -890,26 +889,6 @@ pub unsafe fn sift_rs_l0_batch_tids(
         }
         Ok(())
     })
-}
-
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_l0_batch_tid_bounds`.
-/// # Safety
-/// Caller upholds C-ABI invariants for `sift_l0_batch_tid_bounds`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_batch_tid_bounds(
-    p_0: *mut c_void,
-    p_1: *const u8,
-    p_2: *const c_void,
-    p_3: *mut u64,
-    p_4: *mut u64,
-) {
-    // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_rs_l0_batch_tid_bounds(p_0, p_1, p_2, p_3, p_4, eb)
-        })
-    };
 }
 
 pub unsafe fn sift_rs_l0_batch_tid_bounds(

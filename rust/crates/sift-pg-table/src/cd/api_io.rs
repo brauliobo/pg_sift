@@ -13,10 +13,7 @@ use crate::cd::io::{
     sift_rs_col_delta_read_captured_chain,
 };
 use crate::cd::mapcache_ops::sift_rs_col_delta_mapcache_get;
-use crate::cd::point::{
-    CSiftColDeltaTarget, sift_rs_col_delta_data_head, sift_rs_col_delta_index_pages,
-    sift_rs_col_delta_point,
-};
+use crate::cd::point::{CSiftColDeltaTarget, sift_rs_col_delta_data_head, sift_rs_col_delta_point};
 use crate::cd::scan::{
     SiftColDeltaScanRs, sift_rs_col_delta_scan_attach, sift_rs_col_delta_scan_begin,
     sift_rs_col_delta_scan_granule,
@@ -41,17 +38,6 @@ use crate::pg_leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
  * ========================================================================= */
 
 /// # Safety
-/// `r` must be a valid PG `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_index_pages(r: *mut c_void, p: u32, h: u32, a: c_int) {
-    // SAFETY: records phase visit and delegates via `rs_void`.
-    unsafe {
-        sift_pg_cd_phase_visit(0);
-        rs_void(r, |eb| sift_rs_col_delta_index_pages(r, p, h, a, eb));
-    }
-}
-
-/// # Safety
 /// `d` and `tv` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_data_head(
@@ -69,8 +55,7 @@ pub unsafe extern "C" fn sift_col_delta_data_head(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_point` C signature.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_point(
+pub unsafe fn sift_col_delta_point(
     r: *mut c_void,
     p: u32,
     tv: *const c_void,
@@ -321,9 +306,8 @@ pub unsafe fn sift_col_delta_gc(
 
 /// # Safety
 /// Pointers must match `sift_col_delta_fold_gens` C signature.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_delta_fold_gens(
+pub unsafe fn sift_col_delta_fold_gens(
     r: *mut c_void,
     e: *const c_void,
     p: *const c_void,

@@ -663,8 +663,7 @@ pub unsafe fn vac_compact_chunks_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vac_stage(
+pub unsafe fn sift_vac_stage(
     r: *mut c_void,
     s: *mut c_void,
     c: *const CSiftPartitionEntry,

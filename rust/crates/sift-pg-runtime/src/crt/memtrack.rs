@@ -120,8 +120,7 @@ pub(crate) extern "C" fn sift_mem_idle_trim_due() -> bool {
 }
 
 /// Replaces `sift_maint_set_slice_kb` from `src/core/memtrack.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_set_slice_kb(kb: i32) -> i32 {
+pub fn sift_maint_set_slice_kb(kb: i32) -> i32 {
     MAINT_SLICE_KB.with(|c| {
         let prev = c.get();
         c.set(kb);
@@ -458,8 +457,7 @@ pub unsafe extern "C" fn sift_mem_would_exceed(t: *mut CMemTracker, extra: usize
 }
 
 /// Replaces `sift_mem_sort_kb` from `src/core/memtrack.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_mem_sort_kb(want_kb: i32) -> i32 {
+pub fn sift_mem_sort_kb(want_kb: i32) -> i32 {
     if server_denies((want_kb.max(0) as usize) * 1024) {
         SIFT_MEM_MIN_SORT_KB
     } else {
@@ -721,8 +719,7 @@ pub extern "C" fn sift_mem_release_os(freed_bytes: usize) {
 }
 
 /// Replaces `sift_mem_rss_anon_bytes` from `src/core/memtrack.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_mem_rss_anon_bytes() -> u64 {
+pub fn sift_mem_rss_anon_bytes() -> u64 {
     #[cfg(target_os = "linux")]
     {
         let Ok(text) = std::fs::read_to_string("/proc/self/status") else {
@@ -751,8 +748,7 @@ pub extern "C" fn sift_mem_rss_anon_bytes() -> u64 {
 }
 
 /// Replaces `sift_mem_heap_free_bytes` from `src/core/memtrack.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_mem_heap_free_bytes() -> usize {
+pub fn sift_mem_heap_free_bytes() -> usize {
     // SAFETY: `mallinfo2` query is safe.
     unsafe { sift_r3_host_heap_free_bytes() }
 }

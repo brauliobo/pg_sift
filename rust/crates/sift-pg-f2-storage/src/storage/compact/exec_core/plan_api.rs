@@ -209,8 +209,7 @@ pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
 
 /// # Safety
 /// `parts` holds `nparts` entries; `cut`, `ngroups` valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_compact_plan_all_cut(
+pub unsafe fn sift_compact_plan_all_cut(
     parts: *const CSiftPartDesc,
     nparts: c_int,
     budget: u64,

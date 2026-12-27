@@ -149,8 +149,7 @@ pub unsafe extern "C" fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool {
+pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool {
     let mut found = false;
     let mut diag = false;
     // SAFETY: walks PostgreSQL `error_context_stack`.

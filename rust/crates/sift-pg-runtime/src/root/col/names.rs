@@ -23,8 +23,7 @@ static BEFORE_STATE: Mutex<BeforeState> = Mutex::new(BeforeState {
 static FOLLOWING_FLAG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 
 /// Returns whether the rename-following event trigger is active.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_names_is_following() -> bool {
+pub fn sift_rs_names_is_following() -> bool {
     FOLLOWING_FLAG.load(core::sync::atomic::Ordering::Acquire)
 }
 
@@ -132,8 +131,7 @@ fn ident_end(sql: &[u8], mut p: usize) -> usize {
 /// # Safety
 /// `sql` and `to` must be valid NUL-terminated C strings; when `nlocs > 0`, `locs` must hold
 /// `nlocs` readable `c_int` offsets within `sql`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_names_splice_expr(
+pub unsafe fn sift_rs_names_splice_expr(
     sql: *const c_char,
     prefix_len: usize,
     locs: *const c_int,

@@ -93,8 +93,7 @@ pub unsafe extern "C" fn sift_maint_options_written(index: *mut c_void) {
     OPTIONS_XID.with(|c| c.set(leaf_q(2, ptr::null(), ptr::null(), 19) as u32));
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn maint_lock_mode(index: *mut c_void, wait: bool, mode: c_int) -> bool {
+pub unsafe fn maint_lock_mode(index: *mut c_void, wait: bool, mode: c_int) -> bool {
     let mut got = false;
     pg_call(|| {
         let mut a = super::maint_args(&[index], &[u64::from(wait)], &[8, i64::from(mode)]);
@@ -105,8 +104,7 @@ pub unsafe extern "C" fn maint_lock_mode(index: *mut c_void, wait: bool, mode: c
     got
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn maint_unlock_mode(index: *mut c_void, mode: c_int) {
+pub unsafe fn maint_unlock_mode(index: *mut c_void, mode: c_int) {
     let cur_xid = leaf_q(1, ptr::null(), ptr::null(), 23) as u32;
     if OPTIONS_INDEX.with(Cell::get) == rel_id(index) && OPTIONS_XID.with(Cell::get) == cur_xid {
         return;

@@ -76,8 +76,7 @@ impl CdCovItem for CSiftCdCoverage {
 ///
 /// # Safety
 /// `cov` must point to at least `n` writable `SiftCdCoverage` items when non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_sort_merge(cov: *mut CSiftCdCoverage, n: u32) -> u32 {
+pub unsafe fn sift_cddir_cov_sort_merge(cov: *mut CSiftCdCoverage, n: u32) -> u32 {
     // SAFETY: caller guarantees `cov` has `n` writable items when non-null.
     let slice = unsafe { opt_slice_mut(cov, n as usize) };
     dir_cov::cov_sort_merge(slice) as u32
@@ -87,8 +86,7 @@ pub unsafe extern "C" fn sift_cddir_cov_sort_merge(cov: *mut CSiftCdCoverage, n:
 ///
 /// # Safety
 /// `bytes` must have `nbytes` readable bytes; `out` must have `cap` writable items.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_extract_records(
+pub unsafe fn sift_cddir_cov_extract_records(
     bytes: *const u8,
     nbytes: u32,
     page_ordinal: u16,
@@ -168,8 +166,7 @@ pub unsafe fn sift_cddir_cov_page_items(page: *const c_char) -> *const CSiftCdCo
 ///
 /// # Safety
 /// `page` must point to an 8192-byte CDDIR v2 page.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_page_check(page: *const c_char) -> *const c_char {
+pub unsafe fn sift_cddir_cov_page_check(page: *const c_char) -> *const c_char {
     // SAFETY: `page` points to an 8192-byte page when non-null.
     let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
     match dir_cov::cov_page_check(buf) {
@@ -267,8 +264,7 @@ pub unsafe extern "C" fn sift_rs_cddir_cov_page_append(
 ///
 /// # Safety
 /// `cov` and `count_out` must be valid when non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_for_gen(
+pub unsafe fn sift_cddir_cov_for_gen(
     cov: *const CSiftCdCoverage,
     ncov: u32,
     part_gen: u64,
@@ -293,8 +289,7 @@ pub unsafe extern "C" fn sift_cddir_cov_for_gen(
 ///
 /// # Safety
 /// `cov` must be valid for `ncov` items when non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_granule_dirty(
+pub unsafe fn sift_cddir_cov_granule_dirty(
     cov: *const CSiftCdCoverage,
     ncov: u32,
     part_gen: u64,
@@ -309,8 +304,7 @@ pub unsafe extern "C" fn sift_cddir_cov_granule_dirty(
 ///
 /// # Safety
 /// `cov` must be valid for `ncov` items; `page_wanted` must have `npages` writable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cddir_cov_mark_pages(
+pub unsafe fn sift_cddir_cov_mark_pages(
     cov: *const CSiftCdCoverage,
     ncov: u32,
     part_gen: u64,

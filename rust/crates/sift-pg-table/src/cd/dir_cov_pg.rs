@@ -106,7 +106,6 @@ pub use crate::pg_leaf::cd_disk::{
     cdd_page_payload_cap as sift_r3_cdd_page_payload_cap,
     cdd_page_set_used_and_seal as sift_r3_cdd_page_set_used_and_seal,
     cdd_read_page_try as sift_r3_cdd_read_page_try,
-    cdd_visit_entry_try as sift_r3_cdd_visit_entry_try,
 };
 
 unsafe extern "C" {

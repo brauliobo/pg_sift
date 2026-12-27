@@ -218,8 +218,7 @@ unsafe fn evict_one(area: *mut c_void, sh: &CDHashShardView, b: usize) {
 
 /// # Safety
 /// `loc` and `key` must be valid; `out_val` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_lookup_copy(
+pub unsafe fn sift_shm_dhash_lookup_copy(
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,
@@ -246,8 +245,7 @@ pub unsafe extern "C" fn sift_shm_dhash_lookup_copy(
 
 /// # Safety
 /// `loc` and `key` must be valid; `visit_fn` must be non-throwing.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_visit(
+pub unsafe fn sift_shm_dhash_visit(
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,
@@ -349,8 +347,7 @@ unsafe fn mutate_impl(
 
 /// # Safety
 /// `loc` and `key` must be valid; `mutate_fn` must be non-throwing.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_mutate(
+pub unsafe fn sift_shm_dhash_mutate(
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,
@@ -376,8 +373,7 @@ pub unsafe extern "C" fn sift_shm_dhash_mutate(
 
 /// # Safety
 /// `loc` and `key` must be valid; `mutate_fn` must be non-throwing.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_insert_capped(
+pub unsafe fn sift_shm_dhash_insert_capped(
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,
@@ -452,8 +448,7 @@ pub(crate) unsafe extern "C" fn sift_shm_dhash_take(
 
 /// # Safety
 /// `loc`, `key`, and `pin` must be valid; `init_fn` must be non-throwing.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_pin_or_insert(
+pub unsafe fn sift_shm_dhash_pin_or_insert(
     loc: *mut CDHashLocal,
     key: *const c_void,
     hash: u64,
@@ -530,8 +525,7 @@ pub unsafe extern "C" fn sift_shm_dhash_pin_or_insert(
 
 /// # Safety
 /// `loc` and `pin` may be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
+pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
     if pin.is_null() {
         return;
     }
@@ -553,20 +547,14 @@ pub unsafe extern "C" fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut C
 
 /// # Safety
 /// `loc` and `key` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_delete(
-    loc: *mut CDHashLocal,
-    key: *const c_void,
-    hash: u64,
-) -> bool {
+pub unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const c_void, hash: u64) -> bool {
     // SAFETY: delegates to `sift_shm_dhash_take`.
     unsafe { sift_shm_dhash_take(loc, key, hash, ptr::null_mut()) }
 }
 
 /// # Safety
 /// `loc` must be valid and `match_fn` must be non-throwing.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_delete_if(
+pub unsafe fn sift_shm_dhash_delete_if(
     loc: *mut CDHashLocal,
     match_fn: MatchFn,
     arg: *mut c_void,
@@ -614,8 +602,7 @@ pub unsafe extern "C" fn sift_shm_dhash_delete_if(
 
 /// # Safety
 /// `loc` must point to a valid `SiftShmDHashLocal`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_dhash_detach(loc: *mut CDHashLocal) {
+pub unsafe fn sift_shm_dhash_detach(loc: *mut CDHashLocal) {
     // SAFETY: coordinates last-user teardown across `dsa.lock` and all 64 shards.
     unsafe {
         let l = &mut *loc;

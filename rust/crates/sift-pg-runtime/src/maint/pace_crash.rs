@@ -151,11 +151,7 @@ fn standby_eval(sync_only: bool, need_insert: bool) -> CStandbyResult {
     res
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_standby_info(
-    lag_bytes: *mut u64,
-    replay_floor: *mut u64,
-) -> bool {
+pub unsafe fn sift_maint_standby_info(lag_bytes: *mut u64, replay_floor: *mut u64) -> bool {
     let r = standby_eval(false, !lag_bytes.is_null());
     if !lag_bytes.is_null() {
         // SAFETY: `lag_bytes` is writable.
@@ -168,8 +164,7 @@ pub unsafe extern "C" fn sift_maint_standby_info(
     r.found
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_sync_standby_lag(lag_bytes: *mut u64) -> bool {
+pub unsafe fn sift_maint_sync_standby_lag(lag_bytes: *mut u64) -> bool {
     let r = standby_eval(true, !lag_bytes.is_null());
     if !lag_bytes.is_null() {
         // SAFETY: `lag_bytes` is writable.
@@ -185,8 +180,7 @@ pub extern "C" fn sift_maint_standby_blocks_tail() -> bool {
 
 /* ---- 2. Standby Horizon Ring & F2 WAL/Page Pacing ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_standby_horizon_attach(shared: *mut CStandbyHorizon) {
+pub unsafe fn sift_standby_horizon_attach(shared: *mut CStandbyHorizon) {
     PACE.with(|p| p.borrow_mut().ring = shared);
 }
 
@@ -241,22 +235,19 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(index: *mut c_void, urgent_fr
     lagged
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_standby_horizon_streaming() -> bool {
+pub fn sift_standby_horizon_streaming() -> bool {
     leaf_q(1, ptr::null(), ptr::null(), 14) != 0
         && leaf_q(2, ptr::null(), ptr::null(), 4) != 0
         && unsafe { sift_maint_standby_info(ptr::null_mut(), ptr::null_mut()) }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_standby_horizon_watchable() -> bool {
+pub fn sift_standby_horizon_watchable() -> bool {
     leaf_q(1, ptr::null(), ptr::null(), 14) != 0
         && leaf_q(2, ptr::null(), ptr::null(), 4) != 0
         && (leaf_q(1, ptr::null(), ptr::null(), 12) as i64) > 0
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_standby_horizon_heartbeat() {
+pub fn sift_standby_horizon_heartbeat() {
     if !sift_standby_horizon_streaming() {
         return;
     }
@@ -300,8 +291,7 @@ pub extern "C" fn sift_f2_pace_active() -> bool {
     pace_active()
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
+pub unsafe fn sift_f2_pace_capture(out: *mut CParPace) -> bool {
     // SAFETY: `out` is writable.
     unsafe { *out = CParPace::default() };
     if !pace_active() {
@@ -352,8 +342,7 @@ pub extern "C" fn sift_rs_maint_helper_exit_cb() {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pace_attach_parallel(p: *const CParPace) {
+pub unsafe fn sift_f2_pace_attach_parallel(p: *const CParPace) {
     // SAFETY: `p` is checked for null.
     if p.is_null() || !unsafe { (*p).paced } {
         return;
@@ -385,8 +374,7 @@ pub unsafe extern "C" fn sift_f2_pace_attach_parallel(p: *const CParPace) {
     sift_f2_pace_begin();
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_pace_detach_parallel() {
+pub fn sift_f2_pace_detach_parallel() {
     let (was_par, was_wo) = PACE.with(|p| {
         let s = p.borrow();
         (s.par_paced, s.par_wal_only)
@@ -410,8 +398,7 @@ pub extern "C" fn sift_f2_pace_detach_parallel() {
     sift_f2_pace_reset();
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_pace_advance_wal(bytes: u64) {
+pub fn sift_f2_pace_advance_wal(bytes: u64) {
     PACE.with(|p| {
         let mut s = p.borrow_mut();
         if s.wal_started {
@@ -436,8 +423,7 @@ pub extern "C" fn sift_f2_pace_fg_enter(wal_rate_kbps: c_int, bucket_rel: u32) -
     true
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_f2_pace_fg_leave() {
+pub fn sift_f2_pace_fg_leave() {
     if !PACE.with(|p| p.borrow().fg_wal_only) {
         return;
     }

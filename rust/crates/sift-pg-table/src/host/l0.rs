@@ -286,7 +286,7 @@ c_unsafe fn sift_r3_stage_rows_among(
 ) -> SiftStatus;
 c_unsafe fn sift_rowbuf_free(rb: *mut CRowBuf);
 c_unsafe fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64);
-c_unsafe fn sift_stage_bulk_budget() -> u64;
+rs_unsafe fn sift_stage_bulk_budget() -> u64;
 c_unsafe fn sift_stage_conflict_in(rel: *mut c_void, pages: *mut u32, n: c_int);
 c_unsafe fn sift_stage_delete_sub(st: *const c_void, tid: u64) -> u32;
 c_unsafe fn sift_stage_find_delete(

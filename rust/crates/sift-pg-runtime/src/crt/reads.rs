@@ -135,8 +135,7 @@ pub unsafe extern "C" fn sift_cwbuf_decoded_note(index: *mut c_void, gen_id: u64
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_marks_note(index: *mut c_void, loggen: u64, instr: u64) {
+pub unsafe fn sift_col_marks_note(index: *mut c_void, loggen: u64, instr: u64) {
     // SAFETY: `index` is a valid `Relation`.
     let oid = unsafe { sift_r3_host_rel_oid(index) };
     if instr > 0 {
@@ -148,8 +147,7 @@ pub unsafe extern "C" fn sift_col_marks_note(index: *mut c_void, loggen: u64, in
 }
 
 /// Replaces `sift_col_marks_take` from `src/core/reads.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_col_marks_take() -> bool {
+pub fn sift_col_marks_take() -> bool {
     READS.with(|cell| {
         let mut st = cell.borrow_mut();
         let was = st.marked_here;
@@ -200,8 +198,7 @@ pub unsafe extern "C" fn sift_scans_paid(index: *mut c_void, meta: *const c_void
 }
 
 /// Replaces `sift_reads_pending` from `src/core/reads.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_reads_pending(index: u32) -> bool {
+pub fn sift_reads_pending(index: u32) -> bool {
     READS.with(|cell| cell.borrow().pending.iter().any(|p| p.index == index))
 }
 

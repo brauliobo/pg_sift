@@ -140,8 +140,7 @@ pub extern "C" fn sift_maint_stage(phase: u32, done: u64, total: u64) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_set_phase(phase: u32) {
+pub fn sift_maint_set_phase(phase: u32) {
     if sift_rs_maint_acct_set_phase(phase) {
         step_progress(phase);
     }
@@ -154,8 +153,7 @@ pub extern "C" fn sift_maint_written(bytes: u64) {
 pub extern "C" fn sift_maint_step_note_cut() {
     sift_rs_maint_acct_note_cut();
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_objects(bytes: u64) {
+pub fn sift_maint_objects(bytes: u64) {
     if sift_rs_maint_acct_note_objects(bytes) {
         step_progress_current();
     }
@@ -210,8 +208,7 @@ pub extern "C" fn sift_maint_step_end() {
 pub extern "C" fn sift_maint_step_active() -> bool {
     sift_rs_maint_acct_active()
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_step_progressed() -> bool {
+pub fn sift_maint_step_progressed() -> bool {
     sift_rs_maint_acct_progressed()
 }
 #[unsafe(no_mangle)]
@@ -256,8 +253,7 @@ pub extern "C" fn sift_maint_step_can_write_since(
 ) -> bool {
     sift_rs_maint_acct_can_write(budget, bytes, indivisible, started, wal_bytes_now(), true)
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_step_can_reserve_since(
+pub fn sift_maint_step_can_reserve_since(
     budget: u64,
     bytes: u64,
     indivisible: bool,
@@ -265,14 +261,12 @@ pub extern "C" fn sift_maint_step_can_reserve_since(
 ) -> bool {
     sift_rs_maint_acct_can_write(budget, bytes, indivisible, started, wal_bytes_now(), false)
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_page_write_cost(rel: *mut c_void, pages: u64) -> u64 {
+pub unsafe fn sift_maint_page_write_cost(rel: *mut c_void, pages: u64) -> u64 {
     let needs_wal = rel.is_null() || leaf_q(3, rel, ptr::null(), 1) != 0;
     let img = leaf_q(2, ptr::null(), ptr::null(), 12);
     sift_rs_maint_page_write_cost(pages, needs_wal, sift_abi::pg::BLCKSZ as u64, img)
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_waiting_pace(waiting: bool) {
+pub fn sift_maint_waiting_pace(waiting: bool) {
     let mut phase = 0u32;
     // SAFETY: `&mut phase` is writable.
     if unsafe {
@@ -296,11 +290,7 @@ pub extern "C" fn sift_maint_waiting_pace(waiting: bool) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_set_cursor(
-    claim: *const CMaintClaim,
-    cursor: *const CMaintCursor,
-) {
+pub unsafe fn sift_maint_set_cursor(claim: *const CMaintClaim, cursor: *const CMaintCursor) {
     // SAFETY: null out pointers allowed.
     if !unsafe {
         sift_rs_maint_acct_snapshot(
@@ -333,12 +323,10 @@ pub unsafe extern "C" fn sift_maint_set_cursor(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_skip(why: u32) {
+pub fn sift_maint_skip(why: u32) {
     sift_rs_maint_acct_note_skip(why, 0);
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_skip_until(why: u32, horizon: u64) {
+pub fn sift_maint_skip_until(why: u32, horizon: u64) {
     sift_rs_maint_acct_note_skip(why, horizon);
 }
 
@@ -709,8 +697,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
     let _ = leaf_q(3, ptr::null(), ptr::null(), 6);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_launcher_register() {
+pub fn sift_maint_launcher_register() {
     RT.with(|r| r.borrow_mut().launcher_registered = true);
     sift_rs_sched_cfg_set_launcher(true);
     pg_call(|| {

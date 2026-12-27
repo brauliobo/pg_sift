@@ -328,8 +328,7 @@ pub(super) fn part_dv_sig(d: &SiftPartDesc, stream_len: u32) -> u64 {
 }
 
 /// Replaces `sift_f2s_bridge_begin` (`src/col/f2/scope/bridge.c`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s_bridge_begin(
+pub unsafe fn sift_f2s_bridge_begin(
     rel: *mut c_void,
     part_id: u64,
     inputs: *const u8,

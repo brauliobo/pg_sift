@@ -156,8 +156,7 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff:
     true
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void) {
+pub unsafe fn sift_maint_rel_vacuum_compacted(relid: u32, parts: *const c_void) {
     let mut seq = 0u64;
     // SAFETY: `&mut seq` is writable.
     if unsafe { sift_rs_vac_holds_get_seq(my_db_id(), relid, &mut seq) } {
@@ -189,8 +188,7 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_end(relid: u32, succeeded: bool, 
 
 /* ---- 3. Utility Drain Hook ---- */
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_wake_quiet() {
+pub fn sift_maint_wake_quiet() {
     pg_call(|| {
         let mut a = super::maint_args(&[], &[2], &[4, 0]);
         leaf_op(4, &mut a)
@@ -311,8 +309,7 @@ pub(crate) fn sift_maint_drain_install() {
 
 /* ---- 4. Startup Rescan, Worker Build Check, SQL Promote & Merge ---- */
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_spawn_dynamic(
+pub unsafe fn sift_maint_spawn_dynamic(
     fn_name: *const c_char,
     name: *const c_char,
     btype: *const c_char,
@@ -338,8 +335,7 @@ pub unsafe extern "C" fn sift_maint_spawn_dynamic(
     ok
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_check_worker_build() {
+pub fn sift_maint_check_worker_build() {
     let extra = leaf_q(2, ptr::null(), ptr::null(), 11) as usize as *const c_char;
     // SAFETY: `bgw_extra + SIFT_BGW_BUILD_OFFSET` holds build ID.
     let build = unsafe { extra.add(SIFT_BGW_BUILD_OFFSET) };

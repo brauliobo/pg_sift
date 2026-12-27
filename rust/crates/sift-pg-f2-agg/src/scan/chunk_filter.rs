@@ -52,9 +52,8 @@ pub struct CF2ScanDecodeView {
 /// # Safety
 /// `active`, `nactive`, and `decided` must be valid; `mask` and `recheck` must cover `nrows` bits
 /// when `res == SIFT_CFILT_BITS`.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_f2_cfilt_apply_res(
+pub unsafe fn sift_f2_cfilt_apply_res(
     res: u32,
     mask: *mut u64,
     recheck: *const u64,

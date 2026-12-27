@@ -40,7 +40,7 @@ pub struct F2AggHost {
         *mut core::ffi::c_void,
     ),
     pub sift_par_pool_threads: extern "C" fn() -> core::ffi::c_int,
-    pub sift_progress_inputs: extern "C" fn(i32, u32),
+    pub sift_progress_inputs: fn(i32, u32),
     pub sift_rs_r3_horizon_read_guard: unsafe extern "C" fn(
         *mut core::ffi::c_void,
         *mut bool,

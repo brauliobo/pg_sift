@@ -248,8 +248,7 @@ pub unsafe extern "C" fn sift_wt_bm25_f21(wt: *const c_void) -> bool {
     unsafe { super::leaf_q::wt_bm25_f21(wt) != 0 }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wt_bulk_pages(wt: *mut c_void, bytes: usize) {
+pub unsafe fn sift_wt_bulk_pages(wt: *mut c_void, bytes: usize) {
     unsafe {
         super::leaf_q::wt_set_bulk_pages(wt, bytes as i64);
     }
@@ -270,8 +269,7 @@ pub unsafe extern "C" fn sift_wt_pace_worker(wt: *mut c_void) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wt_charge(wt: *mut c_void, pages: u64) {
+pub unsafe fn sift_wt_charge(wt: *mut c_void, pages: u64) {
     unsafe {
         super::leaf_q::wt_charge(wt, pages as i64);
     }
@@ -541,8 +539,7 @@ pub unsafe extern "C" fn sift_sw_begin(wt: *mut c_void, gen_id: u64) -> *mut CSt
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter {
+pub unsafe fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             let sw_ptr = match sw_alloc_zero(eb) {
@@ -556,11 +553,7 @@ pub unsafe extern "C" fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStream
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_begin_emit(
-    emit: CWriteBytesFn,
-    arg: *mut c_void,
-) -> *mut CStreamWriter {
+pub unsafe fn sift_sw_begin_emit(emit: CWriteBytesFn, arg: *mut c_void) -> *mut CStreamWriter {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             let sw_ptr = match sw_alloc_zero(eb) {

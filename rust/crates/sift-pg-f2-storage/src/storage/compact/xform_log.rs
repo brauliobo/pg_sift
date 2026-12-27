@@ -301,56 +301,6 @@ pub(crate) fn write_root_merged_inner(
     Ok((sref, raw_p, wire.len() as u64))
 }
 
-/// Replaces `sift_transform_write_root_part_merged` (`transform_log.c`).
-///
-/// # Safety
-/// Input arrays match declared counts; `ref_out` writable.
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_xform_write_root_merged_part(
-    rel: *mut c_void,
-    next_seq: u64,
-    retired_seq: u64,
-    prev_dir: *const CSiftTransformDirEntry,
-    prev_ndir: u32,
-    new_dir: *const CSiftTransformDirEntry,
-    nnew_dir: u32,
-    prev_out: *const CSiftTransformOutEntry,
-    prev_nout: u32,
-    new_out: *const CSiftTransformOutEntry,
-    nnew_out: u32,
-    ref_out: *mut CSiftManifestScopeRef,
-    raw_out: *mut *mut c_void,
-    raw_len_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if ref_out.is_null() {
-            return Err(invalid_err("null ref_out"));
-        }
-        // SAFETY: input arrays match declared counts.
-        let (pd, nd, po, no) = unsafe {
-            (
-                opt_slice(prev_dir, prev_ndir as usize),
-                opt_slice(new_dir, nnew_dir as usize),
-                opt_slice(prev_out, prev_nout as usize),
-                opt_slice(new_out, nnew_out as usize),
-            )
-        };
-        let keep = !raw_out.is_null() && !raw_len_out.is_null();
-        let (sref, rp, rl) =
-            write_root_merged_inner(rel, next_seq, retired_seq, pd, nd, po, no, keep)?;
-        // SAFETY: outputs validated above.
-        unsafe {
-            *ref_out = sref;
-            if keep {
-                *raw_out = rp.cast();
-                *raw_len_out = rl;
-            }
-        }
-        Ok(())
-    })
-}
-
 /// Replaces `sift_transform_encode_inline` (`transform_log.c`).
 ///
 /// # Safety

@@ -229,7 +229,6 @@ fn configure(async_on: bool, max_workers: c_int, naptime_ms: c_int, async_src: u
     }
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_check_async(
     _newval: *mut bool,
     extra: *mut *mut c_void,
@@ -253,7 +252,6 @@ pub unsafe extern "C" fn sift_maint_check_async(
     ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_assign_async(newval: bool, extra: *mut c_void) {
     let (mw, nap) = RT.with(|r| {
         let s = r.borrow();
@@ -268,7 +266,6 @@ pub unsafe extern "C" fn sift_maint_assign_async(newval: bool, extra: *mut c_voi
     configure(newval, mw, nap, src);
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_assign_max_workers(newval: c_int, _extra: *mut c_void) {
     let (a, nap) = RT.with(|r| {
         let s = r.borrow();
@@ -277,7 +274,6 @@ pub unsafe extern "C" fn sift_maint_assign_max_workers(newval: c_int, _extra: *m
     configure(a, newval, nap, async_guc_source());
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_assign_naptime(newval: c_int, _extra: *mut c_void) {
     let (a, mw) = RT.with(|r| {
         let s = r.borrow();
@@ -286,8 +282,7 @@ pub unsafe extern "C" fn sift_maint_assign_naptime(newval: c_int, _extra: *mut c
     configure(a, mw, newval, async_guc_source());
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_set_stepper(step: *const c_void) {
+pub unsafe fn sift_maint_set_stepper(step: *const c_void) {
     RT.with(|r| r.borrow_mut().stepper = step);
 }
 
@@ -447,8 +442,7 @@ pub(super) fn maint_mode_of(m: *mut c_void) -> u32 {
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_other_bgworkers() -> c_int {
+pub fn sift_maint_other_bgworkers() -> c_int {
     let m = sift_maint_table();
     if !m.is_null() {
         cached_other_bgworkers(m)
@@ -512,8 +506,7 @@ pub extern "C" fn sift_maint_here_available() -> bool {
     maint_mode_of(sift_maint_table()) >= SIFT_MAINT_MODE_DYNAMIC
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_blocker_reason() -> *const c_char {
+pub fn sift_maint_blocker_reason() -> *const c_char {
     let (cfg_max, lreg) = RT.with(|r| {
         let s = r.borrow();
         (s.max_workers, s.launcher_registered)
@@ -549,8 +542,7 @@ pub extern "C" fn sift_maint_blocker_reason() -> *const c_char {
     sift_rs_maint_blocker_slug(cfg_max, !m.is_null(), lreg, lv, la, reset_off, eff)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_last_run(rel: u32, kind: u32) -> i64 {
+pub fn sift_maint_last_run(rel: u32, kind: u32) -> i64 {
     let m = sift_maint_table();
     if m.is_null() {
         return 0;

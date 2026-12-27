@@ -484,11 +484,7 @@ unsafe fn lease_claim(
 
 /// # Safety
 /// `locator` and `seq` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_tid_lease_acquire(
-    locator: *const RelFileLocator,
-    seq: *mut u64,
-) -> i32 {
+pub unsafe fn sift_shm_tid_lease_acquire(locator: *const RelFileLocator, seq: *mut u64) -> i32 {
     // SAFETY: probes home shard inline slots, then dynamic DSA chunks, then cross-shard spill.
     unsafe {
         let Some(tv) = tid_table_view() else {
@@ -583,8 +579,7 @@ pub(crate) fn sift_shm_tid_lease_wake(slot: i32, seq: u64) -> bool {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_shm_tid_lease_release(slot: i32, seq: u64) {
+pub fn sift_shm_tid_lease_release(slot: i32, seq: u64) {
     // SAFETY: transitions owned active or idle slot to `CLAIMING` then retires it.
     unsafe {
         let l = tid_lease_ptr(slot);
@@ -848,8 +843,7 @@ pub unsafe extern "C" fn sift_rs_shm_tid_lease_floor(
 
 /// # Safety
 /// `locator` must point to a valid `RelFileLocator`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_tid_vm_changes(
+pub unsafe fn sift_shm_tid_vm_changes(
     locator: *const RelFileLocator,
     stripe: u32,
     record: bool,

@@ -911,8 +911,7 @@ unsafe fn gather_scalar(
 ///
 /// # Safety
 /// All pointers must be valid for `n` rows (`valid_out` has `SIFT_VEC_WORDS` u64s).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_star_gather_bits(
+pub unsafe fn sift_star_gather_bits(
     d_ptr: *const CSiftStarDim,
     pay: c_int,
     dim_row: *const u32,
@@ -928,8 +927,7 @@ pub unsafe extern "C" fn sift_star_gather_bits(
 ///
 /// # Safety
 /// All pointers must be valid for `n` rows (`valid_out` has `SIFT_VEC_WORDS` u64s).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_star_gather_str(
+pub unsafe fn sift_star_gather_str(
     d_ptr: *const CSiftStarDim,
     pay: c_int,
     dim_row: *const u32,
@@ -973,8 +971,7 @@ pub unsafe extern "C" fn sift_star_gather_str(
 ///
 /// # Safety
 /// All pointers must be valid for `n` rows (`valid_out` has `SIFT_VEC_WORDS` u64s).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_star_gather_datum(
+pub unsafe fn sift_star_gather_datum(
     d_ptr: *const CSiftStarDim,
     pay: c_int,
     dim_row: *const u32,

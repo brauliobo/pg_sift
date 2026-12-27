@@ -529,13 +529,7 @@ pub(crate) unsafe fn sift_rs_maint_other_db_waits(
 
 /// # Safety
 /// `m` must be null or point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_note_derived_building(
-    m: *mut c_void,
-    db: u32,
-    rel: u32,
-    is_scope: bool,
-) {
+pub unsafe fn sift_maint_note_derived_building(m: *mut c_void, db: u32, rel: u32, is_scope: bool) {
     if m.is_null() {
         return;
     }
@@ -685,8 +679,7 @@ unsafe fn purge_impl(m: *mut c_void, db: u32, rel: u32, settled_seq: u64, parts:
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_db_purge(m: *mut c_void, db: u32) {
+pub unsafe fn sift_maint_db_purge(m: *mut c_void, db: u32) {
     // SAFETY: `m` is valid.
     unsafe { purge_impl(m, db, 0, u64::MAX, core::ptr::null()) }
 }
@@ -714,8 +707,7 @@ pub unsafe extern "C" fn sift_maint_rel_purge_vacuum(
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`, and `parts` may be null or a valid `SiftU64Set`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_part_purge_vacuum(
+pub unsafe fn sift_maint_part_purge_vacuum(
     m: *mut c_void,
     db: u32,
     rel: u32,

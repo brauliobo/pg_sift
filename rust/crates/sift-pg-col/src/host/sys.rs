@@ -6,7 +6,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
-    raw_c sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const crate::host::types::CCacheKind;
+    raw sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const crate::host::types::CCacheKind;
     #[cfg(feature = "host-pg")]
     safe_c sift_cache_limit_bytes() -> usize;
     #[cfg(feature = "host-pg")]
@@ -63,57 +63,57 @@ host_group! { sys: SysHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_dsm_list(i: i32, name: *mut c_char, size: *mut u64) -> bool;
+    raw sift_dsm_list(i: i32, name: *mut c_char, size: *mut u64) -> bool;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
-    safe_c sift_cdict_cache_bytes() -> usize;
+    safe sift_cdict_cache_bytes() -> usize;
     #[cfg(feature = "host-pg")]
     raw_c sift_cseg_dict_peek(seg: *const c_void, col: i32) -> *mut c_void;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_cseg_dict_keep(
+    raw sift_rs_cseg_dict_keep(
         seg: *const c_void,
         col: i32,
         cx: *mut HostMemCtx,
         d: *mut c_void
     ) -> *mut c_void;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_present_attrs(index: *const c_void, which: i32) -> u32;
+    raw sift_col_present_attrs(index: *const c_void, which: i32) -> u32;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_shred_drop_present(
+    raw sift_col_shred_drop_present(
         a: *mut crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_shred_keeps_image(
+    raw sift_col_shred_keeps_image(
         a: *const crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_shred_leaf(
+    raw sift_col_shred_leaf(
         a: *const crate::host::types::SiftColShredAdapter,
         attno: i32,
         i: i32,
         def: *mut sift_pg_core::abi::SiftColDef
     );
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_shred_nleaves(
+    raw sift_col_shred_nleaves(
         a: *const crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> i32;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_shred_set_base(
+    raw sift_col_shred_set_base(
         a: *mut crate::host::types::SiftColShredAdapter,
         attno: i32,
         base: i32
     );
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char;
+    raw sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_shred_add_present(
+    raw sift_rs_col_shred_add_present(
         a: *mut crate::host::types::SiftColShredAdapter,
         present: u32
     );
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_shred_create_for(
+    raw sift_rs_col_shred_create_for(
         mcxt: *mut HostMemCtx,
         desc: *const c_void,
         natts: i32,
@@ -122,13 +122,13 @@ host_group! { sys: SysHost {
         bad_key_cap: usize
     ) -> *mut crate::host::types::SiftColShredAdapter;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_shred_index_paths(
+    raw sift_rs_col_shred_index_paths(
         index: *const c_void,
         desc_out: *mut *const c_void,
         natts_out: *mut i32
     ) -> *const c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_col_shred_row_rc(
+    raw sift_rs_col_shred_row_rc(
         a: *mut crate::host::types::SiftColShredAdapter,
         values: *const usize,
         isnull: *const bool,
@@ -148,11 +148,11 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_names_before_set(relid: u32, schema: *const c_char, name: *const c_char);
     #[cfg(feature = "host-pg")]
-    safe_c sift_rs_names_is_following() -> bool;
+    safe sift_rs_names_is_following() -> bool;
     #[cfg(feature = "host-pg")]
     safe_c sift_rs_names_set_following(val: bool);
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_names_splice_expr(
+    raw sift_rs_names_splice_expr(
         sql: *const c_char,
         prefix_len: usize,
         locs: *const i32,
@@ -160,21 +160,21 @@ host_group! { sys: SysHost {
         to: *const c_char
     ) -> *mut c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_names_list_option(
+    raw sift_names_list_option(
         option: *const c_char,
         text: *const c_char,
         from: *const c_char,
         to: *const c_char
     ) -> *mut c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_names_renamed_option(
+    raw sift_names_renamed_option(
         name: *const c_char,
         text: *const c_char,
         host: u32,
         c: *const crate::host::types::SiftNameChange
     ) -> *mut c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_names_renamed_options(
+    raw sift_names_renamed_options(
         index: *mut c_void,
         c: *const crate::host::types::SiftNameChange
     ) -> *mut c_void;
@@ -187,15 +187,15 @@ host_group! { sys: SysHost {
         c: *const crate::host::types::SiftNameChange
     ) -> *mut c_char;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> bool;
+    raw sift_col_range_span(d: usize, first: *mut i64, last: *mut i64) -> bool;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_att_leaves(
+    raw sift_col_att_leaves(
         att: *const c_void,
         defs: *mut sift_pg_core::abi::SiftColDef,
         arr: i32
     ) -> i32;
     #[cfg(feature = "host-pg")]
-    raw_c sift_col_numeric_key_exact(scale: i32, value: usize, key: *mut i64) -> bool;
+    raw sift_col_numeric_key_exact(scale: i32, value: usize, key: *mut i64) -> bool;
     #[cfg(feature = "host-pg")]
     safe_c sift_col_type_of_oid(typid: u32) -> u8;
     raw_c sift_shred_spec_parse(text: *const c_char) -> *mut crate::host::types::CSiftShredSpec;

@@ -328,11 +328,11 @@ c_unsafe fn sift_errctx_pop(ctx: *mut CErrCtx);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_explain_begin(ln: *mut CExplainLine, es: *mut c_void, label: *const c_char);
+rs_unsafe fn sift_explain_begin(ln: *mut CExplainLine, es: *mut c_void, label: *const c_char);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine);
+rs_unsafe fn sift_explain_end(ln_ptr: *mut CExplainLine);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_explain_int(
+rs_unsafe fn sift_explain_int(
     ln_ptr: *mut CExplainLine,
     prop: *const c_char,
     unit: *const c_char,
@@ -375,9 +375,9 @@ c_unsafe fn sift_store_init_meta(wt: *mut c_void, opts: *const c_void, hash: u32
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_sw_begin(wt: *mut c_void, gen_id: u64) -> *mut CStreamWriter;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_sw_begin_emit(emit: CWriteBytesFn, arg: *mut c_void) -> *mut CStreamWriter;
+rs_unsafe fn sift_sw_begin_emit(emit: CWriteBytesFn, arg: *mut c_void) -> *mut CStreamWriter;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter;
+rs_unsafe fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_sw_finish(sw: *mut CStreamWriter, nextents: *mut c_int) -> *mut CExtent;
 #[cfg(feature = "host-pg")]
@@ -389,9 +389,9 @@ c_unsafe fn sift_wt_begin(index: *mut c_void, mode: c_int) -> *mut c_void;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_bm25_f21(wt: *const c_void) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_wt_bulk_pages(wt: *mut c_void, bytes: usize);
+rs_unsafe fn sift_wt_bulk_pages(wt: *mut c_void, bytes: usize);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_wt_charge(wt: *mut c_void, pages: u64);
+rs_unsafe fn sift_wt_charge(wt: *mut c_void, pages: u64);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_wt_expect(wt: *mut c_void, bytes: u64);
 #[cfg(feature = "host-pg")]
@@ -413,9 +413,9 @@ c_unsafe fn sift_subxact_must_rethrow(e: *const c_void) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_subxact_rethrow(e: *mut c_void);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void);
+rs_unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void);
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_facet_recheck_verify(
+rs_unsafe fn sift_facet_recheck_verify(
     arg: *mut c_void,
     tid: *mut c_void,
     want_doc: bool,
@@ -469,7 +469,7 @@ c_safe fn sift_mem_maint_kb() -> i32;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_mem_par_budget(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 #[cfg(feature = "host-pg")]
-c_safe fn sift_mem_sort_kb(want_kb: i32) -> i32;
+rs_safe fn sift_mem_sort_kb(want_kb: i32) -> i32;
 #[cfg(feature = "host-pg")]
 c_safe fn sift_mem_trim_if_free(min_free_bytes: usize);
 #[cfg(feature = "host-pg")]
@@ -489,7 +489,7 @@ c_unsafe fn sift_progress_build_phase(phase: *const c_char, total: u64);
 #[cfg(feature = "host-pg")]
 c_safe fn sift_progress_build_rows(rows: u32);
 #[cfg(feature = "host-pg")]
-c_safe fn sift_progress_checkpoint();
+rs_safe fn sift_progress_checkpoint();
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_sr_release(sr_ptr: *mut CStreamReader);
 #[cfg(feature = "host-pg")]
@@ -519,9 +519,9 @@ c_unsafe fn sift_vis_filter_page(v: *mut CSiftVis, blk: u32, offmask: *mut u64) 
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_vis_sb_mask(v: *mut CSiftVis, sb: u32, pagemask: *mut u64);
 #[cfg(feature = "host-pg")]
-c_unsafe fn maint_lock_mode(index: *mut c_void, wait: bool, mode: c_int) -> bool;
+rs_unsafe fn maint_lock_mode(index: *mut c_void, wait: bool, mode: c_int) -> bool;
 #[cfg(feature = "host-pg")]
-c_unsafe fn maint_unlock_mode(index: *mut c_void, mode: c_int);
+rs_unsafe fn maint_unlock_mode(index: *mut c_void, mode: c_int);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_maint_register_worker(index: *mut c_void, kind: u32) -> bool;
 #[cfg(feature = "host-pg")]
@@ -563,7 +563,7 @@ c_unsafe fn sift_wt_write_seghdr(
     extralen: u32,
 ) -> u32;
 #[cfg(feature = "host-pg")]
-c_safe fn sift_agg_join_paths(
+rs_safe fn sift_agg_join_paths(
     root: *mut c_void,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
@@ -572,7 +572,7 @@ c_safe fn sift_agg_join_paths(
     extra: *mut c_void,
 );
 #[cfg(feature = "host-pg")]
-c_safe fn sift_agg_materialize_inner(
+rs_safe fn sift_agg_materialize_inner(
     root: *mut c_void,
     joinrel: *mut c_void,
     outerrel: *mut c_void,

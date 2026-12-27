@@ -215,30 +215,6 @@ fn telemetry() -> &'static PacerTelemetry {
     unsafe { &*ptr_out }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_backends_visit(visit: *const c_void, arg: *mut c_void) -> c_int {
-    if leaf_q(1, ptr::null(), ptr::null(), 19) == 0 {
-        return 0;
-    }
-    let max_be = leaf_q(1, ptr::null(), ptr::null(), 21) as i64 as c_int;
-    let mut n: c_int = 0;
-    pg_call(|| {
-        for i in 0..max_be {
-            let mut act = CBackendActivity::default();
-            if leaf_q(3, i as usize as *const c_void, (&raw mut act).cast(), 9) != 0 {
-                let mut a =
-                    super::maint_args(&[visit.cast_mut(), (&raw mut act).cast(), arg], &[], &[1]);
-                leaf_op(3, &mut a)?;
-                if a.u[0] != 0 {
-                    n += 1;
-                }
-            }
-        }
-        Ok(())
-    });
-    n
-}
-
 fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c_int {
     if leaf_q(1, ptr::null(), ptr::null(), 19) == 0 {
         return 0;
@@ -254,8 +230,7 @@ fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c
     n
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_running_backends(db: u32) -> c_int {
+pub fn sift_pacer_running_backends(db: u32) -> c_int {
     count_backends_matching(|s| s.btype == 1 && (db == 0 || s.db == db) && s.state == 1)
 }
 
@@ -332,8 +307,7 @@ fn db_slot(t: &PacerTelemetry, db: u32, create: bool) -> Option<&PacerDbSlot> {
     None
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_forget_db(db: u32) {
+pub fn sift_pacer_forget_db(db: u32) {
     if let Some(s) = db_slot(telemetry(), db, false) {
         slot_counters_init(&s.fg, &s.w);
         fence(Ordering::Release);
@@ -502,8 +476,7 @@ fn relation_yielded(t: &PacerTelemetry, db: u32, rel: u32, now: i64) -> bool {
     recent && sift_pacer_running_backends(db) > 0
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_queue_relation(rel: u32) {
+pub fn sift_pacer_queue_relation(rel: u32) {
     PACER_LOC.with(|l| l.borrow_mut().queue_rel = rel);
 }
 
@@ -631,8 +604,7 @@ pub extern "C" fn sift_pacer_cold_ready(db: u32, tier: u32, rel: u32) -> bool {
     tier < SIFT_TIER_P2 || db == 0 || cold_turn(telemetry(), db, rel, now_ts()).0 != 2
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
+pub fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
     if tier < SIFT_TIER_P2 || db == 0 {
         return false;
     }
@@ -677,13 +649,11 @@ pub extern "C" fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
     true
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_defer(tier: u32, rel: u32) -> bool {
+pub fn sift_pacer_defer(tier: u32, rel: u32) -> bool {
     sift_pacer_defer_db(my_db_id(), tier, rel)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_throttled(db: u32) -> bool {
+pub fn sift_pacer_throttled(db: u32) -> bool {
     if db == 0 {
         return false;
     }
@@ -694,8 +664,7 @@ pub extern "C" fn sift_pacer_throttled(db: u32) -> bool {
     current_for_db(t, db, false).mode >= SIFT_PACE_THROTTLED
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pacer_wal_bucket(m: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_pacer_wal_bucket(m: *mut c_void) -> *mut c_void {
     let wb = PACER_LOC.with(|l| l.borrow().worker_bucket);
     if !wb.is_null() {
         return wb.cast();
@@ -703,8 +672,7 @@ pub unsafe extern "C" fn sift_pacer_wal_bucket(m: *mut c_void) -> *mut c_void {
     fetch_shmem_ptrs(m)[74]
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pacer_rel_wal_bucket(m: *mut c_void, rel: u32) -> *mut c_void {
+pub unsafe fn sift_pacer_rel_wal_bucket(m: *mut c_void, rel: u32) -> *mut c_void {
     if rel != 0 {
         let t = telemetry();
         let rw = &t.rel_wal[sift_rs_pacer_wal_rel_slot(my_db_id(), rel) as usize];
@@ -713,8 +681,7 @@ pub unsafe extern "C" fn sift_pacer_rel_wal_bucket(m: *mut c_void, rel: u32) -> 
     fetch_shmem_ptrs(m)[74]
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pacer_get_worker_state(
+pub unsafe fn sift_pacer_get_worker_state(
     delay: *mut c_int,
     rate: *mut c_int,
     bucket_rel: *mut u32,
@@ -732,13 +699,7 @@ pub unsafe extern "C" fn sift_pacer_get_worker_state(
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_set_worker_state(
-    delay: c_int,
-    rate: c_int,
-    bucket_rel: u32,
-    qrel: u32,
-) {
+pub fn sift_pacer_set_worker_state(delay: c_int, rate: c_int, bucket_rel: u32, qrel: u32) {
     let wb = if bucket_rel != 0 {
         let t = telemetry();
         let rw = &t.rel_wal[sift_rs_pacer_wal_rel_slot(my_db_id(), bucket_rel) as usize];
@@ -774,8 +735,7 @@ pub unsafe extern "C" fn sift_maint_worker_options(rel: *mut c_void) -> bool {
     opts.enabled
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_reset_options() {
+pub fn sift_pacer_reset_options() {
     PACER_LOC.with(|l| {
         let mut loc = l.borrow_mut();
         loc.worker_delay = -1;
@@ -805,8 +765,7 @@ fn worker_opt_and_qrel(is_rate: bool) -> (c_int, u32) {
     (eff, qrel)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_pacer_pause_ms(tier: u32, rel: u32) -> c_int {
+pub fn sift_pacer_pause_ms(tier: u32, rel: u32) -> c_int {
     let (delay, qrel) = worker_opt_and_qrel(false);
     let t = telemetry();
     let db = my_db_id();
@@ -857,8 +816,7 @@ pub extern "C" fn sift_pacer_wal_rate_kbps() -> c_int {
     sift_rs_pacer_wal_rate_kbps(rate, d.mode, p0, boost, has_sync, lag)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -> usize {
+pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -> usize {
     let mut out = 0usize;
     pg_call(|| {
         let paced = sift_worker_paced();

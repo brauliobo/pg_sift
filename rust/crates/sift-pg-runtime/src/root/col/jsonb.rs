@@ -147,8 +147,7 @@ unsafe fn take_image_marks(
 ///
 /// # Safety
 /// `paths` must be a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char {
+pub unsafe fn sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char {
     if paths.is_null() {
         return ptr::null_mut();
     }
@@ -209,8 +208,7 @@ unsafe fn add_leaf(
 ///
 /// # Safety
 /// `mcxt`, `desc`, and `paths` must be valid pointers; `bad_key_out` may be null or writable for `bad_key_cap` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_shred_create_for(
+pub unsafe fn sift_rs_col_shred_create_for(
     mcxt: *mut HostMemCtx,
     desc: *const c_void,
     natts: c_int,
@@ -400,8 +398,7 @@ pub unsafe extern "C" fn sift_rs_col_shred_create_for(
 ///
 /// # Safety
 /// `a` must be a valid `SiftColShredAdapter`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapter, present: u32) {
+pub unsafe fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapter, present: u32) {
     // SAFETY: caller guarantees `a` is valid.
     let Some(a) = (unsafe { a.as_mut() }) else {
         return;
@@ -432,11 +429,7 @@ pub unsafe extern "C" fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapt
 ///
 /// # Safety
 /// `a` must be a valid `SiftColShredAdapter` and `1 <= attno <= a.natts`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_shred_drop_present(
-    a: *mut SiftColShredAdapter,
-    attno: c_int,
-) -> bool {
+pub unsafe fn sift_col_shred_drop_present(a: *mut SiftColShredAdapter, attno: c_int) -> bool {
     // SAFETY: caller guarantees `a` and `attno` are valid.
     let Some(a) = (unsafe { a.as_mut() }) else {
         return false;
@@ -458,8 +451,7 @@ pub unsafe extern "C" fn sift_col_shred_drop_present(
 ///
 /// # Safety
 /// `index` must be a valid PostgreSQL `Relation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_present_attrs(index: *const c_void, which: c_int) -> u32 {
+pub unsafe fn sift_col_present_attrs(index: *const c_void, which: c_int) -> u32 {
     #[cfg(feature = "testing")]
     let no_present = sift_test_col_no_present.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
@@ -472,11 +464,7 @@ pub unsafe extern "C" fn sift_col_present_attrs(index: *const c_void, which: c_i
 ///
 /// # Safety
 /// `a` must be valid and `1 <= attno <= a.natts`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_shred_nleaves(
-    a: *const SiftColShredAdapter,
-    attno: c_int,
-) -> c_int {
+pub unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: c_int) -> c_int {
     // SAFETY: caller guarantees `a` and `attno` are valid.
     unsafe { (*(*a).attr.add(attno as usize)).n }
 }
@@ -485,8 +473,7 @@ pub unsafe extern "C" fn sift_col_shred_nleaves(
 ///
 /// # Safety
 /// `a` and `def` must be valid pointers and `i < sift_col_shred_nleaves(a, attno)`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_shred_leaf(
+pub unsafe fn sift_col_shred_leaf(
     a: *const SiftColShredAdapter,
     attno: c_int,
     i: c_int,
@@ -537,11 +524,7 @@ pub unsafe extern "C" fn sift_col_shred_keep_payloads(a: *mut SiftColShredAdapte
 ///
 /// # Safety
 /// `a` must be valid and `1 <= attno <= a.natts`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_shred_keeps_image(
-    a: *const SiftColShredAdapter,
-    attno: c_int,
-) -> bool {
+pub unsafe fn sift_col_shred_keeps_image(a: *const SiftColShredAdapter, attno: c_int) -> bool {
     // SAFETY: caller guarantees `a` and `attno` are valid.
     unsafe { (*(*a).attr.add(attno as usize)).image }
 }
@@ -550,12 +533,7 @@ pub unsafe extern "C" fn sift_col_shred_keeps_image(
 ///
 /// # Safety
 /// `a` must be valid and `1 <= attno <= a.natts`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_shred_set_base(
-    a: *mut SiftColShredAdapter,
-    attno: c_int,
-    base: c_int,
-) {
+pub unsafe fn sift_col_shred_set_base(a: *mut SiftColShredAdapter, attno: c_int, base: c_int) {
     // SAFETY: caller guarantees `a` and `attno` are valid.
     unsafe { (*(*a).attr.add(attno as usize)).base = base };
 }
@@ -635,8 +613,7 @@ unsafe fn set_value(
 ///
 /// # Safety
 /// `a`, `values`, `isnull`, `row`, `first`, and `mcxt` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_shred_row_rc(
+pub unsafe fn sift_rs_col_shred_row_rc(
     a: *mut SiftColShredAdapter,
     values: *const usize,
     isnull: *const bool,
@@ -826,8 +803,7 @@ pub unsafe extern "C" fn sift_rs_col_shred_row_rc(
 ///
 /// # Safety
 /// `index`, `desc_out`, `natts_out` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_shred_index_paths(
+pub unsafe fn sift_rs_col_shred_index_paths(
     index: *const c_void,
     desc_out: *mut *const c_void,
     natts_out: *mut c_int,

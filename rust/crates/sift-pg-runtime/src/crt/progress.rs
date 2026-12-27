@@ -420,8 +420,7 @@ fn snapshot_slot(p: *mut CProgressShm, s: *mut CProgressSlot, row: &mut CProgres
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_progress_visit(
+pub unsafe fn sift_progress_visit(
     visit: Option<unsafe extern "C" fn(*const CProgressRow, *mut c_void)>,
     arg: *mut c_void,
     loss: *mut u64,
@@ -875,8 +874,7 @@ pub(crate) extern "C" fn sift_rs_r3_progress_subxact(is_abort: bool, sub: u32, p
 }
 
 /// Replaces `sift_progress_last` from `src/core/progress.c`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_progress_last() -> *const CProgressHistory {
+pub fn sift_progress_last() -> *const CProgressHistory {
     PROG.with(|cell| {
         let st = cell.borrow();
         if st.depth == 0 {
