@@ -177,6 +177,12 @@ pub(super) unsafe fn sql_api_open(
             }
         }
         let peek = super::io_meta::sift_meta_peek_format(rel.cast());
+        if peek.status == crate::abi::consts::SIFT_FMT_BAD {
+            let name = super::super::cstr_or_empty(super::sift_r3_host_rel_name(rel.cast()));
+            let msg = format!("\"{name}\" has no metapage: block 0 is not one of pg_sift");
+            relation_close(rel.cast(), lock);
+            return super::super::set_err(err, SiftStatus::ErrCorruptOtherIndex, &msg, None, None);
+        }
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, api_am == 2);
         out.rel = rel.cast();
         out.am = api_am;

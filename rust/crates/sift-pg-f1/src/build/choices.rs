@@ -62,9 +62,7 @@ pub unsafe fn sift_rs_scope_refuse(
     let ws = unsafe { core::ffi::CStr::from_ptr(what) }
         .to_str()
         .unwrap_or("");
-    Err(crate::build::spill_orch::scope_refuse_err(
-        ws, limit, entries, rows, estimated, before, added,
-    ))
+    crate::build::spill_orch::scope_refuse(ws, limit, entries, rows, estimated, before, added)
 }
 
 /// # Safety

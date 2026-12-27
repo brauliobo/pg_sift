@@ -59,11 +59,6 @@ use crate::bm25::consts::SIFT_SEG_DIRTY;
 use crate::consts::{SIFT_COL_CUT_MAX, SIFT_SEG_UNIT, SIFT_SEG_VERS, SIFT_SLICE_SLACK_PCT};
 const SCOPE_RUN_SLICE: u32 = 1024;
 
-#[inline]
-fn cgord_free_cap(is_str: bool) -> u64 {
-    if is_str { 64_000 } else { 1_000_000 }
-}
-
 /// Rust implementation of `maint_set_unordered`.
 ///
 /// # Safety
@@ -80,7 +75,7 @@ pub unsafe fn sift_rs_maint_set_unordered(
     for c in 0..ncols {
         if sp.gorder[c] {
             let is_str = unsafe { (*sc.cols.add(c)).store } != SIFT_COLS_INT;
-            cap = cap.min(cgord_free_cap(is_str));
+            cap = cap.min(unsafe { crate::leaf::scan_visibility::cgord_free_cap(is_str) });
         }
     }
     sp.unordered = sp.lean

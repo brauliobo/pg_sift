@@ -239,11 +239,6 @@ unsafe fn packed_granule_current(
         if has_err(err) || dg.is_null() {
             return dead == 0;
         }
-        // SiftDvGran.ndead is at offset 0 (u16)
-        let dg_ndead = *dg.cast::<u16>();
-        if dg_ndead == 0 {
-            return dead == 0;
-        }
         let mut baseline = [0u64; SIFT_DV_MASK_WORDS];
         let mut bn = 0u16;
         sift_r3_dv_mask64(

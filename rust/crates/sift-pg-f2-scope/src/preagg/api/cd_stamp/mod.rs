@@ -148,7 +148,7 @@ use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 
 #[inline]
 pub(crate) fn cd_equal(a: SiftPreaggCdDigestC, b: SiftPreaggCdDigestC) -> bool {
-    a.delta_cut == b.delta_cut && a.h0 == b.h0 && a.h1 == b.h1
+    a.h0 == b.h0 && a.h1 == b.h1
 }
 
 /// Allocates per-granule CD digest array (`sift_preagg_cd_begin`).

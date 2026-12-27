@@ -4,7 +4,7 @@ use crate::leaves::pg_leaf;
 use crate::leaves::testing;
 use core::ffi::{CStr, c_char, c_double, c_int};
 use core::ptr;
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64};
+use core::sync::atomic::{AtomicI32, AtomicI64, AtomicU64};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -31,15 +31,11 @@ pub static sift_test_col_spool_est_bytes: AtomicI32 = AtomicI32::new(0);
 pub static sift_test_col_spool_ranges: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_eq_sel_cnt: AtomicI64 = AtomicI64::new(0);
-#[unsafe(no_mangle)]
-pub static sift_test_col_wbuf_ref: AtomicBool = AtomicBool::new(true);
-#[unsafe(no_mangle)]
-pub static sift_test_col_wbuf_key_range: AtomicBool = AtomicBool::new(true);
-#[unsafe(no_mangle)]
-pub static sift_test_col_auto_connect: AtomicBool = AtomicBool::new(true);
 
 unsafe extern "C" {
-    // Bool GUC backing globals (owned by C/Rust host modules)
+    static mut sift_col_wbuf_ref: bool;
+    static mut sift_col_wbuf_key_range: bool;
+    static mut sift_col_auto_connect: bool;
     static mut sift_test_legacy_part_tail: bool;
     static mut sift_test_io_read_stream: bool;
     static mut sift_test_col_open_all: bool;
@@ -236,9 +232,9 @@ fn register_bool_gucs() -> Result<(), SiftError> {
         (c"sift.test_col_parallel_always", c"Testing: a parallel sift_col build with key_cut launches its workers whatever its merge costs (off: only when the merge is made in slices).", &raw mut sift_test_col_parallel_always, true),
         (c"sift.test_col_build_runs_overlap", c"Testing: a sift_col build with key_cut writes the runs of the table's order, which overlap in the key, to leave a rewrite to do.", &raw mut sift_test_col_build_runs_overlap, false),
         (c"sift.test_col_no_present", c"Testing: a sift_col build writes no presence leaf for the jsonb documents (the layout of an index made before 4.2).", &raw mut sift_test_col_no_present, false),
-        (c"sift.test_col_wbuf_ref", c"Testing: a row goes to the write buffer as a reference to its heap tuple, not as its values.", sift_test_col_wbuf_ref.as_ptr(), true),
-        (c"sift.test_col_wbuf_key_range", c"Testing: the pages of the write buffers of an integer key_cut index hold the range of their keys.", sift_test_col_wbuf_key_range.as_ptr(), true),
-        (c"sift.test_col_auto_connect", c"Testing: CREATE INDEX connects an index to the sift_col indexes its foreign keys reference.", sift_test_col_auto_connect.as_ptr(), true),
+        (c"sift.test_col_wbuf_ref", c"Testing: a row goes to the write buffer as a reference to its heap tuple, not as its values.", &raw mut sift_col_wbuf_ref, true),
+        (c"sift.test_col_wbuf_key_range", c"Testing: the pages of the write buffers of an integer key_cut index hold the range of their keys.", &raw mut sift_col_wbuf_key_range, true),
+        (c"sift.test_col_auto_connect", c"Testing: CREATE INDEX connects an index to the sift_col indexes its foreign keys reference.", &raw mut sift_col_auto_connect, true),
         (c"sift.test_derived_change_audit", c"Testing: a derived refresh checks again each source it took for unchanged since the last complete refresh, and fails if one changed.", &raw mut sift_test_derived_change_audit, false),
         (c"sift.test_scope_no_dsets", c"Testing: build scope summaries without SIFT_SMETA_DSETS (legacy summary without distinct sets).", &raw mut sift_test_scope_no_dsets, false),
         (c"sift.test_scope_no_checkpoint_diff", c"Testing: a scope refresh whose journals cannot name the pair changes does not compare the pair checkpoint of the summary with the live pairs, and rebuilds the summary.", &raw mut sift_test_scope_no_checkpoint_diff, false),

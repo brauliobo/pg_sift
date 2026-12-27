@@ -42,11 +42,9 @@ unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_v
     true
 }
 
-unsafe fn close_stars(plan: &StreamPlan, mut opened: u32) {
-    while opened != 0 {
-        let i = opened.trailing_zeros() as usize;
-        opened &= opened - 1;
-        unsafe { sift_agg_star_close((*plan.arms[i].state).star) };
+unsafe fn close_stars(opened: &mut [*mut c_void; 32]) {
+    for star in opened.iter_mut().filter(|s| !s.is_null()) {
+        unsafe { sift_agg_star_close(core::mem::replace(star, ptr::null_mut())) };
     }
 }
 
@@ -222,7 +220,7 @@ pub(crate) unsafe fn ts_cov_inner(
     }
     let mut d_inputs: *mut c_void = ptr::null_mut();
     let mut ok = false;
-    let mut opened = 0u32;
+    let mut opened = [ptr::null_mut(); 32];
     let mut hash = shared_hash;
     let mut probe: *mut c_void = ptr::null_mut();
     let mut fold = existing_fold;
@@ -236,7 +234,7 @@ pub(crate) unsafe fn ts_cov_inner(
             let bi = plan.base_idx;
             let b_ast = plan.arms[bi].state;
             if !unsafe { (*b_ast).star }.is_null() {
-                opened |= 1u32 << bi;
+                opened[bi] = unsafe { (*b_ast).star };
                 let mut rok = false;
                 st = unsafe { t_pg_star_open_route(b_ast, &mut rok, err) };
                 if st == SiftStatus::Ok && !rok {
@@ -248,7 +246,7 @@ pub(crate) unsafe fn ts_cov_inner(
                 while a < plan.arms.len() {
                     let ast = plan.arms[a].state;
                     if a != bi && !unsafe { (*ast).star }.is_null() {
-                        opened |= 1u32 << a;
+                        opened[a] = unsafe { (*ast).star };
                         let mut rok = false;
                         st = unsafe { t_pg_star_open_route(ast, &mut rok, err) };
                         if st != SiftStatus::Ok {
@@ -322,8 +320,7 @@ pub(crate) unsafe fn ts_cov_inner(
                             )
                         };
                         if st == SiftStatus::Ok && scan_ok {
-                            unsafe { close_stars(&plan, opened) };
-                            opened = 0;
+                            unsafe { close_stars(&mut opened) };
                             for arm in &plan.arms {
                                 unsafe {
                                     sift_agg_fuse_detach((*arm.state).arm.as_mut_ptr().cast())
@@ -387,7 +384,7 @@ pub(crate) unsafe fn ts_cov_inner(
             )
         };
     }
-    unsafe { close_stars(&plan, opened) };
+    unsafe { close_stars(&mut opened) };
     if !ok && existing_fold.is_null() && !fold.is_null() {
         let grp = unsafe { sift_rs_two_fold_group(fold.cast()) };
         unsafe { sift_agg_group_free(grp) };

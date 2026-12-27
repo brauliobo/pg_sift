@@ -196,16 +196,12 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
             let rname = rel_name_string(index);
             // SAFETY: `what` is a valid C string.
             let what_s = unsafe { CStr::from_ptr(what) }.to_string_lossy();
-            let qrel = quote_ident_str(index, true, err).unwrap_or_default();
-            let msg = format!("index \"{rname}\" holds segments written under another {what_s}");
-            let det = "The options of the index were changed after its segments were written.";
-            let hint = format!("Run REINDEX INDEX {qrel}; to rebuild it.");
             return raise_ereport(
                 PG_ELEVEL_ERROR,
                 PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
-                &msg,
-                Some(det),
-                Some(&hint),
+                &format!("index \"{rname}\" was built with other {what_s}"),
+                None,
+                Some("Use REINDEX to apply the new options."),
                 err,
             );
         }

@@ -311,6 +311,17 @@ pub(crate) fn head_cached() -> bool {
     }
 }
 
+fn segment_damage(seg: &SiftColSegmentC, detail: String) -> SiftError {
+    let name = crate::store::store::rel_name(seg.index);
+    crate::common::corrupt_index_err(
+        format!(
+            "sift index \"{name}\" segment {} is corrupted",
+            seg.entry.seg_gen
+        ),
+        detail,
+    )
+}
+
 #[inline]
 pub(crate) fn seg_corrupt(msg: impl Into<String>) -> SiftError {
     SiftError::CorruptIndex {

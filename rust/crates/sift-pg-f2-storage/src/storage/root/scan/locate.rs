@@ -15,7 +15,10 @@ use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
-use crate::host::sift_host_mcxt_register_cb;
+use crate::f2::storage::root::stor_pg::stor_mcxt_alloc_zero;
+use crate::host::{
+    sift_cache_create_context, sift_host_mcxt_register_cb, sift_r3_gp_chunk_context,
+};
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
 
 pub(super) const GRAN_INDEX_MIN_GRANULES: u32 = 16;
@@ -35,6 +38,14 @@ impl LocateLocKey {
 pub(crate) use sift_pg_table::types::SlabEnv;
 
 pub(crate) use sift_pg_table::types::TidIndex;
+
+unsafe fn free_cached_index(p: *mut TidIndex) {
+    unsafe {
+        let cx = sift_r3_gp_chunk_context(p.cast());
+        ptr::drop_in_place(p);
+        crate::host::sift_cache_delete_context(cx.cast());
+    }
+}
 
 struct TidCache {
     registered: bool,
@@ -66,17 +77,7 @@ impl TidCache {
         if self.by_loc.get(&key).copied() == Some(p) {
             self.by_loc.remove(&key);
         }
-        // SAFETY: `p` was allocated via `Box::into_raw`.
-        unsafe { drop(Box::from_raw(p)) };
-    }
-}
-
-impl Drop for TidCache {
-    fn drop(&mut self) {
-        for p in self.lru.drain(..) {
-            // SAFETY: every `lru` pointer was made by `Box::into_raw` and is owned by the cache.
-            unsafe { drop(Box::from_raw(p)) };
-        }
+        unsafe { free_cached_index(p) };
     }
 }
 
@@ -167,7 +168,7 @@ pub unsafe fn f2_locate_invalidate(relid: u32) {
             for p in all {
                 let ix = unsafe { &mut *p };
                 if ix.visits == 0 {
-                    unsafe { drop(Box::from_raw(p)) };
+                    unsafe { free_cached_index(p) };
                 } else {
                     ix.manifest_version = u64::MAX;
                     st.by_loc.insert(LocateLocKey::of(ix.locator), p);
@@ -373,7 +374,11 @@ pub(super) unsafe fn acquire_tid_index(
         }
     }
     built.visits = 1;
-    let p = Box::into_raw(built);
+    let cx = unsafe { sift_cache_create_context(c"sift cache f2 tid index".as_ptr()) };
+    let p = unsafe { stor_mcxt_alloc_zero(cx, size_of::<TidIndex>()) }
+        .inspect_err(|_| unsafe { crate::host::sift_cache_delete_context(cx) })?
+        .cast::<TidIndex>();
+    unsafe { p.write(*built) };
     TIDS.with(|c| {
         let mut st = c.borrow_mut();
         st.by_loc.insert(key, p);

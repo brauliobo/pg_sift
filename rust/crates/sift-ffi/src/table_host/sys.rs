@@ -6,6 +6,10 @@ pub(super) static TABLE: SysHost = SysHost {
     #[cfg(feature = "host-pg")]
     sift_cache_charge: crate::sys::crt::cachebudget_ops::sift_cache_charge,
     #[cfg(feature = "host-pg")]
+    sift_errctx_push: crate::sys::crt::errctx_extlock::sift_errctx_push,
+    #[cfg(feature = "host-pg")]
+    sift_errctx_pop: crate::sys::crt::errctx_extlock::sift_errctx_pop,
+    #[cfg(feature = "host-pg")]
     sift_cache_commit: crate::sys::crt::host::cache_prog::sift_cache_commit,
     #[cfg(feature = "host-pg")]
     sift_cache_create_context: crate::sys::crt::host::cache_prog::sift_cache_create_context,

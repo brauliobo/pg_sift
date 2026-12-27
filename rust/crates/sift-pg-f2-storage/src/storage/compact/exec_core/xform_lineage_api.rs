@@ -63,7 +63,7 @@ unsafe extern "C" {
 
 use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
 #[inline]
-pub(super) unsafe fn sift_xform_pg_visit(tag: c_int) {
+pub(crate) unsafe fn sift_xform_pg_visit(tag: c_int) {
     unsafe { sift_f2st_phase_visit(47 + tag) };
 }
 

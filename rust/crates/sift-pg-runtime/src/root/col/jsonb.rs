@@ -215,19 +215,20 @@ pub unsafe fn sift_rs_col_shred_create_for(
     paths: *const c_char,
     bad_key_out: *mut c_char,
     bad_key_cap: usize,
-) -> *mut SiftColShredAdapter {
+    eb: *mut sift_abi::SiftErrBuf,
+) -> Result<*mut SiftColShredAdapter, sift_abi::SiftStatus> {
     // SAFETY: allocates zeroed `SiftColShredAdapter` in `mcxt`.
     let a_ptr =
         unsafe { crate::root::filter::host_alloc_typed::<SiftColShredAdapter>(mcxt, 1, true) };
     if a_ptr.is_null() {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
     let natts_u = natts.max(0) as usize;
     // SAFETY: allocates `attr[natts + 1]` in `mcxt`.
     let attr_ptr =
         unsafe { crate::root::filter::host_alloc_typed::<ShredAttr>(mcxt, natts_u + 1, true) };
     if attr_ptr.is_null() {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
     // SAFETY: initializes adapter fields.
     let a = unsafe { &mut *a_ptr };
@@ -259,9 +260,9 @@ pub unsafe fn sift_rs_col_shred_create_for(
     let mut ncols = 0i32;
     let mut ngroups = 0i32;
     // SAFETY: parses one-level shred spec in `mcxt` inside `PG_TRY`.
-    a.spec = unsafe { sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups) };
+    a.spec = unsafe { sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups, eb)? };
     if a.spec.is_null() || ngroups < 1 {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
 
     let per_attr = (ncols as usize) + (ngroups as usize) * 2 + 2;
@@ -301,7 +302,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 Ok(i) => i,
                 Err(bad) => {
                     write_bad_key(&bad);
-                    return ptr::null_mut();
+                    return Ok(ptr::null_mut());
                 }
             };
             // SAFETY: duplicates column path in `mcxt`.
@@ -339,7 +340,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
             Ok(i) => i,
             Err(bad) => {
                 write_bad_key(&bad);
-                return ptr::null_mut();
+                return Ok(ptr::null_mut());
             }
         };
         // SAFETY: `idx <= natts_u`.
@@ -391,7 +392,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         }
     }
 
-    a_ptr
+    Ok(a_ptr)
 }
 
 /// Appends `#present` leaves to `a` according to bitmask `present`.

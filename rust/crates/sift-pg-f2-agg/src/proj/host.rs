@@ -320,7 +320,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
                             vis.as_mut_ptr(),
                         ))
                         .u64v(0, mver)
-                        .b(0, h.preagg_inputs != 0);
+                        .u64v(1, h.preagg_inputs);
                     if unsafe { f2_op_err(6, &mut br, err) } != SiftStatus::Ok {
                         return;
                     }

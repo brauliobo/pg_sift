@@ -218,10 +218,8 @@ unsafe fn sql_dispatch_stored(
         let ec_heapallindexed: bool = false;
         let ec_p0: *mut c_void = ptr::null_mut();
         let ec_p1: *mut c_void = ptr::null_mut();
-        let ec_maj: u64 = 0;
         crate::try_status!(unsafe {
             access::sift_cm_check_relation(
-                ec_maj,
                 relid as u64,
                 ec_p1,
                 false,

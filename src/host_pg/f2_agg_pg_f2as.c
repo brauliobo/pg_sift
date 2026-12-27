@@ -442,7 +442,7 @@ SiftStatus
 sift_pg_f2scan_col_delta_part_att_bloom(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, bool b_0,
 										uint64 u64_0, uint64 *u64_1, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY((*u64_1) = sift_col_delta_part_att_bloom(p_0, p_1, p_2, p_3, p_4, u64_0, b_0));
+	SIFT_LEAF_TRY((*u64_1) = sift_col_delta_part_att_bloom(p_0, p_1, p_2, p_3, p_4, u64_0, *u64_1));
 }
 SiftStatus sift_pg_f2scan_col_delta_scan_set_view(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_col_delta_scan_set_view(p_0, p_1)); }
 SiftStatus sift_pg_f2scan_dv_read(void *p_0, void *p_1, void *p_2, void **p_3, uint32 u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_3) = sift_dv_read(p_0, p_1, u32_0, p_2)); }

@@ -100,7 +100,12 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
             unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CExtent>(), false) }
                 .cast::<CExtent>();
         let mut ngiven = 0;
-        let am = n > 0 && unsafe { ((*at[0].cast::<CSiftPartDesc>()).flags & (1u16 << 9)) != 0 };
+        let allow_micro = n > 0
+            && unsafe {
+                u32::from((*at[0].cast::<CSiftPartDesc>()).flags)
+                    & sift_abi::format::SIFT_PART_FLAG_UNKEYED
+                    != 0
+            };
         let try_join = |cnt: c_int,
                         given_p: &mut *mut CExtent,
                         ngiven_p: &mut c_int,
@@ -119,7 +124,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                     bounds_hold,
                     horizon,
                     false,
-                    am,
+                    allow_micro,
                     given_p,
                     ngiven_p,
                     (res_cur as *mut CCompactResult).cast(),

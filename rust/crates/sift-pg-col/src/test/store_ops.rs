@@ -13,7 +13,7 @@ use crate::host::f1::{
     sift_rs_col_adopt_partitions, sift_rs_cseg_close, sift_rs_cseg_open,
 };
 use crate::host::types::agg::SiftSegEntry;
-use crate::host::types::{SIFT_CFSTAT_COUNT, SiftColUnitC};
+use crate::host::types::{SIFT_CFSTAT_COUNT, SiftColPreStatsC, SiftColUnitC, SiftDirPartC};
 use crate::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
     sift_cpg_f8_datum, sift_cpg_fn_extra, sift_cpg_fn_mcxt, sift_cpg_index_close,
@@ -24,11 +24,11 @@ use crate::pg_prim::{
 use crate::shred::exports::{sift_rs_shred_create, sift_shred_free};
 use crate::shred::pg::sift_rs_shred_jsonb;
 use crate::test::misc_pg::{
-    ACCESS_SHARE, CdictCacheStatsC, ColPreStatsC, CountCacheRs, DirPartC, ParticipantC,
-    SIFT_SB_PAGES, StreamDictStatsC, TEST_ROW_EXCL as ROW_EXCL, TestScanRs, cstr_arg, next_unit,
-    res_row, sift_cdict_cache_stats, sift_col_pre_folds, sift_shred_spec_parse,
-    sift_stream_dict_stats, sift_test_cut_sort_cut, sift_test_cut_sort_disk_kb,
-    sift_test_cut_sort_rows, sift_test_seg_flip_at, sift_test_seg_flip_mask, text_datum_cstr,
+    ACCESS_SHARE, CdictCacheStatsC, CountCacheRs, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC,
+    TEST_ROW_EXCL as ROW_EXCL, TestScanRs, cstr_arg, next_unit, res_row, sift_cdict_cache_stats,
+    sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats, sift_test_cut_sort_cut,
+    sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at,
+    sift_test_seg_flip_mask, text_datum_cstr,
 };
 use crate::test::shred::{sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals};
 use sift_pg_core::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
@@ -301,7 +301,7 @@ pub(super) fn run_part_op(
                         msg: format!("sift test: partition {k} has no partition after it ({np})"),
                     });
                 }
-                let parts = pc_p3.cast::<DirPartC>();
+                let parts = pc_p3.cast::<SiftDirPartC>();
                 let (pk, pn) = unsafe { (*parts.add(k as usize), *parts.add((k + 1) as usize)) };
                 unsafe {
                     pg_leaf!(
@@ -339,7 +339,7 @@ pub(super) fn run_part_op(
                     )
                 }?;
                 let np = pc_i1 as c_int;
-                let parts = pc_p3.cast::<DirPartC>();
+                let parts = pc_p3.cast::<SiftDirPartC>();
                 let segs = pc_p2.cast::<SiftSegEntry>();
                 let (same, high) = (how == "equal", how == "high");
                 let from = if high { k } else { k - 1 };
@@ -599,7 +599,7 @@ pub(super) fn leaf_stats(
             super::scope_ops::open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
             let pre_p = unsafe { col_pre_stats_impl(idx.cast(), false) }?;
-            let pre = unsafe { &*pre_p.cast::<ColPreStatsC>() };
+            let pre = unsafe { &*pre_p.cast::<SiftColPreStatsC>() };
             let nc_res = unsafe { pg_leaf!([nc_res], testing::sift_cm_test_column_count, idx) }?;
             for col in 0..(nc_res as usize) {
                 if pre.dim[col] > 0.0 || pre.roll[col] > 0.0 {

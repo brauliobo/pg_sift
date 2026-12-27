@@ -103,7 +103,8 @@ pub(crate) unsafe fn sift_fsm_swept_clean_forget(loc: *const CRelFileLocator) {
 }
 
 unsafe extern "C" fn alloc_xact_cb_rs(event: i32) {
-    let clear_only = event != 1 && event != 4;
+    use sift_pg_base::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_PARALLEL_ABORT};
+    let clear_only = !matches!(event, XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT);
     // SAFETY: drains thread-local touched locators and notes orphans on abort.
     unsafe { sift_rs_fsm_alloc_touch_drain(clear_only, Some(note_orphans_rs_cb)) };
 }

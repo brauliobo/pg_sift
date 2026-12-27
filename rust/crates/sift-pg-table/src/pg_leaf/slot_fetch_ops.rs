@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut c_void, n: c_int) {
     let Ok(si) = slot_info(s) else { return };
     let lim = n.min(si.a as c_int);
     let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
-    let _ = fill_atts(s, ss, si.b as c_int + 1, lim);
+    unsafe { crate::common::tbl_pg_void(ss.rel, || fill_atts(s, ss, si.b as c_int + 1, lim)) };
     let _ = d2_op(
         2,
         &mut CSiftF2PgIo {
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut c_void) {
         for a in 1..=prev {
             let au = (a - 1) as usize;
             if (ss.want_mask[au / 64] & (1u64 << (au % 64))) == 0 {
-                let _ = fill_atts(s, ss, a, a);
+                unsafe { crate::common::tbl_pg_void(ss.rel, || fill_atts(s, ss, a, a)) };
             }
         }
         if prev < natts {

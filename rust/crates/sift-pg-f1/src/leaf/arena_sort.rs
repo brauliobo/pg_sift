@@ -216,6 +216,7 @@ pub(crate) unsafe fn lane_bulkdelete_try(
         hs,
         schema: ptr::null(),
     };
+    let mut live = 0;
     let st = unsafe {
         sift_rs_f1_lane_bulkdelete(
             index,
@@ -228,12 +229,15 @@ pub(crate) unsafe fn lane_bulkdelete_try(
             (&raw mut w).cast(),
             cb,
             cbstate,
-            stats.cast(),
+            &mut live,
             out,
             err,
         )
     };
     unsafe { sift_cpg_pfree(page) };
+    if st == SiftStatus::Ok {
+        crate::store::shims::sift_f1lt_stats_add(stats, live, unsafe { *out });
+    }
     st
 }
 

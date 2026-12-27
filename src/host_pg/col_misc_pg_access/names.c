@@ -422,6 +422,17 @@ sift_cm_lock_conflicts(uint64 relid, int64 ROW_EXCLUSIVE_LOCK, void **out_p0, in
 }
 SiftStatus sift_cm_lock_oid(uint64 relid, int64 SHARE_ROW_EXCLUSIVE_LOCK, SiftErrBuf *eb) { CF_TRY(eb, LockRelationOid((Oid) relid, (LOCKMODE) SHARE_ROW_EXCLUSIVE_LOCK)); }
 SiftStatus sift_r3_lock_log_waiting_try(uint32 relid, int count, const char *detail, SiftErrBuf *err) { CF_TRY(err, ereport(LOG, (errmsg("waiting for %d active writer(s) on %s: %s", (int) count, sift_rel_label((Oid) relid), (const char *) detail)))); }
+extern SiftStatus sift_cm_diagnostic_major(void *idx, uint16 *major, SiftErrBuf *eb);
+SiftStatus
+sift_cm_diagnostic_major(void *idx, uint16 *major, SiftErrBuf *eb)
+{
+	CF_TRY(eb,
+		   SiftErrCtx	ctx;
+
+		   sift_errctx_push_diagnostic(&ctx, RelationGetRelid((Relation) idx));
+		   *major = sift_col_format_major(idx);
+		   sift_errctx_pop(&ctx););
+}
 SiftStatus sift_cm_major(void *p0, uint64 *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_meta_resolve_major(p0))); }
 SiftStatus sift_cm_not_null(uint64 u0, int64 key, bool *result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_att_notnull_validated((Oid) u0, (AttrNumber) key))); }
 SiftStatus sift_cm_open_inspect(uint64 oid, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = sift_col_open_inspect((Oid) oid, NULL))); }

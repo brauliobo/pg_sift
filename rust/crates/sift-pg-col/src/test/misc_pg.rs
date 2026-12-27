@@ -7,6 +7,9 @@ use crate::leaves::testing;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_col_api::source::{
+    SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS,
+};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use sift_abi::HostMemCtx;
@@ -63,33 +66,6 @@ pub(super) struct StreamDictStatsC {
     pub(super) parsed: i64,
     pub(super) live: i64,
     pub(super) peak: i64,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct ColPreStatsC {
-    pub(super) units: f64,
-    pub(super) dim: [f64; 1024],
-    pub(super) mm: [f64; 1024],
-    pub(super) roll: [f64; 1024],
-}
-
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct DirPartC {
-    pub(super) first: u32,
-    pub(super) n: u32,
-    pub(super) lo: [u8; 40],
-}
-
-impl Default for DirPartC {
-    fn default() -> Self {
-        Self {
-            first: 0,
-            n: 0,
-            lo: [0; 40],
-        }
-    }
 }
 
 #[repr(C)]
@@ -388,10 +364,23 @@ pub(super) fn open_test_scan(
     }?;
     let mut snap = ptr::null_mut();
     unsafe { pg_leaf!(sift_cpg_active_snap, &mut snap) }?;
-    let oflags = (if (flags & 1) != 0 { 1u32 } else { 0 })
-        | (if (flags & 8) != 0 { 2u32 } else { 0 })
-        | (if (flags & 16) != 0 { 4u32 } else { 0 })
-        | (if (flags & 32) != 0 { 8u32 } else { 0 });
+    let oflags = (if (flags & 1) != 0 {
+        SIFT_COLO_NOWBUF
+    } else {
+        0
+    }) | (if (flags & 8) != 0 {
+        SIFT_COLO_POINTS
+    } else {
+        0
+    }) | (if (flags & 16) != 0 {
+        SIFT_COLO_POINT_TIDS
+    } else {
+        0
+    }) | (if (flags & 32) != 0 {
+        SIFT_COLO_POINT_LAZY
+    } else {
+        0
+    });
     let mut keys_buf = [0u8; 256];
     let mut keys_ptr = ptr::null();
     if (flags & 64) != 0 {

@@ -444,17 +444,19 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                     r.member_null = zeros.as_ptr();
                                 }
                                 let _ = unsafe { sift_pg_mcxt_switch(out_cx) };
-                                // SAFETY: `r.time` covers the input range.
-                                for (ri, &t) in
-                                    unsafe { sift_pg_base::guard::opt_slice(r.time, nr as usize) }
-                                        .iter()
-                                        .enumerate()
-                                {
-                                    let tn = unsafe { *r.time_null.add(ri) };
-                                    if span.all || span_has(&span, t, tn != 0) {
+                                for (ri, &owner) in ow[..nr as usize].iter().enumerate() {
+                                    if span.all
+                                        || unsafe {
+                                            span_has(
+                                                &span,
+                                                *r.time.add(ri),
+                                                *r.time_null.add(ri) != 0,
+                                            )
+                                        }
+                                    {
                                         unsafe {
                                             sift_scube_add_row(
-                                                out.add(usize::from(ow[ri])),
+                                                out.add(usize::from(owner)),
                                                 &r,
                                                 ri as u32,
                                                 ptr::null(),

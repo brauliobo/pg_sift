@@ -75,20 +75,20 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
     cleaned: *const c_char,
     ncols_out: &mut c_int,
     ngroups_out: &mut c_int,
-) -> *mut c_void {
+    eb: *mut SiftErrBuf,
+) -> Result<*mut c_void, SiftStatus> {
     let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
     let mut spec: *mut CSiftShredSpec = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_rs_shred_spec_parse(cleaned, true, &mut spec, &mut eb) };
+    let st = unsafe { sift_rs_shred_spec_parse(cleaned, true, &mut spec, eb) };
     unsafe { sift_cpg_mcxt_switch(old) };
-    if st != SiftStatus::Ok || spec.is_null() {
-        return ptr::null_mut();
+    if st != SiftStatus::Ok {
+        return Err(st);
     }
     unsafe {
         *ncols_out = (*spec).ncols;
         *ngroups_out = (*spec).ngroups;
     }
-    spec.cast()
+    Ok(spec.cast())
 }
 
 pub unsafe fn sift_flip7_jsonb_spec_col(spec: *const c_void, c: c_int, out: &mut SpecColInfo) {
@@ -446,8 +446,11 @@ pub unsafe fn col_shred_create_for_try(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut bad_key = [0; 256];
-    let a = unsafe {
-        sift_rs_col_shred_create_for(mcxt, desc, natts, paths, bad_key.as_mut_ptr(), 256)
+    let a = match unsafe {
+        sift_rs_col_shred_create_for(mcxt, desc, natts, paths, bad_key.as_mut_ptr(), 256, eb)
+    } {
+        Ok(a) => a,
+        Err(st) => return st,
     };
     if a.is_null() {
         let bk = unsafe { core::ffi::CStr::from_ptr(bad_key.as_ptr()) }.to_string_lossy();

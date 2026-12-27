@@ -725,14 +725,14 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         }
                         if which == 3 || which == 4 {
                             let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-                            let mut vals = [0i64; 8];
-                            let nout = if which == 3 { 8 } else { 4 };
+                            let mut grains = [0i64; 4];
+                            let mut damage = sift_pg_col::host::types::SiftTestDamageC::default();
                             let wr = walk_imm_segs(rel.cast(), segs, nsegs, |seg| {
                                 let nsb: u32 = rd_at(seg, col_off::SEG_NSB);
                                 let sc: *mut c_void = rd_at(seg, col_off::SEG_SCHEMA);
                                 for u in 0..nsb {
                                     if which == 3 {
-                                        if vals[0] >= i64::from(iarg0) {
+                                        if damage.blobs >= i64::from(iarg0) {
                                             break;
                                         }
                                         let cb = crate::dml::stor_direct::cube(seg, u64::from(u))?;
@@ -741,7 +741,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                                 sc,
                                                 cb.data,
                                                 cx,
-                                                vals.as_mut_ptr().cast(),
+                                                (&raw mut damage).cast(),
                                                 cb.length as u32,
                                             )?;
                                         }
@@ -766,20 +766,34 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                     for d in 0..ndims.max(0) as usize {
                                         let leaf: c_int = rd_at(h.as_ptr(), 8 + d * 368);
                                         if leaf >= 128 {
-                                            vals[(leaf / 128 - 1).min(2) as usize] += 1;
+                                            grains[(leaf / 128 - 1).min(2) as usize] += 1;
                                             any = true;
                                         }
                                     }
                                     if !any {
-                                        vals[3] += 1;
+                                        grains[3] += 1;
                                     }
                                 }
                                 Ok(())
                             });
                             let _ = mcxt_delete(cx);
                             wr?;
+                            let vals: &mut [i64] = if which == 3 {
+                                &mut [
+                                    damage.blobs,
+                                    damage.intact,
+                                    damage.calendar,
+                                    damage.cut,
+                                    damage.cut_accepted,
+                                    damage.damaged,
+                                    damage.accepted,
+                                    damage.unsound,
+                                ]
+                            } else {
+                                &mut grains
+                            };
                             Ok(crate::table::f2::tuple_ops::integer_row(
-                                nout,
+                                vals.len() as i64,
                                 fcinfo.cast(),
                                 vals.as_mut_ptr().cast(),
                             )? as i64)

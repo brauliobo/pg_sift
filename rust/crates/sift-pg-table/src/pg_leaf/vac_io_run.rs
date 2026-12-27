@@ -324,7 +324,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             };
             let mt0 = crate::pg_leaf::read_col_meta(vr.rel)?;
             let dc = !vr.em || tot_dead > 0 || asw || mt0.manifest_version != vr.mbef;
-            if !vr.ski && vr.vc.nindexes > 0 {
+            if dc && !vr.ski && vr.vc.nindexes > 0 {
                 d2_op(
                     14,
                     &mut CSiftF2PgIo {

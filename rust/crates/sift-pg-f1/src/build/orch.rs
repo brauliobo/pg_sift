@@ -49,14 +49,7 @@ use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::consts::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
 const SIFT_ROWS_COUNT: c_int = 0;
 
-#[inline]
-fn crun_key(def: &SiftColDef, raw: i64) -> i64 {
-    if def.store == SIFT_COLS_INT {
-        raw
-    } else {
-        (raw as u64 ^ (1u64 << 63)) as i64
-    }
-}
+use crate::order::crun_key;
 
 #[inline]
 fn key_of_val(def: &SiftColDef, v: &SiftColValueC) -> i64 {

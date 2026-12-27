@@ -602,7 +602,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_leaves_unit_cb(
             sift_rs_cunit_chunk(&v, c_idx as c_int, &mut cc, &mut ok, &mut eb) == SiftStatus::Ok
                 && ok
         } {
-            let slot = if cc.enc == 4 {
+            let slot = if cc.enc == crate::consts::SIFT_COLENC_ISTR {
                 4
             } else {
                 (cc.enc as usize).min(3)

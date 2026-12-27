@@ -551,6 +551,8 @@ fn fill_atts(
     } else {
         unsafe { (*ss.gb).pin }
     };
+    let mut ctx = unsafe { core::mem::zeroed() };
+    unsafe { crate::host::sift_errctx_push(&mut ctx, crate::pg_leaf::rel_id(ss.rel)) };
     let old = unsafe { sift_r3_mcxt_switch(ss.rowcx) };
     let mut dec = false;
     let res = (|| -> Result<(), SiftError> {
@@ -582,8 +584,11 @@ fn fill_atts(
         }
         Ok(())
     })();
-    unsafe { sift_r3_mcxt_switch(old) };
-    res?;
+    unsafe {
+        sift_r3_mcxt_switch(old);
+        crate::common::tbl_pg_void(ss.rel, || res);
+        crate::host::sift_errctx_pop(&mut ctx);
+    }
     if dec && !ss.gb.is_null() && unsafe { *ss.gb.byte_add(376).cast::<bool>() } {
         let _ = unsafe { sift_cache_commit() };
     }

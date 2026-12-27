@@ -562,24 +562,25 @@ pub unsafe fn sift_r3_rel_oid_format_try(
         if !oc_res.is_null() {
             let idx = oc_res;
             let info = unsafe { cm_rel_info(idx.cast()) };
-            let skip = serving
-                && (info.partitioned
-                    || !info.valid
-                    || unsafe { crate::host::agg::sift_index_quarantined(idx.cast()) });
-            if !skip {
+            let status = if !serving {
+                unsafe { access::sift_cm_diagnostic_major(idx, &mut maj, err) }
+            } else if info.partitioned
+                || !info.valid
+                || unsafe { crate::host::agg::sift_index_quarantined(idx.cast()) }
+            {
+                SiftStatus::Ok
+            } else {
                 match unsafe { cm_col_ops(idx.cast(), err) } {
                     Ok(ops) => {
-                        let format_flags =
-                            unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
-                        maj = format_flags.major as u16;
+                        maj = unsafe { access::sift_cm_format_flags(ops as *mut c_void) }.major
+                            as u16;
+                        SiftStatus::Ok
                     }
-                    Err(s) => {
-                        unsafe { sift_cpg_rel_close(idx.cast(), ACCESS_SHARE_LOCK) };
-                        return s;
-                    }
+                    Err(s) => s,
                 }
-            }
+            };
             unsafe { sift_cpg_rel_close(idx.cast(), ACCESS_SHARE_LOCK) };
+            crate::try_status!(status);
         }
     }
     unsafe { *out_major = maj };

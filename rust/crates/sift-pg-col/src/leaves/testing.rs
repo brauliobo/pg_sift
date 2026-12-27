@@ -318,4 +318,5 @@ pub struct CmTestTombInfo {
     pub recent: Handle,
     pub nentries: u64,
     pub nrecent: u64,
+    pub generation: u64,
 }

@@ -287,18 +287,24 @@ unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
     sv.p[0]
 }
 
+unsafe fn join_next(plans: *mut c_void, slot: *mut c_void) -> *mut c_void {
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, err| {
+            let mut next = F2AggLeafArgs::ws(2, 1).ptrs((pg_list_nth(plans, 0),));
+            let status = call_c(201, &mut next, err);
+            if status != sift_abi::SiftStatus::Ok || next.b[0] {
+                return status;
+            }
+            let mut copy = F2AggLeafArgs::ws(9, 17).ptrs((slot, next.p[0]));
+            *out = slot;
+            call_c(200, &mut copy, err)
+        })
+    }
+}
+
 unsafe extern "C" fn join_next_cb(ss: *mut c_void) -> *mut c_void {
     let m = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qc(201, 0, 0, &[ss]) };
-    let pn = unsafe {
-        F2AggLeafArgs::ws(2, 1)
-            .ptrs((pg_list_nth(m.p[1], 0),))
-            .qc(201)
-    };
-    if pn.b[0] {
-        return ptr::null_mut();
-    }
-    let cp = unsafe { F2AggLeafArgs::ws(9, 17).ptrs((m.p[8], pn.p[0])).qc(200) };
-    cp.p[0]
+    unsafe { join_next(m.p[1], m.p[8]) }
 }
 
 #[unsafe(no_mangle)]
@@ -307,31 +313,18 @@ pub unsafe extern "C" fn sift_rs_scope_exec(node: *mut c_void) -> *mut c_void {
     let st = unsafe { &mut *m.p[0].cast::<CScopeStateTail>() };
     let old = unsafe { pg_mcxt_current() };
     if !st.started {
-        let _xc = unsafe {
-            F2AggLeafArgs::ws(3, 8)
-                .ptrs((
-                    node,
-                    if m.b[0] {
-                        m.u[0] as usize as *mut c_void
-                    } else {
-                        ptr::null_mut()
-                    },
-                ))
-                .qc(201)
+        let estate = if m.b[0] {
+            m.u[0] as usize as *mut c_void
+        } else {
+            ptr::null_mut()
+        };
+        let mut start = F2AggLeafArgs::ws(3, 8).ptrs((node, estate));
+        unsafe {
+            sift_pg_base::pg::frame::pg_rs_call(st.rel.cast(), |err| call_c(201, &mut start, err))
         };
     }
     let slot = if !st.from_summary && unsafe { (*st.spec).fallback_final } {
-        let pn = unsafe {
-            F2AggLeafArgs::ws(2, 1)
-                .ptrs((pg_list_nth(m.p[1], 0),))
-                .qc(201)
-        };
-        if pn.b[0] {
-            ptr::null_mut()
-        } else {
-            let cp = unsafe { F2AggLeafArgs::ws(9, 17).ptrs((m.p[9], pn.p[0])).qc(200) };
-            cp.p[0]
-        }
+        unsafe { join_next(m.p[1], m.p[9]) }
     } else {
         let mut es = F2AggLeafArgs::ws(2, 20).ptrs((node,));
         es.p[1] = if st.from_summary {
@@ -339,7 +332,9 @@ pub unsafe extern "C" fn sift_rs_scope_exec(node: *mut c_void) -> *mut c_void {
         } else {
             join_next_cb as *const () as usize as *mut c_void
         };
-        unsafe { call_c(201, &mut es, ptr::null_mut()) };
+        unsafe {
+            sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |err| call_c(201, &mut es, err))
+        };
         es.p[0]
     };
     unsafe { pg_mcxt_switch(old) };

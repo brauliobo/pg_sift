@@ -184,7 +184,7 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 		case SIFT_STATUS_ERR_UNSUPPORTED:
 			sqlstate = ERRCODE_FEATURE_NOT_SUPPORTED;
 			eff_detail = detail;
-			eff_hint = hint ? hint : "Use a supported option or format version.";
+			eff_hint = hint;
 			break;
 		case SIFT_STATUS_ERR_PREREQ:
 			sqlstate = ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;

@@ -31,7 +31,6 @@ unsafe extern "C" {
         eb: ErrorBuf,
     ) -> Status;
     pub fn sift_cm_check_relation(
-        maj: u64,
         indexoid: u64,
         p1: Handle,
         b1: bool,
@@ -154,6 +153,7 @@ unsafe extern "C" {
         eb: ErrorBuf,
     ) -> Status;
     pub fn sift_cm_lock_oid(relid: u64, SHARE_ROW_EXCLUSIVE_LOCK: i64, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_diagnostic_major(idx: Handle, major: *mut u16, eb: ErrorBuf) -> Status;
     pub fn sift_cm_major(p0: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_max_leaves(p0: Handle, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_memo_context(b0: bool, out: *mut Handle, eb: ErrorBuf) -> Status;

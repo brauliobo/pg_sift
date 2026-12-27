@@ -283,7 +283,21 @@ static void col_executor_start(QueryDesc *qd, int eflags) {
 				: 0);
 }
 static void col_executor_finish(QueryDesc *qd) { (void) (sift_col_stmt_finish(qd), prev_col_executor_finish ? (prev_col_executor_finish(qd), 0) : (standard_ExecutorFinish(qd), 0)); }
-static void sql_check_step_cb(void *arg) { ((void **) arg)[1] = (void *) sift_col_ops_of_major((uint16) (uintptr_t) ((void **) arg)[0]); }
+typedef struct ColCheckOps
+{
+	Oid			indexoid;
+	const SiftColFormatOps *ops;
+} ColCheckOps;
+
+static void
+sql_check_step_cb(void *arg)
+{
+	ColCheckOps *check = arg;
+	Relation	index = index_open(check->indexoid, AccessShareLock);
+
+	check->ops = sift_col_ops(index);
+	index_close(index, AccessShareLock);
+}
 
 uint64 sift_cm_am_oid(void) { return sift_catalog()->col_am; }
 typedef struct AttributeInfo {
@@ -524,19 +538,24 @@ sift_r3_opt_build_reloptions_try(size_t reloptions, bool validate, void **out, S
 										 col_relopt_tab, lengthof(col_relopt_tab))));
 }
 SiftStatus
-sift_cm_check_relation(uint64 maj, uint64 indexoid, void *p1, bool b1, void *p0, bool heapallindexed,
+sift_cm_check_relation(uint64 indexoid, void *am, bool check, void *ck, bool heapallindexed,
 					   SiftErrBuf *eb)
 {
-	CF_TRY(
-		eb, SiftErrCtx ctx;
-		void *arg[2] = {(void *) (uintptr_t) maj, NULL};
-		sift_inspect_expect((Oid) indexoid, p1, NULL); if (b1) {
-			sift_check_maintain((Oid) indexoid), sift_errctx_push_diagnostic(&ctx, (Oid) indexoid);
-			bool ok = sift_check_step(p0, SIFT_CHECK_WHOLE, sql_check_step_cb, arg);
-			sift_errctx_pop(&ctx);
-			if (ok)
-				((const SiftColFormatOps *) arg[1])->check(p0, (Oid) indexoid, heapallindexed);
-		});
+	CF_TRY(eb,
+		   sift_inspect_expect((Oid) indexoid, am, NULL);
+		   if (check)
+		   {
+			   SiftErrCtx	ctx;
+			   ColCheckOps	arg = {.indexoid = (Oid) indexoid};
+			   bool			resolved;
+
+			   sift_check_maintain(arg.indexoid);
+			   sift_errctx_push_diagnostic(&ctx, arg.indexoid);
+			   resolved = sift_check_step(ck, SIFT_CHECK_WHOLE, sql_check_step_cb, &arg);
+			   sift_errctx_pop(&ctx);
+			   if (resolved)
+				   arg.ops->check(ck, arg.indexoid, heapallindexed);
+		   });
 }
 SiftStatus
 sift_cm_children(void *heap, void *p1, void **out_p2, int64 *out_i1, uint64 *out_u0, SiftErrBuf *eb)

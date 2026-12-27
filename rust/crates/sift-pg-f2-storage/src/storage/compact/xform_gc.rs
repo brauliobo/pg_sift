@@ -245,6 +245,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
+        unsafe { super::exec_core::xform_lineage_api::sift_xform_pg_visit(19) };
         if root_part.is_null() {
             return Ok(());
         }

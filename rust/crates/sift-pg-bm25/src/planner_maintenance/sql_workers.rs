@@ -119,20 +119,17 @@ unsafe fn worker_open_rs(relid: u32) -> Result<*mut sift_abi::HostRel, SiftError
     }
     let mut info = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(idx, &mut info) };
-    if info.relkind != RELKIND_INDEX as u8 && info.relkind != b'I' {
-        let rname = pg_try(|| unsafe {
-            relation_close(idx, ACCESS_SHARE_LOCK);
-            get_rel_name(relid)
-        })?;
-        ereport_bad_rel(rname, "is not an index")?;
-    }
-    let is_ok = info.is_sift_am || pg_try(|| unsafe { sift_col_is_index(idx) })?;
+    let is_ok = if info.relkind == RELKIND_INDEX as u8 {
+        info.is_sift_am || pg_try(|| unsafe { sift_col_is_index(idx) })?
+    } else {
+        pg_try(|| unsafe { sift_pg_base::pg::externs::sift_tbl_is_table(idx) })?
+    };
     if !is_ok {
         let rname = pg_try(|| unsafe {
             relation_close(idx, ACCESS_SHARE_LOCK);
             get_rel_name(relid)
         })?;
-        ereport_bad_rel(rname, "is not a sift or sift_col index")?;
+        ereport_bad_rel(rname, "is not a sift index")?;
     }
     Ok(idx)
 }

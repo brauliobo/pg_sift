@@ -23,7 +23,7 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8, sift_f2d_scope_alloc, sift_f2d_scope_free,
     sift_prefix_derive, sift_prefix_format, sift_prefix_typed, sift_promo_prefix_infer,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_data, err_from_buf, oom_err};
 use crate::ffi_guard;
 
 const SIFT_PROMO_SAMPLE: usize = 4096;
@@ -94,7 +94,7 @@ const MAX_PROMO_DAYS: i64 = days_from_civil(9999, 12, 31);
 
 fn promo_days(days: i64) -> Result<i64, sift_host::SiftError> {
     if !(MIN_PROMO_DAYS..=MAX_PROMO_DAYS).contains(&days) {
-        return Err(corrupt_err(format!(
+        return Err(corrupt_data(format!(
             "sift: a promoted date or timestamp of {days} days is outside the years it spells"
         )));
     }

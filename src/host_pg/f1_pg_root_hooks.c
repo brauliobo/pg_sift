@@ -54,6 +54,7 @@ uint32_t sift_r3_f1_made_ring_slot(void) { return SIFT_RING_SLOT(made_ring, 8); 
 typedef struct VfyShell
 {
 	SiftErrCtx	errctx;
+	Relation	index;
 	Snapshot	snapshot;
 	SiftDirSnapshot *snap;
 	const SiftSegEntry *seg;
@@ -113,7 +114,9 @@ static uint64
 f1a3_cb_call(uint32 id, void *a, void *b, void *c, void *d, uint64 u)
 {
 	uint64		out = 0;
-	SIFT_RS_CALL(NULL, sift_rs_f1a3_cb_try(id, a, b, c, d, u, &out, &_sift_eb));
+	VfyShell   *verify = id >= 20 && id <= 29 ? (id == 24 ? b : a) : NULL;
+
+	SIFT_RS_CALL(verify ? verify->index : NULL, sift_rs_f1a3_cb_try(id, a, b, c, d, u, &out, &_sift_eb));
 	return out;
 }
 static void f1a3_batch_xact_cb(XactEvent ev, void *a pg_attribute_unused()) { (void) f1a3_cb_call(0, NULL, NULL, NULL, NULL, (uint64) ev); }
@@ -736,7 +739,7 @@ SIFT_PG_LEAF(sift_root_pg_verify,
 	int32 k = arg_i320;
 	if (k == 0)
 	{
-		VfyShell	sh = {.rs_ctx = (*arg_p2), .owner = CurrentResourceOwner};
+		VfyShell	sh = {.index = (*arg_p1), .rs_ctx = (*arg_p2), .owner = CurrentResourceOwner};
 		sift_f1_verify_run(arg_p0, (*arg_p1), (*arg_b0), &f1a3_verify_ops, &sh, &sh.snap, &sh.seg, &sh.cxt, &sh.snapshot, &sh.errctx);
 	}
 	else if (k == 1)

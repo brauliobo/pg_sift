@@ -113,7 +113,7 @@ static void run_step_tramp(void *arg) { ((StepFn) ((void **) arg)[2]) (((void **
 static bool stamp_failure_tramp(SiftMetaPageData *meta, void *arg) {
 	FailureNoteCb *fn = arg;
 	bm25_stamp_failure(&meta->flags, &meta->failures_total);
-	meta->maint_failed_at = GetCurrentTimestamp();
+	meta->maint_requested_at = meta->maint_failed_at = GetCurrentTimestamp();
 	meta->maint_errcode = fn->err->sqlerrcode;
 	strlcpy(meta->maint_errmsg, fn->err->message ? fn->err->message : "", sizeof(meta->maint_errmsg));
 	fn->next_retry = meta->maint_requested_at + sift_maint_kind_backoff_ms(meta, fn->p0_drain) * INT64CONST(1000);

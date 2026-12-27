@@ -30,9 +30,9 @@ use crate::scan::unit::seg::{
     sift_rs_unit_allvisible, sift_rs_unit_allvisible_vm,
 };
 use crate::scan::{
-    COL_MARK_ROW_PRICE, CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_HFLOG, CS_OFF_INDEX, CS_OFF_VISIBILITY,
-    ColUnitC, SIFT_BLK_PAGES, SIFT_CKEYED_BATCH, SiftColCountersC, SiftColVisibilityC, bit_clear,
-    bit_set, bit_test, jitter, sift_col_marks_note,
+    COL_MARK_ROW_PRICE, CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_VISIBILITY, ColUnitC, SIFT_BLK_PAGES,
+    SIFT_CKEYED_BATCH, SiftColCountersC, SiftColVisibilityC, bit_clear, bit_set, bit_test, jitter,
+    sift_col_marks_note,
 };
 use sift_pg_core::sys::root::filter::{
     SiftFilter, SiftFilterSB, sift_filter_block, sift_filter_sb,
@@ -391,13 +391,11 @@ pub(crate) unsafe fn vet_pg_try(
             return Ok(());
         }
         if !few && cur.marked {
-            let index = unsafe { *cs_ptr::<*mut c_void>(src, CS_OFF_INDEX) };
-            let hflog = unsafe { *cs_ptr::<*const u64>(src, CS_OFF_HFLOG) };
-            let hf_gen = unsafe { *hflog };
+            let source = unsafe { &*src.cast::<crate::abi::src::SiftColSourceC>() };
             unsafe {
                 sift_col_marks_note(
-                    index.cast(),
-                    hf_gen,
+                    source.index,
+                    source.hfgen,
                     (f64::from(sift_col_sel_count(sel)) * COL_MARK_ROW_PRICE) as u64,
                 );
             }

@@ -180,7 +180,7 @@ fn fmt_count(n: u64) -> String {
 }
 
 /// Rust implementation of `sift_rs_scope_refuse` error formatting.
-pub(crate) fn scope_refuse_err(
+pub(crate) fn scope_refuse(
     what: &str,
     limit: f64,
     entries: u64,
@@ -188,7 +188,7 @@ pub(crate) fn scope_refuse_err(
     estimated: bool,
     before: f64,
     added: f64,
-) -> SiftError {
+) -> Result<(), SiftError> {
     let eb1 = fmt_count(entries);
     let eb2 = fmt_count(rows);
     let about = if estimated { "about " } else { "" };
@@ -204,13 +204,26 @@ pub(crate) fn scope_refuse_err(
     };
     let per_row = (entries as f64) / (rows as f64);
     let est_s = if estimated { ", from a sample" } else { "" };
-    SiftError::Limit {
-msg: format!(
-"scope \"{what}\": {about}{eb1} entries for {about}{eb2} rows ({per_row:.2} per row{est_s}) is over the limit of {limit} entries a row{growth}"
-),
-detail: String::new(),
-hint: "Above it the join answers the scope reads (the entity path); a count or a sum by key is cheaper from a table of them (docs/INDEX-RECIPES.md). max_multiplicity(n) in the scope option raises the limit, as SET sift.scope_max_multiplicity does for the next declaration.".into(),
-}
+    use crate::store::host::{PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, raise_ereport};
+
+    let msg = format!(
+        "scope \"{what}\": {about}{eb1} entries for {about}{eb2} rows ({per_row:.2} per row{est_s}) is over the limit of {limit} entries a row{growth}"
+    );
+    let hint = concat!(
+        "Above it the join answers the scope reads (the entity path); a count or a sum by key is cheaper ",
+        "from a table of them (docs/INDEX-RECIPES.md). max_multiplicity(n) in the scope option raises ",
+        "the limit, as SET sift.scope_max_multiplicity does for the next declaration."
+    );
+    crate::guard::host_try(|eb| {
+        raise_ereport(
+            PG_ELEVEL_ERROR,
+            PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+            &msg,
+            None,
+            Some(hint),
+            eb,
+        )
+    })
 }
 
 /// Checks multiplicity limit and emits scope build NOTICE (`sift_scope_report`).
@@ -232,15 +245,7 @@ pub unsafe fn sift_rs_colb_scope_report_msg(
         0.0
     };
     if per_row > limit {
-        return Err(scope_refuse_err(
-            ws,
-            limit,
-            entries,
-            rows,
-            false,
-            before as f64,
-            added as f64,
-        ));
+        return scope_refuse(ws, limit, entries, rows, false, before as f64, added as f64);
     }
     let eb1 = fmt_count(entries);
     let eb2 = fmt_count(rows);
@@ -301,20 +306,12 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
     for i in 0..(nbuffers.max(0) as usize) {
         let run = unsafe { create_context(cx, c"sift_col from-index buffer", false) }?;
         let step = (|| -> Result<(), SiftError> {
-            let mut xw = [0u32; 4];
+            let mut xw: crate::core::xstamp::SiftXWaitC = unsafe { core::mem::zeroed() };
             let mut nb: c_int = 0;
             let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
             let be = unsafe { buffers.add(i) };
             unsafe {
-                sift_rs_cwbuf_batches(
-                    view.cast(),
-                    be.cast(),
-                    sc,
-                    run,
-                    &mut nb,
-                    xw.as_mut_ptr().cast(),
-                    &mut bs,
-                )
+                sift_rs_cwbuf_batches(view.cast(), be.cast(), sc, run, &mut nb, &mut xw, &mut bs)
             }?;
             if nb > 0 {
                 let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
@@ -369,7 +366,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 unsafe { (*dst).flags |= (*be).flags & SIFT_SEG_ROOTS };
                 host_try(|eb| unsafe { fill_end_cb(fl, eb) })?;
                 if track {
-                    unsafe { set_xstamp_cb(dst, xw.as_ptr().cast()) };
+                    unsafe { set_xstamp_cb(dst, (&raw mut xw).cast()) };
                 }
                 let mut k: c_int = 0;
                 let exts = host_out(ptr::null_mut(), |output, err| unsafe {

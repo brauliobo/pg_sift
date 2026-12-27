@@ -210,7 +210,7 @@ pub unsafe fn sift_rs_promo_strs(
         // SAFETY: `c` is valid.
         let cr = unsafe { &*c };
         if (cr.body_len as usize) < 16 {
-            return Err(corrupt_err(
+            return Err(corrupt_data(
                 "sift: a promoted chunk is shorter than its header",
             ));
         }
@@ -224,13 +224,13 @@ pub unsafe fn sift_rs_promo_strs(
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let enc_u32 = unsafe { ptr::read_unaligned(body.add(12).cast::<u32>()) };
         if !promo_valid(pm) {
-            return Err(corrupt_err(format!(
+            return Err(corrupt_data(format!(
                 "sift: a promoted chunk has type {} ({})",
                 pm.kind, pm.param
             )));
         }
         if nx > cr.nnonnull as u32 {
-            return Err(corrupt_err(format!(
+            return Err(corrupt_data(format!(
                 "sift: a promoted chunk holds {nx} texts for {} rows",
                 cr.nnonnull
             )));
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_promo_strs(
         let xoff_off = maxalign64(((nxu + 1) as u64) * 4) as usize;
         let rem_before = (end as usize).saturating_sub(b as usize);
         if xrank_off + xoff_off > rem_before {
-            return Err(corrupt_err(
+            return Err(corrupt_data(
                 "sift: the texts of a promoted chunk do not fit it",
             ));
         }
@@ -286,20 +286,20 @@ pub unsafe fn sift_rs_promo_strs(
                 || (i > 0 && xrank[i] <= xrank[i - 1])
                 || xoff[i] > xoff[i + 1]
             {
-                return Err(corrupt_err(
+                return Err(corrupt_data(
                     "sift: the texts of a promoted chunk are out of order",
                 ));
             }
         }
         if (xoff[nxu] as usize) > rem_bytes {
-            return Err(corrupt_err(
+            return Err(corrupt_data(
                 "sift: the texts of a promoted chunk do not fit it",
             ));
         }
         let xbytes = b;
         let xbytes_aligned = maxalign64(u64::from(xoff[nxu])) as usize;
         if xbytes_aligned > rem_bytes {
-            return Err(corrupt_err(
+            return Err(corrupt_data(
                 "sift: the texts of a promoted chunk do not fit it",
             ));
         }

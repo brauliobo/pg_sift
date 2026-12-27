@@ -434,7 +434,6 @@ pub const CS_OFF_DIR_CURRENT: usize = 68;
 pub const CS_OFF_KEYS: usize = 69;
 pub const CS_OFF_DIRBUF: usize = 152;
 pub const CS_OFF_VISIBILITY: usize = 320;
-pub const CS_OFF_HFLOG: usize = 360;
 pub const CS_OFF_DVOV: usize = 408;
 pub const CS_OFF_BEGUN: usize = 420;
 pub const CS_OFF_SUPER: usize = 421;

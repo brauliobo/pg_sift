@@ -53,7 +53,7 @@ use crate::cd::trail::{
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_fold_group::sift_col_delta_fold_apply_group;
 use crate::common::{INVALID_BLOCK_NUMBER, SNAPSHOT_MVCC};
-use crate::f2::blob::sift_rs_tbl_blob_release_ref;
+use crate::f2::api_aux::sift_tbl_blob_release_ref;
 use crate::ffi_guard;
 #[cfg(feature = "testing")]
 use crate::host::read_parts_vec;
@@ -104,6 +104,7 @@ use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::host_try;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
 use sift_pg_core::sys::common::CFullTransactionId;
+use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
 
 use crate::common::{
     SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE,
@@ -434,20 +435,17 @@ pub unsafe fn cd_fo_apply_gran(
             }
             let (mut old, mut oldlen) = (ptr::null(), 0u32);
             if unsafe { sift_col_delta_fold_apply(rows, lf, &pt, &mut old, &mut oldlen) } {
-                let mut eb = SiftErrBuf::zeroed();
-                let mut vec_buf = [0u64; 3];
-                let _ = unsafe {
-                    sift_pg_base::guard::run_ffi(&mut eb, || {
-                        sift_rs_tbl_blob_release_ref(rel, old, oldlen, vec_buf.as_mut_ptr().cast())
-                    })
+                let mut wide = SiftExtVec {
+                    ext: ptr::null_mut(),
+                    n: 0,
+                    cap: 0,
                 };
-                let ext_ptr = vec_buf[0] as *mut CSiftExtent;
-                let n_add = vec_buf[1] as usize;
-                if n_add > 0 && !ext_ptr.is_null() {
-                    unsafe { append_release_extents(rel_ext, nrel, ext_ptr, n_add) };
-                }
-                if !ext_ptr.is_null() {
-                    unsafe { sift_host_free(ext_ptr.cast()) };
+                unsafe {
+                    sift_tbl_blob_release_ref(rel, old, oldlen, (&raw mut wide).cast());
+                    sift_ext_vec_drain(&mut wide, rel_ext.cast(), nrel);
+                    if !wide.ext.is_null() {
+                        sift_host_free(wide.ext.cast());
+                    }
                 }
             }
         }
@@ -686,39 +684,6 @@ pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
     }
 }
 
-unsafe fn append_release_extents(
-    rel_ext: *mut *mut CSiftExtent,
-    nrel: *mut c_int,
-    add: *const CSiftExtent,
-    n_add: usize,
-) {
-    let cur_n = unsafe { *nrel } as usize;
-    let mut eb = SiftErrBuf::zeroed();
-    let nb = unsafe {
-        sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            (cur_n + n_add + 1) * size_of::<CSiftExtent>(),
-            8,
-            false,
-            &mut eb,
-        )
-    }
-    .cast::<CSiftExtent>();
-    if !nb.is_null() {
-        if cur_n > 0 && !unsafe { *rel_ext }.is_null() {
-            unsafe { ptr::copy_nonoverlapping(*rel_ext, nb, cur_n) };
-        }
-        if n_add > 0 && !add.is_null() {
-            unsafe { ptr::copy_nonoverlapping(add, nb.add(cur_n), n_add) };
-        }
-        unsafe {
-            *rel_ext = nb;
-            *nrel = (cur_n + n_add) as c_int;
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_fo_commit_edit(
     edit_p: *mut c_void,
@@ -743,7 +708,7 @@ pub unsafe fn cd_fo_commit_edit(
             ..Default::default()
         },
     );
-    unsafe { append_release_extents(rel, nrel, fr, nf.max(0) as usize) };
+    unsafe { sift_ext_append(rel.cast(), nrel, fr.cast(), nf) };
     edit.struct_release = db;
     edit.nstruct_release = ndir;
     unsafe {

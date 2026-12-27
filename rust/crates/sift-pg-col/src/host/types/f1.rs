@@ -645,3 +645,17 @@ pub struct RowRefC {
     pub r: u32,
     pub chunk: u32,
 }
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftColPreStatsC {
+    pub units: f64,
+    pub dim: [f64; SIFT_COL_MAX_COLS],
+    pub mm: [f64; SIFT_COL_MAX_COLS],
+    pub roll: [f64; SIFT_COL_MAX_COLS],
+    pub rows: f64,
+    pub gunits: f64,
+    pub rgroups: f64,
+    pub sunits: f64,
+    pub sgroups: f64,
+}

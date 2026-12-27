@@ -54,19 +54,7 @@ use crate::maint::merge_exec::SIFT_SEG_ROOTS;
 use crate::seg::SIFT_COL_ZONE_SAMPLE;
 const F1_SEG_TOMB: u8 = 4;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftColPreStatsC {
-    pub units: f64,
-    pub dim: [f64; SIFT_COL_MAX_COLS],
-    pub mm: [f64; SIFT_COL_MAX_COLS],
-    pub roll: [f64; SIFT_COL_MAX_COLS],
-    pub rows: f64,
-    pub gunits: f64,
-    pub rgroups: f64,
-    pub sunits: f64,
-    pub sgroups: f64,
-}
+pub use sift_pg_col::host::types::SiftColPreStatsC;
 
 unsafe fn col_opt_err_rs(
     opt: &'static CStr,

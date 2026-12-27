@@ -11,7 +11,7 @@ use crate::am::relation_access::{
     sift_cpg_pfree, sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_table_close,
     sift_r3_raise_err_try,
 };
-use crate::am::sql::{conn_fill_none_try, sql_resolve_major};
+use crate::am::sql::conn_fill_none_try;
 use crate::am::tramps::{CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART};
 use crate::host::agg::sift_rs_col_chain_root_hit;
 use crate::host::f1::sift_col_row_key_check;
@@ -258,12 +258,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
 pub unsafe extern "C" fn sift_col_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let maj = match sql_resolve_major(indexoid, eb) {
-                Ok(m) => m,
-                Err(s) => return s,
-            };
             access::sift_cm_check_relation(
-                maj as u64,
                 indexoid as u64,
                 c"sift_col".as_ptr() as *mut c_void,
                 true,

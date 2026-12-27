@@ -10,6 +10,8 @@ host_table! {
 sys SysHost;
 rs_unsafe fn dsm_host_code_id() -> *const c_char;
 rs_unsafe fn sift_cache_charge(cx: *mut c_void);
+c_unsafe fn sift_errctx_push(ctx: *mut sift_pg_base::abi::engine::CErrCtx, relid: u32);
+c_unsafe fn sift_errctx_pop(ctx: *mut sift_pg_base::abi::engine::CErrCtx);
 c_unsafe fn sift_cache_commit() -> bool;
 c_unsafe fn sift_cache_create_context(name: *const c_char) -> *mut c_void;
 c_unsafe fn sift_cache_delete_context(cx: *mut c_void);

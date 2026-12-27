@@ -6,6 +6,8 @@
  * one implementation without duplicating PG_TRY trampolines.
  */
 #include "host_pg/ffi_pg.h"
+#include "core/page_io.h"
+#include "utils/rel.h"
 
 #include "access/multixact.h"
 #include "access/transam.h"
@@ -94,7 +96,11 @@ sift_host_pg_blk_read_copy(Relation rel, BlockNumber blk, BufferAccessStrategy b
 
 	SIFT_HOST_TRY(err, st)
 	{
-		Buffer		buf = ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, bas);
+		Buffer		buf;
+
+		if (!BlockNumberIsValid(blk))
+			SIFT_CORRUPT(rel, "A link names the invalid block number %u.", blk);
+		buf = ReadBufferExtended(rel, MAIN_FORKNUM, blk, RBM_NORMAL, bas);
 
 		LockBuffer(buf, BUFFER_LOCK_SHARE);
 		memcpy(dst, BufferGetPage(buf), BLCKSZ);

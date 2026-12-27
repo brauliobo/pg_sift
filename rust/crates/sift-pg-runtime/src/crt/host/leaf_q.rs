@@ -380,9 +380,9 @@ pub(super) unsafe fn resowner_release(p0: *const c_void) -> u64 {
     unsafe {
         if !p0.is_null() {
             let o = p0.cast_mut();
-            ResourceOwnerRelease(o, 0, true, true);
-            ResourceOwnerRelease(o, 1, true, true);
-            ResourceOwnerRelease(o, 2, true, true);
+            ResourceOwnerRelease(o, 1, false, true);
+            ResourceOwnerRelease(o, 2, false, true);
+            ResourceOwnerRelease(o, 3, false, true);
             ResourceOwnerDelete(o);
         }
         0

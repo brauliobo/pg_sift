@@ -115,8 +115,9 @@ host_group! { sys: SysHost {
         natts: i32,
         paths: *const c_char,
         bad_key_out: *mut c_char,
-        bad_key_cap: usize
-    ) -> *mut crate::host::types::SiftColShredAdapter;
+        bad_key_cap: usize,
+        eb: *mut SiftErrBuf
+    ) -> Result<*mut crate::host::types::SiftColShredAdapter, SiftStatus>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_shred_index_paths(
         index: *const c_void,

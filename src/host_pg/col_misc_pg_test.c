@@ -750,16 +750,18 @@ sift_cm_test_tomb_channel(void *p2, bool b0, uint64 u0, bool b1, uint64 u1, bool
 }
 typedef struct CmTestTombInfo
 {
-	void *entries;
-	void *recent;
-	uint64 nentries;
-	uint64 nrecent;
+	void	   *entries;
+	void	   *recent;
+	uint64		nentries;
+	uint64		nrecent;
+	uint64		generation;
 } CmTestTombInfo;
 CmTestTombInfo sift_cm_test_tomb_info(void *p1) {
 	CmTestTombInfo result = {0};
 	SiftTombLog *log = p1;
 	(result.entries = log ? log->ents : NULL), (result.recent = log ? log->recent : NULL),
 		(result.nentries = log ? log->nents : 0), (result.nrecent = log ? log->nrecent : 0);
+	result.generation = log ? log->gen : 0;
 	return result;
 }
 SiftStatus sift_cm_test_tomb_page(void *rel, uint64 u0, bool b0, bool b1, bool *out_b2, int64 *out_i1, SiftErrBuf *eb) {

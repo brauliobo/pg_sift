@@ -549,7 +549,7 @@ unsafe fn mirror_rng(pv: &SegPrivC, i: u32) -> MirrorRangeC {
     r
 }
 
-unsafe fn mirror_check_sum(pv: &SegPrivC) -> Result<(), SiftError> {
+unsafe fn mirror_check_sum(seg: &SiftColSegmentC, pv: &SegPrivC) -> Result<(), SiftError> {
     // SAFETY: `pv.mirror` is non-null.
     let h = unsafe { mirror_hdr(pv) };
     // SAFETY: `seg_mirror_sum` is a Rust FFI helper.
@@ -560,10 +560,13 @@ unsafe fn mirror_check_sum(pv: &SegPrivC) -> Result<(), SiftError> {
         )
     };
     if h.sum != got {
-        return Err(seg_corrupt(format!(
-            "The mirror in the header page ({} bytes, {} ranges) is damaged.",
-            h.len, h.nranges
-        )));
+        return Err(super::segment_damage(
+            seg,
+            format!(
+                "The mirror in the header page ({} bytes, {} ranges) is damaged.",
+                h.len, h.nranges
+            ),
+        ));
     }
     Ok(())
 }
@@ -599,15 +602,21 @@ pub unsafe fn sift_rs_seg_mirror_attach(
         return Ok(());
     }
     if rc == -1 {
-        return Err(seg_corrupt(format!(
-            "The mirror in the header page ({} bytes, {} ranges) is damaged.",
-            h.len, h.nranges
-        )));
+        return Err(super::segment_damage(
+            s,
+            format!(
+                "The mirror in the header page ({} bytes, {} ranges) is damaged.",
+                h.len, h.nranges
+            ),
+        ));
     }
     if rc == -2 {
-        return Err(seg_corrupt(format!(
-            "Range {bad_idx} of the mirror in the header page lies outside the stream or the block."
-        )));
+        return Err(super::segment_damage(
+            s,
+            format!(
+                "Range {bad_idx} of the mirror in the header page lies outside the stream or the block."
+            ),
+        ));
     }
     pv.mirror = blk;
     Ok(())
@@ -632,7 +641,7 @@ pub unsafe fn sift_rs_seg_mirror_copy(
     }
     if !pv.mirror_sound {
         // SAFETY: verifies mirror checksum once.
-        unsafe { mirror_check_sum(pv)? };
+        unsafe { mirror_check_sum(&*seg, pv)? };
         pv.mirror_sound = true;
         if !pv.head.is_null() {
             // SAFETY: `pv.head` is valid.
@@ -656,7 +665,7 @@ pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<()
         return Ok(());
     }
     // SAFETY: verifies checksum.
-    unsafe { mirror_check_sum(pv)? };
+    unsafe { mirror_check_sum(&*seg, pv)? };
     // SAFETY: `pv.mirror` is valid.
     let nranges = unsafe { mirror_hdr(pv).nranges };
     let mut buf: Vec<u8> = Vec::new();
@@ -672,10 +681,13 @@ pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<()
         // SAFETY: compares mirror slice against stream slice.
         let mir_slice = unsafe { core::slice::from_raw_parts(pv.mirror.add(r.at as usize), rlen) };
         if &buf[..rlen] != mir_slice {
-            return Err(seg_corrupt(format!(
-                "The mirror of the header page differs from the stream at {} ({} bytes).",
-                r.off, r.len
-            )));
+            return Err(super::segment_damage(
+                unsafe { &*seg },
+                format!(
+                    "The mirror of the header page differs from the stream at {} ({} bytes).",
+                    r.off, r.len
+                ),
+            ));
         }
     }
     Ok(())

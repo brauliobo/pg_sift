@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/read.c`.
 
 use crate::common::host_out;
-use crate::wbuf::core_wbuf::corrupt_index;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -280,10 +279,17 @@ unsafe fn join_append(
     Ok(())
 }
 
+impl SiftCWbufReaderC {
+    fn damage(&self, detail: String) -> SiftError {
+        let name = crate::store::store::rel_name(self.it.index);
+        crate::common::corrupt_index_err(format!("sift index \"{name}\" is corrupted"), detail)
+    }
+}
+
 unsafe fn join_pieces(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
     while r.cur.pos >= r.cur.used && (r.pflags & SIFT_WBUFPAGE_SPANS) != 0 {
         if r.it.nextblk == INVALID_BLOCK_NUMBER {
-            return Err(corrupt_index(format!(
+            return Err(r.damage(format!(
                 "A page of write buffer {} spans past the end of its lane.",
                 r.entry.r#gen
             )));
@@ -322,7 +328,7 @@ unsafe fn next_rec(r: &mut SiftCWbufReaderC, rec: &mut RawRecC) -> Result<bool, 
         // SAFETY: validates record header at `r.cur.pos`.
         let h = unsafe { &*wbuf_rec_at_impl(&r.cur, &mut sz)? };
         if (h.flags & SIFT_COLR_CONT) != 0 {
-            return Err(corrupt_index(format!(
+            return Err(r.damage(format!(
                 "A continuation record of segment {} has no first piece.",
                 r.entry.r#gen
             )));
@@ -336,7 +342,7 @@ unsafe fn next_rec(r: &mut SiftCWbufReaderC, rec: &mut RawRecC) -> Result<bool, 
         rec.xmin = INVALID_XID;
         if (h.flags & SIFT_COLR_XMIN) != 0 {
             if rec.len < size_of::<u32>() {
-                return Err(corrupt_index(format!(
+                return Err(r.damage(format!(
                     "A record of segment {} has an xmin flag and {} payload bytes.",
                     r.entry.r#gen, rec.len
                 )));
@@ -379,7 +385,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
     v: &mut SiftColValueC,
 ) -> Result<*const u8, SiftError> {
     if p >= end {
-        return Err(corrupt_index(format!(
+        return Err(r.damage(format!(
             "A record of write buffer {} ends inside a value.",
             r.entry.r#gen
         )));
@@ -395,7 +401,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
     v.tag = flag >> COLV_TAG_SHIFT;
     // SAFETY: pure tag check.
     if v.tag > SIFT_COLTAG_MAX || !unsafe { col_tag_valid(v) } {
-        return Err(corrupt_index(format!(
+        return Err(r.damage(format!(
             "A record of write buffer {} has the flag byte 0x{flag:02x}.",
             r.entry.r#gen
         )));
@@ -416,7 +422,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
     if def.kind == SIFT_COLK_GROUP {
         // SAFETY: `cur <= end`.
         let Some((next, x)) = (unsafe { get_varint64_n(cur, end) }) else {
-            return Err(corrupt_index(format!(
+            return Err(r.damage(format!(
                 "A record of write buffer {} ends inside a varint.",
                 r.entry.r#gen
             )));
@@ -428,7 +434,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
         SIFT_COLS_INT => {
             // SAFETY: `cur <= end`.
             let Some((next, x)) = (unsafe { get_varint64_n(cur, end) }) else {
-                return Err(corrupt_index(format!(
+                return Err(r.damage(format!(
                     "A record of write buffer {} ends inside a varint.",
                     r.entry.r#gen
                 )));
@@ -443,7 +449,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
                 size_of::<f64>()
             };
             if (end as usize) - (cur as usize) < need {
-                return Err(corrupt_index(format!(
+                return Err(r.damage(format!(
                     "A record of write buffer {} ends inside a value.",
                     r.entry.r#gen
                 )));
@@ -462,13 +468,13 @@ pub(crate) unsafe fn wbuf_get_value_impl(
         SIFT_COLS_STR => {
             // SAFETY: `cur <= end`.
             let Some((next, x)) = (unsafe { get_varint64_n(cur, end) }) else {
-                return Err(corrupt_index(format!(
+                return Err(r.damage(format!(
                     "A record of write buffer {} ends inside a varint.",
                     r.entry.r#gen
                 )));
             };
             if x > SIFT_COL_MAX_VALUE {
-                return Err(corrupt_index(format!(
+                return Err(r.damage(format!(
                     "A record of write buffer {} holds a string of {x} bytes.",
                     r.entry.r#gen
                 )));
@@ -476,7 +482,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
             let slen = x as usize;
             let rem = (end as usize) - (next as usize);
             if rem < slen {
-                return Err(corrupt_index(format!(
+                return Err(r.damage(format!(
                     "A record of write buffer {} ends inside a value.",
                     r.entry.r#gen
                 )));
@@ -521,7 +527,7 @@ pub(crate) unsafe fn wbuf_decode_row_impl(
             let pv = unsafe { &*r.val.add(def.parent as usize) };
             let n = if pv.isnull { 0u64 } else { pv.v as u64 };
             if n > rem as u64 {
-                return Err(corrupt_index(format!(
+                return Err(r.damage(format!(
                     "A record of write buffer {} counts {n} elements in {rem} bytes.",
                     r.entry.r#gen
                 )));
@@ -530,7 +536,7 @@ pub(crate) unsafe fn wbuf_decode_row_impl(
         }
     }
     if total > rem as u64 {
-        return Err(corrupt_index(format!(
+        return Err(r.damage(format!(
             "A record of write buffer {} counts {total} elements in {rem} bytes.",
             r.entry.r#gen
         )));
@@ -569,7 +575,7 @@ pub(crate) unsafe fn wbuf_decode_row_impl(
         }
     }
     if p != end {
-        return Err(corrupt_index(format!(
+        return Err(r.damage(format!(
             "A record of write buffer {} has {} bytes past its last value.",
             r.entry.r#gen,
             (end as usize) - (p as usize)

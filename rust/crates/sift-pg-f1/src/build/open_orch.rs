@@ -74,14 +74,7 @@ fn col_def_value_lanes(def: &SiftColDef) -> c_int {
     }
 }
 
-#[inline]
-fn crun_key(def: &SiftColDef, raw: i64) -> i64 {
-    if def.store == SIFT_COLS_INT {
-        raw
-    } else {
-        (raw as u64 ^ (1u64 << 63)) as i64
-    }
-}
+use crate::order::crun_key;
 
 /// Computes the key-cut integer key of a `SiftColValue`.
 ///

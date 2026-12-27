@@ -458,7 +458,8 @@ pub(super) fn dispatch_tomb_conn_test(
                 if log.is_null() {
                     return Ok(0);
                 }
-                let seg_gen = unsafe { *(log as *const u64) };
+                let seg_gen =
+                    unsafe { crate::leaves::testing::sift_cm_test_tomb_info(log).generation };
                 Ok(unsafe { sift_col_marks_paid(idx.cast(), meta, seg_gen) } as usize)
             })();
             unsafe { sift_cpg_index_close(idx.cast(), ACCESS_SHARE_I) };
