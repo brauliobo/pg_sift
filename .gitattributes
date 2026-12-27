@@ -1,2 +1,3 @@
 /BUILD_ID export-subst
 /docs/coverage.tsv whitespace=-blank-at-eol
+/test/expected/**/*.out whitespace=-blank-at-eol

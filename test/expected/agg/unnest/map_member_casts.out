@@ -2,6 +2,12 @@
 -- the member's jsonb to an integer, a float4 or a float8 is the cast of that number, and a map of integers or a text member keeps the normal plan. Every statement runs with the
 -- scan and without it: `scan` or `plain`, then whether the rows are the same.
 SET client_min_messages = warning;
+SELECT current_setting('server_version_num')::int >= 180000 AS jsonb_null_casts_to_null;
+ jsonb_null_casts_to_null 
+--------------------------
+ t
+(1 row)
+
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
