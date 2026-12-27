@@ -223,7 +223,6 @@ fn walk_query_rs(q: u64, flags: i32, cx: &mut DeepWalkState<'_>) -> Option<bool>
     walk!(read::query_having_qual(q));
     walk!(read::query_limit_offset(q));
     walk!(read::query_limit_count(q));
-    walk!(read::query_grouping_sets(q));
     walk!(read::query_window_clause(q));
     if (flags & QTW_EXAMINE_SORTGROUP) != 0 {
         walk!(read::query_distinct_clause(q));
