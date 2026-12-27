@@ -49,7 +49,9 @@ pub unsafe fn sift_l0_bounds_set_keys(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_l0_bounds_empty_known(spec: *const c_void) -> CL0Bounds {
+pub unsafe fn sift_l0_bounds_empty_known(
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+) -> CL0Bounds {
     let mut b = CL0Bounds::default();
     if spec.is_null() {
         return b;
@@ -73,7 +75,7 @@ pub unsafe fn sift_l0_bounds_empty_known(spec: *const c_void) -> CL0Bounds {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_l0_bounds_from_cells(
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     key: *const u8,
     cells: *const u8,
 ) -> CL0Bounds {
@@ -169,7 +171,7 @@ pub unsafe fn sift_r3_l0_slab_flush_cold(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     head: u32,
     started: *const u64,
     out: &mut bool,
@@ -201,7 +203,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
     rel: *mut HostRel,
     mut part_id: u64,
     mut key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     expect_head: u32,
     out: *mut bool,
 ) -> Result<(), SiftError> {

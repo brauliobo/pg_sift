@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/table/f2/vm/lease.c` and `lease_host.c`.
 
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::sync::atomic::Ordering;
 use std::collections::{HashMap, VecDeque};
 
@@ -285,7 +285,10 @@ pub extern "C" fn sift_tbl_vm_lease_evict_cb() {
 ///
 /// # Safety
 /// `rel` and `store` must be valid pointers.
-pub unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut c_void) {
+pub unsafe fn sift_tbl_vm_lease_wake(
+    rel: *mut sift_abi::HostRel,
+    store: *mut sift_pg_table::types::CSiftF2Store,
+) {
     let mut loc = RelFileLocator::default();
     let mut relid = 0u32;
     let mut relhash = 0u32;

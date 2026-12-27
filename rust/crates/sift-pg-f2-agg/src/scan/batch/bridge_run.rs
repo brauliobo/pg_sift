@@ -172,7 +172,7 @@ unsafe fn run_open(
                 let mut nsp: c_int = 0;
                 let _ = sift_rs_f2_granule_spans(
                     (*(*s).c).index,
-                    (*(*r).part).part,
+                    (*(*r).part).part.cast(),
                     (*(*s).c).f.cast(),
                     (*s).keys.as_ptr().cast(),
                     (*s).keyplan.as_ptr().cast(),

@@ -43,7 +43,7 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 
 pub(crate) unsafe fn scan_sparse_rows_impl(
     rel: *mut sift_abi::HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     part: *const CSiftPart,
     gd: *const CGranuleDesc,
@@ -90,7 +90,7 @@ pub(crate) unsafe fn scan_sparse_rows_impl(
 #[allow(clippy::too_many_arguments)]
 unsafe fn probe_skips(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     info: &CScanPgInfo,
     part: *const CSiftPart,
     pp: &CPartPreds,
@@ -127,7 +127,7 @@ unsafe fn probe_skips(
 #[allow(clippy::too_many_arguments)]
 unsafe fn granule_ruled_out(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     info: &CScanPgInfo,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -273,14 +273,14 @@ unsafe fn granule_ruled_out(
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_granules(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     pp: *const CPartPreds,
     g0: u32,
     g1: u32,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     let (part, dir, ppr) = unsafe { ((*pin).part, (*pin).gdir, &*pp) };
     let info = unsafe { CScanPgInfo::load(s) };
@@ -368,7 +368,7 @@ unsafe fn scan_granules(
         };
         if g == win.end && info.preloaded.is_null() {
             {
-                let _mg = unsafe { McxtRestoreGuard::switch_to(gcx) };
+                let _mg = unsafe { McxtRestoreGuard::switch_to(gcx.cast()) };
                 let wn = (if g == g0 {
                     SIFT_PF_FIRST_GRANULES
                 } else {
@@ -401,7 +401,7 @@ unsafe fn scan_granules(
                     };
                 }
             }
-            unsafe { pg_mcxt_reset(gcx) };
+            unsafe { pg_mcxt_reset(gcx.cast()) };
             let mut pfop = CScanOp {
                 rel,
                 s,
@@ -493,9 +493,9 @@ unsafe fn scan_granules(
         }
         let outer_cx = cur_mcxt();
         {
-            let _mg = unsafe { McxtRestoreGuard::switch_to(gcx) };
+            let _mg = unsafe { McxtRestoreGuard::switch_to(gcx.cast()) };
             let mut mop = CScanOp {
-                cx: gcx,
+                cx: gcx.cast(),
                 ..Default::default()
             };
             pg_op(17, &mut mop)?;
@@ -505,12 +505,12 @@ unsafe fn scan_granules(
                 } else {
                     win_dec[wi * np..].as_ptr()
                 };
-            let decided_buf = pg_alloc_in(gcx, np, false)?;
+            let decided_buf = pg_alloc_in(gcx.cast(), np, false)?;
             unsafe { ptr::copy_nonoverlapping(dec_src.cast::<u8>(), decided_buf, np) };
             let exc_ptr: *const bool = if info.preloaded.is_null() {
                 win_exc[wi * np..].as_ptr()
             } else {
-                let ep = pg_alloc_in(gcx, np, true)?.cast::<bool>();
+                let ep = pg_alloc_in(gcx.cast(), np, true)?.cast::<bool>();
                 if ppr.npatch > 0 || ppr.nexc > 0 {
                     for (k, p) in unsafe {
                         sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize)
@@ -589,7 +589,7 @@ unsafe fn scan_granules(
                     dg,
                     px,
                     snap,
-                    gcx,
+                    gcx.cast(),
                     g,
                     &raw mut lg,
                     decided_buf.cast(),
@@ -603,7 +603,7 @@ unsafe fn scan_granules(
                 )?;
             }
         }
-        unsafe { pg_mcxt_reset(gcx) };
+        unsafe { pg_mcxt_reset(gcx.cast()) };
     }
     Ok(())
 }
@@ -611,14 +611,14 @@ unsafe fn scan_granules(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_span_impl(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     pp: *const CPartPreds,
     lo: u32,
     hi: u32,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     let info = unsafe { CScanPgInfo::load(s) };
     if info.cands.is_null() {
@@ -639,14 +639,14 @@ pub(crate) unsafe fn scan_span_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_span(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     pp: *const CPartPreds,
     lo: u32,
     hi: u32,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
 ) {
     run_pg(rel, || {
         // SAFETY: caller upholds valid pointers.
@@ -656,7 +656,7 @@ pub unsafe extern "C" fn scan_span(
 
 unsafe fn price_filter(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     info: &CScanPgInfo,
     pin: *mut CSiftF2PartPin,
     pp: &CPartPreds,
@@ -732,14 +732,14 @@ unsafe fn price_filter(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn part_open_slot_impl(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
     pin: *mut CSiftF2PartPin,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     only_g: u32,
     cx: *mut CPartCx,
 ) -> Result<bool, SiftError> {
@@ -820,14 +820,14 @@ pub(crate) unsafe fn part_open_slot_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn part_open_slot(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
     pin: *mut CSiftF2PartPin,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     only_g: u32,
     cx: *mut CPartCx,
 ) -> bool {
@@ -843,13 +843,13 @@ pub unsafe extern "C" fn part_open_slot(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn part_open(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
     pin: *mut CSiftF2PartPin,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     only_g: u32,
     cx: *mut CPartCx,
 ) -> bool {

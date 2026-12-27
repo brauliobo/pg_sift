@@ -335,7 +335,7 @@ pub(crate) unsafe fn phys_direct(
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     let mut ph = -1i32;
-    let rs = unsafe { sift_pg_slot_phys_direct(p.cast(), s.cast(), leaf, true, &mut ph, err) };
+    let rs = unsafe { sift_pg_slot_phys_direct(p, s.cast(), leaf, true, &mut ph, err) };
     if rs != SiftStatus::Ok {
         Err(rs)
     } else {
@@ -361,7 +361,7 @@ unsafe extern "C" fn list_scan_part_cb(
     let p = unsafe { &*p_ptr };
     let s = p.s;
     let mut part = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr.cast(), s, &mut part, err) });
+    crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s, &mut part, err) });
     let pphys = match unsafe { phys_direct(p_ptr, s, i32::from(parent), err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -374,15 +374,14 @@ unsafe extern "C" fn list_scan_part_cb(
     if pv_exact {
         let (mut pe, mut ve) = (false, false);
         crate::try_status!(unsafe {
-            sift_pg_slot_leaf_exact(p_ptr.cast(), s.cast(), pphys, &mut pe, err)
+            sift_pg_slot_leaf_exact(p_ptr, s.cast(), pphys, &mut pe, err)
         });
         crate::try_status!(unsafe {
-            sift_pg_slot_leaf_exact(p_ptr.cast(), s.cast(), vphys, &mut ve, err)
+            sift_pg_slot_leaf_exact(p_ptr, s.cast(), vphys, &mut ve, err)
         });
         pv_exact = pe && ve;
     }
-    let part_ncols =
-        unsafe { (*part.cast::<super::store_structs::CSiftPart>()).hdr.ncols } as usize;
+    let part_ncols = unsafe { (*part).hdr.ncols } as usize;
     for ci in 0..ncands {
         if unsafe { *cand_bad.add(ci as usize) } {
             continue;
@@ -397,8 +396,7 @@ unsafe extern "C" fn list_scan_part_cb(
             continue;
         }
         let mut e_exact = false;
-        let rs =
-            unsafe { sift_pg_slot_leaf_exact(p_ptr.cast(), s.cast(), ephys, &mut e_exact, err) };
+        let rs = unsafe { sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact, err) };
         if rs != SiftStatus::Ok {
             return rs;
         }
@@ -457,13 +455,13 @@ unsafe extern "C" fn list_scan_part_cb(
                     }
                 }
                 let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-                let _ = unsafe { sift_host_pg_mcxt_reset(cx.cast(), err) };
+                let _ = unsafe { sift_host_pg_mcxt_reset(cx, err) };
                 if rs != SiftStatus::Ok {
-                    let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
+                    let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
                     return rs;
                 }
             }
-            let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
+            let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
         }
     }
     SiftStatus::Ok

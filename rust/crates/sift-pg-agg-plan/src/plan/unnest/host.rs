@@ -4,7 +4,7 @@
 use crate::plan::host::{client, pg_leaf};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::plan::abi::unnest::CLit;
@@ -113,7 +113,7 @@ pub(crate) mod requests {
     request!(Windows { arg0: *mut c_void, u64s: [u64;4] });
     request!(Sublinks { arg0: *mut c_void, u64s: [u64;4] });
     request!(Children { arg0: *mut c_void });
-    request!(Mutate { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, i32s: [i32;8] });
+    request!(Mutate { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut sift_abi::HostPlannerInfo, arg4: *mut c_void, i32s: [i32;8] });
     request!(Walk { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, u64s: [u64;4], i32s: [i32;8] });
     request!(EditNode { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, u32s: [u32;8], i32s: [i32;8] });
     request!(CheckStack {});
@@ -192,8 +192,8 @@ pub(crate) mod requests {
         u32s: [u32; 8]
     });
     request!(ClampRows { f64s: [f64; 4] });
-    request!(QualCost { arg0: *mut c_void, arg1: *mut c_void, f64s: [f64;4] });
-    request!(Selectivity { arg0: *mut c_void, arg1: *mut c_void, f64s: [f64;4], i32s: [i32;8] });
+    request!(QualCost { arg0: *mut c_void, arg1: *mut sift_abi::HostPlannerInfo, f64s: [f64;4] });
+    request!(Selectivity { arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut c_void, f64s: [f64;4], i32s: [i32;8] });
     request!(VariableStats { arg0: *mut c_void, arg1: *mut c_void, f64s: [f64;4] });
     request!(CatalogCheck { arg0: *mut c_void, arg1: *mut c_void, u64s: [u64;4], u32s: [u32;8] });
     request!(PlanFields { arg0: *mut c_void, arg1: *mut c_void, u32s: [u32;8] });
@@ -235,27 +235,27 @@ pub fn node_inspect(n: *const c_void) -> Result<SiftUnPgNode, SiftError> {
 /* ---- List & Bitmapset convenience wrappers ---- */
 
 pub fn list_len(l: *const c_void) -> Result<i32, SiftError> {
-    Ok(client::list_length(l) as i32)
+    Ok(client::list_length(l.cast()) as i32)
 }
 
 pub fn list_nth(l: *const c_void, i: i32) -> Result<*mut c_void, SiftError> {
-    Ok(client::list_ptr(l, i.into()) as *mut c_void)
+    Ok(client::list_ptr(l.cast(), i.into()) as *mut c_void)
 }
 
 pub fn list_nth_int(l: *const c_void, i: i32) -> Result<i32, SiftError> {
-    Ok(crate::plan::host::client::list_int(l, i.into()) as i32)
+    Ok(crate::plan::host::client::list_int(l.cast(), i.into()) as i32)
 }
 
 pub fn list_nth_oid(l: *const c_void, i: i32) -> Result<u32, SiftError> {
-    Ok(crate::plan::host::client::list_oid(l, i.into()) as u32)
+    Ok(crate::plan::host::client::list_oid(l.cast(), i.into()) as u32)
 }
 
 pub fn list_nth_cell_ptr_addr(l: *const c_void, i: i32) -> Result<*mut *mut c_void, SiftError> {
-    Ok(crate::plan::host::client::list_slot(l, i.into()) as *mut *mut c_void)
+    Ok(crate::plan::host::client::list_slot(l.cast(), i.into()) as *mut *mut c_void)
 }
 
 pub fn list_set_nth(l: *mut c_void, i: i32, val: *mut c_void) -> Result<(), SiftError> {
-    crate::plan::host::client::list_replace(l, i.into(), val);
+    crate::plan::host::client::list_replace(l.cast(), i.into(), val);
     Ok(())
 }
 
@@ -313,11 +313,11 @@ pub fn list_member(l: *const c_void, x: *const c_void) -> Result<bool, SiftError
 }
 
 pub fn list_member_ptr(l: *const c_void, x: *const c_void) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::client::contains_ptr(l, x.cast_mut()) != 0)
+    Ok(crate::plan::host::client::contains_ptr(l.cast(), x.cast_mut()) != 0)
 }
 
 pub fn list_member_int(l: *const c_void, x: i32) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::client::contains_int(l, x.into()) != 0)
+    Ok(crate::plan::host::client::contains_int(l.cast(), x.into()) != 0)
 }
 
 pub fn bms_is_empty(a: *const c_void) -> Result<bool, SiftError> {
@@ -325,31 +325,31 @@ pub fn bms_is_empty(a: *const c_void) -> Result<bool, SiftError> {
 }
 
 pub fn bms_is_member(x: i32, a: *const c_void) -> Result<bool, SiftError> {
-    Ok(client::bitmap(a).member(x))
+    Ok(client::bitmap(a.cast()).member(x))
 }
 
 pub fn bms_equal(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
-    Ok(client::bitmap(a).equals(client::bitmap(b)))
+    Ok(client::bitmap(a.cast()).equals(client::bitmap(b.cast())))
 }
 
 pub fn bms_is_subset(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
-    Ok(client::bitmap(a).subset(client::bitmap(b)))
+    Ok(client::bitmap(a.cast()).subset(client::bitmap(b.cast())))
 }
 
 pub fn bms_overlap(a: *const c_void, b: *const c_void) -> Result<bool, SiftError> {
-    Ok(client::bitmap(a).overlaps(client::bitmap(b)))
+    Ok(client::bitmap(a.cast()).overlaps(client::bitmap(b.cast())))
 }
 
 pub fn bms_num_members(a: *const c_void) -> Result<i32, SiftError> {
-    Ok(client::bitmap(a).count() as i32)
+    Ok(client::bitmap(a.cast()).count() as i32)
 }
 
 pub fn bms_next_member(a: *const c_void, prev: i32) -> Result<i32, SiftError> {
-    Ok(client::bitmap(a).next(prev))
+    Ok(client::bitmap(a.cast()).next(prev))
 }
 
 pub fn bms_singleton_member(a: *const c_void) -> Result<i32, SiftError> {
-    Ok(client::bitmap(a).next(-1))
+    Ok(client::bitmap(a.cast()).next(-1))
 }
 
 pub fn bms_make_singleton(x: i32) -> Result<*mut c_void, SiftError> {
@@ -533,10 +533,7 @@ pub fn pull_var_clause(n: *const c_void, flags: i32) -> Result<*mut c_void, Sift
     Ok(r.execute()?.arg0)
 }
 
-pub fn pull_varnos(
-    root: *mut sift_abi::HostPlannerInfo,
-    n: *const c_void,
-) -> Result<*mut c_void, SiftError> {
+pub fn pull_varnos(root: *mut HostPlannerInfo, n: *const c_void) -> Result<*mut c_void, SiftError> {
     let mut r = requests::VarNumbers::default();
     r.arg0 = root.cast();
     r.arg1 = n.cast_mut();
@@ -544,7 +541,7 @@ pub fn pull_varnos(
 }
 
 pub fn pull_varnos_of_level(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     n: *const c_void,
     level: i32,
 ) -> Result<*mut c_void, SiftError> {
@@ -745,22 +742,22 @@ pub(crate) fn jb_iter_next(
     r.execute()
 }
 
-pub fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
     let mut r = requests::SwitchContext::default();
-    r.arg0 = cx;
-    Ok(r.execute()?.arg0)
+    r.arg0 = cx.cast();
+    Ok(r.execute()?.arg0.cast())
 }
 
-pub fn mcxt_alloc(cx: *mut c_void, sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub fn mcxt_alloc(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     let mut r = requests::Allocate::default();
     r.i32s[0] = i32::from(zero);
-    r.arg0 = cx;
+    r.arg0 = cx.cast();
     r.u64s[0] = sz as u64;
     Ok(r.execute()?.arg0)
 }
 
 pub fn alloc_if<T>(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     cond: bool,
     count: usize,
     zero: bool,
@@ -772,7 +769,7 @@ pub fn alloc_if<T>(
 }
 
 pub fn mcxt_alloc_aligned(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     sz: usize,
     align: usize,
     flags: i32,
@@ -780,7 +777,7 @@ pub fn mcxt_alloc_aligned(
     let mut r = requests::Allocate::default();
     r.i32s[0] = 2;
     r.i32s[1] = flags;
-    r.arg0 = cx;
+    r.arg0 = cx.cast();
     r.u64s[0] = sz as u64;
     r.u64s[1] = align as u64;
     Ok(r.execute()?.arg0)
@@ -803,10 +800,10 @@ pub fn mcxt_pfree(ptr: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn mcxt_current() -> Result<*mut c_void, SiftError> {
+pub fn mcxt_current() -> Result<*mut HostMemCtx, SiftError> {
     let mut r = requests::Allocate::default();
     r.i32s[0] = 9;
-    Ok(r.execute()?.arg0)
+    Ok(r.execute()?.arg0.cast())
 }
 
 pub fn text_datum_to_cstr(d: u64) -> Result<*mut c_char, SiftError> {
@@ -832,13 +829,13 @@ pub fn jb_lit(jbv: *const c_void, out: *mut CLit) -> Result<bool, SiftError> {
 }
 
 pub fn rs_own(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     ptr: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, SiftError> {
     let mut r = requests::PipeExec::default();
     r.i32s[0] = 13;
-    r.arg0 = cx;
+    r.arg0 = cx.cast();
     r.arg1 = ptr;
     r.arg2 = drop_fn as *mut c_void;
     Ok(r.execute()?.arg0)

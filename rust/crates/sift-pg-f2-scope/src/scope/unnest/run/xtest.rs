@@ -31,7 +31,7 @@ unsafe fn unpack_elem_var_const(
     if ni.kind != UN_NODE_OPEXPR || ni.i1 != 2 {
         return None;
     }
-    let v_node = unsafe { sift_r3_pg_list_nth(ni.p1, 0) };
+    let v_node = unsafe { sift_r3_pg_list_nth(ni.p1.cast(), 0) };
     let c_node = ni.p2;
     let mut vi = CUNodeInfo::default();
     let mut ci = CUNodeInfo::default();
@@ -196,7 +196,12 @@ unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Option<ParsedConj>
     unsafe { u_pg_node_unpack(q, false, &mut ni) };
     if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == UN_BOOL_OR && ni.i2 == 2 {
         // SAFETY: `ni.p1` has 2 elements.
-        let (a, b) = unsafe { (sift_r3_pg_list_nth(ni.p1, 0), sift_r3_pg_list_nth(ni.p1, 1)) };
+        let (a, b) = unsafe {
+            (
+                sift_r3_pg_list_nth(ni.p1.cast(), 0),
+                sift_r3_pg_list_nth(ni.p1.cast(), 1),
+            )
+        };
         if let Some(mut cj) = unsafe { parse_elem_cmp(a, st, false) } {
             if cj.op == SCMP_NE as u32 {
                 if let Some(kc) = unsafe { parse_jnull_kind(b, st) } {
@@ -236,15 +241,20 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
     });
     let mut promoted = [[false; UN_XELEM_COLS]; UN_XSTREAMS];
     // SAFETY: `x.test_quals` is a PG `List` of `nt` triples.
-    let tq_len = unsafe { sift_r3_pg_list_len(x.test_quals) }.min(u.ntests);
+    let tq_len = unsafe { sift_r3_pg_list_len(x.test_quals.cast()) }.min(u.ntests);
     for k in 0..(tq_len as usize) {
         // SAFETY: `k < tq_len`.
-        let tq = unsafe { sift_r3_pg_list_nth(x.test_quals, k as c_int) };
-        let (parts, ors) = unsafe { (sift_r3_pg_list_nth(tq, 0), sift_r3_pg_list_nth(tq, 2)) };
+        let tq = unsafe { sift_r3_pg_list_nth(x.test_quals.cast(), k as c_int) };
+        let (parts, ors) = unsafe {
+            (
+                sift_r3_pg_list_nth(tq.cast(), 0),
+                sift_r3_pg_list_nth(tq.cast(), 2),
+            )
+        };
         let spec_xt = &x.test[k];
         let s_idx = spec_xt.stream as usize;
         xt.stream[k] = s_idx;
-        let nparts = unsafe { sift_r3_pg_list_len(parts) };
+        let nparts = unsafe { sift_r3_pg_list_len(parts.cast()) };
         let mut ok = spec_xt.dim < 0
             && spec_xt.ncmps == 0
             && ors.is_null()
@@ -255,14 +265,14 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
             // SAFETY: initializes item `k` in `XTestEngine`.
             unsafe { sift_rs_xtest_item_begin(xt.rs.cast(), k as i32, spec_xt.stream, nparts) };
             for p in 0..nparts {
-                let quals = unsafe { sift_r3_pg_list_nth(parts, p) };
-                let nq = unsafe { sift_r3_pg_list_len(quals) };
+                let quals = unsafe { sift_r3_pg_list_nth(parts.cast(), p) };
+                let nq = unsafe { sift_r3_pg_list_len(quals.cast()) };
                 if nq == 0 {
                     ok = false;
                     break;
                 }
                 for qi in 0..nq {
-                    let q = unsafe { sift_r3_pg_list_nth(quals, qi) };
+                    let q = unsafe { sift_r3_pg_list_nth(quals.cast(), qi) };
                     let Some(cj) = (unsafe { parse_conjunct(q, &u.st[s_idx]) }) else {
                         ok = false;
                         break;
@@ -294,10 +304,10 @@ pub(crate) unsafe fn xtest_open_inner(u: &mut CUnRun) {
         let el_image = unsafe { (*u.st[s_idx].el).image };
         if ok && !u.table && (spec_xt.stream > 0 || x.row_tests) && el_image == 0 {
             for p in 0..nparts {
-                let quals = unsafe { sift_r3_pg_list_nth(parts, p) };
-                let nq = unsafe { sift_r3_pg_list_len(quals) };
+                let quals = unsafe { sift_r3_pg_list_nth(parts.cast(), p) };
+                let nq = unsafe { sift_r3_pg_list_len(quals.cast()) };
                 for qi in 0..nq {
-                    let q = unsafe { sift_r3_pg_list_nth(quals, qi) };
+                    let q = unsafe { sift_r3_pg_list_nth(quals.cast(), qi) };
                     if let Some(cj) = unsafe { parse_conjunct(q, &u.st[s_idx]) } {
                         let vc = cj.vcol as usize;
                         if cj.is_text && !promoted[s_idx][vc] {

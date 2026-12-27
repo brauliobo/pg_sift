@@ -34,7 +34,12 @@ unsafe extern "C" fn same_col_cb(
     unsafe { same_col(ctx.arm, ctx.base, &*a, &*b) }
 }
 
-unsafe fn same_resid(arm: &StreamArm, base: &CSiftAggSpec, l: *mut c_void, r: *mut c_void) -> bool {
+unsafe fn same_resid(
+    arm: &StreamArm,
+    base: &CSiftAggSpec,
+    l: *mut sift_abi::PgList,
+    r: *mut c_void,
+) -> bool {
     let mut ctx = SameColCtx { arm, base };
     unsafe {
         t_pg_same_resid(
@@ -57,9 +62,9 @@ unsafe fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CS
         return if a.dim == UN_JOINED_DIM {
             b.dim == UN_JOINED_DIM
                 && unsafe {
-                    let jl = sift_r3_pg_list_nth((*spec.ext).jexpr, a.slot);
-                    let jr = sift_r3_pg_list_nth((*base.ext).jexpr, b.slot);
-                    same_resid(arm, base, jl, jr)
+                    let jl = sift_r3_pg_list_nth((*spec.ext).jexpr.cast(), a.slot);
+                    let jr = sift_r3_pg_list_nth((*base.ext).jexpr.cast(), b.slot);
+                    same_resid(arm, base, jl.cast(), jr)
                 }
         } else {
             arm.dim[a.dim as usize] == b.dim && arm.pay[a.dim as usize][a.slot as usize] == b.slot
@@ -296,9 +301,9 @@ unsafe fn bind_dim(
                 return false;
             }
         } else {
-            let kl = unsafe { sift_r3_pg_list_nth(x.kexpr, xd.kx[k] - 1) };
-            let kr = unsafe { sift_r3_pg_list_nth(y.kexpr, yd.kx[k] - 1) };
-            if !unsafe { same_resid(arm, base_spec, kl, kr) } {
+            let kl = unsafe { sift_r3_pg_list_nth(x.kexpr.cast(), xd.kx[k] - 1) };
+            let kr = unsafe { sift_r3_pg_list_nth(y.kexpr.cast(), yd.kx[k] - 1) };
+            if !unsafe { same_resid(arm, base_spec, kl.cast(), kr) } {
                 return false;
             }
         }
@@ -323,7 +328,7 @@ unsafe fn bind_dim(
         arm.pay[d][p] = if is_base { p as c_int } else { q as c_int };
     }
     arm.dim[d] = j as c_int;
-    if unsafe { same_resid(arm, base_spec, x.on[d], y.on[j]) } {
+    if unsafe { same_resid(arm, base_spec, x.on[d].cast(), y.on[j]) } {
         return true;
     }
     arm.dim[d] = -1;
@@ -526,10 +531,10 @@ unsafe fn bind_arm(
     let nj = if x.jexpr.is_null() {
         0
     } else {
-        unsafe { sift_r3_pg_list_len(x.jexpr) }
+        unsafe { sift_r3_pg_list_len(x.jexpr.cast()) }
     };
     for i in 0..nj {
-        let q = unsafe { sift_r3_pg_list_nth(x.jexpr, i) };
+        let q = unsafe { sift_r3_pg_list_nth(x.jexpr.cast(), i) };
         let pg_ok = unsafe { t_pg_node_pred(q, ptr::null(), 5) }
             && (!unsafe { t_pg_node_pred(q, ptr::null(), 6) }
                 || unsafe { same_expr_nodes(arm.state, q, q) });
@@ -589,12 +594,12 @@ unsafe fn bind_arm(
     let nr = if x.resid.is_null() {
         0
     } else {
-        unsafe { sift_r3_pg_list_len(x.resid) }
+        unsafe { sift_r3_pg_list_len(x.resid.cast()) }
     };
     let mut common: *mut c_void = ptr::null_mut();
     let cur_cx = unsafe { u_pg_mcxt_ctx(ptr::null_mut(), 1) };
     for ri in 0..nr {
-        let q = unsafe { sift_r3_pg_list_nth(x.resid, ri) };
+        let q = unsafe { sift_r3_pg_list_nth(x.resid.cast(), ri) };
         let mut k = -1i32;
         let mut nt = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(q, false, &mut nt) };
@@ -605,8 +610,8 @@ unsafe fn bind_arm(
             for kk in 0..(bspec.nkeys.max(0) as usize) {
                 let c = unsafe { &*bspec.key.add(kk) };
                 if c.src == UN_SRC_DIM && c.dim == UN_JOINED_DIM {
-                    let je = unsafe { sift_r3_pg_list_nth(y.jexpr, c.slot) };
-                    if unsafe { same_resid(arm, bspec, ex, je) } {
+                    let je = unsafe { sift_r3_pg_list_nth(y.jexpr.cast(), c.slot) };
+                    if unsafe { same_resid(arm, bspec, ex.cast(), je) } {
                         k = kk as i32;
                         break;
                     }
@@ -628,7 +633,7 @@ unsafe fn bind_arm(
             if unsafe { t_pg_node_pred(q, ptr::null(), 2) } {
                 return SiftStatus::Ok;
             }
-            common = unsafe { sift_r3_pg_list_append_in(cur_cx, common, q, err) };
+            common = unsafe { sift_r3_pg_list_append_in(cur_cx, common.cast(), q, err).cast() };
             if unsafe { (*err).status != 0 } {
                 return status_from_err(err);
             }
@@ -638,7 +643,7 @@ unsafe fn bind_arm(
         plan.resid = common;
     }
     let res_ptr = plan.resid;
-    *ok_out = unsafe { same_resid(&plan.arms[arm_idx], bspec, common, res_ptr) };
+    *ok_out = unsafe { same_resid(&plan.arms[arm_idx], bspec, common.cast(), res_ptr) };
     SiftStatus::Ok
 }
 
@@ -674,10 +679,10 @@ pub(crate) unsafe fn two_stream_bind_inner(
     for a in 0..(base.naggs as usize) {
         let fc = unsafe { (*base.agg.add(a)).fclause };
         if fc > 0 {
-            let fl = unsafe { sift_r3_pg_list_nth(base.filter, fc - 1) };
+            let fl = unsafe { sift_r3_pg_list_nth(base.filter.cast(), fc - 1) };
             let mut cb_ok = false;
             crate::try_status!(unsafe {
-                u_pg_clause_bind(fl, base, &mut plan.filter[a], &mut cb_ok, err)
+                u_pg_clause_bind(fl.cast(), base, &mut plan.filter[a], &mut cb_ok, err)
             });
             if !cb_ok {
                 return SiftStatus::Ok;

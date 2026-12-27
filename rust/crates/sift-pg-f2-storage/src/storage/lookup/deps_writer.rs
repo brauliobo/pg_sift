@@ -199,7 +199,7 @@ unsafe fn deps_replay_refs(
     src: *const SiftDerivedListPart,
     refs_ptr: *const c_char,
     refs_len: u32,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     spec_sig: u32,
     rdep: *mut SiftRdepBuilder,
     dst_slot: u32,
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_deps_writer_begin(
             arg: w.cast(),
             next: ptr::null_mut(),
         };
-        MemoryContextRegisterResetCallback(sift_f2c_current_mem_ctx().cast(), &raw mut (*w).cb);
+        MemoryContextRegisterResetCallback(sift_f2c_current_mem_ctx(), &raw mut (*w).cb);
         w
     }
 }
@@ -482,7 +482,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
     dst_g: u32,
     src: *const SiftDerivedListPart,
     src_g: u32,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     spec_sig: u32,
     rdep: *mut SiftRdepBuilder,
     recompute_routes: bool,

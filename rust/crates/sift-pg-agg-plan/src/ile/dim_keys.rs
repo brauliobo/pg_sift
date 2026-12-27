@@ -150,7 +150,7 @@ fn cheapest_index_path(
 
 fn indexed_tbl(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     let rw = native::rel_info_raw(rel as *mut _)?;
     let ixs = native::rel_paths_raw(rel as *mut _)?[0];
@@ -165,7 +165,7 @@ fn indexed_tbl(
 pub unsafe extern "C" fn sift_agg_dim_path(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *const c_void,
-    dim: *mut c_void,
+    dim: *mut sift_abi::HostRelOptInfo,
     mode: u32,
     nkeys: c_int,
     probe_attno: *const i16,
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_agg_dim_path(
             return Ok(best);
         }
         let g = pg_globals()?;
-        let mut conds: *mut c_void = ptr::null_mut();
+        let mut conds: *mut sift_abi::PgList = ptr::null_mut();
         for k in 0..(nkeys.max(0) as usize) {
             // SAFETY: `probe_attno` and `key` hold `nkeys` entries.
             let (pa, kk) = unsafe { (*probe_attno.add(k), *key.add(k)) };
@@ -418,7 +418,7 @@ fn nloops(
             j = list_append(j, nl)?;
         }
     }
-    Ok(j)
+    Ok(j.cast())
 }
 
 pub unsafe extern "C" fn sift_agg_dim_join_paths(
@@ -427,9 +427,9 @@ pub unsafe extern "C" fn sift_agg_dim_join_paths(
     a: *mut c_void,
     b: *mut c_void,
     inner: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgList {
     ile_pg_entry!(ptr::null_mut(), {
-        let mut ps: *mut c_void = ptr::null_mut();
+        let mut ps: *mut sift_abi::PgList = ptr::null_mut();
         let plist =
             u64_ptr::<c_void>(native::join_path_raw(0, ptr_u64(jrel), 0, 0, 0, 0, 0, 0, 0)?[2]);
         for i in 0..list_len(plist)? {
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_agg_dim_join_paths(
         }
         let ab = nloops(root, jrel.cast(), a, b)?;
         let ba = nloops(root, jrel.cast(), b, a)?;
-        list_concat(ps, list_concat(ab, ba)?)
+        list_concat(ps, list_concat(ab.cast(), ba.cast())?)
     })
 }
 
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
                 || native::join_path_raw(2, ptr_u64(jd.path), 0, 0, 0, 0, 0, 0, 0)?[7]
                     != ptr_u64(jd.rel)
                 || native::scan_cost_bool(10, ptr_u64(jd.path), 0, 0, 0, 0, 0)?
-                || !indexed_tbl(root, jd.rel)?
+                || !indexed_tbl(root, jd.rel.cast())?
             {
                 continue;
             }
@@ -522,7 +522,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
                 continue;
             }
             let fbr = u64_ptr::<c_void>(fw[6]);
-            let mut quals: *mut c_void = ptr::null_mut();
+            let mut quals: *mut sift_abi::PgList = ptr::null_mut();
             let mut ok = true;
             for i in 0..list_len(fbr)? {
                 let cl = u64_ptr::<c_void>(
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
             leaf::set_rows(rr, est)?;
             let p = cheapest_index_path(root, rr, jd.path, kp_tot)?;
             if p != jd.path {
-                leaf::set_subroot(rr, sub)?;
+                leaf::set_subroot(rr, sub.cast())?;
                 s.dim[d].path = p;
             }
         }
@@ -622,11 +622,11 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
 
 pub unsafe extern "C" fn sift_agg_dim_keys_plan(
     root: *mut sift_abi::HostPlannerInfo,
-    dim_paths: *const c_void,
+    dim_paths: *const sift_abi::PgList,
 ) {
     ile_pg_entry!((), {
-        for i in 0..list_len(dim_paths)? {
-            let path = list_nth(dim_paths, i)?;
+        for i in 0..list_len(dim_paths.cast())? {
+            let path = list_nth(dim_paths.cast(), i)?;
             let rel =
                 u64_ptr::<c_void>(native::join_path_raw(2, ptr_u64(path), 0, 0, 0, 0, 0, 0, 0)?[7]);
             let rw = fields::relation(ptr_u64(rel));
@@ -644,9 +644,12 @@ pub unsafe extern "C" fn sift_agg_dim_keys_plan(
     })
 }
 
-fn find_tlist_expr(tl: *const c_void, e: *const c_void) -> Result<Option<i32>, SiftError> {
-    for i in 0..list_len(tl)? {
-        let te = list_nth(tl, i)?;
+fn find_tlist_expr(
+    tl: *const sift_abi::PgList,
+    e: *const c_void,
+) -> Result<Option<i32>, SiftError> {
+    for i in 0..list_len(tl.cast())? {
+        let te = list_nth(tl.cast(), i)?;
         let te_ex = u64_ptr::<c_void>(pg_op(18, ptr_u64(te), 0, 0)?);
         if nodes_equal(te_ex, e)? {
             return Ok(Some(i + 1));
@@ -707,13 +710,13 @@ fn push_key_to_leaves(
             }
             if !lt.is_null() {
                 let ltl = u64_ptr::<c_void>(native::state_raw(ptr_u64(lt), 0, 0, 0, 0)?[0]);
-                if let Some(sp) = find_tlist_expr(ltl, tle_ex)? {
+                if let Some(sp) = find_tlist_expr(ltl.cast(), tle_ex)? {
                     return push_key_to_leaves(lt, sp, fact, fatt);
                 }
             }
             if !rt.is_null() {
                 let rtl = u64_ptr::<c_void>(native::state_raw(ptr_u64(rt), 0, 0, 0, 0)?[0]);
-                if let Some(sp) = find_tlist_expr(rtl, tle_ex)? {
+                if let Some(sp) = find_tlist_expr(rtl.cast(), tle_ex)? {
                     return push_key_to_leaves(rt, sp, fact, fatt);
                 }
             }
@@ -792,7 +795,7 @@ fn push_key_to_leaves(
                 return Ok(false);
             }
             let ltl = u64_ptr::<c_void>(native::state_raw(ptr_u64(lt), 0, 0, 0, 0)?[0]);
-            if let Some(sp) = find_tlist_expr(ltl, tle_ex)? {
+            if let Some(sp) = find_tlist_expr(ltl.cast(), tle_ex)? {
                 return push_key_to_leaves(lt, sp, fact, fatt);
             }
             Ok(false)
@@ -804,7 +807,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
     root: *mut sift_abi::HostPlannerInfo,
     fact_oid: u32,
     x: *const CSiftAggExt,
-    custom_plans: *mut c_void,
+    custom_plans: *mut sift_abi::PgList,
 ) {
     ile_pg_entry!((), {
         let mut toid = if fact_oid != 0 {
@@ -842,9 +845,9 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
         // SAFETY: caller provides valid `x`.
         let ex = unsafe { &*x };
         let nd = ex.ndims.clamp(0, 16) as usize;
-        let np = list_len(custom_plans)?;
+        let np = list_len(custom_plans.cast())?;
         for d in 0..(np.max(0) as usize).min(nd) {
-            let plan = list_nth(custom_plans, d as i32)?;
+            let plan = list_nth(custom_plans.cast(), d as i32)?;
             let xd = &ex.dim[d];
             if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
                 continue;

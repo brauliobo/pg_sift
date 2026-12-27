@@ -220,7 +220,7 @@ pub unsafe extern "C" fn sift_preagg_bind_save_layout(
 pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
     heap: *mut HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     plan_p: *mut *const CSiftPlanSnapshot,
     att_bloom: u64,
 ) -> CSiftPreaggVisibleParts {
@@ -315,26 +315,26 @@ pub(crate) unsafe fn stored_candidates_inner(
         let indexes = sift_pg_pp_rel_op(4, preferred, heap, 0, ptr::null(), ptr::null(), err);
         return_on_error!(err, ptr::null_mut());
         let mut out = ptr::null_mut();
-        let n = pg_list_len(indexes);
+        let n = pg_list_len(indexes.cast());
         for i in 0..n {
-            let oid = pg_list_nth_oid(indexes, i);
+            let oid = pg_list_nth_oid(indexes.cast(), i);
             let relam = sift_pg_pp_rel_op(5, oid, ptr::null_mut(), 0, ptr::null(), ptr::null(), err)
                 as usize as u32;
             if has_err(err) {
-                pg_list_free(indexes);
+                pg_list_free(indexes.cast());
                 return ptr::null_mut();
             }
             let allowed = sift_preagg_stored_oid_allowed(oid, veto);
             if relam == am && allowed {
                 out = pg_list_append_oid(out, oid, err);
                 if has_err(err) {
-                    pg_list_free(indexes);
+                    pg_list_free(indexes.cast());
                     return ptr::null_mut();
                 }
             }
         }
-        pg_list_free(indexes);
-        out
+        pg_list_free(indexes.cast());
+        out.cast()
     }
 }
 
@@ -591,9 +591,9 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
             let oids = stored_candidates_inner(heap, 0, ptr::null(), err);
             return_on_error!(err, ptr::null_mut());
             let mut out: *mut c_void = ptr::null_mut();
-            let n = pg_list_len(oids);
+            let n = pg_list_len(oids.cast());
             for idx in 0..n {
-                let oid = pg_list_nth_oid(oids, idx);
+                let oid = pg_list_nth_oid(oids.cast(), idx);
                 let mut allowed = nvetos <= 0;
                 for i in 0..(nvetos.max(0) as usize) {
                     if allowed {
@@ -612,7 +612,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                         return ptr::null_mut();
                     }
                     if ok {
-                        out = pg_list_append_ptr(out, stored.cast(), err);
+                        out = pg_list_append_ptr(out.cast(), stored.cast(), err).cast();
                         if has_err(err) {
                             let mut ce = SiftErrBuf::zeroed();
                             stored_close_inner(stored, &mut ce);
@@ -624,7 +624,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
                     }
                 }
             }
-            pg_list_free(oids);
+            pg_list_free(oids.cast());
             out
         })
     }

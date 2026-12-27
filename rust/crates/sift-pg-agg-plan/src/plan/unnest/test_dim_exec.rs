@@ -100,7 +100,7 @@ fn dim_pay_vec_type(typid: u32) -> Result<u32, SiftError> {
 }
 
 unsafe fn alloc_dim_pay(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     typid: u32,
     ptype: &mut u32,
     pdata: &mut *mut c_void,
@@ -123,7 +123,7 @@ unsafe fn alloc_dim_pay(
 }
 
 unsafe fn open_pred(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     x: &CSiftAggExt,
     spec: *const c_void,
     params: *mut c_void,
@@ -183,7 +183,7 @@ unsafe fn open_pred(
 }
 
 pub unsafe fn dim_test_open_inner(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     x_ptr: *const CSiftAggExt,
     xt_dim: c_int,
     nlookups: c_int,
@@ -255,7 +255,7 @@ pub unsafe fn dim_test_open_inner(
                     lk.kpg[c] = pgexpr_open(cx, ptr::null_mut(), renum, knin, kpin.as_ptr())?;
                     let rt = get_base_type(expr_type(ke)?)?;
                     let _ = pgexpr_info(lk.kpg[c], params, rt)?;
-                    crate::hooks::sift_vx_out_init(&mut lk.kout[c], cx.cast());
+                    crate::hooks::sift_vx_out_init(&mut lk.kout[c], cx);
                 } else if xd.fsrc[c] == SAGG_SRC_DIM {
                     if xd.fdim[c] < x.nmain {
                         (*dr).need_main_dim |= 1u32 << (xd.fdim[c] as u32);
@@ -333,7 +333,7 @@ unsafe fn bind_pred(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dim_test_bind_inner(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     x_ptr: *const CSiftAggExt,
     dr_ptr: *mut DimTestRes,
     xt_dim: c_int,

@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
 use sift_host::SiftError;
 
@@ -48,15 +48,15 @@ use crate::f2::consts::INVALID_BLK;
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_pinned(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
     pin: *mut CSiftF2PartPin,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const HostPendingIndex,
+    snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
     let has_cd = !tv.is_null() && unsafe { (*tv).has_col_delta };
     let mut dop = CScanOp {
@@ -184,15 +184,15 @@ unsafe fn scan_pinned(
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_part(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
     d: *const CSiftPartDesc,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const HostPendingIndex,
+    snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
     if unsafe { sparse_part_scan_impl(rel, s, f, schema, e, tv, ver, d, px, snap)? } {
         return Ok(());
@@ -220,8 +220,8 @@ unsafe fn scan_part(
     let use_part_cx = !info.flag(FLG_HAS_PINWIN);
     let (_reset_guard, part_cx) = unsafe { ensure_part_cx_guard(s, &info)? };
     let _mcxt_guard = if use_part_cx {
-        unsafe { pg_mcxt_reset(part_cx) };
-        Some(unsafe { McxtRestoreGuard::switch_to(part_cx) })
+        unsafe { pg_mcxt_reset(part_cx.cast()) };
+        Some(unsafe { McxtRestoreGuard::switch_to(part_cx.cast()) })
     } else {
         None
     };
@@ -246,13 +246,13 @@ unsafe fn scan_part(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_slab_impl(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const HostPendingIndex,
+    snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
     let cur = cur_mcxt();
     let mut slab_cx = ptr::null_mut();
@@ -266,10 +266,10 @@ pub(crate) unsafe fn scan_slab_impl(
     struct SlabCxGuard(*mut c_void);
     impl Drop for SlabCxGuard {
         fn drop(&mut self) {
-            unsafe { pg_mcxt_delete(self.0) };
+            unsafe { pg_mcxt_delete(self.0.cast()) };
         }
     }
-    let _sg = SlabCxGuard(slab_cx);
+    let _sg = SlabCxGuard(slab_cx.cast());
     let nc = unsafe { (*schema).ncols }.max(0) as usize;
     let views = pg_alloc_in(slab_cx, nc.max(1) * size_of::<CColView>(), true)?.cast::<CColView>();
     let used = pg_alloc_in(slab_cx, nc.max(1), true)?.cast::<bool>();
@@ -387,13 +387,13 @@ pub(crate) unsafe fn scan_slab_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn scan_slab(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const HostPendingIndex,
+    snap: *mut HostSnap,
 ) {
     run_pg(rel, || {
         // SAFETY: caller upholds valid pointers.
@@ -404,9 +404,9 @@ pub unsafe extern "C" fn scan_slab(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn walk_units_impl(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     mut plan: *const CPlanSnapshotPrefix,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     staged: *const u64,
     nstaged: c_int,
     want_px: bool,
@@ -495,9 +495,9 @@ pub(crate) unsafe fn walk_units_impl(
             }
             continue;
         }
-        let mut px: *mut c_void = ptr::null_mut();
+        let mut px: *mut HostPendingIndex = ptr::null_mut();
         let mut loaded = false;
-        struct PxGuard(*mut c_void, *const c_void);
+        struct PxGuard(*mut HostPendingIndex, *const HostPendingIndex);
         impl Drop for PxGuard {
             fn drop(&mut self) {
                 if !self.0.is_null() {
@@ -534,7 +534,7 @@ pub(crate) unsafe fn walk_units_impl(
                     ..Default::default()
                 };
                 pg_op(33, &mut pop)?;
-                px = pop.p0;
+                px = pop.p0.cast();
                 pxg.0 = px;
                 loaded = true;
             }
@@ -566,9 +566,9 @@ pub(crate) unsafe fn walk_units_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn walk_units(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     plan: *const CPlanSnapshotPrefix,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     staged: *const u64,
     nstaged: c_int,
     want_px: bool,
@@ -585,11 +585,11 @@ pub unsafe extern "C" fn walk_units(
 struct CollectCtx {
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 }
 
 unsafe extern "C" fn collect_unit_cb(
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     rel: *mut HostRel,
     u: *const CF2Unit,
     arg: *mut c_void,
@@ -650,7 +650,7 @@ unsafe extern "C" fn collect_unit_cb(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_collect`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut HostF2Scan) {
     let mut meta = CScanOp {
         s,
         p0: scan,
@@ -674,7 +674,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut c_void)
             };
             sift_scan_pg_misc_cb(2, &mut push_op);
             struct CollectGuard {
-                s: *mut c_void,
+                s: *mut HostF2Scan,
                 has_grans: bool,
                 prev_cache: *mut c_void,
             }

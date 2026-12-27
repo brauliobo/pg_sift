@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostSlot, SiftErrBuf, SiftStatus};
 
 use super::bsort::CSiftBlockSort;
 use crate::hooks::{
@@ -37,7 +37,7 @@ pub unsafe fn sift_apc_bsort_alloc(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_host_alloc`.
-    unsafe { mcxt_alloc(cx, bytes, zero, out, err) }
+    unsafe { mcxt_alloc(cx.cast(), bytes, zero, out, err) }
 }
 
 #[inline]
@@ -84,9 +84,9 @@ unsafe extern "C" {
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_apc_rank_slot_drop(slot: *mut c_void);
+    pub fn sift_apc_rank_slot_drop(slot: *mut HostSlot);
     pub fn sift_apc_rank_slot_getattr(
-        slot: *mut c_void,
+        slot: *mut HostSlot,
         tup: *mut u8,
         att: i16,
         val_out: *mut usize,
@@ -142,7 +142,7 @@ pub unsafe fn sift_apc_bsort_tuple_cmp(
 pub unsafe fn sift_apc_bsort_put_slot_extract(
     tuple_ctx: *mut c_void,
     cx: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut HostSlot,
     k0_out: *mut u64,
     flags_out: *mut u32,
     mt_out: *mut *mut u8,
@@ -158,13 +158,13 @@ pub unsafe fn sift_apc_bsort_put_slot_extract(
 }
 
 #[inline]
-pub unsafe fn sift_apc_bsort_store_slot(slot: *mut c_void, row: *const u8) {
+pub unsafe fn sift_apc_bsort_store_slot(slot: *mut HostSlot, row: *const u8) {
     // SAFETY: delegates to `sift_tgv_store_min_tuple`.
     unsafe { sift_tgv_store_min_tuple(slot, row) };
 }
 
 #[inline]
-pub unsafe fn sift_apc_bsort_clear_slot(slot: *mut c_void) {
+pub unsafe fn sift_apc_bsort_clear_slot(slot: *mut HostSlot) {
     // SAFETY: delegates to `sift_tgv_clear_slot`.
     unsafe { sift_tgv_clear_slot(slot) };
 }
@@ -216,7 +216,7 @@ pub unsafe fn sift_apc_rank_cxt_alloc(
 ) -> SiftStatus {
     let mut raw = ptr::null_mut();
     // SAFETY: delegates to `sift_host_alloc`.
-    let st = unsafe { mcxt_alloc(cxt, bytes, false, &mut raw, err) };
+    let st = unsafe { mcxt_alloc(cxt.cast(), bytes, false, &mut raw, err) };
     if st == SiftStatus::Ok {
         // SAFETY: `out` is writable.
         unsafe { *out = raw.cast::<u8>() };
@@ -249,13 +249,13 @@ pub unsafe fn sift_apc_rank_pfree(ptr: *mut c_void) {
 }
 
 #[inline]
-pub unsafe fn sift_apc_rank_store_tuple(slot: *mut c_void, tup: *mut u8) {
+pub unsafe fn sift_apc_rank_store_tuple(slot: *mut HostSlot, tup: *mut u8) {
     // SAFETY: delegates to `sift_tgv_store_min_tuple`.
     unsafe { sift_tgv_store_min_tuple(slot, tup) };
 }
 
 #[inline]
-pub unsafe fn sift_apc_rank_clear_slot(slot: *mut c_void) {
+pub unsafe fn sift_apc_rank_clear_slot(slot: *mut HostSlot) {
     // SAFETY: delegates to `sift_tgv_clear_slot`.
     unsafe { sift_tgv_clear_slot(slot) };
 }

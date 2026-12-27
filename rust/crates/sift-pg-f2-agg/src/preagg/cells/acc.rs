@@ -19,7 +19,7 @@ use sift_pg_agg_exec::{
 };
 
 use super::*;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostPreaggBlock, SiftErrBuf};
 
 #[inline]
 unsafe fn float_meas_input(pm: &CSiftPreaggMeasure) -> FloatMeasInput {
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_meas_acc(
 
 pub(super) unsafe fn cell_acc(
     pa: *const c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     cd: &CSiftPreaggCubeDesc,
     gran: *const c_void,
     granule: u32,
@@ -276,7 +276,7 @@ unsafe fn put_image(v: *mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: 
     }
 }
 
-pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const c_void) {
+pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) {
     // SAFETY: `v.kb_*` pointers are valid.
     unsafe {
         *v.kb_n = 0;
@@ -318,7 +318,7 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const c_void) {
 
 pub(super) unsafe fn kb_put(
     pa: *const c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
@@ -366,7 +366,7 @@ pub(super) unsafe fn kb_put(
 
 unsafe fn kb_finish(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
 ) -> *const *mut CSiftVec {
     // SAFETY: `v.kb_*` are valid.
@@ -398,7 +398,7 @@ unsafe fn kb_finish(
 
 pub(super) unsafe fn cells_flush(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     acc: *const CAggAcc,
 ) {
@@ -423,7 +423,7 @@ pub(super) unsafe fn cells_flush(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     gran: *const c_void,
     cells: *const c_int,
     ncells: c_int,
@@ -464,7 +464,7 @@ pub(super) struct DistSetVec {
 
 pub(super) unsafe fn read_dist(
     pa: *const c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     cd: &CSiftPreaggCubeDesc,
     gran: *const c_void,
@@ -554,7 +554,7 @@ pub(super) unsafe fn read_dist(
 #[inline]
 pub(super) unsafe fn dist_flush(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     j: c_int,
 ) {
@@ -580,7 +580,7 @@ pub(super) unsafe fn dist_flush(
 #[inline]
 pub(super) unsafe fn dist_put_val(
     pa: *const c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     cd: &CSiftPreaggCubeDesc,
     kd: *const CSiftKeyDict,
@@ -602,7 +602,7 @@ pub(super) unsafe fn dist_put_val(
 
 pub(super) unsafe fn merge_dist(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     v: &CPreaggCellsView,
     cd: &CSiftPreaggCubeDesc,
     cells: *const c_int,

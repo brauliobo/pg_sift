@@ -167,7 +167,7 @@ unsafe fn spill_close(l: *mut CSiftRadixLocal) -> Result<(), SiftError> {
         if !(*l).spill_cx.is_null() {
             let cx = (*l).spill_cx;
             (*l).spill_cx = ptr::null_mut();
-            c_try(|| MemoryContextDelete(cx.cast()))?;
+            c_try(|| MemoryContextDelete(cx))?;
         }
     }
     Ok(())

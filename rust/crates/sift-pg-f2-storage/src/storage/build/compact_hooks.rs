@@ -35,7 +35,7 @@ const ROWBUF_MAX_ROWS: i64 = 26_843_545;
 
 #[repr(C)]
 struct CMemTrackerPrefix {
-    _cx: *mut c_void,
+    _cx: *mut sift_abi::HostMemCtx,
     budget: usize,
 }
 
@@ -48,17 +48,17 @@ unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::abi::base::CRelF
 use crate::f2::storage::root::stor_pg::sift_f2d_phase_compact_marks_overlap;
 #[inline]
 unsafe fn sift_r3_host_alloc_exact_cx(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: *const core::ffi::c_char,
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out_cx, err) }
 }
 
 pub(crate) struct ScratchCx {
-    pub old: *mut c_void,
-    pub cx: *mut c_void,
+    pub old: *mut sift_abi::HostMemCtx,
+    pub cx: *mut sift_abi::HostMemCtx,
 }
 impl ScratchCx {
     pub(crate) unsafe fn enter(
@@ -205,13 +205,13 @@ struct CompactRanges {
     keys: CKeySpec,
     parts: *const CSiftPartDesc,
     range: Vec<PartRangeEntry>,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 }
 
 pub unsafe fn sift_f2d_compact_ranges_begin_try(
     rel: *mut HostRel,
     part_id: u32,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     parts: *const c_void,
     n: c_int,
     out_ptr: *mut *mut c_void,
@@ -297,7 +297,7 @@ unsafe fn range_part_marks<'a>(
         } else {
             st
         };
-        let ngranules = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
+        let ngranules = unsafe { (*part).hdr.ngranules };
         if st == SiftStatus::Ok && !blob.is_null() {
             let e1 = unsafe {
                 sift_key_marks_open(
@@ -423,7 +423,7 @@ pub(crate) unsafe fn open_maint_part(
     rel: *mut HostRel,
     d: &CSiftPartDesc,
     part_id: u32,
-    part_out: &mut *mut c_void,
+    part_out: &mut *mut CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe {
@@ -437,7 +437,7 @@ pub(crate) unsafe fn open_maint_part(
         )
     };
     if st == SiftStatus::Ok {
-        unsafe { (*(*part_out).cast::<CSiftPart>()).io_mode = SIFT_IOS_MAINT_SEQ };
+        unsafe { (*(*part_out)).io_mode = SIFT_IOS_MAINT_SEQ };
     }
     st
 }
@@ -446,8 +446,8 @@ pub unsafe fn sift_f2d_compact_open_input_raw_try(
     rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
-    cx_out: *mut *mut c_void,
-    part_out: *mut *mut c_void,
+    cx_out: *mut *mut sift_abi::HostMemCtx,
+    part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
@@ -477,8 +477,8 @@ pub unsafe fn sift_f2d_compact_open_input_try(
     rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
-    cx_out: &mut *mut c_void,
-    part_out: &mut *mut c_void,
+    cx_out: &mut *mut sift_abi::HostMemCtx,
+    part_out: &mut *mut sift_pg_col::host::types::CSiftPart,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx_out, part_out, err) }
@@ -488,8 +488,8 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
     rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
-    parent: *mut c_void,
-    cx_out: *mut *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
+    cx_out: *mut *mut sift_abi::HostMemCtx,
     out_ds: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

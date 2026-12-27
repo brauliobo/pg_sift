@@ -2,7 +2,7 @@
 
 use crate::status::status_ok;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 pub(crate) use crate::host_ops::io_ops::{
     pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_budget,
@@ -47,7 +47,7 @@ fn finish_typed_alloc<T>(
 /// `cx` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn host_alloc_typed<T>(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     count: usize,
     zero: bool,
     huge: bool,
@@ -65,7 +65,7 @@ pub(crate) unsafe fn host_alloc_typed<T>(
 /// `cx` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn host_alloc_aligned_typed<T>(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     count: usize,
     align: usize,
     zero: bool,
@@ -83,7 +83,7 @@ pub(crate) unsafe fn host_alloc_aligned_typed<T>(
 /// `cx`, `ptr`, and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn host_grow_typed<T>(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     ptr: &mut *mut T,
     cap: &mut c_int,
     min_cap: c_int,
@@ -112,7 +112,7 @@ pub(crate) unsafe fn host_grow_typed<T>(
 /// `cx`, `buf`, and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn host_ensure_aligned_buf(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     buf: &mut *mut u8,
     cap: &mut usize,
     need: usize,
@@ -142,11 +142,11 @@ pub(crate) unsafe fn host_ensure_aligned_buf(
 /// `parent` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn host_mcxt_create(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
     small: bool,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut HostMemCtx, SiftStatus> {
     let mut cx = core::ptr::null_mut();
     // SAFETY: delegates to `pg_mcxt_create`.
     let st = unsafe { pg_mcxt_create(parent, name.as_ptr(), small, &raw mut cx, err) };
@@ -163,10 +163,10 @@ pub(crate) unsafe fn host_mcxt_create(
 /// `parent` must be valid; caller must hold zero live `Drop` locals.
 #[inline]
 pub(crate) unsafe fn host_mcxt_create_checked(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
     small: bool,
-) -> *mut c_void {
+) -> *mut HostMemCtx {
     let mut cx = core::ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to `pg_mcxt_create`.
@@ -184,7 +184,7 @@ pub(crate) unsafe fn host_mcxt_create_checked(
 /// `mcxt` must be valid; caller must hold zero live `Drop` locals.
 #[inline]
 pub(crate) unsafe fn host_alloc_arr_checked<T>(
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     count: usize,
     zero: bool,
     huge: bool,
@@ -206,7 +206,7 @@ pub(crate) unsafe fn host_alloc_arr_checked<T>(
 /// # Safety
 /// `mcxt` must be valid; caller must hold zero live `Drop` locals.
 #[inline]
-pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut c_void) -> *mut T {
+pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut HostMemCtx) -> *mut T {
     let mut raw = core::ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed `T` in `mcxt`.
@@ -233,7 +233,7 @@ pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut c_void) -> *mut T {
 /// `cx` and `eb` must be valid.
 #[inline]
 pub(crate) unsafe fn host_alloc_cur_pair<T>(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     buf_bytes: usize,
     align: usize,
     eb: *mut SiftErrBuf,
@@ -274,7 +274,7 @@ pub(crate) unsafe fn host_in_temp_mcxt<R>(
     }
     // SAFETY: switches into `cxt`, runs `f`, switches back, and deletes `cxt`.
     let old = unsafe { pg_mcxt_switch(cxt) };
-    let res = f(cxt, &mut eb);
+    let res = f(cxt.cast(), &mut eb);
     // SAFETY: restores caller context and deletes `cxt`.
     unsafe {
         pg_mcxt_switch(old);

@@ -38,7 +38,7 @@ unsafe extern "C" {
         rel: *mut c_void,
         rte: *mut c_void,
         id: *mut u32,
-        quals: *mut *mut c_void,
+        quals: *mut *mut sift_abi::PgList,
     ) -> u64;
     fn sift_scan_pg_clause(
         root: *mut c_void,
@@ -59,10 +59,10 @@ unsafe extern "C" {
     ) -> c_int;
     fn sift_scan_pg_attrs(rel: *mut c_void, heapoid: u32, count: *mut c_int) -> *mut i16;
     fn sift_scan_pg_price(
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         rel: *mut c_void,
         src: *const CSiftAggRelSource,
-        quals: *mut c_void,
+        quals: *mut sift_abi::PgList,
         pushed: *mut c_void,
         cover: bool,
         c: *mut f64,
@@ -78,7 +78,7 @@ unsafe extern "C" {
         total: f64,
     ) -> ();
     fn sift_scan_pg_plan(
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         rel: *mut c_void,
         best: *mut c_void,
         tlist: *mut c_void,
@@ -86,7 +86,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn sift_scan_pg_begin(
         cs: *mut c_void,
-        estate: *mut c_void,
+        estate: *mut sift_abi::PgExecutorState,
         private: *mut *mut c_void,
         atts: *mut *mut i16,
         count: *mut c_int,
@@ -233,13 +233,13 @@ unsafe fn col_scan_add_bq_cols_rs(
     };
     cb_scan(SCAN_OP_COL_PULL_BQ_ATTRS, &mut pa)?;
     let attrs = pa.p0;
-    let mut x = pg_bms_next(attrs, -1)?;
+    let mut x = pg_bms_next(attrs.cast(), -1)?;
     while x >= 0 {
         let att = (x + FIRST_LOW_INVALID_HEAP_ATT) as i16;
         if att <= 0 || unsafe { col_scan_add_attr_rs(in_data, relid, heapoid, att)? } < 0 {
             return Ok(false);
         }
-        x = pg_bms_next(attrs, x)?;
+        x = pg_bms_next(attrs.cast(), x)?;
     }
     Ok(true)
 }
@@ -281,7 +281,7 @@ unsafe extern "C" fn col_scan_held_col_rs(
 }
 
 pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     _rti: u32,
     rte: *mut c_void,
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
     pg_run_void(|| unsafe {
         let mut relid = 0;
         let mut rinfos = ptr::null_mut();
-        let f = c_try(|| sift_scan_pg_relation(root, rel, rte, &mut relid, &mut rinfos))?;
+        let f = c_try(|| sift_scan_pg_relation(root.cast(), rel, rte, &mut relid, &mut rinfos))?;
         let eligible = col_scan_rel_eligible(
             (f & (1 << 0)) != 0,
             (f & (1 << 1)) != 0,
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
 
         let n_rinfos = pg_list_len(rinfos)?;
         let mut sa = SiftCoreBArgs {
-            p0: root,
+            p0: root.cast(),
             p1: rel,
             ..SiftCoreBArgs::default()
         };
@@ -335,7 +335,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                 let mut batch = ptr::null_mut();
                 if !c_try(|| {
                     sift_scan_pg_clause(
-                        root,
+                        root.cast(),
                         ri,
                         (&raw mut test_in).cast(),
                         (&raw const src.input).cast(),
@@ -356,9 +356,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                         as usize as *mut c_void;
                 }
                 let mut opfam = false;
-                {
-                    sift_rs_col_scan_opfamily_clause(root.cast(), src.ix, clause, relid, &mut opfam)
-                }?;
+                { sift_rs_col_scan_opfamily_clause(root, src.ix, clause, relid, &mut opfam) }?;
                 pushed_rinfos = b.list_append(pushed_rinfos as usize as u64, ri as usize as u64)?
                     as usize as *mut c_void;
                 has_opfamily |= opfam;
@@ -411,7 +409,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                     root,
                     rel,
                     src,
-                    bq_clauses,
+                    bq_clauses.cast(),
                     pushed_rinfos,
                     cover,
                     costs.as_mut_ptr(),
@@ -448,7 +446,7 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_plan_path_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,
@@ -468,7 +466,7 @@ pub unsafe extern "C" fn sift_col_scan_plan_path_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_begin_rs(
     node: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     _eflags: c_int,
 ) {
     // SAFETY: runs under `pg_rs_call`.
@@ -731,7 +729,7 @@ pub unsafe extern "C" fn sift_col_scan_rescan_rs(node: *mut c_void) {
 pub unsafe extern "C" fn sift_col_scan_explain_rs(
     node: *mut c_void,
     _ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
@@ -747,7 +745,7 @@ pub unsafe extern "C" fn sift_col_scan_explain_rs(
         let oid = b.list_nth_int(ints, 0)? as u32;
         let cover = b.list_nth_int(ints, 2)? != 0;
         let mut ex = SiftCoreBArgs {
-            p0: es,
+            p0: es.cast(),
             u0: 2,
             u1: u64::from(oid),
             u2: st.fetches,

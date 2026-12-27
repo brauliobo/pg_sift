@@ -92,14 +92,20 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_store_shrink_layout`.
 pub(crate) unsafe fn sift_rs_f1_shrink_layout(
     rel: *mut HostRel,
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     out: &mut *mut RsShrinkLayout,
 ) -> Result<(), sift_host::SiftError> {
     let (mut segs_ptr, mut nsegs) = (ptr::null(), 0i32);
     let (mut chain_ptr, mut nchain) = (ptr::null(), 0i32);
     // SAFETY: extracts segments and chain block array from `snap`.
     unsafe {
-        sift_f1s_dir_snap_chain_segs(snap, &mut segs_ptr, &mut nsegs, &mut chain_ptr, &mut nchain);
+        sift_f1s_dir_snap_chain_segs(
+            snap.cast(),
+            &mut segs_ptr,
+            &mut nsegs,
+            &mut chain_ptr,
+            &mut nchain,
+        );
     }
     // SAFETY: caller guarantees `segs_ptr` holds `nsegs as usize` readable elements when non-null.
     let segs_slice = unsafe { crate::guard::opt_slice(segs_ptr, nsegs as usize) };

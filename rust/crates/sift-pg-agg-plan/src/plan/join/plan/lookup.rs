@@ -589,7 +589,7 @@ pub extern "C" fn sift_agg_lookup_paths(
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
 ) {
     pg_call(|| {
         let r = u64_pm(root);

@@ -36,7 +36,7 @@ unsafe fn sift_f2a_test_probed_pairmap(
         crate::host::sift_mem_init_sub(
             &raw mut mem,
             c"scope probe test".as_ptr(),
-            cx.cast(),
+            cx,
             true,
             32 * 1024,
         );
@@ -376,7 +376,7 @@ unsafe fn scenario_ceilings(t: &mut TCheck) {
     // SAFETY: reads 64-bit monthmap count.
     let _ = unsafe {
         super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(
-            (&raw const m).cast(),
+            (&raw const m),
             &recs[1].root,
             &mut nm,
             &mut eb,
@@ -389,7 +389,7 @@ unsafe fn scenario_ceilings(t: &mut TCheck) {
     // SAFETY: reads 64-bit monthmap bucket.
     let _ = unsafe {
         super::topk::monthmap::sift_rs_f2a_scope_monthmap_buckets(
-            (&raw const m).cast(),
+            (&raw const m),
             &recs[1].root,
             got_bk.as_mut_ptr(),
             1,
@@ -406,7 +406,7 @@ unsafe fn scenario_ceilings(t: &mut TCheck) {
     // SAFETY: reads 64-bit monthmap granules.
     let _ = unsafe {
         super::topk::rings::sift_rs_f2a_scope_monthmap_granules(
-            (&raw const m).cast(),
+            (&raw const m),
             &recs[1].root,
             202_601,
             got_ords.as_mut_ptr(),

@@ -50,7 +50,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             }
             let mut leaf = -1;
             loop {
-                leaf = bms_next_member((*spec).dict_leaves, leaf);
+                leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
                 if leaf < 0 {
                     break;
                 }
@@ -91,11 +91,11 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         for p in 0..nsrcs {
             let sp = (*srcs.parts.add(p)).cast::<c_void>();
             let ssec = sift_part_section(
-                sp,
+                sp.cast(),
                 sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16,
             );
             let pa = (*(*srcs.dlps.add(p))).preagg.cast::<CPreaggPart>();
-            *sections.add(p) = sift_part_view_section(index, sp, ssec)
+            *sections.add(p) = sift_part_view_section(index, sp.cast(), ssec)
                 .cast::<c_char>()
                 .add((*pa).sec_base as usize);
         }
@@ -129,7 +129,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         let mut phys_want: *mut bool = ptr::null_mut();
         let mut pred_want = ptr::null_mut();
         let mut pred_phys = ptr::null_mut();
-        let mut gran_cx: *mut c_void = ptr::null_mut();
+        let mut gran_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         if any_dirty {
             predicate = sift_derived_predicate_begin(heap, (*spec).predicate);
             input.predicate = &predicate;
@@ -152,7 +152,8 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                     &mut pred_phys,
                 );
             }
-            gran_cx = sift_mem_allocset_create(outer, c"sift merge lookup granule".as_ptr());
+            gran_cx = sift_mem_allocset_create(outer.cast(), c"sift merge lookup granule".as_ptr())
+                .cast();
         }
         let mut complete = true;
         for g in 0..ng {
@@ -197,7 +198,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                     sift_derived_list_skip_granule(lookup, g);
                     complete = false;
                 }
-                MemoryContextSwitchTo(outer);
+                MemoryContextSwitchTo(outer.cast());
                 MemoryContextReset(gran_cx);
                 (*build).granules_read += 1;
                 (*build).base_rows_rescanned += u64::from((*gd).nrows);

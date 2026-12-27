@@ -17,7 +17,7 @@ unsafe fn sift_part_write(
     unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_part_write(rel, part_in)) }
 }
 #[inline]
-unsafe fn sift_uncommitted_guard_transfer(dst: *mut c_void, src: *mut c_void) {
+unsafe fn sift_uncommitted_guard_transfer(dst: *mut sift_abi::HostBuildGuard, src: *mut c_void) {
     unsafe { crate::host::sift_uncommitted_guard_transfer(dst.cast(), src.cast()) }
 }
 use crate::f2::preagg::api::build_idx::sift_dicts_section;
@@ -97,7 +97,7 @@ struct ContribNodeRef {
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct ContribDictInput {
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     codes: *mut *const u32,
 }
 
@@ -126,7 +126,7 @@ unsafe extern "C" {
 use crate::f2::preagg::common::{MemoryContextDelete, sift_manifest_new_gen};
 #[inline]
 pub unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     part: *const crate::shared::SiftPartDesc,
     pid: u32,
 ) {
@@ -217,7 +217,7 @@ unsafe fn extract_part_key_bounds(
 unsafe fn merge_contrib_parts(
     index: *mut sift_abi::HostRel,
     si: &CContribSpecInfo,
-    src_parts: *const *const c_void,
+    src_parts: *const *const sift_pg_col::host::types::CSiftPart,
     nm: c_int,
     sec: *mut CSecInput,
     nsections: &mut c_int,
@@ -261,20 +261,20 @@ unsafe fn merge_contrib_parts(
         }
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member(si.dict_leaves, leaf);
+            leaf = bms_next_member(si.dict_leaves.cast(), leaf);
             if leaf < 0 {
                 break;
             }
             let mut pbuf = [ptr::null::<c_void>(); SIFT_CONTRIB_FANOUT + 1];
             let mut codes = [ptr::null::<u32>(); SIFT_CONTRIB_FANOUT + 1];
             for p in 0..nmu {
-                pbuf[p] = inputs[p].part;
+                pbuf[p] = inputs[p].part.cast();
             }
-            let is_img = bms_is_member(leaf, si.image_leaves);
+            let is_img = bms_is_member(leaf, si.image_leaves.cast());
             if !sift_preagg_union_part_dicts(
                 index,
                 leaf,
-                pbuf.as_ptr(),
+                pbuf.as_ptr().cast(),
                 nm,
                 is_img,
                 dicts.add(leaf as usize),
@@ -328,7 +328,7 @@ unsafe fn build_contrib_node(
     si: &CContribSpecInfo,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     level: u32,
     ordinal: u32,
     is_root: bool,
@@ -380,8 +380,8 @@ unsafe fn build_contrib_node(
             )
         });
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let cx = sift_mem_allocset_create(outer, c"sift contrib node build".as_ptr());
-        MemoryContextSwitchTo(cx);
+        let cx = sift_mem_allocset_create(outer.cast(), c"sift contrib node build".as_ptr());
+        MemoryContextSwitchTo(cx.cast());
         let mut sec = [CSecInput::default(); 3];
         sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
         let mut nsections: c_int = 1;
@@ -443,18 +443,19 @@ unsafe fn build_contrib_node(
                 });
                 if dp.mode == 1 {
                     let mut mparts = [ptr::null::<c_void>(); SIFT_CONTRIB_FANOUT + 1];
-                    mparts[0] = prior_part;
+                    mparts[0] = prior_part.cast();
                     for i in 0..(dp.nadded as usize) {
                         mparts[1 + i] = sift_part_open_desc(
                             index,
                             &(*children.add(dp.added[i] as usize)).rec.part,
                             SIFT_DERIVED_PART_ID,
-                        );
+                        )
+                        .cast();
                     }
                     patched = merge_contrib_parts(
                         index,
                         si,
-                        mparts.as_ptr(),
+                        mparts.as_ptr().cast(),
                         1 + dp.nadded,
                         sec.as_mut_ptr(),
                         &mut nsections,
@@ -471,7 +472,8 @@ unsafe fn build_contrib_node(
                             break;
                         }
                         retired[i] =
-                            sift_part_open_desc(index, &(*old_rec).part, SIFT_DERIVED_PART_ID);
+                            sift_part_open_desc(index, &(*old_rec).part, SIFT_DERIVED_PART_ID)
+                                .cast();
                     }
                     if all_found {
                         for i in 0..(dp.nadded as usize) {
@@ -479,14 +481,15 @@ unsafe fn build_contrib_node(
                                 index,
                                 &(*children.add(dp.added[i] as usize)).rec.part,
                                 SIFT_DERIVED_PART_ID,
-                            );
+                            )
+                            .cast();
                         }
                         sec[0].data = sift_preagg_contrib_patch_parts(
                             index,
                             prior_part,
-                            retired.as_ptr(),
+                            retired.as_ptr().cast(),
                             dp.nretired,
-                            added.as_ptr(),
+                            added.as_ptr().cast(),
                             dp.nadded,
                             &mut sec[0].len,
                         );
@@ -555,12 +558,13 @@ unsafe fn build_contrib_node(
                         index,
                         &(*children.add(i)).rec.part,
                         SIFT_DERIVED_PART_ID,
-                    );
+                    )
+                    .cast();
                 }
                 if !merge_contrib_parts(
                     index,
                     si,
-                    src_parts.as_ptr(),
+                    src_parts.as_ptr().cast(),
                     nchildren,
                     sec.as_mut_ptr(),
                     &mut nsections,
@@ -661,8 +665,8 @@ unsafe fn build_contrib_node(
                 _pad1: [0; 7],
             };
         }
-        MemoryContextSwitchTo(outer);
-        MemoryContextDelete(cx);
+        MemoryContextSwitchTo(outer.cast());
+        MemoryContextDelete(cx.cast());
         ok
     }
 }

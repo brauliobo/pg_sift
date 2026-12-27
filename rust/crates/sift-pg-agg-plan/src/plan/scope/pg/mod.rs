@@ -138,13 +138,13 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
             let l = u2p(a);
             out[0] = if c >= 0 {
                 match b {
-                    1 => crate::plan::host::client::list_int(l, c.into()),
-                    2 => crate::plan::host::client::list_oid(l, c.into()),
-                    _ => crate::plan::host::client::list_ptr(l, c.into()),
+                    1 => crate::plan::host::client::list_int(l.cast(), c.into()),
+                    2 => crate::plan::host::client::list_oid(l.cast(), c.into()),
+                    _ => crate::plan::host::client::list_ptr(l.cast(), c.into()),
                 }
             } else {
                 match c {
-                    -1 => list_length(l),
+                    -1 => list_length(l.cast()),
                     -2 => pg_leaf::append(l, u2p(b))? as usize as u64,
                     -3 => {
                         pg_leaf::free_list(l)?;
@@ -154,18 +154,18 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     -5 => pg_leaf::concat_copy(l, u2p(b))? as usize as u64,
                     -6 => pg_leaf::list1(l)? as usize as u64,
                     -7 => pg_leaf::list_member(l, u2p(b))?,
-                    -8 => crate::plan::host::client::contains_int(l, b as i64),
+                    -8 => crate::plan::host::client::contains_int(l.cast(), b as i64),
                     -9 => pg_leaf::copy_list(l)? as usize as u64,
                     -10 => pg_leaf::delete_ptr(l, u2p(b))? as usize as u64,
                     -12 => pg_leaf::prepend(l, u2p(b))? as usize as u64,
                     -13 => pg_leaf::append_int(l, b as i64)? as usize as u64,
                     -14 => pg_leaf::append_oid(l, b)? as usize as u64,
-                    -15 => crate::plan::host::client::contains_oid(l, b),
+                    -15 => crate::plan::host::client::contains_oid(l.cast(), b),
                     -16 => pg_leaf::unique_oid(l, b)? as usize as u64,
                     -17 => pg_leaf::copy_tail(l, b as i64)? as usize as u64,
-                    -18 => crate::plan::host::client::contains_ptr(l, u2p(b)),
+                    -18 => crate::plan::host::client::contains_ptr(l.cast(), u2p(b)),
                     -19 => {
-                        crate::plan::host::client::list_replace(l, 0, u2p(b));
+                        crate::plan::host::client::list_replace(l.cast(), 0, u2p(b));
                         0
                     }
                     _ => pg_leaf::int_list(a as i64)? as usize as u64,
@@ -175,34 +175,36 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
         3 => {
             let bs = u2p(a);
             out[0] = match c {
-                0 => crate::plan::host::client::bitmap(bs).next((b as i64) as i32) as u64,
-                1 => u64::from(crate::plan::host::client::bitmap(bs).member((b as i64) as i32)),
+                0 => crate::plan::host::client::bitmap(bs.cast()).next((b as i64) as i32) as u64,
+                1 => u64::from(
+                    crate::plan::host::client::bitmap(bs.cast()).member((b as i64) as i32),
+                ),
                 2 => pg_leaf::bms_add_member(bs, b as i64)? as usize as u64,
                 3 => u64::from(
-                    crate::plan::host::client::bitmap(bs)
-                        .overlaps(crate::plan::host::client::bitmap(u2p(b))),
+                    crate::plan::host::client::bitmap(bs.cast())
+                        .overlaps(crate::plan::host::client::bitmap(u2p(b).cast())),
                 ),
                 4 => u64::from(
-                    crate::plan::host::client::bitmap(bs)
-                        .subset(crate::plan::host::client::bitmap(u2p(b))),
+                    crate::plan::host::client::bitmap(bs.cast())
+                        .subset(crate::plan::host::client::bitmap(u2p(b).cast())),
                 ),
                 5 => {
                     pg_leaf::bms_free(bs)?;
                     0
                 }
-                6 => crate::plan::host::client::bitmap(bs).count(),
+                6 => crate::plan::host::client::bitmap(bs.cast()).count(),
                 7 => pg_leaf::bms_del_member(bs, b as i64)? as usize as u64,
                 8 => pg_leaf::bms_copy(bs)? as usize as u64,
                 9 => pg_leaf::bms_union(bs, u2p(b))? as usize as u64,
                 10 => pg_leaf::bms_intersect(bs, u2p(b))? as usize as u64,
                 11 => pg_leaf::bms_singleton(a as i64)? as usize as u64,
                 12 => u64::from(bs.is_null()),
-                13 => crate::plan::host::client::bitmap(bs).membership(),
-                14 => crate::plan::host::client::bitmap(bs).next(-1) as u64,
+                13 => crate::plan::host::client::bitmap(bs.cast()).membership(),
+                14 => crate::plan::host::client::bitmap(bs.cast()).next(-1) as u64,
                 15 => pg_leaf::bms_add_range(ptr::null_mut(), a as i64, b as i64)? as usize as u64,
                 _ => u64::from(
-                    crate::plan::host::client::bitmap(bs)
-                        .equals(crate::plan::host::client::bitmap(u2p(b))),
+                    crate::plan::host::client::bitmap(bs.cast())
+                        .equals(crate::plan::host::client::bitmap(u2p(b).cast())),
                 ),
             };
         }
@@ -388,9 +390,10 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                 1 => [read::planner_classes(a), read::planner_joins(a), 0, 0],
                 2 => {
                     let ji = u2p(read::planner_joins(a));
-                    let n = list_length(ji);
-                    let non_is = (0..n as i64)
-                        .any(|idx| !matches!(read::special_join_type(list_ptr(ji, idx)), 0 | 4));
+                    let n = list_length(ji.cast());
+                    let non_is = (0..n as i64).any(|idx| {
+                        !matches!(read::special_join_type(list_ptr(ji.cast(), idx)), 0 | 4)
+                    });
                     [n, u64::from(non_is), 0, 0]
                 }
                 6 => [

@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::eval::{sift_plan_set_attrs, sift_plan_set_filter, sift_plan_stats, sift_state_close};
 use crate::eval_abi::{
@@ -62,11 +62,11 @@ pub(crate) struct CScanHead {
     pub kties: *mut CSiftHitSpill,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
-    pub heapslot: *mut c_void,
+    pub heapslot: *mut sift_abi::HostSlot,
     pub kcache_rs: *mut c_void,
-    pub cxt: *mut c_void,
-    pub tmpcx: *mut c_void,
-    pub kcx: *mut c_void,
+    pub cxt: *mut HostMemCtx,
+    pub tmpcx: *mut HostMemCtx,
+    pub kcx: *mut HostMemCtx,
     pub group_floor: *mut f32,
     pub vis_ptr: *mut c_void,
     pub par_ptr: *mut CSiftPar,
@@ -394,7 +394,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                     c"sift parallel bind".as_ptr(),
                     &mut eb,
                 );
-                let ist = sift_state_open(h.index, tmp);
+                let ist = sift_state_open(h.index, tmp.cast());
                 let pl = crate::index_access::scan_init::csc_bind_queries_inner(
                     pg_handles,
                     ist,
@@ -407,8 +407,8 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                     sift_par_set_bind(par.sh, par.area, d, len);
                 }
                 sift_state_close(ist);
-                pg_mcxt_switch(old);
-                pg_mcxt_delete(tmp);
+                pg_mcxt_switch(old.cast());
+                pg_mcxt_delete(tmp.cast());
             } else {
                 let mut dir = ptr::null_mut();
                 check_st(eval_dir_read(h.index, &mut dir, &mut eb), &eb);
@@ -607,7 +607,7 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
 pub(crate) unsafe fn cscan_keyed_op_rs(
     op: c_int,
     pg_handles: *mut c_void,
-    round_cx: *mut c_void,
+    round_cx: *mut HostMemCtx,
     pa: *mut c_void,
     pb: *mut c_void,
     tid_io: *mut u64,
@@ -644,7 +644,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                     *out_bool = sift_hitspill_next(h.ktie_in, tid_io, &mut sc);
                 } else if op == 9 {
                     if h.kfilter.is_null() {
-                        h.kfilter = sift_filter_create(h.kcx.cast());
+                        h.kfilter = sift_filter_create(h.kcx);
                     }
                     sift_filter_add_page(h.kfilter, *tid_io as u32, mask);
                 } else if op == 10 {

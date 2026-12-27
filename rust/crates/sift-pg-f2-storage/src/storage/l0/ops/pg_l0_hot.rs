@@ -221,10 +221,11 @@ unsafe fn flush_if_wanted(
             .is_ok()
     {
         let store = store_open_impl(rel)?;
-        let spec = unsafe { stor_store_info(store.cast(), 1).p[3] };
+        let spec = unsafe { stor_store_info(store, 1).p[3] };
         let mut flushed = false;
-        let res =
-            unsafe { sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, dir, &mut flushed) };
+        let res = unsafe {
+            sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec.cast(), dir, &mut flushed)
+        };
         if !flushed {
             let _ = sh.flush_wanted.compare_exchange(
                 SIFT_L0_FLUSH_RUNNING,
@@ -337,7 +338,7 @@ pub(super) unsafe extern "C" fn rs_flush_publish(ctx: *mut c_void, anchor: u32, 
 }
 
 pub(super) unsafe extern "C" fn rs_admit_hot_part(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     bytes: u64,
     arg: *mut c_void,
 ) -> bool {
@@ -459,14 +460,14 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                     == SIFT_L0_SLAB_HEAPREF;
                 if !(href && open_refs) {
                     let store = store_open_impl(rel)?;
-                    let spec = unsafe { stor_store_info(store.cast(), 1).p[3] };
+                    let spec = unsafe { stor_store_info(store, 1).p[3] };
                     let mut flushed = false;
                     unsafe {
                         sift_r3_l0_slab_flush_cold(
                             rel,
                             part_id,
                             key_lo,
-                            spec,
+                            spec.cast(),
                             anchor,
                             ptr::null(),
                             &mut flushed,
@@ -512,8 +513,8 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
             let totals = unsafe { sift_l0_dir_totals((&raw const h.io).cast(), dir, d_gc, false) };
             let empty_b = if anchor == INVALID_BLOCK_NUMBER {
                 let store = store_open_impl(rel)?;
-                let spec = unsafe { stor_store_info(store.cast(), 1).p[3] };
-                unsafe { sift_l0_bounds_empty_known(spec) }
+                let spec = unsafe { stor_store_info(store, 1).p[3] };
+                unsafe { sift_l0_bounds_empty_known(spec.cast()) }
             } else {
                 let mut b = unsafe { core::mem::zeroed::<CL0Bounds>() };
                 unsafe {

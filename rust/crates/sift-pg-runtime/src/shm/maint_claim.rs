@@ -35,7 +35,10 @@ use super::maint_types::{
 
 /// # Safety
 /// `m` must point to a valid locked `SiftMaintShmem`.
-pub(crate) unsafe extern "C" fn sift_maint_worker_for(m: *const c_void, db: u32) -> i32 {
+pub(crate) unsafe extern "C" fn sift_maint_worker_for(
+    m: *const sift_abi::HostMaintTable,
+    db: u32,
+) -> i32 {
     // SAFETY: caller holds `m->lock`.
     unsafe {
         let v = fetch_full_view(m.cast_mut());
@@ -90,7 +93,11 @@ pub(crate) unsafe fn pool_has_slot(v: &CMaintFullView, limit: i32, pool: u8) -> 
     heavy < limit - fast_reserve(limit)
 }
 
-pub(crate) unsafe fn can_borrow_fast(m: *const c_void, limit: i32, now: i64) -> bool {
+pub(crate) unsafe fn can_borrow_fast(
+    m: *const sift_abi::HostMaintTable,
+    limit: i32,
+    now: i64,
+) -> bool {
     // SAFETY: caller holds `m->lock`.
     limit >= 2 && fast_reserve(limit) > 0 && !unsafe { sift_maint_has_due_p0(m, 0, now) }
 }
@@ -114,7 +121,7 @@ pub(crate) unsafe fn slot_is_derived_incr(v: &CMaintFullView, s: &CMaintSlot) ->
 }
 
 pub(crate) unsafe fn kick_pool(
-    m: *const c_void,
+    m: *const sift_abi::HostMaintTable,
     v: &CMaintFullView,
     tier: u32,
     is_derived_incr: bool,
@@ -153,7 +160,7 @@ pub(crate) unsafe fn cold_claims(v: &CMaintFullView) -> u32 {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pick_paced(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     host: *const CMaintHost,
     db: u32,
@@ -229,7 +236,7 @@ pub(crate) unsafe fn pick_paced(
 /// # Safety
 /// `m`, `host`, and `out` must be valid.
 pub(crate) unsafe fn sift_rs_maint_claim_next(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     db: u32,
     allow_cold: bool,
@@ -336,7 +343,7 @@ pub(crate) unsafe fn sift_rs_maint_claim_next(
 /// `m`, `host`, and `out` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_claim(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     db: u32,
     allow_cold: bool,
@@ -350,7 +357,7 @@ pub unsafe extern "C" fn sift_maint_claim(
 /// `m`, `host`, and `claim` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_complete(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     claim: *const CMaintClaim,
     mut result: u32,
@@ -508,7 +515,7 @@ pub unsafe extern "C" fn sift_maint_complete(
 /// # Safety
 /// `m` and `host` must be valid.
 pub(crate) unsafe fn sift_rs_maint_other_db_waits(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     db: u32,
     mode: u32,
@@ -529,7 +536,12 @@ pub(crate) unsafe fn sift_rs_maint_other_db_waits(
 
 /// # Safety
 /// `m` must be null or point to a valid `SiftMaintShmem`.
-pub unsafe fn sift_maint_note_derived_building(m: *mut c_void, db: u32, rel: u32, is_scope: bool) {
+pub unsafe fn sift_maint_note_derived_building(
+    m: *mut sift_abi::HostMaintTable,
+    db: u32,
+    rel: u32,
+    is_scope: bool,
+) {
     if m.is_null() {
         return;
     }
@@ -594,7 +606,13 @@ unsafe fn vacuum_covers(
     unsafe { sift_maint_host_u64set_has(parts, part) }
 }
 
-unsafe fn purge_impl(m: *mut c_void, db: u32, rel: u32, settled_seq: u64, parts: *const c_void) {
+unsafe fn purge_impl(
+    m: *mut sift_abi::HostMaintTable,
+    db: u32,
+    rel: u32,
+    settled_seq: u64,
+    parts: *const c_void,
+) {
     // SAFETY: acquires writer bracket on `m`.
     unsafe {
         let v = fetch_full_view(m);
@@ -679,7 +697,7 @@ unsafe fn purge_impl(m: *mut c_void, db: u32, rel: u32, settled_seq: u64, parts:
 
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
-pub unsafe fn sift_maint_db_purge(m: *mut c_void, db: u32) {
+pub unsafe fn sift_maint_db_purge(m: *mut sift_abi::HostMaintTable, db: u32) {
     // SAFETY: `m` is valid.
     unsafe { purge_impl(m, db, 0, u64::MAX, core::ptr::null()) }
 }
@@ -687,7 +705,7 @@ pub unsafe fn sift_maint_db_purge(m: *mut c_void, db: u32) {
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_rel_purge(m: *mut c_void, db: u32, rel: u32) {
+pub unsafe extern "C" fn sift_maint_rel_purge(m: *mut sift_abi::HostMaintTable, db: u32, rel: u32) {
     // SAFETY: `m` is valid.
     unsafe { purge_impl(m, db, rel, u64::MAX, core::ptr::null()) }
 }
@@ -696,7 +714,7 @@ pub unsafe extern "C" fn sift_maint_rel_purge(m: *mut c_void, db: u32, rel: u32)
 /// `m` must point to a valid `SiftMaintShmem`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_rel_purge_vacuum(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     db: u32,
     rel: u32,
     settled_seq: u64,
@@ -708,7 +726,7 @@ pub unsafe extern "C" fn sift_maint_rel_purge_vacuum(
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`, and `parts` may be null or a valid `SiftU64Set`.
 pub unsafe fn sift_maint_part_purge_vacuum(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     db: u32,
     rel: u32,
     parts: *const c_void,

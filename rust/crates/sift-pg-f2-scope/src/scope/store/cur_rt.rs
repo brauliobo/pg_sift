@@ -48,7 +48,7 @@ use super::slot_abi::CPlanSnapshot;
 use super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
 use super::storage_api::sift_f2s_key_map;
 use super::store_host::scope_part_at as sift_scope_part_at;
-use super::store_structs::{CGenMap, CSiftPart, sift_pg_rel_locator_copy};
+use super::store_structs::{CGenMap, sift_pg_rel_locator_copy};
 use super::structs::CScopeParts;
 use super::twohop_rt::{CConnKeysFull, sift_f2s_probe_edited};
 use super::v3_rt::sift_pg_pairs_multiset;
@@ -69,7 +69,7 @@ pub(super) use crate::f2::scope::common::{
 #[derive(Copy, Clone)]
 pub(crate) struct CCkptDiffWire {
     pub raw: [u8; 64],
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
 }
 
 const _: () = assert!(size_of::<CCkptDiffWire>() == 72);
@@ -101,7 +101,7 @@ pub(super) fn sift_pg_w5b_maint_mem_cap() -> u32 {
 pub(super) unsafe fn sift_pg_w5b_scope_take(
     rel: *mut HostRel,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     st: *mut u8,
     why_out: &mut i32,
     err: *mut SiftErrBuf,
@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_f2s_meta_map(m: *const SiftScopeMetaC, gm: *mut CGenMa
 pub(super) unsafe fn parts_match(
     plan: &CPlanSnapshot,
     m: &SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     settled: bool,
 ) -> bool {
     let xmin = unsafe { sift_pg_vis_snap_xmin(snap) };
@@ -460,7 +460,7 @@ pub(super) unsafe fn meta_part_gen(m: *const SiftScopeMetaC) -> u64 {
     if reader.is_null() {
         0
     } else {
-        unsafe { (*(*reader).part.cast::<CSiftPart>()).hdr.part_gen }
+        unsafe { (*(*reader).part).hdr.part_gen }
     }
 }
 
@@ -489,11 +489,11 @@ pub(super) unsafe fn pair_changes(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cap: u32,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     changed: *mut CConnKeysFull,
 ) -> i32 {
     let mut stamp = [0u8; 48];
@@ -562,10 +562,10 @@ pub unsafe extern "C" fn sift_f2s_pair_edits(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     out: *mut *mut i64,
     nout: *mut u32,
 ) -> bool {
@@ -627,7 +627,7 @@ pub unsafe extern "C" fn sift_f2s_pairs_unchanged(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     let (mut none, mut n) = (ptr::null_mut::<i64>(), 0u32);
     unsafe {
@@ -651,7 +651,7 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
     ord: i32,
     stamps: *const u8,
     summary_gen: u64,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     let mut loc = CRelFileLocator::default();
     let mut stamp = [0u8; 48];
@@ -707,7 +707,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
     heap: *mut HostRel,
     ord: i32,
     old_ptr: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     ch_ptr: *mut CConnKeysFull,
     allow_write: bool,
     fb: *mut *const c_char,
@@ -807,7 +807,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs(
     owner: *mut c_void,
     ord: i32,
     old: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     changed: *mut CConnKeysFull,
     allow_write: bool,
     fb: *mut *const c_char,

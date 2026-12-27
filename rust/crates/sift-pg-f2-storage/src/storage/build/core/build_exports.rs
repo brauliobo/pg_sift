@@ -5,7 +5,7 @@ use super::*;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_part_gen(
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     range: c_int,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -55,7 +55,7 @@ pub unsafe fn sift_r3_f2_build_begin(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     nparticipants: c_int,
-    out: &mut *mut c_void,
+    out: &mut *mut sift_abi::HostF2Build,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -68,7 +68,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b.splits() = initial;
         *b.field::<*mut c_void>(0) = heap.cast();
         *b.field::<*mut c_void>(8) = index.cast();
-        *b.field::<*mut c_void>(328) = sift_r3_mcxt_current();
+        *b.field::<*mut c_void>(328) = sift_r3_mcxt_current().cast();
         let mut eb = SiftErrBuf::zeroed();
         let mut f = ptr::null();
         check_host(sift_r3_bld_f2_rel_try(index, &mut f, &mut eb), &eb)?;
@@ -86,7 +86,7 @@ pub unsafe fn sift_r3_f2_build_begin(
             ),
             &eb,
         )?;
-        *b_rowcxt(b) = rcx;
+        *b_rowcxt(b) = rcx.cast();
         *b_cells(b) =
             scope_alloc(((*f).ncols as usize) * core::mem::size_of::<CCell>(), true)?.cast();
         *b_elem(b) = scope_alloc(((*f).ncols as usize) * 8, true)?.cast();
@@ -103,7 +103,7 @@ pub unsafe fn sift_r3_f2_build_begin(
             ),
             &eb,
         )?;
-        *b_runcx(b) = runcx;
+        *b_runcx(b) = runcx.cast();
         check_host(
             sift_r3_f2_build_refresh_budget(bs_raw.cast(), nparticipants, &mut eb),
             &eb,
@@ -116,7 +116,7 @@ pub unsafe fn sift_r3_f2_build_begin(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_scan(
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     info: *mut c_void,
     mut scan: *mut c_void,
     progress: bool,
@@ -185,7 +185,7 @@ pub unsafe fn sift_r3_f2_build_scan(
         sift_r3_bld_f2_progress_rows_flush(b_tick(b));
         if !(*b.stage()).is_null() {
             flush_stage_work(b)?;
-            let rb_freed = sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx);
+            let rb_freed = sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
             sift_r3_bs_rowbuf_free(*b_rb(b));
             *b_rb(b) = ptr::null_mut();
             check_host(
@@ -218,7 +218,7 @@ pub unsafe fn sift_r3_f2_build_scan(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_share(
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     hand: *mut CBuildHand,
     gens: &mut CBuildGens,
     commit_lock: *mut c_void,
@@ -235,7 +235,7 @@ pub unsafe fn sift_r3_f2_build_share(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_build_commit_hands(
-    leader: *mut c_void,
+    leader: *mut sift_abi::HostF2Build,
     hands: *const CBuildHand,
     n: c_int,
     err: *mut SiftErrBuf,
@@ -275,14 +275,14 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_build_tiny(bs: *const c_void) -> bool {
+pub unsafe fn sift_r3_f2_build_tiny(bs: *const sift_abi::HostF2Build) -> bool {
     // SAFETY: `bs` is valid.
     unsafe { *b_tiny(CBuildPtr(bs.cast_mut().cast())) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_build_note_tiny(bs: *mut c_void, tiny: bool) {
+pub unsafe fn sift_r3_f2_build_note_tiny(bs: *mut sift_abi::HostF2Build, tiny: bool) {
     // SAFETY: `bs` is valid.
     unsafe {
         *b_tiny(CBuildPtr(bs.cast())) |= tiny;
@@ -291,21 +291,24 @@ pub unsafe fn sift_r3_f2_build_note_tiny(bs: *mut c_void, tiny: bool) {
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_build_rows(bs: *const c_void) -> u64 {
+pub unsafe fn sift_r3_f2_build_rows(bs: *const sift_abi::HostF2Build) -> u64 {
     // SAFETY: `bs` is valid.
     unsafe { *b_rows(CBuildPtr(bs.cast_mut().cast())) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_build_parts_written(bs: *const c_void) -> c_int {
+pub unsafe fn sift_r3_f2_build_parts_written(bs: *const sift_abi::HostF2Build) -> c_int {
     // SAFETY: `bs` is valid.
     unsafe { *CBuildPtr(bs.cast_mut().cast()).parts_written() }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_build_end(bs: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_f2_build_end(
+    bs: *mut sift_abi::HostF2Build,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -314,15 +317,15 @@ pub unsafe fn sift_r3_f2_build_end(bs: *mut c_void, err: &mut SiftErrBuf) -> Sif
         let mut eb = SiftErrBuf::zeroed();
         check_host(sift_r3_f2_build_stage_end(bs, &mut eb), &eb)?;
         if !(*b_rb(b)).is_null() {
-            freed += sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx);
+            freed += sift_r3_p1_ctx_mem_allocated((**b_rb(b)).cx.cast());
             sift_r3_bs_rowbuf_free(*b_rb(b));
         }
         if !(*b_runcx(b)).is_null() {
-            freed += sift_r3_p1_ctx_mem_allocated(*b_runcx(b));
-            sift_r3_rb_ctx_delete(*b_runcx(b));
+            freed += sift_r3_p1_ctx_mem_allocated((*b_runcx(b)).cast());
+            sift_r3_rb_ctx_delete((*b_runcx(b)).cast());
         }
         if !(*b_rowcxt(b)).is_null() {
-            sift_r3_rb_ctx_delete(*b_rowcxt(b));
+            sift_r3_rb_ctx_delete((*b_rowcxt(b)).cast());
         }
         sift_r3_p1_mem_release_os(freed);
         Ok(())
@@ -551,7 +554,7 @@ pub(crate) unsafe fn sift_r3_f2_ambuildempty(
     })
 }
 
-pub unsafe fn sift_f2_build_note_tiny(bs: *mut c_void, tiny: bool) {
+pub unsafe fn sift_f2_build_note_tiny(bs: *mut sift_abi::HostF2Build, tiny: bool) {
     unsafe { sift_r3_f2_build_note_tiny(bs, tiny) };
 }
 

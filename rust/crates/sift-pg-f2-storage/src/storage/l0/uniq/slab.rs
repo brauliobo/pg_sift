@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
@@ -42,7 +42,7 @@ struct SlabTail {
 
 #[repr(C)]
 struct SlabFilter {
-    cx: *mut c_void, // MUST be at offset 0 for C filter_drop!
+    cx: *mut HostMemCtx, // MUST be at offset 0 for C filter_drop!
     part_id: u64,
     stamped: bool,
     is_dir: bool,
@@ -283,11 +283,15 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
     };
     // SAFETY: allocates initial hash table slots in `cx`.
     let tab: *mut u64 = unsafe {
-        crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, SLAB_SLOTS_MIN as usize, true)?
+        crate::f2::storage::l0::ops::stage::rb_alloc_typed(
+            cx.cast(),
+            SLAB_SLOTS_MIN as usize,
+            true,
+        )?
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        (*f).cx = cx;
+        (*f).cx = cx.cast();
         (*f).nslots = SLAB_SLOTS_MIN;
         (*f).tab = tab;
         (*f).part_id = part_id;
@@ -752,7 +756,7 @@ pub unsafe fn sift_r3_uniq_slab_prune(
     fp64: u64,
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: &mut *const c_void,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();

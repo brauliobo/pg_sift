@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_realloc};
 use crate::f2::cube::abi::{
@@ -52,7 +52,7 @@ pub(crate) struct CCkptDiff {
     ckpt_members: u64,
     ckpt_pairs: u64,
     live: *mut SiftScopePairMapC,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 }
 
 use crate::shared::CConnKeys;
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_free(d_ptr: *mut CCkptDiff) {
             let _ = sift_rs_f2a_spm_free(d.live, &mut eb);
         }
         if !d.cx.is_null() {
-            let _ = sift_host_pg_mcxt_delete(d.cx.cast(), &mut eb);
+            let _ = sift_host_pg_mcxt_delete(d.cx, &mut eb);
             d.cx = ptr::null_mut();
         }
     }
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     h: *mut c_void,
     ow: *mut c_void,
     cfg_ptr: *const c_void,
-    sn: *mut c_void,
+    sn: *mut HostSnap,
     old_ptr: *const c_void,
     wr: bool,
     lim: u32,
@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     let parent_cx = sift_host_current_mcxt();
     crate::try_status!(unsafe {
         sift_pg_mcxt_create(
-            parent_cx.cast(),
+            parent_cx,
             c"sift scope pair delta checkpoint".as_ptr(),
             false,
             &mut out.cx,
@@ -218,12 +218,12 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     }
     let _ = unsafe { sift_pg_mcxt_switch(pv) };
     if status != SiftStatus::Ok {
-        let _ = unsafe { sift_host_pg_mcxt_delete(out.cx.cast(), err) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(out.cx, err) };
         out.cx = ptr::null_mut();
         return status;
     }
     if !has_iter {
-        let _ = unsafe { sift_host_pg_mcxt_delete(out.cx.cast(), err) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(out.cx, err) };
         out.cx = ptr::null_mut();
         return SiftStatus::Ok;
     }
@@ -242,9 +242,9 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
     st_ptr: *const CSiftScopeStorage,
     h: *mut c_void,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     cfg_ptr: *mut c_void,
-    sn: *mut c_void,
+    sn: *mut HostSnap,
     old_ptr: *const c_void,
     rb_ptr: *const CSiftScopeRefreshBudget,
     lr: u64,

@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
 
 use super::CRelFileLocator;
 use super::hot_cache::{
@@ -55,7 +55,7 @@ unsafe extern "C" fn dv_same(s: *const SiftCacheSlot, key: *const c_void) -> boo
 /// `key`, `snap`, and `exact` must be valid; `pin` may be null.
 pub(crate) unsafe fn sift_scope_dv_delta_get(
     key: &CSiftDvDeltaKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     snap_xmin: u64,
     pin: &mut *mut SiftCachePin,
     exact: &mut bool,
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
 fn copy_in_with_vis<V>(
     copy_fn: CopyInFn<V>,
     val: *const V,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
 ) -> Result<Option<(*mut HostMemCtx, *mut c_void, super::hot_cache::HotVis)>, sift_host::SiftError>
@@ -270,7 +270,7 @@ impl MvccPutSlot for LiveCubeSlot {
 
 fn put_mvcc_slot<T: MvccPutSlot>(
     key: T::Key,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const T::Value,
@@ -349,7 +349,7 @@ fn finish_mvcc_hit<T: MvccPutSlot>(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_rs_f2b_dv_delta_put(
     key_ptr: *const CSiftDvDeltaKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const c_void,
@@ -408,7 +408,7 @@ unsafe extern "C" fn slab_same(s: *const SiftCacheSlot, key: *const c_void) -> b
 /// `key_ptr` and `snap` must be valid; `pin` may be null.
 pub(crate) unsafe fn sift_scope_slab_cache_get(
     key: &CSiftSlabCacheKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     snap_xmin: u64,
     pin: &mut *mut SiftCachePin,
 ) -> *const c_void {
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_get(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_slab_cache_put(
     key_ptr: *const CSiftSlabCacheKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const c_void,
@@ -488,7 +488,7 @@ unsafe extern "C" fn live_same(s: *const SiftCacheSlot, key: *const c_void) -> b
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     key_ptr: *const CSiftLiveCubeKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     snap_xmin: u64,
     out: *mut c_void,
     is_empty: *mut bool,
@@ -539,7 +539,7 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
 /// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_live_cube_put(
     key_ptr: *const CSiftLiveCubeKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     cube: *const c_void,

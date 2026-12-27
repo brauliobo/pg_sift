@@ -55,7 +55,9 @@ unsafe fn idx_is_wide(r: &SiftF1IdxC, leaf: c_int) -> bool {
 /// # Safety
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_f1_idx_colsource(
+    impl_ptr: *mut c_void,
+) -> *mut crate::abi::src::SiftColSourceC {
     // SAFETY: `impl_ptr` is a valid `SiftF1IdxC*`.
     unsafe { (*(impl_ptr as *mut SiftF1IdxC)).cs }
 }
@@ -64,12 +66,15 @@ pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut c_
 ///
 /// # Safety
 /// `src` and `out` must be valid pointers.
-pub unsafe fn sift_f1_units_pruned(src: *const c_void, out: *mut SiftAggGranCountsC) {
+pub unsafe fn sift_f1_units_pruned(
+    src: *const crate::abi::src::SiftColSourceC,
+    out: *mut SiftAggGranCountsC,
+) {
     // SAFETY: `col_counters` returns a valid `SiftColCountersC*`.
     // SAFETY: `out` is valid writable memory.
     let (c, o) = unsafe {
         (
-            &*crate::scan::source::ops::sift_col_counters(src),
+            &*crate::scan::source::ops::sift_col_counters(src.cast()),
             &mut *out,
         )
     };
@@ -159,7 +164,7 @@ pub unsafe extern "C" fn sift_rs_f1_idx_super(impl_ptr: *mut c_void, on: bool) {
 pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
-) -> *const c_void {
+) -> *const sift_pg_col::host::types::SiftColSegmentC {
     let mut seg = ptr::null_mut();
     let mut u = 0u32;
     // SAFETY: `impl_ptr` is valid.
@@ -177,7 +182,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
 pub(crate) unsafe fn f1_idx_open_keys_impl(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     mcxt: *mut HostMemCtx,
     view: *const c_void,
     keys: *const SiftKeyRangeC,
@@ -205,7 +210,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
                     flags,
                     view,
                     keys,
-                    &mut rref.cs,
+                    (&raw mut rref.cs).cast(),
                     eb,
                 )
             }
@@ -251,7 +256,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
 pub unsafe fn sift_rs_f1_idx_open_keys(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     mcxt: *mut HostMemCtx,
     view: *const c_void,
     keys: *const SiftKeyRangeC,
@@ -283,12 +288,13 @@ pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void) -> Result<(), SiftErro
     // SAFETY: `impl_ptr` is valid.
     let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
     // SAFETY: `r.cs` is valid.
-    let dirty_rows = unsafe { (*crate::scan::source::ops::sift_col_counters(r.cs)).dirty_rows };
+    let dirty_rows =
+        unsafe { (*crate::scan::source::ops::sift_col_counters(r.cs.cast())).dirty_rows };
     // SAFETY: `r.index` is valid.
     let indexoid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(r.index) };
     crate::guard::host_try(|eb| {
         // SAFETY: `r.cs` is valid.
-        unsafe { sift_rs_col_close(r.cs, eb) }
+        unsafe { sift_rs_col_close(r.cs.cast(), eb) }
     })?;
     // SAFETY: `indexoid` is valid.
     unsafe { col_maint_tick_try(indexoid, dirty_rows as i64) }
@@ -314,7 +320,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
             // SAFETY: `r.cs`, `preds`, `r.zones.zone` are valid.
             unsafe {
                 sift_rs_col_begin_zones(
-                    r.cs,
+                    r.cs.cast(),
                     preds.as_ptr(),
                     n,
                     r.zones.zone,
@@ -349,7 +355,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
         *r.zbuf.add(nz) = *r.elems;
         host_try(|eb| {
             sift_rs_col_begin_zones(
-                r.cs,
+                r.cs.cast(),
                 preds.as_ptr(),
                 n,
                 r.zbuf,
@@ -376,7 +382,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_next(
     let nrow: u32 = loop {
         // SAFETY: `r.cs`, `r.unit`, `got` are valid.
         let got = host_out(false, |output, err| unsafe {
-            sift_rs_col_next(r.cs, &mut r.unit, output, err)
+            sift_rs_col_next(r.cs.cast(), &mut r.unit, output, err)
         })?;
         if !got {
             // SAFETY: `out` is valid.
@@ -487,7 +493,7 @@ unsafe fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWid
     // SAFETY: `r.wgen[idx]` is valid.
     if unsafe { *r.wgen.add(idx) } != r.ugen {
         // SAFETY: `r.cs` is valid.
-        let def = unsafe { crate::scan::source::ops::sift_col_def(r.cs, leaf) };
+        let def = unsafe { crate::scan::source::ops::sift_col_def(r.cs.cast(), leaf) };
         // SAFETY: `def` is valid.
         let nlanes = unsafe { def_value_lanes(def) } as usize;
         // SAFETY: zero-init `SiftColVecC` array.

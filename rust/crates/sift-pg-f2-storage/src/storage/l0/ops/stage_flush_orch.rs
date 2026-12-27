@@ -83,19 +83,19 @@ pub(super) use crate::f2::storage::l0::ops::pg_stage::{
 };
 
 #[inline]
-unsafe fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recursive: bool) -> usize {
+unsafe fn sift_r3_host_mcxt_allocated(cx: *mut sift_abi::HostMemCtx, recursive: bool) -> usize {
     unsafe { crate::pg::externs::sift_r3_host_mcxt_allocated(cx, recursive) }
 }
 
 use crate::f2::storage::l0::ops::slab::hooks::sift_fsm_note_orphans;
 
 pub(super) struct ScratchTopCx {
-    caller: *mut c_void,
-    sc: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
+    sc: *mut sift_abi::HostMemCtx,
 }
 impl ScratchTopCx {
     pub(super) unsafe fn enter(
-        parent: *mut c_void,
+        parent: *mut sift_abi::HostMemCtx,
         name: *const core::ffi::c_char,
         err: *mut SiftErrBuf,
     ) -> Result<Self, SiftStatus> {
@@ -196,7 +196,7 @@ unsafe fn find_del_run(dels: *const CStageDel, n: c_int, p: &CStagePart) -> DelR
     }
 }
 
-unsafe fn drop_done_dels(st: *mut c_void) {
+unsafe fn drop_done_dels(st: *mut sift_abi::HostTransactionStage) {
     unsafe { sift_r3_sf_phase_visit(3) };
     let n = unsafe { *st_ndels_mut(st) }.max(0) as usize;
     let ds = unsafe { raw_slice_mut(st_dels(st), n) };
@@ -221,7 +221,7 @@ unsafe fn is_fused(rel: *mut HostRel, p: &CStagePart, run: Option<&DelRun>) -> b
 
 unsafe fn fused_run_recs(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     p: &CStagePart,
     r: &DelRun,
     err: *mut SiftErrBuf,
@@ -248,7 +248,7 @@ struct FusedArgs<'a> {
 
 unsafe fn try_fused_append<F>(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     p: &CStagePart,
     run: Option<&mut DelRun>,
     done: &mut c_int,
@@ -283,7 +283,7 @@ where
 
 unsafe fn write_part_rust(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     p: &CStagePart,
     compressed_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -298,7 +298,7 @@ unsafe fn write_part_rust(
     let spec = st_spec(st);
     let ncols = spec_ncols(spec).max(1) as usize;
     let mut cols: Vec<CColIn> = vec![unsafe { zeroed() }; ncols];
-    unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(p.rb.cast(), spec.cast()) };
+    unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(p.rb, spec.cast()) };
     let mut dummy_cross = false;
     let mut dummy_moved = false;
     let rc = unsafe {
@@ -417,7 +417,7 @@ unsafe fn write_part_rust(
 
 unsafe fn flush_values_rust(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     p: &CStagePart,
     mut run: Option<&mut DelRun>,
     wrote_comp: &mut bool,
@@ -442,9 +442,7 @@ unsafe fn flush_values_rust(
             {
                 let b: CL0Bounds = p.l0_bounds;
                 let spec = st_spec(st);
-                unsafe {
-                    crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(p.rb.cast(), spec.cast())
-                };
+                unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(p.rb, spec.cast()) };
                 unsafe {
                     try_fused_append(rel, st, p, run.as_deref_mut(), &mut done, err, |fa, d| {
                         sift_pg_base::guard::run_ffi(err, || {
@@ -453,7 +451,7 @@ unsafe fn flush_values_rust(
                                 fa.part_id,
                                 fa.klo,
                                 fa.khi,
-                                p.rb,
+                                p.rb.cast(),
                                 fa.b,
                                 fa.recs,
                                 fa.nrecs,
@@ -471,7 +469,7 @@ unsafe fn flush_values_rust(
                                 p.part_id,
                                 p.key_lo.as_ptr(),
                                 p.key_hi.as_ptr(),
-                                p.rb,
+                                p.rb.cast(),
                                 spec,
                                 &b,
                                 &mut committed,
@@ -511,7 +509,7 @@ unsafe fn flush_values_rust(
 
 pub(super) unsafe fn flush_part_rust(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     p: *mut CStagePart,
     mut run: Option<&mut DelRun>,
     err: *mut SiftErrBuf,
@@ -678,7 +676,7 @@ pub(super) unsafe fn flush_part_rust(
 
 unsafe fn flush_parts_rust(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     at_end: bool,
     fl: &mut Vec<FlushedPart>,
     err: *mut SiftErrBuf,
@@ -745,7 +743,7 @@ unsafe fn flush_parts_rust(
 
 unsafe fn reroute_stage_parts(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let (old, nold) = unsafe { (*st_parts_slot(st), *st_nparts_mut(st)) };
@@ -830,7 +828,7 @@ unsafe fn reroute_stage_parts(
 
 pub(super) unsafe fn write_stage_rust(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     at_end: bool,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {

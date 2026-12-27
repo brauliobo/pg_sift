@@ -3,7 +3,7 @@ use core::ptr;
 use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::unnest::run::abi::{
     CSiftAggCol, CSiftAggInCol, CSiftColPrune, CSiftUnLayout, CUNodeInfo, CUnLeaves, CUnRun,
@@ -118,7 +118,7 @@ pub(crate) unsafe fn u_pg_const_extract(
 }
 
 pub(crate) unsafe fn u_pg_alloc(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     old_p: *mut c_void,
     old_sz: usize,
     sz: usize,
@@ -129,14 +129,14 @@ pub(crate) unsafe fn u_pg_alloc(
     if !old_p.is_null() {
         return unsafe { pg_repalloc0(old_p, old_sz, sz, err) };
     }
-    unsafe { pg_mcxt_alloc(cx.cast(), sz, align, zero, err) }
+    unsafe { pg_mcxt_alloc(cx, sz, align, zero, err) }
 }
 
-pub(crate) unsafe fn u_pg_mcxt_ctx(cx: *mut c_void, op: c_int) -> *mut c_void {
+pub(crate) unsafe fn u_pg_mcxt_ctx(cx: *mut HostMemCtx, op: c_int) -> *mut HostMemCtx {
     match op {
-        0 => unsafe { pg_mcxt_parent(cx.cast()) }.cast(),
-        1 => unsafe { pg_mcxt_current() }.cast(),
-        _ => unsafe { pg_mcxt_switch(cx.cast()) }.cast(),
+        0 => unsafe { pg_mcxt_parent(cx) },
+        1 => unsafe { pg_mcxt_current() },
+        _ => unsafe { pg_mcxt_switch(cx) },
     }
 }
 
@@ -167,7 +167,7 @@ pub(crate) unsafe fn u_pg_type_meta(
 }
 
 pub(crate) unsafe fn u_pg_datum_copy(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     d: usize,
     byval: bool,
     typlen: i16,
@@ -175,7 +175,7 @@ pub(crate) unsafe fn u_pg_datum_copy(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let old = if !cx.is_null() {
-        unsafe { pg_mcxt_switch(cx.cast()) }
+        unsafe { pg_mcxt_switch(cx) }
     } else {
         ptr::null_mut()
     };
@@ -324,11 +324,11 @@ pub(crate) unsafe fn u_pg_pipe_sink(
 pub(crate) unsafe fn u_pg_vet_begin(
     v: *mut c_void,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggVetBegin::new(v, heap.cast(), snap, stats.cast());
+    let mut a = leaf::custom_scan_pg::AggVetBegin::new(v, heap.cast(), snap.cast(), stats.cast());
     unsafe { a.call(err) }
 }
 
@@ -406,7 +406,7 @@ pub(crate) unsafe fn u_pg_elem_col_vec(
     data: *const c_void,
     valid: *const u64,
     n: u32,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -417,21 +417,21 @@ pub(crate) unsafe fn u_pg_elem_col_vec(
         arg0: el.cast_mut().cast(),
         arg1: data.cast_mut(),
         arg2: valid.cast_mut().cast(),
-        arg3: cx,
+        arg3: cx.cast(),
         arg4: out.cast(),
     };
     unsafe { a.call(err) }
 }
 
 pub(crate) unsafe fn u_pg_clause_bind<C>(
-    exprs: *const c_void,
+    exprs: *const sift_abi::PgList,
     spec: *const CSiftAggSpec,
     out: *mut C,
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::preaggregate_pg::AggClauseBind::new(
-        exprs.cast_mut(),
+        exprs.cast_mut().cast(),
         spec.cast_mut().cast(),
         out.cast(),
     );
@@ -554,7 +554,7 @@ pub(crate) unsafe fn u_pg_un_month_col(
     src: *const CSiftVec,
     n: u16,
     mask: *const u64,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -564,7 +564,7 @@ pub(crate) unsafe fn u_pg_un_month_col(
         em.cast(),
         src.cast_mut().cast(),
         mask.cast_mut().cast(),
-        cx,
+        cx.cast(),
         out.cast(),
     );
     unsafe { a.call(err) }

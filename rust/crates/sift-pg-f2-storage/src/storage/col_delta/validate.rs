@@ -325,7 +325,7 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
 
 #[derive(Debug)]
 pub struct SiftCdiValidation {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     visit: *mut c_void,
     xc: CXidCache,
     tids: RemapPages,
@@ -737,7 +737,7 @@ unsafe extern "C" fn locate_member_cb(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_validation_begin`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_validation_begin(
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
 ) -> *mut SiftCdiValidation {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
         // SAFETY: allocates validation contexts and initializes XID cache.
@@ -768,7 +768,7 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
             sift_cd_pg_validate_consts(&mut max_ht, &mut par_w, &mut tid_kb);
             let mut val = Box::new(SiftCdiValidation {
                 cx,
-                visit,
+                visit: visit.cast(),
                 xc: zeroed(),
                 tids: RemapPages::new(0),
                 slabs: RemapPages::new(tid_kb * 1024),

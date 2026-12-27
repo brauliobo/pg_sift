@@ -14,7 +14,7 @@ use super::*;
 use sift_abi::SiftErrBuf;
 
 unsafe fn match_range_span_month(
-    rdim: *const c_void,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     rdim_nrng: u32,
     m_lo: i64,
     m_hi: i64,
@@ -25,10 +25,7 @@ unsafe fn match_range_span_month(
     for r in 0..rdim_nrng {
         let (mut lo, mut hi) = (0i64, 0i64);
         // SAFETY: `r < rdim_nrng`.
-        if !unsafe { sift_star_dim_range(rdim.cast(), r, &mut lo, &mut hi) }
-            || m_hi < lo
-            || m_lo > hi
-        {
+        if !unsafe { sift_star_dim_range(rdim, r, &mut lo, &mut hi) } || m_hi < lo || m_lo > hi {
             continue;
         }
         if lo <= m_lo && m_hi <= hi {
@@ -119,7 +116,7 @@ pub unsafe extern "C" fn sift_agg_preagg_partial_months(
     preds: *const SiftColPred,
     npred: c_int,
     pred_dim: *const c_int,
-    rdim: *const c_void,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     range_leaf: c_int,
     distinct_pay: bool,
     rpay: *const c_int,
@@ -453,7 +450,10 @@ pub unsafe extern "C" fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mu
 ///
 /// # Safety
 /// `dim` must be a valid `SiftStarDim` pointer and `pay` a valid payload index.
-pub unsafe extern "C" fn sift_agg_preagg_star_vec_type(dim: *const c_void, pay: c_int) -> u32 {
+pub unsafe extern "C" fn sift_agg_preagg_star_vec_type(
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    pay: c_int,
+) -> u32 {
     // SAFETY: non-throwing C accessor for `dim->shape.pcls[pay]`.
     match unsafe { crate::abi_readers::rdim_pcls(dim, pay) } {
         SSC_STR => SVEC_STRVIEW,

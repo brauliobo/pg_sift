@@ -72,11 +72,11 @@ pub(crate) struct PageDoc {
 
 pub(crate) struct BuildCtx {
     pub index: *mut HostRel,
-    pub cxt: *mut c_void,
-    pub scancxt: *mut c_void,
-    pub anctx: *mut c_void,
-    pub tmpcxt: *mut c_void,
-    pub streamcxt: *mut c_void,
+    pub cxt: *mut sift_abi::HostMemCtx,
+    pub scancxt: *mut sift_abi::HostMemCtx,
+    pub anctx: *mut sift_abi::HostMemCtx,
+    pub tmpcxt: *mut sift_abi::HostMemCtx,
+    pub streamcxt: *mut sift_abi::HostMemCtx,
     pub cfg: SiftAnalyzerConfig,
     pub keys_buf: *mut c_void,
     pub an: *mut c_void,
@@ -91,7 +91,7 @@ pub(crate) struct BuildCtx {
     pub shared_budget: usize,
     pub key_space: usize,
     pub page_text: usize,
-    pub wt: *mut c_void,
+    pub wt: *mut sift_abi::HostWriteTarget,
     pub sref: CSiftScoreRef,
     pub page: u32,
     pub docs: Vec<PageDoc>,
@@ -209,7 +209,7 @@ pub(crate) fn build_begin(
         };
         let maxdocs = (blcksz / core::mem::size_of::<PageDoc>()).max(1);
         let mut _tr = ptr::null_mut();
-        unsafe { build_mem_tracker_rs(0, cxt, ptr::null(), 0, 0, &mut _tr) }?;
+        unsafe { build_mem_tracker_rs(0, cxt.cast(), ptr::null(), 0, 0, &mut _tr) }?;
 
         Ok(BuildCtx {
             index,
@@ -656,7 +656,7 @@ fn ambuild_impl(
         unsafe {
             build_mem_tracker_rs(
                 0,
-                bs.cxt,
+                bs.cxt.cast(),
                 c"bm25_build".as_ptr(),
                 mt_budget,
                 0,
@@ -748,7 +748,7 @@ fn ambuild_impl(
         bs.write_blocks = u64::from(hblocks.max(1));
         end_segment(&mut bs)?;
         let mut _dummy = ptr::null_mut();
-        unsafe { build_mem_tracker_rs(1, tracker, ptr::null(), 0, 0, &mut _dummy) }?;
+        unsafe { build_mem_tracker_rs(1, tracker.cast(), ptr::null(), 0, 0, &mut _dummy) }?;
         if !ldr.is_null() {
             ranges_close_impl(shared);
             unsafe { build_par_wait_end_rs(ldr) }?;

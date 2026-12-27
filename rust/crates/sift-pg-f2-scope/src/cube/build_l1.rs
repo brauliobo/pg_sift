@@ -70,10 +70,10 @@ struct SbldL1Info {
     no_opt_streams: bool,
     acc_cx: *mut sift_abi::HostMemCtx,
     acc_limit: usize,
-    l1pool: *mut c_void,
+    l1pool: *mut crate::cube::abi::SiftScopePoolC,
 }
 
-unsafe fn sbld_l1_info(b: *mut c_void) -> SbldL1Info {
+unsafe fn sbld_l1_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
     // SAFETY: POD/pointer fields initialized immediately by `sift_f2a_sbld_l1_info`.
     let mut info: SbldL1Info = unsafe { core::mem::zeroed() };
     info.time_leaf = -1;
@@ -90,7 +90,7 @@ unsafe fn sbld_l1_info(b: *mut c_void) -> SbldL1Info {
     // SAFETY: reads `SiftScopeBuild` L1 fields.
     unsafe {
         sift_f2a_sbld_l1_info(
-            b.cast(),
+            b,
             shape,
             time_leaf,
             l1_meas_only,
@@ -109,7 +109,7 @@ unsafe fn sbld_l1_info(b: *mut c_void) -> SbldL1Info {
 /// # Safety
 /// `b`, `k`, `n`, and `blk` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     n: *mut NodeRecC,
     blk: &mut StringInfoDataC,
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
     nr.part_id = kr.open_part_id;
     nr.part_gen = kr.open_part_gen;
     // SAFETY: bumps `b->stats.l1_flushes`.
-    unsafe { sift_f2a_sbld_bump_l1_flushes(b.cast()) };
+    unsafe { sift_f2a_sbld_bump_l1_flushes(b) };
     kr.member_total += u64::from(nr.d.member_count);
     SiftStatus::Ok
 }
@@ -307,7 +307,7 @@ unsafe fn open_node_reset(
 /// # Safety
 /// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
 /// # Safety
 /// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_flush_l1(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     release: bool,
     err: *mut SiftErrBuf,
@@ -444,7 +444,7 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
         return st;
     }
     // SAFETY: appends encoded block to `l1pool`.
-    n.block_off = unsafe { sift_f2a_scpool_len(l1pool.cast()) };
+    n.block_off = unsafe { sift_f2a_scpool_len(l1pool) };
     // SAFETY: appends bytes to `l1pool`.
     let st =
         unsafe { sift_f2a_scpool_append(l1pool, blk.data.cast::<c_void>(), blk.len as u64, err) };
@@ -453,5 +453,5 @@ pub unsafe fn sift_rs_f2a_sbld_flush_l1(
     crate::try_status!(st);
     let _ = size_of::<NodeRecC>();
     // SAFETY: appends `n` to `b->nodes`.
-    unsafe { sift_f2a_sbld_append_node(b.cast(), &n, err) }
+    unsafe { sift_f2a_sbld_append_node(b, &n, err) }
 }

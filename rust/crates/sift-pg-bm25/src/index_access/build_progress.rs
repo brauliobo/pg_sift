@@ -6,7 +6,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 
 use crate::bm25_host::sift_errctx_pop;
 use crate::bm25_host::sift_pacer_note_foreground;
@@ -133,7 +133,7 @@ pub(crate) unsafe fn doc_deconstruct_array_rs(
     }
 }
 
-pub(crate) unsafe fn attr_src_close_rs(heap: *mut HostRel, slot: *mut c_void) {
+pub(crate) unsafe fn attr_src_close_rs(heap: *mut HostRel, slot: *mut HostSlot) {
     let _ = unsafe {
         guarded_call(|| {
             if !slot.is_null() {
@@ -422,7 +422,7 @@ pub(crate) unsafe fn build_progress_end_rs(
 }
 
 pub(crate) unsafe fn build_home_init_rs(
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     shared: *mut c_void,
     worker: c_int,
     resident_budget: usize,
@@ -446,7 +446,9 @@ pub(crate) unsafe fn build_home_init_rs(
     }
 }
 
-pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn build_par_wait_end_rs(
+    ldr: *mut sift_abi::HostParallelLeader,
+) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             sift_par_wait(ldr);
@@ -472,7 +474,11 @@ pub(crate) unsafe fn build_worker_signal_scanned_rs(shared: *mut c_void) {
 
 /* ---- Unique & Funcs Rust implementations ---- */
 
-pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: *mut c_void, estate: *mut c_void) {
+pub(crate) unsafe fn unique_end_rs(
+    fetch: *mut c_void,
+    slot: *mut HostSlot,
+    estate: *mut sift_abi::PgExecutorState,
+) {
     let _ = unsafe {
         guarded_call(|| {
             if !fetch.is_null() {

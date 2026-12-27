@@ -297,13 +297,13 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     dt: *const SiftScopeDayTableC,
     start: u32,
     nentries: u32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     entry: *mut SiftScopeDayBlockEntryC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads current write offset.
-    let cur_len = unsafe { sift_f2a_write_len(out.cast()) };
+    let cur_len = unsafe { sift_f2a_write_len(out) };
     let mut buf = Vec::new();
     // SAFETY: `dt` and `entry` are valid.
     crate::try_status!(dayblock_pack_month_vec(

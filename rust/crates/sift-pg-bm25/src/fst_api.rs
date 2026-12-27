@@ -5,7 +5,7 @@ use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::fst::{
     RsFstBuilder, sift_rs_fst_builder_add, sift_rs_fst_builder_buffered, sift_rs_fst_builder_bytes,
@@ -40,7 +40,7 @@ pub type SiftFstBlockCbFn = Option<unsafe extern "C" fn(*mut c_void, u64) -> boo
 pub struct CSiftFstBuilder {
     pub rs: *mut RsFstBuilder,
     pub spool: *mut c_void,
-    pub sw: *mut c_void,
+    pub sw: *mut sift_pg_base::abi::engine::CStreamWriter,
 }
 
 use crate::host_ops::io_ops::pos_sr_read_try;
@@ -74,7 +74,9 @@ pub(crate) unsafe fn fst_flush_chunk_status(
 ///
 /// # Safety
 /// `sw` may be null (for spool-backed builders) or a valid `SiftStreamWriter`.
-pub unsafe fn sift_fst_builder_stream(sw: *mut c_void) -> *mut CSiftFstBuilder {
+pub unsafe fn sift_fst_builder_stream(
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+) -> *mut CSiftFstBuilder {
     // SAFETY: allocates zeroed `CSiftFstBuilder` in `CurrentMemoryContext`.
     unsafe {
         let b = host_alloc_zero_checked::<CSiftFstBuilder>(pg_mcxt_current());
@@ -166,7 +168,7 @@ pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
 ///
 /// # Safety
 /// `data[..len]` and `mcxt` must be valid.
-pub unsafe fn sift_fst_open_mem(data: *const u8, len: u64, mcxt: *mut c_void) -> *mut SiftFst {
+pub unsafe fn sift_fst_open_mem(data: *const u8, len: u64, mcxt: *mut HostMemCtx) -> *mut SiftFst {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed `SiftFst` in `mcxt` and validates FST payload.
     let fst = unsafe { host_alloc_zero_checked::<SiftFst>(mcxt) };
@@ -185,7 +187,7 @@ pub(crate) unsafe fn sift_fst_open_stream(
     sr: *mut c_void,
     off: u64,
     len: u64,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut SiftFst {
     let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();

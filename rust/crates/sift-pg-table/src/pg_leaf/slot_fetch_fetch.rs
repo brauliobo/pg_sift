@@ -5,8 +5,8 @@ use super::*;
 pub(super) struct FetchStateRs {
     pub(super) rel: *mut sift_abi::HostRel,
     pub(super) store: *mut CSiftF2Store,
-    pub(super) cx: *mut c_void,
-    pub(super) rowcx: *mut c_void,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
+    pub(super) rowcx: *mut sift_abi::HostMemCtx,
     pub(super) gb: *mut CSiftF2GranuleBuf,
     pub(super) gb_version: u64,
     pub(super) held: bool,
@@ -15,7 +15,7 @@ pub(super) struct FetchStateRs {
     pub(super) entry: CSiftPartitionEntry,
     pub(super) vis: CSiftTblVis,
     pub(super) page_pdel: *mut c_void,
-    pub(super) page_cx: *mut c_void,
+    pub(super) page_cx: *mut sift_abi::HostMemCtx,
     pub(super) delta: *mut c_void,
     pub(super) frames: Vec<*mut c_void>,
 }
@@ -77,12 +77,12 @@ fn ft_new(
 ) -> Result<*mut c_void, SiftError> {
     let store = store_open_impl(rel)?;
     let natts = unsafe { crate::pg_leaf::aux::def_natts(rel) }.max(1) as usize;
-    let rowcx = crate::pg_leaf::alloc_mcxt(par, c"sift f2 fetch row")?;
+    let rowcx = crate::pg_leaf::alloc_mcxt(par.cast(), c"sift f2 fetch row")?;
     let rs = Box::into_raw(Box::new(FetchStateRs {
         rel,
         store,
-        cx: par,
-        rowcx,
+        cx: par.cast(),
+        rowcx: rowcx.cast(),
         gb: ptr::null_mut(),
         gb_version: 0,
         held,
@@ -108,7 +108,7 @@ fn ft_new(
         sift_rs_col_delta_scan_begin(
             rel,
             ptr::from_mut(&mut fr.vis).cast(),
-            par,
+            par.cast(),
             true,
             ptr::from_mut(&mut fr.delta).cast(),
         )
@@ -157,12 +157,12 @@ pub(super) fn ft_snap(f: &mut FetchStateRs, s: *mut c_void) -> Result<(), SiftEr
         f.drop_gb();
         f.drop_pd();
         unsafe {
-            sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut f.vis).cast(), f.rel, s);
+            sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut f.vis).cast(), f.rel, s.cast());
             sift_col_delta_scan_reset(f.delta.cast());
         }
     }
-    f.vis.snap = s;
-    f.vis.xc.snap = s;
+    f.vis.snap = s.cast();
+    f.vis.xc.snap = s.cast();
     Ok(())
 }
 
@@ -170,7 +170,7 @@ pub(super) fn ft_snap(f: &mut FetchStateRs, s: *mut c_void) -> Result<(), SiftEr
 struct PkFetchCtx {
     try_packed: CSiftF2PackedTry,
     f: *mut FetchStateRs,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     tid: u64,
     err: Option<SiftError>,
 }
@@ -205,7 +205,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                         let mut cid = 0u32;
                         unsafe {
                             sift_f2_pg_snap_info(
-                                f.vis.snap,
+                                f.vis.snap.cast(),
                                 ptr::null_mut(),
                                 &mut cid,
                                 ptr::null_mut(),
@@ -216,7 +216,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                         st == SIFT_XSTAT_COMMITTED
                             || (st == SIFT_XSTAT_SELF && gd.single_cmin < cid)
                     } else {
-                        unsafe { sift_f2_pg_xid_nonmvcc_sees(f.vis.snap, xm, true) }
+                        unsafe { sift_f2_pg_xid_nonmvcc_sees(f.vis.snap.cast(), xm, true) }
                     }));
         let mut ver = p.try_packed.manifest_ver;
         let res = (|| -> Result<(), SiftError> {
@@ -243,7 +243,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                 return Ok(());
             }
             let gb = if (unsafe { (*e).flags } & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-                unsafe { sift_f2_gcache_get(rel, f.store.cast(), pin_p.cast(), h.granule_id) }
+                unsafe { sift_f2_gcache_get(rel, f.store, pin_p.cast(), h.granule_id) }
             } else {
                 ptr::null_mut()
             };
@@ -278,7 +278,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                         sift_rs_f2_slot_store_packed(
                             p.slot,
                             rel,
-                            f.store.cast(),
+                            f.store,
                             pin_p.cast(),
                             h.granule_id,
                             (u64::from(h.row_idx) - gd.row_base) as u16,
@@ -312,7 +312,7 @@ fn ft_attempt(
     f: &mut FetchStateRs,
     tid: u64,
     s: *mut c_void,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     locked: bool,
 ) -> Result<c_int, SiftError> {
     let rel = f.rel;
@@ -463,7 +463,7 @@ fn ft_attempt(
             sift_rs_f2_slot_store(
                 sl,
                 rel,
-                f.store.cast(),
+                f.store,
                 f.gb.cast(),
                 row as u16,
                 pm,
@@ -572,7 +572,7 @@ pub unsafe fn ft_filter_page_try(
     unsafe { sift_r3_stage_flush(f.rel) }?;
     ft_snap(f, s)?;
     if f.page_cx.is_null() {
-        f.page_cx = crate::pg_leaf::alloc_mcxt(f.cx, c"sift f2 filter page")?;
+        f.page_cx = crate::pg_leaf::alloc_mcxt(f.cx, c"sift f2 filter page")?.cast();
     }
     unsafe {
         sift_rs_tbl_f2_filter_page(
@@ -609,7 +609,7 @@ pub unsafe fn ft_prepare_one_try(
     f_sh: *mut c_void,
     tid: u64,
     s: *mut c_void,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     ro: &mut *mut sift_abi::HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
@@ -626,7 +626,7 @@ pub unsafe fn ft_prepare_one_try(
     c_op(
         28,
         &mut CSiftF2PgIo {
-            p1: sl,
+            p1: sl.cast(),
             ..Default::default()
         },
     )?;
@@ -641,7 +641,7 @@ pub unsafe fn ft_attempt_try(
     f_sh: *mut c_void,
     tid: u64,
     s: *mut c_void,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     l: bool,
     ro: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -653,7 +653,7 @@ pub unsafe fn ft_attempt_locked_try(
     f_sh: *mut c_void,
     tid: u64,
     s: *mut c_void,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     ro: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
@@ -692,7 +692,7 @@ pub unsafe fn ft_index_finish_try(
 ) -> Result<(), sift_host::SiftError> {
     let rel = unsafe { fetch_rel(sc) };
     if found {
-        unsafe { sift_epq_ack_on_mvcc_fetch(rel.cast(), s, tid) };
+        unsafe { sift_epq_ack_on_mvcc_fetch(rel.cast(), s.cast(), tid) };
     }
     if !ad.is_null() {
         let mut stype = 0;
@@ -730,7 +730,7 @@ pub unsafe fn ft_fetch_order_try(
 ) -> Result<(), sift_host::SiftError> {
     let rel = unsafe { fetch_rel(sc) };
     let st = store_open_impl(rel.cast())?;
-    unsafe { *o = sift_f2_locate_order(rel.cast(), st.cast(), tid) };
+    unsafe { *o = sift_f2_locate_order(rel.cast(), st, tid) };
     Ok(())
 }
 
@@ -756,7 +756,7 @@ pub unsafe fn ft_tx_for_try(
                 unsafe { pg_mcxt_delete(cx) };
             }
             let cx = crate::pg_leaf::alloc_mcxt(
-                unsafe { sift_f2_pg_top_xact_cx() },
+                unsafe { sift_f2_pg_top_xact_cx().cast() },
                 c"sift f2 transaction fetch",
             )?;
             tx.shell = ft_new(rel, cx, false)?;

@@ -111,7 +111,7 @@ pub(crate) unsafe fn rank_post_block_tf(
 #[inline]
 pub(crate) unsafe fn rank_post_clone(
     pc: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {

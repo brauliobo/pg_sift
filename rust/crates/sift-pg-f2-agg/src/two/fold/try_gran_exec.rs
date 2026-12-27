@@ -54,7 +54,7 @@ unsafe fn prep_partial_months(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    rdim: *const c_void,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     month_dim: c_int,
     date_leaf: c_int,
 ) -> bool {
@@ -165,7 +165,7 @@ unsafe fn two_preagg_try_cube(
                 o,
                 ctx.pcx,
                 cd,
-                rdim,
+                rdim.cast(),
                 ctx.range_leaf,
                 ctx.month_leaf,
                 true,
@@ -186,7 +186,7 @@ unsafe fn two_preagg_try_cube(
                     return false;
                 }
                 let md = ctx.pb.eb.range_month_dim;
-                if !prep_partial_months(ctx, o, cd, rdim, md, ctx.range_leaf) {
+                if !prep_partial_months(ctx, o, cd, rdim.cast(), md, ctx.range_leaf) {
                     return false;
                 }
                 ctx.use_vq_cells = false;
@@ -194,7 +194,7 @@ unsafe fn two_preagg_try_cube(
                 nmatch = 0;
             }
         } else {
-            if !prep_partial_months(ctx, o, cd, rdim, pm_dim, pm_leaf) {
+            if !prep_partial_months(ctx, o, cd, rdim.cast(), pm_dim, pm_leaf) {
                 return false;
             }
             ctx.use_vq_cells = false;

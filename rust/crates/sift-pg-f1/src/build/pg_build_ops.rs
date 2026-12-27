@@ -186,15 +186,12 @@ pub(super) unsafe fn pg_progress_incr(param: i32, delta: i64) {
     };
 }
 
-pub(super) unsafe fn pg_build_heap_total(heap: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+pub(super) unsafe fn pg_build_heap_total(heap: *mut HostRel) -> Result<(), SiftError> {
     // SAFETY: calls `sift_build_heap_total`.
     unsafe { pg::build_heap_total(heap) }
 }
 
-pub(super) unsafe fn pg_wt_begin(
-    index: *mut sift_abi::HostRel,
-    mode: i32,
-) -> Result<*mut c_void, SiftError> {
+pub(super) unsafe fn pg_wt_begin(index: *mut HostRel, mode: i32) -> Result<*mut c_void, SiftError> {
     let r = unsafe { pg::wt_begin(index.cast(), mode) }?;
     Ok(r)
 }
@@ -596,7 +593,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
         // SAFETY: dispatches by trampoline id registered in `f1_pg_index_scan.c`.
         unsafe {
             match id {
-                1 => adjust_indexes_impl(a, b.cast()).map(|_| 0),
+                1 => adjust_indexes_impl(a.cast(), b.cast()).map(|_| 0),
                 3 => build_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
                 4 => price_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
                 5 => sample_cb_impl(a, b.cast(), c.cast(), d.cast()).map(|_| 0),
@@ -619,7 +616,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                     Ok(0)
                 }
                 13 => {
-                    set_rel_pathlist_impl(a, b.cast())?;
+                    set_rel_pathlist_impl(a.cast(), b.cast())?;
                     Ok(0)
                 }
                 _ => Ok(0),
@@ -652,7 +649,7 @@ pub unsafe extern "C" fn sift_col_ambuildphasename(phase: i64) -> *mut c_char {
 pub unsafe extern "C" fn sift_col_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     // SAFETY: saves/restores `sift_col_building` around `sift_rs_col_ambuild` before `pg_rs_call` raises.

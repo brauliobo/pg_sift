@@ -94,7 +94,7 @@ pub type LhMapHoldsFn = unsafe extern "C" fn(
 ) -> SiftStatus;
 
 pub type LhV3FindPartFn = unsafe extern "C" fn(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     part_id: u64,
     found_out: *mut bool,
     pidx_out: *mut u64,
@@ -103,7 +103,7 @@ pub type LhV3FindPartFn = unsafe extern "C" fn(
 ) -> SiftStatus;
 
 pub type LhV3RemapFn = unsafe extern "C" fn(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
     log: *const CSiftLineageLog,
     aff: *mut CSiftHandoffAffPart,
@@ -249,7 +249,7 @@ fn free_remap_allocs(rm: &mut CSiftHandoffRemap) {
 }
 
 struct PgV3Host {
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     part_dir: *const CSiftScopeSection,
     diff: *const CSiftF2PartDiff,
     log: *const CSiftLineageLog,
@@ -434,7 +434,7 @@ impl V3HandoffHost for PgV3Host {
 /// All non-null pointers must be valid for their respective counts.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     part_dir: *const CSiftScopeSection,
     root_v3: *const CScopeRootV3,
     old_nparts: u32,

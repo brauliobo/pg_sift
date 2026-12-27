@@ -55,7 +55,7 @@ unsafe extern "C" fn worker_refused_init(ptr: *mut c_void, _arg: *mut c_void) {
     }
 }
 #[inline]
-unsafe fn mcxt_alloc_or_zero(cx: *mut c_void) -> usize {
+unsafe fn mcxt_alloc_or_zero(cx: *mut sift_abi::HostMemCtx) -> usize {
     if cx.is_null() {
         0
     } else {
@@ -65,7 +65,7 @@ unsafe fn mcxt_alloc_or_zero(cx: *mut c_void) -> usize {
 }
 
 unsafe fn walk_sift_ctxs(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     sums: *mut CCtxSum,
     max_sums: c_int,
     nsums: *mut c_int,
@@ -73,7 +73,7 @@ unsafe fn walk_sift_ctxs(
     let mut total = 0usize;
 
     unsafe {
-        let mut cx = pg::sift_crt_pg_first_child(parent) as usize as *mut c_void;
+        let mut cx = pg::sift_crt_pg_first_child(parent) as usize as *mut sift_abi::HostMemCtx;
         while !cx.is_null() {
             let name_p = pg::sift_crt_pg_context_name(cx) as usize as *const c_char;
             let name_b = if name_p.is_null() {
@@ -109,7 +109,7 @@ unsafe fn walk_sift_ctxs(
             } else {
                 total += walk_sift_ctxs(cx, sums, max_sums, nsums);
             }
-            cx = pg::sift_crt_pg_next_child(cx) as usize as *mut c_void;
+            cx = pg::sift_crt_pg_next_child(cx) as usize as *mut sift_abi::HostMemCtx;
         }
     }
     total
@@ -192,20 +192,20 @@ pub(super) unsafe fn census_sample(p0: *const c_void, i0: i64) -> u64 {
         let mut portals = 0usize;
         let top_cx = TopMemoryContext;
         if !top_cx.is_null() {
-            let mut cx = pg::sift_crt_pg_first_child(top_cx) as usize as *mut c_void;
+            let mut cx = pg::sift_crt_pg_first_child(top_cx) as usize as *mut sift_abi::HostMemCtx;
             while !cx.is_null() {
                 let np = pg::sift_crt_pg_context_name(cx) as usize as *const c_char;
                 if !np.is_null() && CStr::from_ptr(np).to_bytes() == b"TopPortalContext" {
                     portals = MemoryContextMemAllocated(cx, true);
                     break;
                 }
-                cx = pg::sift_crt_pg_next_child(cx) as usize as *mut c_void;
+                cx = pg::sift_crt_pg_next_child(cx) as usize as *mut sift_abi::HostMemCtx;
             }
             out.top = MemoryContextMemAllocated(top_cx, true);
         } else {
             out.top = 0;
         }
-        let msg = mcxt_alloc_or_zero(MessageContext);
+        let msg = mcxt_alloc_or_zero(MessageContext.cast());
         let tx = mcxt_alloc_or_zero(TopTransactionContext);
         out.kept = out.top.saturating_sub(msg + tx + portals);
         out.cache = mcxt_alloc_or_zero(CacheMemoryContext);
@@ -266,7 +266,7 @@ pub(super) unsafe fn xid_mvcc_stat(p0: *const c_void, i0: i64) -> u64 {
         if has_own && TransactionIdIsCurrentTransactionId(xid) {
             return 4; // SIFT_XSTAT_SELF
         }
-        if XidInMVCCSnapshot(xid, p0.cast_mut()) {
+        if XidInMVCCSnapshot(xid, p0.cast_mut().cast()) {
             return 2; // SIFT_XSTAT_NOT_SEEN
         }
         if TransactionIdDidCommit(xid) { 1 } else { 3 }
@@ -520,7 +520,7 @@ pub(super) fn check_is_prob(i0: i64) -> u64 {
     u64::from(code == c1 || code == c2)
 }
 
-pub(super) unsafe fn subxact_must_rethrow(p0: *const c_void) -> u64 {
+pub(super) unsafe fn subxact_must_rethrow(p0: *const sift_abi::PgErrorData) -> u64 {
     unsafe {
         if p0.is_null() {
             return u64::from(QueryCancelPending != 0 || ProcDiePending != 0);
@@ -647,7 +647,7 @@ pub(super) unsafe fn par_bar_init(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn terminate_workers(p0: *const c_void, wait: bool) -> u64 {
+pub(super) unsafe fn terminate_workers(p0: *const sift_abi::HostParallelLeader, wait: bool) -> u64 {
     unsafe {
         let ldr = &*p0.cast::<super::pg_syms::CSiftParLeader>();
         if !ldr.pcxt.is_null() {

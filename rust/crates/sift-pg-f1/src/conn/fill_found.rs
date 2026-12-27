@@ -53,7 +53,7 @@ pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
 pub unsafe fn sift_rs_conn_stale_one(
     heap: *mut sift_abi::HostRel,
     pindex: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     now_lineage: u64,
     horizon: u32,
     rows: f64,

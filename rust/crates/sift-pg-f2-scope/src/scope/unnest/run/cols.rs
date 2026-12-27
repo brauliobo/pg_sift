@@ -72,10 +72,11 @@ pub(crate) unsafe fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
         return;
     }
     // SAFETY: `u.path_bounds` is a valid PG `List *`.
-    let n = unsafe { sift_r3_pg_list_len(u.path_bounds) };
+    let n = unsafe { sift_r3_pg_list_len(u.path_bounds.cast()) };
     for idx in 0..n {
         // SAFETY: `idx < n`.
-        let pb = unsafe { &*sift_r3_pg_list_nth(u.path_bounds, idx).cast::<CSiftAggPathBound>() };
+        let pb =
+            unsafe { &*sift_r3_pg_list_nth(u.path_bounds.cast(), idx).cast::<CSiftAggPathBound>() };
         let si = pb.stream as usize;
         // SAFETY: `b.elem` has `u.nst` entries.
         let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>().add(si) };

@@ -101,7 +101,7 @@ fn collect_slab_tids(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<Vec<u64>, SiftError> {
     let mut is_href = false;
     let mut eb = SiftErrBuf::zeroed();
@@ -186,7 +186,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     tail: u32,
     recs_ptr: *const CPendDelRec,
     n: c_int,

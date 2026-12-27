@@ -56,13 +56,13 @@ pub(crate) unsafe fn sift_pg_ps_pack_ints(
 
 pub(crate) unsafe fn sift_pg_ps_key_init(
     k: *const c_void,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
     sk: *mut c_void,
     null_arg: *mut bool,
     err: *mut SiftErrBuf,
 ) {
-    let a_list = unsafe { pg_list_nth(k, 0) };
-    let arg = unsafe { pg_list_nth(k, 1) };
+    let a_list = unsafe { pg_list_nth(k.cast(), 0) };
+    let arg = unsafe { pg_list_nth(k.cast(), 1) };
     let nu = unsafe { node_view(arg, false) };
     let mut is_null = false;
     let v = if nu.kind == 2 {
@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
         if unsafe { ie.call(err) } != SiftStatus::Ok {
             return;
         }
-        let mut ev = leaf::custom_scan_pg::ExecEvalExprSwitchContext::new(ie.arg0, econtext);
+        let mut ev = leaf::custom_scan_pg::ExecEvalExprSwitchContext::new(ie.arg0, econtext.cast());
         if unsafe { ev.call(err) } != SiftStatus::Ok {
             return;
         }
@@ -101,13 +101,13 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
         unsafe { *null_arg |= is_null };
     }
     let mut ki = leaf::custom_scan_pg::ScanKeyEntryInitialize {
-        oid1: unsafe { pg_list_nth_int(a_list, 2) } as u32,
-        oid2: unsafe { pg_list_nth_int(a_list, 3) } as u32,
-        oid3: unsafe { pg_list_nth_int(a_list, 5) } as u32,
+        oid1: unsafe { pg_list_nth_int(a_list.cast(), 2) } as u32,
+        oid2: unsafe { pg_list_nth_int(a_list.cast(), 3) } as u32,
+        oid3: unsafe { pg_list_nth_int(a_list.cast(), 5) } as u32,
         arg0: sk,
-        index0: unsafe { pg_list_nth_int(a_list, 4) },
-        index1: unsafe { pg_list_nth_int(a_list, 0) },
-        index2: unsafe { pg_list_nth_int(a_list, 1) },
+        index0: unsafe { pg_list_nth_int(a_list.cast(), 4) },
+        index1: unsafe { pg_list_nth_int(a_list.cast(), 0) },
+        index2: unsafe { pg_list_nth_int(a_list.cast(), 1) },
         value0: v,
     };
     unsafe { ki.call(err) };
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
 
 pub(crate) unsafe fn sift_pg_ps_shape<T>(
     root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     rte: *mut c_void,
     o: *mut T,
 ) {
@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_pg_ps_shape<T>(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_ps_order_key(
     root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     heap: *mut HostRel,
     pk: *const c_void,
     att_out: &mut i16,
@@ -288,10 +288,11 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                 return false;
             }
             need = pv.arg0;
-            let nri = unsafe { sift_pg_f2_storage::storage::leaf_bridge::pg_list_len(sh.arg3) };
+            let nri =
+                unsafe { sift_pg_f2_storage::storage::leaf_bridge::pg_list_len(sh.arg3.cast()) };
             for i in 0..nri {
                 let mut rc = leaf::custom_scan_pg::ContainVolatileFunctions::new(unsafe {
-                    pg_list_nth(sh.arg3, i)
+                    pg_list_nth(sh.arg3.cast(), i)
                 });
                 if unsafe { rc.call(err) } != SiftStatus::Ok {
                     return false;
@@ -378,10 +379,10 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                 return false;
             }
             let lst = a.p[0];
-            let len = unsafe { pg_list_len(lst) };
+            let len = unsafe { pg_list_len(lst.cast()) };
             let mut strat = 0i32;
             for i in 0..len {
-                let s = unsafe { pg_list_nth_int(lst, i) };
+                let s = unsafe { pg_list_nth_int(lst.cast(), i) };
                 if (1..=5).contains(&s) {
                     strat = s;
                     break;
@@ -518,7 +519,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
                 return false;
             }
             let td = rm.arg1;
-            let old = unsafe { pg_mcxt_switch(br.cx.cast()) };
+            let old = unsafe { pg_mcxt_switch(br.cx) };
             let mut ts = leaf::custom_scan_pg::TuplesortBeginHeap::new(
                 sp.norder,
                 td,
@@ -595,7 +596,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             if unsafe { mc.call(err) } != SiftStatus::Ok {
                 return false;
             }
-            br.cx = mc.arg0;
+            br.cx = mc.arg0.cast();
             unsafe { *a0.cast::<*mut c_void>() = ec };
             true
         }

@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_maint_inputs(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn promote_locked(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     seal_active: bool,
     propagate: bool,
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn promote_locked(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_promote(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     wait: bool,
     limit: c_int,
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_mops_promote(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_make_room(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
 ) -> bool {
     let mut ctx = MaintenanceErrorContext([0u8; 256]);
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_mops_make_room(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_merge_step(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     wait: bool,
 ) -> bool {
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_mops_merge_step(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_after_seal(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     allow_self_promote: bool,
 ) {
@@ -121,7 +121,10 @@ pub unsafe extern "C" fn sift_mops_after_seal(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mops_self_promote(ops: *const c_void, index: *mut sift_abi::HostRel) {
+pub unsafe extern "C" fn sift_mops_self_promote(
+    ops: *const sift_abi::HostMaintOps,
+    index: *mut sift_abi::HostRel,
+) {
     let mut ctx = MaintenanceErrorContext([0u8; 256]);
     unsafe {
         pg_result(index, || {
@@ -131,7 +134,7 @@ pub unsafe extern "C" fn sift_mops_self_promote(ops: *const c_void, index: *mut 
 }
 
 pub unsafe extern "C" fn sift_mops_rewrite_ex(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     promoted: *mut c_int,
 ) -> c_int {
@@ -147,13 +150,16 @@ pub unsafe extern "C" fn sift_mops_rewrite_ex(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_rewrite(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
 ) -> c_int {
     unsafe { sift_mops_rewrite_ex(ops, index, ptr::null_mut()) }
 }
 
-pub unsafe fn sift_mops_f1_step(ops: *const c_void, index: *mut sift_abi::HostRel) -> u32 {
+pub unsafe fn sift_mops_f1_step(
+    ops: *const sift_abi::HostMaintOps,
+    index: *mut sift_abi::HostRel,
+) -> u32 {
     let mut ctx = MaintenanceErrorContext([0u8; 256]);
     let mut res = 0;
     unsafe {

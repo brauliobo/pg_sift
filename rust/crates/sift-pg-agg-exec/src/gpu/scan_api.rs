@@ -139,7 +139,7 @@ pub struct CSiftGpuQueryFull {
     pub ops: *const c_void,
     pub sch: CSiftStoreSchemaFull,
     pub live_rows: f64,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub spec: *const CSiftAggSpec,
     pub ncols: c_int,
     pub leaf: [c_int; SIFT_VK_MAXCOLS],

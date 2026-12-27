@@ -116,7 +116,7 @@ pub(crate) unsafe fn mcxt_enter_small(
             eb,
         );
         let old = pg_mcxt_switch(cx);
-        (cx, old)
+        (cx.cast(), old.cast())
     }
 }
 
@@ -400,7 +400,7 @@ pub(crate) unsafe fn ranges_write_one_rs(
             let post = open_range_spool(arena, fs, g, i, 'p', &mut eb);
             let ent = open_range_spool(arena, fs, g, i, 'e', &mut eb);
             let rw =
-                sift_segw_begin_range(sift_sw_begin_spool(post).cast(), ent, ref_p.cast(), cx, f21);
+                sift_segw_begin_range(sift_sw_begin_spool(post), ent, ref_p.cast(), cx.cast(), f21);
             sift_segw_spool(rw, sift_merge_term_bytes(budget));
             rwrite_terms(sh, idx, i, rw, budget);
             let (mut post_ref, mut ent_ref) = (CSiftSpoolRef::default(), CSiftSpoolRef::default());
@@ -417,8 +417,8 @@ pub(crate) unsafe fn ranges_write_one_rs(
                 a.b[0] = true;
             });
             pg_mem_sample();
-            pg_mcxt_switch(old);
-            pg_mcxt_delete(cx);
+            pg_mcxt_switch(old.cast());
+            pg_mcxt_delete(cx.cast());
         })
     }
 }
@@ -436,7 +436,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                 pg_spool_shared_named(arena, fs, fmt_rfile(&mut fnm, g, 0, 'f'), &mut out, &mut eb),
                 &eb,
             );
-            let fst = sift_fst_builder_stream(sift_sw_begin_spool(out).cast());
+            let fst = sift_fst_builder_stream(sift_sw_begin_spool(out));
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(sh, &mut rinfo);
             let nr = if rinfo.seg_gen == g { rinfo.nranges } else { 0 };
@@ -502,8 +502,8 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                 a.u[0] = est;
                 a.b[0] = true;
             });
-            pg_mcxt_switch(old);
-            pg_mcxt_delete(cx);
+            pg_mcxt_switch(old.cast());
+            pg_mcxt_delete(cx.cast());
             let _ = rng_field(sh, 8, |a| a.i[1] = 0);
         })
     }
@@ -531,11 +531,11 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
             while i < rinfo.nranges {
                 let (cx, old) = mcxt_enter_small(c"sift resident range".as_ptr(), &mut eb);
                 let rw = sift_segw_begin_emit(
-                    sift_sw_begin_emit(Some(rsend_bytes), (&raw mut snd).cast()).cast(),
+                    sift_sw_begin_emit(Some(rsend_bytes), (&raw mut snd).cast()),
                     Some(rsend_term),
                     (&raw mut snd).cast(),
                     ref_p.cast(),
-                    cx,
+                    cx.cast(),
                     f21,
                 );
                 rwrite_terms(sh, idx, i, rw, rinfo.writer_mem);
@@ -544,8 +544,8 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
                 if snd.used > 0 {
                     rsend_flush(&mut snd);
                 }
-                pg_mcxt_switch(old);
-                pg_mcxt_delete(cx);
+                pg_mcxt_switch(old.cast());
+                pg_mcxt_delete(cx.cast());
                 i += rinfo.writers;
             }
             queue_call(|| shm_mq_detach(snd.mq));
@@ -755,7 +755,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
     sh: *mut c_void,
     pcxt: *mut c_void,
     idx: *mut HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     runs: *mut *mut c_void,
     nruns: c_int,
     spool: bool,

@@ -248,7 +248,7 @@ const E_DATERANGE: u8 = 8;
 #[repr(C)]
 struct VexprExtReq {
     cxt: *mut c_void,
-    batch_cxt: *mut *mut c_void,
+    batch_cxt: *mut *mut HostMemCtx,
     d: *mut c_void,
     valid: *mut u64,
     src_a: *const c_void,
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     };
                     let mut req = VexprExtReq {
                         cxt: (*c).cxt.cast::<c_void>(),
-                        batch_cxt: &raw mut (*c).batch_cxt as *mut *mut c_void,
+                        batch_cxt: (&raw mut (*c).batch_cxt as *mut *mut c_void).cast(),
                         d: (&raw mut (*c).regs[usize::from((*op).dst)]).cast::<c_void>(),
                         valid: (*c).valid[usize::from((*op).dst)].as_mut_ptr(),
                         src_a: (&raw const run.src_a).cast::<c_void>(),

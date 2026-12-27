@@ -100,7 +100,7 @@ use sift_pg_agg_abi::externs::tuplestore_begin_heap;
 use sift_pg_agg_abi::externs::tuplestore_puttupleslot;
 
 unsafe extern "C" {
-    pub fn dsa_allocate_extended(area: *mut c_void, sz: usize, fl: c_int) -> u64;
+    pub fn dsa_allocate_extended(area: *mut sift_abi::PgDsaArea, sz: usize, fl: c_int) -> u64;
     pub fn make_ands_explicit(l: *mut c_void) -> *mut c_void;
     pub fn set_deparse_context_plan(
         dc: *mut c_void,

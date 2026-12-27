@@ -23,15 +23,21 @@ use super::pg_leaf::{
 
 /* ---- 1. Inset & array helpers ---- */
 
-pub fn inset_index_impl(keep: *mut c_void, s: *mut CSiftAggInSet) -> Result<(), SiftError> {
+pub fn inset_index_impl(
+    keep: *mut sift_abi::HostMemCtx,
+    s: *mut CSiftAggInSet,
+) -> Result<(), SiftError> {
     host_try(|eb| {
         // SAFETY: caller provides valid `keep` MemoryContext and `s`.
-        unsafe { sift_rs_agg_inset_index(keep.cast(), s, eb) }
+        unsafe { sift_rs_agg_inset_index(keep, s, eb) }
     })
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_inset_index(keep: *mut c_void, s: *mut CSiftAggInSet) {
+pub unsafe extern "C" fn sift_agg_inset_index(
+    keep: *mut sift_abi::HostMemCtx,
+    s: *mut CSiftAggInSet,
+) {
     ile_pg_entry!((), { inset_index_impl(keep, s) })
 }
 
@@ -57,7 +63,7 @@ pub unsafe extern "C" fn sift_agg_array_elems(
 fn array_datum_of(
     e: *const c_void,
     params: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(i32, u64), SiftError> {
     match node_tag(e)? {
         TAG_CONST => {
@@ -75,11 +81,11 @@ fn array_datum_of(
 }
 
 pub fn array_ints_impl(
-    keep: *mut c_void,
+    keep: *mut sift_abi::HostMemCtx,
     arr: *const c_void,
     vartype: u32,
     params: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     allow_unbound: bool,
     vals: *mut *const i64,
     n_out: *mut c_int,
@@ -142,11 +148,11 @@ pub fn array_ints_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_array_ints(
-    keep: *mut c_void,
+    keep: *mut sift_abi::HostMemCtx,
     arr: *const c_void,
     vartype: u32,
     params: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     allow_unbound: bool,
     vals: *mut *const i64,
     n: *mut c_int,
@@ -158,7 +164,7 @@ pub unsafe extern "C" fn sift_agg_array_ints(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_inset_of(
-    keep: *mut c_void,
+    keep: *mut sift_abi::HostMemCtx,
     clause: *const c_void,
     relid: u32,
     params: *mut c_void,
@@ -234,13 +240,16 @@ pub unsafe extern "C" fn sift_agg_text_cost(
     rel: *mut c_void,
     text: *mut c_void,
     quals: *mut c_void,
-    arms: *mut c_void,
+    arms: *mut sift_abi::PgList,
     touch: *mut f64,
 ) -> f64 {
     ile_pg_entry!(0.0, {
-        let mut queries: *mut c_void = ptr::null_mut();
-        for i in 0..super::pg_leaf::list_len(arms)? {
-            queries = super::pg_leaf::list_concat(queries, super::pg_leaf::list_nth(arms, i)?)?;
+        let mut queries: *mut sift_abi::PgList = ptr::null_mut();
+        for i in 0..super::pg_leaf::list_len(arms.cast())? {
+            queries = super::pg_leaf::list_concat(
+                queries,
+                super::pg_leaf::list_nth(arms.cast(), i)?.cast(),
+            )?;
         }
         let rw = native::rel_info_raw(rel as *mut _)?;
         let tuples = f64::from_bits(rw[4]);

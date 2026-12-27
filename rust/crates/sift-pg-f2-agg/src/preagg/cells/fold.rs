@@ -13,7 +13,7 @@ use super::acc::{
     read_dist,
 };
 use super::*;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostPreaggBlock, SiftErrBuf};
 
 struct StarFoldStage {
     kdata: [[i64; VEC_LEN]; SIFT_STAR_MAX_KEYS],
@@ -33,7 +33,7 @@ impl Default for StarFoldStage {
 
 struct StarFoldCtx<'a> {
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     v: &'a CPreaggCellsView,
     cd: &'a CSiftPreaggCubeDesc,
     cells: *const c_int,
@@ -301,7 +301,7 @@ unsafe fn fold_star_stage(
         let d = key_dims[0];
         let sd = ctx.dims[dim_idx];
         // SAFETY: checks month alignment.
-        if !unsafe { sift_agg_preagg_range_month_aligned(sd) } {
+        if !unsafe { sift_agg_preagg_range_month_aligned(sd.cast()) } {
             return;
         }
         for r in 0..nu {
@@ -320,7 +320,7 @@ unsafe fn fold_star_stage(
             let ok = unsafe {
                 let mid = sift_agg_preagg_cell_month(ctx.cd, grp, d);
                 sift_agg_preagg_month_cell_matches(
-                    sd,
+                    sd.cast(),
                     mid,
                     false,
                     ptr::null(),
@@ -467,7 +467,7 @@ unsafe fn fold_star_stage(
 /// `pa`, `pb`, `o`, and `gran` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_fold_cells(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     o: *const CSiftF2GranOffer,
     gran: *const c_void,
 ) -> bool {

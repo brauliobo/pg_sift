@@ -79,7 +79,7 @@ pub(super) fn nullif_args(expr: u64) -> Result<u64, SiftError> {
     native::state(expr, 7, 0, 0, 0)
 }
 #[inline]
-pub(super) fn delete_first(list: *const c_void) -> Result<u64, SiftError> {
+pub(super) fn delete_first(list: *const sift_abi::PgList) -> Result<u64, SiftError> {
     native::pop(list as *mut _)
 }
 #[inline]
@@ -392,7 +392,10 @@ pub(super) fn bind_params(spec: *const c_void, params: *const c_void) -> Result<
     native::unpack(8, spec as usize as u64, params as usize as u64, 0)
 }
 #[inline]
-pub(super) fn bind_input(input: *const c_void, estate: *const c_void) -> Result<u64, SiftError> {
+pub(super) fn bind_input(
+    input: *const c_void,
+    estate: *const sift_abi::PgExecutorState,
+) -> Result<u64, SiftError> {
     native::bind(
         3,
         input as usize as u64,
@@ -537,7 +540,11 @@ pub(super) fn set_attribute(var: *const c_void, attno: u64) -> Result<u64, SiftE
     native::var_att(var as *mut _, attno)
 }
 #[inline]
-pub(super) fn replace_int(list: *const c_void, index: u64, value: u64) -> Result<u64, SiftError> {
+pub(super) fn replace_int(
+    list: *const sift_abi::PgList,
+    index: u64,
+    value: u64,
+) -> Result<u64, SiftError> {
     native::set_int(list as *mut _, index, value)
 }
 #[inline]
@@ -572,7 +579,10 @@ pub(super) fn copy_permissions(
     )
 }
 #[inline]
-pub(super) fn set_subroot(relation: *const c_void, root: *const c_void) -> Result<u64, SiftError> {
+pub(super) fn set_subroot(
+    relation: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
+) -> Result<u64, SiftError> {
     native::join_path(
         13,
         relation as usize as u64,
@@ -633,7 +643,7 @@ pub(super) fn init_index(input: *const c_void, index: *const c_void) -> Result<u
 #[inline]
 pub(super) fn predicate_lock(
     heap: *const c_void,
-    snapshot: *const c_void,
+    snapshot: *const sift_abi::HostSnap,
 ) -> Result<u64, SiftError> {
     native::visibility(
         4,
@@ -678,7 +688,10 @@ pub(super) fn reset_tuple(context: *const c_void) -> Result<u64, SiftError> {
     native::slot(5, context as usize as u64, 0, 0, core::ptr::null_mut(), 0)
 }
 #[inline]
-pub(super) fn end_scan(slot: *const c_void, scan: *const c_void) -> Result<u64, SiftError> {
+pub(super) fn end_scan(
+    slot: *const sift_abi::HostSlot,
+    scan: *const c_void,
+) -> Result<u64, SiftError> {
     native::slot(
         6,
         slot as usize as u64,
@@ -701,15 +714,21 @@ pub(super) fn rescan_custom(node: *const c_void) -> Result<u64, SiftError> {
     native::custom_state(node as usize as u64, 6, core::ptr::null_mut())
 }
 #[inline]
-pub(super) fn explain_lookup(explain: *const c_void, oid: u32) -> Result<u64, SiftError> {
+pub(super) fn explain_lookup(
+    explain: *const sift_abi::PgExplainState,
+    oid: u32,
+) -> Result<u64, SiftError> {
     native::explain(6, explain as usize as u64, 1, u64::from(oid), 0)
 }
 #[inline]
-pub(super) fn explain_keys(explain: *const c_void) -> Result<u64, SiftError> {
+pub(super) fn explain_keys(explain: *const sift_abi::PgExplainState) -> Result<u64, SiftError> {
     native::explain(6, explain as usize as u64, 2, 0, 0)
 }
 #[inline]
-pub(super) fn explain_fetches(explain: *const c_void, count: u64) -> Result<u64, SiftError> {
+pub(super) fn explain_fetches(
+    explain: *const sift_abi::PgExplainState,
+    count: u64,
+) -> Result<u64, SiftError> {
     native::explain(6, explain as usize as u64, 3, count, 0)
 }
 #[inline]

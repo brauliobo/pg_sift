@@ -356,13 +356,13 @@ pub fn pg_work_mem_kb(err: *mut SiftErrBuf) -> TestResult<i64> {
     Ok(a.i0)
 }
 
-pub fn pg_cur_mcxt(err: *mut SiftErrBuf) -> TestResult<*mut c_void> {
+pub fn pg_cur_mcxt(err: *mut SiftErrBuf) -> TestResult<*mut sift_abi::HostMemCtx> {
     let mut a = SiftTestPgArgs {
         n0: 8,
         ..Default::default()
     };
     pg_op(9, &mut a, err)?;
-    Ok(a.p0)
+    Ok(a.p0.cast())
 }
 
 pub fn pg_datum_fmt(

@@ -71,7 +71,7 @@ pub(super) fn attr_set(datum: u64) -> Result<AttrSet, SiftError> {
         }
     })
 }
-pg_function!(volatile(node: *mut c_void) -> bool => contain_volatile_functions(node));
+pg_function!(volatile(node: *mut sift_abi::PgNode) -> bool => contain_volatile_functions(node));
 pg_function!(family_member(family: u64, lhs: u64, rhs: u64, strategy: i64) -> u64 =>
     u64::from(get_opfamily_member(family as u32, lhs as u32, rhs as u32, strategy as i16)));
 pg_function!(commutator(oid: u64) -> u64 => u64::from(get_commutator(oid as u32)));
@@ -79,20 +79,20 @@ pg_function!(opfamily(datatype: u64, am: u64) -> u64 =>
     u64::from(get_opclass_family(GetDefaultOpClass(datatype as u32, am as u32))));
 pg_function!(op_strategy(oid: u64, family: u64) -> i64 =>
     i64::from(get_op_opfamily_strategy(oid as u32, family as u32)));
-pg_function!(selectivity(root: *mut sift_abi::HostPlannerInfo, clauses: *mut c_void, relid: u64) -> f64 =>
+pg_function!(selectivity(root: *mut sift_abi::HostPlannerInfo, clauses: *mut sift_abi::PgList, relid: u64) -> f64 =>
     clauselist_selectivity(root, clauses, relid as c_int, pg_layout().join_inner, ptr::null_mut()));
-pg_function!(array_length(root: *mut sift_abi::HostPlannerInfo, expr: *mut c_void) -> f64 => estimate_array_length(root, expr));
-pg_function!(promotable(clause: *mut c_void, rel: *mut sift_abi::HostRelOptInfo) -> bool =>
+pg_function!(array_length(root: *mut sift_abi::HostPlannerInfo, expr: *mut sift_abi::PgNode) -> f64 => estimate_array_length(root, expr));
+pg_function!(promotable(clause: *mut sift_abi::PgNode, rel: *mut sift_abi::HostRelOptInfo) -> bool =>
     restriction_is_securely_promotable(clause, rel));
 pg_function!(serves(index: u64, oid: u64) -> bool =>
     crate::index_access::funcs::sift_index_serves(index as u32, oid as u32));
-pg_function!(has_vars(node: *mut c_void) -> bool => contain_var_clause(node) || contain_volatile_functions(node));
-pg_function!(expr_type(node: *mut c_void) -> u64 => u64::from(exprType(node)));
-pg_function!(leaked_vars(node: *mut c_void) -> bool => contain_leaked_vars(node));
-pg_function!(unsafe_clause(node: *mut c_void) -> bool =>
+pg_function!(has_vars(node: *mut sift_abi::PgNode) -> bool => contain_var_clause(node) || contain_volatile_functions(node));
+pg_function!(expr_type(node: *mut sift_abi::PgNode) -> u64 => u64::from(exprType(node)));
+pg_function!(leaked_vars(node: *mut sift_abi::PgNode) -> bool => contain_leaked_vars(node));
+pg_function!(unsafe_clause(node: *mut sift_abi::PgNode) -> bool =>
     contain_var_clause(node) || contain_volatile_functions(node) || contain_subplans(node));
-pg_function!(varnos(root: *mut sift_abi::HostPlannerInfo, node: *mut c_void) -> *mut c_void => pull_varnos(root, node));
-pg_function!(volatile_or_subplan(node: *mut c_void) -> bool =>
+pg_function!(varnos(root: *mut sift_abi::HostPlannerInfo, node: *mut sift_abi::PgNode) -> *mut sift_abi::PgBitmapset => pull_varnos(root, node));
+pg_function!(volatile_or_subplan(node: *mut sift_abi::PgNode) -> bool =>
     contain_volatile_functions(node) || contain_subplans(node));
 
 #[derive(Default)]
@@ -106,7 +106,7 @@ pub(super) struct EstimateSrc {
     pub docs: u64,
 }
 pub(super) fn estimate_src(
-    queries: *mut c_void,
+    queries: *mut sift_abi::PgList,
     index: u64,
     tablespace: u64,
 ) -> Result<EstimateSrc, SiftError> {
@@ -190,7 +190,7 @@ pub(super) fn estimate_src(
     Ok(result)
 }
 
-pub(super) fn any_array(queries: *mut c_void) -> Result<bool, SiftError> {
+pub(super) fn any_array(queries: *mut sift_abi::PgList) -> Result<bool, SiftError> {
     let n = list_len(queries);
     let mut any = false;
     for i in 0..n {
@@ -231,33 +231,33 @@ pub(super) fn divisor(workers: i64) -> Result<f64, SiftError> {
 
 pub(super) fn add_plan(
     rel: *mut sift_abi::HostRelOptInfo,
-    path: *mut c_void,
+    path: *mut sift_abi::PgNode,
     partial: bool,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         if partial {
             add_partial_path(rel, path);
         } else {
-            add_path(rel.cast(), path);
+            add_path(rel.cast(), path.cast());
         }
     })
 }
-pg_function!(groups(root: *mut sift_abi::HostPlannerInfo, exprs: *mut c_void, rows: f64) -> f64 =>
-    clamp_row_est(estimate_num_groups(root.cast(), exprs, rows, ptr::null_mut(), ptr::null_mut())));
-pg_function!(actual_clauses(clauses: *mut c_void) -> *mut c_void => extract_actual_clauses(clauses, false));
+pg_function!(groups(root: *mut sift_abi::HostPlannerInfo, exprs: *mut sift_abi::PgList, rows: f64) -> f64 =>
+    clamp_row_est(estimate_num_groups(root.cast(), exprs.cast(), rows, ptr::null_mut(), ptr::null_mut())));
+pg_function!(actual_clauses(clauses: *mut sift_abi::PgList) -> *mut sift_abi::PgNode => extract_actual_clauses(clauses, false));
 pg_function!(sift_table(oid: u64) -> bool => sift_relid_is_sift_table(oid as u32));
 
 pub(super) fn append_target(
-    targets: *mut c_void,
-    expr: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    targets: *mut sift_abi::PgList,
+    expr: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     pg_try(|| unsafe {
         let len = list_len(targets);
 
         if tlist_member(expr, targets).is_null() {
             lappend(
                 list_copy(targets),
-                makeTargetEntry(expr, (len + 1) as i16, ptr::null_mut(), true),
+                makeTargetEntry(expr, (len + 1) as i16, ptr::null_mut(), true).cast(),
             )
         } else {
             targets
@@ -299,4 +299,4 @@ pub(super) fn touches_sift(root: *mut sift_abi::HostPlannerInfo) -> Result<bool,
 }
 pg_function!(publish_fallback(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo) -> () =>
     crate::index_access::fallback::sift_fallback_publish(root, rel));
-pg_function!(finish_tlist(plan: *mut c_void) -> () => crate::bm25_host::sift_agg_window_finish_tlist(plan));
+pg_function!(finish_tlist(plan: *mut sift_abi::PgNode) -> () => crate::bm25_host::sift_agg_window_finish_tlist(plan.cast()));

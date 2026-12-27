@@ -233,7 +233,7 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
     // SAFETY: reads `SiftF2Rel`.
     let f = unsafe { sift_f2d_f2_rel(index) };
     // SAFETY: computes key sig for L0 bounds check.
-    let sig = unsafe { sift_f2_spec_key_sig(ptr::from_ref(&(*f).spec).cast::<c_void>()) };
+    let sig = unsafe { sift_f2_spec_key_sig(ptr::from_ref(&(*f).spec)) };
     // SAFETY: checks entry time and L0 bounds.
     let prune = !unsafe { sift_f2_entry_meets_time(e, &clean) }
         && !unsafe {

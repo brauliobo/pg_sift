@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_agg_json_exception_read(
     jc: bool,
     pl: *mut c_void,
     ln: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     o: *mut c_void,
 ) -> u32 {
     (unsafe {
@@ -248,8 +248,8 @@ pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_range_join_prune(
     r: *mut c_void,
-    l: *mut c_void,
-    ix: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
+    ix: *mut sift_abi::HostIndexOptInfo,
     s: *mut c_void,
     v: *mut c_void,
     gr: f64,
@@ -280,7 +280,7 @@ pub unsafe extern "C" fn sift_agg_range_join_list_vals(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_range_join_periods(
     r: *mut c_void,
-    l: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
     s: *mut c_void,
     ao: *mut c_void,
     cb: *mut c_void,
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
 ) -> bool {
     unsafe {
         planner_entry(|| {
-            crate::plan::pb::range_win::range_join_periods_rs(r, l, s, ao, cb, cx, wd, cs)
+            crate::plan::pb::range_win::range_join_periods_rs(r.cast(), l, s, ao, cb, cx, wd, cs)
         })
     }
 }
@@ -318,13 +318,14 @@ pub unsafe extern "C" fn sift_agg_win_rolling_frame(wc: *mut c_void, o: *mut c_v
 }
 
 pub unsafe extern "C" fn sift_agg_win_compatible_order(
-    wcs: *mut c_void,
+    wcs: *mut sift_abi::PgList,
     te: *mut c_void,
     bo: *mut c_void,
 ) -> bool {
     (unsafe {
         planner_entry(|| {
-            crate::plan::pb::range_win::win_compat_order_rs(wcs, te, bo.cast()).map(u64::from)
+            crate::plan::pb::range_win::win_compat_order_rs(wcs, te.cast(), bo.cast())
+                .map(u64::from)
         })
     }) != 0
 }
@@ -398,7 +399,9 @@ pub unsafe extern "C" fn sift_agg_scope_compile_member_rollup(
     p: *mut c_void,
     tl: *mut c_void,
 ) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::scope::scope_compile_member_rollup_rs(p, tl)) }
+    unsafe {
+        planner_entry(|| crate::plan::pb::scope::scope_compile_member_rollup_rs(p, tl.cast()))
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_scope_union_key_col(u: *mut c_void, lg: *mut c_void) -> i16 {
@@ -409,7 +412,10 @@ pub unsafe extern "C" fn sift_agg_scope_open(p: *mut c_void) {
     unsafe { planner_entry(|| crate::plan::pb::scope::scope_open_rs(p)) }
 }
 
-pub unsafe extern "C" fn sift_agg_scope_index_usable(p: *mut c_void, ix: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_scope_index_usable(
+    p: *mut c_void,
+    ix: *mut sift_abi::HostIndexOptInfo,
+) -> bool {
     unsafe { planner_entry(|| crate::plan::pb::scope::scope_index_usable_rs(p, ix)) }
 }
 
@@ -429,17 +435,17 @@ pub unsafe extern "C" fn sift_agg_scope_count(p: *mut c_void) -> c_int {
 
 pub unsafe extern "C" fn sift_agg_scope_candidate(
     p: *mut c_void,
-    l: *mut c_void,
-    ix: *mut c_void,
+    l: *mut sift_abi::HostIndexOptInfo,
+    ix: *mut sift_abi::HostIndexOptInfo,
 ) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::scope::scope_candidate_rs(p, l, ix)) }
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_candidate_rs(p, l.cast(), ix)) }
 }
 
 pub unsafe extern "C" fn sift_agg_scope_out_float_sum_has_nan(
     r: *mut c_void,
-    o: *mut c_void,
+    o: *mut sift_abi::HostRelOptInfo,
 ) -> bool {
-    unsafe { planner_entry(|| crate::plan::pb::scope::scope_out_float_sum_has_nan_rs(r, o)) }
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_out_float_sum_has_nan_rs(r.cast(), o)) }
 }
 
 pub unsafe extern "C" fn sift_agg_marker_take(p: *mut c_void, ri: *mut c_void) -> bool {
@@ -456,7 +462,7 @@ pub unsafe extern "C" fn sift_agg_marker_pack(m: *mut c_void) -> *mut c_void {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_marker_unpack(l: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_marker_unpack(l: *mut sift_abi::PgList) -> *mut c_void {
     unsafe { planner_entry(|| crate::plan::pb::rollup_markers::marker_unpack_rs(l)) }
 }
 
@@ -464,13 +470,13 @@ pub unsafe extern "C" fn sift_agg_marker_unpack(l: *mut c_void) -> *mut c_void {
 pub unsafe extern "C" fn sift_agg_marker_begin(s: *mut c_void, e: *mut c_void, ef: c_int) {
     let mut request = crate::plan::pb::backend::win_scope::scope_summary::BindMarker {
         state: s,
-        estate: e,
+        estate: e.cast(),
         flags: i64::from(ef),
     };
     unsafe { planner_entry(|| request.execute()) };
 }
 
-pub unsafe fn sift_agg_marker_explain(m: *mut c_void, ix: u32, es: *mut c_void) {
+pub unsafe fn sift_agg_marker_explain(m: *mut c_void, ix: u32, es: *mut sift_abi::PgExplainState) {
     let mut request = crate::plan::pb::backend::win_scope::scope_summary::ExplainScopeMarker {
         marker: m,
         explain: es,

@@ -144,7 +144,7 @@ pub unsafe fn sift_flip7_names_connect_text(
     let ns = unsafe { host_ns_name(host) };
     let res = unsafe {
         sift_rs_names_rewrite_connect(
-            sift_cpg_mcxt_current().cast(),
+            sift_cpg_mcxt_current(),
             (*all).automatic,
             items.as_ptr(),
             n as c_int,
@@ -216,7 +216,7 @@ pub unsafe fn sift_flip7_names_scope_text(
     let ns = unsafe { host_ns_name(host) };
     let res = unsafe {
         sift_rs_names_rewrite_scope(
-            sift_cpg_mcxt_current().cast(),
+            sift_cpg_mcxt_current(),
             items.as_ptr(),
             n as c_int,
             host,
@@ -256,7 +256,7 @@ pub unsafe fn sift_flip7_names_pairs_text(
     let ns = unsafe { host_ns_name(host) };
     let res = unsafe {
         sift_rs_names_rewrite_pairs(
-            sift_cpg_mcxt_current().cast(),
+            sift_cpg_mcxt_current(),
             &r,
             sv.has_joined,
             &j,
@@ -288,7 +288,7 @@ pub unsafe fn sift_flip7_names_list_lookup_text(
     let ns = unsafe { host_ns_name(host) };
     unsafe {
         sift_rs_names_rewrite_list_lookup(
-            sift_cpg_mcxt_current().cast(),
+            sift_cpg_mcxt_current(),
             it.as_ptr(),
             host,
             ns,

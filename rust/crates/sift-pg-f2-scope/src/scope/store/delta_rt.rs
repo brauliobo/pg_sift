@@ -351,7 +351,7 @@ unsafe fn copy_cube_in_cx(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: switches to `cx`, allocates `SiftScopeCubeAccC`, copies `cube`, and restores context.
-    let old = unsafe { sift_pg_mcxt_switch(cx.cast()) };
+    let old = unsafe { sift_pg_mcxt_switch(cx) };
     let copy = unsafe {
         crate::f2::scope::store::common::host_alloc_in(
             cx,
@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     miss: *const u64,
     nmiss: u32,
@@ -429,7 +429,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     }
     let mut part = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) });
-    let (p, s) = unsafe { (&*p_ptr.cast::<CScopeParts>(), &*s_ptr.cast::<CScopeSlot>()) };
+    let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlot>()) };
     if unsafe { sift_pg_part_section(part, SEC_TID_HASH).is_null() }
         || u64::from(nmiss) * 2 >= u64::from(s.ng)
     {

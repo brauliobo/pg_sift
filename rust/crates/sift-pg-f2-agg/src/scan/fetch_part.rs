@@ -17,7 +17,7 @@ use crate::scan::am_exec::{
 };
 use crate::scan::bridge::CSiftTidIndexEntry;
 use crate::scan::frontier::CSiftF2Bound;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::prune::SIFT_ZONE_NONE;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_f2_scan_set_plan(scan: *mut c_void, plan: *const c
 pub unsafe fn sift_f2_pending_granule(
     cd_map: *const c_void,
     g: u32,
-    px: *const c_void,
+    px: *const HostPendingIndex,
     tix: *const CSiftTidIndexEntry,
 ) -> bool {
     if px.is_null() {
@@ -256,7 +256,7 @@ pub unsafe fn sift_f2_pending_granule(
 /// # Safety
 /// `s`, `schema`, `used`, and `all_used` must be valid pointers.
 pub unsafe fn sift_f2_scan_used_cols(
-    s: *const c_void,
+    s: *const HostF2Scan,
     schema: *const SiftColSchema,
     used: *mut bool,
     all_used: *mut bool,
@@ -372,7 +372,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_amrescan(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_sink_run(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     sink: *const c_void,
     arg: *mut c_void,
     leaves: *const c_int,
@@ -387,7 +387,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_sink_run(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_amgetbitmap(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     tbm: *mut c_void,
     out: *mut i64,
     err: *mut SiftErrBuf,
@@ -437,7 +437,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_deferred_load_elems(
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     pin: *mut c_void,
     pp: *const c_void,
     schema: *const SiftColSchema,
@@ -447,10 +447,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
     g0: u32,
     w: *mut c_void,
     tix: *const CSiftTidIndexEntry,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     offer_zones: *mut *const SiftZone,
     offer_exc: *mut bool,
-    px: *const c_void,
+    px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -480,10 +480,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_prefetch_window(
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_part_dicts_answer(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     has_col_delta: bool,
     pin: *mut c_void,
-    px: *const c_void,
+    px: *const HostPendingIndex,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -495,11 +495,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_part_dicts_answer(
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     pin: *mut c_void,
     has_col_delta: bool,
     d: *const CSiftPartDesc,
-    px: *const c_void,
+    px: *const HostPendingIndex,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -257,7 +257,7 @@ unsafe fn rdep_bm_bit_clear(bm: *const u8, g: u32) -> bool {
 
 unsafe fn eval_rdep_dirty_bm(
     src: *const SiftDerivedListPart,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     ng: u32,
 ) -> *mut u8 {
     // SAFETY: `src` and `cache` are valid.
@@ -279,7 +279,7 @@ unsafe fn eval_rdep_dirty_bm(
 pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
     src: *const SiftDerivedListPart,
     g: u32,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
 ) -> bool {
     use super::lookup_read_api::{
         sift_derived_list_granule_dependent, sift_derived_list_refs_match,
@@ -295,10 +295,8 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
             return true;
         }
         if !(*msrc).rdep_dirty_ready {
-            let old = MemoryContextSwitchTo((*msrc).cx);
-            let ng = (*(*src).part.cast::<crate::shared::CSiftPart>())
-                .hdr
-                .ngranules;
+            let old = MemoryContextSwitchTo((*msrc).cx.cast());
+            let ng = (*(*src).part).hdr.ngranules;
             (*msrc).rdep_dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
             MemoryContextSwitchTo(old);
             (*msrc).rdep_dirty_ready = true;
@@ -322,7 +320,7 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
 unsafe fn rdep_slot_current(
     src: *const SiftDerivedListPart,
     g: u32,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     require_same_route: bool,
     dirty_bm: *const u8,
 ) -> bool {
@@ -367,14 +365,12 @@ pub(crate) unsafe fn sift_lookup_refs_current_rdep(
     src: *const SiftDerivedListPart,
     first_slot: u32,
     nslots: u32,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     require_same_route: bool,
 ) -> bool {
     // SAFETY: `src` and `cache` are valid.
     unsafe {
-        let ng = (*(*src).part.cast::<crate::shared::CSiftPart>())
-            .hdr
-            .ngranules;
+        let ng = (*(*src).part).hdr.ngranules;
         if u64::from(first_slot) + u64::from(nslots) > u64::from(ng) {
             return false;
         }
@@ -401,7 +397,7 @@ pub(crate) unsafe fn sift_derived_list_refs_current(
     src: *const SiftDerivedListPart,
     first_slot: u32,
     nslots: u32,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     require_same_route: bool,
 ) -> bool {
     // SAFETY: delegates directly.
@@ -427,9 +423,7 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
         {
             return ptr::null_mut();
         }
-        let ng = (*(*src).part.cast::<crate::shared::CSiftPart>())
-            .hdr
-            .ngranules;
+        let ng = (*(*src).part).hdr.ngranules;
         let stale = host_alloc_bytes((ng as usize) / 8 + 1, true);
         if sift_derived_list_stamps_current(verdict, src, (*view).snapshot) {
             return stale;
@@ -460,7 +454,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
     buf: *const c_void,
     len: usize,
     snapshot: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *mut crate::shared::CDerivedListBuildView {
     use crate::shared::CDerivedListBuildView;
     if len == 0 {
@@ -479,7 +473,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         let old = MemoryContextSwitchTo(cx);
         let view = host_alloc_bytes(size_of::<CDerivedListBuildView>(), true)
             .cast::<CDerivedListBuildView>();
-        (*view).snapshot = snapshot;
+        (*view).snapshot = snapshot.cast();
         (*view).stamps_raw = meta.stamps;
         ptr::copy_nonoverlapping(
             (&raw const meta.header).cast::<u8>(),
@@ -496,7 +490,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
             ptr::copy_nonoverlapping(src_w, wbuf, meta.where_bytes);
             (*view).where_str = wbuf.cast();
         }
-        (*view).cx = cx;
+        (*view).cx = cx.cast();
         MemoryContextSwitchTo(old);
         view
     }

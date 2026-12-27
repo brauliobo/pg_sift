@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
         if fz.wb.is_null() {
             unsafe { worker_builders_init(fz, store.cast()) };
         }
-        unsafe { sift_pg_w6b_mcxt_set_parent(cx, fz.bcx) };
+        unsafe { sift_pg_w6b_mcxt_set_parent(cx.cast(), fz.bcx) };
         for s in 0..unsafe { (*fz.h).nscopes } {
             let (fs, wb) = unsafe { (&*fuse_scope_ptr(fz.h, s), &mut *fz.wb.add(s as usize)) };
             let p_raw = unsafe {
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             );
             let local_base = unsafe {
                 sift_scope_build_add_part_owned(
-                    wb.b,
+                    wb.b.cast(),
                     (*d).part_gen,
                     ngranules,
                     if part_align { part_id } else { 0 },
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             unsafe {
                 sift_topk_order_add(
                     wb.ring_order.as_mut_ptr().cast(),
-                    fz.bcx,
+                    fz.bcx.cast(),
                     local_base,
                     range as u32,
                 );
@@ -126,11 +126,15 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             }
             p.excl_leaf = fs.excl_leaf;
             p.dim_plan = (&raw const wb.dim_plan).cast();
-            p.build = wb.b;
+            p.build = wb.b.cast();
             let src = unsafe { sift_f2s_source(p) };
             for g in 0..ngranules {
                 unsafe {
-                    sift_scope_build_on_granule(wb.b, (&raw const src).cast(), local_base + g)
+                    sift_scope_build_on_granule(
+                        wb.b.cast(),
+                        (&raw const src).cast(),
+                        local_base + g,
+                    )
                 };
             }
         }
@@ -152,12 +156,12 @@ pub(super) unsafe fn builders_close(fz: &mut CF2ScopeFuse, unwind: bool) {
     fz.flush_order = ptr::null_mut();
     if unwind && !wb.is_null() {
         for s in 0..unsafe { (*fz.h).nscopes } {
-            unsafe { sift_scope_build_abort((*wb.add(s as usize)).b) };
+            unsafe { sift_scope_build_abort((*wb.add(s as usize)).b.cast()) };
         }
     }
     unsafe {
         sift_pg_w6b_mem_end(&mut fz.mem);
-        pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(bcx.cast(), eb));
+        pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(bcx, eb));
     }
 }
 
@@ -184,18 +188,18 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
         let mut f = ptr::null_mut();
         let stride = unsafe { (*fz.h).max_participants };
         if fz.fs.is_null() {
-            let prev = unsafe { sift_pg_mcxt_switch(fz.cx) };
+            let prev = unsafe { sift_pg_mcxt_switch(fz.cx.cast()) };
             unsafe { pg_rs_call(fz.index, |eb| sift_pg_w6b_buffile_create_temp(&mut f, eb)) };
             unsafe {
                 let _ = sift_pg_mcxt_switch(prev);
-                *fz.local.add((s * stride + fz.who) as usize) = f;
+                *fz.local.add((s * stride + fz.who) as usize) = f.cast();
             }
         } else {
             let ord = unsafe { (*fuse_scope_ptr(fz.h, s)).ord };
             let cname = std::ffi::CString::new(format!("fscope.{ord}.{}", fz.who)).unwrap();
             unsafe {
                 pg_rs_call(fz.index, |eb| {
-                    sift_pg_w6b_buffile_create_fs(fz.fs, cname.as_ptr(), &mut f, eb)
+                    sift_pg_w6b_buffile_create_fs(fz.fs.cast(), cname.as_ptr(), &mut f, eb)
                 })
             };
         }
@@ -203,12 +207,12 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
         let mut disk_len = 0u64;
         unsafe {
             pg_rs_call(fz.index, |eb| {
-                sift_pg_w6b_lz4w_init(lz4w.as_mut_ptr().cast(), f, fcx, eb)
+                sift_pg_w6b_lz4w_init(lz4w.as_mut_ptr().cast(), f, fcx.cast(), eb)
             });
             wb.out = core::mem::zeroed();
             wb.out.append = sift_lz4w_write as *const c_void;
             wb.out.arg = lz4w.as_mut_ptr().cast();
-            sift_scope_build_end(wb.b, ptr::null_mut(), ptr::null_mut());
+            sift_scope_build_end(wb.b.cast(), ptr::null_mut(), ptr::null_mut());
             wb.b = ptr::null_mut();
             close_probe(&wb.pm);
             pg_rs_call(fz.index, |eb| {
@@ -249,14 +253,14 @@ pub(super) unsafe fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopePart
             continue;
         }
         let mut f = if fz.fs.is_null() {
-            unsafe { *fz.local.add((s * stride + who) as usize) }
+            unsafe { (*fz.local.add((s * stride + who) as usize)).cast::<sift_abi::HostBufFile>() }
         } else {
             let ord = unsafe { (*fuse_scope_ptr(fz.h, s)).ord };
             let cname = std::ffi::CString::new(format!("fscope.{ord}.{who}")).unwrap();
             let mut fh = ptr::null_mut();
             unsafe {
                 pg_rs_call(fz.index, |eb| {
-                    sift_pg_w6b_buffile_open_fs(fz.fs, cname.as_ptr(), &mut fh, eb)
+                    sift_pg_w6b_buffile_open_fs(fz.fs.cast(), cname.as_ptr(), &mut fh, eb)
                 })
             };
             fh
@@ -265,7 +269,7 @@ pub(super) unsafe fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopePart
         let mut m: SiftScopeMetaC = unsafe { core::mem::zeroed() };
         unsafe {
             pg_rs_call(fz.index, |eb| {
-                sift_pg_w6b_lz4r_open((&raw mut reader).cast(), f, disk_len, eb)
+                sift_pg_w6b_lz4r_open((&raw mut reader).cast(), f.cast(), disk_len, eb)
             })
         };
         let sec = SiftScopeSectionC {
@@ -422,7 +426,9 @@ pub(super) unsafe fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) {
             let cname = std::ffi::CString::new(format!("fscope.{ord}.{who}")).unwrap();
             unsafe { sift_pg_w6b_buffile_delete_fs(fz.fs, cname.as_ptr()) };
         } else {
-            unsafe { sift_pg_w6b_buffile_close(fz.local.add((s * stride + who) as usize), false) };
+            unsafe {
+                sift_pg_w6b_buffile_close(fz.local.add((s * stride + who) as usize).cast(), false)
+            };
         }
     }
 }
@@ -487,7 +493,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         }
         unsafe {
             let _ = sift_pg_mcxt_switch(prev);
-            pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(scx.cast(), eb));
+            pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(scx, eb));
         }
         if (held & (1u32 << s)) == 0 {
             unsafe { objs_drop(fz, s) };
@@ -555,8 +561,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             sift_f2s_fuse_srcs_open(
                 fz.h.cast(),
                 s,
-                fz.fs,
-                fz.local,
+                fz.fs.cast(),
+                fz.local.cast(),
                 parts.as_ptr().cast(),
                 pn as u32,
                 (&raw const gm).cast(),
@@ -591,7 +597,9 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         job.nsrc = srcs.nsrc as u32;
         job.peak_bytes = &mut peak;
         let dsa_parts = if !fz.dsa.is_null() && unsafe { (*fz.h).merge_parts_dp } != 0 {
-            unsafe { sift_pg_w6b_dsa_get_address(fz.dsa, (*fz.h).merge_parts_dp).cast::<u8>() }
+            unsafe {
+                sift_pg_w6b_dsa_get_address(fz.dsa.cast(), (*fz.h).merge_parts_dp).cast::<u8>()
+            }
         } else {
             ptr::null()
         };
@@ -625,7 +633,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         } else {
             unsafe { sift_scope_merge(&mut job, ptr::null_mut()) };
         }
-        peak = peak.max(unsafe { super::super::pg_leaf::sift_pg_mcxt_allocated(mcx) });
+        peak = peak.max(unsafe { super::super::pg_leaf::sift_pg_mcxt_allocated(mcx.cast()) });
         unsafe {
             let _ = sift_pg_mcxt_switch(mold);
             pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(mcx.cast(), eb));
@@ -664,7 +672,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
         fused |= 1u32 << fs.ord;
         unsafe {
             let _ = sift_pg_mcxt_switch(prev);
-            pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(scx.cast(), eb));
+            pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(scx, eb));
         }
     }
     let _ = unsafe {
@@ -678,7 +686,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
     with_refreshes(|r| r.fused += refs.len() as i32);
     unsafe {
         let _ = sift_pg_mcxt_switch(old);
-        pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb));
+        pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(cx, eb));
     }
     let _ = sift_pg_w6b_fsm_note_orphans;
     fused
@@ -693,7 +701,7 @@ pub(super) unsafe fn fuse_close(fz: &mut CF2ScopeFuse, unwind: bool) {
     if fz.fs.is_null() {
         let total = unsafe { (*fz.h).nscopes * (*fz.h).max_participants };
         for i in 0..total.max(0) as usize {
-            unsafe { sift_pg_w6b_buffile_close(fz.local.add(i), unwind) };
+            unsafe { sift_pg_w6b_buffile_close(fz.local.add(i).cast(), unwind) };
         }
     }
     for i in 0..fz.nowned.max(0) as usize {

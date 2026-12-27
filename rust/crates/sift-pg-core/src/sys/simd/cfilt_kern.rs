@@ -726,7 +726,7 @@ mod x86 {
                                 c.vzero,
                                 in_m,
                                 _mm512_srli_epi32::<5>(u),
-                                c.bm32.cast(),
+                                c.bm32,
                             )
                         }
                     };

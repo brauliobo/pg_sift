@@ -469,9 +469,7 @@ pub fn query_replace_kids(q: u64, vals: &[u64], flags: i32) -> Result<u64, SiftE
 }
 
 pub fn list_to_vec(l: u64) -> Result<Vec<u64>, SiftError> {
-    Ok(ap_host::ptr_list_vec(
-        l as usize as *const core::ffi::c_void,
-    ))
+    Ok(ap_host::ptr_list_vec(l as usize as *const sift_abi::PgList))
 }
 
 #[inline]

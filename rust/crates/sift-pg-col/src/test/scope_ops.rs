@@ -226,7 +226,7 @@ fn run_tomb_ops(
                 return Ok(());
             }
             if w == 6 {
-                let test_tomb_info = unsafe { testing::sift_cm_test_tomb_info(log) };
+                let test_tomb_info = unsafe { testing::sift_cm_test_tomb_info(log.cast()) };
                 let (ents, recent, nents, nrec) = (
                     test_tomb_info.entries.cast::<SiftTombC>(),
                     test_tomb_info.recent.cast::<SiftTombC>(),
@@ -311,7 +311,7 @@ fn run_tomb_ops(
                     pg_leaf!(
                         testing::sift_cm_test_walk_begin,
                         walk.as_mut_ptr().cast(),
-                        log
+                        log.cast()
                     )
                 }?;
                 let lr = (|| -> Result<(), SiftError> {
@@ -364,7 +364,7 @@ fn run_tomb_ops(
                     sift_cpg_dir_read(rel, snap, segs, nsegs, ver, meta, eb)
                 },
             )?;
-            let e = unsafe { sift_cpg_tomb_find_seg(snap) };
+            let e = unsafe { sift_cpg_tomb_find_seg(snap.cast()) };
             if e.is_null() {
                 let rname = unsafe { CStr::from_ptr(sift_cpg_rel_name(rel)) }.to_string_lossy();
                 let msg =
@@ -428,7 +428,7 @@ fn run_tomb_ops(
             unsafe {
                 pg_leaf!(
                     testing::sift_cm_test_tomb_channel,
-                    log,
+                    log.cast(),
                     tc_b0,
                     tc_u0,
                     tc_b1,
@@ -455,7 +455,7 @@ fn run_tomb_ops(
             let mut log = ptr::null_mut();
             unsafe { sift_rs_col_log(idx.cast(), true, &mut log) }?;
 
-            let test_tomb_info = unsafe { testing::sift_cm_test_tomb_info(log) };
+            let test_tomb_info = unsafe { testing::sift_cm_test_tomb_info(log.cast()) };
             let (ents, recent, nents, nrec) = (
                 test_tomb_info.entries.cast(),
                 test_tomb_info.recent.cast(),
@@ -465,7 +465,7 @@ fn run_tomb_ops(
             let src = unsafe { open_test_col_source(heap, idx.cast()) }?;
             let lr = (|| -> Result<(), SiftError> {
                 unsafe {
-                    sift_rs_col_begin_zones(src, ptr::null(), 0, ptr::null(), 0, 0, u32::MAX)
+                    sift_rs_col_begin_zones(src.cast(), ptr::null(), 0, ptr::null(), 0, 0, u32::MAX)
                 }?;
                 let (mut unit, mut uv) = (
                     MaybeUninit::<SiftColUnitC>::zeroed(),
@@ -473,15 +473,16 @@ fn run_tomb_ops(
                 );
                 while {
                     let mut more = false;
-                    unsafe { pg_leaf!(sift_rs_col_next, src, unit.as_mut_ptr(), &mut more) }?;
+                    unsafe {
+                        pg_leaf!(sift_rs_col_next, src.cast(), unit.as_mut_ptr(), &mut more)
+                    }?;
                     more
                 } {
                     let uref = unsafe { unit.assume_init_ref() };
-                    let (mut seg_raw, mut u) = (ptr::null_mut::<c_void>(), 0u32);
-                    if !unsafe { sift_col_unit_stored(uref, &mut seg_raw, &mut u) } {
+                    let (mut seg, mut u) = (ptr::null_mut::<SiftColSegmentC>(), 0u32);
+                    if !unsafe { sift_col_unit_stored(uref, &mut seg, &mut u) } {
                         continue;
                     }
-                    let seg = seg_raw.cast::<SiftColSegmentC>();
                     let mut ok = false;
                     unsafe { pg_leaf!(sift_rs_cseg_unit_view, seg, u, uv.as_mut_ptr(), &mut ok) }?;
                     if !ok {
@@ -545,7 +546,7 @@ fn run_tomb_ops(
                 }
                 Ok(())
             })();
-            let cr = unsafe { pg_leaf!(sift_rs_col_close, src) };
+            let cr = unsafe { pg_leaf!(sift_rs_col_close, src.cast()) };
             lr.and(cr)
         })();
         unsafe {
@@ -599,8 +600,8 @@ unsafe fn open_test_col_source(
     let (mut snap, mut src, nil) = (ptr::null_mut(), ptr::null_mut(), ptr::null());
     unsafe { pg_leaf!(sift_cpg_active_snap, &mut snap) }?;
     let cx = unsafe { sift_cpg_mcxt_current() };
-    unsafe { sift_rs_col_open(heap, idx, snap, cx, 0, nil, ptr::null(), &mut src) }?;
-    Ok(src)
+    unsafe { sift_rs_col_open(heap, idx, snap.cast(), cx, 0, nil, ptr::null(), &mut src) }?;
+    Ok(src.cast())
 }
 
 pub(crate) fn sift_cm_scope_hash(

@@ -284,7 +284,7 @@ pub unsafe fn sift_rs_loser_tree_advance(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_check_unique(
     st_ptr: *mut c_void,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     next: *mut c_void,
 ) -> bool {
     let idx = unsafe { *bs.cast::<*mut c_void>().add(1) };
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_f2_stage_check_unique(
 
 pub unsafe fn sift_rs_f2_stage_check_unique(
     st_ptr: *mut c_void,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     next: *mut c_void,
     ran_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -322,7 +322,7 @@ fn tier_is_damage(st: c_int) -> bool {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_tier_check_remote`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut sift_abi::HostRel) {
+pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_rs_tier_check_remote(p_0)) };
 }
@@ -409,7 +409,7 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
 /// Caller upholds C-ABI invariants for `sift_tier_host_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_open(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *const c_void,
     p_2: *mut *mut c_char,
     p_3: *mut u32,
@@ -439,7 +439,7 @@ pub unsafe fn sift_rs_tier_host_open(
 /// Caller upholds C-ABI invariants for `sift_tier_host_prime`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_prime(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *const *const c_void,
     p_2: c_int,
 ) {
@@ -463,7 +463,7 @@ pub unsafe fn sift_rs_tier_host_prime(
 /// Caller upholds C-ABI invariants for `sift_tier_host_pf_open`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_pf_open(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *mut c_void,
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -495,7 +495,7 @@ pub unsafe fn sift_rs_tier_host_pf_open(
 /// Caller upholds C-ABI invariants for `sift_tier_host_read`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_read(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: u64,
     p_3: u64,
@@ -572,7 +572,7 @@ pub unsafe fn sift_tier_unlock_part(rel: *mut HostRel, part_id: u64) {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_tier_release_extents`.
 pub unsafe fn sift_tier_release_extents(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u64,
     p_2: *const c_void,
     p_3: c_int,

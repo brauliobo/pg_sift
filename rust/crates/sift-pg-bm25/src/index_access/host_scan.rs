@@ -1,7 +1,7 @@
 //! PostgreSQL custom scan, score fallback and facet calls.
 
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, HostRel, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::eval_abi::CSiftGroupCounts;
@@ -28,7 +28,7 @@ unsafe extern "C" {
         scan_next_cb: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
         epq_cb: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
         epq_active_out: *mut bool,
-        slot_out: *mut *mut c_void,
+        slot_out: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
@@ -38,7 +38,7 @@ unsafe extern "C" {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     node: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
     info_out: *mut Bm25aCScanPlanInfo,
     pg_handles_out: *mut *mut c_void,
@@ -124,8 +124,8 @@ pub(crate) fn bm25a_cscan_keyed_row_bytes(nkeys: c_int) -> usize {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
     best: *mut c_void,
     tlist: *mut c_void,
     clauses: *mut c_void,
@@ -146,8 +146,8 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
     seq_total_out: &mut f64,
     rel_tuples_out: &mut f64,
     rel_rows_out: &mut f64,

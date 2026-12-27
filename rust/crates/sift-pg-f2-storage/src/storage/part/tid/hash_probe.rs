@@ -5,7 +5,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tid_hash_find(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     nrows: u64,
     tid: u64,
     cached: *mut TidHashHdr,
@@ -123,7 +123,7 @@ pub unsafe fn sift_rs_tid_hash_find(
         }
     }
     // SAFETY: `part` points to a valid `SiftPart`.
-    let ngranules = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
+    let ngranules = unsafe { (*part).hdr.ngranules };
     for i in 0..k {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let h = unsafe { *hits.add(i) };
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_tid_hash_find(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tid_hash_probe(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     nrows: u64,
     tid: u64,

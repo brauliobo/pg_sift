@@ -77,12 +77,12 @@ pub fn member_flags(
         p2u(rs.cast())
     )?);
     let mut fl = ptr::null_mut();
-    for i in 0..list_length(ms) as i64 {
+    for i in 0..list_length(ms.cast()) as i64 {
         let q = u2p(invoke::call!(
             sift_agg_unnest_test_qual,
             ptr_ptr_ptr,
             p2u(p),
-            list_ptr(ms, i)
+            list_ptr(ms.cast(), i)
         )?);
         if q.is_null() {
             return Ok(ptr::null_mut());
@@ -172,8 +172,8 @@ impl SeriesPlan {
 
         let [p, sr, fn_] = [a.plan, a.relation, a.function];
         let [args, rt] = fd_batch(fn_, [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCRESULTTYPE]);
-        let sc = if list_length(u2p(args)) == 3 {
-            u2p(list_ptr(u2p(args), 2))
+        let sc = if list_length(u2p(args).cast()) == 3 {
+            u2p(list_ptr(u2p(args).cast(), 2))
         } else {
             ptr::null_mut()
         };
@@ -211,7 +211,7 @@ impl SeriesPlan {
         let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
 
         for sd in 0..2 {
-            let bd = u2p(list_ptr(u2p(args), sd));
+            let bd = u2p(list_ptr(u2p(args).cast(), sd));
             let e = u2p(invoke::call!(
                 sift_agg_pair_expr,
                 ptr_ptr_ptr,
@@ -223,8 +223,8 @@ impl SeriesPlan {
                 return Ok(());
             }
             let vs = pull_vars(e, PVC_RECURSE_PLACEHOLDERS)?;
-            for j in 0..list_length(vs) as i64 {
-                let v = u2p(list_ptr(vs, j));
+            for j in 0..list_length(vs.cast()) as i64 {
+                let v = u2p(list_ptr(vs.cast(), j));
                 let att = read::var_attno(v as u64) as i64;
                 let col_ptr = (p2u(rcol) + ((att - 1) as u64) * 44) as usize as *mut c_void;
                 let ty = fd_get(col_ptr, FD_SIFTAGGCOL_TYPID);
@@ -246,7 +246,7 @@ impl SeriesPlan {
             if rz != 0 {
                 fd_set(p, FD_AGGPLAN_KEXPR_RAISES, 1);
             }
-            let n = list_length(kx);
+            let n = list_length(kx.cast());
             fd_set(
                 xs,
                 if sd == 0 {
@@ -298,7 +298,7 @@ impl SeriesColumn {
 #[derive(Default)]
 pub(crate) struct JoinInputs {
     pub(crate) root: *mut c_void,
-    pub(crate) other: *mut c_void,
+    pub(crate) other: *mut sift_abi::HostRelOptInfo,
     pub(crate) extra: *mut c_void,
     pub(crate) flags: u64,
 }
@@ -306,7 +306,7 @@ impl JoinInputs {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let [rt, ot, ex] = [a.root, a.other, a.extra];
+        let [rt, ot, ex] = [a.root, a.other.cast(), a.extra];
         let ctp = u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH));
         let sj = u2p(fd_get(ex, FD_JOINPATHEXTRADATA_SJINFO));
         read_fields!(
@@ -315,7 +315,7 @@ impl JoinInputs {
             sop = FD_SPECIALJOININFO_SEMI_OPERATORS,
             sr = FD_SPECIALJOININFO_SYN_RIGHTHAND
         );
-        let relids = crate::plan::host::client::bitmap(u2p(sr));
+        let relids = crate::plan::host::client::bitmap(u2p(sr).cast());
         let is_sing = relids.membership() == 1;
         let rid = i64::from(relids.next(-1));
         let [sras, srels] = fd_batch(
@@ -335,10 +335,10 @@ impl JoinInputs {
             return Ok(());
         }
         let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
-        let n = list_length(u2p(sop)).min(list_length(u2p(sre))) as i64;
+        let n = list_length(u2p(sop).cast()).min(list_length(u2p(sre).cast())) as i64;
         for i in 0..n {
-            let on = crate::plan::host::client::list_oid(u2p(sop), i);
-            let e = u2p(list_ptr(u2p(sre), i));
+            let on = crate::plan::host::client::list_oid(u2p(sop).cast(), i);
+            let e = u2p(list_ptr(u2p(sre).cast(), i));
             let et = pg_leaf::expression_info(e)?;
             let hc = pg_leaf::hash_operators(on)?;
             let eq = hc.rhs;
@@ -387,8 +387,8 @@ impl SemiJoin {
             u2p(fd_get(rl, FD_RELOPTINFO_RELTARGET)),
             FD_PATHTARGET_EXPRS,
         ));
-        for i in 0..list_length(rtex) as i64 {
-            if pg_leaf::list_member(sre, u2p(list_ptr(rtex, i)))? == 0 {
+        for i in 0..list_length(rtex.cast()) as i64 {
+            if pg_leaf::list_member(sre, u2p(list_ptr(rtex.cast(), i)))? == 0 {
                 return Ok(());
             }
         }
@@ -399,8 +399,8 @@ impl SemiJoin {
         let ks = pg_leaf::make_or_copy(26, core::ptr::null_mut())?;
         let et = pg_leaf::empty_target()?;
         let krt = et;
-        for i in 0..list_length(sre) as i64 {
-            pg_leaf::add_column(krt, u2p(list_ptr(sre, i)), 0)?;
+        for i in 0..list_length(sre.cast()) as i64 {
+            pg_leaf::add_column(krt, u2p(list_ptr(sre.cast(), i)), 0)?;
         }
         pg_leaf::cost_target(rt, krt)?;
         fd_set_batch(
@@ -479,8 +479,8 @@ impl SemiJoin {
         );
         let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
         let mut cl = ptr::null_mut();
-        for i in 0..list_length(u2p(rlist)) as i64 {
-            let ri = u2p(list_ptr(u2p(rlist), i));
+        for i in 0..list_length(u2p(rlist).cast()) as i64 {
+            let ri = u2p(list_ptr(u2p(rlist).cast(), i));
             read_fields!(
                 ri,
                 cj = FD_RESTRICTINFO_CAN_JOIN,
@@ -491,16 +491,16 @@ impl SemiJoin {
             if cj == 0 || ho == 0 || ho >= fno {
                 continue;
             }
-            if crate::plan::host::client::bitmap(u2p(lr))
-                .subset(crate::plan::host::client::bitmap(ou_r))
-                && crate::plan::host::client::bitmap(u2p(rr))
-                    .subset(crate::plan::host::client::bitmap(in_r))
+            if crate::plan::host::client::bitmap(u2p(lr).cast())
+                .subset(crate::plan::host::client::bitmap(ou_r.cast()))
+                && crate::plan::host::client::bitmap(u2p(rr).cast())
+                    .subset(crate::plan::host::client::bitmap(in_r.cast()))
             {
                 fd_set(ri, FD_RESTRICTINFO_OUTER_IS_LEFT, 1);
-            } else if crate::plan::host::client::bitmap(u2p(lr))
-                .subset(crate::plan::host::client::bitmap(in_r))
-                && crate::plan::host::client::bitmap(u2p(rr))
-                    .subset(crate::plan::host::client::bitmap(ou_r))
+            } else if crate::plan::host::client::bitmap(u2p(lr).cast())
+                .subset(crate::plan::host::client::bitmap(in_r.cast()))
+                && crate::plan::host::client::bitmap(u2p(rr).cast())
+                    .subset(crate::plan::host::client::bitmap(ou_r.cast()))
             {
                 fd_set(ri, FD_RESTRICTINFO_OUTER_IS_LEFT, 0);
             } else {
@@ -560,18 +560,18 @@ impl RteSafety {
 #[derive(Default)]
 pub(crate) struct Equivalences {
     pub(crate) root: *mut c_void,
-    pub(crate) relation: *mut c_void,
+    pub(crate) relation: *mut sift_abi::PgBitmapset,
     pub(crate) found: u64,
 }
 impl Equivalences {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let [rt, rl] = [a.root, a.relation];
+        let [rt, rl] = [a.root, a.relation.cast()];
         let ecs = u2p(fd_get(rt, FD_PLANNERINFO_EQ_CLASSES));
         let (mut cl, mut rz) = (ptr::null_mut(), false);
-        for i in 0..list_length(ecs) as i64 {
-            let ec = u2p(list_ptr(ecs, i));
+        for i in 0..list_length(ecs.cast()) as i64 {
+            let ec = u2p(list_ptr(ecs.cast(), i));
             read_fields!(
                 ec,
                 srcs = FD_EQUIVALENCECLASS_EC_SOURCES,
@@ -583,24 +583,24 @@ impl Equivalences {
             } else {
                 ptr::null_mut()
             };
-            let nm = list_length(ms) as i64;
+            let nm = list_length(ms.cast()) as i64;
             let mut inn = 0i32;
             for j in 0..nm {
-                let em = u2p(list_ptr(ms, j));
+                let em = u2p(list_ptr(ms.cast(), j));
                 let [er, ex] = fd_batch(
                     em,
                     [FD_EQUIVALENCEMEMBER_EM_RELIDS, FD_EQUIVALENCEMEMBER_EM_EXPR],
                 );
                 if !u2p(er).is_null()
-                    && crate::plan::host::client::bitmap(u2p(er))
-                        .subset(crate::plan::host::client::bitmap(rl))
+                    && crate::plan::host::client::bitmap(u2p(er).cast())
+                        .subset(crate::plan::host::client::bitmap(rl.cast()))
                 {
                     cl = pg_leaf::append(cl, u2p(ex))?;
                     inn += 1;
                 }
             }
-            for j in 0..list_length(u2p(srcs)) as i64 {
-                let ri = u2p(list_ptr(u2p(srcs), j));
+            for j in 0..list_length(u2p(srcs).cast()) as i64 {
+                let ri = u2p(list_ptr(u2p(srcs).cast(), j));
                 read_fields!(
                     ri,
                     cr = FD_RESTRICTINFO_CLAUSE_RELIDS,
@@ -608,23 +608,28 @@ impl Equivalences {
                     rr = FD_RESTRICTINFO_REQUIRED_RELIDS,
                     r_cl = FD_RESTRICTINFO_CLAUSE
                 );
-                if crate::plan::host::client::bitmap(u2p(cr))
-                    .subset(crate::plan::host::client::bitmap(rl))
+                if crate::plan::host::client::bitmap(u2p(cr).cast())
+                    .subset(crate::plan::host::client::bitmap(rl.cast()))
                     && (pc == 0
-                        || crate::plan::host::client::bitmap(u2p(rr))
-                            .subset(crate::plan::host::client::bitmap(rl)))
+                        || crate::plan::host::client::bitmap(u2p(rr).cast())
+                            .subset(crate::plan::host::client::bitmap(rl.cast())))
                 {
                     cl = pg_leaf::append(cl, u2p(r_cl))?;
                 }
             }
             if inn >= 2 || (inn > 0 && hc != 0) {
-                for oi in 0..list_length(u2p(opfs)) as i64 {
-                    let opf = crate::plan::host::client::list_oid(u2p(opfs), oi);
+                for oi in 0..list_length(u2p(opfs).cast()) as i64 {
+                    let opf = crate::plan::host::client::list_oid(u2p(opfs).cast(), oi);
                     for ja in 0..nm {
-                        let da = fd_get(u2p(list_ptr(ms, ja)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
+                        let da = fd_get(
+                            u2p(list_ptr(ms.cast(), ja)),
+                            FD_EQUIVALENCEMEMBER_EM_DATATYPE,
+                        );
                         for jb in 0..nm {
-                            let db =
-                                fd_get(u2p(list_ptr(ms, jb)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
+                            let db = fd_get(
+                                u2p(list_ptr(ms.cast(), jb)),
+                                FD_EQUIVALENCEMEMBER_EM_DATATYPE,
+                            );
                             rz |= invoke::call!(
                                 agg_btree_pair_user_proc,
                                 bool_u32_u32_u32,
@@ -636,7 +641,10 @@ impl Equivalences {
                     }
                 }
                 for j in 0..nm {
-                    let dt = fd_get(u2p(list_ptr(ms, j)), FD_EQUIVALENCEMEMBER_EM_DATATYPE);
+                    let dt = fd_get(
+                        u2p(list_ptr(ms.cast(), j)),
+                        FD_EQUIVALENCEMEMBER_EM_DATATYPE,
+                    );
                     rz |= invoke::call!(agg_type_user_compared, bool_u32, dt)? != 0;
                 }
             }

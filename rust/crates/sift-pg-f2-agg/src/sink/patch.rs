@@ -104,7 +104,7 @@ pub(crate) unsafe fn pull_index_begin(
     let (index, snap, cx) = unsafe {
         (
             pull_field::<*mut c_void>(p, OFF_INDEX),
-            pull_field::<*mut c_void>(p, OFF_SNAP),
+            pull_field::<*mut sift_abi::HostSnap>(p, OFF_SNAP),
             pull_field::<*mut HostMemCtx>(p, OFF_CX_LOCAL),
         )
     };
@@ -328,10 +328,10 @@ unsafe fn pending_head(
     part_id: u64,
     pd_head: u32,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::HostPendingIndex {
     unsafe {
         let old = sift_r3_pg_mcxt_switch(ecx);
-        let index = pull_field::<*mut sift_abi::HostRel>(p, OFF_INDEX);
+        let index = pull_field::<*mut HostRel>(p, OFF_INDEX);
         let snap = pull_field(p, OFF_SNAP);
         let staged = pull_field(p, OFF_STAGED_PX);
         let px = sift_f2as_pg_pending_head(index, part_id, pd_head, snap, staged, err);
@@ -378,7 +378,7 @@ pub(crate) unsafe fn pull_begin_entry(p: *mut c_void, err: *mut SiftErrBuf) {
     let px = unsafe { pending_head(p, ecx, (*e).part_id, (*tv).pd_head, err) };
     return_on_error!(err);
     unsafe {
-        *pull_field_mut::<*const c_void>(p, OFF_PX) = px;
+        *pull_field_mut::<*const sift_abi::HostPendingIndex>(p, OFF_PX) = px;
         *pull_field_mut::<c_int>(p, OFF_ENT) = (ent + 1) as c_int;
     }
 }
@@ -424,7 +424,7 @@ pub(crate) unsafe fn pull_unit_impl(
             unsafe { pending_head(p, ecx, (*unit_e_ptr).part_id, (*unit_tv_ptr).pd_head, err) };
         return_on_error!(err);
         unsafe {
-            *pull_field_mut::<*const c_void>(p, OFF_PX) = px;
+            *pull_field_mut::<*const sift_abi::HostPendingIndex>(p, OFF_PX) = px;
             *pull_field_mut::<*mut CSiftPart>(p, OFF_UNIT_PART) = ptr::null_mut();
         }
     }
@@ -519,7 +519,7 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
         (
             pull_field::<*const CGranuleDesc>(p, OFF_DIR),
             pull_field::<*mut CSiftColDeltaPartMap>(p, OFF_CD),
-            pull_field::<*const c_void>(p, OFF_PX),
+            pull_field::<*const sift_abi::HostPendingIndex>(p, OFF_PX),
         )
     };
     let tix = unsafe { pull_field::<*const CSiftTidIndexEntry>(p, OFF_TIX) };
@@ -534,13 +534,13 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
     return_on_error!(err, false);
     let offer = CSiftF2GranOffer {
         rel: index.cast(),
-        part: unsafe { pull_field::<*const c_void>(p, OFF_PART) },
+        part: unsafe { pull_field::<*const c_void>(p, OFF_PART).cast() },
         desc: unsafe { pull_field::<*const CSiftPartDescHead>(p, OFF_PD) },
         schema,
         g,
         gd: unsafe { dir.add(g as usize) },
         dead: dg,
-        snap: unsafe { pull_field::<*mut c_void>(p, OFF_SNAP) },
+        snap: unsafe { pull_field::<*mut c_void>(p, OFF_SNAP).cast() },
         preds: pred_ptr.cast::<SiftColPred>(),
         psets: ptr::null_mut(),
         npreds: npred,

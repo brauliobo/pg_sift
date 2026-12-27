@@ -38,7 +38,7 @@ unsafe extern "C" {
     fn sift_host_cache_unlock();
     #[link_name = "sift_live_write"]
     fn embed_live_write(
-        wt: *mut c_void,
+        wt: *mut sift_abi::HostWriteTarget,
         seg_gen: u64,
         nsb: u32,
         nbits: u64,
@@ -47,7 +47,7 @@ unsafe extern "C" {
     );
     #[link_name = "sift_live2_write"]
     fn embed_live2_write(
-        wt: *mut c_void,
+        wt: *mut sift_abi::HostWriteTarget,
         seg_gen: u64,
         nsb: u32,
         nslots: u32,
@@ -102,7 +102,7 @@ unsafe extern "C" {
         l: *const CSiftLive,
         h: *const CSiftLive2HeaderData,
         out: *mut *mut c_void,
-        mcxt: *mut c_void,
+        mcxt: *mut sift_abi::HostMemCtx,
     ) -> u32;
     #[link_name = "sift_live2_bounds_header"]
     fn embed_live2_bounds_header(
@@ -148,7 +148,7 @@ unsafe extern "C" {
         kind: c_int,
         id: u64,
         size: usize,
-        mcxt: *mut c_void,
+        mcxt: *mut sift_abi::HostMemCtx,
         obj: *mut *mut c_void,
         handle: *mut *mut c_void,
     ) -> bool;
@@ -161,7 +161,7 @@ unsafe extern "C" {
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_live_write(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     nsb: u32,
     nbits: u64,
@@ -182,7 +182,7 @@ pub(crate) unsafe fn seg_live_write(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_live2_write(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     nsb: u32,
     nslots: u32,
@@ -414,7 +414,7 @@ pub(crate) unsafe fn pg_live2_bounds_read(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     bounds_out: *mut *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     n_out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -622,7 +622,7 @@ pub(crate) unsafe fn pg_segcache_get_sr(
     kind: c_int,
     id: u64,
     size: usize,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     obj: *mut *mut c_void,
     handle: *mut *mut c_void,
     hit_out: *mut bool,
@@ -698,7 +698,7 @@ pub(crate) unsafe fn pg_cache_register(
 
 #[inline]
 pub(crate) unsafe fn pg_dir_segs(
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     nsegs_out: &mut c_int,
 ) -> *const SiftSegEntry {
     let c = unsafe { pg_leaf!(crate::host_ops::Bm25Directory; i0: 0, p0: snap.cast_mut()).run() };

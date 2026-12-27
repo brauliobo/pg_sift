@@ -4,7 +4,7 @@ use super::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use super::{
     sift_fc_host_my_pid, sift_par_host_pfree, sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
@@ -72,33 +72,33 @@ pub(crate) struct CSiftResource {
 // ---- Direct Rust host adapters replacing C `sift_r3_host_*` in `core_cache_prog.c` ----
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_parent(cx: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_r3_host_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     // SAFETY: non-throwing PG MemoryContext field query.
-    unsafe { super::leaf_q::mcxt_parent(cx, 0) as usize as *mut c_void }
+    unsafe { super::leaf_q::mcxt_parent(cx, 0) as usize as *mut HostMemCtx }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_firstchild(cx: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_r3_host_mcxt_firstchild(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     // SAFETY: non-throwing PG MemoryContext field query.
-    unsafe { pg::sift_crt_pg_first_child(cx) as usize as *mut c_void }
+    unsafe { pg::sift_crt_pg_first_child(cx) as usize as *mut HostMemCtx }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_nextchild(cx: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_r3_host_mcxt_nextchild(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     // SAFETY: non-throwing PG MemoryContext field query.
-    unsafe { pg::sift_crt_pg_next_child(cx) as usize as *mut c_void }
+    unsafe { pg::sift_crt_pg_next_child(cx) as usize as *mut HostMemCtx }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_set_parent(cx: *mut c_void, parent: *mut c_void) {
+pub(crate) unsafe fn sift_r3_host_mcxt_set_parent(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
     // SAFETY: non-throwing PG MemoryContextSetParent.
     unsafe {
-        super::leaf_q::mcxt_set_parent(cx, parent);
+        super::leaf_q::mcxt_set_parent(cx, parent.cast());
     }
 }
 
 #[inline]
-pub unsafe fn sift_r3_host_mcxt_delete(cx: *mut c_void) {
+pub unsafe fn sift_r3_host_mcxt_delete(cx: *mut HostMemCtx) {
     // SAFETY: non-throwing PG MemoryContextDelete.
     unsafe {
         super::leaf_q::mcxt_delete(cx);
@@ -106,7 +106,10 @@ pub unsafe fn sift_r3_host_mcxt_delete(cx: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_register_cb(cx: *mut c_void, cb: *mut CMemContextCallback) {
+pub(crate) unsafe fn sift_r3_host_mcxt_register_cb(
+    cx: *mut HostMemCtx,
+    cb: *mut CMemContextCallback,
+) {
     // SAFETY: non-throwing PG MemoryContextRegisterResetCallback.
     unsafe {
         super::leaf_q::mcxt_reg_cb(cx, cb.cast());
@@ -155,7 +158,7 @@ pub(crate) unsafe fn sift_r3_host_cache_stress() -> bool {
 
 pub(crate) unsafe fn sift_r3_host_cache_create_slab(
     slot_size: usize,
-    out_cx: &mut *mut c_void,
+    out_cx: &mut *mut HostMemCtx,
     out_hdr: &mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -165,7 +168,7 @@ pub(crate) unsafe fn sift_r3_host_cache_create_slab(
         })
     } {
         Ok((result_ret, result_u1)) => {
-            *out_cx = result_ret as usize as *mut c_void;
+            *out_cx = result_ret as usize as *mut HostMemCtx;
             *out_hdr = result_u1 as usize;
             SiftStatus::Ok
         }
@@ -174,7 +177,7 @@ pub(crate) unsafe fn sift_r3_host_cache_create_slab(
 }
 
 pub(crate) unsafe fn sift_r3_host_cache_slab_alloc(
-    track_cx: *mut c_void,
+    track_cx: *mut HostMemCtx,
     slot_size: usize,
     out_ptr: &mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -188,7 +191,7 @@ pub(crate) unsafe fn sift_r3_host_cache_slab_alloc(
 }
 
 pub(crate) unsafe fn sift_r3_host_cache_create_root(
-    out_cx: &mut *mut c_void,
+    out_cx: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: creates backend cache root context under `SIFT_HOST_TRY`.
@@ -200,14 +203,14 @@ pub(crate) unsafe fn sift_r3_host_cache_create_root(
 }
 
 pub(crate) unsafe fn sift_r3_host_cache_create_retired(
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     const NAME: &CStr = c"SiftCacheRetiredContext";
 
     let top = unsafe { super::leaf_q::mcxt_parent(ptr::null(), 1) as usize as *mut c_void };
     // SAFETY: `sift_host_pg_mcxt_create_small` uses `SIFT_HOST_TRY`.
-    unsafe { sift_host_pg_mcxt_create_small(top.cast(), NAME.as_ptr(), out_cx.cast(), err) }
+    unsafe { sift_host_pg_mcxt_create_small(top.cast(), NAME.as_ptr(), out_cx, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_cache_call_oldest(
@@ -478,14 +481,14 @@ pub(crate) unsafe fn sift_r3_host_phase_visit(which: i32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cache_create_context_in(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
-) -> *mut c_void {
+) -> *mut HostMemCtx {
     // SAFETY: creates AllocSet child context via shared helper.
-    unsafe { super::crt_create_mcxt_mcxt_create_cache_in(parent, name) }
+    unsafe { super::create_context(parent, name, pg::sift_crt_pg_create_cache_child) }
 }
 
-pub unsafe fn sift_cache_root_context() -> *mut c_void {
+pub unsafe fn sift_cache_root_context() -> *mut HostMemCtx {
     // SAFETY: returns or creates backend cache root context.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -495,7 +498,7 @@ pub unsafe fn sift_cache_root_context() -> *mut c_void {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_create_context(name: *const c_char) -> *mut c_void {
+pub unsafe extern "C" fn sift_cache_create_context(name: *const c_char) -> *mut HostMemCtx {
     // SAFETY: creates tracked cache context.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
@@ -505,7 +508,7 @@ pub unsafe extern "C" fn sift_cache_create_context(name: *const c_char) -> *mut 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_adopt_in(cx: *mut c_void, parent: *mut c_void) {
+pub unsafe extern "C" fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
     // SAFETY: adopts `cx` under `parent`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -514,7 +517,7 @@ pub unsafe extern "C" fn sift_cache_adopt_in(cx: *mut c_void, parent: *mut c_voi
     };
 }
 
-pub unsafe extern "C" fn sift_cache_adopt(cx: *mut c_void) {
+pub unsafe extern "C" fn sift_cache_adopt(cx: *mut HostMemCtx) {
     // SAFETY: adopts `cx` under cache root context.
     let root = unsafe { sift_cache_root_context() };
     // SAFETY: forwards validated contexts.
@@ -522,7 +525,7 @@ pub unsafe extern "C" fn sift_cache_adopt(cx: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_retire_context(cx: *mut c_void) {
+pub unsafe extern "C" fn sift_cache_retire_context(cx: *mut HostMemCtx) {
     // SAFETY: retires `cx` from cache budget tracking.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -532,7 +535,7 @@ pub unsafe extern "C" fn sift_cache_retire_context(cx: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut c_void) {
+pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {
     // SAFETY: resyncs `cx` tracked bytes.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

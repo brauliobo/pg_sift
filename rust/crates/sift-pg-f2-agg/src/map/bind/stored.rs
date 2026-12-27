@@ -87,14 +87,14 @@ unsafe fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
 unsafe fn sift_agg_two_dead_jexpr_elem(
     x: *const c_void,
     mapped_rcol: c_int,
-    je: *const c_void,
+    je: *const sift_abi::PgNode,
     eslot_out: *mut c_int,
 ) -> bool {
     unsafe {
         sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_dead_jexpr_elem(
             x.cast(),
             mapped_rcol,
-            je,
+            je.cast(),
             eslot_out,
         )
     }
@@ -130,10 +130,11 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
         let heap = (*mr.u).vet_heap;
         let base = (*mr.u).host;
         let mut added = false;
-        let nlazy = sift_pg_map_list_len(mr.lazy_stored);
+        let nlazy = sift_pg_map_list_len(mr.lazy_stored.cast());
         let pgen = (*(*o).desc).part_gen;
         for i in 0..nlazy {
-            let cand = &mut *sift_pg_map_list_nth(mr.lazy_stored, i).cast::<CMapLazyStored>();
+            let cand =
+                &mut *sift_pg_map_list_nth(mr.lazy_stored.cast(), i).cast::<CMapLazyStored>();
             if cand.opened || cand.rej_part_gen == pgen {
                 continue;
             }
@@ -162,7 +163,7 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
             );
             return_on_error!(err);
             if opened {
-                mr.stored = sift_pg_map_list_append(mr.stored, st, err);
+                mr.stored = sift_pg_map_list_append(mr.stored.cast(), st, err).cast();
                 return_on_error!(err);
                 added = true;
             } else {
@@ -187,7 +188,7 @@ unsafe fn cached_map_preagg_spec_rs(
     group_leaf_out: &mut c_int,
     gran_out: &mut u32,
     layout_out: *mut CMapBindLayout,
-    implied_out: &mut *mut c_void,
+    implied_out: &mut *mut sift_abi::PgBitmapset,
     err: *mut SiftErrBuf,
 ) -> bool {
     // SAFETY: pointers validated by caller.
@@ -335,7 +336,8 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                 (*cand).oid = oid;
                 (*cand).plan_layout = layout;
                 (*cand).implied = implied;
-                mr.lazy_stored = sift_pg_map_list_append(mr.lazy_stored, cand.cast(), err);
+                mr.lazy_stored =
+                    sift_pg_map_list_append(mr.lazy_stored.cast(), cand.cast(), err).cast();
                 return_on_error!(err);
                 mr.stored_granules = true;
                 continue;
@@ -386,7 +388,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             );
             return_on_error!(err);
             if opened {
-                mr.stored = sift_pg_map_list_append(mr.stored, st.cast(), err);
+                mr.stored = sift_pg_map_list_append(mr.stored.cast(), st.cast(), err).cast();
                 return_on_error!(err);
                 if (*st).granularity == SIFT_PREAGG_GRANULE {
                     mr.stored_granules = true;
@@ -465,7 +467,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         ext.dead_left_dim = -1;
         ext.mapping_entity_dim = -1;
         ext.mapped_raw_leaf = -1;
-        ext.njexpr = sift_pg_map_list_len(xr.jexpr);
+        ext.njexpr = sift_pg_map_list_len(xr.jexpr.cast());
         if ext.njexpr > SIFT_AGG_MAX_KEYS as c_int {
             return false;
         }
@@ -504,9 +506,9 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             ptr::write_bytes(slots, 0xFF, ext.njexpr as usize);
             ext.jexpr_elem_slot = slots;
             for ji in 0..ext.njexpr {
-                let je = sift_pg_map_list_nth(xr.jexpr, ji);
+                let je = sift_pg_map_list_nth(xr.jexpr.cast(), ji);
                 let mut eslot = -1;
-                if sift_agg_two_dead_jexpr_elem(x.cast(), mapped_rcol, je, &mut eslot) {
+                if sift_agg_two_dead_jexpr_elem(x.cast(), mapped_rcol, je.cast(), &mut eslot) {
                     *slots.add(ji as usize) = eslot as i8;
                     dims |= 1u64 << (eslot as u32);
                 }

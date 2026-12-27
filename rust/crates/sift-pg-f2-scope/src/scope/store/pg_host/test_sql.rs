@@ -193,10 +193,10 @@ pub(super) unsafe fn rel_must_exist(oid: u32) -> u32 {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
     a.u[2] as u32
 }
-pub(super) unsafe fn active_snap() -> *mut c_void {
+pub(super) unsafe fn active_snap() -> *mut sift_abi::HostSnap {
     let mut a = TestArgs::new((), &[11], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut a, eb)) };
-    a.p[0]
+    a.p[0].cast()
 }
 pub(super) unsafe fn test_scoped_relid(relid: u32) -> u32 {
     let mut ca_u1: u64 = 0;
@@ -705,7 +705,7 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
 use super::test_sql_2::*;
 
 unsafe fn open_test_relation(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     oid: u32,
     open: unsafe extern "C" fn(u64, *mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
 ) -> *mut c_void {

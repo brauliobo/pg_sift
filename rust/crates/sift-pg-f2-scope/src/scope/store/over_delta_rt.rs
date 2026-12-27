@@ -285,7 +285,7 @@ pub(super) unsafe fn slab_exact(
         }
     }
     x.dim = unsafe { sift_f2s_dims_slab_exact(p_ptr, rb_ptr, want.dim) };
-    let m1 = unsafe { sift_f2s_maps_slab_exact(p_ptr.cast(), rb_ptr.cast(), want.map, span) };
+    let m1 = unsafe { sift_f2s_maps_slab_exact(p_ptr, rb_ptr.cast(), want.map, span) };
     let m2 = unsafe { sift_f2s_lists_slab_exact(p_ptr, rb_ptr, want.map, span) };
     x.map = m1.and(m2);
     x
@@ -510,7 +510,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
     e_ptr: *const CSiftPartitionEntry,
     tv_ptr: *const CSiftPartTailView,
     px: *const c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     rows: &mut u64,
     max_rows: u64,
 ) -> bool {

@@ -42,17 +42,17 @@ unsafe extern "C" {
     pub fn sift_ks_open_rel_try(
         store: u32,
         lock: i32,
-        rel_out: *mut *mut sift_abi::HostRel,
+        rel_out: *mut *mut HostRel,
         view_cx_out: *mut *mut HostMemCtx,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_close_rel_try(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         view_cx: *mut HostMemCtx,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_rel_uninitialized_try(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         uninitialized: *mut bool,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -64,7 +64,7 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_seg_extents_try(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         e: *const CSiftSegEntry,
         ext_out: *mut CSiftExtent,
         n_out: *mut i32,
@@ -72,7 +72,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_ks_cdict_info(dict: *const c_void, out: *mut CDictInfo);
     pub fn sift_ks_read_run_try(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         e: *const CSiftSegEntry,
         view_cx: *mut HostMemCtx,
         head: *mut [u8; VRUN_HEAD_SIZE],
@@ -109,7 +109,7 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_publish_segment(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         release: *mut CSiftExtent,
         nrelease: i32,
         old: *const u64,
@@ -123,9 +123,9 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_abort_segment(wt: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_ks_lock_extend_try(rel: *mut sift_abi::HostRel, eb: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_ks_lock_extend_try(rel: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_try_merge_lock_try(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         got: *mut bool,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -186,7 +186,7 @@ unsafe extern "C" {
     pub fn sift_ks_advance_command(eb: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_comment(oid: u32, text: *const c_char, eb: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_ks_rel_finish_layout_try(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         meta_flag: u32,
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -203,7 +203,7 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_candidate(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         col: *const c_char,
         pass: i32,
         nsp: u32,
@@ -219,9 +219,9 @@ unsafe extern "C" {
         eb: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_ks_create(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         col: *const c_char,
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         out: *mut u32,
         pending: *mut bool,
         eb: *mut SiftErrBuf,
@@ -356,9 +356,7 @@ pub unsafe fn sift_ks_rel_info(
     }
 }
 
-pub unsafe fn sift_ks_finish_layout_try(
-    rel: *mut sift_abi::HostRel,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_ks_finish_layout_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_ks_finish_layout(rel) }
 }
 
@@ -461,7 +459,9 @@ pub unsafe fn sift_ks_write_run_try(
     let mut old_gens = [0u64; 4];
     if nold > 0 {
         let sz = (nold as usize) * 33 * core::mem::size_of::<CSiftExtent>();
-        let st = unsafe { sift_cpg_palloc(sift_cpg_mcxt_current(), sz, false, &mut rel_ext, err) };
+        let st = unsafe {
+            sift_cpg_palloc(sift_cpg_mcxt_current().cast(), sz, false, &mut rel_ext, err)
+        };
         if st != SiftStatus::Ok {
             unsafe { sift_cpg_pfree(out.data.cast()) };
             return st;
@@ -548,7 +548,7 @@ pub unsafe fn sift_ks_write_run_try(
     st
 }
 
-pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut sift_abi::HostRel) {
+pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut HostRel) {
     unsafe { sift_cpg_unlock_page(rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
 }
 
@@ -556,7 +556,7 @@ pub unsafe fn sift_ks_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_cpg_check_interrupts(err) }
 }
 
-pub(super) unsafe fn vs_refuse_rel(rel: *mut sift_abi::HostRel) {
+pub(super) unsafe fn vs_refuse_rel(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
             let nm = core::ffi::CStr::from_ptr(sift_cpg_rel_name(rel)).to_string_lossy();

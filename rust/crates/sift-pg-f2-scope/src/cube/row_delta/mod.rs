@@ -60,9 +60,7 @@ pub(super) unsafe fn load_node_refs_and_pid(
     let mut pid = 0u64;
     if !psub.is_null() {
         // SAFETY: reads node partition id.
-        crate::check_status(unsafe {
-            sift_f2a_scope_node_part_id(old.cast::<c_void>(), nd, &mut pid, err)
-        })?;
+        crate::check_status(unsafe { sift_f2a_scope_node_part_id(old, nd, &mut pid, err) })?;
     }
     Ok((refs, nr, pid))
 }
@@ -210,7 +208,7 @@ struct DeltaPart {
 struct Delta {
     spec_shape: SiftScopeShapeC,
     bin_cut: *const [f64; 2],
-    taken_src: *const c_void,
+    taken_src: *const crate::cube::abi::SiftScopeGranSourceC,
     moves: bool,
     pm: *const SiftScopePairMapC,
     key: i64,
@@ -362,7 +360,7 @@ struct GranuleFold {
 
 unsafe fn fold_granule(
     dl: &mut Delta,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gref: SiftScopeGranRefC,
     f: &GranuleFold,
     err: *mut SiftErrBuf,
@@ -542,7 +540,7 @@ unsafe fn take_node(
     dl: &mut Delta,
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     taken: &[u32],
     live: &[u32],
     l2: *mut SiftKeySubStateC,

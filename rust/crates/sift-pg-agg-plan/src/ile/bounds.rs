@@ -34,27 +34,33 @@ use super::pg_leaf::{
 const F_DATERANGE_DATE_DATE: u32 = 3941;
 const F_DATERANGE_DATE_DATE_TEXT: u32 = 3942;
 
-pub fn append_and_quals_impl(mut q: *mut c_void, n: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn append_and_quals_impl(
+    mut q: *mut sift_abi::PgList,
+    n: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     if n.is_null() {
-        return Ok(q);
+        return Ok(q.cast());
     }
     if node_tag(n)? == TAG_LIST {
         for i in 0..list_len(n)? {
-            q = append_and_quals_impl(q, list_nth(n, i)?)?;
+            q = append_and_quals_impl(q, list_nth(n, i)?)?.cast();
         }
-        return Ok(q);
+        return Ok(q.cast());
     }
     if native::expression_bool(ptr_u64(n), 14, 0)? {
         let args = u64_ptr::<c_void>(pg_op(14, ptr_u64(n), 0, 1)?);
         for i in 0..list_len(args)? {
-            q = append_and_quals_impl(q, list_nth(args, i)?)?;
+            q = append_and_quals_impl(q, list_nth(args, i)?)?.cast();
         }
-        return Ok(q);
+        return Ok(q.cast());
     }
-    list_append(q, n)
+    Ok(list_append(q, n)?.cast())
 }
 
-pub unsafe extern "C" fn agg_append_and_quals(q: *mut c_void, n: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn agg_append_and_quals(
+    q: *mut sift_abi::PgList,
+    n: *mut c_void,
+) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), { append_and_quals_impl(q, n) })
 }
 
@@ -118,13 +124,13 @@ fn same_date_var(n: u64, v: u64) -> Result<bool, SiftError> {
 
 /// Extracts the `vatt`-th column `Const` from a `VALUES` row, returning `(consttype, isnull, node)`.
 fn values_row_const(
-    row: *mut c_void,
+    row: *mut sift_abi::PgList,
     vatt: i16,
 ) -> Result<Option<(u32, bool, *mut c_void)>, SiftError> {
-    if i32::from(vatt) > list_len(row)? {
+    if i32::from(vatt) > list_len(row.cast())? {
         return Ok(None);
     }
-    let c = list_nth(row, i32::from(vatt) - 1)?;
+    let c = list_nth(row.cast(), i32::from(vatt) - 1)?;
     if c.is_null() || node_tag(c)? != TAG_CONST {
         return Ok(None);
     }
@@ -172,7 +178,8 @@ fn date_operand_bounds(
             let mut has_nb = false;
             let mut has_ne = false;
             for r in 0..list_len(vlists)? {
-                let Some((ty, isnull, c)) = values_row_const(list_nth(vlists, r)?, vatt)? else {
+                let Some((ty, isnull, c)) = values_row_const(list_nth(vlists, r)?.cast(), vatt)?
+                else {
                     return Ok(None);
                 };
                 if ty != DATEOID {
@@ -510,7 +517,7 @@ impl BoundsHost for IleBoundsHost {
         let vlists = u64_ptr::<c_void>(rw[5]);
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
         for r in 0..list_len(vlists)? {
-            let Some((ty, isnull, k)) = values_row_const(list_nth(vlists, r)?, vatt)? else {
+            let Some((ty, isnull, k)) = values_row_const(list_nth(vlists, r)?.cast(), vatt)? else {
                 return Ok(None);
             };
             if !matches!(ty, INT2OID | INT4OID | INT8OID) {

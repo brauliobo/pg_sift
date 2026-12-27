@@ -8,7 +8,7 @@ use crate::plan::host::pg_leaf;
 
 pub fn add_relation_paths(
     root: *mut c_void,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     rte: *mut c_void,
     rti: u64,
 ) -> Result<(), SiftError> {
@@ -16,7 +16,7 @@ pub fn add_relation_paths(
         sift_agg_sip_rel_paths,
         void_ptr_ptr_u32_ptr,
         p2u(root),
-        p2u(rel),
+        p2u(rel.cast()),
         rti,
         p2u(rte)
     )?;
@@ -24,7 +24,7 @@ pub fn add_relation_paths(
         sift_agg_col_scan_rel_paths,
         void_ptr_ptr_u32_ptr,
         p2u(root),
-        p2u(rel),
+        p2u(rel.cast()),
         rti,
         p2u(rte)
     )?;
@@ -69,11 +69,11 @@ pub fn cost_settings(spec: *mut c_void) -> Result<CostSettingsResult, SiftError>
 
 pub fn can_use_index(
     root: *mut c_void,
-    rel: *mut c_void,
-    index: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    index: *mut sift_abi::HostIndexOptInfo,
     spec: *mut c_void,
 ) -> Result<u64, SiftError> {
-    let [rt, rl, ix, sp] = [root, rel, index, spec];
+    let [rt, rl, ix, sp] = [root, rel.cast(), index.cast(), spec];
     let ops = if !ix.is_null() && fd_get(ix, FD_INDEXOPTINFO_HYPOTHETICAL) == 0 {
         u2p(invoke::call!(
             sift_store_ops_for_oid,
@@ -98,22 +98,22 @@ pub fn can_use_index(
                     rids = FD_RELOPTINFO_RELIDS
                 );
                 // RELOPT_OTHER_MEMBER_REL == 2
-                crate::plan::host::client::bitmap(u2p(fd_get(rt, FD_PLANNERINFO_ALL_BASERELS)))
-                    .equals(crate::plan::host::client::bitmap(u2p(if rok == 2 {
-                        tpr
-                    } else {
-                        rids
-                    })))
+                crate::plan::host::client::bitmap(
+                    u2p(fd_get(rt, FD_PLANNERINFO_ALL_BASERELS)).cast(),
+                )
+                .equals(crate::plan::host::client::bitmap(
+                    u2p(if rok == 2 { tpr } else { rids }).cast(),
+                ))
             },
     ))
 }
 
 pub fn index_selectivity(
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     spec: *mut c_void,
-    clauses: *mut c_void,
+    clauses: *mut sift_abi::PgList,
 ) -> Result<f64, SiftError> {
-    let ioid = fd_get(index, FD_INDEXOPTINFO_INDEXOID);
+    let ioid = fd_get(index.cast(), FD_INDEXOPTINFO_INDEXOID);
     let ops = u2p(invoke::call!(
         sift_store_ops_for_oid,
         ptr_u32_bool,
@@ -223,7 +223,7 @@ pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
 #[derive(Debug, Default)]
 pub struct DimensionPathsResult {
     pub spec: *mut c_void,
-    pub paths: *mut c_void,
+    pub paths: *mut sift_abi::PgList,
     pub count: i64,
 }
 
@@ -237,7 +237,7 @@ pub fn dimension_paths(path: *mut c_void) -> Result<DimensionPathsResult, SiftEr
     );
     let sp = if is_g && cps != 0 && cpr != 0 {
         crate::ile::host_spec::spec_unpack_impl(
-            list_ptr(u2p(cpr), 0) as *mut _,
+            list_ptr(u2p(cpr).cast(), 0) as *mut _,
             core::ptr::null_mut(),
         )?
         .cast::<c_void>()
@@ -254,10 +254,10 @@ pub fn dimension_paths(path: *mut c_void) -> Result<DimensionPathsResult, SiftEr
         result = DimensionPathsResult::default();
     } else {
         let nd = fd_get(u2p(fd_get(sp, FD_SIFTAGGSPEC_EXT)), FD_SIFTAGGEXT_NDIMS) as i64;
-        let n = nd.min(list_length(u2p(cps)) as i64);
+        let n = nd.min(list_length(u2p(cps).cast()) as i64);
         result = DimensionPathsResult {
             spec: sp,
-            paths: u2p(cps),
+            paths: u2p(cps).cast(),
             count: n,
         };
     };
@@ -273,7 +273,7 @@ pub struct DimensionAtResult {
 
 pub fn dimension_at(
     spec: *mut c_void,
-    paths: *mut c_void,
+    paths: *mut sift_abi::PgList,
     position: i64,
 ) -> Result<DimensionAtResult, SiftError> {
     let result;
@@ -296,8 +296,8 @@ pub fn dimension_at(
     Ok(result)
 }
 
-pub fn relation_flag(rel: *mut c_void) -> Result<u64, SiftError> {
-    Ok(inspect::rel_flags(rel) & 1)
+pub fn relation_flag(rel: *mut sift_abi::HostRelOptInfo) -> Result<u64, SiftError> {
+    Ok(inspect::rel_flags(rel.cast()) & 1)
 }
 
 pub fn free_spec(spec: *mut c_void) -> Result<(), SiftError> {
@@ -307,7 +307,7 @@ pub fn free_spec(spec: *mut c_void) -> Result<(), SiftError> {
 
 #[derive(Debug, Default)]
 pub struct PlanIndexResult {
-    pub index: *mut c_void,
+    pub index: *mut sift_abi::HostIndexOptInfo,
     pub lock_key: i64,
     pub lift_rows: f64,
 }
@@ -316,7 +316,7 @@ pub fn plan_index(plan: *mut c_void) -> Result<PlanIndexResult, SiftError> {
     let [ix, lr] = fd_batch(plan, [FD_AGGPLAN_INDEX, FD_AGGPLAN_LIFT_ROWS]);
     let lk = fd_get(fd_addr(plan, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_LOCK_K);
     Ok(PlanIndexResult {
-        index: u2p(ix),
+        index: u2p(ix).cast(),
         lock_key: lk as i64,
         lift_rows: f64::from_bits(lr),
     })
@@ -329,9 +329,9 @@ pub fn visible_blocks(relid: u64) -> Result<f64, SiftError> {
     Ok(result)
 }
 
-pub fn leading_attribute(index: *mut c_void) -> Result<i64, SiftError> {
+pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, SiftError> {
     read_fields!(
-        index,
+        index.cast(),
         ioid = FD_INDEXOPTINFO_INDEXOID,
         nc = FD_INDEXOPTINFO_NCOLUMNS,
         ik = FD_INDEXOPTINFO_INDEXKEYS
@@ -376,8 +376,8 @@ pub struct ColumnEstimateResult {
 
 pub fn column_estimate(
     root: *mut c_void,
-    rel: *mut c_void,
-    index: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    index: *mut sift_abi::HostIndexOptInfo,
     column: i64,
     relid: u64,
     indexed: u64,
@@ -386,7 +386,10 @@ pub fn column_estimate(
     let ix = index;
     let col = column;
     let at = if indexed != 0 {
-        let [nc, ik] = fd_batch(ix, [FD_INDEXOPTINFO_NCOLUMNS, FD_INDEXOPTINFO_INDEXKEYS]);
+        let [nc, ik] = fd_batch(
+            ix.cast(),
+            [FD_INDEXOPTINFO_NCOLUMNS, FD_INDEXOPTINFO_INDEXKEYS],
+        );
         if col > 0 && col <= nc as i64 {
             arr_rw(u2p(ik), 4, (col - 1) as u64, false, 1) as i64
         } else {
@@ -394,7 +397,7 @@ pub fn column_estimate(
         }
     } else if col > 0
         && (ix.is_null()
-            || invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), col as u64)? as i64 >= 0)
+            || invoke::call!(agg_index_col, int_ptr_i16, p2u(ix.cast()), col as u64)? as i64 >= 0)
     {
         col
     } else {
@@ -417,7 +420,7 @@ pub fn column_estimate(
             ..Default::default()
         };
     } else if ti != 0 {
-        let v = pg_leaf::make_var(fd_get(rel, FD_RELOPTINFO_RELID), at, ty, -1, 0, 0)?;
+        let v = pg_leaf::make_var(fd_get(rel.cast(), FD_RELOPTINFO_RELID), at, ty, -1, 0, 0)?;
         let sa = pg_leaf::variable_stats(root, v, 0, 0.0)?;
         let aw = pg_leaf::average_width(relid, at as u64)?;
         result = ColumnEstimateResult {
@@ -477,28 +480,28 @@ pub fn address_fraction(index_id: u64) -> Result<f64, SiftError> {
 
 #[derive(Debug, Default)]
 pub struct ExpressionCostResult {
-    pub columns: *mut c_void,
+    pub columns: *mut sift_abi::PgBitmapset,
     pub cost: f64,
 }
 
 pub fn expression_cost(
     root: *mut c_void,
     spec: *mut c_void,
-    read: *mut c_void,
+    read: *mut sift_abi::PgBitmapset,
     position: i64,
 ) -> Result<ExpressionCostResult, SiftError> {
     let mut ap = SiftApArgs::default();
-    pack!(ap, p = [root, spec, read], i = [position]);
+    pack!(ap, p = [root, spec, read.cast()], i = [position]);
     let r = op_d(4, 3, ap)?;
     Ok(ExpressionCostResult {
-        columns: r.p[0],
+        columns: r.p[0].cast(),
         cost: r.d[0],
     })
 }
 
 pub fn granule_cells(
     view: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     spec: *mut c_void,
     rows: f64,
 ) -> Result<f64, SiftError> {
@@ -506,7 +509,7 @@ pub fn granule_cells(
         sift_agg_preagg_granule_cells,
         f64_ptr_ptr_ptr_f64,
         p2u(view),
-        p2u(index),
+        p2u(index.cast()),
         p2u(spec),
         rows.to_bits()
     )?))
@@ -514,22 +517,22 @@ pub fn granule_cells(
 
 #[derive(Debug, Default)]
 pub struct ReadColumnsResult {
-    pub filter: *mut c_void,
-    pub measure: *mut c_void,
-    pub combined: *mut c_void,
-    pub clauses: *mut c_void,
+    pub filter: *mut sift_abi::PgBitmapset,
+    pub measure: *mut sift_abi::PgBitmapset,
+    pub combined: *mut sift_abi::PgBitmapset,
+    pub clauses: *mut sift_abi::PgList,
 }
 
 pub fn read_columns(
-    rel: *mut c_void,
-    index: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    index: *mut sift_abi::HostIndexOptInfo,
     quals: *mut c_void,
     attno: i64,
 ) -> Result<ReadColumnsResult, SiftError> {
     let rl = rel;
     let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
     read_fields!(
-        rl,
+        rl.cast(),
         rid = FD_RELOPTINFO_RELID,
         bri = FD_RELOPTINFO_BASERESTRICTINFO,
         rtg = FD_RELOPTINFO_RELTARGET
@@ -539,8 +542,8 @@ pub fn read_columns(
     } else {
         ptr::null_mut()
     };
-    for i in 0..list_length(u2p(bri)) as i64 {
-        let ri = u2p(list_ptr(u2p(bri), i));
+    for i in 0..list_length(u2p(bri).cast()) as i64 {
+        let ri = u2p(list_ptr(u2p(bri).cast(), i));
         let vs = pg_leaf::ast_varattnos(u2p(fd_get(ri, FD_RESTRICTINFO_CLAUSE)), rid)?;
         f = pg_leaf::bms_add_members(f, vs)?;
     }
@@ -554,14 +557,14 @@ pub fn read_columns(
     let bq = u2p(invoke::call!(
         sift_agg_bq_pg_clauses,
         ptr_ptr_ptr,
-        p2u(index),
+        p2u(index.cast()),
         p2u(quals)
     )?);
     Ok(ReadColumnsResult {
-        filter: f,
-        measure: m,
-        combined: m2,
-        clauses: bq,
+        filter: f.cast(),
+        measure: m.cast(),
+        combined: m2.cast(),
+        clauses: bq.cast(),
     })
 }
 
@@ -577,11 +580,14 @@ pub fn node_hash(node: *mut c_void) -> Result<u64, SiftError> {
     crate::ile::util::node_hash_impl(node)
 }
 
-pub fn base_clauses(index: *mut c_void, quals: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn base_clauses(
+    index: *mut sift_abi::HostIndexOptInfo,
+    quals: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     Ok(u2p(invoke::call!(
         sift_agg_bq_pg_clauses,
         ptr_ptr_ptr,
-        p2u(index),
+        p2u(index.cast()),
         p2u(quals)
     )?))
 }

@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_conn_keyset_load(
     cx: *mut HostMemCtx,
     parent: *mut c_void,
     key: i16,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     limit: usize,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {

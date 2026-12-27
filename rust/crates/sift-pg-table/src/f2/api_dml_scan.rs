@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_build_range_scan(
     numblks: u32,
     cb: *const c_void,
     cb_state: *mut c_void,
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
 ) -> f64 {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_validate_scan(
     tbl: *mut c_void,
     idx: *mut sift_abi::HostRel,
     info: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     state: *mut c_void,
 ) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_validate_scan(
 /// `rel` and `store` must be valid pointers.
 pub unsafe fn sift_tbl_f2_publish_staged(
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     tid: u64,
     by: CSiftStageBy,
     token: u32,
@@ -243,7 +243,7 @@ pub unsafe fn sift_tbl_f2_publish_staged(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_insert(
     rel: *mut sift_abi::HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     cid: u32,
     options: c_int,
     _bistate: *mut c_void,
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_tbl_f2_multi_insert(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_void(rel, || {
-            crate::pg_leaf::dml::dml_multi_insert_try(rel, slots, nslots, cid, options)
+            crate::pg_leaf::dml::dml_multi_insert_try(rel, slots.cast(), nslots, cid, options)
         })
     }
 }
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_tbl_f2_finish_bulk_insert(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_insert_speculative(
     rel: *mut sift_abi::HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     cid: u32,
     _options: c_int,
     _bistate: *mut c_void,
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_insert_speculative(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_complete_speculative(
     rel: *mut sift_abi::HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     _token: u32,
     succeeded: bool,
 ) {
@@ -338,8 +338,8 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_complete_speculative(
 pub unsafe extern "C" fn sift_tbl_f2_fetch_row_scoped(
     rel: *mut sift_abi::HostRel,
     tid: *mut c_void,
-    snap: *mut c_void,
-    slot: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -359,8 +359,8 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
     rel: *mut sift_abi::HostRel,
     tid: *mut c_void,
     cid: u32,
-    snap: *mut c_void,
-    cross: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    cross: *mut sift_abi::HostSnap,
     wait: bool,
     tmfd: *mut c_void,
     moving: bool,
@@ -369,7 +369,14 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
     unsafe {
         crate::common::tbl_pg_val(rel, || {
             crate::pg_leaf::dml::dml_tuple_delete_try(
-                rel, tid, cid, snap, cross, wait, tmfd, moving,
+                rel,
+                tid,
+                cid,
+                snap.cast(),
+                cross,
+                wait,
+                tmfd,
+                moving,
             )
         })
     }
@@ -384,10 +391,10 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_delete(
 pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
     rel: *mut sift_abi::HostRel,
     otid: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     cid: u32,
-    snap: *mut c_void,
-    cross: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    cross: *mut sift_abi::HostSnap,
     wait: bool,
     tmfd: *mut c_void,
     lockmode: *mut c_int,
@@ -397,7 +404,16 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_update(
     unsafe {
         crate::common::tbl_pg_val(rel, || {
             crate::pg_leaf::dml::dml_tuple_update_try(
-                rel, otid, slot, cid, snap, cross, wait, tmfd, lockmode, upd_idx,
+                rel,
+                otid,
+                slot,
+                cid,
+                snap.cast(),
+                cross,
+                wait,
+                tmfd,
+                lockmode,
+                upd_idx,
             )
         })
     }
@@ -450,7 +466,7 @@ pub unsafe extern "C" fn sift_tbl_f2_parallelscan_initialize(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nkeys: c_int,
     key: *mut c_void,
     pscan: *mut c_void,
@@ -469,7 +485,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_begin(
 /// # Safety
 /// `scan` must be a valid `TableScanDesc`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f2_scan_end(scan: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_f2_scan_end(scan: *mut sift_abi::HostScan) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         let rel = sift_pg_tbl_scan_rel(scan);
@@ -483,7 +499,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_end(scan: *mut c_void) {
 /// `scan` must be a valid `TableScanDesc`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     _key: *mut c_void,
     _set_params: bool,
     _allow_strat: bool,
@@ -503,9 +519,9 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_rescan(
 /// `scan` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     dir: c_int,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -522,7 +538,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot(
 /// `scan`, `mintid`, and `maxtid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     mintid: *const CItemPointerData,
     maxtid: *const CItemPointerData,
 ) {
@@ -543,9 +559,9 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_set_tidrange(
 /// `scan` and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot_tidrange(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     dir: c_int,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: delegates directly to `sift_tbl_f2_scan_getnextslot`.
     unsafe { sift_tbl_f2_scan_getnextslot(scan, dir, slot) }
@@ -557,7 +573,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_getnextslot_tidrange(
 /// `scan` and `stream` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_block(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     stream: *mut c_void,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
@@ -575,10 +591,10 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_block(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     liverows: *mut f64,
     deadrows: *mut f64,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -595,7 +611,7 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_analyze_next_tuple_rs(
 /// `scan` and `tid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_tid_valid(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     tid: *const CItemPointerData,
 ) -> bool {
     // SAFETY: unpacks block/offset and invokes fallible Rust logic inside `SiftFfiFrame`.

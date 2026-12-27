@@ -1,7 +1,6 @@
 //! Complete Rust migration of `key_months`, `read_non_month_grain`, and
 //! `read_month_rollup` (day/week & member readers live in `time_days.rs` and `member_read.rs`).
 
-use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::pg::DATEOID;
@@ -106,7 +105,7 @@ impl Drop for AccGuard {
 // ---- 1. `key_months` ----
 
 pub unsafe fn key_months(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -251,7 +250,7 @@ pub unsafe fn key_months(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn read_non_month_grain<F>(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     grain: u32,
     root: *const SiftScopeL2RootC,
@@ -287,13 +286,7 @@ unsafe fn read_year_stored_into(
     crate::check_status(if is_excl {
         unsafe {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
-                meta.cast(),
-                key_ord,
-                bk,
-                need_m,
-                &raw mut c,
-                &mut got,
-                err,
+                meta, key_ord, bk, need_m, &raw mut c, &mut got, err,
             )
         }
     } else {
@@ -311,7 +304,7 @@ unsafe fn read_year_stored_into(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn read_month_rollup<F>(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     root: *const SiftScopeL2RootC,
     key: i64,

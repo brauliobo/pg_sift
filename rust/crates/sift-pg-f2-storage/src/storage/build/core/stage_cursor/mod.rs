@@ -73,7 +73,7 @@ pub(crate) fn stage_chunk_scratch_impl(
 }
 
 pub(crate) unsafe fn stage_group_parents_impl(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     spec: &CPartSpec,
 ) -> Result<*mut bool, SiftError> {
     // SAFETY: `cx` is a valid MemoryContext and `spec` is valid.
@@ -157,12 +157,12 @@ unsafe fn cursor_seek(cur: &mut CStageSliceCursor) -> Result<(), SiftError> {
 }
 
 pub(crate) unsafe fn buffile_seek_checked(
-    file: *mut c_void,
+    file: *mut sift_abi::HostBufFile,
     fileno: c_int,
     offset: i64,
     _err_msg: &str,
 ) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::c_host::buffile_seek(file.cast(), fileno, offset, 0) }?;
+    unsafe { sift_pg_base::c_host::buffile_seek(file, fileno, offset, 0) }?;
     Ok(())
 }
 
@@ -188,7 +188,7 @@ unsafe fn cursor_read_spill(
                 n -= take;
             } else if cur.io_buf.is_null() || n >= cur.io_cap as usize {
                 cursor_seek(cur)?;
-                sift_pg_base::c_host::buffile_read_exact(cur.spill_file.cast(), out, n)?;
+                sift_pg_base::c_host::buffile_read_exact(cur.spill_file, out, n)?;
                 if !cur.owns_file {
                     crate::guard::host_try(|eb| {
                         sift_r3_stage_buffile_tell(

@@ -502,7 +502,7 @@ unsafe fn gord_in_advance(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ordm_open_from_impl(
     prev: *mut SiftOrdMergeC,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     rows: c_int,
     desc: bool,

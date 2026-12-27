@@ -11,7 +11,7 @@ use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use super::{op_d, p2u, pb_cb, u2p};
@@ -158,10 +158,10 @@ pub fn window_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
 pub fn vars_within(
     root: *mut c_void,
     expr: *mut c_void,
-    relids: *mut c_void,
+    relids: *mut PgBitmapset,
 ) -> Result<bool, SiftError> {
     use crate::plan::host::client::bitmap;
-    Ok(bitmap(pg_leaf::ast_varnos(expr, root)?).subset(bitmap(relids)))
+    Ok(bitmap(pg_leaf::ast_varnos(expr, root)?.cast()).subset(bitmap(relids)))
 }
 
 pub fn param_ids(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
@@ -172,16 +172,18 @@ pub fn param_ids(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     )?))
 }
 
-pub fn clause_vars(clauses: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let actual = pg_leaf::ast_actual_clauses(clauses, 0)?;
+pub fn clause_vars(
+    clauses: *mut sift_abi::PgList,
+) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let actual = pg_leaf::ast_actual_clauses(clauses.cast(), 0)?;
     Ok((expression_vars(actual)?, actual))
 }
 
 pub fn unique_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     let vars = expression_vars(expr)?;
     let mut unique = ptr::null_mut();
-    for i in 0..list_length(vars) as i64 {
-        unique = pg_leaf::append_unique(unique, u2p(list_ptr(vars, i)))?;
+    for i in 0..list_length(vars.cast()) as i64 {
+        unique = pg_leaf::append_unique(unique, u2p(list_ptr(vars.cast(), i)))?;
     }
     Ok(unique)
 }
@@ -190,25 +192,25 @@ pub fn array_column_count(expr: *mut c_void) -> Result<u64, SiftError> {
     let vars = pull_vars(expr, 0)?;
     let mut columns = ptr::null_mut();
     let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
-    for i in 0..list_length(vars) as i64 {
-        let var = list_ptr(vars, i);
+    for i in 0..list_length(vars.cast()) as i64 {
+        let var = list_ptr(vars.cast(), i);
         if pg_leaf::type_is_array(read::var_type(var) as u32)? != 0 {
             columns = pg_leaf::bms_add_member(columns, read::var_attno(var) as i64 - low)?;
         }
     }
-    Ok(crate::plan::host::client::bitmap(columns).count())
+    Ok(crate::plan::host::client::bitmap(columns.cast()).count())
 }
 
 pub fn remap_columns(
     expr: *mut c_void,
-    columns: *mut c_void,
+    columns: *mut PgBitmapset,
     relid: u64,
 ) -> Result<*mut c_void, SiftError> {
     let attrs = pg_leaf::ast_varattnos(expr, 1)?;
     let result = if columns.is_null() {
         attrs
     } else {
-        pg_leaf::bms_add_members(columns, attrs)?
+        pg_leaf::bms_add_members(columns.cast(), attrs)?
     };
     pg_leaf::ast_change_vars(expr, 1, relid, 0)?;
     Ok(result)

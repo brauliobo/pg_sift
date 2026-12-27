@@ -112,7 +112,7 @@ unsafe fn init_live_in_gcx(p: *mut c_void, dead: Option<&[u64]>) -> *mut u64 {
 
 unsafe fn apply_pending_deletes(p: *mut c_void, any_tid: bool) {
     // SAFETY: reads `p->px`, `p->n`, `p->live`, `p->tids`.
-    let px = unsafe { pull_field::<*const c_void>(p, OFF_PX) };
+    let px = unsafe { pull_field::<*const sift_abi::HostPendingIndex>(p, OFF_PX) };
     if px.is_null() || !any_tid {
         return;
     }
@@ -159,7 +159,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
     let g = unsafe { pull_field::<u32>(p, OFF_G) };
     let dir = unsafe { pull_field::<*const CGranuleDesc>(p, OFF_DIR) };
     let dv = unsafe { pull_field::<*const c_void>(p, OFF_DV) };
-    let snap = unsafe { pull_field::<*mut c_void>(p, OFF_SNAP) };
+    let snap = unsafe { pull_field::<*mut sift_abi::HostSnap>(p, OFF_SNAP) };
     let lg = unsafe { p.byte_add(OFF_LG).cast::<CSiftLazyGranule>() };
     let gv = unsafe { p.byte_add(OFF_GV) };
     let dg = if !dv.is_null() {
@@ -275,7 +275,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             return false;
         }
     }
-    let px = unsafe { pull_field::<*const c_void>(p, OFF_PX) };
+    let px = unsafe { pull_field::<*const sift_abi::HostPendingIndex>(p, OFF_PX) };
     let tix = unsafe { pull_field::<*const CSiftTidIndexEntry>(p, OFF_TIX) };
     let any_pdel = unsafe { cdi_gran_remaps(gm) }
         || (!px.is_null() && !tix.is_null() && unsafe { pdel_may_hit(px, tix.add(g as usize)) });

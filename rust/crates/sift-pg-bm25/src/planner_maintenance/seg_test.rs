@@ -87,12 +87,12 @@ unsafe extern "C" fn test_emit_post_cb(
 
 pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
-        let score_ref = meta_ref_from_snap(snap);
+        let score_ref = meta_ref_from_snap(snap.cast());
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let seg = open_seg_rs(index.cast(), e, cxt, false)?;
+            let seg = open_seg_rs(index.cast(), e, cxt.cast(), false)?;
             let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
             let mut po = PostEmitArg {
                 fcinfo,
@@ -112,7 +112,7 @@ pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(
             if let Some(err) = po.err {
                 return Err(err);
             }
-            unsafe { pg_mcxt_reset(cxt) };
+            unsafe { pg_mcxt_reset(cxt.cast()) };
         }
         Ok(())
     })
@@ -121,15 +121,15 @@ pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(
 pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     const SQL_TEST_SEGMENT_PARTS_KINDS: [u8; 4] = [COL_I64, COL_CSTR, COL_I64, COL_I64];
     with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
-        let score_ref = meta_ref_from_snap(snap);
+        let score_ref = meta_ref_from_snap(snap.cast());
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let old = unsafe { pg_mcxt_switch(cxt) };
+            let old = unsafe { pg_mcxt_switch(cxt.cast()) };
             let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
             let mut live_npages = 0u32;
-            let wr = open_seg_rs(index.cast(), e, cxt, false).and_then(|seg| {
+            let wr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
                 live_npages = unsafe { (*(*seg).hdr).live_npages };
                 let r = seg_walk_op(seg, &score_ref, false, &mut st, None, ptr::null_mut());
                 unsafe { sift_seg_close(seg) };
@@ -193,7 +193,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                     &[false, false, false, true],
                 )?;
             }
-            unsafe { pg_mcxt_reset(cxt) };
+            unsafe { pg_mcxt_reset(cxt.cast()) };
         }
         Ok(())
     })
@@ -208,8 +208,8 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let old = unsafe { pg_mcxt_switch(cxt) };
-            let sr = open_seg_rs(index.cast(), e, cxt, false).and_then(|seg| {
+            let old = unsafe { pg_mcxt_switch(cxt.cast()) };
+            let sr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
                 let mut nc = 0i32;
                 let r = (|| -> Result<(), SiftError> {
                     host_status!(sift_rs_r3_seg_attr_ncols, seg, &raw mut nc)?;
@@ -277,7 +277,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                         &vals,
                                         &nulls,
                                     );
-                                    unsafe { pg_mcxt_switch(cxt) };
+                                    unsafe { pg_mcxt_switch(cxt.cast()) };
                                     er?;
                                 }
                             }
@@ -291,7 +291,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
             });
             unsafe { pg_mcxt_switch(old) };
             sr?;
-            unsafe { pg_mcxt_reset(cxt) };
+            unsafe { pg_mcxt_reset(cxt.cast()) };
         }
         Ok(())
     })

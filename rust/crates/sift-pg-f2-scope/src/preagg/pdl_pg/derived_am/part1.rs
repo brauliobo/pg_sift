@@ -119,8 +119,8 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
         let mut changed = ptr::null_mut();
         let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
         let indexes = il;
-        for i in 0..list_len(indexes) {
-            let oid = list_nth_oid(indexes, i);
+        for i in 0..list_len(indexes.cast()) {
+            let oid = list_nth_oid(indexes.cast(), i);
             let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
             let m1 = sift_pdl_pg_list_member_oid(drop, u64::from(oid));
             if !unsafe { sift_am_oid_is_derived(am_a as u32) } || m1 != 0 {
@@ -164,10 +164,10 @@ pub unsafe extern "C" fn sift_derived_restore_bases(
     changed: *mut c_void,
 ) {
     pg_call(|| {
-        for i in 0..list_len(changed) {
-            let binding = list_nth_ptr(changed, i);
-            let oid = list_nth_oid(binding, 0);
-            let repl = list_nth_oid(binding, 1);
+        for i in 0..list_len(changed.cast()) {
+            let binding = list_nth_ptr(changed.cast(), i);
+            let oid = list_nth_oid(binding.cast(), 0);
+            let repl = list_nth_oid(binding.cast(), 1);
             if derived_base_oid_rs(heap, oid)? == repl {
                 let index = sift_pdl_pg_index_open(
                     u64::from(oid),
@@ -190,8 +190,8 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel,
         let name_str = unsafe { cstr_to_str(name_ptr) }.to_owned();
         let il = sift_pdl_pg_relation_get_index_list(heap.cast())?;
         let indexes = il;
-        for i in 0..list_len(indexes) {
-            let oid = list_nth_oid(indexes, i);
+        for i in 0..list_len(indexes.cast()) {
+            let oid = list_nth_oid(indexes.cast(), i);
             let am_a = sift_pdl_pg_relid_relam(u64::from(oid))?;
             if !unsafe { sift_am_oid_is_derived(am_a as u32) }
                 || derived_base_oid_rs(heap, oid)? != base
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel,
             let opt = derived_base_name_ptr(index);
             if !opt.is_null() {
                 let names = derived_base_names_rs(opt)?;
-                let qualified = list_len(names) == 2 || name_str == "auto";
+                let qualified = list_len(names.cast()) == 2 || name_str == "auto";
                 let schema_ptr = if qualified {
                     let ns = sift_pdl_pg_get_rel_namespace(u64::from(base))?;
                     let nsn = sift_pdl_pg_namespace_name(ns)?;

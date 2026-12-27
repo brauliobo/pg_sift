@@ -57,7 +57,7 @@ struct CBulkDelete {
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CVacuumCleanup {
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     info: *mut CIndexVacuumInfo,
     stats: *mut CIndexBulkDeleteResult,
     skipped: bool,
@@ -72,13 +72,13 @@ struct OwedItem {
     index: u32,
     heap: u32,
     message_level: c_int,
-    space: unsafe extern "C" fn(*mut sift_abi::HostRel, *const c_void, c_int),
+    space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 }
 
 #[repr(C)]
 struct OwedRun {
-    space: unsafe extern "C" fn(*mut sift_abi::HostRel, *const c_void, c_int),
+    space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
     message_level: c_int,
     index: *mut HostRel,
@@ -90,7 +90,7 @@ thread_local! {
 }
 
 pub unsafe fn host_vac_ops_flags(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     to_fixed_point: *mut bool,
     has_budget: *mut bool,
 ) {
@@ -256,7 +256,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
         };
         sw.execute()?;
         // SAFETY: `cx` is valid.
-        unsafe { pg_mcxt_delete(cx) };
+        unsafe { pg_mcxt_delete(cx.cast()) };
         if out {
             // SAFETY: `index` is valid.
             unsafe { sift_pg_agg_plan::plan::maint::entry::sift_quarantine_stopped(index, 10) };
@@ -361,14 +361,14 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         let began = pa.value0 != 0;
 
         let mut va = maintenance_pg::VacuumSeal {
-            arg0: (vc.ops.cast_mut()),
+            arg0: vc.ops.cast_mut().cast(),
             arg2: (index).cast(),
         };
         va.execute()?;
         // SAFETY: promotes sealed write buffers.
         let _ = unsafe { promote_locked(vc.ops, index, false, false) };
         let mut va = maintenance_pg::VacuumLog {
-            arg0: (vc.ops.cast_mut()),
+            arg0: vc.ops.cast_mut().cast(),
             arg1: (vc.info).cast(),
             arg2: (index).cast(),
             ..Default::default()
@@ -391,7 +391,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         };
         ma.execute()?;
         let mut va = maintenance_pg::SiftTestGate {
-            arg0: (vc.ops.cast_mut()),
+            arg0: vc.ops.cast_mut().cast(),
             arg2: (index).cast(),
         };
         va.execute()?;
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         pa.arg1 = c"space".as_ptr().cast_mut().cast();
         pa.execute()?;
         let mut va = maintenance_pg::VacuumOwes {
-            arg0: (vc.ops.cast_mut()),
+            arg0: vc.ops.cast_mut().cast(),
             arg1: (vc.info).cast(),
             ..Default::default()
         };
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             let _ = unsafe { sift_maint_enqueue_here(&req) };
         }
         let mut va = maintenance_pg::VacuumDone {
-            arg0: (vc.ops.cast_mut()),
+            arg0: vc.ops.cast_mut().cast(),
             arg2: (index).cast(),
         };
         va.execute()?;
@@ -478,7 +478,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         };
         sw.execute()?;
         // SAFETY: `st.cx` is valid.
-        unsafe { pg_mcxt_delete(st.cx) };
+        unsafe { pg_mcxt_delete(st.cx.cast()) };
         st.vac_succeeded = !limited;
         st.keep_hold = vac_owed;
         Ok(())
@@ -522,7 +522,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_vacuumcleanup(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     info: *mut CIndexVacuumInfo,
     mut stats: *mut CIndexBulkDeleteResult,
 ) -> *mut CIndexBulkDeleteResult {
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_rs_maint_owed_xact_cb(event: c_int) {
 
 fn owe(
     info: *const CIndexVacuumInfo,
-    space: unsafe extern "C" fn(*mut sift_abi::HostRel, *const c_void, c_int),
+    space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {
     pg_call(|| {
@@ -639,7 +639,7 @@ pub fn sift_vacuum_snapshot_blocked() -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut c_void {
+pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut sift_abi::HostSnap {
     if leaf_q(1, ptr::null(), ptr::null(), 7) != 0 {
         if leaf_q(1, ptr::null(), ptr::null(), 10) == 0 {
             return ptr::null_mut();
@@ -651,7 +651,7 @@ pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut c_void {
                 ..Default::default()
             };
             a.execute()?;
-            out = a.value0 as usize as *mut c_void;
+            out = a.value0 as usize as *mut sift_abi::HostSnap;
             Ok(())
         });
         return out;
@@ -663,7 +663,7 @@ pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut c_void {
             ..Default::default()
         };
         a.execute()?;
-        out = a.value0 as usize as *mut c_void;
+        out = a.value0 as usize as *mut sift_abi::HostSnap;
         Ok(())
     });
     out
@@ -672,7 +672,7 @@ pub extern "C" fn sift_vacuum_maint_snap(latest: bool) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vacuum_owes(
     info: *mut CIndexVacuumInfo,
-    space: unsafe extern "C" fn(*mut sift_abi::HostRel, *const c_void, c_int),
+    space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {
     // SAFETY: pure check.
@@ -682,7 +682,7 @@ pub unsafe extern "C" fn sift_vacuum_owes(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vacuum_defer(
     info: *mut CIndexVacuumInfo,
-    space: unsafe extern "C" fn(*mut sift_abi::HostRel, *const c_void, c_int),
+    space: unsafe extern "C" fn(*mut HostRel, *const c_void, c_int),
     arg: *const c_void,
 ) -> bool {
     sift_vacuum_snapshot_blocked()
@@ -691,12 +691,12 @@ pub unsafe extern "C" fn sift_vacuum_defer(
 }
 
 fn online_shrink_impl(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,
     elevel: c_int,
 ) -> Result<u64, SiftError> {
     let mut a = maintenance_pg::MaintBufferAboveShrink {
-        arg0: (ops.cast_mut()),
+        arg0: ops.cast_mut().cast(),
         arg2: (index).cast(),
         number1: i64::from(elevel),
         ..Default::default()
@@ -707,7 +707,7 @@ fn online_shrink_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,
     elevel: c_int,
 ) {
@@ -730,7 +730,7 @@ pub unsafe extern "C" fn sift_rs_maint_online_fallback_body(
 }
 
 fn online_fallback_impl(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,
     elevel: c_int,
 ) -> Result<(), SiftError> {
@@ -739,7 +739,7 @@ fn online_fallback_impl(
     }
     sift_maint_online_fallback(true);
     let mut a = maintenance_pg::RsMaintVaccleanupBodyCb {
-        arg0: (ops.cast_mut()),
+        arg0: ops.cast_mut().cast(),
         arg1: (index).cast(),
         number1: 1,
         number2: i64::from(elevel),
@@ -750,9 +750,12 @@ fn online_fallback_impl(
     res
 }
 
-fn can_reclaim_space(ops: *const c_void, index: *mut HostRel) -> Result<bool, SiftError> {
+fn can_reclaim_space(
+    ops: *const sift_abi::HostMaintOps,
+    index: *mut HostRel,
+) -> Result<bool, SiftError> {
     let mut ta = maintenance_pg::VacuumTruncate {
-        arg0: (ops.cast_mut()),
+        arg0: ops.cast_mut().cast(),
         arg2: (index).cast(),
         ..Default::default()
     };
@@ -761,7 +764,7 @@ fn can_reclaim_space(ops: *const c_void, index: *mut HostRel) -> Result<bool, Si
 }
 
 fn reclaim_space_impl(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,
     elevel: c_int,
 ) -> Result<(), SiftError> {
@@ -780,7 +783,7 @@ fn reclaim_space_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_reclaim_space(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,
     elevel: c_int,
 ) {
@@ -788,7 +791,7 @@ pub unsafe extern "C" fn sift_mops_reclaim_space(
 }
 
 pub(crate) fn cut_free_end_impl(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut HostRel,
     released: bool,
 ) -> Result<(), SiftError> {
@@ -821,6 +824,10 @@ pub(crate) fn cut_free_end_impl(
     r2
 }
 
-pub unsafe fn cut_free_end(ops: *const c_void, index: *mut sift_abi::HostRel, released: bool) {
+pub unsafe fn cut_free_end(
+    ops: *const sift_abi::HostMaintOps,
+    index: *mut HostRel,
+    released: bool,
+) {
     pg_call(|| cut_free_end_impl(ops, index, released));
 }

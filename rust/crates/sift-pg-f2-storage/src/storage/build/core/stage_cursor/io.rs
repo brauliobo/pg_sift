@@ -201,13 +201,13 @@ pub(super) unsafe fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, Sif
 }
 
 pub(crate) unsafe fn stage_cursor_open_impl(
-    merge_cx: *mut c_void,
+    merge_cx: *mut sift_abi::HostMemCtx,
     slice_ptr: *const CStageSlice,
     spec: *const CPartSpec,
     is_group_parent: *const bool,
     io_cap: u32,
     mem_base: *const c_void,
-    spill_file: *mut c_void,
+    spill_file: *mut sift_abi::HostBufFile,
     owns_file: bool,
     comp_scratch: *mut CStringInfoData,
 ) -> Result<*mut CStageSliceCursor, SiftError> {
@@ -259,7 +259,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
                 sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
                 let mut eb = SiftErrBuf::zeroed();
                 check_host(
-                    sift_host_buffile_seek(spill_file.cast(), sl.fileno, sl.offset, 0, &mut eb),
+                    sift_host_buffile_seek(spill_file, sl.fileno, sl.offset, 0, &mut eb),
                     &eb,
                 )?;
                 if !owns_file {

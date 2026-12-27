@@ -414,7 +414,7 @@ pub fn sift_agg_preagg_cube_has_month_dim(cdr: &CSiftPreaggCubeDesc) -> bool {
 /// # Safety
 /// `decided` must be valid; `rdim` and `preds` may be null or valid.
 pub unsafe extern "C" fn sift_agg_preagg_date_bounds_month_viable(
-    rdim: *const c_void,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     range_leaf: c_int,
     preds: *const SiftColPred,
     npred: c_int,
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_agg_preagg_date_bounds_month_viable(
             let mut lo = 0i64;
             let mut hi = 0i64;
             // SAFETY: `r < nrng` within `rdim`.
-            if unsafe { sift_star_dim_range(rdim.cast(), r, &mut lo, &mut hi) }
+            if unsafe { sift_star_dim_range(rdim, r, &mut lo, &mut hi) }
                 && sift_agg_preagg_full_month_days(lo, hi) > 0
             {
                 return true;

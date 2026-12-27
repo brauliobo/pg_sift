@@ -423,7 +423,10 @@ pub unsafe extern "C" fn sift_xid_state(xid: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tomb_verdict(snap: *const c_void, e: *const CSiftTomb) -> u32 {
+pub unsafe extern "C" fn sift_tomb_verdict(
+    snap: *const sift_abi::HostSnap,
+    e: *const CSiftTomb,
+) -> u32 {
     let mut out = 0;
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
@@ -433,7 +436,7 @@ pub unsafe extern "C" fn sift_tomb_verdict(snap: *const c_void, e: *const CSiftT
     out as u32
 }
 
-pub unsafe fn sift_tomb_deletes(snap: *mut c_void, e: *const CSiftTomb) -> bool {
+pub unsafe fn sift_tomb_deletes(snap: *mut sift_abi::HostSnap, e: *const CSiftTomb) -> bool {
     unsafe {
         pg_result_out(ptr::null_mut(), false, |out| {
             sift_rs_f1_tomb_deletes(snap, e, out)
@@ -443,7 +446,7 @@ pub unsafe fn sift_tomb_deletes(snap: *mut c_void, e: *const CSiftTomb) -> bool 
 
 pub unsafe fn sift_tomb_deleted_blocks(
     t: *const CSiftTombLog,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     first: u32,
     nblocks: u32,
     mask: *mut u64,
@@ -458,7 +461,7 @@ pub unsafe fn sift_tomb_deleted_blocks(
 
 pub unsafe fn sift_tomb_deleted_in(
     t: *const CSiftTombLog,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     first: u32,
     nblocks: u32,
     pages: *const u64,
@@ -474,7 +477,7 @@ pub unsafe fn sift_tomb_deleted_in(
 pub unsafe fn sift_tomb_deleted_offsets(
     rel: *mut sift_abi::HostRel,
     t: *const CSiftTombLog,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     block: u32,
     budget: u32,
     mask: *mut u64,
@@ -492,7 +495,7 @@ pub unsafe extern "C" fn sift_tomb_key_begin(
     w: *mut CSiftTombKeyWalk,
     t: *const CSiftTombLog,
     key: u64,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -541,7 +544,7 @@ pub unsafe extern "C" fn sift_tomb_walk_next_rec(
 pub unsafe extern "C" fn sift_tomb_each_begin(
     e: *mut CSiftTombEach,
     t: *const CSiftTombLog,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
 ) {
     unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_tomb_each_begin(e, t, cxt)) };
 }

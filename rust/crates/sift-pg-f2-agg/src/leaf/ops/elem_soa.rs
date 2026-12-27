@@ -498,11 +498,11 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
 
 pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     out: &mut CSoaFoldView,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a0 = leaf::preaggregate_pg::Spec::new(pa, pb.cast_mut());
+    let mut a0 = leaf::preaggregate_pg::Spec::new(pa, pb.cast_mut().cast());
     unsafe { a0.call(err) };
     let naggs = a0.index0;
     let nkeys = a0.index1;
@@ -520,8 +520,11 @@ pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
     } {
         return false;
     }
-    let mut a1 =
-        leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut::<core::ffi::c_void>(), pb.cast_mut());
+    let mut a1 = leaf::preaggregate_pg::KeyDim::new(
+        1,
+        ptr::null_mut::<core::ffi::c_void>(),
+        pb.cast_mut().cast(),
+    );
     unsafe { a1.call(err) };
     let mut a2 = leaf::preaggregate_pg::Vec::new(pa);
     unsafe { a2.call(err) };
@@ -554,17 +557,20 @@ pub(crate) unsafe fn sift_f2e_pg_soa_fold_prepare(
 
 pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     _cd: *const CSiftPreaggCubeDesc,
     acc: *const CAggAcc,
     nout: u16,
     used_dict32: bool,
     err: *mut SiftErrBuf,
 ) {
-    let mut a0 = leaf::preaggregate_pg::Spec::new(pa, pb.cast_mut());
+    let mut a0 = leaf::preaggregate_pg::Spec::new(pa, pb.cast_mut().cast());
     unsafe { a0.call(err) };
-    let mut a1 =
-        leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut::<core::ffi::c_void>(), pb.cast_mut());
+    let mut a1 = leaf::preaggregate_pg::KeyDim::new(
+        1,
+        ptr::null_mut::<core::ffi::c_void>(),
+        pb.cast_mut().cast(),
+    );
     unsafe { a1.call(err) };
     let mut a2 = leaf::preaggregate_pg::Vec::new(pa);
     unsafe { a2.call(err) };
@@ -577,7 +583,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
             let mut ba = leaf::preaggregate_pg::AggKeyBin::new(
                 i as c_int,
                 pa,
-                pb.cast_mut(),
+                pb.cast_mut().cast(),
                 (unsafe { kb_vec.add(i) }).cast(),
             );
             if unsafe { ba.call(err) } != SiftStatus::Ok {
@@ -591,7 +597,7 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
     let mut ct = leaf::preaggregate_pg::AggPreaggCellsTo::new(
         u32::from(nout),
         a0.arg1,
-        pb.cast_mut(),
+        pb.cast_mut().cast(),
         a2.arg2,
         acc.cast_mut().cast(),
     );

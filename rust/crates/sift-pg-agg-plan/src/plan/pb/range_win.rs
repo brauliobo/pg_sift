@@ -77,8 +77,8 @@ fn invoke_period_cb(cb: *mut c_void, ctx: *mut c_void, lo: f64, hi: f64) -> Resu
 }
 
 pub(super) fn range_join_periods_rs(
-    root: *mut c_void,
-    rel: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
     spec: *mut c_void,
     att_out: *mut c_void,
     cb: *mut c_void,
@@ -99,11 +99,11 @@ pub(super) fn range_join_periods_rs(
     if ndims <= 0 {
         return Ok(false);
     }
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
-    let rli = query::rel_lists(rel);
+    let rli = query::rel_lists(rel.cast());
     let joininfo = rli.joins;
-    let pi = query::planner_info(root.cast());
+    let pi = query::planner_info(root);
     let nrels = pi.array_size as u32;
 
     let mut window_days = 0.0f64;
@@ -132,7 +132,7 @@ pub(super) fn range_join_periods_rs(
                 continue;
             }
             if let Some((col, other)) = range_join_clause_vars(cl, relid) {
-                if let Some(ranges) = range_join_dim_range_consts(root.cast(), other)? {
+                if let Some(ranges) = range_join_dim_range_consts(root, other)? {
                     let cvi = query::var_info(col.cast_mut());
                     for k in 0..list_len(ranges) {
                         let mut dv = backend::win_scope::range_win::DateRange {
@@ -183,10 +183,10 @@ pub(super) fn range_join_periods_rs(
             let hvi = query::var_info(hi_var.cast_mut());
             let vn = lvi.varno as u32;
             if vn == hvi.varno as u32 && vn > 0 && vn < nrels {
-                let rta = query::planner_rt(root.cast(), vn as u64);
+                let rta = query::planner_rt(root, vn as u64);
                 if let (Some(los), Some(his)) = (
-                    range_join_list_vals(root.cast(), rta, lvi.attno as i32, false)?,
-                    range_join_list_vals(root.cast(), rta, hvi.attno as i32, false)?,
+                    range_join_list_vals(root, rta, lvi.attno as i32, false)?,
+                    range_join_list_vals(root, rta, hvi.attno as i32, false)?,
                 ) {
                     let nl = list_len(los);
                     if nl > 0 && nl == list_len(his) {
@@ -316,12 +316,12 @@ fn win_clause_prefix_of(pref: *const c_void, full: *const c_void) -> Result<bool
 }
 
 pub(super) fn win_compat_order_rs(
-    wcs: *const c_void,
-    target_exprs: *const c_void,
+    wcs: *const sift_abi::PgList,
+    target_exprs: *const sift_abi::PgList,
     best_out: *mut *const c_void,
 ) -> Result<bool, SiftError> {
-    let n = list_len(wcs);
-    let mut best = list_nth(wcs, 0);
+    let n = list_len(wcs.cast());
+    let mut best = list_nth(wcs.cast(), 0);
     let get_wc = |w: *mut c_void| {
         let wi = query::node_fields::window(w);
         (
@@ -333,7 +333,7 @@ pub(super) fn win_compat_order_rs(
     };
     let mut best_ord_len = list_len(get_wc(best).1);
     for i in 1..n {
-        let wc = list_nth(wcs, i);
+        let wc = list_nth(wcs.cast(), i);
         let olen = list_len(get_wc(wc).1);
         if olen > best_ord_len {
             best = wc;
@@ -342,7 +342,7 @@ pub(super) fn win_compat_order_rs(
     }
     let (_, best_ord, best_part, _) = get_wc(best);
     for i in 0..n {
-        let wc = list_nth(wcs, i);
+        let wc = list_nth(wcs.cast(), i);
         let (fopts, ord, part, winref) = get_wc(wc);
         if !pg_equal(part, best_part)? || !win_clause_prefix_of(ord, best_ord)? {
             return Ok(false);
@@ -352,7 +352,7 @@ pub(super) fn win_compat_order_rs(
             if ord.is_null() {
                 return Ok(false);
             }
-            let ex = backend::core_ops::window_vars(target_exprs.cast_mut())?;
+            let ex = backend::core_ops::window_vars(target_exprs.cast_mut().cast())?;
             let wfs = ex;
             for j in 0..list_len(wfs) {
                 let e = list_nth(wfs, j);
@@ -372,7 +372,7 @@ pub(super) fn win_compat_order_rs(
                     ptr::null_mut()
                 };
                 // SAFETY: `name` is null or NUL-terminated.
-                if !unsafe { sift_rs_win_prefix_func_ok(name.cast(), rows_frame) } {
+                if !unsafe { sift_rs_win_prefix_func_ok(name, rows_frame) } {
                     return Ok(false);
                 }
             }
@@ -399,23 +399,23 @@ fn scope_list_to_i32(il: *const c_void) -> Vec<i32> {
     let n = list_len(il) as usize;
     let mut v = Vec::with_capacity(n);
     for i in 0..n {
-        v.push(list_nth_int(il, i as i32));
+        v.push(list_nth_int(il.cast(), i as i32));
     }
     v
 }
 
 pub(super) fn scope_spec_pack_rs(s: *const c_void) -> Result<*mut c_void, SiftError> {
     // SAFETY: `s` is a valid `const ScopeSpec *`.
-    let np = unsafe { sift_rs_scope_spec_pack_prim(s.cast(), ptr::null_mut(), 0) } as usize;
+    let np = unsafe { sift_rs_scope_spec_pack_prim(s, ptr::null_mut(), 0) } as usize;
     let mut pv = vec![0i32; np];
     if np > 0 {
-        unsafe { sift_rs_scope_spec_pack_prim(s.cast(), pv.as_mut_ptr(), np as c_int) };
+        unsafe { sift_rs_scope_spec_pack_prim(s, pv.as_mut_ptr(), np as c_int) };
     }
     let ints = scope_i32_to_list(&pv)?;
-    let ne = unsafe { sift_rs_scope_spec_pack_extra(s.cast(), ptr::null_mut(), 0) } as usize;
+    let ne = unsafe { sift_rs_scope_spec_pack_extra(s, ptr::null_mut(), 0) } as usize;
     let eints = if ne > 0 {
         let mut ev = vec![0i32; ne];
-        unsafe { sift_rs_scope_spec_pack_extra(s.cast(), ev.as_mut_ptr(), ne as c_int) };
+        unsafe { sift_rs_scope_spec_pack_extra(s, ev.as_mut_ptr(), ne as c_int) };
         scope_i32_to_list(&ev)?
     } else {
         ptr::null_mut()
@@ -433,7 +433,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
     let v = scope_list_to_i32(list_nth(packed, 0));
     let mut counts: [c_int; 3] = [0; 3];
     let mut pa = backend::win_scope::range_win::NewSpec {
-        keys: packed.cast_mut(),
+        keys: packed.cast_mut().cast(),
     };
     pa.execute()?;
     let s = pa.keys;
@@ -459,7 +459,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
         let ev = scope_list_to_i32(list_nth(extra, 0));
         let mut ec: [c_int; 5] = [0; 5];
         let mut nper = backend::win_scope::range_win::SetPeriods {
-            spec: s,
+            spec: s.cast(),
             extra,
             ..Default::default()
         };
@@ -482,31 +482,36 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             });
         }
         let [keys, dimensions, intervals, joins, groups] =
-            crate::plan::host::exec::bridge::allocate_groups(s, ec.as_ptr().cast_mut().cast())?;
+            crate::plan::host::exec::bridge::allocate_groups(
+                s.cast(),
+                ec.as_ptr().cast_mut().cast(),
+            )?;
         unsafe {
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
                 ev.len() as c_int,
                 qlen,
                 s.cast(),
-                keys.cast(),
-                dimensions.cast(),
-                intervals.cast(),
-                joins.cast(),
-                groups.cast(),
+                keys,
+                dimensions,
+                intervals,
+                joins,
+                groups,
             );
         }
         if ec[1] > 0 {
             let mut sq = backend::win_scope::range_win::WindowDimensionQuals::default();
 
-            sq.spec = s;
+            sq.spec = s.cast();
             sq.quals = quals;
             sq.count = ec[1] as i64;
             sq.execute()?;
         }
     }
-    let [columns, strategies, calls] =
-        crate::plan::host::exec::bridge::allocate_columns(s, counts.as_ptr().cast_mut().cast())?;
+    let [columns, strategies, calls] = crate::plan::host::exec::bridge::allocate_columns(
+        s.cast(),
+        counts.as_ptr().cast_mut().cast(),
+    )?;
     unsafe {
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
@@ -516,7 +521,7 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             calls.cast(),
         );
     }
-    Ok(s)
+    Ok(s.cast())
 }
 
 pub fn scope_read_indexes_rs(heap: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
@@ -545,9 +550,9 @@ pub fn scope_rewrite_rs(q: *mut c_void) -> Result<bool, SiftError> {
 fn scope_rw_see_table(
     relid: u32,
     seen: &mut Vec<u32>,
-    key_rel: &mut *mut c_void,
+    key_rel: &mut *mut sift_abi::PgList,
     key_att: &mut *mut c_void,
-    rels: &mut *mut c_void,
+    rels: &mut *mut sift_abi::PgList,
 ) -> Result<(), SiftError> {
     if seen.contains(&relid) {
         return Ok(());
@@ -569,7 +574,7 @@ fn scope_rw_see_table(
             )
         };
         *key_rel = pb_list_append_oid(*key_rel, lr)?;
-        *key_att = pb_list_append_int(*key_att, lk)?;
+        *key_att = pb_list_append_int((*key_att).cast(), lk)?.cast();
         *rels = pb_list_append_unique_oid(*rels, lr)?;
         if vr != 0 {
             *rels = pb_list_append_unique_oid(*rels, vr)?;
@@ -597,9 +602,9 @@ fn scope_rw_tables(
 fn scope_rw_table(
     n: *mut c_void,
     seen: &mut Vec<u32>,
-    key_rel: &mut *mut c_void,
+    key_rel: &mut *mut sift_abi::PgList,
     key_att: &mut *mut c_void,
-    rels: &mut *mut c_void,
+    rels: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let rti = query::rte_info(n);
     if rti.kind == RTE_RELATION && rti.relkind == RELKIND_RELATION {
@@ -607,7 +612,7 @@ fn scope_rw_table(
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
         let fa = backend::sift_range::inheritors(rti.relid)?;
         for i in 0..list_len(fa) {
-            let leaf = list_nth_oid(fa, i);
+            let leaf = list_nth_oid(fa.cast(), i);
             if pg_leaf::relation_kind(leaf as u64)? == RELKIND_RELATION {
                 scope_rw_see_table(leaf, seen, key_rel, key_att, rels)?;
             }

@@ -55,7 +55,7 @@ pub struct CPairRef {
 /// Exact C ABI mirror of `SiftScopePairProbe` (104 bytes; 120 under `testing`).
 #[repr(C)]
 pub(crate) struct CPairProbe {
-    pub arg: *mut c_void,
+    pub arg: *mut crate::scope::store::structs::CScopeParts,
     #[cfg(feature = "testing")]
     pub lookups: u64,
     #[cfg(feature = "testing")]
@@ -66,7 +66,7 @@ pub(crate) struct CPairProbe {
     pub member_at: Option<unsafe extern "C" fn(*mut c_void, u32) -> SiftScopeMemberSpanC>,
     pub key_at: Option<unsafe extern "C" fn(*mut c_void, u32) -> i64>,
     pub ordinal_at: Option<unsafe extern "C" fn(*mut c_void, u64) -> u32>,
-    pub close: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub close: Option<unsafe extern "C" fn(*mut crate::scope::store::structs::CScopeParts)>,
     pub _pad1: [u8; 40],
     pub nsingle: u32,
     pub repeat: bool,
@@ -267,22 +267,13 @@ unsafe fn alloc_ppages_in_cx(
     let parent_cx = sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
     crate::check_status(unsafe {
-        sift_pg_mcxt_create(parent_cx.cast(), name.as_ptr(), false, &mut cx, err)
+        sift_pg_mcxt_create(parent_cx, name.as_ptr(), false, &mut cx, err)
     })?;
-    let p_raw = unsafe {
-        sift_host_alloc(
-            cx.cast(),
-            ptr::null_mut(),
-            size_of::<PPages>(),
-            0,
-            true,
-            err,
-        )
-    };
+    let p_raw = unsafe { sift_host_alloc(cx, ptr::null_mut(), size_of::<PPages>(), 0, true, err) };
     if p_raw.is_null() {
         return Err(SiftStatus::ErrOom);
     }
-    Ok((cx, p_raw.cast()))
+    Ok((cx.cast(), p_raw.cast()))
 }
 
 unsafe fn flush_col0(p: &mut PPages, col_off: usize, err: *mut SiftErrBuf) -> SiftStatus {
@@ -405,7 +396,7 @@ unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
     res
 }
 
-unsafe extern "C" fn pcls_cb(a: *mut c_void) {
+unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) {
     let p = unsafe { &*a.cast::<PPages>() };
     Phase::ClosePages.visit();
     #[cfg(feature = "testing")]
@@ -421,7 +412,7 @@ unsafe extern "C" fn pcls_cb(a: *mut c_void) {
     }
     let cx = unsafe { sift_pg_mcxt_of(a) };
     let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), &mut eb) };
+    let _ = unsafe { sift_host_pg_mcxt_delete(cx, &mut eb) };
 }
 
 unsafe fn pil(p: &mut PPages) {
@@ -651,7 +642,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
     Phase::NewPages.visit();
     crate::try_status!(unsafe {
         sift_pg_fileset_init_files(
-            cx,
+            cx.cast(),
             p.sref.files.as_mut_ptr().cast(),
             p.cb_raw.as_mut_ptr().cast(),
             &mut p.mem.file,
@@ -787,8 +778,8 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     heap: *mut HostRel,
     ix: *mut c_void,
     sc: *const c_void,
-    snap: *mut c_void,
-    km: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

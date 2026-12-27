@@ -63,7 +63,7 @@ pub unsafe fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c_void) {
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_decode_dv_granules(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     dv: *const c_void,
     need: CSiftScopeNeedMask,
@@ -156,7 +156,9 @@ fn span_covers(outer: CSiftScopeSpan, inner: CSiftScopeSpan) -> bool {
             && (outer.hi_open || (!inner.hi_open && inner.hi <= outer.hi)))
 }
 
-fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
+fn gone_open(
+    p: *mut crate::scope::store::structs::CScopeParts,
+) -> Result<(), sift_host::SiftError> {
     let (nparts, max_rows, mask) = sift_pg_base::guard::host_out(
         (0i32, 0u64, ptr::null()),
         |(nparts, max_rows, mask), eb| {
@@ -187,7 +189,7 @@ fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
             continue;
         }
         // SAFETY: gets `&p->s[i]`.
-        let slot_ptr = unsafe { sift_f2b_hook_parts_slot_ptr(p.cast(), i) };
+        let slot_ptr = unsafe { sift_f2b_hook_parts_slot_ptr(p, i) };
         for k in 0..(ng as usize) {
             // SAFETY: `k < ng`.
             let g = unsafe { *g_arr.add(k) };
@@ -291,12 +293,12 @@ struct GoneState {
     gone_span: CSiftScopeSpan,
 }
 
-fn read_gone_state(p: *const c_void) -> GoneState {
+fn read_gone_state(p: *const crate::scope::store::structs::CScopeParts) -> GoneState {
     let mut s = GoneState::default();
     // SAFETY: reads `p` gone state fields without throwing.
     unsafe {
         sift_f2b_hook_gone_state(
-            p.cast(),
+            p,
             &mut s.any_dirty,
             &mut s.gone_read,
             &mut s.gone_many,
@@ -309,18 +311,21 @@ fn read_gone_state(p: *const c_void) -> GoneState {
     s
 }
 
-fn gone_cover(p: *mut c_void, span: CSiftScopeSpan) -> Result<(), sift_host::SiftError> {
+fn gone_cover(
+    p: *mut crate::scope::store::structs::CScopeParts,
+    span: CSiftScopeSpan,
+) -> Result<(), sift_host::SiftError> {
     let gs = read_gone_state(p);
     if gs.gone_read && span_covers(gs.gone_loaded, span) {
         return Ok(());
     }
     // SAFETY: updates `p->gone_span`.
-    unsafe { sift_f2b_hook_gone_set_span(p.cast(), span_union(gs.gone_span, span)) };
+    unsafe { sift_f2b_hook_gone_set_span(p, span_union(gs.gone_span, span)) };
     gone_open(p)
 }
 
 fn cache_has_key_span(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
 ) -> Result<bool, sift_host::SiftError> {
@@ -356,7 +361,7 @@ fn cache_has_key_span(
         // SAFETY: reads monthmap month_ids for `key`.
         unsafe {
             sift_f2b_hook_gone_meta_key_months(
-                p.cast(),
+                p,
                 key,
                 &mut has_meta,
                 &mut key_found,
@@ -392,7 +397,7 @@ fn cache_has_key_span(
 }
 
 fn cache_covers_exclusions(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     span: CSiftScopeSpan,
 ) -> Result<bool, sift_host::SiftError> {
     // SAFETY: checks cacheability.
@@ -406,7 +411,7 @@ fn cache_covers_exclusions(
     let mut keys = ptr::null_mut();
     let ok_list = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: collects target keys.
-        unsafe { sift_f2b_hook_gone_excl_keys(p.cast(), &mut nkeys, &mut keys, output, eb) }
+        unsafe { sift_f2b_hook_gone_excl_keys(p, &mut nkeys, &mut keys, output, eb) }
     })?;
     if !ok_list {
         // SAFETY: frees `keys`.
@@ -442,7 +447,7 @@ pub(crate) use super::query_rt::sift_f2b_hook_slot_dirty_run as sift_rs_f2b_slot
 /// # Safety
 /// `p`, `ok_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_prepare_gone(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     span: CSiftScopeSpan,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -464,19 +469,19 @@ pub unsafe fn sift_rs_f2b_prepare_gone(
 /// # Safety
 /// `sc`, `ok_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_prepare_exclusions(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     span: CSiftScopeSpan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: extracts `sc->entity.arg`.
     let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
     // SAFETY: updates `p->gone_span`.
-    unsafe { sift_f2b_hook_gone_set_span(p.cast(), span) };
+    unsafe { sift_f2b_hook_gone_set_span(p, span) };
     let gs = read_gone_state(p);
     if !gs.any_dirty {
         // SAFETY: marks clean.
         unsafe {
-            sift_f2b_hook_gone_mark_clean(p.cast());
+            sift_f2b_hook_gone_mark_clean(p);
             *ok_out = true;
         }
         return Ok(());
@@ -492,7 +497,7 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
 }
 
 pub(crate) unsafe fn sift_rs_f2b_gone_sink(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
     sink: &mut CSiftF2sSink,
@@ -510,7 +515,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_sink(
     if read_gone_state(p).gone_many {
         return Ok(SIFT_GONE_ABORT as i32);
     }
-    let gone = unsafe { sift_f2b_hook_gone_rowset(p.cast()) };
+    let gone = unsafe { sift_f2b_hook_gone_rowset(p) };
     if !gone.is_null() {
         unsafe { sift_rs_f2b_rowset_sink(p, gone, scope_key, span, sink) }?;
     }
@@ -518,7 +523,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_sink(
 }
 
 fn gone_one(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
     many: i32,
@@ -538,8 +543,7 @@ fn gone_one(
             return Ok(what);
         }
     }
-    let mut sink =
-        unsafe { CSiftF2sSink::single(out, (*p.cast::<super::structs::CScopeParts>()).sc) }?;
+    let mut sink = unsafe { CSiftF2sSink::single(out, (*p).sc) }?;
     let gwhat = unsafe { sift_rs_f2b_gone_sink(p, scope_key, span, &mut sink) }?;
     if gwhat == SIFT_GONE_ABORT as i32 {
         // SAFETY: frees cube on abort.
@@ -572,7 +576,7 @@ fn gone_one(
 /// # Safety
 /// `p`, `out`, `what_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_gone_span_cube(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
     out: *mut c_void,
@@ -592,7 +596,7 @@ pub unsafe fn sift_rs_f2b_gone_span_cube(
 /// # Safety
 /// `arg`, `out`, `what_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_gone_cube(
-    arg: *mut c_void,
+    arg: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     month: i32,
     out: *mut c_void,

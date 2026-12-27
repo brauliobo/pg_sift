@@ -15,7 +15,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
     est_stage_bytes: usize,
     worker_id: c_int,
     nparticipants: c_int,
-    dsa: *mut c_void,
+    dsa: *mut sift_abi::PgDsaArea,
     fileset: *mut c_void,
     slots: *mut CStageWorkerSlot,
     shared_pool_used: *mut u64,
@@ -422,7 +422,7 @@ pub unsafe fn sift_r3_f2_stage_set_shared_codecs(st_ptr: *mut CF2Stage, sc: *mut
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_stage_dsa(st: *const CF2Stage) -> *mut c_void {
+pub unsafe fn sift_r3_f2_stage_dsa(st: *const CF2Stage) -> *mut sift_abi::PgDsaArea {
     // SAFETY: `st` is valid.
     unsafe { (*st).dsa }
 }

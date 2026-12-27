@@ -77,12 +77,12 @@ pub(super) use crate::crt::cachebudget_evict::sift_cache_tick;
 
 #[inline]
 pub(super) unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
-    unsafe { crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx.cast()) }
+    unsafe { crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx) }
 }
 
 #[inline]
 pub(super) unsafe fn sift_cache_delete_context(cx: *mut HostMemCtx) {
-    unsafe { crate::crt::cachebudget_ops::sift_cache_delete_context(cx.cast()) }
+    unsafe { crate::crt::cachebudget_ops::sift_cache_delete_context(cx) }
 }
 
 pub(super) use crate::col::types_host::{
@@ -184,7 +184,7 @@ pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut 
         old_size
     };
     // SAFETY: resyncs context with cache budget and enforces limit.
-    unsafe { sift_cache_resync_context(cx as *mut c_void) };
+    unsafe { sift_cache_resync_context(cx as *mut HostMemCtx) };
     // SAFETY: reads budget limit and commits.
     let over = new_size > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_commit() };
     if over {
@@ -197,7 +197,7 @@ pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut 
                 unsafe { sift_cache_delete_context(det_cx as *mut HostMemCtx) };
             } else {
                 // SAFETY: retires pinned detached context.
-                unsafe { sift_cache_retire_context(det_cx as *mut c_void) };
+                unsafe { sift_cache_retire_context(det_cx as *mut HostMemCtx) };
             }
         }
     }
@@ -314,7 +314,7 @@ pub(super) fn insert_entry(
     };
 
     // SAFETY: adopts `cx` into `cache_cx` and enforces budget.
-    unsafe { sift_cache_adopt_in(cx.cast(), cache_cx.cast()) };
+    unsafe { sift_cache_adopt_in(cx, cache_cx) };
     // SAFETY: commits budget check.
     if !unsafe { sift_cache_commit() } {
         if let Ok(mut st) = state().lock() {
@@ -331,7 +331,7 @@ pub(super) fn insert_entry(
             mcxt
         };
         // SAFETY: reparents `cx` back to caller's context.
-        unsafe { sift_cache_adopt_in(cx.cast(), parent.cast()) };
+        unsafe { sift_cache_adopt_in(cx, parent) };
         return (id, true);
     }
 

@@ -73,7 +73,7 @@ unsafe fn lc_float_to_datum(
 }
 
 unsafe fn lc_emit_group(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     gk: &LcGroupKeyC,
     aggs: &[LcAggAccC],
     dict_offs: &[u32],
@@ -157,15 +157,15 @@ unsafe fn lc_emit_group(
         res = unsafe { dim_push_row(st_ptr, &mut v, &mut n, err) };
     }
     unsafe {
-        switch_cx(old);
+        switch_cx(old.cast());
         pg_mcxt_reset(st.row_cx);
     }
     res
 }
 
 pub unsafe fn list_cube_run(
-    st_ptr: *mut c_void,
-    sc: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    sc: *mut sift_abi::HostScope,
     w: &ScopeMonthWindowC,
     keys: &[i64],
     err: *mut SiftErrBuf,
@@ -385,7 +385,7 @@ pub unsafe fn list_cube_run(
         Ok(true)
     })();
     unsafe {
-        switch_cx(old_cx);
+        switch_cx(old_cx.cast());
         pg_mcxt_delete(work_cx);
     }
     res
@@ -394,8 +394,8 @@ pub unsafe fn list_cube_run(
 // ---- Scope Summary Read Dispatch (`read_summary`) ----
 
 unsafe fn read_key(
-    st_ptr: *mut c_void,
-    sc: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -422,8 +422,8 @@ enum ScopeReadOp {
 }
 
 unsafe fn read_scope_op(
-    st_ptr: *mut c_void,
-    sc: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    sc: *mut sift_abi::HostScope,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
     op: ScopeReadOp,
@@ -480,8 +480,8 @@ unsafe fn read_scope_op(
 
 #[inline]
 unsafe fn read_months_for(
-    st_ptr: *mut c_void,
-    sc: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -493,8 +493,8 @@ unsafe fn read_months_for(
 
 #[inline]
 unsafe fn read_merged_call(
-    st_ptr: *mut c_void,
-    sc: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    sc: *mut sift_abi::HostScope,
     keys_ptr: *const i64,
     nkeys: u32,
     q: &CSiftScopeQueryNeeds,
@@ -505,8 +505,8 @@ unsafe fn read_merged_call(
 }
 
 pub unsafe fn read_summary(
-    st_ptr: *mut c_void,
-    sc: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    sc: *mut sift_abi::HostScope,
     w: &ScopeMonthWindowC,
     keys: &[i64],
     err: *mut SiftErrBuf,
@@ -557,7 +557,7 @@ pub unsafe fn read_summary(
                     sc,
                     st.spec.cast(),
                     (&raw const st.dx).cast(),
-                    (&raw const st.dim_ext).cast(),
+                    (&raw const st.dim_ext),
                     st.time_grain,
                     w,
                     if keys.is_empty() { 0 } else { keys[0] },

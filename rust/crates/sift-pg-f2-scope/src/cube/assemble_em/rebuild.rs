@@ -2,10 +2,10 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn rebuild_affected_em(
-    job: *const c_void,
+    job: *const crate::cube::abi::RustRefreshJob,
     snap: &SiftRefreshJobSnapC,
     sinfo: &SiftRefreshSpecInfoC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     affected: Option<&[i64]>,
     scan_bits: &[u64],
     pool_inline: u64,
@@ -56,7 +56,7 @@ unsafe fn rebuild_affected_em(
     let mut has_rows = false;
     let mut has_cube = false;
     // SAFETY: queries `src` capabilities.
-    unsafe { sift_f2a_gran_source_caps(src.cast(), &mut has_rows, &mut has_cube) };
+    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube) };
 
     let mut status = SiftStatus::Ok;
     let mut aborted_no_rows = false;
@@ -124,7 +124,7 @@ unsafe fn rebuild_affected_em(
                                 // SAFETY: bumps optional SIFT_TESTING counter.
                                 unsafe {
                                     sift_f2a_rjob_add_stats(
-                                        (job.cast_mut()).cast(),
+                                        job.cast_mut(),
                                         0,
                                         0,
                                         0,
@@ -152,7 +152,7 @@ unsafe fn rebuild_affected_em(
                                 // SAFETY: bumps optional SIFT_TESTING counter.
                                 unsafe {
                                     sift_f2a_rjob_add_stats(
-                                        (job.cast_mut()).cast(),
+                                        job.cast_mut(),
                                         0,
                                         0,
                                         0,
@@ -236,9 +236,7 @@ unsafe fn rebuild_affected_em(
     let mut wr = crate::f2::cube::pool_writer(out_pool, false);
     let mut ok = false;
     // SAFETY: finishes accumulator.
-    let st = unsafe {
-        sift_rs_f2a_em_finish(acc, ptr::from_mut(&mut wr).cast::<c_void>(), &mut ok, err)
-    };
+    let st = unsafe { sift_rs_f2a_em_finish(acc, ptr::from_mut(&mut wr), &mut ok, err) };
     if !st.is_ok() || !ok {
         // SAFETY: closes `out_pool`.
         unsafe { sift_scpool_close(out_pool) };
@@ -315,9 +313,9 @@ unsafe fn finish_em_merge_into_pool(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
-    job: *const c_void,
+    job: *const crate::cube::abi::RustRefreshJob,
     fresh: *const SiftScopeMetaC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     added_grans: u64,
     pool_inline: u64,
     out_pool: *mut SiftScopePoolC,
@@ -331,8 +329,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads job snapshot and spec info.
     let (snap, sinfo) = unsafe {
-        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
-        sift_f2a_rjob_spec_info(job.cast(), sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job, snap.as_mut_ptr());
+        sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
         (snap.assume_init(), sinfo.assume_init())
     };
     let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
@@ -399,12 +397,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
             |extras, em_wr| {
                 if repair_all {
                     // SAFETY: merges rebuilt + fresh sections.
-                    sift_rs_f2a_em_merge_sections(
-                        extras.as_ptr(),
-                        extras.len() as u32,
-                        em_wr.cast::<c_void>(),
-                        err,
-                    )
+                    sift_rs_f2a_em_merge_sections(extras.as_ptr(), extras.len() as u32, em_wr, err)
                 } else {
                     // SAFETY: merges old (filtering dirty parts) with extras.
                     sift_rs_f2a_em_merge_filtered_parts(
@@ -415,7 +408,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
                         snap.ndirty_part_ids,
                         extras.as_ptr(),
                         extras.len() as u32,
-                        em_wr.cast::<c_void>(),
+                        em_wr,
                         err,
                     )
                 }
@@ -430,9 +423,9 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
-    job: *const c_void,
+    job: *const crate::cube::abi::RustRefreshJob,
     fresh: *const SiftScopeMetaC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     live_old_grans: u64,
     added_grans: u64,
     pool_inline: u64,
@@ -445,8 +438,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads job snapshot and spec info.
     let (snap, sinfo) = unsafe {
-        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
-        sift_f2a_rjob_spec_info(job.cast(), sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job, snap.as_mut_ptr());
+        sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
         (snap.assume_init(), sinfo.assume_init())
     };
     // SAFETY: `snap.old` is valid.
@@ -564,7 +557,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
                     affected.len() as u32,
                     extras.as_ptr(),
                     extras.len() as u32,
-                    em_wr.cast::<c_void>(),
+                    em_wr,
                     err,
                 )
             },

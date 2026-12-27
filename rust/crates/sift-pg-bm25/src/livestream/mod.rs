@@ -43,8 +43,8 @@ pub(super) const LIVE_GROUP_BYTES: usize = SIFT_SB_PAGES * 64;
 #[repr(C)]
 #[derive(Debug)]
 pub(super) struct CStreamWork {
-    pub(super) cxt: *mut c_void,
-    pub(super) tcxt: *mut c_void,
+    pub(super) cxt: *mut sift_abi::HostMemCtx,
+    pub(super) tcxt: *mut sift_abi::HostMemCtx,
     pub(super) next: *mut CStreamWork,
     pub(super) tids: *mut u64,
     pub(super) gtf: *mut u8,
@@ -62,7 +62,7 @@ pub(super) struct CStreamWork {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftSegReaders {
-    pub(super) cxt: *mut c_void,
+    pub(super) cxt: *mut sift_abi::HostMemCtx,
     pub(super) docs: CDocSet,
     pub(super) free: *mut CStreamWork,
     pub(super) made: c_int,
@@ -90,7 +90,7 @@ pub(super) struct CStream {
 #[derive(Debug)]
 pub struct CSiftSegCursor {
     pub(super) s: CStream,
-    pub(super) cxt: *mut c_void,
+    pub(super) cxt: *mut sift_abi::HostMemCtx,
     pub(super) pool: *mut CSiftSegReaders,
     pub(super) next_sb: u32,
     pub(super) docs_started: bool,

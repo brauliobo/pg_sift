@@ -218,7 +218,7 @@ pub struct CSiftTblScanState {
     pub nwbuf: c_int,
     pub _pad: u32,
     pub vers: *mut c_void,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
 }
 
 /// C-ABI mirror of `SiftAggAcc` (32 bytes).

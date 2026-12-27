@@ -4,7 +4,6 @@ pub(crate) use crate::crt::host::runtime::{
     sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc, sift_r3_host_xid_foreign_status,
     sift_r3_host_xid_mvcc_status,
 };
-use core::ffi::c_void;
 
 use super::{CFullTransactionId, INVALID_TXID, txid_is_normal, txid_precedes};
 use crate::pg::externs::sift_r3_host_read_next_fxid;
@@ -67,7 +66,7 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut c_void) {
+pub unsafe extern "C" fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut sift_abi::HostSnap) {
     // SAFETY: caller provides a valid writable `SiftXidCache`.
     unsafe {
         core::ptr::write_bytes(c, 0, 1);

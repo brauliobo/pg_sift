@@ -55,7 +55,7 @@ unsafe fn sift_part_move_tail(
 ) -> CSiftPartMove {
     // SAFETY: forwards to canonical `f2_part_ffi::api::sift_part_move_tail`.
     let r = unsafe {
-        crate::f2::storage::part::base::api::sift_part_move_tail(rel, part.cast(), cut, to, nto)
+        crate::f2::storage::part::base::api::sift_part_move_tail(rel, part, cut, to, nto)
     };
     CSiftPartMove {
         header_blk: r.header_blk,
@@ -119,7 +119,7 @@ unsafe fn read_part_root_view_try(
         return Ok(false);
     }
     // SAFETY: checks if `SEC_TRANSFORM_EVENT` exists in `part`.
-    if unsafe { sift_f2d_part_section(part.cast(), SEC_TRANSFORM_EVENT) }.is_null() {
+    if unsafe { sift_f2d_part_section(part, SEC_TRANSFORM_EVENT) }.is_null() {
         return Ok(false);
     }
     // SAFETY: `part` non-null.
@@ -128,7 +128,7 @@ unsafe fn read_part_root_view_try(
     if unsafe { rcache_lookup_part_try(rel, hblk, pgen, rv)? } {
         return Ok(true);
     }
-    let (raw, len) = read_sec_raw_try(rel, part.cast(), SEC_TRANSFORM_EVENT)?;
+    let (raw, len) = read_sec_raw_try(rel, part, SEC_TRANSFORM_EVENT)?;
     note_root_read();
     if raw.is_null() {
         return Ok(false);
@@ -138,7 +138,7 @@ unsafe fn read_part_root_view_try(
 }
 
 fn part_blocks_vec(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
-    let (ptr_ext, n) = part_blocks_raw_try(part.cast())?;
+    let (ptr_ext, n) = part_blocks_raw_try(part)?;
     if n <= 0 || ptr_ext.is_null() {
         return Ok(Vec::new());
     }
@@ -190,7 +190,7 @@ fn part_blocks_inner(
     for de in &diff {
         let ex = with_scratch_mcxt(c"sift transform blocks".as_ptr(), |_| {
             let ep = open_part_try(rel, de.header_blk, de.event_gen)?;
-            part_blocks_vec(ep.cast())
+            part_blocks_vec(ep)
         })?;
         all_ext.extend_from_slice(&ex);
     }
@@ -245,10 +245,10 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         return Ok(());
     }
     // SAFETY: checks for `SEC_TRANSFORM_EVENT`.
-    if unsafe { sift_f2d_part_section(root_part.cast(), SEC_TRANSFORM_EVENT) }.is_null() {
+    if unsafe { sift_f2d_part_section(root_part, SEC_TRANSFORM_EVENT) }.is_null() {
         return Ok(());
     }
-    let (raw, len) = read_sec_raw_try(rel, root_part.cast(), SEC_TRANSFORM_EVENT)?;
+    let (raw, len) = read_sec_raw_try(rel, root_part, SEC_TRANSFORM_EVENT)?;
     if raw.is_null() {
         return Ok(());
     }
@@ -395,8 +395,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
                 } else {
                     ptr::null_mut()
                 };
-                let mut rel_ext =
-                    part_blocks_inner(rel, old_part.cast(), new_part.cast())?.unwrap_or_default();
+                let mut rel_ext = part_blocks_inner(rel, old_part, new_part)?.unwrap_or_default();
                 let mut nr_mut = new_ref;
                 let nr_p = &raw mut nr_mut;
                 let or_p = &raw const old_ref;
@@ -471,7 +470,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
             // SAFETY: POD zero-init.
             let mut rv: CSiftTransformRootView = unsafe { zeroed() };
             // SAFETY: reads root part view.
-            if unsafe { read_part_root_view_try(rel, rp.cast(), &mut rv)? } {
+            if unsafe { read_part_root_view_try(rel, rp, &mut rv)? } {
                 let move_res = (|| -> Result<(), SiftError> {
                     if slot < rv.dir_hdr.ndir {
                         // SAFETY: `slot < rv.dir_hdr.ndir`.
@@ -479,7 +478,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                         if de.event_gen == gen_val && de.header_blk == header {
                             let ep = open_part_try(rel, header, gen_val)?;
                             // SAFETY: `ep` non-null.
-                            let epr = unsafe { &*ep.cast::<CSiftPart>() };
+                            let epr = unsafe { &*ep };
                             if !epr.is_packed && epr.remote.is_null() {
                                 // SAFETY: `rv.dir` holds `rv.dir_hdr.ndir` entries.
                                 let mut dc =
@@ -487,12 +486,10 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                                 // SAFETY: `rv.out_idx` holds `rv.dir_hdr.nout_idx` entries.
                                 let rout =
                                     unsafe { opt_slice(rv.out_idx, rv.dir_hdr.nout_idx as usize) };
-                                old_root_ext = part_blocks_vec(rp.cast())?;
+                                old_root_ext = part_blocks_vec(rp)?;
                                 // SAFETY: moves event part tail under `pg_try`.
                                 mv = unsafe {
-                                    pg_try(move || {
-                                        sift_part_move_tail(rel, ep.cast(), cut, to, nto)
-                                    })?
+                                    pg_try(move || sift_part_move_tail(rel, ep, cut, to, nto))?
                                 };
                                 dc[slot as usize].header_blk = mv.header_blk;
                                 let (nr, nraw, nlen) = write_root_merged_inner(
@@ -509,7 +506,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                                 new_raw = nraw;
                                 new_raw_len = nlen;
                                 let nrp = open_part_try(rel, new_ref.header_blk, new_ref.meta_gen)?;
-                                new_root_ext = part_blocks_vec(nrp.cast())?;
+                                new_root_ext = part_blocks_vec(nrp)?;
                                 moved = true;
                             }
                         }

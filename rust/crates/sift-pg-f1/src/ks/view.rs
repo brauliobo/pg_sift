@@ -27,12 +27,12 @@ fn sift_cache_commit() -> bool {
 unsafe fn sift_cache_adopt_in(mcxt: *mut HostMemCtx, parent: *mut HostMemCtx) {
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     // SAFETY: caller upholds `sift_rs_r3_cache_adopt_in` pointer contract.
-    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(mcxt.cast(), parent.cast(), &mut eb) };
+    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(mcxt, parent, &mut eb) };
 }
 
 #[inline]
 unsafe fn sift_cache_delete_context(mcxt: *mut HostMemCtx) {
-    unsafe { crate::host::sift_cache_delete_context(mcxt.cast()) }
+    unsafe { crate::host::sift_cache_delete_context(mcxt) }
 }
 
 use crate::col::ks_host::{sift_ks_cache_register, sift_ks_visit};
@@ -187,7 +187,7 @@ impl RsKeyStore {
             }
             self.pin = Some(key);
             // SAFETY: adopts `dict_mcxt` into the backend cache root and commits budget.
-            unsafe { sift_cache_adopt(dict_mcxt.cast()) };
+            unsafe { sift_cache_adopt(dict_mcxt) };
             // SAFETY: checks whether budget commit succeeded.
             if sift_cache_commit() {
                 return;

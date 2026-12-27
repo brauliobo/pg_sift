@@ -660,7 +660,7 @@ pub fn add_dim_rel(
     p: *mut CScopePlan,
     drel: *mut c_void,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     dim_relids: *mut *mut c_void,
 ) -> Result<bool, SiftError> {
     if drel.is_null() {

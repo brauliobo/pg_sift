@@ -118,7 +118,7 @@ pub fn sift_path_disabled(p: *const c_void) -> bool {
 }
 
 #[inline]
-pub unsafe fn sift_tupdesc_finalize(td: *mut c_void) {
+pub unsafe fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
     // SAFETY: runs PG op 13 sub-op 0 via `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -161,10 +161,10 @@ pub unsafe fn sift_collation_deterministic(collid: u32) -> bool {
 }
 
 #[inline]
-pub unsafe fn sift_strip_relabel(mut n: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_strip_relabel(mut n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     while !n.is_null() && node_tag(n) == PWT_TAG_RELABEL {
         // SAFETY: `node_fields(22, n)` reads `RelabelType.arg`.
-        let Ok(f) = node_fields(22, n) else {
+        let Ok(f) = node_fields(22, n.cast()) else {
             break;
         };
         n = u64_p(f[0]);
@@ -234,7 +234,7 @@ pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
             }
             (*b).cap = ncap;
             (*b).buf = if (*b).buf.is_null() {
-                MemoryContextAllocExtended((*b).cx.cast(), (*b).cap, MCXT_ALLOC_HUGE).cast()
+                MemoryContextAllocExtended((*b).cx, (*b).cap, MCXT_ALLOC_HUGE).cast()
             } else {
                 repalloc_huge((*b).buf.cast(), (*b).cap).cast()
             };
@@ -641,7 +641,7 @@ pub unsafe fn sift_agg_release_src_cx(src: *mut *mut CSiftAggSource, cx: *mut *m
         if !(*cx).is_null() {
             let c = *cx;
             *cx = ptr::null_mut();
-            MemoryContextDelete(c.cast());
+            MemoryContextDelete(c);
         }
     }
 }

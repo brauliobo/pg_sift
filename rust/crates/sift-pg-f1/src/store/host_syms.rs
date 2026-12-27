@@ -17,7 +17,7 @@ pub use crate::pg::externs::{
 };
 
 #[inline]
-pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: *const c_void) -> bool {
+pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: *const sift_abi::HostSnap) -> bool {
     // SAFETY: forwarded to PG `XidInMVCCSnapshot`.
     unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snapshot.cast_mut()) }
 }

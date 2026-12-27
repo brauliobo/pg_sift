@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_alloc, sift_host_check_interrupts, sift_host_free};
 use crate::f2::cube::abi::{
@@ -134,9 +134,9 @@ fn with_pairs_cache<R>(f: impl FnOnce(&mut PairsCacheState) -> R) -> R {
 }
 
 #[inline]
-unsafe fn sift_keymap_transient_n(map: *const c_void) -> u32 {
+unsafe fn sift_keymap_transient_n(map: *const sift_pg_base::abi::engine::CSiftKeyMap) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_keymap_transient_n(map.cast()) }
+    unsafe { crate::host::sift_keymap_transient_n(map) }
 }
 
 /* ---- 1. pairs.c hooks ---- */
@@ -289,7 +289,7 @@ unsafe fn read_pairs(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     pm_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -301,12 +301,12 @@ pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
 }
 
 unsafe fn object_pairs_in_rdr(
-    p_ptr: *mut c_void,
-    rdr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    rdr: *mut HostMemCtx,
     pm_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &mut *p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let ow = if sc.owner.is_null() {
         p.rel
@@ -338,7 +338,7 @@ unsafe fn object_pairs_in_rdr(
             st.counts.hits += 1;
             let s = &mut st.slots[idx];
             unsafe {
-                let _ = sift_pin_cache_pin(&raw mut *st.pool, &raw mut s.slot, rdr.cast());
+                let _ = sift_pin_cache_pin(&raw mut *st.pool, &raw mut s.slot, rdr);
                 let _ = sift_cache_commit();
             }
             Some((s.pm, s.unknown, s.nunknown))
@@ -380,9 +380,7 @@ unsafe fn object_pairs_in_rdr(
         } else if unsafe { (*sc.spec).joined.is_null() } {
             // one-hop (`spec->joined == NULL`): scan via C leaf
             let mut out_pm = ptr::null_mut();
-            crate::try_status!(unsafe {
-                sift_pg_ed_one_hop_scan(p_ptr.cast(), cpm, &mut out_pm, err)
-            });
+            crate::try_status!(unsafe { sift_pg_ed_one_hop_scan(p_ptr, cpm, &mut out_pm, err) });
             out_pm
         } else {
             let mut lv = ptr::null_mut();

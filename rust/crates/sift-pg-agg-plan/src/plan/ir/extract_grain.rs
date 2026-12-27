@@ -69,12 +69,12 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
         let mut fi = [0u64; 5];
         let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
         let fid = fi[0] as u32;
-        let args = fi[4] as usize as *const c_void;
-        let nargs = list_len(args);
+        let args = fi[4] as usize as *const sift_abi::PgList;
+        let nargs = list_len(args.cast());
         if nargs == 0 {
             return Ok(None);
         }
-        let mut arg = list_nth(args, nargs - 1);
+        let mut arg = list_nth(args.cast(), nargs - 1);
         let in_clock;
         let mut own = GrainChain {
             clock: PG_CK_PLAIN,
@@ -89,7 +89,7 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
                     PG_CK_LOCAL
                 };
                 own.clock = in_clock;
-                let Some((kp, st)) = grain_unit_from_const(args, false)? else {
+                let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -99,14 +99,14 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
                 if nargs < 3 {
                     return Ok(None);
                 }
-                arg = list_nth(args, 1);
+                arg = list_nth(args.cast(), 1);
                 in_clock = PG_CK_UTC;
                 own.clock = PG_CK_UTC;
                 // SAFETY: pure check.
-                if !unsafe { sift_agg_utc_zone(list_nth(args, 2)) } {
+                if !unsafe { sift_agg_utc_zone(list_nth(args.cast(), 2)) } {
                     return Ok(None);
                 }
-                let Some((kp, st)) = grain_unit_from_const(args, false)? else {
+                let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -127,7 +127,7 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
                     PG_CK_PLAIN
                 };
                 own.clock = PG_CK_NUMBER;
-                let Some((kp, st)) = grain_unit_from_const(args, true)? else {
+                let Some((kp, st)) = grain_unit_from_const(args.cast(), true)? else {
                     return Ok(None);
                 };
                 own.keep = kp;
@@ -137,7 +137,7 @@ fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, Si
                 in_clock = PG_CK_UTC;
                 own.clock = PG_CK_PLAIN;
                 // SAFETY: pure check.
-                if nargs != 2 || !unsafe { sift_agg_utc_zone(list_nth(args, 0)) } {
+                if nargs != 2 || !unsafe { sift_agg_utc_zone(list_nth(args.cast(), 0)) } {
                     return Ok(None);
                 }
             }
@@ -304,15 +304,15 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
         let mut fi = [0u64; 5];
         let _ = leaf_q(2, expr, fi.as_mut_ptr().cast(), 1);
         let fid = fi[0] as u32;
-        let args = fi[4] as usize as *const c_void;
-        let nargs = list_len(args);
+        let args = fi[4] as usize as *const sift_abi::PgList;
+        let nargs = list_len(args.cast());
         let mut src = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT
             && nargs == 3
-            && const_text_eq(list_nth(args, 2), "Etc/UTC")?
+            && const_text_eq(list_nth(args.cast(), 2), "Etc/UTC")?
         {
-            list_nth(args, 1)
+            list_nth(args.cast(), 1)
         } else if fid == F_DATE_TRUNC_TEXT_TIMESTAMP && nargs == 2 {
-            list_nth(args, 1)
+            list_nth(args.cast(), 1)
         } else {
             return Ok(());
         };
@@ -320,16 +320,16 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
             let mut cfi = [0u64; 5];
             let _ = leaf_q(2, src, cfi.as_mut_ptr().cast(), 1);
             let cfid = cfi[0] as u32;
-            let cargs = cfi[4] as usize as *const c_void;
+            let cargs = cfi[4] as usize as *const sift_abi::PgList;
             if cfid == F_TIMESTAMP_DATE {
-                src = list_nth(cargs, 0);
+                src = list_nth(cargs.cast(), 0);
             } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ
-                && const_text_eq(list_nth(cargs, 0), "Etc/UTC")?
+                && const_text_eq(list_nth(cargs.cast(), 0), "Etc/UTC")?
             {
-                src = list_nth(cargs, 1);
+                src = list_nth(cargs.cast(), 1);
             }
         }
-        let unit_node = list_nth(args, 0);
+        let unit_node = list_nth(args.cast(), 0);
         if node_kind(unit_node) == 2 {
             let mut uc = [0u64; 4];
             let _ = leaf_q(2, unit_node, uc.as_mut_ptr().cast(), 0);
@@ -416,7 +416,7 @@ pub unsafe extern "C" fn sift_agg_compile_fact(
     ix: *mut c_void,
     extra: *mut c_void,
     spec: *mut c_void,
-    scan_tlist: *mut *mut c_void,
+    scan_tlist: *mut *mut sift_abi::PgList,
 ) -> bool {
     let mut ok = false;
     crate::plan::bridge::pg_common::pg_call(|| {
@@ -465,12 +465,12 @@ pub unsafe extern "C" fn sift_agg_distinct_paths(
         sa.arg1 = output_rel.cast();
         sa.execute()?;
         let mut keys: *mut c_void = ptr::null_mut();
-        let dcl = qi[6] as usize as *const c_void;
+        let dcl = qi[6] as usize as *const sift_abi::PgList;
         let tlist = qi[3] as usize as *mut c_void;
-        for i in 0..list_len(dcl) {
+        for i in 0..list_len(dcl.cast()) {
             let mut ka = planner_pg::Lappend2313::default();
 
-            ka.arg0 = list_nth(dcl, i);
+            ka.arg0 = list_nth(dcl.cast(), i);
             ka.arg1 = tlist;
             ka.arg2 = keys;
             ka.execute()?;
@@ -520,9 +520,10 @@ fn distinct_scope_ok(q: *const c_void) -> Result<bool, SiftError> {
     let mut qi = [0u64; 8];
     let _ = leaf_q(4, q, qi.as_mut_ptr().cast(), 0);
     let fl = qi[1];
-    let fromlist = qi[7] as usize as *const c_void;
-    let flen = list_len(fromlist);
-    let joined = (fl & 8) != 0 || flen > 1 || (flen == 1 && node_kind(list_nth(fromlist, 0)) == 13);
+    let fromlist = qi[7] as usize as *const sift_abi::PgList;
+    let flen = list_len(fromlist.cast());
+    let joined =
+        (fl & 8) != 0 || flen > 1 || (flen == 1 && node_kind(list_nth(fromlist.cast(), 0)) == 13);
     let bad = 2048 | 1024 | 8192 | 32 | 128 | 16 | 4096 | 256 | 1;
     if qi[0] != CMD_SELECT || (fl & 64) == 0 || (fl & bad) != 0 || !joined {
         return Ok(false);
@@ -534,10 +535,10 @@ fn distinct_scope_ok(q: *const c_void) -> Result<bool, SiftError> {
     if va.value0 != 0 {
         return Ok(false);
     }
-    let rtable = qi[2] as usize as *const c_void;
-    for i in 0..list_len(rtable) {
+    let rtable = qi[2] as usize as *const sift_abi::PgList;
+    for i in 0..list_len(rtable.cast()) {
         let mut ri = [0u64; 7];
-        let _ = leaf_q(4, list_nth(rtable, i), ri.as_mut_ptr().cast(), 1);
+        let _ = leaf_q(4, list_nth(rtable.cast(), i), ri.as_mut_ptr().cast(), 1);
         // SAFETY: pure lookup.
         if ri[0] == RTE_RELATION && unsafe { sift_agg_rel_scannable(ri[1] as u32) } {
             return Ok(true);
@@ -593,10 +594,10 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
         }
         let mut qi = [0u64; 8];
         let _ = leaf_q(4, n, qi.as_mut_ptr().cast(), 0);
-        let ctes = qi[4] as usize as *const c_void;
-        for i in 0..list_len(ctes) {
+        let ctes = qi[4] as usize as *const sift_abi::PgList;
+        for i in 0..list_len(ctes.cast()) {
             let mut ci = [0u64; 5];
-            let _ = leaf_q(4, list_nth(ctes, i), ci.as_mut_ptr().cast(), 5);
+            let _ = leaf_q(4, list_nth(ctes.cast(), i), ci.as_mut_ptr().cast(), 5);
             let saved = w.in_sublink;
             w.in_sublink = 0;
             // SAFETY: recursive walk.
@@ -604,10 +605,10 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
                 unsafe { sift_rs_plan_distinct_walker_node(ci[4] as usize as *mut c_void, ctx) };
             w.in_sublink = saved;
         }
-        let rtable = qi[2] as usize as *const c_void;
-        for i in 0..list_len(rtable) {
+        let rtable = qi[2] as usize as *const sift_abi::PgList;
+        for i in 0..list_len(rtable.cast()) {
             let mut ri = [0u64; 7];
-            let _ = leaf_q(4, list_nth(rtable, i), ri.as_mut_ptr().cast(), 1);
+            let _ = leaf_q(4, list_nth(rtable.cast(), i), ri.as_mut_ptr().cast(), 1);
             if ri[0] == RTE_SUBQUERY && (ri[2] & 8) == 0 {
                 let saved = w.in_sublink;
                 w.in_sublink = 0;

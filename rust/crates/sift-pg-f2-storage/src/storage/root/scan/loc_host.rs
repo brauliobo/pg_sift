@@ -31,7 +31,7 @@ use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn loc_slab_check_rs(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     snap_ver: u64,
     entry: *const CSiftPartitionEntry,
     l0_head_inout: *mut u32,
@@ -156,7 +156,7 @@ impl Drop for LocOuterGuard {
                 }
                 ptr::write_bytes(self.loc, 0, 1);
             }
-            pg_mcxt_reset(self.pins);
+            pg_mcxt_reset(self.pins.cast());
 
             f2e_unguard(self.rel, self.guarded);
         }
@@ -260,7 +260,7 @@ pub(super) unsafe fn loc_cb_inner(
 pub(super) unsafe fn loc_point_rs(
     pins: *mut c_void,
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
     live_only: bool,
     published: bool,
@@ -595,7 +595,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_finish(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         plan: *mut c_void,
         read: *mut c_void,
         loc: *mut c_void,
@@ -611,7 +611,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn f2e_loc_candidates();
     fn f2e_loc_plan(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         pins: *mut c_void,
         retry: bool,
         plan: *mut *mut c_void,
@@ -625,7 +625,7 @@ unsafe extern "C" {
         arg: *mut *mut c_void,
     );
     fn f2e_loc_begin(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         guarded: *mut bool,
         is_index: *mut bool,
         err: *mut SiftErrBuf,
@@ -640,7 +640,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_appends(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         part_id: u32,
         recovery: *mut bool,
         appends: *mut u64,

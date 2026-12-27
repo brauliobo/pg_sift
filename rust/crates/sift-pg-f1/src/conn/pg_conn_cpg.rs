@@ -286,12 +286,12 @@ crate::col::build_request!(ParentInfo {
         let mut rfks = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: heap);
         unsafe { rfks.try_call()? };
         let fks = rfks.p1;
-        let n = unsafe { list_len(fks) };
+        let n = unsafe { list_len(fks.cast()) };
         let arr = if n > 0 {
             let a = unsafe { palloc_cur(n as usize * size_of::<*mut c_void>(), false)? }
                 .cast::<*mut c_void>();
             for i in 0..n {
-                unsafe { *a.add(i as usize) = list_nth_ptr(fks, i) };
+                unsafe { *a.add(i as usize) = list_nth_ptr(fks.cast(), i) };
             }
             a.cast()
         } else {
@@ -511,7 +511,7 @@ crate::col::build_request!(CreateJournal {
         let rsn = unsafe { pg::scan_register_snapshot(false) }?;
         let mut rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: rsn);
         let res_i = unsafe { rsi.try_call() };
-        let _ = unsafe { pg::scan_unregister_snapshot(rsn) }.unwrap_or_default();
+        let _ = unsafe { pg::scan_unregister_snapshot(rsn.cast()) }.unwrap_or_default();
         res_i?;
         rsi.u32s_0
     } else {

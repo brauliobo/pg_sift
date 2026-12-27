@@ -12,7 +12,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_scope_plan::plan_core::{
     rows_counted_ok, summary_shape_ok, topk_shape_ok, validate_topk_tie,
@@ -181,7 +181,7 @@ pub fn measure_of(p: *mut CScopePlan, arg: *const c_void) -> Result<i32, SiftErr
     measure_col(p, arg, ptr::null_mut())
 }
 
-pub fn fact_ok(root: *mut sift_abi::HostPlannerInfo, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn fact_ok(root: *mut HostPlannerInfo, rel: *mut c_void) -> Result<bool, SiftError> {
     if rel.is_null() {
         return Ok(false);
     }
@@ -329,7 +329,7 @@ pub fn plan_inspect_qual(
 pub fn plan_out_walk_and_exprs(
     p: *mut CScopePlan,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<(bool, *const c_void), SiftError> {
     let exprs = pg(12, pg(10, p2u(out), 0, 5)?[0], 1, 9)?[0];
     let hv = pg(12, p2u(extra), 2, 9)?[0];
@@ -425,7 +425,7 @@ pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
 }
 
 pub fn plan_upper_precheck(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     in_rel: *mut c_void,
     out_rel: *mut c_void,
 ) -> Result<bool, SiftError> {
@@ -459,7 +459,7 @@ pub fn plan_refuse_derived(p: *const CScopePlan) -> Result<(), SiftError> {
 }
 
 pub fn plan_route_fact_ok(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     fact: *mut c_void,
 ) -> Result<bool, SiftError> {
     let guc = guc_snapshot()?.0;
@@ -489,7 +489,7 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
 
 #[allow(clippy::too_many_arguments)]
 pub fn plan_topk_precheck(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     in_rel: *mut c_void,
 ) -> Result<Option<(Vec<i32>, u64, u64, i32, i32)>, SiftError> {
     let guc = guc_snapshot()?.0;
@@ -789,7 +789,7 @@ pub fn plan_topk_step(p: *mut CScopePlan, target: u64, step: u8) -> Result<bool,
 
 pub fn plan_topk_emit(
     p: *mut CScopePlan,
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     out_rel: *mut c_void,
     target: *mut c_void,
 ) -> Result<bool, SiftError> {

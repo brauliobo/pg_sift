@@ -159,7 +159,7 @@ pub fn sgc_info(p0: *mut c_void) -> SgcInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PathInfo {
-    pub parent: *mut c_void,
+    pub parent: *mut sift_abi::HostRelOptInfo,
     pub params: *mut c_void,
     pub tag: u64,
     pub parallel: u64,
@@ -184,7 +184,7 @@ pub fn path_info(p0: *mut c_void) -> PathInfo {
     let fake_tag: u32 = pt as u32;
     let mapped = map_pb_tag((&raw const fake_tag).cast());
     PathInfo {
-        parent: u2p(par),
+        parent: u2p(par).cast(),
         params: u2p(pi),
         tag: mapped,
         parallel: pa,
@@ -232,7 +232,7 @@ pub fn path_extra(p0: *mut c_void) -> PathExtra {
 pub struct PlanInfo {
     pub left: *mut c_void,
     pub right: *mut c_void,
-    pub targets: *mut c_void,
+    pub targets: *mut sift_abi::PgList,
     pub qual: *mut c_void,
     pub init_plan: *mut c_void,
     pub ext_param: *mut c_void,
@@ -256,7 +256,7 @@ pub fn plan_info(p0: *mut c_void) -> PlanInfo {
     PlanInfo {
         left: u2p(lt),
         right: u2p(rt),
-        targets: u2p(tl),
+        targets: u2p(tl).cast(),
         qual: u2p(q),
         init_plan: u2p(ip),
         ext_param: u2p(ep),
@@ -357,16 +357,16 @@ pub fn plan_extra(p0: *mut c_void) -> PlanExtra {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PstmtInfo {
     pub plan: *mut c_void,
-    pub subplans: *mut c_void,
-    pub rtable: *mut c_void,
+    pub subplans: *mut sift_abi::PgList,
+    pub rtable: *mut sift_abi::PgList,
     pub command: u64,
 }
 pub fn pstmt_info(p0: *mut c_void) -> PstmtInfo {
     let [pt, sp, rt, ct] = fd_batch(p0, PLANNED_STMT_FIELDS);
     PstmtInfo {
         plan: u2p(pt),
-        subplans: u2p(sp),
-        rtable: u2p(rt),
+        subplans: u2p(sp).cast(),
+        rtable: u2p(rt).cast(),
         command: ct,
     }
 }

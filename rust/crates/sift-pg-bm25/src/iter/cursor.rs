@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CIterCurs, CSegCurs, CSiftPlan, EN_ALL, EN_AND, EN_LEAF, EN_NOT,
@@ -21,7 +21,7 @@ unsafe fn leaf_cursor_rs(
     leaf_idx: usize,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: `p.leaves`, `p.seg`, `cs`, `ic`, and `cx` are valid.
@@ -78,7 +78,7 @@ unsafe fn all_cursor_rs(
     p: &mut CSiftPlan,
     s: usize,
     cs: *mut CSegCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: `p.seg[s]` is valid.
@@ -104,7 +104,7 @@ unsafe fn make_phrase_cursor_rs(
     kid: *mut c_void,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: calls `eval_phrase_cursor`.
@@ -124,7 +124,7 @@ pub(crate) unsafe fn seg_cursor_rs(
     n: *const CEvalNode,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: `n` is a valid `EvalNode` tree.
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_r3_eval_seg_cursor(
     n: *const CEvalNode,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -260,7 +260,7 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
     s: c_int,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

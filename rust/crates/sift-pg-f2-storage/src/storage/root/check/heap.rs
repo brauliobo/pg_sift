@@ -44,7 +44,7 @@ unsafe fn run_key_units_impl(
         }
         let u = &units[i as usize];
         // SAFETY: switches into `part_cx` for this unit.
-        let old = unsafe { sift_f2s3_chk_mcxt_switch(part_cx.0) };
+        let old = unsafe { sift_f2s3_chk_mcxt_switch(part_cx.0.cast()) };
         let ures = (|| -> Result<(), SiftError> {
             // SAFETY: `sift_f2_pg_check_interrupts_try` uses `SIFT_HOST_TRY`.
             let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
@@ -54,7 +54,7 @@ unsafe fn run_key_units_impl(
             if u.l0 {
                 // SAFETY: `sift_rs_f2_check_l0` returns `SiftStatus` without longjmping.
                 let st = unsafe {
-                    sift_rs_f2_check_l0(rel, spec_ptr.cast(), (&raw const u.entry).cast(), &mut eb)
+                    sift_rs_f2_check_l0(rel, spec_ptr, (&raw const u.entry).cast(), &mut eb)
                 };
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &eb));
@@ -78,7 +78,7 @@ unsafe fn run_key_units_impl(
         // SAFETY: restores caller context and resets per-part context.
         unsafe {
             sift_f2s3_chk_mcxt_switch(old);
-            pg_mcxt_reset(part_cx.0);
+            pg_mcxt_reset(part_cx.0.cast());
         }
         ures?;
     }
@@ -120,7 +120,7 @@ unsafe fn check_key_batch(
     units: &[KeyCheckUnit],
     parallel: bool,
     max_workers: c_int,
-    batch_cx: *mut c_void,
+    batch_cx: *mut sift_abi::HostMemCtx,
     counts: &mut KeyCheckCounts,
 ) -> Result<(), SiftError> {
     if units.is_empty() {
@@ -221,7 +221,7 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
                                 &units,
                                 parallel,
                                 max_workers,
-                                batch_cx.0,
+                                batch_cx.0.cast(),
                                 &mut counts,
                             )?;
                         }
@@ -237,7 +237,16 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
             pres?;
         }
         // SAFETY: flushes trailing batch.
-        unsafe { check_key_batch(rel, &units, parallel, max_workers, batch_cx.0, &mut counts)? };
+        unsafe {
+            check_key_batch(
+                rel,
+                &units,
+                parallel,
+                max_workers,
+                batch_cx.0.cast(),
+                &mut counts,
+            )?
+        };
         Ok(())
     })();
 

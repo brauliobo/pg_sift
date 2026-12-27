@@ -131,7 +131,7 @@ pub unsafe fn sift_f2as_pg_frontier_unit_call(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
     tv: *const CSiftPartTailView,
     mver: u64,
     arg: *mut c_void,
@@ -151,14 +151,14 @@ pub unsafe fn sift_f2as_pg_frontier_unit_call(
 }
 pub unsafe fn sift_f2as_pg_frontier_scan_span(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const c_void,
     pin: *mut c_void,
     pp: *const c_void,
     lo: u32,
     hi: u32,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::default()
@@ -178,7 +178,7 @@ pub unsafe fn sift_f2as_pg_store_pf_sel_info(
     dense_out: &mut bool,
     selective_out: &mut bool,
 ) {
-    let s: *const c_void = unsafe { rd_off(p, 0) };
+    let s: *const sift_pg_table::types::CSiftF2Store = unsafe { rd_off(p, 0) };
     let af = unsafe { crate::leaf::pg_req::ptr_off(s, 4264) };
     let dense = unsafe { sift_afilt_dense(af.cast()) };
     let gseen: u32 = unsafe { rd_off(s, 4312) };
@@ -201,7 +201,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_op(
     } else {
         let pin: *const CSiftF2PartPin = unsafe { rd_off(p, 48) };
         let (part, gdir) = unsafe { ((*pin).part, (*pin).gdir) };
-        let gs = unsafe { sift_part_section(part.cast(), 3) }; // SEC_GRANULES == 3
+        let gs = unsafe { sift_part_section(part, 3) }; // SEC_GRANULES == 3
         let ngran = unsafe { (*part).hdr.ngranules };
         let off = if !gs.is_null() && cur_g < ngran {
             let gs_off: u64 = unsafe { rd_off(gs, 8) };
@@ -307,7 +307,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
     let o: *const CSiftStoreScanOpts = unsafe { rd_off(s, 0) };
     let pin: *const CSiftF2PartPin = unsafe { rd_off(p, 48) };
     let (part, dir) = unsafe { ((*pin).part, (*pin).gdir) };
-    let gs = unsafe { sift_part_section(part.cast(), 3) };
+    let gs = unsafe { sift_part_section(part, 3) };
     if gs.is_null() {
         return false;
     }
@@ -441,7 +441,7 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
 }
 pub unsafe fn sift_f2as_pg_dlp_mvcc_ok(
     dlp: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut r = SiftF2AsPgReq::sub(11).ptrs((dlp, snap));
@@ -480,7 +480,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
             )
         };
     } else if op == 3 {
-        let cx: *mut c_void = unsafe { rd_off(s_p, 5056) };
+        let cx: *mut sift_abi::HostMemCtx = unsafe { rd_off(s_p, 5056) };
         let scan: *mut c_void = unsafe { rd_off(s_p, 5384) };
         let leaves: *mut c_void = unsafe { rd_off(s_p, 5408) };
         let nleaves: c_int = unsafe { rd_off(s_p, 5416) };
@@ -663,9 +663,9 @@ pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const c_void) -> bool {
     let _ = unsafe { sift_f2as_rel_info(&mut rr, &mut eb) };
     let paths = rr.p[2];
     let target = unsafe { cbs_ext().p[4] };
-    let n = unsafe { sift_r3_pg_list_len(paths) };
+    let n = unsafe { sift_r3_pg_list_len(paths.cast()) };
     for i in 0..n {
-        let p = unsafe { sift_r3_pg_list_nth(paths, i) };
+        let p = unsafe { sift_r3_pg_list_nth(paths.cast(), i) };
         let mut nr = SiftF2AsPgReq::default().p(0, p);
         let _ = unsafe { sift_f2as_node_info(&mut nr, &mut eb) };
         if nr.i32s[1] == 11 && nr.p[1] == target {

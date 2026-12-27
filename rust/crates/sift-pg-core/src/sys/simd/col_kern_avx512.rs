@@ -427,7 +427,7 @@ unsafe extern "C" fn colk_gather_stats_avx512(
         let mut i = 0u32;
         while i + 8 <= n {
             let vi = _mm256_loadu_si256(idx.add(i as usize).cast());
-            let v = _mm512_i32gather_epi64::<8>(vi, a.cast());
+            let v = _mm512_i32gather_epi64::<8>(vi, a);
             vs = _mm512_add_epi64(vs, v);
             vlo = _mm512_min_epi64(vlo, v);
             vhi = _mm512_max_epi64(vhi, v);
@@ -436,7 +436,7 @@ unsafe extern "C" fn colk_gather_stats_avx512(
         if i < n {
             let k = lanes_mask(n, i, 8) as __mmask8;
             let vi = _mm256_maskz_loadu_epi32(k, idx.add(i as usize).cast());
-            let v = _mm512_mask_i32gather_epi64::<8>(_mm512_setzero_si512(), k, vi, a.cast());
+            let v = _mm512_mask_i32gather_epi64::<8>(_mm512_setzero_si512(), k, vi, a);
             vs = _mm512_mask_add_epi64(vs, k, vs, v);
             vlo = _mm512_mask_min_epi64(vlo, k, vlo, v);
             vhi = _mm512_mask_max_epi64(vhi, k, vhi, v);

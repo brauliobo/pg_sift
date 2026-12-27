@@ -9,7 +9,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::ProjCursorState;
 use sift_host::SiftError;
 
@@ -44,13 +44,13 @@ pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
 }
 
 pub(crate) unsafe fn sift_r3_proj_own_try(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     ptr: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
     slot_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let target = if cx.is_null() {
-        unsafe { crate::f2::storage::abi::base::sift_f2d_current_mcxt().cast() }
+        unsafe { crate::f2::storage::abi::base::sift_f2d_current_mcxt() }
     } else {
         cx
     };
@@ -68,8 +68,8 @@ use crate::pg::externs::sift_rs_owned_drop;
 #[derive(Debug)]
 pub struct ProjCursor {
     read: *mut c_void,
-    owned: *mut c_void,
-    gcx: *mut c_void,
+    owned: *mut HostMemCtx,
+    gcx: *mut HostMemCtx,
     io: *mut c_void,
     spec: *const c_void,
     want: *const bool,
@@ -458,9 +458,9 @@ pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
 
 #[inline]
 unsafe fn sift_rs_own(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     ptr: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
 ) -> *mut c_void {
-    unsafe { crate::host::sift_rs_own(cx.cast(), ptr, drop_fn) }
+    unsafe { crate::host::sift_rs_own(cx, ptr, drop_fn) }
 }

@@ -42,7 +42,7 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     if rm[0] != 0 && col_am != 0 {
         let ixs = native::relation_ptr(2, ptr_u64(rel), 0)?;
         for i in 0..list_len(ixs)? {
-            let ix = crate::plan::host::client::list_oid(ixs, i as i64);
+            let ix = crate::plan::host::client::list_oid(ixs.cast(), i as i64);
             if leaf::access_method(ix)? as u32 == col_am && !native::relation_bool(10, ix, 0)? {
                 found = true;
                 break;
@@ -52,7 +52,7 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     if !found && rm[1] == RELKIND_PARTITIONED_TABLE {
         let chs = native::relation_ptr(5, u64::from(relid), 0)?;
         for i in 0..list_len(chs)? {
-            let ch = crate::plan::host::client::list_oid(chs, i as i64) as u32;
+            let ch = crate::plan::host::client::list_oid(chs.cast(), i as i64) as u32;
             if rel_scannable_impl(ch)? {
                 found = true;
                 break;
@@ -67,7 +67,10 @@ pub unsafe extern "C" fn sift_agg_rel_scannable(relid: u32) -> bool {
     ile_pg_entry!(false, { rel_scannable_impl(relid) })
 }
 
-fn rel_is_tbl(root: *mut sift_abi::HostPlannerInfo, rel: *mut c_void) -> Result<bool, SiftError> {
+fn rel_is_tbl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
     let rti = native::rel_info_raw(rel as *mut _)?[0];
     let rte = native::rte_ptr(root as *mut _, rti)?;
     let oid = pg_op(22, ptr_u64(rte), 0, 2)? as u32;
@@ -77,7 +80,7 @@ fn rel_is_tbl(root: *mut sift_abi::HostPlannerInfo, rel: *mut c_void) -> Result<
 
 pub fn rel_has_source_impl(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     if rel_is_tbl(root, rel)? {
         return Ok(true);
@@ -93,14 +96,14 @@ pub fn rel_has_source_impl(
 
 pub unsafe fn sift_agg_rel_has_source(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> bool {
     ile_pg_entry!(false, { rel_has_source_impl(root, rel) })
 }
 
 pub fn base_rel_ok_impl(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     let rw = fields::relation(ptr_u64(rel));
     let r2 = native::join_path_raw(0, ptr_u64(rel), 0, 0, 0, 0, 0, 0, 0)?;
@@ -128,7 +131,7 @@ pub fn base_rel_ok_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_base_rel_ok(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> bool {
     ile_pg_entry!(false, { base_rel_ok_impl(root, rel) })
 }
@@ -138,7 +141,7 @@ pub unsafe extern "C" fn sift_agg_source_usable(s: *const CSiftAggRelSource) -> 
     ile_pg_entry!(false, {
         // SAFETY: caller provides valid `s`.
         let sr = unsafe { &*s };
-        Ok(sr.is_table || index_complete_impl(sr.ix)?)
+        Ok(sr.is_table || index_complete_impl(sr.ix.cast())?)
     })
 }
 
@@ -171,7 +174,7 @@ fn tbl_scan_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     relid: u32,
-    cols: *const c_void,
+    cols: *const sift_abi::PgBitmapset,
 ) -> Result<(f64, f64), SiftError> {
     let rw = native::rel_info_raw(rel as *mut _)?;
     let r2 = native::join_path_raw(0, ptr_u64(rel), 0, 0, 0, 0, 0, 0, 0)?;
@@ -214,7 +217,7 @@ fn source_price_impl(
             let exprs = native::rel_paths_raw(rel as *mut _)?[1];
             cols = native::attributes_ptr(exprs as *mut _, rti, cols as *mut _)?;
         }
-        tbl_scan_price(root, rel, sr.reloid, cols)?
+        tbl_scan_price(root, rel, sr.reloid, cols.cast())?
     } else {
         let w = native::scan_cost_raw(
             2,
@@ -266,7 +269,7 @@ pub unsafe extern "C" fn sift_agg_source_filter_price(
 fn table_qual_cost_impl(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
-    vqual: *const c_void,
+    vqual: *const sift_abi::PgList,
 ) -> Result<f64, SiftError> {
     if vqual.is_null() {
         return Ok(0.0);
@@ -277,8 +280,8 @@ fn table_qual_cost_impl(
     leaf::init_table((&raw mut inp).cast(), heap)?;
     leaf::close_table(heap, NO_LOCK as u64)?;
     let mut per = 0.0f64;
-    for i in 0..list_len(vqual)? {
-        let cl = list_nth(vqual, i)?;
+    for i in 0..list_len(vqual.cast())? {
+        let cl = list_nth(vqual.cast(), i)?;
         if native::scan_cost_bool(7, ptr_u64(&inp), ptr_u64(cl), 0, 0, 0, 0)? {
             let qc = native::scan_cost_raw(3, ptr_u64(cl), ptr_u64(root), 0, 0, 0, 0)?;
             per += f64::from_bits(qc[1]);
@@ -290,7 +293,7 @@ fn table_qual_cost_impl(
 pub unsafe extern "C" fn sift_agg_table_qual_cost(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
-    vqual: *const c_void,
+    vqual: *const sift_abi::PgList,
 ) -> f64 {
     ile_pg_entry!(0.0, { table_qual_cost_impl(root, relid, vqual) })
 }
@@ -322,7 +325,7 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                 u64::from(relid),
                 0,
             )?,
-            qual_row: table_qual_cost_impl(root, relid, sp.vqual)?,
+            qual_row: table_qual_cost_impl(root, relid, sp.vqual.cast())?,
             tuples: f64::from_bits(rw[4]),
             rows: f64::from_bits(rw[5]),
             pages: f64::from(rw[1] as u32),
@@ -390,7 +393,7 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     n_out: *mut c_int,
 ) -> *mut CSiftAggRelSource {
     ile_pg_entry!(ptr::null_mut(), {
@@ -433,7 +436,7 @@ pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
             dst.heapoid = heapoid;
             dst.is_table = false;
             dst.scan_relid = rti;
-            dst.ix = ix;
+            dst.ix = ix.cast();
             leaf::init_index((&raw mut dst.input).cast(), ix)?;
             n += 1;
         }
@@ -496,7 +499,7 @@ pub unsafe extern "C" fn sift_agg_plan_bind(
 pub unsafe extern "C" fn sift_agg_source_enter(
     source: *mut c_void,
     is_table: bool,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) {
     ile_pg_entry!((), {
         native::visibility(

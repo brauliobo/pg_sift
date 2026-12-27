@@ -92,7 +92,7 @@ pub struct SiftAggSourceC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDeltaReaderC {
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub source: *mut c_void,
     pub position: u32,
 }
@@ -135,7 +135,7 @@ pub struct SiftF1SrcC {
     pub unit_cx: *mut HostMemCtx,
     pub batch_cx: *mut HostMemCtx,
     pub rels: SiftF1RelC,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub delta: SiftDeltaReaderC,
     pub rd: *const c_void,
     pub src: *mut c_void,
@@ -268,7 +268,7 @@ pub struct SiftColSourceC {
     pub mcxt: *mut HostMemCtx,
     pub arena: *mut HostMemCtx,
     pub scan: *mut HostMemCtx,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub flags: u32,
     pub schema: *const SiftColSchema,
     pub dir_checked: u32,
@@ -277,7 +277,7 @@ pub struct SiftColSourceC {
     pub dirbuf: c_int,
     pub vis: CSiftVis,
     pub visibility: SiftColVisibilityC,
-    pub hflog: *mut c_void,
+    pub hflog: *mut sift_abi::HostF1Log,
     pub hfmemo: SiftTombMemoC,
     pub hfgen: u64,
     pub hfblocks: *mut c_void,

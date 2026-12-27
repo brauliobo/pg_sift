@@ -265,7 +265,7 @@ pub unsafe fn sift_r3_l0_href_append(
     key_hi: *const u8,
     refs: *const CL0HeapRef,
     n: u32,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     bounds: &CL0Bounds,
     flush_cold: bool,
     out: &mut c_int,

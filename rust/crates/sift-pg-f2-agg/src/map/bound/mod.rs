@@ -173,7 +173,7 @@ unsafe fn pre_checks_rs(
         if !mr.preds_checked
             && !sift_agg_preagg_preds_pass_dims(
                 o,
-                mr.bcx.cast(),
+                mr.bcx,
                 (*mr.u).ps.pred,
                 (*mr.u).ps.npred,
                 mr.psets.cast(),
@@ -235,9 +235,9 @@ unsafe fn pre_checks_rs(
             };
             let post_ok = sift_agg_preagg_elem_post_vis_ok(
                 o,
-                mr.bcx.cast(),
+                mr.bcx,
                 cd,
-                rdim,
+                rdim.cast(),
                 mr.range_leaf,
                 mr.month_leaf,
                 mr.has_count_rows,
@@ -304,7 +304,7 @@ unsafe fn read_gran_rs(
             return 1;
         }
         if !sp_mode {
-            sift_pg_map_mcxt_reset(mr.gcx, false);
+            sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
         }
         let old = sift_r3_pg_mcxt_switch(mr.gcx.cast());
         let pp = &*pb.pp.cast::<CMapPreaggPart>();
@@ -631,7 +631,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                     mr.pb.has_dist,
                     mr.pb.is_per_fact,
                     mr.pb.cd_att_bloom,
-                    mr.pb.cd_inputs,
+                    mr.pb.cd_inputs.cast(),
                     &mut gran,
                     err,
                 );

@@ -49,8 +49,8 @@ const _: () = assert!(size_of::<CPreaggBudget>() == 64);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPreaggBuild {
-    pub cx: *mut c_void,
-    pub gcx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub gcx: *mut sift_abi::HostMemCtx,
     pub plan: SiftPreaggPlan,
     pub ng: u32,
     pub _pad0: u32,

@@ -39,7 +39,7 @@ pub(crate) unsafe fn sift_r3_bs_stage_plan_claims_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_stage_merge_try(
     st: *mut c_void,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     claims: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -89,7 +89,7 @@ pub(crate) fn sift_r3_bs_row_elems_fit_try(add_e: u64) -> Result<(), sift_host::
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_build_part_gen_try(
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     range: c_int,
     out: &mut u64,
     err: *mut SiftErrBuf,
@@ -212,11 +212,11 @@ pub(crate) unsafe fn sift_r3_bs_kll_add_section_try(
 pub(crate) unsafe fn sift_r3_bs_uniq_filter_begin_try(
     rel: *mut sift_abi::HostRel,
     est_rows: u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_uniq_filter_begin`.
-    unsafe { sift_rs_uniq_filter_begin(rel, est_rows, cx.cast(), out) }
+    unsafe { sift_rs_uniq_filter_begin(rel, est_rows, cx, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_uniq_filter_add_try(
@@ -294,18 +294,11 @@ pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(
     hdr_ver: u16,
     fmt21_flags: &mut u32,
     req_compat: &mut u64,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_part_prepare_sections`.
     unsafe {
-        sift_rs_part_prepare_sections(
-            secs.cast(),
-            nsec,
-            hdr_ver,
-            fmt21_flags,
-            req_compat,
-            out.cast(),
-        )
+        sift_rs_part_prepare_sections(secs.cast(), nsec, hdr_ver, fmt21_flags, req_compat, out)
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -412,7 +405,7 @@ pub unsafe fn sift_r3_bs_part_zones_time_bounds(
     flags
 }
 pub unsafe fn sift_r3_bs_abort_release_quiet(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     rel: *mut sift_abi::HostRel,
     part_gen: u64,
     part_id: u32,

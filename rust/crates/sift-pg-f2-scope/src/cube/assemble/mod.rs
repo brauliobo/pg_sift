@@ -130,7 +130,7 @@ pub(super) unsafe fn peek_merge_step(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn join_key_plain(
     dst: *mut SiftEmitStreamState,
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     fresh: *const SiftScopeMetaC,
     kp: &SiftCubeKeyPlanC,
     old_ord: u32,
@@ -164,8 +164,8 @@ pub(crate) unsafe fn join_key_plain(
 pub(crate) unsafe fn merge_mpost_checked(
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,
-    job: *const c_void,
-    mp_pool: *mut c_void,
+    job: *const crate::cube::abi::RustRefreshJob,
+    mp_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: &mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -273,7 +273,7 @@ pub(crate) unsafe fn scope_slice_at(
     // SAFETY: reads L0 slice entry `i`.
     unsafe {
         crate::f2::cube::read_pod_into(
-            ptr::from_ref(&mr.l0).cast::<c_void>(),
+            ptr::from_ref(&mr.l0),
             mr.slices_off + u64::from(i) * esz,
             out,
             err,
@@ -341,15 +341,15 @@ unsafe fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const crate::f2::cube::abi::SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `p` is valid.
@@ -417,9 +417,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     for i in 0..l1_count {
         let mut nd = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node `l1_first + i`.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_node_at(old.cast::<c_void>(), l1_first + i, &mut nd, err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) });
         // SAFETY: `i < l1_count`.
         let is_dirty = unsafe { *pr.dirty_node.add(i as usize) };
         let mask = if !pr.dirty_refs.is_null() {
@@ -471,13 +469,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     if !job.is_null() {
         // SAFETY: accumulates optional SIFT_TESTING counters.
         unsafe {
-            sift_f2a_rjob_add_stats(
-                job.cast(),
-                exact_grans,
-                after_part_grans,
-                u64::from(pr.ndrop),
-                0,
-            )
+            sift_f2a_rjob_add_stats(job, exact_grans, after_part_grans, u64::from(pr.ndrop), 0)
         };
     }
     SiftStatus::Ok
@@ -570,7 +562,7 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
                 // SAFETY: fills victim slot from underlying section.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(
-                        ptr::from_ref(&c.base).cast::<c_void>(),
+                        ptr::from_ref(&c.base),
                         off,
                         u64::from(take),
                         c.buf[victim].as_mut_ptr().cast::<c_void>(),
@@ -605,7 +597,7 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     st: *mut SiftEmitStreamState,
-    job: *const c_void,
+    job: *const crate::cube::abi::RustRefreshJob,
     fresh: *const SiftScopeMetaC,
     plan: *const SiftCubeKeyPlanC,
     o_ord: u32,
@@ -619,7 +611,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
     // SAFETY: snapshots `job` pointers.
     let snap = unsafe {
-        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
+        sift_f2a_rjob_get(job, snap.as_mut_ptr());
         snap.assume_init()
     };
     // SAFETY: `plan`, `snap.old`, `snap.sub` are valid.

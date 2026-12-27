@@ -43,7 +43,7 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result
             let raw_total = unsafe { (*b.fences.add(b.count as usize)).raw_off };
             topk.len = raw_total;
             // SAFETY: updates `meta->topk_cx`, `topk.len`, `topk_packed`.
-            unsafe { sift_f2a_meta_topk_set(b.meta.cast(), &topk, cx, b.disk.len, false) };
+            unsafe { sift_f2a_meta_topk_set(b.meta, &topk, cx, b.disk.len, false) };
         }
     }
     Ok(true)
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
         // SAFETY: reads uncompressed bytes directly from `b.disk`.
         return unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&b.disk).cast::<c_void>(),
+                ptr::from_ref(&b.disk),
                 a.stored_off + off - a.raw_off,
                 len,
                 dst,
@@ -136,7 +136,7 @@ pub(super) struct MetaTopkGet {
     pub(super) ntr: u32,
 }
 
-pub(super) unsafe fn meta_topk_get(m: *const c_void) -> MetaTopkGet {
+pub(super) unsafe fn meta_topk_get(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaTopkGet {
     let mut info = MetaTopkGet {
         topk: crate::f2::cube::empty_section(),
         raw: ptr::null_mut(),
@@ -147,7 +147,7 @@ pub(super) unsafe fn meta_topk_get(m: *const c_void) -> MetaTopkGet {
     // SAFETY: queries `m->topk` fields.
     unsafe {
         sift_f2a_meta_topk_get(
-            m.cast(),
+            m,
             &mut info.topk,
             &mut info.raw,
             &mut info.packed,
@@ -163,7 +163,7 @@ pub(super) unsafe fn meta_topk_get(m: *const c_void) -> MetaTopkGet {
 /// # Safety
 /// `m` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
-    m: *mut c_void,
+    m: *mut crate::cube::abi::SiftScopeMetaC,
     wide: bool,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -195,7 +195,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         topk.len = unsafe { (*b.fences.add(b.count as usize)).raw_off };
         // SAFETY: updates `m`.
         unsafe {
-            sift_f2a_meta_topk_set(m.cast(), &topk, b.cx, b.disk.len, false);
+            sift_f2a_meta_topk_set(m, &topk, b.cx, b.disk.len, false);
             *ok_out = true;
         }
         return SiftStatus::Ok;
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         arg: b_ptr.cast::<c_void>(),
     };
     // SAFETY: installs block reader on `m`.
-    unsafe { sift_f2a_meta_topk_set(m.cast(), &new_sec, ptr::null_mut(), stored, topk_packed) };
+    unsafe { sift_f2a_meta_topk_set(m, &new_sec, ptr::null_mut(), stored, topk_packed) };
     if topk_packed {
         // SAFETY: `ok_out` is valid.
         unsafe { *ok_out = true };
@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
                 let mut cleared = new_sec;
                 cleared.read = ptr::null();
                 cleared.arg = ptr::null_mut();
-                sift_f2a_meta_topk_set(m.cast(), &cleared, ptr::null_mut(), stored, false);
+                sift_f2a_meta_topk_set(m, &cleared, ptr::null_mut(), stored, false);
             }
             return st;
         }
@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
             let mut cleared = new_sec;
             cleared.read = ptr::null();
             cleared.arg = ptr::null_mut();
-            sift_f2a_meta_topk_set(m.cast(), &cleared, ptr::null_mut(), stored, false);
+            sift_f2a_meta_topk_set(m, &cleared, ptr::null_mut(), stored, false);
             *ok_out = false;
         }
         return SiftStatus::Ok;
@@ -279,7 +279,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
 /// # Safety
 /// `old` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_can_append(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     add_len: u64,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -335,7 +335,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
 
 unsafe fn topk_copy_all(
     sec: *const SiftScopeSectionC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -348,14 +348,10 @@ unsafe fn topk_copy_all(
     if sr.read != read_fn {
         if !out.is_null() {
             // SAFETY: streams range verbatim.
-            return unsafe {
-                sift_f2a_scope_stream_range(out, sec.cast::<c_void>(), 0, sr.len, err)
-            };
+            return unsafe { sift_f2a_scope_stream_range(out, sec, 0, sr.len, err) };
         }
         // SAFETY: reads bytes into `dst`.
-        return unsafe {
-            sift_f2a_bytes_read(sec.cast::<c_void>(), 0, sr.len, dst.cast::<c_void>(), err)
-        };
+        return unsafe { sift_f2a_bytes_read(sec, 0, sr.len, dst.cast::<c_void>(), err) };
     }
     // SAFETY: `sr.arg` is `TopKBlocks`.
     let b = unsafe { &mut *(sr.arg.cast::<TopKBlocks>()) };
@@ -387,7 +383,7 @@ unsafe fn topk_copy_all(
         }
         crate::try_status!(if !out.is_null() {
             // SAFETY: streams block range.
-            unsafe { sift_f2a_scope_stream_range(out, sec.cast::<c_void>(), off, len, err) }
+            unsafe { sift_f2a_scope_stream_range(out, sec, off, len, err) }
         } else {
             // SAFETY: reads block into `dst + off`.
             unsafe {
@@ -409,9 +405,9 @@ unsafe fn topk_copy_all(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     pat_topk: *const SiftScopeSectionC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     flags_out: *mut u16,
     delta_out: *mut u64,
     err: *mut SiftErrBuf,
@@ -428,13 +424,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
         if old_topk.len > 0 {
             // SAFETY: streams `old->topk`.
             crate::try_status!(unsafe {
-                sift_f2a_scope_stream_range(
-                    out,
-                    ptr::from_ref(&old_topk).cast::<c_void>(),
-                    0,
-                    old_topk.len,
-                    err,
-                )
+                sift_f2a_scope_stream_range(out, ptr::from_ref(&old_topk), 0, old_topk.len, err)
             });
         }
         // SAFETY: appends `pat_topk`.
@@ -452,15 +442,8 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
     unsafe { *delta_out = lz.raw_off };
     if pat.len == 0 {
         // SAFETY: streams entire disk section verbatim.
-        let st = unsafe {
-            sift_f2a_scope_stream_range(
-                out,
-                ptr::from_ref(&b.disk).cast::<c_void>(),
-                0,
-                b.disk.len,
-                err,
-            )
-        };
+        let st =
+            unsafe { sift_f2a_scope_stream_range(out, ptr::from_ref(&b.disk), 0, b.disk.len, err) };
         if st.is_ok() {
             // SAFETY: `flags_out` is valid.
             unsafe {
@@ -476,13 +459,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
     if la.stored_off > 0 {
         // SAFETY: streams prefix blocks verbatim.
         crate::try_status!(unsafe {
-            sift_f2a_scope_stream_range(
-                out,
-                ptr::from_ref(&b.disk).cast::<c_void>(),
-                0,
-                la.stored_off,
-                err,
-            )
+            sift_f2a_scope_stream_range(out, ptr::from_ref(&b.disk), 0, la.stored_off, err)
         });
     }
     let mut raw = vec![0u8; new_raw as usize];
@@ -491,7 +468,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
             // SAFETY: reads uncompressed last block.
             crate::try_status!(unsafe {
                 sift_f2a_bytes_read(
-                    ptr::from_ref(&b.disk).cast::<c_void>(),
+                    ptr::from_ref(&b.disk),
                     la.stored_off,
                     last_raw,
                     raw.as_mut_ptr().cast::<c_void>(),
@@ -549,7 +526,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
 }
 
 pub(super) unsafe fn write_topk_fences_dir(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     fences: &[SiftScopeTopKBlock64C],
     flags_out: &mut u32,
     err: *mut SiftErrBuf,

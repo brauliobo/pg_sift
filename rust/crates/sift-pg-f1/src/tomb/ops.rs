@@ -341,7 +341,7 @@ pub(crate) unsafe fn f1lt_srun_cur_init_rs(
     s: *const CTombSortRunSet,
     run_idx: c_int,
     recsz: u32,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let run_ptr = if run_idx >= 0 {
@@ -356,7 +356,7 @@ pub(crate) unsafe fn f1lt_srun_cur_init_rs(
         cxt
     };
     // SAFETY: calls Rust `sift_rs_r3_srun_cur_init` directly.
-    unsafe { sift_rs_r3_srun_cur_init(c.cast(), run_ptr, recsz, cx, err) }
+    unsafe { sift_rs_r3_srun_cur_init(c.cast(), run_ptr, recsz, cx.cast(), err) }
 }
 
 pub(crate) unsafe fn f1lt_srun_cur_seek_rs(
@@ -403,7 +403,7 @@ pub(crate) unsafe fn f1lt_srun_cur_chunk_rs(
 
 pub(crate) unsafe fn f1lt_hotm_enter_rs(
     hotm_slot: *mut *mut c_void,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     succ: u64,
     pred: u64,
     err: *mut SiftErrBuf,
@@ -703,7 +703,7 @@ pub(crate) fn jpages_store_rs(
         let l = &mut *log;
         if l.journal_pages.is_null() {
             let p = sift_host_alloc(
-                l.cxt.cast(),
+                l.cxt,
                 ptr::null_mut(),
                 size_of::<SiftJournalPages>(),
                 8,

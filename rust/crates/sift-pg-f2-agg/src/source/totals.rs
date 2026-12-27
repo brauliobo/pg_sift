@@ -378,7 +378,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
         return false;
     }
 
-    let (part_ncols, ng) = unsafe { crate::abi_readers::part_hdr_dims(or.part) };
+    let (part_ncols, ng) = unsafe { crate::abi_readers::part_hdr_dims(or.part.cast()) };
     if ng == 0 {
         return false;
     }
@@ -388,7 +388,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
     let sec = unsafe {
         sift_f2e_pg_read_sec_in_cx(
             or.rel,
-            or.part,
+            or.part.cast(),
             SEC_AGG_TOTALS,
             t.pcx,
             &mut sec_len_v,
@@ -504,7 +504,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
             || !unsafe {
                 sift_f2e_pg_part_read_sec(
                     or.rel,
-                    or.part,
+                    or.part.cast(),
                     zs.cast(),
                     zoff,
                     zlen,
@@ -531,7 +531,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, o: *const CSiftF2GranOffer) -> bool {
         let ep = unsafe {
             sift_f2e_pg_read_sec_in_cx(
                 or.rel,
-                or.part,
+                or.part.cast(),
                 SEC_VARIANT_EXC,
                 t.pcx,
                 &mut elen,

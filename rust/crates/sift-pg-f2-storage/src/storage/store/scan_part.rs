@@ -135,7 +135,7 @@ pub(crate) fn pending_index(
     s: &CSiftStoreScan,
     part_id: u64,
     pd_head: u32,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
     // SAFETY: `s.o` is valid.
     let o = unsafe { &*s.o };
     super::op_dispatch_scan::pending_index(
@@ -158,7 +158,7 @@ pub(crate) fn tid_excludes(s: &CSiftStoreScan, has_cd: bool, tid_min: u64, tid_m
 pub(crate) fn store_part_phys_impl(
     store: *const CSiftF2Store,
     map: *const CSiftF2ColMap,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*const i16, SiftError> {
     if map.is_null() {
         return Ok(ptr::null());
@@ -237,12 +237,12 @@ pub(crate) fn part_open_pin(p: *mut CSiftStorePart) -> Result<(), SiftError> {
         let pr = &mut *(*p).r;
         super::op_dispatch_scan::granule_spans(
             rel,
-            (*pin).part.cast(),
+            (*pin).part,
             (&raw const s.f).cast_mut().cast(),
             s.ks.as_mut_ptr().cast(),
             (&raw const s.plan).cast_mut().cast(),
             (&raw mut pr.spans).cast(),
-            pcx,
+            pcx.cast(),
         )
     }?;
     // SAFETY: `p.r` is valid.
@@ -342,7 +342,7 @@ pub(crate) fn store_granule_answered_impl(
         };
     let offer = CSiftF2GranOffer {
         rel,
-        part: unsafe { (*pin).part.cast() },
+        part: unsafe { (*pin).part },
         desc: unsafe { (*p).d.cast() },
         schema: unsafe { (*s.store).schema.cast() },
         g,
@@ -662,13 +662,8 @@ pub(crate) fn granule_load(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftE
     if mask.is_null() && part_handed_over(p, g)? {
         return Ok(false);
     }
-    let gbo_buffer = super::op_dispatch_scan::open_buffer(
-        o.rel,
-        s.store.cast(),
-        pin.cast(),
-        pr.gcx,
-        u64::from(g),
-    )?;
+    let gbo_buffer =
+        super::op_dispatch_scan::open_buffer(o.rel, s.store, pin.cast(), pr.gcx, u64::from(g))?;
     let gb = gbo_buffer.cast::<CSiftF2GranuleBuf>();
     pr.gb = gb;
     unsafe { (*gb).ext_holds += 1 };
@@ -768,7 +763,7 @@ pub(crate) fn part_new(
     s: *mut CSiftStoreScan,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
 ) -> Result<*mut CSiftStorePart, SiftError> {
     // SAFETY: `s` is valid.
     let (scx, view, rel) = unsafe { ((*s).cx, (*s).view, (*(*s).o).rel) };

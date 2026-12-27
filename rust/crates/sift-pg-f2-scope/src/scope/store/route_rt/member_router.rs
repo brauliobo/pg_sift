@@ -128,8 +128,8 @@ pub(super) unsafe fn router_of(
 pub(super) unsafe fn build_router_with(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
-    mcxt: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    mcxt: *mut sift_abi::HostMemCtx,
     mask_fn: impl FnOnce(
         *const CSiftScopeStorage,
         *mut CF2Store,
@@ -176,12 +176,12 @@ pub(super) unsafe fn build_router_with(
 pub unsafe fn sift_f2_scope_build_router_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     span_ptr: *const CSiftScopeSpan,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CScopeRouter {
     unsafe {
         build_router_with(storage_ptr, ord, snap, mcxt, |st, store, plan, m, mask| {
@@ -277,12 +277,12 @@ pub unsafe fn sift_f2_scope_build_router_storage(
 pub unsafe fn sift_f2_scope_build_router(
     rel: *mut HostRel,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     span: *const CSiftScopeSpan,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CScopeRouter {
     let st = CSiftScopeStorage {
         base: rel.cast(),
@@ -344,7 +344,7 @@ pub(super) unsafe extern "C" fn route_ckpt_lookup_cb(
 pub unsafe fn sift_f2_scope_probe_members(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
     members: *const i64,
@@ -364,7 +364,7 @@ pub unsafe fn sift_f2_scope_probe_members(
             storage_ptr,
             ord,
             snap,
-            cur_cx.cast(),
+            cur_cx,
             c"sift scope probe members",
             |st, store, plan, m| {
                 if (*m).pair_ckpt_v2.len == 0 {
@@ -460,10 +460,10 @@ pub unsafe fn sift_f2_scope_probe_members(
 pub unsafe fn sift_f2_scope_build_member_router_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     members: *const i64,
     nmembers: u32,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CScopeRouter {
     unsafe {
         build_router_with(storage_ptr, ord, snap, mcxt, |st, store, plan, m, mask| {
@@ -525,7 +525,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
             let nmulti = *(multi.as_ptr().byte_add(24).cast::<u32>());
             if nmulti > 0 {
                 sift_scope_member_mask_multi(
-                    m.cast(),
+                    m,
                     keys,
                     nkeys,
                     multi.as_ptr().cast(),
@@ -541,10 +541,10 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_member_router(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     preds: *const CColPred,
     npreds: i32,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CScopeRouter {
     if !unsafe { sift_pg_w5b_scope_ops_readable(rel) } {
         return ptr::null_mut();

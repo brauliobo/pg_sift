@@ -90,14 +90,15 @@ pub fn cte(p0: *mut c_void) -> Cte {
 }
 pub fn subroot(p0: *mut c_void, p1: *mut c_void, i0: i64) -> *mut c_void {
     let ids = u2p(fd_get(p1, FD_PLANNERINFO_CTE_PLAN_IDS));
-    let sr = if i0 < list_length(ids) as i64 {
-        let pid = crate::plan::host::client::list_int(ids, i0) as i64;
+    let sr = if i0 < list_length(ids.cast()) as i64 {
+        let pid = crate::plan::host::client::list_int(ids.cast(), i0) as i64;
         if pid > 0 {
             crate::plan::host::client::list_ptr(
                 u2p(fd_get(
                     u2p(fd_get(p0, FD_PLANNERINFO_GLOB)),
                     FD_PLANNERGLOBAL_SUBROOTS,
-                )),
+                ))
+                .cast(),
                 pid - 1,
             )
         } else {
@@ -122,7 +123,7 @@ pub struct AggregateInfo {
 pub fn aggregate_info(p0: *mut c_void) -> AggregateInfo {
     let [ar, tn] = fd_batch(p0, [FD_AGGINFO_AGGREFS, FD_AGGINFO_TRANSNO]);
     AggregateInfo {
-        aggref: u2p(list_ptr(u2p(ar), 0)),
+        aggref: u2p(list_ptr(u2p(ar).cast(), 0)),
         transno: tn as i64,
     }
 }
@@ -225,18 +226,22 @@ pub fn window_function(p0: *mut c_void) -> WindowFunction {
         reference: wr,
     }
 }
-pub fn index_keys(p0: *mut c_void) -> *mut c_void {
-    u2p(fd_get(p0, FD_INDEXOPTINFO_INDEXKEYS))
+pub fn index_keys(p0: *mut sift_abi::HostIndexOptInfo) -> *mut c_void {
+    u2p(fd_get(p0.cast(), FD_INDEXOPTINFO_INDEXKEYS))
 }
-pub fn string_width(p0: *mut c_void, p1: *mut c_void, i0: i64) -> f64 {
+pub fn string_width(
+    p0: *mut sift_abi::HostRelOptInfo,
+    p1: *mut sift_abi::HostIndexOptInfo,
+    i0: i64,
+) -> f64 {
     read_fields!(
-        p1,
+        p1.cast(),
         nc = FD_INDEXOPTINFO_NCOLUMNS,
         ik = FD_INDEXOPTINFO_INDEXKEYS,
         ot = FD_INDEXOPTINFO_OPCINTYPE
     );
     read_fields!(
-        p0,
+        p0.cast(),
         ma = FD_RELOPTINFO_MAX_ATTR,
         mna = FD_RELOPTINFO_MIN_ATTR,
         aw = FD_RELOPTINFO_ATTR_WIDTHS
@@ -282,8 +287,11 @@ pub fn memo_ring(ring: *mut c_void) -> (*mut c_void, usize, usize) {
     );
     (u2p(base), stride as usize, count as usize)
 }
-pub fn memo_slot(slot: *mut c_void) -> (*mut c_void, u64) {
-    let [context, used] = fd_batch(slot, [FD_SIFTSCOPEMEMOSLOT_CX, FD_SIFTSCOPEMEMOSLOT_USED]);
+pub fn memo_slot(slot: *mut sift_abi::HostSlot) -> (*mut c_void, u64) {
+    let [context, used] = fd_batch(
+        slot.cast(),
+        [FD_SIFTSCOPEMEMOSLOT_CX, FD_SIFTSCOPEMEMOSLOT_USED],
+    );
     (u2p(context), used)
 }
 pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
@@ -292,9 +300,9 @@ pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AggplanInfo {
     pub root: *mut c_void,
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRelOptInfo,
     pub spec: *mut c_void,
-    pub output: *mut c_void,
+    pub output: *mut sift_abi::HostRelOptInfo,
     pub seed: *mut c_void,
     pub scan_targets: *mut c_void,
     pub key_bit: *mut c_void,
@@ -322,9 +330,9 @@ pub fn aggplan_info(p0: *mut c_void) -> AggplanInfo {
     };
     AggplanInfo {
         root: u2p(rt),
-        rel: u2p(rl),
+        rel: u2p(rl).cast(),
         spec: sp,
-        output: u2p(out),
+        output: u2p(out).cast(),
         seed: u2p(xs),
         scan_targets: u2p(stl),
         key_bit: u2p(kb),
@@ -450,8 +458,8 @@ pub fn agg_call_info(p0: *mut c_void) -> AggCallInfo {
         json_leaf: jl as i64,
     }
 }
-pub fn mem_context_info(p0: *mut c_void) -> *mut c_void {
-    pg_leaf::chunk_context(p0)
+pub fn mem_context_info(p0: *mut sift_abi::HostRelOptInfo) -> *mut c_void {
+    pg_leaf::chunk_context(p0.cast())
 }
 
 pub fn set_target_expr(p: *mut c_void, expr: *mut c_void) {

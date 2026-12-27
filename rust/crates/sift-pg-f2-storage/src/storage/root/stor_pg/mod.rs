@@ -26,7 +26,7 @@ pub use xform_pg::*;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
@@ -159,7 +159,10 @@ pub(crate) unsafe fn stor_rel_att(rel: *mut HostRel, idx: i32) -> SiftF2StorReq 
 }
 
 #[inline]
-pub(crate) unsafe fn stor_store_info(store: *const c_void, part: i32) -> SiftF2StorReq {
+pub(crate) unsafe fn stor_store_info(
+    store: *const sift_pg_table::types::CSiftF2Store,
+    part: i32,
+) -> SiftF2StorReq {
     let mut r = SiftF2StorReq::default()
         .with_i32s([9, part])
         .p(0, store.cast_mut());
@@ -183,10 +186,10 @@ pub(crate) unsafe fn stor_sift_globals() -> SiftF2StorReq {
 
 #[inline]
 pub(crate) unsafe fn stor_mcxt_alloc_zero(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     bytes: usize,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = st_req(2, 3, cx, ptr::null_mut());
+    let mut r = st_req(2, 3, cx.cast(), ptr::null_mut());
     r.u64s[0] = bytes as u64;
     host_try(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })?;
     Ok(r.p[2])
@@ -194,33 +197,33 @@ pub(crate) unsafe fn stor_mcxt_alloc_zero(
 
 #[inline]
 pub(crate) unsafe fn stor_mcxt_create(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
     kind: i32,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut HostMemCtx, SiftError> {
     let r = sift_pg_base::guard::host_out(
-        st_req(2, kind, parent, name.cast_mut().cast()),
+        st_req(2, kind, parent.cast(), name.cast_mut().cast()),
         |output, eb| unsafe { sift_pg_f2_stor_op_mcxt(output, eb) },
     )?;
-    Ok(r.p[2])
+    Ok(r.p[2].cast())
 }
 
 #[inline]
 pub(crate) unsafe fn stor_mcxt_reg_cb(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     func: *mut c_void,
     arg: *mut c_void,
     slot: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r = st_req(3, 0, cx, func);
+    let mut r = st_req(3, 0, cx.cast(), func);
     r.p[2] = arg;
     r.p[3] = slot;
     host_try(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })
 }
 
 #[inline]
-pub(crate) unsafe fn stor_mcxt_delete(cx: *mut c_void) {
-    let mut r = st_req(4, 0, cx, ptr::null_mut());
+pub(crate) unsafe fn stor_mcxt_delete(cx: *mut HostMemCtx) {
+    let mut r = st_req(4, 0, cx.cast(), ptr::null_mut());
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_pg_f2_stor_op_mcxt(&mut r, &mut eb) };
 }

@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::time::Instant;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
@@ -51,7 +51,7 @@ unsafe extern "C" {
         mn_f: *mut f64,
         mx_f: *mut f64,
     ) -> i64;
-    fn sift_cpg_errdata_msg(edata: *const c_void) -> *const c_char;
+    fn sift_cpg_errdata_msg(edata: *const sift_abi::PgErrorData) -> *const c_char;
     fn float_to_shortest_decimal_buf(f: f32, result: *mut c_char) -> c_int;
     fn double_to_shortest_decimal_buf(f: f64, result: *mut c_char) -> c_int;
 }
@@ -148,7 +148,7 @@ fn parse_spec(spec_text: *const c_char) -> Result<*mut CSiftShredSpec, SiftError
 /// # Safety
 /// `fcinfo`, `jb`, `spec_text`, and `err` must be valid pointers.
 pub unsafe extern "C" fn sift_rs_test_shred(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     max_elems: u32,
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_test_shred(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_payloads(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     attname: *const c_char,
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_recheck(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     mode: *const c_char,
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
                 None
             } else {
                 // SAFETY: extracts `ErrorData->message`.
-                let mp = unsafe { sift_cpg_errdata_msg(rc_ref.err) };
+                let mp = unsafe { sift_cpg_errdata_msg(rc_ref.err.cast()) };
                 Some(
                     unsafe { CStr::from_ptr(mp) }
                         .to_str()
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
 
 /// Parses `spec_text`, creates a shredder, initializes the SRF, runs `f`, and frees the shredder.
 unsafe fn with_shred_srf<F>(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     spec_text: *const c_char,
     f: F,
 ) -> Result<(), SiftError>
@@ -441,7 +441,7 @@ where
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_shred_summary(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     jb: *const c_void,
     spec_text: *const c_char,
     err: *mut SiftErrBuf,

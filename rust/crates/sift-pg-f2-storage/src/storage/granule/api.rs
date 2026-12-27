@@ -21,9 +21,7 @@ unsafe fn sift_part_open_desc(
     d: *const SiftPartDesc,
     part_id: u32,
 ) -> *mut CSiftPart {
-    unsafe {
-        crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id).cast()
-    }
+    unsafe { crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id) }
 }
 
 #[inline]
@@ -72,7 +70,7 @@ pub(crate) unsafe fn sift_f2_granules_emit_part(
         let desc = &*d;
         let part = sift_part_open_desc(rel, d, part_id as u32);
         let dir = sift_part_granule_dir(rel, part);
-        let tstride = !sift_part_section(part.cast(), SEC_GRANULE_TSTRIDE).is_null();
+        let tstride = !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null();
         let ngranules = (*part).hdr.ngranules;
         let mut dv: *mut c_void = ptr::null_mut();
         if desc.dv_blk != INVALID_BLOCK_NUMBER {

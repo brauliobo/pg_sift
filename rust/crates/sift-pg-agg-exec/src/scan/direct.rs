@@ -48,7 +48,7 @@ unsafe fn css_info(css: *mut c_void) -> [u64; 9] {
 }
 
 #[inline]
-unsafe fn slot_desc(slot: *mut c_void) -> *mut c_void {
+unsafe fn slot_desc(slot: *mut sift_abi::HostSlot) -> *mut c_void {
     let mut info = [0u64; 4];
     let _ = fast(17, p_u64(slot), p_u64(info.as_mut_ptr()), 0);
     u64_p(info[2])
@@ -64,7 +64,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 let info = css_info(a.p0);
                 let snap = u64_p::<c_void>(info[6]);
                 let heap = (*st.sources).heap;
-                a.p1 = c_try(|| sift_agg_text_open(st.spec, heap, snap, mcxt_cur().cast()))?;
+                a.p1 = c_try(|| sift_agg_text_open(st.spec, heap, snap.cast(), mcxt_cur().cast()))?;
             } else {
                 a.p1 = ptr::null_mut();
             }
@@ -131,7 +131,12 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 let text = if (*st.spec).text_indexoid != 0 {
                     let snap = u64_p::<c_void>(css_info(a.p0)[6]);
                     c_try(|| {
-                        sift_agg_text_open(st.spec, (*st.sources).heap, snap, mcxt_cur().cast())
+                        sift_agg_text_open(
+                            st.spec,
+                            (*st.sources).heap,
+                            snap.cast(),
+                            mcxt_cur().cast(),
+                        )
                     })?
                 } else {
                     ptr::null_mut()
@@ -234,21 +239,20 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                     f(
                         rel.cast(),
                         is_tbl,
-                        paths,
+                        paths.cast(),
                         f64::from_bits(0x58F0_0000_0000_0000),
                     )
                 });
                 let _ = c_try(|| bms_free(paths));
                 a.b0 = res?;
             } else {
-                let cx = c_try(|| {
-                    sift_mem_allocset_create(mcxt_cur().cast(), c"sift avg bounds".as_ptr())
-                })?;
+                let cx =
+                    c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift avg bounds".as_ptr()))?;
                 let old = mcxt_switch(cx.cast());
                 let res = (|| -> Result<(), SiftError> {
                     let mut stats: CSiftAggScanStats = core::mem::zeroed();
                     let g = c_try(|| {
-                        crate::host::sift_agg_group_new(a.p1.cast(), cx, ptr::null_mut())
+                        crate::host::sift_agg_group_new(a.p1.cast(), cx.cast(), ptr::null_mut())
                     })?;
                     let n = a.i1 as usize;
                     let vals = mcxt_alloc(cx.cast(), n * size_of::<u64>())?.cast::<u64>();
@@ -339,7 +343,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                     Ok(())
                 })();
                 mcxt_switch(old);
-                let _ = c_try(|| MemoryContextDelete(cx));
+                let _ = c_try(|| MemoryContextDelete(cx.cast()));
                 res?;
             }
             Ok(())
@@ -390,7 +394,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                             st.sources.cast(),
                             st.nsources,
                             st.star,
-                            a.p1,
+                            a.p1.cast(),
                             qcx,
                         );
                     })?;
@@ -426,7 +430,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                         a.p1.cast(),
                         s0.heap,
                         s0.index,
-                        a.p2,
+                        a.p2.cast(),
                         plan_rows,
                         has_qual,
                         st.gcx,
@@ -438,13 +442,13 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
             }
             if sp.part_finish {
                 st.pcx = c_try(|| {
-                    sift_mem_allocset_create(st.gcx.cast(), c"sift agg partition groups".as_ptr())
+                    sift_mem_allocset_create(st.gcx, c"sift agg partition groups".as_ptr())
                 })?
                 .cast();
             }
             if st.group.is_null() {
                 let cx = if sp.part_finish { st.pcx } else { st.gcx };
-                st.group = c_try(|| crate::host::sift_agg_group_new(a.p1.cast(), cx.cast(), desc))?;
+                st.group = c_try(|| crate::host::sift_agg_group_new(a.p1.cast(), cx, desc))?;
             }
             c_try(|| sift_agg_group_set_budget(st.group.cast(), st.exec_budget))?;
             a.b0 = st.gpu.nskip > 0 || !st.gpu.cpu_rows.is_null();
@@ -460,7 +464,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                     st.spec,
                     st.sources,
                     st.nsources,
-                    a.p1,
+                    a.p1.cast(),
                     &raw mut st.stats,
                     desc,
                 )
@@ -488,9 +492,9 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 a.p2 = mcxt_switch(st.rcx).cast();
                 c_try(|| {
                     sift_agg_group_free(st.group);
-                    MemoryContextReset(st.pcx.cast());
+                    MemoryContextReset(st.pcx);
                 })?;
-                st.group = c_try(|| crate::host::sift_agg_group_new(st.spec, st.pcx.cast(), desc))?;
+                st.group = c_try(|| crate::host::sift_agg_group_new(st.spec, st.pcx, desc))?;
                 c_try(|| sift_agg_group_set_budget(st.group.cast(), st.exec_budget))?;
                 a.i0 = i64::from(st.part_at);
                 a.p1 = u64_p(info[6]);
@@ -511,7 +515,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                         } else {
                             (s.heap, true)
                         };
-                        c_try(|| sift_agg_source_enter(rel.cast(), is_tbl, snap))?;
+                        c_try(|| sift_agg_source_enter(rel.cast(), is_tbl, snap.cast()))?;
                     }
                 }
             } else {
@@ -584,7 +588,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
             let cx = u64_p::<sift_abi::HostMemCtx>(a.u1);
             let estate = u64_p::<c_void>(css_info(a.p0)[2]);
             let in_ptr = a.p1;
-            let rel = c_try(|| sift_agg_rel_open(estate, in_ptr.cast(), a.p2, false))?;
+            let rel = c_try(|| sift_agg_rel_open(estate.cast(), in_ptr.cast(), a.p2, false))?;
             let bs = if !a.p3.is_null() {
                 mcxt_alloc_aligned(cx, size_of::<crate::abi::vec::CSiftBatchSel>(), 64, true)?
             } else {
@@ -616,7 +620,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
         }),
         51 if a.u0 != 1 => Some((|| unsafe {
             let es = a.p0;
-            c_try(|| sift_agg_explain_index(es, a.u1 as u32, false))?;
+            c_try(|| sift_agg_explain_index(es.cast(), a.u1 as u32, false))?;
             let flags = fast(19, p_u64(es), 0, 0);
             if (flags & 2) != 0 && a.b0 {
                 c_try(|| {
@@ -624,7 +628,7 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                         c"Rows Reread From Heap".as_ptr(),
                         ptr::null(),
                         a.u2,
-                        es,
+                        es.cast(),
                     );
                 })?;
             }

@@ -42,7 +42,7 @@ struct DeadGroup {
 
 struct DeadScanCtx {
     seg: *mut CSiftSegment,
-    termcx: *mut c_void,
+    termcx: *mut sift_abi::HostMemCtx,
     groups: Vec<DeadGroup>,
     prev_counts: Vec<u32>,
     next_counts: Vec<u32>,

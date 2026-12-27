@@ -26,7 +26,7 @@ use crate::host::table::{
     sift_rs_col_sql_requires_maintain, sift_rs_conn_serving_index,
 };
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 
 const COL_SQL_SPACE: c_int = 0;
 const COL_SQL_EXTENTS: c_int = 1;
@@ -120,7 +120,7 @@ unsafe fn sql_require_acl(relid: u32, sql_fn: c_int, err: *mut SiftErrBuf) -> Si
 
 unsafe fn sql_dispatch(
     sql_fn: c_int,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -166,7 +166,7 @@ unsafe fn sql_dispatch(
 
 unsafe fn sql_dispatch_stored(
     sql_fn: c_int,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out: *mut usize,
     isnull: *mut bool,
     err: *mut SiftErrBuf,
@@ -291,7 +291,7 @@ unsafe fn sql_dispatch_stored(
 
 pub unsafe fn conn_fill_none_try(
     idx: *mut sift_abi::HostRel,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi = ptr::null_mut();
@@ -320,7 +320,7 @@ unsafe fn sql_open_inspect(oid: u32, err: *mut SiftErrBuf) -> Result<*mut c_void
 }
 
 unsafe fn sql_open_inspect_major(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, u16), SiftStatus> {
     let idx = unsafe { sql_open_inspect(sift_cpg_arg_oid(fcinfo, 0), err) }?;
@@ -334,7 +334,7 @@ unsafe fn sql_open_inspect_major(
 }
 
 unsafe fn sql_conn_state(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -396,7 +396,7 @@ unsafe fn sql_conn_state(
 }
 
 unsafe fn sql_conn_fill(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -435,7 +435,7 @@ unsafe fn sql_conn_fill(
 }
 
 unsafe fn sql_conn_list(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -551,7 +551,7 @@ unsafe fn sql_conn_list(
 }
 
 unsafe fn sql_proj_index_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -586,7 +586,7 @@ unsafe fn sql_proj_index_sql(
     let mut leaves_p = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_cpg_palloc(
-            sift_cpg_mcxt_current(),
+            sift_cpg_mcxt_current().cast(),
             (n.max(1) as usize) * core::mem::size_of::<*const c_char>(),
             false,
             &mut leaves_p,
@@ -611,7 +611,7 @@ unsafe fn sql_proj_index_sql(
             let mut buf = ptr::null_mut();
             crate::try_status!(unsafe {
                 sift_cpg_palloc(
-                    sift_cpg_mcxt_current(),
+                    sift_cpg_mcxt_current().cast(),
                     len_s as usize + 1,
                     false,
                     &mut buf,
@@ -656,7 +656,7 @@ unsafe fn sql_proj_index_sql(
 }
 
 unsafe fn sql_track_old_rows(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -690,7 +690,7 @@ unsafe fn sql_track_old_rows(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
     id: i32,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out: *mut usize,
     isnull: *mut bool,
     err: *mut SiftErrBuf,

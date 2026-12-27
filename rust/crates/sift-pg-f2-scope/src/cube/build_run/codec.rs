@@ -426,7 +426,7 @@ unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32, err: *mut SiftErr
 }
 
 pub(super) unsafe fn fold_key_body(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
@@ -499,7 +499,7 @@ pub(super) unsafe fn fold_key_body(
 }
 
 pub(super) unsafe fn fold_key(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,

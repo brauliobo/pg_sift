@@ -70,7 +70,7 @@ fn drop_slot_ctx(ctx: usize, tick: u64) {
     } else {
         op_dispatch::delete_cache
     };
-    let _ = drop_ctx(ctx as *mut c_void);
+    let _ = drop_ctx(ctx as *mut sift_abi::HostMemCtx);
 }
 
 fn rel_locator_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
@@ -345,7 +345,7 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         }
         // SAFETY: `s` was just built by sift_store_build with valid `cx`.
         let cx = unsafe { (*s).cx.cast::<c_void>() };
-        op_dispatch::delete_cache(cx)?;
+        op_dispatch::delete_cache(cx.cast())?;
     };
 
     // SAFETY: `s` is valid and populated by `store_build`.
@@ -358,10 +358,10 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
         op_dispatch::cache_room(sz)?
     };
     if !has_room {
-        op_dispatch::adopt_in_xact(cx)?;
+        op_dispatch::adopt_in_xact(cx.cast())?;
         return store_xact_keep(rel, relid, s, ag, ig, asig, isig);
     }
-    op_dispatch::adopt_cache(cx)?;
+    op_dispatch::adopt_cache(cx.cast())?;
     let tick = sift_cache_tick();
     let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, s) };
     STORE_CACHE.with(|c| {
@@ -442,11 +442,11 @@ fn pack_kind_of(headerless: bool, pi: &CStoreAttrPackInfo) -> c_int {
 fn pack_cell_raw(
     k: &CSiftF2Packer,
     d: u64,
-    row_cx: *mut c_void,
+    row_cx: *mut sift_abi::HostMemCtx,
     spill: bool,
     c: *mut CSiftCell,
 ) -> Result<(), SiftError> {
-    op_dispatch::pack(row_cx, c.cast(), k.kind, k.scale, k.len, d, spill)
+    op_dispatch::pack(row_cx.cast(), c.cast(), k.kind, k.scale, k.len, d, spill)
 }
 
 fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Result<(), SiftError> {
@@ -462,7 +462,7 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
         )
     };
     let cap = natts.max(1) as usize;
-    let k_ptr = pg_alloc(cx, size_of::<CSiftF2Packer>() * cap)?.cast::<CSiftF2Packer>();
+    let k_ptr = pg_alloc(cx.cast(), size_of::<CSiftF2Packer>() * cap)?.cast::<CSiftF2Packer>();
     let mut n = 0usize;
     for a in 1..=natts {
         // SAFETY: `att_first` holds `natts + 1` entries.
@@ -488,7 +488,7 @@ fn packers_build(rel: *mut sift_abi::HostRel, store: *mut CSiftF2Store) -> Resul
         (*store).packers = k_ptr.cast();
         (*store).npackers = n as c_int;
     }
-    op_dispatch::resync_cache(cx)?;
+    op_dispatch::resync_cache(cx.cast())?;
     let cmt_committed = op_dispatch::commit_cache()?;
     if !cmt_committed {
         let dropped = STORE_CACHE.with(|c| c.borrow_mut().remove_if_handle(relid, store as usize));
@@ -618,7 +618,7 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
     store: *const CSiftF2Store,
     att: *mut c_void,
     d: u64,
-    row_cx: *mut c_void,
+    row_cx: *mut sift_abi::HostMemCtx,
     spill: bool,
     c: *mut CSiftCell,
 ) {
@@ -644,7 +644,7 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
 pub unsafe fn sift_f2_store_pack_row(
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
-    row_cx: *mut c_void,
+    row_cx: *mut sift_abi::HostMemCtx,
     tid: *const c_void,
     values: *const u64,
     isnull: *const bool,
@@ -661,8 +661,8 @@ pub unsafe fn sift_f2_store_pack_row(
                 crate::f2::storage::compact::exec_core::pg_try::pg_try(move || {
                     types::sift_store_row(
                         rel,
-                        store.cast(),
-                        row_cx,
+                        store,
+                        row_cx.cast(),
                         tid,
                         values,
                         isnull,
@@ -722,15 +722,15 @@ pub unsafe fn sift_f2_store_pack_row(
                 )));
             }
             op_dispatch::shred(
-                store.cast(),
-                row_cx,
+                store,
+                row_cx.cast(),
                 values.cast_mut().cast(),
                 isnull.cast_mut().cast(),
                 cells.cast(),
                 elem.cast(),
             )?;
         }
-        op_dispatch::row_key(store.cast(), cells.cast(), tid.cast_mut(), key.cast())
+        op_dispatch::row_key(store, cells.cast(), tid.cast_mut(), key.cast())
     });
 }
 

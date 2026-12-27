@@ -87,7 +87,7 @@ impl AbsorbedCellLike for SiftScopeAbsorbedCellC {
 use crate::guard::opt_slice;
 
 unsafe fn alloc_read_pair<A, B>(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     (n_a, n_b): (u64, u64),
     (out_a, out_b): (&mut *mut A, &mut *mut B),
@@ -122,7 +122,7 @@ unsafe fn alloc_read_pair<A, B>(
 }
 
 unsafe fn read_and_validate_pair<A, B>(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     counts: (u64, u64),
     outs: (&mut *mut A, &mut *mut B),
@@ -150,7 +150,7 @@ unsafe fn read_and_validate_pair<A, B>(
 }
 
 unsafe fn write_hdr_and_pair<H, A, B>(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     hdr: &H,
     a: *const A,
     n_a: u64,
@@ -172,7 +172,7 @@ unsafe fn write_hdr_and_pair<H, A, B>(
 }
 
 unsafe fn read_deltas(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     slen: u64,
     at: u64,
     out: &mut SiftScopeAbsorbedC,
@@ -286,7 +286,7 @@ unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
 /// # Safety
 /// `sec` and `out` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scope_absorbed_read(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     out: *mut SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -297,7 +297,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
         sift_f2a_phase_visit_row_delta(18);
         ptr::write_bytes(out, 0, 1);
         let or = &mut *out;
-        let slen = sift_f2a_section_len(sec.cast());
+        let slen = sift_f2a_section_len(sec);
         if slen == 0 {
             return SiftStatus::Ok;
         }
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
 /// # Safety
 /// `out` and `a` must be valid pointers.
 pub unsafe fn sift_rs_f2a_scope_absorbed_write(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     a: *const SiftScopeAbsorbedC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

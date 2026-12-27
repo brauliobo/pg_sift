@@ -95,7 +95,7 @@ pub struct CSiftPreaggGranPrefix {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggPredBind {
-    pub implied: *const c_void,
+    pub implied: *const sift_abi::PgBitmapset,
     pub nf_dim: c_int,
     pub nf_want: u8,
     pub pred_nf_dim: *mut c_int,

@@ -180,7 +180,7 @@ pub(super) fn string_bytes(v: &CSiftVec, row: u32) -> usize {
 }
 
 pub(super) unsafe fn own_strings(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     at: &mut *mut u8,
     left: &mut usize,
     v: &mut CSiftVec,
@@ -249,7 +249,7 @@ pub(super) unsafe fn slot_materialize_dict(sl: &mut UnParSlotFull) {
 }
 
 pub(super) unsafe fn alloc_slot(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ncols: usize,
     nel: usize,
     eused: u32,
@@ -260,7 +260,7 @@ pub(super) unsafe fn alloc_slot(
     sl.base.ncols = ncols as c_int;
     sl.base.nel = nel as c_int;
     sl.base.strings =
-        unsafe { sift_f2agg_mcxt_create(cx, c"sift unnest slot strings".as_ptr(), err) };
+        unsafe { sift_f2agg_mcxt_create(cx, c"sift unnest slot strings".as_ptr(), err).cast() };
     if sl.base.strings.is_null() {
         return Err(status_from_err(err));
     }

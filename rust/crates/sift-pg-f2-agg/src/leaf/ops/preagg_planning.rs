@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_pp_plan_op(
     op: c_int,
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     a0: *mut c_void,
     b0: *mut c_void,
@@ -266,14 +266,14 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
     let mut a = F2AggLeafArgs::default();
     match op {
         0 => {
-            let mut a = leaf::preaggregate_pg::AggLimitOf::new(1, root, rel);
+            let mut a = leaf::preaggregate_pg::AggLimitOf::new(1, root.cast(), rel);
             if unsafe { a.call(err) } != SiftStatus::Ok {
                 return;
             }
             unsafe {
                 *a0.cast::<CPgPlanRelInfo>() = CPgPlanRelInfo {
                     glob: a.arg0,
-                    glob_cx: a.arg1,
+                    glob_cx: a.arg1.cast(),
                     parent_root: a.arg2,
                     parse: a.arg3,
                     rtable_len: a.index0,
@@ -308,8 +308,10 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
             }
         }
         2 => {
-            let mut a =
-                leaf::preaggregate_pg::ListAppendUniqueOid::new(unsafe { *a0.cast::<u32>() }, root);
+            let mut a = leaf::preaggregate_pg::ListAppendUniqueOid::new(
+                unsafe { *a0.cast::<u32>() },
+                root.cast(),
+            );
             unsafe { a.call(err) };
         }
         3 | 4 => {
@@ -319,8 +321,11 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
             unsafe { call_b(107, &mut a, err) };
         }
         5 => {
-            let mut a =
-                leaf::preaggregate_pg::AggTablePrune::new(unsafe { *a0.cast::<u32>() }, root, rel);
+            let mut a = leaf::preaggregate_pg::AggTablePrune::new(
+                unsafe { *a0.cast::<u32>() },
+                root.cast(),
+                rel,
+            );
             if unsafe { a.call(err) } == SiftStatus::Ok {
                 unsafe { *c0.cast::<f64>() = a.cost0 };
             }
@@ -329,7 +334,7 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
             let ptrs = a0.cast::<*mut c_void>();
             a.w[0] = 6;
             a.s[0] = 8;
-            a.p[0] = root;
+            a.p[0] = root.cast();
             a.p[1] = rel;
             unsafe {
                 a.p[2] = *ptrs;
@@ -352,7 +357,7 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
             let mut oid = 0u32;
             unsafe {
                 let _ = crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
-                    root,
+                    root.cast(),
                     rel.cast(),
                     (*ptrs).cast(),
                     *ptrs.add(1),

@@ -36,7 +36,7 @@ use sift_pg_f2_scope::preagg::derived_v4_api::sift_derived_predicate_end;
 use sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append;
 
 unsafe fn collect_pred_attrs(
-    attrs: *const c_void,
+    attrs: *const sift_abi::PgBitmapset,
     base: &crate::preagg::core::abi::CSiftDerivedBase,
     int_only_ncols: Option<(u32, *mut bool)>,
 ) -> Option<(Vec<c_int>, Vec<c_int>, Vec<u32>)> {
@@ -329,7 +329,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let wcap_ok = !work_cap.is_null() && *work_cap >= gr.ncells + u32::from(add);
         let (bytes, reserve) = compute_live_overlay_reserve(
             masks,
-            pg_mcxt_mem(par.gcx),
+            pg_mcxt_mem(par.gcx.cast()),
             gd_data_len,
             gr.ncells,
             add,
@@ -423,7 +423,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                         };
                     }
                     target.ncells = all_cells;
-                    peak = peak.max(pg_mcxt_mem(par.gcx));
+                    peak = peak.max(pg_mcxt_mem(par.gcx.cast()));
                     if masks + peak > limit {
                         return SLUG_MEM_LIMIT.as_ptr().cast();
                     }
@@ -474,7 +474,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                             }
                         }
                     }
-                    peak = peak.max(pg_mcxt_mem(par.gcx));
+                    peak = peak.max(pg_mcxt_mem(par.gcx.cast()));
                     if masks + peak > limit {
                         return SLUG_MEM_LIMIT.as_ptr().cast();
                     }
@@ -613,7 +613,7 @@ pub(super) unsafe fn live_filter_pred_dead(
             *pred_ok = false;
             return false;
         }
-        let (ncols, _) = part_hdr_dims((*o).part);
+        let (ncols, _) = part_hdr_dims((*o).part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
         let (atts, leaves, mut ok) = match collect_pred_attrs(pred.attrs, base, Some((ncols, want)))
         {

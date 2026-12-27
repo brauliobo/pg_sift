@@ -646,7 +646,7 @@ pub(super) fn next_stored_unit(scan: *mut c_void) -> Result<Option<(*mut c_void,
         let mut segment = ptr::null_mut();
         let mut number = 0;
         if unsafe { sift_col_unit_stored(unit.as_ptr(), &mut segment, &mut number) } {
-            return Ok(Some((segment, number)));
+            return Ok(Some((segment.cast(), number)));
         }
     }
 }

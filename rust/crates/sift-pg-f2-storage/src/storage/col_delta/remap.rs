@@ -40,7 +40,7 @@ thread_local! {
 fn delete_cx(addr: usize) {
     if addr != 0 {
         // SAFETY: `addr` is a PG `MemoryContext` owned by `CD_REMAP_CACHE`.
-        unsafe { sift_cache_delete_context(addr as *mut c_void) };
+        unsafe { sift_cache_delete_context(addr as *mut sift_abi::HostMemCtx) };
     }
 }
 
@@ -132,7 +132,7 @@ pub(crate) unsafe extern "C" fn sift_rs_cd_remap_bytes_cb(_ctx: *mut c_void) -> 
     let cx = CD_REMAPS_CX.with(Cell::get);
     if cx != 0 {
         // SAFETY: `cx` is the live root remap `MemoryContext`.
-        unsafe { sift_cache_cx_bytes(cx as *mut c_void) }
+        unsafe { sift_cache_cx_bytes(cx as *mut sift_abi::HostMemCtx) }
     } else {
         0
     }
@@ -257,7 +257,7 @@ unsafe fn remap_store(
     entry: &CSiftPartitionEntry,
     cd_appends: u64,
     has_col_delta: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     map: *mut CSiftCdRemapMap,
     writers: Option<RemapWriters>,
     tid_min: u64,
@@ -285,7 +285,7 @@ unsafe fn remap_store(
     if !cx.is_null() {
         let parent = CD_REMAPS_CX.with(Cell::get) as *mut c_void;
         // SAFETY: adopts `cx` into the root remap cache context.
-        unsafe { sift_cache_adopt_in(cx, parent) };
+        unsafe { sift_cache_adopt_in(cx, parent.cast()) };
     }
     let w = writers.unwrap_or_default();
     let entry_val = CdRemapEntry {
@@ -465,7 +465,7 @@ unsafe fn indexed_point_lookup(
 }
 
 struct RemapBuild {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     writers: RemapWriters,
     map: *mut CSiftCdRemapMap,
     tid_min: u64,
@@ -512,8 +512,7 @@ unsafe fn cd_remap_build(
     unsafe { *slot = w_raw };
     let mut cb_eb = SiftErrBuf::zeroed();
     // SAFETY: registers reset callback on `cx`.
-    let cst =
-        unsafe { sift_host_mcxt_register_cb(cx.cast(), writers_abort_cb, slot.cast(), &mut cb_eb) };
+    let cst = unsafe { sift_host_mcxt_register_cb(cx, writers_abort_cb, slot.cast(), &mut cb_eb) };
     if cst != SiftStatus::Ok {
         // SAFETY: frees `w_raw` and `cx` on error.
         unsafe {

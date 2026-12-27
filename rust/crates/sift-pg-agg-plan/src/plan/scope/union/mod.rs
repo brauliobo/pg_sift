@@ -177,7 +177,7 @@ pub fn union_probe_pair(
     a2: i16,
     v2: i64,
     t2: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     if idx.is_null() {
         return Ok(false);
@@ -214,8 +214,8 @@ pub fn union_probe_pair(
 pub fn union_probe_twohop(
     pr: *const CSiftScopeUnionProbe,
     member: i64,
-    econtext: *mut c_void,
-    snap: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     // SAFETY: `pr` is valid readable `CSiftScopeUnionProbe`.
     let p = unsafe { &*pr };

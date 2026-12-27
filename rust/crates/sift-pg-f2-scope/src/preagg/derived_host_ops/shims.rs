@@ -50,21 +50,24 @@ pub(super) fn sift_maint_skip(reason: c_int) {
 #[inline]
 pub(super) unsafe fn sift_compact_lineage_source_gens(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut c_void,
 ) {
-    unsafe { crate::host::sift_compact_lineage_source_gens(rel, part.cast(), out) }
+    unsafe { crate::host::sift_compact_lineage_source_gens(rel, part, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,
     desc: *const SiftPartDesc,
     pid: u32,
-) -> *mut c_void {
+) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe { crate::host::sift_part_open_desc(rel, desc.cast(), pid) }
 }
 #[inline]
-pub(super) unsafe fn sift_part_blocks(part: *const c_void, n_out: *mut c_int) -> *mut SiftExtentC {
+pub(super) unsafe fn sift_part_blocks(
+    part: *const sift_pg_col::host::types::CSiftPart,
+    n_out: *mut c_int,
+) -> *mut SiftExtentC {
     unsafe { (crate::host::sift_part_blocks(part, n_out)).cast() }
 }
 pub(super) use crate::f2::preagg::api::build_cube::sift_part_view_section;
@@ -94,11 +97,11 @@ pub(super) unsafe fn sift_fsm_tail_coarse(
 #[inline]
 pub(super) unsafe fn sift_part_move_tail_guarded(
     index: *mut sift_abi::HostRel,
-    p: *const c_void,
+    p: *const sift_pg_col::host::types::CSiftPart,
     cut: u32,
     to: *const SiftExtentC,
     nto: c_int,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
 ) -> CPartMove {
     unsafe {
         crate::f2::preagg::common::pod_cast(crate::host::sift_part_move_tail_guarded(

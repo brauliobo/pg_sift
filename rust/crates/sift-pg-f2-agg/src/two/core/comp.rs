@@ -446,7 +446,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         }
         for s in 0..(ext.n_spine_keys.max(0) as usize) {
             if ext.spine_keys[s].kind == TWO_KEY_ATTR {
-                let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys, s as c_int);
+                let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast(), s as c_int);
                 if !bind_attr_key(
                     o,
                     cd,
@@ -528,7 +528,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             if has_enum && pb.comp_cube < 0 {
                 let pd = sift_f2pg_two_part_dict_load(
                     offer.rel.cast(),
-                    offer.part,
+                    offer.part.cast(),
                     f_phys,
                     TWO_DICT_KIND_STR,
                     err,
@@ -573,7 +573,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             let pd = if is_str {
                 let p = sift_f2pg_two_part_dict_load(
                     offer.rel.cast(),
-                    offer.part,
+                    offer.part.cast(),
                     f_phys,
                     TWO_DICT_KIND_STR,
                     err,

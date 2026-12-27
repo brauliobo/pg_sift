@@ -235,7 +235,7 @@ pub use crate::f2::storage::root::stor_pg::{
 #[inline]
 pub unsafe fn sift_f2d_mcxt_delete(cx: *mut HostMemCtx) {
     // SAFETY: delegates to canonical `sift_host_pg_mcxt_delete`.
-    unsafe { crate::f2::storage::common::pg_mcxt_delete(cx.cast()) };
+    unsafe { crate::f2::storage::common::pg_mcxt_delete(cx) };
 }
 
 /// Resets a PostgreSQL `MemoryContext` via canonical `host_pg/primitives.c`.
@@ -245,5 +245,5 @@ pub unsafe fn sift_f2d_mcxt_delete(cx: *mut HostMemCtx) {
 #[inline]
 pub unsafe fn sift_f2d_mcxt_reset(cx: *mut HostMemCtx) {
     // SAFETY: delegates to canonical `sift_host_pg_mcxt_reset`.
-    unsafe { crate::f2::storage::common::pg_mcxt_reset(cx.cast()) };
+    unsafe { crate::f2::storage::common::pg_mcxt_reset(cx) };
 }

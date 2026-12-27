@@ -352,7 +352,7 @@ pub struct CScopePlan {
     pub lo_strats: *mut c_void,
     pub hi_strats: *mut c_void,
     pub month_expr: *mut c_void,
-    pub scan_tlist: *mut c_void,
+    pub scan_tlist: *mut sift_abi::PgList,
     pub spec: CScopeSpec,
     pub scan_spec: CSiftAggSpec,
     pub scan_top: CSiftAggSpec,
@@ -441,7 +441,7 @@ pub struct CSiftScopeUnionProbe {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeSemi {
-    pub base: *mut c_void,
+    pub base: *mut sift_abi::PgBitmapset,
     pub rels: *mut c_void,
     pub folded: u32,
     pub folded_att: i16,

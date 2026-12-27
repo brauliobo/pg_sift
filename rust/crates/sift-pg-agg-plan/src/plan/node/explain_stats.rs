@@ -1,7 +1,7 @@
 //! Top-N, heap checks, and Format 2.0 EXPLAIN emission (`src/agg/ffi.h`).
 
 use crate::plan::node::ca::{self, Request};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 
 use sift_agg_vexpr::explain::{
@@ -26,7 +26,7 @@ use super::{DEFAULT_COLLATION_OID, pg_lappend, pg_list_nth, pg_strdup_cx, rs_voi
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_topn_groups(
     spec_ptr: *const CSiftAggSpec,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
         // SAFETY: caller guarantees `spec_ptr` is valid.
@@ -36,8 +36,8 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
             i64::from(spec.topk)
         } else {
             let mut ba = ca::PathTarget::default();
-            ba.arg3 = pg_list_nth(spec.topk_count, 0)?;
-            ba.arg4 = pg_list_nth(spec.topk_count, 1)?;
+            ba.arg3 = pg_list_nth(spec.topk_count.cast(), 0)?;
+            ba.arg4 = pg_list_nth(spec.topk_count.cast(), 1)?;
             ba.execute()?;
             ba.number0
         };
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
             oa.execute()?;
             let label = format_topn_key_label(&qname, coll.as_deref(), oa.flag0, item.nulls_first);
             let p = pg_strdup_cx(ptr::null_mut(), &label)?;
-            labels = pg_lappend(labels, p.cast())?;
+            labels = pg_lappend(labels, p.cast())?.cast();
         }
         explain_list(es, "Sort Key", labels, false)
     });
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
 /// `es` and `why` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_heap_checks(
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     blocks: u64,
     dead: u64,
     why: *const u64,
@@ -133,7 +133,7 @@ fn rel_name_opt(oid: u32) -> Result<Option<String>, SiftError> {
 /// `es`, `st`, and `simd` must satisfy C-ABI contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain(
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     st_ptr: *const CSiftAggExplainStats,
     simd: *const c_char,
     workers_launched: c_int,

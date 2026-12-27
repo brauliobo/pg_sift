@@ -201,14 +201,14 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
     rel: *mut HostRel,
     blk: u32,
     xid: u64,
-    out_ptr: *mut *mut c_void,
+    out_ptr: *mut *mut sift_pg_table::types::CSiftF2Store,
     out_i32: *mut c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if op == 0 {
         let (v, st) = unsafe { res_to_status(store_open_impl(rel), err) };
         if let Some(p) = v {
-            unsafe { *out_ptr = p.cast() };
+            unsafe { *out_ptr = p };
         }
         return st;
     }
@@ -251,7 +251,7 @@ pub unsafe fn sift_r3_dv_count_image_walk() {
 pub unsafe fn sift_r3_dv_conflict_out_try(
     rel: *mut HostRel,
     xmax: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([6])
@@ -507,8 +507,8 @@ unsafe fn dv_fold_prepare(
     rel: *mut HostRel,
     part_id: u64,
     d: &CPartDesc,
-    held: *mut c_void,
-    scratch: *mut c_void,
+    held: *mut sift_abi::HostMemCtx,
+    scratch: *mut sift_abi::HostMemCtx,
     stamp: CChainStamp,
 ) -> Result<DvFold, SiftError> {
     let old = unsafe { sift_r3_mcxt_current() };
@@ -620,7 +620,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
         )?;
         let mut mem = DvMemGuard(mem_t);
         let scratch =
-            unsafe { alloc_small_cx(mem.0.root_cx, c"sift deletion vector fold".as_ptr())? };
+            unsafe { alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())? };
         let mut folds: Vec<DvFold> = Vec::new();
         let mut bytes: u64 = 0;
         for p in &parts {
@@ -632,9 +632,10 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             if !unsafe { dv_tail_stamp(rel, d, &mut stamp)? } {
                 continue;
             }
-            let next = unsafe { dv_fold_prepare(rel, part_id, d, mem.0.root_cx, scratch, stamp)? };
+            let next =
+                unsafe { dv_fold_prepare(rel, part_id, d, mem.0.root_cx, scratch.cast(), stamp)? };
             let size = 2 * (2 + payload_pages(u64::from(next.stream.len))) * (BLCKSZ as u64);
-            unsafe { reset_mcxt(scratch) };
+            unsafe { reset_mcxt(scratch.cast()) };
             if !folds.is_empty()
                 && (bytes + size > batch_limit
                     || unsafe { sift_mem_pressure(&mut mem.0, true) } != 0)

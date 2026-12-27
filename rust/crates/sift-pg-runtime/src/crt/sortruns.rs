@@ -191,12 +191,12 @@ impl RunWriter {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut c_void, recsz: u32) {
+pub unsafe fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut sift_abi::HostMemCtx, recsz: u32) {
     debug_assert!(BLCKSZ.is_multiple_of(recsz as usize) && recsz >= 8);
     // SAFETY: `s` is valid writable `SiftSortRunSet`.
     unsafe {
         *s = CSortRunSet {
-            cxt,
+            cxt: cxt.cast(),
             resowner: core::ptr::null_mut(),
             recsz,
             runs: core::ptr::null_mut(),

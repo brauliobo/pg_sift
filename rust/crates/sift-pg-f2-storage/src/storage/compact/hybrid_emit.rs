@@ -89,7 +89,7 @@ pub struct CSiftKeyMarks {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridIn {
     pub d: CSiftPartDesc,
-    pub part: *mut c_void,
+    pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub cx: *mut c_void,
     pub dir: *mut CGranuleDesc,
     pub ngranules: u32,
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
 /// Shared granule header codec-mismatch check (`hybrid_dict.c` & `hybrid.c`).
 pub(crate) fn check_granule_codec_bad_inner(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gd: &CGranuleDesc,
     cdiff: &[u8],
     nc: usize,

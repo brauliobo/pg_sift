@@ -46,7 +46,7 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
             let ii_cx = ir.p[2];
             let has_exprs = ir.i32s[1] != 0;
             let old = unsafe { sift_r3_mcxt_current() };
-            unsafe { sift_r3_mcxt_switch(ii_cx) };
+            unsafe { sift_r3_mcxt_switch(ii_cx.cast()) };
             let init_res = (|| -> Result<*mut c_void, SiftError> {
                 let mut ar = SiftF2DuReq::default()
                     .with_i32s([0, 5])
@@ -57,7 +57,7 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
                 let mut pcx = SiftF2DuReq::default().with_i32s([13]).p(0, ii_cx);
                 pcx.p[2] = c"sift unique probe".as_ptr().cast_mut().cast();
                 unsafe { du_op_res(1, &mut pcx)? };
-                unsafe { (*ui).probe_cx = pcx.p[1] };
+                unsafe { (*ui).probe_cx = pcx.p[1].cast() };
                 unsafe { key_init(&mut (*ui).k, index)? };
                 let estate = if has_exprs {
                     let mut er = SiftF2DuReq::default().with_i32s([0, 0]);
@@ -70,7 +70,7 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
                     (*ui).row = Row {
                         index,
                         info,
-                        estate,
+                        estate: estate.cast(),
                     };
                 }
                 Ok(ui.cast())
@@ -329,7 +329,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                 })();
                 let mut endr = SiftF2DuReq::default().with_i32s([7]).p(0, scan);
                 let _ = unsafe { du_op_res(13, &mut endr) };
-                unsafe { super::pg_leaf::du_drop_fetch_slot(fetch_unused, slot) };
+                unsafe { super::pg_leaf::du_drop_fetch_slot(fetch_unused, slot.cast()) };
                 scan_loop?;
             }
         }
@@ -354,7 +354,7 @@ pub unsafe fn sift_r3_uniq_key_violation_try(
 
 pub unsafe fn sift_r3_uniq_lookup_try(
     scan: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut CUniqLookup,
     ok_out: *mut bool,
     err: &mut SiftErrBuf,
@@ -423,7 +423,7 @@ pub unsafe fn sift_r3_uniq_lookup_try(
         let row = Row {
             index: index.cast(),
             info,
-            estate,
+            estate: estate.cast(),
         };
         let p_res = (|| -> Result<*const c_void, SiftError> {
             let warm = unsafe {
@@ -633,8 +633,8 @@ pub unsafe fn sift_r3_uniq_build_end_try(
                 Ok(())
             })();
             unsafe {
-                super::pg_leaf::du_drop_fetch_slot(ptr::null_mut(), prev);
-                super::pg_leaf::du_drop_fetch_slot(ptr::null_mut(), cur);
+                super::pg_leaf::du_drop_fetch_slot(ptr::null_mut(), prev.cast());
+                super::pg_leaf::du_drop_fetch_slot(ptr::null_mut(), cur.cast());
             }
             loop_res?;
         }

@@ -535,7 +535,7 @@ pub(super) unsafe fn colb_begin(
 pub(super) unsafe fn colb_scan(
     b: &mut ColBuild,
     heap: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
 ) -> Result<f64, SiftError> {
     let old = unsafe { mcxt_switch(b.cxt) };
     let res = (|| -> Result<f64, SiftError> {
@@ -546,8 +546,8 @@ pub(super) unsafe fn colb_scan(
             let snap = rsn;
             let _ = unsafe { pg::ii_broken_hot_chain(info, false, true) };
             let bt = b.btree;
-            let tup_res = unsafe { colb_btree_scan(b, heap, info, snap, bt, None) };
-            let _ = unsafe { pg::scan_unregister_snapshot(snap) };
+            let tup_res = unsafe { colb_btree_scan(b, heap, info, snap.cast(), bt, None) };
+            let _ = unsafe { pg::scan_unregister_snapshot(snap.cast()) };
             tup_res
         } else {
             if b.r.key_cut || b.nscope > 0 {
@@ -567,8 +567,8 @@ pub(super) unsafe fn colb_scan(
 pub(super) unsafe fn colb_scan_sb(
     b: &mut ColBuild,
     heap: *mut HostRel,
-    info: *mut c_void,
-    snapshot: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
+    snapshot: *mut sift_abi::HostSnap,
     sb: u32,
     nblocks: u32,
 ) -> Result<f64, SiftError> {
@@ -656,7 +656,7 @@ pub(super) unsafe fn colb_free(mut b: Box<ColBuild>) {
 pub(super) unsafe fn serial_build(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     plan: *const BtPlan,
 ) -> Result<*mut c_void, SiftError> {
     let cr = unsafe { col_rel_info(index, ptr::null_mut())? };

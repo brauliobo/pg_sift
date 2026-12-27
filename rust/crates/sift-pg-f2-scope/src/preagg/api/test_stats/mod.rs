@@ -13,7 +13,7 @@ unsafe fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,
     pd: *const SiftPartDesc,
     part_id: u32,
-) -> *mut c_void {
+) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe { crate::host::sift_part_open_desc(rel, pd.cast(), part_id) }
 }
 #[inline]
@@ -185,7 +185,7 @@ unsafe fn sift_part_read_granule(
 #[inline]
 unsafe fn sift_granule_ints(v: *const CGranuleView, leaf: c_int, out: *mut i64, isnull: *mut bool) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_granule_ints(v.cast(), leaf, out, isnull) }
+    unsafe { crate::f2::preagg::common::sift_granule_ints(v, leaf, out, isnull) }
 }
 use crate::f2::preagg::common::sift_crc32c;
 
@@ -627,7 +627,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         if !sift_preagg_v2_subtract(
             cd,
             &mut gran,
-            (&raw const v).cast(),
+            (&raw const v),
             (*dg).rows,
             (*dg).ndead as u16,
             &reads,

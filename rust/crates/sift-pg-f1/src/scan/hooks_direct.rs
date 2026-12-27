@@ -7,7 +7,7 @@ use crate::seg::hooks::seg_direct_status;
 /// Caller upholds `sift_rs_cseg_point_stream_open` pointer contracts.
 #[inline]
 pub unsafe fn cseg_point_stream_open_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     keys: *const i64,
     nkeys: c_int,
@@ -20,11 +20,7 @@ pub unsafe fn cseg_point_stream_open_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::points_stream::sift_rs_cseg_point_stream_open(
-                    seg.cast(),
-                    col,
-                    keys,
-                    nkeys,
-                    out,
+                    seg, col, keys, nkeys, out,
                 )
             }),
         )
@@ -34,7 +30,7 @@ pub unsafe fn cseg_point_stream_open_try(
 /// Caller upholds `sift_rs_cseg_point_stream_open_places` pointer contracts.
 #[inline]
 pub unsafe fn cseg_point_stream_open_places_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     from: u32,
     to: u32,
@@ -47,11 +43,7 @@ pub unsafe fn cseg_point_stream_open_places_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::points_stream::sift_rs_cseg_point_stream_open_places(
-                    seg.cast(),
-                    col,
-                    from,
-                    to,
-                    out,
+                    seg, col, from, to, out,
                 )
             }),
         )
@@ -61,7 +53,7 @@ pub unsafe fn cseg_point_stream_open_places_try(
 /// Caller upholds `sift_rs_cseg_point_tids` pointer contracts.
 #[inline]
 pub unsafe fn cseg_point_tids_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     keys: *const i64,
     nkeys: c_int,
@@ -77,14 +69,7 @@ pub unsafe fn cseg_point_tids_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::points::sift_rs_cseg_point_tids(
-                    seg.cast(),
-                    col,
-                    keys,
-                    nkeys,
-                    keep,
-                    tids,
-                    n,
-                    out,
+                    seg, col, keys, nkeys, keep, tids, n, out,
                 )
             }),
         )
@@ -94,7 +79,7 @@ pub unsafe fn cseg_point_tids_try(
 /// Caller upholds `sift_rs_cseg_point_rows` pointer contracts.
 #[inline]
 pub unsafe fn cseg_point_rows_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     keys: *const i64,
     nkeys: c_int,
@@ -108,15 +93,7 @@ pub unsafe fn cseg_point_rows_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::points::sift_rs_cseg_point_rows(
-                    seg.cast(),
-                    col,
-                    keys,
-                    nkeys,
-                    rows,
-                    nrows,
-                    out,
-                )
+                crate::seg::points::sift_rs_cseg_point_rows(seg, col, keys, nkeys, rows, nrows, out)
             }),
         )
     }
@@ -125,7 +102,7 @@ pub unsafe fn cseg_point_rows_try(
 /// Caller upholds `sift_rs_cseg_dict_places` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_places_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     op: c_int,
     val: *const SiftColValueC,
@@ -140,13 +117,7 @@ pub unsafe fn cseg_dict_places_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::dict_search_exports::sift_rs_cseg_dict_places(
-                    seg.cast(),
-                    col,
-                    op,
-                    val,
-                    from,
-                    to,
-                    out,
+                    seg, col, op, val, from, to, out,
                 )
             }),
         )
@@ -156,7 +127,7 @@ pub unsafe fn cseg_dict_places_try(
 /// Caller upholds `sift_rs_cseg_dict_codes` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_codes_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     from: u32,
     to: u32,
@@ -168,7 +139,7 @@ pub unsafe fn cseg_dict_codes_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::points_stream::sift_rs_cseg_dict_codes(seg.cast(), col, from, to, keys)
+                crate::seg::points_stream::sift_rs_cseg_dict_codes(seg, col, from, to, keys)
             }),
         )
     }
@@ -177,7 +148,7 @@ pub unsafe fn cseg_dict_codes_try(
 /// Caller upholds `sift_rs_cseg_gorder_tids_group_range` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_tids_group_range_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     lo: i64,
     hi: i64,
@@ -193,14 +164,7 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group_range(
-                    seg.cast(),
-                    col,
-                    lo,
-                    hi,
-                    limit,
-                    tids,
-                    n,
-                    out,
+                    seg, col, lo, hi, limit, tids, n, out,
                 )
             }),
         )
@@ -210,7 +174,7 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
 /// Caller upholds `sift_rs_cseg_gorder_tids_group` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_tids_group_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     gcol: c_int,
     group: i64,
@@ -228,16 +192,7 @@ pub unsafe fn cseg_gorder_tids_group_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group(
-                    seg.cast(),
-                    col,
-                    gcol,
-                    group,
-                    lo,
-                    hi,
-                    limit,
-                    tids,
-                    n,
-                    out,
+                    seg, col, gcol, group, lo, hi, limit, tids, n, out,
                 )
             }),
         )
@@ -247,7 +202,7 @@ pub unsafe fn cseg_gorder_tids_group_try(
 /// Caller upholds `sift_rs_cseg_gorder_tids_keys` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_tids_keys_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     set: *const i64,
     nset: u32,
@@ -263,14 +218,7 @@ pub unsafe fn cseg_gorder_tids_keys_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_scan::sift_rs_cseg_gorder_tids_keys(
-                    seg.cast(),
-                    col,
-                    set,
-                    nset,
-                    limit,
-                    tids,
-                    n,
-                    out,
+                    seg, col, set, nset, limit, tids, n, out,
                 )
             }),
         )
@@ -280,7 +228,7 @@ pub unsafe fn cseg_gorder_tids_keys_try(
 /// Caller upholds `sift_rs_cseg_gorder_tids_groups` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_tids_groups_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     set: *const i64,
     nset: u32,
@@ -296,14 +244,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_groups(
-                    seg.cast(),
-                    col,
-                    set,
-                    nset,
-                    limit,
-                    tids,
-                    n,
-                    out,
+                    seg, col, set, nset, limit, tids, n, out,
                 )
             }),
         )
@@ -313,7 +254,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
 /// Caller upholds `sift_rs_cseg_prune` pointer contracts.
 #[inline]
 pub unsafe fn cseg_prune_full_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     t: &SiftCTestC,
     keep: *mut u64,
@@ -328,16 +269,7 @@ pub unsafe fn cseg_prune_full_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::prune::sift_rs_cseg_prune(
-                    seg.cast(),
-                    col,
-                    t,
-                    keep,
-                    ulo,
-                    uhi,
-                    setcut,
-                    sets,
-                )
+                crate::seg::prune::sift_rs_cseg_prune(seg, col, t, keep, ulo, uhi, setcut, sets)
             }),
         )
     }
@@ -346,7 +278,7 @@ pub unsafe fn cseg_prune_full_try(
 /// Caller upholds `sift_rs_cseg_prune_sets` pointer contracts.
 #[inline]
 pub unsafe fn cseg_prune_sets_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     t: &SiftCTestC,
     keep: *mut u64,
@@ -361,13 +293,7 @@ pub unsafe fn cseg_prune_sets_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::sets_exports::sift_rs_cseg_prune_sets(
-                    seg.cast(),
-                    col,
-                    t,
-                    keep,
-                    ulo,
-                    uhi,
-                    setcut,
+                    seg, col, t, keep, ulo, uhi, setcut,
                 )
             }),
         )
@@ -377,7 +303,7 @@ pub unsafe fn cseg_prune_sets_try(
 /// Caller upholds `sift_rs_cseg_unit_fill` pointer contracts.
 #[inline]
 pub unsafe fn cseg_unit_fill_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     off: u32,
     len: u32,
@@ -387,7 +313,7 @@ pub unsafe fn cseg_unit_fill_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::seg_core_exports::sift_rs_cseg_unit_fill(seg.cast(), u, off, len, err),
+            crate::seg::seg_core_exports::sift_rs_cseg_unit_fill(seg, u, off, len, err),
         )
     }
 }
@@ -395,7 +321,7 @@ pub unsafe fn cseg_unit_fill_try(
 /// Caller upholds `sift_rs_cseg_dict` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     out: &mut *mut SiftCDictC,
     err: *mut SiftErrBuf,
@@ -404,7 +330,7 @@ pub unsafe fn cseg_dict_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::dict_exports::sift_rs_cseg_dict(seg.cast(), col, out, err),
+            crate::seg::dict_exports::sift_rs_cseg_dict(seg, col, out, err),
         )
     }
 }
@@ -412,7 +338,7 @@ pub unsafe fn cseg_dict_try(
 /// Caller upholds `sift_rs_cseg_dict_search` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_search_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     op: c_int,
     out: &mut *mut SiftCDictC,
@@ -423,7 +349,7 @@ pub unsafe fn cseg_dict_search_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::dict_search_exports::sift_rs_cseg_dict_search(seg.cast(), col, op, out)
+                crate::seg::dict_search_exports::sift_rs_cseg_dict_search(seg, col, op, out)
             }),
         )
     }

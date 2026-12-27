@@ -130,7 +130,7 @@ fn table_value_exact(
 pub(crate) unsafe extern "C" fn sift_rs_store_table_operand_exact(
     coltype: u32,
     scale: c_int,
-    operand: *const c_void,
+    operand: *const sift_abi::PgNode,
     eq: bool,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -170,7 +170,7 @@ pub(crate) unsafe extern "C" fn sift_rs_store_table_operand_exact(
     SiftStatus::Ok
 }
 
-fn table_column(schema: *const c_void, node: *mut c_void) -> i16 {
+fn table_column(schema: *const c_void, node: *mut sift_abi::PgNode) -> i16 {
     let mut is_var = false;
     let mut levelsup = 0u32;
     let mut attno = 0i16;
@@ -185,8 +185,8 @@ fn table_column(schema: *const c_void, node: *mut c_void) -> i16 {
 
 fn table_compare(
     schema: *const c_void,
-    op: *mut c_void,
-    out: *mut *mut c_void,
+    op: *mut sift_abi::PgNode,
+    out: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides writable `out`.
@@ -266,8 +266,8 @@ fn table_compare(
 
 fn table_in_list(
     schema: *const c_void,
-    sa: *mut c_void,
-    out: *mut *mut c_void,
+    sa: *mut sift_abi::PgNode,
+    out: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides writable `out`.
@@ -333,8 +333,8 @@ fn table_in_list(
 
 fn table_null_test(
     schema: *const c_void,
-    nt: *mut c_void,
-    out: *mut *mut c_void,
+    nt: *mut sift_abi::PgNode,
+    out: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides writable `out`.
@@ -356,8 +356,8 @@ fn table_null_test(
 /// `schema`, `clause`, `out`, and `err` must be valid.
 pub(crate) unsafe extern "C" fn sift_rs_store_table_qual(
     schema: *const c_void,
-    clause: *mut c_void,
-    out: *mut *mut c_void,
+    clause: *mut sift_abi::PgNode,
+    out: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller provides writable `out`.

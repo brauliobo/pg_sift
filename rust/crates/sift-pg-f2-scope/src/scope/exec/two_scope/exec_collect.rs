@@ -4,7 +4,6 @@
 
 #![allow(missing_debug_implementations)]
 
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 
@@ -129,7 +128,7 @@ pub struct TwoScopePlan {
     pub need_dist_ent: bool,
     pub has_month_key: bool,
     pub months: Vec<i32>,
-    pub scratch: *mut c_void,
+    pub scratch: *mut sift_abi::HostMemCtx,
     pub stage: TwoSpoolBuf,
     pub val_ecol: i32,
     pub preds: *const SiftColPred,
@@ -222,7 +221,7 @@ unsafe fn stage_members(
 }
 
 unsafe fn ent_month_fallback_ok(
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     c: &SiftScopeCubeAccC,
     spans: &[DaySpan],
 ) -> Option<(i32, i32)> {
@@ -244,7 +243,7 @@ unsafe fn ent_month_fallback_ok(
 
 unsafe fn collect_dim_groups(
     tp: &mut TwoScopePlan,
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     c: &SiftScopeCubeAccC,
     spans: &[DaySpan],
     period_row: u32,
@@ -446,7 +445,7 @@ unsafe fn collect_dim_groups(
 
 unsafe fn collect_flat_group(
     tp: &mut TwoScopePlan,
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     c: &SiftScopeCubeAccC,
     spans: &[DaySpan],
     period_row: u32,
@@ -518,7 +517,7 @@ unsafe fn collect_flat_group(
 #[allow(clippy::too_many_arguments)]
 unsafe fn collect_span_cube(
     tp: &mut TwoScopePlan,
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -597,7 +596,7 @@ unsafe fn collect_span_cube(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn collect_period(
     tp: &mut TwoScopePlan,
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: &CSiftScopeQueryNeeds,

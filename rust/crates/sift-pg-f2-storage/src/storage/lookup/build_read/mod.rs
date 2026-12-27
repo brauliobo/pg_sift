@@ -15,7 +15,7 @@ pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut CPreaggBuild, ng: u32) {
 }
 #[inline]
 pub unsafe fn sift_derived_cache_probe(
-    c: *mut c_void,
+    c: *mut sift_abi::HostLookupCache,
     key: *const CDerivedLookupKey,
     scratch: *mut CDerivedLookupEntry,
 ) -> *mut CDerivedLookupEntry {
@@ -29,11 +29,11 @@ unsafe fn sift_host_lookup_begin_for_index(
     view: *mut CDerivedListBuildView,
     int_card: *const u8,
     rows: *const SiftRows,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     owns_cache_out: *mut bool,
     schema_out: *mut *const c_void,
     row_card_out: *mut *mut u8,
-) -> *mut c_void {
+) -> *mut sift_abi::HostLookupCache {
     unsafe {
         (crate::host::sift_host_lookup_begin_for_index(
             index,
@@ -151,9 +151,9 @@ pub struct CLookupCacheMeta {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftDerivedListBuild {
-    pub(super) cx: *mut c_void,
-    pub(super) granule: *mut c_void,
-    pub(super) cache: *mut c_void,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
+    pub(super) granule: *mut sift_abi::HostMemCtx,
+    pub(super) cache: *mut sift_abi::HostLookupCache,
     pub(super) owns_cache: bool,
     pub(super) part_id: u32,
     pub(super) h: CDerivedListHdr,
@@ -249,8 +249,8 @@ pub(super) unsafe extern "C" fn refs_deduper_reset_cb(arg: *mut c_void) {
 }
 
 unsafe fn init_build_struct(
-    cx: *mut c_void,
-    cache: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    cache: *mut sift_abi::HostLookupCache,
     owns_cache: bool,
     schema: *const c_void,
     ncols: c_int,
@@ -263,7 +263,7 @@ unsafe fn init_build_struct(
         let b = host_alloc_bytes(size_of::<SiftDerivedListBuild>(), true)
             .cast::<SiftDerivedListBuild>();
         (*b).cx = cx;
-        (*b).granule = sift_mem_allocset_create(cx, c"sift derived list granule".as_ptr());
+        (*b).granule = sift_mem_allocset_create(cx, c"sift derived list granule".as_ptr()).cast();
         (*b).cache = cache;
         (*b).owns_cache = owns_cache;
         *meta.next_part_id += 1;
@@ -311,10 +311,10 @@ pub unsafe extern "C" fn sift_derived_list_begin(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx().cast(),
+            sift_f2c_current_mem_ctx(),
             c"sift derived list build".as_ptr(),
         );
-        let old = MemoryContextSwitchTo(cx);
+        let old = MemoryContextSwitchTo(cx.cast());
         let mut owns_cache = false;
         let mut schema = ptr::null();
         let mut row_card = ptr::null_mut();
@@ -325,17 +325,17 @@ pub unsafe extern "C" fn sift_derived_list_begin(
             view,
             int_card,
             rows,
-            cx,
+            cx.cast(),
             &mut owns_cache,
             &mut schema,
             &mut row_card,
         );
         if cache.is_null() {
             MemoryContextSwitchTo(old);
-            MemoryContextDelete(cx);
+            MemoryContextDelete(cx.cast());
             return ptr::null_mut();
         }
-        let b = init_build_struct(cx, cache, owns_cache, schema, ncols);
+        let b = init_build_struct(cx.cast(), cache, owns_cache, schema, ncols);
         (*b).decl = decl;
         (*b).row_card = row_card;
         MemoryContextSwitchTo(old);
@@ -360,25 +360,31 @@ pub unsafe fn sift_derived_list_begin_on_view(
     unsafe {
         let ncols = (*plan).ncols;
         let cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx().cast(),
+            sift_f2c_current_mem_ctx(),
             c"sift derived list build".as_ptr(),
         );
-        let old = MemoryContextSwitchTo(cx);
+        let old = MemoryContextSwitchTo(cx.cast());
         let mut owns_cache = false;
         let mut schema = ptr::null();
-        let cache =
-            sift_host_lookup_begin_open(source, ncols, view, cx, &mut owns_cache, &mut schema);
+        let cache = sift_host_lookup_begin_open(
+            source,
+            ncols,
+            view,
+            cx.cast(),
+            &mut owns_cache,
+            &mut schema,
+        );
         if cache.is_null() {
             MemoryContextSwitchTo(old);
-            MemoryContextDelete(cx);
+            MemoryContextDelete(cx.cast());
             sift_host_lookup_unavailable_cache(source);
         }
-        let b = init_build_struct(cx, cache, owns_cache, schema, ncols);
+        let b = init_build_struct(cx.cast(), cache, owns_cache, schema, ncols);
         MemoryContextSwitchTo(old);
         if track_granules {
             (*b).deps_writer = sift_deps_writer_begin(ng, &raw const (*b).h, cap);
         }
-        let old2 = MemoryContextSwitchTo(cx);
+        let old2 = MemoryContextSwitchTo(cx.cast());
         let mut definition = *plan;
         definition.ncols += c_int::from((*b).h.n_out);
         (*b).explicit_plan = true;
@@ -391,8 +397,14 @@ pub unsafe fn sift_derived_list_begin_on_view(
                 (*b).raw_plan = plan;
                 (*b).raw_ng = ng;
                 (*b).raw_cap = (cap / 4).min(4u64 << 20);
-                (*b).raw_cube =
-                    sift_lookup_raw_begin(cx, plan, &raw const (*b).h, ng, (*b).raw_cap, false);
+                (*b).raw_cube = sift_lookup_raw_begin(
+                    cx.cast(),
+                    plan,
+                    &raw const (*b).h,
+                    ng,
+                    (*b).raw_cap,
+                    false,
+                );
             }
         }
         (*b).budget = CPreaggBudget {

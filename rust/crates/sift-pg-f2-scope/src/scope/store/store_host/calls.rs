@@ -92,13 +92,13 @@ pub(crate) unsafe fn sift_par_barrier_await(m: *mut c_void, n: i32, event: u32) 
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_wait(ldr: *mut c_void) {
+pub(crate) unsafe fn sift_par_wait(ldr: *mut sift_abi::HostParallelLeader) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_par_wait(ldr) }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_par_end(ldr: *mut c_void) {
+pub(crate) unsafe fn sift_par_end(ldr: *mut sift_abi::HostParallelLeader) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::host::sift_par_end(ldr) }
 }
@@ -124,26 +124,33 @@ pub(crate) fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) ->
 pub(crate) unsafe fn sift_scope_build_begin(
     spec: *const CScopeBuildSpec,
     pm: *mut SiftScopePairMapC,
-) -> *mut c_void {
+) -> *mut crate::cube::abi::RustScopeBuild {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_core::sift_scope_build_begin(spec.cast(), pm) }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_scope_build_end(b: *mut c_void, out: *mut c_void, stats: *mut c_void) {
+pub(crate) unsafe fn sift_scope_build_end(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    out: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
+) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_core::sift_scope_build_end(b, out.cast(), stats) }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_scope_build_ring_order(b: *mut c_void, ring_order: *mut c_void) {
+pub(crate) unsafe fn sift_scope_build_ring_order(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    ring_order: *mut c_void,
+) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_core::sift_scope_build_ring_order(b, ring_order.cast_const()) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_scope_build_add_part_owned(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
     part_id: u64,
@@ -155,7 +162,11 @@ pub(crate) unsafe fn sift_scope_build_add_part_owned(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_scope_build_on_granule(b: *mut c_void, src: *const c_void, gidx: u32) {
+pub(crate) unsafe fn sift_scope_build_on_granule(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    gidx: u32,
+) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_core::sift_scope_build_on_granule(b, src, gidx) }
 }
@@ -206,7 +217,7 @@ pub(crate) unsafe fn sift_scope_par_merge_plan(
 pub(crate) unsafe fn sift_scope_par_merge_worker(
     job: *mut SiftScopeMergeJobC,
     plan: *mut SiftScopeParMergePlanC,
-    sfs: *mut c_void,
+    sfs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
     shm: *mut c_void,
 ) {
@@ -322,9 +333,9 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
     swap: *const SiftScopePartSwapC,
     dirty: *const c_void,
     nd: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
@@ -348,9 +359,9 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
     spec: *mut CScopeBuildSpec,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
@@ -373,9 +384,9 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
     pm: *mut SiftScopePairMapC,
     dirty: *const c_void,
     nd: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut c_void,
-    stats: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {

@@ -44,7 +44,7 @@ pub(super) fn inv_err(msg: &str) -> SiftError {
 
 #[inline]
 pub(super) unsafe fn scan_fields(
-    scan: *const c_void,
+    scan: *const sift_abi::HostIndexScan,
 ) -> (
     *mut ColScanOpaqueC,
     *mut c_void,
@@ -56,7 +56,7 @@ pub(super) unsafe fn scan_fields(
     bool,
 ) {
     let r = unsafe { pg::scan_fields(scan.cast_mut()) };
-    (r.0.cast(), r.1, r.2, r.3, r.4, r.5, r.6, r.7)
+    (r.0.cast(), r.1, r.2.cast(), r.3, r.4, r.5, r.6, r.7)
 }
 
 #[inline]
@@ -195,7 +195,7 @@ pub(crate) unsafe fn cgord_str_order_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ord_tuples_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     pair: bool,
     out_type: &mut u32,
     out_gtype: &mut u32,
@@ -260,7 +260,7 @@ pub(crate) unsafe fn ord_tuples_pg_try(
 }
 
 pub(crate) unsafe fn ord_open_heap_first_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -290,7 +290,7 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(
 
 pub(super) unsafe fn fetch_heap_tuple(
     so: &mut ColScanOpaqueC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     tid: &CItemPointerData,
 ) -> Result<bool, SiftError> {
     // SAFETY: `so` is valid and `so->heap` is open.
@@ -303,7 +303,7 @@ pub(super) unsafe fn fetch_heap_tuple(
                 so.fetch = rf.p1;
                 let mut rs = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap, b1: true);
                 rs.try_call()?;
-                so.slot = rs.p1;
+                so.slot = rs.p1.cast();
                 Ok(())
             })();
             mcxt_switch(old);
@@ -319,7 +319,7 @@ pub(super) unsafe fn fetch_heap_tuple(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ord_heap_key_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     pair: bool,
     otype: u32,
@@ -334,7 +334,7 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
     let res = (|| -> Result<(), SiftError> {
         let (_, idx, snap, _, _, _, _, _) = unsafe { scan_fields(scan) };
         let rm = unsafe { rel_meta_info(idx.cast())? };
-        if !unsafe { fetch_heap_tuple(&mut *so, snap, t)? } {
+        if !unsafe { fetch_heap_tuple(&mut *so, snap.cast(), t)? } {
             *out = false;
             return Ok(());
         }
@@ -478,7 +478,7 @@ pub(crate) unsafe fn ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, sget:
 }
 
 pub(crate) unsafe fn ord_pair_key_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     gtype: u32,
     has_key: &mut bool,
     is_null: &mut bool,
@@ -515,7 +515,7 @@ pub(crate) unsafe fn ord_pair_key_pg_try(
 }
 
 pub(crate) unsafe fn ord_check_open_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     ordpair: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -535,7 +535,7 @@ pub(crate) unsafe fn ord_check_open_pg_try(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn ord_fill_pg(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     ktup: *mut c_void,
     ntup: *mut c_void,
     otype: u32,
@@ -571,19 +571,19 @@ pub(crate) unsafe fn ord_fill_pg(
     }
 }
 
-pub(crate) unsafe fn ord_want_itup(scan: *const c_void) -> bool {
+pub(crate) unsafe fn ord_want_itup(scan: *const sift_abi::HostIndexScan) -> bool {
     unsafe { scan_fields(scan).6 }
 }
 
-pub(crate) unsafe fn ord_index_rel(scan: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn ord_index_rel(scan: *const sift_abi::HostIndexScan) -> *mut c_void {
     unsafe { scan_fields(scan).1 }
 }
 
-pub(crate) unsafe fn ord_snapshot(scan: *const c_void) -> *mut c_void {
-    unsafe { scan_fields(scan).2 }
+pub(crate) unsafe fn ord_snapshot(scan: *const sift_abi::HostIndexScan) -> *mut sift_abi::HostSnap {
+    unsafe { scan_fields(scan).2.cast() }
 }
 
-pub(crate) unsafe fn scan_opaque(scan: *const c_void) -> *mut ColScanOpaqueC {
+pub(crate) unsafe fn scan_opaque(scan: *const sift_abi::HostIndexScan) -> *mut ColScanOpaqueC {
     unsafe { scan_fields(scan).0 }
 }
 
@@ -623,7 +623,7 @@ pub(crate) unsafe fn fetch_end_pg(so: *mut ColScanOpaqueC) {
     }
 }
 
-pub(crate) unsafe fn amrescan_copy_keys(scan: *mut c_void, keys: *const c_void) {
+pub(crate) unsafe fn amrescan_copy_keys(scan: *mut sift_abi::HostIndexScan, keys: *const c_void) {
     // SAFETY: copies `ScanKeyData` array into `scan->keyData`.
     unsafe {
         {
@@ -633,7 +633,7 @@ pub(crate) unsafe fn amrescan_copy_keys(scan: *mut c_void, keys: *const c_void) 
 }
 
 pub(crate) unsafe fn amendscan_finish_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     dirty_rows: i64,
     err: *mut SiftErrBuf,

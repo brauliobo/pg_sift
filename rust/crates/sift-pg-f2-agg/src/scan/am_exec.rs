@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostF2Scan, HostMemCtx, HostPendingIndex, HostRel, HostSnap, SiftErrBuf};
 
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::leaf::pg_leaf::{
@@ -101,7 +101,7 @@ const OFF_DEF_HAS_CDI: usize = 92;
 const OFF_DEF_GCX: usize = 96;
 
 #[inline]
-unsafe fn scan_whole_parts(s: *const c_void) -> bool {
+unsafe fn scan_whole_parts(s: *const HostF2Scan) -> bool {
     unsafe {
         rd_off::<c_int>(s, OFF_S_NPRED) == 0
             && rd_off::<*const c_void>(s, OFF_S_BRIDGE).is_null()
@@ -169,7 +169,7 @@ unsafe fn rescan_replay_impl(
     let ok = unsafe {
         sift_f2as_pg_am_replay_check(
             rd_off::<*mut c_void>(scan, OFF_SCAN_REL).cast(),
-            snap,
+            snap.cast(),
             rd_off::<u32>(s, OFF_S_LAST_CURCID),
             rd_off::<u32>(s, OFF_S_LAST_CMDID),
             rd_off::<u64>(s, OFF_S_LAST_MVER),
@@ -249,7 +249,7 @@ pub(crate) unsafe fn scan_amrescan_impl(
 
 /// Rust-migrated `sift_f2_scan_sink` / `sift_f2_scan_sink_maybe`.
 pub(crate) unsafe fn scan_sink_run_impl(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     sink: *const c_void,
     arg: *mut c_void,
     leaves: *const c_int,
@@ -287,7 +287,11 @@ pub(crate) unsafe fn scan_sink_run_impl(
     unsafe { sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), false) };
 }
 
-unsafe fn scan_collected(scan: *mut c_void, tbm: *mut c_void, err: *mut SiftErrBuf) -> *mut c_void {
+unsafe fn scan_collected(
+    scan: *mut HostF2Scan,
+    tbm: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> *mut c_void {
     let s = unsafe { rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE) };
     let mut ctx = [0u64; 32];
     unsafe { sift_f2as_pg_scan_errctx(scan, ctx.as_mut_ptr().cast(), true) };
@@ -327,7 +331,7 @@ unsafe fn scan_collected(scan: *mut c_void, tbm: *mut c_void, err: *mut SiftErrB
 
 /// Rust-migrated `sift_f2_amgetbitmap`.
 pub(crate) unsafe fn scan_amgetbitmap_impl(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     tbm: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> i64 {
@@ -341,7 +345,7 @@ pub(crate) unsafe fn scan_amgetbitmap_impl(
 
 /// Rust-migrated `sift_f2_amgettuple`.
 pub(crate) unsafe fn scan_amgettuple_impl(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     dir: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -385,7 +389,7 @@ pub(crate) unsafe fn scan_amendscan_impl(scan: *mut c_void, err: *mut SiftErrBuf
 /// Rust-migrated `sift_f2_call_gran_sink`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pa_call_gran_sink_impl(
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     rel: *mut HostRel,
     pin: *mut c_void,
     pp: *const c_void,
@@ -394,12 +398,12 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
     g0: u32,
     zones: *const *const SiftZone,
     dg: *const c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     decided: *mut bool,
     offer_zones: *mut *const SiftZone,
     offer_exc: *mut bool,
     pend_hit: bool,
-    px: *const c_void,
+    px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> bool {
     let (npreds, preds, exc, nexc) = unsafe {
@@ -427,7 +431,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
     let cd_map = unsafe { rd_off::<*const c_void>(pp, OFF_PP_CD_MAP) };
     let offer = CSiftF2GranOffer {
         rel,
-        part: pin_ref.part.cast(),
+        part: pin_ref.part,
         desc: unsafe { rd_off::<*const CSiftPartDescHead>(s, OFF_S_PART) },
         schema,
         g,
@@ -505,7 +509,7 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
             return false;
         }
     }
-    let zs = unsafe { sift_part_section(part, SEC_ZONES) };
+    let zs = unsafe { sift_part_section(part.cast(), SEC_ZONES) };
     let ng = pt.hdr.ngranules;
     let zsz = size_of::<SiftZone>() as u64;
     if zs.is_null() || unsafe { (*zs).len } != u64::from(ncols) * u64::from(ng) * zsz {
@@ -588,7 +592,8 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
     if has_cdi && !cd_map.is_null() {
         if unsafe { (*views.add(lfu)).isnull.is_null() } {
             unsafe {
-                *views.add(lfu) = sift_f2_decode_view(col.cast(), v, leaf, n, false, ptr::null(), 0)
+                *views.add(lfu) =
+                    sift_f2_decode_view(col.cast(), v.cast(), leaf, n, false, ptr::null(), 0)
             };
         }
         let g = unsafe { rd_off::<u32>(ctx, OFF_DEF_G) };
@@ -596,7 +601,9 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
             sift_f2as_pg_cdi_map_patch(cd_map, ptr::from_ref(schema).cast(), g, views, n, gcx, err)
         };
     } else {
-        unsafe { sift_f2_decode_elem_view(col.cast(), v, leaf, elems, nelems, views.add(lfu)) };
+        unsafe {
+            sift_f2_decode_elem_view(col.cast(), v.cast(), leaf, elems, nelems, views.add(lfu))
+        };
     }
     unsafe { sift_r3_pg_mcxt_switch(old) };
 }
@@ -605,7 +612,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pa_prefetch_window_impl(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     pin: *mut c_void,
     pp: *const c_void,
     schema: *const SiftColSchema,
@@ -615,10 +622,10 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
     g0: u32,
     w: *mut c_void,
     tix: *const CSiftTidIndexEntry,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     offer_zones: *mut *const SiftZone,
     offer_exc: *mut bool,
-    px: *const c_void,
+    px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) {
     let (w_base, w_end) = unsafe { (rd_off::<u32>(w, OFF_W_BASE), rd_off::<u32>(w, OFF_W_END)) };
@@ -811,10 +818,10 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
 /// Rust-migrated `pa_part_dicts_answer`.
 pub(crate) unsafe fn pa_part_dicts_answer_impl(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     has_col_delta: bool,
     pin: *mut c_void,
-    px: *const c_void,
+    px: *const HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> bool {
     let (sink_fn, sink_dict, pin_ref) = unsafe {
@@ -859,11 +866,11 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
 /// Rust-migrated `pa_zones_check`.
 pub(crate) unsafe fn pa_zones_check_impl(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     pin: *mut c_void,
     has_col_delta: bool,
     d: *const CSiftPartDesc,
-    px: *const c_void,
+    px: *const HostPendingIndex,
     ng_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> bool {

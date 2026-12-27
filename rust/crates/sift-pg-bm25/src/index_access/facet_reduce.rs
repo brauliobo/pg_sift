@@ -255,7 +255,7 @@ impl FacetReduceState {
     }
 
     pub(crate) fn begin(
-        owner: *mut c_void,
+        owner: *mut sift_abi::HostMemCtx,
         rsinfo: *mut c_void,
         lim: i64,
         partial: bool,

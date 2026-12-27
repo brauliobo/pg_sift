@@ -49,7 +49,7 @@ use super::super::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_parts_visibility_begin, sift_f2s_slot_gdir, sift_f2s_slot_zone,
 };
 use super::super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
-use super::super::store_structs::{CGenMap, CManifestRead, CSiftPart, sift_pg_meta_map};
+use super::super::store_structs::{CGenMap, CManifestRead, sift_pg_meta_map};
 use super::super::structs::{CScopeParts, CScopeSlot};
 
 use super::*;
@@ -75,7 +75,7 @@ pub(super) unsafe fn added_part_granule(
     if ngone > 0 && nlive == 0 {
         return true;
     }
-    let mut gcx: *mut c_void = ptr::null_mut();
+    let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     unsafe {
         pg_rs_call((*p_ptr).rel, |eb| {
             gcx = match reset_parts_gcx(p_ptr, eb) {
@@ -206,7 +206,7 @@ pub(super) unsafe fn add_unnamed_slot(
                 sift_pg_w5a_part_open_desc((*p_ptr).rel, d, part_id as u32, &mut part, eb)
             })
         };
-        unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules }
+        unsafe { (*part).hdr.ngranules }
     } else {
         unsafe { (*d).ngranules }
     };
@@ -272,11 +272,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         mask: 0,
         _pad: 0,
     };
-    unsafe {
-        pg_rs_call((*p_ptr).rel, |eb| {
-            sift_pg_meta_map(m_ptr.cast(), &mut named, eb)
-        })
-    };
+    unsafe { pg_rs_call((*p_ptr).rel, |eb| sift_pg_meta_map(m_ptr, &mut named, eb)) };
     for (k, pl) in
         unsafe { sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize) }
             .iter()
@@ -354,7 +350,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         }
     }
     let mask = if have_mask {
-        let mk = unsafe { sift_f2s_keys_mask(p_ptr.cast(), &p.added_span) };
+        let mk = unsafe { sift_f2s_keys_mask(p_ptr, &p.added_span) };
         for i in 0..(p.n + p.nadd) as usize {
             let sl = unsafe { &*p.s.add(i) };
             let mut k = 0u32;
@@ -483,7 +479,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         let px_hits = pending_hits || !s.bridge_dead.is_null();
         s.px = unsafe {
             sift_f2s_slot_pending(
-                p_ptr.cast(),
+                p_ptr,
                 s_ptr.cast(),
                 if pending_hits {
                     px_p.cast()
@@ -567,7 +563,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         };
         let none: SiftScopeReadMaskC = unsafe { core::mem::zeroed() };
         let pm_mask = if p.nfkeys != 0 {
-            unsafe { sift_f2s_keys_mask(p_ptr.cast(), &all_sp).cast() }
+            unsafe { sift_f2s_keys_mask(p_ptr, &all_sp).cast() }
         } else {
             &raw const none
         };
@@ -594,7 +590,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         }
     }
     // added_open
-    let p_cx = unsafe { sift_pg_mcxt_of(p_ptr.cast()) };
+    let p_cx = unsafe { sift_pg_mcxt_of(p_ptr) };
     let old = unsafe { sift_pg_mcxt_switch(p_cx) };
     let mut a = p.added.cast::<CScopeRowSetFull>();
     let mut aok = true;

@@ -8,7 +8,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{
     group_order_column_spread_ok, group_order_explain_text, group_order_sort_attnos,
     group_order_sweep_eligible,
@@ -54,7 +54,7 @@ pub struct SiftAggOrder {
     out_slot: *mut c_void,
     natts: c_int,
     expr: [*mut c_void; SIFT_AGG_MAX_TOPK_ITEMS],
-    econtext: *mut c_void,
+    econtext: *mut PgExprContext,
     groups: u64,
 }
 
@@ -157,7 +157,7 @@ unsafe fn sort_groups(
         io.p[0] = row_cx;
         io.p[1] = slot;
         io.p[2] = o.in_slot;
-        io.p[3] = o.econtext;
+        io.p[3] = o.econtext.cast();
         io.p[4] = o.expr.as_ptr().cast_mut().cast();
         io.p[5] = arg;
         io.i[0] = i64::from(o.natts);
@@ -170,7 +170,7 @@ unsafe fn sort_groups(
             break;
         }
         // SAFETY: puts virtual slot into block sort.
-        st = unsafe { sift_rs_bsort_put_slot(o.sort, o.in_slot, eb) };
+        st = unsafe { sift_rs_bsort_put_slot(o.sort, o.in_slot.cast(), eb) };
         if st != SiftStatus::Ok {
             break;
         }
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_agg_order_run(
             order.desc = io.p[4];
             order.in_slot = io.p[5];
             order.out_slot = io.u[0] as usize as *mut c_void;
-            order.econtext = io.u[1] as usize as *mut c_void;
+            order.econtext = io.u[1] as usize as *mut PgExprContext;
             order.natts = io.i[0] as c_int;
             if sweep.is_null() {
                 st_try!(sort_groups(&mut order, slot, next, arg, false, eb));
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
                     st_try!(sift_rs_bsort_get_slot(
                         ord.sort,
                         true,
-                        ord.out_slot,
+                        ord.out_slot.cast(),
                         &mut has,
                         eb
                     ));
@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
             io.p[0] = ord.sweep;
             io.p[1] = ord.in_slot;
             io.p[2] = ord.out_slot;
-            io.p[3] = ord.econtext;
+            io.p[3] = ord.econtext.cast();
             vector_leaf(VX_OP_GROUP_ORDER_END, &mut io, eb)
         });
     }
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
     spec: *const CSiftAggSpec,
     src: *const c_void,
     nsources: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut c_void,
     desc: *mut c_void,
 ) -> *mut c_void {
@@ -396,7 +396,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             beg.b[0] = first.nulls_first;
             beg.p[0] = spec.cast_mut().cast();
             beg.p[1] = src.cast_mut();
-            beg.p[2] = snap;
+            beg.p[2] = snap.cast();
             beg.p[3] = stats;
             beg.p[4] = desc;
             beg.p[5] = (&raw mut lead).cast();
@@ -412,14 +412,14 @@ unsafe fn explain_groups_inner(
     spec: *const CSiftAggSpec,
     o: *const SiftAggOrder,
     mut spills: u64,
-    es: *mut c_void,
+    es: *mut PgExplainState,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     if o.is_null() {
         return SiftStatus::Ok;
     }
     let mut em = CTgvIo::default();
-    em.p[0] = es;
+    em.p[0] = es.cast();
     // SAFETY: queries `es->analyze` and `es->format`.
     st_try!(unsafe { vector_leaf(VX_OP_EXPLAIN_META, &mut em, eb) });
     if !em.b[0] {
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_agg_explain_groups(
     spec: *const CSiftAggSpec,
     o: *const SiftAggOrder,
     spills: u64,
-    es: *mut c_void,
+    es: *mut PgExplainState,
 ) {
     // SAFETY: `explain_groups_inner` drops all `String` locals before returning to `tgv_pg_rs_call`.
     unsafe {

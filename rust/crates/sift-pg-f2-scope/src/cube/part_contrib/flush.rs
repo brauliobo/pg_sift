@@ -58,16 +58,12 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
     } else {
         // SAFETY: looks up span via binary search.
         let (bs_v, doff, v3, l, h) = match unsafe {
-            crate::f2::cube::native_v3_read::v3_contrib_span_info(
-                src.cast::<c_void>(),
-                src_ord,
-                err,
-            )
+            crate::f2::cube::native_v3_read::v3_contrib_span_info(src, src_ord, err)
         } {
             Ok(v) => v,
             Err(st) => return st,
         };
-        blob_sec = bs_v.cast::<SiftScopeSectionC>();
+        blob_sec = bs_v;
         dir_off = doff;
         is_v3 = v3;
         lo = l;
@@ -80,7 +76,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         let mut pid = 0u64;
         // SAFETY: resolves single partition id.
         crate::try_status!(unsafe {
-            sift_rs_f2a_pcontrib_single_part_id(src.cast::<c_void>(), src_root, &mut pid, err)
+            sift_rs_f2a_pcontrib_single_part_id(src, src_root, &mut pid, err)
         });
         // SAFETY: checks if `pid` is skipped.
         if pid == 0 || unsafe { sift_u64_in_sorted(skip_parts, nskip, pid) } {
@@ -92,7 +88,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         // SAFETY: encodes L2 root into `buf`.
         let st = unsafe {
             sift_rs_f2a_pcontrib_encode_l2(
-                src.cast::<c_void>(),
+                src,
                 src_root,
                 src_ord,
                 ptr::from_mut(&mut buf).cast::<c_void>(),
@@ -118,7 +114,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         // SAFETY: reads contribution entry.
         crate::try_status!(unsafe {
             sift_rs_f2a_v3_contrib_entry_at(
-                src.cast::<c_void>(),
+                src,
                 is_v3,
                 dir_off,
                 i,
@@ -149,7 +145,7 @@ unsafe fn pcw_sorted_at(
     // SAFETY: reads sorted entry `i`.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(sorted).cast::<c_void>(),
+            ptr::from_ref(sorted),
             u64::from(i) * esz,
             esz,
             ptr::from_mut(&mut e).cast::<c_void>(),
@@ -186,7 +182,7 @@ unsafe fn pcw_key_span(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn pcw_merge_group(
-    dst: *mut c_void,
+    dst: *mut crate::cube::abi::SiftScopePoolC,
     src_sec: &SiftScopeSectionC,
     sorted: &SiftScopeSectionC,
     g_lo: u32,
@@ -210,7 +206,7 @@ unsafe fn pcw_merge_group(
         }
     };
     // SAFETY: reads dst pool length.
-    let off = unsafe { sift_f2a_scpool_len(dst.cast()) };
+    let off = unsafe { sift_f2a_scpool_len(dst) };
     let mut all = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     let mut months = MaybeUninit::<SiftScopeMonthTableC>::zeroed();
     let mut excl: *mut SiftKeyExclC = ptr::null_mut();
@@ -249,7 +245,7 @@ unsafe fn pcw_merge_group(
         // SAFETY: views blob bytes.
         let st = unsafe {
             sift_f2a_bytes_view(
-                ptr::from_ref(src_sec).cast::<c_void>(),
+                ptr::from_ref(src_sec),
                 e.cube_off,
                 u64::from(e.cube_len),
                 &mut owned,
@@ -374,7 +370,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
     let n = (sorted.len / (size_of::<SiftScopePartContribEntryC>() as u64)) as u32;
     let mut pool_sec = crate::f2::cube::empty_section();
     // SAFETY: gets section view of `old_blob`.
-    unsafe { sift_f2a_scpool_section(old_blob, &mut pool_sec) };
+    unsafe { sift_f2a_scpool_section(old_blob.cast(), &mut pool_sec) };
 
     let mut dst_cx = ptr::null_mut();
     let mut dst_p = ptr::null_mut();
@@ -394,7 +390,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
     // SAFETY: initializes `old_dir`.
     crate::try_status!(unsafe { sift_f2a_scpool_init(old_dir, old_cx, wr.pool_inline, err) });
     // SAFETY: attaches budget to `old_dir`.
-    unsafe { sift_f2a_scpool_attach_budget(old_dir, sort_budget) };
+    unsafe { sift_f2a_scpool_attach_budget(old_dir.cast(), sort_budget) };
 
     let mut merge_cx = ptr::null_mut();
     // SAFETY: creates temporary merge context.
@@ -438,7 +434,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                 // SAFETY: streams bytes from `pool_sec` to `dst_blob`.
                 crate::try_status!(unsafe {
                     sift_f2a_scpool_append_section(
-                        dst_blob,
+                        dst_blob.cast(),
                         ptr::from_ref(&pool_sec).cast::<c_void>(),
                         e.cube_off,
                         u64::from(e.cube_len),
@@ -450,15 +446,24 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
                 // SAFETY: merges duplicate `(key_ord, part_id)` contributions.
                 crate::try_status!(unsafe {
                     pcw_merge_group(
-                        dst_blob, &pool_sec, &sorted, i, next, shape, has_time, dual_excl,
-                        merge_cx, &mut e, err,
+                        dst_blob.cast(),
+                        &pool_sec,
+                        &sorted,
+                        i,
+                        next,
+                        shape,
+                        has_time,
+                        dual_excl,
+                        merge_cx,
+                        &mut e,
+                        err,
                     )
                 });
             }
             // SAFETY: appends directory entry to `old_dir`.
             crate::try_status!(unsafe {
                 sift_f2a_scpool_append(
-                    old_dir,
+                    old_dir.cast(),
                     ptr::from_ref(&e).cast::<c_void>(),
                     size_of::<SiftScopePartContribEntryC>() as u64,
                     err,
@@ -470,7 +475,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
     }
 
     // SAFETY: closes old blob pool & entry sort, swaps writer to `dst_p`/`dst_cx`.
-    crate::try_status!(unsafe { sift_f2a_scpool_close(old_blob, false, err) });
+    crate::try_status!(unsafe { sift_f2a_scpool_close(old_blob.cast(), false, err) });
     // SAFETY: closes `old_sort`.
     crate::try_status!(unsafe { sift_f2a_scsort_close(old_sort, err) });
     wr.p = dst_p;
@@ -486,11 +491,11 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
         };
         let mut dir_sec = crate::f2::cube::empty_section();
         // SAFETY: gets section view of `old_dir`.
-        unsafe { sift_f2a_scpool_section(old_dir, &mut dir_sec) };
+        unsafe { sift_f2a_scpool_section(old_dir.cast(), &mut dir_sec) };
         // SAFETY: appends directory section and header, seals `dst_blob`, and exposes section.
         let st = unsafe {
             let mut st = sift_f2a_scpool_append_section(
-                dst_blob,
+                dst_blob.cast(),
                 ptr::from_ref(&dir_sec).cast::<c_void>(),
                 0,
                 dir_sec.len,
@@ -498,24 +503,24 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
             );
             if st.is_ok() {
                 st = sift_f2a_scpool_append(
-                    dst_blob,
+                    dst_blob.cast(),
                     ptr::from_ref(&hdr).cast::<c_void>(),
                     size_of::<SiftScopePartContribHdrC>() as u64,
                     err,
                 );
             }
             if st.is_ok() {
-                st = sift_f2a_scpool_seal(dst_blob, err);
+                st = sift_f2a_scpool_seal(dst_blob.cast(), err);
             }
             if st.is_ok() {
-                sift_f2a_scpool_section(dst_blob, out_sec);
+                sift_f2a_scpool_section(dst_blob.cast(), out_sec);
             }
             st
         };
         crate::try_status!(st);
     }
     // SAFETY: closes `old_dir` and deletes `old_cx`.
-    let st = unsafe { sift_f2a_scpool_close(old_dir, false, err) };
+    let st = unsafe { sift_f2a_scpool_close(old_dir.cast(), false, err) };
     // SAFETY: deletes `old_cx`.
     unsafe { sift_f2a_mcxt_delete(old_cx) };
     st
@@ -526,7 +531,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
 /// # Safety
 /// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

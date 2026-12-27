@@ -108,7 +108,7 @@ unsafe fn rewrite_count_rows_spec(
 unsafe fn agg_scan_source_inner(
     st: *mut c_void,
     src_idx: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     count_distinct: bool,
 ) -> Result<(), SiftError> {
     let mut si = SiftCoreBArgs {
@@ -160,7 +160,7 @@ unsafe fn agg_scan_source_inner(
                     eff_spec,
                     group,
                     ops,
-                    estate,
+                    estate.cast(),
                     heap.cast(),
                     index.cast(),
                     stats,
@@ -170,7 +170,7 @@ unsafe fn agg_scan_source_inner(
             let mut sa = SiftCoreBArgs {
                 p0: st,
                 p1: eff_spec.cast::<c_void>(),
-                p2: snap,
+                p2: snap.cast(),
                 i0: i64::from(src_idx),
                 b0: unnest,
                 ..SiftCoreBArgs::default()
@@ -192,7 +192,7 @@ unsafe fn agg_scan_source_inner(
 
 unsafe fn exec_agg_path_avgs_ok_inner(
     st: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     let mut info = SiftCoreBArgs {
         p0: st,
@@ -252,7 +252,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
         let mut pa = SiftCoreBArgs {
             p0: st,
             p1: (&raw mut probe).cast::<c_void>(),
-            p2: snap,
+            p2: snap.cast(),
             p3: nulls.as_mut_ptr().cast::<c_void>(),
             p4: fvals.as_mut_ptr().cast::<c_void>(),
             i0: i64::from(k),
@@ -274,7 +274,10 @@ unsafe fn exec_agg_path_avgs_ok_inner(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn exec_agg_path_avgs_ok(st: *mut c_void, snap: *mut c_void) -> bool {
+pub unsafe extern "C" fn exec_agg_path_avgs_ok(
+    st: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+) -> bool {
     let mut ok = false;
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
@@ -294,7 +297,7 @@ pub unsafe extern "C" fn exec_agg_use_postgres(st: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut c_void) {
+pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::HostSnap) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let mut info = SiftCoreBArgs {
@@ -315,7 +318,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut c_void) {
                 sift_agg_two_dim_deferred(orig_spec, if sources_nonnull { nsources } else { 0 });
             let mut p0 = SiftCoreBArgs {
                 p0: st,
-                p1: snap,
+                p1: snap.cast(),
                 i0: i64::from(defer),
                 b0: false,
                 ..SiftCoreBArgs::default()
@@ -329,7 +332,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut c_void) {
         let mut prep = SiftCoreBArgs {
             p0: st,
             p1: eff_spec.cast::<c_void>(),
-            p2: snap,
+            p2: snap.cast(),
             ..SiftCoreBArgs::default()
         };
         cb_scan(SCAN_OP_EXEC_PREPARE_GROUP, &mut prep)?;
@@ -366,7 +369,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut c_void) {
             if !sp.part_finish && !gpu_partial {
                 let mut sw = SiftCoreBArgs {
                     p0: st,
-                    p1: snap,
+                    p1: snap.cast(),
                     ..SiftCoreBArgs::default()
                 };
                 cb_scan(SCAN_OP_TRY_DIST_SWEEP, &mut sw)?;
@@ -404,7 +407,7 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
         if !step.b0 {
             return Ok(());
         }
-        let scan_res = agg_scan_source_inner(st, step.i0 as c_int, step.p1, false);
+        let scan_res = agg_scan_source_inner(st, step.i0 as c_int, step.p1.cast(), false);
         let mut fin = SiftCoreBArgs {
             p0: st,
             p1: step.p2,
@@ -421,12 +424,15 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn exec_agg_enter_sources(st: *mut c_void, estate: *mut c_void) {
+pub unsafe extern "C" fn exec_agg_enter_sources(
+    st: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
         let mut a = SiftCoreBArgs {
             p0: st,
-            p1: estate,
+            p1: estate.cast(),
             u0: 1,
             ..SiftCoreBArgs::default()
         };
@@ -462,7 +468,7 @@ unsafe fn exec_agg_par_dispatch(
             };
             cb_scan(SCAN_OP_PAR_HOOK, &mut pre)?;
             if pre.b0 {
-                let ok = exec_agg_path_avgs_ok_inner(node, pre.p1)?;
+                let ok = exec_agg_path_avgs_ok_inner(node, pre.p1.cast())?;
                 let mut set = SiftCoreBArgs {
                     p0: node,
                     u0: 5,

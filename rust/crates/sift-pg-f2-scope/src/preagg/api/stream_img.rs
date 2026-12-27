@@ -66,8 +66,9 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
         } else {
             &raw mut (*b).own
         };
-        (*b).cx = cur_cx;
-        (*b).gcx = sift_mem_allocset_create(cur_cx, c"sift preagg v2 granule".as_ptr());
+        (*b).cx = cur_cx.cast();
+        (*b).gcx =
+            sift_mem_allocset_create(cur_cx.cast(), c"sift preagg v2 granule".as_ptr()).cast();
         (*b).plan = *plan;
         (*b).ng = ngranules;
         sift_part_buf_reserve(&raw mut (*b).dist, 1024);
@@ -165,8 +166,9 @@ pub(crate) unsafe fn sift_preagg_stream_begin(
         } else {
             ptr::null()
         };
-        (*s).cx = cur_cx;
-        (*s).run_cx = sift_mem_allocset_create(cur_cx, c"sift preagg stream run".as_ptr());
+        (*s).cx = cur_cx.cast();
+        (*s).run_cx =
+            sift_mem_allocset_create(cur_cx.cast(), c"sift preagg stream run".as_ptr()).cast();
         (*s).flags = compute_plan_flags(&*plan);
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_preagg_stream_new(plan, sift_nan_next.as_ptr(), &raw mut (*s).rs)
@@ -486,21 +488,22 @@ pub(crate) unsafe fn sift_preagg_images_begin(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let cur_cx = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let cx = sift_mem_allocset_create(cur_cx, c"sift preagg image dictionaries".as_ptr());
+        let cx =
+            sift_mem_allocset_create(cur_cx.cast(), c"sift preagg image dictionaries".as_ptr());
         let images = host_alloc_bytes(size_of::<CPreaggImage>(), true).cast::<CPreaggImage>();
         let ncap = ncols.max(1) as usize;
         let active = host_alloc_bytes(ncap * size_of::<c_int>(), false).cast::<c_int>();
         let mut nactive: c_int = 0;
         let mut bit = -1;
         loop {
-            bit = bms_next_member(leaves, bit);
+            bit = bms_next_member(leaves.cast(), bit);
             if bit < 0 || nactive >= ncols.max(1) {
                 break;
             }
             *active.add(nactive as usize) = bit;
             nactive += 1;
         }
-        (*images).cx = cx;
+        (*images).cx = cx.cast();
         (*images).ncols = ncols;
         (*images).provisional =
             host_alloc_bytes(ncap * size_of::<SiftDictEnc>(), true).cast::<SiftDictEnc>();
@@ -517,7 +520,7 @@ pub(crate) unsafe fn sift_preagg_images_begin(
             arg: images.cast(),
             next: ptr::null_mut(),
         };
-        MemoryContextRegisterResetCallback(cx, &raw mut (*images).reset_cb);
+        MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*images).reset_cb);
         images
     }
 }
@@ -632,7 +635,7 @@ pub(crate) unsafe fn sift_preagg_image_codes(
             )
         });
         if !images.is_null() {
-            MemoryContextSwitchTo(old);
+            MemoryContextSwitchTo(old.cast());
         }
         if ok {
             (*col).dcode = codes;
@@ -654,7 +657,7 @@ pub(crate) unsafe fn sift_preagg_images_finish(
     unsafe {
         let mut c = -1;
         loop {
-            c = bms_next_member(leaves, c);
+            c = bms_next_member(leaves.cast(), c);
             if c < 0 {
                 break;
             }
@@ -692,7 +695,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_remap_prior_image_key(
     // SAFETY: `arg` points to `CPreaggPriorImageRemap`.
     unsafe {
         let ctx = &*arg.cast::<CPreaggPriorImageRemap>();
-        if leaf < 0 || leaf >= ctx.ncols || !bms_is_member(leaf, ctx.local) {
+        if leaf < 0 || leaf >= ctx.ncols || !bms_is_member(leaf, ctx.local.cast()) {
             return true;
         }
         if ctx.prior_dicts.is_null() {

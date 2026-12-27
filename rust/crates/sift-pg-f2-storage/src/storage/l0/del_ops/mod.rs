@@ -28,7 +28,7 @@ pub use pend::*;
 pub use pend_xlog::*;
 pub use route_slab::*;
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_del_bulk(
     recs_in: *const CPendDelRec,
     n_in: c_int,
     fold: bool,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> c_int {
     unsafe {
         delete::sift_del_bulk_range(
@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_r3_del_bulk_try(
     recs: *const CPendDelRec,
     n: c_int,
     fold: bool,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: delegates to Rust `sift_r3_del_bulk_range` (handles both null and non-null `key_hi`).
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

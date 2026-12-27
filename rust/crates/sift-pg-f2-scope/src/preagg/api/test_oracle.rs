@@ -223,22 +223,22 @@ unsafe fn sift_part_read_granule(
 #[inline]
 unsafe fn sift_granule_chunk_len(v: *const CGranuleView, leaf: c_int) -> c_int {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v.cast(), leaf) }
+    unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v, leaf) }
 }
 #[inline]
 unsafe fn sift_granule_ints(v: *const CGranuleView, leaf: c_int, out: *mut i64, isnull: *mut bool) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_granule_ints(v.cast(), leaf, out, isnull) }
+    unsafe { crate::f2::preagg::common::sift_granule_ints(v, leaf, out, isnull) }
 }
 #[inline]
 unsafe fn sift_granule_f8(v: *const CGranuleView, leaf: c_int, out: *mut f64, isnull: *mut bool) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_granule_f8(v.cast(), leaf, out, isnull) }
+    unsafe { crate::f2::preagg::common::sift_granule_f8(v, leaf, out, isnull) }
 }
 #[inline]
 unsafe fn sift_granule_strs(v: *const CGranuleView, leaf: c_int, out: *mut CStrCell) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_granule_strs(v.cast(), leaf, out.cast()) }
+    unsafe { crate::f2::preagg::common::sift_granule_strs(v, leaf, out.cast()) }
 }
 
 #[inline]
@@ -821,7 +821,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
                     || !sift_preagg_v2_subtract(
                         &(*pp).cube[k as usize],
                         &mut gran,
-                        (&raw const v).cast(),
+                        (&raw const v),
                         rows.as_ptr(),
                         rows.len() as u16,
                         &reads,
@@ -923,19 +923,12 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
                 || sift_preagg_v2_subtract(
                     cd,
                     &mut gran2,
-                    (&raw const v).cast(),
+                    (&raw const v),
                     rows.as_ptr(),
                     nd as u16,
                     &reads,
                 ))
-                && sift_preagg_v2_subtract(
-                    cd,
-                    &mut gran2,
-                    (&raw const v).cast(),
-                    all,
-                    nall,
-                    &reads,
-                )
+                && sift_preagg_v2_subtract(cd, &mut gran2, (&raw const v), all, nall, &reads)
                 && sift_rs_test_preagg_cube_diff(rel, pp, k, &gran2, &v, excluded) == 0;
             if !naive_ok {
                 t.naive_mismatched += 1;
@@ -943,7 +936,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let nun = sift_excl_union_u16(rows.as_ptr(), nd, all, c_int::from(nall), un, cap);
             if nun > cap
                 || !sift_preagg_excl_ok(nr as u32, u32::from(nun), nd as u32, 1)
-                || !sift_preagg_v2_subtract(cd, &mut gran, (&raw const v).cast(), un, nun, &reads)
+                || !sift_preagg_v2_subtract(cd, &mut gran, (&raw const v), un, nun, &reads)
             {
                 t.rescanned += 1;
                 continue;

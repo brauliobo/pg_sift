@@ -84,8 +84,8 @@ pub(super) struct UnRun {
     pub bcx: *mut HostMemCtx,
     pub pidx: *mut u32,
     pub eidx: *mut u32,
-    pub estate: *mut c_void,
-    pub econtext: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
+    pub econtext: *mut sift_abi::PgExprContext,
     pub heap_slot: *mut c_void,
     pub heap_atts: Vec<i16>,
     pub hval: [usize; SIFT_AGG_MAX_COLS],
@@ -272,9 +272,9 @@ pub(super) unsafe fn un_heap_expr(u: &mut UnRun, e: *mut c_void) -> Result<*mut 
     st?;
     let mut rpv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: e);
     unsafe { rpv.try_call()? };
-    let n = unsafe { list_len(rpv.p1) };
+    let n = unsafe { list_len(rpv.p1.cast()) };
     for i in 0..n {
-        let v = unsafe { list_nth_ptr(rpv.p1, i) };
+        let v = unsafe { list_nth_ptr(rpv.p1.cast(), i) };
         let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
         un_heap_att(u, vi.8 as i16);
     }

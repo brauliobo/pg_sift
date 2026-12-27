@@ -146,7 +146,7 @@ unsafe fn src_filter_key_impl(
     let res = (|| -> Result<bool, SiftError> {
         let mut given = vec![0u64; nw + 8];
         unsafe { ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw) };
-        let k0 = unsafe { list_nth_ptr(l.path, 0) };
+        let k0 = unsafe { list_nth_ptr(l.path.cast(), 0) };
         // `linitial(l->path)` is PG `String *`; get text datum via `f1_pg_root_hooks.c`? No, `String` is `{ NodeTag (4), pad (4), char *sval (8) }`:
         let sval = unsafe { *(k0.cast::<*const c_char>().add(1)) };
         let slen = unsafe { core::ffi::CStr::from_ptr(sval).to_bytes().len() as u32 };
@@ -433,7 +433,7 @@ unsafe fn jsonb_key_leaf_impl(
             pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table);
         unsafe { rlay.try_call()? };
         let lay = unsafe { &*rlay.p3.cast::<SiftSrcLayoutC>() };
-        if unsafe { list_len(path.cast_mut()) } != 1 {
+        if unsafe { list_len(path.cast_mut().cast()) } != 1 {
             return Ok(-1);
         }
         for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) }
@@ -523,18 +523,18 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                 let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t);
                 rlay.try_call()?;
                 let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
-                let plen = list_len(path.cast_mut());
+                let plen = list_len(path.cast_mut().cast());
                 for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) {
                     if l.attno != att || l.parent >= 0 {
                         continue;
                     }
                     if l.kind == SCL_OBJECT {
-                        let llen = list_len(l.path);
+                        let llen = list_len(l.path.cast());
                         if plen == llen + 1 {
                             let mut ok_eq = true;
                             for k in 0..llen {
-                                let a = list_nth_ptr(path.cast_mut(), k);
-                                let b = list_nth_ptr(l.path, k);
+                                let a = list_nth_ptr(path.cast_mut().cast(), k);
+                                let b = list_nth_ptr(l.path.cast(), k);
                                 let req = pg::scan_equal(a, b)?;
                                 if !req {
                                     ok_eq = false;

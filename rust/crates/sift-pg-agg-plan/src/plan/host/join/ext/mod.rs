@@ -597,11 +597,11 @@ pub fn plan_inputs(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
     let value = match c {
         0 => p2u(crate::plan::pb::core_bridge::plan_base_relids_rs(
             u2p(a).cast(),
-            u2p(b),
+            u2p(b).cast(),
         )?),
         1 => u64::from(crate::plan::pb::core_bridge::plan_fact_ok_rs(
             u2p(a).cast(),
-            u2p(b),
+            u2p(b).cast(),
         )?),
         2 => invoke::call!(sift_agg_partitioned_rel_ok, bool_ptr_ptr, a, b)?,
         3 => u64::from(crate::plan::pb::core_bridge::plan_query_ok_rs(

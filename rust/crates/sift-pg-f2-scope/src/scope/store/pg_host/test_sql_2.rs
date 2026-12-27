@@ -6,7 +6,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopeNewestC,
@@ -44,7 +44,7 @@ unsafe fn emit_cube_row<const N: usize>(
     unsafe { pg_rs_call(rel, |eb| pg_t(2, &mut row, eb)) };
 }
 
-pub(super) unsafe fn test_scope_totals(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
     let mut ba = TestArgs::new((fcinfo,), &[8], &[]);
     unsafe { pg_rs_call(ptr::null_mut(), |eb| pg_t(2, &mut ba, eb)) };
     let base = ba.p[1];
@@ -123,7 +123,7 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut sift_abi::HostCallInfo) -> u
     0
 }
 
-pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
     let oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
     let mut index = ptr::null_mut();
     unsafe {
@@ -192,7 +192,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut sift_abi::HostCallInfo) 
     usize::from(!moved && released)
 }
 
-pub(super) unsafe fn test_scope_storage(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
     let base_oid = unsafe { rel_must_exist(arg_u64(fcinfo, 5, 0) as u32) };
     let mut boa_p0 = core::ptr::null_mut();
     unsafe {
@@ -296,7 +296,7 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut sift_abi::HostCallInfo) -> 
     unsafe { datum_op(fcinfo, 2, out.data.cast(), ptr::null(), 0, 0) }
 }
 
-pub(super) unsafe fn test_scope_keys(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
     let mut sa = TestArgs::new((fcinfo,), &[], &[]);
     unsafe { pg_rs_call(rel.cast(), |eb| pg_t(2, &mut sa, eb)) };
@@ -385,7 +385,7 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut sift_abi::HostCallInfo) -> usi
     0
 }
 
-pub(super) unsafe fn test_scope_latest(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
     let sc = unsafe {
@@ -452,7 +452,7 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut sift_abi::HostCallInfo) -> u
     }
 }
 
-pub(super) unsafe fn test_scope_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
     let sc = unsafe {
@@ -481,7 +481,7 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut sift_abi::HostCallInfo) -> usi
     }
 }
 
-pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut HostCallInfo) -> usize {
     let rel = unsafe { test_open_scoped_rel(fcinfo) };
     let ord = unsafe { arg_i64(fcinfo, 3, 1) as i32 };
     let sc = unsafe {

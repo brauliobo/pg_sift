@@ -58,7 +58,7 @@ pub struct CSiftPipeBatch {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchPuller {
-    pub estate: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
     pub ps: *mut c_void,
     pub prod: *const CSiftBatchProducer,
     pub union_arms: *mut *mut c_void,
@@ -94,7 +94,7 @@ thread_local! {
 }
 
 fn batch_reg_insert(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     ps: *mut c_void,
     kind: *const c_char,
     next: *const c_void,
@@ -131,14 +131,17 @@ fn batch_reg_insert(
     })
 }
 
-pub fn batch_reg_forget(estate: *mut c_void) {
+pub fn batch_reg_forget(estate: *mut sift_abi::PgExecutorState) {
     let key = estate as usize;
     BATCH_REGS.with(|regs| {
         regs.borrow_mut().retain(|e| e.estate != key);
     });
 }
 
-fn batch_reg_lookup(estate: *mut c_void, target_ps: *mut c_void) -> *const CSiftBatchProducer {
+fn batch_reg_lookup(
+    estate: *mut sift_abi::PgExecutorState,
+    target_ps: *mut c_void,
+) -> *const CSiftBatchProducer {
     if estate.is_null() || target_ps.is_null() {
         return ptr::null();
     }
@@ -182,7 +185,7 @@ pub fn batch_register(
 /// Registers a batch producer for `(estate, ps)` (`sift_batch_register`, called by `src/agg/exec.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_batch_register(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     ps: *mut c_void,
     kind: *const c_char,
     next: *const c_void,
@@ -202,7 +205,7 @@ pub extern "C" fn sift_batch_register(
 }
 
 /// Unregisters producer `ps` from `estate` (`sift_batch_unregister`, called by `src/agg/exec.c`).
-pub fn sift_batch_unregister(estate: *mut c_void, ps: *mut c_void) {
+pub fn sift_batch_unregister(estate: *mut sift_abi::PgExecutorState, ps: *mut c_void) {
     if estate.is_null() || ps.is_null() {
         return;
     }
@@ -411,7 +414,10 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: u64) -> Result<(), S
 /// # Safety
 /// `b` and `slot` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pipe_batch_append_slot(b: *mut CSiftPipeBatch, slot: *mut c_void) {
+pub unsafe extern "C" fn sift_pipe_batch_append_slot(
+    b: *mut CSiftPipeBatch,
+    slot: *mut sift_abi::HostSlot,
+) {
     pg_call(|| {
         // SAFETY: caller guarantees `b` is valid.
         pipe_batch_append_slot(unsafe { &mut *b }, u64_pm(slot))

@@ -60,7 +60,7 @@ impl DeferredHit {
             count: if h.is_null() {
                 0
             } else {
-                crate::plan::host::client::bitmap(h).count() as i64
+                crate::plan::host::client::bitmap(h.cast()).count() as i64
             },
         };
 
@@ -224,13 +224,13 @@ impl TagInputs {
 
 #[derive(Default)]
 pub(crate) struct ReaderContext {
-    pub(crate) parent: *mut c_void,
+    pub(crate) parent: *mut sift_abi::HostMemCtx,
     pub(crate) name: *mut c_void,
 }
 impl ReaderContext {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        a.parent = pg_leaf::create_context(a.parent, a.name)?;
+        a.parent = pg_leaf::create_context(a.parent.cast(), a.name)?.cast();
         Ok(())
     }
 }
@@ -328,7 +328,11 @@ impl ValuesRelation {
                 (FD_RANGETBLENTRY_INFROMCL, ifc),
             ],
         );
-        crate::plan::host::client::list_replace(u2p(read::query_rtable(cp as u64)), a.index, vr);
+        crate::plan::host::client::list_replace(
+            u2p(read::query_rtable(cp as u64)).cast(),
+            a.index,
+            vr,
+        );
 
         Ok(())
     }
@@ -494,7 +498,7 @@ impl PrepareProof {
         ap.p[2] = wk;
         if op_d(3, 4, ap)?.u[0] == 0
             || crate::plan::host::client::contains_ptr(
-                u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)),
+                u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)).cast(),
                 cte,
             ) != 0
         {
@@ -577,8 +581,8 @@ impl EndProof {
         let _ = pg_leaf::free_list(u2p(km))?;
         if a.flags == 0 {
             let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as c_int;
-            for i in 0..list_length(u2p(hr)) as i64 {
-                let rd = u2p(list_ptr(u2p(hr), i));
+            for i in 0..list_length(u2p(hr).cast()) as i64 {
+                let rd = u2p(list_ptr(u2p(hr).cast(), i));
                 read_fields!(
                     rd,
                     ow = FD_CTEREAD_KEY_OWNER,
@@ -598,11 +602,11 @@ impl EndProof {
             fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);
             let _ = pg_leaf::free_list(u2p(hr))?;
             fd_set(w, FD_CTEWALK_HOIST_READS, 0);
-            for i in 0..list_length(u2p(fr)) as i64 {
+            for i in 0..list_length(u2p(fr).cast()) as i64 {
                 invoke::call!(
                     sift_cte_wrap_rte_offset_zero,
                     void_ptr,
-                    list_ptr(u2p(fr), i)
+                    list_ptr(u2p(fr).cast(), i)
                 )?;
             }
             let _ = pg_leaf::free_list(u2p(fr))?;

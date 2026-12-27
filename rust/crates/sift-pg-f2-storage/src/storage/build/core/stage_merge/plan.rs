@@ -34,7 +34,7 @@ pub(crate) unsafe fn stage_merge_fanin_impl(
 
 pub(crate) unsafe fn stage_reduce_impl(
     st: &mut CF2Stage,
-    merge_cx: *mut c_void,
+    merge_cx: *mut sift_abi::HostMemCtx,
     slices: *mut CStageSlice,
     mut k: c_int,
     mut fanin: c_int,
@@ -113,9 +113,9 @@ pub(crate) unsafe fn stage_reduce_impl(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn merge_parts(
     st: &mut CF2Stage,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     part_idx: c_int,
-    merge_cx: *mut c_void,
+    merge_cx: *mut sift_abi::HostMemCtx,
     slices: *mut CStageSlice,
     k: c_int,
     is_group_parent: *const bool,
@@ -181,7 +181,7 @@ pub(super) struct StageRunStream<'a> {
     input: CStageSliceIter,
     st: &'a mut CF2Stage,
     rd: &'a mut CStageReduce,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     parents: *const bool,
     validate: bool,
     fanin: c_int,
@@ -253,7 +253,7 @@ pub(super) unsafe fn read_runs(
 pub(super) unsafe fn epoch_runs(
     st: &mut CF2Stage,
     part: c_int,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     parents: *const bool,
     rd: &mut CStageReduce,
     validate: bool,
@@ -346,9 +346,9 @@ pub(super) unsafe fn epoch_runs(
 
 pub(super) unsafe fn merge_slices(
     st: &mut CF2Stage,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     part_idx: c_int,
-    merge_cx: *mut c_void,
+    merge_cx: *mut sift_abi::HostMemCtx,
     rd: &mut CStageReduce,
     unique: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -448,7 +448,7 @@ pub(super) unsafe fn close_reduce(rd: &mut CStageReduce, unwind: bool, keep_belo
 
 pub(crate) unsafe fn stage_merge_partition_impl(
     st: &mut CF2Stage,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     part_idx: c_int,
     unique: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -510,7 +510,7 @@ pub unsafe fn sift_r3_f2_stage_merge_fanin(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_reduce(
     p_0: *mut CF2Stage,
-    p_1: *mut c_void,
+    p_1: *mut sift_abi::HostMemCtx,
     p_2: *mut CStageSlice,
     p_3: c_int,
     p_4: c_int,
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_f2_stage_reduce(
 
 pub unsafe fn sift_r3_f2_stage_reduce(
     st: *mut CF2Stage,
-    merge_cx: *mut c_void,
+    merge_cx: *mut sift_abi::HostMemCtx,
     slices: *mut CStageSlice,
     k: c_int,
     fanin: c_int,
@@ -553,7 +553,7 @@ pub unsafe fn sift_r3_f2_stage_reduce(
 
 pub unsafe fn sift_r3_f2_stage_merge_partition(
     st: *mut CF2Stage,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     part_idx: c_int,
     unique: *mut c_void,
     err: *mut SiftErrBuf,
@@ -568,7 +568,7 @@ pub unsafe fn sift_r3_f2_stage_merge_partition(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_merge_serial(
     st_ptr: *mut CF2Stage,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -600,7 +600,7 @@ pub unsafe fn sift_r3_f2_stage_merge_serial(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_f2_stage_merge_parallel(
     st_ptr: *mut CF2Stage,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     claims: *mut CStageClaims,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

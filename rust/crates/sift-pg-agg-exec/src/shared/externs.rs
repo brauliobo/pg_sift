@@ -15,8 +15,8 @@ use sift_pg_core::sys::simd::col_kern::SiftColKernels;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_f2e_pg_collate_is_c(collid: u32) -> bool;
-    pub fn bms_copy(a: *const c_void) -> *mut c_void;
-    pub fn bms_del_member(a: *mut c_void, x: c_int) -> *mut c_void;
+    pub fn bms_copy(a: *const sift_abi::PgBitmapset) -> *mut sift_abi::PgBitmapset;
+    pub fn bms_del_member(a: *mut sift_abi::PgBitmapset, x: c_int) -> *mut sift_abi::PgBitmapset;
     pub fn sift_apc_rank_cxt_new(
         parent: *mut c_void,
         name: *const core::ffi::c_char,
@@ -218,7 +218,7 @@ unsafe extern "C" {
     pub fn sift_gpu_pg_tag(node: *mut c_void, tag: *mut i64) -> SiftStatus;
     pub fn sift_gpu_pg_cursor(es: *const c_void, eflags: c_int) -> u32;
 
-    pub fn sift_tgv_two_state_tail(st: *mut c_void) -> *mut c_void;
+    pub fn sift_tgv_two_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut c_void;
 }
 
 unsafe extern "C" {

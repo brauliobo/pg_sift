@@ -76,8 +76,8 @@ pub(super) struct JournalCtx {
     pub(super) pred: [*mut c_void; 2],
     pub(super) att_a: i16,
     pub(super) att_b: i16,
-    pub(super) ma: *mut c_void,
-    pub(super) mb: *mut c_void,
+    pub(super) ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(super) mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     pub(super) filter: *const i64,
     pub(super) nfilter: u32,
     pub(super) reverse: bool,
@@ -89,18 +89,18 @@ pub(super) struct ProberState {
     pub(super) scan: [u64; 10], // SiftIxScan (80 bytes)
     pub(super) rel: *mut HostRel,
     pub(super) ix: *mut c_void,
-    pub(super) snap: *mut c_void,
+    pub(super) snap: *mut sift_abi::HostSnap,
     pub(super) a: AttrMeta,
     pub(super) b: AttrMeta,
-    pub(super) ma: *mut c_void,
-    pub(super) mb: *mut c_void,
+    pub(super) ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub(super) mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     pub(super) cacheable: bool,
     pub(super) sk: [u64; 9], // ScanKeyData (72 bytes)
     pub(super) collected: Vec<i64>,
     pub(super) visits: u64,
 }
 
-pub(super) unsafe fn rel_attr_meta(rel: *mut sift_abi::HostRel, attnum: i16) -> AttrMeta {
+pub(super) unsafe fn rel_attr_meta(rel: *mut HostRel, attnum: i16) -> AttrMeta {
     let mut attr = AttrMeta {
         attnum,
         typid: 0,
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_pg_key_map_open_rel(
     ix: *mut c_void,
     spec: *const c_void,
     write: bool,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sub = if heap == ix.cast() { 13 } else { 12 };
@@ -764,7 +764,7 @@ pub(super) unsafe fn open_pair_rel_and_bt(
 
 pub(super) unsafe fn ixscan_key_datum(
     typid: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     id: i64,
     err: *mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {

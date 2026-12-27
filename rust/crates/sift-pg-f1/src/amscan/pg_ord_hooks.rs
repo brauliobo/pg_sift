@@ -8,7 +8,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::engine::CErrCtx;
@@ -75,18 +75,18 @@ unsafe fn group_equality(
     gfam: u32,
 ) -> Result<*mut c_void, SiftError> {
     let eq_op = unsafe { pg::get_opfamily_member(gfam, gvtype, BT_EQUAL) }?;
-    let nri = unsafe { list_len(rel_r.1) };
+    let nri = unsafe { list_len(rel_r.1.cast()) };
     for i in 0..nri {
-        let ri = unsafe { list_nth_ptr(rel_r.1, i) };
+        let ri = unsafe { list_nth_ptr(rel_r.1.cast(), i) };
         let rri = unsafe { pg::pseudoconstant(ri) };
-        let ci = unsafe { node_inspect(rri.0) };
+        let ci = unsafe { node_inspect(rri.0.cast()) };
         if ci.0 != TAG_OP_EXPR || rri.2 || !unsafe { pg::bms_equal(rri.1, rel_r.4) } {
             continue;
         }
-        if unsafe { list_len(ci.3) } != 2 || ci.1 != eq_op {
+        if unsafe { list_len(ci.3.cast()) } != 2 || ci.1 != eq_op {
             continue;
         }
-        let (a0, a1) = unsafe { (list_nth_ptr(ci.3, 0), list_nth_ptr(ci.3, 1)) };
+        let (a0, a1) = unsafe { (list_nth_ptr(ci.3.cast(), 0), list_nth_ptr(ci.3.cast(), 1)) };
         if !unsafe { pg::scan_equal(a0, gvar) }? {
             continue;
         }
@@ -102,8 +102,8 @@ unsafe fn group_equality(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn add_pair_paths(
-    root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRel,
     rel_r: &pg::RelationInfo,
     ii: *mut c_void,
     ii_r: &pg::IndexInfo,
@@ -122,10 +122,10 @@ unsafe fn add_pair_paths(
     if k1 <= 0 || !cr1 || k1 == k0 {
         return Ok(());
     }
-    let te1 = unsafe { list_nth_ptr(ii_r.1, 1) };
+    let te1 = unsafe { list_nth_ptr(ii_r.1.cast(), 1) };
     let rte1 = unsafe { pg::resname(te1) };
     let kvar = rte1.0;
-    let kvi = unsafe { node_inspect(kvar) };
+    let kvi = unsafe { node_inspect(kvar.cast()) };
     if kvi.0 != TAG_VAR || !sift_col_ordered_type(kvi.1) {
         return Ok(());
     }
@@ -160,18 +160,19 @@ unsafe fn add_pair_paths(
             continue;
         }
         let mut pk = if !eq.is_null() {
-            let rpk = unsafe { pg::build_expression_pathkey(root, kvar, kop, rel_r.4) }?;
+            let rpk = unsafe { pg::build_expression_pathkey(root, kvar, kop, rel_r.4.cast()) }?;
             rpk
         } else {
-            let rpk = unsafe { pg::build_expression_pathkey(root, gvar, gop, rel_r.4) }?;
+            let rpk = unsafe { pg::build_expression_pathkey(root, gvar, gop, rel_r.4.cast()) }?;
             let mut p1 = rpk;
             if !p1.is_null() {
-                let rpk2 = unsafe { pg::build_expression_pathkey(root, kvar, kop, rel_r.4) }?;
+                let rpk2 =
+                    unsafe { pg::build_expression_pathkey(root, kvar, kop, rel_r.4.cast()) }?;
                 p1 = unsafe { pg::list_concat(p1, rpk2) }?;
             }
             p1
         };
-        let rtr = unsafe { pg::truncate_pathkeys(root, rel, pk) }?;
+        let rtr = unsafe { pg::truncate_pathkeys(root, rel, pk.cast()) }?;
         pk = rtr;
         if pk.is_null() {
             continue;
@@ -192,10 +193,10 @@ unsafe fn add_pair_paths(
             pg::index_path(
                 root,
                 oi,
-                clauses,
+                clauses.cast(),
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),
-                pk,
+                pk.cast(),
                 dir,
                 true,
                 core::ptr::null_mut(),
@@ -208,8 +209,8 @@ unsafe fn add_pair_paths(
 }
 
 pub(crate) unsafe fn add_ordered_paths_pg_try(
-    root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
@@ -220,9 +221,9 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
             return Ok(());
         }
         let mut added = ptr::null_mut();
-        let nidx = unsafe { list_len(rrel.2) };
+        let nidx = unsafe { list_len(rrel.2.cast()) };
         for i in 0..nidx {
-            let ii = unsafe { list_nth_ptr(rrel.2, i) };
+            let ii = unsafe { list_nth_ptr(rrel.2.cast(), i) };
             let rii = unsafe { pg::index_info(ii, false, false) };
             let keys = rii.3;
             let canret = rii.5.cast::<bool>();
@@ -237,20 +238,20 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
             {
                 continue;
             }
-            let te0 = unsafe { list_nth_ptr(rii.1, 0) };
+            let te0 = unsafe { list_nth_ptr(rii.1.cast(), 0) };
             let rte0 = unsafe { pg::resname(te0) };
             let var = rte0.0;
-            let vi = unsafe { node_inspect(var) };
+            let vi = unsafe { node_inspect(var.cast()) };
             if vi.0 != TAG_VAR || !sift_col_ordered_type(vi.1) {
                 continue;
             }
             let vtype = vi.1;
-            let mut used = unsafe { pull_varattnos(ptr::null_mut(), rrel.0, rrel.6)? };
-            let nri = unsafe { list_len(rrel.1) };
+            let mut used = unsafe { pull_varattnos(ptr::null_mut(), rrel.0.cast(), rrel.6)? };
+            let nri = unsafe { list_len(rrel.1.cast()) };
             for j in 0..nri {
-                let ri = unsafe { list_nth_ptr(rrel.1, j) };
+                let ri = unsafe { list_nth_ptr(rrel.1.cast(), j) };
                 let rri = unsafe { pg::pseudoconstant(ri) };
-                used = unsafe { pull_varattnos(used, rri.0, rrel.6)? };
+                used = unsafe { pull_varattnos(used, rri.0.cast(), rrel.6)? };
             }
             let rem = {
                 let cp = unsafe { pg::bms_copy(used) }?;
@@ -278,8 +279,8 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
                     continue;
                 }
 
-                let rpk = unsafe { pg::build_expression_pathkey(root, var, opno, rrel.4) }?;
-                let rtr = unsafe { pg::truncate_pathkeys(root, rel, rpk) }?;
+                let rpk = unsafe { pg::build_expression_pathkey(root, var, opno, rrel.4.cast()) }?;
+                let rtr = unsafe { pg::truncate_pathkeys(root, rel, rpk.cast()) }?;
                 if !rtr.is_null() {
                     let rcp = unsafe {
                         pg::index_path(
@@ -288,7 +289,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
                             core::ptr::null_mut(),
                             core::ptr::null_mut(),
                             core::ptr::null_mut(),
-                            rtr,
+                            rtr.cast(),
                             dir,
                             true,
                             core::ptr::null_mut(),
@@ -299,9 +300,9 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
                 }
             }
         }
-        let nadd = unsafe { list_len(added) };
+        let nadd = unsafe { list_len(added.cast()) };
         for i in 0..nadd {
-            let p = unsafe { list_nth_ptr(added, i) };
+            let p = unsafe { list_nth_ptr(added.cast(), i) };
 
             unsafe { pg::add_path(rel, p) }?;
         }
@@ -315,7 +316,7 @@ unsafe fn probe_loops(root_r: &pg::PlannerInfo, outer: *mut c_void) -> f64 {
     let sra = root_r.1.cast::<*mut c_void>();
     let mut x = -1;
     loop {
-        x = unsafe { bms_next(outer, x) };
+        x = unsafe { bms_next(outer.cast(), x) };
         if x < 0 {
             break;
         }
@@ -336,17 +337,17 @@ unsafe fn probe_loops(root_r: &pg::PlannerInfo, outer: *mut c_void) -> f64 {
 }
 
 unsafe fn add_address_paths(
-    root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRel,
 ) -> Result<(), SiftError> {
     let env = unsafe { cost_env() };
     let rroot = unsafe { pg::query_info(root) };
     let rrel = unsafe { pg::scan_relation_info(rel.cast(), false, core::ptr::null_mut()) };
     let mut added = ptr::null_mut();
-    let np = unsafe { list_len(rrel.3) };
+    let np = unsafe { list_len(rrel.3.cast()) };
     for i in 0..np {
-        let p = unsafe { list_nth_ptr(rrel.3, i) };
-        let ni = unsafe { node_inspect(p) };
+        let p = unsafe { list_nth_ptr(rrel.3.cast(), i) };
+        let ni = unsafe { node_inspect(p.cast()) };
         if ni.0 != TAG_INDEX_PATH {
             continue;
         }
@@ -361,7 +362,16 @@ unsafe fn add_address_paths(
         let loops = unsafe { probe_loops(&rroot, rip.5) };
         let rbp = unsafe {
             pg::index_path(
-                root, rip.0, rip.1, rip.2, rip.3, rip.4, rip.8, false, rip.5, loops,
+                root,
+                rip.0,
+                rip.1.cast(),
+                rip.2,
+                rip.3,
+                rip.4.cast(),
+                rip.8,
+                false,
+                rip.5,
+                loops,
             )
         }?;
         let bp = rbp;
@@ -374,9 +384,9 @@ unsafe fn add_address_paths(
         let rbh = unsafe { pg::bitmap_heap_path(root, rel, bp, req_outer) }?;
         added = unsafe { pg::scan_lappend(added, rbh) }?;
     }
-    let nadd = unsafe { list_len(added) };
+    let nadd = unsafe { list_len(added.cast()) };
     for i in 0..nadd {
-        let p = unsafe { list_nth_ptr(added, i) };
+        let p = unsafe { list_nth_ptr(added.cast(), i) };
 
         unsafe { pg::add_path(rel, p) }?;
     }
@@ -388,14 +398,14 @@ unsafe fn index_holds_columns_read(
     ii_r: &pg::IndexInfo,
     relid: u32,
 ) -> Result<bool, SiftError> {
-    let mut used = unsafe { pull_varattnos(ptr::null_mut(), root_r.2, relid)? };
-    used = unsafe { pull_varattnos(used, root_r.3, relid)? };
-    used = unsafe { pull_varattnos(used, root_r.4, relid)? };
+    let mut used = unsafe { pull_varattnos(ptr::null_mut(), root_r.2.cast(), relid)? };
+    used = unsafe { pull_varattnos(used, root_r.3.cast(), relid)? };
+    used = unsafe { pull_varattnos(used, root_r.4.cast(), relid)? };
     let ncols = ii_r.10 as usize;
     let keys = ii_r.3;
     let mut x = -1;
     loop {
-        x = unsafe { bms_next(used, x) };
+        x = unsafe { bms_next(used.cast(), x) };
         if x < 0 {
             break;
         }
@@ -422,9 +432,9 @@ unsafe fn point_lookup_qual(
     tid_cols: *const c_char,
     ord_cols: *const c_char,
 ) -> Result<bool, SiftError> {
-    let qi = unsafe { node_inspect(qual) };
+    let qi = unsafe { node_inspect(qual.cast()) };
     let tag = qi.0;
-    let (opno, args) = if tag == TAG_OP_EXPR && unsafe { list_len(qi.3) } == 2 {
+    let (opno, args) = if tag == TAG_OP_EXPR && unsafe { list_len(qi.3.cast()) } == 2 {
         (qi.1, qi.3)
     } else if tag == TAG_SAO_EXPR && qi.4 {
         (qi.1, qi.3)
@@ -435,24 +445,24 @@ unsafe fn point_lookup_qual(
     if rnm.is_null() || unsafe { CStr::from_ptr(rnm.cast()) }.to_bytes() != b"=" {
         return Ok(false);
     }
-    let mut l = unsafe { list_nth_ptr(args, 0) };
-    let mut r = unsafe { list_nth_ptr(args, 1) };
+    let mut l = unsafe { list_nth_ptr(args.cast(), 0) };
+    let mut r = unsafe { list_nth_ptr(args.cast(), 1) };
     if tag == TAG_OP_EXPR
-        && unsafe { node_inspect(r).0 } == TAG_VAR
-        && unsafe { node_inspect(l).0 } == TAG_CONST
+        && unsafe { node_inspect(r.cast()).0 } == TAG_VAR
+        && unsafe { node_inspect(l.cast()).0 } == TAG_CONST
     {
         core::mem::swap(&mut l, &mut r);
     }
     loop {
-        let li = unsafe { node_inspect(l) };
+        let li = unsafe { node_inspect(l.cast()) };
         if li.0 == TAG_RELABEL {
             l = li.3;
         } else {
             break;
         }
     }
-    let li = unsafe { node_inspect(l) };
-    let ri = unsafe { node_inspect(r) };
+    let li = unsafe { node_inspect(l.cast()) };
+    let ri = unsafe { node_inspect(r.cast()) };
     if li.0 != TAG_VAR || ri.0 != TAG_CONST {
         return Ok(false);
     }
@@ -502,12 +512,16 @@ unsafe fn point_lookup_qual(
 }
 
 unsafe fn point_lookup_only(
-    root: *mut c_void,
+    root: *mut HostPlannerInfo,
     root_r: &pg::PlannerInfo,
     ii_r: &pg::IndexInfo,
     rel_r: &pg::RelationInfo,
 ) -> Result<bool, SiftError> {
-    if root_r.3.is_null() || root_r.5.is_null() || unsafe { list_len(root_r.6) } != 1 || !root_r.9 {
+    if root_r.3.is_null()
+        || root_r.5.is_null()
+        || unsafe { list_len(root_r.6.cast()) } != 1
+        || !root_r.9
+    {
         return Ok(false);
     }
     let idx = unsafe { index_open(ii_r.7, ACCESS_SHARE_LOCK)? };
@@ -523,7 +537,7 @@ unsafe fn point_lookup_only(
         };
         let _ = unsafe { pg::invalidate(idx.cast()) };
         let qn = root_r.5;
-        let qni = unsafe { node_inspect(qn) };
+        let qni = unsafe { node_inspect(qn.cast()) };
         let quals = if qni.0 == TAG_BOOL_EXPR && qni.4 {
             qni.3
         } else if qni.0 == TAG_LIST {
@@ -533,9 +547,9 @@ unsafe fn point_lookup_only(
         };
         let rrte = unsafe { pg::planner_rt_fetch(rel_r.6, root) };
         let heapid = rrte.0;
-        let nq = unsafe { list_len(quals) };
+        let nq = unsafe { list_len(quals.cast()) };
         for i in 0..nq {
-            let qual = unsafe { list_nth_ptr(quals, i) };
+            let qual = unsafe { list_nth_ptr(quals.cast(), i) };
             if !unsafe { point_lookup_qual(qual, ii_r, rel_r, heapid, tid_cols, ord_cols)? } {
                 return Ok(false);
             }
@@ -547,7 +561,7 @@ unsafe fn point_lookup_only(
 }
 
 unsafe fn plain_index_for_rows_only(
-    root: *mut c_void,
+    root: *mut HostPlannerInfo,
     root_r: &pg::PlannerInfo,
     ii: *mut c_void,
     ii_r: &pg::IndexInfo,
@@ -591,16 +605,16 @@ unsafe fn plain_index_for_rows_only(
 }
 
 pub(crate) unsafe fn adjust_indexes_impl(
-    root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRel,
 ) -> Result<(), SiftError> {
     let env = unsafe { cost_env() };
     let rroot = unsafe { pg::query_info(root) };
     let rrel = unsafe { pg::scan_relation_info(rel.cast(), false, core::ptr::null_mut()) };
     let mut list = rrel.2;
     let mut i = 0i32;
-    while i < unsafe { list_len(list) } {
-        let ii = unsafe { list_nth_ptr(list, i) };
+    while i < unsafe { list_len(list.cast()) } {
+        let ii = unsafe { list_nth_ptr(list.cast(), i) };
         let rii = unsafe { pg::index_info(ii, false, false) };
         if rii.8 == env.col_am_oid {
             if !rii.12 {
@@ -609,7 +623,7 @@ pub(crate) unsafe fn adjust_indexes_impl(
                 let _ = unsafe { index_close(idx, NO_LOCK) };
                 if jres? {
                     list = unsafe { pg::list_delete_nth_cell(list, i) }?;
-                    let _ = unsafe { pg::scan_relation_info(rel.cast(), true, list) };
+                    let _ = unsafe { pg::scan_relation_info(rel.cast(), true, list.cast()) };
                     continue;
                 }
             }
@@ -624,8 +638,8 @@ pub(crate) unsafe fn adjust_indexes_impl(
 }
 
 pub(crate) unsafe fn set_rel_pathlist_impl(
-    root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRel,
 ) -> Result<(), SiftError> {
     unsafe { add_address_paths(root, rel)? };
     let mut eb = SiftErrBuf::zeroed();
@@ -649,7 +663,7 @@ pub(crate) unsafe fn scan_init_pg() {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_col_amcostestimate(
-    root: *mut c_void,
+    root: *mut HostPlannerInfo,
     path: *mut c_void,
     loop_count: f64,
     startup: *mut f64,
@@ -673,7 +687,7 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
 
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
-pub unsafe fn sift_col_add_ordered_paths(root: *mut c_void, rel: *mut sift_abi::HostRel) {
+pub unsafe fn sift_col_add_ordered_paths(root: *mut HostPlannerInfo, rel: *mut HostRel) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -682,7 +696,7 @@ pub unsafe fn sift_col_add_ordered_paths(root: *mut c_void, rel: *mut sift_abi::
     }
 }
 
-unsafe fn inherited_relation(root: *mut c_void, relid: u32) -> bool {
+unsafe fn inherited_relation(root: *mut HostPlannerInfo, relid: u32) -> bool {
     let rrte = unsafe { pg::planner_rt_fetch(relid, root) };
     rrte.1
 }

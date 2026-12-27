@@ -81,7 +81,7 @@ pub fn lazy_shared_bind(lz: u64, estate: u64, budget: u64) -> Result<(), SiftErr
         // SAFETY: `sh_u64` is freshly zero-allocated `CLazyShared`.
         let sh = unsafe { &mut *(sh_u64 as usize as *mut CLazyShared) };
         sh.cx = qcx as usize as *mut c_void;
-        sh.snapshot = lz_snap as usize as *mut c_void;
+        sh.snapshot = lz_snap as usize as *mut sift_abi::HostSnap;
         // SAFETY: `lz_spec` is valid.
         sh.spec = unsafe { *lz_spec };
         sh.spec.qual_nodes =

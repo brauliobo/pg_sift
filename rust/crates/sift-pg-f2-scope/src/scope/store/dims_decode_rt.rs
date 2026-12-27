@@ -62,7 +62,7 @@ unsafe fn for_each_selected_dim(
                 let desc = &sc.dim_desc[d];
                 let mut phys = -1i32;
                 crate::try_status!(sift_pg_slot_phys_direct(
-                    p_ptr.cast(),
+                    p_ptr,
                     s_ptr.cast(),
                     i32::from(desc.leaf),
                     false,
@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_f2s_dims_want(
             if extra_leaf >= 0 {
                 let mut pphys = -1i32;
                 crate::try_status!(sift_pg_slot_phys_direct(
-                    p_ptr.cast(),
+                    p_ptr,
                     s_ptr.cast(),
                     extra_leaf,
                     false,
@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_f2s_dims_want(
 unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
     let p = unsafe { &mut *p_ptr };
     if p.dim_plan.is_null() && !p.meta.is_null() {
-        let cx = unsafe { sift_pg_mcxt_of(p_ptr.cast()) };
+        let cx = unsafe { sift_pg_mcxt_of(p_ptr) };
         let prev = unsafe { sift_pg_mcxt_switch(cx) };
         let mut plan_ptr: *mut CSiftScopeDimPlan = ptr::null_mut();
         unsafe {
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     let mut pphys = -1i32;
                     if pleaf >= 0 {
                         crate::try_status!(sift_pg_slot_phys_direct(
-                            p_ptr.cast(),
+                            p_ptr,
                             s_ptr.cast(),
                             pleaf,
                             false,
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                     let mut pphys = -1i32;
                     if parent >= 0 {
                         crate::try_status!(sift_pg_slot_phys_direct(
-                            p_ptr.cast(),
+                            p_ptr,
                             s_ptr.cast(),
                             parent,
                             false,

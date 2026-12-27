@@ -694,7 +694,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
     hdr: *mut CSiftAggParDsmHdr,
     srcs: *const CSiftAggScanSrc,
     star: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
@@ -704,10 +704,9 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             (*e).part_spec = *sp;
             (*e).scan_spec = *sp;
             (*e).cx = cx;
-            (*e).scan_cx = c_try(|| {
-                sift_mem_allocset_exact_create(cx.cast(), c"sift agg parallel scan".as_ptr())
-            })?
-            .cast();
+            (*e).scan_cx =
+                c_try(|| sift_mem_allocset_exact_create(cx, c"sift agg parallel scan".as_ptr()))?
+                    .cast();
             (*e).desc = desc;
             (*e).tuple_cx = tcx;
             (*e).hdr = hdr;
@@ -734,7 +733,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             sift_mem_init_slice(
                 (&raw mut (*e).owner).cast(),
                 c"agg_participant".as_ptr(),
-                cx.cast(),
+                cx,
                 false,
                 SIFT_BUDGET_HASH_MEM,
                 (*hdr).mem_budget.slot_bytes as usize,
@@ -742,7 +741,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             sift_mem_init_slice(
                 (&raw mut (*e).scan_mt).cast(),
                 c"agg_scan".as_ptr(),
-                (*e).scan_cx.cast(),
+                (*e).scan_cx,
                 false,
                 SIFT_BUDGET_HASH_MEM,
                 (*hdr).mem_budget.slot_bytes as usize,

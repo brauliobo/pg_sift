@@ -45,7 +45,7 @@ pub use sift_pg_base::abi::consts::SVD_PG_EXPR;
 #[derive(Copy, Clone, Debug)]
 struct CSiftAggPgExprHead {
     pub cx: *mut c_void,
-    pub result_cx: *mut c_void,
+    pub result_cx: *mut sift_abi::HostMemCtx,
     pub restype: u32,
     pub res_of: u32,
     pub res_native: bool,
@@ -54,7 +54,7 @@ struct CSiftAggPgExprHead {
     pub res_typlen: i16,
     pub res_typbyval: bool,
     pub state: *mut c_void,
-    pub econtext: *mut c_void,
+    pub econtext: *mut sift_abi::PgExprContext,
     pub slot: *mut c_void,
     pub nin: c_int,
 }

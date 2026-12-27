@@ -119,7 +119,7 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC, err: *mut SiftErrBuf) ->
     // SAFETY: initializes pools via `SIFT_HOST_TRY`.
     crate::try_status!(unsafe {
         sift_f2a_scpool_init_blk(
-            w.payload.as_mut_ptr().cast::<c_void>(),
+            w.payload.as_mut_ptr().cast(),
             w.mcxt,
             w.limit,
             SIFT_SCOPE_SPILL_BLK,
@@ -137,9 +137,9 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC, err: *mut SiftErrBuf) ->
     if !w.budget.is_null() {
         // SAFETY: attaches shared budget to pools.
         unsafe {
-            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast::<c_void>(), w.budget);
-            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast::<c_void>(), w.budget);
-            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast::<c_void>(), w.budget);
+            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), w.budget);
+            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), w.budget);
+            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast(), w.budget);
         }
     }
     w.active = true;
@@ -155,12 +155,11 @@ unsafe fn writer_close_one(
         return SiftStatus::Ok;
     }
     // SAFETY: closes pools via `SIFT_HOST_TRY`.
-    let s1 = unsafe { sift_f2a_scpool_close(w.payload.as_mut_ptr().cast::<c_void>(), unwind, err) };
+    let s1 = unsafe { sift_f2a_scpool_close(w.payload.as_mut_ptr().cast(), unwind, err) };
     // SAFETY: closes restarts pool.
-    let s2 =
-        unsafe { sift_f2a_scpool_close(w.restarts.as_mut_ptr().cast::<c_void>(), unwind, err) };
+    let s2 = unsafe { sift_f2a_scpool_close(w.restarts.as_mut_ptr().cast(), unwind, err) };
     // SAFETY: closes lengths pool.
-    let s3 = unsafe { sift_f2a_scpool_close(w.lengths.as_mut_ptr().cast::<c_void>(), unwind, err) };
+    let s3 = unsafe { sift_f2a_scpool_close(w.lengths.as_mut_ptr().cast(), unwind, err) };
     w.active = false;
     if !s1.is_ok() {
         s1
@@ -203,9 +202,9 @@ unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut c_voi
     if w.active && !budget.is_null() {
         // SAFETY: attaches budget to active pools.
         unsafe {
-            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast::<c_void>(), budget);
-            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast::<c_void>(), budget);
-            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast::<c_void>(), budget);
+            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), budget);
+            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), budget);
+            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast(), budget);
         }
     }
 }
@@ -235,7 +234,7 @@ unsafe fn opt_read_footer(
     // SAFETY: reads footer via `SIFT_HOST_TRY`.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            sec.cast::<c_void>(),
+            sec,
             slen - ft_sz,
             ft_sz,
             ptr::from_mut(ft).cast::<c_void>(),
@@ -302,7 +301,7 @@ unsafe fn writer_seed_one(
     // SAFETY: reads last restart offset.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            dir_sec.cast::<c_void>(),
+            dir_sec,
             ft.restarts_off + u64::from(ft.nrestarts - 1) * 8,
             8,
             ptr::from_mut(&mut last_off).cast::<c_void>(),
@@ -312,7 +311,7 @@ unsafe fn writer_seed_one(
     // SAFETY: reads trailing frame lengths.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            dir_sec.cast::<c_void>(),
+            dir_sec,
             ft.lengths_off + u64::from(ft.nrestarts - 1) * u64::from(SIFT_OPT_STREAM_RESTART) * 4,
             u64::from(last_cnt) * 4,
             lens.as_mut_ptr().cast::<c_void>(),
@@ -345,7 +344,7 @@ pub(super) struct MetaOptInfo {
     pub(super) cache1: *mut SiftOptStreamCacheC,
 }
 
-pub(super) unsafe fn meta_opt_info(m: *const c_void) -> MetaOptInfo {
+pub(super) unsafe fn meta_opt_info(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaOptInfo {
     let mut info = MetaOptInfo {
         dset_sec: ptr::null(),
         group_sec: ptr::null(),
@@ -356,7 +355,7 @@ pub(super) unsafe fn meta_opt_info(m: *const c_void) -> MetaOptInfo {
     // SAFETY: queries optional stream sections from `m`.
     unsafe {
         sift_f2a_meta_opt_info(
-            m.cast(),
+            m,
             &mut info.dset_sec,
             &mut info.group_sec,
             &mut info.opt_dir,
@@ -368,7 +367,7 @@ pub(super) unsafe fn meta_opt_info(m: *const c_void) -> MetaOptInfo {
 }
 
 unsafe fn pool_append_bytes(
-    pool: *mut c_void,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     bytes: &[u8],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -393,7 +392,7 @@ unsafe fn pool_append_bytes(
 /// `w` and `old` may be null or valid pointers.
 pub unsafe fn sift_rs_f2a_opt_writers_seed(
     w: *mut SiftOptWritersC,
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if w.is_null() || old.is_null() {
@@ -457,26 +456,14 @@ pub(crate) unsafe fn opt_stream_append_inner(
         let plen = unsafe { sift_f2a_scpool_len((w.payload.as_ptr()).cast()) };
         let off = w.base_pay_len + plen;
         // SAFETY: appends restart offset.
-        unsafe {
-            pool_append_bytes(
-                w.restarts.as_mut_ptr().cast::<c_void>(),
-                &off.to_ne_bytes(),
-                err,
-            )?
-        };
+        unsafe { pool_append_bytes(w.restarts.as_mut_ptr().cast(), &off.to_ne_bytes(), err)? };
         w.nrestarts += 1;
     }
     // SAFETY: appends frame payload.
-    unsafe { pool_append_bytes(w.payload.as_mut_ptr().cast::<c_void>(), data, err)? };
+    unsafe { pool_append_bytes(w.payload.as_mut_ptr().cast(), data, err)? };
     let len32 = data.len() as u32;
     // SAFETY: appends frame length.
-    unsafe {
-        pool_append_bytes(
-            w.lengths.as_mut_ptr().cast::<c_void>(),
-            &len32.to_ne_bytes(),
-            err,
-        )?
-    };
+    unsafe { pool_append_bytes(w.lengths.as_mut_ptr().cast(), &len32.to_ne_bytes(), err)? };
     w.nframes += 1;
     Ok(ord)
 }
@@ -487,7 +474,7 @@ pub(crate) unsafe fn opt_stream_append_inner(
 /// `w`, `out`, `dir`, and `nsec` must be valid.
 pub unsafe fn sift_rs_f2a_opt_stream_emit(
     w: *mut SiftOptStreamWriterC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
     nsec: *mut u32,
     tag: u16,
@@ -510,7 +497,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_emit(
         if base_len > 0 {
             // SAFETY: streams base section range.
             crate::try_status!(unsafe {
-                sift_f2a_scope_stream_range(out, base_sec.cast::<c_void>(), base_off, base_len, err)
+                sift_f2a_scope_stream_range(out, base_sec, base_off, base_len, err)
             });
         }
         if wr.active {
@@ -529,7 +516,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_emit(
     crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     let stream_at = |off: u64, len: u64, pool: *mut c_void| -> Result<u64, SiftStatus> {
         // SAFETY: reads write offset.
-        let at = unsafe { sift_f2a_write_len(out.cast()) } - s;
+        let at = unsafe { sift_f2a_write_len(out) } - s;
         let st = stream_part(&wr.base_dir_sec, off, len, pool);
         if st.is_ok() { Ok(at) } else { Err(st) }
     };

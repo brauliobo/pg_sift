@@ -7,7 +7,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
 
 use crate::abi::ws::SiftF1RangeC;
@@ -23,7 +23,7 @@ struct F1UnPar {
     u: UnRun,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     view: *const c_void,
     cx: *mut HostMemCtx,
     morsel_cx: *mut HostMemCtx,
@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_f1_unnest_run(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     _router: *const c_void,
     stats: *mut c_void,
     star: *mut c_void,
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_f1_unnest_run_arms(
     arms: *const c_void,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     alone: *mut bool,
 ) {
     unsafe {
@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     _keys: *mut c_void,
     _nkeys: c_int,
     _quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stats: *mut c_void,
     star: *mut c_void,
     _rows: *mut c_void,

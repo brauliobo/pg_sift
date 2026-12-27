@@ -677,7 +677,7 @@ pub unsafe fn sift_rs_two_stream_outer_plan(
     inputs: *const c_void,
     fold: *mut c_void,
     spine: *mut c_void,
-    spine_keys: *const c_void,
+    spine_keys: *const sift_abi::PgList,
     codes: *mut c_void,
     coded: u32,
     disjoint: bool,

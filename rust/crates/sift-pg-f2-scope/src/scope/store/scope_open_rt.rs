@@ -221,7 +221,10 @@ pub unsafe extern "C" fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
 }
 
 /// Replaces `sift_f2_scope_keymap` (`src/col/f2/scope/scope.c`).
-pub unsafe fn sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut c_void {
+pub unsafe fn sift_f2_scope_keymap(
+    rel: *mut HostRel,
+    ord: i32,
+) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
     let mut heap = ptr::null_mut();
     unsafe {
         pg_rs_call(rel, |eb| sift_pg_w4_table_open_fact(rel, &mut heap, eb));
@@ -402,7 +405,7 @@ pub unsafe extern "C" fn sift_f2s_storage_cfg(
 pub(crate) unsafe fn sift_f2_scope_open(
     rel: *mut HostRel,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     excl_col: i32,
 ) -> *mut CScopeHandle {
     let st = CSiftScopeStorage {
@@ -452,11 +455,11 @@ pub(crate) unsafe fn sift_f2_scope_open(
 pub unsafe extern "C" fn sift_f2_scope_open_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     excl_col: i32,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     measures: CSiftMeasMask,
     dim_mask: u32,
     maps: *const c_void,

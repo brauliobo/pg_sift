@@ -243,10 +243,10 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_seg(
     rd: *const c_void,
     src: *mut c_void,
     u: *const SiftSrcUnitC,
-) -> *const c_void {
+) -> *const sift_pg_col::host::types::SiftColSegmentC {
     let mut r = unit_req(8, rd, src, u);
     let _ = unsafe { r.try_call() };
-    r.p3
+    r.p3.cast()
 }
 
 pub(crate) unsafe fn sift_cpg_f1rd_seg_hist(

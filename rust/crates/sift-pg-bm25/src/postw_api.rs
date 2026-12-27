@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::host::{
     host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_mcxt_switch,
@@ -35,15 +35,15 @@ pub use crate::seg_abi::CSiftScoreRef;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPostingWriter {
-    pub sw: *mut c_void,
-    pub mcxt: *mut c_void,
+    pub sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+    pub mcxt: *mut HostMemCtx,
     pub rs: *mut RsPostw,
     pub sp: *mut c_void,
-    pub rawfile: *mut c_void,
+    pub rawfile: *mut sift_pg_base::abi::engine::CStreamWriter,
     pub hdr_cb: Option<unsafe extern "C" fn(*mut c_void, *mut SiftTermInfo)>,
-    pub hdr_arg: *mut c_void,
+    pub hdr_arg: *mut sift_pg_base::abi::engine::CStreamWriter,
     pub pos_cb: Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> usize>,
-    pub pos_arg: *mut c_void,
+    pub pos_arg: *mut sift_pg_base::abi::engine::CStreamWriter,
 }
 
 unsafe extern "C" {
@@ -357,7 +357,7 @@ unsafe extern "C" fn pw_on_header(
             return SiftStatus::Ok;
         };
         *handled = true;
-        pg_leaf!(crate::host_ops::Bm25Spool; i0: 6, p0: cb as *mut c_void, p1: (*w).hdr_arg, p2: info)
+        pg_leaf!(crate::host_ops::Bm25Spool; i0: 6, p0: cb as *mut sift_pg_base::abi::engine::CStreamWriter, p1: (*w).hdr_arg, p2: info)
         .with_status(e)
         .0
     }
@@ -376,7 +376,7 @@ unsafe extern "C" fn pw_read_pos_src(
             *got = 0;
             return SiftStatus::Ok;
         };
-        let (st, res) = pg_leaf!(crate::host_ops::Bm25Spool; i0: 7, p0: cb as *mut c_void, p1: (*w).pos_arg, p2: dst, u0: cap as u64)
+        let (st, res) = pg_leaf!(crate::host_ops::Bm25Spool; i0: 7, p0: cb as *mut sift_pg_base::abi::engine::CStreamWriter, p1: (*w).pos_arg, p2: dst, u0: cap as u64)
         .with_status(e);
         if st == SiftStatus::Ok {
             *got = res.u1 as usize;
@@ -419,7 +419,7 @@ unsafe extern "C" fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8
     // SAFETY: allocates SIMD-aligned padded blob in `arg` (`MemoryContext`).
     let st = unsafe {
         pg_alloc_aligned(
-            arg,
+            arg.cast(),
             len + SIFT_KERN_PAD,
             SIFT_SIMD_ALIGN,
             false,
@@ -472,7 +472,7 @@ pub(crate) unsafe fn postw_add_source_status(
     prefix: *const u8,
     len: usize,
     read: Option<unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> usize>,
-    arg: *mut c_void,
+    arg: *mut sift_pg_base::abi::engine::CStreamWriter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to Rust posting writer.
@@ -519,7 +519,7 @@ pub(crate) unsafe fn postw_end_term_status(
 pub(crate) unsafe fn postw_emit_term_status(
     w: *mut CSiftPostingWriter,
     header: Option<unsafe extern "C" fn(*mut c_void, *mut SiftTermInfo)>,
-    arg: *mut c_void,
+    arg: *mut sift_pg_base::abi::engine::CStreamWriter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = SiftTermInfo {
@@ -557,7 +557,7 @@ pub(crate) unsafe fn postw_emit_term_status(
 pub(crate) unsafe fn postw_end_term_mem_status(
     w: *mut CSiftPostingWriter,
     info: *mut SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     out_blob: *mut *const u8,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -596,9 +596,9 @@ unsafe fn pw_check(st: SiftStatus, eb: &SiftErrBuf) {
 /// `ref_p` and `mcxt` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_postw_begin(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingWriter {
     // SAFETY: allocates zeroed `CSiftPostingWriter` in `mcxt`.
     let w = unsafe { host_alloc_zero_checked::<CSiftPostingWriter>(mcxt) };
@@ -713,7 +713,7 @@ pub unsafe extern "C" fn sift_postw_add(
 pub unsafe extern "C" fn sift_postw_end_term_mem(
     w: *mut CSiftPostingWriter,
     info: *mut SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *const u8 {
     let mut blob = ptr::null();
     let mut eb = SiftErrBuf::zeroed();

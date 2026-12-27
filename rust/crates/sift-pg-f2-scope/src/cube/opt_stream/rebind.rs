@@ -301,8 +301,8 @@ pub unsafe fn sift_opt_get_group_frame(
 
 pub(crate) unsafe fn opt_rebind_cube_vec(
     out: &mut Vec<u8>,
-    src: *const c_void,
-    sec: *const c_void,
+    src: *const crate::cube::abi::SiftScopeMetaC,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u32,
     dst_opt: *mut SiftOptWritersC,
@@ -391,7 +391,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
             let mut c1 = ptr::null_mut();
             // SAFETY: queries optional stream lengths.
             unsafe {
-                sift_f2a_meta_opt_info(src.cast(), &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
+                sift_f2a_meta_opt_info(src, &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
                 src_ext = (*ds).len > 0 || (*gs).len > 0;
             }
         }
@@ -466,7 +466,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn rebind_one_opt_frame(
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeMetaC,
     magic: u32,
     ord: u32,
     is_dset: bool,
@@ -511,8 +511,8 @@ unsafe fn rebind_one_opt_frame(
 /// `out` and `sec` must be valid; `src` and `dst_opt` may be null.
 pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     out: *mut c_void,
-    src: *const c_void,
-    sec: *const c_void,
+    src: *const crate::cube::abi::SiftScopeMetaC,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u32,
     dst_opt: *mut SiftOptWritersC,
@@ -531,8 +531,8 @@ pub unsafe fn sift_rs_f2a_opt_rebind_cube(
 /// `sec`, `blk`, and `mdir_rel_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_opt_rebind_months(
-    src: *const c_void,
-    sec: *const c_void,
+    src: *const crate::cube::abi::SiftScopeMetaC,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     dir_abs: u64,
     nmonths: u32,
     cbase: u64,

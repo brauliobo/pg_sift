@@ -274,7 +274,7 @@ pub(super) struct MetaTopkInfo {
     pub(super) l2_sec: *const SiftScopeSectionC,
 }
 
-pub(super) unsafe fn meta_topk_info(m: *const c_void) -> MetaTopkInfo {
+pub(super) unsafe fn meta_topk_info(m: *const crate::cube::abi::SiftScopeMetaC) -> MetaTopkInfo {
     // SAFETY: POD/pointer fields initialized immediately by `sift_f2a_meta_topk_full`.
     let mut info: MetaTopkInfo = unsafe { core::mem::zeroed() };
     let MetaTopkInfo {
@@ -289,7 +289,7 @@ pub(super) unsafe fn meta_topk_info(m: *const c_void) -> MetaTopkInfo {
     // SAFETY: queries topk metadata.
     unsafe {
         sift_f2a_meta_topk_full(
-            m.cast(),
+            m,
             hdr_flags,
             ntopk_rings,
             topk_packed,
@@ -456,7 +456,7 @@ unsafe fn idix_after_insert(
 /// # Safety
 /// `m` and `r` must be valid.
 pub(crate) unsafe fn sift_scope_ring_present(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
 ) -> bool {
@@ -482,7 +482,7 @@ pub(crate) unsafe fn sift_scope_ring_partial(r: *const SiftScopeL2RootC, ring: u
 }
 
 pub(crate) unsafe fn scope_topk_get_ring_inner(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
     out: *mut SiftScopeNewestC,
@@ -526,7 +526,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
         // SAFETY: reads ring bytes.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                info.topk_sec.cast::<c_void>(),
+                info.topk_sec,
                 at,
                 u64::from(n) * u64::from(esize),
                 bytes.as_mut_ptr().cast::<c_void>(),
@@ -545,7 +545,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
 /// # Safety
 /// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
     out: *mut SiftScopeNewestC,
@@ -558,7 +558,10 @@ pub unsafe fn sift_rs_f2a_scope_topk_get_ring(
 
 /// # Safety
 /// `m` must be valid.
-pub unsafe fn sift_scope_ring_nulls_last(m: *const c_void, ring: u32) -> bool {
+pub unsafe fn sift_scope_ring_nulls_last(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    ring: u32,
+) -> bool {
     // SAFETY: queries topk metadata.
     let info = unsafe { meta_topk_info(m) };
     if ring >= info.ntopk_rings {
@@ -582,7 +585,7 @@ pub unsafe fn sift_scope_ring_nulls_last(m: *const c_void, ring: u32) -> bool {
 /// # Safety
 /// `m` must be valid.
 pub(crate) unsafe fn sift_scope_ring_serves(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     ring: u32,
     nulls_first: bool,
     leaf_not_null: bool,
@@ -747,7 +750,7 @@ unsafe fn remap_arrival(
     let mut lo = 0u32;
     let read_range = |idx: u32| -> Result<SiftArrivalRangeC, SiftStatus> {
         // SAFETY: reads range `idx`.
-        unsafe { crate::f2::cube::read_pod(ranges.cast::<c_void>(), u64::from(idx) * rsz, err) }
+        unsafe { crate::f2::cube::read_pod(ranges, u64::from(idx) * rsz, err) }
     };
     while lo + 1 < hi {
         let mid = lo + (hi - lo) / 2;

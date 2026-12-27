@@ -55,9 +55,9 @@ unsafe fn two_gen_can_spill(spec: *const CSiftAggSpec) -> Result<bool, SiftError
                 return Ok(false);
             }
         }
-        let n = list_len((*spec).genref);
+        let n = list_len((*spec).genref.cast());
         for i in 0..n {
-            let a = list_nth_ptr((*spec).genref, i);
+            let a = list_nth_ptr((*spec).genref.cast(), i);
             let af = node_fields(14, a)?;
             if af[4] != 0 || af[5] != 0 || af[2] != PG_AGGKIND_NORMAL {
                 return Ok(false);
@@ -75,10 +75,10 @@ unsafe fn var_rel_width(
     mut e: *const c_void,
     fallback: i32,
 ) -> Result<i32, SiftError> {
-    while !e.is_null() && node_tag(e) == PWT_TAG_RELABEL {
+    while !e.is_null() && node_tag(e.cast()) == PWT_TAG_RELABEL {
         e = u64_p(node_fields(22, e)?[0]);
     }
-    if e.is_null() || node_tag(e) != PWT_TAG_VAR {
+    if e.is_null() || node_tag(e.cast()) != PWT_TAG_VAR {
         return Ok(fallback);
     }
     let vf = node_fields(0, e)?;
@@ -93,14 +93,14 @@ unsafe fn input_avg_width(
 ) -> Result<i32, SiftError> {
     // SAFETY: reads avg width from outer rel and underlying arm sub-plans.
     unsafe {
-        let tm = c_try(|| exprTypmod(e))?;
+        let tm = c_try(|| exprTypmod(e.cast()))?;
         let fb = c_try(|| get_typavgwidth(typid, tm))?;
         let mut w = var_rel_width((*t).root.cast(), e, fb)?;
         let mut n = e;
-        while !n.is_null() && node_tag(n) == PWT_TAG_RELABEL {
+        while !n.is_null() && node_tag(n.cast()) == PWT_TAG_RELABEL {
             n = u64_p(node_fields(22, n)?[0]);
         }
-        if !n.is_null() && node_tag(n) == PWT_TAG_VAR {
+        if !n.is_null() && node_tag(n.cast()) == PWT_TAG_VAR {
             let vf = node_fields(0, n)?;
             if (vf[0] as u32) == (*t).srti {
                 let att = vf[1] as i64 as i32;
@@ -145,7 +145,7 @@ pub(super) unsafe fn sift_two_gen_fits(
             has_dist |= is_distinct_kind((*(*spec).agg.add(j)).kind);
         }
         let avail = sift_rs_two_gen_avail_mem(get_hash_memory_limit() as u64, work_mem, has_dist);
-        let ngen = list_len((*spec).genref);
+        let ngen = list_len((*spec).genref.cast());
         if keyed_sets == 0 {
             return Ok(sift_rs_two_gen_unkeyed_fits(ngen, (*spec).nsets, avail)
                 && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).nsets.max(1))))?);
@@ -154,7 +154,7 @@ pub(super) unsafe fn sift_two_gen_fits(
             let est = c_try(|| {
                 estimate_num_groups(
                     (*t).root.cast(),
-                    (*t).group_exprs,
+                    (*t).group_exprs.cast(),
                     cells.max(1.0),
                     ptr::null_mut(),
                     ptr::null_mut(),
@@ -171,7 +171,7 @@ pub(super) unsafe fn sift_two_gen_fits(
         for i in 0..((*spec).nkeys as usize) {
             let k = (*spec).key.add(i);
             let e = list_nth_ptr((*t).inputs, i32::from((*k).attno) - 1);
-            let typid = c_try(|| getBaseType(exprType(e)))?;
+            let typid = c_try(|| getBaseType(exprType(e.cast())))?;
             let is_gen = sift_agg_key_generic(spec, k);
             let bv = if is_gen {
                 pg_type_len_byval(typid)?.1
@@ -204,7 +204,7 @@ unsafe fn two_arm_star_sel(g: *const c_void, spec: *const CSiftAggSpec) -> Resul
         if g.is_null() || spec.is_null() || (*spec).ext.is_null() {
             return Ok(1.0);
         }
-        let cpaths: *const c_void = u64_p(node_fields(16, g)?[4]);
+        let cpaths: *const sift_abi::PgList = u64_p(node_fields(16, g)?[4]);
         if cpaths.is_null() {
             return Ok(1.0);
         }
@@ -266,16 +266,19 @@ unsafe fn two_arm_star_sel(g: *const c_void, spec: *const CSiftAggSpec) -> Resul
     }
 }
 
-unsafe fn index_probe_cost(root: *mut c_void, mut path: *const c_void) -> Result<f64, SiftError> {
+unsafe fn index_probe_cost(
+    root: *mut sift_abi::HostPlannerInfo,
+    mut path: *const c_void,
+) -> Result<f64, SiftError> {
     while !path.is_null() {
-        let tag = node_tag(path);
+        let tag = node_tag(path.cast());
         if tag == PWT_TAG_SUBQUERYSCANPATH || tag == PWT_TAG_LIMITPATH {
             path = u64_p(node_fields(16, path)?[3]);
         } else {
             break;
         }
     }
-    if path.is_null() || node_tag(path) != PWT_TAG_INDEXPATH {
+    if path.is_null() || node_tag(path.cast()) != PWT_TAG_INDEXPATH {
         return Ok(0.0);
     }
     let r = plan_op(7, &[p_u64(root), p_u64(path)])?;
@@ -283,14 +286,14 @@ unsafe fn index_probe_cost(root: *mut c_void, mut path: *const c_void) -> Result
 }
 
 unsafe fn dead_lookup_probe_cost(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     g: *const c_void,
     specs: &[*const CSiftAggSpec],
 ) -> Result<f64, SiftError> {
     if g.is_null() {
         return Ok(0.0);
     }
-    let cpaths: *const c_void = u64_p(node_fields(16, g)?[4]);
+    let cpaths: *const sift_abi::PgList = u64_p(node_fields(16, g)?[4]);
     if cpaths.is_null() {
         return Ok(0.0);
     }
@@ -315,7 +318,7 @@ unsafe fn dead_lookup_probe_cost(
 
 pub(super) unsafe fn sift_two_cohort_worth_stored(
     t: *const CTwoPlan,
-    stored_arms: *const c_void,
+    stored_arms: *const sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut stored_specs = [ptr::null::<CSiftAggSpec>(); 64];
@@ -353,8 +356,7 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
             return Ok(true);
         };
         let star_sel = two_arm_star_sel(first_group, stored_specs[0])?;
-        let probe_cost =
-            dead_lookup_probe_cost((*t).root.cast(), first_group, &stored_specs[..nstored])?;
+        let probe_cost = dead_lookup_probe_cost((*t).root, first_group, &stored_specs[..nstored])?;
         c_try(|| worth_fn(stored_specs.as_ptr(), nstored as i32, star_sel, probe_cost))
     }
 }

@@ -10,7 +10,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_XID};
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_maint::tomb_alg::{
     drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort,
@@ -172,7 +172,7 @@ pub unsafe fn sift_tomb_xact_end(t: *mut CSiftTombLog) {
 }
 
 unsafe fn merge_into_arr(
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     arr: &mut *mut CSiftTomb,
     na: &mut u32,
     cap: &mut u32,
@@ -461,14 +461,8 @@ unsafe fn tomb_find_inner(
     if (total as u32) > t.caprun {
         let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 8);
         // SAFETY: allocates scratch run array in `t.cxt`.
-        let nb = unsafe {
-            pg_alloc(
-                t.cxt.cast::<HostMemCtx>(),
-                (new_cap as usize) * size_of::<CSiftTomb>(),
-                false,
-            )?
-        }
-        .cast::<CSiftTomb>();
+        let nb = unsafe { pg_alloc(t.cxt, (new_cap as usize) * size_of::<CSiftTomb>(), false)? }
+            .cast::<CSiftTomb>();
         // SAFETY: frees previous scratch array.
         unsafe { pg_free(t.run) };
         t.run = nb;

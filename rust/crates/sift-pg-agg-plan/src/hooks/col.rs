@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_scope_changed(
             a0.cast(),
             a1,
             a2.cast(),
-            a3,
+            a3.cast(),
             a4,
             a5,
             a6,
@@ -91,5 +91,5 @@ pub unsafe extern "C" fn sift_scope_take(
     a3: *mut core::ffi::c_void,
 ) -> core::ffi::c_int {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    unsafe { sift_pg_col::scope::tramps::sift_scope_take(a0.cast(), a1, a2, a3.cast()) }
+    unsafe { sift_pg_col::scope::tramps::sift_scope_take(a0.cast(), a1, a2.cast(), a3.cast()) }
 }

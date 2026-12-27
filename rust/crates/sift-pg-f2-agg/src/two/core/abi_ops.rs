@@ -773,7 +773,7 @@ pub unsafe fn dlh_out_attnum(
 ///
 /// # Safety
 /// `list` must be null or a valid PostgreSQL `List *`.
-pub unsafe fn pg_list_ptrs(list: *mut c_void) -> Vec<*mut c_void> {
+pub unsafe fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Vec<*mut c_void> {
     if list.is_null() {
         return Vec::new();
     }
@@ -928,7 +928,7 @@ pub unsafe fn check_derived_mvcc(
     dlp: *mut SiftDerivedListPart,
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut sift_abi::SiftErrBuf,
 ) -> bool {
     // SAFETY: `dlp` is non-null; `stored` and `record` may be null.
@@ -948,6 +948,11 @@ pub unsafe fn check_derived_mvcc(
         }
         dlp_set_lookup_stale(dlp, !mvcc_ok);
         !dlp_lookup_stale(dlp)
-            || crate::two::core::pg::sift_f2pg_two_misc_op(6, dlp.cast::<c_void>(), snap, err)
+            || crate::two::core::pg::sift_f2pg_two_misc_op(
+                6,
+                dlp.cast::<c_void>(),
+                snap.cast(),
+                err,
+            )
     }
 }

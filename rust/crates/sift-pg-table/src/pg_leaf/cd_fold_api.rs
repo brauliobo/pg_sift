@@ -303,7 +303,7 @@ pub unsafe fn cd_test_classify_bytes(
     }
     let mut mio = CSiftF2PgIo {
         a: 4,
-        p1: cx,
+        p1: cx.cast(),
         ..Default::default()
     };
     let _ = cd_op(8, &mut mio);
@@ -555,14 +555,14 @@ pub fn cd_epq_arm_xact() {
     );
 }
 
-pub unsafe fn cd_snap_mvcc_cid(snap: *mut c_void, out_cid: &mut u32) -> bool {
+pub unsafe fn cd_snap_mvcc_cid(snap: *mut sift_abi::HostSnap, out_cid: &mut u32) -> bool {
     if snap.is_null() {
         return false;
     }
     let (mut ty, mut cid) = (0i32, 0u32);
     unsafe {
         sift_f2_pg_snap_info(
-            snap,
+            snap.cast(),
             &mut ty,
             &mut cid,
             ptr::null_mut(),
@@ -659,22 +659,20 @@ pub fn cd_fold_idx_alloc_cx() -> *mut c_void {
     let _ = unsafe {
         sift_f2s3_chk_mcxt_create_try(c"sift column delta fold window".as_ptr(), &mut cx, &mut eb)
     };
-    cx
+    cx.cast()
 }
 
 pub unsafe fn cd_own(p: *mut c_void, drop_fn: unsafe extern "C" fn(*mut c_void)) {
     let cur = unsafe { sift_r3_mcxt_current() };
     let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe {
-        crate::types::sift_host_mcxt_register_cb(cur.cast::<HostMemCtx>(), drop_fn, p, &mut eb)
-    };
+    let _ = unsafe { crate::types::sift_host_mcxt_register_cb(cur, drop_fn, p, &mut eb) };
 }
 
-pub unsafe fn cd_mcxt_reset(cx: *mut c_void) {
+pub unsafe fn cd_mcxt_reset(cx: *mut sift_abi::HostMemCtx) {
     unsafe { pg_mcxt_reset(cx) };
 }
 
-pub unsafe fn cd_mcxt_switch(cx: *mut c_void) -> *mut c_void {
+pub unsafe fn cd_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     unsafe { sift_r3_mcxt_switch(cx) }
 }
 

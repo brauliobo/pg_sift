@@ -90,8 +90,8 @@ unsafe fn load_snap(
         let admitted = (dir_bytes as usize) <= sift_cache_limit_bytes() && room_ok;
 
         let scx = unsafe { (*s).cx };
-        unsafe { sift_f2s3_chk_mcxt_switch(scx) };
-        let lists = unsafe { alloc_in(scx, nn.max(1) * size_of::<CPlanPartList>(), true)? }
+        unsafe { sift_f2s3_chk_mcxt_switch(scx.cast()) };
+        let lists = unsafe { alloc_in(scx.cast(), nn.max(1) * size_of::<CPlanPartList>(), true)? }
             .cast::<CPlanPartList>();
         let mut reused = vec![false; sn.max(1)];
 
@@ -142,7 +142,8 @@ unsafe fn load_snap(
                     pl.manifest_gen = mr_ents[i].manifest_gen;
                     if do_copy && !pl.parts.is_null() && pl.nparts > 0 {
                         let bytes = (pl.nparts as usize) * size_of::<CSiftPartDesc>();
-                        let dup = unsafe { alloc_in(scx, bytes, false)? }.cast::<CSiftPartDesc>();
+                        let dup =
+                            unsafe { alloc_in(scx.cast(), bytes, false)? }.cast::<CSiftPartDesc>();
                         unsafe { ptr::copy_nonoverlapping(pl.parts, dup, pl.nparts as usize) };
                         pl.parts = dup;
                     }
@@ -176,7 +177,7 @@ unsafe fn load_snap(
             ptr::null_mut()
         } else {
             let elem_sz = unsafe { sift_f2s3_cache_scope_map_sizeof() };
-            let next = unsafe { alloc_in(scx, ns * elem_sz, true)? };
+            let next = unsafe { alloc_in(scx.cast(), ns * elem_sz, true)? };
             let nsm = usize::try_from(sr.nscope_maps).unwrap_or(0);
             if nsm > 0 {
                 let mut old_loaded = vec![false; nsm];
@@ -220,11 +221,22 @@ unsafe fn load_snap(
             next
         };
 
-        let entries =
-            unsafe { alloc_in(scx, nn.max(1) * size_of::<CSiftPartitionEntry>(), false)? }
-                .cast::<CSiftPartitionEntry>();
-        let kept = unsafe { alloc_in(scx, ns.max(1) * size_of::<CSiftManifestScopeRef>(), false)? }
-            .cast::<CSiftManifestScopeRef>();
+        let entries = unsafe {
+            alloc_in(
+                scx.cast(),
+                nn.max(1) * size_of::<CSiftPartitionEntry>(),
+                false,
+            )?
+        }
+        .cast::<CSiftPartitionEntry>();
+        let kept = unsafe {
+            alloc_in(
+                scx.cast(),
+                ns.max(1) * size_of::<CSiftManifestScopeRef>(),
+                false,
+            )?
+        }
+        .cast::<CSiftManifestScopeRef>();
         if nn > 0 {
             unsafe { ptr::copy_nonoverlapping(mr.entries, entries, nn) };
         }
@@ -235,7 +247,8 @@ unsafe fn load_snap(
         let mut part_id_mask = 0u32;
         if mr.n > PART_ID_HT_MIN_PARTITIONS {
             let sz = sift_f2rs_part_id_table_len(mr.n);
-            part_id_ht = unsafe { alloc_in(scx, (sz as usize) * size_of::<u32>(), true)? }.cast();
+            part_id_ht =
+                unsafe { alloc_in(scx.cast(), (sz as usize) * size_of::<u32>(), true)? }.cast();
             part_id_mask = sz - 1;
             let pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
             unsafe {
@@ -434,7 +447,7 @@ unsafe fn load_snap(
         pg_mcxt_delete(scratch);
     }
     let admitted = res?;
-    let sz = unsafe { sift_f2s3_tail_mcxt_bytes((*s).cx, true) };
+    let sz = unsafe { sift_f2s3_tail_mcxt_bytes((*s).cx.cast(), true) };
     unsafe { (*s).size = sz };
     Ok(admitted && sz <= sift_cache_limit_bytes())
 }
@@ -444,7 +457,7 @@ pub(super) unsafe fn build_snap(
     prev: *const CSiftPlanSnapshot,
     rel: *mut HostRel,
     meta: &CShmIndexMeta,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     env: &F2CacheEnv,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
     let cold = s.is_null();
@@ -463,16 +476,10 @@ pub(super) unsafe fn build_snap(
         s = unsafe { alloc_in(cx, size_of::<CSiftPlanSnapshot>(), true)? }.cast();
         let sr = unsafe { &mut *s };
         sr.locator = env.locator;
-        sr.cx = cx;
+        sr.cx = cx.cast();
         sr.lifecycle_id = unsafe { sift_rs_plan_cache_register(cx) };
-        let rst = unsafe {
-            sift_host_mcxt_register_cb(
-                cx.cast::<HostMemCtx>(),
-                snap_card_release_cb,
-                s.cast(),
-                &mut eb,
-            )
-        };
+        let rst =
+            unsafe { sift_host_mcxt_register_cb(cx, snap_card_release_cb, s.cast(), &mut eb) };
         if rst != SiftStatus::Ok {
             return Err(err_from_buf(rst, &eb));
         }

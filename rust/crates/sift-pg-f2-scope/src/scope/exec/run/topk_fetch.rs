@@ -33,7 +33,7 @@ struct TopkFetchDim {
 }
 
 unsafe fn copy_slot_col(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     att: i32,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
@@ -47,11 +47,11 @@ unsafe fn copy_slot_col(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn topk_run(
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     sp_in: &CScopeSpec,
     scan_spec: &CSiftAggSpec,
     rel: *mut HostRel,
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     km: *mut c_void,
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
@@ -261,7 +261,7 @@ pub unsafe fn topk_run(
                     } else {
                         i32::from(unsafe { *indkey.add((col - 1) as usize) })
                     };
-                    let (_, _, atype, _, _) = unsafe { slot_col(slot, att, err)? };
+                    let (_, _, atype, _, _) = unsafe { slot_col(slot.cast(), att, err)? };
                     let sc_val = unsafe { (*cols.add(leaves[at] as usize)).scale as i32 };
                     let cd = unsafe { cell_datum(sc_val, atype, cc, err)? };
                     unsafe { btree_eq_col(&mut bctx, cd, slot, att, err) }
@@ -295,7 +295,7 @@ pub unsafe fn topk_run(
                         for j in 0..nk {
                             if unsafe { (*scan_spec.key.add(j)).attno } == SCOPE_COL_HEAP {
                                 let att = unsafe { tlist_varattno(cm.tlist, j as i32) };
-                                match unsafe { copy_slot_col(slot, att, err) } {
+                                match unsafe { copy_slot_col(slot.cast(), att, err) } {
                                     Ok((copied, isnull)) => unsafe {
                                         *(*nulls.add(k)).add(j) = isnull;
                                         *(*vals.add(k)).add(j) = copied;
@@ -314,7 +314,7 @@ pub unsafe fn topk_run(
                     for d in 0..nd {
                         let td = unsafe { &*sp.topk_dims.cast::<CScopeTopkDim>().add(d) };
                         if !dims[d].vals.is_empty() && (k >= out_start || !td.left) {
-                            match unsafe { copy_slot_col(slot, i32::from(td.fk_att), err) } {
+                            match unsafe { copy_slot_col(slot.cast(), i32::from(td.fk_att), err) } {
                                 Ok((copied, isnull)) => {
                                     dims[d].nulls[k] = isnull;
                                     dims[d].vals[k] = copied;
@@ -356,10 +356,10 @@ pub unsafe fn topk_run(
             return Ok(false);
         }
         let mut ret_st = SiftStatus::Ok;
-        let nq = unsafe { list_len(td.quals) };
+        let nq = unsafe { list_len(td.quals.cast()) };
         let mut qstates = Vec::with_capacity(nq.max(0) as usize);
         for qi in 0..nq {
-            let qe = unsafe { list_nth(td.quals, qi) };
+            let qe = unsafe { list_nth(td.quals.cast(), qi) };
             match unsafe { init_expr(ptr::null_mut(), qe, err) } {
                 Ok((es, _)) => qstates.push(es),
                 Err(s) => {
@@ -381,12 +381,12 @@ pub unsafe fn topk_run(
                 if kind != SCOPE_COL_TOPK_DIM {
                     continue;
                 }
-                let pair = unsafe { list_nth(sp.topk_dim_exprs, eidx as i32) };
+                let pair = unsafe { list_nth(sp.topk_dim_exprs.cast(), eidx as i32) };
                 let (d_idx, _) = unsafe { list_int_pair(sp.topk_dim_exprs, eidx as i32) };
                 if d_idx != d as i32 {
                     continue;
                 }
-                let expr = unsafe { list_nth(pair, 1) };
+                let expr = unsafe { list_nth(pair.cast(), 1) };
                 match unsafe { init_expr(ptr::null_mut(), expr, err) }.and_then(|(es, _)| unsafe {
                     type_ops(kc.typid, err).map(|(_, _, l, bv, _)| (es, l, bv))
                 }) {

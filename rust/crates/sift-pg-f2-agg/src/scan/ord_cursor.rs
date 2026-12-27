@@ -246,7 +246,7 @@ pub(crate) unsafe fn ord_cur_init(
     c: *mut c_void,
     e: *const c_void,
     d: *const c_void,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
 ) {
     unsafe {
         ptr::write_bytes(c.cast::<u8>(), 0, ORD_CURSOR_SIZE);

@@ -69,7 +69,7 @@ pub struct CSiftPlanSnapshot {
     pub nscope_maps: c_int,
     pub preagg: *mut c_void,
     pub card_view: *mut c_void,
-    pub card_cx: *mut c_void,
+    pub card_cx: *mut sift_abi::HostMemCtx,
     pub lifecycle_id: u64,
     pub card_cb: [usize; 3],
     pub card_old: *mut c_void,

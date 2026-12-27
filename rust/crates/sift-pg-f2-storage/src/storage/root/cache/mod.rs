@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::manifest::ops::sift_rs_mf_leaf_search;
@@ -82,7 +82,7 @@ pub(crate) struct F2CacheEnv {
     pub(crate) stress: bool,
     pub(crate) inval: u64,
     pub(crate) cid: u32,
-    pub(crate) memo_cx: *mut c_void,
+    pub(crate) memo_cx: *mut sift_abi::HostMemCtx,
     pub(crate) plan_id: u64,
 }
 
@@ -102,7 +102,7 @@ pub(crate) struct PlanMetaEntry {
 }
 
 pub(crate) struct RootCacheState {
-    pub(crate) cache_cx: *mut c_void,
+    pub(crate) cache_cx: *mut sift_abi::HostMemCtx,
     pub(crate) by_loc: HashMap<LocKey, *mut CSiftPlanSnapshot>,
     /// Live snapshots in LRU order (oldest first).
     pub(crate) lru: Vec<*mut CSiftPlanSnapshot>,
@@ -158,7 +158,7 @@ pub(crate) unsafe fn ensure_lifecycle(s: *mut CSiftPlanSnapshot) -> u64 {
     let sr = unsafe { &mut *s };
     if sr.lifecycle_id == 0 {
         let cx = if !sr.cx.is_null() { sr.cx } else { s.cast() };
-        sr.lifecycle_id = unsafe { sift_rs_plan_cache_register(cx) };
+        sr.lifecycle_id = unsafe { sift_rs_plan_cache_register(cx.cast()) };
     }
     sr.lifecycle_id
 }
@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_f2s3_cache_bytes_rs(_ctx: *mut c_void) -> usize {
     unsafe { sift_cache_cx_bytes(cx) }
 }
 
-pub(crate) unsafe fn ensure_cache_init() -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     let existing = CACHE.with(|c| c.borrow().cache_cx);
     if !existing.is_null() {
         return Ok(existing);
@@ -366,7 +366,7 @@ pub(crate) unsafe fn ensure_cache_init() -> Result<*mut c_void, SiftError> {
 
 pub(crate) unsafe fn pin_snap(
     s: *mut CSiftPlanSnapshot,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
     let id = unsafe { ensure_lifecycle(s) };
     let mut st: CPlanViewState = unsafe { zeroed() };
@@ -376,9 +376,7 @@ pub(crate) unsafe fn pin_snap(
     unsafe { (*s).used = sift_cache_tick() };
     CACHE.with(|c| c.borrow_mut().touch(s));
     let mut eb = SiftErrBuf::zeroed();
-    let rst = unsafe {
-        sift_host_mcxt_register_cb(mcxt.cast::<HostMemCtx>(), unpin_cb, s.cast(), &mut eb)
-    };
+    let rst = unsafe { sift_host_mcxt_register_cb(mcxt, unpin_cb, s.cast(), &mut eb) };
     if rst != SiftStatus::Ok {
         return Err(err_from_buf(rst, &eb));
     }
@@ -386,7 +384,7 @@ pub(crate) unsafe fn pin_snap(
 }
 
 pub(crate) unsafe fn alloc_in(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
@@ -397,7 +395,10 @@ pub(crate) unsafe fn alloc_in(
 
 use self::load::build_snap;
 
-pub unsafe fn sift_plan_card_replace(s: *mut CSiftPlanSnapshot, card_cx: *mut c_void) {
+pub unsafe fn sift_plan_card_replace(
+    s: *mut CSiftPlanSnapshot,
+    card_cx: *mut sift_abi::HostMemCtx,
+) {
     let id = unsafe { ensure_lifecycle(s) };
     let mut acts = empty_actions();
     let mut st: CPlanViewState = unsafe { zeroed() };
@@ -662,7 +663,7 @@ pub unsafe fn sift_plan_cache_nparts(
 pub unsafe extern "C" fn sift_plan_cache_get_meta(
     rel: *mut HostRel,
     meta: *const CShmIndexMeta,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         pg_rs_call_out(rel, ptr::null(), |out, eb| {
@@ -700,7 +701,7 @@ pub unsafe extern "C" fn sift_plan_cache_get_meta(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_cache_get(
     rel: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
     let meta = unsafe { sift_f2_manifest_meta(rel) };
     unsafe { sift_plan_cache_get_meta(rel, &meta, mcxt) }
@@ -742,7 +743,7 @@ pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut HostRel) -> *const C
 pub unsafe fn sift_plan_snapshot_account(s: *mut CSiftPlanSnapshot) {
     let id = unsafe { ensure_lifecycle(s) };
     let cx = unsafe { (*s).cx };
-    let sz = unsafe { sift_f2s3_tail_mcxt_bytes(cx, true) };
+    let sz = unsafe { sift_f2s3_tail_mcxt_bytes(cx.cast(), true) };
     unsafe {
         (*s).size = sz;
         leaf::f2r_cache_resync_context(cx);

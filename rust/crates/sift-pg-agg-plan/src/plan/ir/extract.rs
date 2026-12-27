@@ -85,15 +85,15 @@ fn extract_list_node_expr(
     ir: *mut SiftRsQueryIr,
     nid: u32,
     spec: (u32, u8, u8, u32, usize),
-    al: *const c_void,
+    al: *const sift_abi::PgList,
     next_pg_id: &mut u32,
     depth: c_int,
 ) -> Result<u32, SiftError> {
     let (typid, kind, sub, opno, max_args) = spec;
     let mut args = [0u32; 8];
-    let n = (list_len(al) as usize).min(max_args.min(8));
+    let n = (list_len(al.cast()) as usize).min(max_args.min(8));
     for (i, slot) in args.iter_mut().enumerate().take(n) {
-        *slot = extract_expr_ir(ir, list_nth(al, i as c_int), next_pg_id, depth + 1)?;
+        *slot = extract_expr_ir(ir, list_nth(al.cast(), i as c_int), next_pg_id, depth + 1)?;
     }
     // SAFETY: `ir` is valid.
     Ok(unsafe {
@@ -272,7 +272,7 @@ pub fn extract_expr_ir(
                 ir,
                 nid,
                 spec,
-                be[1] as usize as *const c_void,
+                be[1] as usize as *const sift_abi::PgList,
                 next_pg_id,
                 depth,
             )
@@ -280,15 +280,15 @@ pub fn extract_expr_ir(
         9 => {
             let mut ar = [0u64; 5];
             let _ = leaf_q(2, node, ar.as_mut_ptr().cast(), 7);
-            let al = ar[1] as usize as *const c_void;
+            let al = ar[1] as usize as *const sift_abi::PgList;
             let mut args = [0u32; 4];
             let mut n = 0usize;
-            for i in 0..list_len(al) {
+            for i in 0..list_len(al.cast()) {
                 if n >= args.len() {
                     break;
                 }
                 let mut te = [0u64; 5];
-                let _ = leaf_q(4, list_nth(al, i), te.as_mut_ptr().cast(), 2);
+                let _ = leaf_q(4, list_nth(al.cast(), i), te.as_mut_ptr().cast(), 2);
                 if te[2] == 0 {
                     args[n] = extract_expr_ir(
                         ir,
@@ -320,7 +320,7 @@ pub fn extract_expr_ir(
             let mut oi = [0u64; 4];
             let _ = leaf_q(2, node, oi.as_mut_ptr().cast(), 2);
             let spec = (oi[2] as u32, 1, 0, oi[0] as u32, 2);
-            let al = oi[3] as usize as *const c_void;
+            let al = oi[3] as usize as *const sift_abi::PgList;
             extract_list_node_expr(ir, nid, spec, al, next_pg_id, depth)
         }
         3 => {
@@ -338,11 +338,12 @@ pub fn extract_expr_ir(
                 F_JSONB_ARRAY_LENGTH => 7,
                 _ => 0,
             };
-            let al = fi[4] as usize as *const c_void;
+            let al = fi[4] as usize as *const sift_abi::PgList;
             let mut args = [0u32; 4];
-            let n = (list_len(al) as usize).min(args.len());
+            let n = (list_len(al.cast()) as usize).min(args.len());
             for (i, slot) in args.iter_mut().enumerate().take(n) {
-                *slot = extract_expr_ir(ir, list_nth(al, i as c_int), next_pg_id, depth + 1)?;
+                *slot =
+                    extract_expr_ir(ir, list_nth(al.cast(), i as c_int), next_pg_id, depth + 1)?;
             }
             // SAFETY: `ir` is valid.
             Ok(unsafe {
@@ -396,7 +397,7 @@ pub fn cstr_len(p: *const c_char) -> usize {
 }
 
 pub fn extract_query_ir_impl(
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     parse: *const c_void,
     rel: *const c_void,
     hook_stage: u8,
@@ -407,7 +408,7 @@ pub fn extract_query_ir_impl(
     let caps = unsafe { sift_pg_plan_caps() };
     let cost_params = unsafe { sift_pg_cost_params() };
     let mut rinfo = [0u64; 5];
-    let _ = leaf_q(4, root, rinfo.as_mut_ptr().cast(), 3);
+    let _ = leaf_q(4, root.cast(), rinfo.as_mut_ptr().cast(), 3);
     let q = if !parse.is_null() {
         parse
     } else {
@@ -464,12 +465,12 @@ pub fn extract_query_ir_impl(
 
     let res = (|| -> Result<(), SiftError> {
         if !q.is_null() {
-            let rtable = qi[2] as usize as *const c_void;
+            let rtable = qi[2] as usize as *const sift_abi::PgList;
             let sra_sz = rinfo[2] as usize;
             let sra = rinfo[3] as usize as *const *const c_void;
-            let nrte = list_len(rtable);
+            let nrte = list_len(rtable.cast());
             for i in 0..nrte {
-                let rte = list_nth(rtable, i);
+                let rte = list_nth(rtable.cast(), i);
                 let mut ri = [0u64; 7];
                 let _ = leaf_q(4, rte, ri.as_mut_ptr().cast(), 1);
                 let rti = (i + 1) as u32;
@@ -557,20 +558,20 @@ pub fn extract_query_ir_impl(
                     )
                 };
             }
-            let ctes = qi[4] as usize as *const c_void;
-            for i in 0..list_len(ctes) {
+            let ctes = qi[4] as usize as *const sift_abi::PgList;
+            for i in 0..list_len(ctes.cast()) {
                 let mut ci = [0u64; 5];
-                let _ = leaf_q(4, list_nth(ctes, i), ci.as_mut_ptr().cast(), 5);
+                let _ = leaf_q(4, list_nth(ctes.cast(), i), ci.as_mut_ptr().cast(), 5);
                 let cq = ci[4] as usize as *const c_void;
                 let (mut has_scan, mut dim_like) = (false, false);
                 if !cq.is_null() && node_kind(cq) == 11 {
                     let mut bqi = [0u64; 8];
                     let _ = leaf_q(4, cq, bqi.as_mut_ptr().cast(), 0);
                     dim_like = (bqi[1] & 1024) == 0 && (bqi[1] & 8192) == 0;
-                    let brt = bqi[2] as usize as *const c_void;
-                    for j in 0..list_len(brt) {
+                    let brt = bqi[2] as usize as *const sift_abi::PgList;
+                    for j in 0..list_len(brt.cast()) {
                         let mut bri = [0u64; 7];
-                        let _ = leaf_q(4, list_nth(brt, j), bri.as_mut_ptr().cast(), 1);
+                        let _ = leaf_q(4, list_nth(brt.cast(), j), bri.as_mut_ptr().cast(), 1);
                         // SAFETY: pure lookup.
                         if bri[0] == RTE_RELATION
                             && unsafe { sift_agg_rel_scannable(bri[1] as u32) }
@@ -599,10 +600,10 @@ pub fn extract_query_ir_impl(
                     );
                 }
             }
-            let tlist = qi[3] as usize as *const c_void;
-            for i in 0..list_len(tlist) {
+            let tlist = qi[3] as usize as *const sift_abi::PgList;
+            for i in 0..list_len(tlist.cast()) {
                 let mut te = [0u64; 5];
-                let _ = leaf_q(4, list_nth(tlist, i), te.as_mut_ptr().cast(), 2);
+                let _ = leaf_q(4, list_nth(tlist.cast(), i), te.as_mut_ptr().cast(), 2);
                 let eid = extract_expr_ir(ir, te[0] as usize as *const c_void, &mut next_pg_id, 0)?;
                 let tname = te[4] as usize as *const c_char;
                 // SAFETY: `ir` and `tname` are valid.
@@ -618,10 +619,10 @@ pub fn extract_query_ir_impl(
                     );
                 }
             }
-            let gcl = qi[5] as usize as *const c_void;
-            for i in 0..list_len(gcl) {
+            let gcl = qi[5] as usize as *const sift_abi::PgList;
+            for i in 0..list_len(gcl.cast()) {
                 let mut sg = [0u64; 5];
-                let _ = leaf_q(4, list_nth(gcl, i), sg.as_mut_ptr().cast(), 6);
+                let _ = leaf_q(4, list_nth(gcl.cast(), i), sg.as_mut_ptr().cast(), 6);
                 // SAFETY: `ir` is valid.
                 unsafe {
                     sift_rs_query_ir_add_sort_group(
@@ -642,10 +643,10 @@ pub fn extract_query_ir_impl(
         if !rel.is_null() {
             let mut sr = [0u64; 12];
             let _ = leaf_q(4, rel, sr.as_mut_ptr().cast(), 4);
-            let bris = sr[7] as usize as *const c_void;
-            for i in 0..list_len(bris) {
+            let bris = sr[7] as usize as *const sift_abi::PgList;
+            for i in 0..list_len(bris.cast()) {
                 let mut rii = [0u64; 3];
-                let _ = leaf_q(4, list_nth(bris, i), rii.as_mut_ptr().cast(), 7);
+                let _ = leaf_q(4, list_nth(bris.cast(), i), rii.as_mut_ptr().cast(), 7);
                 let eid =
                     extract_expr_ir(ir, rii[0] as usize as *const c_void, &mut next_pg_id, 0)?;
                 let qid = next_pg_id;
@@ -655,9 +656,9 @@ pub fn extract_query_ir_impl(
                     sift_rs_query_ir_add_qual(ir, qid, eid, rii[1], false, rii[2] != 0, i as u32)
                 };
             }
-            let plist = sr[8] as usize as *const c_void;
-            for i in 0..list_len(plist) {
-                let path = list_nth(plist, i);
+            let plist = sr[8] as usize as *const sift_abi::PgList;
+            for i in 0..list_len(plist.cast()) {
+                let path = list_nth(plist.cast(), i);
                 let mut pti = [0u64; 6];
                 let _ = leaf_q(4, path, pti.as_mut_ptr().cast(), 8);
                 let pk = node_kind(path);
@@ -703,7 +704,7 @@ pub fn extract_query_ir_impl(
 }
 
 pub unsafe fn sift_pg_extract_query_ir(
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     parse: *const c_void,
     rel: *const c_void,
     hook_stage: u8,

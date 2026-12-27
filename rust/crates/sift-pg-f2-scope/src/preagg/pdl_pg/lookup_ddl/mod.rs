@@ -204,7 +204,7 @@ pub(crate) fn walk_where_value_atts(node: *mut c_void, arg: *mut c_void) -> bool
         sift_pdl_var(node, o.as_mut_ptr().cast());
 
         if sift_pdl_pg_get_typlen(o[3]).is_ok_and(|len| len as i64 == -1) {
-            let atts_p = arg.cast::<*mut c_void>();
+            let atts_p = arg.cast::<*mut sift_abi::PgBitmapset>();
             if let Ok(nb) = bms_add_pg(unsafe { *atts_p }, o[2] as i32) {
                 unsafe { *atts_p = nb };
             }
@@ -226,8 +226,8 @@ pub(crate) fn walk_unverified_const_call(node: *mut c_void, _arg: *mut c_void) -
         && fid >= 16384
     {
         let mut all_const = true;
-        for i in 0..list_len(args) {
-            if sift_pdl_node_tag(list_nth_ptr(args, i)) != 2 {
+        for i in 0..list_len(args.cast()) {
+            if sift_pdl_node_tag(list_nth_ptr(args.cast(), i)) != 2 {
                 all_const = false;
                 break;
             }
@@ -255,8 +255,8 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_vo
             let ccoll = o[2];
             let natts = rel_natts(lookup);
             let mut newargs = ptr::null_mut();
-            for i in 0..list_len(args) {
-                let e = mut_simplify_notnull_coalesce(list_nth_ptr(args, i), lookup);
+            for i in 0..list_len(args.cast()) {
+                let e = mut_simplify_notnull_coalesce(list_nth_ptr(args.cast(), i), lookup);
                 let la = sift_pdl_pg_lappend(newargs, e)?;
                 newargs = la;
                 if sift_pdl_node_tag(e) == 1 {
@@ -272,8 +272,8 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut c_void, lookup: *mut c_vo
                     }
                 }
             }
-            if list_len(newargs) == 1 {
-                let only = list_nth_ptr(newargs, 0);
+            if list_len(newargs.cast()) == 1 {
+                let only = list_nth_ptr(newargs.cast(), 0);
                 let et = sift_pdl_pg_expr_type(only)?;
                 let ec = sift_pdl_pg_expr_collation(only)?;
                 let em1 = sift_pdl_pg_expr_typmod(only)?;

@@ -40,7 +40,7 @@ pub use sift_pg_base::abi::engine::CStreamWriter;
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_extents_subtract(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     a: *mut CExtent,
     na: *mut i32,
     b: *mut CExtent,
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_sw_tell(sw: *const CStreamWriter) -> u64 {
 }
 
 fn wt_take(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     want: u32,
     min: u32,
     got: &mut u32,
@@ -206,7 +206,7 @@ fn wt_take(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_wt_reserve(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     nblocks: u32,
     out_blk: *mut u32,
     err: *mut SiftErrBuf,
@@ -229,7 +229,7 @@ fn run_cap(sw: &CStreamWriter) -> u32 {
     let (expect, is_bulk) = unsafe {
         (
             sift_r3_host_wt_expect(sw.wt),
-            sift_r3_host_wt_is_bulk(sw.wt),
+            sift_r3_host_wt_is_bulk(sw.wt.cast()),
         )
     };
     if expect == 0 && !is_bulk {
@@ -278,7 +278,9 @@ fn sw_log_local(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
         return SiftStatus::Ok;
     }
     // SAFETY: logs `n` pages from `sw.local` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_wt_log_batch(sw.wt, sw.local_blk.as_ptr(), sw.local, n, err) });
+    st_try!(unsafe {
+        sift_r3_host_wt_log_batch(sw.wt.cast(), sw.local_blk.as_ptr(), sw.local, n, err)
+    });
     sw.nlocal = 0;
     SiftStatus::Ok
 }
@@ -290,7 +292,7 @@ fn sw_flush(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: sets `pd_lower` on page.
     unsafe { sift_r3_host_page_set_used(sw.page, sw.used) };
     // SAFETY: checks `wt->bulk`.
-    if unsafe { sift_r3_host_wt_is_bulk(sw.wt) } {
+    if unsafe { sift_r3_host_wt_is_bulk(sw.wt.cast()) } {
         // SAFETY: bulk writes page inside `SIFT_HOST_TRY`.
         st_try!(unsafe { sift_r3_host_wt_put_bulk(sw.wt, sw.blk, sw.page, err) });
     } else {
@@ -314,7 +316,7 @@ fn sw_start_page(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
         let min = run_min(sw);
         let want = run_want(sw, min);
         let mut got = 0u32;
-        let start = match wt_take(sw.wt, want, min, &mut got, err) {
+        let start = match wt_take(sw.wt.cast(), want, min, &mut got, err) {
             Ok(b) => b,
             Err(st) => return st,
         };

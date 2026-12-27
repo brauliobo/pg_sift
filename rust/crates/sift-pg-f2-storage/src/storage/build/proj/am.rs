@@ -335,7 +335,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
     base: *const c_void,
     spec: *const c_void,
     layout: *const c_void,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     part_id: u32,
     build: *mut c_void,
 ) -> Result<(), SiftError> {

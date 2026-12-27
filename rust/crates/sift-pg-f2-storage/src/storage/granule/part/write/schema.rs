@@ -268,7 +268,7 @@ pub(super) fn write_rows_impl(
     }
     let w = part_rows_writer_open_impl(rel, part_id, part_gen, level, tier)?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_switch((*w).cx) };
+    let old = unsafe { sift_r3_mcxt_switch((*w).cx.cast()) };
     let res = (|| -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

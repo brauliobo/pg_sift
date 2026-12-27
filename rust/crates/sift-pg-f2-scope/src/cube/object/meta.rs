@@ -16,7 +16,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
         if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
             // SAFETY: opens topk blocks.
             crate::try_status!(unsafe {
-                sift_rs_f2a_scope_topk_open_blocks(m.cast::<c_void>(), false, &mut ok, err)
+                sift_rs_f2a_scope_topk_open_blocks(m, false, &mut ok, err)
             });
         } else {
             // SAFETY: switches into `mr.topk_cx` for unpacking.
@@ -127,11 +127,10 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         return SiftStatus::Ok;
     }
     // SAFETY: reads trailer.
-    let tr: SiftScopeTrailerC =
-        match unsafe { crate::f2::cube::read_pod(obj.cast::<c_void>(), len - tr_sz, err) } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+    let tr: SiftScopeTrailerC = match unsafe { crate::f2::cube::read_pod(obj, len - tr_sz, err) } {
+        Ok(v) => v,
+        Err(st) => return st,
+    };
     let dir_esz = size_of::<SiftScopeSecEntryC>() as u64;
     if tr.magic != SIFT_SMETA_META_MAGIC
         || (tr.nsec as usize) > SIFT_SCOPE_SECTIONS_CAP
@@ -144,7 +143,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     // SAFETY: reads section directory.
     if let Err(st) = unsafe {
         crate::f2::cube::read_bytes(
-            obj.cast::<c_void>(),
+            obj,
             tr.dir_off,
             u64::from(tr.nsec) * dir_esz,
             dir_arr.as_mut_ptr().cast::<c_void>(),
@@ -162,7 +161,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     // SAFETY: reads header bytes.
     crate::try_status!(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(&hdr_sec).cast::<c_void>(),
+            ptr::from_ref(&hdr_sec),
             0,
             hdr_sz,
             ptr::from_mut(&mut mr.hdr).cast::<c_void>(),
@@ -345,7 +344,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         let mut ok = false;
         // SAFETY: opens v3 metadata.
         crate::try_status!(unsafe {
-            sift_rs_f2a_v3_meta_open(ptr::from_mut(mr).cast::<c_void>(), lazy, &mut ok, err)
+            sift_rs_f2a_v3_meta_open(ptr::from_mut(mr), lazy, &mut ok, err)
         });
         if !ok {
             return SiftStatus::Ok;
@@ -383,11 +382,11 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         }
         let dm_sec = ptr::from_ref(&mr.dims_meta).cast::<c_void>();
         // SAFETY: reads dims_meta header.
-        let dmh: SiftScopeDimsMetaHdrC = match unsafe { crate::f2::cube::read_pod(dm_sec, 0, err) }
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let dmh: SiftScopeDimsMetaHdrC =
+            match unsafe { crate::f2::cube::read_pod(dm_sec.cast(), 0, err) } {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
         let mut doff = dmh_sz;
         let dd_sz = u64::from(dmh.ndims) * (size_of::<SiftScopeDimDescC>() as u64);
         let rd_sz = u64::from(dmh.nrollups) * (size_of::<SiftScopeRollupDefC>() as u64);
@@ -413,7 +412,8 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         ] {
             if cnt > 0 {
                 // SAFETY: reads dimension descriptors or rollup definitions.
-                if let Err(st) = unsafe { crate::f2::cube::read_bytes(dm_sec, doff, sz, dst, err) }
+                if let Err(st) =
+                    unsafe { crate::f2::cube::read_bytes(dm_sec.cast(), doff, sz, dst, err) }
                 {
                     return st;
                 }
@@ -494,7 +494,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         // SAFETY: opens blocked topk section.
         return unsafe {
             sift_rs_f2a_scope_topk_open_blocks(
-                ptr::from_mut(mr).cast::<c_void>(),
+                ptr::from_mut(mr),
                 topk_flags == SIFT_SEC_TOPK_BLOCKS64,
                 ok_out,
                 err,
@@ -536,11 +536,7 @@ unsafe fn l2_find_ordinal(
         let mid = lo + (hi - lo) / 2;
         // SAFETY: reads keydir fence.
         let fence: i64 = unsafe {
-            crate::f2::cube::read_pod(
-                ptr::from_ref(&m.keydir).cast::<c_void>(),
-                u64::from(mid) * 8,
-                err,
-            )?
+            crate::f2::cube::read_pod(ptr::from_ref(&m.keydir), u64::from(mid) * 8, err)?
         };
         if fence <= scope_key {
             lo = mid + 1;

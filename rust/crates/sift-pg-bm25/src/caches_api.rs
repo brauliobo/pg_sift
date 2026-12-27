@@ -91,7 +91,10 @@ unsafe fn merge_mostly_dead(
 ///
 /// # Safety
 /// `snap` must be valid.
-pub unsafe fn sift_merge_irreducible(snap: *const c_void, max_merge_bytes: u64) -> c_int {
+pub unsafe fn sift_merge_irreducible(
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
+    max_merge_bytes: u64,
+) -> c_int {
     let mut nsegs: c_int = 0;
     // SAFETY: extracts segments array from snapshot and delegates to Rust.
     unsafe {
@@ -101,7 +104,7 @@ pub unsafe fn sift_merge_irreducible(snap: *const c_void, max_merge_bytes: u64) 
 }
 
 unsafe fn merge_immutables(
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     pol: *const SiftMergePolicy,
     q: *mut SiftMergeQueue,
     eb: &mut SiftErrBuf,
@@ -149,7 +152,7 @@ pub unsafe fn sift_merge_replace(
     let mut comps: i64 = 0;
     // SAFETY: delegates to Rust merge queue replacement.
     unsafe {
-        let segs = pg_dir_segs(snap, &mut nsegs).cast_mut();
+        let segs = pg_dir_segs(snap.cast(), &mut nsegs).cast_mut();
         pg_merge_phase(1);
         sift_rs_merge_replace(q, segs, n, out, &mut comps);
         #[cfg(all(feature = "testing", feature = "host-pg"))]
@@ -207,7 +210,7 @@ unsafe fn merge_pick_dead_inner(
 pub unsafe extern "C" fn sift_merge_pick_dead(
     index: *mut HostRel,
     pol: *const SiftMergePolicy,
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     sel: *mut SiftSegEntry,
 ) -> c_int {
     let mut q = MaybeUninit::<SiftMergeQueue>::zeroed();
@@ -238,7 +241,7 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
 pub unsafe extern "C" fn sift_merge_pick(
     index: *mut HostRel,
     pol: *const SiftMergePolicy,
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     force: bool,
     sel: *mut SiftSegEntry,
 ) -> c_int {

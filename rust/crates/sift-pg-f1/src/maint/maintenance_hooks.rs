@@ -64,11 +64,7 @@ pub(crate) struct DirMutArg {
 }
 
 impl DirMutArg {
-    pub(super) unsafe fn apply(
-        &mut self,
-        index: *mut sift_abi::HostRel,
-        eb: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    pub(super) unsafe fn apply(&mut self, index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
         unsafe {
             pg::raw::directory_change(
                 index.cast(),
@@ -123,7 +119,7 @@ pub struct DvSettleC {
 
 pub(super) struct DvWalkState {
     pub(crate) index: *mut HostRel,
-    pub(crate) log: *mut c_void,
+    pub(crate) log: *mut sift_abi::HostF1Log,
     pub(crate) st: *mut DvSettleC,
     pub(crate) walk: [u64; SIFT_TOMB_WALK_BYTES / 8],
     pub(crate) buf: [SiftTombC; B2_TOMB_CAP],
@@ -299,9 +295,12 @@ pub(crate) unsafe fn maint_set_roots_rs(dir: *mut c_void, arg: *mut c_void) -> S
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn maint_use_partitions_rs(snap: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn maint_use_partitions_rs(
+    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
+    eb: *mut SiftErrBuf,
+) -> SiftStatus {
     let mut nsegs = 0;
-    let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
+    let segs = unsafe { sift_r3_dir_segs(snap.cast(), &mut nsegs) };
     let qc = unsafe { pg::maintenance_settings(core::ptr::null_mut(), 1, 1) };
     let budget = qc.0 as usize;
     let cap = qc.1;

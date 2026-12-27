@@ -24,7 +24,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::GRAIN_MONTH;
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -65,7 +65,7 @@ struct OpenSource {
     spec: *mut CScopeSpec,
     rel: *mut HostRel,
     km: *mut c_void,
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     keys: Vec<i64>,
     kr_vals: Vec<*mut Datum>,
     kr_nulls: Vec<*mut bool>,
@@ -88,8 +88,8 @@ impl Default for OpenSource {
 }
 
 unsafe fn open_nth_source(
-    st_ptr: *mut c_void,
-    estate: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
+    estate: *mut PgExecutorState,
     saved: SavedSource,
     idx: i32,
     span: ScopeSpanC,
@@ -97,7 +97,7 @@ unsafe fn open_nth_source(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
-    let spec_p = unsafe { list_nth(st.scopes, idx) }.cast::<CScopeSpec>();
+    let spec_p = unsafe { list_nth(st.scopes.cast(), idx) }.cast::<CScopeSpec>();
     let spec = unsafe { &*spec_p };
     st.spec = spec_p;
     if idx > 0 {
@@ -142,7 +142,7 @@ unsafe fn open_nth_source(
     unsafe { crate::host::sift_errctx_push(&mut ctx, rid) };
 
     let res = (|| -> Result<bool, SiftStatus> {
-        let mut es_ptr = estate;
+        let mut es_ptr = estate.cast::<c_void>();
         let mut rr_dml = 0i64;
         crate::check_status(unsafe {
             f2s_pg_rel_op(
@@ -170,7 +170,7 @@ unsafe fn open_nth_source(
         let cm = unsafe { css_meta(st_ptr) };
         let layout = unsafe { abi::scope_input_layout(spec, cm.nps, -1) };
         let rel_ps = if layout.ps_key_rel >= 0 {
-            unsafe { list_nth(cm.ps_list, layout.ps_key_rel) }
+            unsafe { list_nth(cm.ps_list.cast(), layout.ps_key_rel) }
         } else {
             ptr::null_mut()
         };
@@ -246,7 +246,7 @@ unsafe fn open_nth_source(
 }
 
 unsafe fn read_one_source(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     w: &ScopeMonthWindowC,
     os: &mut OpenSource,
     err: *mut SiftErrBuf,
@@ -290,7 +290,7 @@ unsafe fn read_one_source(
                     &mut st.dx,
                     if use_ext { Some(&mut st.dim_ext) } else { None },
                     false,
-                    st.query_cx,
+                    st.query_cx.cast(),
                     &mut st.derived,
                     err,
                 )?
@@ -343,7 +343,7 @@ unsafe fn read_one_source(
                             &mut st.dx,
                             Some(&mut st.dim_ext),
                             true,
-                            st.query_cx,
+                            st.query_cx.cast(),
                             &mut st.derived,
                             err,
                         )?
@@ -408,7 +408,7 @@ unsafe fn read_one_source(
 }
 
 unsafe fn read_open_sources(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     spec: *const c_void,
     opened: &mut [OpenSource],
     w: &ScopeMonthWindowC,
@@ -485,7 +485,11 @@ unsafe fn read_open_sources(
     res
 }
 
-unsafe fn close_sources(st_ptr: *mut c_void, saved: SavedSource, opened: &mut [OpenSource]) {
+unsafe fn close_sources(
+    st_ptr: *mut PgCustomScanState,
+    saved: SavedSource,
+    opened: &mut [OpenSource],
+) {
     let st = unsafe { state_tail(st_ptr) };
     let mut eb = SiftErrBuf::uninit_header();
     for os in opened.iter_mut() {
@@ -532,12 +536,12 @@ unsafe fn close_sources(st_ptr: *mut c_void, saved: SavedSource, opened: &mut [O
 }
 
 unsafe fn finish_run(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     from_summary: bool,
     fallback: *const core::ffi::c_char,
-    open_cx: *mut c_void,
-    period_cx: *mut c_void,
-    old_cx: *mut c_void,
+    open_cx: *mut HostMemCtx,
+    period_cx: *mut HostMemCtx,
+    old_cx: *mut HostMemCtx,
 ) {
     let st = unsafe { state_tail(st_ptr) };
     st.from_summary = from_summary;
@@ -583,15 +587,15 @@ unsafe fn finish_run(
 /// `st_ptr`, `estate`, and `err` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_scope_run(
-    st_ptr: *mut c_void,
-    estate: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
+    estate: *mut PgExecutorState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { state_tail(st_ptr) };
     let spec_p = st.spec;
     let spec = unsafe { &*spec_p };
     let nperiods = spec.nperiods;
-    let nscopes = unsafe { list_len(st.scopes) };
+    let nscopes = unsafe { list_len(st.scopes.cast()) };
     let months_exact = !spec.by_month
         || spec.month_utc
         || crate::f2::cube::cube::sift_scope_monthmap_tz_safe(spec.month_zoned, unsafe {
@@ -602,7 +606,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
     let open_cx = match unsafe { pg_mcxt_create(st.rcx, c"sift agg scope open".as_ptr(), err) } {
         Ok(cx) => cx,
         Err(s) => {
-            unsafe { switch_cx(old_cx) };
+            unsafe { switch_cx(old_cx.cast()) };
             return s;
         }
     };
@@ -611,7 +615,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
             Ok(cx) => cx,
             Err(s) => {
                 unsafe {
-                    switch_cx(old_cx);
+                    switch_cx(old_cx.cast());
                     pg_mcxt_delete(open_cx);
                 }
                 return s;
@@ -635,14 +639,32 @@ pub unsafe extern "C" fn sift_rs_scope_run(
         )
     };
     if status != SiftStatus::Ok {
-        unsafe { finish_run(st_ptr, false, ptr::null(), open_cx, period_cx, old_cx) };
+        unsafe {
+            finish_run(
+                st_ptr,
+                false,
+                ptr::null(),
+                open_cx,
+                period_cx,
+                old_cx.cast(),
+            )
+        };
         return status;
     }
     if st.row_cx.is_null() {
         match unsafe { pg_mcxt_create(st.rcx, c"sift agg scope row".as_ptr(), err) } {
             Ok(cx) => st.row_cx = cx,
             Err(s) => {
-                unsafe { finish_run(st_ptr, false, ptr::null(), open_cx, period_cx, old_cx) };
+                unsafe {
+                    finish_run(
+                        st_ptr,
+                        false,
+                        ptr::null(),
+                        open_cx,
+                        period_cx,
+                        old_cx.cast(),
+                    )
+                };
                 return s;
             }
         }
@@ -678,7 +700,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                 from_summary = false;
             }
             Err(s) => {
-                unsafe { finish_run(st_ptr, false, fallback, open_cx, period_cx, old_cx) };
+                unsafe { finish_run(st_ptr, false, fallback, open_cx, period_cx, old_cx.cast()) };
                 return s;
             }
         }
@@ -773,6 +795,15 @@ pub unsafe extern "C" fn sift_rs_scope_run(
         }
     }
 
-    unsafe { finish_run(st_ptr, from_summary, fallback, open_cx, period_cx, old_cx) };
+    unsafe {
+        finish_run(
+            st_ptr,
+            from_summary,
+            fallback,
+            open_cx,
+            period_cx,
+            old_cx.cast(),
+        )
+    };
     ret_status
 }

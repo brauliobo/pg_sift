@@ -113,7 +113,7 @@ pub fn exact_schema_covers_path_impl(
     ops: *const c_void,
     cs: *const c_void,
     heap_att: i16,
-    path: *const c_void,
+    path: *const sift_abi::PgList,
     is_srf: bool,
 ) -> Result<bool, SiftError> {
     let im = native::relation_raw(15, ptr_u64(ir), 0)?;
@@ -141,13 +141,13 @@ pub fn exact_schema_covers_path_impl(
             0,
         );
     }
-    if !path.is_null() && list_len(path)? != 1 {
+    if !path.is_null() && list_len(path.cast())? != 1 {
         return Ok(false);
     }
     let want = if path.is_null() {
         None
     } else {
-        cstr_ref(native::string_value_ptr((ptr_u64(list_nth(path, 0)?)) as *mut _)?.cast())
+        cstr_ref(native::string_value_ptr((ptr_u64(list_nth(path.cast(), 0)?)) as *mut _)?.cast())
     };
     let ncols = native::json_raw(8, ptr_u64(cs), 0, 0, 0, 0, 0)?[0] as i32;
     for l in 0..ncols {
@@ -168,14 +168,14 @@ fn index_exact_and_bounded(
     ix: u32,
     fact_varno: u32,
     arm_q: *const c_void,
-    arm_quals: *const c_void,
+    arm_quals: *const sift_abi::PgList,
     relid: u32,
     top: *const c_void,
 ) -> Result<bool, SiftError> {
     let ops = super::util::store_ops_for_oid(ix, false)?;
     if (native::relation_raw(15, ptr_u64(ir), 0)?[0] & 4) == 0
         || ops.is_null()
-        || !indpred_checked_before(ir, fact_varno, arm_q, arm_quals)?
+        || !indpred_checked_before(ir, fact_varno, arm_q, arm_quals.cast())?
     {
         return Ok(false);
     }
@@ -254,8 +254,8 @@ fn index_exact_and_bounded(
     };
     if !arm_q.is_null() && !arm_quals.is_null() {
         cx.stack = list_append(ptr::null_mut(), arm_q.cast_mut())?;
-        exact_expr_walk(arm_quals.cast_mut(), &mut cx)?;
-        crate::plan::host::pg_leaf::free_list(cx.stack)?;
+        exact_expr_walk(arm_quals.cast_mut().cast(), &mut cx)?;
+        crate::plan::host::pg_leaf::free_list(cx.stack.cast())?;
         cx.stack = ptr::null_mut();
     }
     if !cx.bad && !top.is_null() {
@@ -269,7 +269,7 @@ pub fn rel_exact_bounded_impl(
     relid: u32,
     fact_varno: u32,
     arm_q: *const c_void,
-    arm_quals: *const c_void,
+    arm_quals: *const sift_abi::PgList,
     top: *const c_void,
 ) -> Result<bool, SiftError> {
     let col_am = native::catalog_raw()?[1] as u32;
@@ -282,7 +282,7 @@ pub fn rel_exact_bounded_impl(
     if rm[1] != RELKIND_PARTITIONED_TABLE && rm[2] == 0 {
         let ixs = native::relation_ptr(2, ptr_u64(heap), 0)?;
         for i in 0..list_len(ixs)? {
-            let ix = crate::plan::host::client::list_oid(ixs, i as i64) as u32;
+            let ix = crate::plan::host::client::list_oid(ixs.cast(), i as i64) as u32;
             if leaf::access_method(u64::from(ix))? as u32 != col_am
                 || native::relation_bool(10, u64::from(ix), 0)?
             {
@@ -304,7 +304,7 @@ pub unsafe extern "C" fn sift_agg_rel_exact_bounded(
     relid: u32,
     fact_varno: u32,
     arm_q: *const c_void,
-    arm_quals: *const c_void,
+    arm_quals: *const sift_abi::PgList,
     top: *const c_void,
 ) -> bool {
     ile_pg_entry!(false, {
@@ -370,7 +370,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
 
 pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
     top: *const c_void,
-    parents_top_first: *const c_void,
+    parents_top_first: *const sift_abi::PgList,
     cte: *const c_void,
 ) -> bool {
     ile_pg_entry!(false, {
@@ -388,8 +388,9 @@ pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
             saw_raising: false,
             ok: true,
         };
-        for i in 0..list_len(parents_top_first)? {
-            w.stack.insert(0, ptr_u64(list_nth(parents_top_first, i)?));
+        for i in 0..list_len(parents_top_first.cast())? {
+            w.stack
+                .insert(0, ptr_u64(list_nth(parents_top_first.cast(), i)?));
         }
         body_raising_walk(cteq, &mut w)?;
         Ok(w.ok && w.saw_raising)
@@ -576,7 +577,7 @@ fn shallow_call_raises(n: *mut c_void) -> Result<bool, SiftError> {
             let a = list_nth(args, i)?;
             if node_tag(a)? != TAG_CONST {
                 let prm = quiet_param_impl(a)?;
-                crate::plan::host::client::list_replace(args, i as i64, prm);
+                crate::plan::host::client::list_replace(args.cast(), i as i64, prm);
             }
         }
         return node_may_raise_impl(copy);
@@ -715,7 +716,7 @@ fn exact_expr_walk(n: *mut c_void, cx: &mut CExactQueryCx) -> Result<(), SiftErr
     }
     if node_tag(n)? == TAG_QUERY {
         let saved = cx.stack;
-        cx.stack = native::cons_ptr(n as *mut _, cx.stack as *mut _)?;
+        cx.stack = (native::cons_ptr(n as *mut _, cx.stack as *mut _)?).cast();
         let fl = (leaf::examine_rtes()? | leaf::skip_aliases()?) as i32;
         for ch in pg_children(ptr_u64(n), 1, fl, false)? {
             if cx.bad {

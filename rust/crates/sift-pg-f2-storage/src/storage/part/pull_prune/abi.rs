@@ -88,7 +88,7 @@ pub struct CSiftCfiltPred {
     pub str: bool,
     pub utf8_ic: bool,
     pub _pad170: [u8; 6],
-    pub part: *mut c_void,
+    pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub fsst_part: *mut c_void,
 }
 const _: () = assert!(core::mem::size_of::<CSiftCfiltPred>() == 192);

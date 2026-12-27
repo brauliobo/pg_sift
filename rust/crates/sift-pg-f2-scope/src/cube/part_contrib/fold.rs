@@ -22,14 +22,16 @@ pub(super) struct SbldPcontribInfo {
     pub(super) keys: *mut *mut KeyAccC,
 }
 
-pub(super) unsafe fn sbld_pcontrib_info(b: *mut c_void) -> SbldPcontribInfo {
+pub(super) unsafe fn sbld_pcontrib_info(
+    b: *mut crate::cube::abi::RustScopeBuild,
+) -> SbldPcontribInfo {
     // SAFETY: POD/pointer fields initialized immediately by `sift_f2a_sbld_pcontrib_info`.
     let mut info: SbldPcontribInfo = unsafe { core::mem::zeroed() };
     info.time_leaf = -1;
     // SAFETY: reads `SiftScopeBuild` pcontrib state.
     unsafe {
         sift_f2a_sbld_pcontrib_info(
-            b.cast(),
+            b,
             &mut info.track,
             &mut info.has_part_ids,
             &mut info.l1_full_shape,
@@ -59,7 +61,7 @@ pub(super) unsafe fn sbld_pcontrib_info(b: *mut c_void) -> SbldPcontribInfo {
 /// # Safety
 /// `b`, `k`, `out_pcw` (or null), and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     out_pcw: *mut SiftPartContribWriterC,
     key_ord: u32,
@@ -90,16 +92,8 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     let mut lo = 0u32;
     let mut hi = 0u32;
     // SAFETY: finds entry range for `kr.ord`.
-    let st = unsafe {
-        sift_rs_f2a_pcontrib_key_range(
-            pcw_sec.cast::<c_void>(),
-            pcw_hdr,
-            kr.ord,
-            &mut lo,
-            &mut hi,
-            err,
-        )
-    };
+    let st =
+        unsafe { sift_rs_f2a_pcontrib_key_range(pcw_sec, pcw_hdr, kr.ord, &mut lo, &mut hi, err) };
     if !st.is_ok() || lo == hi {
         return st;
     }
@@ -109,19 +103,14 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     for i in lo..hi {
         // SAFETY: reads entry `i`.
         let e: SiftScopePartContribEntryC = match unsafe {
-            crate::f2::cube::read_pod(pcw_sec.cast::<c_void>(), dir_off + u64::from(i) * esz, err)
+            crate::f2::cube::read_pod(pcw_sec, dir_off + u64::from(i) * esz, err)
         } {
             Ok(v) => v,
             Err(st) => return st,
         };
         // SAFETY: views contribution bytes.
         let (owned, bytes) = match unsafe {
-            crate::f2::cube::bytes_view(
-                pcw_sec.cast::<c_void>(),
-                e.cube_off,
-                u64::from(e.cube_len),
-                err,
-            )
+            crate::f2::cube::bytes_view(pcw_sec, e.cube_off, u64::from(e.cube_len), err)
         } {
             Ok(v) => v,
             Err(st) => return st,
@@ -219,7 +208,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
 /// # Safety
 /// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_part_switch(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -251,7 +240,7 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
         return SiftStatus::Ok;
     }
     // SAFETY: marks `b->multi_part_ids = true`.
-    unsafe { sift_f2a_sbld_pcontrib_set_ready(b.cast(), true, false, false) };
+    unsafe { sift_f2a_sbld_pcontrib_set_ready(b, true, false, false) };
     // SAFETY: flushes open L1 node.
     crate::try_status!(unsafe { sift_rs_f2a_sbld_flush_l1(b, k, false, err) });
     // SAFETY: flushes partition contribution for old partition.
@@ -265,7 +254,7 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
 /// # Safety
 /// `b` and `out_pcw` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     out_pcw: *mut SiftPartContribWriterC,
     pool_limit: u64,
     err: *mut SiftErrBuf,
@@ -329,11 +318,9 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
     });
     let mut ready = false;
     // SAFETY: reads finished header.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_pcontrib_read_hdr(pcw_sec.cast::<c_void>(), pcw_hdr, &mut ready, err)
-    });
+    crate::try_status!(unsafe { sift_rs_f2a_pcontrib_read_hdr(pcw_sec, pcw_hdr, &mut ready, err) });
     // SAFETY: updates `b->pcw_ready`.
-    unsafe { sift_f2a_sbld_pcontrib_set_ready(b.cast(), false, true, ready) };
+    unsafe { sift_f2a_sbld_pcontrib_set_ready(b, false, true, ready) };
     if ready {
         // SAFETY: checks `temp_file_limit`.
         let plim = if unsafe { sift_f2a_temp_file_limit() } == 0 {
@@ -424,6 +411,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         return st;
     }
 
+    let sources = unsafe { sift_pg_base::guard::opt_slice(metas, ns) };
     let mut dst_ord = 0u32;
     let mut status = SiftStatus::Ok;
     for _step in 0..total_keys {
@@ -431,17 +419,14 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let mut min_key = 0i64;
         #[allow(clippy::needless_range_loop)]
         // SAFETY: `metas` covers the input range.
-        for (s, &ms) in unsafe { sift_pg_base::guard::opt_slice(metas, ns) }
-            .iter()
-            .enumerate()
-        {
+        for (s, &ms) in sources.iter().enumerate() {
             // SAFETY: `ms` is valid.
             if pos[s] >= unsafe { (*ms).hdr.nkeys } {
                 continue;
             }
             let mut r = SiftScopeL2RootC::default();
             // SAFETY: reads root `pos[s]`.
-            status = unsafe { sift_f2a_scope_root_at(ms.cast::<c_void>(), pos[s], &mut r, err) };
+            status = unsafe { sift_f2a_scope_root_at(ms, pos[s], &mut r, err) };
             if !status.is_ok() {
                 break;
             }
@@ -454,17 +439,14 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
             break;
         }
         // SAFETY: `metas` covers the input range.
-        for (s, &ms) in unsafe { sift_pg_base::guard::opt_slice(metas, ns) }
-            .iter()
-            .enumerate()
-        {
+        for (s, &ms) in sources.iter().enumerate() {
             // SAFETY: `ms` is valid.
             if pos[s] >= unsafe { (*ms).hdr.nkeys } {
                 continue;
             }
             let mut rbuf = SiftScopeL2RootC::default();
             // SAFETY: reads root `pos[s]`.
-            status = unsafe { sift_f2a_scope_root_at(ms.cast::<c_void>(), pos[s], &mut rbuf, err) };
+            status = unsafe { sift_f2a_scope_root_at(ms, pos[s], &mut rbuf, err) };
             if !status.is_ok() {
                 break;
             }
@@ -507,7 +489,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
 ///
 /// # Safety
 /// `job` must be valid.
-pub unsafe fn sift_refresh_all_parts_dirty(job: *const c_void) -> bool {
+pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRefreshJob) -> bool {
     struct DirtyPartsInfo {
         parts: *const SiftScopePartMapEntryC,
         part_ids: *const u64,
@@ -528,7 +510,7 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const c_void) -> bool {
         // SAFETY: reads refresh job partition fields.
         unsafe {
             sift_f2a_refresh_job_dirty_parts_info(
-                job.cast(),
+                job,
                 parts,
                 part_ids,
                 nparts,
@@ -571,7 +553,7 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const c_void) -> bool {
 /// `old`, `spec`, `p`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     p: *mut SiftCubeKeyPlanC,
     force_local: bool,
     ok_out: *mut bool,
@@ -599,9 +581,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     for i in 0..l1_count {
         let mut nd = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_node_at(old.cast::<c_void>(), l1_first + i, &mut nd, err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) });
         let mut pid = 0u64;
         // SAFETY: resolves partition id of node.
         crate::try_status!(unsafe { sift_rs_f2a_scope_node_part_id(old, &nd, &mut pid, err) });
@@ -645,7 +625,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         let mut shape = SiftScopeShapeC::default();
         let mut sflags = 0u32;
         // SAFETY: reads `spec->shape`.
-        unsafe { sift_f2a_spec_join_info(spec.cast(), &mut shape, &mut sflags) };
+        unsafe { sift_f2a_spec_join_info(spec, &mut shape, &mut sflags) };
         let mut kc = ptr::null_mut();
         let mut km = ptr::null_mut();
         let mut kd = ptr::null_mut();
@@ -654,7 +634,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         // SAFETY: loads cold partition contributions.
         let st = unsafe {
             sift_rs_f2a_pcontrib_load_cold(
-                old.cast::<c_void>(),
+                old,
                 pr.old,
                 pr.old_ord,
                 dparts.as_ptr(),

@@ -72,7 +72,7 @@ pub(super) unsafe fn seg_read_rs(
 }
 
 pub(super) unsafe fn window_grow(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     buf: &mut *mut u8,
     cap: &mut usize,
     need: usize,
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_seg_close(seg: *mut CSiftSegment) {
 pub unsafe extern "C" fn sift_rs_r3_seg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     once: bool,
     out: *mut *mut CSiftSegment,
     err: *mut SiftErrBuf,

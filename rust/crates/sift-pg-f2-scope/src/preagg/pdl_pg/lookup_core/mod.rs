@@ -49,9 +49,9 @@ pub(super) struct PkMeta {
 
 #[repr(C)]
 pub(in crate::preagg::pdl_pg) struct ExecFields {
-    pub(in crate::preagg::pdl_pg) estate: *mut c_void,
+    pub(in crate::preagg::pdl_pg) estate: *mut sift_abi::PgExecutorState,
     pub(in crate::preagg::pdl_pg) qual: *mut c_void,
-    pub(in crate::preagg::pdl_pg) slot: *mut c_void,
+    pub(in crate::preagg::pdl_pg) slot: *mut sift_abi::HostSlot,
     pub(in crate::preagg::pdl_pg) qual_direct: bool,
 }
 
@@ -115,9 +115,9 @@ pub(crate) fn cache_ptrs(c: *const c_void) -> [*mut c_void; 11] {
 }
 
 pub(crate) fn derived_str_intern_datum_rs(
-    c: *mut c_void,
+    c: *mut sift_abi::HostLookupCache,
     value: u64,
-    fallback_cx: *mut c_void,
+    fallback_cx: *mut sift_abi::HostMemCtx,
     budget: usize,
 ) -> Result<*const c_void, SiftError> {
     let sz = sift_pdl_pg_toast_raw_datum_size(value)?;
@@ -204,7 +204,7 @@ pub(super) fn entity_btree_matches(
 
 pub(super) fn entity_open_index(
     r: &CPdlListLookupResolved,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     result: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let at = sift_pdl_pg_get_atttype(i64::from(r.entity_pk), u64::from(rel_oid(r.heap[0])))?;
@@ -230,8 +230,8 @@ pub(super) fn entity_open_index(
     }
     let il = sift_pdl_pg_relation_get_index_list(r.heap[0])?;
     let oids = il;
-    for i in 0..list_len(oids) {
-        let oid = list_nth_oid(oids, i);
+    for i in 0..list_len(oids.cast()) {
+        let oid = list_nth_oid(oids.cast(), i);
         if oid == r.unique {
             continue;
         }
@@ -254,7 +254,7 @@ pub(super) fn entity_open_index(
             sift_pdl_pg_index_close(idx2, PDL_ACCESS_SHARE_LOCK)?;
         }
     }
-    list_free_pg(oids)?;
+    list_free_pg(oids.cast())?;
     Ok(!(*result).is_null() || !blocked)
 }
 
@@ -269,13 +269,13 @@ pub(super) fn scan_entity_fallback(c: *mut CDerivedListCache) -> Result<bool, Si
     let hc = sift_pdl_pg_hash_create(
         256,
         c"sift derived entity fallback".as_ptr().cast_mut().cast(),
-        unsafe { (*c).cx },
+        unsafe { (*c).cx.cast() },
         size_of::<i64>() as u64,
         size_of::<EntityFullEntry>() as u64,
     )?;
     let entity_full = hc;
     unsafe { *ptrs[3].cast::<*mut c_void>() = entity_full };
-    let bs = sift_pdl_pg_table_beginscan(heap, unsafe { (*c).snap })?;
+    let bs = sift_pdl_pg_table_beginscan(heap, unsafe { (*c).snap.cast() })?;
     let scan = bs;
     let sl = sift_pdl_pg_table_slot_create(heap, core::ptr::null_mut())?;
     let slot = sl;
@@ -342,7 +342,7 @@ pub(super) fn entity_ensure_scan(
             scan_ptr,
             r.heap[0],
             unsafe { (*c).entity_idx },
-            unsafe { (*c).snap },
+            unsafe { (*c).snap.cast() },
         )?;
         unsafe { *init_flag = true };
     }
@@ -385,7 +385,7 @@ pub(super) fn derived_header(
 
 pub(super) fn take_stamps(
     r: &CPdlListLookupResolved,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     latest: bool,
     stamps: &mut [SiftConnStamp; 2],
 ) -> Result<u64, SiftError> {
@@ -485,7 +485,7 @@ pub(super) fn unchanged_rel(
     heap_loc: [u32; 3],
     jrnl_loc: [u32; 3],
     stamp: *const SiftConnStamp,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     attrs: u64,
     lookup_dlp: *const SiftDerivedListPart,
 ) -> Result<bool, SiftError> {

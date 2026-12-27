@@ -63,14 +63,14 @@ unsafe fn conn_ix_each_slot(
 }
 
 pub(crate) unsafe fn conn_slot_code_rs(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     att: i16,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     k_out: &mut i64,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = crate::pg_value!(unsafe { pg::raw::slot_getattr(slot, i64::from(att), err) });
+    let c = crate::pg_value!(unsafe { pg::raw::slot_getattr(slot.cast(), i64::from(att), err) });
     if c.2 {
         *ok_out = false;
         return SiftStatus::Ok;
@@ -91,13 +91,13 @@ pub(crate) unsafe fn conn_slot_code_rs(
 }
 
 pub(crate) unsafe fn conn_slot_word_rs(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     att: i16,
     w_out: *mut i64,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let c = crate::pg_value!(unsafe { pg::raw::slot_getattr(slot, i64::from(att), err) });
+    let c = crate::pg_value!(unsafe { pg::raw::slot_getattr(slot.cast(), i64::from(att), err) });
     if c.2 {
         // SAFETY: valid out pointer.
         unsafe { *ok_out = false };
@@ -119,11 +119,11 @@ pub(crate) unsafe fn conn_slot_word_rs(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn emit_slot_pair(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     key: i16,
-    km1: *mut c_void,
+    km1: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     key2: i16,
-    km2: *mut c_void,
+    km2: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     f: SiftConnKeyFn,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -148,10 +148,10 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
     rel: *mut HostRel,
     pred_index: u32,
     key: i16,
-    km1: *mut c_void,
+    km1: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     key2: i16,
-    km2: *mut c_void,
-    snap: *mut c_void,
+    km2: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     f: SiftConnKeyFn,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -203,7 +203,8 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                         if sl.is_null() {
                             break;
                         }
-                        let st = unsafe { emit_slot_pair(sl, key, km1, key2, km2, f, arg, err) };
+                        let st =
+                            unsafe { emit_slot_pair(sl.cast(), key, km1, key2, km2, f, arg, err) };
                         if st != SiftStatus::Ok {
                             out_st = st;
                             break;
@@ -241,7 +242,8 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                     if nc == 0 {
                         break;
                     }
-                    let st = unsafe { emit_slot_pair(slot, key, km1, key2, km2, f, arg, err) };
+                    let st =
+                        unsafe { emit_slot_pair(slot.cast(), key, km1, key2, km2, f, arg, err) };
                     if st != SiftStatus::Ok {
                         out_st = st;
                         break;
@@ -269,7 +271,7 @@ pub(crate) unsafe fn conn_probe_begin_on_rs(
     parent: *mut c_void,
     btree: u32,
     key: i16,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out: *mut *mut SiftConnProbeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -312,7 +314,7 @@ pub(crate) unsafe fn conn_probe_reads_rs(p: *mut SiftConnProbeC, a: i16, b: i16)
 
 pub(crate) unsafe fn conn_probe_codec_rs(
     p: *mut SiftConnProbeC,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = (sift_abi::SiftStatus::Ok, unsafe { pg::keymap_typid(km) });

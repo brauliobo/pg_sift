@@ -1,7 +1,7 @@
 //! Quarantine public APIs, SRF/worker helpers, and damage-guard entrypoints
 //! (companion to `quar_pg_entry.rs`).
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_pg_agg_abi::sys_crt_entry_pg_ops::{
     EntryMetaFormat, EntryQuarantineInfo, EntryQuarantineMark, EntryQuarantineWorker,
@@ -10,7 +10,7 @@ use sift_pg_agg_abi::sys_crt_entry_pg_ops::{
 use sift_pg_base::pg::frame::pg_result;
 use std::ffi::CString;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 
 use sift_quarantine::QUAR_ENTRIES;
 
@@ -346,7 +346,7 @@ pub unsafe fn sift_quarantine_define_gucs() {
     }
 }
 
-pub unsafe fn quarantine_rows_srf(fcinfo: *mut sift_abi::HostCallInfo) {
+pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
     let mut r = EntryResultSet::default();
     r.i32s_0 = 0;
     r.p0 = fcinfo.cast();
@@ -416,7 +416,7 @@ pub unsafe fn meta_quarantined_rs(indexoid: u32) -> bool {
 }
 
 #[cfg(feature = "testing")]
-pub unsafe fn test_quarantine_active_rs(fcinfo: *mut sift_abi::HostCallInfo) -> u64 {
+pub unsafe fn test_quarantine_active_rs(fcinfo: *mut HostCallInfo) -> u64 {
     let q = unsafe { sift_quar_table() };
     let mut here = 0i32;
     let mut matches = true;
@@ -605,7 +605,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_damage_caught(e: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_damage_caught(e: *const sift_abi::PgErrorData) -> bool {
     let sqlerrcode = unsafe { ptr::read_unaligned(e.byte_add(48).cast::<c_int>()) };
     sift_rs_quar_consume_damage(sqlerrcode)
 }

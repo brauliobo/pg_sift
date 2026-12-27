@@ -22,7 +22,7 @@ pub(crate) use crate::f2::scope::leaf::unnest_scan::{
 };
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, PgList, SiftErrBuf};
 
 use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggDerive};
 use crate::shared::CSiftAggAccIn;
@@ -58,7 +58,7 @@ unsafe extern "C" {
     );
 
     // Non-throwing PG/sift C functions (zero ereport/elog/palloc):
-    pub fn MemoryContextResetOnly(cx: *mut c_void);
+    pub fn MemoryContextResetOnly(cx: *mut HostMemCtx);
     pub fn sift_agg_vet_end(v: *mut c_void);
 
     // Guarded leaves in `src/host_pg/f2_agg_pg_unnest.c`:
@@ -227,24 +227,24 @@ pub unsafe fn sift_un_late_row_gate(
 /// Caller must pass valid PG memory context and NUL-terminated name.
 #[inline]
 pub unsafe fn sift_f2agg_mcxt_create(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut HostMemCtx {
     // SAFETY: forwards to C `sift_f2agg_mcxt_create` with exact `HostMemCtx` ABI.
-    unsafe { raw_f2agg_mcxt_create(parent.cast(), name, err) }.cast()
+    unsafe { raw_f2agg_mcxt_create(parent, name, err) }
 }
 
 /// # Safety
 /// Caller must pass valid PG memory context and `List` pointers.
 #[inline]
 pub unsafe fn sift_r3_pg_list_append_in(
-    cx: *mut c_void,
-    list: *mut c_void,
+    cx: *mut HostMemCtx,
+    list: *mut PgList,
     elem: *mut c_void,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe { crate::host::sift_r3_pg_list_append_in(cx.cast(), list, elem, err) }
+) -> *mut PgList {
+    unsafe { crate::host::sift_r3_pg_list_append_in(cx, list, elem, err) }
 }
 
 /// # Safety

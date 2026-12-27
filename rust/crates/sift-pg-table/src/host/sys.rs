@@ -9,17 +9,17 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 host_table! {
 sys SysHost;
 rs_unsafe fn dsm_host_code_id() -> *const c_char;
-rs_unsafe fn sift_cache_charge(cx: *mut c_void);
+rs_unsafe fn sift_cache_charge(cx: *mut sift_abi::HostMemCtx);
 c_unsafe fn sift_errctx_push(ctx: *mut sift_pg_base::abi::engine::CErrCtx, relid: u32);
 c_unsafe fn sift_errctx_pop(ctx: *mut sift_pg_base::abi::engine::CErrCtx);
 c_unsafe fn sift_cache_commit() -> bool;
-c_unsafe fn sift_cache_create_context(name: *const c_char) -> *mut c_void;
-c_unsafe fn sift_cache_delete_context(cx: *mut c_void);
+c_unsafe fn sift_cache_create_context(name: *const c_char) -> *mut sift_abi::HostMemCtx;
+c_unsafe fn sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);
 c_unsafe fn sift_cache_discard_all();
 c_unsafe fn sift_cache_free(ptr: *mut c_void);
 c_safe fn sift_cache_limit_bytes() -> usize;
 c_unsafe fn sift_cache_register(kind: *const CCacheKind);
-c_unsafe fn sift_cache_resync_context(cx: *mut c_void);
+c_unsafe fn sift_cache_resync_context(cx: *mut sift_abi::HostMemCtx);
 c_unsafe fn sift_cache_room(need: usize) -> bool;
 c_safe fn sift_cache_scan_bytes() -> usize;
 c_safe fn sift_cache_tick() -> u64;
@@ -76,10 +76,10 @@ c_unsafe fn sift_fast_intent_set(
     epoch: u32,
     xid: u32,
 ) -> i32;
-c_unsafe fn sift_horizon(index: *mut sift_abi::HostRel) -> sift_pg_core::sys::common::CFullTransactionId;
-c_unsafe fn sift_horizon_read_guard(index: *mut sift_abi::HostRel) -> bool;
-c_unsafe fn sift_horizon_read_unguard(index: *mut sift_abi::HostRel, guarded: bool);
-c_unsafe fn sift_horizon_vacuum_read_end(index: *mut sift_abi::HostRel);
+c_unsafe fn sift_horizon(index: *mut HostRel) -> sift_pg_core::sys::common::CFullTransactionId;
+c_unsafe fn sift_horizon_read_guard(index: *mut HostRel) -> bool;
+c_unsafe fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool);
+c_unsafe fn sift_horizon_vacuum_read_end(index: *mut HostRel);
 rs_unsafe fn sift_index_retirement_begin();
 rs_unsafe fn sift_lease_gen_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
 rs_unsafe fn sift_lease_vblock_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
@@ -96,7 +96,7 @@ c_safe fn sift_maint_step_can_write_est(budget: u64, bytes: u64, indivisible: bo
 c_safe fn sift_maint_step_end();
 c_safe fn sift_maint_step_spent(budget: u64) -> bool;
 c_safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
-c_unsafe fn sift_mem_delete_release(cx: *mut c_void);
+c_unsafe fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx);
 rs_unsafe fn sift_mem_end(t: *mut c_void);
 c_safe fn sift_mem_maint_kb() -> i32;
 c_safe fn sift_mem_release_os(freed_bytes: usize);
@@ -143,7 +143,7 @@ rs_unsafe fn sift_r3_host_in_parallel_mode() -> bool;
 rs_unsafe fn sift_r3_host_maint_is_autovacuum() -> bool;
 rs_unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char;
 rs_unsafe fn sift_r3_host_rel_lock_id(rel: *mut HostRel) -> sift_pg_core::sys::common::CLockRelId;
-rs_unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut c_void) -> bool;
+rs_unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool;
 c_unsafe fn sift_rel_label(relid: u32) -> *const c_char;
 c_unsafe fn sift_rs_dsm_find_build(
     name: *const c_char,
@@ -163,7 +163,7 @@ rs_unsafe fn sift_rs_dsm_try(
 ) -> SiftStatus;
 c_unsafe fn sift_rs_r3_cache_create_context(
     name: *const c_char,
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 c_try fn sift_rs_r3_horizon_read_guard(
@@ -172,7 +172,7 @@ c_try fn sift_rs_r3_horizon_read_guard(
 rs_try fn sift_rs_r3_mem_init(
     t: *mut c_void,
     name: *const c_char,
-    parent_cx: *mut c_void,
+    parent_cx: *mut sift_abi::HostMemCtx,
     create_child: bool,
     cls: i32,
     nparticipants: i32,

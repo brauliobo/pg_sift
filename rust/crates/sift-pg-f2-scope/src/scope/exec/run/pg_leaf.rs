@@ -15,7 +15,7 @@ use core::ptr;
 use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgCustomScanState, SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::common::Datum;
 use crate::shared::SiftScopeShapeC;
@@ -42,23 +42,23 @@ pub use crate::pg::externs::{
 };
 
 #[inline]
-pub unsafe fn state_tail<'a>(st: *mut c_void) -> &'a mut CScopeStateTail {
+pub unsafe fn state_tail<'a>(st: *mut PgCustomScanState) -> &'a mut CScopeStateTail {
     unsafe { &mut *f2s_pg_state_tail(st) }
 }
 
-pub unsafe fn scope_view(sc: *const c_void) -> ScopeView {
+pub unsafe fn scope_view(sc: *const sift_abi::HostScope) -> ScopeView {
     let mut ptrs = [ptr::null::<c_void>(); 15];
     let mut shape = SiftScopeShapeC::default();
     let mut ints = [0i32; 4];
     unsafe { f2s_pg_scope_view(sc, ptrs.as_mut_ptr(), &mut shape, ints.as_mut_ptr()) };
     ScopeView {
         meta: ptrs[0].cast(),
-        entity: ptrs[1],
-        parts: ptrs[2].cast_mut(),
+        entity: ptrs[1].cast(),
+        parts: ptrs[2].cast_mut().cast(),
         rel: ptrs[3].cast_mut().cast(),
         summary: ptrs[4].cast_mut(),
         heap: ptrs[5].cast_mut().cast(),
-        snap: ptrs[6].cast_mut(),
+        snap: ptrs[6].cast_mut().cast(),
         changed: ptrs[7].cast(),
         patched_leaves: ptrs[8].cast(),
         added: ptrs[9],
@@ -77,28 +77,28 @@ pub unsafe fn scope_view(sc: *const c_void) -> ScopeView {
 
 #[inline]
 pub unsafe fn pg_mcxt_create(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
-    let cx = unsafe { sift_f2agg_mcxt_create(parent.cast(), name, err) };
+) -> Result<*mut HostMemCtx, SiftStatus> {
+    let cx = unsafe { sift_f2agg_mcxt_create(parent, name, err) };
     if cx.is_null() {
         Err(SiftStatus::ErrHostPropagate)
     } else {
-        Ok(cx.cast())
+        Ok(cx)
     }
 }
 
 #[inline]
-pub unsafe fn pg_mcxt_reset(cx: *mut c_void) {
+pub unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe { sift_host_pg_mcxt_reset(cx.cast(), eb.as_mut_ptr()) };
+    let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
 }
 
 #[inline]
-pub unsafe fn pg_mcxt_delete(cx: *mut c_void) {
+pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), eb.as_mut_ptr()) };
+    let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
 }
 
 #[inline]
@@ -163,13 +163,18 @@ use crate::host::{pg_list_nth_int, pg_mcxt_switch};
 use crate::shared::{A_DATUM_OP, A_FUNC_TZ_OP, A_STR_NODE, F2AggLeafArgs as Args};
 
 pub unsafe fn list_const(l: *const c_void, idx: i32) -> (Datum, bool) {
-    let node = unsafe { node_view(list_nth(l, idx), false) };
+    let node = unsafe { node_view(list_nth(l.cast(), idx), false) };
     (node.value as Datum, node.is_null)
 }
 
 pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
-    let text =
-        unsafe { Args::default().ptrs((list_nth(l, idx),)).qa(A_STR_NODE).p[0].cast::<c_char>() };
+    let text = unsafe {
+        Args::default()
+            .ptrs((list_nth(l.cast(), idx),))
+            .qa(A_STR_NODE)
+            .p[0]
+            .cast::<c_char>()
+    };
     (
         text,
         unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes().len() as u32,
@@ -177,22 +182,27 @@ pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
 }
 
 pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
-    let pair = unsafe { list_nth(l, idx) };
+    let pair = unsafe { list_nth(l.cast(), idx) };
     if unsafe { node_view(pair, false).kind } != 8 {
-        return unsafe { (pg_list_nth_int(pair, 0), pg_list_nth_int(pair, 1)) };
+        return unsafe {
+            (
+                pg_list_nth_int(pair.cast(), 0),
+                pg_list_nth_int(pair.cast(), 1),
+            )
+        };
     }
-    let integer = |i| Args::ws(1, 0).ptrs((unsafe { list_nth(pair, i) },));
+    let integer = |i| Args::ws(1, 0).ptrs((unsafe { list_nth(pair.cast(), i) },));
     let first = unsafe { integer(0).qa(A_STR_NODE).s[0] };
     let (status, second) = unsafe { integer(1).run_a(A_STR_NODE, ptr::null_mut()) };
     (first, if status.is_ok() { second.s[0] } else { 0 })
 }
 
 pub unsafe fn const_lists_equal(l: *const c_void, i: i32, j: i32) -> bool {
-    unsafe { crate::host::qc(201, 3, 12, &[list_nth(l, i), list_nth(l, j)]).b[0] }
+    unsafe { crate::host::qc(201, 3, 12, &[list_nth(l.cast(), i), list_nth(l.cast(), j)]).b[0] }
 }
 
 pub unsafe fn tlist_varattno(tlist: *const c_void, idx: i32) -> i32 {
-    let expr = unsafe { *list_nth(tlist, idx).cast::<*mut c_void>().add(1) };
+    let expr = unsafe { *list_nth(tlist.cast(), idx).cast::<*mut c_void>().add(1) };
     unsafe { node_view(expr, false).attno }
 }
 
@@ -204,13 +214,13 @@ pub struct CssMeta {
     pub expr_list: *const c_void,
     pub tlist: *const c_void,
     pub ec: *mut c_void,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub ps: *mut c_void,
 }
 
 #[inline]
-pub unsafe fn css_meta(css: *mut c_void) -> CssMeta {
-    let meta = unsafe { leaf::custom_scan_pg::Spec::new(css).query() };
+pub unsafe fn css_meta(css: *mut PgCustomScanState) -> CssMeta {
+    let meta = unsafe { leaf::custom_scan_pg::Spec::new(css.cast()).query() };
     let leaf::custom_scan_pg::Spec {
         arg1: ps_list,
         arg2: expr_list,
@@ -227,7 +237,7 @@ pub unsafe fn css_meta(css: *mut c_void) -> CssMeta {
         expr_list,
         tlist,
         ec,
-        snap,
+        snap: snap.cast(),
         ps,
     }
 }
@@ -292,12 +302,12 @@ pub(super) unsafe fn output_attrs(
 }
 
 pub unsafe fn slot_col(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     attno: i32,
     err: *mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32, i16, bool), SiftStatus> {
     let (status, value) =
-        unsafe { leaf::custom_scan_pg::SlotGetattr::new(attno, slot).with_status(err) };
+        unsafe { leaf::custom_scan_pg::SlotGetattr::new(attno, slot.cast()).with_status(err) };
     crate::check_status(status)?;
     let (status, attr) =
         unsafe { leaf::primitives_pg::TupleDescAttr::new(9, attno, value.arg1).with_status(err) };

@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::SiftPosBuf;
 use crate::host::{
@@ -55,7 +55,7 @@ pub struct CSiftPosReader {
 #[repr(C)]
 struct KsCtx {
     sp: *mut c_void,
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     tf_restarts: *mut c_void,
     out_restarts: *mut c_void,
 }
@@ -78,7 +78,7 @@ struct CursorView {
     sr: *mut c_void,
     posoff: u64,
     cache_slot: *mut *mut RsPosCache,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 }
 
 use crate::host_ops::io_ops::pos_sr_read_try;
@@ -310,7 +310,7 @@ pub(crate) unsafe fn keyspool_group_status(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn keyspool_encode_list_status(
     ks: *mut CSiftKeySpool,
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     tf_restarts: *mut c_void,
     out_restarts: *mut c_void,
     len_out: *mut u64,
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_post_positions(c: *mut c_void, rank: u32, out: *mu
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_post_pos_reader(
     c: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPosReader {
     let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();

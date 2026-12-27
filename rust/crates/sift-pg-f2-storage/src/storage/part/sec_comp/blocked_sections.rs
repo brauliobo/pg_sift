@@ -2,7 +2,7 @@ use super::*;
 
 unsafe fn read_sec_hdr<T: Default>(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sr: &CSecDirEntry,
     require_payload: bool,
     kind_name: &str,
@@ -27,7 +27,7 @@ unsafe fn read_sec_hdr<T: Default>(
 
 unsafe fn read_validated_blocked_hdr(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sr: &CSecDirEntry,
 ) -> Result<SiftSecBlockHdr, sift_host::SiftError> {
     // SAFETY: reads blocked section header bytes from section offset 0.
@@ -41,7 +41,7 @@ unsafe fn read_validated_blocked_hdr(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_dir_open(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     cx: *mut HostMemCtx,
     out_dir: *mut *mut CSecBlockDir,
@@ -139,7 +139,7 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_read_slice(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     dir: *mut CSecBlockDir,
     mut off: u64,
@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_blocked_decompress_all(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     dir: *mut CSecBlockDir,
     cx: *mut HostMemCtx,
@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_check_blocked_section`.
 pub unsafe fn sift_rs_part_check_blocked_section(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -271,7 +271,7 @@ pub unsafe fn sift_rs_part_check_blocked_section(
 /// Caller upholds the pointer contract of `sift_part_decoded_size`.
 pub unsafe fn sift_rs_part_decoded_size(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     len_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {

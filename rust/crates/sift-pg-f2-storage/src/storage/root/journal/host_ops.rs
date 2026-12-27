@@ -726,7 +726,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_jrnl_index_oids(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         out: *mut *mut u32,
         count: *mut usize,
         err: *mut SiftErrBuf,
@@ -738,7 +738,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_jrnl_unique_att(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         index: u32,
         att: *mut i16,
         err: *mut SiftErrBuf,
@@ -750,16 +750,16 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_jrnl_heap_open(oid: u32, out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_jrnl_heap_close(heap: *mut sift_abi::HostRel);
+    fn sift_jrnl_heap_close(heap: *mut HostRel);
     fn sift_jrnl_key_att(index: u32, att: *mut i16, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_jrnl_check_dependency(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         oid: u32,
         att: i16,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_jrnl_lookup_spec(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         oid: u32,
         lk: *mut i16,
         k0: *mut i16,
@@ -769,8 +769,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_jrnl_tuple_text(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         tup: *mut c_void,
         values: *const c_void,
         isnull: *const bool,
@@ -782,7 +782,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_jrnl_ended_keys_try(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         old: *mut c_void,
         repl: *mut c_void,
         att: i16,
@@ -797,8 +797,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_f2s3_jrnl_added_extract(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         values: *const c_void,
         isnull: *const bool,
         heap_tid: *const c_void,
@@ -808,7 +808,7 @@ unsafe extern "C" {
         tid_out: *mut u64,
     );
     fn sift_jrnl_fetch(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         tid: *const c_void,
         tup: *mut c_void,
         buf: *mut c_int,

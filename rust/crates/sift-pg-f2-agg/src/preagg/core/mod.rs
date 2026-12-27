@@ -257,7 +257,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         let nquals = if sr.derived_quals_implied {
             0
         } else {
-            pg_list_len(sr.vqual)
+            pg_list_len(sr.vqual.cast())
         };
         let mut quals: *mut CSiftPreaggQual = ptr::null_mut();
         let mut nqual_leaves = 0;
@@ -266,7 +266,7 @@ pub(crate) unsafe fn preagg_begin_inner(
             quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true).cast();
             for i in 0..nquals {
                 if !compile_qual_inner(
-                    pg_list_nth(sr.vqual, i),
+                    pg_list_nth(sr.vqual.cast(), i),
                     quals.add(i as usize),
                     &mut nqual_leaves,
                     err,
@@ -448,10 +448,10 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErr
         par.totals = ptr::null_mut();
         close_stored_inner(pa, err);
         if !par.pcx_alt.is_null() {
-            sift_host_pg_mcxt_delete(par.pcx_alt.cast(), err);
+            sift_host_pg_mcxt_delete(par.pcx_alt, err);
         }
-        sift_host_pg_mcxt_delete(par.pcx.cast(), err);
-        sift_host_pg_mcxt_delete(par.gcx.cast(), err);
+        sift_host_pg_mcxt_delete(par.pcx, err);
+        sift_host_pg_mcxt_delete(par.gcx, err);
     }
 }
 

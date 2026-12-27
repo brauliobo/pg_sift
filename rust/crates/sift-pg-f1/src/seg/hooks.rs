@@ -92,10 +92,13 @@ pub(crate) use crate::leaf::segment_callbacks::{
 /// # Safety
 /// `seg` must be null or a valid `SiftColSegment` pointer.
 #[inline]
-pub(crate) unsafe fn seg_direct_status(seg: *const c_void, st: SiftStatus) -> SiftStatus {
+pub(crate) unsafe fn seg_direct_status(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    st: SiftStatus,
+) -> SiftStatus {
     if st == SiftStatus::ErrCorruptIndex {
         // SAFETY: `seg` is null or valid `SiftColSegment`; sets `sift_ffi_top->rel` if unset.
-        unsafe { sift_r3_seg_note_corrupt_rel(seg.cast()) };
+        unsafe { sift_r3_seg_note_corrupt_rel(seg) };
     }
     st
 }

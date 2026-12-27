@@ -78,10 +78,10 @@ pub struct CBackendActivity {
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_maint_shmem_ptrs(m: *mut c_void, ptrs: *mut *mut c_void);
+    pub(crate) fn sift_maint_shmem_ptrs(m: *mut sift_abi::HostMaintTable, ptrs: *mut *mut c_void);
     pub(crate) fn sift_maint_shmem_size() -> usize;
     pub(crate) fn sift_maint_shmem_init(
-        m: *mut c_void,
+        m: *mut sift_abi::HostMaintTable,
         tranche_id: c_int,
         max_workers: u32,
         naptime_ms: u32,
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_dir_free(snap: *mut c_void) {
 pub(crate) type ShmemPtrs = [*mut c_void; 95];
 
 #[inline]
-pub(crate) fn fetch_shmem_ptrs(m: *mut c_void) -> ShmemPtrs {
+pub(crate) fn fetch_shmem_ptrs(m: *mut sift_abi::HostMaintTable) -> ShmemPtrs {
     let mut ptrs = [ptr::null_mut(); 95];
     // SAFETY: `m` is a valid `SiftMaintShmem` pointer.
     unsafe { sift_maint_shmem_ptrs(m, ptrs.as_mut_ptr()) };
@@ -183,7 +183,7 @@ pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
     )
 }
 
-pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut c_void {
+pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut sift_abi::HostMaintTable {
     pg_call(|| {
         let mut a = maintenance_pg::Pqsignal { number1: sig_die };
         a.execute()

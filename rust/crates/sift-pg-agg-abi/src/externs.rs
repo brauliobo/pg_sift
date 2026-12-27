@@ -12,8 +12,8 @@ unsafe extern "C" {
     pub fn pnstrdup(in_str: *const c_char, len: usize) -> *mut c_char;
     pub fn index_endscan(scan: *mut c_void);
     pub fn sift_scope_am_pairs(index: *mut HostRel) -> *const core::ffi::c_char;
-    pub fn sift_tgv_store_min_tuple(slot: *mut c_void, row: *const u8);
-    pub fn sift_tgv_clear_slot(slot: *mut c_void);
+    pub fn sift_tgv_store_min_tuple(slot: *mut sift_abi::HostSlot, row: *const u8);
+    pub fn sift_tgv_clear_slot(slot: *mut sift_abi::HostSlot);
     pub fn sift_tgv_bsort_tuple_cmp(
         tuple_ctx: *mut c_void,
         a: *const u8,
@@ -28,7 +28,7 @@ unsafe extern "C" {
     pub fn sift_tgv_bsort_put_slot_extract(
         tuple_ctx: *mut c_void,
         cx: *mut c_void,
-        slot: *mut c_void,
+        slot: *mut sift_abi::HostSlot,
         k0_out: *mut u64,
         flags_out: *mut u32,
         mt_out: *mut *mut u8,

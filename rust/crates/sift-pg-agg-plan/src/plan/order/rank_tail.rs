@@ -390,7 +390,7 @@ pub unsafe fn rank_tie_sort(
     if s2 != SiftStatus::Ok {
         // SAFETY: cleans up slot and context on error.
         unsafe {
-            sift_apc_rank_slot_drop(slot_a);
+            sift_apc_rank_slot_drop(slot_a.cast());
             sift_apc_rank_cxt_delete(groupcxt);
         }
         return Err(s2);
@@ -464,7 +464,7 @@ pub unsafe fn rank_tie_sort(
                     // SAFETY: extracts `kp_att` from tuple `r`.
                     check_status(unsafe {
                         sift_apc_rank_slot_getattr(
-                            slot_a,
+                            slot_a.cast(),
                             st.tups[r as usize],
                             kp_att,
                             &mut d,
@@ -545,13 +545,23 @@ pub unsafe fn rank_tie_sort(
                         // SAFETY: extracts `key.att` from tuples `ra` and `rb`.
                         check_status(unsafe {
                             sift_apc_rank_slot_getattr(
-                                slot_a, tups[ra], key.att, &mut da, &mut na, err,
+                                slot_a.cast(),
+                                tups[ra],
+                                key.att,
+                                &mut da,
+                                &mut na,
+                                err,
                             )
                         })?;
                         // SAFETY: extracts `key.att` from tuple `rb`.
                         check_status(unsafe {
                             sift_apc_rank_slot_getattr(
-                                slot_b, tups[rb], key.att, &mut db, &mut nb, err,
+                                slot_b.cast(),
+                                tups[rb],
+                                key.att,
+                                &mut db,
+                                &mut nb,
+                                err,
                             )
                         })?;
                         // SAFETY: compares raw key values.
@@ -635,8 +645,8 @@ pub unsafe fn rank_tie_sort(
 
     // SAFETY: releases temporary slots and scratch context unconditionally.
     unsafe {
-        sift_apc_rank_slot_drop(slot_a);
-        sift_apc_rank_slot_drop(slot_b);
+        sift_apc_rank_slot_drop(slot_a.cast());
+        sift_apc_rank_slot_drop(slot_b.cast());
         sift_apc_rank_cxt_delete(groupcxt);
     }
     res

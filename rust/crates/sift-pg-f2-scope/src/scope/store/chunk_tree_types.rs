@@ -108,8 +108,8 @@ pub struct CScopeSubIdxWin {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeExtentReader {
-    pub cx: *mut c_void,
-    pub part: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub slot: u32,
     pub pad: u32,
 }
@@ -148,17 +148,17 @@ pub struct CScopeChunkReader {
     pub rel: *mut sift_abi::HostRel,
     pub locator: CRelFileLocator,
     pub relhash: u32,
-    pub part: *const c_void,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
     pub sec: *const c_void,
     pub cow: *const CScopeCowDir,
-    pub cow_parts: *mut *mut c_void,
+    pub cow_parts: *mut *mut sift_pg_col::host::types::CSiftPart,
     pub cow_ends: *mut u64,
     pub cow_read_page: *mut c_void,
     pub root_prefix: u32,
     pub nextents: u32,
     pub extents: *mut CScopeChunkExtent,
     pub extent_readers: [CScopeExtentReader; 2],
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub hdr: CScopeChunkTreeHdr,
     pub chunks: *mut CScopeKeyRangeChunk,
     pub key_chunks: *mut u16,

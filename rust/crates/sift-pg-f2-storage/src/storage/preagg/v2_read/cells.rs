@@ -41,7 +41,7 @@ pub(super) fn span_unref(span: *mut CPreaggSpan) {
 
 pub(super) fn borrow_cell_span(
     r: &mut CPreaggRead,
-    read_cx: *mut c_void,
+    read_cx: *mut sift_abi::HostMemCtx,
     mlen: usize,
     span_out: &mut *mut CPreaggSpan,
 ) -> Result<*mut u8, SiftError> {
@@ -99,7 +99,7 @@ fn unpack_v2_cells(cd: &SiftPreaggCubeDesc, src: &[u8], dst: &mut [u8], ncells: 
 /// borrowing, else in the current memory context.
 fn cell_dest<'a>(
     r: &mut CPreaggRead,
-    read_cx: *mut c_void,
+    read_cx: *mut sift_abi::HostMemCtx,
     borrow: bool,
     bytes: usize,
     span_out: &mut *mut CPreaggSpan,
@@ -150,7 +150,7 @@ fn unpack_byte_cells(
     raw: &[u8],
     spec: Option<&SiftPreaggReadSpec>,
     r: &mut CPreaggRead,
-    read_cx: *mut c_void,
+    read_cx: *mut sift_abi::HostMemCtx,
     borrow: bool,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
@@ -232,7 +232,7 @@ pub(super) fn unpack_cells_into(
     // SAFETY: `pp.read` is a valid PG chunk pointer.
     let read_cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
     if !byte_dir {
-        let dst = cell_dest(r, read_cx, borrow, mlen, &mut out.span)?;
+        let dst = cell_dest(r, read_cx.cast(), borrow, mlen, &mut out.span)?;
         out.cells = dst.as_mut_ptr().cast();
         out.borrowed = borrow;
         #[cfg(feature = "testing")]
@@ -252,7 +252,7 @@ pub(super) fn unpack_cells_into(
     let ok = if soa_only {
         unpack_soa_only(cd, raw, spec, out)?
     } else {
-        unpack_byte_cells(cd, layout, raw, rspec, r, read_cx, borrow, out)?
+        unpack_byte_cells(cd, layout, raw, rspec, r, read_cx.cast(), borrow, out)?
     };
     if !ok {
         return Ok(false);

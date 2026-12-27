@@ -280,7 +280,7 @@ pub(crate) unsafe fn view_l1_node_span(
     // SAFETY: `old` is valid; views L1 bytes.
     unsafe {
         crate::f2::cube::bytes_view(
-            ptr::from_ref(&(*old).l1).cast::<c_void>(),
+            ptr::from_ref(&(*old).l1),
             l1b + u64::from(rel_off),
             u64::from(len),
             err,
@@ -509,13 +509,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         for k in 0..oldr.hdr.nkeys {
             let mut root = SiftScopeL2RootC::default();
             // SAFETY: reads root `k`.
-            crate::try_status!(unsafe {
-                sift_f2a_scope_root_at(old.cast::<c_void>(), k, &mut root, err)
-            });
+            crate::try_status!(unsafe { sift_f2a_scope_root_at(old, k, &mut root, err) });
             for v in 0..root.l1_count {
                 // SAFETY: reads L1 node.
                 let nd1 = match unsafe {
-                    crate::f2::cube::scope_node_at_val(old.cast::<c_void>(), root.l1_first + v, err)
+                    crate::f2::cube::scope_node_at_val(old, root.l1_first + v, err)
                 } {
                     Ok(v) => v,
                     Err(st) => return st,

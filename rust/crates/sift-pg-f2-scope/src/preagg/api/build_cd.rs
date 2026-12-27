@@ -64,7 +64,7 @@ use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 #[inline]
 pub(crate) unsafe fn sift_part_granule_dir(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut()) }.cast()
@@ -187,9 +187,9 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             return false;
         }
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let work_cx = sift_mem_allocset_create(outer, c"sift preagg cd fold".as_ptr());
-        let gran_cx = sift_mem_allocset_create(work_cx, c"sift preagg cd gran".as_ptr());
-        MemoryContextSwitchTo(work_cx);
+        let work_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cd fold".as_ptr());
+        let gran_cx = sift_mem_allocset_create(work_cx.cast(), c"sift preagg cd gran".as_ptr());
+        MemoryContextSwitchTo(work_cx.cast());
         let mut ok = false;
         'cleanup: {
             let dir = sift_part_granule_dir(base_rel.cast(), bpart.cast());
@@ -227,8 +227,8 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 (*cspec).att_bloom,
                 (*cspec).input_leaves,
                 cd_digests,
-                work_cx,
-                gran_cx,
+                work_cx.cast(),
+                gran_cx.cast(),
                 &mut corr_buf,
                 &mut fold_rows,
                 &mut scanned_bytes,
@@ -373,8 +373,8 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             }
             ok = true;
         }
-        MemoryContextSwitchTo(outer);
-        MemoryContextDelete(work_cx);
+        MemoryContextSwitchTo(outer.cast());
+        MemoryContextDelete(work_cx.cast());
         ok
     }
 }
@@ -469,7 +469,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
         let mut input_buf = MaybeUninit::<super::abi::CPreaggPartInput>::zeroed().assume_init();
         let mut pred_want = ptr::null_mut();
         let mut pred_phys = ptr::null_mut();
-        let mut gran_cx: *mut c_void = ptr::null_mut();
+        let mut gran_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         if has_predicate {
             super::exec_read::dv_pred_begin_exec(
                 heap,
@@ -482,9 +482,10 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 &mut input_buf,
             );
             gran_cx = sift_mem_allocset_create(
-                sift_f2c_current_mem_ctx().cast(),
+                sift_f2c_current_mem_ctx(),
                 c"sift preagg dv predicate".as_ptr(),
-            );
+            )
+            .cast();
         }
         let mut ok = false;
         'cleanup: {

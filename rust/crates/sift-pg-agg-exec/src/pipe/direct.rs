@@ -70,7 +70,7 @@ pub(super) unsafe fn key_expr_new(
             crate::host::sift_agg_pgexpr_open(context, state, ren, nin, pin.as_ptr().cast())
         })?
         .cast();
-        (*(*ke).x).restype = c_try(|| getBaseType(exprType(expr)))?;
+        (*(*ke).x).restype = c_try(|| getBaseType(exprType(expr.cast())))?;
         c_try(|| sift_vx_out_init(&raw mut (*ke).out, cx))?;
         Ok(ke.cast())
     }
@@ -142,7 +142,7 @@ pub(super) unsafe fn resid_cond_dim(
 ) -> Result<i32, SiftError> {
     unsafe {
         let x = &*ext;
-        let vars = c_try(|| pull_var_clause(expr, pg_layout().pvc_recurse_placeholders))?;
+        let vars = c_try(|| pull_var_clause(expr.cast(), pg_layout().pvc_recurse_placeholders))?;
         let nvars = list_len(vars);
         let mut n = 0i32;
         for j in 0..nvars {
@@ -317,8 +317,8 @@ pub(super) unsafe fn reach_sink_group(
     }
 }
 
-pub(super) fn tmp_mcxt_new() -> Result<*mut c_void, SiftError> {
-    Ok(mcxt_create_small(mcxt_cur(), c"sift late jexpr")?.cast())
+pub(super) fn tmp_mcxt_new() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
+    Ok(mcxt_create_small(mcxt_cur(), c"sift late jexpr")?)
 }
 
 pub(super) unsafe fn resid_filter(

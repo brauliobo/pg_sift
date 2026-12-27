@@ -19,7 +19,7 @@ use super::list_cube_rt::{sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
     scan: *mut c_void,
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     legacy_f2: bool,
     excl_leaf: i32,
     first: u32,
@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_cube_attach(
 ///
 /// # Safety
 /// `sc` may be null or a valid `SiftF2Scope` pointer.
-pub(crate) unsafe fn sift_f2_scope_list_cube_clean(sc: *const c_void) -> bool {
+pub(crate) unsafe fn sift_f2_scope_list_cube_clean(sc: *const sift_abi::HostScope) -> bool {
     if sc.is_null() {
         return false;
     }

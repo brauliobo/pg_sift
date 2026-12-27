@@ -93,9 +93,9 @@ fn merge_declared(
         rte.base = one.base;
         rte.key = one.key;
     }
-    for c in 0..list_len(one.names)? {
-        let s = node_inspect(list_nth(one.names, c)?)?.cstr;
-        let at = unnest_rte_col_inner(rte, s, list_nth_oid(one.types, c)?, false)?;
+    for c in 0..list_len(one.names.cast())? {
+        let s = node_inspect(list_nth(one.names.cast(), c)?)?.cstr;
+        let at = unnest_rte_col_inner(rte, s, list_nth_oid(one.types.cast(), c)?, false)?;
         if at < 0 {
             return Ok(false);
         }
@@ -114,8 +114,8 @@ fn reuse_fixed_stream(
     if st.nfixed != 1 || own.r#fn != fn_kind || !pg_equal(own.array, one.array)? {
         return Ok(false);
     }
-    let n_own = list_len(own.names)? as usize;
-    let n_one = list_len(one.names)? as usize;
+    let n_own = list_len(own.names.cast())? as usize;
+    let n_one = list_len(one.names.cast())? as usize;
     if fn_kind == SAGG_E_RECORDSET && (n_own > SIFT_AGG_XELEM_COLS || n_one > SIFT_AGG_XELEM_COLS) {
         return Ok(false);
     }
@@ -125,12 +125,12 @@ fn reuse_fixed_stream(
     let mut one_types = [0u32; SIFT_AGG_XELEM_COLS];
     if fn_kind == SAGG_E_RECORDSET {
         for j in 0..n_own {
-            own_names[j] = node_inspect(list_nth(own.names, j as i32)?)?.cstr;
-            own_types[j] = list_nth_oid(own.types, j as i32)?;
+            own_names[j] = node_inspect(list_nth(own.names.cast(), j as i32)?)?.cstr;
+            own_types[j] = list_nth_oid(own.types.cast(), j as i32)?;
         }
         for c in 0..n_one {
-            one_names[c] = node_inspect(list_nth(one.names, c as i32)?)?.cstr;
-            one_types[c] = list_nth_oid(one.types, c as i32)?;
+            one_names[c] = node_inspect(list_nth(one.names.cast(), c as i32)?)?.cstr;
+            one_types[c] = list_nth_oid(one.types.cast(), c as i32)?;
         }
     }
     // SAFETY: arrays hold `n_own` and `n_one` entries.
@@ -168,8 +168,7 @@ unsafe fn build_exists(
         let mut one = CSiftAggElemRte::zeroed();
         if !c.td.is_null() {
             let td = &*c.td;
-            if !pv.has_jsonb() || !unnest_array_ok_inner((*pv.root).cast(), *pv.rel, td.rte.array)?
-            {
+            if !pv.has_jsonb() || !unnest_array_ok_inner(*pv.root, *pv.rel, td.rte.array)? {
                 return Ok(false);
             }
             b.elem_rel = td.elem_rel;
@@ -187,7 +186,7 @@ unsafe fn build_exists(
             rter.u32s[0] = relid;
             let rte = rter.execute()?.arg0;
             if !unnest_exists_rte_inner(rte, c.sp, &mut one)?
-                || !unnest_array_ok_inner((*pv.root).cast(), *pv.rel, one.array)?
+                || !unnest_array_ok_inner(*pv.root, *pv.rel, one.array)?
             {
                 return Ok(false);
             }
@@ -217,7 +216,7 @@ unsafe fn build_path(
         let e = (*b.cand).node;
         let is_table = *pv.is_table;
         let array = unnest_path_array_inner(e, is_table)?;
-        if array.is_null() || !unnest_array_ok_inner((*pv.root).cast(), *pv.rel, array)? {
+        if array.is_null() || !unnest_array_ok_inner(*pv.root, *pv.rel, array)? {
             return Ok(false);
         }
         let pfn = unnest_path_fn_inner(e)?;
@@ -238,9 +237,9 @@ unsafe fn build_path(
         }
         if pv.jb_exact_values() && b.test.need == 1 && unnest_path_keyed_inner(e)? {
             let mut typed = *rte;
-            typed.names = list_copy(rte.names)?;
-            typed.types = list_copy(rte.types)?;
-            typed.kinds = list_copy(rte.kinds)?;
+            typed.names = list_copy(rte.names.cast())?.cast();
+            typed.types = list_copy(rte.types.cast())?.cast();
+            typed.kinds = list_copy(rte.kinds.cast())?.cast();
             if unnest_path_quals_inner(p, &mut typed, e, &mut b.parts)? {
                 *rte = typed;
                 return Ok(true);
@@ -452,7 +451,7 @@ pub unsafe fn unnest_tests_beside_inner(
         let streams = pv.jb_streams();
         let wflags = pv.jb_where_flags() && !*pv.is_table;
         let cands = collect_cands(
-            (*pv.root).cast(),
+            *pv.root,
             *pv.rel,
             out,
             extra,
@@ -657,7 +656,7 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut c_void) -> Result<f64, SiftError>
             let b = &*list_nth(*pv.tests, i as i32)?.cast::<TestBuilt>();
             let array_test = (*b.cand).sp.is_null() && array_test_call_inner((*b.cand).node)?;
             test_ops[i] = if array_test {
-                array_test_ops_inner((*pv.root).cast(), (*b.cand).node)?
+                array_test_ops_inner(*pv.root, (*b.cand).node)?
             } else if !b.parts.is_null() && !*pv.heap_rows {
                 VECTOR_TEST_ROW_OPERATORS
             } else {
@@ -708,7 +707,7 @@ pub unsafe fn unnest_tests_seed_inner(
     unsafe {
         let mut st = TestStreams::new();
         let cands = collect_cands(
-            (*pv.root).cast(),
+            *pv.root,
             *pv.rel,
             *pv.out,
             extra,

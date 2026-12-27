@@ -21,7 +21,7 @@ use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
 use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED};
 
 struct MorselCxRs {
-    part_cx: *mut c_void,
+    part_cx: *mut sift_abi::HostMemCtx,
     pin: *mut CSiftF2PartPin,
     pin_slot: [usize; 4], // SiftF2PinSlot, which clears `pin` through its address
     desc: SiftPartDesc,
@@ -123,7 +123,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
             });
         }
         (*raw).part_cx = part_cx_out;
-        (*raw).cx_buf = part_out;
+        (*raw).cx_buf = part_out.cast();
         Ok(())
     }
 }
@@ -243,7 +243,7 @@ pub(super) unsafe fn par_morsel_run_rs(
                     m.part_cx,
                     (&raw const e).cast_mut().cast(),
                     (&raw const tv).cast_mut().cast(),
-                    m.cx_buf,
+                    m.cx_buf.cast(),
                     r.part_id as u32,
                     r.manifest_ver,
                     (&raw mut m.pin).cast(),
@@ -258,7 +258,7 @@ pub(super) unsafe fn par_morsel_run_rs(
             f2e_morsel_span(
                 scan,
                 m.pin.cast(),
-                m.cx_buf,
+                m.cx_buf.cast(),
                 m.px,
                 r.g_base + first,
                 n,
@@ -273,7 +273,7 @@ unsafe extern "C" {
     fn f2e_morsel_span(
         scan: *mut c_void,
         pin: *mut c_void,
-        part: *mut c_void,
+        part: *mut sift_pg_col::host::types::CSiftPart,
         pending: *mut c_void,
         first: u32,
         count: u32,
@@ -284,10 +284,10 @@ unsafe extern "C" {
         scan: *mut c_void,
         desc: *mut c_void,
         slot: *mut c_void,
-        cx: *mut c_void,
+        cx: *mut sift_abi::HostMemCtx,
         entry: *mut c_void,
         tail: *mut c_void,
-        part: *mut c_void,
+        part: *mut sift_pg_col::host::types::CSiftPart,
         part_id: u32,
         version: u64,
         held: *mut c_void,
@@ -297,7 +297,7 @@ unsafe extern "C" {
     fn f2e_morsel_delta(
         read: *mut c_void,
         arg: *mut c_void,
-        cx: *mut c_void,
+        cx: *mut sift_abi::HostMemCtx,
         offset: u32,
         data: *mut *mut c_void,
         err: *mut SiftErrBuf,
@@ -327,8 +327,8 @@ unsafe extern "C" {
         morsel: *mut c_void,
         drop_cb: unsafe extern "C" fn(*mut c_void),
         recheck: *mut bool,
-        part_cx: *mut *mut c_void,
-        part: *mut *mut c_void,
+        part_cx: *mut *mut sift_abi::HostMemCtx,
+        part: *mut *mut sift_pg_col::host::types::CSiftPart,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_morsel_detach(pin: *mut c_void, slot: *mut c_void);

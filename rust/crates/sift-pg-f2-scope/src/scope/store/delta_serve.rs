@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostScope, SiftErrBuf};
 use sift_f2_cube::shape::{
     scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first,
     scope_month_of,
@@ -128,7 +128,7 @@ pub(crate) fn query_need_mask(q: &CSiftScopeQueryNeeds) -> CSiftScopeNeedMask {
     n
 }
 
-fn rest_subtracts(sc: *const c_void, q: &CSiftScopeQueryNeeds) -> bool {
+fn rest_subtracts(sc: *const HostScope, q: &CSiftScopeQueryNeeds) -> bool {
     let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
     // SAFETY: reads `p->sc->shape`.
     unsafe { sift_f2b_hook_delta_shape(sc.cast(), shape.as_mut_ptr()) };
@@ -174,7 +174,7 @@ pub(crate) fn fold_into(
 }
 
 pub(crate) fn key_cube_impl(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     out: *mut c_void,
@@ -250,7 +250,7 @@ pub(crate) fn key_cube_impl(
 }
 
 pub(crate) fn slice_cube_impl(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     lo: i64,
@@ -264,7 +264,7 @@ pub(crate) fn slice_cube_impl(
 }
 
 fn month_less_rest(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     mut q: CSiftScopeQueryNeeds,
     lo: i64,
@@ -316,7 +316,7 @@ fn month_less_rest(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn range_bounds(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     qq: CSiftScopeQueryNeeds,
     has_lo: bool,
@@ -391,7 +391,7 @@ pub(crate) fn range_bounds(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn range_cube_dims(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     qq: CSiftScopeQueryNeeds,
     has_lo: bool,
@@ -520,7 +520,7 @@ pub(crate) fn range_cube_dims(
 }
 
 fn window_cube_impl(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     lo: i64,
@@ -571,7 +571,7 @@ fn window_cube_impl(
 ///
 /// # Safety
 /// `sc` must be a valid `SiftF2Scope` pointer.
-pub(crate) unsafe fn sift_f2_scope_mode(sc: *const c_void) -> i32 {
+pub(crate) unsafe fn sift_f2_scope_mode(sc: *const HostScope) -> i32 {
     // SAFETY: reads dirty flags (infallible).
     if unsafe { sift_f2b_hook_delta_mode_dirty(sc.cast()) } {
         SIFT_SERVE_DELTA_CUBE
@@ -585,7 +585,7 @@ pub(crate) unsafe fn sift_f2_scope_mode(sc: *const c_void) -> i32 {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_scope_key_cube(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
     out: *mut c_void,
@@ -609,7 +609,7 @@ pub unsafe fn sift_rs_f2b_scope_key_cube(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_scope_window_cube(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
     lo: i64,
@@ -629,7 +629,7 @@ pub unsafe fn sift_rs_f2b_scope_window_cube(
 /// # Safety
 /// `sc`, `rank_out`, and `err` must be valid pointers (`last` may be null).
 pub unsafe fn sift_rs_f2b_scope_added_rank(
-    sc: *const c_void,
+    sc: *const HostScope,
     key: i64,
     ring: i32,
     missing: i32,

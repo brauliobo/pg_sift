@@ -15,7 +15,7 @@ pub(super) unsafe fn arm_state<'a>(
 }
 
 pub(super) unsafe fn explain_aggregate(
-    explain: *mut c_void,
+    explain: *mut sift_abi::PgExplainState,
     details: &crate::abi::spec::CSiftAggExplainStats,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -36,8 +36,8 @@ pub(super) unsafe fn explain_aggregate(
 }
 
 pub(super) unsafe fn explain_labels(
-    state: *mut c_void,
-    explain: *mut c_void,
+    state: *mut sift_abi::PgCustomScanState,
+    explain: *mut sift_abi::PgExplainState,
     key_index: i64,
     cell_index: i64,
     agg_index: i64,
@@ -47,26 +47,26 @@ pub(super) unsafe fn explain_labels(
         let es = explain;
         let mut keys = ptr::null_mut();
         let mut aggs = ptr::null_mut();
-        let klist = list_nth_ptr(st_p.labels, key_index as c_int);
-        for i in 0..list_len(klist) {
-            let sv = u64_p::<c_void>(fast(13, p_u64(list_nth_ptr(klist, i)), 0, 0));
+        let klist = list_nth_ptr(st_p.labels.cast(), key_index as c_int);
+        for i in 0..list_len(klist.cast()) {
+            let sv = u64_p::<c_void>(fast(13, p_u64(list_nth_ptr(klist.cast(), i)), 0, 0));
             keys = c_try(|| lappend(keys, sv))?;
         }
         c_try(|| {
             crate::host::sift_agg_explain_grouping(st_p.spec, keys, es);
         })?;
-        let cells_node = list_nth_ptr(st_p.labels, cell_index as c_int);
+        let cells_node = list_nth_ptr(st_p.labels.cast(), cell_index as c_int);
         let cells = u64_p::<c_char>(fast(13, p_u64(cells_node), 0, 0));
         if !cells.is_null() && *cells != 0 {
             c_try(|| ExplainPropertyText(c"Intermediate Group Key".as_ptr(), cells, es))?;
         }
-        let alist = list_nth_ptr(st_p.labels, agg_index as c_int);
-        for i in 0..list_len(alist) {
-            let sv = u64_p::<c_void>(fast(13, p_u64(list_nth_ptr(alist, i)), 0, 0));
+        let alist = list_nth_ptr(st_p.labels.cast(), agg_index as c_int);
+        for i in 0..list_len(alist.cast()) {
+            let sv = u64_p::<c_void>(fast(13, p_u64(list_nth_ptr(alist.cast(), i)), 0, 0));
             aggs = c_try(|| lappend(aggs, sv))?;
         }
         if !aggs.is_null() {
-            c_try(|| ExplainPropertyList(c"Aggregates".as_ptr(), aggs, es))?;
+            c_try(|| ExplainPropertyList(c"Aggregates".as_ptr(), aggs.cast(), es))?;
         }
 
         Ok(())

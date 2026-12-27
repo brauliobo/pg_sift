@@ -8,7 +8,7 @@ pub(crate) use self::refresh::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CPartDesc;
@@ -61,8 +61,8 @@ struct Covered {
 
 #[repr(C)]
 struct PartsFilter {
-    cx: *mut c_void, // MUST be at offset 0 for C filter_drop!
-    rest_cx: *mut c_void,
+    cx: *mut HostMemCtx, // MUST be at offset 0 for C filter_drop!
+    rest_cx: *mut HostMemCtx,
     ubits: *mut u64,
     ublocks: u32,
     count: u32,
@@ -208,7 +208,10 @@ fn bloom_make(
     Ok(Some((words, nblocks)))
 }
 
-fn parse_filter_sec(buf: *const c_void, len: u64) -> Option<(CUniqFilterHdr, *const u8)> {
+fn parse_filter_sec(
+    buf: *const sift_abi::HostSnap,
+    len: u64,
+) -> Option<(CUniqFilterHdr, *const u8)> {
     if buf.is_null() || (len as usize) < core::mem::size_of::<CUniqFilterHdr>() {
         return None;
     }

@@ -83,7 +83,7 @@ const OBS_TYPES: [u32; 11] = [
     INT8OID,
 ];
 
-pub unsafe fn host_obs_view(m: *mut c_void, out: *mut CMaintObsView) {
+pub unsafe fn host_obs_view(m: *mut sift_abi::HostMaintTable, out: *mut CMaintObsView) {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: `out` is writable and `p` holds exact pointers from `sift_maint_shmem_ptrs`.
     unsafe {

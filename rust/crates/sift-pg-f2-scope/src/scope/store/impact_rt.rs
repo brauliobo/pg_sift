@@ -112,7 +112,7 @@ unsafe fn plan_base_impact(
     crate::try_status!(unsafe {
         sift_rs_f2b_diff_parts_with_mode(
             base.cast(),
-            core::ptr::from_ref(meta).cast(),
+            core::ptr::from_ref(meta),
             (&raw const mr).cast(),
             true,
             &mut diff,
@@ -243,7 +243,7 @@ unsafe fn plan_base_impact(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     base: *mut c_void,
     index: *mut HostRel,
     ledger_ptr: *const c_void,

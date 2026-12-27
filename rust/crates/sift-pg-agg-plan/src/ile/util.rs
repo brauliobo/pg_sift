@@ -44,7 +44,7 @@ struct CSiftGjBits {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        let old = mcxt_switch(cx)?;
+        let old = mcxt_switch(cx.cast())?;
         let res = (|| -> Result<*mut c_void, SiftError> {
             let b = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftGjBits>(), true)?
                 .cast::<CSiftGjBits>();
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_gj_bits_close(b: *mut c_void) {
             (gb.own, gb.rs)
         };
         if !own.is_null() {
-            leaf::disown(own.cast())?;
+            leaf::disown(own)?;
         }
         // SAFETY: `rs` was created by `sift_rs_gj_bits_open` and ownership was disarmed above.
         unsafe { sift_rs_gj_bits_close(rs) };
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_agg_index_addr_frac(indexoid: u32) -> f64 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_rel_open(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     inp: *const SiftAggInputC,
     quals: *const c_void,
     sorted: bool,
@@ -360,7 +360,7 @@ pub unsafe fn sift_agg_rel_par_ok(relid: u32, is_table: bool) -> bool {
 }
 
 pub fn rel_par_plan_impl(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     inp: *const SiftAggInputC,
     out: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -385,7 +385,7 @@ pub fn rel_par_plan_impl(
 }
 
 pub unsafe fn sift_agg_rel_par_plan(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     inp: *const SiftAggInputC,
     out: *mut c_void,
 ) {
@@ -441,16 +441,16 @@ pub fn node_hash_impl(n: *const c_void) -> Result<u64, SiftError> {
                 node_hash_impl(args)?,
             ))
         }
-        TAG_LIST => Ok(sift_rs_hash_combine64(h, list_hash_impl(n)?)),
+        TAG_LIST => Ok(sift_rs_hash_combine64(h, list_hash_impl(n.cast())?)),
         _ => Ok(h),
     }
 }
 
-pub fn list_hash_impl(l: *const c_void) -> Result<u64, SiftError> {
-    let n = list_len(l)?;
+pub fn list_hash_impl(l: *const sift_abi::PgList) -> Result<u64, SiftError> {
+    let n = list_len(l.cast())?;
     let mut h = n as u64;
     for i in 0..n {
-        let item = list_nth(l, i)?;
+        let item = list_nth(l.cast(), i)?;
         h = sift_rs_hash_combine64(h, node_hash_impl(item)?);
     }
     Ok(h)
@@ -460,7 +460,7 @@ pub unsafe fn sift_node_hash(n: *const c_void) -> u64 {
     ile_pg_entry!(0, { node_hash_impl(n) })
 }
 
-pub unsafe fn sift_list_hash(l: *const c_void) -> u64 {
+pub unsafe fn sift_list_hash(l: *const sift_abi::PgList) -> u64 {
     ile_pg_entry!(0, { list_hash_impl(l) })
 }
 

@@ -16,10 +16,10 @@ pub(crate) use crate::f2::cube::build::sift_rs_f2a_sbld_ref_append as sift_f2a_s
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_cube_live(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
     has_out: &mut bool,
@@ -28,14 +28,7 @@ pub(crate) unsafe fn sift_f2a_scope_cube_live(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(
-            meta.cast(),
-            r,
-            q,
-            e,
-            out,
-            st_out,
-            has_out,
-            err,
+            meta, r, q, e, out, st_out, has_out, err,
         )
     }
 }
@@ -44,7 +37,7 @@ pub(crate) use crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_patch as si
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_excl_merge_key(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     ord: u32,
     shape: SiftScopeShapeC,
     excl: &mut *mut SiftKeyExclC,
@@ -53,11 +46,7 @@ pub(crate) unsafe fn sift_f2a_scope_excl_merge_key(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::join_coal::merge_l2::sift_rs_f2a_scope_excl_merge_key(
-            meta.cast(),
-            ord,
-            shape,
-            excl,
-            err,
+            meta, ord, shape, excl, err,
         )
     }
 }
@@ -66,7 +55,7 @@ pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_gidx_part(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     gidx: u32,
     part_gen: &mut u64,
     granule_id: &mut u32,
@@ -76,12 +65,7 @@ pub(crate) unsafe fn sift_f2a_scope_gidx_part(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::object::gidx::sift_rs_f2a_scope_gidx_part(
-            meta.cast(),
-            gidx,
-            part_gen,
-            granule_id,
-            found_out,
-            err,
+            meta, gidx, part_gen, granule_id, found_out, err,
         )
     }
 }
@@ -90,7 +74,7 @@ pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap as 
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_key_cube(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     month: i32,
     out: *mut SiftScopeCubeAccC,
@@ -99,20 +83,13 @@ pub(crate) unsafe fn sift_f2a_scope_key_cube(
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
-        crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
-            meta.cast(),
-            r,
-            month,
-            out,
-            ok_out,
-            err,
-        )
+        crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(meta, r, month, out, ok_out, err)
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_key_gross_cube(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
@@ -121,34 +98,25 @@ pub(crate) unsafe fn sift_f2a_scope_key_gross_cube(
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
-        crate::f2::cube::delta::live::sift_rs_f2a_scope_key_gross_cube(
-            meta.cast(),
-            r,
-            q,
-            out,
-            ok_out,
-            err,
-        )
+        crate::f2::cube::delta::live::sift_rs_f2a_scope_key_gross_cube(meta, r, q, out, ok_out, err)
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_key_refs(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: *mut SiftScopeGranRefC,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_refs(meta.cast(), r, out, n_out, err)
-    }
+    unsafe { crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_refs(meta, r, out, n_out, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_gross_cube(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     q: *const SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
@@ -158,19 +126,14 @@ pub(crate) unsafe fn sift_f2a_scope_node_gross_cube(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::delta::live::sift_rs_f2a_scope_node_gross_cube(
-            meta.cast(),
-            nd,
-            q,
-            out,
-            ok_out,
-            err,
+            meta, nd, q, out, ok_out, err,
         )
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_has_member(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     member: i64,
     has_out: &mut bool,
@@ -179,18 +142,14 @@ pub(crate) unsafe fn sift_f2a_scope_node_has_member(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_has_member(
-            meta.cast(),
-            nd,
-            member,
-            has_out,
-            err,
+            meta, nd, member, has_out, err,
         )
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_hits_any(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     sorted: *const i64,
     nm: u32,
@@ -200,80 +159,60 @@ pub(crate) unsafe fn sift_f2a_scope_node_hits_any(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_hits_any(
-            meta.cast(),
-            nd,
-            sorted,
-            nm,
-            hit_out,
-            err,
+            meta, nd, sorted, nm, hit_out, err,
         )
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_part_id(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id(meta.cast(), nd, out, err)
-    }
+    unsafe { crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id(meta, nd, out, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_node_refs(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     buf: *mut SiftScopeGranRefC,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_refs(meta.cast(), nd, buf, n_out, err)
-    }
+    unsafe { crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_refs(meta, nd, buf, n_out, err) }
 }
 
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_ring_depth as sift_f2a_scope_ring_depth;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_root_ordinal(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     r: *const c_void,
     ord_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
-        crate::f2::cube::object::meta::sift_rs_f2a_scope_root_ordinal(
-            meta.cast(),
-            r.cast(),
-            ord_out,
-            err,
-        )
+        crate::f2::cube::object::meta::sift_rs_f2a_scope_root_ordinal(meta, r.cast(), ord_out, err)
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_stream_range(
-    out: *mut c_void,
-    sec: *const c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
-        crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range(
-            out.cast(),
-            sec.cast(),
-            off,
-            len,
-            err,
-        )
+        crate::f2::cube::emit::sections::sift_rs_f2a_scope_stream_range(out, sec, off, len, err)
     }
 }
 
@@ -307,18 +246,18 @@ pub(crate) unsafe fn sift_f2a_scope_write_months_ex(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_append(
-    p: *mut c_void,
+    p: *mut crate::cube::abi::SiftScopePoolC,
     data: *const c_void,
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_append(p.cast(), data, len, err) }
+    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_append(p, data, len, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_append_section(
-    p: *mut c_void,
+    p: *mut crate::cube::abi::SiftScopePoolC,
     sec: *const c_void,
     off: u64,
     len: u64,
@@ -326,20 +265,17 @@ pub(crate) unsafe fn sift_f2a_scpool_append_section(
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
-        crate::f2::cube::pool::sort::sift_rs_f2a_scpool_append_section(
-            p.cast(),
-            sec.cast(),
-            off,
-            len,
-            err,
-        )
+        crate::f2::cube::pool::sort::sift_rs_f2a_scpool_append_section(p, sec.cast(), off, len, err)
     }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_attach_budget(p: *mut c_void, budget: *mut c_void) {
+pub(crate) unsafe fn sift_f2a_scpool_attach_budget(
+    p: *mut crate::cube::abi::SiftScopePoolC,
+    budget: *mut c_void,
+) {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::pool::sift_scpool_attach_budget(p.cast(), budget.cast()) }
+    unsafe { crate::f2::cube::pool::sift_scpool_attach_budget(p, budget.cast()) }
 }
 
 #[inline]
@@ -355,7 +291,7 @@ pub(crate) unsafe fn sift_f2a_scpool_init(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_init_blk(
-    p: *mut c_void,
+    p: *mut crate::cube::abi::SiftScopePoolC,
     mcxt: *mut HostMemCtx,
     limit: u64,
     blk: u32,
@@ -363,19 +299,17 @@ pub(crate) unsafe fn sift_f2a_scpool_init_blk(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::pool::sift_rs_f2a_scpool_init_blk(p.cast(), mcxt, limit, blk, nslots, err)
-    }
+    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_init_blk(p, mcxt, limit, blk, nslots, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_init_entries(
-    p: *mut c_void,
+    p: *mut crate::cube::abi::SiftScopePoolC,
     mcxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_init_entries(p.cast(), mcxt, err) }
+    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_init_entries(p, mcxt, err) }
 }
 
 #[inline]
@@ -391,21 +325,22 @@ pub(crate) unsafe fn sift_f2a_scpool_read(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_seal(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_f2a_scpool_seal(
+    p: *mut crate::cube::abi::SiftScopePoolC,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scpool_seal(p.cast(), err) }
+    unsafe { crate::f2::cube::pool::sort::sift_rs_f2a_scpool_seal(p, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_stream_and_close(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     p: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close(out.cast(), p.cast(), err)
-    }
+    unsafe { crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close(out, p.cast(), err) }
 }
 
 #[inline]
@@ -439,11 +374,7 @@ pub(crate) unsafe fn sift_f2a_v3_copy_parts(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::native_v3::lookup::sift_rs_f2a_v3_copy_parts(
-            m.cast(),
-            parts,
-            pids,
-            phys_first,
-            err,
+            m, parts, pids, phys_first, err,
         )
     }
 }
@@ -468,14 +399,7 @@ pub(crate) unsafe fn sift_f2a_v3_key_cube_needs(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_cube_needs(
-            meta.cast(),
-            key_ord,
-            month,
-            distinct,
-            dim_bins,
-            out,
-            ok_out,
-            err,
+            meta, key_ord, month, distinct, dim_bins, out, ok_out, err,
         )
     }
 }
@@ -493,13 +417,7 @@ pub(crate) unsafe fn sift_f2a_v3_key_year_cube(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::native_v3_read::sift_rs_f2a_v3_key_year_cube(
-            meta.cast(),
-            key_ord,
-            year,
-            distinct,
-            out,
-            ok_out,
-            err,
+            meta, key_ord, year, distinct, out, ok_out, err,
         )
     }
 }
@@ -516,7 +434,7 @@ pub(crate) unsafe fn sift_f2a_em_drop(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_emit_end_section(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
     nsec: *mut u32,
     start: u64,
@@ -524,14 +442,14 @@ pub(crate) unsafe fn sift_f2a_emit_end_section(
 ) -> SiftStatus {
     // SAFETY: delegates directly to `sift_emit_end_section` in Rust.
     unsafe {
-        crate::f2::cube::emit::sections::sift_emit_end_section(out.cast(), dir.cast(), nsec, start);
+        crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, start);
     }
     SiftStatus::Ok
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_monthmap_buckets(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: *mut SiftScopeMonthBucketC,
     nmonths: u32,
@@ -548,7 +466,7 @@ pub(crate) unsafe fn sift_f2a_monthmap_buckets(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scope_l2_find(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     key: i64,
     out: *mut SiftScopeL2RootC,
     found_out: *mut bool,
@@ -558,7 +476,7 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
     // SAFETY: delegates directly to `sift_rs_f2a_scope_l2_find_ord` in Rust.
     let st = unsafe {
         crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
-            meta.cast(),
+            meta,
             key,
             out,
             core::ptr::null_mut(),
@@ -580,26 +498,29 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_close(
-    p: *mut c_void,
+    p: *mut crate::cube::abi::SiftScopePoolC,
     unwind: bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates directly to Rust `pool::sort` close helpers.
     unsafe {
         if unwind {
-            crate::f2::cube::pool::sort::sift_scpool_close_unwind(p.cast());
+            crate::f2::cube::pool::sort::sift_scpool_close_unwind(p);
         } else {
-            crate::f2::cube::pool::sort::sift_scpool_close(p.cast());
+            crate::f2::cube::pool::sort::sift_scpool_close(p);
         }
     }
     SiftStatus::Ok
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_section(p: *const c_void, out: *mut SiftScopeSectionC) {
+pub(crate) unsafe fn sift_f2a_scpool_section(
+    p: *const crate::cube::abi::SiftScopePoolC,
+    out: *mut SiftScopeSectionC,
+) {
     // SAFETY: delegates directly to `sift_scpool_section` in Rust.
     unsafe {
-        *out = crate::f2::cube::pool::sort::sift_scpool_section(p.cast());
+        *out = crate::f2::cube::pool::sort::sift_scpool_section(p);
     }
 }
 
@@ -690,7 +611,7 @@ pub(crate) unsafe fn sift_f2a_topk_read(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_v3_excl_dayrange_cube(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
@@ -708,7 +629,7 @@ pub(crate) unsafe fn sift_f2a_v3_excl_dayrange_cube(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_v3_excl_days_cubes(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
@@ -738,14 +659,7 @@ pub(crate) unsafe fn sift_f2a_v3_key_dayrange_cube(
     // SAFETY: delegates directly to `sift_rs_f2a_v3_dayrange_cube`.
     unsafe {
         crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_dayrange_cube(
-            meta.cast(),
-            key_ord,
-            false,
-            lo_day,
-            hi_day,
-            out,
-            ok_out,
-            err,
+            meta, key_ord, false, lo_day, hi_day, out, ok_out, err,
         )
     }
 }
@@ -764,22 +678,14 @@ pub(crate) unsafe fn sift_f2a_v3_key_days_cubes(
     // SAFETY: delegates directly to `sift_rs_f2a_v3_days_cubes`.
     unsafe {
         crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_days_cubes(
-            meta.cast(),
-            key_ord,
-            false,
-            lo_day,
-            hi_day,
-            day,
-            has,
-            ok_out,
-            err,
+            meta, key_ord, false, lo_day, hi_day, day, has, ok_out, err,
         )
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_fold_key(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     gc: &SiftScopeGranCubeC,
     member: i64,

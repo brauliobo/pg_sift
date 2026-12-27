@@ -45,7 +45,7 @@ struct VisArg {
 }
 
 pub(crate) struct GroupSrc {
-    pub(crate) src: *mut c_void,
+    pub(crate) src: *mut crate::abi::src::SiftColSourceC,
     pub(crate) schema: *const c_void,
     pub(crate) leaf: Vec<c_int>,
     pub(crate) exc: c_int,
@@ -65,11 +65,11 @@ pub(crate) struct UnitTids {
 
 pub(crate) struct GscanState {
     pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) st: *mut c_void,
+    pub(crate) st: *mut sift_abi::HostTableState,
     pub(crate) desc: *mut c_void,
-    pub(crate) snapshot: *mut c_void,
-    pub(crate) cxt: *mut c_void,
-    pub(crate) rowcxt: *mut c_void,
+    pub(crate) snapshot: *mut sift_abi::HostSnap,
+    pub(crate) cxt: *mut sift_abi::HostMemCtx,
+    pub(crate) rowcxt: *mut sift_abi::HostMemCtx,
     pub(crate) unitcxt: *mut c_void,
     pub(crate) wincxt: *mut c_void,
     pub(crate) nav: *mut c_void,
@@ -101,7 +101,7 @@ pub(crate) struct GscanState {
     want: *mut c_void,
     tids: Vec<CItemPointerData>,
     ord: Vec<u32>,
-    useg: *mut c_void,
+    useg: *mut sift_pg_col::host::types::SiftColSegmentC,
     uu: u32,
     usum: CSiftColVerSum,
     xm: Vec<u32>,
@@ -150,7 +150,7 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
         g.vwin[col]
     };
     if windowed && (g.win_token != g.token || pos.wrapping_sub(g.win_lo) >= g.win_n) {
-        mcxt_reset(g.wincxt)?;
+        mcxt_reset(g.wincxt.cast())?;
         let ncols: c_int = unsafe { rd_at(g.sources[g.cur].schema, col_off::SCHEMA_NCOLS) };
         for c in 0..(ncols.max(0) as usize) {
             if g.vwin[c] {
@@ -169,12 +169,12 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
                 col as i64,
                 (&raw const g.unit).cast_mut().cast(),
                 (&raw mut rd).cast(),
-                g.wincxt,
+                g.wincxt.cast(),
                 u64::from(g.win_lo),
                 u64::from(g.win_n),
             )?;
         } else {
-            let old = unsafe { MemoryContextSwitchTo(g.unitcxt) };
+            let old = unsafe { MemoryContextSwitchTo(g.unitcxt.cast()) };
             let r = crate::dml::stor_direct::col_read(
                 col as i64,
                 (&raw const g.unit).cast_mut().cast(),
@@ -399,7 +399,7 @@ pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), 
             ));
         }
     }
-    mcxt_reset(g.unitcxt)?;
+    mcxt_reset(g.unitcxt.cast())?;
     let ncols: c_int = unsafe { rd_at(g.sources[g.cur].schema, col_off::SCHEMA_NCOLS) };
     for c in 0..(ncols.max(0) as usize) {
         g.vec[c].n = u32::MAX;
@@ -451,14 +451,14 @@ pub(crate) fn gscan_rel_nav_rs(g: *mut GscanState) -> (*mut sift_abi::HostRel, *
 pub(crate) fn gscan_begin_rs(
     rel: *mut sift_abi::HostRel,
     desc: *mut c_void,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     dir: *const c_void,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     fetch_sb: u32,
 ) -> Result<*mut GscanState, SiftError> {
     let point = fetch_sb != u32::MAX;
     let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-    let old = unsafe { MemoryContextSwitchTo(cxt) };
+    let old = unsafe { MemoryContextSwitchTo(cxt.cast()) };
     let res = (|| -> Result<*mut GscanState, SiftError> {
         let nsegs: c_int = unsafe { rd_at(dir, dir_off::NSEGS) };
         let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
@@ -489,11 +489,11 @@ pub(crate) fn gscan_begin_rs(
         };
         let own_n: usize = unsafe { rd_at::<c_int>(own, dir_off::NSEGS).max(0) as usize };
         let own_segs: *const CSiftSegEntry = unsafe { ptr_at(own, dir_off::SEGS).cast() };
-        let vers = unsafe { sift_tbl_vers_build(rel, st, own, cxt) };
+        let vers = unsafe { sift_tbl_vers_build(rel, st, own, cxt.cast()) };
         let mut vis_arg = Box::new(VisArg {
             rel,
             ss: CSiftTblScanState {
-                st,
+                st: st.cast(),
                 wbuf: ptr::null_mut(),
                 nwbuf: 0,
                 _pad: 0,
@@ -508,12 +508,12 @@ pub(crate) fn gscan_begin_rs(
             arg: (&raw mut *vis_arg).cast(),
             stream: ptr::null(),
         };
-        let rowcxt = mcxt_create_small(cxt, c"sift_table group row")?;
+        let rowcxt = mcxt_create_small(cxt.cast(), c"sift_table group row")?;
         let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?;
         let wincxt = if point {
-            mcxt_create_small(cxt, c"sift_table group window")?
+            mcxt_create_small(cxt.cast(), c"sift_table group window")?
         } else {
-            crate::table::f2::pg::window_context(cxt)?
+            crate::table::f2::pg::window_context(cxt)?.cast()
         };
         let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
         let win_rows = sift_rs_f1_gscan_win_rows(
@@ -550,9 +550,9 @@ pub(crate) fn gscan_begin_rs(
                 own,
                 layouts.as_mut_ptr().cast(),
                 (&raw const vis).cast_mut().cast(),
-                cxt,
+                cxt.cast(),
                 u64::from(sbs),
-            )? as usize as *mut c_void;
+            )? as usize as *mut crate::abi::src::SiftColSourceC;
             let mut atts = vec![0; nc];
             let mut hp = vec![false; nc];
             let cols_p: *const u8 = unsafe { rd_at(sc, col_off::SCHEMA_COLS) };
@@ -585,10 +585,10 @@ pub(crate) fn gscan_begin_rs(
             st,
             desc,
             snapshot,
-            cxt,
+            cxt: cxt.cast(),
             rowcxt,
             unitcxt,
-            wincxt,
+            wincxt: wincxt.cast(),
             nav,
             _vis_arg: vis_arg,
             sources,
@@ -624,7 +624,7 @@ pub(crate) fn gscan_begin_rs(
             xm: Vec::new(),
             cm: Vec::new(),
         };
-        box_in_mcxt(cxt, gs)
+        box_in_mcxt(cxt.cast(), gs)
     })();
     unsafe { MemoryContextSwitchTo(old) };
     res
@@ -833,7 +833,7 @@ pub(crate) fn gscan_nav_io_impl(
             gs.cur = src as usize;
             gs.rd_unit = -1;
             gs.token = gs.token.wrapping_add(1);
-            mcxt_reset(gs.unitcxt)?;
+            mcxt_reset(gs.unitcxt.cast())?;
             gs.xm.clear();
             gs.cm.clear();
             gs.usum = CSiftColVerSum::default();
@@ -856,7 +856,7 @@ pub(crate) fn gscan_nav_io_impl(
                 gs.plain = false;
                 return Ok((0, false));
             }
-            let old = unsafe { MemoryContextSwitchTo(gs.unitcxt) };
+            let old = unsafe { MemoryContextSwitchTo(gs.unitcxt.cast()) };
             let sel_res = (|| -> Result<u32, SiftError> {
                 let mut sel = CSiftColSelRaw::default();
                 crate::dml::stor_direct::col_sel_all(
@@ -877,7 +877,7 @@ pub(crate) fn gscan_nav_io_impl(
             })();
             unsafe { MemoryContextSwitchTo(old) };
             let n = sel_res?;
-            let tomb = unsafe { ptr_at(gs.st, rel_off::TOMB) };
+            let tomb = unsafe { ptr_at(gs.st.cast(), rel_off::TOMB) };
             gs.plain = !unsafe { sift_tomb_any(tomb.cast(), lo, lo + SB_KEYS - 1) }
                 && state == SIFT_TBL_VER_ALL;
             Ok((n, false))

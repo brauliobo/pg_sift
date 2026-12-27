@@ -40,8 +40,8 @@ fn tb_peel_shift(
 ) -> Result<Option<*const c_void>, SiftError> {
     let mut oi = [0u64; 4];
     let _ = leaf_q(2, op_node, oi.as_mut_ptr().cast(), 2);
-    let args = oi[3] as usize as *const c_void;
-    if list_len(args) != 2 {
+    let args = oi[3] as usize as *const sift_abi::PgList;
+    if list_len(args.cast()) != 2 {
         return Ok(None);
     }
     let fn_oid = if (oi[1] as u32) != 0 {
@@ -57,9 +57,9 @@ fn tb_peel_shift(
         && (fn_oid == F_DATE_PLI || fn_oid == F_DATE_MII || fn_oid == F_INTEGER_PL_DATE)
     {
         let (base, dnode) = if fn_oid == F_INTEGER_PL_DATE {
-            (list_nth(args, 1), list_nth(args, 0))
+            (list_nth(args.cast(), 1), list_nth(args.cast(), 0))
         } else {
-            (list_nth(args, 0), list_nth(args, 1))
+            (list_nth(args.cast(), 0), list_nth(args.cast(), 1))
         };
         let Some((dt, dval)) = tb_eval_const(dnode, params) else {
             return Ok(None);
@@ -85,9 +85,9 @@ fn tb_peel_shift(
     if ts_ok || tz_ok {
         let iv_first = matches!(fn_oid, F_INTERVAL_PL_TIMESTAMP | F_INTERVAL_PL_TIMESTAMPTZ);
         let (base, dnode) = if iv_first {
-            (list_nth(args, 1), list_nth(args, 0))
+            (list_nth(args.cast(), 1), list_nth(args.cast(), 0))
         } else {
-            (list_nth(args, 0), list_nth(args, 1))
+            (list_nth(args.cast(), 0), list_nth(args.cast(), 1))
         };
         let Some((dt, dval)) = tb_eval_const(dnode, params) else {
             return Ok(None);
@@ -155,12 +155,12 @@ fn tb_peel_to_var(
         let next = if k == 3 {
             let mut fi = [0u64; 5];
             let _ = leaf_q(2, expr, fi.as_mut_ptr().cast(), 1);
-            let (fid, args) = (fi[0] as u32, fi[4] as usize as *const c_void);
-            if let Some(n) = tb_peel_trunc(fid, args, ti)? {
+            let (fid, args) = (fi[0] as u32, fi[4] as usize as *const sift_abi::PgList);
+            if let Some(n) = tb_peel_trunc(fid, args.cast(), ti)? {
                 n
-            } else if let Some(n) = tb_peel_datebin(fid, args, params, ti)? {
+            } else if let Some(n) = tb_peel_datebin(fid, args.cast(), params, ti)? {
                 n
-            } else if let Some(n) = tb_peel_cast(fid, args, ti)? {
+            } else if let Some(n) = tb_peel_cast(fid, args.cast(), ti)? {
                 n
             } else {
                 return Ok(None);
@@ -194,13 +194,13 @@ fn time_bound_of_impl(
     }
     let mut oi = [0u64; 4];
     let _ = leaf_q(2, clause, oi.as_mut_ptr().cast(), 2);
-    let args = oi[3] as usize as *const c_void;
-    if list_len(args) != 2 {
+    let args = oi[3] as usize as *const sift_abi::PgList;
+    if list_len(args.cast()) != 2 {
         return Ok(None);
     }
     let mut opno = oi[0] as u32;
-    let l = strip_relabel_node(list_nth(args, 0));
-    let r = strip_relabel_node(list_nth(args, 1));
+    let l = strip_relabel_node(list_nth(args.cast(), 0));
+    let r = strip_relabel_node(list_nth(args.cast(), 1));
     let (lhs, rhs_type, rhs_val) = if let Some((rt, rv)) = tb_eval_const(r, params) {
         (l, rt, rv)
     } else if let Some((rt, rv)) = tb_eval_const(l, params) {
@@ -238,7 +238,7 @@ fn time_bound_of_impl(
         let _ = leaf_q(2, lhs, fi.as_mut_ptr().cast(), 1);
         if let Some((inner, mut ti)) = tb_extract_year_init(
             fi[0] as u32,
-            fi[4] as usize as *const c_void,
+            (fi[4] as usize as *const sift_abi::PgList).cast(),
             strat,
             rhs_type,
             rhs_val,
@@ -382,14 +382,14 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
 
         a.arg0 = clause.cast_mut();
         a.execute()?;
-        let vars = a.value0 as usize as *mut c_void;
+        let vars = a.value0 as usize as *mut sift_abi::PgList;
         if vars.is_null() {
             return Ok(());
         }
-        let n = list_len(vars);
+        let n = list_len(vars.cast());
         let mut first = (0u32, 0i16, 0u32);
         for idx in 0..n {
-            let node = list_nth(vars, idx);
+            let node = list_nth(vars.cast(), idx);
             if node_kind(node) != 1 {
                 ref_var = ptr::null();
                 break;
@@ -416,7 +416,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         }
         let mut fa = planner_pg::ListFree::default();
 
-        fa.arg0 = vars;
+        fa.arg0 = vars.cast();
         fa.execute()?;
         Ok(())
     });
@@ -493,7 +493,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
             return Ok(());
         }
         if kind == 2 {
-            let n = list_len(r.names);
+            let n = list_len(r.names.cast());
             for c in 0..n {
                 let t = list_nth_oid(r.types, c);
                 if !sift_agg_table_elem_type(t) {
@@ -501,7 +501,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 }
                 xe.col_leaf[c as usize] = -1;
                 xe.col_type[c as usize] = t;
-                let snode = list_nth(r.names, c);
+                let snode = list_nth(r.names.cast(), c);
                 let sptr = leaf_q(1, snode, ptr::null(), 3) as usize as *mut c_void;
                 let mut a = planner_pg::Lappend::default();
 

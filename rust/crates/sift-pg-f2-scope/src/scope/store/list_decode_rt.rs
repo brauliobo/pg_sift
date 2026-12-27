@@ -255,7 +255,7 @@ unsafe fn decode_one_list(
                 if gd_part {
                     let mut part = ptr::null_mut();
                     crate::try_status!(unsafe {
-                        sift_pg_over_slot_part(p_ptr.cast(), s_ptr, &mut part, err)
+                        sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, err)
                     });
                     crate::try_status!(unsafe {
                         sift_pg_part_dict_load(p.rel, part, ephys, &mut pd, err)
@@ -366,26 +366,24 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
                 return SiftStatus::Ok;
             }
             let mut ex = false;
-            let rs = sift_pg_slot_leaf_exact(p_ptr.cast(), s_ptr.cast(), phys, &mut ex, eb);
+            let rs = sift_pg_slot_leaf_exact(p_ptr, s_ptr.cast(), phys, &mut ex, eb);
             if rs != SiftStatus::Ok || ex {
                 res = ex;
                 return rs;
             }
             let (mut exc, mut nexc) = (ptr::null::<CVariantExcSummary>(), 0u32);
             crate::try_status!(sift_pg_w4_slot_exc(p_ptr, s_ptr, &mut exc, &mut nexc, eb));
-            let (mut part, mut gdir) = (ptr::null_mut::<c_void>(), ptr::null::<c_void>());
+            let (mut part, mut gdir) = (
+                ptr::null_mut::<sift_pg_col::host::types::CSiftPart>(),
+                ptr::null::<c_void>(),
+            );
             for ex_e in sift_pg_base::guard::opt_slice(exc, nexc as usize) {
                 if i32::from(ex_e.col) == phys {
                     if part.is_null() {
-                        crate::try_status!(sift_pg_over_slot_part(
-                            p_ptr.cast(),
-                            s_ptr,
-                            &mut part,
-                            eb
-                        ));
+                        crate::try_status!(sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, eb));
                         let mut gd_p = ptr::null();
                         crate::try_status!(sift_pg_over_slot_gdir(
-                            p_ptr.cast(),
+                            p_ptr,
                             s_ptr.cast(),
                             &mut gd_p,
                             eb
@@ -393,8 +391,14 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
                         gdir = gd_p.cast();
                     }
                     let mut ok = false;
-                    let rs =
-                        sift_pg_w4_path_granule_exact((*p_ptr).rel, part, gdir, ex_e, &mut ok, eb);
+                    let rs = sift_pg_w4_path_granule_exact(
+                        (*p_ptr).rel,
+                        part.cast(),
+                        gdir,
+                        ex_e,
+                        &mut ok,
+                        eb,
+                    );
                     if rs != SiftStatus::Ok {
                         return rs;
                     }
@@ -429,7 +433,7 @@ pub(crate) unsafe fn sift_f2s_list_part_exact(
             let mut pe = false;
             if pphys >= 0 {
                 crate::try_status!(sift_pg_slot_leaf_exact(
-                    p_ptr.cast(),
+                    p_ptr,
                     s_ptr.cast(),
                     pphys,
                     &mut pe,

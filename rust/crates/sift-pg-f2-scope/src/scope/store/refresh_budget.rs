@@ -172,7 +172,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_prepare(
     let (tfl, resident, obj_cap) = unsafe {
         (
             sift_f2b_hook_temp_file_limit(),
-            sift_f2b_hook_mcxt_allocated(root_cx as *mut c_void),
+            sift_f2b_hook_mcxt_allocated(root_cx as *mut HostMemCtx),
             sift_f2s_obj_limit(),
         )
     };
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_prepare(
                 limit: soft_total,
                 used: 0,
                 peak: 0,
-                live_cx: root_cx as *mut c_void,
+                live_cx: root_cx as *mut HostMemCtx,
             },
         };
     }
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_f2s_refresh_budget_bind(
     let (tfl, cx_live, obj_cap) = unsafe {
         (
             sift_f2b_hook_temp_file_limit(),
-            sift_f2b_hook_mcxt_allocated(b.root_cx as *mut c_void),
+            sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx),
             sift_f2s_obj_limit(),
         )
     };
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_f2s_refresh_member_cap(rb: *const CSiftScopeRefreshBud
             let live = b
                 .pool_budget
                 .used
-                .max(unsafe { sift_f2b_hook_mcxt_allocated(b.root_cx as *mut c_void) });
+                .max(unsafe { sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx) });
             let avail = b.total_budget.saturating_sub(live);
             base_cap.min((avail / 64).max(64))
         }
@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_f2s_refresh_pair_cap(rb: *const CSiftScopeRefreshBudge
     let live = b
         .pool_budget
         .used
-        .max(unsafe { sift_f2b_hook_mcxt_allocated(b.root_cx as *mut c_void) });
+        .max(unsafe { sift_f2b_hook_mcxt_allocated(b.root_cx as *mut HostMemCtx) });
     let avail = b.total_budget.saturating_sub(live);
     base_cap.min((avail / 64).max(256))
 }

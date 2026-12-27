@@ -388,7 +388,7 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
     // SAFETY: runs inside PG FFI frame.
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
-            let n = pg_list_len(stored);
+            let n = pg_list_len(stored.cast());
             if n < 2 {
                 return;
             }
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
             let mut orig = Vec::with_capacity(nu);
             let mut arr = Vec::with_capacity(nu);
             for i in 0..nu {
-                let s = pg_list_nth(stored, i as c_int).cast::<CSiftPreaggStored>();
+                let s = pg_list_nth(stored.cast(), i as c_int).cast::<CSiftPreaggStored>();
                 let mut grain = 255u8;
                 let cov_miss = stored_cov_misses(s, base, schema, &col_types, req, &mut grain, err);
                 let oid = pg_rel_info((*s).index, false, err).oid;
@@ -459,13 +459,14 @@ pub(crate) unsafe fn stored_residual_inner(
         *residual = *spec;
         (*residual).vqual = ptr::null_mut();
         (*residual).vqual_prune_n = 0;
-        let n = pg_list_len((*spec).vqual);
+        let n = pg_list_len((*spec).vqual.cast());
         for i in 0..n {
-            let clause = pg_list_nth((*spec).vqual, i);
+            let clause = pg_list_nth((*spec).vqual.cast(), i);
             let imp = pg_pred_implied(clause, ri.indpred, true, err);
             return_on_error!(err, spec);
             if !imp {
-                (*residual).vqual = pg_list_append_ptr((*residual).vqual, clause, err);
+                (*residual).vqual =
+                    pg_list_append_ptr((*residual).vqual.cast(), clause, err).cast();
                 return_on_error!(err, spec);
                 if i < (*spec).vqual_prune_n {
                     (*residual).vqual_prune_n += 1;
@@ -500,10 +501,10 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: *mu
                 host_free_ptr(sr.cursor);
             }
             if !sr.dv_cx.is_null() {
-                sift_host_pg_mcxt_delete(sr.dv_cx.cast(), err);
+                sift_host_pg_mcxt_delete(sr.dv_cx, err);
             }
             if !sr.cd_cx.is_null() {
-                sift_host_pg_mcxt_delete(sr.cd_cx.cast(), err);
+                sift_host_pg_mcxt_delete(sr.cd_cx, err);
             }
             (crate::host().sift_horizon_read_unguard)(sr.index, sr.guarded);
             sift_pg_pp_rel_op(
@@ -528,9 +529,9 @@ pub unsafe extern "C" fn sift_preagg_stored_close(stored: *mut CSiftPreaggStored
 pub(crate) unsafe fn stored_close_list_inner(stored: *mut c_void, err: *mut SiftErrBuf) {
     // SAFETY: iterates PG List of `CSiftPreaggStored`.
     unsafe {
-        let n = pg_list_len(stored);
+        let n = pg_list_len(stored.cast());
         for i in 0..n {
-            stored_close_inner(pg_list_nth(stored, i).cast(), err);
+            stored_close_inner(pg_list_nth(stored.cast(), i).cast(), err);
         }
     }
 }
@@ -638,7 +639,7 @@ pub(crate) unsafe fn open_derived_part(
         if has_err(err) {
             ptr::null()
         } else {
-            part.cast_const()
+            part.cast_const().cast()
         }
     }
 }
@@ -661,7 +662,7 @@ pub(crate) unsafe fn stored_cd_inner(
         if sr.cd_part_gen == rr.link.derived_gen {
             return sr.cd;
         }
-        sift_host_pg_mcxt_reset(sr.cd_cx.cast(), err);
+        sift_host_pg_mcxt_reset(sr.cd_cx, err);
         return_on_error!(err, ptr::null());
         let old = pg_mcxt_switch(sr.cd_cx);
         let part = open_derived_part(sr.index, &rr.part, err);
@@ -713,7 +714,7 @@ unsafe fn stored_dv(
                 err,
             );
         } else {
-            sift_host_pg_mcxt_reset(sr.dv_cx.cast(), err);
+            sift_host_pg_mcxt_reset(sr.dv_cx, err);
         }
         return_on_error!(err, ptr::null());
         let old = pg_mcxt_switch(sr.dv_cx);
@@ -793,7 +794,7 @@ pub(crate) unsafe fn part_baseline_inner(
         }
         let mut len = 0u64;
         let mut hdr_p = ptr::null_mut();
-        sift_r3_part_read_section(sr.index, part, SEC_DELVEC, &mut len, &mut hdr_p, err);
+        sift_r3_part_read_section(sr.index, part.cast(), SEC_DELVEC, &mut len, &mut hdr_p, err);
         if has_err(err) || hdr_p.is_null() || len < 48 || len > u64::from(u32::MAX) {
             return ptr::null();
         }

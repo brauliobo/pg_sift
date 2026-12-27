@@ -5,7 +5,7 @@ use super::*;
 /// # Safety
 /// `b`, `k`, `sec`, and `nodes` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_unspill(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     sec: *const SiftScopeSectionC,
     nodes: *const SiftScopeSectionC,
@@ -190,7 +190,7 @@ unsafe fn spill_l2_months(
 }
 
 unsafe fn drop_l2(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
@@ -233,7 +233,7 @@ unsafe fn drop_l2(
 /// # Safety
 /// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -284,7 +284,7 @@ unsafe fn take_evict_key(
 }
 
 unsafe fn drop_largest_l2(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     did_out: &mut bool,
@@ -308,7 +308,7 @@ unsafe fn drop_largest_l2(
 }
 
 unsafe fn flush_largest_open(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     did_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -356,7 +356,7 @@ unsafe fn l2_can_drop(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC) -> bool {
 }
 
 unsafe fn fit_l2(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     room: usize,
@@ -403,12 +403,12 @@ unsafe fn acc_limit_floor(v: &SiftBuildViewC) -> usize {
     (unsafe { *v.env_cap } / 2).min(512 * 1024)
 }
 
-unsafe fn envelope_room(b: *const c_void, used: usize) -> usize {
+unsafe fn envelope_room(b: *const crate::cube::abi::RustScopeBuild, used: usize) -> usize {
     let mut env_used = 0usize;
     let mut env_budget = 0usize;
     let mut env_soft = 0usize;
     // SAFETY: reads envelope memory stats.
-    if !unsafe { sift_f2a_bld_env_info(b.cast(), &mut env_used, &mut env_budget, &mut env_soft) } {
+    if !unsafe { sift_f2a_bld_env_info(b, &mut env_used, &mut env_budget, &mut env_soft) } {
         return usize::MAX;
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -425,7 +425,10 @@ unsafe fn envelope_room(b: *const c_void, used: usize) -> usize {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_room(b: *mut c_void, used: usize) -> usize {
+pub unsafe fn sift_rs_f2a_sbld_room(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    used: usize,
+) -> usize {
     // SAFETY: reads `budget` and envelope room.
     let v = unsafe { bld_view(b) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -436,11 +439,11 @@ pub unsafe fn sift_rs_f2a_sbld_room(b: *mut c_void, used: usize) -> usize {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut c_void) {
+pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut crate::cube::abi::RustScopeBuild) {
     // SAFETY: reads build memory contexts and envelope stats.
     unsafe {
         let v = bld_view(b);
-        let used = sift_f2a_bld_mem_used(b.cast());
+        let used = sift_f2a_bld_mem_used(b);
         let acc = sift_f2a_mcxt_mem_allocated(v.acc_cx, true);
         let gran = sift_f2a_mcxt_mem_allocated(v.gran_cx, true);
         *v.gran_peak = (*v.gran_peak).max(gran);
@@ -450,7 +453,7 @@ pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut c_void) {
         let share = budget
             .saturating_sub(held)
             .min(evict_admit(room.saturating_sub(held)));
-        let eff = if sift_f2a_bld_mem_pressure_ok(b.cast()) {
+        let eff = if sift_f2a_bld_mem_pressure_ok(b) {
             share
         } else {
             share / 2
@@ -476,7 +479,7 @@ pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut c_void) {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_over_budget(b: *const c_void) -> bool {
+pub unsafe fn sift_rs_f2a_sbld_over_budget(b: *const crate::cube::abi::RustScopeBuild) -> bool {
     // SAFETY: reads `acc_cx` and `mcxt` allocation totals.
     unsafe {
         let v = bld_view(b.cast_mut());
@@ -491,7 +494,10 @@ pub unsafe fn sift_rs_f2a_sbld_over_budget(b: *const c_void) -> bool {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_enforce_budget(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_enforce_budget(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: measures memory and cuts/evicts if needed.
     unsafe {
         sift_rs_f2a_sbld_measure(b);
@@ -504,7 +510,7 @@ pub unsafe fn sift_rs_f2a_sbld_enforce_budget(b: *mut c_void, err: *mut SiftErrB
     }
 }
 
-unsafe fn cut_frees(b: *const c_void, v: &SiftBuildViewC) -> bool {
+unsafe fn cut_frees(b: *const crate::cube::abi::RustScopeBuild, v: &SiftBuildViewC) -> bool {
     // SAFETY: checks if base state alone fills `acc_room`.
     unsafe {
         sift_rs_f2a_sbld_runs_allowed(b)
@@ -529,7 +535,7 @@ unsafe fn acc_cx_allocated(v: &SiftBuildViewC) -> usize {
 }
 
 unsafe fn sbld_cut_needed(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     can_cut: bool,
@@ -547,7 +553,7 @@ unsafe fn sbld_cut_needed(
 /// # Safety
 /// `b` and `over_out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     over_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -555,7 +561,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
     let (v, sp) = unsafe {
         let v = bld_view(b);
         let sp = bld_spec(&v);
-        sift_f2a_bld_testing_before_evict(b.cast(), *v.live);
+        sift_f2a_bld_testing_before_evict(b, *v.live);
         (v, sp)
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -659,7 +665,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
 /// # Safety
 /// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -6,10 +6,10 @@ use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::{ptr, slice};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, sift_f2a_scope_part_at};
+use crate::f2::cube::abi::{SiftScopePartMapEntryC, sift_f2a_scope_part_at};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 use super::super::absorb_rt::sift_pg_manifest_read_parts;
@@ -30,7 +30,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     p_ptr: *mut CScopeParts,
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     mr_ptr: *const CManifestRead,
     md: *mut bool,
     lr: u64,
@@ -70,14 +70,14 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
 pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
     h: *mut c_void,
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_pg_table::types::CSiftF2Store,
     cfg: *const c_void,
-    sn: *mut c_void,
+    sn: *mut HostSnap,
     pm: *mut c_void,
     mr_ptr: *const c_void,
-    old_ptr: *const c_void,
+    old_ptr: *const crate::cube::abi::SiftScopeMetaC,
     diff_ptr: *const CSiftF2PartDiff,
-    out_ptr: *mut *mut c_void,
+    out_ptr: *mut *mut crate::scope::store::structs::CScopeParts,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = match unsafe {
@@ -86,32 +86,30 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
         Ok(c) => c,
         Err(st) => return st,
     };
-    let old_cx = unsafe { sift_pg_mcxt_switch(cx) };
-    let rs = unsafe {
+    let _context = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+    unsafe {
         refresh_parts_in_cx(
             h, rel, st, cfg, sn, pm, mr_ptr, old_ptr, diff_ptr, out_ptr, err,
         )
-    };
-    let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-    rs
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn refresh_parts_in_cx(
     h: *mut c_void,
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_pg_table::types::CSiftF2Store,
     cfg: *const c_void,
-    sn: *mut c_void,
+    sn: *mut HostSnap,
     pm: *mut c_void,
     mr_ptr: *const c_void,
-    old_ptr: *const c_void,
+    old_ptr: *const crate::cube::abi::SiftScopeMetaC,
     diff_ptr: *const CSiftF2PartDiff,
-    out_ptr: *mut *mut c_void,
+    out_ptr: *mut *mut crate::scope::store::structs::CScopeParts,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mr = unsafe { &*mr_ptr.cast::<CManifestRead>() };
-    let old = unsafe { &*old_ptr.cast::<SiftScopeMetaC>() };
+    let old = unsafe { &*old_ptr };
     let mr_parts: u32 = (0..mr.n.max(0) as usize)
         .map(|k| unsafe { (*mr.entries.add(k)).nparts })
         .sum();
@@ -152,7 +150,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             diff_ptr.is_null() || unsafe { !(*diff_ptr).partial && !(*diff_ptr).no_v3_skip };
         crate::try_status!(unsafe {
             sift_f2b_hook_v3_runs_build_run(
-                old_ptr.cast(),
+                old_ptr,
                 mr_ptr.cast(),
                 if fp.is_empty() {
                     ptr::null()
@@ -326,22 +324,14 @@ pub(super) unsafe fn refresh_parts_in_cx(
             unsafe { sift_host_free(pts) };
         }
     }
-    let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &mut *p_ptr };
     if p.n > 1 {
         let sl = unsafe { slice::from_raw_parts_mut(p.s, p.n as usize) };
         sl.sort_by_key(|s| s.base);
     }
     if zp > 0 {
         let rs = unsafe {
-            sift_f2b_hook_v3_attach_lazy_run(
-                p_ptr.cast(),
-                old_ptr,
-                mr_ptr.cast(),
-                md,
-                lr,
-                scap,
-                err,
-            )
+            sift_f2b_hook_v3_attach_lazy_run(p_ptr, old_ptr, mr_ptr.cast(), md, lr, scap, err)
         };
         if rs != SiftStatus::Ok {
             return rs;

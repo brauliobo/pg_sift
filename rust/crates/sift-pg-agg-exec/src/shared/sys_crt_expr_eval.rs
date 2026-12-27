@@ -37,7 +37,7 @@ pub struct CSiftAggStep {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPgExpr {
     pub cx: *mut c_void,
-    pub result_cx: *mut c_void,
+    pub result_cx: *mut sift_abi::HostMemCtx,
     pub restype: u32,
     pub res_of: u32,
     pub res_native: bool,
@@ -46,7 +46,7 @@ pub struct CSiftAggPgExpr {
     pub res_typlen: i16,
     pub res_typbyval: bool,
     pub state: *mut c_void,
-    pub econtext: *mut c_void,
+    pub econtext: *mut sift_abi::PgExprContext,
     pub slot: *mut c_void,
     pub nin: c_int,
     pub inputs: [CSiftAggPgIn; MAX_COLS],

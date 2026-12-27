@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use super::pg_scan_host::{
     CF2ScanRelMeta, mcxt_cur, pg_exec_simple, sift_pg_scan_exec_op, sift_pg_scan_preagg_par_open,
@@ -53,7 +53,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     skip: *const u64,
     nskip: c_int,
     router: *const c_void,
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stats: *mut CSiftAggScanStats,
     star: *mut c_void,
     rows: *mut c_void,
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                 1,
                 ptr::addr_of_mut!((*s).vet).cast(),
                 heap.cast(),
-                snap,
+                snap.cast(),
                 stats.cast(),
                 ptr::null_mut(),
                 0,
@@ -168,9 +168,9 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             );
             return_on_error!(err, Ok(()));
             (*s).rows_rel = heap.cast();
-            (*s).rows_snap = snap;
+            (*s).rows_snap = snap.cast();
             let cur_cx = mcxt_cur();
-            sift_agg_vis_init(ptr::addr_of_mut!((*s).vis).cast(), cur_cx.cast());
+            sift_agg_vis_init(ptr::addr_of_mut!((*s).vis).cast(), cur_cx);
             let ver = sift_agg_vis_ask_index_ver(ptr::addr_of_mut!((*s).vet).cast(), index);
             sift_agg_vis_fence(ptr::addr_of_mut!((*s).vis).cast(), index, snap, ver);
             sift_agg_vet_fence(
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                 5,
                 heap.cast(),
                 index.cast(),
-                snap,
+                snap.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 nkeys,
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                 sift_agg_vis_fence(
                     ptr::addr_of_mut!((*s).vis).cast(),
                     (*s).host.cast(),
-                    (*s).rows_snap,
+                    (*s).rows_snap.cast(),
                     pref.manifest_ver,
                 );
                 (*s).plan_fenced = true;
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     router: *const c_void,
     stats: *mut CSiftAggScanStats,
     next_chunk: *const c_void,

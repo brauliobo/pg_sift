@@ -75,7 +75,7 @@ const _: () = assert!(size_of::<CPreaggRead>() == 56);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPart {
-    pub part: *const c_void,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
     pub hdr: SiftPreaggSecHdr,
     pub cube: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES],
     pub sketches: [[SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES]; SIFT_PREAGG_MAX_CUBES],
@@ -142,7 +142,7 @@ use crate::host::host_try_unit;
 #[inline]
 pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     off: u64,
     len: u64,
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
 #[inline]
 unsafe fn sift_r3_part_sec_len_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     out_len: *mut u64,
     err: *mut SiftErrBuf,
@@ -251,7 +251,7 @@ pub(crate) fn layout_wire_cell_size(cd: &SiftPreaggCubeDesc, layout: u32) -> u32
 
 pub(crate) fn preagg_read_raw(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec_tag: u16,
     sec_base: u64,
     off: u64,
@@ -454,7 +454,7 @@ pub(crate) fn check_places_impl(
 }
 
 pub(crate) fn check_cubes_impl(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     hdr: &SiftPreaggSecHdr,
     layout: u32,
@@ -582,7 +582,7 @@ fn sketch_spec_ok(spec: SiftPreaggSketchSpec, ncols: u16) -> bool {
 }
 
 pub(crate) fn check_sketches_impl(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     cd: &SiftPreaggCubeDesc,
     sketches: &[SiftPreaggSketchSpec],
 ) -> Result<(), SiftError> {
@@ -630,7 +630,7 @@ pub(crate) fn check_granule_dir_impl(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_part_open_embedded(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     off: u64,
     len: u64,

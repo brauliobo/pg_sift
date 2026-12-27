@@ -68,8 +68,8 @@ pub(crate) struct FacetRlsState<
 impl<F: FnMut(u32, &[u64; SIFT_OFFMASK_WORDS]) -> Result<bool, SiftError>> FacetRlsState<F> {
     pub(crate) fn open(
         heap: *mut HostRel,
-        snap: *mut c_void,
-        mcxt: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
+        mcxt: *mut sift_abi::HostMemCtx,
         emit: F,
     ) -> Result<Option<Self>, SiftError> {
         let ctx = unsafe { bm25a_facet_rls_open_try(heap, snap, mcxt) }?;
@@ -211,9 +211,9 @@ fn view_to_grp(st: &FacetChunkState, v: ViewRef) -> Option<SiftGrp> {
 }
 
 struct FacetSession {
-    mcxt: *mut c_void,
-    chunkcx: *mut c_void,
-    tmpcx: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
+    chunkcx: *mut sift_abi::HostMemCtx,
+    tmpcx: *mut sift_abi::HostMemCtx,
     heap: *mut HostRel,
     index: *mut HostRel,
     findex: *mut c_void,
@@ -498,7 +498,7 @@ impl FacetSession {
     fn collect_matches(
         &mut self,
         plan: *mut c_void,
-        snapshot: *mut c_void,
+        snapshot: *mut sift_abi::HostSnap,
         lo_sb: u32,
     ) -> Result<(), SiftError> {
         let collectcx = super::create_child_mcxt(self.chunkcx, c"sift facet collect", true)?;
@@ -755,8 +755,8 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
             mcxt,
             chunkcx,
             tmpcx,
-            heap: heap,
-            index: index,
+            heap,
+            index,
             findex,
             rsinfo: args.rsinfo,
             fc: FacetChunkState::default(),

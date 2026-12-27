@@ -48,7 +48,11 @@ fn text_item(
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_explain_begin(ln: *mut CExplainLine, es: *mut c_void, label: *const c_char) {
+pub unsafe fn sift_explain_begin(
+    ln: *mut CExplainLine,
+    es: *mut sift_abi::PgExplainState,
+    label: *const c_char,
+) {
     // SAFETY: `ln` is valid writable `SiftExplainLine`.
     unsafe {
         (*ln).es = es;

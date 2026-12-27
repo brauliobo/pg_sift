@@ -12,7 +12,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::sys::pg_layout;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::pg_host::{CTgvIo, TWO_OP_PLAN};
@@ -38,9 +38,9 @@ unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void
     if t.ndims == 0 {
         return Ok(ptr::null_mut());
     }
-    let mut dims: *mut c_void = ptr::null_mut();
+    let mut dims: *mut PgList = ptr::null_mut();
     for dm in unsafe { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
-        let mut il: *mut c_void = ptr::null_mut();
+        let mut il: *mut PgList = ptr::null_mut();
         let mut m = -1;
         loop {
             m = unsafe { pg_bms_next_member(dm.rels, m) };
@@ -66,14 +66,14 @@ unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void
             pg_lappend(dims, dimension, eb)
         }?;
     }
-    let mut out = unsafe { pg_lappend(ptr::null_mut(), dims, eb) }?;
+    let mut out = unsafe { pg_lappend(ptr::null_mut(), dims.cast(), eb) }?;
     out = unsafe { pg_lappend(out, t.post_quals, eb) }?;
-    Ok(out)
+    Ok(out.cast())
 }
 
 unsafe fn build_two_path(
     t: &mut CTwoPlan,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut HostRelOptInfo,
     having: *mut c_void,
     groups: f64,
     eb: *mut SiftErrBuf,
@@ -89,8 +89,8 @@ unsafe fn build_two_path(
     };
     let mut arm_entries = Vec::with_capacity(t.narms.max(1) as usize);
     let mut stream_specs: Vec<*const CSiftAggSpec> = Vec::new();
-    let mut arms: *mut c_void = ptr::null_mut();
-    let mut stored_arms: *mut c_void = ptr::null_mut();
+    let mut arms: *mut PgList = ptr::null_mut();
+    let mut stored_arms: *mut PgList = ptr::null_mut();
     for i in 0..t.narms {
         // SAFETY: `t.arm` covers `t.narms`.
         let arm = unsafe { &*t.arm.add(i as usize) };
@@ -177,7 +177,7 @@ unsafe fn build_two_path(
         dim_entries.push(TwoDimCostEntry {
             total_cost: dio.f[0],
             rows: dio.f[1],
-            npairs: list_len(dm.cell_keys),
+            npairs: list_len(dm.cell_keys.cast()),
             _pad: 0,
         });
         let [dimension_parallel_safe, ..] = dio.b;
@@ -230,13 +230,13 @@ unsafe fn build_two_path(
         }?;
         return Ok(ptr::null_mut());
     }
-    let mut jquals = unsafe { pg_list_copy(t.post_quals, eb) }?;
+    let mut jquals = unsafe { pg_list_copy(t.post_quals.cast(), eb) }?;
     for d in 0..t.ndims {
-        let mq = unsafe { pg_list_copy((*t.dim.add(d as usize)).match_quals, eb) }?;
-        jquals = unsafe { pg_list_concat(jquals, mq, eb) }?;
+        let mq = unsafe { pg_list_copy((*t.dim.add(d as usize)).match_quals.cast(), eb) }?;
+        jquals = unsafe { pg_list_concat(jquals.cast(), mq.cast(), eb) }?;
     }
     let fold_extra = unsafe {
-        super::ops::fold_cost(t, jquals, having, fold_cells, groups)
+        super::ops::fold_cost(t, jquals.cast(), having, fold_cells, groups)
             .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     let mut total = 0.0f64;
@@ -264,7 +264,7 @@ unsafe fn build_two_path(
     } else {
         0
     };
-    let mut disjoint_arms: *mut c_void = ptr::null_mut();
+    let mut disjoint_arms: *mut PgList = ptr::null_mut();
     let mut a = -1;
     loop {
         a = unsafe { pg_bms_next_member(disjoint, a) };
@@ -299,7 +299,7 @@ unsafe fn build_two_path(
 
 unsafe fn compile_two_path(
     t: &mut CTwoPlan,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut HostRelOptInfo,
     having: *mut c_void,
     groups: f64,
     eb: *mut SiftErrBuf,
@@ -313,7 +313,7 @@ unsafe fn compile_two_path(
     t.group_exprs = group_exprs;
     if !unsafe { compile_keys(t, eb) }?
         || !unsafe { compile_sets(t, eb) }?
-        || !unsafe { compile_aggs(t, aggregate_exprs, eb) }?
+        || !unsafe { compile_aggs(t, aggregate_exprs.cast(), eb) }?
     {
         return Ok(ptr::null_mut());
     }
@@ -326,10 +326,10 @@ unsafe fn compile_two_path(
 /// All PostgreSQL planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_two_upper_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     stage: c_int,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+    input_rel: *mut HostRelOptInfo,
+    output_rel: *mut HostRelOptInfo,
     extra: *mut c_void,
 ) {
     if stage != pg_layout().upperrel_group_agg
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                 return SiftStatus::Ok;
             }
             let (normal_cost, group_count) =
-                match super::ops::cheapest_cost(root.cast(), output_rel.cast())
+                match super::ops::cheapest_cost(root, output_rel.cast())
                     .map_err(|e| crate::guard::write_error(eb, &e))
                 {
                     Ok(v) => v,
@@ -368,13 +368,13 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
             let having = having_clause;
             let normal = normal_cost;
             let groups = group_count;
-            let nc = list_len(cands);
+            let nc = list_len(cands.cast());
             let mut best: *mut c_void = ptr::null_mut();
             let mut best_cost = f64::INFINITY;
             let mut why: *mut c_char = ptr::null_mut();
             let mut why_code = AGG_REFUSE_NONE;
             for i in 0..nc {
-                let cand = list_nth_ptr(cands, i);
+                let cand = list_nth_ptr(cands.cast(), i);
                 let mut t = CTwoPlan {
                     root,
                     input: input_rel,
@@ -433,28 +433,28 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
 }
 
 unsafe fn two_plan_path_inner(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     best: *mut c_void,
     tlist: *mut c_void,
-    custom_plans: *mut c_void,
+    custom_plans: *mut PgList,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[34]).ptrs((root, best));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [_, _, private_data, ..] = io.p;
     let priv_l = private_data;
-    let rest = list_nth_ptr(priv_l, 4);
-    let dims0 = list_nth_ptr(rest, 2);
-    let mut inputs = list_nth_ptr(priv_l, 3);
+    let rest = list_nth_ptr(priv_l.cast(), 4);
+    let dims0 = list_nth_ptr(rest.cast(), 2);
+    let mut inputs = list_nth_ptr(priv_l.cast(), 3).cast::<PgList>();
     let ncp = list_len(custom_plans);
     let ndims = if dims0.is_null() {
         0
     } else {
-        list_len(list_nth_ptr(dims0, 0))
+        list_len(list_nth_ptr(dims0.cast(), 0).cast())
     };
     let dims = unsafe { two_pack_dims(dims0, ncp - ndims, custom_plans, &mut inputs, eb) }?;
     let mut mk = CTgvIo::default().integers(&[35]); // build CustomScan node
-    mk.p = [best, tlist, custom_plans, inputs, dims, rest];
+    mk.p = [best, tlist, custom_plans.cast(), inputs.cast(), dims, rest];
     unsafe { two_call(TWO_OP_PLAN, &mut mk, eb) }?;
     let [custom_scan, ..] = mk.p;
     Ok(custom_scan)
@@ -466,12 +466,12 @@ unsafe fn two_plan_path_inner(
 /// All PostgreSQL planner pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_plan_path(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut c_void,
     _clauses: *mut c_void,
-    custom_plans: *mut c_void,
+    custom_plans: *mut PgList,
 ) -> *mut c_void {
     unsafe { two_pg_ptr_call(|eb| two_plan_path_inner(root, best, tlist, custom_plans, eb)) }
 }

@@ -122,7 +122,17 @@ pub unsafe extern "C" fn sift_col_sample_visit(
                         );
                         let limit = s.capacity.min(seen + quota);
                         let st = sift_f2s3_order_visit_range_try(
-                            heap, snap, slot, start, len, i, limit, &mut seen, visit, arg, &mut ceb,
+                            heap,
+                            snap.cast(),
+                            slot,
+                            start,
+                            len,
+                            i,
+                            limit,
+                            &mut seen,
+                            visit,
+                            arg,
+                            &mut ceb,
                         );
                         if st != SiftStatus::Ok {
                             return Err(err_from_buf(st, &ceb));

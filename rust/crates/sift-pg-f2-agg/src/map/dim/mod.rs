@@ -554,8 +554,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                 }
                 let phys = mr.pb.db.req[i].phys_leaf;
                 if !*mr.pb.db.req_zones_done.add(i) {
-                    let zs =
-                        crate::preagg::dist::sift_agg_preagg_read_zones(o, (mr.bcx).cast(), phys);
+                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.bcx, phys);
                     return_on_error!(err, Ok(()));
                     *mr.pb.db.req_zones.add(i) = zs;
                     *mr.pb.db.req_zones_done.add(i) = true;
@@ -669,7 +668,7 @@ pub(crate) unsafe fn sift_agg_map_cell_month_matches(
             mr.rpay.as_ptr()
         };
         sift_agg_preagg_cell_range_matches(
-            rdim,
+            rdim.cast(),
             cd,
             grp,
             rmd,

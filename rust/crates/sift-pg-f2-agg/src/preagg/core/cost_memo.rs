@@ -6,7 +6,7 @@ use core::ptr;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
 use super::abi::{
     CPgNodeView, CSiftColMetaPageData, CSiftDerivedBase, CSiftF2StoreView, CSiftPreaggCubeStats,
@@ -99,7 +99,7 @@ fn memo_load_or_init(
     base_oid: u32,
     inval: u64,
     cid: u32,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     plan_epoch: u64,
     local: &mut PreaggCostMemo,
 ) -> PreaggCostMemo {
@@ -136,7 +136,7 @@ fn memo_load_or_init(
 }
 
 fn memo_store(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     plan_epoch: u64,
     entry: &PreaggCostMemo,
     local: &mut PreaggCostMemo,
@@ -192,10 +192,10 @@ unsafe fn plan_scan_quals(
 ) -> bool {
     // SAFETY: iterates PG List of quals.
     unsafe {
-        let n = pg_list_len(quals);
+        let n = pg_list_len(quals.cast());
         let mut has_param = false;
         for i in 0..n {
-            let q = pg_list_nth(quals, i);
+            let q = pg_list_nth(quals.cast(), i);
             let qv = nv(q, false);
             if qv.kind == 3 {
                 continue;
@@ -203,7 +203,7 @@ unsafe fn plan_scan_quals(
             if qv.kind != 1 && qv.kind != 2 {
                 return false;
             }
-            let rhs = pg_list_nth(qv.args, 1);
+            let rhs = pg_list_nth(qv.args.cast(), 1);
             if nv(rhs, false).kind == 6 {
                 continue;
             }
@@ -219,22 +219,23 @@ unsafe fn plan_scan_quals(
         }
         let mut bound: *mut c_void = ptr::null_mut();
         for i in 0..n {
-            let q = pg_list_nth(quals, i);
+            let q = pg_list_nth(quals.cast(), i);
             let qv = nv(q, false);
-            if (qv.kind == 1 || qv.kind == 2) && nv(pg_list_nth(qv.args, 1), false).kind != 6 {
+            if (qv.kind == 1 || qv.kind == 2) && nv(pg_list_nth(qv.args.cast(), 1), false).kind != 6
+            {
                 let mut copy: *mut c_void = ptr::null_mut();
                 let ok =
                     sift_pg_pp_expr_leaf(8, 0, 0, 0, 0, q, ptr::addr_of_mut!(copy).cast(), err);
                 if !ok || has_err(err) {
                     return false;
                 }
-                let lhs = nv(pg_list_nth(qv.args, 0), true);
+                let lhs = nv(pg_list_nth(qv.args.cast(), 0), true);
                 if lhs.kind == 5 && lhs.subkind > 0 {
                     param_atts_out.push(lhs.subkind);
                 }
-                bound = pg_list_append_ptr(bound, copy, err);
+                bound = pg_list_append_ptr(bound.cast(), copy, err).cast();
             } else {
-                bound = pg_list_append_ptr(bound, q, err);
+                bound = pg_list_append_ptr(bound.cast(), q, err).cast();
             }
             return_on_error!(err, false);
         }
@@ -293,7 +294,7 @@ pub(super) unsafe fn bindable_quals(
     heap: *mut HostRel,
     index: *mut HostRel,
     base: *mut c_void,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     spec_in: *const CSiftAggSpec,
     definition: *const CSiftPreaggIndexSpec,
     cube_stats: *const CSiftPreaggCubeStats,
@@ -663,7 +664,7 @@ pub(super) unsafe fn catalog_definition(
     heap: *mut HostRel,
     index: *mut HostRel,
     base: *mut c_void,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     local: &mut PreaggCostMemo,
     covered_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -676,7 +677,8 @@ pub(super) unsafe fn catalog_definition(
         let ix_oid = pg_rel_info(index, false, err).oid;
         let base_oid = pg_rel_info(base.cast(), false, err).oid;
         return_on_error!(err, ptr::null());
-        let mut entry = memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx, plan, local);
+        let mut entry =
+            memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx.cast(), plan, local);
         if entry.definition != 0 {
             *covered_out = true;
             return entry.definition as *const CSiftPreaggIndexSpec;
@@ -690,9 +692,9 @@ pub(super) unsafe fn catalog_definition(
         let target_cx = if !cx.is_null() {
             cx
         } else {
-            sift_host_current_mcxt()
+            sift_host_current_mcxt().cast()
         };
-        let old = pg_mcxt_switch(target_cx);
+        let old = pg_mcxt_switch(target_cx.cast());
         let mut binding = CSiftDerivedBase::default();
         sift_pg_pp_derived_op(
             0,
@@ -713,7 +715,7 @@ pub(super) unsafe fn catalog_definition(
         }
         let mut bit = -1;
         loop {
-            bit = pg_bms_next(binding.required, bit);
+            bit = pg_bms_next(binding.required.cast(), bit);
             if bit < 0 {
                 break;
             }
@@ -740,7 +742,7 @@ pub(super) unsafe fn catalog_definition(
         pg_mcxt_switch(old);
         return_on_error!(err, ptr::null());
         entry.definition = def_p as usize;
-        memo_store(cx, plan, &entry, local);
+        memo_store(cx.cast(), plan, &entry, local);
         *covered_out = true;
         def_p.cast()
     }
@@ -760,18 +762,19 @@ pub(crate) unsafe fn cost_facts(
         let ix_oid = pg_rel_info(index, false, err).oid;
         let base_oid = pg_rel_info(base.cast(), false, err).oid;
         return_on_error!(err, PreaggCostMemo::default());
-        let mut entry = memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx, plan, local);
+        let mut entry =
+            memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx.cast(), plan, local);
         if !entry.facts_loaded {
             let target_cx = if !cx.is_null() {
                 cx
             } else {
-                sift_host_current_mcxt()
+                sift_host_current_mcxt().cast()
             };
-            let old = pg_mcxt_switch(target_cx);
+            let old = pg_mcxt_switch(target_cx.cast());
             read_cost_facts(&mut entry, heap, index, base);
             entry.facts_loaded = true;
             pg_mcxt_switch(old);
-            memo_store(cx, plan, &entry, local);
+            memo_store(cx.cast(), plan, &entry, local);
         }
         entry
     }

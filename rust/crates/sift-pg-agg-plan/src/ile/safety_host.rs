@@ -205,7 +205,7 @@ impl RaiseHost for IleSafetyHost {
     }
     fn output_children(&self, query: u64) -> Result<Vec<u64>, SiftError> {
         let l = native::query_children_ptr(query as *mut _)?;
-        list_to_u64s(l)
+        list_to_u64s(l.cast())
     }
     fn inner_quals(&self, jointree: u64) -> Result<u64, SiftError> {
         Ok(ptr_u64(inner_quals_impl(u64_ptr(jointree))?))
@@ -296,9 +296,9 @@ impl RaiseHost for IleSafetyHost {
         let n = list_len(opnos)?;
         let mut out = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n {
-            let opno = crate::plan::host::client::list_oid(opnos, i as i64);
-            let opf = crate::plan::host::client::list_oid(opfs, i as i64);
-            let ic = crate::plan::host::client::list_oid(colls, i as i64) as u32;
+            let opno = crate::plan::host::client::list_oid(opnos.cast(), i as i64);
+            let opf = crate::plan::host::client::list_oid(opfs.cast(), i as i64);
+            let ic = crate::plan::host::client::list_oid(colls.cast(), i as i64) as u32;
             let tw = native::operators_raw(2, opno, 0, 0, 0)?;
             let fid = leaf::family_proc(opf, tw[0], tw[1], BTORDER_PROC)? as u32;
             let pair = leaf::list_pair(list_nth(largs, i)?, list_nth(rargs, i)?)?;
@@ -492,7 +492,7 @@ impl RaiseHost for IleSafetyHost {
     }
     fn inline_call(&self, call: &Call) -> Result<(u64, Option<u64>), SiftError> {
         let args = u64_ptr::<c_void>(call.args);
-        let mut ps: *mut c_void = ptr::null_mut();
+        let mut ps: *mut sift_abi::PgList = ptr::null_mut();
         let mut pid = 0i32;
         for i in 0..list_len(args)? {
             let a = list_nth(args, i)?;
@@ -524,7 +524,7 @@ impl RaiseHost for IleSafetyHost {
         Ok((ptr_u64(body), kept))
     }
     fn sql_body(&self, call_expr: u64) -> Result<Vec<u64>, SiftError> {
-        list_to_u64s(native::body_ptr(call_expr as *mut _)?)
+        list_to_u64s((native::body_ptr(call_expr as *mut _)?).cast())
     }
     fn sql_body_returns(&self, last_query: u64, call_expr: u64) -> Result<bool, SiftError> {
         let tl = u64_ptr::<c_void>(pg_op(21, last_query, 0, 1)?);

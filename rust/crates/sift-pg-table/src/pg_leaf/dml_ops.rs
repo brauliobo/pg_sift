@@ -4,18 +4,18 @@ fn dml_store_locked_row(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     loc: &mut CSiftF2Loc,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> Result<bool, SiftError> {
     let mut stored = false;
     unsafe {
-        sift_rs_tbl_f2_store_locked_row(rel, s, ptr::from_mut(loc).cast(), slot, &mut stored)
+        sift_rs_tbl_f2_store_locked_row(rel, s.cast(), ptr::from_mut(loc).cast(), slot, &mut stored)
     }?;
     Ok(stored)
 }
 
 pub unsafe fn dml_insert_spec_try(
     rel: *mut sift_abi::HostRel,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     cid: u32,
     tok: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -23,16 +23,10 @@ pub unsafe fn dml_insert_spec_try(
     let mut k = [0u8; SIFT_BOUND_BYTES];
     crate::pg_leaf::ser_insert_check(rel)?;
     let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
-    let t = dml_stage_ver(rel, s.cast(), sl, cur_x, cid, &mut k)?;
+    let t = dml_stage_ver(rel, s, sl, cur_x, cid, &mut k)?;
     let by = stage_by(cur_x, 0)?;
     unsafe {
-        crate::pg_leaf::dml::dml_publish_staged_try(
-            rel,
-            s.cast(),
-            t,
-            ptr::from_ref(&by).cast(),
-            tok,
-        )
+        crate::pg_leaf::dml::dml_publish_staged_try(rel, s, t, ptr::from_ref(&by).cast(), tok)
     }?;
     d_op(
         4,
@@ -48,7 +42,7 @@ pub unsafe fn dml_insert_spec_try(
 
 pub unsafe fn dml_complete_spec_try(
     rel: *mut sift_abi::HostRel,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     ok: bool,
 ) -> Result<(), sift_host::SiftError> {
     let s = store_open_impl(rel)?;
@@ -66,7 +60,7 @@ pub unsafe fn dml_complete_spec_try(
         unsafe { sift_r3_stage_cancel_tid(ts, t, &mut canceled) }?;
         if !canceled {
             let mut k = [0u8; SIFT_BOUND_BYTES];
-            dml_key_slot(s.cast(), sl, t, &mut k)?;
+            dml_key_slot(s, sl, t, &mut k)?;
             unsafe { sift_r3_stage_delete_spec_abort(ts, k.as_ptr(), t) }?;
         }
         d_op(
@@ -87,7 +81,7 @@ pub unsafe fn dml_complete_spec_try(
                 6,
                 &mut CSiftF2PgIo {
                     p0: rel.cast(),
-                    p1: sl,
+                    p1: sl.cast(),
                     a: SIFT_TBL_OP_INSERT,
                     ..Default::default()
                 },
@@ -100,8 +94,8 @@ pub unsafe fn dml_complete_spec_try(
 pub unsafe fn dml_fetch_row_scoped_try(
     rel: *mut sift_abi::HostRel,
     t: *mut c_void,
-    sn: *mut c_void,
-    sl: *mut c_void,
+    sn: *mut sift_abi::HostSnap,
+    sl: *mut sift_abi::HostSlot,
     o: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let _sc = RowScopeGuard::enter(c"sift f2 fetch row")?;
@@ -116,7 +110,7 @@ pub unsafe fn dml_tuple_delete_try(
     tid: *mut c_void,
     cid: u32,
     sn: *mut c_void,
-    cr: *mut c_void,
+    cr: *mut sift_abi::HostSnap,
     wait: bool,
     tf: *mut c_void,
     mv: bool,
@@ -134,7 +128,7 @@ pub unsafe fn dml_tuple_delete_try(
             pk,
             LOCK_TUPLE_EXCLUSIVE,
             wait,
-            sn,
+            sn.cast(),
             cid,
             tf,
             ptr::null(),
@@ -143,7 +137,7 @@ pub unsafe fn dml_tuple_delete_try(
         )
     };
     if res == TM_OK {
-        if !cr.is_null() && dml_cc_fails(rel, tid, cr)? {
+        if !cr.is_null() && dml_cc_fails(rel, tid, cr.cast())? {
             d_op(
                 11,
                 &mut CSiftF2PgIo {
@@ -167,7 +161,7 @@ pub unsafe fn dml_tuple_delete_try(
                 };
                 d_op(7, &mut sio)?;
                 old = sio.p1;
-                let stored = dml_store_locked_row(rel, s.cast(), &mut loc, old)?;
+                let stored = dml_store_locked_row(rel, s.cast(), &mut loc, old.cast())?;
                 if !stored {
                     unsafe { sift_f2_gbuf_unhold(loc.gb) };
                     let _ = c_op(
@@ -180,7 +174,7 @@ pub unsafe fn dml_tuple_delete_try(
                     res = TM_DELETED;
                     ok = false;
                 } else {
-                    dml_key_slot(s.cast(), old, pk, &mut key)?;
+                    dml_key_slot(s, old.cast(), pk, &mut key)?;
                 }
             } else {
                 unsafe {
@@ -255,10 +249,10 @@ pub unsafe fn dml_tuple_delete_try(
 pub unsafe fn dml_tuple_update_try(
     rel: *mut sift_abi::HostRel,
     ot: *mut c_void,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     cid: u32,
     sn: *mut c_void,
-    cr: *mut c_void,
+    cr: *mut sift_abi::HostSnap,
     wait: bool,
     tf: *mut c_void,
     lm_p: *mut c_int,
@@ -280,7 +274,7 @@ pub unsafe fn dml_tuple_update_try(
     let run_res = (|| -> Result<c_int, SiftError> {
         let mut res;
         let mut wt = false;
-        let key_attrs = unsafe { (*tbl_extra(s.cast())).key_attrs };
+        let key_attrs = unsafe { (*tbl_extra(s)).key_attrs };
         let mut empty_io = CSiftF2PgIo {
             cp0: key_attrs,
             b0: true,
@@ -288,12 +282,12 @@ pub unsafe fn dml_tuple_update_try(
         };
         d_op(8, &mut empty_io)?;
         if !empty_io.b1 {
-            let found = crate::pg_leaf::locate_cached_read_res(rel, s.cast(), op, &mut loc)?;
+            let found = crate::pg_leaf::locate_cached_read_res(rel, s, op, &mut loc)?;
             if !found {
                 res = TM_DELETED;
             } else {
                 loc.gb = hold_gbuf_try(loc.gb)?;
-                let stored = dml_store_locked_row(rel, s.cast(), &mut loc, old)?;
+                let stored = dml_store_locked_row(rel, s.cast(), &mut loc, old.cast())?;
                 if !stored {
                     unsafe { sift_f2_gbuf_unhold(loc.gb) };
                     res = TM_DELETED;
@@ -325,7 +319,10 @@ pub unsafe fn dml_tuple_update_try(
                         }?;
                         unsafe {
                             crate::pg_leaf::slot_fetch::sl_getattr_single_try(
-                                sl, an, &mut nn, &mut nv,
+                                sl.cast(),
+                                an,
+                                &mut nn,
+                                &mut nv,
                             )
                         }?;
                         let mut eq = CSiftF2PgIo {
@@ -356,7 +353,7 @@ pub unsafe fn dml_tuple_update_try(
                             op,
                             lm,
                             wait,
-                            sn,
+                            sn.cast(),
                             cid,
                             tf,
                             ptr::from_ref(&loc_copy).cast(),
@@ -375,7 +372,7 @@ pub unsafe fn dml_tuple_update_try(
                     op,
                     LOCK_TUPLE_NO_KEY_EXCLUSIVE,
                     wait,
-                    sn,
+                    sn.cast(),
                     cid,
                     tf,
                     ptr::null(),
@@ -384,7 +381,7 @@ pub unsafe fn dml_tuple_update_try(
                 )
             };
         }
-        if res == TM_OK && !cr.is_null() && dml_cc_fails(rel, ot, cr)? {
+        if res == TM_OK && !cr.is_null() && dml_cc_fails(rel, ot, cr.cast())? {
             d_op(
                 11,
                 &mut CSiftF2PgIo {
@@ -410,10 +407,10 @@ pub unsafe fn dml_tuple_update_try(
                         rel,
                         loc.entry.part_id,
                         loc.entry.key_lo.as_ptr(),
-                        ptr::from_ref(&(*s).spec).cast(),
+                        ptr::from_ref(&(*s).spec),
                     );
                 }
-                let found = crate::pg_leaf::locate_cached_read_res(rel, s.cast(), op, &mut loc)?;
+                let found = crate::pg_leaf::locate_cached_read_res(rel, s, op, &mut loc)?;
                 if !found {
                     res = TM_DELETED;
                 } else {
@@ -423,7 +420,7 @@ pub unsafe fn dml_tuple_update_try(
         }
         if res == TM_OK {
             unsafe { sift_f2_pg_gate(SIFT_F2_GATE_LOCKED_FETCH) };
-            let stored = dml_store_locked_row(rel, s.cast(), &mut loc, old)?;
+            let stored = dml_store_locked_row(rel, s.cast(), &mut loc, old.cast())?;
             if !stored {
                 unsafe { sift_f2_gbuf_unhold(loc.gb) };
                 res = TM_DELETED;
@@ -432,10 +429,10 @@ pub unsafe fn dml_tuple_update_try(
                 unsafe {
                     sift_rs_col_delta_plan(
                         rel,
-                        s.cast(),
+                        s,
                         ptr::from_ref(&loc).cast(),
                         old,
-                        sl,
+                        sl.cast(),
                         ptr::from_mut(&mut patch).cast(),
                     )
                 }?;
@@ -462,14 +459,14 @@ pub unsafe fn dml_tuple_update_try(
                     d_op(
                         2,
                         &mut CSiftF2PgIo {
-                            p1: sl,
+                            p1: sl.cast(),
                             u0: op,
                             a: rid,
                             ..Default::default()
                         },
                     )?;
                     unsafe {
-                        sift_f2_slot_mark_written(sl, cid);
+                        sift_f2_slot_mark_written(sl.cast(), cid);
                         *ui_p = if patch.summarizing {
                             TU_SUMMARIZING
                         } else {
@@ -478,9 +475,9 @@ pub unsafe fn dml_tuple_update_try(
                     }
                 } else {
                     let (mut ok_k, mut nk_k) = ([0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);
-                    dml_key_slot(s.cast(), old, op, &mut ok_k)?;
+                    dml_key_slot(s, old.cast(), op, &mut ok_k)?;
                     let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
-                    let np = dml_stage_ver(rel, s.cast(), sl, cur_x, cid, &mut nk_k)?;
+                    let np = dml_stage_ver(rel, s, sl, cur_x, cid, &mut nk_k)?;
                     let mut ts = ptr::null_mut();
                     unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
                     let by_u = stage_by(cur_x, cid)?;
@@ -490,7 +487,7 @@ pub unsafe fn dml_tuple_update_try(
                     unsafe {
                         crate::pg_leaf::dml::dml_publish_staged_try(
                             rel,
-                            s.cast(),
+                            s,
                             np,
                             ptr::from_ref(&by_0).cast(),
                             0,
@@ -504,9 +501,7 @@ pub unsafe fn dml_tuple_update_try(
                     };
                     if unsafe { sift_tbl_rowlock_is_escalated(rel) } && bulk_rows == 0 {
                         let mut _ts2 = ptr::null_mut();
-                        unsafe {
-                            crate::pg_leaf::dml::bi_stage_bulk_try(rel, s.cast(), &mut _ts2)
-                        }?;
+                        unsafe { crate::pg_leaf::dml::bi_stage_bulk_try(rel, s, &mut _ts2) }?;
                     }
                     unsafe { *ui_p = TU_ALL };
                 }
@@ -515,7 +510,7 @@ pub unsafe fn dml_tuple_update_try(
                         6,
                         &mut CSiftF2PgIo {
                             p0: rel.cast(),
-                            p1: sl,
+                            p1: sl.cast(),
                             p2: old,
                             a: SIFT_TBL_OP_UPDATE,
                             ..Default::default()
@@ -547,7 +542,7 @@ pub unsafe fn dml_tuple_update_try(
 
 pub unsafe fn dml_bulk_add_try(
     b_p: *mut c_void,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     xm: u32,
     cm: u32,
     tid_p: *mut c_void,
@@ -555,7 +550,7 @@ pub unsafe fn dml_bulk_add_try(
 ) -> Result<(), sift_host::SiftError> {
     let b = unsafe { &mut *b_p.cast::<CSiftTblF2Bulk>() };
     let mut key = [0u8; SIFT_BOUND_BYTES];
-    let pk = dml_stage_ver(b.rel, b.store.cast(), sl, xm, cm, &mut key)?;
+    let pk = dml_stage_ver(b.rel, b.store, sl, xm, cm, &mut key)?;
     let blk = (pk >> 16) as u32;
     unsafe {
         ptr::copy_nonoverlapping(key.as_ptr(), k_p, SIFT_BOUND_BYTES);

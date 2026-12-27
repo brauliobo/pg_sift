@@ -20,14 +20,14 @@ use crate::scan::view_mem::{col_hf_block_any_impl, col_hf_block_gone_impl};
 use crate::scan::{
     COLO_TABLE, CS_OFF_ARENA, CS_OFF_CHUNK_UNITS, CS_OFF_DIR, CS_OFF_DIR_CHECKED,
     CS_OFF_DIR_CURRENT, CS_OFF_DIRBUF, CS_OFF_FLAGS, CS_OFF_INDEX, CS_OFF_INL_SEQ, CS_OFF_MCXT,
-    CS_OFF_SCHEMA, CS_OFF_VISIBILITY, CSEG_OFF_ENTRY, CSEG_OFF_SBDIR, CSEG_OFF_SCHEMA, ColCursorC,
-    ColInlineC, ColUnitC, DIR_OFF_NSEGS, DIR_OFF_SEGS, DIR_OFF_VERSION, INL_ID_FLAG,
-    SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColRangeC,
-    SiftColSBRefC, SiftColVisibilityC, alloc_zero_in_try, bit_test, bms_add_member_try,
-    cchunk_istr_codes_try, check_status, cseg_dict_count_try, cseg_dict_counted, cseg_dict_try,
-    cseg_dirty_any_try, cseg_gorder_count_try, cseg_gorder_each_exact_try, cseg_gorder_group,
-    cseg_gorder_info_try, cseg_gorder_strkeys_try, cseg_keyed, cseg_ktab_try, cseg_super_at,
-    cseg_super_fan, cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_pagemask_try,
+    CS_OFF_SCHEMA, CS_OFF_VISIBILITY, CSEG_OFF_ENTRY, CSEG_OFF_SCHEMA, ColCursorC, ColInlineC,
+    ColUnitC, DIR_OFF_NSEGS, DIR_OFF_SEGS, DIR_OFF_VERSION, INL_ID_FLAG, SIFT_COLENC_ISTR,
+    SIFT_COLZ_NOSUM, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColRangeC, SiftColVisibilityC,
+    alloc_zero_in_try, bit_test, bms_add_member_try, cchunk_istr_codes_try, check_status,
+    cseg_dict_count_try, cseg_dict_counted, cseg_dict_try, cseg_dirty_any_try,
+    cseg_gorder_count_try, cseg_gorder_each_exact_try, cseg_gorder_group, cseg_gorder_info_try,
+    cseg_gorder_strkeys_try, cseg_keyed, cseg_ktab_try, cseg_super_at, cseg_super_fan,
+    cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_pagemask_try,
     cseg_unit_pagemasks_try, cseg_unit_sb, cunit_keyed_load_try, dir_read_segs_try, err_to_status,
     hf_deleted_pg_try, hf_on_pg_try, hf_open_pg_try, hf_stamped_pg, jitter, palloc_try, pfree_try,
     sb_pages, seg_xstamp, tomb_deleted_in_try, vis_blocks_av_try, vis_has_heap, vis_range_av_try,
@@ -48,19 +48,15 @@ pub(crate) const fn col_nwords(n: u32) -> usize {
 }
 
 #[inline]
-unsafe fn seg_entry(seg: *const c_void) -> *const SiftSegEntryC {
+unsafe fn seg_entry(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftSegEntryC {
     // SAFETY: `seg` is a valid `SiftColSegment`.
     unsafe { (seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC }
 }
 
 #[inline]
-unsafe fn seg_sbdir(seg: *const c_void) -> *const SiftColSBRefC {
-    // SAFETY: `seg` is a valid `SiftColSegment`.
-    unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SBDIR) as *const *const SiftColSBRefC) }
-}
-
-#[inline]
-unsafe fn seg_schema(seg: *const c_void) -> *const SiftColSchema {
+unsafe fn seg_schema(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+) -> *const SiftColSchema {
     // SAFETY: `seg` is a valid `SiftColSegment`.
     unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SCHEMA) as *const *const SiftColSchema) }
 }
@@ -261,7 +257,7 @@ pub(crate) unsafe fn unit_dict_impl(
 }
 
 pub(crate) unsafe fn segments_current_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `src` is valid.
@@ -301,7 +297,7 @@ pub(crate) unsafe fn segments_current_impl(
 }
 
 pub(crate) unsafe fn segments_pin_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     flags: u32,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -328,7 +324,7 @@ pub(crate) unsafe fn segments_pin_impl(
 }
 
 unsafe fn hf_stamped_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     stamp: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -344,8 +340,8 @@ unsafe fn hf_stamped_impl(
 }
 
 unsafe fn hf_seg_impl(
-    src: *mut c_void,
-    seg: *const c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `src` is valid, `seg` may be null.
@@ -360,7 +356,7 @@ unsafe fn hf_seg_impl(
 }
 
 pub(crate) unsafe fn col_hf_unit_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cu: *const ColUnitC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -375,7 +371,7 @@ pub(crate) unsafe fn col_hf_unit_impl(
 }
 
 pub(crate) unsafe fn col_hf_deleted_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     first: u32,
     nblocks: u32,
     mask: *mut u64,
@@ -389,7 +385,7 @@ pub(crate) unsafe fn col_hf_deleted_impl(
 }
 
 pub(crate) unsafe fn col_hf_filter_page_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     blk: u32,
     offmask: *mut u64,
     left: *mut c_int,
@@ -415,8 +411,8 @@ pub(crate) unsafe fn col_hf_filter_page_impl(
 }
 
 unsafe fn sb_add_log_impl(
-    src: *mut c_void,
-    seg: *const c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     sb: u32,
     av: *mut u64,
     err: *mut SiftErrBuf,
@@ -444,8 +440,8 @@ unsafe fn sb_add_log_impl(
 }
 
 pub(crate) unsafe fn col_hf_page_clear_impl(
-    src: *mut c_void,
-    seg: *const c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     blk: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -462,8 +458,8 @@ pub(crate) unsafe fn col_hf_page_clear_impl(
 }
 
 unsafe fn col_sb_covers_impl(
-    src: *mut c_void,
-    seg: *const c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     sb: u32,
     vm: *const u64,
     pm: *const u64,
@@ -513,8 +509,8 @@ unsafe fn col_sb_covers_impl(
 }
 
 unsafe fn col_range_allvisible_impl(
-    src: *mut c_void,
-    seg: *const c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     lo: u32,
     hi: u32,
     err: *mut SiftErrBuf,
@@ -547,8 +543,8 @@ unsafe fn col_range_allvisible_impl(
 }
 
 pub(crate) unsafe fn col_blocks_allvisible_impl(
-    src: *mut c_void,
-    seg: *const c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     blocks: *const u32,
     n: u32,
     bits: *mut u64,
@@ -626,7 +622,7 @@ unsafe fn unit_allvisible_keyed_impl(
 }
 
 unsafe fn clear_stale_av_mask(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cu: *mut ColUnitC,
     flags: u32,
     mask: &mut [u64; SIFT_PAGEMASK_WORDS],
@@ -706,11 +702,7 @@ pub(crate) unsafe fn unit_clean_impl(
             jitter();
             let mut dirty = false;
             check_status(sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::seg_core_exports::sift_rs_unit_dirty(
-                    (*cu).seg.cast(),
-                    (*cu).u,
-                    &mut dirty,
-                )
+                crate::seg::seg_core_exports::sift_rs_unit_dirty((*cu).seg, (*cu).u, &mut dirty)
             }))?;
             (*cu).clean = !dirty;
             (*cu).clean_ready = true;

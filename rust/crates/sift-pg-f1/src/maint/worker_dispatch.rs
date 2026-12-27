@@ -4,7 +4,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::bm25::SiftSegEntry;
@@ -52,29 +52,29 @@ use super::maintenance_hooks::*;
 pub(super) unsafe fn open_inspect(
     relid: u32,
     usage: *const core::ffi::c_char,
-    out: &mut *mut sift_abi::HostRel,
+    out: &mut *mut HostRel,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (status, index) =
         unsafe { pg::raw::inspect_expect(u64::from(relid), usage.cast_mut().cast(), eb) };
-    *out = index as usize as *mut sift_abi::HostRel;
+    *out = index as usize as *mut HostRel;
     status
 }
 
-pub(super) unsafe fn close_inspection(index: *mut sift_abi::HostRel) {
+pub(super) unsafe fn close_inspection(index: *mut HostRel) {
     unsafe { sift_cpg_index_close(index, ACCESS_SHARE_LOCK) };
 }
 
 pub(super) unsafe fn prepare_promotion(
-    index: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    index: *mut HostRel,
+    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     pending: &[usize],
     sealed: Option<usize>,
     pp: *mut PromotePrepC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nsegs = 0;
-    let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
+    let segs = unsafe { sift_r3_dir_segs(snap.cast(), &mut nsegs) };
     for &k in pending {
         let e = unsafe { &*segs.add(k) };
         let mut chg = StampChg {
@@ -101,7 +101,7 @@ pub(super) unsafe fn prepare_promotion(
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let rc =
         crate::pg_value!(unsafe { pg::raw::private_relation(index.cast(), true, cx.cast(), eb) });
-    let schema = rc.2.cast::<SiftColSchema>();
+    let schema = rc.2;
     let policy = rc.3;
     let pagg_ptr = rc.4.cast::<SiftCPaggSpecC>();
     let cut = rc.5.cast::<c_int>();
@@ -291,7 +291,7 @@ pub(super) unsafe fn commit_promotion(
 }
 
 pub(super) unsafe fn build_merge(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     gap: u32,
     gapn: u32,
     workers: c_int,
@@ -328,8 +328,8 @@ pub(super) unsafe fn build_merge(
 }
 
 pub(super) unsafe fn rebaseline_track(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
+    index: *mut HostRel,
+    heap: *mut HostRel,
     start: i64,
     eb: *mut SiftErrBuf,
 ) -> bool {
@@ -345,7 +345,7 @@ pub(super) unsafe fn rebaseline_track(
 }
 
 pub(super) unsafe fn track_step(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     result: &mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -483,7 +483,7 @@ pub(super) struct Directory {
 }
 
 pub(super) unsafe fn read_directory(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     col_dir: bool,
     out: &mut Directory,
     eb: *mut SiftErrBuf,
@@ -510,13 +510,13 @@ pub(super) unsafe fn read_directory(
             unsafe { pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), eb) };
         sc_ptr = rc.2;
         if !sc_ptr.is_null() {
-            ncols = unsafe { (*sc_ptr.cast::<SiftColSchema>()).ncols as u64 };
+            ncols = unsafe { (*sc_ptr).ncols as u64 };
         }
     }
     let mut nblocks = 0u32;
     let _ = unsafe { sift_cpg_rel_nblocks(index, &mut nblocks, eb) };
-    let (_, tc) = unsafe { pg::raw::tomb_find_seg(snap, index.cast(), eb) };
-    let mq = unsafe { pg::maint_requested_at(snap) };
+    let (_, tc) = unsafe { pg::raw::tomb_find_seg(snap.cast(), index.cast(), eb) };
+    let mq = unsafe { pg::maint_requested_at(snap.cast()) };
     let (hw, sb_blk, last_sh) = (mq.1 as u32, mq.2 as u32, mq.3);
     let (_, sbc) = (sift_abi::SiftStatus::Ok, unsafe {
         pg::shrink_block_name(i64::from(sb_blk))
@@ -525,8 +525,8 @@ pub(super) unsafe fn read_directory(
         snapshot: snap,
         segments: segs,
         blocked_name: sbc.cast(),
-        schema: sc_ptr.cast(),
-        nsegs: nsegs,
+        schema: sc_ptr,
+        nsegs,
         nblocks: i64::from(nblocks),
         high_water: i64::from(hw),
         blocked_code: i64::from(sb_blk),
@@ -560,7 +560,7 @@ crate::col::maintenance_request!(SqlStatusAux { flag0: bool, flag1: bool, flag2:
 
         cr.arg1 = rc;
         cr.value0 = u64::from(heapoid);
-        let mq = unsafe { pg::maint_requested_at(meta) };
+        let mq = unsafe { pg::maint_requested_at(meta.cast()) };
         cr.number3 = mq.4;
         cr.flag0 = tc.0 != 0;
         cr.flag1 = env.5;

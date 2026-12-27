@@ -117,11 +117,11 @@ pub(super) unsafe fn open_core(
     let ec_res = unsafe { rex.try_call() };
     unsafe { mcxt_switch(old) };
     ec_res?;
-    u.econtext = rex.p1;
+    u.econtext = rex.p1.cast();
     let mut rpv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: x.heap_where);
     unsafe { rpv.try_call()? };
-    for i in 0..unsafe { list_len(rpv.p1) } {
-        let v = unsafe { list_nth_ptr(rpv.p1, i) };
+    for i in 0..unsafe { list_len(rpv.p1.cast()) } {
+        let v = unsafe { list_nth_ptr(rpv.p1.cast(), i) };
         let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
         un_heap_att(u, vi.8 as i16);
     }
@@ -159,8 +159,8 @@ pub(super) unsafe fn open_core(
     }
     let mut rlpv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: x.late_probe);
     unsafe { rlpv.try_call()? };
-    for i in 0..unsafe { list_len(rlpv.p1) } {
-        let v = unsafe { list_nth_ptr(rlpv.p1, i) };
+    for i in 0..unsafe { list_len(rlpv.p1.cast()) } {
+        let v = unsafe { list_nth_ptr(rlpv.p1.cast(), i) };
         let vi = unsafe { pg::inspect_node(v) }.unwrap_or_default();
         if vi.7 != INNER_VARNO as i32 {
             un_heap_att(u, vi.8 as i16);
@@ -284,18 +284,18 @@ pub(super) unsafe fn open_core(
         let mut rpb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 8, p0: spec.ext);
         unsafe { rpb.try_call()? };
         u.path_bounds = rpb.p1;
-        let ntq = unsafe { list_len(x.test_quals) } as usize;
+        let ntq = unsafe { list_len(x.test_quals.cast()) } as usize;
         for k in 0..ntq {
-            let tq = unsafe { list_nth_ptr(x.test_quals, k as i32) };
+            let tq = unsafe { list_nth_ptr(x.test_quals.cast(), k as i32) };
             let tk = &x.test[k];
             for j in 0..tk.ncmps as usize {
                 let ha = unsafe { un_heap_column(u, tk.cmp[j].outer)? };
                 u.outer_att[k * SIFT_AGG_XCMPS + j] = ha;
                 un_heap_att(u, ha);
             }
-            let snd = unsafe { list_nth_ptr(tq, 1) };
+            let snd = unsafe { list_nth_ptr(tq.cast(), 1) };
             if !snd.is_null() {
-                let e0 = unsafe { list_nth_ptr(snd, 0) };
+                let e0 = unsafe { list_nth_ptr(snd.cast(), 0) };
                 u.heap_test[k] = unsafe { un_heap_expr(u, e0)? };
             }
             u.flag_data[k] = unsafe { palloc_cur(SIFT_VEC_LEN * size_of::<i64>(), true)? }.cast();
@@ -387,7 +387,7 @@ pub(super) unsafe fn open_core(
     if u.has_elems && !spec.is_table {
         let mut calls = false;
         let eqs = unsafe { sift_agg_ext_required_elems(spec.ext, 0, &mut calls) };
-        let neqs = unsafe { list_len(eqs) } as usize;
+        let neqs = unsafe { list_len(eqs.cast()) } as usize;
         let preds = unsafe { palloc_cur(neqs.max(1) * size_of::<SiftColPredC>(), true)? }
             .cast::<SiftColPredC>();
         let vals = unsafe {
@@ -399,7 +399,7 @@ pub(super) unsafe fn open_core(
         .cast::<crate::table::col::dict::SiftColValueC>();
         let mut n = 0usize;
         for i in 0..neqs {
-            let o = unsafe { list_nth_ptr(eqs, i as i32) };
+            let o = unsafe { list_nth_ptr(eqs.cast(), i as i32) };
             if unsafe {
                 sift_agg_elem_leaf_pred(
                     ptr::addr_of!(x.elem),
@@ -473,7 +473,7 @@ pub(super) unsafe fn extract_cube(
             } else {
                 let mut rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: unsafe { (*u.spec).is_table });
                 unsafe { rlay.try_call()? };
-                unsafe { zone_tests_impl(host, rlay.p3.cast(), x.heap_where)? }
+                unsafe { zone_tests_impl(host, rlay.p3.cast(), x.heap_where.cast())? }
             };
             if x.heap_where.is_null() || !zt.is_null() {
                 let spec = unsafe { &*u.spec };
@@ -556,18 +556,18 @@ pub(super) unsafe fn extract_count(u: &mut UnRun) -> Result<Option<UnCountBindIn
         && x.test[0].ncmps == 0
     {
         let mut calls = false;
-        let tq0 = unsafe { list_nth_ptr(x.test_quals, 0) };
-        let parts = unsafe { list_nth_ptr(tq0, 0) };
+        let tq0 = unsafe { list_nth_ptr(x.test_quals.cast(), 0) };
+        let parts = unsafe { list_nth_ptr(tq0.cast(), 0) };
         let eqs = unsafe { sift_agg_ext_required_elems(u.x, 0, &mut calls) };
         let pred = unsafe { palloc_cur(size_of::<SiftColPredC>(), true)? }.cast::<SiftColPredC>();
         let val = unsafe { palloc_cur(size_of::<crate::table::col::dict::SiftColValueC>(), true)? };
-        if unsafe { list_len(parts) } == 1
-            && unsafe { list_len(list_nth_ptr(parts, 0)) } == 1
-            && unsafe { list_len(eqs) } == 1
+        if unsafe { list_len(parts.cast()) } == 1
+            && unsafe { list_len(list_nth_ptr(parts.cast(), 0).cast()) } == 1
+            && unsafe { list_len(eqs.cast()) } == 1
             && unsafe {
                 sift_agg_elem_leaf_pred(
                     ptr::addr_of!(x.elem),
-                    list_nth_ptr(eqs, 0),
+                    list_nth_ptr(eqs.cast(), 0),
                     pred.cast(),
                     val.cast(),
                 )
@@ -590,7 +590,7 @@ pub(super) unsafe fn open_source(
     heap: *mut HostRel,
     index: *mut HostRel,
     keys: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     range: *const c_void,
     nkeys: c_int,
 ) -> Result<(*mut c_void, bool), SiftError> {
@@ -616,8 +616,8 @@ pub(super) unsafe fn open_source(
     }
     let mut stored: *mut c_void = ptr::null_mut();
     let wl = unsafe { (*u.x).r#where };
-    for i in 0..unsafe { list_len(wl) } {
-        let q = unsafe { list_nth_ptr(wl, i) };
+    for i in 0..unsafe { list_len(wl.cast()) } {
+        let q = unsafe { list_nth_ptr(wl.cast(), i) };
         let mut rrv = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 3, p0: q, p1: host);
         unsafe { rrv.try_call()? };
         if !rrv.b0 {
@@ -638,7 +638,7 @@ pub(super) unsafe fn open_source(
         unsafe { rvq.try_call()? };
         if rvq.b0 {
             u.r#in = probe;
-            vx = cand;
+            vx = cand.cast();
         }
     }
     scan.cube = u.cube;
@@ -713,10 +713,12 @@ pub(super) unsafe fn close_run(u: &mut UnRun) -> Result<(), SiftError> {
     Ok(())
 }
 
-unsafe fn open_heap_slot(heap: *mut HostRel) -> Result<(*mut c_void, *mut c_void), SiftError> {
+unsafe fn open_heap_slot(
+    heap: *mut HostRel,
+) -> Result<(*mut c_void, *mut sift_abi::PgExecutorState), SiftError> {
     let mut rhs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: heap, b1: true);
     unsafe { rhs.try_call()? };
     let slot = rhs.p1;
     let res_st = unsafe { pg::create_executor_state(slot) }?;
-    Ok((slot, res_st.0))
+    Ok((slot, res_st.0.cast()))
 }

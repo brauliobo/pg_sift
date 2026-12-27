@@ -648,7 +648,7 @@ pub(super) unsafe fn tail_move_pieces(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn tail_move_below(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     span: &Span,
     it: &CTailItem,
     pick: &Pick,
@@ -701,7 +701,7 @@ pub(super) unsafe fn tail_move_below(
 
 unsafe extern "C" {
     fn sift_tail_transform_move_event(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         slot: u32,
         generation: u64,
         header: u32,
@@ -712,7 +712,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_tail_f2_scope_move_chunk(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         ord: c_int,
         slot: u32,
         generation: u64,
@@ -726,7 +726,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_tail_f2_scope_move_tail(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         ord: c_int,
         generation: u64,
         header: u32,

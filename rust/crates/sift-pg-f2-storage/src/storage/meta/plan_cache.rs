@@ -24,7 +24,7 @@ pub const SIFT_PLAN_ACT_DELETE_CX: u8 = 2;
 pub struct CPlanCtxAction {
     pub kind: u8,
     pub child: *mut c_void,
-    pub parent: *mut c_void,
+    pub parent: *mut sift_abi::HostMemCtx,
 }
 
 impl From<CtxAction> for CPlanCtxAction {
@@ -33,7 +33,7 @@ impl From<CtxAction> for CPlanCtxAction {
             CtxAction::AdoptInto { child, parent } => Self {
                 kind: SIFT_PLAN_ACT_ADOPT_IN,
                 child: child.0 as *mut c_void,
-                parent: parent.0 as *mut c_void,
+                parent: parent.0 as *mut sift_abi::HostMemCtx,
             },
             CtxAction::DeleteContext(id) => Self {
                 kind: SIFT_PLAN_ACT_DELETE_CX,
@@ -50,7 +50,7 @@ impl From<CtxAction> for CPlanCtxAction {
 pub struct CPlanViewState {
     pub pins: u32,
     pub retired: bool,
-    pub card_cx: *mut c_void,
+    pub card_cx: *mut sift_abi::HostMemCtx,
     pub first_retired_card: *mut c_void,
 }
 
@@ -59,7 +59,9 @@ impl From<SnapViewState> for CPlanViewState {
         Self {
             pins: st.pins,
             retired: st.retired,
-            card_cx: st.card_cx.map_or(ptr::null_mut(), |c| c.0 as *mut c_void),
+            card_cx: st
+                .card_cx
+                .map_or(ptr::null_mut(), |c| c.0 as *mut sift_abi::HostMemCtx),
             first_retired_card: st
                 .first_retired_card
                 .map_or(ptr::null_mut(), |c| c.0 as *mut c_void),
@@ -160,8 +162,8 @@ unsafe fn apply_state_op(
 ///
 /// # Safety
 /// `snap_cx` must be a non-null host context handle (or null, which returns `0`).
-pub unsafe fn sift_rs_plan_cache_register(snap_cx: *mut c_void) -> u64 {
-    let Some(cx_id) = ptr_to_ctx(snap_cx) else {
+pub unsafe fn sift_rs_plan_cache_register(snap_cx: *mut sift_abi::HostMemCtx) -> u64 {
+    let Some(cx_id) = ptr_to_ctx(snap_cx.cast()) else {
         return 0;
     };
     PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().register_snapshot(cx_id).0)
@@ -266,7 +268,7 @@ pub unsafe fn sift_rs_plan_cache_retire(
 /// `state_out`, `acts`, and `more_out` must be null or valid writable pointers.
 pub unsafe fn sift_rs_plan_cache_replace_card(
     snap_id: u64,
-    new_card_cx: *mut c_void,
+    new_card_cx: *mut sift_abi::HostMemCtx,
     state_out: &mut CPlanViewState,
     acts: *mut CPlanCtxAction,
     cap: usize,
@@ -274,7 +276,7 @@ pub unsafe fn sift_rs_plan_cache_replace_card(
 ) -> usize {
     let (st, actions) = PLAN_LIFECYCLE.with(|cell| {
         cell.borrow_mut()
-            .replace_card(SnapId(snap_id), ptr_to_ctx(new_card_cx))
+            .replace_card(SnapId(snap_id), ptr_to_ctx(new_card_cx.cast()))
     });
     // SAFETY: all out-pointers satisfy caller preconditions.
     unsafe {
@@ -290,13 +292,13 @@ pub unsafe fn sift_rs_plan_cache_replace_card(
 pub unsafe fn sift_rs_plan_cache_share_card(
     from_snap_id: u64,
     to_snap_id: u64,
-    shared_parent: *mut c_void,
+    shared_parent: *mut sift_abi::HostMemCtx,
     to_state_out: &mut CPlanViewState,
     acts: *mut CPlanCtxAction,
     cap: usize,
     more_out: &mut bool,
 ) -> usize {
-    let Some(parent_id) = ptr_to_ctx(shared_parent) else {
+    let Some(parent_id) = ptr_to_ctx(shared_parent.cast()) else {
         // SAFETY: `more_out` validity is guaranteed by caller precondition.
         unsafe {
             write_bool(more_out, false);

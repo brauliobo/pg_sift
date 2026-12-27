@@ -92,7 +92,7 @@ pub struct CSiftStoreScan {
     pub o: *const CSiftStoreScanOpts,
     pub store: *mut CSiftF2Store,
     pub vis: *const CRowVis,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub live: CDlistNode,
     pub cb: CMemCtxCallback,
     pub f: CSiftF2Rel,
@@ -101,7 +101,7 @@ pub struct CSiftStoreScan {
     pub tw: CF2TimeWin,
     pub tvis: CSiftTblVis,
     pub delta: *mut c_void,
-    pub staged_px: *const c_void,
+    pub staged_px: *const sift_abi::HostPendingIndex,
     pub morsel: *mut CMorselPart,
     pub want: *mut bool,
     pub out_want: *mut bool,
@@ -124,8 +124,8 @@ pub struct CSiftStoreScan {
     pub view: *const CPlanSnapshot,
     pub next: c_int,
     pub _pad2: u32,
-    pub run: *mut c_void,
-    pub pxs: *mut c_void,
+    pub run: *mut sift_abi::PgList,
+    pub pxs: *mut sift_abi::PgList,
 }
 const _: () = assert!(size_of::<CSiftStoreScan>() == 4528);
 const _: () = assert!(offset_of!(CSiftStoreScan, lf) == 4264);
@@ -137,7 +137,7 @@ const _: () = assert!(offset_of!(CSiftStoreScan, pxs) == 4520);
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartRead {
     pub row_mask: *const u64,
-    pub gcx: *mut c_void,
+    pub gcx: *mut sift_abi::HostMemCtx,
     pub spans: CSiftF2Spans,
     pub nspans: c_int,
     pub span: c_int,
@@ -197,11 +197,11 @@ pub struct CSiftStorePart {
     pub node: CDlistNode,
     pub e: *const CSiftPartitionEntry,
     pub d: *const CSiftPartDesc,
-    pub px: *const c_void,
+    pub px: *const sift_abi::HostPendingIndex,
     pub pin: *mut CSiftF2PartPin,
     pub pin_slot: [u8; 32],
     pub remote_pf: *mut c_void,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub r: *mut CSiftPartRead,
     pub started: bool,
     pub has_col_delta: bool,
@@ -231,6 +231,6 @@ pub struct CMorselPart {
     pub cdview_buf: *mut c_void,
     pub e: CSiftPartitionEntry,
     pub d: CSiftPartDesc,
-    pub px: *mut c_void,
+    pub px: *mut sift_abi::HostPendingIndex,
     pub have_px: bool,
 }

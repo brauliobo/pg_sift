@@ -64,7 +64,7 @@ struct ConnWalkHandle {
 pub(crate) unsafe fn sift_r3_conn_journal_info(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     why_out: &mut c_int,
     lineage_out: &mut u64,
     trim_out: &mut u32,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
             return Ok(());
         }
         let mut ok_log = false;
-        unsafe { sift_rs_col_track_ok_log(index, heap, snap, log_p, &mut ok_log) }?;
+        unsafe { sift_rs_col_track_ok_log(index, heap, snap, log_p.cast(), &mut ok_log) }?;
         if !ok_log {
             *why_out = ConnWhy::NotComplete as c_int;
         } else {
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
                         &mut h.walk,
                         full_log.cast(),
                         SIFT_TOMB_KEYS_KEY,
-                        walkcx.cast(),
+                        walkcx,
                         &mut eb2,
                     )
                 },
@@ -348,7 +348,7 @@ pub(crate) unsafe fn sift_r3_conn_register_drop(
 pub(crate) unsafe fn sift_r3_conn_scan_keys(
     parent: *mut c_void,
     key: i16,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cb: unsafe extern "C" fn(*mut c_void, i64, i64),
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_r3_conn_scan_keys(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_inserted_rows(
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
 ) -> u64 {
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_conn_tags(
 pub unsafe extern "C" fn sift_conn_take(
     heap: *mut HostRel,
     index: *mut HostRel,
-    resolve: *mut c_void,
+    resolve: *mut sift_abi::HostSnap,
     stamp: *mut SiftConnStampC,
     gen_out: *mut SiftConnGenC,
 ) -> c_int {
@@ -494,7 +494,7 @@ pub unsafe extern "C" fn sift_conn_vouches(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> c_int {
     unsafe {
         pg_result_out(index, 0, |out| {
@@ -509,7 +509,7 @@ pub unsafe extern "C" fn sift_conn_changed_by(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cap: u32,
     adds: bool,
     tags: *mut SiftConnTagsC,
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_conn_changed(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cap: u32,
     heap_rows: bool,
     out: *mut SiftConnKeysC,
@@ -556,7 +556,7 @@ pub unsafe extern "C" fn sift_conn_changed(
 pub unsafe extern "C" fn sift_rs_f1_jops_take(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stamp: *mut SiftConnStampC,
 ) -> c_int {
     unsafe { sift_conn_take(heap, index, snap, stamp, ptr::null_mut()) }
@@ -585,7 +585,7 @@ pub unsafe extern "C" fn sift_rs_f1_jops_state(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut sift_abi::HostRel, index: *mut HostRel) {
+pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut HostRel, index: *mut HostRel) {
     unsafe { sift_conn_alter(index) };
 }
 

@@ -30,7 +30,7 @@ use sift_pg_base::abi::externs::MemoryContextDelete;
 
 unsafe extern "C" {
     fn get_collation_name(oid: u32) -> *mut c_char;
-    fn pull_varattnos(node: *const c_void, varno: u32, varattnos: *mut *mut c_void);
+    fn pull_varattnos(node: *const sift_abi::PgNode, varno: u32, varattnos: *mut *mut c_void);
     fn float_underflow_error() -> !;
     fn float_zero_divide_error() -> !;
     pub fn sift_cb_raise_ed(ed: *mut c_void, rethrow: bool) -> !;
@@ -118,7 +118,7 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
                 } else {
                     sift_agg_input_init_table(inp, a.p1);
                 }
-                sift_agg_input_bind(inp, a.p0);
+                sift_agg_input_bind(inp, a.p0.cast());
             })?;
             a.p0 = inp.cast();
             a.p1 = (*inp).col.as_mut_ptr().cast();
@@ -191,19 +191,19 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
         }),
         30 => Some((|| unsafe {
             if !a.b0 {
-                let cx = c_try(|| sift_mem_allocset_create(mcxt_cur().cast(), a.p0.cast()))?;
+                let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), a.p0.cast()))?;
                 a.p1 = mcxt_switch(cx.cast()).cast();
                 a.p0 = cx;
                 Ok(())
             } else {
                 mcxt_switch(a.p1.cast());
-                c_try(|| MemoryContextDelete(a.p0))
+                c_try(|| MemoryContextDelete(a.p0.cast()))
             }
         })()),
         41 => Some((|| unsafe {
             let mut nsrc: c_int = 0;
             a.p0 = c_try(|| {
-                crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1, &raw mut nsrc)
+                crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1.cast(), &raw mut nsrc)
             })?
             .cast();
             a.i0 = i64::from(nsrc);
@@ -214,7 +214,7 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
             a.b0 = c_try(|| {
                 sift_agg_vexpr_quals(
                     mcxt_cur(),
-                    a.p0,
+                    a.p0.cast(),
                     a.u0 as u32,
                     ptr::null_mut(),
                     a.p1.cast(),
@@ -241,7 +241,7 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
         })()),
         45 => Some((|| unsafe {
             let mut attrs = ptr::null_mut();
-            c_try(|| pull_varattnos(a.p0, SIFT_AGG_BQ_RELID, &raw mut attrs))?;
+            c_try(|| pull_varattnos(a.p0.cast(), SIFT_AGG_BQ_RELID, &raw mut attrs))?;
             a.p0 = attrs;
             Ok(())
         })()),
@@ -283,7 +283,7 @@ pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
             if a.u0 == 4 {
                 let mut ns: c_int = 0;
                 a.p0 = c_try(|| {
-                    crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1, &raw mut ns)
+                    crate::host::sift_agg_rel_sources_alloc(a.p0.cast(), a.p1.cast(), &raw mut ns)
                 })?
                 .cast();
                 a.i0 = i64::from(ns);
@@ -294,8 +294,8 @@ pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                 };
                 let pl = u64_p::<c_void>(node_fields(18, a.p1)?[2]);
                 let mut ok = true;
-                for i in 0..list_len(pl) {
-                    let path = list_nth_ptr(pl, i);
+                for i in 0..list_len(pl.cast()) {
+                    let path = list_nth_ptr(pl.cast(), i);
                     if fast(10, p_u64(path), 0, 0) == 15 {
                         let pf = node_fields(16, path)?;
                         if u64_p::<c_void>(pf[3]).cast_const() == sift_agg_group_methods()
@@ -303,7 +303,10 @@ pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                         {
                             let cpriv = u64_p::<c_void>(pf[5]);
                             let sp = c_try(|| {
-                                sift_agg_spec_unpack(list_nth_ptr(cpriv, 0), ptr::null_mut())
+                                sift_agg_spec_unpack(
+                                    list_nth_ptr(cpriv.cast(), 0).cast(),
+                                    ptr::null_mut(),
+                                )
                             })?;
                             ok &= (*sp).derived_preagg == 0;
                             c_try(|| {
@@ -334,9 +337,9 @@ pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
             let snap = u64_p::<c_void>(css_i[6]);
             let sr =
                 c_try(|| crate::host::sift_agg_source_open(a.u1 as u32, a.b0, 1, a.p1.cast()))?;
-            let cx = c_try(|| sift_mem_allocset_create(qcx.cast(), c"sift agg run".as_ptr()))?;
+            let cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg run".as_ptr()))?;
             c_try(|| {
-                crate::host::sift_agg_source_enter(sr, a.b0, snap);
+                crate::host::sift_agg_source_enter(sr, a.b0, snap.cast());
                 crate::host::sift_agg_source_close(sr, a.b0, 0);
             })?;
             a.p2 = mcxt_switch(cx.cast()).cast();

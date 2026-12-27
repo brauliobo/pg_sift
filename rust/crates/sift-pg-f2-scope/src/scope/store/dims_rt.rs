@@ -65,11 +65,11 @@ const F2B_DIM_PART_GRANULES: u8 = 3;
 pub(crate) struct CDimReader {
     pub scan: *mut CScopeCursor,
     pub resident: *mut CScopeParts,
-    pub scratch: *mut c_void,
-    pub seen_cx: *mut c_void,
+    pub scratch: *mut sift_abi::HostMemCtx,
+    pub seen_cx: *mut sift_abi::HostMemCtx,
     pub p: *mut CScopeParts,
     pub s: *mut CScopeSlot,
-    pub part: *mut c_void,
+    pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub phys: i32,
     pub pphys: i32,
 }
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
     *n = 0;
     *readable = false;
     let r = unsafe { &mut *r_ptr };
-    crate::try_status!(unsafe { sift_host_pg_mcxt_reset(r.scratch.cast(), err) });
+    crate::try_status!(unsafe { sift_host_pg_mcxt_reset(r.scratch, err) });
     let old = unsafe { sift_pg_mcxt_switch(r.scratch) };
     let status = (|| -> SiftStatus {
         let scan = unsafe { &mut *r.scan };
@@ -161,22 +161,15 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
         crate::try_status!(unsafe { sift_pg_w4_cursor_part(r.scan, pidx, &mut p_ptr, err) });
         let s_ptr = unsafe { (*p_ptr).s };
         let mut part = ptr::null_mut();
-        crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr.cast(), s_ptr, &mut part, err) });
+        crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, err) });
         let mut phys = -1i32;
         let rs = unsafe {
-            sift_pg_slot_phys_direct(
-                p_ptr.cast(),
-                s_ptr.cast(),
-                leaf as i32,
-                false,
-                &mut phys,
-                err,
-            )
+            sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), leaf as i32, false, &mut phys, err)
         };
         if rs != SiftStatus::Ok || phys < 0 {
             return rs;
         }
-        let ncols = unsafe { (*part.cast::<super::store_structs::CSiftPart>()).hdr.ncols } as usize;
+        let ncols = unsafe { (*part).hdr.ncols } as usize;
         let mut want = vec![false; ncols.max(1)];
         want[phys as usize] = true;
         #[cfg(feature = "testing")]
@@ -246,15 +239,15 @@ pub(crate) unsafe fn sift_f2b_dim_part(
             return SiftStatus::Ok;
         }
     }
-    crate::try_status!(unsafe { sift_pg_over_slot_part(r.p.cast(), r.s, &mut r.part, err) });
+    crate::try_status!(unsafe { sift_pg_over_slot_part(r.p, r.s, &mut r.part, err) });
     crate::try_status!(unsafe {
-        sift_pg_slot_phys_direct(r.p.cast(), r.s.cast(), leaf as i32, false, &mut r.phys, err)
+        sift_pg_slot_phys_direct(r.p, r.s.cast(), leaf as i32, false, &mut r.phys, err)
     });
     if is_child {
         let st = unsafe { &*(*r.p).store.cast::<CF2Store>() };
         let par = i32::from(unsafe { (*(*st.schema).cols.add(leaf as usize)).parent });
         crate::try_status!(unsafe {
-            sift_pg_slot_phys_direct(r.p.cast(), r.s.cast(), par, false, &mut r.pphys, err)
+            sift_pg_slot_phys_direct(r.p, r.s.cast(), par, false, &mut r.pphys, err)
         });
     } else {
         r.pphys = -1;
@@ -301,14 +294,10 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
     *cells = ptr::null();
     *n = 0;
     let r = unsafe { &mut *r_ptr };
-    crate::try_status!(unsafe { sift_host_pg_mcxt_reset(r.scratch.cast(), err) });
+    crate::try_status!(unsafe { sift_host_pg_mcxt_reset(r.scratch, err) });
     let old = unsafe { sift_pg_mcxt_switch(r.scratch) };
     let status = (|| -> SiftStatus {
-        let ncols = unsafe {
-            (*r.part.cast::<super::store_structs::CSiftPart>())
-                .hdr
-                .ncols
-        } as usize;
+        let ncols = unsafe { (*r.part).hdr.ncols } as usize;
         let mut want = vec![false; ncols.max(1)];
         want[r.phys as usize] = true;
         if r.pphys >= 0 {
@@ -364,7 +353,7 @@ pub(crate) unsafe fn sift_f2b_dim_stored_str(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let r = unsafe { &mut *r_ptr };
-    crate::try_status!(unsafe { sift_host_pg_mcxt_reset(r.scratch.cast(), err) });
+    crate::try_status!(unsafe { sift_host_pg_mcxt_reset(r.scratch, err) });
     let old = unsafe { sift_pg_mcxt_switch(r.scratch) };
     let (mut owned, mut out_s) = (ptr::null_mut::<c_char>(), ptr::null::<c_char>());
     let rs = unsafe {
@@ -393,7 +382,7 @@ pub(crate) unsafe fn sift_f2b_dim_seen_begin(
     let parent = sift_host_current_mcxt();
     crate::try_status!(unsafe {
         sift_pg_mcxt_create(
-            parent.cast(),
+            parent,
             c"sift scope dim distinct".as_ptr(),
             true,
             &mut r.seen_cx,
@@ -406,7 +395,7 @@ pub(crate) unsafe fn sift_f2b_dim_seen_begin(
 pub(crate) unsafe fn sift_f2b_dim_seen_end(r_ptr: *mut CDimReader) {
     let r = unsafe { &mut *r_ptr };
     let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_host_pg_mcxt_delete(r.seen_cx.cast(), &mut eb) };
+    let _ = unsafe { sift_host_pg_mcxt_delete(r.seen_cx, &mut eb) };
 }
 
 /* ---- 2. Public C-ABI dimension functions (part 1) ---- */
@@ -424,20 +413,13 @@ pub(crate) unsafe fn sift_f2s_dim_leaf_exact_all(p_ptr: *mut CScopeParts, leaf: 
             for i in 0..p.n.max(0) as usize {
                 let s = p.s.add(i);
                 let mut phys = -1i32;
-                let rs =
-                    sift_pg_slot_phys_direct(p_ptr.cast(), s.cast(), leaf, true, &mut phys, eb);
+                let rs = sift_pg_slot_phys_direct(p_ptr, s.cast(), leaf, true, &mut phys, eb);
                 if rs != SiftStatus::Ok {
                     return rs;
                 }
                 let mut ex = false;
                 if phys >= 0 {
-                    crate::try_status!(sift_pg_slot_leaf_exact(
-                        p_ptr.cast(),
-                        s.cast(),
-                        phys,
-                        &mut ex,
-                        eb
-                    ));
+                    crate::try_status!(sift_pg_slot_leaf_exact(p_ptr, s.cast(), phys, &mut ex, eb));
                 }
                 if phys < 0 || !ex {
                     res = false;
@@ -468,12 +450,7 @@ pub(crate) unsafe fn sift_f2s_dim_key_exists_selective(p_ptr: *mut CScopeParts, 
             for i in 0..p.n.max(0) as usize {
                 let s = p.s.add(i);
                 let mut gd_arr = ptr::null();
-                crate::try_status!(sift_pg_over_slot_gdir(
-                    p_ptr.cast(),
-                    s.cast(),
-                    &mut gd_arr,
-                    eb
-                ));
+                crate::try_status!(sift_pg_over_slot_gdir(p_ptr, s.cast(), &mut gd_arr, eb));
                 let pf = (*s).phys_first;
                 for off in 0..(*s).ng {
                     let g = pf + off;
@@ -557,7 +534,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_dim_zones(
 ) -> bool {
     let c = unsafe { &*cfg };
     let m = unsafe { dim_col_meta_one(&*store, c, ptr::null(), leaf) };
-    let in_exp = c.explicit_dims && unsafe { sift_pg_list_has_int(c.dims, leaf) };
+    let in_exp = c.explicit_dims && unsafe { sift_pg_list_has_int(c.dims.cast(), leaf) };
     sift_rs_f2b_dim_zones(
         &m,
         leaf,
@@ -584,18 +561,12 @@ pub(crate) unsafe fn sift_f2s_dims_reset(
 }
 
 #[inline]
-unsafe fn create_dim_scratch() -> *mut c_void {
+unsafe fn create_dim_scratch() -> *mut sift_abi::HostMemCtx {
     let mut cx = ptr::null_mut();
     unsafe {
         let parent = sift_host_current_mcxt();
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_mcxt_create(
-                parent.cast(),
-                c"sift scope dim sample".as_ptr(),
-                true,
-                &mut cx,
-                eb,
-            )
+            sift_pg_mcxt_create(parent, c"sift scope dim sample".as_ptr(), true, &mut cx, eb)
         });
     }
     cx
@@ -677,7 +648,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_dims_infer(
             sift_rs_f2b_dims_infer(&inp, (&raw mut reader).cast(), raw.as_mut_ptr(), &mut nraw)
         });
         let mut eb = SiftErrBuf::zeroed();
-        let _ = sift_host_pg_mcxt_delete(reader.scratch.cast(), &mut eb);
+        let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
         if (!sift_f2s_dims_finalize(
             raw.as_mut_ptr(),
             nraw,
@@ -717,12 +688,15 @@ pub(crate) unsafe fn sift_f2s_dims_append(
             sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut nold, eb)
         })
     };
-    let (mut cx, mut seen) = (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>());
+    let (mut cx, mut seen) = (
+        ptr::null_mut::<sift_abi::HostMemCtx>(),
+        ptr::null_mut::<c_void>(),
+    );
     unsafe {
         let parent = sift_host_current_mcxt();
         pg_rs_call(p.rel, |eb| {
             crate::try_status!(sift_pg_mcxt_create(
-                parent.cast(),
+                parent,
                 c"sift scope dim append".as_ptr(),
                 true,
                 &mut cx,
@@ -763,7 +737,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
             )
         });
         let mut eb = SiftErrBuf::zeroed();
-        let _ = sift_host_pg_mcxt_delete(reader.scratch.cast(), &mut eb);
+        let _ = sift_host_pg_mcxt_delete(reader.scratch, &mut eb);
         if ok {
             let n = vec.n.max(1) as usize;
             let ds = crate::f2::scope::store::common::host_alloc_cur(
@@ -793,7 +767,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
                 spec.append_dict_n = plan.ndict - nold;
             }
         } else {
-            let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb);
+            let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
         }
         if !vec.items.is_null() {
             sift_host_free(vec.items);
@@ -803,7 +777,10 @@ pub(crate) unsafe fn sift_f2s_dims_append(
 }
 
 /// Replaces `sift_f2s_dims_seed` (`src/col/f2/scope/dims.c`).
-pub(crate) unsafe fn sift_f2s_dims_seed(b: *mut c_void, plan: *const CSiftScopeDimPlan) {
+pub(crate) unsafe fn sift_f2s_dims_seed(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    plan: *const CSiftScopeDimPlan,
+) {
     if !plan.is_null() && unsafe { (*plan).ndict } > 0 {
         unsafe {
             pg_rs_call(ptr::null_mut(), |eb| {

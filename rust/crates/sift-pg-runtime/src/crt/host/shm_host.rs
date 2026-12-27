@@ -23,7 +23,7 @@ use crate::shm::shm_tid::{CTidDynShardView, CTidIdxView, CTidTableView};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 use sift_shm::RelFileLocator;
 
@@ -59,14 +59,14 @@ pub unsafe fn sift_shm_host_lwlock_try(lock: *mut c_void) -> bool {
 }
 
 #[inline]
-pub unsafe fn sift_shm_host_dsa_detach(area: *mut c_void) {
+pub unsafe fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea) {
     unsafe {
-        super::leaf_queries::shm_dsa_detach(area);
+        super::leaf_queries::shm_dsa_detach(area.cast());
     }
 }
 
 #[inline]
-pub unsafe fn sift_shm_host_mcxt_delete(cx: *mut c_void) {
+pub unsafe fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx) {
     unsafe {
         super::leaf_q::mcxt_delete(cx);
     }
@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     ctx: *mut c_void,
     batch: *const *mut CCombHdr,
     nb: u32,
-    saved_err: *mut *mut c_void,
+    saved_err: *mut *mut PgErrorData,
 ) -> bool {
     let mut eb = SiftErrBuf::zeroed();
     match unsafe {

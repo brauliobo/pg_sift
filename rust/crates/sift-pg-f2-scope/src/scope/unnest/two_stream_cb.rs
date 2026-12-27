@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two_outer::{
@@ -378,10 +378,10 @@ unsafe extern "C" fn stream_scan_entry(
     inputs: *const c_void,
     spine: *mut c_void,
     probe: *mut c_void,
-    spine_keys: *const c_void,
+    spine_keys: *const PgList,
     cov: *const c_void,
     complete: bool,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -468,11 +468,11 @@ unsafe extern "C" fn stream_scan_entry(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_stream_can_add(
-    arms: *mut c_void,
-    id_attnos: *mut c_void,
+    arms: *mut PgList,
+    id_attnos: *mut PgList,
     cand: *mut c_void,
     cand_id: i32,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -487,13 +487,13 @@ pub unsafe extern "C" fn sift_rs_two_stream_can_add(
 pub unsafe extern "C" fn sift_rs_two_stream_cov(
     spec: *const c_void,
     inputs: *mut c_void,
-    arms: *mut c_void,
-    id_attnos: *mut c_void,
+    arms: *mut PgList,
+    id_attnos: *mut PgList,
     dim: *mut c_void,
     spine: *mut c_void,
-    fold_cx: *mut c_void,
-    hash_cx: *mut c_void,
-    cx: *mut c_void,
+    fold_cx: *mut PgExprContext,
+    hash_cx: *mut PgExprContext,
+    cx: *mut HostMemCtx,
     desc: *mut c_void,
     shared_hash: *mut c_void,
     existing_fold: *mut c_void,
@@ -529,6 +529,6 @@ pub unsafe extern "C" fn sift_rs_two_stream_cov(
 ///
 /// # Safety
 /// `es` must be a valid `ExplainState *`.
-pub unsafe fn sift_two_stream_explain(arms: i32, batches: u64, es: *mut c_void) {
+pub unsafe fn sift_two_stream_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState) {
     unsafe { t_pg_explain(arms, batches, es) };
 }

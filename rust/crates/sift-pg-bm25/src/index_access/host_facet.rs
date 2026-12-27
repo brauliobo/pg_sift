@@ -3,7 +3,7 @@
 use crate::index_access::guarded_call;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::index_access::host_scan::bm25a_leaf_facet;
@@ -33,8 +33,8 @@ pub(crate) unsafe fn bm25a_facet_open_check_try(
 }
 pub(crate) unsafe fn bm25a_facet_rls_open_try(
     heap: *mut HostRel,
-    snap: *mut c_void,
-    mcxt: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    mcxt: *mut HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     let a = unsafe { Bm25aCall::new((heap, snap, mcxt)).invoke(bm25a_leaf_facet, 3) }?;
     Ok(a.p[3])
@@ -103,7 +103,7 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
 pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
     heap: *mut HostRel,
     findex: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     ok_out: &mut bool,
     attno_out: &mut i16,
     leaf_out: &mut c_int,

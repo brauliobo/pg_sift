@@ -34,9 +34,9 @@ pub unsafe fn clause_var(
         if node_tag(e) != PWT_TAG_VAR {
             return Ok(ptr::null_mut());
         }
-        let vf = node_fields(0, e)?;
+        let vf = node_fields(0, e.cast())?;
         Ok(if (vf[0] as u32) == relid && vf[2] == 0 {
-            e
+            e.cast()
         } else {
             ptr::null_mut()
         })
@@ -55,7 +55,7 @@ pub unsafe fn sort_is(sgc: *const c_void, reverse: bool) -> Result<bool, SiftErr
 
 pub unsafe fn vars_of(
     p: &WinPlan,
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
     reverse: bool,
     out: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
@@ -74,7 +74,7 @@ pub unsafe fn vars_of(
             if !c_try(|| sift_agg_col_order_ok(vf[3] as u32, vf[5] as u32, true))? {
                 return Ok(false);
             }
-            *out = c_try(|| lappend(*out, v))?;
+            *out = c_try(|| lappend((*out).cast(), v))?.cast();
         }
     }
     Ok(true)
@@ -91,25 +91,25 @@ pub unsafe fn streamed_pathkeys(
     let wcf = node_fields(11, wc)?;
     let pclause: *mut c_void = u64_p(wcf[1]);
     let oclause: *mut c_void = u64_p(wcf[2]);
-    let np = list_len(pclause);
+    let np = list_len(pclause.cast());
     // SAFETY: verifies ascending partition clauses and builds pathkeys.
     unsafe {
         for i in 0..np {
-            if !sort_is(list_nth_ptr(pclause, i), false)? {
+            if !sort_is(list_nth_ptr(pclause.cast(), i), false)? {
                 return Ok(ptr::null_mut());
             }
         }
         let rtf = node_fields(19, root.cast())?;
         let qf = node_fields(20, u64_p(rtf[0]))?;
         if list_len(u64_p(qf[5])) > 1 {
-            let cat = c_try(|| list_concat_copy(pclause, oclause))?;
-            return c_try(|| make_pathkeys_for_sortclauses(root.cast(), cat, u64_p(qf[2])));
+            let cat = c_try(|| list_concat_copy(pclause.cast(), oclause.cast()))?;
+            return c_try(|| make_pathkeys_for_sortclauses(root, cat, u64_p(qf[2])));
         }
         Ok(u64_p(rtf[6]))
     }
 }
 
-pub unsafe fn int_vars(vars: *const c_void) -> Result<bool, SiftError> {
+pub unsafe fn int_vars(vars: *const sift_abi::PgList) -> Result<bool, SiftError> {
     let n = list_len(vars);
     for i in 0..n {
         let v = list_nth_ptr(vars, i);
@@ -127,7 +127,7 @@ pub unsafe fn int_vars(vars: *const c_void) -> Result<bool, SiftError> {
 
 pub unsafe fn count_node(n: *const c_void, plan_val: &mut i64) -> Result<bool, SiftError> {
     *plan_val = 1;
-    let tag = node_tag(n);
+    let tag = node_tag(n.cast());
     if tag == PWT_TAG_PARAM {
         let pf = node_fields(2, n)?;
         let pt = pf[2] as u32;

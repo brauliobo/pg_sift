@@ -85,7 +85,7 @@ pub(crate) unsafe fn scope_root_at(
     // SAFETY: reads root descriptor from `mr.l2`.
     unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(&mr.l2).cast::<c_void>(),
+            ptr::from_ref(&mr.l2),
             mr.roots_off + u64::from(idx) * rsz,
             rsz,
             ptr::from_mut(out).cast::<c_void>(),
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
         // SAFETY: reads `take` entries from `m.l0`.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&m.l0).cast::<c_void>(),
+                ptr::from_ref(&m.l0),
                 m.slices_off + u64::from(i) * esz,
                 u64::from(take) * esz,
                 e.cast::<c_void>(),
@@ -233,7 +233,7 @@ unsafe fn merge_slices(
             // SAFETY: reads batch of L0 slice entries.
             crate::try_status!(unsafe {
                 sift_f2a_bytes_read(
-                    ptr::from_ref(&m.l0).cast::<c_void>(),
+                    ptr::from_ref(&m.l0),
                     m.slices_off + u64::from(pos) * esz,
                     u64::from(take) * esz,
                     batch.as_mut_ptr().cast::<c_void>(),
@@ -245,7 +245,7 @@ unsafe fn merge_slices(
                 // SAFETY: reads high 32-bit offsets.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(
-                        ptr::from_ref(&m.l0).cast::<c_void>(),
+                        ptr::from_ref(&m.l0),
                         hi_off + u64::from(pos) * 4,
                         u64::from(take) * 4,
                         hi.as_mut_ptr().cast::<c_void>(),

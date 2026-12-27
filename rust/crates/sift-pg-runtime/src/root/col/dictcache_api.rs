@@ -65,7 +65,10 @@ pub fn sift_cdict_cache_bytes() -> usize {
 /// # Safety
 /// `index` and `snap` must be valid PostgreSQL / directory snapshot pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cdict_retire(index: *const c_void, snap: *const c_void) {
+pub unsafe extern "C" fn sift_cdict_retire(
+    index: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
+) {
     if state().lock().map_or(true, |st| !st.registered) {
         return;
     }
@@ -343,7 +346,7 @@ pub unsafe extern "C" fn sift_cseg_gordh_grew(seg: *const c_void, col: c_int, by
         return;
     };
     // SAFETY: resyncs context and enforces budget.
-    unsafe { sift_cache_resync_context(cx as *mut c_void) };
+    unsafe { sift_cache_resync_context(cx as *mut HostMemCtx) };
     // SAFETY: checks cap and commits.
     if sz > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_commit() } {
         let (det_cx, do_del) = state()
@@ -355,7 +358,7 @@ pub unsafe extern "C" fn sift_cseg_gordh_grew(seg: *const c_void, col: c_int, by
                 unsafe { sift_cache_delete_context(det_cx as *mut HostMemCtx) };
             } else {
                 // SAFETY: retires pinned detached context.
-                unsafe { sift_cache_retire_context(det_cx as *mut c_void) };
+                unsafe { sift_cache_retire_context(det_cx as *mut HostMemCtx) };
             }
         }
     }
@@ -583,7 +586,7 @@ pub unsafe extern "C" fn sift_cseg_bisect_slots(
 /// # Safety
 /// `seg` and `arena` must be valid pointers.
 pub unsafe fn sift_cseg_lens_find(
-    seg: *const c_void,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     unit: u32,
     col: c_int,
     arena: *mut HostMemCtx,
@@ -594,7 +597,7 @@ pub unsafe fn sift_cseg_lens_find(
     let mut k = DictKey::default();
     let mut seg_mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey`.
-    unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut k, &mut seg_mcxt) };
+    unsafe { sift_flip7_dc_seg_key(seg.cast(), col, unit, &mut k, &mut seg_mcxt) };
     let res = find_and_pin(&k, arena);
     #[cfg(feature = "testing")]
     if res.is_some() {
@@ -606,7 +609,7 @@ pub unsafe fn sift_cseg_lens_find(
 /// # Safety
 /// `seg` and `counts` must be valid pointers (`counts` of length `n`).
 pub unsafe fn sift_cseg_lens_keep(
-    seg: *const c_void,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     unit: u32,
     col: c_int,
     n: u32,
@@ -617,7 +620,7 @@ pub unsafe fn sift_cseg_lens_keep(
     let mut k = DictKey::default();
     let mut seg_mcxt = ptr::null_mut();
     // SAFETY: extracts `DictKey`.
-    unsafe { sift_flip7_dc_seg_key(seg, col, unit, &mut k, &mut seg_mcxt) };
+    unsafe { sift_flip7_dc_seg_key(seg.cast(), col, unit, &mut k, &mut seg_mcxt) };
     let slice = if n > 0 && !counts.is_null() {
         // SAFETY: `counts` has `n` readable elements.
         unsafe { core::slice::from_raw_parts(counts, n as usize) }

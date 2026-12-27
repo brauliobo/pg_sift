@@ -6,7 +6,7 @@ use core::ptr;
 use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use super::io_ops::{bm25_budget_check, host_phase_visit, pg_analyzer_cfg_from_index};
 use super::{host_try_out, host_try_void, pg_alloc, pg_mcxt_switch, rs_register_drop};
@@ -49,7 +49,7 @@ pub(crate) unsafe fn eval_mtab_count(mtab: *mut c_void) -> c_int {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_mtab_inc(
     mtab_slot: *mut *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     key: *const u8,
     delta: u32,
     set_mode: bool,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int, err: *mut SiftErrB
 
 pub(crate) unsafe fn eval_state_open_dir_raw(
     index: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     dir: *const c_void,
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,
@@ -329,7 +329,7 @@ pub(crate) unsafe fn eval_sr_prefetch_multi(
 pub(crate) unsafe fn eval_cs_append(
     list_ptr: *mut *mut c_void,
     item: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -483,7 +483,7 @@ pub(crate) unsafe fn eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -> b
 pub(crate) unsafe fn eval_wbuf_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     filter: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool>,
     arg: *mut c_void,
     out: *mut *mut c_void,
@@ -653,7 +653,7 @@ pub(crate) unsafe fn rank_bridge_intersect_pages(
 
 #[inline]
 pub(crate) unsafe fn rank_hitspill_begin(
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     work_mem_kb: c_int,
     ordered: bool,
     out: *mut *mut c_void,

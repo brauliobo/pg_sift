@@ -20,7 +20,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_tids_try, sift_f2d_part_section,
     sift_f2d_pin_granule_tids_try,
 };
-use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart, CSiftRows};
+use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftRows};
 use crate::f2::storage::common::{
     corrupt_data_err, corrupt_err, err_from_buf, oom_err, unsupported_err,
 };
@@ -370,7 +370,7 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
 
 unsafe fn read_hdr_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     se: *const CSecDirEntry,
     nrows: u64,
 ) -> Result<TidHashHdr, sift_host::SiftError> {
@@ -417,7 +417,7 @@ unsafe fn read_hdr_impl(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_read_header`.
 pub unsafe fn sift_rs_tid_hash_read_header(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     se: *const CSecDirEntry,
     nrows: u64,
     hdr_out: *mut TidHashHdr,
@@ -433,7 +433,7 @@ pub unsafe fn sift_rs_tid_hash_read_header(
 /// Caller upholds the pointer contract of `sift_tid_hash_check`.
 pub unsafe fn sift_rs_tid_hash_check(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     nrows: u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -445,7 +445,7 @@ pub unsafe fn sift_rs_tid_hash_check(
     let hdr_sz = core::mem::size_of::<TidHashHdr>() as u64;
     let entries_at = hdr_sz + (nb + 1) * 4;
     // SAFETY: `part` points to a valid `SiftPart`.
-    let ngranules = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
+    let ngranules = unsafe { (*part).hdr.ngranules };
 
     let mut starts = [0u32; CHECK_CHUNK];
     let mut prev = 0u32;

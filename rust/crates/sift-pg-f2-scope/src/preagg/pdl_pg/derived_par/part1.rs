@@ -39,7 +39,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
             unsafe { (*lookup_view.cast::<crate::shared::CDerivedListBuildView>()).snapshot }
         } else {
             let sn = sift_pdl_pg_active_snapshot_set()?;
-            sn
+            sn.cast()
         };
         unsafe { crate::host::sift_f2_journal_flush() };
         let pe = sift_pdl_pg_par_enter(0)?;

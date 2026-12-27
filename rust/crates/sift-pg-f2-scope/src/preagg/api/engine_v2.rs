@@ -11,7 +11,7 @@ pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
 pub(crate) unsafe fn sift_part_section_length(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const crate::shared::CSecDirEntry,
 ) -> u64 {
     unsafe { crate::host::sift_part_section_length(rel, part, sec) }
@@ -82,8 +82,8 @@ pub(super) struct StreamRunHdr {
 pub struct CPreaggStream {
     pub(super) plan: SiftPreaggPlan,
     pub(super) budget: *mut CPreaggBudget,
-    pub(super) cx: *mut c_void,
-    pub(super) run_cx: *mut c_void,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
+    pub(super) run_cx: *mut sift_abi::HostMemCtx,
     pub(super) reset_cb: PgMcxtCallback,
     pub(super) rs: *mut c_void,
     pub(super) dicts: *const *const SiftDictEnc,
@@ -100,7 +100,7 @@ pub struct CPreaggStream {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPreaggImage {
-    pub(super) cx: *mut c_void,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
     pub(super) reset_cb: PgMcxtCallback,
     pub(super) rs: *mut c_void,
     pub(super) provisional: *mut SiftDictEnc,
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_preagg_gran_exceeds_budget(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open_embedded(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     off: u64,
     len: u64,
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open_section(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> *mut CPreaggPart {
     // SAFETY: checks section directory and opens embedded section.
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_preagg_part_open_section(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_part_open(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut CPreaggPart {
     // SAFETY: delegates to `sift_preagg_part_open_section` with `(sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16)` (12).
     unsafe {
@@ -640,7 +640,7 @@ pub unsafe extern "C" fn sift_preagg_v2_join(
     // SAFETY: delegates directly to `sift_rs_preagg_v2_join`.
     unsafe {
         sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_preagg_v2_join(rel, src, n, dir.cast(), decl.cast(), len, &mut sec)
+            sift_rs_preagg_v2_join(rel, src.cast(), n, dir.cast(), decl.cast(), len, &mut sec)
         });
     }
     sec

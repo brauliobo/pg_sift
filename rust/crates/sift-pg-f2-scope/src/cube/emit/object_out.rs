@@ -40,13 +40,13 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
     let mut mdir_rel = rr.root.month_dir_off.wrapping_sub(old_base);
 
     // SAFETY: pads output to 8 bytes.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     // SAFETY: reads `out->len`.
     let at = unsafe { (*out).len } - l2_start;
 
     let need_rebind = !rr.from.is_null() && {
         // SAFETY: `rr.from` is non-null `SiftScopeMetaC`.
-        let sm = unsafe { &*rr.from.cast::<SiftScopeMetaC>() };
+        let sm = unsafe { &*rr.from };
         let has_opt_src = !opt.is_null() || sm.dset_streams.len > 0 || sm.lazy_groups.len > 0;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let same_base = !opt.is_null() && unsafe { (*opt).base_src } == rr.from;
@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
 
     if need_rebind {
         // SAFETY: `rr.from` is valid `SiftScopeMetaC`.
-        let sm = unsafe { &*rr.from.cast::<SiftScopeMetaC>() };
+        let sm = unsafe { &*rr.from };
         let base = if (rr.root.flags & SIFT_L2_REL_OFF) != 0 {
             src_lo
         } else {
@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                 sift_rs_f2a_opt_rebind_cube(
                     ptr::from_mut(&mut blk).cast::<c_void>(),
                     rr.from,
-                    ptr::from_ref(&sm.l2).cast::<c_void>(),
+                    ptr::from_ref(&sm.l2),
                     all_abs,
                     rr.root.all_cube_len,
                     opt,
@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
             // SAFETY: reads month cell directory.
             status = unsafe {
                 sift_f2a_bytes_read(
-                    ptr::from_ref(&sm.l2).cast::<c_void>(),
+                    ptr::from_ref(&sm.l2),
                     base + u64::from(rr.root.month_dir_off),
                     (nm * size_of::<SiftScopeMonthCellC>()) as u64,
                     cells.as_mut_ptr().cast::<c_void>(),
@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                                 sift_rs_f2a_opt_rebind_cube(
                                     ptr::from_mut(&mut blk).cast::<c_void>(),
                                     rr.from,
-                                    ptr::from_ref(&sm.l2).cast::<c_void>(),
+                                    ptr::from_ref(&sm.l2),
                                     cbase + u64::from(cell.cube_off),
                                     cell.cube_len,
                                     opt,
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                 // SAFETY: views original block to check if unchanged.
                 status = unsafe {
                     sift_f2a_bytes_view(
-                        ptr::from_ref(&sm.l2).cast::<c_void>(),
+                        ptr::from_ref(&sm.l2),
                         src_lo,
                         u64::from(blk_len),
                         &mut owned,
@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                     // SAFETY: writes rebound bytes.
                     unsafe {
                         sift_f2a_scope_write(
-                            out.cast::<c_void>(),
+                            out,
                             blk.data.cast::<c_void>(),
                             u64::from(blk_len),
                             err,
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
         };
         let sec: *const SiftScopeSectionC = if !rr.from.is_null() {
             // SAFETY: `rr.from` is valid `SiftScopeMetaC`.
-            unsafe { ptr::from_ref(&(*rr.from.cast::<SiftScopeMetaC>()).l2) }
+            unsafe { ptr::from_ref(&(*rr.from).l2) }
         } else {
             &rr.l2section
         };
@@ -363,12 +363,12 @@ pub unsafe fn sift_rs_f2a_emit_object(
     // SAFETY: reads `out->len`.
     let pool = unsafe { (*out).len } - s;
     // SAFETY: pads and writes L1 descriptor array.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     if nnodes > 0 {
         // SAFETY: writes L1 descriptors.
         crate::try_status!(unsafe {
             sift_f2a_scope_write(
-                out.cast::<c_void>(),
+                out,
                 descs.as_ptr().cast::<c_void>(),
                 u64::from(nnodes) * (size_of::<SiftScopeL1NodeC>() as u64),
                 err,
@@ -385,9 +385,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                 )
             };
             // SAFETY: writes high offset bytes to `out`.
-            crate::try_status!(unsafe {
-                crate::f2::cube::write_bytes_st(out.cast::<c_void>(), bytes, err)
-            });
+            crate::try_status!(unsafe { crate::f2::cube::write_bytes_st(out, bytes, err) });
         }
         any_off64 = true;
     }
@@ -416,7 +414,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
             |_| {
                 let mut topk_flags = 0u32;
                 let st = sift_rs_f2a_scope_topk_write(
-                    out.cast::<c_void>(),
+                    out,
                     recs,
                     nrecs,
                     nrings,
@@ -450,7 +448,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     }
                     let off = (*out).len - s;
                     let st = if !r.from.is_null() {
-                        let fm = &*r.from.cast::<SiftScopeMetaC>();
+                        let fm = &*r.from;
                         let src_off = scope_monthmap_offset(fm, &r.root);
                         sift_rs_f2a_emit_block(
                             out,
@@ -466,7 +464,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                         )
                     } else {
                         sift_f2a_scope_write(
-                            out.cast::<c_void>(),
+                            out,
                             r.monthmap.cast::<c_void>(),
                             u64::from(r.root.monthmap_len),
                             err,
@@ -478,7 +476,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     if off > u64::from(u32::MAX) {
                         any_off64 = true;
                     }
-                    crate::try_status!(sift_f2a_scope_write_pad(out.cast::<c_void>(), err));
+                    crate::try_status!(sift_f2a_scope_write_pad(out, err));
                 }
                 SiftStatus::Ok
             },
@@ -503,10 +501,10 @@ pub unsafe fn sift_rs_f2a_emit_object(
                 ));
             }
             let pool_l2 = (*out).len - s;
-            crate::try_status!(sift_f2a_scope_write_pad(out.cast::<c_void>(), err));
+            crate::try_status!(sift_f2a_scope_write_pad(out, err));
             for i in 0..nrecs {
                 crate::try_status!(crate::f2::cube::write_pod_st(
-                    out.cast::<c_void>(),
+                    out,
                     &(*recs.add(i as usize)).root,
                     err,
                 ));
@@ -530,7 +528,12 @@ pub unsafe fn sift_rs_f2a_emit_object(
     let opt_secs: [(
         bool,
         u16,
-        unsafe extern "C" fn(*mut c_void, *mut SiftKeyRecC, u32, *mut SiftErrBuf) -> SiftStatus,
+        unsafe extern "C" fn(
+            *mut crate::cube::abi::SiftScopeWriteC,
+            *mut SiftKeyRecC,
+            u32,
+            *mut SiftErrBuf,
+        ) -> SiftStatus,
     ); 3] = [
         (
             hdr.time_leaf >= 0,
@@ -555,7 +558,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
         // SAFETY: emits optional time/excl section.
         crate::try_status!(unsafe {
             emit_wrapped_sec(out, dir.as_mut_ptr(), &mut nsec, tag, err, |_| {
-                emit_fn(out.cast::<c_void>(), recs, nrecs, err)
+                emit_fn(out, recs, nrecs, err)
             })
         });
     }

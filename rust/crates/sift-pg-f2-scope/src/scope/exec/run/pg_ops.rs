@@ -4,7 +4,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostScope, HostSnap, PgCustomScanState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 
 use crate::f2::scope::common::Datum;
@@ -134,7 +134,11 @@ pub unsafe fn plan_arm_att_typid(
 }
 
 #[inline]
-pub unsafe fn scan_col_typid(st_ptr: *mut c_void, col: i32, err: *mut SiftErrBuf) -> u32 {
+pub unsafe fn scan_col_typid(
+    st_ptr: *mut PgCustomScanState,
+    col: i32,
+    err: *mut SiftErrBuf,
+) -> u32 {
     let mut typid = 0u32;
     let _ = unsafe {
         f2s_pg_state_op(
@@ -155,7 +159,7 @@ pub unsafe fn scan_col_typid(st_ptr: *mut c_void, col: i32, err: *mut SiftErrBuf
 
 #[inline]
 pub unsafe fn push_row_raw(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     v: &mut [Datum],
     n: &mut [bool],
     err: *mut SiftErrBuf,
@@ -185,7 +189,7 @@ pub unsafe fn push_row_raw(
 pub unsafe fn btree_open(
     oid: u32,
     is_table: bool,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     rel: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, u32, bool), SiftStatus> {
@@ -363,7 +367,7 @@ unsafe fn two_op_ptr(
 
 #[inline]
 pub unsafe fn two_slot_op(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     i0: i32,
     i1: i32,
     k0: i64,
@@ -372,7 +376,7 @@ pub unsafe fn two_slot_op(
     let st = unsafe {
         f2s_pg_two_op(
             15,
-            slot,
+            slot.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -524,7 +528,7 @@ pub unsafe fn two_const_unpack(
 }
 
 #[inline]
-pub unsafe fn scope_need(sc: *mut c_void) -> CSiftScopeNeedMask {
+pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
     let mut mask = CSiftScopeNeedMask::default();
     let mut eb = SiftErrBuf::uninit_header();
     unsafe {
@@ -546,7 +550,7 @@ pub unsafe fn scope_need(sc: *mut c_void) -> CSiftScopeNeedMask {
 }
 
 #[inline]
-pub unsafe fn scope_close(sc: *mut c_void) {
+pub unsafe fn scope_close(sc: *mut HostScope) {
     if !sc.is_null() {
         let mut eb = SiftErrBuf::uninit_header();
         unsafe {
@@ -576,7 +580,7 @@ unsafe fn scope_open_entity_op(
     args: &mut [*mut c_void],
     keys: *const i64,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut HostScope, SiftStatus> {
     let mut out_sc = ptr::null_mut::<c_void>();
     let st = unsafe {
         f2s_pg_entity_op(
@@ -596,7 +600,7 @@ unsafe fn scope_open_entity_op(
     if st != SiftStatus::Ok {
         Err(st)
     } else {
-        Ok(out_sc)
+        Ok(out_sc.cast())
     }
 }
 
@@ -605,7 +609,7 @@ pub unsafe fn scope_open_plan(
     rel: *mut HostRel,
     sp: *const c_void,
     km: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     span: ScopeSpanC,
     keys: *const i64,
     nkeys: u32,
@@ -613,9 +617,15 @@ pub unsafe fn scope_open_plan(
     need_dist: bool,
     want_dim_bins: bool,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut HostScope, SiftStatus> {
     let mut meas = measures;
-    let mut args = [rel.cast(), sp.cast_mut(), km, snap, (&raw mut meas).cast()];
+    let mut args = [
+        rel.cast(),
+        sp.cast_mut(),
+        km,
+        snap.cast(),
+        (&raw mut meas).cast(),
+    ];
     let flags = i64::from(need_dist) | (i64::from(want_dim_bins) << 1);
     unsafe { scope_open_entity_op(17, flags, nkeys, span, &mut args, keys, err) }
 }
@@ -624,7 +634,7 @@ pub unsafe fn scope_open_plan(
 pub unsafe fn scope_open_storage(
     storage: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     excl_col: i32,
     keys: &i64,
     nkeys: u32,
@@ -633,11 +643,11 @@ pub unsafe fn scope_open_storage(
     need_dist: bool,
     need_bins: bool,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut HostScope, SiftStatus> {
     let mut meas = measures;
     let mut args = [
         storage.cast_mut().cast::<c_void>(),
-        snap,
+        snap.cast(),
         (&raw mut meas).cast(),
         dim_mask as usize as *mut c_void,
     ];
@@ -653,12 +663,12 @@ pub unsafe fn scope_open_summary(
     rel: *mut HostRel,
     sp: *const c_void,
     km: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     span: ScopeSpanC,
     keys: *const i64,
     nkeys: u32,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut HostScope, SiftStatus> {
     let (info, aggs) = crate::f2::scope::exec::merge::read_scope_agg_items(sp);
     let nmap = if info.map_each {
         (info.nmap_active.max(1) as usize).min(info.map_slots.len())

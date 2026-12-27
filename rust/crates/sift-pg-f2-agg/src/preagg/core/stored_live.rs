@@ -133,7 +133,7 @@ unsafe fn eval_granule_live_cov(
 unsafe fn dv_gran_matches(
     baseline: *const c_void,
     dead: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut bm = [0u64; SIFT_DV_MASK_WORDS];
@@ -268,9 +268,9 @@ unsafe fn adjust_part(
             err,
         );
         return_on_error!(err, ptr::null());
-        o.part = part;
+        o.part = part.cast();
         o.desc = p.desc.cast();
-        o.px = p.pending;
+        o.px = p.pending.cast();
         let mut reader = [0u64; 3]; // SiftDeltaReader: snapshot@0, source@8
         reader[0] = o.snap as usize as u64;
         let mut xc = [0u8; 536];
@@ -329,7 +329,7 @@ unsafe fn adjust_part(
                 31,
                 o.rel.cast(),
                 pin,
-                o.px.cast_mut(),
+                o.px.cast_mut().cast(),
                 ptr::addr_of_mut!(dead).cast(),
                 u64::from(g),
                 u64::from(!o.patch.is_null()),
@@ -741,7 +741,7 @@ pub(super) unsafe fn fold_derived(
         {
             return false;
         }
-        sift_host_pg_mcxt_reset(par.gcx.cast(), err);
+        sift_host_pg_mcxt_reset(par.gcx, err);
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let need_live = if !parts.is_null() && count > 0 {

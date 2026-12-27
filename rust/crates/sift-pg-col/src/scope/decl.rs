@@ -169,8 +169,8 @@ fn pair_index(
 }
 
 fn open_path(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     spec: *const c_void,
     path: i32,
 ) -> Result<(*mut c_void, [i16; 2]), SiftError> {
@@ -536,13 +536,13 @@ pub unsafe fn sift_rs_scope_time_leaf(
     Ok(())
 }
 
-pub(super) fn specs_count(index: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
+pub(super) fn specs_count(index: *mut HostRel) -> Result<c_int, SiftError> {
     sift_pg_base::guard::host_out(0, |output, eb| unsafe {
         super::ffi::sift_sc_spec(index, -1, output, &mut ptr::null_mut(), eb)
     })
 }
 
-fn spec_at(index: *mut sift_abi::HostRel, scope: i32) -> Result<(*mut c_void, bool), SiftError> {
+fn spec_at(index: *mut HostRel, scope: i32) -> Result<(*mut c_void, bool), SiftError> {
     let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         super::ffi::sift_sc_spec(index, scope, &mut 0, output, eb)
     })?;

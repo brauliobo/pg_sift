@@ -201,8 +201,8 @@ pub(crate) unsafe fn build_par_hand_over_rs(
 }
 
 pub(crate) unsafe fn build_par_adopt_runs_rs(
-    ldr: *mut c_void,
-    cxt: *mut c_void,
+    ldr: *mut sift_abi::HostParallelLeader,
+    cxt: *mut sift_abi::HostMemCtx,
     emit: unsafe extern "C" fn(*mut c_void, *mut c_void),
     emit_ctx: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -276,7 +276,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_unique_spool_write_rs(
     shared: *mut c_void,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     worker: c_int,
     part: c_int,
     spool_slot: &mut *mut c_void,
@@ -391,7 +391,7 @@ pub(crate) unsafe fn build_unique_part_read_rs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn extract_doc_run_io_rs(
     op: c_int,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     home: *mut c_void,
     budget: usize,
     fields: c_int,

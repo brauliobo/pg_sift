@@ -26,7 +26,7 @@ unsafe fn sample_row_mcxt(
     name: &'static core::ffi::CStr,
     small: bool,
     err: *mut SiftErrBuf,
-) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
+) -> Result<*mut HostMemCtx, SiftStatus> {
     let cur = unsafe { crate::abi::bm::sift_r3_mcxt_current() };
     let mut row_cx = ptr::null_mut();
     let st = unsafe {
@@ -81,9 +81,9 @@ unsafe fn sample_hash_hatt(
     Ok(c)
 }
 
-unsafe fn close_heap_stretch(scan: *mut c_void, slot: *mut c_void) {
+unsafe fn close_heap_stretch(scan: *mut c_void, slot: *mut sift_abi::HostSlot) {
     let mut eb2 = SiftErrBuf::zeroed();
-    unsafe { pg::raw::heap_scan_end(slot, scan, &mut eb2) };
+    unsafe { pg::raw::heap_scan_end(slot.cast(), scan, &mut eb2) };
 }
 
 pub(crate) unsafe fn sift_r3_kc_cube_sample(
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                 break;
             }
         }
-        unsafe { close_heap_stretch(scan, slot) };
+        unsafe { close_heap_stretch(scan, slot.cast()) };
         if out_st != SiftStatus::Ok {
             break;
         }
@@ -296,7 +296,7 @@ unsafe extern "C" fn arr_el_add_cb(arg: *mut c_void, h: u64) {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn sample_arr_row(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     cands: *mut ArrCandResC,
     arrs: &mut [Vec<u64>],
     els: &mut [Vec<u64>],
@@ -317,7 +317,7 @@ unsafe fn sample_arr_row(
         };
         let (st, c) = unsafe {
             pg::raw::slot_values(
-                slot,
+                slot.cast(),
                 i64::from(cr.hatt),
                 arr_el_add_cb as *mut c_void,
                 (&raw const cr.distinct_els).cast_mut().cast(),
@@ -445,7 +445,15 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                         break;
                     }
                     let st = unsafe {
-                        sample_arr_row(slot, cands_out, &mut arrs, &mut els, &byvals, row_cx, err)
+                        sample_arr_row(
+                            slot.cast(),
+                            cands_out,
+                            &mut arrs,
+                            &mut els,
+                            &byvals,
+                            row_cx,
+                            err,
+                        )
                     };
                     if st != SiftStatus::Ok {
                         out_st = st;
@@ -472,14 +480,22 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                     break;
                 }
                 let st = unsafe {
-                    sample_arr_row(slot, cands_out, &mut arrs, &mut els, &byvals, row_cx, err)
+                    sample_arr_row(
+                        slot.cast(),
+                        cands_out,
+                        &mut arrs,
+                        &mut els,
+                        &byvals,
+                        row_cx,
+                        err,
+                    )
                 };
                 if st != SiftStatus::Ok {
                     out_st = st;
                     break;
                 }
             }
-            unsafe { close_heap_stretch(scan, slot) };
+            unsafe { close_heap_stretch(scan, slot.cast()) };
             if out_st != SiftStatus::Ok {
                 break;
             }

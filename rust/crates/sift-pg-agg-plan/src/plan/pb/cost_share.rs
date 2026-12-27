@@ -26,10 +26,7 @@ use super::{
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR};
 
 use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
-use crate::plan::consts::{
-    F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE,
-    RTE_SUBQUERY_WORD as RTE_SUBQUERY,
-};
+use crate::plan::consts::{F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE};
 
 // ============================================================================
 // 4. Key-Share & Stat Span Helpers
@@ -79,11 +76,11 @@ fn const_keys_clause(
 
 fn cte_keys_clause(
     root: *mut sift_abi::HostPlannerInfo,
-    dim: *mut c_void,
+    dim: *mut sift_abi::HostRelOptInfo,
     resno: i16,
     fvar: *const c_void,
 ) -> Result<Option<(*mut c_void, f64)>, SiftError> {
-    let dri = query::rel_info(dim);
+    let dri = query::rel_info(dim.cast());
     if dri.kind != RELOPT_BASEREL {
         return Ok(None);
     }
@@ -101,7 +98,7 @@ fn cte_keys_clause(
     if !ql.set_operations.is_null() {
         return Ok(None);
     }
-    let ex = pg_leaf::ast_tle_by_resno(ql.targets, resno as i64);
+    let ex = pg_leaf::ast_tle_by_resno(ql.targets.cast(), resno as i64);
     if ex.is_null() {
         return Ok(None);
     }
@@ -119,28 +116,31 @@ fn cte_keys_clause(
     if pr.is_null() {
         return Ok(None);
     }
-    let brli = query::rel_lists(pr);
-    for i in 0..list_len(brli.restrictions) {
+    let brli = query::rel_lists(pr.cast());
+    for i in 0..list_len(brli.restrictions.cast()) {
         if let Some((cl, keys)) = const_keys_clause(
-            list_nth(brli.restrictions, i),
+            list_nth(brli.restrictions.cast(), i),
             vi.varno as u32,
             vi.attno as i16,
         )? {
             let copy = pg_copy_object(cl)?;
             let oi = query::tail::op_func_info(copy);
             let fcopy = pg_copy_object(fvar)?;
-            crate::plan::host::client::list_replace(oi.args, 0, fcopy);
+            crate::plan::host::client::list_replace(oi.args.cast(), 0, fcopy);
             return Ok(Some((copy, keys)));
         }
     }
     Ok(None)
 }
 
-fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const c_void) -> f64 {
+fn subquery_limit(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const sift_abi::HostRelOptInfo,
+) -> f64 {
     if rel.is_null() {
         return -1.0;
     }
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     if ri.kind == RELOPT_JOINREL {
         let mut best = -1.0f64;
         let mut r = -1;
@@ -160,20 +160,11 @@ fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const c_void) -> f
     if ri.kind != RELOPT_BASEREL {
         return -1.0;
     }
-    let rta = query::planner_rt(root, ri.relid);
-    let rti = query::rte_info(rta);
-    let rli = query::rel_lists(rel.cast_mut());
-    let sub = if rti.kind == RTE_SUBQUERY {
-        rli.subroot
-    } else if rti.kind == RTE_CTE {
-        cte_root_rs(root, rta)
-    } else {
-        ptr::null_mut()
-    };
+    let sub = super::cost::relation_subroot(root, rel, ri.relid);
     if sub.is_null() {
         return -1.0;
     }
-    let spi = query::planner_info(sub.cast());
+    let spi = query::planner_info(sub);
     let qi = query::query_info(spi.parse);
     if qi.limit_option != LIMIT_OPTION_COUNT
         || qi.limit_count.is_null()
@@ -194,10 +185,10 @@ fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const c_void) -> f
 
 pub(super) fn join_key_share_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut c_void,
+    fact: *mut sift_abi::HostRelOptInfo,
     lead: i16,
     fvar: *const c_void,
-    dim: *mut c_void,
+    dim: *mut sift_abi::HostRelOptInfo,
     dvar: *const c_void,
 ) -> Result<(f64, f64), SiftError> {
     let fvi = query::var_info(fvar.cast_mut());
@@ -205,7 +196,7 @@ pub(super) fn join_key_share_rs(
     if lead == 0 || fvi.attno as i16 != lead {
         return Ok((1.0, 0.0));
     }
-    let fri = query::rel_info(fact);
+    let fri = query::rel_info(fact.cast());
     if let Some((cl, keys)) = cte_keys_clause(root, dim, dvi.attno as i16, fvar)? {
         let sa = pg_leaf::clause_selectivity(
             root.cast(),
@@ -216,7 +207,7 @@ pub(super) fn join_key_share_rs(
         )?;
         return Ok((sa, keys));
     }
-    let dri = query::rel_info(dim);
+    let dri = query::rel_info(dim.cast());
     let mut keys = dri.rows.max(1.0) * lookup_keys_guess_rs(root, fact, fvi.attno as i16, dim)?;
     let lim = subquery_limit(root, dim);
     if lim >= 0.0 {
@@ -226,16 +217,16 @@ pub(super) fn join_key_share_rs(
     Ok(((keys / sa.distinct_count.max(1.0)).min(1.0), keys))
 }
 
-fn off_key_quals(rel: *mut c_void, lead: i16) -> Result<*mut c_void, SiftError> {
-    let ri = query::rel_info(rel);
+fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut c_void, SiftError> {
+    let ri = query::rel_info(rel.cast());
     let relid = ri.relid;
-    let rli = query::rel_lists(rel);
+    let rli = query::rel_lists(rel.cast());
     let mut rest: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(rli.restrictions) {
-        let r = list_nth(rli.restrictions, i);
+    for i in 0..list_len(rli.restrictions.cast()) {
+        let r = list_nth(rli.restrictions.cast(), i);
         let rii = query::restrict_info(r);
         let ex = pg_leaf::ast_varattnos(rii.clause, relid)?;
-        if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex) {
+        if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
             rest = pg_lappend(rest, r)?;
         }
     }
@@ -244,7 +235,7 @@ fn off_key_quals(rel: *mut c_void, lead: i16) -> Result<*mut c_void, SiftError> 
 
 pub(super) fn off_key_sel_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     lead: i16,
     cap: f64,
 ) -> Result<f64, SiftError> {
@@ -252,12 +243,12 @@ pub(super) fn off_key_sel_rs(
     if rest.is_null() {
         return Ok(1.0f64.min(cap));
     }
-    let ri = query::rel_info(rel);
-    let rli = query::rel_lists(rel);
+    let ri = query::rel_info(rel.cast());
+    let rli = query::rel_lists(rel.cast());
     let baserestrict = rli.restrictions;
     let statlist = rli.stats;
     if statlist.is_null() && ri.tuples > 0.0 && ri.rows > 1.0 {
-        let n_all = list_len(baserestrict);
+        let n_all = list_len(baserestrict.cast());
         let n_rest = list_len(rest);
         if n_rest == n_all {
             return Ok((ri.rows / ri.tuples).min(cap));
@@ -265,8 +256,8 @@ pub(super) fn off_key_sel_rs(
         if n_all - n_rest == 1 {
             let mut lead_sel = -1.0;
             for i in 0..n_all {
-                let r = list_nth(baserestrict, i);
-                if !list_member_ptr(rest, r) {
+                let r = list_nth(baserestrict.cast(), i);
+                if !list_member_ptr(rest.cast(), r) {
                     let rii = query::restrict_info(r);
                     if (rii.flags & 1) == 0 && rii.selectivity > 0.0 && rii.selectivity <= 1.0 {
                         lead_sel = rii.selectivity;
@@ -291,13 +282,13 @@ pub(super) fn off_key_sel_rs(
 
 pub fn off_key_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     cap: f64,
 ) -> Result<(f64, f64), SiftError> {
     let lead = lead_heap_att_rs(ix)?;
     let rest = off_key_quals(rel, lead)?;
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let sa = pg_leaf::clauselist_selectivity(
         root.cast(),
         rest,
@@ -306,7 +297,7 @@ pub fn off_key_prune_rs(
         core::ptr::null_mut(),
     )?;
     let sel = sa.min(cap);
-    let prune = index_prune_rs(root, rel, ix, rest)?.min(cap);
+    let prune = index_prune_rs(root, rel, ix, rest.cast())?.min(cap);
     Ok((prune, sel))
 }
 
@@ -328,7 +319,11 @@ pub fn stat_int_span_rs(
     }
 }
 
-pub(super) fn base_lead_att(relid: u32, table: bool, index: *mut c_void) -> Result<i16, SiftError> {
+pub(super) fn base_lead_att(
+    relid: u32,
+    table: bool,
+    index: *mut sift_abi::HostIndexOptInfo,
+) -> Result<i16, SiftError> {
     if table {
         Ok(backend::sift_range::index_paths::table_lead(u64::from(relid))? as i16)
     } else {
@@ -355,7 +350,7 @@ pub(super) fn stat_int_span(
 
 pub(super) fn export_lookups_guess(
     r: *mut c_void,
-    l: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
     at: *mut c_void,
     lk: *mut c_void,
     n: c_int,
@@ -375,18 +370,21 @@ pub(super) fn export_cte_root(r: *mut c_void, t: *mut c_void) -> Result<*mut c_v
     Ok(cte_root_rs(r.cast(), t))
 }
 
-pub(super) fn export_card_leaf(ix: *mut c_void, c: c_int) -> Result<i64, SiftError> {
+pub(super) fn export_card_leaf(
+    ix: *mut sift_abi::HostIndexOptInfo,
+    c: c_int,
+) -> Result<i64, SiftError> {
     Ok(card_leaf_rs(ix, i64::from(c) as i32)? as i64)
 }
 
 pub(super) fn export_card_group_est(
     r: *mut c_void,
-    l: *mut c_void,
-    ix: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
+    ix: *mut sift_abi::HostIndexOptInfo,
     g: *mut c_void,
     rw: f64,
 ) -> Result<f64, SiftError> {
-    Ok(card_group_estimate_rs(r.cast(), l, ix, g, rw)?)
+    Ok(card_group_estimate_rs(r.cast(), l, ix, g.cast(), rw)?)
 }
 
 pub(super) fn export_group_spill_cost(
@@ -395,13 +393,13 @@ pub(super) fn export_group_spill_cost(
     g: f64,
     r: f64,
 ) -> Result<f64, SiftError> {
-    Ok(group_spill_cost_rs(s, g, r, nb.cast())?)
+    Ok(group_spill_cost_rs(s, g, r, nb)?)
 }
 
 pub(super) fn export_lookup_keys_guess(
     r: *mut c_void,
-    l: *mut c_void,
-    lk: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
+    lk: *mut sift_abi::HostRelOptInfo,
     a: i16,
 ) -> Result<f64, SiftError> {
     Ok(lookup_keys_guess_rs(r.cast(), l, a, lk)?)

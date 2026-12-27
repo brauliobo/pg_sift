@@ -146,7 +146,7 @@ unsafe fn entity_key_matches(
         let Some(dr) = dim else {
             return false;
         };
-        let ps = sift_f2pg_two_list_nth_ptr(ext.dead_lookup.dim_states, key.dim);
+        let ps = sift_f2pg_two_list_nth_ptr(ext.dead_lookup.dim_states.cast(), key.dim);
         if plan == 1 {
             let mut pk_val = 0i64;
             if !entity_scan_pk_eq(

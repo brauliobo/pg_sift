@@ -39,7 +39,7 @@ use super::handoff_rt::{
 };
 
 fn copy_section_stream(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     src: *const CSiftScopeSection,
     mut off: u64,
     mut len: u64,
@@ -48,7 +48,7 @@ fn copy_section_stream(
     while len > 0 {
         let take = len.min(buf.len() as u64);
         unsafe { super::read_section_into(src, off, take, buf.as_mut_ptr() as *mut c_void) }?;
-        unsafe { super::write_scope_data(out.cast(), buf.as_ptr() as *const c_void, take) }?;
+        unsafe { super::write_scope_data(out, buf.as_ptr() as *const c_void, take) }?;
         off += take;
         len -= take;
     }
@@ -92,7 +92,7 @@ fn read_typed_vec<T: Copy + Default>(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const CSiftScopeSection,
     plan: *const c_void,
 ) -> Result<(), sift_host::SiftError> {

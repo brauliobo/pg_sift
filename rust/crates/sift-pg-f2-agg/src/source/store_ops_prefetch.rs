@@ -84,7 +84,7 @@ pub struct F2ZoneOps {
         *mut c_void,
         *mut HostMemCtx,
     ) -> *mut c_void,
-    pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut c_void),
+    pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut sift_abi::PgExprContext),
     pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut c_void, *mut c_int) -> bool,
     pub scan_table: unsafe extern "C" fn(
         *const c_void,
@@ -106,7 +106,7 @@ pub struct F2ZoneOps {
         *mut HostRel,
         *mut c_void,
         c_int,
-        *mut c_void,
+        *mut sift_abi::HostSnap,
         *const u64,
         c_int,
         *const c_void,
@@ -122,7 +122,7 @@ pub struct F2ZoneOps {
         *mut HostRel,
         *mut c_void,
         c_int,
-        *mut c_void,
+        *mut sift_abi::HostSnap,
     ),
 }
 
@@ -200,7 +200,7 @@ unsafe extern "C" {
         index: *mut HostRel,
         keys: *mut c_void,
         nkeys: c_int,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         skip: *const u64,
         nskip: c_int,
         router: *const c_void,
@@ -216,7 +216,7 @@ unsafe extern "C" {
         keys: *mut c_void,
         nkeys: c_int,
         quals: *const c_void,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         stats: *mut CSiftAggScanStats,
         star: *mut c_void,
         rows: *mut c_void,
@@ -239,7 +239,11 @@ unsafe extern "C" {
     );
     fn sift_agg_scan_unmatched(s: *mut c_void);
     fn sift_agg_scan_end(s: *mut c_void);
-    fn sift_f2_agg_source_par_plan(estate: *mut c_void, input: *const c_void, out: *mut c_void);
+    fn sift_f2_agg_source_par_plan(
+        estate: *mut sift_abi::PgExecutorState,
+        input: *const c_void,
+        out: *mut c_void,
+    );
 }
 
 /// Exported `SiftGpuOps` vtable (`ops_gpu.c`).

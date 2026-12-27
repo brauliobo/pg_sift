@@ -108,7 +108,9 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_key_order_leaf(st_ptr: *const CF2Store, l
     false
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cfg_nscopes(st_ptr: *const c_void) -> i32 {
+pub(crate) unsafe fn sift_f2b_hook_cfg_nscopes(
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
+) -> i32 {
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     if unsafe { sift_pg_store_is_table(st_ptr) } {
         st.nscopes
@@ -117,7 +119,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_nscopes(st_ptr: *const c_void) -> i32 {
     }
 }
 
-unsafe fn member_leaf_of(st_ptr: *const c_void, ord: i32) -> i32 {
+unsafe fn member_leaf_of(st_ptr: *const sift_pg_table::types::CSiftF2Store, ord: i32) -> i32 {
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     if unsafe { sift_pg_store_is_table(st_ptr) } {
         unsafe { (*st.scopes.add(ord as usize)).member_leaf }
@@ -128,14 +130,14 @@ unsafe fn member_leaf_of(st_ptr: *const c_void, ord: i32) -> i32 {
     }
 }
 
-unsafe fn member_ok(st_ptr: *const c_void, m: &CColDef) -> bool {
+unsafe fn member_ok(st_ptr: *const sift_pg_table::types::CSiftF2Store, m: &CColDef) -> bool {
     let cm = unsafe { col_meta(m, false, true) };
     unsafe { sift_rs_f2b_cfg_is_member_ok(sift_pg_store_is_table(st_ptr), &cm) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_supported(
     _rel: *mut c_void,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     ord: i32,
 ) -> bool {
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
@@ -145,7 +147,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_supported(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_kept(
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     sp_ptr: *const CScopeKeyDecl,
     lf: i32,
 ) -> bool {
@@ -200,7 +202,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_measure_option(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_map_selected(
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     c_ptr: *const c_void,
     lf: i32,
 ) -> bool {
@@ -279,7 +281,7 @@ unsafe fn add_cfg_meas(st: &CF2Store, sc: &mut CScopeCfgFull, lf: i32, cut: *con
 #[allow(clippy::too_many_arguments)]
 unsafe fn cfg_init(
     rel: *mut HostRel,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     ord: i32,
     sp: *const CScopeKeyDecl,
     ml: i32,
@@ -330,7 +332,12 @@ unsafe fn cfg_init(
     SiftStatus::Ok
 }
 
-unsafe fn cfg_auto(st_ptr: *const c_void, sc: &mut CScopeCfgFull, ad: bool, am: bool) {
+unsafe fn cfg_auto(
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    sc: &mut CScopeCfgFull,
+    ad: bool,
+    am: bool,
+) {
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     let ncols = st.ncols.max(0) as usize;
     let mut cols = Vec::with_capacity(ncols.max(1));
@@ -389,7 +396,7 @@ unsafe fn parse_leaf_names(
     let mut list = ptr::null_mut();
     let mut ok = false;
     crate::check_status(unsafe { sift_pg_split_ident(val, &mut list, &mut ok, err) })?;
-    if !ok || unsafe { sift_pg_list_len(list) } > lim {
+    if !ok || unsafe { sift_pg_list_len(list.cast()) } > lim {
         return Err(unsafe { sift_pg_bad_opt_err(opt, val, err) });
     }
     Ok(list)
@@ -401,19 +408,19 @@ unsafe fn parse_leaf_list(
     val: *const c_char,
     lim: i32,
     mok: bool,
-    out: &mut *mut c_void,
+    out: &mut *mut sift_abi::PgList,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let nms = unsafe { parse_leaf_names(opt, val, lim, err)? };
     *out = ptr::null_mut();
-    let n = unsafe { sift_pg_list_len(nms) };
+    let n = unsafe { sift_pg_list_len(nms.cast()) };
     for i in 0..n {
-        let nm = unsafe { sift_pg_list_nth_ptr(nms, i) }.cast::<c_char>();
+        let nm = unsafe { sift_pg_list_nth_ptr(nms.cast(), i) }.cast::<c_char>();
         let l = unsafe { find_leaf(st, nm) };
         if l < 0 && mok {
             return Ok(false);
         }
-        if l < 0 || unsafe { sift_pg_list_has_int(*out, l) } {
+        if l < 0 || unsafe { sift_pg_list_has_int((*out).cast(), l) } {
             return Err(unsafe { sift_pg_bad_opt_err(opt, nm, err) });
         }
         crate::check_status(unsafe { sift_pg_list_append_int(out, l, err) })?;
@@ -423,7 +430,7 @@ unsafe fn parse_leaf_list(
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_build(
     rel: *mut HostRel,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     ord: i32,
     sc_ptr: *mut CScopeCfgFull,
     err: *mut SiftErrBuf,
@@ -474,7 +481,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_validate_opt(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
     base: *mut c_void,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     ord: i32,
     opt_ptr: *const CScopeOptions,
     sc_ptr: *mut CScopeCfgFull,
@@ -688,7 +695,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
     base: *mut c_void,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     c_ptr: *const c_void,
     is_route: bool,
     wt: bool,
@@ -746,7 +753,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
             let mut rd = l == c.member_leaf
                 || l == c.time_leaf
                 || if c.explicit_dims {
-                    unsafe { sift_pg_list_has_int(c.dims, l) }
+                    unsafe { sift_pg_list_has_int(c.dims.cast(), l) }
                 } else {
                     unsafe { sift_f2s_dim_reads(st_ptr.cast(), c_ptr.cast(), l) }
                 }
@@ -782,7 +789,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
     rel: *mut HostRel,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     att: i16,
     out: &mut i32,
     err: *mut SiftErrBuf,
@@ -818,12 +825,12 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_init(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_want(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     want: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_pred_want(p.cast(), s.cast(), want, err) }
+    unsafe { sift_pg_pred_want(p, s.cast(), want, err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_slab(
@@ -837,7 +844,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_slab(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_filter(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     v: *const c_void,
     at: *const u16,
@@ -845,5 +852,5 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_filter(
     any_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_pg_pred_filter(p.cast(), s.cast(), v.cast(), at, r.cast(), any_out, err) }
+    unsafe { sift_pg_pred_filter(p, s.cast(), v.cast(), at, r.cast(), any_out, err) }
 }

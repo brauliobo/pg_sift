@@ -62,12 +62,7 @@ unsafe fn dayblocks_unpack_sec(
         }
         // SAFETY: views section bytes.
         let (owned, bytes) = match unsafe {
-            crate::f2::cube::bytes_view(
-                ptr::from_ref(sec).cast::<c_void>(),
-                e.off,
-                u64::from(e.len),
-                err,
-            )
+            crate::f2::cube::bytes_view(ptr::from_ref(sec), e.off, u64::from(e.len), err)
         } {
             Ok(v) => v,
             Err(st) => return st,
@@ -109,7 +104,7 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
     // SAFETY: reads dayblocks footer.
     crate::try_status!(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(&mr.dayblocks).cast::<c_void>(),
+            ptr::from_ref(&mr.dayblocks),
             mr.dayblocks.len - 16,
             8,
             f.as_mut_ptr().cast::<c_void>(),
@@ -119,7 +114,7 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
     // SAFETY: reads dayblocks pool size.
     crate::try_status!(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(&mr.dayblocks).cast::<c_void>(),
+            ptr::from_ref(&mr.dayblocks),
             mr.dayblocks.len - 8,
             8,
             ptr::from_mut(&mut pool).cast::<c_void>(),
@@ -174,11 +169,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
     unsafe { sift_f2a_phase_visit_join_coal(3) };
     // SAFETY: reads `SiftScopeExclFooterC` from section.
     let ft: SiftScopeExclFooterC = match unsafe {
-        crate::f2::cube::read_pod(
-            ptr::from_ref(&mr.excl).cast::<c_void>(),
-            mr.excl.len - ft_sz,
-            err,
-        )
+        crate::f2::cube::read_pod(ptr::from_ref(&mr.excl), mr.excl.len - ft_sz, err)
     } {
         Ok(v) => v,
         Err(st) => return st,
@@ -200,7 +191,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
         // SAFETY: reads excl key entry.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&mr.excl).cast::<c_void>(),
+                ptr::from_ref(&mr.excl),
                 ft.keys_off + u64::from(mid) * ek_sz,
                 ek_sz,
                 ptr::from_mut(&mut ek).cast::<c_void>(),
@@ -228,8 +219,8 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
         // SAFETY: reads excl cube from `mr.excl`.
         unsafe {
             crate::f2::cube::cube::ops::read_cube_checked(
-                m.cast::<c_void>(),
-                ptr::from_ref(&mr.excl).cast::<c_void>(),
+                m,
+                ptr::from_ref(&mr.excl),
                 off,
                 len,
                 need_all_mask(),
@@ -253,7 +244,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
         // SAFETY: reads `SiftScopeExclMonthCellC` from section.
         let mc: SiftScopeExclMonthCellC = match unsafe {
             crate::f2::cube::read_pod(
-                ptr::from_ref(&mr.excl).cast::<c_void>(),
+                ptr::from_ref(&mr.excl),
                 ft.months_off + u64::from(ek.month_dir_off + i) * mc_sz,
                 err,
             )
@@ -326,7 +317,7 @@ unsafe fn merge_excl_into(
 /// All non-null pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     src: *const SiftJoinSrcC,
     nsrc: u32,
     all: *mut SiftScopeCubeAccC,
@@ -340,7 +331,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
     let mut shape = SiftScopeShapeC::default();
     let mut flags = 0u32;
     // SAFETY: reads `spec->shape` and `spec->flags`.
-    unsafe { sift_f2a_spec_join_info(spec.cast(), &mut shape, &mut flags) };
+    unsafe { sift_f2a_spec_join_info(spec, &mut shape, &mut flags) };
 
     for s in 0..(nsrc as usize) {
         // SAFETY: `s < nsrc`.
@@ -396,7 +387,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
             // SAFETY: loads v3 cold cubes.
             crate::try_status!(unsafe {
                 sift_rs_f2a_v3_load_cold(
-                    m.cast::<c_void>(),
+                    m,
                     sr.root,
                     ord,
                     ptr::null(),
@@ -473,7 +464,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
         // SAFETY: reads L2 all cube.
         crate::try_status!(unsafe {
             sift_f2a_scope_key_cube(
-                m.cast::<c_void>(),
+                m,
                 sr.root,
                 SIFT_SCOPE_NO_MONTH,
                 c.as_mut_ptr(),
@@ -521,8 +512,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                 // SAFETY: reads month cube.
                 let mut mc = match unsafe {
                     crate::f2::cube::cube::ops::read_cube_checked(
-                        m.cast::<c_void>(),
-                        ptr::from_ref(&mr.l2).cast::<c_void>(),
+                        m,
+                        ptr::from_ref(&mr.l2),
                         moff,
                         cell.cube_len,
                         need_all_mask(),

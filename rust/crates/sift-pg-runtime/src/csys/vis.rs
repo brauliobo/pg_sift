@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_vis_count(
 pub unsafe extern "C" fn sift_rs_vis_begin(
     v: *mut CSiftVis,
     heap: *mut HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     index: *mut HostRel,
     dir_version: u32,
     err: *mut SiftErrBuf,
@@ -825,7 +825,7 @@ pub unsafe extern "C" fn sift_rs_vis_filter_page(
 pub unsafe extern "C" fn sift_rs_vis_fetch(
     v: *mut CSiftVis,
     tid: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

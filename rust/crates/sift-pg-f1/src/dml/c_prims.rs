@@ -69,42 +69,42 @@ pub unsafe extern "C" fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
 
 #[inline]
 pub(crate) fn mcxt_create_small(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: &core::ffi::CStr,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut HostMemCtx, SiftError> {
     let out: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_host_pg_mcxt_create_small(parent.cast(), name.as_ptr(), output, err)
+        sift_host_pg_mcxt_create_small(parent, name.as_ptr(), output, err)
     })?;
-    Ok(out.cast())
+    Ok(out)
 }
 
 #[inline]
-pub(crate) fn mcxt_create_default(parent: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(crate::table::f2::pg::alloc_context(parent, true)?)
+pub(crate) fn mcxt_create_default(parent: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
+    Ok(crate::table::f2::pg::alloc_context(parent.cast(), true)?.cast())
 }
 
 #[inline]
-pub(crate) fn mcxt_reset(cx: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_mcxt_reset(cx.cast()) }
+pub(crate) fn mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    unsafe { host_mcxt_reset(cx) }
 }
 
 #[inline]
-pub fn mcxt_delete(cx: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_mcxt_delete(cx.cast()) }
+pub fn mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    unsafe { host_mcxt_delete(cx) }
 }
 
 #[inline]
 pub(crate) fn mcxt_reg_cb(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     func: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_host_mcxt_register_cb(cx.cast(), func, arg, eb) })
+    host_try(|eb| unsafe { sift_host_mcxt_register_cb(cx, func, arg, eb) })
 }
 
 /// Registers a heap-allocated Rust `Box<T>` on a PostgreSQL `MemoryContext` so
 /// `MemoryContextDelete(cx)` drops it cleanly without leaks.
-pub(crate) fn box_in_mcxt<T>(cx: *mut c_void, val: T) -> Result<*mut T, SiftError> {
+pub(crate) fn box_in_mcxt<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
     unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
         if !p.is_null() {
             // SAFETY: `p` came from `Box::into_raw` and is dropped at most once.

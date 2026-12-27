@@ -103,7 +103,7 @@ struct HeapVm {
 #[repr(C)]
 struct PlanWalk {
     q: *const u8,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     view: *const c_void,
     vm: HeapVm,
     has_vm: bool,
@@ -181,7 +181,7 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
         unsafe { ptr::write_bytes(out, 0, 1) };
         return;
     };
-    let s0 = unsafe { stor_store_info(store.cast(), 0) };
+    let s0 = unsafe { stor_store_info(store, 0) };
     let kinds = s0.p[3].cast::<i32>();
     let hints = s0.p[4].cast::<u8>();
     let o = unsafe { &mut *out };
@@ -189,7 +189,7 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
     o.rel = rel.cast();
     o.heap = unsafe { q_heap(q).cast() };
     o.store = store.cast();
-    o.snap = unsafe { q_snap(q) };
+    o.snap = unsafe { q_snap(q).cast() };
     unsafe { sift_f2d_rel_locator(rel.cast(), (&raw mut o.loc)) };
     o.ncols = unsafe { q_ncols(q) };
     for c in 0..o.ncols as usize {
@@ -220,13 +220,13 @@ pub unsafe fn sift_r3_gpu_plan_cx_create(
         *load_cx_out = ptr::null_mut();
     }
     let res = (|| -> Result<(), SiftError> {
-        let pcx = unsafe { stor_mcxt_create(mcxt.cast(), c"sift gpu plan".as_ptr(), 0)? };
+        let pcx = unsafe { stor_mcxt_create(mcxt, c"sift gpu plan".as_ptr(), 0)? };
         let lcx = unsafe { stor_mcxt_create(pcx, c"sift gpu chunks".as_ptr(), 0)? };
         let cb_fn = crate::host::sift_rs_gpu_f2_drop_priv as *mut c_void;
-        unsafe { stor_mcxt_reg_cb(mcxt.cast(), cb_fn, priv_ptr, ptr::null_mut())? };
+        unsafe { stor_mcxt_reg_cb(mcxt, cb_fn, priv_ptr, ptr::null_mut())? };
         unsafe {
-            *plan_cx_out = pcx.cast();
-            *load_cx_out = lcx.cast();
+            *plan_cx_out = pcx;
+            *load_cx_out = lcx;
         }
         Ok(())
     })();
@@ -264,14 +264,14 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
         *nkey_out = 0;
     }
     let old = unsafe { sift_r3_mcxt_current() };
-    unsafe { sift_r3_mcxt_switch(plan_cx.cast()) };
+    unsafe { sift_r3_mcxt_switch(plan_cx) };
     let res = (|| -> Result<(), SiftError> {
         let q = q_raw.cast::<u8>();
         let rel = unsafe { q_rel(q) };
         let store = store_open_impl(rel.cast())?;
-        let s0 = unsafe { stor_store_info(store.cast(), 0) };
-        let kp = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<KeyPrune>())? }
-            .cast::<KeyPrune>();
+        let s0 = unsafe { stor_store_info(store, 0) };
+        let kp =
+            unsafe { stor_mcxt_alloc_zero(plan_cx, size_of::<KeyPrune>())? }.cast::<KeyPrune>();
         let mut fr = SiftF2StorReq::default()
             .with_i32s([7])
             .ptrs((store, unsafe { ptr::addr_of_mut!((*kp).f) }));
@@ -367,7 +367,7 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(
     let res = (|| -> Result<(), SiftError> {
         let rel = unsafe { q_rel(q_raw.cast()) };
         let store = store_open_impl(rel.cast())?;
-        let s0 = unsafe { stor_store_info(store.cast(), 0) };
+        let s0 = unsafe { stor_store_info(store, 0) };
         if s0.i32s[7] != 0 {
             let mut meta = [0u8; 384];
             let mut mr = SiftF2StorReq::default()
@@ -457,13 +457,12 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         *xmin_out = 0;
     }
     let old = unsafe { sift_r3_mcxt_current() };
-    unsafe { sift_r3_mcxt_switch(plan_cx.cast()) };
+    unsafe { sift_r3_mcxt_switch(plan_cx) };
     let res = (|| -> Result<(), SiftError> {
         let q = q_raw.cast::<u8>();
         let rel = unsafe { q_rel(q) };
         let snap = unsafe { q_snap(q) };
-        let w = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<PlanWalk>())? }
-            .cast::<PlanWalk>();
+        let w = unsafe { stor_mcxt_alloc_zero(plan_cx, size_of::<PlanWalk>())? }.cast::<PlanWalk>();
         let store = store_open_impl(rel.cast())?;
         let mut pr = SiftF2StorReq::default().with_i32s([8, 0]).ptrs((rel, mcxt));
         unsafe { st_op_res(6, &mut pr)? };
@@ -480,7 +479,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         unsafe { st_fast(1, &mut si) };
         unsafe {
             (*w).q = q;
-            (*w).store = store.cast();
+            (*w).store = store;
             (*w).view = view;
             (*w).has_vm = vet;
             (*w).vm.vmbuf = INVALID_BUFFER;
@@ -500,7 +499,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         for c in 0..unsafe { q_ncols(q) } as usize {
             let att = unsafe {
                 crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_store_delta_attnum(
-                    store.cast(),
+                    store,
                     q_leaf(q, c),
                 )
             };
@@ -616,7 +615,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
         *why_out = ptr::null();
     }
     let old = unsafe { sift_r3_mcxt_current() };
-    unsafe { sift_r3_mcxt_switch(plan_cx.cast()) };
+    unsafe { sift_r3_mcxt_switch(plan_cx) };
     let res = (|| -> Result<(), SiftError> {
         let w = unsafe { &mut *walk_p.cast::<PlanWalk>() };
         let q = w.q;
@@ -655,7 +654,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             unsafe { sift_f2_pin_hold(sift_f2_pin_open(rel.cast(), w.store, d, part_id as u32)) };
         let pp = CPinPtr(pin.cast());
         let part = unsafe { pp.part() };
-        let ng = part_ngranules(part);
+        let ng = part_ngranules(part.cast());
         let has_cd = unsafe { *tv.add(217).cast::<bool>() };
         let mut ok = true;
         if has_cd {
@@ -718,7 +717,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 let pd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
                     sift_r3_part_dict_load(
                         rel.cast(),
-                        part,
+                        part.cast(),
                         o.phys[c] as c_int,
                         SIFT_DICT_KIND_STR,
                         output,
@@ -741,11 +740,11 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             }
         }
         let zs = if ok {
-            unsafe { sift_part_section(part, SEC_ZONES) }
+            unsafe { sift_part_section(part.cast(), SEC_ZONES) }
         } else {
             ptr::null()
         };
-        let p_ncols = part_ncols(part);
+        let p_ncols = part_ncols(part.cast());
         if ok
             && (zs.is_null()
                 || unsafe { (*zs).len }
@@ -757,13 +756,12 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
         if ok {
             for c in 0..ncols {
                 let zbytes = (ng as usize) * size_of::<CZone>();
-                let zbuf =
-                    unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), zbytes.max(1))? }.cast::<CZone>();
+                let zbuf = unsafe { stor_mcxt_alloc_zero(plan_cx, zbytes.max(1))? }.cast::<CZone>();
                 o.zone[c] = zbuf;
                 host_try(|eb| unsafe {
                     sift_r3_part_read_section_bytes(
                         rel.cast(),
-                        part,
+                        part.cast(),
                         zs,
                         u64::from(o.phys[c]) * (zbytes as u64),
                         zbytes as u64,
@@ -774,10 +772,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             }
             if !w.cur_pdel.is_null() {
                 let masks = unsafe {
-                    stor_mcxt_alloc_zero(
-                        plan_cx.cast(),
-                        (ng.max(1) as usize) * size_of::<*mut u64>(),
-                    )?
+                    stor_mcxt_alloc_zero(plan_cx, (ng.max(1) as usize) * size_of::<*mut u64>())?
                 }
                 .cast::<*mut u64>();
                 let tidx = unsafe { sift_f2_pin_tidx(rel.cast(), pin) };
@@ -790,11 +785,10 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     }
                     let tids =
                         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                            sift_r3_part_read_tids(rel.cast(), part, gdir, g, output, eb)
+                            sift_r3_part_read_tids(rel.cast(), part.cast(), gdir, g, output, eb)
                         })?;
-                    let mask =
-                        unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), SIFT_DV_MASK_WORDS * 8)? }
-                            .cast::<u64>();
+                    let mask = unsafe { stor_mcxt_alloc_zero(plan_cx, SIFT_DV_MASK_WORDS * 8)? }
+                        .cast::<u64>();
                     let nrows = usize::from(unsafe { (*gdir.add(g as usize)).nrows });
                     for r in 0..nrows {
                         if unsafe { sift_f2d_pdel_idx_has(w.cur_pdel, *tids.add(r)) } {
@@ -810,7 +804,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 }
                 o.pend = masks;
             }
-            let pslot = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<CGbufPinSlot>())? }
+            let pslot = unsafe { stor_mcxt_alloc_zero(plan_cx, size_of::<CGbufPinSlot>())? }
                 .cast::<CGbufPinSlot>();
             unsafe {
                 pin_slot_attach(pin.cast(), pslot, ptr::null_mut());
@@ -851,7 +845,7 @@ pub unsafe fn sift_r3_gpu_plan_walk_end(walk_p: *mut c_void) {
 
 pub unsafe fn sift_r3_gpu_part_spans(
     q_raw: *const c_void,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     kp_p: *const c_void,
     plan_cx: *mut HostMemCtx,
     spans_out: *mut *mut [u32; 2],
@@ -880,7 +874,7 @@ pub unsafe fn sift_r3_gpu_part_spans(
         unsafe { *nspans_out = n };
         if n > 0 {
             let bytes = (n as usize) * size_of::<[u32; 2]>();
-            let arr = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), bytes)? };
+            let arr = unsafe { stor_mcxt_alloc_zero(plan_cx, bytes)? };
             unsafe {
                 ptr::copy_nonoverlapping(sp.as_ptr(), arr.cast::<u8>(), bytes);
                 *spans_out = arr.cast();
@@ -894,7 +888,7 @@ pub unsafe fn sift_r3_gpu_part_spans(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_gpu_load_granule_view(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gl: u32,
     expected_nrows: u32,
     chunks: *const c_int,

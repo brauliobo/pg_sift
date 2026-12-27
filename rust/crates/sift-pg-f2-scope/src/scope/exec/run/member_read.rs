@@ -1,7 +1,7 @@
 //! Entity-member summary execution (`read_member`, `read_ent_cube`)
 //! split from `time_member.rs` (<= 1000 LOC, zero clones via `MemberDeltaBuf`).
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 
 use sift_abi::pg::DATEOID;
@@ -219,7 +219,7 @@ unsafe fn smonth_find_at(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn read_member<F>(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     grain: u32,
     w: &ScopeMonthWindowC,
@@ -396,11 +396,7 @@ where
         let mut ov_flags = 0u32;
         let mut slot_cut: *const [f64; 2] = ptr::null();
         unsafe {
-            crate::f2::cube::abi::sift_f2a_meta_overlay_info(
-                sv.meta.cast(),
-                &mut ov_flags,
-                &mut slot_cut,
-            );
+            crate::f2::cube::abi::sift_f2a_meta_overlay_info(sv.meta, &mut ov_flags, &mut slot_cut);
         }
         for rf in &refs[..(nrefs as usize)] {
             let (mut part_gen, mut pid, mut found_g) = (0u64, 0u32, false);
@@ -734,7 +730,7 @@ where
 /// Pure Rust replacement of `sift_f2_scope_read_ent_cube`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn read_ent_cube(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     id: i64,
     mo_lo: i32,

@@ -241,7 +241,7 @@ pub(crate) fn hot_flush_impl(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     anchor: u32,
     started: *const u64,
 ) -> Result<bool, SiftError> {
@@ -674,7 +674,7 @@ pub unsafe fn sift_r3_l0_hot_test_draining(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_l0_hot_test_promote(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     href: bool,
     out: &mut bool,
 ) -> Result<(), SiftError> {

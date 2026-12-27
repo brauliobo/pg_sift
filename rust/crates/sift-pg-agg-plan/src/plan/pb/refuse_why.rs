@@ -35,7 +35,7 @@ use crate::plan::consts::{
 
 pub fn plan_has_rs(
     p: *const c_void,
-    subplans: *const c_void,
+    subplans: *const sift_abi::PgList,
     test: &dyn Fn(*const c_void) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     if p.is_null() {
@@ -67,7 +67,7 @@ pub fn plan_has_rs(
     for i in 0..list_len(init_plan) {
         let sp = list_nth(init_plan, i);
         let plan_id = query::node_fields::subplan_id(sp) as i32;
-        if plan_id > 0 && plan_has_rs(list_nth(subplans, plan_id - 1), subplans, test)? {
+        if plan_id > 0 && plan_has_rs(list_nth(subplans.cast(), plan_id - 1), subplans, test)? {
             return Ok(true);
         }
     }
@@ -171,8 +171,8 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
 
     let psi = query::tail::pstmt_info(ps.cast_mut());
     let rtable = psi.rtable;
-    for i in 0..list_len(rtable) {
-        let rte = list_nth(rtable, i);
+    for i in 0..list_len(rtable.cast()) {
+        let rte = list_nth(rtable.cast(), i);
         let rti = query::rte_info(rte);
         if rti.kind != RTE_RELATION {
             continue;
@@ -182,7 +182,7 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
         let mut found = rel_am == tbl_am;
         let mut close_err = Ok(());
         for j in 0..list_len(idx_list) {
-            let ix = list_nth_oid(idx_list, j);
+            let ix = list_nth_oid(idx_list.cast(), j);
             match pg_leaf::relation_am(ix as u64) {
                 Ok(am) => {
                     if am as u32 == amoid {
@@ -373,8 +373,7 @@ fn why_select(
 }
 
 pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let [raw, sql, stmt, store, desc, cur_cx] =
-        backend::core_ops::tail::explain_input(fcinfo.cast())?;
+    let [raw, sql, stmt, store, desc, cur_cx] = backend::core_ops::tail::explain_input(fcinfo)?;
     let sql = sql.cast::<c_char>();
 
     let saved_explain = {
@@ -385,7 +384,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
         let mut st = r.borrow_mut();
         st.why_store = store;
         st.why_desc = desc;
-        st.arms_cx = cur_cx;
+        st.arms_cx = cur_cx.cast();
         st.arms.clear();
     });
     sync_explain_flag(true);
@@ -406,7 +405,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
                     }
                 }
             }
-            let _ = backend::core_ops::tail::release_plan(cplan, estate);
+            let _ = backend::core_ops::tail::release_plan(cplan, estate.cast());
             inner_res
         } else {
             let again_raw = pg_copy_object(raw)?;
@@ -433,7 +432,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
 }
 
 pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let (store, desc) = backend::core_ops::path_properties::begin_explain(fcinfo.cast())?;
+    let (store, desc) = backend::core_ops::path_properties::begin_explain(fcinfo)?;
 
     let mut i: c_int = 1;
     loop {
@@ -654,7 +653,7 @@ fn emit_arm(
         let cand_lbl = unsafe { sift_rs_refuse_candidate_label(name_c.as_ptr().cast()) };
         let new_list = backend::core_ops::path_properties::RefusalNote {
             context: explain_cx,
-            list: REFUSE.with(|r| r.borrow().explained),
+            list: REFUSE.with(|r| r.borrow().explained).cast(),
             name: name.as_ptr().cast_mut().cast(),
             slug: slug_p.cast_mut().cast(),
             reason: rsn.as_ptr().cast_mut().cast(),

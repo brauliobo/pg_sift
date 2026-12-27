@@ -44,7 +44,10 @@ use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_f2st_phase_visit;
 use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_col_meta_read;
 
 #[inline]
-pub unsafe fn sift_mem_allocset_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
+pub unsafe fn sift_mem_allocset_create(
+    parent: *mut HostMemCtx,
+    name: *const c_char,
+) -> *mut c_void {
     unsafe { crate::host::sift_mem_allocset_create(parent, name) }
 }
 
@@ -83,14 +86,14 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
         pg_try_into_err(err, move || {
             let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
             let scratch = sift_mem_allocset_create(cur, c"sift compact plan joinable".as_ptr());
-            let old = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, scratch);
+            let old = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, scratch.cast());
             let cnt = n.max(0) as usize;
             if let Ok(buf) = crate::f2::storage::common::pg_alloc_in(
-                scratch,
+                scratch.cast(),
                 cnt.max(1) * size_of::<*mut c_void>(),
                 false,
             ) {
-                let src = buf.cast::<*mut c_void>();
+                let src = buf.cast::<*mut sift_pg_col::host::types::CSiftPart>();
                 for i in 0..cnt {
                     let d = &**at_d.add(i);
                     *src.add(i) = crate::f2::storage::part::base::format_exports::sift_part_open(
@@ -109,7 +112,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                 );
             }
             let _ = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, old);
-            crate::host::sift_mem_delete_release(scratch);
+            crate::host::sift_mem_delete_release(scratch.cast());
         })
     }
 }
@@ -368,21 +371,29 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
     }
 }
 
-pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mut c_void) {
+unsafe fn register_cleanup<T>(
+    cx: *mut HostMemCtx,
+    data: T,
+    callback: unsafe extern "C" fn(*mut c_void),
+) -> Option<*mut T> {
     unsafe {
-        if let Ok(p) =
-            crate::f2::storage::common::pg_alloc_in(cx.cast(), size_of::<HybCdictCb>(), false)
-        {
-            (*p.cast::<HybCdictCb>()).cdict = cdict;
-            let mut eb = SiftErrBuf::zeroed();
-            let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
-                cx,
-                hyb_cdict_free,
-                p.cast(),
-                &mut eb,
-            );
-        }
+        let p = crate::f2::storage::common::pg_alloc_in(cx, size_of::<T>(), false)
+            .ok()?
+            .cast::<T>();
+        p.write(data);
+        let mut eb = SiftErrBuf::zeroed();
+        let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
+            cx,
+            callback,
+            p.cast(),
+            &mut eb,
+        );
+        Some(p)
     }
+}
+
+pub(crate) unsafe fn sift_f2c_hyb_cdict_register(cx: *mut HostMemCtx, cdict: *mut c_void) {
+    unsafe { register_cleanup(cx, HybCdictCb { cdict }, hyb_cdict_free) };
 }
 
 /// Exported to `src/host_pg/f2_scope_pg_lin_leaf.c` (replaces C implementation in `f2_compact_pg.c`).
@@ -449,17 +460,7 @@ pub(crate) unsafe fn sift_xform_pg_meta_dir_fields(
 pub(crate) unsafe fn sift_xform_pg_attach_pin(out: *mut CSiftTransformRootView, pin_id: u64) {
     unsafe {
         let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
-        if let Ok(p) =
-            crate::f2::storage::common::pg_alloc_in(cur, size_of::<TransformRootPin>(), false)
-        {
-            (*p.cast::<TransformRootPin>()).pin_id = pin_id;
-            let mut eb = SiftErrBuf::zeroed();
-            let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
-                cur.cast(),
-                root_pin_cb,
-                p.cast(),
-                &mut eb,
-            );
+        if let Some(p) = register_cleanup(cur, TransformRootPin { pin_id }, root_pin_cb) {
             (*out).cache_pin = p.cast();
         }
     }

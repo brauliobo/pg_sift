@@ -290,9 +290,14 @@ pub unsafe extern "C" fn sift_agg_gen_compile(
     unsafe { call_gen(63, [p2u(p), p2u(a), p2u(out), 0, 0, 0], 0, 0)[0] as usize as *mut c_void }
 }
 
-pub unsafe fn sift_agg_gen_serial_why(root: *mut c_void, a: *const c_void) -> *const c_char {
+pub unsafe fn sift_agg_gen_serial_why(
+    root: *mut sift_abi::HostPlannerInfo,
+    a: *const c_void,
+) -> *const c_char {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_gen(64, [p2u(root), p2u(a), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char }
+    unsafe {
+        call_gen(64, [p2u(root.cast()), p2u(a), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char
+    }
 }
 
 // ---- ag executor & sort (entries 65..85) ----

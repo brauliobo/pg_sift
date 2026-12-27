@@ -44,7 +44,10 @@ pub extern "C" fn sift_rs_f1_gcache_drop(st: *mut c_void) {
 // ============================================================================
 
 /// Looks up a cached `SiftColSchema *` by segment generation.
-pub fn sift_rs_f1_gcache_schema_by_gen(st: *const c_void, gen_id: u64) -> *mut c_void {
+pub fn sift_rs_f1_gcache_schema_by_gen(
+    st: *const sift_abi::HostTableState,
+    gen_id: u64,
+) -> *mut c_void {
     if st.is_null() {
         return ptr::null_mut();
     }
@@ -55,7 +58,10 @@ pub fn sift_rs_f1_gcache_schema_by_gen(st: *const c_void, gen_id: u64) -> *mut c
 }
 
 /// Looks up a cached `SiftColSchema *` by schema hash.
-pub fn sift_rs_f1_gcache_schema_by_hash(st: *const c_void, hash: u64) -> *mut c_void {
+pub fn sift_rs_f1_gcache_schema_by_hash(
+    st: *const sift_abi::HostTableState,
+    hash: u64,
+) -> *mut c_void {
     if st.is_null() {
         return ptr::null_mut();
     }
@@ -67,7 +73,7 @@ pub fn sift_rs_f1_gcache_schema_by_hash(st: *const c_void, hash: u64) -> *mut c_
 
 /// Inserts a `(gen, hash) -> schema_ptr` mapping into the relation's cache.
 pub fn sift_rs_f1_gcache_schema_put(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     gen_id: u64,
     hash: u64,
     schema: *mut c_void,
@@ -90,7 +96,7 @@ pub fn sift_rs_f1_gcache_schema_put(
 /// # Safety
 /// `nsb_out`, `sbs_out`, `sums_out` must be valid writable pointers.
 pub unsafe fn sift_rs_f1_gcache_vg_get(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     gen_id: u64,
     nsb_out: &mut u32,
     sbs_out: *mut *const u32,
@@ -121,7 +127,7 @@ pub unsafe fn sift_rs_f1_gcache_vg_get(
 /// # Safety
 /// `sbs_dst` and `sums_dst` must have capacity `cap`.
 pub unsafe fn sift_rs_f1_gcache_vg_copy(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     gen_id: u64,
     sbs_dst: *mut u32,
     sums_dst: *mut CSiftColVerSum,
@@ -158,7 +164,7 @@ pub unsafe fn sift_rs_f1_gcache_vg_copy(
 /// # Safety
 /// When `nsb > 0`, `sbs` and `sums` must point to `nsb` readable entries.
 pub unsafe fn sift_rs_f1_gcache_vg_put(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     gen_id: u64,
     sbs: *const u32,
     sums: *const CSiftColVerSum,
@@ -190,7 +196,11 @@ pub unsafe fn sift_rs_f1_gcache_vg_put(
 ///
 /// # Safety
 /// When `n > 0`, `live_gens` must point to `n` readable `u64`s.
-pub unsafe fn sift_rs_f1_gcache_vg_retain(st: *const c_void, live_gens: *const u64, n: c_int) {
+pub unsafe fn sift_rs_f1_gcache_vg_retain(
+    st: *const sift_abi::HostTableState,
+    live_gens: *const u64,
+    n: c_int,
+) {
     if st.is_null() {
         return;
     }
@@ -205,7 +215,7 @@ pub unsafe fn sift_rs_f1_gcache_vg_retain(st: *const c_void, live_gens: *const u
 
 /// Checks whether `gen_id`'s page `page_idx` with `nrows` rows needs scanning.
 pub fn sift_rs_f1_pwb_needs_page(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     gen_id: u64,
     page_idx: u32,
     nrows: u16,
@@ -224,7 +234,7 @@ pub fn sift_rs_f1_pwb_needs_page(
 /// # Safety
 /// `ovf` and `jnull` must point to `ncols` readable booleans.
 pub unsafe fn sift_rs_f1_pwb_finish_page(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     gen_id: u64,
     page_idx: u32,
     nrows: u16,
@@ -248,7 +258,7 @@ pub unsafe fn sift_rs_f1_pwb_finish_page(
 /// # Safety
 /// `wovf` and `wjnull` must point to `ncols` writable booleans.
 pub unsafe fn sift_rs_f1_pwb_merge(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     gen_id: u64,
     wovf: *mut bool,
     wjnull: *mut bool,
@@ -269,7 +279,11 @@ pub unsafe fn sift_rs_f1_pwb_merge(
 ///
 /// # Safety
 /// When `n > 0`, `live_gens` must point to `n` readable `u64`s.
-pub unsafe fn sift_rs_f1_pwb_retain(st: *const c_void, live_gens: *const u64, n: c_int) {
+pub unsafe fn sift_rs_f1_pwb_retain(
+    st: *const sift_abi::HostTableState,
+    live_gens: *const u64,
+    n: c_int,
+) {
     if st.is_null() {
         return;
     }
@@ -287,7 +301,7 @@ pub unsafe fn sift_rs_f1_pwb_retain(st: *const c_void, live_gens: *const u64, n:
 /// # Safety
 /// `live_ver_cb` must be a valid callback returning the live directory version.
 pub unsafe fn sift_rs_f1_fcache_valid(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     dir_version: u32,
     tx_xmin: u32,
     live_ver_cb: Option<unsafe extern "C" fn(*mut sift_abi::HostRel) -> u32>,
@@ -306,7 +320,7 @@ pub unsafe fn sift_rs_f1_fcache_valid(
 }
 
 /// Looks up a cached `SiftTblGroupScan *` for superblock `sb`.
-pub fn sift_rs_f1_fcache_find(st: *const c_void, sb: u32) -> *mut c_void {
+pub fn sift_rs_f1_fcache_find(st: *const sift_abi::HostTableState, sb: u32) -> *mut c_void {
     if st.is_null() {
         return ptr::null_mut();
     }
@@ -321,7 +335,7 @@ pub fn sift_rs_f1_fcache_find(st: *const c_void, sb: u32) -> *mut c_void {
 /// # Safety
 /// `dst` must hold at least `cap` pointers.
 pub unsafe fn sift_rs_f1_fcache_drain_all(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     dst: *mut *mut c_void,
     cap: c_int,
 ) -> c_int {
@@ -344,7 +358,7 @@ pub unsafe fn sift_rs_f1_fcache_drain_all(
 ///
 /// # Safety
 /// `dst` must point to 256 writable pointers.
-pub unsafe fn sift_rs_f1_fcache_slots(st: *const c_void, dst: *mut *mut c_void) {
+pub unsafe fn sift_rs_f1_fcache_slots(st: *const sift_abi::HostTableState, dst: *mut *mut c_void) {
     if st.is_null() || dst.is_null() {
         return;
     }
@@ -362,7 +376,7 @@ pub unsafe fn sift_rs_f1_fcache_slots(st: *const c_void, dst: *mut *mut c_void) 
 /// # Safety
 /// `bytes` must point to 256 readable `u64`s.
 pub unsafe fn sift_rs_f1_fcache_pick(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     bytes: *const u64,
     budget: u64,
     begin: bool,
@@ -382,7 +396,7 @@ pub unsafe fn sift_rs_f1_fcache_pick(
 }
 
 /// Removes and returns the scan pointer stored at slot `idx`.
-pub fn sift_rs_f1_fcache_take(st: *const c_void, idx: c_int) -> *mut c_void {
+pub fn sift_rs_f1_fcache_take(st: *const sift_abi::HostTableState, idx: c_int) -> *mut c_void {
     if st.is_null() || idx < 0 {
         return ptr::null_mut();
     }
@@ -394,7 +408,7 @@ pub fn sift_rs_f1_fcache_take(st: *const c_void, idx: c_int) -> *mut c_void {
 
 /// Installs `scan` at slot `idx` for superblock `sb`.
 pub fn sift_rs_f1_fcache_install(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     idx: c_int,
     scan: *mut c_void,
     sb: u32,
@@ -410,7 +424,7 @@ pub fn sift_rs_f1_fcache_install(
 }
 
 /// Records a dropped fetch scan still referenced by a lazy slot.
-pub fn sift_rs_f1_fcache_push_dropped(st: *const c_void, scan: *mut c_void) {
+pub fn sift_rs_f1_fcache_push_dropped(st: *const sift_abi::HostTableState, scan: *mut c_void) {
     if st.is_null() || scan.is_null() {
         return;
     }
@@ -422,7 +436,7 @@ pub fn sift_rs_f1_fcache_push_dropped(st: *const c_void, scan: *mut c_void) {
 /// # Safety
 /// `can_free` and `free_cb` must be valid callbacks.
 pub unsafe fn sift_rs_f1_fcache_sweep_dropped(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     all: bool,
     can_free: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
     free_cb: Option<unsafe extern "C" fn(*mut c_void)>,

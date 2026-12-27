@@ -171,7 +171,7 @@ pub unsafe fn sift_f2_tail_relocate_ex(
     unsafe {
         crate::f2::storage::root::tail::sift_f2_tail_relocate_ex(
             rel,
-            store.cast(),
+            store,
             horizon,
             hot_cut,
             skip_scope,
@@ -188,7 +188,7 @@ pub unsafe fn sift_f2_settled_manifest(
     spec: *const CSiftPartSpec,
 ) -> CSiftManifestRead {
     // SAFETY: forwards to canonical `f2_root_dml_ffi::write::sift_f2_settled_manifest`.
-    unsafe { crate::f2::storage::root::dml::write::sift_f2_settled_manifest(rel, spec.cast()) }
+    unsafe { crate::f2::storage::root::dml::write::sift_f2_settled_manifest(rel, spec) }
 }
 
 pub use crate::f2::storage::store::sift_f2_store_open;
@@ -207,9 +207,7 @@ pub unsafe fn sift_part_open_desc(
     part_id: u32,
 ) -> *mut crate::f2::storage::abi::structs::CSiftPart {
     // SAFETY: forwards to canonical `f2_part_ffi::api::sift_part_open_desc`.
-    unsafe {
-        crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id).cast()
-    }
+    unsafe { crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id) }
 }
 
 #[inline]
@@ -221,13 +219,8 @@ pub(crate) unsafe fn sift_f2_pin_open(
 ) -> *mut crate::f2::storage::abi::structs::CSiftF2PartPin {
     // SAFETY: forwards to canonical `pin_cache::sift_f2_pin_open`.
     unsafe {
-        crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(
-            rel,
-            store.cast(),
-            d.cast(),
-            part_id,
-        )
-        .cast()
+        crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(rel, store, d.cast(), part_id)
+            .cast()
     }
 }
 
@@ -295,7 +288,7 @@ pub unsafe fn sift_del_bulk(
             recs.cast(),
             n,
             fold_pending,
-            spec.cast(),
+            spec,
         )
     }
 }
@@ -356,7 +349,7 @@ pub(crate) unsafe fn sift_compact_join_outputs(
             out.cast(),
             slots,
             cnt,
-            sp.cast(),
+            sp,
             cut.cast(),
             bounds_hold,
             horizon,
@@ -389,7 +382,7 @@ pub(crate) unsafe fn sift_compact_join_parts_at_level(
             part_id,
             at.cast(),
             n,
-            spec.cast(),
+            spec,
             cut.cast(),
             bounds_hold,
             horizon,

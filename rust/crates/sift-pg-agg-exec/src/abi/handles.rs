@@ -489,7 +489,7 @@ pub unsafe fn sift_tarena_reset(ar: *mut CSiftTextArena) {
     unsafe {
         pwt_pg_entry(|| {
             if !(*ar).chunks.is_null() {
-                c_try(|| MemoryContextReset(((*ar).chunks).cast()))?;
+                c_try(|| MemoryContextReset((*ar).chunks))?;
             }
             (*ar).cap = 0;
             Ok(())
@@ -620,7 +620,7 @@ pub unsafe fn sift_spill_get_in(
 pub unsafe fn sift_win_carry_open(
     cx: *mut HostMemCtx,
     in_p: *mut c_void,
-    vars: *const *const c_void,
+    vars: *const *const sift_abi::PgList,
     nvars: c_int,
     max_bytes: u64,
 ) -> *mut CSiftWinCarry {
@@ -639,7 +639,7 @@ pub unsafe fn sift_win_carry_open(
             let typids = mcxt_alloc(cx, nv * size_of::<u32>())?.cast::<u32>();
             let mut cand: CSiftAggInput = ptr::read(in_p.cast::<CSiftAggInput>());
             for (i, &v) in sift_pg_base::guard::opt_slice(vars, nv).iter().enumerate() {
-                let f = node_fields(0, v)?;
+                let f = node_fields(0, v.cast())?;
                 let vtype = f[3] as u32;
                 let vtypmod = f[4] as i32;
                 let mut col: CSiftAggInCol = core::mem::zeroed();
@@ -647,7 +647,7 @@ pub unsafe fn sift_win_carry_open(
                 if !ok || !sift_rs_win_carry_type_ok(vtype, col.r#type) {
                     return Ok(ptr::null_mut());
                 }
-                let sl = c_try(|| sift_agg_input_add_var(&raw mut cand, v.cast_mut()))?;
+                let sl = c_try(|| sift_agg_input_add_var(&raw mut cand, v.cast_mut().cast()))?;
                 if sl < 0 {
                     return Ok(ptr::null_mut());
                 }
@@ -693,7 +693,7 @@ pub fn sift_r3_agv_work_mem_kb() -> c_int {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_host_current_mcxt() -> *mut c_void {
+pub extern "C" fn sift_host_current_mcxt() -> *mut HostMemCtx {
     unsafe { crate::pg::externs::CurrentMemoryContext }
 }
 

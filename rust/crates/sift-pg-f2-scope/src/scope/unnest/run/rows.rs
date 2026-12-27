@@ -309,7 +309,7 @@ pub(crate) unsafe fn pre_vet_add(
         }
         // SAFETY: builds IN hash set directly in Rust `sift_in_set_build`.
         let cur_cx = unsafe { u_pg_mcxt_ctx(ptr::null_mut(), 1) };
-        unsafe { sift_in_set_build(&mut p.set, cur_cx.cast()) };
+        unsafe { sift_in_set_build(&mut p.set, cur_cx) };
     }
     u.pre_vet.pred[u.pre_vet.npred as usize] = p;
     u.pre_vet.npred += 1;

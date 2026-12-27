@@ -540,7 +540,7 @@ fn push_end(node: u64) -> Result<(), SiftError> {
         st.own_slot
     };
     join_host::structs::tail::update_state(node, 0, 2)?[0];
-    pg_drop_owned_slot(own_slot)
+    pg_drop_owned_slot(own_slot.cast())
 }
 
 fn push_rescan(node: u64) -> Result<(), SiftError> {

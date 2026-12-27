@@ -11,7 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::mcxt_pfree;
@@ -45,7 +45,7 @@ pub unsafe fn two_row_id(sub: *mut c_void, eb: *mut SiftErrBuf) -> Result<*mut c
 
 unsafe fn spine_key_in_common_inputs(
     spec: &CSiftAggSpec,
-    inputs: *mut c_void,
+    inputs: *mut PgList,
     nin: c_int,
     common_mask: u32,
     sk_type: u32,
@@ -156,10 +156,10 @@ unsafe fn arm_id_attno(
     if a.id.is_null() {
         return Ok(-1);
     }
-    if list_len(a.id) != 1 {
+    if list_len(a.id.cast()) != 1 {
         return Ok(0);
     }
-    let id_expr = list_nth_ptr(a.id, 0);
+    let id_expr = list_nth_ptr(a.id.cast(), 0);
     let mut io = CTgvIo::default().integers(&[15]).ptrs((a.sub, id_expr));
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [non_nullable, ..] = io.b;
@@ -178,9 +178,9 @@ unsafe fn arm_id_attno(
 
 pub unsafe fn two_disjoint_arms(
     t: &CTwoPlan,
-    arm_id_attnos: &mut *mut c_void,
+    arm_id_attnos: &mut *mut PgList,
     eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgBitmapset, SiftStatus> {
     *arm_id_attnos = ptr::null_mut();
     for a in 0..t.narms {
         let id = unsafe { arm_id_attno(t, a, eb) }?;
@@ -233,7 +233,7 @@ pub unsafe fn two_disjoint_arms(
             || v_no != t.srti
             || v_att < 1
             || c_int::from(v_att) > t.ncols
-            || unsafe { pg_bms_num_members(v_nulling) } > c_int::from(has_spine_left)
+            || unsafe { pg_bms_num_members(v_nulling.cast()) } > c_int::from(has_spine_left)
         {
             continue;
         }
@@ -241,7 +241,7 @@ pub unsafe fn two_disjoint_arms(
         key_coll[nvalid] = ok.collid;
         nvalid += 1;
     }
-    let mut disjoint: *mut c_void = ptr::null_mut();
+    let mut disjoint: *mut PgBitmapset = ptr::null_mut();
     if nvalid > 0 {
         let total = (t.narms as usize) * nvalid;
         let mut cells = vec![
@@ -308,8 +308,8 @@ pub unsafe fn two_disjoint_arms(
 
 unsafe fn exec_spine_keys_in_common(
     spec: &CSiftAggSpec,
-    inputs: *mut c_void,
-    dims: *mut c_void,
+    inputs: *mut PgList,
+    dims: *mut PgList,
     ndims: c_int,
     dim_kind: *const c_int,
     common_mask: u32,
@@ -325,19 +325,19 @@ unsafe fn exec_spine_keys_in_common(
         return Ok(true);
     }
     let dm = list_nth_ptr(dims, 0);
-    let spine_keys = list_nth_ptr(dm, 2);
-    let ops_list = list_nth_ptr(dm, 3);
-    let null_safe = list_nth_ptr(ops_list, 2);
+    let spine_keys = list_nth_ptr(dm.cast(), 2);
+    let ops_list = list_nth_ptr(dm.cast(), 3);
+    let null_safe = list_nth_ptr(ops_list.cast(), 2);
     if spine_keys.is_null() {
         return Ok(false);
     }
-    let ns = list_len(spine_keys);
+    let ns = list_len(spine_keys.cast());
     let nin = list_len(inputs);
     for s in 0..ns {
-        if list_nth_i32(null_safe, s) != 0 {
+        if list_nth_i32(null_safe.cast(), s) != 0 {
             return Ok(false);
         }
-        let sk = list_nth_ptr(spine_keys, s);
+        let sk = list_nth_ptr(spine_keys.cast(), s);
         let (_, sk_type, _, _) = unsafe { pg_expr_type_info(sk, eb) }?;
         let sk_norm = unsafe { pg_strip_nulling(sk, eb) }?;
         if !unsafe {
@@ -352,12 +352,12 @@ unsafe fn exec_spine_keys_in_common(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn two_find_per_gran_pair(
     spec: *const CSiftAggSpec,
-    inputs: *mut c_void,
-    dims: *mut c_void,
+    inputs: *mut PgList,
+    dims: *mut PgList,
     ndims: c_int,
     dim_kind: *const c_int,
-    non_disjoint: *const c_void,
-    eligible: *const c_void,
+    non_disjoint: *const PgBitmapset,
+    eligible: *const PgBitmapset,
     plans: *const c_void,
     a0_out: &mut c_int,
     a1_out: &mut c_int,

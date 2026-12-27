@@ -31,7 +31,7 @@ pub mod test_sql_2;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 pub(crate) use abs_ops::*;
 pub(crate) use bridge_ops::*;
@@ -88,12 +88,12 @@ pub(crate) unsafe fn pg_t(op: u32, a: &mut TestArgs, err: *mut SiftErrBuf) -> Si
 }
 
 #[inline]
-pub(crate) unsafe fn pg_cur_mcxt() -> *mut c_void {
+pub(crate) unsafe fn pg_cur_mcxt() -> *mut HostMemCtx {
     unsafe { pg_reads::sift_f2s_pg_current_memory_context() }
 }
 
 #[inline]
-pub(crate) unsafe fn pg_close_share(rel: *mut sift_abi::HostRel) {
+pub(crate) unsafe fn pg_close_share(rel: *mut HostRel) {
     unsafe { pg_reads::sift_f2s_pg_table_close(rel.cast(), 1) };
 }
 
@@ -174,7 +174,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     spec: *const c_void,
     second_att: bool,
     write: bool,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
     oid_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -211,7 +211,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     let att = if second_att { a_i2 } else { a_i1 } as i16;
     let mut st2 = unsafe {
         host_try_copy(err, || {
-            *out = crate::host::sift_keymap_open(rel, att, write).cast()
+            *out = crate::host::sift_keymap_open(rel, att, write)
         })
     };
     if st2 == SiftStatus::Ok && !oid_out.is_null() {
@@ -261,10 +261,10 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
 
 #[inline]
 pub(crate) unsafe fn pg_mcxt_enter(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const core::ffi::c_char,
     err: *mut SiftErrBuf,
-) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
+) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftStatus> {
     let mut scx = ptr::null_mut();
     crate::check_status(unsafe {
         phase_stats::sift_pg_mcxt_create(parent, name, false, &mut scx, err)

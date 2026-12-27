@@ -606,11 +606,11 @@ pub unsafe extern "C" fn sift_agg_case_when(cond: *mut c_void, e: *mut c_void) -
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_make_query(
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgList,
     perminfos: *mut c_void,
     from: *mut c_void,
     quals: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
@@ -631,7 +631,7 @@ pub unsafe extern "C" fn sift_agg_single_rel_query(
     rte: *mut c_void,
     perminfos: *mut c_void,
     quals: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
@@ -650,7 +650,7 @@ pub unsafe extern "C" fn sift_agg_sort_clause(q: *mut c_void, tle: *mut c_void) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_add_sort_clause(
     tle: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
     need_lt: bool,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.

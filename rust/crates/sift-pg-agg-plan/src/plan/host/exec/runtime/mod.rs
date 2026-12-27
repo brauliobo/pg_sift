@@ -101,10 +101,10 @@ use sift_pg_agg_abi::externs::ExplainPropertyUInteger;
 unsafe extern "C" {
     fn sift_agg_pipe_gated(p: *mut c_void, gt: *const c_void, cb: *mut c_void, arg: *mut c_void);
     fn ExecPrepareQual(qs: *mut c_void, es: *mut c_void) -> *mut c_void;
-    pub(crate) fn ExecStoreVirtualTuple(sl: *mut c_void) -> *mut c_void;
+    pub(crate) fn ExecStoreVirtualTuple(sl: *mut sift_abi::HostSlot) -> *mut c_void;
     fn InstrEndLoop(ins: *mut c_void);
     fn planstate_tree_walker_impl(ps: *mut c_void, cb: *mut c_void, ctx: *mut c_void) -> bool;
-    fn BlessTupleDesc(td: *mut c_void) -> *mut c_void;
+    fn BlessTupleDesc(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
     fn get_func_rettype(fnid: u32) -> u32;
     fn construct_empty_array(ty: u32) -> *mut c_void;
     fn pg_detoast_datum(d: *mut c_void) -> *mut c_void;
@@ -171,7 +171,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
         }
         3 => {
             let desc = fd_get(f, FD_SIFTAGGRECFN_DESC);
-            crate::plan::host::inlines::sift_tupdesc_finalize(u2p(desc))?;
+            crate::plan::host::inlines::sift_tupdesc_finalize(u2p(desc).cast())?;
             invoke::call!(BlessTupleDesc, ptr_ptr, desc)?;
             if a.u64s[0] != 0 {
                 let vfn = crate::plan::host::client::fd_addr(f, FD_SIFTAGGRECFN_VFN);

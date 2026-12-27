@@ -122,7 +122,7 @@ pub struct OrdMergeCurC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftOrdMergeC {
-    pub src: *mut c_void,
+    pub src: *mut crate::abi::src::SiftColSourceC,
     pub leaf: c_int,
     pub desc: bool,
     pub nulls_first: bool,
@@ -167,8 +167,8 @@ pub struct ColScanOpaqueC {
     pub scx: *mut HostMemCtx,
     pub heap: *mut HostRel,
     pub dirty_rows: i64,
-    pub src: *mut c_void,
-    pub ssnap: *mut c_void,
+    pub src: *mut crate::abi::src::SiftColSourceC,
+    pub ssnap: *mut sift_abi::HostSnap,
     pub sflags: u32,
     pub preds: *mut SiftColPredC,
     pub keys: SiftKeyRangeC,
@@ -195,7 +195,7 @@ pub struct ColScanOpaqueC {
     pub ordered: bool,
     pub ordpair: bool,
     pub fetch: *mut c_void,
-    pub slot: *mut c_void,
+    pub slot: *mut sift_abi::HostSlot,
     pub fast: c_int,
     pub ftup: *mut c_void,
     pub nfast: c_int,
@@ -204,7 +204,7 @@ pub struct ColScanOpaqueC {
     pub fvec: [SiftColVecC; INDEX_MAX_KEYS],
     pub funit: bool,
     pub ord: *mut c_void,
-    pub log: *mut c_void,
+    pub log: *mut sift_abi::HostF1Log,
 }
 
 #[inline]

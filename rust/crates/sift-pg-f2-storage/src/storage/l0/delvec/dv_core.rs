@@ -1,6 +1,6 @@
 //! Live C-ABI cutover replacing `src/col/f2/del/delvec.c`.
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -167,7 +167,7 @@ pub(super) fn marks_run(t: &mut [Tup], i: &mut usize, gid: u32) -> (usize, usize
 pub(super) fn dv_row_seen(
     g: &CDvGran,
     i: usize,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     xc: &mut CXidCacheBuf,
 ) -> Result<bool, SiftError> {
     if snap.is_null() || g.xmax.is_null() {

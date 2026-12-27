@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
 /// Caller upholds the pointer contract of `sift_granule_state_read`.
 pub unsafe fn sift_rs_granule_state_read(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `out_ptr` is writable.

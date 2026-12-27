@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_maint_merge_next(
             let mut n = if goal == MERGE_GOAL_REWRITE {
                 pick_rewrite_impl(
                     index,
-                    snap,
+                    snap.cast(),
                     segs,
                     nsegs,
                     &env,
@@ -92,7 +92,15 @@ pub unsafe fn sift_rs_maint_merge_next(
                     &mut rs,
                 )?
             } else {
-                pick_merge_impl(index, snap, segs, nsegs, force, &env, sel.as_mut_ptr())?
+                pick_merge_impl(
+                    index,
+                    snap.cast(),
+                    segs,
+                    nsegs,
+                    force,
+                    &env,
+                    sel.as_mut_ptr(),
+                )?
             };
             let bounded = goal != MERGE_GOAL_REWRITE && maint_force_bounded.load(Ordering::Relaxed);
             if paced && n > 0 {

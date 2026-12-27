@@ -47,7 +47,7 @@ use super::{
 /// `sift_agg_group_new_within` / `sift_agg_group_new` driver.
 pub unsafe fn group_new_run(
     spec: *const CSiftAggSpec,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     desc: *mut c_void,
     mut budget: u64,
     use_default_budget: bool,
@@ -59,7 +59,7 @@ pub unsafe fn group_new_run(
     }
     let mut na = CGrpArgs {
         ptr_a: spec.cast_mut().cast(),
-        ptr_b: cx,
+        ptr_b: cx.cast(),
         ptr_c: desc,
         u64_a: budget,
         ..CGrpArgs::default()
@@ -412,12 +412,12 @@ pub unsafe fn group_next_run(
     } else {
         let held = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: delegates directly to `sift_rs_group_rows_hold`.
-            unsafe { sift_rs_group_rows_hold(g.cast(), values.cast(), isnull, output, eb) }
+            unsafe { sift_rs_group_rows_hold(g.cast(), values, isnull, output, eb) }
         })?;
         if held {
             sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: delegates directly to `sift_rs_group_rows_held_next`.
-                unsafe { sift_rs_group_rows_held_next(g.cast(), values.cast(), isnull, output, eb) }
+                unsafe { sift_rs_group_rows_held_next(g.cast(), values, isnull, output, eb) }
             })
         } else {
             // SAFETY: caller upholds C-ABI pointer and bounds invariants.

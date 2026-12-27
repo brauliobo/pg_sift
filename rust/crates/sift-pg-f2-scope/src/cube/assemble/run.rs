@@ -5,18 +5,18 @@ use super::*;
 /// # Safety
 /// `job` and `src` must be valid; `out` and `stats` may be null.
 pub unsafe fn sift_rs_f2a_refresh_run(
-    job: *mut c_void,
-    src: *const c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
-    stats: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads `job` snapshot and spec info.
     let (mut snap, sinfo) = unsafe {
-        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
-        sift_f2a_rjob_spec_info(job.cast(), sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job, snap.as_mut_ptr());
+        sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
         (snap.assume_init(), sinfo.assume_init())
     };
     let old = snap.old;
@@ -45,7 +45,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
     // SAFETY: computes base-granule part order and stores on `job`.
     let base_order = unsafe { sift_scope_parts_base_order(snap.parts, snap.nparts) };
     // SAFETY: stores `base_order` on `job`.
-    unsafe { sift_f2a_rjob_set_base_order(job.cast(), base_order) };
+    unsafe { sift_f2a_rjob_set_base_order(job, base_order) };
     snap.base_order = base_order;
 
     let mut live_granules = 0u64;
@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
-            sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
+            sift_f2a_rjob_set_base_order(job, ptr::null_mut());
             pfree(base_order);
         }
         return st;
@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
-            sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
+            sift_f2a_rjob_set_base_order(job, ptr::null_mut());
             pfree(base_order);
         }
         return if !st.is_ok() {
@@ -498,7 +498,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
-            sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
+            sift_f2a_rjob_set_base_order(job, ptr::null_mut());
             pfree(base_order);
         }
         return SiftStatus::Ok;

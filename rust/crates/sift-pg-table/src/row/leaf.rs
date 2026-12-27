@@ -106,7 +106,7 @@ fn err_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
 }
 
 #[inline]
-fn rel_locator(rel: *mut sift_abi::HostRel) -> Result<RelFileLocator, SiftError> {
+fn rel_locator(rel: *mut HostRel) -> Result<RelFileLocator, SiftError> {
     let a = crate::f2::leaf_fast::locator(rel.cast())?;
     Ok(RelFileLocator {
         spc_oid: a.tablespace as u32,
@@ -226,7 +226,7 @@ fn read_state_inner(
 
 unsafe fn col_delta_writers_rs(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     loc: *const CSiftF2Loc,
     tid: u64,
     delta_xid: u32,
@@ -270,7 +270,7 @@ unsafe extern "C" fn row_cb_state(
 
 #[repr(C)]
 struct SysAttrCtxRs {
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     locker: u32,
     state: SiftRowStateC,
     writers: CColDeltaWriters,
@@ -306,7 +306,7 @@ unsafe extern "C" fn row_cb_sysattr(
 struct LockedRowCtxRs {
     cid: u32,
     raised: bool,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     tmfd: *mut c_void,
     verdict: CColDeltaVerdict,
 }
@@ -338,7 +338,7 @@ unsafe extern "C" fn row_cb_locked(
                     loc,
                     tid,
                     r.cid,
-                    r.snap,
+                    r.snap.cast(),
                     (&raw mut r.verdict).cast(),
                 );
                 if r.verdict.result != TM_OK {
@@ -380,7 +380,7 @@ fn locate_checked_rs(
     let ok = unsafe {
         sift_f2_locate_checked(
             rel,
-            store.cast(),
+            store,
             tid,
             cb as *const c_void,
             arg,
@@ -397,7 +397,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
         1 => {
             // SAFETY: `io.p0` is `const SiftPart *`.
             unsafe {
-                let se = sift_part_section(io.p0, SEC_ROW_PACK);
+                let se = sift_part_section(io.p0.cast(), SEC_ROW_PACK);
                 io.p1 = se.cast_mut().cast();
                 io.u64_0 = if se.is_null() { 0 } else { (*se).len };
                 io.i0 = (*io.p0.cast::<CSiftPart>()).hdr.ncols as c_int;
@@ -409,7 +409,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             let st = unsafe {
                 sift_r3_part_read_section_bytes(
                     io.p0.cast(),
-                    io.p1,
+                    io.p1.cast(),
                     io.p2.cast(),
                     io.u64_0,
                     io.u64_1,
@@ -440,7 +440,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
         }
         5 => {
             let mut ctx = SysAttrCtxRs {
-                snap: io.p1,
+                snap: io.p1.cast(),
                 locker: 0,
                 state: crate::row::state::SiftRowStateC::default(),
                 writers: crate::pg_leaf::cd_exec::CSiftColDeltaWriters::default(),
@@ -502,8 +502,9 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                 u64::from(ctx.writers.newest.xid) | (u64::from(ctx.writers.newest.cid) << 32);
         }
         6 => {
-            let w =
-                unsafe { col_delta_writers_rs(io.p0.cast(), io.p1, io.p2.cast(), io.u64_0, 0, 0) };
+            let w = unsafe {
+                col_delta_writers_rs(io.p0.cast(), io.p1.cast(), io.p2.cast(), io.u64_0, 0, 0)
+            };
             io.b0 = w.seen.found;
             io.u32_0 = w.seen.xid;
             io.u32_1 = w.seen.cid;
@@ -512,13 +513,13 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             unsafe { sift_r3_stage_flush(io.p0.cast()) }?;
         }
         8 => {
-            io.b0 = unsafe { sift_vis_deleted(io.u32_0, io.u32_1, io.p0) };
+            io.b0 = unsafe { sift_vis_deleted(io.u32_0, io.u32_1, io.p0.cast()) };
         }
         9 => {
             let mut r = LockedRowCtxRs {
                 cid: io.u32_0,
                 raised: io.b0,
-                snap: io.p1,
+                snap: io.p1.cast(),
                 tmfd: io.p2,
                 verdict: CColDeltaVerdict::default(),
             };
@@ -667,7 +668,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                 Ok(())
             })();
             let mut eb = SiftErrBuf::zeroed();
-            let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb);
+            let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
             let _ = crate::f2::pg::close_relation(rel, 1);
             res?;
             pg_strdup_in(ptr::null_mut(), out.as_bytes())

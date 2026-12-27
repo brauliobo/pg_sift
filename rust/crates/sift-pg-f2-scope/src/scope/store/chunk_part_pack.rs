@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
 /// # Safety
 /// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base_off: u64,
     ent: *mut CScopeOptSubEntry,
     raw_obj: *const CSiftScopeSection,
@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
     let mut out_len = 0u64;
     let (mut hm, mut hmr, mut rr) = (false, false, false);
     // SAFETY: reads `out->len`.
-    unsafe { sift_f2b_hook_write_meta(out.cast(), &mut out_len, &mut hm, &mut hmr, &mut rr) };
+    unsafe { sift_f2b_hook_write_meta(out, &mut out_len, &mut hm, &mut hmr, &mut rr) };
     e.crc = crc;
     e.blob_off = out_len - base_off;
     *crc_out = crc;
@@ -421,7 +421,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
 /// # Safety
 /// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_opt_compress_sub(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     ent: *mut CScopeOptSubEntry,
     raw_buf: *const u8,
     rlen: u32,
@@ -443,10 +443,10 @@ pub(crate) unsafe fn sift_rs_f2b_opt_compress_sub(
         sift_host_zstd_compress(raw_buf, rlen_u, level, *buf_ref, bound, &mut clen, &mut eb)
     };
     if zst == SiftStatus::Ok && clen > 0 && clen < rlen_u {
-        unsafe { super::write_scope_data(out.cast(), (*buf_ref).cast(), clen as u64) }?;
+        unsafe { super::write_scope_data(out, (*buf_ref).cast(), clen as u64) }?;
         e.comp_len = clen as u32;
     } else {
-        unsafe { super::write_scope_data(out.cast(), raw_buf.cast(), u64::from(rlen)) }?;
+        unsafe { super::write_scope_data(out, raw_buf.cast(), u64::from(rlen)) }?;
         e.comp_len = rlen | SIFT_SCOPE_OPT_RAW_BIT;
     }
     Ok(())

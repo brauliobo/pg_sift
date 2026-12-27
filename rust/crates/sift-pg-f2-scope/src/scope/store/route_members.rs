@@ -850,7 +850,10 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
     Ok(())
 }
 
-fn fetch_rmask_one(m: *const c_void, key: i64) -> Result<CSiftScopeReadMask, SiftError> {
+fn fetch_rmask_one(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    key: i64,
+) -> Result<CSiftScopeReadMask, SiftError> {
     sift_pg_base::guard::host_out(CSiftScopeReadMask::default(), |output, eb| {
         // SAFETY: guarded `sift_scope_rmask_members` call inside `SIFT_HOST_TRY`.
         unsafe { sift_f2b_hook_rmask_member_one(m, key, output, eb) }
@@ -862,7 +865,7 @@ fn fetch_rmask_one(m: *const c_void, key: i64) -> Result<CSiftScopeReadMask, Sif
 /// # Safety
 /// `m`, `keys` (`nkeys`), `multi`, `mask` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     keys_ptr: *const i64,
     nkeys: u32,
     multi_ptr: *const CSiftScopeMultiKeyList,

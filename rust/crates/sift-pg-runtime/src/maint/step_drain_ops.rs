@@ -62,7 +62,7 @@ fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
     pg_call(|| {
         for d in drained.iter().take(n) {
             let mut a = maintenance_pg::MaintWakeHere {
-                arg0: (m),
+                arg0: m.cast(),
                 number1: 1,
                 value1: u64::from(committed && d.settled),
                 value2: u64::from(d.db),
@@ -93,7 +93,10 @@ pub extern "C" fn sift_rs_maint_rel_hold_xact_cb(kind: c_int, my_sub: u32, paren
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(m: *mut c_void, relid: u32) {
+pub unsafe extern "C" fn sift_rs_maint_rel_vac_wait_body(
+    m: *mut sift_abi::HostMaintTable,
+    relid: u32,
+) {
     pg_call(|| {
         let db = my_db_id();
         let host = server_host_ptr();
@@ -151,7 +154,7 @@ pub unsafe extern "C" fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff:
     let held = sift_rs_vac_holds_push(db, relid, sub);
     pg_call(|| {
         let mut ta = maintenance_pg::RsMaintVaccleanupBodyCb {
-            arg0: (m),
+            arg0: m.cast(),
             number1: 2,
             value1: u64::from(relid),
             ..Default::default()
@@ -394,7 +397,7 @@ pub extern "C" fn sift_rs_maint_startup_rescan_main() {
         a.execute()?;
         let mut a = maintenance_pg::PushActiveSnapshot::default();
         a.execute()?;
-        let mut sa = maintenance_pg::MaintRescanDatabase { arg0: (m) };
+        let mut sa = maintenance_pg::MaintRescanDatabase { arg0: m.cast() };
         sa.execute()?;
         let mut a = maintenance_pg::PopActiveSnapshot::default();
         a.execute()?;
@@ -417,7 +420,7 @@ struct ErrCtxScratch([u8; 256]);
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_sql_promote(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
     let mut n: c_int = 0;
@@ -450,7 +453,7 @@ pub unsafe extern "C" fn sift_mops_sql_promote(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_sql_merge(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> usize {
     let mut n: c_int = 0;
@@ -474,10 +477,10 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
             sift_errctx_push((&raw mut ctx).cast(), rel_id(index));
             let _ = promote_locked(ops, index.cast(), force && force_seals, true);
         }
-        let has_ml = leaf_q(4, ops, ptr::null(), 12) != 0;
+        let has_ml = leaf_q(4, ops.cast(), ptr::null(), 12) != 0;
         if has_ml {
             let mut ma = maintenance_pg::MergeLocked {
-                arg0: (ops.cast_mut()),
+                arg0: ops.cast_mut().cast(),
                 arg1: (index),
                 value1: 0,
                 value2: u64::from(force),
@@ -487,7 +490,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
         } else {
             loop {
                 let mut ma = maintenance_pg::MergeNext {
-                    arg0: (ops.cast_mut()),
+                    arg0: ops.cast_mut().cast(),
                     arg1: (index),
                     number2: i64::from(SIFT_GOAL_ANY),
                     value0: u64::from(force && n == 0),
@@ -518,7 +521,7 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
     n as isize as usize
 }
 
-fn ops_of_oid(indexoid: u32) -> Result<*const c_void, sift_host::SiftError> {
+fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host::SiftError> {
     let mut oa = maintenance_pg::RelMustExist {
         value1: 0,
         value2: u64::from(indexoid),
@@ -548,7 +551,7 @@ fn ops_of_oid(indexoid: u32) -> Result<*const c_void, sift_host::SiftError> {
         number1: i64::from(ACCESS_SHARE_LOCK),
     };
     ca.execute()?;
-    Ok(ops)
+    Ok(ops.cast())
 }
 
 pub(super) fn sql_f2_or_f1_maint(

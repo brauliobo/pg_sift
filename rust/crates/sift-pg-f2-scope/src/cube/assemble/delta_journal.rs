@@ -2,7 +2,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn refresh_try_delta_journal(
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     snap: &SiftRefreshJobSnapC,
     sinfo: &SiftRefreshSpecInfoC,
     old: *const SiftScopeMetaC,

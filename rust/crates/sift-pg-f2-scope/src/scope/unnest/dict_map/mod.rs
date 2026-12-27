@@ -112,8 +112,8 @@ impl Default for UnDictDim {
 
 /// Rust-owned state stored in `CUnRun.dict_map`.
 pub struct UnDictMapState {
-    pub cx: *mut c_void,
-    pub gcx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub gcx: *mut sift_abi::HostMemCtx,
     pub dict_gen: u64,
     pub batch_active: bool,
     pub dict: *const CSiftGranuleDict,
@@ -147,7 +147,7 @@ pub(crate) fn dict_cache_valid(dict: *const CSiftGranuleDict, cached_gen: u64) -
 }
 
 pub(super) unsafe fn copy_cell(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     t: u32,
     typlen: i16,
     typbyval: bool,
@@ -191,7 +191,7 @@ unsafe fn is_elem0_key(x: &CSiftAggExt, d: usize, k: usize) -> Option<(u32, *mut
         return (xd.fsrc[k] == UN_SRC_ELEM && xd.fslot[k] == 0).then_some((0, ptr::null_mut()));
     }
     // SAFETY: `x.kexpr` is a PG `List`.
-    let ke = unsafe { sift_r3_pg_list_nth(x.kexpr, xd.kx[k] - 1) };
+    let ke = unsafe { sift_r3_pg_list_nth(x.kexpr.cast(), xd.kx[k] - 1) };
     // SAFETY: checks single Var in `ke`.
     let var_idx = unsafe { u_pg_kexpr_var(ke) };
     if var_idx < 0 || var_idx >= x.nrcol {
@@ -676,7 +676,7 @@ struct CSiftVxOutHdr {
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_expr_on_todo(
-    dst_cx: *mut c_void,
+    dst_cx: *mut sift_abi::HostMemCtx,
     pg: *mut c_void,
     vtype: u32,
     typlen: i16,

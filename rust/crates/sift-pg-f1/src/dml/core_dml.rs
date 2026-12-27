@@ -51,9 +51,9 @@ unsafe extern "C" {
 /// Direct Rust implementation replacing `sift_pg_f1_core_op` (`table_f1_core_pg.c`).
 pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftError> {
     match op {
-        1 => mcxt_delete(io.p0)?,
+        1 => mcxt_delete(io.p0.cast())?,
         2 => {
-            fetch_trim_rs(io.p0)?;
+            fetch_trim_rs(io.p0.cast())?;
             let tomb_ptr = unsafe { ptr_at(io.p0, rel_off::TOMB) };
             unsafe { sift_tomb_xact_end(tomb_ptr.cast()) };
         }
@@ -73,7 +73,7 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
         6 => {
             let cxt = crate::table::f2::pg::cache_context()?;
             let st = pg_alloc_in(cxt.cast(), 544, true)?;
-            mcxt_reg_cb(cxt, sift_rs_f1_gcache_drop, st)?;
+            mcxt_reg_cb(cxt.cast(), sift_rs_f1_gcache_drop, st)?;
             let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?;
             unsafe {
                 wr_at::<u32>(st, rel_off::RELID, io.u32_0);
@@ -92,14 +92,14 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
             io.p2 = cxt;
         }
         7 => {
-            refresh_rs(io.p0.cast(), io.p1)?;
+            refresh_rs(io.p0.cast(), io.p1.cast())?;
             let tomb_ptr = unsafe { ptr_at(io.p1, rel_off::TOMB) };
             unsafe { sift_tomb_sync(io.p0.cast(), tomb_ptr.cast()) };
         }
         8 => {
             let tid = key_tid(io.u64_0);
             let rv = unsafe { &mut *io.p2.cast::<CSiftTblRowVer>() };
-            io.b1 = fetch_row_impl(io.p0.cast(), io.p1, tid, rv, io.b0)?;
+            io.b1 = fetch_row_impl(io.p0.cast(), io.p1.cast(), tid, rv, io.b0)?;
         }
         9 => free_row_rs(unsafe { &mut *io.p0.cast::<CSiftTblRowVer>() }),
         10 => {
@@ -189,7 +189,7 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
                         ptr::null_mut()
                     };
                     for u in 0..nsb {
-                        let sb = crate::table::f2::pg::unit_sb(seg, u)?;
+                        let sb = crate::table::f2::pg::unit_sb(seg.cast(), u)?;
                         crate::dml::stor_direct::cseg_ver_sum(
                             seg,
                             unsafe { sums.add(u as usize).cast() },
@@ -210,31 +210,35 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
         }
         12 => {
             if !io.p1.is_null() {
-                crate::dml::stor_direct::cseg_close(io.p1)?;
+                crate::dml::stor_direct::cseg_close(io.p1.cast())?;
             }
             let ent = unsafe { io.p2.cast::<CSiftSegEntry>().add(io.i0 as usize) };
-            io.p1 = crate::dml::stor_direct::cseg_open(io.p0, ent.cast(), io.p3)?;
+            io.p1 = crate::dml::stor_direct::cseg_open(io.p0, ent.cast(), io.p3.cast())?.cast();
         }
         13 => {
             let sbdir: *const u8 = unsafe { rd_at(io.p0, col_off::SEG_SBDIR) };
             io.u32_1 = unsafe { rd_at(sbdir.add(io.u32_0 as usize * col_off::SBDIR_ELEM), 4) };
         }
         14 => {
-            let _ =
-                crate::dml::stor_direct::cseg_ver_unit(io.p0, io.p1, io.p2, u64::from(io.u32_0))?;
+            let _ = crate::dml::stor_direct::cseg_ver_unit(
+                io.p0.cast(),
+                io.p1,
+                io.p2,
+                u64::from(io.u32_0),
+            )?;
         }
         15 => {
             io.b0 = crate::dml::stor_direct::cseg_page_rows(io.p0, io.p1, io.u32_0, io.u32_1)?;
         }
-        16 => auto_defrag_tick_rs(io.p0.cast(), io.p1)?,
+        16 => auto_defrag_tick_rs(io.p0.cast(), io.p1.cast())?,
         17 => {
             crate::table::f2::pg::lock_tuple(io.p0.cast(), io.p2, EXCLUSIVE_LOCK)?;
-            refresh_rs(io.p0.cast(), io.p1)?;
+            refresh_rs(io.p0.cast(), io.p1.cast())?;
             let tomb_ptr = unsafe { ptr_at(io.p1, rel_off::TOMB) };
             unsafe { sift_tomb_sync(io.p0.cast(), tomb_ptr.cast()) };
             let tid = unsafe { *io.p2.cast::<CItemPointerData>() };
             let rv = unsafe { &mut *io.p3.cast::<CSiftTblRowVer>() };
-            io.b1 = fetch_lazy_rs(io.p0.cast(), io.p1, tid, rv)?;
+            io.b1 = fetch_lazy_rs(io.p0.cast(), io.p1.cast(), tid, rv)?;
             if !io.b1 {
                 crate::table::f2::pg::unlock_tuple(io.p0.cast(), io.p2, EXCLUSIVE_LOCK)?;
             }
@@ -287,7 +291,7 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
                 INVALID_BLOCK_NUMBER,
             )?;
             if io.b1 {
-                fetch_tuple_rs(io.p0.cast(), io.p1, tid, rv)?;
+                fetch_tuple_rs(io.p0.cast(), io.p1.cast(), tid, rv)?;
                 unsafe { sift_tbl_log_change(io.p0.cast(), io.i1, ptr::null_mut(), rv.tuple) };
             }
             crate::table::f2::pg::count_delete(io.p0.cast())?;
@@ -295,13 +299,13 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
         23 => {
             let old = key_tid(io.u64_0);
             let rv = unsafe { &mut *io.p3.cast::<CSiftTblRowVer>() };
-            let (mt, fm) = detoast_slot_tuple_rs(io.p0.cast(), io.p2)?;
-            let want_hot = f1_opt_bool_rs(st_opts(io.p1), SIFT_TBL_OPT_HOT_UPDATE);
+            let (mt, fm) = detoast_slot_tuple_rs(io.p0.cast(), io.p2.cast())?;
+            let want_hot = f1_opt_bool_rs(st_opts(io.p1.cast()), SIFT_TBL_OPT_HOT_UPDATE);
             let mut hot = false;
             if want_hot {
                 let probe = crate::table::f2::pg::hot_attrs(io.p0.cast())?;
                 if probe.ok {
-                    fetch_tuple_rs(io.p0.cast(), io.p1, old, rv)?;
+                    fetch_tuple_rs(io.p0.cast(), io.p1.cast(), old, rv)?;
                     hot = crate::table::f2::tuple_ops::hot_unchanged(
                         io.p0,
                         probe.attrs,
@@ -323,7 +327,7 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
             let mut new_tid = CItemPointerData::default();
             let app_res = append_rs(
                 io.p0.cast(),
-                io.p1,
+                io.p1.cast(),
                 mt,
                 xid,
                 io.u32_0,
@@ -343,7 +347,7 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
                 wr_at(io.p2, scan_off::slot_table_oid(), relid);
             }
             if io.b0 {
-                fetch_tuple_rs(io.p0.cast(), io.p1, old, rv)?;
+                fetch_tuple_rs(io.p0.cast(), io.p1.cast(), old, rv)?;
                 unsafe { sift_tbl_log_change(io.p0.cast(), io.i1, mt, rv.tuple) };
             }
             if fm {
@@ -379,8 +383,8 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
                 )?;
             }
             crate::table::f2::pg::unlock_tuple(io.p0.cast(), io.p2, EXCLUSIVE_LOCK)?;
-            fetch_tuple_rs(io.p0.cast(), io.p1, tid, rv)?;
-            store_tuple_free_rs(io.p3, rv.tuple)?;
+            fetch_tuple_rs(io.p0.cast(), io.p1.cast(), tid, rv)?;
+            store_tuple_free_rs(io.p3.cast(), rv.tuple)?;
             rv.tuple = ptr::null_mut();
         }
         28 => {
@@ -396,7 +400,7 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
             if !io.b0 {
                 crate::table::f2::pg::count_delete(io.p0.cast())?;
             } else if unsafe { sift_tbl_check_publication(io.p0.cast()) } {
-                let (mt, fm) = detoast_slot_tuple_rs(io.p0.cast(), io.p2)?;
+                let (mt, fm) = detoast_slot_tuple_rs(io.p0.cast(), io.p2.cast())?;
                 unsafe { sift_tbl_log_change(io.p0.cast(), io.i0, mt, ptr::null_mut()) };
                 if fm {
                     unsafe { heap_free_minimal_tuple(mt) };

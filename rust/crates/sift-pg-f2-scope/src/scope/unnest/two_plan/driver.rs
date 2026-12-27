@@ -53,7 +53,7 @@ pub(crate) unsafe fn ts_fold_output(
     inputs: *const c_void,
     spine: *mut c_void,
     probe: *mut c_void,
-    spine_keys: *const c_void,
+    spine_keys: *const sift_abi::PgList,
     last_spine: &mut *mut c_void,
     reuse_spine: bool,
     probed_spine: &mut bool,
@@ -486,7 +486,11 @@ pub(crate) unsafe fn ts_first_row_id(
     }
 }
 
-unsafe fn stable_spine_keys(plan: &StreamPlan, spine_keys: *const c_void, coded: u32) -> bool {
+unsafe fn stable_spine_keys(
+    plan: &StreamPlan,
+    spine_keys: *const sift_abi::PgList,
+    coded: u32,
+) -> bool {
     if spine_keys.is_null() {
         return true;
     }
@@ -529,10 +533,10 @@ pub(crate) unsafe fn ts_scan_driver(
     plan_raw: *const StreamPlan,
     fold: *mut c_void,
     spine: *mut c_void,
-    spine_keys: *const c_void,
+    spine_keys: *const sift_abi::PgList,
     cov_raw: *const CUnnestCoverage,
     complete: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ctx: *mut c_void,
     setup_par: unsafe extern "C" fn(*mut c_void, *mut c_void, u32, bool, bool, bool) -> bool,
     batch_cb: unsafe extern "C" fn(

@@ -359,7 +359,8 @@ pub unsafe fn sift_rs_scope_precheck(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_open`.
         let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_r3_scope_sample_open(heap, &mut snap, output, err)
-        })?;
+        })?
+        .cast();
         let mut fk: *mut i64 = ptr::null_mut();
         let mut nulls: *mut u64 = ptr::null_mut();
         let mut row: *mut u32 = ptr::null_mut();
@@ -392,7 +393,7 @@ pub unsafe fn sift_rs_scope_precheck(
                             heap,
                             index,
                             snap,
-                            slot,
+                            slot.cast(),
                             start,
                             SCOPE_SAMPLE_RUN_BLOCKS,
                             &mut fk,
@@ -454,7 +455,7 @@ pub unsafe fn sift_rs_scope_precheck(
             Ok(())
         })();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_close`.
-        let _ = unsafe { sift_r3_scope_sample_close(snap, slot, &mut eb) };
+        let _ = unsafe { sift_r3_scope_sample_close(snap, slot.cast(), &mut eb) };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_end`.
         let _ = unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_scope_fill_end(fill)) };
         run_res

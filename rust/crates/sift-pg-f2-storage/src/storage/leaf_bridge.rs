@@ -35,7 +35,7 @@ pub mod primitives_pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 
 #[derive(Copy, Clone, Debug)]
 pub struct F2AggLeafArgs {
@@ -210,7 +210,7 @@ pub unsafe fn qc(op: u32, w0: u32, s0: i32, ps: &[*mut c_void]) -> F2AggLeafArgs
 
 #[inline]
 pub unsafe fn pg_slot_getattr(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     att: i32,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, u64, bool) {
@@ -225,7 +225,7 @@ pub unsafe fn pg_slot_getattr(
 }
 
 #[inline]
-pub unsafe fn pg_init_expr_at(exprs: *const c_void, idx: i32, ps: *mut c_void) -> *mut c_void {
+pub unsafe fn pg_init_expr_at(exprs: *const PgList, idx: i32, ps: *mut c_void) -> *mut c_void {
     let e = unsafe { pg_list_nth(exprs, idx) };
     unsafe { qc(201, 2, 4, &[e, ps]).p[0] }
 }
@@ -262,7 +262,7 @@ pub unsafe fn pg_bind_single_pred(
         )
     };
     let mut cl_buf = vec![0u8; a9.u[0] as usize];
-    let expr = unsafe { pg_list_nth(a9.p[1], fidx) };
+    let expr = unsafe { pg_list_nth(a9.p[1].cast(), fidx) };
     let (st, ba) = unsafe {
         lb(
             104,
@@ -329,7 +329,7 @@ pub const A_SYSCACHE_OP: u32 = 42; // w[0]: 0=hist_span_days, 1=att_notnull_sett
 
 #[inline]
 pub unsafe fn pg_mcxt_current() -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::mcxt_current().cast() }
+    unsafe { sift_pg_base::pg::mcxt_current() }
 }
 
 #[inline]
@@ -337,18 +337,18 @@ pub unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     if cx.is_null() {
         unsafe { pg_mcxt_current() }
     } else {
-        unsafe { sift_pg_base::pg::mcxt_switch(cx.cast()).cast() }
+        unsafe { sift_pg_base::pg::mcxt_switch(cx) }
     }
 }
 
 #[inline]
 pub unsafe fn pg_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast_mut()).cast() }
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast_mut()) }
 }
 
 #[inline]
 pub unsafe fn pg_mcxt_mem_allocated(cx: *mut HostMemCtx) -> usize {
-    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated(cx.cast(), true) }
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated(cx, true) }
 }
 
 unsafe extern "C" {
@@ -388,12 +388,12 @@ pub use sift_pg_base::pg::externs::{
 };
 
 #[inline]
-pub unsafe fn pg_list_len(list: *const c_void) -> c_int {
+pub unsafe fn pg_list_len(list: *const PgList) -> c_int {
     unsafe { sift_pg_sys::pg_list_len(list.cast()) as c_int }
 }
 
 #[inline]
-pub unsafe fn pg_list_nth(list: *const c_void, index: c_int) -> *mut c_void {
+pub unsafe fn pg_list_nth(list: *const PgList, index: c_int) -> *mut c_void {
     unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), index as usize).expect("valid list index") }
 }
 
@@ -403,13 +403,13 @@ unsafe fn list_cell(list: *const c_void, index: c_int) -> *mut sift_pg_sys::List
 }
 
 #[inline]
-pub unsafe fn pg_list_nth_int(list: *const c_void, index: c_int) -> c_int {
-    unsafe { sift_pg_sys::pg_cell_int(list_cell(list, index)) }
+pub unsafe fn pg_list_nth_int(list: *const PgList, index: c_int) -> c_int {
+    unsafe { sift_pg_sys::pg_cell_int(list_cell(list.cast(), index)) }
 }
 
 #[inline]
-pub unsafe fn pg_list_nth_oid(list: *const c_void, index: c_int) -> u32 {
-    unsafe { sift_pg_sys::pg_cell_oid(list_cell(list, index)) }
+pub unsafe fn pg_list_nth_oid(list: *const PgList, index: c_int) -> u32 {
+    unsafe { sift_pg_sys::pg_cell_oid(list_cell(list.cast(), index)) }
 }
 
 /// Pure-Rust orchestration of PG placeholder datum construction (replaces `leaf_a_placeholder`).

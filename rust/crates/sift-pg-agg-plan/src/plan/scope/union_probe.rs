@@ -246,7 +246,7 @@ pub unsafe fn sift_agg_scope_union_probe_open(
 pub unsafe fn sift_agg_scope_union_probe_has_via_key(
     pr: *const CSiftScopeUnionProbe,
     via_key: i64,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
@@ -279,8 +279,8 @@ pub unsafe fn sift_agg_scope_union_probe_has_via_key(
 pub unsafe fn sift_agg_scope_union_probe_has_member(
     pr: *const CSiftScopeUnionProbe,
     member: i64,
-    econtext: *mut c_void,
-    snap: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {

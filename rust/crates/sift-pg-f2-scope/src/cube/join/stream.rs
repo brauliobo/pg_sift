@@ -258,7 +258,7 @@ unsafe fn coalesce_run(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     st: *mut SiftEmitStreamState,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     key: i64,
     src_ptr: *const SiftJoinSrcC,
     nsrc: u32,
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     // SAFETY: reads needed fields from `spec`.
     unsafe {
         sift_f2a_spec_join_full_info(
-            spec.cast(),
+            spec,
             spec_shape.as_mut_ptr(),
             &mut spec_flags,
             &mut spec_time_leaf,
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             let mut stored = SiftScopeL1NodeC::default();
             // SAFETY: reads L1 node descriptor.
             crate::try_status!(unsafe {
-                sift_f2a_scope_node_at(s.meta.cast::<c_void>(), rr.l1_first + i, &mut stored, err)
+                sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut stored, err)
             });
             let nd = if !s.patched_nodes.is_null() {
                 // SAFETY: `i < rr.l1_count`.

@@ -100,7 +100,7 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_meta_rel_id(rel: *mut sift_abi::HostRel) -> u32 {
+pub(super) unsafe fn sift_f2s3_meta_rel_id(rel: *mut HostRel) -> u32 {
     unsafe { leaf::f2r_rel_id(rel) }
 }
 
@@ -406,7 +406,7 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
 pub(super) unsafe fn sift_f2s3_rel_make_row_try(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
-    rowcxt: *mut c_void,
+    rowcxt: *mut sift_abi::HostMemCtx,
     tid: *const c_void,
     values: *const c_void,
     isnull: *const bool,
@@ -495,7 +495,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
                 let n = if gc.isnull { 0i64 } else { gc.i };
                 if n > 0 {
                     let p = match crate::f2::manifest::common::try_alloc(
-                        rowcxt.cast(),
+                        rowcxt,
                         (n as usize) * core::mem::size_of::<CSiftCell>(),
                         false,
                         false,
@@ -622,8 +622,8 @@ pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
     index: *mut HostRel,
     f: *const CSiftF2Rel,
     col_rel_out: &mut *const c_void,
-    rowcxt_out: &mut *mut c_void,
-    stage_out: &mut *mut c_void,
+    rowcxt_out: &mut *mut sift_abi::HostMemCtx,
+    stage_out: &mut *mut sift_abi::HostTransactionStage,
     row_source_out: &mut c_int,
     tid_in: *const c_void,
     tid_out: &mut u64,
@@ -639,7 +639,7 @@ pub(super) unsafe fn sift_f2s3_rel_stage_prep_try(
 
 pub(super) unsafe fn sift_f2s3_rel_stage_add_try(
     index: *mut HostRel,
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     tid: u64,
     by: sift_pg_table::types::CStageBy,

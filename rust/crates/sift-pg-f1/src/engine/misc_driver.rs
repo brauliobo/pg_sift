@@ -597,7 +597,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
     heap: *mut HostRel,
     rel: *mut HostRel,
     ord: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     key_type: u32,
     keys: *const usize,
     nkeys: c_int,

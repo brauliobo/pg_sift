@@ -8,7 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
     sift_cpg_arg_i32, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_dir_free,
@@ -390,9 +390,9 @@ crate::col::maintenance_request!(ReadSnapshot { flag0: bool, number0: i64, numbe
         Err(st) => return st,
     };
     if cr.refresh {
-        [cr.arg1, cr.arg2, cr.arg3, cr.arg4, cr.arg5] = [rc.2, rc.3, rc.4, snap, segs.cast()];
+        [cr.arg1, cr.arg2, cr.arg3, cr.arg4, cr.arg5] = [rc.2.cast(), rc.3, rc.4, snap, segs.cast()];
     } else {
-        [cr.arg1, cr.arg2, cr.arg3, cr.arg4] = [snap, segs.cast(), rc.2, rc.4];
+        [cr.arg1, cr.arg2, cr.arg3, cr.arg4] = [snap, segs.cast(), rc.2.cast(), rc.4];
     }
     cr.number0 = i64::from(nsegs);
     cr.number1 = i64::from(sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed));
@@ -522,7 +522,7 @@ crate::col::maintenance_request!(AggregateHash { arg0: *mut c_void, value0: u64 
 /// `fcinfo` and `eb` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
 /// `fcinfo` and `eb` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sh = match unsafe { rollup_shared_ptr(eb) } {
@@ -642,7 +642,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
 /// `fcinfo` and `eb` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -710,7 +710,7 @@ pub unsafe extern "C" fn sift_col_caps(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut HostCallInfo) -> usize {
     let mut out = 0usize;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

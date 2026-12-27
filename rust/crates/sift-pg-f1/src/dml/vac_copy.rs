@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
         tbl_pg_void(new_table.cast(), || {
             let new_st = tbl_rel_impl(new_table.cast())?;
             let old_st = tbl_rel_impl(old_table.cast())?;
-            let cctx = sift_rs_f1_copy_new(old_st, oldest_xmin);
+            let cctx = sift_rs_f1_copy_new(old_st.cast(), oldest_xmin);
             *num_tuples = 0.0;
             *tups_vacuumed = 0.0;
             *tups_recently_dead = 0.0;
@@ -62,10 +62,10 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 wr_at::<bool>(new_st, rel_off::FRESH, true);
                 layout_adopt_rs(new_table.cast(), new_st, old_table)?;
                 ensure_init_rs(new_table.cast())?;
-                refresh_rs(old_table.cast(), old_st)?;
+                refresh_rs(old_table.cast(), old_st.cast())?;
                 let tomb_ptr = ptr_at(old_st, rel_off::TOMB);
                 sift_tomb_sync_all(old_table.cast(), tomb_ptr.cast());
-                let mut bulk = bulk_begin_rs(new_table.cast(), new_st)?;
+                let mut bulk = bulk_begin_rs(new_table.cast(), new_st.cast())?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let mode = if !old_index.is_null() {
                     if tbl_q(Q_F1_VAC_FIELDS, old_index, ptr::null(), 9) != 0 {
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         2
                     }
                 } else {
-                    let nk = key_order_rs(old_table.cast(), old_st, &mut att)?;
+                    let nk = key_order_rs(old_table.cast(), old_st.cast(), &mut att)?;
                     if nk > 0 { 3 + (nk as i64) * 16 } else { 0 }
                 };
                 if mode == 1 {
@@ -110,7 +110,12 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         let mut rv = zero_row_ver();
-                        if !fetch_row_rs(old_table.cast(), old_st, key_tid(tid_a.key), &mut rv)? {
+                        if !fetch_row_rs(
+                            old_table.cast(),
+                            old_st.cast(),
+                            key_tid(tid_a.key),
+                            &mut rv,
+                        )? {
                             continue;
                         }
                         if sift_rs_f1_copy_keep((&raw const rv), cctx) {
@@ -153,7 +158,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                         r?;
                     }
                     crate::table::f2::tuple_ops::drop_sort(sort, out_slot)?;
-                } else if !bulk_copy_rs(&mut bulk, old_table, old_st, |rv| {
+                } else if !bulk_copy_rs(&mut bulk, old_table, old_st.cast(), |rv| {
                     sift_rs_f1_copy_keep(rv as *const crate::dml::mvcc::CSiftTblRowVer, cctx)
                 })? {
                     let scan =
@@ -186,7 +191,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
     table_rel: *mut c_void,
     index_rel: *mut sift_abi::HostRel,
     index_info: *mut c_void,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     state: *mut c_void,
 ) {
     unsafe {
@@ -212,7 +217,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                 if more_a.ok {
                     let mut have_next = true;
                     let mut next_val = more_a.key as i64;
-                    let m = crate::table::f2::pg::root_sort(table_rel.cast(), snapshot.cast())?;
+                    let m = crate::table::f2::pg::root_sort(table_rel.cast(), snapshot)?;
                     let mine = m.sort;
                     let put = m.input;
                     let rows = m.output;
@@ -278,8 +283,8 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                             index_info,
                             estate,
                             econtext,
-                            slot,
-                            snapshot.cast(),
+                            slot.cast(),
+                            snapshot,
                             state,
                             root,
                             own,
@@ -287,8 +292,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                     }
                     crate::table::f2::tuple_ops::drop_roots(put, rows, mine)?;
                 } else {
-                    let scan =
-                        crate::table::f2::pg::begin_scan(table_rel.cast(), snapshot.cast(), true)?;
+                    let scan = crate::table::f2::pg::begin_scan(table_rel.cast(), snapshot, true)?;
                     loop {
                         let s = crate::table::f2::tuple_ops::next_row(scan, slot)?;
                         if s.found == 0 {
@@ -306,7 +310,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
                                 index_info,
                                 estate,
                                 econtext,
-                                slot,
+                                slot.cast(),
                                 state,
                                 rk,
                             )?;
@@ -319,7 +323,7 @@ pub unsafe extern "C" fn sift_tbl_index_validate_scan(
             sift_rs_f1_tidset_free(have);
             let _ = crate::table::f2::pg::end_executor(
                 ptr::null_mut(),
-                slot,
+                slot.cast(),
                 estate,
                 index_info,
                 false,

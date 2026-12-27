@@ -73,7 +73,7 @@ pub(crate) use crate::store::shims::prelude::f1lt_hotm_enter_rs as sift_f1lt_hot
 pub(crate) use crate::store::shims::prelude::f1lt_hotm_spill_rs as sift_f1lt_hotm_spill_try;
 
 pub(crate) unsafe fn sift_f1lt_regrow_huge_try(
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     ptr_io: &mut *mut c_void,
     bytes: usize,
 ) -> Result<(), sift_host::SiftError> {
@@ -187,7 +187,7 @@ pub(crate) fn sift_f1lt_has_top_xid() -> bool {
 }
 
 pub(crate) unsafe fn sift_f1lt_snap_info(
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     snap_type_out: &mut c_int,
     curcid_out: &mut u32,
 ) {
@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_f1lt_snap_info(
     *curcid_out = a.n0;
 }
 
-pub(crate) fn sift_f1lt_xid_in_mvcc_snap(xid: u32, snap: *const c_void) -> bool {
+pub(crate) fn sift_f1lt_xid_in_mvcc_snap(xid: u32, snap: *const sift_abi::HostSnap) -> bool {
     unsafe { xid_in_mvcc_snapshot(xid, snap) }
 }
 
@@ -213,13 +213,13 @@ pub(crate) unsafe fn sift_f1lt_xid_did_commit_try(
     st
 }
 
-pub(crate) fn sift_f1lt_snap_set_xmax(snap: *mut c_void, xid: u32) {
+pub(crate) fn sift_f1lt_snap_set_xmax(snap: *mut sift_abi::HostSnap, xid: u32) {
     let mut a = pg_leaf!(InspectSnapshot; p0: snap, n0: xid, b0: true);
     unsafe { a.read() };
 }
 
 pub(crate) unsafe fn sift_f1lt_vis_removable_try(
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     xid: u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {

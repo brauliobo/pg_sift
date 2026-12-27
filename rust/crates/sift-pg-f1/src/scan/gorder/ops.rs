@@ -5,7 +5,7 @@ use sift_abi::col::SIFT_COLS_INT;
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_str(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     key: i64,
@@ -30,7 +30,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_str(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_strrank(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     s: *const c_char,
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_strrank(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_col_gorder_cuts(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     _col: c_int,
     cuts: &mut SiftCGOrdCutsC,
@@ -135,7 +135,11 @@ pub unsafe fn sift_col_gorder_cuts(
 
 /// # Safety
 /// `src` must be valid.
-pub unsafe extern "C" fn sift_col_gorder_compact(src: *mut c_void, i: c_int, col: c_int) -> bool {
+pub unsafe extern "C" fn sift_col_gorder_compact(
+    src: *mut crate::abi::src::SiftColSourceC,
+    i: c_int,
+    col: c_int,
+) -> bool {
     // SAFETY: `src` is valid.
     unsafe {
         let (j, _) = gorder_src(src, i);
@@ -150,7 +154,7 @@ pub unsafe extern "C" fn sift_col_gorder_compact(src: *mut c_void, i: c_int, col
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_info(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     entries: *mut u32,
@@ -197,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_info(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_range(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     vs: *mut u32,
@@ -242,7 +246,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_range(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_col_gorder_groups(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     ngroups: *mut u32,
@@ -263,7 +267,7 @@ pub unsafe extern "C" fn sift_col_gorder_groups(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_group_at(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     gi: u32,
@@ -294,10 +298,10 @@ pub unsafe extern "C" fn sift_rs_col_gorder_group_at(
 
 #[inline]
 unsafe fn gorder_seg_slot(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
-) -> Result<(*mut c_void, c_int), *mut ColGOrdMemC> {
+) -> Result<(*mut sift_pg_col::host::types::SiftColSegmentC, c_int), *mut ColGOrdMemC> {
     // SAFETY: `src` is valid.
     unsafe {
         let (j, v) = gorder_src(src, i);
@@ -313,7 +317,7 @@ unsafe fn gorder_seg_slot(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_seek(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     vs: u32,
@@ -365,7 +369,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_seek(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_before(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     vs: u32,
@@ -417,7 +421,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_before(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_head(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     col: c_int,
     p: u32,
@@ -459,7 +463,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_head(
 }
 
 unsafe fn gorder_clean_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -527,7 +531,7 @@ unsafe fn gorder_clean_impl(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_clean(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -555,7 +559,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_clean(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_exact(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     tid: u64,
     out: *mut c_int,
@@ -592,7 +596,7 @@ pub unsafe extern "C" fn sift_rs_col_gorder_exact(
                     0
                 };
                 if guess >= nsb || cseg_unit_sb(seg, guess) != sb {
-                    guess = crate::seg::seg_core::sift_cseg_unit_of_sb(seg.cast(), sb);
+                    guess = crate::seg::seg_core::sift_cseg_unit_of_sb(seg, sb);
                 }
                 if guess >= nsb {
                     return Ok(-2);
@@ -727,7 +731,7 @@ struct ValPair {
 }
 
 unsafe fn unit_values(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     col: c_int,
     keys: *const u64,
@@ -797,7 +801,7 @@ unsafe fn unit_values(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_gorder_values(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
     seg_arr: *const c_int,
     tid: *const u64,
@@ -855,7 +859,7 @@ pub unsafe fn sift_rs_col_gorder_values(
                 if j < nseg && !is_table {
                     let seg = (*segs.add(j as usize)).seg;
                     if !cseg_keyed(seg_entry(seg)) {
-                        let u = crate::seg::seg_core::sift_cseg_unit_of_sb(seg.cast(), sb);
+                        let u = crate::seg::seg_core::sift_cseg_unit_of_sb(seg, sb);
                         if u < seg_nsb(seg)
                             && unit_values(seg, u, col, keys, (b - a) as u32, uv, us, err)?
                         {

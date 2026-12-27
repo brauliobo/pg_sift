@@ -83,14 +83,17 @@ pub(crate) unsafe fn sift_r3_del_cd_remap_supersedes(
     unsafe { sift_cd_remap_supersedes(rm.cast(), part_gen, g, row, tid) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_del_part_section(part: *const c_void, tag: u16) -> *const c_void {
+pub(crate) unsafe fn sift_r3_del_part_section(
+    part: *const sift_pg_col::host::types::CSiftPart,
+    tag: u16,
+) -> *const c_void {
     // SAFETY: forwards directly to Rust `sift_part_section`.
     unsafe { crate::f2::storage::part::base::read::sift_part_section(part, tag).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     se: *const c_void,
     off: u64,
     len: u64,
@@ -113,7 +116,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_del_part_read_sec_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len_out: &mut u64,
     out: &mut *mut c_void,
@@ -135,7 +138,7 @@ pub(crate) fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_del_tid_hash_probe_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     nrows: u64,
     tid: u64,
@@ -162,7 +165,7 @@ pub(crate) unsafe fn sift_r3_del_bulk_range_try(
     recs_in: *const CPendDelRec,
     n_in: c_int,
     fold: bool,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     out_resolved: &mut c_int,
 ) -> Result<(), SiftError> {
     let res = unsafe {
@@ -175,21 +178,21 @@ pub(crate) unsafe fn sift_r3_del_bulk_range_try(
 }
 
 #[inline]
-fn part_gen_of(part: *const c_void) -> u64 {
+fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
     // `SiftPart.hdr.part_gen` is at offset 16.
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *part.byte_add(16).cast::<u64>() }
 }
 
 #[inline]
-fn part_nrows_of(part: *const c_void) -> u64 {
+fn part_nrows_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
     // `SiftPart.hdr.nrows` is at offset 32.
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *part.byte_add(32).cast::<u64>() }
 }
 
 #[inline]
-fn part_ngranules_of(part: *const c_void) -> u32 {
+fn part_ngranules_of(part: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // `SiftPart.hdr.ngranules` is at offset 48.
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *part.byte_add(48).cast::<u32>() }
@@ -296,7 +299,7 @@ impl CandSet {
 }
 
 fn locate_remapped(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     rm: *const c_void,
     recs: *const CPendDelRec,
     n: usize,
@@ -379,7 +382,7 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
 
 fn locate_via_tid_hash(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     cs: &CandSet,
     done: *mut bool,
@@ -570,7 +573,7 @@ fn mark_granule(
 
 pub(crate) fn locate_ordered_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     cs: &CandSet,
     done: *mut bool,
@@ -641,8 +644,8 @@ pub(crate) fn locate_ordered_impl(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_del_locate`.
 pub unsafe fn sift_del_locate(
-    p_0: *mut sift_abi::HostRel,
-    p_1: *const c_void,
+    p_0: *mut HostRel,
+    p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const CGranuleDesc,
     p_3: *const CPendDelRec,
     p_4: c_int,
@@ -661,7 +664,7 @@ pub unsafe fn sift_del_locate(
 
 pub unsafe fn sift_r3_del_locate(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     recs: *const CPendDelRec,
     n: c_int,
@@ -712,14 +715,14 @@ pub unsafe fn sift_r3_del_locate(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_del_bulk_range`.
 pub unsafe fn sift_del_bulk_range(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: *const u8,
     p_4: *const CPendDelRec,
     p_5: c_int,
     p_6: bool,
-    p_7: *const c_void,
+    p_7: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
@@ -737,7 +740,7 @@ pub unsafe fn sift_r3_del_bulk_range(
     recs_in: *const CPendDelRec,
     n_in: c_int,
     fold: bool,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     out_resolved: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let mut res = 0;

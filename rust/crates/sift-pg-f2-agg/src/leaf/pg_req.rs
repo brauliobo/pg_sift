@@ -3,7 +3,7 @@ mod scan_pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 pub use sift_pg_f2_storage::host::SiftF2AsPgReq;
 
@@ -268,7 +268,10 @@ pub(crate) unsafe fn wr_off<T>(base: *mut impl Sized, off: usize, val: T) {
 }
 
 #[inline]
-pub(crate) unsafe fn ptr_off(base: *const c_void, off: usize) -> *const c_void {
+pub(crate) unsafe fn ptr_off(
+    base: *const sift_pg_table::types::CSiftF2Store,
+    off: usize,
+) -> *const sift_pg_table::types::CSiftF2Store {
     unsafe { base.byte_add(off) }
 }
 
@@ -302,14 +305,14 @@ pub(crate) unsafe fn cbs_ext() -> SiftF2AsPgReq {
 }
 
 pub(crate) unsafe fn f2_palloc_in(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     bytes: usize,
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = 2;
-    r.p[0] = cx;
+    r.p[0] = cx.cast();
     r.u64s[0] = bytes.max(1) as u64;
     r.b[0] = zero;
     let _ = unsafe { f2_op_err(0, &mut r, err) };
@@ -317,7 +320,7 @@ pub(crate) unsafe fn f2_palloc_in(
 }
 
 pub(crate) unsafe fn f2_palloc_aligned(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     bytes: usize,
     align: usize,
     flags: u32,
@@ -325,7 +328,7 @@ pub(crate) unsafe fn f2_palloc_aligned(
 ) -> *mut c_void {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = 3;
-    r.p[0] = cx;
+    r.p[0] = cx.cast();
     r.u64s[0] = bytes.max(1) as u64;
     r.u64s[1] = align as u64;
     r.u32s[0] = flags;
@@ -333,36 +336,36 @@ pub(crate) unsafe fn f2_palloc_aligned(
     r.p[1]
 }
 
-pub(crate) unsafe fn f2_mcxt_switch(cx: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn f2_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     let mut r = SiftF2AsPgReq::default();
     let mut eb = SiftErrBuf::zeroed();
     r.i32s[0] = 0;
-    r.p[0] = cx;
+    r.p[0] = cx.cast();
     let _ = unsafe { f2_op_err(0, &mut r, &mut eb) };
-    r.p[1]
+    r.p[1].cast()
 }
 
-pub(crate) unsafe fn f2_cur_mcxt() -> *mut c_void {
+pub(crate) unsafe fn f2_cur_mcxt() -> *mut HostMemCtx {
     let mut r = SiftF2AsPgReq::default();
     let mut eb = SiftErrBuf::zeroed();
     r.i32s[0] = 9;
     let _ = unsafe { f2_op_err(0, &mut r, &mut eb) };
-    r.p[0]
+    r.p[0].cast()
 }
 
 pub(crate) unsafe fn f2_mcxt_create(
     kind: i32,
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut HostMemCtx {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = 1;
     r.i32s[1] = kind;
-    r.p[0] = parent;
+    r.p[0] = parent.cast();
     r.p[1] = name.as_ptr().cast_mut().cast();
     let _ = unsafe { f2_op_err(0, &mut r, err) };
-    r.p[2]
+    r.p[2].cast()
 }
 
 /* ---- Compact typed request helpers (avoid repetitive SiftF2AsPgReq boilerplate) ---- */
@@ -456,11 +459,15 @@ pub(crate) unsafe fn f2_attr_info(
 }
 
 #[inline]
-pub(crate) unsafe fn f2_slot_op(slot: *mut c_void, sub: i32, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn f2_slot_op(
+    slot: *mut sift_abi::HostSlot,
+    sub: i32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     let mut r = SiftF2AsPgReq::default();
 
     r.i32s[1] = sub;
-    r.p[0] = slot;
+    r.p[0] = slot.cast();
     unsafe { sift_f2as_slot_action(&mut r, err) }
 }
 

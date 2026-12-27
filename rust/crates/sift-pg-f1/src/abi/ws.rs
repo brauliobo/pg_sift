@@ -359,7 +359,7 @@ pub use crate::table::col::runs::SiftCRunC;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1IdxC {
-    pub cs: *mut c_void,
+    pub cs: *mut crate::abi::src::SiftColSourceC,
     pub unit: SiftColUnitC,
     pub lay: *mut SiftSrcLayoutC,
     pub cxt: *mut HostMemCtx,
@@ -371,7 +371,7 @@ pub struct SiftF1IdxC {
     pub raw: *mut bool,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub sel: SiftSrcSelC,
     pub zones: SiftSrcZoneTestsC,
     pub elems: *const SiftColPruneC,

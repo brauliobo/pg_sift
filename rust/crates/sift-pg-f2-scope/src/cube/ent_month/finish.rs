@@ -307,7 +307,7 @@ unsafe fn em_accept_entity(
 
 unsafe fn try_fold_rows_used(
     a: *mut SiftEntityMonthAccC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     entity_id: i64,
     is_excl: u8,
@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
 
 unsafe fn fold_rows(
     a: *mut SiftEntityMonthAccC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     entity_id: i64,
     is_excl: u8,
@@ -400,7 +400,7 @@ unsafe fn fold_rows(
     let mut has_rows = false;
     let mut has_cube = false;
     // SAFETY: checks `src->rows`.
-    unsafe { sift_f2a_gran_source_caps(src.cast(), &mut has_rows, &mut has_cube) };
+    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube) };
     if !has_rows {
         return SiftStatus::Ok;
     }
@@ -429,7 +429,7 @@ unsafe fn fold_rows(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     a: *mut SiftEntityMonthAccC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: *const SiftScopeGranHeadC,
     mut gc: *const SiftScopeGranCubeC,
@@ -519,7 +519,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
 /// `a`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_finish(
     a: *mut SiftEntityMonthAccC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

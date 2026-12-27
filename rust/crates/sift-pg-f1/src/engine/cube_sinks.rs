@@ -47,8 +47,8 @@ pub(super) struct SegCountState {
     pub(super) next: *const SiftF1UnitSinkC,
     pub(super) group: GroupRef,
     pub(super) stats: *mut c_void,
-    pub(super) counted: Vec<*const c_void>,
-    pub(super) read: Vec<*const c_void>,
+    pub(super) counted: Vec<*const sift_pg_col::host::types::SiftColSegmentC>,
+    pub(super) read: Vec<*const sift_pg_col::host::types::SiftColSegmentC>,
 }
 
 impl SegCountState {
@@ -446,8 +446,8 @@ struct KtabState {
     cube: *mut CubeState,
     stats: *mut c_void,
     leaf: c_int,
-    answered: Vec<*const c_void>,
-    read: Vec<*const c_void>,
+    answered: Vec<*const sift_pg_col::host::types::SiftColSegmentC>,
+    read: Vec<*const sift_pg_col::host::types::SiftColSegmentC>,
 }
 
 #[repr(C)]

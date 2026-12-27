@@ -78,8 +78,8 @@ pub unsafe extern "C" fn sift_rs_ap_agg_refusal_slugs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_ap_agg_price(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     spec: *const c_void,
     out: *mut c_void,
     err: *mut SiftErrBuf,
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_plain_in(
     ffi_guard!(err, {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
-            cte::cte_plan_plain_in_rs(pp, ca, pcx.cast(), w, pg, si, iso)
+            cte::cte_plan_plain_in_rs(pp, ca.cast(), pcx.cast(), w, pg, si, iso)
         }?;
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
     ao: *mut c_void,
     w: *mut c_void,
     ca: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     po: *mut c_void,
     pcx: *mut c_void,
     bcx: *mut c_void,
@@ -186,7 +186,17 @@ pub unsafe extern "C" fn sift_rs_ap_plan_cte_alternative(
     ffi_guard!(err, {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
-            cte_alt::plan_cte_alt_rs(pp, ao, w, ca, cx, po.cast(), pcx.cast(), bcx.cast(), pg)
+            cte_alt::plan_cte_alt_rs(
+                pp,
+                ao,
+                w,
+                ca.cast(),
+                cx,
+                po.cast(),
+                pcx.cast(),
+                bcx.cast(),
+                pg,
+            )
         }?;
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
@@ -202,7 +212,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_dimension_alternative(
     op: *const c_void,
     w: *mut c_void,
     md: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     pl: *mut c_void,
     po: *mut c_void,
     pcx: *mut c_void,
@@ -226,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
     cursor_options: i32,
     bound_params: *mut c_void,
     lt: *mut c_void,
-    lcx: *mut c_void,
+    lcx: *mut sift_abi::HostMemCtx,
     mm: *mut c_void,
     jo: *const c_void,
     ca: *mut c_void,
@@ -239,7 +249,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_lateral_share_alternative(
     ffi_guard!(err, {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
-            cte_alt::plan_lateral_share_alt_rs(pp, lt, lcx, mm, jo, ca, bt, bcx, pl)
+            cte_alt::plan_lateral_share_alt_rs(pp, lt, lcx, mm, jo, ca.cast(), bt, bcx.cast(), pl)
         }?;
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };
@@ -259,7 +269,7 @@ pub unsafe extern "C" fn sift_rs_ap_plan_union_buckets_alternative(
     ffi_guard!(err, {
         let value = {
             let pp = planner_params(parse, query_string, cursor_options, bound_params);
-            cte_alt::plan_union_buckets_alt_rs(pp, ca)
+            cte_alt::plan_union_buckets_alt_rs(pp, ca.cast())
         }?;
         // SAFETY: PostgreSQL supplied the writable result slot.
         unsafe { *out = value };

@@ -48,7 +48,7 @@ pub(crate) struct CProjHostView {
     pub(crate) derived: *mut c_void,
     pub(crate) derived_has_pred: bool,
     pub(crate) rel: *mut HostRel,
-    pub(crate) store: *mut c_void,
+    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
     pub(crate) heap: *mut HostRel,
     pub(crate) preds: *const CSiftProjPred,
     pub(crate) npreds: c_int,

@@ -122,7 +122,7 @@ unsafe fn cow_decode_block(
         // SAFETY: reads block payload.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                s.cast::<c_void>(),
+                s,
                 h.data_off + blk.data_off,
                 dlen as u64,
                 raw_buf.as_mut_ptr().cast::<c_void>(),
@@ -438,7 +438,7 @@ unsafe fn cow_stage_emit_member(
     member: i64,
     keys: &[i64],
     mults: &[u64],
-    pool: *mut c_void,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,
@@ -523,7 +523,7 @@ unsafe fn cow_emit_edited_member(
     p: &CowOverlayState,
     member: i64,
     st: &mut SiftPck2StageC,
-    pool: *mut c_void,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,

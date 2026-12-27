@@ -71,7 +71,7 @@ pub struct CMapBindLayout {
 pub struct CMapListBindCtx {
     pub u: *mut c_void,
     pub ext: *mut c_void,
-    pub cache_cx: *mut c_void,
+    pub cache_cx: *mut sift_abi::HostMemCtx,
     pub _pad0: [u8; 8],
     pub mvcc_cache: *mut c_void,
     pub _pad1: [u8; 16],
@@ -237,7 +237,7 @@ pub struct CMapBind {
     pub dict: [CPreaggKeyDict; crate::consts::SIFT_PREAGG_MAX_DIMS],
     pub ddict: [CPreaggKeyDict; crate::consts::SIFT_PREAGG_MAX_DIST],
     pub cd_att_bloom: u64,
-    pub cd_inputs: *const c_void,
+    pub cd_inputs: *const sift_abi::PgBitmapset,
 }
 
 #[repr(C)]
@@ -500,8 +500,8 @@ pub struct CMapPreagg {
     pub keep: [u64; sift_vec::types::VEC_WORDS + 1],
     pub acc: *mut sift_pg_base::abi::sift_types::CAggAcc,
     pub pcx: *mut c_void,
-    pub bcx: *mut c_void,
-    pub payload_cx: *mut c_void,
+    pub bcx: *mut sift_abi::HostMemCtx,
+    pub payload_cx: *mut sift_abi::HostMemCtx,
     pub gcx: *mut c_void,
     pub part_gen: u64,
     pub part_bound: bool,
@@ -590,11 +590,11 @@ pub struct CSiftPreaggStored {
     pub open_noted: bool,
     pub attached: bool,
     pub _pad4: u8,
-    pub open_cx: *mut c_void,
-    pub dv_cx: *mut c_void,
+    pub open_cx: *mut sift_abi::HostMemCtx,
+    pub dv_cx: *mut sift_abi::HostMemCtx,
     pub dv: *const c_void,
     pub dv_part_gen: u64,
-    pub cd_cx: *mut c_void,
+    pub cd_cx: *mut sift_abi::HostMemCtx,
     pub cd: *const c_void,
     pub cd_part_gen: u64,
 }

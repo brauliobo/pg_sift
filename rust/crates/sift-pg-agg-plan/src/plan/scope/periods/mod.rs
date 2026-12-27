@@ -387,8 +387,7 @@ fn periods_ext(
         }
         118 => {
             if let Some(tc) = tc {
-                let mut p =
-                    init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root.cast())?)?;
+                let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
                 p.period_rel = u2p(a);
                 let pairs_ji = if p.pairs.is_null() {
                     0
@@ -560,7 +559,7 @@ pub fn try_key_rels(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out_rel: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
     let all_base = pg(10, p2u(root), 0, 6)?[1];
     let in_relids = pg(10, p2u(input_rel), 0, 3)?[1];

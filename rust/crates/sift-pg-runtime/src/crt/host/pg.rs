@@ -20,7 +20,10 @@ unsafe extern "C" {
     pub(super) fn sift_crt_pg_worker_build() -> *const c_char;
     pub(super) fn sift_crt_pg_track_seal(claim: *const c_void) -> bool;
 }
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{
+    HostMemCtx, HostRel, HostWriteTarget, PgErrorData, PgExplainState, PgNode, SiftErrBuf,
+    SiftStatus,
+};
 
 macro_rules! pg_actions {
     ($($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),*);)*) => {
@@ -48,16 +51,16 @@ macro_rules! pg_queries {
 
 pg_actions! {
     sift_crt_pg_alloc(p0: *mut c_void, u0: u64, out_ret: *mut u64);
-    sift_crt_pg_alloc_zero(p0: *mut c_void, u0: u64, out_ret: *mut u64);
+    sift_crt_pg_alloc_zero(p0: *mut HostMemCtx, u0: u64, out_ret: *mut u64);
     sift_crt_pg_resize_huge(p0: *mut c_void, p1: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_alloc_aligned(p0: *mut c_void, u0: u64, u1: u64, u2: u64, out_ret: *mut u64);
-    sift_crt_pg_resize(p0: *mut c_void, u0: u64, out_ret: *mut u64);
+    sift_crt_pg_resize(p0: *mut HostWriteTarget, u0: u64, out_ret: *mut u64);
     sift_crt_pg_strdup(p0: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_alloc_owner(p0: *mut c_void, u0: u64, out_ret: *mut u64);
-    sift_crt_pg_create_allocset(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_create_generation(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_alloc_owner(p0: *mut HostWriteTarget, u0: u64, out_ret: *mut u64);
+    sift_crt_pg_create_allocset(p0: *mut HostMemCtx, p1: *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_create_generation(p0: *mut HostMemCtx, p1: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_create_cache_root(out_ret: *mut u64);
-    sift_crt_pg_create_cache_child(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_create_cache_child(p0: *mut HostMemCtx, p1: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_create_slab(u0: u64, out_u1: *mut u64, out_ret: *mut u64);
     sift_crt_pg_bms_add(p0: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_cache_oldest(p0: *mut c_void, out_ret: *mut u64);
@@ -82,12 +85,12 @@ pg_actions! {
     sift_crt_pg_numeric_sub(u0: u64, u1: u64, out_ret: *mut u64);
     sift_crt_pg_numeric_in(p0: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_result_row(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_open_group(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64);
-    sift_crt_pg_close_group(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64);
-    sift_crt_pg_explain_text(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void);
-    sift_crt_pg_explain_int(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, i1: i64);
-    sift_crt_pg_explain_uint(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64);
-    sift_crt_pg_explain_float(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64, i1: i64);
+    sift_crt_pg_open_group(p0: *mut PgExplainState, p1: *mut c_void, p2: *mut c_void, u0: u64);
+    sift_crt_pg_close_group(p0: *mut PgExplainState, p1: *mut c_void, p2: *mut c_void, u0: u64);
+    sift_crt_pg_explain_text(p0: *mut PgExplainState, p1: *mut c_void, p2: *mut c_void);
+    sift_crt_pg_explain_int(p0: *mut PgExplainState, p1: *mut c_void, p2: *mut c_void, i1: i64);
+    sift_crt_pg_explain_uint(p0: *mut PgExplainState, p1: *mut c_void, p2: *mut c_void, u0: u64);
+    sift_crt_pg_explain_float(p0: *mut PgExplainState, p1: *mut c_void, p2: *mut c_void, u0: u64, i1: i64);
     sift_crt_pg_bm25_stats(p0: *mut c_void, p1: *mut c_void);
     sift_crt_pg_f2_stats(p0: *mut c_void, p1: *mut c_void);
     sift_crt_pg_col_stats(p0: *mut c_void, p1: *mut c_void);
@@ -100,8 +103,8 @@ pg_actions! {
     sift_crt_pg_notice(p0: *mut c_void);
     sift_crt_pg_row_visible(u0: u64, u1: u64, out_ret: *mut u64);
     sift_crt_pg_walk_freelist(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_read_page(index: *mut sift_abi::HostRel, dst: *mut u8, block: u32, gen_id: u64, kind: i32, used: *mut u32);
-    sift_crt_pg_peek_meta(index: *mut sift_abi::HostRel, held: i32, dst: *mut u8, is_new: *mut bool, valid: *mut bool, kind: *mut u16, used: *mut u32);
+    sift_crt_pg_read_page(index: *mut HostRel, dst: *mut u8, block: u32, gen_id: u64, kind: i32, used: *mut u32);
+    sift_crt_pg_peek_meta(index: *mut HostRel, held: i32, dst: *mut u8, is_new: *mut bool, valid: *mut bool, kind: *mut u16, used: *mut u32);
     sift_crt_pg_removable(p0: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_nblocks(p0: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_visit_extent(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64, u1: u64, u2: u64, u3: u64);
@@ -115,15 +118,15 @@ pg_actions! {
     sift_crt_pg_derived_request(p0: *mut c_void);
     sift_crt_pg_request_worker(p0: *mut c_void, u0: u64);
     sift_crt_pg_rescan_one(oid: u32);
-    sift_crt_pg_restart_derived(index: *mut sift_abi::HostRel, restart: *mut bool);
-    sift_crt_pg_run_step(step: CCheckStepFn, arg: *mut c_void, cx: *mut c_void, error: *mut *mut c_void, code: *mut i32);
-    sift_crt_pg_status_row(candidate: *mut c_void, row: *mut c_void, cx: *mut c_void, error: *mut *mut c_void, result: *mut u64);
+    sift_crt_pg_restart_derived(index: *mut HostRel, restart: *mut bool);
+    sift_crt_pg_run_step(step: CCheckStepFn, arg: *mut c_void, cx: *mut c_void, error: *mut *mut PgErrorData, code: *mut i32);
+    sift_crt_pg_status_row(candidate: *mut c_void, row: *mut c_void, cx: *mut HostMemCtx, error: *mut *mut c_void, result: *mut u64);
     sift_crt_pg_extent_add(p0: *mut c_void, u0: u64);
     sift_crt_pg_write_bytes(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64);
     sift_crt_pg_spool_write(p0: *mut c_void, p1: *mut c_void, u0: u64);
     sift_crt_pg_next_buffer(p0: *mut c_void, u0: u64, out_u1: *mut u64, out_i0: *mut i64);
-    sift_crt_pg_read_buffer(index: *mut sift_abi::HostRel, block: u32, timed: bool, elapsed: *mut u64, buffer: *mut i32);
-    sift_crt_pg_page_data(index: *mut sift_abi::HostRel, gen_id: u64, lock: bool, buf: i32, end: usize, data: *mut *const u8);
+    sift_crt_pg_read_buffer(index: *mut HostRel, block: u32, timed: bool, elapsed: *mut u64, buffer: *mut i32);
+    sift_crt_pg_page_data(index: *mut HostRel, gen_id: u64, lock: bool, buf: i32, end: usize, data: *mut *const u8);
     sift_crt_pg_wait_latch(u0: u64, i0: i64);
     sift_crt_pg_lower_ascii(u0: u64, out_ret: *mut u64);
     sift_crt_pg_log_reuse(p0: *mut c_void, u0: u64, u1: u64, out_ret: *mut u64);
@@ -140,7 +143,7 @@ pg_actions! {
     sift_crt_pg_arrive_wait(p0: *mut c_void, u0: u64);
     sift_crt_pg_sleep_joined(p0: *mut c_void, u0: u64);
     sift_crt_pg_wait_workers(p0: *mut c_void);
-    sift_crt_pg_rethrow(p0: *mut c_void);
+    sift_crt_pg_rethrow(p0: *mut PgErrorData);
     sift_crt_pg_lock_partition(p0: *mut c_void, u0: u64, u1: u64, i1: i64, i2: i64, out_ret: *mut u64);
     sift_crt_pg_reads_met(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_worker_ok(index: *mut sift_abi::HostRel, job: i32, start: i64);
@@ -210,7 +213,7 @@ pg_actions! {
     sift_crt_pg_postwal_fault();
     sift_crt_pg_reuse_data(p0: *mut c_void, out_p1: *mut *mut c_void, out_u0: *mut u64, out_ret: *mut u64);
     sift_crt_pg_epoch_hold(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_apply_batch(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64, out_p3: *mut *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_apply_batch(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64, out_p3: *mut *mut PgErrorData, out_ret: *mut u64);
     sift_crt_pg_grow_lease(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64, i0: i64, out_u1: *mut u64, out_ret: *mut u64);
     sift_crt_pg_check_interrupts();
     sift_crt_pg_form_tuple(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, out_ret: *mut u64);
@@ -224,7 +227,7 @@ pg_actions! {
     sift_crt_pg_reserve_blocks(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void);
     sift_crt_pg_reserve_below(p0: *mut c_void, u0: u64, u1: u64, u2: u64, i1: i64, out_u3: *mut u64, out_ret: *mut u64);
     sift_crt_pg_store_release(p0: *mut c_void, p1: *mut c_void, i1: i64);
-    sift_crt_pg_publish_dir(p0: *mut c_void, p1: *mut c_void);
+    sift_crt_pg_publish_dir(p0: *mut HostWriteTarget, p1: *mut c_void);
     sift_crt_pg_new_locked(p0: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_parallel_create(p0: *mut c_void, i1: i64, out_u0: *mut u64, out_u1: *mut u64, out_ret: *mut u64);
     sift_crt_pg_parallel_init(p0: *mut c_void, p1: *mut c_void, u0: u64, i1: i64, out_ret: *mut u64);
@@ -270,14 +273,14 @@ pg_actions! {
     sift_crt_pg_backend_count(out_ret: *mut u64);
     sift_crt_pg_lock_status(out_ret: *mut u64);
     sift_crt_pg_index_predicate(p0: *mut c_void, u0: u64, u1: u64, out_ret: *mut u64);
-    sift_crt_pg_expr_type(p0: *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_expr_type(p0: *mut PgNode, out_ret: *mut u64);
     sift_crt_pg_key_fits(u0: u64, u1: u64, i1: i64, out_ret: *mut u64);
-    sift_crt_pg_qual_copy(p0: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_copy_opexpr(p0: *mut c_void, out_p0: *mut *mut c_void, out_p1: *mut *mut c_void, out_p2: *mut *mut c_void, out_u0: *mut u64, out_i1: *mut i64);
-    sift_crt_pg_qual_array(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_qual_copy(p0: *mut PgNode, out_ret: *mut u64);
+    sift_crt_pg_copy_opexpr(p0: *mut PgNode, out_p0: *mut *mut PgNode, out_p1: *mut *mut PgNode, out_p2: *mut *mut PgNode, out_u0: *mut u64, out_i1: *mut i64);
+    sift_crt_pg_qual_array(p0: *mut PgNode, p1: *mut c_void, p2: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_deconstruct_array(p0: *mut c_void, u0: u64, u1: u64, i1: i64, out_p0: *mut *mut c_void, out_p1: *mut *mut c_void, out_i1: *mut i64);
-    sift_crt_pg_qual_left(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_qual_right(p0: *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_qual_left(p0: *mut PgNode, p1: *mut PgNode, out_ret: *mut u64);
+    sift_crt_pg_qual_right(p0: *mut PgNode, out_ret: *mut u64);
     sift_crt_pg_par_take(p0: *mut c_void, p1: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_par_give(p0: *mut c_void, p1: *mut c_void, u0: u64);
     sift_crt_pg_par_done(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
@@ -295,10 +298,10 @@ pg_actions! {
 }
 
 pg_queries! {
-    sift_crt_pg_parent(p0: *const c_void);
-    sift_crt_pg_first_child(p0: *const c_void);
-    sift_crt_pg_next_child(p0: *const c_void);
-    sift_crt_pg_context_name(p0: *const c_void);
+    sift_crt_pg_parent(p0: *const HostMemCtx);
+    sift_crt_pg_first_child(p0: *const HostMemCtx);
+    sift_crt_pg_next_child(p0: *const HostMemCtx);
+    sift_crt_pg_context_name(p0: *const HostMemCtx);
     sift_crt_pg_switch_context(p0: *const c_void);
     sift_crt_pg_track_lookup();
     sift_crt_pg_notices();
@@ -327,9 +330,9 @@ pg_queries! {
     sift_crt_pg_opclass_slot();
     sift_crt_pg_memo_valid(p0: *const c_void);
     sift_crt_pg_locator(p0: *const c_void, p1: *const c_void);
-    sift_crt_pg_explain_text_format(p0: *const c_void);
+    sift_crt_pg_explain_text_format(p0: *const PgExplainState);
     sift_crt_pg_verbose(p0: *const c_void);
-    sift_crt_pg_explain_state(p0: *const c_void);
+    sift_crt_pg_explain_state(p0: *const PgExplainState);
     sift_crt_pg_take_refusals(p0: *const c_void);
     sift_crt_pg_plan_index(p0: *const c_void);
     sift_crt_pg_lock_held();
@@ -377,13 +380,13 @@ pg_queries! {
     sift_crt_pg_attr_types(p0: *const c_void, p1: *const c_void);
     sift_crt_pg_schema_column(schema: *const c_void, att: i16);
     sift_crt_pg_opfamily(schema: *const c_void, att: i16);
-    sift_crt_pg_const_fields(p0: *const c_void, p1: *const c_void);
-    sift_crt_pg_var_fields(p0: *const c_void, p1: *const c_void);
-    sift_crt_pg_clause_kind(p0: *const c_void);
-    sift_crt_pg_opno(p0: *const c_void);
-    sift_crt_pg_strip_lhs(p0: *const c_void, p1: *const c_void);
-    sift_crt_pg_array_fields(p0: *const c_void, p1: *const c_void);
-    sift_crt_pg_null_test(p0: *const c_void, p1: *const c_void);
+    sift_crt_pg_const_fields(p0: *const PgNode, p1: *const c_void);
+    sift_crt_pg_var_fields(p0: *const PgNode, p1: *const c_void);
+    sift_crt_pg_clause_kind(p0: *const PgNode);
+    sift_crt_pg_opno(p0: *const PgNode);
+    sift_crt_pg_strip_lhs(p0: *const PgNode, p1: *const PgNode);
+    sift_crt_pg_array_fields(p0: *const PgNode, p1: *const c_void);
+    sift_crt_pg_null_test(p0: *const PgNode, p1: *const c_void);
     sift_crt_pg_arg(p0: *const c_void, i0: i64);
     sift_crt_pg_arg_null(p0: *const c_void, i0: i64);
     sift_crt_pg_arg_type(p0: *const c_void, i0: i64);

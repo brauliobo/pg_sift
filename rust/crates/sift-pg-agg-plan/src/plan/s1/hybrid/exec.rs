@@ -419,7 +419,7 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 op_e(operations::star_exec, 4, ap).map(|_| 0)
             }
             16 => {
-                crate::plan::host::inlines::sift_tupdesc_finalize(u2p(a2))?;
+                crate::plan::host::inlines::sift_tupdesc_finalize(u2p(a2).cast())?;
                 Ok(0)
             }
             17 => {

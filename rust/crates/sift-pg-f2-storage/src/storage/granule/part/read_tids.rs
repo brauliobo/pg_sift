@@ -30,7 +30,7 @@ fn align8(n: u32) -> usize {
 }
 
 fn tid_span(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gs: *const c_void,
     gd: *const CGranuleDesc,
     g: u32,
@@ -51,7 +51,7 @@ fn tid_span(
 }
 
 fn tid_view(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gd: *const CGranuleDesc,
     g: u32,
     rec: *mut c_char,
@@ -87,7 +87,7 @@ fn tid_view(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_tids(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
     out: *mut *mut u64,
@@ -126,7 +126,7 @@ pub unsafe fn sift_r3_part_read_tids(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_visit_tids(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     g0: u32,
     n: u32,
@@ -175,7 +175,7 @@ pub unsafe fn sift_r3_part_visit_tids(
             unsafe {
                 sift_r3_gp_visit_read_ranges_try(
                     rel,
-                    part,
+                    part.cast(),
                     ranges.as_ptr(),
                     wn as c_int,
                     buf.as_mut_ptr().cast(),

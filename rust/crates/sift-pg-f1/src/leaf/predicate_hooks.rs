@@ -111,7 +111,7 @@ pub(crate) unsafe fn rd_filter_types_try(
 }
 
 #[inline]
-pub(crate) unsafe fn list_length(l: *const c_void) -> c_int {
+pub(crate) unsafe fn list_length(l: *const sift_abi::PgList) -> c_int {
     if l.is_null() {
         return 0;
     }
@@ -120,7 +120,7 @@ pub(crate) unsafe fn list_length(l: *const c_void) -> c_int {
 }
 
 #[inline]
-pub(crate) unsafe fn list_nth(l: *const c_void, i: c_int) -> *mut c_void {
+pub(crate) unsafe fn list_nth(l: *const sift_abi::PgList, i: c_int) -> *mut c_void {
     if l.is_null() {
         return ptr::null_mut();
     }
@@ -233,7 +233,7 @@ pub(crate) unsafe fn rd_open_try(
     rd: *const c_void,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cx: *mut HostMemCtx,
     view: *const c_void,
     out: *mut *mut c_void,
@@ -417,7 +417,7 @@ pub(crate) unsafe fn rd_elems(rd: *const c_void, src: *mut c_void, elems: *const
 }
 
 #[inline]
-pub(crate) unsafe fn col_rel_first_att(index: *mut sift_abi::HostRel, attno: i16) -> c_int {
+pub(crate) unsafe fn col_rel_first_att(index: *mut HostRel, attno: i16) -> c_int {
     unsafe { pg::reader_col_rel(index.cast(), i64::from(attno)) as i64 as c_int }
 }
 
@@ -461,7 +461,7 @@ pub(crate) unsafe fn zone_compile_quals_try(
 }
 
 #[inline]
-pub(crate) unsafe fn zone_bind_quals(q: *mut c_void, econtext: *mut c_void) {
+pub(crate) unsafe fn zone_bind_quals(q: *mut c_void, econtext: *mut sift_abi::PgExprContext) {
     unsafe { pg::ecxt_estate(q, econtext) };
 }
 
@@ -472,10 +472,10 @@ pub(crate) unsafe fn zone_fold_run_try(
     host: *mut c_void,
     is_table: bool,
     quals_list: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     stats: *mut c_void,
     star: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const SiftF1ScanC,
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
@@ -486,10 +486,10 @@ pub(crate) unsafe fn zone_fold_run_try(
         g,
         host,
         quals_list,
-        estate,
+        estate.cast(),
         stats,
         star,
-        snap,
+        snap.cast(),
         keys.cast_mut().cast(),
         next_chunk.cast_mut(),
         chunk_arg,
@@ -510,11 +510,11 @@ pub(crate) unsafe fn zone_scankey_quals_try(
 pub(crate) unsafe fn zone_table_quals(
     q: *const c_void,
     clauses_out: &mut *mut c_void,
-    estate_out: &mut *mut c_void,
+    estate_out: &mut *mut sift_abi::PgExecutorState,
 ) {
     let c = unsafe { pg::estate(q.cast_mut()) };
     *clauses_out = c.1;
-    *estate_out = c.2;
+    *estate_out = c.2.cast();
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -525,12 +525,12 @@ pub(crate) unsafe fn zone_scan_arms_try(
     index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     scan: *const SiftF1ScanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::parallel_scan(
-            snap,
+            snap.cast(),
             scan.cast_mut().cast(),
             cohort,
             arms.cast_mut(),

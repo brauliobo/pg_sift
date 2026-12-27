@@ -610,7 +610,7 @@ unsafe fn f2as_excl_scan_rest(
             sift_f2_scan_skip_parts(scan, skip, nskip);
             sift_f2_scan_set_plan(scan, plan);
             let _ = crate::scan::fetch_part::sift_r3_rs_scan_sink_run(
-                scan,
+                scan.cast(),
                 rest_cb,
                 (&raw mut s).cast(),
                 leaves,

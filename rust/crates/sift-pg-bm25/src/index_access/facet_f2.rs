@@ -34,7 +34,7 @@ const STAT_F2_FALLBACKS: c_int = 9;
 const VISIT_FLUSH_COUNTS: c_int = 8;
 
 struct F2FacetState {
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     rsinfo: *mut c_void,
     lim: i64,
     attno: i16,
@@ -201,7 +201,7 @@ pub(crate) fn try_f2_facets(
     query: &[u8],
     lim: i64,
     nulls: bool,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     if unsafe { bm25a_format_version() } < c_int::from(SIFT_F2_FMT_2_1) {
         unsafe { bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1) };

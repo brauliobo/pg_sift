@@ -95,8 +95,8 @@ pub(crate) fn deparse_quals(
     let mut vn = ptr::null_mut();
     if !remap && !dp.is_null() {
         let vs = pull_vars(quals, 0)?;
-        for i in 0..list_length(vs) as i64 {
-            let v = u2p(list_ptr(vs, i));
+        for i in 0..list_length(vs.cast()) as i64 {
+            let v = u2p(list_ptr(vs.cast(), i));
             let an_a = pg_leaf::attribute_name(oid, read::var_attno(v as u64) as i64, 1)?;
             if !an_a.is_null() {
                 vn = an_a;
@@ -119,16 +119,22 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
         Ok(invoke::call!(sift_scope_word_type, bool_u32, vt)? != 0
             || invoke::call!(sift_keymap_column_refusal, ptr_u32_u32, vt, vc)? == 0)
     };
-    for i in 0..list_length(u2p(bri)) as i64 {
-        let cl = u2p(fd_get(u2p(list_ptr(u2p(bri), i)), FD_RESTRICTINFO_CLAUSE));
+    for i in 0..list_length(u2p(bri).cast()) as i64 {
+        let cl = u2p(fd_get(
+            u2p(list_ptr(u2p(bri).cast(), i)),
+            FD_RESTRICTINFO_CLAUSE,
+        ));
         if node_tags(cl, false).1 != 9 {
             continue;
         }
         let [args, on] = fd_batch(cl, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
-        if list_length(u2p(args)) != 2 {
+        if list_length(u2p(args).cast()) != 2 {
             continue;
         }
-        let (l, r) = (u2p(list_ptr(u2p(args), 0)), u2p(list_ptr(u2p(args), 1)));
+        let (l, r) = (
+            u2p(list_ptr(u2p(args).cast(), 0)),
+            u2p(list_ptr(u2p(args).cast(), 1)),
+        );
         let (v, vl) = if node_tags(l, false).1 == 6 {
             (l, r)
         } else if node_tags(r, false).1 == 6 {
@@ -161,8 +167,8 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
             [FD_PLANNERINFO_PARSE, FD_PLANNERINFO_PROCESSED_TLIST],
         );
         let gc = u2p(fd_get(u2p(parse), FD_QUERY_GROUPCLAUSE));
-        for i in 0..list_length(gc) as i64 {
-            let ga = pg_leaf::sort_expression(u2p(list_ptr(gc, i)), u2p(ptl))?;
+        for i in 0..list_length(gc.cast()) as i64 {
+            let ga = pg_leaf::sort_expression(u2p(list_ptr(gc.cast(), i)), u2p(ptl))?;
             let v = u2p(crate::plan::bridge::ast_helpers::plain_var_impl(p2u(ga)));
             if v.is_null() {
                 continue;
@@ -242,7 +248,7 @@ pub(crate) fn factor_sum(
     let c2 = pg_leaf::ast_copy(column)?;
     let c3 = pg_leaf::ast_copy(factor)?;
     let te0 = u2p(crate::plan::host::client::list_ptr(
-        u2p(read::agg_args(sm as u64)),
+        u2p(read::agg_args(sm as u64)).cast(),
         0,
     ));
     fd_set(te0, FD_TARGETENTRY_EXPR, p2u(c2));
@@ -475,21 +481,21 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
         tqs = FD_AGGPLAN_TEXT_QUERIES,
         tql = FD_AGGPLAN_TEXT_QUALS
     );
-    let mut br = ptr::null_mut();
+    let mut br = ptr::null_mut::<sift_abi::PgList>();
     let ix = if fd_get(u2p(rl), FD_RELOPTINFO_RELOPTKIND) == 0 {
         u2p(invoke::call!(
             sift_agg_text_match,
             ptr_ptr_ptr_ptr,
             rl,
             p2u(restriction),
-            p2u((&mut br as *mut *mut c_void).cast())
+            p2u((&raw mut br).cast())
         )?)
     } else {
         ptr::null_mut()
     };
     if ix.is_null()
         || (txt != 0 && p2u(ix) != txt)
-        || list_length(u2p(tqs)).max(1) * list_length(br) > limit as u64
+        || list_length(u2p(tqs).cast()).max(1) * list_length(br) > limit as u64
     {
         return Ok(false);
     }
@@ -499,8 +505,8 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
         pg_leaf::list1(ptr::null_mut())?
     };
     let mut ar = ptr::null_mut();
-    for i in 0..list_length(base) as i64 {
-        let am = u2p(list_ptr(base, i));
+    for i in 0..list_length(base.cast()) as i64 {
+        let am = u2p(list_ptr(base.cast(), i));
         for j in 0..list_length(br) as i64 {
             let q = u2p(list_ptr(br, j));
             let cp = pg_leaf::copy_list(am)?;
@@ -529,7 +535,7 @@ pub(crate) fn compile_text(p: Ptr) -> Result<bool, SiftError> {
         xs = FD_AGGPLAN_XSEED
     );
     if (crate::plan::host::inlines::sift_agg_spec_reads_score(sp)
-        && (txt == 0 || list_length(u2p(tqs)) != 1))
+        && (txt == 0 || list_length(u2p(tqs).cast()) != 1))
         || (txt != 0 && xs != 0 && fd_get(u2p(xs), FD_SIFTAGGEXT_UNNEST) != 0)
     {
         return Ok(false);

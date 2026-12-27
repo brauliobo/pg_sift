@@ -123,7 +123,7 @@ pub(crate) fn open_part_try(
     rel: *mut HostRel,
     header_blk: u32,
     part_gen: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     let mut part = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     // SAFETY: opens part via Rust `sift_r3_part_open`.
@@ -134,7 +134,9 @@ pub(crate) fn open_part_try(
     Ok(part)
 }
 
-pub(crate) fn part_blocks_raw_try(part: *const c_void) -> Result<(*mut CExtent, c_int), SiftError> {
+pub(crate) fn part_blocks_raw_try(
+    part: *const sift_pg_col::host::types::CSiftPart,
+) -> Result<(*mut CExtent, c_int), SiftError> {
     let mut n = 0;
     let mut exts = ptr::null_mut();
     // SAFETY: collects part block extents via Rust `sift_r3_part_blocks`.
@@ -144,7 +146,7 @@ pub(crate) fn part_blocks_raw_try(part: *const c_void) -> Result<(*mut CExtent, 
 
 pub(crate) fn read_sec_raw_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
     let mut len = 0u64;

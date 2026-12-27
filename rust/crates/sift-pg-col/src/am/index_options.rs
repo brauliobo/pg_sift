@@ -115,7 +115,7 @@ pub struct CSiftColRel {
     pub journal_full_mask: u16,
     pub f1: *mut c_void,
     pub f2: *mut c_void,
-    pub rowcxt: *mut c_void,
+    pub rowcxt: *mut sift_abi::HostMemCtx,
 }
 
 unsafe extern "C" {
@@ -279,7 +279,13 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 let msg = unsafe { core::ffi::CStr::from_ptr(seb.msg.as_ptr().cast()) }.to_bytes();
                 let mut p = ptr::null_mut();
                 if unsafe {
-                    sift_cpg_palloc(sift_cpg_mcxt_current(), msg.len() + 1, false, &mut p, err)
+                    sift_cpg_palloc(
+                        sift_cpg_mcxt_current().cast(),
+                        msg.len() + 1,
+                        false,
+                        &mut p,
+                        err,
+                    )
                 } == SiftStatus::Ok
                 {
                     unsafe {

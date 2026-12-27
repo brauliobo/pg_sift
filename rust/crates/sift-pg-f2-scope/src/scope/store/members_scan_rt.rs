@@ -61,7 +61,7 @@ use crate::f2::scope::store::ent_cb_rt::sift_scube_add_row;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn member_mask_probe_rust(
     p_ptr: *mut CScopeParts,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     leaf: i32,
     local: u32,
     ng: u32,
@@ -78,7 +78,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
     let mut batch = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_pg_mcxt_create(
-            cx,
+            cx.cast(),
             c"sift scope filter batch".as_ptr(),
             false,
             &mut batch,
@@ -88,7 +88,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
     let rs = unsafe { sift_rs_f2b_mem_hold(mem.cast(), err) };
     if rs != SiftStatus::Ok {
         let mut eb2 = SiftErrBuf::zeroed();
-        let _ = unsafe { sift_host_pg_mcxt_delete(batch.cast(), &mut eb2) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb2) };
         return rs;
     }
     let mut status = SiftStatus::Ok;
@@ -154,15 +154,15 @@ pub(crate) unsafe fn member_mask_probe_rust(
                 }
             }
         }
-        let _ = unsafe { sift_pg_mcxt_switch(cx) };
+        let _ = unsafe { sift_pg_mcxt_switch(cx.cast()) };
         let mut eb_r = SiftErrBuf::zeroed();
-        let _ = unsafe { super::delta_rt::sift_host_pg_mcxt_reset(batch.cast(), &mut eb_r) };
+        let _ = unsafe { super::delta_rt::sift_host_pg_mcxt_reset(batch, &mut eb_r) };
         at += chunk;
     }
     let mut eb_rel = SiftErrBuf::zeroed();
     let _ = unsafe { sift_rs_f2b_mem_release(mem.cast(), &mut eb_rel) };
     let mut eb_del = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_host_pg_mcxt_delete(batch.cast(), &mut eb_del) };
+    let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb_del) };
     status
 }
 
@@ -232,7 +232,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
     unsafe {
         pg_rs_call(p.rel, |eb| {
             crate::try_status!(sift_pg_mcxt_create(
-                out_cx,
+                out_cx.cast(),
                 c"sift scope member part".as_ptr(),
                 false,
                 &mut cx,
@@ -302,7 +302,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                 lf,
                                 vals.as_ptr(),
                                 n,
-                                out_cx,
+                                out_cx.cast(),
                                 &mut sk,
                                 &mut q,
                                 &mut skip_all,
@@ -351,7 +351,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                                 n,
                                                 &mz,
                                                 nrows,
-                                                out_cx,
+                                                out_cx.cast(),
                                                 &mut is_none,
                                                 eb,
                                             )
@@ -383,7 +383,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                 let mut gn = ptr::null();
                                 let ngn =
                                     unsafe { sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn) };
-                                let mut gcx: *mut c_void = ptr::null_mut();
+                                let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
                                 unsafe {
                                     pg_rs_call(p.rel, |eb| match reset_parts_gcx(p_ptr, eb) {
                                         Ok(c) => {
@@ -441,7 +441,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                     r.member = sm.as_ptr();
                                     r.member_null = zeros.as_ptr();
                                 }
-                                let _ = unsafe { sift_pg_mcxt_switch(out_cx) };
+                                let _ = unsafe { sift_pg_mcxt_switch(out_cx.cast()) };
                                 for (ri, &owner) in ow[..nr as usize].iter().enumerate() {
                                     if span.all
                                         || unsafe {
@@ -473,14 +473,10 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                 }
             }
             let _ = unsafe { sift_pg_mcxt_switch(old) };
-            unsafe {
-                pg_rs_call(p.rel, |eb| {
-                    super::delta_rt::sift_host_pg_mcxt_reset(cx.cast(), eb)
-                })
-            };
+            unsafe { pg_rs_call(p.rel, |eb| super::delta_rt::sift_host_pg_mcxt_reset(cx, eb)) };
         }
     }
-    unsafe { pg_rs_call(p.rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb)) };
+    unsafe { pg_rs_call(p.rel, |eb| sift_host_pg_mcxt_delete(cx, eb)) };
     if !mem.is_null() {
         unsafe { sift_f2s_mem_release(mem.cast()) };
     }
@@ -488,14 +484,14 @@ pub(crate) unsafe fn members_cubes_scan_rust(
 
 /// Direct C-ABI entrypoint `sift_f2s_members_cubes` (`src/col/f2/scope/ent_batch.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
-    arg: *mut c_void,
+    arg: *mut crate::scope::store::structs::CScopeParts,
     members: *const i64,
     n: u32,
     span: CSiftScopeSpan,
     out_ptr: *mut c_void,
     has: *mut bool,
 ) {
-    let p_ptr = arg.cast::<CScopeParts>();
+    let p_ptr = arg;
     let total = n as usize;
     let out = out_ptr.cast::<SiftScopeCubeAccC>();
     let mut first = 0usize;
@@ -548,7 +544,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_members_cubes(
 
 /// Direct C-ABI entrypoint `sift_f2s_member_cube` (`src/col/f2/scope/ent_batch.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_member_cube(
-    arg: *mut c_void,
+    arg: *mut crate::scope::store::structs::CScopeParts,
     member: i64,
     span: CSiftScopeSpan,
     out: *mut c_void,

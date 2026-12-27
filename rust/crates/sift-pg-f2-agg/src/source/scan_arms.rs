@@ -561,7 +561,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     (|| {

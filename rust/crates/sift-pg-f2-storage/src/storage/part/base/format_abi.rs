@@ -9,7 +9,7 @@ pub use sift_abi::format::{
 };
 pub use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::part_desc_f21_flags;
 use sift_f2_wire::page::{
     PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, SiftPageType, page_layout_ok,
@@ -155,7 +155,7 @@ pub struct CDynProbe {
     pub key_col: c_int,
     pub val_col: c_int,
     pub val_kind: c_int,
-    pub store: *mut c_void,
+    pub store: *mut sift_abi::HostMemCtx,
 }
 
 const _: () = assert!(core::mem::size_of::<CPartHeaderData>() == 104);
@@ -212,17 +212,17 @@ pub fn part_inline_len_mut(p: *mut c_void) -> *mut u32 {
     unsafe { p.byte_add(168).cast() }
 }
 #[inline]
-pub fn part_is_packed_mut(p: *mut c_void) -> *mut bool {
+pub fn part_is_packed_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { p.byte_add(172).cast() }
 }
 #[inline]
-pub fn part_pack_slot_mut(p: *mut c_void) -> *mut u8 {
+pub fn part_pack_slot_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut u8 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { p.byte_add(173).cast() }
 }
 #[inline]
-pub fn part_remote_mut(p: *mut c_void) -> *mut *mut c_void {
+pub fn part_remote_mut(p: *mut sift_pg_col::host::types::CSiftPart) -> *mut *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { p.byte_add(176).cast() }
 }
@@ -452,7 +452,7 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
     hdr_ver: u16,
     fmt21_flags: *mut u32,
     req_compat: *mut u64,
-    cx_out: *mut *mut c_void,
+    cx_out: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_prepare_sections` (same ABI).
@@ -464,7 +464,7 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
                 hdr_ver,
                 fmt21_flags,
                 req_compat,
-                cx_out.cast::<*mut HostMemCtx>(),
+                cx_out,
             )
         })
     }
@@ -477,7 +477,7 @@ pub(crate) unsafe fn sift_r3_pf_extlist_write_try(
     part_id: u32,
     ext: *const CExtent,
     n: c_int,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     out: *mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -522,7 +522,7 @@ pub(crate) unsafe fn sift_r3_pf_pack_read_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_wide_open_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

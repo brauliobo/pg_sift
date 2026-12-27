@@ -38,31 +38,31 @@ unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {
         }
         let new_hcap = new_cap * 2;
         let new_rel_dp = sift_shm_host_dsa_alloc_nooom(
-            a,
+            a.cast(),
             (new_cap as usize) * core::mem::size_of::<RelFileLocator>(),
         );
         if new_rel_dp == INVALID_DSA_POINTER {
             return false;
         }
         let new_at_dp = sift_shm_host_dsa_alloc_zero_nooom(
-            a,
+            a.cast(),
             (new_hcap as usize) * core::mem::size_of::<u32>(),
         );
         if new_at_dp == INVALID_DSA_POINTER {
-            sift_shm_host_dsa_free(a, new_rel_dp);
+            sift_shm_host_dsa_free(a.cast(), new_rel_dp);
             return false;
         }
-        let new_rel = sift_shm_host_dsa_addr(a, new_rel_dp).cast::<RelFileLocator>();
-        let new_at = sift_shm_host_dsa_addr(a, new_at_dp).cast::<u32>();
+        let new_rel = sift_shm_host_dsa_addr(a.cast(), new_rel_dp).cast::<RelFileLocator>();
+        let new_at = sift_shm_host_dsa_addr(a.cast(), new_at_dp).cast::<u32>();
         let cur_n = *v.n;
         if *v.rel_dp != INVALID_DSA_POINTER {
             if cur_n > 0 {
-                let old_rel = sift_shm_host_dsa_addr(a, *v.rel_dp).cast::<RelFileLocator>();
+                let old_rel = sift_shm_host_dsa_addr(a.cast(), *v.rel_dp).cast::<RelFileLocator>();
                 ptr::copy_nonoverlapping(old_rel, new_rel, cur_n as usize);
             }
-            sift_shm_host_dsa_free(a, *v.rel_dp);
+            sift_shm_host_dsa_free(a.cast(), *v.rel_dp);
             if *v.at_dp != INVALID_DSA_POINTER {
-                sift_shm_host_dsa_free(a, *v.at_dp);
+                sift_shm_host_dsa_free(a.cast(), *v.at_dp);
             }
         } else {
             sift_shm_host_spin_lock(v.spin_lock);
@@ -110,8 +110,8 @@ pub unsafe fn sift_rs_qset_add(loc: *const RelFileLocator) -> bool {
             sift_shm_host_lwlock_rel(v.dsa_lock);
             return false;
         }
-        let rel_ptr = sift_shm_host_dsa_addr(a, *v.rel_dp).cast::<RelFileLocator>();
-        let at_ptr = sift_shm_host_dsa_addr(a, *v.at_dp).cast::<u32>();
+        let rel_ptr = sift_shm_host_dsa_addr(a.cast(), *v.rel_dp).cast::<RelFileLocator>();
+        let at_ptr = sift_shm_host_dsa_addr(a.cast(), *v.at_dp).cast::<u32>();
         if sift_rs_qset_hash_add(rel_ptr, at_ptr, v.n, *v.hcap, loc) {
             (*v.generation).fetch_add(1, Ordering::Relaxed);
         }
@@ -151,8 +151,8 @@ pub unsafe fn sift_qset_remove(loc: *const RelFileLocator) {
                 (*v.generation).fetch_add(1, Ordering::Relaxed);
             }
         } else if !a.is_null() {
-            let rel_ptr = sift_shm_host_dsa_addr(a, *v.rel_dp).cast::<RelFileLocator>();
-            let at_ptr = sift_shm_host_dsa_addr(a, *v.at_dp).cast::<u32>();
+            let rel_ptr = sift_shm_host_dsa_addr(a.cast(), *v.rel_dp).cast::<RelFileLocator>();
+            let at_ptr = sift_shm_host_dsa_addr(a.cast(), *v.at_dp).cast::<u32>();
             if sift_rs_qset_hash_remove(rel_ptr, at_ptr, v.n, *v.hcap, loc) {
                 (*v.generation).fetch_add(1, Ordering::Relaxed);
             }
@@ -190,7 +190,7 @@ unsafe fn qset_refresh(v: &CQSetView) {
             sift_shm_host_spin_unlock(v.spin_lock);
             v.inline_rel.cast_const()
         } else {
-            sift_shm_host_dsa_addr(a, *v.rel_dp).cast::<RelFileLocator>()
+            sift_shm_host_dsa_addr(a.cast(), *v.rel_dp).cast::<RelFileLocator>()
         };
         let generation = (*v.generation).load(Ordering::Relaxed);
         let n = *v.n;

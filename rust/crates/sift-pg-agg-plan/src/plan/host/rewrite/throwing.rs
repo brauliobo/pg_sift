@@ -42,8 +42,9 @@ pub(crate) fn is_const_list(n: u64) -> bool {
         return false;
     }
     let elements = u2p(ap_host::read::array_elements(n));
-    (0..list_length(elements))
-        .all(|i| ap_host::read::node_tag(list_ptr(elements, i as i64)) as i32 == layout.t_const)
+    (0..list_length(elements.cast())).all(|i| {
+        ap_host::read::node_tag(list_ptr(elements.cast(), i as i64)) as i32 == layout.t_const
+    })
 }
 
 pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {

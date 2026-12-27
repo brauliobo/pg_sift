@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgExprContext, PgList, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::externs::{sift_tgv_two_state_tail, two_host};
@@ -45,14 +45,14 @@ impl Default for CTwoArm {
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoDim {
     pub rel: *mut HostRel,
-    pub rels: *mut c_void,
+    pub rels: *mut PgBitmapset,
     pub path: *mut c_void,
     pub kind: c_int,
     pub cell_keys: *mut c_void,
-    pub spine_keys: *mut c_void,
-    pub ops: *mut c_void,
-    pub colls: *mut c_void,
-    pub null_safe: *mut c_void,
+    pub spine_keys: *mut PgList,
+    pub ops: *mut PgList,
+    pub colls: *mut PgList,
+    pub null_safe: *mut PgList,
     pub match_quals: *mut c_void,
 }
 
@@ -72,13 +72,13 @@ pub struct CTwoPlan {
     pub arm_capacity: c_int,
     pub arm: *mut CTwoArm,
     pub spec: *mut CSiftAggSpec,
-    pub inputs: *mut c_void,
+    pub inputs: *mut PgList,
     pub dist_bases: *mut c_void,
-    pub scan_tlist: *mut c_void,
-    pub group_exprs: *mut c_void,
+    pub scan_tlist: *mut PgList,
+    pub group_exprs: *mut PgList,
     pub sorted: bool,
     pub sort: *mut c_void,
-    pub sort_clauses: *mut c_void,
+    pub sort_clauses: *mut PgList,
     pub why_code: u32,
     pub why: *mut c_char,
     pub candidate: bool,
@@ -119,20 +119,20 @@ impl Default for CTwoPlan {
 #[derive(Debug)]
 pub struct CTwoStateTail {
     pub spec: *mut CSiftAggSpec,
-    pub inputs: *mut c_void,
+    pub inputs: *mut PgList,
     pub labels: *mut c_void,
     pub sort: *mut c_void,
-    pub dims: *mut c_void,
+    pub dims: *mut PgList,
     pub ndims: c_int,
     pub dim_kind: *mut c_int,
     pub dim_off: *mut c_int,
     pub dim_ncols: *mut c_int,
     pub dim_slot: *mut c_void,
     pub post: *mut c_void,
-    pub post_cx: *mut c_void,
-    pub fold_cx: *mut c_void,
-    pub hash_cx: *mut c_void,
-    pub arms: *mut c_void,
+    pub post_cx: *mut HostMemCtx,
+    pub fold_cx: *mut PgExprContext,
+    pub hash_cx: *mut PgExprContext,
+    pub arms: *mut PgList,
     pub gcx: *mut HostMemCtx,
     pub group: *mut c_void,
     pub arm_groups: *mut *mut c_void,
@@ -142,10 +142,10 @@ pub struct CTwoStateTail {
     pub sorted: *mut c_void,
     pub sorted_slot: *mut c_void,
     pub id_attno: c_int,
-    pub disjoint_arms: *mut c_void,
+    pub disjoint_arms: *mut PgBitmapset,
     pub stored_arms: *mut c_void,
     pub disjoint_folds: c_int,
-    pub arm_id_attnos: *mut c_void,
+    pub arm_id_attnos: *mut PgList,
     pub cells: u64,
     pub preagg_grans: u64,
     pub stored_preagg_arms: c_int,
@@ -163,7 +163,7 @@ pub struct CTwoStateTail {
 }
 
 #[inline]
-pub unsafe fn state_tail<'a>(st: *mut c_void) -> &'a mut CTwoStateTail {
+pub unsafe fn state_tail<'a>(st: *mut sift_abi::PgCustomScanState) -> &'a mut CTwoStateTail {
     // SAFETY: `sift_tgv_two_state_tail` returns `&((TwoState *) st)->spec`.
     unsafe { &mut *sift_tgv_two_state_tail(st).cast::<CTwoStateTail>() }
 }
@@ -193,10 +193,10 @@ unsafe fn root_call(
 }
 
 pub unsafe fn pg_lappend(
-    l: *mut c_void,
+    l: *mut PgList,
     datum: *mut c_void,
     eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgList, SiftStatus> {
     Ok(unsafe {
         root_call(
             crate::shared::plan_bridge_ast::OP_LIST_APPEND,
@@ -205,33 +205,33 @@ pub unsafe fn pg_lappend(
             0,
             eb,
         )
-    }? as usize as *mut c_void)
+    }? as usize as *mut PgList)
 }
 
 pub unsafe fn pg_lappend_int(
-    l: *mut c_void,
+    l: *mut PgList,
     val: c_int,
     eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgList, SiftStatus> {
     let list =
         unsafe { super::ops::append_int(l, val).map_err(|e| crate::guard::write_error(eb, &e)) }?;
     Ok(list)
 }
 
 pub unsafe fn pg_lappend_oid(
-    l: *mut c_void,
+    l: *mut PgList,
     val: u32,
     eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgList, SiftStatus> {
     let list =
         unsafe { super::ops::append_oid(l, val).map_err(|e| crate::guard::write_error(eb, &e)) }?;
     Ok(list)
 }
 
 pub unsafe fn pg_list_copy(
-    l: *const c_void,
+    l: *const PgList,
     eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgList, SiftStatus> {
     Ok(unsafe {
         root_call(
             crate::shared::plan_bridge_ast::OP_LIST_COPY,
@@ -240,14 +240,14 @@ pub unsafe fn pg_list_copy(
             0,
             eb,
         )
-    }? as usize as *mut c_void)
+    }? as usize as *mut PgList)
 }
 
 pub unsafe fn pg_list_concat(
     a: *mut c_void,
     b: *const c_void,
     eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgList, SiftStatus> {
     Ok(unsafe {
         root_call(
             crate::shared::plan_bridge_ast::OP_LIST_CONCAT,
@@ -256,10 +256,10 @@ pub unsafe fn pg_list_concat(
             0,
             eb,
         )
-    }? as usize as *mut c_void)
+    }? as usize as *mut PgList)
 }
 
-pub unsafe fn pg_list_free(l: *mut c_void) {
+pub unsafe fn pg_list_free(l: *mut PgList) {
     if !l.is_null() {
         let _ = unsafe {
             root_call(
@@ -274,7 +274,7 @@ pub unsafe fn pg_list_free(l: *mut c_void) {
 }
 
 pub unsafe fn pg_list_member(
-    l: *const c_void,
+    l: *const PgList,
     datum: *const c_void,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -285,7 +285,7 @@ pub unsafe fn pg_list_member(
     Ok(contains)
 }
 
-pub unsafe fn pg_bms_is_member(x: c_int, a: *const c_void) -> bool {
+pub unsafe fn pg_bms_is_member(x: c_int, a: *const PgBitmapset) -> bool {
     if a.is_null() {
         return false;
     }
@@ -303,10 +303,10 @@ pub unsafe fn pg_bms_is_member(x: c_int, a: *const c_void) -> bool {
 }
 
 pub unsafe fn pg_bms_add_member(
-    a: *mut c_void,
+    a: *mut PgBitmapset,
     x: c_int,
     eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgBitmapset, SiftStatus> {
     Ok(unsafe {
         root_call(
             crate::shared::plan_bridge_ast::OP_BMS_OP,
@@ -315,14 +315,14 @@ pub unsafe fn pg_bms_add_member(
             crate::shared::plan_bridge_ast::BMS_ADD_MEMBER,
             eb,
         )
-    }? as usize as *mut c_void)
+    }? as usize as *mut PgBitmapset)
 }
 
 pub unsafe fn pg_bms_del_member(
-    members: *mut c_void,
+    members: *mut PgBitmapset,
     member: c_int,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgBitmapset, SiftStatus> {
     // SAFETY: The caller owns the bitmap, which PostgreSQL may replace on removal.
     unsafe {
         crate::abi::pg_leaves::c_try(|| crate::shared::externs::bms_del_member(members, member))
@@ -330,7 +330,7 @@ pub unsafe fn pg_bms_del_member(
     }
 }
 
-pub unsafe fn pg_bms_num_members(a: *const c_void) -> c_int {
+pub unsafe fn pg_bms_num_members(a: *const PgBitmapset) -> c_int {
     if a.is_null() {
         return 0;
     }
@@ -346,7 +346,7 @@ pub unsafe fn pg_bms_num_members(a: *const c_void) -> c_int {
     .unwrap_or(0) as c_int
 }
 
-pub unsafe fn pg_bms_next_member(a: *const c_void, prev: c_int) -> c_int {
+pub unsafe fn pg_bms_next_member(a: *const PgBitmapset, prev: c_int) -> c_int {
     if a.is_null() {
         return -2;
     }
@@ -362,7 +362,7 @@ pub unsafe fn pg_bms_next_member(a: *const c_void, prev: c_int) -> c_int {
     .unwrap_or((-2i64) as u64) as i64 as c_int
 }
 
-pub unsafe fn pg_bms_is_subset(a: *const c_void, b: *const c_void) -> bool {
+pub unsafe fn pg_bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool {
     unsafe {
         root_call(
             crate::shared::plan_bridge_ast::OP_BMS_OP,
@@ -376,7 +376,7 @@ pub unsafe fn pg_bms_is_subset(a: *const c_void, b: *const c_void) -> bool {
         != 0
 }
 
-pub unsafe fn pg_bms_free(a: *mut c_void) {
+pub unsafe fn pg_bms_free(a: *mut PgBitmapset) {
     if !a.is_null() {
         let _ = unsafe {
             root_call(
@@ -414,10 +414,10 @@ pub unsafe fn pg_expr_type_info(
     unsafe {
         crate::abi::pg_leaves::c_try(|| {
             let expr = n.cast_mut();
-            let ty = exprType(expr);
+            let ty = exprType(expr.cast());
             let base = getBaseType(ty);
-            let collation = exprCollation(expr);
-            (ty, base, exprTypmod(expr), collation)
+            let collation = exprCollation(expr.cast());
+            (ty, base, exprTypmod(expr.cast()), collation)
         })
         .map_err(|e| crate::guard::write_error(eb, &e))
     }
@@ -473,7 +473,7 @@ pub unsafe fn pg_pull_vars(
     n: *const c_void,
     include_aggs: bool,
     eb: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut PgList, SiftStatus> {
     let layout = sift_pg_base::sys::pg_layout();
     let flags = layout.pvc_recurse_placeholders
         | if include_aggs {
@@ -482,8 +482,10 @@ pub unsafe fn pg_pull_vars(
             layout.pvc_recurse_aggregates | layout.pvc_recurse_windowfuncs
         };
     unsafe {
-        crate::abi::pg_leaves::c_try(|| crate::abi::pg_sys::pull_var_clause(n.cast_mut(), flags))
-            .map_err(|e| crate::guard::write_error(eb, &e))
+        crate::abi::pg_leaves::c_try(|| {
+            crate::abi::pg_sys::pull_var_clause(n.cast_mut().cast(), flags)
+        })
+        .map_err(|e| crate::guard::write_error(eb, &e))
     }
 }
 

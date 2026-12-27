@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_target(
     let hwm = dir.hwm;
     let mut l = ptr::null_mut();
     // SAFETY: computes shrink layout while `dir.snap` is alive.
-    unsafe { sift_rs_f1_shrink_layout(rel, dir.snap, &mut l) }?;
+    unsafe { sift_rs_f1_shrink_layout(rel, dir.snap.cast(), &mut l) }?;
     drop(dir);
     let keep = shrink_fit(l, hwm);
     // SAFETY: computes movable blocks above `keep` and frees layout.
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_rs_f1_buffer_above_shrink(
 ) -> Result<(), SiftError> {
     let dir = crate::store::space::dir_read_snap(rel)?;
     let hwm = dir.hwm;
-    let keep_res = shrink_keep(rel, dir.snap, hwm);
+    let keep_res = shrink_keep(rel, dir.snap.cast(), hwm);
     let segs_vec = dir.segs.clone();
     drop(dir);
     let keep = keep_res?;
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
             break;
         }
         let hwm = dir.hwm;
-        let keep_res = shrink_keep(rel, dir.snap, hwm);
+        let keep_res = shrink_keep(rel, dir.snap.cast(), hwm);
         let (segs_vec, chain_vec) = (dir.segs.clone(), dir.chain.clone());
         drop(dir);
         let keep = keep_res?;

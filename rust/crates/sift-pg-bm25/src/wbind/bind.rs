@@ -76,7 +76,7 @@ unsafe fn eval_bool_children(
 
 unsafe fn ensure_mtab_ent(
     lf: &mut CEvalLeaf,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     key: &[u8],
     slot: &mut *mut CWbufTermEnt,
     err: *mut SiftErrBuf,

@@ -176,8 +176,8 @@ fn collect_static_qual(
     let mut fr = requests::FixOperators::default();
     fr.arg0 = copy;
     fr.execute()?;
-    if !list_member(out.static_quals, copy)? {
-        out.static_quals = lappend(out.static_quals, copy)?;
+    if !list_member(out.static_quals.cast(), copy)? {
+        out.static_quals = lappend(out.static_quals.cast(), copy)?.cast();
     }
     Ok(true)
 }
@@ -385,7 +385,7 @@ fn inspect_dead_dim_plan(
             {
                 return Ok(false);
             }
-            out.unique_keys = lappend_int(out.unique_keys, v.i32s[1])?;
+            out.unique_keys = lappend_int(out.unique_keys.cast(), v.i32s[1])?.cast();
         }
     }
     let is_ios = pl.i32s[0] == 3;
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
     ps: *mut c_void,
     fact: *const c_void,
     lookup_ptr: *mut CSiftTwoDeadLookup,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) {
     pg_call(|| {
         // SAFETY: valid pointers.
@@ -474,10 +474,10 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
             if !ok_res? {
                 return Ok(());
             }
-            let nuk = list_len(scan.unique_keys)? as usize;
+            let nuk = list_len(scan.unique_keys.cast())? as usize;
             let mut uks = Vec::with_capacity(nuk);
             for i in 0..nuk {
-                uks.push(list_nth_int(scan.unique_keys, i as i32)?);
+                uks.push(list_nth_int(scan.unique_keys.cast(), i as i32)?);
             }
             let mut bound = CSiftTwoDeadLookupPlan {
                 lookup_relid: 0,

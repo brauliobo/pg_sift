@@ -243,7 +243,7 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
         };
         unsafe { sift_cpg_mcxt_switch(old_cx) };
         let slot = next?;
-        if !slot_has_row(slot as usize as *const c_void) {
+        if !slot_has_row(slot as usize as *const sift_abi::HostSlot) {
             break;
         }
         r.pass[d].any_row = true;

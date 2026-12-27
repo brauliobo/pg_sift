@@ -136,15 +136,14 @@ pub unsafe fn sift_rs_f2a_psub_begin(
         return SiftStatus::Ok;
     }
     // SAFETY: resolves partition contribution span.
-    let (blob_sec, dir_off, is_v3, lo, hi) = match unsafe {
-        crate::f2::cube::native_v3_read::v3_contrib_span_info(old.cast::<c_void>(), ord, err)
-    } {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let (blob_sec, dir_off, is_v3, lo, hi) =
+        match unsafe { crate::f2::cube::native_v3_read::v3_contrib_span_info(old, ord, err) } {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
     let ctx = Box::new(PartSubCtx {
         old,
-        blob_sec: blob_sec.cast::<SiftScopeSectionC>(),
+        blob_sec,
         dir_off,
         is_v3,
         lo,
@@ -194,7 +193,7 @@ unsafe fn psub_find_or_load(
         // SAFETY: reads contribution directory entry.
         let st = unsafe {
             sift_rs_f2a_v3_contrib_entry_at(
-                ctx.old.cast::<c_void>(),
+                ctx.old,
                 ctx.is_v3,
                 ctx.dir_off,
                 i,
@@ -231,7 +230,7 @@ unsafe fn psub_find_or_load(
         // SAFETY: views contribution blob.
         let st = unsafe {
             sift_f2a_bytes_view(
-                ctx.blob_sec.cast::<c_void>(),
+                ctx.blob_sec,
                 cube_off,
                 u64::from(cube_len),
                 &mut owned,

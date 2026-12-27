@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_pg_map_cells_month_key_ok(spec: *const CSiftAggSpec, i
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_map_list_free(list: *mut c_void) {
+pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {
     // SAFETY: non-throwing PG list free.
     unsafe { list_free(list) };
 }

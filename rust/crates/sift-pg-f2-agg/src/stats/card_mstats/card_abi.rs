@@ -1,6 +1,6 @@
 //! C-ABI layout mirrors for Format 2 cardinality statistics (`card.rs`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use sift_abi::HostMemCtx;
 
@@ -19,7 +19,7 @@ pub(super) struct CCardRel {
     pub ncols: c_int,
     pub timed: bool,
     pub schema_hash: u32,
-    pub store: *const c_void,
+    pub store: *const sift_pg_table::types::CSiftF2Store,
 }
 
 /// C-ABI mirror of `F2CardPart` (`src/col/f2/agg/card_int.h`, 352 bytes).

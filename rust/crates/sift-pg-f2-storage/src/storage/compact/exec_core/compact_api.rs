@@ -108,7 +108,7 @@ impl Drop for MemTrackerGuard {
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_write_slice`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_write_slice(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     part_id: u64,
     spec: *const CSiftPartSpec,
     in_slices: *const CSiftCompactSlice,
@@ -138,7 +138,7 @@ pub unsafe fn sift_compact_write_slice(
                 sift_mem_init_sub(
                     mem_ptr,
                     c"f2_compact".as_ptr(),
-                    cx.cast(),
+                    cx,
                     true,
                     sift_maint_worker_budget_bytes(2 * nparticipants, 1),
                 );
@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                 sift_mem_init_sub(
                     mem_ptr,
                     c"f2_compact".as_ptr(),
-                    rcx.cast(),
+                    rcx,
                     true,
                     sift_maint_worker_budget_bytes(2, 1),
                 );

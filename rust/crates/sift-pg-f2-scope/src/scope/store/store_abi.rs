@@ -395,7 +395,7 @@ pub struct CHandoffWriter {
     pub _head: [u8; 24],
     pub raw_len: u64,
     pub _mid: [u8; 24],
-    pub file: *mut c_void,
+    pub file: *mut sift_abi::HostBufFile,
     pub _tail: [u8; 1392],
 }
 
@@ -450,7 +450,7 @@ pub use sift_pg_f2_storage::host::CF2ScopeFuse;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CFuseParSrcs {
-    pub files: *mut *mut c_void,
+    pub files: *mut *mut sift_abi::HostBufFile,
     pub readers: *mut CLz4Reader,
     pub metas: *mut crate::f2::cube::abi::SiftScopeMetaC,
     pub src: *mut crate::f2::cube::abi::SiftScopeMergeSrcC,

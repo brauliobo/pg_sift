@@ -5,7 +5,7 @@ use super::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 
 use super::cache_prog::CSiftPhase;
 use super::prog_sql::{explain_resource_inner, resource_identity_inner};
@@ -51,19 +51,19 @@ pub(crate) unsafe fn sift_r3_host_explain_append(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_explain_is_text(es: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_r3_host_explain_is_text(es: *mut PgExplainState) -> bool {
     // SAFETY: reads `es->format == EXPLAIN_FORMAT_TEXT`.
     unsafe { pg::sift_crt_pg_explain_text_format(es) != 0 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_explain_is_verbose(es: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_r3_host_explain_is_verbose(es: *mut PgExplainState) -> bool {
     // SAFETY: reads `es->verbose`.
-    unsafe { pg::sift_crt_pg_verbose(es) != 0 }
+    unsafe { pg::sift_crt_pg_verbose(es.cast()) != 0 }
 }
 
 pub(crate) unsafe fn sift_r3_host_explain_prop_int(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     prop: *const c_char,
     unit: *const c_char,
     v: i64,
@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_r3_host_explain_prop_int(
 }
 
 pub(crate) unsafe fn sift_r3_host_explain_prop_float(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     prop: *const c_char,
     unit: *const c_char,
     v: f64,
@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_r3_host_explain_prop_float(
 }
 
 pub(crate) unsafe fn sift_r3_host_explain_prop_text(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     label: *const c_char,
     text: *const c_char,
 ) {
@@ -284,19 +284,19 @@ pub(crate) unsafe extern "C" fn sift_resource_identity(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_resource(es: *mut c_void, id: c_int) {
+pub unsafe extern "C" fn sift_explain_resource(es: *mut PgExplainState, id: c_int) {
     // SAFETY: emits resource properties to `ExplainState`.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| explain_resource_inner(es, id, eb)) };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_wanted(es: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_explain_wanted(es: *mut PgExplainState) -> bool {
     // SAFETY: queries PG18+ explain extension state.
     unsafe { pg::sift_crt_pg_explain_state(es) != 0 }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_explain_index(es: *mut c_void, indexoid: u32) {
+pub unsafe extern "C" fn sift_explain_index(es: *mut PgExplainState, indexoid: u32) {
     // SAFETY: reads index stats and formats `Sift Index State` line.
     unsafe {
         if !sift_explain_wanted(es) {
@@ -378,7 +378,7 @@ struct CRefusalNoteView {
 }
 
 pub(crate) unsafe fn sift_crt_explain_print_refusals(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut notes_ptr: *mut CRefusalNoteView = ptr::null_mut();
@@ -647,7 +647,7 @@ pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
 }
 
 pub(crate) unsafe fn sift_crt_scope_refresh_as_owner(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let prev = sift_rs_r3_follow_set_refreshing(true);
@@ -782,7 +782,7 @@ struct CLimitTableInfo {
 
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_limits(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi = ptr::null_mut();

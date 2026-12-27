@@ -62,7 +62,7 @@ unsafe fn set_drop(s: *mut BatchSetC) {
     unsafe {
         (*s).kept = false;
         if (*s).refs == 0 {
-            sift_cache_delete_context((*s).cx.cast());
+            sift_cache_delete_context((*s).cx);
         }
     }
 }
@@ -475,7 +475,7 @@ unsafe fn cwbuf_batches_shared_impl(
         unsafe {
             crate::host::sift_cwbuf_decoded_note(index, entry.r#gen, f.held.len() as u64);
             let sets_cxt = BCACHE.with(|c| c.borrow().sets_cxt);
-            crate::leaf::write_buffer_hooks::MemoryContextSetParent(sr.cx.cast(), sets_cxt.cast());
+            crate::leaf::write_buffer_hooks::MemoryContextSetParent(sr.cx, sets_cxt);
         }
         Ok(s)
     })();
@@ -491,7 +491,7 @@ unsafe fn cwbuf_batches_shared_impl(
         // SAFETY: if callback registration fails, drop unreferenced `s` if not kept.
         unsafe {
             if !(*s).kept && (*s).refs == 0 {
-                sift_cache_delete_context((*s).cx.cast());
+                sift_cache_delete_context((*s).cx);
             }
         }
         return Err(err_from_buf(st, &eb));

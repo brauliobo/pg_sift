@@ -361,7 +361,7 @@ pub(super) unsafe fn bind_cubes(
                 continue;
             }
             cand.eb.range_day_only =
-                ctx.range_dim >= 0 && !sift_agg_preagg_range_month_aligned(rdim);
+                ctx.range_dim >= 0 && !sift_agg_preagg_range_month_aligned(rdim.cast());
             cand.eb.cal_stride = ctx.cal_stride;
             cand.eb.cal_typid = ctx.cal_typid;
             cand.eb.cal_date_source = ctx.cal_date_source;

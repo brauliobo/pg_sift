@@ -65,10 +65,10 @@ use super::pg_ops::{
 unsafe fn am_scan_source(
     so: *mut ColScanOpaqueC,
     idx: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     flags: u32,
     keys: *const SiftKeyRangeC,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut crate::abi::src::SiftColSourceC, SiftError> {
     // SAFETY: `so` and `idx` are valid; uses Rust `sift_rs_col_*` source APIs.
     unsafe {
         if !(*so).src.is_null() {
@@ -81,7 +81,7 @@ unsafe fn am_scan_source(
                 || !cur
                 || !sift_col_covers((*so).src, keys)
             {
-                let st2 = sift_rs_col_close((*so).src, &mut eb);
+                let st2 = sift_rs_col_close((*so).src.cast(), &mut eb);
                 crate::common::check_host_st(st2, &eb)?;
                 (*so).src = ptr::null_mut();
                 mcxt_reset((*so).scx);
@@ -102,7 +102,7 @@ unsafe fn am_scan_source(
                 &mut eb,
             );
             crate::common::check_host_st(st, &eb)?;
-            (*so).src = out;
+            (*so).src = out.cast();
             (*so).sflags = flags;
             (*so).ssnap = snap;
         }
@@ -111,7 +111,7 @@ unsafe fn am_scan_source(
 }
 
 pub(crate) unsafe fn scan_begin_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     lazy: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -197,7 +197,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 } else {
                     ptr::null()
                 };
-                (*so).src = am_scan_source(so, idx.cast(), snap, flags, kr_ptr)?;
+                (*so).src = am_scan_source(so, idx.cast(), snap.cast(), flags, kr_ptr)?;
                 if sat {
                     let mut wt = ptr::null_mut();
                     let mut nw: u32 = 0;
@@ -270,7 +270,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
 
 pub(crate) unsafe fn tomb_hides_pg_try(
     so: *mut ColScanOpaqueC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     tid: *const CItemPointerData,
     out: &mut bool,
     err: *mut SiftErrBuf,
@@ -429,7 +429,7 @@ unsafe fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<us
 }
 
 unsafe fn am_heap_str(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     attno: c_int,
     tid: &CItemPointerData,
@@ -438,7 +438,7 @@ unsafe fn am_heap_str(
     let rm = unsafe { rel_meta_info(idx.cast())? };
     let (_, attlen, attbyval, _) = unsafe { tdesc_attr(desc, attno - 1, 0) };
     let hattr = unsafe { *rm.indkey.add((attno - 1) as usize) } as i32;
-    if !unsafe { fetch_heap_tuple(&mut *so, snap, tid)? } {
+    if !unsafe { fetch_heap_tuple(&mut *so, snap.cast(), tid)? } {
         return Ok((0, true));
     }
     let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: unsafe { (*so).slot }, i32s_2: hattr);
@@ -465,7 +465,7 @@ unsafe fn am_heap_str(
     // SAFETY: invokes `ExecClearTuple(so->slot)`.
     {
         {
-            let _ = unsafe { pg::exec_clear_tuple((*so).slot) };
+            let _ = unsafe { pg::exec_clear_tuple((*so).slot.cast()) };
         }
     };
     Ok((v, isn))
@@ -503,8 +503,8 @@ unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize)
 }
 
 #[inline]
-unsafe fn bms_member(bms: *mut c_void, x: i32) -> bool {
-    let r = unsafe { pg::bms_is_member(x, bms) };
+unsafe fn bms_member(bms: *mut sift_abi::PgBitmapset, x: i32) -> bool {
+    let r = unsafe { pg::bms_is_member(x, bms.cast()) };
     r
 }
 
@@ -516,7 +516,7 @@ unsafe fn am_can_return_bool(index: *mut HostRel, attno: c_int) -> Result<bool, 
     Ok(ans)
 }
 
-unsafe fn am_fast_init(scan: *mut c_void) -> Result<(), SiftError> {
+unsafe fn am_fast_init(scan: *mut sift_abi::HostIndexScan) -> Result<(), SiftError> {
     let (so, idx, _, desc, _, _, _, _) = unsafe { scan_fields(scan) };
     let old = unsafe { mcxt_switch((*so).cxt) };
     let body = (|| -> Result<(), SiftError> {
@@ -529,7 +529,7 @@ unsafe fn am_fast_init(scan: *mut c_void) -> Result<(), SiftError> {
             (*so).fast = -1;
             for a in 1..=(*so).natts {
                 if !am_can_return_bool(idx.cast(), a)?
-                    || ((*so).project && !bms_member((*so).want, a))
+                    || ((*so).project && !bms_member((*so).want.cast(), a))
                 {
                     continue;
                 }
@@ -587,7 +587,7 @@ unsafe fn am_fast_init(scan: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(crate) unsafe fn fill_batch_itup_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     unit: &SiftColUnitC,
     sel: &SiftColSelC,
@@ -620,7 +620,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
                 let mut eb = SiftErrBuf::zeroed();
                 for a in 1..=(*so).natts {
                     if !am_can_return_bool(idx.cast(), a)?
-                        || ((*so).project && !bms_member((*so).want, a))
+                        || ((*so).project && !bms_member((*so).want.cast(), a))
                     {
                         continue;
                     }
@@ -669,7 +669,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
 }
 
 pub(crate) unsafe fn emit_tuple_pg_try(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -772,7 +772,7 @@ pub unsafe extern "C" fn sift_col_ambeginscan(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_amrescan(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     keys: *const c_void,
     nkeys: c_int,
     orderbys: *const c_void,
@@ -791,7 +791,7 @@ pub unsafe extern "C" fn sift_col_amrescan(
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_amendscan(scan: *mut c_void) {
+pub unsafe extern "C" fn sift_col_amendscan(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amendscan(scan, eb));
@@ -817,7 +817,7 @@ pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int)
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut c_void) {
+pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_ammarkpos(scan, eb));
@@ -829,14 +829,17 @@ pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut c_void) {
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut c_void) {
+pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut sift_abi::HostIndexScan) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_amrestrpos(scan, eb));
     }
 }
 
-unsafe fn scan_with_context(scan: *mut c_void, run: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
+unsafe fn scan_with_context(
+    scan: *mut sift_abi::HostIndexScan,
+    run: impl FnOnce(*mut SiftErrBuf) -> SiftStatus,
+) {
     unsafe {
         let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan));
         let _ = relation.try_call();
@@ -852,7 +855,10 @@ unsafe fn scan_with_context(scan: *mut c_void, run: impl FnOnce(*mut SiftErrBuf)
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_amgetbitmap(scan: *mut c_void, tbm: *mut c_void) -> i64 {
+pub unsafe extern "C" fn sift_col_amgetbitmap(
+    scan: *mut sift_abi::HostIndexScan,
+    tbm: *mut c_void,
+) -> i64 {
     let mut out = 0i64;
     // SAFETY: `ctx` is POD (no `Drop`), matching C's `sift_errctx_push`/`pop` around `SIFT_RS_CALL`.
     unsafe {
@@ -868,7 +874,10 @@ pub unsafe extern "C" fn sift_col_amgetbitmap(scan: *mut c_void, tbm: *mut c_voi
 /// # Safety
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_amgettuple(scan: *mut c_void, dir: c_int) -> bool {
+pub unsafe extern "C" fn sift_col_amgettuple(
+    scan: *mut sift_abi::HostIndexScan,
+    dir: c_int,
+) -> bool {
     let mut out = false;
     // SAFETY: `ctx` is POD (no `Drop`), matching C's `sift_errctx_push`/`pop` around `SIFT_RS_CALL`.
     unsafe {

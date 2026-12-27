@@ -6,11 +6,11 @@ use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
 
 pub(crate) fn array_column_stats(
-    ix: *mut c_void,
+    ix: *mut sift_abi::HostIndexOptInfo,
     index: i64,
 ) -> Result<Option<pg_leaf::ApColumnStats>, SiftError> {
     read_fields!(
-        ix,
+        ix.cast(),
         nc = FD_INDEXOPTINFO_NCOLUMNS,
         itl = FD_INDEXOPTINFO_INDEXTLIST,
         ik = FD_INDEXOPTINFO_INDEXKEYS,
@@ -19,7 +19,7 @@ pub(crate) fn array_column_stats(
     if index < 0 || index >= nc as i64 {
         return Ok(None);
     }
-    let te = list_ptr(u2p(itl), index);
+    let te = list_ptr(u2p(itl).cast(), index);
     let expr = pg_leaf::expression_info(u2p(read::tle_expr(te)))?;
     if pg_leaf::type_is_array(expr.ty as u32)? == 0 {
         return Ok(None);
@@ -156,7 +156,9 @@ pub(crate) fn plan_queries(raw: *mut c_void, sql: *mut c_void) -> Result<*mut c_
         0
     )?))
 }
-pub(crate) fn explain_input(fcinfo: *mut c_void) -> Result<[*mut c_void; 6], SiftError> {
+pub(crate) fn explain_input(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<[*mut c_void; 6], SiftError> {
     let ap = SiftApArgs::default().ptrs((fcinfo,));
     let [raw, sql, stmt, store, desc, context, ..] = op_d(0, 1, ap)?.p;
     Ok([raw, sql, stmt, store, desc, context])
@@ -173,7 +175,10 @@ pub(crate) fn prepared_plan(
         plan.i[0] as i32,
     ))
 }
-pub(crate) fn release_plan(cached: *mut c_void, estate: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn release_plan(
+    cached: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+) -> Result<(), SiftError> {
     op_d(0, 3, SiftApArgs::default().ptrs((cached, estate)))?;
     Ok(())
 }

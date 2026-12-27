@@ -54,7 +54,7 @@ unsafe fn compute_passthrough_leaves(
         let mut pass: *mut bool = ptr::null_mut();
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member((*spec).dict_leaves, leaf);
+            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
             if leaf < 0 {
                 break;
             }
@@ -66,7 +66,7 @@ unsafe fn compute_passthrough_leaves(
             };
             if !*want.add(ul)
                 || (!pred_want.is_null() && *pred_want.add(ul))
-                || bms_is_member(leaf, (*input).local_dicts)
+                || bms_is_member(leaf, (*input).local_dicts.cast())
                 || (*dicts.add(ul)).is_null()
                 || leaf_has_cd_patch(store, gm, leaf)
                 || phys < 0
@@ -215,9 +215,8 @@ pub(crate) unsafe fn read_granule_exec(
         };
         let two_stage =
             !pred_want.is_null() && !pred_phys.is_null() && !(*(*input).predicate).qual.is_null();
-        let bytes =
-            MemoryContextAllocHuge(sift_f2c_current_mem_ctx().cast(), (*gd).data_len as usize)
-                .cast::<c_char>();
+        let bytes = MemoryContextAllocHuge(sift_f2c_current_mem_ctx(), (*gd).data_len as usize)
+            .cast::<c_char>();
         let mut selected = ptr::null_mut();
         let mut kept = c_int::from((*gd).nrows);
         let view: CGranuleView;
@@ -380,7 +379,7 @@ pub(crate) unsafe fn image_cd_watch_exec(
         let mut watch = 0u64;
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member(local_dicts, leaf);
+            leaf = bms_next_member(local_dicts.cast(), leaf);
             if leaf < 0 {
                 break;
             }
@@ -391,7 +390,7 @@ pub(crate) unsafe fn image_cd_watch_exec(
         }
         let mut bit = -1;
         loop {
-            bit = bms_next_member(pred_attrs, bit);
+            bit = bms_next_member(pred_attrs.cast(), bit);
             if bit < 0 {
                 break;
             }
@@ -517,9 +516,8 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let bytes =
-            MemoryContextAllocHuge(sift_f2c_current_mem_ctx().cast(), (*gd).data_len as usize)
-                .cast::<c_char>();
+        let bytes = MemoryContextAllocHuge(sift_f2c_current_mem_ctx(), (*gd).data_len as usize)
+            .cast::<c_char>();
         sift_part_read_granule_into(base_rel.cast(), bpart, g, want, gd, bytes);
         #[cfg(feature = "testing")]
         {
@@ -535,7 +533,7 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
             ok = sift_preagg_v2_subtract(
                 cd.add(k),
                 grans.add(k),
-                (&raw const v).cast(),
+                (&raw const v),
                 rows,
                 nrows,
                 reads.byte_add(k * 48).cast(),
@@ -556,10 +554,10 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
     dv: *const CDv,
     want: *const bool,
     att_bloom: u64,
-    input_leaves: *const c_void,
+    input_leaves: *const sift_abi::PgBitmapset,
     cd_digests: *mut SiftPreaggCdDigestC,
-    work_cx: *mut c_void,
-    gran_cx: *mut c_void,
+    work_cx: *mut sift_abi::HostMemCtx,
+    gran_cx: *mut sift_abi::HostMemCtx,
     corr: *mut CCorrRowBuf,
     fold_rows_out: &mut u64,
     scanned_bytes_out: &mut u64,
@@ -577,7 +575,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             local_dicts: ptr::null_mut(),
         };
         let phys_want = sift_preagg_physical_columns((&raw const pinput).cast(), want);
-        sift_corr_row_init(corr, (*base).rel, work_cx);
+        sift_corr_row_init(corr, (*base).rel, work_cx.cast());
         (*corr).enabled = true;
         let mut dvi = 0;
         let mut fold_rows = 0u64;

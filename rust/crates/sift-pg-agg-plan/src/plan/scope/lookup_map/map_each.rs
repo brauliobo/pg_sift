@@ -194,7 +194,7 @@ pub fn map_each_setup(
     let nm = bms_count(no_mp)?;
     let jlen = pg(10, p2u(root), 0, 2)?[0] as i32;
     if nm < 2
-        || (!period_rel.is_null() && (nm != 2 || outer_join(root.cast())?))
+        || (!period_rel.is_null() && (nm != 2 || outer_join(root)?))
         || jlen >= nm + i32::from(folded != 0)
     {
         return Ok(false);

@@ -485,7 +485,7 @@ unsafe fn bind_elems(
 
 pub(crate) unsafe fn f1_source_open_impl(
     parent: *mut HostMemCtx,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     in_ptr: *const c_void,
     quals: *const c_void,
     scan_ptr: *const SiftF1ScanC,
@@ -594,7 +594,7 @@ pub(crate) unsafe fn f1_source_open_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_source_open(
     parent: *mut HostMemCtx,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     in_ptr: *const c_void,
     quals: *const c_void,
     scan: *const SiftF1ScanC,
@@ -616,7 +616,7 @@ pub unsafe extern "C" fn sift_rs_f1_source_open(
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_open(
-    estate: *const c_void,
+    estate: *const sift_abi::PgExecutorState,
     in_ptr: *const c_void,
     quals: *const c_void,
     sorted: bool,

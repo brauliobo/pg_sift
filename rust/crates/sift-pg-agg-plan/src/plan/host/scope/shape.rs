@@ -628,7 +628,8 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let cp = u2p(fd_get(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE));
             let mut oids = ptr::null_mut::<c_void>();
             if has_spec {
-                let sp = crate::ile::host_spec::spec_unpack_impl(cp, core::ptr::null_mut())?.cast();
+                let sp = crate::ile::host_spec::spec_unpack_impl(cp.cast(), core::ptr::null_mut())?
+                    .cast();
                 let rid = fd_get(sp, FD_SIFTAGGSPEC_RELID);
                 if rid != 0 {
                     let h = invoke::call!(IndexGetRelation, u32_u32_bool, rid, 0)?;
@@ -643,12 +644,12 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 }
                 let _ = pg_leaf::free(sp)?;
             } else if is_sc && !cp.is_null() {
-                let scs = u2p(list_ptr(cp, 0));
-                for i in 0..list_length(scs) as i64 {
+                let scs = u2p(list_ptr(cp.cast(), 0));
+                for i in 0..list_length(scs.cast()) as i64 {
                     let us = u2p(invoke::call!(
                         sift_agg_scope_spec_unpack,
                         ptr_ptr,
-                        list_ptr(scs, i)
+                        list_ptr(scs.cast(), i)
                     )?);
                     let rid = fd_get(us, FD_SCOPESPEC_RELID);
                     if rid != 0 {

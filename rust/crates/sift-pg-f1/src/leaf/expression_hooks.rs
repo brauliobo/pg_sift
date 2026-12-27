@@ -109,9 +109,9 @@ pub(crate) unsafe fn shape_ways_rs(
 ) -> Result<bool, SiftStatus> {
     if unsafe { pg::is_orclause(q.cast_mut()) != 0 } {
         let args = unsafe { pg::args(q.cast_mut()) as *const c_void };
-        let len = unsafe { list_length(args) };
+        let len = unsafe { list_length(args.cast()) };
         for i in 0..len {
-            let arm = unsafe { list_nth(args, i) };
+            let arm = unsafe { list_nth(args.cast(), i) };
             if !unsafe { shape_ways_rs(index, lay, arm, ways, err)? } {
                 return Ok(false);
             }
@@ -649,9 +649,9 @@ pub(crate) unsafe fn f1_init_source_base(s: *mut c_void) {
 
 #[inline]
 pub(crate) unsafe fn f1_open_estate(
-    estate: *const c_void,
+    estate: *const sift_abi::PgExecutorState,
     cx_out: *mut *mut HostMemCtx,
-    snap_out: *mut *mut c_void,
+    snap_out: *mut *mut sift_abi::HostSnap,
 ) {
     let q = unsafe { pg::es_snapshot(estate.cast_mut()) };
     unsafe {

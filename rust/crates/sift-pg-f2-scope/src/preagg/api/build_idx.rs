@@ -101,7 +101,7 @@ use crate::f2::preagg::common::{
 use crate::f2::preagg::common::sift_manifest_new_gen;
 #[inline]
 pub unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     part: *const SiftPartDesc,
     pid: u32,
 ) {

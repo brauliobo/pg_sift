@@ -6,7 +6,7 @@ use super::*;
 /// `m`, `out`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     excl_mode: bool,
     lo_day: i32,
@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
 /// `m`, `day`, `has`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_days_cubes(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     excl_mode: bool,
     lo_day: i32,
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_excl_cube(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     month: i32,
     _distinct: bool,
@@ -149,7 +149,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_cube(
 }
 
 unsafe fn with_v3_excl_months(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     err: *mut SiftErrBuf,
     body: impl FnOnce(&mut SiftScopeMonthTableC) -> SiftStatus,
@@ -194,7 +194,7 @@ unsafe fn with_v3_excl_months(
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     year: i32,
     _distinct: bool,
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
 /// # Safety
 /// `m`, `months_out`, and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_key_months(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     months_out: *mut *mut i32,
     n_out: *mut u32,
@@ -263,7 +263,7 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
                     return Ok(true);
                 }
                 // SAFETY: views month blob bytes and collects month IDs.
-                with_v3_months_slice(part_cubes, bh, payload_off, err, |msl| {
+                with_v3_months_slice(part_cubes.cast(), bh, payload_off, err, |msl| {
                     let mut pos = 0usize;
                     let mut valid = true;
                     for _ in 0..bh.nmonths {
@@ -314,7 +314,7 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
 /// # Safety
 /// `m`, `months_out`, and `n_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_excl_months(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     months_out: *mut *mut i32,
     n_out: *mut u32,
@@ -351,9 +351,9 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_contrib_span(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     ord: u32,
-    blob_sec: &mut *const c_void,
+    blob_sec: &mut *const crate::cube::abi::SiftScopeSectionC,
     dir_off: &mut u64,
     is_v3: &mut bool,
     lo: &mut u32,
@@ -403,7 +403,7 @@ pub(crate) use self::sift_rs_f2a_v3_contrib_span as v3_contrib_span_inner;
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_contrib_entry_at(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     is_v3: bool,
     dir_off: u64,
     idx: u32,
@@ -453,7 +453,7 @@ pub(crate) use self::sift_rs_f2a_v3_contrib_entry_at as v3_contrib_entry_at_inne
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_load_cold(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     old_ord: u32,
     dirty_parts: *const u64,

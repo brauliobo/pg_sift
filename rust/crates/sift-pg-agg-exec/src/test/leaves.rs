@@ -320,7 +320,7 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
             (9, 3) => sift_check_context(&mut a.p0, err),
             (9, 4) => sift_check_delete(a.p0, err),
             (9, 5) => {
-                a.p1 = sift_pg_base::pg::mcxt_switch(a.p0);
+                a.p1 = sift_pg_base::pg::mcxt_switch(a.p0.cast()).cast();
                 SiftStatus::Ok
             }
             (9, 6) => sift_check_memory(&mut a.i0),

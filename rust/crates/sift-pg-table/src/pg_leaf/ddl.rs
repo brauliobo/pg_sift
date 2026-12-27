@@ -72,16 +72,20 @@ pub struct CSiftPartColIdentity {
 }
 const _: () = assert!(size_of::<CSiftPartColIdentity>() == 8);
 
-fn alloc_cx(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+fn alloc_cx(
+    cx: *mut sift_abi::HostMemCtx,
+    bytes: usize,
+    zero: bool,
+) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let p = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
+    let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(p)
 }
 
-fn strdup_cx(cx: *mut c_void, s: *const c_char) -> Result<*mut c_char, SiftError> {
+fn strdup_cx(cx: *mut sift_abi::HostMemCtx, s: *const c_char) -> Result<*mut c_char, SiftError> {
     if s.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -109,7 +113,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
     let st = unsafe { &mut *st_p.cast::<CSiftF2Store>() };
     let cx = st.cx.cast::<c_void>();
     let natts = unsafe { def_natts(rel) };
-    let x_ptr = alloc_cx(cx, size_of::<CSiftTblF2ExtraPrefix>(), true)?;
+    let x_ptr = alloc_cx(cx.cast(), size_of::<CSiftTblF2ExtraPrefix>(), true)?;
     st.host_data = x_ptr;
     st.natts = natts;
     st.paths = ptr::null_mut();
@@ -119,17 +123,18 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
         sift_rs_tbl_f2_declared_paths(rel, prid, 0, ptr::null(), cx.cast(), &mut decl_paths)
     }?;
     let mut plc = 0;
-    unsafe { sift_rs_tbl_f2_path_leaf_count(rel, st_p, decl_paths, &mut plc) }?;
+    unsafe { sift_rs_tbl_f2_path_leaf_count(rel, st_p.cast(), decl_paths, &mut plc) }?;
     let cap = (natts + plc).max(1) as usize;
-    st.att_first = alloc_cx(cx, (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
-    st.leaf_attno = alloc_cx(cx, cap * size_of::<i16>(), false)?.cast();
-    st.kinds = alloc_cx(cx, cap * size_of::<c_int>(), false)?.cast();
-    st.hints = alloc_cx(cx, cap, true)?.cast();
-    st.scales = alloc_cx(cx, cap, true)?.cast();
+    st.att_first = alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
+    st.leaf_attno = alloc_cx(cx.cast(), cap * size_of::<i16>(), false)?.cast();
+    st.kinds = alloc_cx(cx.cast(), cap * size_of::<c_int>(), false)?.cast();
+    st.hints = alloc_cx(cx.cast(), cap, true)?.cast();
+    st.scales = alloc_cx(cx.cast(), cap, true)?.cast();
     if !st.paths.is_null() {
-        st.parent = alloc_cx(cx, cap * size_of::<i16>(), false)?.cast();
-        st.path_def = alloc_cx(cx, cap * size_of::<CSiftColDef>(), true)?.cast();
-        st.path_first = alloc_cx(cx, (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
+        st.parent = alloc_cx(cx.cast(), cap * size_of::<i16>(), false)?.cast();
+        st.path_def = alloc_cx(cx.cast(), cap * size_of::<CSiftColDef>(), true)?.cast();
+        st.path_first =
+            alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
         unsafe {
             ptr::write_bytes(st.parent.cast::<u8>(), 0xFF, cap * size_of::<i16>());
             ptr::write_bytes(
@@ -150,7 +155,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
     } else {
         false
     };
-    let x = unsafe { &mut *tbl_extra(st_p) };
+    let x = unsafe { &mut *tbl_extra(st_p.cast()) };
     let mut n = 0i32;
     for a in 1..=natts {
         unsafe { *st.att_first.add(a as usize) = -1 };
@@ -185,7 +190,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
         n += 1;
         if !st.paths.is_null() {
             let mut next_n = n;
-            unsafe { sift_rs_tbl_f2_add_path_leaves(rel, st_p, a, n, &mut next_n) }?;
+            unsafe { sift_rs_tbl_f2_add_path_leaves(rel, st_p.cast(), a, n, &mut next_n) }?;
             n = next_n;
         }
         if io.c == JSONBOID {
@@ -204,7 +209,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             c_op(44, &mut mio)?;
             if mio.b0 {
                 if mk.is_null() {
-                    mk = alloc_cx(cx, n as usize, true)?.cast();
+                    mk = alloc_cx(cx.cast(), n as usize, true)?.cast();
                 }
                 unsafe { *mk.add(c) = true };
             }
@@ -265,7 +270,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
     )?;
     st.spec.nsort = st.nkey;
     let ids = alloc_cx(
-        cx,
+        cx.cast(),
         (n as usize).max(1) * size_of::<CSiftPartColIdentity>(),
         false,
     )?
@@ -294,7 +299,12 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
         };
         if leaf_is_path(st, c) {
             unsafe {
-                sift_rs_tbl_f2_path_identity(st_p, c as c_int, &mut cid.flags, &mut cid.path_hash16)
+                sift_rs_tbl_f2_path_identity(
+                    st_p.cast(),
+                    c as c_int,
+                    &mut cid.flags,
+                    &mut cid.path_hash16,
+                )
             };
         }
         unsafe { *ids.add(c) = cid };
@@ -311,7 +321,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             ..Default::default()
         },
     )?;
-    let pd = alloc_cx(cx, 1024, true)?;
+    let pd = alloc_cx(cx.cast(), 1024, true)?;
     let mut off = false;
     let bad = unsafe {
         sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off)
@@ -331,7 +341,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
     } else {
         ptr::null_mut()
     };
-    unsafe { sift_rs_tbl_f2_defaults_attach(rel, st_p) }?;
+    unsafe { sift_rs_tbl_f2_defaults_attach(rel, st_p.cast()) }?;
     unsafe { sift_part_spec_stamp(ptr::from_mut(&mut st.spec).cast()) };
     c_op(
         33,
@@ -346,12 +356,12 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
 
 pub unsafe fn ddl_define_leaves_try(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
     let fr = unsafe { sift_tbl_rewrite_source(rel) };
     if fr == 0 {
         let rid = crate::pg_leaf::rel_id(rel);
-        ddl_define_from(rel, store, rid)?;
+        ddl_define_from(rel, store.cast(), rid)?;
     } else {
         let mut io = CSiftF2PgIo {
             a: fr,
@@ -361,7 +371,9 @@ pub unsafe fn ddl_define_leaves_try(
         let o = io.p1;
         let res = (|| -> Result<(), SiftError> {
             let s_o = store_open_impl(o.cast())?;
-            unsafe { crate::pg_leaf::ddl::ddl_adopt_layout_try(rel.cast(), store, s_o.cast()) }?;
+            unsafe {
+                crate::pg_leaf::ddl::ddl_adopt_layout_try(rel.cast(), store.cast(), s_o.cast())
+            }?;
             Ok(())
         })();
         let _ = c_op(
@@ -383,7 +395,7 @@ pub unsafe fn ddl_adopt_layout_try(
 ) -> Result<(), sift_host::SiftError> {
     let to = unsafe { &mut *to_p.cast::<CSiftF2Store>() };
     let fr = unsafe { &*fr_p.cast::<CSiftF2Store>() };
-    let cx = to.cx.cast();
+    let cx = to.cx;
     to.opts.preagg = strdup_cx(cx, fr.opts.preagg)?;
     to.opts.sketches = strdup_cx(cx, fr.opts.sketches)?;
     to.opts.compression = strdup_cx(cx, fr.opts.compression)?;
@@ -409,8 +421,8 @@ pub unsafe fn ddl_adopt_layout_try(
 pub unsafe fn ddl_build_col_map_try(
     s_p: *const c_void,
     rel: *mut HostRel,
-    part: *const c_void,
-    cx: *mut c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { *out = ptr::null_mut() };
@@ -458,7 +470,7 @@ pub unsafe fn ddl_build_col_map_try(
         if ip {
             unsafe {
                 sift_rs_tbl_f2_path_identity(
-                    s_p,
+                    s_p.cast(),
                     c as c_int,
                     &mut cs[c].path_flags,
                     &mut cs[c].path_hash16,
@@ -499,7 +511,7 @@ pub unsafe fn ddl_build_col_map_try(
         if pe[c].phys_col < 0 {
             let mut mio = CSiftF2PgIo {
                 p0: rel.cast(),
-                p1: cx,
+                p1: cx.cast(),
                 p2: unsafe { m.missing_cell.add(c) }.cast(),
                 cp0: s_p,
                 a: unsafe { *s.leaf_attno.add(c) } as u32,
@@ -549,7 +561,7 @@ pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host
             if store.is_null() {
                 store = store_open_impl(rel)?;
             }
-            let spec = ptr::from_ref(unsafe { &(*store).spec }).cast();
+            let spec = ptr::from_ref(unsafe { &(*store).spec });
             unsafe { sift_l0_slab_flush(rel, e.part_id, e.key_lo.as_ptr(), spec) };
         }
     }

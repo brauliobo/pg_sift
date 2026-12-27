@@ -7,7 +7,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
 
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, sift_cpg_mcxt_current,
@@ -96,7 +96,7 @@ pub unsafe fn sift_r3_th_alloc_want(
     let mut p = ptr::null_mut();
     let st = unsafe {
         sift_cpg_palloc(
-            sift_cpg_mcxt_current(),
+            sift_cpg_mcxt_current().cast(),
             core::mem::size_of::<CHearWant>(),
             false,
             &mut p,
@@ -341,7 +341,7 @@ pub unsafe fn sift_r3_th_repack_origin_oid(index: *mut HostRel, out: *mut u32) {
     unsafe { *out = crate::host::table::sift_col_repack_index_oid(nm) };
 }
 
-pub unsafe fn sift_r3_th_close_rel_share(rel: *mut sift_abi::HostRel) {
+pub unsafe fn sift_r3_th_close_rel_share(rel: *mut HostRel) {
     unsafe { sift_cpg_rel_close(rel, ACCESS_SHARE_LOCK) };
 }
 
@@ -526,15 +526,15 @@ pub unsafe extern "C" fn sift_col_swap_origin(
 }
 
 unsafe extern "C" {
-    pub fn sift_r3_th_list_free_deep(list: *mut c_void);
+    pub fn sift_r3_th_list_free_deep(list: *mut PgList);
     pub fn sift_r3_th_usleep(usec: i64);
     pub fn sift_r3_th_drop_trigger(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         trig_oid: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_lock_to_arm_heap(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         relid: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -548,26 +548,26 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_list_append_ptr(
-        list: *mut c_void,
+        list: *mut PgList,
         p: *mut c_void,
         unique: bool,
         out_list: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_find_trigs(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         row: bool,
         out_list: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_create_trigger(
         relid: u32,
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         events: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_th_enable_trigger(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         relid: u32,
         name: *const c_char,
         err: *mut SiftErrBuf,
@@ -588,8 +588,8 @@ unsafe extern "C" {
     pub fn sift_r3_th_subscribed(relid: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_th_is_binary_upgrade() -> bool;
     pub fn sift_r3_th_open_copy_origin(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         origin: u32,
         orig_out: *mut *mut c_void,
         err: *mut SiftErrBuf,

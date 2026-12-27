@@ -44,7 +44,7 @@ use sift_abi::format::SIFT_GRANULE_ROWS;
 #[derive(Debug)]
 pub struct F2DeferredLoadCtx {
     pub rel: *mut sift_abi::HostRel,
-    pub s: *mut c_void,
+    pub s: *mut sift_abi::HostF2Scan,
     pub part: *const CSiftPart,
     pub pp: *const CPartPreds,
     pub schema: *const CSiftColSchema,
@@ -56,8 +56,8 @@ pub struct F2DeferredLoadCtx {
     pub maybe: *const u64,
     pub n: c_int,
     pub has_cdi: bool,
-    pub gcx: *mut c_void,
-    pub outer_cx: *mut c_void,
+    pub gcx: *mut sift_abi::HostMemCtx,
+    pub outer_cx: *mut sift_abi::HostMemCtx,
 }
 
 #[repr(C)]
@@ -85,14 +85,14 @@ pub(crate) unsafe fn gran_remaps(gm: *const c_void) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_run_granule_impl(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     part: *const CSiftPart,
     pp: *const CPartPreds,
     dg: *const c_void,
-    px: *const c_void,
-    snap: *mut c_void,
-    gcx: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
+    gcx: *mut sift_abi::HostMemCtx,
     g: u32,
     lg: *mut CSiftLazyGranule,
     decided: *mut bool,
@@ -102,7 +102,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
     cand: *const u16,
     mut pend_hit: bool,
     stride_zone: *const SiftZone,
-    outer_cx: *mut c_void,
+    outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut v: CGranuleView = unsafe { zeroed() };
     let mut gop = CScanOp {
@@ -166,7 +166,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
     let ppr = unsafe { &*pp };
     if !stride_zone.is_null() {
         let sz = unsafe { &*stride_zone };
-        if !unsafe { sift_part_section(part.cast(), SEC_GRANULE_TSTRIDE) }.is_null()
+        if !unsafe { sift_part_section(part, SEC_GRANULE_TSTRIDE) }.is_null()
             && !unsafe { sift_f2_exc_has(ppr.exc, ppr.nexc, g, ppr.stride_leaf) }
             && !((sz.min_bits as i64) >= ppr.stride_lo && (sz.max_bits as i64) <= ppr.stride_hi)
         {

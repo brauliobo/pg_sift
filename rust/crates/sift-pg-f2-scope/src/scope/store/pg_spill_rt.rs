@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{
     sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_check_interrupts,
@@ -35,7 +35,7 @@ const fn lz4_dir_bytes(nblks: u32) -> u64 {
 #[repr(C)]
 pub(crate) struct CSiftScopeSpill {
     pub file: *mut HostBufFile,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
     pub name: *const c_char,
     pub blk: u32,
     pub nslots: u32,
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_has_offsets(w: *const CSiftScopeSpill
 pub(crate) unsafe fn sift_f2b_hook_spill_init(
     w: *mut c_void,
     f: *mut HostBufFile,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=0)`.
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cur_cx = sift_host_current_mcxt();
-    crate::try_status!(unsafe { sift_f2b_hook_spill_init(r_ptr, f, cur_cx.cast(), err) });
+    crate::try_status!(unsafe { sift_f2b_hook_spill_init(r_ptr, f, cur_cx, err) });
     let ft_sz = size_of::<Lz4Footer>() as u64;
     if disk_len < ft_sz {
         let msg = format!("lz4file: truncated file ({disk_len} bytes)");
@@ -440,7 +440,7 @@ pub(crate) fn sift_f2b_hook_log_dirty_chunks(total: u32, dirty: u32, visits: u32
 pub(crate) unsafe fn sift_f2b_hook_log_pub_live() {
     if cfg!(feature = "testing") {
         // SAFETY: reads current memory context allocation bytes.
-        let live = unsafe { sift_pg_mcxt_allocated(sift_host_current_mcxt().cast()) };
+        let live = unsafe { sift_pg_mcxt_allocated(sift_host_current_mcxt()) };
         debug1_str(&format!("scope publication live={live}"));
     }
 }

@@ -6,7 +6,7 @@ use core::fmt::Write as _;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TF};
 
 use crate::analyze::RsAnalyzer;
@@ -32,7 +32,7 @@ use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 #[derive(Copy, Clone, Debug)]
 pub struct CPosCtx {
     pub plan: *const CSiftPlan,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
     pub pc: *mut *mut c_void,
     pub g: *mut *const SiftGrp,
     pub wpage: *mut c_int,
@@ -67,7 +67,7 @@ use crate::host_ops::pos_text_slice;
 
 use crate::wbind::scoring::leaf_weighed;
 
-unsafe fn alloc_zero_array<T>(mcxt: *mut c_void, count: usize) -> *mut T {
+unsafe fn alloc_zero_array<T>(mcxt: *mut HostMemCtx, count: usize) -> *mut T {
     let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed array in `mcxt`.
@@ -116,7 +116,7 @@ pub(crate) unsafe extern "C" fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx
         (*c).pb = alloc_zero_array::<SiftPosBuf>(mcxt, n);
         (*c).stamp = alloc_zero_array::<u64>(mcxt, n);
         for i in 0..n {
-            (*(*c).pb.add(i)).mcxt = mcxt.cast();
+            (*(*c).pb.add(i)).mcxt = mcxt;
         }
         c
     }
@@ -352,7 +352,7 @@ pub(crate) unsafe extern "C" fn phrase_cursor(
     ph: c_int,
     kid: *mut SiftCur,
     ic: *const CIterCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
 ) -> *mut SiftCur {
     // SAFETY: `p` is valid.
     unsafe {

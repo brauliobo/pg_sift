@@ -282,7 +282,7 @@ pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
 /// # Safety
 /// `css`, `sp`, `out`, `ok_out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_scope_lookup_prepare(
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     sp: *const c_void,
     out: &mut *mut c_void,
     ok_out: &mut bool,

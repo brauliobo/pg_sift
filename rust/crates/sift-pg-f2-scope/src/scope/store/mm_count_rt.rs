@@ -30,18 +30,17 @@ use super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use super::pg_leaf::sift_pg_mcxt_switch;
 use super::scan_rt::sift_f2b_hook_cursor_part_run;
 use super::store_structs::CScopeCursor;
-use super::structs::CScopeParts;
 
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 
 pub(crate) unsafe fn sift_f2b_hook_mm_count(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     sink: Option<unsafe extern "C" fn(*mut c_void, *const CSiftScopeMapMeasure, u64)>,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let st = unsafe { &*p.store.cast::<CF2Store>() };
     let mut part_ptr = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part_ptr, err) });
@@ -90,7 +89,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 let mut mc = [0u64; SIFT_SCOPE_MEAS_CAP];
                 let mut mn = 0u32;
                 ok = match unsafe {
-                    scan_map_granules(p_ptr.cast(), s_ptr, part_ptr, ppp, k, err, |ks| {
+                    scan_map_granules(p_ptr, s_ptr, part_ptr, ppp, k, err, |ks| {
                         sift_rs_f2b_mm_raw_add_granule(
                             mk.as_mut_ptr(),
                             ml.as_mut_ptr(),
@@ -164,7 +163,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
             cov = match unsafe {
                 for_each_map_granule(
                     s_ptr.cast(),
-                    part_ptr.cast(),
+                    part_ptr,
                     ppp,
                     k,
                     c"sift map count granule".as_ptr(),
@@ -248,7 +247,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
 
 pub(crate) unsafe fn sift_f2b_hook_mm_pick(
     sort: *mut c_void,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
     err: *mut SiftErrBuf,
@@ -266,7 +265,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_pick(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     cd_ptr: *const c_void,
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
@@ -374,7 +373,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
     for i in 0..nparts {
         let mut p_ptr = ptr::null_mut();
         crate::try_status!(unsafe { sift_f2b_hook_cursor_part_run(sc_ptr, i, &mut p_ptr, err) });
-        let s_ptr = unsafe { (*p_ptr.cast::<CScopeParts>()).s }.cast::<c_void>();
+        let s_ptr = unsafe { (*p_ptr).s }.cast::<c_void>();
         let old = unsafe { sift_pg_mcxt_switch(sc.cx) };
         let rs = unsafe {
             sift_f2b_hook_mm_count(
@@ -394,13 +393,13 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_want(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     mm: CSiftMeasMask,
     w: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let ms_ptr = unsafe { (*p.sc).map_meas }.cast::<CScopeMapMeasures>();
     if ms_ptr.is_null() {
         return SiftStatus::Ok;
@@ -425,7 +424,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_want(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     m_ptr: *const CSiftScopeMapMeasure,
     ok_out: *mut bool,
@@ -455,7 +454,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
     rel: *mut HostRel,
-    pt: *mut c_void,
+    pt: *mut sift_pg_col::host::types::CSiftPart,
     g: u32,
     w: *const bool,
     par: i32,
@@ -533,7 +532,7 @@ unsafe fn map_key_check_or_append(
 }
 
 unsafe fn map_leaf_complete(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     ms: *const CScopeMapMeasures,
     rep: &CSiftScopeMapMeasure,
@@ -550,7 +549,7 @@ unsafe fn map_leaf_complete(
             return Ok(false);
         }
     }
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let mut part = ptr::null_mut();
     crate::check_status(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) })?;
     let mut d_ptr = ptr::null();
@@ -568,7 +567,7 @@ unsafe fn map_leaf_complete(
         return Ok(true);
     }
     unsafe {
-        scan_map_granules(p_ptr.cast(), s_ptr, part, pr, k, err, |ks| {
+        scan_map_granules(p_ptr, s_ptr, part, pr, k, err, |ks| {
             for cell in ks {
                 if cell.isnull || !map_key_check_or_append(ms, rep, cell.p.cast(), cell.len, ap) {
                     return false;
@@ -580,12 +579,12 @@ unsafe fn map_leaf_complete(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let mut ok = true;
     let s_end = unsafe { p.s.add(p.n.max(0) as usize) }.cast::<c_void>();
     if (s_ptr as usize) >= (s_end as usize) {
@@ -624,12 +623,12 @@ pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_append(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     ms_ptr: *mut CScopeMapMeasures,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let meta = unsafe { &*p.meta };
     let ap = if (meta.list_meas[0] as u16) == 0 {
         ms_ptr

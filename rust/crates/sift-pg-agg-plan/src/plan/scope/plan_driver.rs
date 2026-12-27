@@ -67,7 +67,7 @@ pub unsafe fn sift_rs_scope_plan_add_col(p: *mut CScopePlan, e: *mut c_void, wha
 
 pub unsafe fn sift_rs_scope_plan_order_target_plan(
     p: *mut CScopePlan,
-    target_exprs: *const c_void,
+    target_exprs: *const sift_abi::PgList,
 ) {
     let _ = ffi_guard!(ptr::null_mut(), {
         let Some(plan) = (unsafe { p.as_mut() }) else {
@@ -235,7 +235,7 @@ struct DirectCandHost {
     p: *mut CScopePlan,
     rel: *mut c_void,
     like: *const CScopePlan,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     out: *mut c_void,
     base: *mut CScopePlan,
     best: *mut CScopePlan,
@@ -247,7 +247,7 @@ impl DirectCandHost {
     unsafe fn new(
         p: *mut CScopePlan,
         like: *const CScopePlan,
-        extra: *mut c_void,
+        extra: *mut sift_abi::PgGroupPathExtra,
         out: *mut c_void,
     ) -> Self {
         let base = pg_alloc_typed::<CScopePlan>(1, false).unwrap_or(ptr::null_mut());
@@ -366,7 +366,7 @@ impl ScopeCandidateHost for DirectCandHost {
 unsafe fn compile_relation_direct(
     p: *mut CScopePlan,
     like: *const CScopePlan,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     out: *mut c_void,
     mode: ScopeCompileMode,
 ) -> bool {
@@ -376,7 +376,7 @@ unsafe fn compile_relation_direct(
 
 pub unsafe fn sift_agg_scope_compile_summary_rel(
     p: *mut CScopePlan,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     out: *mut c_void,
 ) -> bool {
     let mut ok = false;
@@ -394,7 +394,7 @@ struct DirectUpperHost {
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     semi: CSiftScopeSemi,
     plan: *mut CScopePlan,
     why: *const c_char,
@@ -407,7 +407,7 @@ impl ScopePlanHost for DirectUpperHost {
     }
 
     fn resolve_semi(&mut self) -> (i32, i32, bool) {
-        let _ = resolve_semi(self.scope, self.root, self.input_rel.cast(), &mut self.semi);
+        let _ = resolve_semi(self.scope, self.root, self.input_rel, &mut self.semi);
         let nji = pg(10, p2u(self.root), 0, 2).map_or(0, |r| r[0] as i32);
         let nrels = bms_count(p2u(self.semi.rels)).unwrap_or(0);
         (nji, nrels, self.semi.folded != 0)
@@ -483,7 +483,7 @@ impl ScopePlanHost for DirectUpperHost {
             pl.root = self.root;
             pl.fact = fact;
             pl.pairs = pairs;
-            pl.outer = outer_join(self.root.cast()).unwrap_or(false);
+            pl.outer = outer_join(self.root).unwrap_or(false);
             pl.folded = self.semi.folded;
             pl.folded_member_att = self.semi.folded_att;
         }
@@ -593,7 +593,7 @@ pub unsafe extern "C" fn sift_agg_scope_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) {
     unsafe {
         scope_pg_call((), || {

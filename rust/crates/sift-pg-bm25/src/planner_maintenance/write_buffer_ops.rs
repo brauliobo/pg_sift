@@ -81,16 +81,13 @@ static OOS_SENTINEL: u8 = 0;
 pg_function!(unlock(buffer: i64) -> () => UnlockReleaseBuffer(buffer as i32));
 
 pub(super) fn verify_lane(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     entry: *mut c_void,
     reader: *mut c_void,
     size: u64,
 ) -> Result<u64, SiftError> {
     pg_try(|| unsafe {
-        let mut va = super::exports::VerifyLane {
-            reader: reader,
-            live: 0,
-        };
+        let mut va = super::exports::VerifyLane { reader, live: 0 };
         sift_lane_verify(
             index,
             entry.cast(),
@@ -103,7 +100,7 @@ pub(super) fn verify_lane(
 }
 
 pub(super) fn seal_lane(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     options: *mut c_void,
     size: u64,
     format: u64,
@@ -125,7 +122,7 @@ pub(super) fn seal_lane(
 }
 
 #[cfg(feature = "testing")]
-pg_function!(rotate_lane(index: *mut sift_abi::HostRel, options: *mut c_void, size: u64, format: u64) -> u64 =>
+pg_function!(rotate_lane(index: *mut HostRel, options: *mut c_void, size: u64, format: u64) -> u64 =>
     crate::bm25_host::sift_lane_rotate_ex(index, size as usize, format as u16, 0, options.cast()));
 
 pub(super) struct OpenLane {
@@ -134,7 +131,7 @@ pub(super) struct OpenLane {
     pub format: u64,
 }
 pub(super) fn open_lane(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     options: *mut c_void,
     block: u64,
     size: u64,
@@ -168,7 +165,7 @@ pub(super) struct LockTail {
     pub lane: i64,
 }
 pub(super) fn lock_tail(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     entry: *mut c_void,
     generation: u64,
 ) -> Result<LockTail, SiftError> {
@@ -186,14 +183,14 @@ pub(super) fn lock_tail(
         }
     })
 }
-pg_function!(end_edit(index: *mut sift_abi::HostRel, edit: *mut c_void) -> () => sift_page_edit_end(index, edit, 1));
+pg_function!(end_edit(index: *mut HostRel, edit: *mut c_void) -> () => sift_page_edit_end(index, edit, 1));
 
 pub(super) struct LinkLane {
     pub crossed: bool,
     pub buffer: i64,
 }
 pub(super) fn link_lane(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     arg: *mut c_void,
     generation: u64,
     header: u64,
@@ -228,7 +225,7 @@ pub(super) fn link_lane(
 }
 pg_function!(init_page(page: *mut c_void, size: u64) -> () => sift_lane_init_page(page.cast(), size as usize));
 
-pub(super) fn quarantined(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+pub(super) fn quarantined(index: *mut HostRel) -> Result<bool, SiftError> {
     let mut output_value: bool = Default::default();
     pg_try(|| unsafe {
         output_value = sift_index_quarantined(index);
@@ -238,9 +235,9 @@ pub(super) fn quarantined(index: *mut sift_abi::HostRel) -> Result<bool, SiftErr
     })?;
     Ok(output_value)
 }
-pg_function!(after_seal(index: *mut sift_abi::HostRel, force: bool) -> () => sift_maint_after_seal(index, force));
+pg_function!(after_seal(index: *mut HostRel, force: bool) -> () => sift_maint_after_seal(index, force));
 pg_function!(open_relation(oid: u64) -> *mut HostRel => try_relation_open(oid as u32, ROW_EXCLUSIVE_LOCK));
-pg_function!(close_relation(index: *mut sift_abi::HostRel) -> () => relation_close(index, 0));
+pg_function!(close_relation(index: *mut HostRel) -> () => relation_close(index, 0));
 
 pub(super) fn touch() -> Result<(), SiftError> {
     pg_try(|| sift_xact_touch())
@@ -266,11 +263,11 @@ pub(super) struct PrepareInsert {
     pub key: u64,
 }
 pub(super) fn prepare_insert(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     values: *mut c_void,
     isnull: *mut c_void,
     htid: *mut c_void,
-    heap: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
     ii: *mut c_void,
     check: i64,
 ) -> Result<PrepareInsert, SiftError> {
@@ -308,8 +305,8 @@ pub(super) fn prepare_insert(
             }
             let st_ptr: *mut RsInsertState = if amcache.is_null() {
                 if rd_amcache.is_null() {
-                    rd_amcache = MemoryContextAllocZero(rd_idxcxt, size_of::<RsWbufHint>());
-                    host::set_index_cache(index, rd_amcache);
+                    rd_amcache = MemoryContextAllocZero(rd_idxcxt, size_of::<RsWbufHint>()).cast();
+                    host::set_index_cache(index, rd_amcache.cast());
                 }
                 let hint = &mut *rd_amcache.cast::<RsWbufHint>();
                 let mut cfg = SiftAnalyzerConfig::zeroed();
@@ -415,7 +412,7 @@ pub(super) fn prepare_insert(
 }
 
 pub(super) fn finish_insert(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     analyzer: *mut c_void,
     key: u64,
     unique: i64,
@@ -428,7 +425,7 @@ pub(super) fn finish_insert(
         }
     })
 }
-pg_function!(promote(index: *mut sift_abi::HostRel) -> () => sift_maint_self_promote(index));
+pg_function!(promote(index: *mut HostRel) -> () => sift_maint_self_promote(index));
 
 pub(super) fn set_deferred(info: *mut c_void, count: u64) -> Result<(), SiftError> {
     pg_try(|| unsafe {
@@ -439,7 +436,7 @@ pub(super) fn set_deferred(info: *mut c_void, count: u64) -> Result<(), SiftErro
     })
 }
 
-pub(super) fn close_index(index: *mut sift_abi::HostRel, exclusive: bool) -> Result<(), SiftError> {
+pub(super) fn close_index(index: *mut HostRel, exclusive: bool) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         index_close(
             index,
@@ -452,7 +449,7 @@ pub(super) fn close_index(index: *mut sift_abi::HostRel, exclusive: bool) -> Res
     })
 }
 
-pub(super) fn maintenance_busy(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+pub(super) fn maintenance_busy(index: *mut HostRel) -> Result<bool, SiftError> {
     let mut output_value: bool = Default::default();
     pg_try(|| unsafe {
         output_value = !ConditionalLockPage(index, SIFT_MAINT_LOCK_BLKNO, EXCLUSIVE_LOCK);

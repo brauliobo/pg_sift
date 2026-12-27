@@ -129,7 +129,7 @@ unsafe fn ram_node(st: &CF2Stage, link: u64) -> *mut CStageNode {
 unsafe fn ensure_spill_bucket(
     st: &mut CF2Stage,
     bucket_id: usize,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::HostBufFile, SiftError> {
     // SAFETY: `bucket_id < st.nbuckets`.
     unsafe {
         let slot = st.spill_buckets.add(bucket_id);
@@ -147,7 +147,7 @@ unsafe fn ensure_spill_bucket(
                     &mut eb,
                 )
             } else {
-                sift_host_buffile_create_temp(false, (&raw mut bf).cast(), &mut eb)
+                sift_host_buffile_create_temp(false, (&raw mut bf), &mut eb)
             };
             sift_r3_mcxt_switch(old);
             check_host(st_rc, &eb)?;
@@ -182,17 +182,17 @@ unsafe fn write_to_spill(
         })?;
         sift_r3_stage_progress_spill(true);
         let wres = (|| -> Result<(), SiftError> {
-            sift_pg_base::c_host::buffile_write(f.cast(), data, len)?;
+            sift_pg_base::c_host::buffile_write(f, data, len)?;
             crate::guard::host_try(|eb| {
                 sift_r3_stage_buffile_tell(f, &mut head.disk.fileno, &mut head.disk.offset, eb)
             })?;
             sift_pg_base::c_host::buffile_write(
-                f.cast(),
+                f,
                 (&raw const prev).cast(),
                 core::mem::size_of::<CStagePosition>(),
             )?;
             sift_pg_base::c_host::buffile_write(
-                f.cast(),
+                f,
                 (&raw const s).cast(),
                 core::mem::size_of::<CStageSlice>(),
             )?;
@@ -557,21 +557,16 @@ pub(crate) unsafe fn stage_next_impl(
                 it.file = *st.spill_buckets.add(bucket as usize);
             }
         }
-        sift_pg_base::c_host::buffile_seek(
-            it.file.cast(),
-            it.head.disk.fileno,
-            it.head.disk.offset,
-            0,
-        )?;
+        sift_pg_base::c_host::buffile_seek(it.file, it.head.disk.fileno, it.head.disk.offset, 0)?;
         let mut next_disk = CStagePosition::default();
         sift_pg_base::c_host::buffile_read_exact(
-            it.file.cast(),
+            it.file,
             (&raw mut next_disk).cast(),
             core::mem::size_of::<CStagePosition>(),
         )?;
         it.head.disk = next_disk;
         sift_pg_base::c_host::buffile_read_exact(
-            it.file.cast(),
+            it.file,
             (&raw mut it.slice).cast(),
             core::mem::size_of::<CStageSlice>(),
         )?;

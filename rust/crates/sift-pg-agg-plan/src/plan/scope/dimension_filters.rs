@@ -280,7 +280,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
 pub unsafe fn sift_agg_scope_add_dim_out_exprs(
     p: *mut CScopePlan,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
     unsafe {
         crate::plan::scope::pg_leaf::walk_plan_outs(

@@ -140,7 +140,7 @@ unsafe fn prepare_one_dim_join(
         if sl.is_null() {
             break;
         }
-        let (d, isnull, typid, _, _) = unsafe { slot_col(sl, 1, err)? };
+        let (d, isnull, typid, _, _) = unsafe { slot_col(sl.cast(), 1, err)? };
         if isnull {
             continue;
         }
@@ -156,7 +156,7 @@ unsafe fn prepare_one_dim_join(
         }
         keys.push(v);
         for c in 0..n_out {
-            let (od, onull, _, _, _) = unsafe { slot_col(sl, (2 + c) as i32, err)? };
+            let (od, onull, _, _, _) = unsafe { slot_col(sl.cast(), (2 + c) as i32, err)? };
             nulls.push(onull);
             vals.push(if onull {
                 0
@@ -165,7 +165,7 @@ unsafe fn prepare_one_dim_join(
             });
         }
         for s in 0..n_flt {
-            let (fd, fnull, _, _, _) = unsafe { slot_col(sl, (2 + n_out + s) as i32, err)? };
+            let (fd, fnull, _, _, _) = unsafe { slot_col(sl.cast(), (2 + n_out + s) as i32, err)? };
             row_match[s].push(!fnull && fd != 0);
         }
     }
@@ -246,13 +246,13 @@ unsafe fn prepare_one_dim_join(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dim_prepare_common(
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     dx: &mut CSiftScopeDimExec,
     mut ext: Option<&mut CSiftScopeDimExt>,
     retry_active: bool,
-    query_cx: *mut c_void,
+    query_cx: *mut sift_abi::HostMemCtx,
     derived_cache: &mut *mut CSiftScopeDerivedDim,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
@@ -276,7 +276,7 @@ pub unsafe fn dim_prepare_common(
         }
     }
     for k in 0..ndj {
-        let dps = unsafe { list_nth(cm.ps_list, layout.ps_dim_joins.0 + k as i32) };
+        let dps = unsafe { list_nth(cm.ps_list.cast(), layout.ps_dim_joins.0 + k as i32) };
         let jk = unsafe { &mut *dx.joins.add(k) };
         let rc = unsafe {
             prepare_one_dim_join(
@@ -333,7 +333,7 @@ pub unsafe fn dim_prepare_common(
                 continue;
             }
             let g = unsafe { &mut *ex.groups.add(s) };
-            let ne = unsafe { list_nth(cm.expr_list, expr_at) };
+            let ne = unsafe { list_nth(cm.expr_list.cast(), expr_at) };
             expr_at += 1;
             let (val, isnull, _) = unsafe { init_and_eval_expr(cm.ps, ne, cm.ec, err)? };
             g.null_isnull = isnull;
@@ -379,12 +379,12 @@ pub unsafe fn dim_prepare_common(
             }
         }
         let mut flt_at = layout.expr_dim_flt_nulls.0;
-        let njfr = unsafe { list_len(sp.join_filter_refs) };
+        let njfr = unsafe { list_len(sp.join_filter_refs.cast()) };
         for r in 0..njfr {
             let (jk, sl) = unsafe { list_int_pair(sp.join_filter_refs, r) };
             let nulls = unsafe { (*ex.joins.add(jk as usize)).filter_nulls };
             if !nulls.is_null() {
-                let ne = unsafe { list_nth(cm.expr_list, flt_at) };
+                let ne = unsafe { list_nth(cm.expr_list.cast(), flt_at) };
                 flt_at += 1;
                 let (fd, fn_null, _) = unsafe { init_and_eval_expr(cm.ps, ne, cm.ec, err)? };
                 unsafe { *nulls.add(sl as usize) = !fn_null && fd != 0 };
@@ -409,12 +409,12 @@ pub unsafe fn dim_prepare_common(
                 let arr = match arr_res {
                     Ok(p) => p.cast::<CSiftScopeDerivedDim>(),
                     Err(st) => {
-                        unsafe { super::core_bridge::switch_cx(old) };
+                        unsafe { super::core_bridge::switch_cx(old.cast()) };
                         return Err(st);
                     }
                 };
                 let mut ok = true;
-                let nds = unsafe { list_len(sp.dim_strs) };
+                let nds = unsafe { list_len(sp.dim_strs.cast()) };
                 for (s, dg) in unsafe { sift_pg_base::guard::opt_slice(sp.dim_groups, ngd) }
                     .iter()
                     .enumerate()
@@ -426,11 +426,11 @@ pub unsafe fn dim_prepare_common(
                         ok = false;
                         break;
                     }
-                    let de = unsafe { list_nth(sp.dim_strs, dg.attr) };
+                    let de = unsafe { list_nth(sp.dim_strs.cast(), dg.attr) };
                     let mut one_ok = false;
                     let st = unsafe { f2s_pg_derived_init(css, de, arr.add(s), &mut one_ok, err) };
                     if st != SiftStatus::Ok {
-                        unsafe { super::core_bridge::switch_cx(old) };
+                        unsafe { super::core_bridge::switch_cx(old.cast()) };
                         return Err(st);
                     }
                     if !one_ok {
@@ -438,7 +438,7 @@ pub unsafe fn dim_prepare_common(
                         break;
                     }
                 }
-                unsafe { super::core_bridge::switch_cx(old) };
+                unsafe { super::core_bridge::switch_cx(old.cast()) };
                 *derived_cache = arr;
                 ex.derived = arr;
                 if !ok {
@@ -717,7 +717,7 @@ pub unsafe fn scope_agg_datum(
 
 /// Converts a stored dim key (`dict` or `int`/`bool`) into a PG `Datum`.
 pub unsafe fn dim_input_datum(
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     dim: i32,
     typid: Oid,
     gkey: i64,
@@ -747,7 +747,7 @@ pub unsafe fn dim_input_datum(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn scope_col_check(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -782,7 +782,7 @@ pub unsafe fn scope_col_check(
 // ---- 3. `window_month_cube` and `read_cube` ----
 
 pub unsafe fn window_month_cube(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     key: i64,
     mut q: CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
@@ -817,7 +817,7 @@ pub unsafe fn window_month_cube(
 }
 
 pub unsafe fn read_cube(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: CSiftScopeQueryNeeds,

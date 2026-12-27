@@ -8,7 +8,7 @@ use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 unsafe fn sift_derived_list_stamps_current(
     verdict: *mut c_void,
     dlp: *const SiftDerivedListPart,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     unsafe {
         crate::f2::preagg::pdl_pg::preagg_core::sift_derived_list_stamps_current(
@@ -24,7 +24,7 @@ use crate::f2::preagg::api::am_bridge::sift_part_open_desc;
 #[inline]
 pub(crate) unsafe fn sift_part_view_section(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const crate::shared::CSecDirEntry,
 ) -> *const c_void {
     unsafe { crate::host::sift_part_view_section(rel, part, sec) }
@@ -166,7 +166,7 @@ impl PackedPreaggSource {
 }
 
 struct PriorSourceCache {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     rec: SiftDerivedRecord,
     src: PackedPreaggSource,
     valid: bool,
@@ -198,7 +198,7 @@ unsafe fn open_packed_source(
             sift_preagg_refresh_stats.prior_payload_opens += 1;
         }
         let part = sift_part_open_desc(index, &(*old).part, SIFT_DERIVED_PART_ID).cast::<CPart>();
-        if !sift_preagg_dicts_match(index, old, part.cast(), spec.cast(), local, dicts) {
+        if !sift_preagg_dicts_match(index, old, part.cast(), spec, local, dicts) {
             return source;
         }
         if remap_local && !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0
@@ -209,7 +209,7 @@ unsafe fn open_packed_source(
             source.prior_dicts = pd;
             let mut c = -1;
             loop {
-                c = bms_next_member(local, c);
+                c = bms_next_member(local.cast(), c);
                 if c < 0 {
                     break;
                 }
@@ -381,7 +381,7 @@ unsafe fn granule_clean_in_prior(
     g: u32,
     pred_want: *const bool,
     pred_phys: *const bool,
-    gran_cx: *mut c_void,
+    gran_cx: *mut sift_abi::HostMemCtx,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

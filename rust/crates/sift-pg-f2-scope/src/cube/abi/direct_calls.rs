@@ -8,7 +8,7 @@ use super::*;
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_dayblocks_range_read(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     ndb: u32,
     key_ord: u32,
@@ -23,17 +23,7 @@ pub(crate) unsafe fn sift_f2a_dayblocks_range_read(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::object::query::sift_rs_f2a_scope_dayblocks_range_read(
-            sec.cast(),
-            off,
-            ndb,
-            key_ord,
-            lo_day,
-            hi_day,
-            out,
-            any,
-            per_day,
-            ok_out,
-            err,
+            sec, off, ndb, key_ord, lo_day, hi_day, out, any, per_day, ok_out, err,
         )
     }
 }
@@ -55,7 +45,7 @@ pub(crate) unsafe fn sift_f2a_em_close_parts_mode(a: *mut SiftEntityMonthAccC, u
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_find_entity(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: *const SiftScopeEntityMonthHeaderC,
     entity_id: i64,
     at_out: *mut u32,
@@ -64,11 +54,7 @@ pub(crate) unsafe fn sift_f2a_em_find_entity(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity(
-            sec.cast(),
-            hdr,
-            entity_id,
-            at_out,
-            err,
+            sec, hdr, entity_id, at_out, err,
         )
     }
 }
@@ -103,15 +89,13 @@ pub(crate) use crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_merge_slot
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_open_sec_hdr(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: &mut SiftScopeEntityMonthHeaderC,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct intra-crate call replacing C bounce-back.
-    unsafe {
-        crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(sec.cast(), hdr, ok_out, err)
-    }
+    unsafe { crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(sec, hdr, ok_out, err) }
 }
 
 pub(crate) use crate::f2::cube::ent_month_read::cursor::sift_em_presence_done as sift_f2a_em_presence_done;
@@ -152,7 +136,7 @@ pub(crate) use crate::f2::cube::ent_month::spill::sift_rs_f2a_em_spill as sift_f
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_emit_begin_section(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
     nsec: *mut u32,
     tag: u16,
@@ -162,7 +146,7 @@ pub(crate) unsafe fn sift_f2a_emit_begin_section(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
-            out.cast(),
+            out,
             dir.cast(),
             nsec,
             tag,
@@ -183,7 +167,7 @@ pub(crate) unsafe fn sift_f2a_emit_stream_stitch_info(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_fold_node_days(
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     excl: bool,
     days: *mut SiftScopeDayTableC,
@@ -193,12 +177,7 @@ pub(crate) unsafe fn sift_f2a_fold_node_days(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days(
-            meta.cast(),
-            nd,
-            excl,
-            days,
-            ok_out,
-            err,
+            meta, nd, excl, days, ok_out, err,
         )
     }
 }
@@ -283,7 +262,7 @@ pub(crate) unsafe fn sift_f2a_pck2_pairmap(
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_pcontrib_fold_cold_l1(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     dirty_parts: *const u64,
     ndirty_parts: u32,
@@ -301,7 +280,7 @@ pub(crate) unsafe fn sift_f2a_pcontrib_fold_cold_l1(
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe {
         crate::f2::cube::dirty::repair::sift_rs_f2a_pcontrib_fold_cold_l1(
-            old.cast(),
+            old,
             r,
             dirty_parts,
             ndirty_parts,
@@ -334,7 +313,7 @@ pub(crate) use crate::f2::cube::evict::unspill::sift_rs_f2a_sbld_ensure_excl as 
 pub(crate) use crate::f2::cube::evict::fold::sift_rs_f2a_sbld_l1_materialize as sift_f2a_sbld_l1_materialize;
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_sbld_pcw_abort(b: *mut c_void) {
+pub(crate) unsafe fn sift_f2a_sbld_pcw_abort(b: *mut crate::cube::abi::RustScopeBuild) {
     // SAFETY: direct intra-crate call replacing C bounce-back.
     unsafe { crate::f2::cube::part_contrib::sift_pcw_abort(b.cast()) }
 }

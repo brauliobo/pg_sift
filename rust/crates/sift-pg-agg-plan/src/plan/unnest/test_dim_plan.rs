@@ -102,7 +102,7 @@ fn cte_semi_key_rtr(n: *const c_void) -> Result<u32, SiftError> {
 fn test_dim_cte_source(
     root: *mut sift_abi::HostPlannerInfo,
     rte: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::HostPlannerInfo, SiftError> {
     let mut cr = requests::PlanAction::default();
     cr.arg0 = root.cast();
     cr.arg1 = rte;
@@ -124,7 +124,7 @@ fn test_dim_cte_source(
     }
     let jt = node_inspect(qn.ptrs[0])?;
     if list_len(jt.ptrs[0])? == 1 && cte_semi_key_rtr(list_nth(jt.ptrs[0], 0)?)? > 0 {
-        Ok(source)
+        Ok(source.cast())
     } else {
         Ok(ptr::null_mut())
     }
@@ -157,25 +157,25 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
         dr.arg0 = drel;
         let di = dr.execute()?;
         let drel_relid = di.i32s[0] as u32;
-        let mut source: *mut c_void = ptr::null_mut();
+        let mut source: *mut sift_abi::HostPlannerInfo = ptr::null_mut();
         let (brel, krelid) = if drel_relid != 0 {
             if di.i32s[2] == RTE_CTE {
                 let mut fr = requests::PlannerRelation::default();
-                fr.arg0 = *pv.root;
+                fr.arg0 = (*pv.root).cast();
                 fr.i32s[0] = 1;
                 fr.u32s[0] = drel_relid;
                 let rte = fr.execute()?.arg0;
-                source = test_dim_cte_source((*pv.root).cast(), rte)?;
+                source = test_dim_cte_source(*pv.root, rte)?;
                 if source.is_null() {
                     return Ok(false);
                 }
                 let mut spr = requests::PlannerInfo::default();
-                spr.arg0 = source;
+                spr.arg0 = source.cast();
                 let sparse = spr.execute()?.arg0;
                 let sjt = node_inspect(node_inspect(sparse)?.ptrs[0])?;
                 let kr = cte_semi_key_rtr(list_nth(sjt.ptrs[0], 0)?)?;
                 let mut br = requests::PlannerRelation::default();
-                br.arg0 = source;
+                br.arg0 = source.cast();
                 br.i32s[0] = 2;
                 br.i32s[1] = kr as i32;
                 (br.execute()?.arg0, kr)
@@ -183,10 +183,10 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
                 (drel, drel_relid)
             }
         } else if di.i32s[1] == RELOPT_JOINREL {
-            let kr = semi_chained_key_rel((*pv.root).cast(), di.arg0)?;
+            let kr = semi_chained_key_rel(*pv.root, di.arg0)?;
             let br = if kr != 0 {
                 let mut r = requests::PlannerRelation::default();
-                r.arg0 = *pv.root;
+                r.arg0 = (*pv.root).cast();
                 r.i32s[0] = 2;
                 r.i32s[1] = kr as i32;
                 r.execute()?.arg0
@@ -207,7 +207,7 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
         }
         let eff_root = if !source.is_null() { source } else { *pv.root };
         let mut rte_req = requests::PlannerRelation::default();
-        rte_req.arg0 = eff_root;
+        rte_req.arg0 = eff_root.cast();
         rte_req.i32s[0] = 1;
         rte_req.u32s[0] = krelid;
         let rte_node = node_inspect(rte_req.execute()?.arg0)?;
@@ -239,7 +239,7 @@ unsafe fn test_dim_outer_ok(p: *mut c_void, md: c_int) -> Result<bool, SiftError
             let mut attno = mxd.kcol[k] as i32;
             if !source.is_null() {
                 let mut spr = requests::PlannerInfo::default();
-                spr.arg0 = source;
+                spr.arg0 = source.cast();
                 let sparse = spr.execute()?.arg0;
                 let tl = node_inspect(sparse)?.ptrs[2];
                 let te = node_inspect(get_tle_by_resno(tl, attno)?)?;
@@ -382,7 +382,7 @@ unsafe extern "C" fn res_mutator_cb(
         unsafe {
             if ni.tag == TAG_PHV {
                 let mut pr = requests::PlanAction::default();
-                pr.arg0 = *pv.root;
+                pr.arg0 = (*pv.root).cast();
                 pr.arg1 = n;
                 if pr.execute(37)?.u64s[0] != 0 {
                     return run_res_mutator(ni.ptrs[0], c);
@@ -566,7 +566,7 @@ unsafe fn compile_test_clauses(
     };
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
-        let ordered = quals_in_order_inner((*pv.root).cast(), rinfos)?;
+        let ordered = quals_in_order_inner(*pv.root, rinfos)?;
         let mut clauses = ptr::null_mut();
         for i in 0..list_len(ordered)? {
             let ri = node_inspect(list_nth(ordered, i)?)?;
@@ -587,7 +587,7 @@ unsafe fn compile_test_clauses(
         };
         let mut okr = requests::VectorExpr::default();
         okr.i32s[0] = 6;
-        okr.arg0 = *pv.root;
+        okr.arg0 = (*pv.root).cast();
         okr.arg1 = expr;
         if !ctx.ok || okr.execute()?.u64s[0] == 0 {
             return Ok(ptr::null_mut());
@@ -641,7 +641,7 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(p: *mut c_void, sh: *con
                     seeded += 1;
                     let td = &*td_ptr.cast::<CSiftAggExistsTestDim>();
                     let compiled_res = if test_dim_keys_ok(p, td)? {
-                        compile_test_clauses(p, td, td.resid)?
+                        compile_test_clauses(p, td, td.resid.cast())?
                     } else {
                         ptr::null_mut()
                     };

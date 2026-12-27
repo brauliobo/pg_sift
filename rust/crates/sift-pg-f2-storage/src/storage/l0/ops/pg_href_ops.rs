@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
@@ -36,7 +36,7 @@ struct RsCurState {
     values: *mut c_void,
     isnull: *mut bool,
     f: *const crate::f2::storage::abi::structs::CSiftF2Rel,
-    rowcxt: *mut c_void,
+    rowcxt: *mut sift_abi::HostMemCtx,
     cells: Vec<CCell>,
     elem: Vec<*mut CCell>,
     rb: *mut CRowBuf,
@@ -74,7 +74,7 @@ unsafe fn rs_cur_project(
     let tid64 =
         ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
     let old = unsafe { sift_r3_mcxt_current() };
-    unsafe { sift_r3_mcxt_switch((*st.rb).cx) };
+    unsafe { sift_r3_mcxt_switch((*st.rb).cx.cast()) };
     let ar = unsafe {
         sift_r3_rowbuf_add(
             st.rb,
@@ -102,9 +102,9 @@ unsafe fn rs_cur_project(
 
 unsafe fn open_cur_state(
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     snap_any: bool,
-    rb: *mut c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     want_cols: *const bool,
     blks: *mut u32,
     nblks: u32,
@@ -150,8 +150,9 @@ unsafe fn open_cur_state(
         cur: or.p[4],
         values: or.p[5],
         isnull: or.p[6].cast(),
-        f: f,
-        rowcxt,
+        f,
+        rowcxt: rowcxt.cast(),
+
         cells: vec![unsafe { core::mem::zeroed() }; ncols.max(1)],
         elem: vec![ptr::null_mut(); ncols.max(1)],
         rb: rb.cast(),
@@ -165,8 +166,8 @@ unsafe fn close_cur_state(st: &RsCurState) {
 
 pub unsafe fn sift_r3_l0h_href_stage_values_try(
     index: *mut HostRel,
-    rb: *mut c_void,
-    staged: *const c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    staged: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     next: *mut c_int,
     budget: u64,
     err: *mut SiftErrBuf,
@@ -316,11 +317,11 @@ unsafe extern "C" fn rs_cur_hit_cb(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_l0h_href_rows_try(
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     px: *const c_void,
     refs: *mut CL0HeapRef,
     n_in: u32,
-    rb: *mut c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     want_cols: *const bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

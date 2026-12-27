@@ -103,7 +103,7 @@ pub unsafe fn sift_srcsel_vet_needed(cu: *const SiftColUnitC) -> bool {
 
 pub unsafe fn sift_srcsel_vet(
     a: *mut SiftSrcSelC,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) {
@@ -155,7 +155,7 @@ pub unsafe fn sift_srcsel_read_lane(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_srcsel_filter_types(
     a: *mut SiftSrcSelC,
-    cs: *mut c_void,
+    cs: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     col: c_int,
     typid: u32,
@@ -371,7 +371,7 @@ pub unsafe fn col_dv_open(s: *mut c_void) {
 }
 
 pub unsafe fn sift_col_wbuf_lookup(
-    s: *mut c_void,
+    s: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     mcxt: *mut HostMemCtx,
     n: *mut u32,
@@ -401,8 +401,8 @@ pub unsafe extern "C" fn sift_scope_groups(
     h: *mut c_void,
     i: *mut c_void,
     ord: c_int,
-    km: *mut c_void,
-    sn: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    sn: *mut sift_abi::HostSnap,
     k: *const i64,
     nk: u32,
     n: *mut u32,
@@ -419,8 +419,8 @@ pub unsafe extern "C" fn sift_scope_members(
     h: *mut c_void,
     i: *mut c_void,
     kn: *const c_char,
-    km: *mut c_void,
-    sn: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    sn: *mut sift_abi::HostSnap,
     k: *const i64,
     nk: c_int,
     n: *mut u32,
@@ -436,8 +436,8 @@ pub unsafe fn sift_scope_key_pairs(
     h: *mut c_void,
     i: *mut c_void,
     kn: *const c_char,
-    km: *mut c_void,
-    sn: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    sn: *mut sift_abi::HostSnap,
     k: *const i64,
     nk: c_int,
     n: *mut u32,
@@ -449,7 +449,7 @@ pub unsafe fn sift_scope_key_pairs(
     }
 }
 
-pub unsafe fn segments_pin(s: *mut c_void, f: u32) {
+pub unsafe fn segments_pin(s: *mut crate::abi::src::SiftColSourceC, f: u32) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_segments_pin(s, f, eb)) };
 }
 
@@ -652,24 +652,34 @@ pub unsafe fn sift_col_open_table(
 pub unsafe fn sift_col_open(
     h: *mut c_void,
     i: *mut c_void,
-    sn: *mut c_void,
+    sn: *mut sift_abi::HostSnap,
     mc: *mut HostMemCtx,
     f: u32,
     v: *const c_void,
     k: *const SiftKeyRangeC,
-) -> *mut c_void {
+) -> *mut crate::abi::src::SiftColSourceC {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
-            sift_rs_col_open(h.cast(), i.cast(), sn, mc, f, v, k, o, eb)
+            sift_rs_col_open(
+                h.cast(),
+                i.cast(),
+                sn,
+                mc,
+                f,
+                v,
+                k,
+                core::ptr::from_mut(o).cast(),
+                eb,
+            )
         })
     }
 }
 
-pub unsafe fn sift_col_close(s: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_close(s, eb)) };
+pub unsafe fn sift_col_close(s: *mut crate::abi::src::SiftColSourceC) {
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_close(s.cast(), eb)) };
 }
 
-pub unsafe fn sift_col_current(s: *mut c_void) -> bool {
+pub unsafe fn sift_col_current(s: *mut crate::abi::src::SiftColSourceC) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
             sift_rs_col_current(s, o, eb)
@@ -677,16 +687,20 @@ pub unsafe fn sift_col_current(s: *mut c_void) -> bool {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_rescan(s: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
     unsafe { pg_rs_call_out(ptr::null_mut(), false, |o, eb| sift_rs_col_rescan(s, o, eb)) }
 }
 
-pub unsafe fn sift_col_add_batches(s: *mut c_void, b: *const *mut SiftColBatchC, n: c_int) {
+pub unsafe fn sift_col_add_batches(
+    s: *mut crate::abi::src::SiftColSourceC,
+    b: *const *mut SiftColBatchC,
+    n: c_int,
+) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_add_batches(s, b, n, eb)) };
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_col_begin_zones(
-    s: *mut c_void,
+    s: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     np: c_int,
     z: *const SiftColPruneC,
@@ -696,13 +710,13 @@ pub unsafe fn sift_col_begin_zones(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_begin_zones(s, p, np, z, nz, lo, hi, eb)
+            sift_rs_col_begin_zones(s.cast(), p, np, z, nz, lo, hi, eb)
         })
     };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_begin(
-    s: *mut c_void,
+    s: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     np: c_int,
     lo: u32,
@@ -711,10 +725,10 @@ pub unsafe extern "C" fn sift_col_begin(
     unsafe { sift_col_begin_zones(s, p, np, ptr::null(), 0, lo, hi) };
 }
 
-pub unsafe fn sift_col_next(s: *mut c_void, u: *mut SiftColUnitC) -> bool {
+pub unsafe fn sift_col_next(s: *mut crate::abi::src::SiftColSourceC, u: *mut SiftColUnitC) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_col_next(s, u, o, eb)
+            sift_rs_col_next(s.cast(), u, o, eb)
         })
     }
 }
@@ -770,7 +784,7 @@ pub unsafe fn sift_f1_member_raise(m: *const SiftF1MemberC, doc: usize, cx: *mut
 pub unsafe extern "C" fn sift_f1_par_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cx: *mut HostMemCtx,
     out: *mut SiftParPlanC,
 ) {

@@ -801,7 +801,7 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
 pub fn pext_walk_dim_outs(
     p: *mut CScopePlan,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
     let mut ok = true;
     let out_exprs = pg(12, pg(10, p2u(out), 0, 5)?[0], 1, 9)?[0];

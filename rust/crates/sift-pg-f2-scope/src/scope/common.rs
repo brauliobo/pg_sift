@@ -364,7 +364,7 @@ pub(crate) fn note_memory(name: &'static core::ffi::CStr, budget: usize, held: u
         sift_mem_init_sub(
             &mut tracker,
             name.as_ptr(),
-            sift_r3_current_mcxt().cast(),
+            sift_r3_current_mcxt(),
             false,
             budget,
         );

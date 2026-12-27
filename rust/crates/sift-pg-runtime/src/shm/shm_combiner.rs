@@ -391,7 +391,7 @@ unsafe fn run_leader(
     ctx: *mut c_void,
     key: *mut CCombHdr,
     key_idx: u32,
-    saved_err: *mut *mut c_void,
+    saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> bool {
     let key_local = key_idx == SIFT_COMB_NONE;
     // SAFETY: `q->lock` is held on entry; `apply_try` catches PG errors without unwinding Rust.
@@ -528,7 +528,7 @@ unsafe fn leader_parked(
     ctx: *mut c_void,
     slot: *mut CCombHdr,
     idx: u32,
-    saved_err: *mut *mut c_void,
+    saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> bool {
     // SAFETY: acquires `q->lock`, runs leader if still WAITING, else handles cancelled/waits.
     unsafe {
@@ -598,7 +598,7 @@ unsafe fn park(
     req: *mut CCombHdr,
     used: usize,
     idx: u32,
-    saved_err: *mut *mut c_void,
+    saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> Option<u32> {
     // SAFETY: copies request into shared pool slot `idx` and pushes onto Treiber stack.
     unsafe {
@@ -688,7 +688,7 @@ pub(crate) unsafe extern "C" fn sift_rs_comb_submit(
     req: *mut CCombHdr,
     used: usize,
     force_lead: bool,
-    saved_err: *mut *mut c_void,
+    saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> i32 {
     // SAFETY: caller passes valid combiner arena, queue, ops, and request.
     unsafe {

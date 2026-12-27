@@ -43,7 +43,7 @@ pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_voi
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_stream_parts_matching(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
@@ -69,7 +69,7 @@ pub unsafe fn sift_f2_stream_parts_matching(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_parts(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,

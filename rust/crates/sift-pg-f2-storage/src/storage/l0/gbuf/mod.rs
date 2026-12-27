@@ -57,7 +57,7 @@ pub use self::{
 /// # Safety
 /// Forwards to `sift_cache_delete_context` with `*mut c_void` pointer.
 #[inline]
-pub unsafe fn sift_cache_delete_cx_raw(cx: *mut c_void) {
+pub unsafe fn sift_cache_delete_cx_raw(cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: `cx` is a PostgreSQL `MemoryContext` (`HostMemCtx`).
     unsafe { sift_cache_delete_context(cx) };
 }
@@ -65,7 +65,10 @@ pub unsafe fn sift_cache_delete_cx_raw(cx: *mut c_void) {
 /// # Safety
 /// Forwards to `sift_cache_adopt_in` with `*mut c_void` pointers.
 #[inline]
-pub unsafe fn sift_cache_adopt_in_raw(cx: *mut c_void, parent: *mut c_void) {
+pub unsafe fn sift_cache_adopt_in_raw(
+    cx: *mut sift_abi::HostMemCtx,
+    parent: *mut sift_abi::HostMemCtx,
+) {
     // SAFETY: `cx` and `parent` are PostgreSQL `MemoryContext`s (`HostMemCtx`).
     unsafe { sift_cache_adopt_in(cx, parent) };
 }
@@ -81,10 +84,10 @@ pub use self::{
 /// `parent`, `name`, and `err` must be valid PG pointers.
 #[inline]
 pub unsafe fn sift_r3_gb_cache_create_cx_in(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
     err: &mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::HostMemCtx {
     let mut out = core::ptr::null_mut();
     // SAFETY: `sift_r3_host_cache_create_child` runs under `SIFT_HOST_TRY`.
     let st = unsafe { sift_r3_host_cache_create_child(parent, name, &mut out, err) };
@@ -102,14 +105,14 @@ pub unsafe fn sift_r3_gb_cache_create_cx_in(
 #[inline]
 pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `part` is a valid `CSiftPart`; clear `read_page` on local copy.
-    let mut pcopy = unsafe { *part.cast::<crate::f2::storage::abi::structs::CSiftPart>() };
+    let mut pcopy = unsafe { *part };
     pcopy.read_page = core::ptr::null_mut();
     pcopy.read_page_mask = 0;
     // SAFETY: direct Rust call to `sift_r3_part_read_bytes`.
@@ -117,7 +120,7 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
         sift_pg_base::guard::run_ffi(err, || {
             crate::f2::storage::part::base::read::sift_r3_part_read_bytes(
                 rel,
-                (&raw const pcopy).cast(),
+                (&raw const pcopy),
                 off,
                 len,
                 dst,
@@ -133,7 +136,7 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
 #[inline]
 pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     nr: c_int,
     dst: *mut c_void,
@@ -141,14 +144,14 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `part` is a valid `CSiftPart`; clear `read_page` on local copy.
-    let mut pcopy = unsafe { *part.cast::<crate::f2::storage::abi::structs::CSiftPart>() };
+    let mut pcopy = unsafe { *part };
     pcopy.read_page = core::ptr::null_mut();
     pcopy.read_page_mask = 0;
     // SAFETY: direct Rust call to `sift_r3_part_read_ranges`.
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
             rel,
-            (&raw const pcopy).cast(),
+            (&raw const pcopy),
             ranges,
             nr,
             dst.cast(),
@@ -166,9 +169,9 @@ pub use crate::f2::storage::root::stor_pg::{
 };
 #[inline]
 pub(crate) unsafe fn sift_r3_host_cache_create_child(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::pg::externs::sift_r3_host_cache_create_child(parent, name, out_cx, err) }

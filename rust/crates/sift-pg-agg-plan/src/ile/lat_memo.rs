@@ -208,9 +208,9 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     let mut base_map = [0u32; 19];
     let mut lat_map = [0u32; 19];
     let mut lat_set: *mut c_void = ptr::null_mut();
-    let mut sub_rtes: *mut c_void = ptr::null_mut();
-    let mut sub_from: *mut c_void = ptr::null_mut();
-    let mut lat_rtes: *mut c_void = ptr::null_mut();
+    let mut sub_rtes: *mut sift_abi::PgList = ptr::null_mut();
+    let mut sub_from: *mut sift_abi::PgList = ptr::null_mut();
+    let mut lat_rtes: *mut sift_abi::PgList = ptr::null_mut();
     let mut out_from = list_append(ptr::null_mut(), native::upper_ptr(16, 1, 0, 0, 0, 0, 0, 0)?)?;
     for idx in 0..n {
         let i = idx + 1;
@@ -220,7 +220,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
         if is_lat && rw[0] == RTE_FUNCTION {
             lat_set = native::change_ptr(ptr_u64(lat_set), 2, i as u64, 0)?;
             lat_rtes = list_append(lat_rtes, rte)?;
-            lat_map[i] = 1 + (list_len(lat_rtes)? as u32);
+            lat_map[i] = 1 + (list_len(lat_rtes.cast())? as u32);
             out_from = list_append(
                 out_from,
                 native::upper_ptr(16, u64::from(lat_map[i]), 0, 0, 0, 0, 0, 0)?,
@@ -230,7 +230,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
                 raise_cte_level(rte, 1);
             }
             sub_rtes = list_append(sub_rtes, rte)?;
-            base_map[i] = list_len(sub_rtes)? as u32;
+            base_map[i] = list_len(sub_rtes.cast())? as u32;
             sub_from = list_append(
                 sub_from,
                 native::upper_ptr(16, u64::from(base_map[i]), 0, 0, 0, 0, 0, 0)?,
@@ -244,8 +244,8 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     let sub = native::upper_ptr(14, ptr_u64(sub_rtes), kperms, ptr_u64(sub_from), 0, 0, 0, 0)?;
     let kquals = pg_op(21, ptr_u64(keys), 0, 3)?;
     let conjs = u64_ptr::<c_void>(pg_op(7, kquals, 0, 0)?);
-    let mut sub_quals: *mut c_void = ptr::null_mut();
-    let mut out_quals: *mut c_void = ptr::null_mut();
+    let mut sub_quals: *mut sift_abi::PgList = ptr::null_mut();
+    let mut out_quals: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(conjs)? {
         let qual = list_nth(conjs, i)?;
         let vnos = native::varnos_ptr(core::ptr::null_mut(), qual as *mut _)?;
@@ -277,9 +277,9 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     let zero_c = native::constant_ptr(u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, 0, 0, 1)?;
     fd_set(sub, FD_QUERY_LIMITOFFSET, ptr_u64(zero_c));
 
-    let mut sub_tl: *mut c_void = ptr::null_mut();
-    let mut mutate_outer = |node: *mut c_void| -> Result<*mut c_void, SiftError> {
-        tree_mutate(node, false, 0, |cur| {
+    let mut sub_tl: *mut sift_abi::PgList = ptr::null_mut();
+    let mut mutate_outer = |node: *mut sift_abi::PgList| -> Result<*mut c_void, SiftError> {
+        tree_mutate(node.cast(), false, 0, |cur| {
             if node_tag(cur)? != TAG_VAR {
                 return Ok(MutAction::Recurse);
             }
@@ -295,8 +295,8 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
                 if base_map[vno] > 0 {
                     let sub_vno = base_map[vno];
                     let mut found_resno: i16 = 0;
-                    for j in 0..list_len(sub_tl)? {
-                        let cand = list_nth(sub_tl, j)?;
+                    for j in 0..list_len(sub_tl.cast())? {
+                        let cand = list_nth(sub_tl.cast(), j)?;
                         let cex = u64_ptr::<c_void>(pg_op(18, ptr_u64(cand), 0, 0)?);
                         if node_tag(cex)? == TAG_VAR {
                             let cvv = pg_op(10, ptr_u64(cex), 0, 0)?;
@@ -321,7 +321,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
                             vc,
                             0,
                         )?;
-                        let nm = format!("c{}\0", list_len(sub_tl)? + 1);
+                        let nm = format!("c{}\0", list_len(sub_tl.cast())? + 1);
                         let te = native::upper_ptr(
                             17,
                             ptr_u64(&mut sub_tl),
@@ -347,10 +347,10 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
             Ok(MutAction::Recurse)
         })
     };
-    for i in 0..list_len(lat_rtes)? {
-        let rte = list_nth(lat_rtes, i)?;
+    for i in 0..list_len(lat_rtes.cast())? {
+        let rte = list_nth(lat_rtes.cast(), i)?;
         let fns = u64_ptr::<c_void>(fields::rte(ptr_u64(rte))[4]);
-        let nfns = mutate_outer(fns)?;
+        let nfns = mutate_outer(fns.cast())?;
         fd_set(rte, FD_RANGETBLENTRY_FUNCTIONS, ptr_u64(nfns));
         for j in 0..list_len(nfns)? {
             let fe =
@@ -362,12 +362,12 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
             }
         }
     }
-    out_quals = mutate_outer(out_quals)?;
+    out_quals = mutate_outer(out_quals)?.cast();
     let ktl = u64_ptr::<c_void>(pg_op(21, ptr_u64(keys), 0, 1)?);
     for i in 0..list_len(ktl)? {
         let te = list_nth(ktl, i)?;
         let ex = u64_ptr::<c_void>(pg_op(18, ptr_u64(te), 0, 0)?);
-        let nex = mutate_outer(ex)?;
+        let nex = mutate_outer(ex.cast())?;
         fd_set(te, FD_TARGETENTRY_EXPR, ptr_u64(nex));
     }
     fd_set(sub, FD_QUERY_TARGETLIST, ptr_u64(sub_tl));
@@ -683,8 +683,8 @@ pub use super::exists_rel::exists_plain_rel_dim_impl;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION};
 
 fn outer_join_tree(
-    out_from: *mut c_void,
-    out_quals: *mut c_void,
+    out_from: *mut sift_abi::PgList,
+    out_quals: *mut sift_abi::PgList,
 ) -> Result<*mut c_void, SiftError> {
     let oq_node = if out_quals.is_null() {
         ptr::null_mut()

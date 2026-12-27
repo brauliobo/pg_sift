@@ -169,7 +169,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
             (*pc).cdict = pg_alloc(ptr::null_mut(), nc_u * size_of::<*mut c_void>(), true).cast();
             (*pc).raw = pg_alloc(ptr::null_mut(), nc_u * size_of::<*mut u8>(), true).cast();
             (*pc).rawlen = pg_alloc(ptr::null_mut(), nc_u * size_of::<u32>(), true).cast();
-            let sec = sift_f2d_part_section(dom_part.cast(), SEC_DICTS);
+            let sec = sift_f2d_part_section(dom_part, SEC_DICTS);
             for (i, e) in sift_pg_base::guard::opt_slice(dsr.dir, dsr.n.max(0) as usize)
                 .iter()
                 .enumerate()
@@ -188,7 +188,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                 }
                 let buf = pg_alloc(ptr::null_mut(), (e.len as usize).max(1), false);
                 *dpr.fsst_raw.add(cu) = buf.cast();
-                sift_part_read_section_bytes(rel, dom_part.cast(), sec, e.off, e.len, buf.cast());
+                sift_part_read_section_bytes(rel, dom_part, sec, e.off, e.len, buf.cast());
                 *dpr.fsst_rawlen.add(cu) = e.len as u32;
                 *dpr.is_zstd.add(cu) = di.kind == SIFT_DICT_KIND_ZSTD as u8;
                 if di.kind == SIFT_DICT_KIND_FSST as u8 && !di.fsst.is_null() {
@@ -246,8 +246,8 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
             let raw_rec =
                 sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false, &mut eb)
                     .cast::<c_char>();
-            sift_part_read_granule_into(hx.rel, inp.part.cast(), g, want, gd, raw_rec);
-            let v = sift_granule_open_part(hx.rel, inp.part.cast(), raw_rec, gd.data_len, gd);
+            sift_part_read_granule_into(hx.rel, inp.part, g, want, gd, raw_rec);
+            let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, gd.data_len, gd);
             let nchunks = (*hx.spec).ncols + 1;
             *raw_rec_out = raw_rec;
             *nchunks_out = nchunks;
@@ -280,7 +280,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
         pg_try_void(move || {
             let hx = &*hx_p.cast::<CSiftHybridCtx>();
             let inp = &*hx.in_parts.add(p as usize);
-            let v = sift_granule_open_part(hx.rel, inp.part.cast(), raw_rec, (*gd).data_len, gd);
+            let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, (*gd).data_len, gd);
             let mut ch: CSiftChunk = zeroed();
             sift_chunk_open((&raw const v).cast(), k, &mut ch);
             let nn = ch.nnonnull;

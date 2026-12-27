@@ -58,7 +58,7 @@ thread_local! {
 }
 
 pub(super) fn with_temp_segment<T>(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: &core::ffi::CStr,
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
@@ -131,11 +131,11 @@ fn dir_read_entries(
     let mut n: c_int = 0;
     let segs_ptr = unsafe { pg_dir_segs(snap, &mut n) };
     let segs = unsafe { opt_slice(segs_ptr, n.max(0) as usize) }.to_vec();
-    Ok((snap, segs, r.k1 as f32, r.b as f32))
+    Ok((snap.cast(), segs, r.k1 as f32, r.b as f32))
 }
 
 fn dir_free(snap: *mut c_void) -> Result<(), SiftError> {
-    maintenance_ops::free_dir(snap)?;
+    maintenance_ops::free_dir(snap.cast())?;
     Ok(())
 }
 
@@ -188,7 +188,7 @@ pub(crate) fn open_buffer_due(
             if s.kind != SIFT_SEG_WBUF_OPEN {
                 continue;
             }
-            let dec = host::decoded(index, snap, s.seg_gen);
+            let dec = host::decoded(index, snap.cast(), s.seg_gen);
             let paid = (dec as f64) * WBUF_WALK_PRICE;
             if reads_paid
                 && paid < WBUF_PROMOTE_HALF * WBUF_PROMOTE_PRICE * (WBUF_READ_MIN_DOCS as f64)
@@ -321,7 +321,7 @@ pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError>
 
 pub(crate) fn record_meta_failure(
     index: *mut sift_abi::HostRel,
-    err_data: *mut c_void,
+    err_data: *mut sift_abi::PgErrorData,
 ) -> Result<(), SiftError> {
     super::pg_syms::pg_try(|| host::record_failure(index, err_data))?;
     Ok(())
@@ -331,7 +331,7 @@ pub(crate) fn maint_worker_failed_after_abort(
     kind: *const c_void,
     indexoid: u32,
     name: *const c_void,
-    err_data: *mut c_void,
+    err_data: *mut sift_abi::PgErrorData,
 ) -> Result<(), SiftError> {
     let info = hook_dispatch::worker_failure(
         kind.cast_mut(),
@@ -351,7 +351,7 @@ pub(crate) fn run_step(
     propagate: bool,
     step_fn: *mut c_void,
     arg: *mut c_void,
-    rethrow_err_out: &mut *mut c_void,
+    rethrow_err_out: &mut *mut sift_abi::PgErrorData,
 ) -> Result<i32, SiftError> {
     let res = hook_dispatch::step_transaction(index, step_fn, arg)?;
     let err = res.error;
@@ -385,7 +385,7 @@ pub(crate) fn merge_range_workers() -> Result<i32, SiftError> {
 fn open_live(
     index: *mut sift_abi::HostRel,
     ins: &[SiftSegEntry],
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     bas: *mut c_void,
 ) -> Result<(Vec<*mut CSiftSegment>, u64, u64), SiftError> {
     let mut segs = Vec::with_capacity(ins.len());
@@ -417,7 +417,7 @@ fn close_live(segs: &[*mut CSiftSegment]) {
 
 fn merge_stream_runs(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     ins: &[SiftSegEntry],
     rf: *const CSiftScoreRef,
     neu: *mut SiftSegEntry,
@@ -457,7 +457,7 @@ fn merge_stream_runs(
 
 fn merge_alone(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     ins: &[SiftSegEntry],
     rf: *const CSiftScoreRef,
     neu: *mut SiftSegEntry,
@@ -511,7 +511,7 @@ pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), 
 
 pub(crate) fn merge_ranges(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     ins: &[SiftSegEntry],
     rf: *const CSiftScoreRef,
     neu: *mut SiftSegEntry,

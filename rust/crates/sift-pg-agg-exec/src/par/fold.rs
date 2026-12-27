@@ -483,8 +483,8 @@ unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut c_void, SiftError> 
         })();
         mcxt_switch(old);
         let sc = res?;
-        (*e).scan_bytes = MemoryContextMemAllocated(((*e).scan_cx).cast(), true);
-        (*e).direct_bytes = MemoryContextMemAllocated(((*e).cx).cast(), false);
+        (*e).scan_bytes = MemoryContextMemAllocated((*e).scan_cx, true);
+        (*e).direct_bytes = MemoryContextMemAllocated((*e).cx, false);
         Ok(sc)
     }
 }
@@ -534,19 +534,18 @@ unsafe fn local_make(
         let old = mcxt_cur();
         let bgt = sift_agg_par_share((*e).hdr);
         (*l).env = e;
-        let lcx = c_try(|| {
-            sift_mem_allocset_exact_create(((*e).cx).cast(), c"sift agg parallel state".as_ptr())
-        })?;
-        (*l).cx = lcx.cast();
+        let lcx =
+            c_try(|| sift_mem_allocset_exact_create((*e).cx, c"sift agg parallel state".as_ptr()))?;
+        (*l).cx = lcx;
         let g = c_try(|| sift_agg_group_new_within(sp, lcx, (*e).desc, bgt))?;
         (*l).g = g;
         (*g).mt.parent = &raw mut (*e).owner;
-        mcxt_switch(lcx.cast());
+        mcxt_switch(lcx);
         let init_res = (|| -> Result<(), SiftError> {
             if !(*g).gkeys.is_null() {
-                c_try(|| sift_hbytes_init(&raw mut (*l).keys, lcx.cast()))?;
+                c_try(|| sift_hbytes_init(&raw mut (*l).keys, lcx))?;
             }
-            c_try(|| sift_hbytes_init(&raw mut (*l).tail, lcx.cast()))
+            c_try(|| sift_hbytes_init(&raw mut (*l).tail, lcx))
         })();
         mcxt_switch(old);
         init_res?;
@@ -583,11 +582,11 @@ unsafe fn local_make(
                     (*g).mt.budget,
                     (*g).mt.cls,
                     MemoryContextMemAllocated(lcx, true),
-                    MemoryContextMemAllocated(((*e).cx).cast(), false)
+                    MemoryContextMemAllocated((*e).cx, false)
                 ),
             )?;
         }
-        (*e).direct_bytes = MemoryContextMemAllocated(((*e).cx).cast(), false);
+        (*e).direct_bytes = MemoryContextMemAllocated((*e).cx, false);
         Ok(l)
     }
 }
@@ -622,12 +621,12 @@ pub unsafe extern "C" fn par_lfree(loc: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             let l = loc.cast::<CParLocal>();
-            let pk = MemoryContextMemAllocated(((*l).cx).cast(), true);
+            let pk = MemoryContextMemAllocated((*l).cx, true);
             let g = (*l).g;
             let cx = (*l).cx;
             c_try(|| {
                 sift_agg_group_free(g);
-                MemoryContextDelete(cx.cast());
+                MemoryContextDelete(cx);
             })?;
             if test_phase_gate() != 0 {
                 elog_str(
@@ -716,8 +715,8 @@ pub unsafe extern "C" fn par_smorsel(
             }
             sift_agg_par_fold_stats(st, &raw const (*e).stats, &raw const (*e).seen);
             (*e).seen = (*e).stats;
-            (*e).scan_bytes = MemoryContextMemAllocated(((*e).scan_cx).cast(), true);
-            (*e).direct_bytes = MemoryContextMemAllocated(((*e).cx).cast(), false);
+            (*e).scan_bytes = MemoryContextMemAllocated((*e).scan_cx, true);
+            (*e).direct_bytes = MemoryContextMemAllocated((*e).cx, false);
             Ok(())
         });
     }
@@ -758,7 +757,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
                     + group_compact_bytes(core::ptr::from_ref(set).cast());
             }
         }
-        b.max(MemoryContextMemAllocated(l.cx.cast(), true) as u64) + l.growth
+        b.max(MemoryContextMemAllocated(l.cx, true) as u64) + l.growth
     }
 }
 

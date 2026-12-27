@@ -331,7 +331,7 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
             // SAFETY: reads tail bytes from `fm.l1`.
             let s1 = unsafe {
                 sift_f2a_bytes_read(
-                    ptr::from_ref(&fm.l1).cast::<c_void>(),
+                    ptr::from_ref(&fm.l1),
                     nrr.block_off + u64::from(old_len),
                     tail_len as u64,
                     tmp.as_mut_ptr().cast::<c_void>(),
@@ -408,9 +408,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
         crate::try_status!(unsafe { sift_host_check_interrupts(err) });
         let mut nd = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node descriptor `rr.l1_first + i`.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_node_at(m.cast::<c_void>(), rr.l1_first + i, &mut nd, err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err) });
         let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
             0
         } else {
@@ -457,7 +455,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
         let p = rec.as_mut_ptr();
         (*p).root = *rr;
         (*p).from_ord = ord;
-        (*p).from = m.cast::<c_void>();
+        (*p).from = m;
         (*p).topk_wide = (mr.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
         (*p).l2block_len = (l2_end - u64::from(l2_base)) as u32;
         (*p).l2block_off = rr.all_cube_off;
@@ -615,7 +613,7 @@ unsafe fn load_node(
                 // SAFETY: reads node block bytes into `nl.buf`.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(
-                        ptr::from_ref(l1_sec).cast::<c_void>(),
+                        ptr::from_ref(l1_sec),
                         blk_off,
                         u64::from(blen),
                         nl.buf.as_mut_ptr().cast::<c_void>(),

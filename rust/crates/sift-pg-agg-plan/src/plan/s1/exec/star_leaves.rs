@@ -133,7 +133,7 @@ pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let ap = pg_leaf::relation_indexes(u2p(a0))?;
             Ok(p2u(ap))
         }
-        9 => Ok(crate::plan::host::client::list_oid(u2p(a0), i1)),
+        9 => Ok(crate::plan::host::client::list_oid(u2p(a0).cast(), i1)),
         10 => {
             let relation_info = inspect::relation_info(u2p(a0));
             Ok(relation_info.oid)
@@ -197,7 +197,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 let pl = u2p(fd_get(u2p(css), FD_PLANSTATE_PLAN));
                 let es = fd_get(u2p(css), FD_PLANSTATE_STATE);
                 let cp = crate::plan::host::client::list_ptr(
-                    u2p(fd_get(pl, FD_CUSTOMSCAN_CUSTOM_PLANS)),
+                    u2p(fd_get(pl, FD_CUSTOMSCAN_CUSTOM_PLANS)).cast(),
                     a1 as i64,
                 );
                 let ap = pg_leaf::init_node(u2p(cp), u2p(es), 0)?;

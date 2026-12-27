@@ -99,7 +99,7 @@ pub unsafe fn scope_key_list(
         if sl.is_null() {
             break;
         }
-        let (d, isnull, typid, _, _) = unsafe { slot_col(sl, 1, err)? };
+        let (d, isnull, typid, _, _) = unsafe { slot_col(sl.cast(), 1, err)? };
         if isnull {
             continue;
         }
@@ -111,7 +111,7 @@ pub unsafe fn scope_key_list(
             let gv = unsafe { pg_alloc(ng * size_of::<Datum>(), false, err)? }.cast::<Datum>();
             let gn = unsafe { pg_alloc(ng * size_of::<bool>(), false, err)? }.cast::<bool>();
             for c in 0..ng {
-                let (cv, cn, _, len, byval) = unsafe { slot_col(sl, (c + 2) as i32, err)? };
+                let (cv, cn, _, len, byval) = unsafe { slot_col(sl.cast(), (c + 2) as i32, err)? };
                 unsafe {
                     *gn.add(c) = cn;
                     *gv.add(c) = if cn {
@@ -664,9 +664,9 @@ pub unsafe fn apply_period_shift(scopes: *const c_void, spec0: *mut CScopeSpec, 
     sp0.shift_months = iv.month;
     sp0.shift_days = iv.day;
     sp0.shift_time = iv.time;
-    let n = unsafe { list_len(scopes) };
+    let n = unsafe { list_len(scopes.cast()) };
     for i in 0..n {
-        let sp = unsafe { &mut *list_nth(scopes, i).cast::<CScopeSpec>() };
+        let sp = unsafe { &mut *list_nth(scopes.cast(), i).cast::<CScopeSpec>() };
         let piv = unsafe { *sp.period_shift.cast::<CPgInterval>().add(period as usize) };
         sp.month_shifted = true;
         sp.shift_months = piv.month;
@@ -677,6 +677,6 @@ pub unsafe fn apply_period_shift(scopes: *const c_void, spec0: *mut CScopeSpec, 
 
 /// Switches PG memory context and returns previous context (safe helper).
 #[inline]
-pub unsafe fn switch_cx(cx: *mut c_void) -> *mut c_void {
-    unsafe { f2s_pg_mcxt_switch(cx) }
+pub unsafe fn switch_cx(cx: *mut sift_abi::HostMemCtx) -> *mut c_void {
+    unsafe { f2s_pg_mcxt_switch(cx).cast() }
 }

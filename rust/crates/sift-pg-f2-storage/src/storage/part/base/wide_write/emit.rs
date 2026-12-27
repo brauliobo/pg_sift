@@ -40,11 +40,7 @@ pub(crate) fn wide_write_impl(
     {
         // SAFETY: `sift_host_buffile_create_temp` runs under `SIFT_HOST_TRY`.
         let rc = unsafe {
-            crate::c_host::sift_host_buffile_create_temp(
-                false,
-                (&raw mut spool.file).cast(),
-                &mut eb,
-            )
+            crate::c_host::sift_host_buffile_create_temp(false, (&raw mut spool.file), &mut eb)
         };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));

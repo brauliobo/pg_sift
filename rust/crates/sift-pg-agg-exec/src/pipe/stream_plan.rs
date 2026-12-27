@@ -52,7 +52,7 @@ pub const STR_OP_PLAN_PATH: u32 = 58;
 pub struct StreamPlanCxRs {
     pub root: *mut sift_abi::HostPlannerInfo,
     pub stage: c_int,
-    pub rel: *mut c_void,
+    pub rel: *mut sift_abi::HostRelOptInfo,
     pub out: *mut c_void,
     pub extra: *mut c_void,
     pub srcs: *mut CSiftAggRelSource,
@@ -79,11 +79,11 @@ fn sgc_expr(
 
 unsafe fn stream_bin_of_rs(
     in_data: *mut CSiftAggInput,
-    expr: *const c_void,
+    expr: *const sift_abi::PgNode,
 ) -> Result<Option<(c_int, i64, i64)>, SiftError> {
     let mut a = SiftCoreBArgs {
         p0: in_data.cast::<c_void>(),
-        p1: expr.cast_mut(),
+        p1: expr.cast_mut().cast(),
         ..SiftCoreBArgs::default()
     };
     cb_sql_stream(STR_OP_BIN_INFO, &mut a)?;
@@ -122,14 +122,14 @@ unsafe fn stream_bin_of_rs(
 unsafe fn stream_query_eligible(
     root: *mut sift_abi::HostPlannerInfo,
     stage: c_int,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(bool, u64), SiftError> {
     if stage != pg_layout().upperrel_group_agg {
         return Ok((false, 0));
     }
     let mut a = SiftCoreBArgs {
         p0: root.cast(),
-        p1: rel,
+        p1: rel.cast(),
         u0: 2,
         ..SiftCoreBArgs::default()
     };
@@ -168,7 +168,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
         2 => {
             let mut args = SiftCoreBArgs {
                 p0: cx.root.cast(),
-                p1: cx.rel,
+                p1: cx.rel.cast(),
                 u0: 4,
                 ..SiftCoreBArgs::default()
             };
@@ -237,7 +237,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
             let mut is_bin = false;
             if !is_var
                 && let Some((bslot, stride, origin)) =
-                    unsafe { stream_bin_of_rs(cx.in_data, k_ptr)? }
+                    unsafe { stream_bin_of_rs(cx.in_data, k_ptr.cast())? }
             {
                 is_bin = true;
                 slot = bslot;
@@ -391,7 +391,7 @@ unsafe fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(),
 
     // Build scan_tlist, aggs, quals, priv via compact leaf + PgAstBridge
     let mut tq = SiftCoreBArgs {
-        p0: p.rel,
+        p0: p.rel.cast(),
         p1: p.out,
         p2: p.extra,
         p3: keys as usize as *mut c_void,
@@ -443,7 +443,7 @@ unsafe fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(),
     let mut costs = [0.0f64; 8];
     let mut cc = SiftCoreBArgs {
         p0: p.root.cast(),
-        p1: p.rel,
+        p1: p.rel.cast(),
         p2: (src as *const CSiftAggRelSource)
             .cast_mut()
             .cast::<c_void>(),
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
     extra: *mut c_void,
 ) {
     pg_run_void(|| unsafe {
-        let (ok, group_clause) = stream_query_eligible(root, stage, input_rel.cast())?;
+        let (ok, group_clause) = stream_query_eligible(root, stage, input_rel)?;
         if !ok {
             return Ok(());
         }
@@ -520,13 +520,14 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
                     if !sift_agg_rel_ordered(rte_info.relid, true) {
                         return Ok(());
                     }
-                    let ngc = pg_list_len(group_clause as usize as *const c_void)?;
+                    let ngc = pg_list_len(group_clause as usize as *const sift_abi::PgList)?;
                     if ngc <= 16 {
                         let mut va = [0i32; 16];
                         let mut nv = 0usize;
                         let mut av = true;
                         for i in 0..ngc {
-                            let sgc = pg_list_nth(group_clause as usize as *const c_void, i)?;
+                            let sgc =
+                                pg_list_nth(group_clause as usize as *const sift_abi::PgList, i)?;
                             let (e, _, _, _) = sgc_expr(root, sgc)?;
                             if ast.expr_kind(e)? == EK_VAR {
                                 let vi = ast.var_info(e)?;
@@ -556,7 +557,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
         let mut cx = StreamPlanCxRs {
             root,
             stage,
-            rel: input_rel.cast(),
+            rel: input_rel,
             out: output_rel.cast(),
             extra,
             srcs: ptr::null_mut(),
@@ -574,7 +575,7 @@ pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
     root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
     _clauses: *mut c_void,
     _custom_plans: *mut c_void,
 ) -> *mut c_void {
@@ -583,7 +584,7 @@ pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
         let mut a = SiftCoreBArgs {
             p0: root.cast(),
             p1: best,
-            p2: tlist,
+            p2: tlist.cast(),
             ..SiftCoreBArgs::default()
         };
         cb_sql_stream(STR_OP_PLAN_PATH, &mut a)?;

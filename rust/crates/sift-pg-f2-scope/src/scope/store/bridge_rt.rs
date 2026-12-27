@@ -19,7 +19,6 @@ use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
-use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::shared::SiftPartDesc;
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -251,7 +250,7 @@ pub(super) unsafe fn bridge_input_extents(
     unsafe {
         pg_rs_call(rel, |eb| {
             sift_pg_mcxt_create(
-                cur.cast(),
+                cur,
                 c"sift bridge input extents".as_ptr(),
                 false,
                 &mut cx,
@@ -287,7 +286,7 @@ pub(super) unsafe fn bridge_input_extents(
         if st != SiftStatus::Ok {
             unsafe {
                 let mut eb2 = SiftErrBuf::zeroed();
-                let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb2);
+                let _ = sift_host_pg_mcxt_delete(cx, &mut eb2);
                 pg_rs_call(rel, |e| {
                     *e = eb;
                     st
@@ -314,9 +313,9 @@ pub(super) unsafe fn bridge_input_extents(
                 }
             }
         }
-        unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_reset(cx.cast(), eb)) };
+        unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_reset(cx, eb)) };
     }
-    unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb)) };
+    unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx, eb)) };
     ok
 }
 
@@ -327,7 +326,7 @@ pub(super) fn part_dv_sig(d: &SiftPartDesc, stream_len: u32) -> u64 {
 
 /// Replaces `sift_f2s_bridge_begin` (`src/col/f2/scope/bridge.c`).
 pub unsafe fn sift_f2s_bridge_begin(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     part_id: u64,
     inputs: *const u8,
     stride: usize,
@@ -582,12 +581,15 @@ pub unsafe extern "C" fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bo
     any
 }
 
-pub(super) unsafe extern "C" fn mark_summary_cb(summary_raw: *const c_void, arg: *mut c_void) {
-    let summary = unsafe { &*summary_raw.cast::<SiftScopeMetaC>() };
+pub(super) unsafe extern "C" fn mark_summary_cb(
+    summary_raw: *const crate::cube::abi::SiftScopeMetaC,
+    arg: *mut c_void,
+) {
+    let summary = unsafe { &*summary_raw };
     let inputs = unsafe {
         core::slice::from_raw_parts_mut(arg.cast::<BridgeInputs>(), SIFT_BRIDGE_STRIPE_SLOTS)
     };
-    let old = unsafe { sift_pg_mcxt_switch(summary.owner.cast()) };
+    let old = unsafe { sift_pg_mcxt_switch(summary.owner) };
     let mut gens = CGenMap {
         gen_arr: ptr::null_mut(),
         val_arr: ptr::null_mut(),

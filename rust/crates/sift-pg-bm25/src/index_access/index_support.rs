@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgNode, SiftErrBuf, SiftStatus};
 
 use crate::bm25_host::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup};
 use crate::host::pg_mcxt_reset;
@@ -34,8 +34,8 @@ use crate::planner_maintenance::plan_ast::{list_len, list_nth, node_inspect};
 
 pub(crate) unsafe fn type_outfn_setup_rs(
     typid: u32,
-    mcxt: *mut c_void,
-    out_finfo: &mut *mut c_void,
+    mcxt: *mut HostMemCtx,
+    out_finfo: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -43,7 +43,7 @@ pub(crate) unsafe fn type_outfn_setup_rs(
             let (mut of, mut iv) = (0u32, false);
             getTypeOutputInfo(typid, &mut of, &mut iv);
             fmgr_info_cxt(of, fi, mcxt);
-            *out_finfo = fi;
+            *out_finfo = fi.cast();
         })
     }
 }
@@ -53,7 +53,7 @@ pub(crate) unsafe fn outfn_call_rs(
     val: u64,
     out_cstr: &mut *mut c_char,
 ) -> Result<(), SiftError> {
-    guarded_call(|| unsafe { *out_cstr = OutputFunctionCall(finfo, val as usize) })
+    guarded_call(|| unsafe { *out_cstr = OutputFunctionCall(finfo.cast(), val as usize) })
 }
 
 pub(crate) unsafe fn match_selectivity_rs(
@@ -149,7 +149,7 @@ pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void, err: *mut SiftErrBuf)
     let mut a = Bm25aCall::new((dt,));
     let st = unsafe { bm25a_leaf_doc(21, &mut a, err) };
     if st == SiftStatus::Ok && !a.p[2].is_null() {
-        unsafe { pg_mcxt_reset(a.p[2]) };
+        unsafe { pg_mcxt_reset(a.p[2].cast()) };
     }
     st
 }
@@ -220,7 +220,7 @@ pub(crate) unsafe fn build_wt_begin_rs(
     bulk_pages_bytes: usize,
     analyzer_hash: u32,
     analyzer_cfg: *const c_char,
-    out_wt: &mut *mut c_void,
+    out_wt: &mut *mut HostWriteTarget,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -244,19 +244,19 @@ pub(crate) unsafe fn build_mem_tracker_rs(
     arg2: *const c_char,
     budget: usize,
     slot: c_int,
-    out_tr: *mut *mut c_void,
+    out_tr: *mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             if op == 0 && !arg2.is_null() {
-                let tr = MemoryContextAllocZero(arg1, 256);
-                crate::bm25_host::sift_mem_init_sub(tr.cast(), arg2, arg1, false, budget);
+                let tr = MemoryContextAllocZero(arg1.cast(), 256);
+                crate::bm25_host::sift_mem_init_sub(tr.cast(), arg2, arg1.cast(), false, budget);
                 if !out_tr.is_null() {
-                    *out_tr = tr;
+                    *out_tr = tr.cast();
                 }
             } else if op == 1 && !arg1.is_null() {
                 #[cfg(feature = "testing")]
-                crate::bm25_host::sift_mem_assert_within(arg1);
+                crate::bm25_host::sift_mem_assert_within(arg1.cast());
             } else {
                 #[cfg(feature = "testing")]
                 match op {
@@ -274,9 +274,9 @@ pub(crate) unsafe fn build_mem_tracker_rs(
 
 pub(crate) unsafe fn am_bitmap_open_rs(
     scan: *mut c_void,
-    cxt: *mut c_void,
+    cxt: *mut HostMemCtx,
     st_out: &mut *mut c_void,
-    errctx_out: &mut *mut c_void,
+    errctx_out: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -296,7 +296,7 @@ pub(crate) unsafe fn am_bitmap_open_rs(
             crate::bm25_host::sift_quarantine_net(idx.cast(), flags);
             crate::bm25_host::sift_errctx_push(ec.cast(), relid);
             *st_out = is.cast();
-            *errctx_out = ec;
+            *errctx_out = ec.cast();
         })
     }
 }
@@ -311,10 +311,10 @@ pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> 
                 PopActiveSnapshot();
             }
             if !a.p[1].is_null() {
-                MemoryContextDelete(a.p[1]);
+                MemoryContextDelete(a.p[1].cast());
             }
-            ExecDropSingleTupleTableSlot(a.p[2]);
-            FreeExecutorState(a.p[3]);
+            ExecDropSingleTupleTableSlot(a.p[2].cast());
+            FreeExecutorState(a.p[3].cast());
             table_close(a.p[4].cast(), ACCESS_SHARE_LOCK);
         })
     }
@@ -322,10 +322,10 @@ pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> 
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn attr_src_alloc_rs(
-    wt: *mut c_void,
-    mcxt: *mut c_void,
+    wt: *mut HostWriteTarget,
+    mcxt: *mut HostMemCtx,
     heap_out: &mut *mut HostRel,
-    slot_out: &mut *mut c_void,
+    slot_out: &mut *mut sift_abi::HostSlot,
     attnos_out: *mut i16,
     types_out: *mut u32,
     ncols_out: &mut c_int,
@@ -371,8 +371,8 @@ pub(crate) unsafe fn support_make_match_idx_rs(
             check_st(bm25a_leaf_funcs(17, &mut a, &mut eb), &eb);
             let (match_idx_fn, args, inputcollid) = (a.u[0] as u32, a.p[1], a.u[1] as u32);
             let cnst = makeConst(26, -1, 0, 4, analyzer_oid as usize, false, true);
-            let new_args = lappend(list_copy(args), cnst);
-            *out_node = makeFuncExpr(match_idx_fn, 16, new_args, 0, inputcollid, 0);
+            let new_args = lappend(list_copy(args.cast()), cnst.cast());
+            *out_node = makeFuncExpr(match_idx_fn, 16, new_args.cast(), 0, inputcollid, 0).cast();
         })
     }
 }
@@ -386,15 +386,23 @@ pub(crate) unsafe fn support_make_index_cond_rs(
             let mut a = Bm25aCall::new((req,));
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_funcs(18, &mut a, &mut eb), &eb);
-            let op = make_opclause(a.u[0] as u32, 16, false, a.p[1], a.p[2], 0, a.u[1] as u32);
-            *out_node = lappend(ptr::null_mut(), op);
+            let op = make_opclause(
+                a.u[0] as u32,
+                16,
+                false,
+                a.p[1],
+                a.p[2].cast(),
+                0,
+                a.u[1] as u32,
+            );
+            *out_node = lappend(ptr::null_mut(), op.cast()).cast();
         })
     }
 }
 
 pub(crate) unsafe fn keyed_indexes_rs(
     root: *mut c_void,
-    expr: *mut c_void,
+    expr: *mut PgNode,
     oids_out: *mut u32,
     cap: c_int,
     n_out: &mut c_int,
@@ -432,7 +440,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
                     if crate::planner_maintenance::exports_plan::sift_key_is_whole(
                         info.nkeyatts,
                         ks.as_ptr(),
-                        ex,
+                        ex.cast(),
                         relid as u32,
                         expr,
                     ) && n < cap_u
@@ -450,7 +458,7 @@ pub(crate) unsafe fn keyed_indexes_rs(
 }
 
 unsafe fn conjunct_matches_rs(
-    n: *mut c_void,
+    n: *mut PgNode,
     varno: i64,
     match_fn: u64,
     match_idx_fn: u64,
@@ -464,9 +472,9 @@ unsafe fn conjunct_matches_rs(
     match a.i[0] {
         1 => {
             let list = a.p[1];
-            let len = list_len(list);
+            let len = list_len(list.cast());
             for i in 0..len {
-                let elem = list_nth(list, i);
+                let elem = list_nth(list.cast(), i);
                 if unsafe { conjunct_matches_rs(elem, varno, match_fn, match_idx_fn) } {
                     return true;
                 }
@@ -484,7 +492,7 @@ unsafe fn conjunct_matches_rs(
             if fid != match_fn && fid != match_idx_fn {
                 return false;
             }
-            let arg0 = list_nth(a.p[1], 0);
+            let arg0 = list_nth(a.p[1].cast(), 0);
             let vars = unsafe { pull_vars_of_level(arg0, 0) };
             let nv = list_len(vars);
             if nv == 0 {
@@ -541,7 +549,7 @@ pub(crate) unsafe fn call_quiet_check_rs(
                         ok = false;
                     }
                 }
-                if ok && conjunct_matches_rs(quals, varno, match_fn, match_idx_fn) {
+                if ok && conjunct_matches_rs(quals.cast(), varno, match_fn, match_idx_fn) {
                     *mode_out = 1;
                 }
             } else if a.i[0] == 2 {
@@ -564,7 +572,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
     scan_budget: usize,
     f21: bool,
     lay: *const SiftBuildParLayoutC,
-    out_ldr: &mut *mut c_void,
+    out_ldr: &mut *mut sift_abi::HostParallelLeader,
     out_shared: &mut *mut c_void,
     out_pcxt: &mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -612,7 +620,7 @@ pub(crate) unsafe fn extract_key_outfn_rs(
     val: u64,
     out_cstr: &mut *mut c_char,
     space_out: &mut usize,
-    scratch_out: &mut *mut c_void,
+    scratch_out: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -621,14 +629,14 @@ pub(crate) unsafe fn extract_key_outfn_rs(
             check_st(bm25a_leaf_doc(2, &mut a, &mut eb), &eb);
             let cur = crate::index_access::host_system::bm25a_mcxt_current();
             let sc = crate::planner_maintenance::pg_syms::AllocSetContextCreateInternal(
-                cur,
+                cur.cast(),
                 c"sift build key output".as_ptr(),
                 0,
                 1024,
                 8192,
             );
             let old = crate::host::pg_mcxt_switch(sc);
-            let s = OutputFunctionCall(a.p[1], val as usize);
+            let s = OutputFunctionCall(a.p[1].cast(), val as usize);
             let _ = crate::host::pg_mcxt_switch(old);
             let mut sp = Bm25aCall::new((s,));
             check_st(
@@ -654,7 +662,7 @@ pub(crate) unsafe fn doc_key_to_text_rs(
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_doc(2, &mut a, &mut eb), &eb);
             if a.b[0] {
-                let s = OutputFunctionCall(a.p[1], val as usize);
+                let s = OutputFunctionCall(a.p[1].cast(), val as usize);
                 *out = cstring_to_text(s);
                 crate::planner_maintenance::pg_syms::pfree(s.cast());
             } else {

@@ -533,7 +533,7 @@ pub(crate) unsafe fn sift_f2r_pg_pages_fill_cb_try(
 pub(crate) unsafe fn sift_f2r_pg_blk_alloc_cb_try(
     alloc: SiftBlkAllocFn,
     rel: *mut HostRel,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostBuildGuard,
     out_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2AllocateBlock; p2: arg, p1: rel, p0: (alloc as usize) as *mut c_void);

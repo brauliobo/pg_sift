@@ -163,7 +163,7 @@ pub(crate) unsafe fn gen_context_create_try(
 
 #[inline]
 pub(crate) unsafe fn mcxt_mem_allocated(cx: *mut HostMemCtx) -> i64 {
-    unsafe { MemoryContextMemAllocated(cx.cast(), true) as i64 }
+    unsafe { MemoryContextMemAllocated(cx, true) as i64 }
 }
 
 unsafe extern "C" fn collect_rows_rs_cb(

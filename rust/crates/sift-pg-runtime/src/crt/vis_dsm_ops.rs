@@ -10,7 +10,7 @@ use sift_pg_agg_abi::sys_crt_entry_pg_ops::{
 };
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_shm::dsmreg::{
     DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DYN_MAX, DSM_HANDLE_INVALID, DsmDir, DsmDirEnt,
@@ -69,9 +69,9 @@ unsafe extern "C" {
     pub(crate) fn sift_vis_host_buf_contents(buf: i32) -> *const u8;
     pub(crate) fn sift_vis_host_begin(
         heap: *mut HostRel,
-        snapshot: *mut c_void,
+        snapshot: *mut HostSnap,
         out_use_vm: *mut bool,
-        out_mcxt: *mut *mut c_void,
+        out_mcxt: *mut *mut HostMemCtx,
         out_fetch: *mut *mut c_void,
         out_heap_nblocks: *mut u32,
         out_vm_nblocks: *mut u32,
@@ -97,7 +97,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn sift_vis_host_table_filter_page(
         fetch: *mut c_void,
-        snapshot: *mut c_void,
+        snapshot: *mut HostSnap,
         blk: u32,
         offmask: *mut u64,
         out_left: *mut c_int,
@@ -124,8 +124,8 @@ unsafe extern "C" {
     pub(crate) fn sift_vis_host_fetch_tuple(
         fetch: *mut c_void,
         tid: *mut c_void,
-        snapshot: *mut c_void,
-        slot: *mut c_void,
+        snapshot: *mut HostSnap,
+        slot: *mut sift_abi::HostSlot,
         out_ok: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -189,17 +189,13 @@ pub(crate) fn vis_host_page_cache_enabled() -> bool {
 }
 
 pub(crate) unsafe fn vis_host_own_cache(
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     ptr_val: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::sift_externs::sift_rs_own(
-            mcxt.cast(),
-            ptr_val,
-            drop_fn,
-        )
+        sift_pg_agg_exec::compat::agg_pwt_ffi::sift_externs::sift_rs_own(mcxt, ptr_val, drop_fn)
     };
     SiftStatus::Ok
 }
@@ -540,7 +536,7 @@ pub(crate) unsafe fn dsm_host_reap_warm(
     }
     for area in &areas[..n] {
         if !area.is_null() {
-            unsafe { sift_shm_host_dsa_detach(*area) };
+            unsafe { sift_shm_host_dsa_detach((*area).cast()) };
         }
     }
     let _ = PG_CACHE_LINE_SIZE;

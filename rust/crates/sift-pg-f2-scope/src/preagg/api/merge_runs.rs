@@ -66,9 +66,9 @@ pub struct CMergeLookupPlan {
     pub spec: *const c_void,
     pub previous: *const SiftDerivedLedger,
     pub build: *mut SiftDerivedBuildPrefix,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub rec: SiftDerivedRecord,
-    pub sp: *mut c_void,
+    pub sp: *mut sift_pg_col::host::types::CSiftPart,
     pub dlp: *mut SiftDerivedListPart,
     pub valid: bool,
     pub view_ok: bool,
@@ -333,7 +333,7 @@ pub unsafe fn sift_merge_build_gran_runs(
 /// All pointers must be valid.
 pub unsafe fn sift_merge_emit_carried_run(
     base_rel: *mut c_void,
-    base_part: *const c_void,
+    base_part: *const sift_pg_col::host::types::CSiftPart,
     desc: *const SiftPartDesc,
     dir: &mut *const CSiftGranuleDesc,
     run: *const CMergeGranRun,
@@ -448,7 +448,7 @@ pub unsafe fn sift_merge_try_col_lineage_carry(
             if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
                 let mut leaf = -1;
                 loop {
-                    leaf = bms_next_member(dict_leaves, leaf);
+                    leaf = bms_next_member(dict_leaves.cast(), leaf);
                     if leaf < 0 {
                         break;
                     }
@@ -527,9 +527,10 @@ pub unsafe fn sift_merge_lookup_plan_begin(
         (*p).previous = previous;
         (*p).build = build;
         (*p).cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx().cast(),
+            sift_f2c_current_mem_ctx(),
             c"sift merge lookup plan".as_ptr(),
-        );
+        )
+        .cast();
     }
 }
 
@@ -580,7 +581,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
             MemoryContextReset((*p).cx);
             let old = MemoryContextSwitchTo((*p).cx);
             (*p).sp = sift_part_open_desc((*p).index, &(*r).part, SIFT_DERIVED_PART_ID);
-            (*p).dlp = sift_derived_list_open((*p).index, (*p).sp.cast());
+            (*p).dlp = sift_derived_list_open((*p).index, (*p).sp);
             (*p).view_ok = false;
             (*p).stamps_current = false;
             if !(*p).dlp.is_null() && !(*(*p).dlp).preagg.is_null() {
@@ -639,7 +640,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
         let mut route_changed = false;
         let unchanged = sift_derived_list_refs_match((*p).dlp, pslot, cache, &mut route_changed);
         let scratch = *cache.byte_add(72).cast::<*mut c_void>();
-        MemoryContextReset(scratch);
+        MemoryContextReset(scratch.cast());
         if unchanged && !route_changed {
             #[cfg(feature = "testing")]
             {
@@ -724,7 +725,7 @@ pub(crate) unsafe fn sift_preagg_read_run(
     runs: *mut c_void,
     ncols: c_int,
     rows: &mut u64,
-) -> *const c_void {
+) -> *const sift_pg_col::host::types::CSiftPart {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_STREAM_READ_RUN);
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {

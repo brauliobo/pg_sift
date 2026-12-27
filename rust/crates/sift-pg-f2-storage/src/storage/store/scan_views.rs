@@ -66,10 +66,10 @@ fn read_wide_blob_raw(
     attno: i16,
     ref_p: *const c_char,
     ref_len: u32,
-    gcx: *mut c_void,
+    gcx: *mut sift_abi::HostMemCtx,
 ) -> Result<(*const c_char, u32), SiftError> {
     let (op_data, op_bytes) = super::filter_pg::wide(
-        st.cast_mut().cast(),
+        st.cast_mut(),
         rel,
         ref_p.cast_mut().cast(),
         gcx,
@@ -79,7 +79,11 @@ fn read_wide_blob_raw(
     Ok((op_data.cast(), op_bytes as u32))
 }
 
-fn alloc_typed<T>(cond: bool, gcx: *mut c_void, n: usize) -> Result<*mut T, SiftError> {
+fn alloc_typed<T>(
+    cond: bool,
+    gcx: *mut sift_abi::HostMemCtx,
+    n: usize,
+) -> Result<*mut T, SiftError> {
     if cond {
         Ok(pg_alloc0(gcx, size_of::<T>() * n.max(1))?.cast())
     } else {
@@ -174,7 +178,7 @@ fn codes_view(
     let tags = pg_alloc(gcx, n.max(1))?.cast::<u8>();
     let dict = pg_alloc(gcx, size_of::<CSiftGranuleDict>())?.cast::<CSiftGranuleDict>();
     let sc_valid = super::filter_pg::string_codes(
-        (&raw const gb.view).cast_mut().cast(),
+        (&raw const gb.view).cast_mut(),
         codes.cast(),
         nulls.cast(),
         dict.cast(),
@@ -183,7 +187,7 @@ fn codes_view(
     if !sc_valid {
         return Ok(None);
     }
-    super::filter_pg::tags((&raw const gb.view).cast_mut().cast(), tags.cast(), phys)?;
+    super::filter_pg::tags((&raw const gb.view).cast_mut(), tags.cast(), phys)?;
     for r in 0..n {
         if unsafe { *tags.add(r) } == SIFT_COLTAG_WIDE_BLOB {
             let live = mask.is_null() || unsafe { ((*mask.add(r >> 6) >> (r & 63)) & 1) != 0 };
@@ -203,7 +207,7 @@ fn codes_view(
 
 fn decode_view_op(
     cdef: *const c_void,
-    gview: *const c_void,
+    gview: *const sift_pg_col::host::types::CGranuleView,
     phys: c_int,
     nrows: u32,
     want_codes: bool,
@@ -243,7 +247,7 @@ fn sparse_decoded_view(
     let old = pg_mcxt_switch(gcx);
     let res = (|| -> Result<CColView, SiftError> {
         let cdef = unsafe { (*(*s.store).schema).cols.add(leaf).cast() };
-        let gview = (&raw const gb.view).cast();
+        let gview = (&raw const gb.view);
         let mut v = decode_view_op(cdef, gview, phys, u32::from(gb.nrows), want_codes, rows)?;
         if !v.dcode.is_null() && !v.tag.is_null() {
             let has_blob = rows
@@ -357,7 +361,7 @@ fn decoded_view(
     }
     if leaf_is_path_impl(s.store, leaf as c_int) && !v.tag.is_null() {
         let old = pg_mcxt_switch(gcx);
-        let res = pg_decode_payloads((&raw const gb.view).cast(), phys, &mut v);
+        let res = pg_decode_payloads((&raw const gb.view), phys, &mut v);
         pg_mcxt_switch(old);
         res?;
     }
@@ -446,7 +450,7 @@ fn element_view(p: *mut CSiftStorePart, leaf: usize, phys: c_int) -> Result<CCol
     let old = pg_mcxt_switch(gcx);
     let res = (|| -> Result<CColView, SiftError> {
         let cdef = unsafe { (*(*s.store).schema).cols.add(leaf).cast() };
-        let gview = (&raw const gb.view).cast();
+        let gview = (&raw const gb.view);
         let want_codes = !o.dict_leaves.is_null() && unsafe { *o.dict_leaves.add(leaf) };
         let mut v = decode_view_op(cdef, gview, phys, u32::from(gb.nrows), want_codes, &[])?;
         pg_decode_payloads(gview, phys, &mut v)?;
@@ -633,7 +637,7 @@ pub(crate) unsafe extern "C" fn store_deferred_load_elems(
         let old = pg_mcxt_switch(r.gcx);
         let res = super::filter_pg::decode_elems(
             unsafe { (*(*s.store).schema).cols.add(leaf as usize).cast() },
-            unsafe { (&raw const (*r.gb).view).cast_mut().cast() },
+            unsafe { (&raw const (*r.gb).view).cast_mut() },
             elems.cast_mut().cast(),
             unsafe { r.views.add(leaf as usize).cast() },
             phys,

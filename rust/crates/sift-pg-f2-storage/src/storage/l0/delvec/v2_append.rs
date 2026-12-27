@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
@@ -360,7 +360,7 @@ fn dv_prepare_delta_impl(
     img: *const c_void,
     marks: *const CDvMark,
     n: c_int,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
 ) -> Result<*mut CDvAppend, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_dv_phase_visit(3) };
@@ -507,7 +507,7 @@ pub unsafe fn sift_r3_dv_prepare_delta(
     img: *const c_void,
     marks: *const CDvMark,
     n: c_int,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: &mut *mut CDvAppend,
 ) -> Result<(), SiftError> {
     let app = dv_prepare_delta_impl(d, img, marks, n, cx)?;
@@ -531,7 +531,7 @@ pub unsafe fn sift_r3_dv_write_delta(
 /// Caller upholds C-ABI invariants for `sift_dv_stream_untailed`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_stream_untailed(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u32,
     p_2: *mut u32,
 ) -> bool {

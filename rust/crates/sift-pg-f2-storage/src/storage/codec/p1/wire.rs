@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::dict_hash_lookup;
 use sift_host::SiftError;
 
@@ -155,9 +155,9 @@ fn shared_codecs_serialize_impl(
 }
 
 pub(crate) unsafe fn rb_ctx_create_named(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: &core::ffi::CStr,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut HostMemCtx, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: creates child PG memory context under `parent`.
     let cx = unsafe { sift_r3_rb_ctx_create(parent, name.as_ptr(), &mut eb) };
@@ -168,7 +168,7 @@ pub(crate) unsafe fn rb_ctx_create_named(
 }
 
 pub(crate) unsafe fn rb_ctx_create_pair(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     first_name: &core::ffi::CStr,
     second_name: &core::ffi::CStr,
     second_under_first: bool,
@@ -179,9 +179,9 @@ pub(crate) unsafe fn rb_ctx_create_pair(
     let p2 = if second_under_first { first } else { parent };
     // SAFETY: creates second PG memory context, cleaning up `first` on failure.
     match unsafe { rb_ctx_create_named(p2, second_name) } {
-        Ok(second) => Ok((first, second)),
+        Ok(second) => Ok((first.cast(), second.cast())),
         Err(e) => {
-            on_err_first(first);
+            on_err_first(first.cast());
             Err(e)
         }
     }

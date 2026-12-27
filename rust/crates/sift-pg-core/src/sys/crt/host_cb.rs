@@ -1,6 +1,6 @@
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try_uninit;
@@ -71,100 +71,100 @@ unsafe extern "C" {
 }
 
 unsafe extern "C" {
-    fn sift_ast_length(node: *mut c_void) -> u64;
-    fn sift_ast_nth(node: *mut c_void, index: c_int) -> u64;
+    fn sift_ast_length(node: *const PgList) -> u64;
+    fn sift_ast_nth(node: *const PgList, index: c_int) -> u64;
     fn sift_ast_equal(
-        node: *mut c_void,
-        other: *mut c_void,
+        node: *mut PgNode,
+        other: *mut PgNode,
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_ast_copy(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_strip(node: *mut c_void) -> u64;
-    fn sift_ast_type(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_typmod(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_collation(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_copy(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_strip(node: *mut PgNode) -> u64;
+    fn sift_ast_type(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_typmod(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_collation(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_base_type(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_implicit(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_explicit(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_implicit(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_explicit(node: *mut PgList, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_conjunction(
-        node: *mut c_void,
-        other: *mut c_void,
+        node: *mut PgNode,
+        other: *mut PgNode,
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_ast_clauses(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_volatile(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_mutable(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_subplans(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_raises(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_quiet(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_extern_param(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_tag(node: *mut c_void) -> u64;
-    fn sift_ast_var_info(node: *mut c_void) -> u64;
-    fn sift_ast_var_type(node: *mut c_void) -> u64;
-    fn sift_ast_var_collation(node: *mut c_void) -> u64;
-    fn sift_ast_const_info(node: *mut c_void) -> u64;
-    fn sift_ast_const_int(node: *mut c_void) -> u64;
-    fn sift_ast_operator(node: *mut c_void) -> u64;
-    fn sift_ast_op_args(node: *mut c_void) -> u64;
-    fn sift_ast_op_collation(node: *mut c_void) -> u64;
-    fn sift_ast_opcode(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_function(node: *mut c_void) -> u64;
-    fn sift_ast_func_args(node: *mut c_void) -> u64;
-    fn sift_ast_func_collation(node: *mut c_void) -> u64;
-    fn sift_ast_result_type(node: *mut c_void) -> u64;
-    fn sift_ast_bool_kind(node: *mut c_void) -> u64;
-    fn sift_ast_bool_args(node: *mut c_void) -> u64;
-    fn sift_ast_null_test(node: *mut c_void) -> u64;
-    fn sift_ast_null_arg(node: *mut c_void) -> u64;
-    fn sift_ast_agg_info(node: *mut c_void) -> u64;
-    fn sift_ast_agg_args(node: *mut c_void) -> u64;
-    fn sift_ast_agg_filter(node: *mut c_void) -> u64;
-    fn sift_ast_agg_flags(node: *mut c_void) -> u64;
-    fn sift_ast_case_arg(node: *mut c_void) -> u64;
-    fn sift_ast_case_arms(node: *mut c_void) -> u64;
-    fn sift_ast_case_default(node: *mut c_void) -> u64;
-    fn sift_ast_case_type(node: *mut c_void) -> u64;
-    fn sift_ast_when_expr(node: *mut c_void) -> u64;
-    fn sift_ast_when_result(node: *mut c_void) -> u64;
-    fn sift_ast_target_expr(node: *mut c_void) -> u64;
-    fn sift_ast_target_info(node: *mut c_void) -> u64;
-    fn sift_ast_param(node: *mut c_void) -> u64;
-    fn sift_ast_link_type(node: *mut c_void) -> u64;
-    fn sift_ast_subselect(node: *mut c_void) -> u64;
-    fn sift_ast_link_test(node: *mut c_void) -> u64;
-    fn sift_ast_rtable(node: *mut c_void) -> u64;
-    fn sift_ast_targets(node: *mut c_void) -> u64;
-    fn sift_ast_fromlist(node: *mut c_void) -> u64;
-    fn sift_ast_quals(node: *mut c_void) -> u64;
-    fn sift_ast_windows(node: *mut c_void) -> u64;
-    fn sift_ast_distinct(node: *mut c_void) -> u64;
-    fn sift_ast_sort(node: *mut c_void) -> u64;
-    fn sift_ast_groups(node: *mut c_void) -> u64;
-    fn sift_ast_limit(node: *mut c_void) -> u64;
-    fn sift_ast_query_flags(node: *mut c_void) -> u64;
-    fn sift_ast_rte(node: *mut c_void, other: u32) -> u64;
-    fn sift_ast_rte_flags(node: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_relid(node: *mut c_void) -> u64;
-    fn sift_ast_subquery(node: *mut c_void) -> u64;
-    fn sift_ast_rtindex(node: *mut c_void) -> u64;
-    fn sift_ast_join_type(node: *mut c_void) -> u64;
-    fn sift_ast_join_left(node: *mut c_void) -> u64;
-    fn sift_ast_join_right(node: *mut c_void) -> u64;
-    fn sift_ast_partition(node: *mut c_void) -> u64;
-    fn sift_ast_order(node: *mut c_void) -> u64;
-    fn sift_ast_frame(node: *mut c_void) -> u64;
+    fn sift_ast_clauses(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_volatile(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_mutable(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_subplans(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_raises(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_quiet(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_extern_param(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_tag(node: *mut PgNode) -> u64;
+    fn sift_ast_var_info(node: *mut PgNode) -> u64;
+    fn sift_ast_var_type(node: *mut PgNode) -> u64;
+    fn sift_ast_var_collation(node: *mut PgNode) -> u64;
+    fn sift_ast_const_info(node: *mut PgNode) -> u64;
+    fn sift_ast_const_int(node: *mut PgNode) -> u64;
+    fn sift_ast_operator(node: *mut PgNode) -> u64;
+    fn sift_ast_op_args(node: *mut PgNode) -> u64;
+    fn sift_ast_op_collation(node: *mut PgNode) -> u64;
+    fn sift_ast_opcode(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_function(node: *mut PgNode) -> u64;
+    fn sift_ast_func_args(node: *mut PgNode) -> u64;
+    fn sift_ast_func_collation(node: *mut PgNode) -> u64;
+    fn sift_ast_result_type(node: *mut PgNode) -> u64;
+    fn sift_ast_bool_kind(node: *mut PgNode) -> u64;
+    fn sift_ast_bool_args(node: *mut PgNode) -> u64;
+    fn sift_ast_null_test(node: *mut PgNode) -> u64;
+    fn sift_ast_null_arg(node: *mut PgNode) -> u64;
+    fn sift_ast_agg_info(node: *mut PgNode) -> u64;
+    fn sift_ast_agg_args(node: *mut PgNode) -> u64;
+    fn sift_ast_agg_filter(node: *mut PgNode) -> u64;
+    fn sift_ast_agg_flags(node: *mut PgNode) -> u64;
+    fn sift_ast_case_arg(node: *mut PgNode) -> u64;
+    fn sift_ast_case_arms(node: *mut PgNode) -> u64;
+    fn sift_ast_case_default(node: *mut PgNode) -> u64;
+    fn sift_ast_case_type(node: *mut PgNode) -> u64;
+    fn sift_ast_when_expr(node: *mut PgNode) -> u64;
+    fn sift_ast_when_result(node: *mut PgNode) -> u64;
+    fn sift_ast_target_expr(node: *mut PgNode) -> u64;
+    fn sift_ast_target_info(node: *mut PgNode) -> u64;
+    fn sift_ast_param(node: *mut PgNode) -> u64;
+    fn sift_ast_link_type(node: *mut PgNode) -> u64;
+    fn sift_ast_subselect(node: *mut PgNode) -> u64;
+    fn sift_ast_link_test(node: *mut PgNode) -> u64;
+    fn sift_ast_rtable(node: *mut PgNode) -> u64;
+    fn sift_ast_targets(node: *mut PgNode) -> u64;
+    fn sift_ast_fromlist(node: *mut PgNode) -> u64;
+    fn sift_ast_quals(node: *mut PgNode) -> u64;
+    fn sift_ast_windows(node: *mut PgNode) -> u64;
+    fn sift_ast_distinct(node: *mut PgNode) -> u64;
+    fn sift_ast_sort(node: *mut PgNode) -> u64;
+    fn sift_ast_groups(node: *mut PgNode) -> u64;
+    fn sift_ast_limit(node: *mut PgNode) -> u64;
+    fn sift_ast_query_flags(node: *mut PgNode) -> u64;
+    fn sift_ast_rte(node: *mut PgNode, other: u32) -> u64;
+    fn sift_ast_rte_flags(node: *mut PgNode, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_ast_relid(node: *mut PgNode) -> u64;
+    fn sift_ast_subquery(node: *mut PgNode) -> u64;
+    fn sift_ast_rtindex(node: *mut PgNode) -> u64;
+    fn sift_ast_join_type(node: *mut PgNode) -> u64;
+    fn sift_ast_join_left(node: *mut PgNode) -> u64;
+    fn sift_ast_join_right(node: *mut PgNode) -> u64;
+    fn sift_ast_partition(node: *mut PgNode) -> u64;
+    fn sift_ast_order(node: *mut PgNode) -> u64;
+    fn sift_ast_frame(node: *mut PgNode) -> u64;
     fn sift_ast_sort_expr(
-        node: *mut c_void,
-        other: *mut c_void,
+        node: *mut PgNode,
+        other: *mut PgList,
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_ast_has_sortref(id: u32, other: *mut c_void) -> u64;
-    fn sift_ast_sortref(node: *mut c_void) -> u64;
-    fn sift_ast_window(node: *mut c_void) -> u64;
-    fn sift_ast_window_args(node: *mut c_void) -> u64;
+    fn sift_ast_has_sortref(id: u32, other: *mut PgList) -> u64;
+    fn sift_ast_sortref(node: *mut PgNode) -> u64;
+    fn sift_ast_window(node: *mut PgNode) -> u64;
+    fn sift_ast_window_args(node: *mut PgNode) -> u64;
     fn sift_ast_builtin(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_aggregate_name(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_arithmetic(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
@@ -182,11 +182,11 @@ unsafe extern "C" {
     fn sift_ast_negator(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_strategy(id: u32, other: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_ast_deterministic(id: u32, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_ast_coalesce_args(node: *mut c_void) -> u64;
-    fn sift_ast_coalesce_type(node: *mut c_void) -> u64;
-    fn sift_ast_scalar_op(node: *mut c_void) -> u64;
-    fn sift_ast_scalar_args(node: *mut c_void) -> u64;
-    fn sift_ast_scalar_collation(node: *mut c_void) -> u64;
+    fn sift_ast_coalesce_args(node: *mut PgNode) -> u64;
+    fn sift_ast_coalesce_type(node: *mut PgNode) -> u64;
+    fn sift_ast_scalar_op(node: *mut PgNode) -> u64;
+    fn sift_ast_scalar_args(node: *mut PgNode) -> u64;
+    fn sift_ast_scalar_collation(node: *mut PgNode) -> u64;
 }
 
 #[inline]
@@ -200,94 +200,89 @@ fn ast_result(
 
 #[inline]
 pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
+    let node = a as *mut PgNode;
     // SAFETY: each selector identifies the PG node type and arguments supplied by the caller.
     Ok(unsafe {
         match (op, c) {
-            (1, _) => sift_ast_length(a as *mut c_void),
-            (2, _) => sift_ast_nth(a as *mut c_void, c as c_int),
-            (3, _) => {
-                ast_result(|out, eb| sift_ast_equal(a as *mut c_void, b as *mut c_void, out, eb))?
-            }
-            (4, _) => ast_result(|out, eb| sift_ast_copy(a as *mut c_void, out, eb))?,
-            (5, _) => sift_ast_strip(a as *mut c_void),
-            (6, 0) => ast_result(|out, eb| sift_ast_type(a as *mut c_void, out, eb))?,
-            (6, 1) => ast_result(|out, eb| sift_ast_typmod(a as *mut c_void, out, eb))?,
-            (6, 2) => ast_result(|out, eb| sift_ast_collation(a as *mut c_void, out, eb))?,
+            (1, _) => sift_ast_length(a as *const PgList),
+            (2, _) => sift_ast_nth(a as *const PgList, c as c_int),
+            (3, _) => ast_result(|out, eb| sift_ast_equal(node, b as *mut PgNode, out, eb))?,
+            (4, _) => ast_result(|out, eb| sift_ast_copy(node, out, eb))?,
+            (5, _) => sift_ast_strip(node),
+            (6, 0) => ast_result(|out, eb| sift_ast_type(node, out, eb))?,
+            (6, 1) => ast_result(|out, eb| sift_ast_typmod(node, out, eb))?,
+            (6, 2) => ast_result(|out, eb| sift_ast_collation(node, out, eb))?,
             (6, _) => ast_result(|out, eb| sift_ast_base_type(a as u32, out, eb))?,
-            (7, 0) => ast_result(|out, eb| sift_ast_implicit(a as *mut c_void, out, eb))?,
-            (7, 1) => ast_result(|out, eb| sift_ast_explicit(a as *mut c_void, out, eb))?,
-            (7, 2) => ast_result(|out, eb| {
-                sift_ast_conjunction(a as *mut c_void, b as *mut c_void, out, eb)
-            })?,
-            (7, _) => ast_result(|out, eb| sift_ast_clauses(a as *mut c_void, out, eb))?,
-            (8, 0) => ast_result(|out, eb| sift_ast_volatile(a as *mut c_void, out, eb))?,
-            (8, 1) => ast_result(|out, eb| sift_ast_mutable(a as *mut c_void, out, eb))?,
-            (8, 2) => ast_result(|out, eb| sift_ast_subplans(a as *mut c_void, out, eb))?,
-            (8, 3) => ast_result(|out, eb| sift_ast_raises(a as *mut c_void, out, eb))?,
-            (8, 4) => ast_result(|out, eb| sift_ast_quiet(a as *mut c_void, out, eb))?,
-            (8, _) => ast_result(|out, eb| sift_ast_extern_param(a as *mut c_void, out, eb))?,
-            (9, _) => sift_ast_tag(a as *mut c_void),
-            (10, 0) => sift_ast_var_info(a as *mut c_void),
-            (10, 1) => sift_ast_var_type(a as *mut c_void),
-            (10, _) => sift_ast_var_collation(a as *mut c_void),
-            (11, 0) => sift_ast_const_info(a as *mut c_void),
-            (11, _) => sift_ast_const_int(a as *mut c_void),
-            (12, 0) => sift_ast_operator(a as *mut c_void),
-            (12, 1) => sift_ast_op_args(a as *mut c_void),
-            (12, 2) => sift_ast_op_collation(a as *mut c_void),
-            (12, _) => ast_result(|out, eb| sift_ast_opcode(a as *mut c_void, out, eb))?,
-            (13, 0) => sift_ast_function(a as *mut c_void),
-            (13, 1) => sift_ast_func_args(a as *mut c_void),
-            (13, 2) => sift_ast_func_collation(a as *mut c_void),
-            (13, _) => sift_ast_result_type(a as *mut c_void),
-            (14, 0) => sift_ast_bool_kind(a as *mut c_void),
-            (14, _) => sift_ast_bool_args(a as *mut c_void),
-            (15, 0) => sift_ast_null_test(a as *mut c_void),
-            (15, _) => sift_ast_null_arg(a as *mut c_void),
-            (16, 0) => sift_ast_agg_info(a as *mut c_void),
-            (16, 1) => sift_ast_agg_args(a as *mut c_void),
-            (16, 2) => sift_ast_agg_filter(a as *mut c_void),
-            (16, _) => sift_ast_agg_flags(a as *mut c_void),
-            (17, 0) => sift_ast_case_arg(a as *mut c_void),
-            (17, 1) => sift_ast_case_arms(a as *mut c_void),
-            (17, 2) => sift_ast_case_default(a as *mut c_void),
-            (17, 3) => sift_ast_case_type(a as *mut c_void),
-            (17, 4) => sift_ast_when_expr(a as *mut c_void),
-            (17, _) => sift_ast_when_result(a as *mut c_void),
-            (18, 0) => sift_ast_target_expr(a as *mut c_void),
-            (18, _) => sift_ast_target_info(a as *mut c_void),
-            (19, _) => sift_ast_param(a as *mut c_void),
-            (20, 0) => sift_ast_link_type(a as *mut c_void),
-            (20, 1) => sift_ast_subselect(a as *mut c_void),
-            (20, _) => sift_ast_link_test(a as *mut c_void),
-            (21, 0) => sift_ast_rtable(a as *mut c_void),
-            (21, 1) => sift_ast_targets(a as *mut c_void),
-            (21, 2) => sift_ast_fromlist(a as *mut c_void),
-            (21, 3) => sift_ast_quals(a as *mut c_void),
-            (21, 4) => sift_ast_windows(a as *mut c_void),
-            (21, 5) => sift_ast_distinct(a as *mut c_void),
-            (21, 6) => sift_ast_sort(a as *mut c_void),
-            (21, 7) => sift_ast_groups(a as *mut c_void),
-            (21, 8) => sift_ast_limit(a as *mut c_void),
-            (21, _) => sift_ast_query_flags(a as *mut c_void),
-            (22, 0) => sift_ast_rte(a as *mut c_void, b as u32),
-            (22, 1) => ast_result(|out, eb| sift_ast_rte_flags(a as *mut c_void, out, eb))?,
-            (22, 2) => sift_ast_relid(a as *mut c_void),
-            (22, _) => sift_ast_subquery(a as *mut c_void),
-            (23, 0) => sift_ast_rtindex(a as *mut c_void),
-            (23, 1) => sift_ast_join_type(a as *mut c_void),
-            (23, 2) => sift_ast_join_left(a as *mut c_void),
-            (23, _) => sift_ast_join_right(a as *mut c_void),
-            (24, 0) => sift_ast_partition(a as *mut c_void),
-            (24, 1) => sift_ast_order(a as *mut c_void),
-            (24, 2) => sift_ast_frame(a as *mut c_void),
-            (24, 3) => ast_result(|out, eb| {
-                sift_ast_sort_expr(a as *mut c_void, b as *mut c_void, out, eb)
-            })?,
-            (24, 4) => sift_ast_has_sortref(a as u32, b as *mut c_void),
-            (24, 5) => sift_ast_sortref(a as *mut c_void),
-            (24, 6) => sift_ast_window(a as *mut c_void),
-            (24, _) => sift_ast_window_args(a as *mut c_void),
+            (7, 0) => ast_result(|out, eb| sift_ast_implicit(node, out, eb))?,
+            (7, 1) => ast_result(|out, eb| sift_ast_explicit(a as *mut PgList, out, eb))?,
+            (7, 2) => ast_result(|out, eb| sift_ast_conjunction(node, b as *mut PgNode, out, eb))?,
+            (7, _) => ast_result(|out, eb| sift_ast_clauses(node, out, eb))?,
+            (8, 0) => ast_result(|out, eb| sift_ast_volatile(node, out, eb))?,
+            (8, 1) => ast_result(|out, eb| sift_ast_mutable(node, out, eb))?,
+            (8, 2) => ast_result(|out, eb| sift_ast_subplans(node, out, eb))?,
+            (8, 3) => ast_result(|out, eb| sift_ast_raises(node, out, eb))?,
+            (8, 4) => ast_result(|out, eb| sift_ast_quiet(node, out, eb))?,
+            (8, _) => ast_result(|out, eb| sift_ast_extern_param(node, out, eb))?,
+            (9, _) => sift_ast_tag(node),
+            (10, 0) => sift_ast_var_info(node),
+            (10, 1) => sift_ast_var_type(node),
+            (10, _) => sift_ast_var_collation(node),
+            (11, 0) => sift_ast_const_info(node),
+            (11, _) => sift_ast_const_int(node),
+            (12, 0) => sift_ast_operator(node),
+            (12, 1) => sift_ast_op_args(node),
+            (12, 2) => sift_ast_op_collation(node),
+            (12, _) => ast_result(|out, eb| sift_ast_opcode(node, out, eb))?,
+            (13, 0) => sift_ast_function(node),
+            (13, 1) => sift_ast_func_args(node),
+            (13, 2) => sift_ast_func_collation(node),
+            (13, _) => sift_ast_result_type(node),
+            (14, 0) => sift_ast_bool_kind(node),
+            (14, _) => sift_ast_bool_args(node),
+            (15, 0) => sift_ast_null_test(node),
+            (15, _) => sift_ast_null_arg(node),
+            (16, 0) => sift_ast_agg_info(node),
+            (16, 1) => sift_ast_agg_args(node),
+            (16, 2) => sift_ast_agg_filter(node),
+            (16, _) => sift_ast_agg_flags(node),
+            (17, 0) => sift_ast_case_arg(node),
+            (17, 1) => sift_ast_case_arms(node),
+            (17, 2) => sift_ast_case_default(node),
+            (17, 3) => sift_ast_case_type(node),
+            (17, 4) => sift_ast_when_expr(node),
+            (17, _) => sift_ast_when_result(node),
+            (18, 0) => sift_ast_target_expr(node),
+            (18, _) => sift_ast_target_info(node),
+            (19, _) => sift_ast_param(node),
+            (20, 0) => sift_ast_link_type(node),
+            (20, 1) => sift_ast_subselect(node),
+            (20, _) => sift_ast_link_test(node),
+            (21, 0) => sift_ast_rtable(node),
+            (21, 1) => sift_ast_targets(node),
+            (21, 2) => sift_ast_fromlist(node),
+            (21, 3) => sift_ast_quals(node),
+            (21, 4) => sift_ast_windows(node),
+            (21, 5) => sift_ast_distinct(node),
+            (21, 6) => sift_ast_sort(node),
+            (21, 7) => sift_ast_groups(node),
+            (21, 8) => sift_ast_limit(node),
+            (21, _) => sift_ast_query_flags(node),
+            (22, 0) => sift_ast_rte(node, b as u32),
+            (22, 1) => ast_result(|out, eb| sift_ast_rte_flags(node, out, eb))?,
+            (22, 2) => sift_ast_relid(node),
+            (22, _) => sift_ast_subquery(node),
+            (23, 0) => sift_ast_rtindex(node),
+            (23, 1) => sift_ast_join_type(node),
+            (23, 2) => sift_ast_join_left(node),
+            (23, _) => sift_ast_join_right(node),
+            (24, 0) => sift_ast_partition(node),
+            (24, 1) => sift_ast_order(node),
+            (24, 2) => sift_ast_frame(node),
+            (24, 3) => ast_result(|out, eb| sift_ast_sort_expr(node, b as *mut PgList, out, eb))?,
+            (24, 4) => sift_ast_has_sortref(a as u32, b as *mut PgList),
+            (24, 5) => sift_ast_sortref(node),
+            (24, 6) => sift_ast_window(node),
+            (24, _) => sift_ast_window_args(node),
             (25, 0) => ast_result(|out, eb| sift_ast_builtin(a as u32, out, eb))?,
             (25, 1) => ast_result(|out, eb| sift_ast_aggregate_name(a as u32, out, eb))?,
             (25, 2) => ast_result(|out, eb| sift_ast_arithmetic(a as u32, out, eb))?,
@@ -304,11 +299,11 @@ pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
             (25, 13) => ast_result(|out, eb| sift_ast_negator(a as u32, out, eb))?,
             (25, 14) => ast_result(|out, eb| sift_ast_strategy(a as u32, b as u32, out, eb))?,
             (25, _) => ast_result(|out, eb| sift_ast_deterministic(a as u32, out, eb))?,
-            (26, 0) => sift_ast_coalesce_args(a as *mut c_void),
-            (26, _) => sift_ast_coalesce_type(a as *mut c_void),
-            (27, 0) => sift_ast_scalar_op(a as *mut c_void),
-            (27, 1) => sift_ast_scalar_args(a as *mut c_void),
-            (27, _) => sift_ast_scalar_collation(a as *mut c_void),
+            (26, 0) => sift_ast_coalesce_args(node),
+            (26, _) => sift_ast_coalesce_type(node),
+            (27, 0) => sift_ast_scalar_op(node),
+            (27, 1) => sift_ast_scalar_args(node),
+            (27, _) => sift_ast_scalar_collation(node),
             _ => 0,
         }
     })

@@ -176,7 +176,7 @@ unsafe fn emit_subpart(
             .part
             .cast::<CSiftPart>();
         let mut len = 0u64;
-        let schema = sift_part_read_section(h.rel, dom_part.cast(), SEC_SCHEMA, &mut len);
+        let schema = sift_part_read_section(h.rel, dom_part, SEC_SCHEMA, &mut len);
         sift_part_add_section(
             secs.as_mut_ptr().cast(),
             &mut nsec,
@@ -186,8 +186,7 @@ unsafe fn emit_subpart(
             len,
             false,
         );
-        let defaults =
-            sift_part_read_section(h.rel, dom_part.cast(), SEC_SCHEMA_DEFAULTS, &mut len);
+        let defaults = sift_part_read_section(h.rel, dom_part, SEC_SCHEMA_DEFAULTS, &mut len);
         if !defaults.is_null() {
             sift_part_add_section(
                 secs.as_mut_ptr().cast(),
@@ -426,7 +425,7 @@ unsafe fn emit_subpart(
             let mut tmp_d: CSiftPartDesc = zeroed();
             tmp_d.part_gen = gen_val;
             tmp_d.ngranules = ng;
-            let prev = sift_f2d_mcxt_switch(h.out_cx.cast());
+            let prev = sift_f2d_mcxt_switch(h.out_cx);
             sift_transform_draft_capture_hybrid(
                 draft_p, hx, grans, ng, nrows, all_concat, res, &tmp_d,
             );
@@ -546,7 +545,7 @@ unsafe fn emit_subpart(
         d.time_max = tmax;
         part_key_bounds(hx, grans, ng, d.key_lo.as_mut_ptr(), d.key_hi.as_mut_ptr());
         if !draft_p.is_null() && h.single_out && !(*draft_p).populated {
-            let prev = sift_f2d_mcxt_switch(h.out_cx.cast());
+            let prev = sift_f2d_mcxt_switch(h.out_cx);
             sift_transform_draft_capture_hybrid(draft_p, hx, grans, ng, nrows, all_concat, res, &d);
             sift_corr_row_attach_draft(draft_p.cast(), h.corr_buf.cast());
             sift_f2d_mcxt_switch(prev);
@@ -582,7 +581,7 @@ unsafe fn append_emitted_part(
         if h.out_cap > 0 && *nout >= h.out_cap {
             let ncap = h.out_cap * 2;
             let old = if !h.out_cx.is_null() {
-                sift_f2d_mcxt_switch(h.out_cx.cast())
+                sift_f2d_mcxt_switch(h.out_cx)
             } else {
                 ptr::null_mut()
             };

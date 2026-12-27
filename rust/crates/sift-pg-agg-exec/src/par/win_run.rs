@@ -126,10 +126,10 @@ pub unsafe fn sift_par_win_spill_open(
                 true,
             )?
             .cast::<CSiftParWinSpill>();
-            let scx =
-                c_try(|| sift_mem_allocset_create(cx.cast(), c"sift agg window spill".as_ptr()))?;
-            let bcx =
-                c_try(|| sift_mem_allocset_create(scx, c"sift agg window spill batch".as_ptr()))?;
+            let scx = c_try(|| sift_mem_allocset_create(cx, c"sift agg window spill".as_ptr()))?;
+            let bcx = c_try(|| {
+                sift_mem_allocset_create(scx.cast(), c"sift agg window spill batch".as_ptr())
+            })?;
             (*s).cx = scx.cast();
             (*s).bcx = bcx.cast();
             let n_ord = (*ws).n_ord;
@@ -275,7 +275,7 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
         pwt_pg_entry(|| {
             let s = p.cast::<CSiftParWinSpill>();
             check_interrupts()?;
-            c_try(|| MemoryContextReset(((*s).bcx).cast()))?;
+            c_try(|| MemoryContextReset((*s).bcx))?;
             let m = c_try(|| sift_win_spill_read((*s).sp, VEC_LEN as u16, &raw mut (*s).out))?;
             if m == 0 {
                 return Ok(false);
@@ -375,7 +375,7 @@ pub unsafe fn sift_par_win_spill_close(s: *mut CSiftParWinSpill) {
             }
             c_try(|| {
                 sift_win_spill_end((*s).sp);
-                MemoryContextDelete(((*s).cx).cast());
+                MemoryContextDelete((*s).cx);
                 pfree(s.cast());
             })
         });
@@ -716,8 +716,7 @@ pub unsafe fn sift_agg_par_win_open(
         pwt_pg_entry(|| {
             let nt = sift_par_pool_threads();
             let win = &(*spec).win;
-            let pcx =
-                c_try(|| sift_mem_allocset_create(cx.cast(), c"sift agg window threads".as_ptr()))?;
+            let pcx = c_try(|| sift_mem_allocset_create(cx, c"sift agg window threads".as_ptr()))?;
             let w = mcxt_alloc_zeroed::<CSiftAggParWinRun>(pcx.cast())?;
             (*w).cx = pcx.cast();
             (*w).src = src;
@@ -936,7 +935,7 @@ pub unsafe extern "C" fn sift_agg_par_win_close(w: *mut CSiftAggParWinRun) {
             let cx = (*w).cx;
             c_try(|| {
                 sift_rs_owned_drop(own);
-                MemoryContextDelete(cx.cast());
+                MemoryContextDelete(cx);
             })
         });
     }

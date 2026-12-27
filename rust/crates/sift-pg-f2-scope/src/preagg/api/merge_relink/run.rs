@@ -15,7 +15,7 @@ unsafe fn rewrite_granule_run(
     corrs: *const CTransformPreaggCorrs,
     run: *const CMergeGranRun,
     build: *mut SiftDerivedBuildPrefix,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     out_rec: &mut SiftDerivedRecord,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -90,7 +90,7 @@ unsafe fn rewrite_granule_run(
             }
             let mut leaf = -1;
             loop {
-                leaf = bms_next_member((*spec).dict_leaves, leaf);
+                leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
                 if leaf < 0 {
                     break;
                 }
@@ -117,7 +117,7 @@ unsafe fn rewrite_granule_run(
                 } else {
                     let bd = sift_preagg_index_dictionary(index, sp.cast(), leaf);
                     *base_dicts.add(ul) = bd;
-                    if bd.is_null() && !bms_is_member(leaf, (*spec).image_leaves) {
+                    if bd.is_null() && !bms_is_member(leaf, (*spec).image_leaves.cast()) {
                         break 'work;
                     }
                 }
@@ -287,7 +287,7 @@ unsafe fn rewrite_granule_run(
                     );
                     if !cache.is_null() {
                         let scratch = *cache.byte_add(72).cast::<*mut c_void>();
-                        MemoryContextReset(scratch);
+                        MemoryContextReset(scratch.cast());
                     }
                 }
                 sift_deps_writer_finish(
@@ -510,7 +510,10 @@ struct RewriteStageCtx {
     nruns: c_int,
 }
 
-unsafe extern "C" fn rewrite_stage_cb(stage_guard: *mut c_void, arg: *mut c_void) -> bool {
+unsafe extern "C" fn rewrite_stage_cb(
+    stage_guard: *mut sift_abi::HostBuildGuard,
+    arg: *mut c_void,
+) -> bool {
     // SAFETY: zero live `Drop` locals; runs inside C `PG_TRY` guard wrapper.
     unsafe {
         let ctx = &mut *arg.cast::<RewriteStageCtx>();

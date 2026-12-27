@@ -5,7 +5,7 @@ use crate::leaf::leaf_take;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
 
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::CSiftAggCall;
@@ -206,7 +206,7 @@ pub unsafe fn sift_r3_first_spill_put(
     unsafe {
         super::direct::try_pg_err(err, || {
             let part_io = part_io;
-            crate::pg::externs::CurrentMemoryContext = cx.cast();
+            crate::pg::externs::CurrentMemoryContext = cx;
             if (*part_io).is_null() {
                 *part_io = crate::shared::externs::tuplestore_begin_heap(
                     false,
@@ -214,7 +214,7 @@ pub unsafe fn sift_r3_first_spill_put(
                     i64::from(kb) as core::ffi::c_int,
                 );
             }
-            crate::shared::externs::tuplestore_puttupleslot(*part_io, slot);
+            crate::shared::externs::tuplestore_puttupleslot(*part_io, slot.cast());
         })
     }
 }
@@ -273,7 +273,7 @@ pub unsafe fn sift_r3_first_sort_next(
 pub unsafe fn sift_r3_first_tstore_get(
     pg_state: *mut c_void,
     tstore: *mut c_void,
-    slot_out: &mut *mut c_void,
+    slot_out: &mut *mut HostSlot,
     got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -282,7 +282,7 @@ pub unsafe fn sift_r3_first_tstore_get(
     if st.is_ok() {
         {
             let [_, _, tuple_slot, ..] = a.p;
-            *slot_out = tuple_slot;
+            *slot_out = tuple_slot.cast();
             let [has_row, ..] = a.u;
             *got_out = has_row != 0;
         }
@@ -294,8 +294,8 @@ pub unsafe fn sift_r3_first_tstore_end(tstore: *mut c_void) {
     unsafe { leaf_q(LQ_FIRST_TSTORE_END, tstore, ptr::null(), 0) };
 }
 
-pub unsafe fn sift_r3_first_store_tup(tup: *mut c_void, slot: *mut c_void) {
-    unsafe { leaf_q(LQ_STORE_MIN_TUP, tup, slot, 0) };
+pub unsafe fn sift_r3_first_store_tup(tup: *mut c_void, slot: *mut HostSlot) {
+    unsafe { leaf_q(LQ_STORE_MIN_TUP, tup, slot.cast(), 0) };
 }
 
 pub unsafe fn sift_r3_first_row_cx_reset(pg_state: *mut c_void) {
@@ -409,11 +409,11 @@ pub unsafe fn sift_r3_cells_enter_pg(
 
 pub unsafe fn sift_r3_cells_leave_pg(
     g: *mut CSiftAggGroup,
-    old_cx: *mut c_void,
+    old_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { sift_rs_group_spill_if_over(g.cast(), err) };
-    unsafe { sift_r3_mcxt_switch(old_cx.cast()) };
+    unsafe { sift_r3_mcxt_switch(old_cx) };
     st
 }
 
@@ -663,7 +663,7 @@ pub unsafe fn sift_r3_win_var_write(
                 let is_s = is_str;
                 if (*sp).is_null() {
                     let old = crate::pg::externs::CurrentMemoryContext;
-                    crate::pg::externs::CurrentMemoryContext = cxt.cast();
+                    crate::pg::externs::CurrentMemoryContext = cxt;
                     *sp = crate::shared::externs::BufFileCreateTemp(false);
                     crate::pg::externs::CurrentMemoryContext = old;
                 }
@@ -676,7 +676,7 @@ pub unsafe fn sift_r3_win_var_write(
                     let bv = typbyval;
                     let est = crate::abi::pg_sys::datumEstimateSpace(d, false, bv, tl);
                     let b = crate::abi::pg_sys::MemoryContextAlloc(
-                        crate::pg::externs::CurrentMemoryContext.cast(),
+                        crate::pg::externs::CurrentMemoryContext,
                         est,
                     );
                     let mut at = b.cast::<core::ffi::c_char>();
@@ -727,9 +727,9 @@ pub unsafe fn sift_r3_win_var_read(
                         "window: could not seek frame varlena spill",
                     );
                 }
-                crate::pg::externs::CurrentMemoryContext = tmp_cx.cast();
+                crate::pg::externs::CurrentMemoryContext = tmp_cx;
                 let buf = crate::abi::pg_sys::MemoryContextAlloc(
-                    crate::pg::externs::CurrentMemoryContext.cast(),
+                    crate::pg::externs::CurrentMemoryContext,
                     (u64::from((*loc).len)) as usize,
                 );
                 crate::abi::pg_sys::BufFileReadExact(
@@ -764,7 +764,7 @@ pub unsafe fn sift_r3_cstring_to_text_in(
             err,
             || {
                 if !cx.cast::<c_void>().is_null() {
-                    crate::pg::externs::CurrentMemoryContext = cx.cast();
+                    crate::pg::externs::CurrentMemoryContext = cx;
                 }
                 crate::abi::pg_sys::cstring_to_text_with_len(
                     p.cast_mut().cast(),
@@ -789,7 +789,7 @@ pub unsafe fn sift_r3_datum_copy_in(
             err,
             || {
                 if !cx.cast::<c_void>().is_null() {
-                    crate::pg::externs::CurrentMemoryContext = cx.cast();
+                    crate::pg::externs::CurrentMemoryContext = cx;
                 }
                 crate::abi::pg_sys::datumCopy(d, typbyval, typlen as core::ffi::c_int)
             },

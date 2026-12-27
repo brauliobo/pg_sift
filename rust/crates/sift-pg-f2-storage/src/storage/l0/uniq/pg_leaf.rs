@@ -39,7 +39,7 @@ pub(super) use crate::abi::consts::SNAPSHOT_DIRTY;
 use crate::f2::storage::abi::consts::SK_SEARCHNULL;
 pub(super) use crate::f2::storage::abi::consts::{BTEQUAL_STRATEGY, INDEX_MAX_KEYS, SK_ISNULL};
 
-pub(super) unsafe fn du_drop_fetch_slot(fetch: *mut c_void, slot: *mut c_void) {
+pub(super) unsafe fn du_drop_fetch_slot(fetch: *mut c_void, slot: *mut sift_abi::HostSlot) {
     let mut er = SiftF2DuReq::default().with_i32s([2]).ptrs((fetch, slot));
     let _ = unsafe { du_op_res(13, &mut er) };
 }
@@ -62,14 +62,14 @@ pub(super) struct UniqueKey {
 pub(super) struct Row {
     pub(super) index: *mut HostRel,
     pub(super) info: *mut c_void,
-    pub(super) estate: *mut c_void,
+    pub(super) estate: *mut sift_abi::PgExecutorState,
 }
 
 #[repr(C)]
 pub(super) struct UniqueInsert {
     pub(super) k: UniqueKey,
     pub(super) row: Row,
-    pub(super) probe_cx: *mut c_void,
+    pub(super) probe_cx: *mut sift_abi::HostMemCtx,
 }
 
 #[repr(C)]
@@ -258,7 +258,7 @@ unsafe fn row_key(
     unsafe { du_op_res(12, &mut r) }
 }
 
-unsafe fn reset_estate(estate: *mut c_void) -> Result<(), SiftError> {
+unsafe fn reset_estate(estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
     if estate.is_null() {
         return Ok(());
     }
@@ -355,7 +355,7 @@ pub(super) unsafe fn warm_probe(
     values: *const usize,
     isnull: *const bool,
     allow_cover: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<PublishedProbe, SiftError> {
     let mut keys_buf = [0u64; INDEX_MAX_KEYS * 10];
     let old = unsafe { sift_r3_mcxt_current() };
@@ -420,7 +420,7 @@ pub(super) unsafe fn published_plan(
     heap: *mut HostRel,
     rk: *const CUniqKey,
     probe: &PublishedProbe,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*const c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut sk = UniqueSlabKey {
@@ -611,7 +611,7 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
             }
             Ok(())
         })();
-        unsafe { du_drop_fetch_slot(fetch, slot) };
+        unsafe { du_drop_fetch_slot(fetch, slot.cast()) };
         step?;
         Ok(room)
     })();
@@ -625,8 +625,8 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
 pub unsafe fn sift_r3_uniq_rel_spec_snap_try(
     index: *mut HostRel,
     need_snap: bool,
-    spec_out: &mut *const c_void,
-    snap_out: &mut *mut c_void,
+    spec_out: &mut *const sift_pg_base::abi::CSiftPartSpec,
+    snap_out: &mut *mut sift_abi::HostSnap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default().with_i32s([7]).p(0, index);
@@ -634,21 +634,21 @@ pub unsafe fn sift_r3_uniq_rel_spec_snap_try(
     if st != SiftStatus::Ok {
         return st;
     }
-    *spec_out = r.p[1];
+    *spec_out = r.p[1].cast();
     if need_snap {
         let mut sr = SiftF2DuReq::default().with_i32s([3]);
         let st2 = unsafe { du_op(10, &mut sr, err) };
         if st2 != SiftStatus::Ok {
             return st2;
         }
-        *snap_out = sr.p[1];
+        *snap_out = sr.p[1].cast();
     }
     SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_uniq_plan_hydrated_get_try(
     index: *mut HostRel,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: &mut *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -693,7 +693,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
         let mut cxr = crate::f2::storage::build::du_pg::du_req(
             0,
             4,
-            unsafe { sift_r3_mcxt_current() },
+            unsafe { sift_r3_mcxt_current().cast() },
             c"sift unique part keys".as_ptr().cast_mut().cast(),
         );
         let cx_res = unsafe { du_op_res(12, &mut cxr) };
@@ -704,7 +704,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
         }
         let cx = cxr.p[1];
         let old = unsafe { sift_r3_mcxt_current() };
-        unsafe { sift_r3_mcxt_switch(cx) };
+        unsafe { sift_r3_mcxt_switch(cx.cast()) };
         let mut pt = PartTags {
             tag: tags_buf,
             n: 0,
@@ -715,7 +715,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
             let pp = CPinPtr(pin.cast());
             let part = unsafe { pp.part() };
             let gdir = unsafe { pp.gdir() };
-            let ng = part_ngranules(part);
+            let ng = part_ngranules(part.cast());
             for g in 0..ng {
                 if !room {
                     break;
@@ -744,7 +744,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                         eb,
                     )
                 })?;
-                unsafe { reset_mcxt(cx) };
+                unsafe { reset_mcxt(cx.cast()) };
             }
             Ok(())
         })();
@@ -752,7 +752,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
         let _ = unsafe { du_op_res(13, &mut ur) };
         unsafe {
             sift_r3_mcxt_switch(old);
-            sift_r3_rb_ctx_delete(cx);
+            sift_r3_rb_ctx_delete(cx.cast());
         }
         loop_res?;
         Ok((pt.n, room))
@@ -770,10 +770,10 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
     partition_id: u64,
     d: *const CPartDesc,
     len_out: &mut u64,
-    raw_out: &mut *mut c_void,
+    raw_out: &mut *mut sift_abi::HostSnap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(u64, *mut c_void), SiftError> {
+    let res = (|| -> Result<(u64, *mut sift_abi::HostSnap), SiftError> {
         let mut pr = SiftF2DuReq::default()
             .with_i32s([8])
             .ptrs((index, d.cast_mut()))
@@ -788,7 +788,7 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
         let mut ur = SiftF2DuReq::default().with_i32s([9]).p(0, pin);
         let _ = unsafe { du_op_res(13, &mut ur) };
         sres?;
-        Ok((sr.u64s[0], sr.p[2]))
+        Ok((sr.u64s[0], sr.p[2].cast()))
     })();
     let (v, st) = unsafe { res_to_status(res, err) };
     if let Some((len, raw)) = v {

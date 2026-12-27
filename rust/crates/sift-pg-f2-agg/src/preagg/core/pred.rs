@@ -127,11 +127,11 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut Sift
     use sift_pg_f2_storage::consts::OPS;
     // SAFETY: `op.args` is a PG List of OpExpr arguments.
     unsafe {
-        if pg_list_len(op.args) != 2 {
+        if pg_list_len(op.args.cast()) != 2 {
             return false;
         }
-        let a0 = pg_list_nth(op.args, 0);
-        let a1 = pg_list_nth(op.args, 1);
+        let a0 = pg_list_nth(op.args.cast(), 0);
+        let a1 = pg_list_nth(op.args.cast(), 1);
         let mut opno = op.opno;
         let (v, attno, is_jint, knode) = if let Some((v, a, j)) = qual_var(a0) {
             (v, a, j, a1)
@@ -198,13 +198,13 @@ pub(super) unsafe fn in_list_qual(
 ) -> bool {
     // SAFETY: `sa.args` is a PG List of ScalarArrayOpExpr arguments.
     unsafe {
-        if pg_list_len(sa.args) != 2 {
+        if pg_list_len(sa.args.cast()) != 2 {
             return false;
         }
-        let Some((v, attno, is_jint)) = qual_var(pg_list_nth(sa.args, 0)) else {
+        let Some((v, attno, is_jint)) = qual_var(pg_list_nth(sa.args.cast(), 0)) else {
             return false;
         };
-        let kv = node_view(pg_list_nth(sa.args, 1), false);
+        let kv = node_view(pg_list_nth(sa.args.cast(), 1), false);
         if kv.kind != 6 || kv.flag {
             return false;
         }
@@ -283,7 +283,7 @@ pub(crate) unsafe fn compile_qual_inner(
         ptr::write_bytes(q, 0, 1);
         let nv = node_view(clause, false);
         if nv.kind == 4 {
-            let n = pg_list_len(nv.args);
+            let n = pg_list_len(nv.args.cast());
             if n <= 0 {
                 return false;
             }
@@ -292,7 +292,7 @@ pub(crate) unsafe fn compile_qual_inner(
             (*q).kids = pg_alloc_cur((n as usize) * size_of::<CSiftPreaggQual>(), true).cast();
             for i in 0..n {
                 if !compile_qual_inner(
-                    pg_list_nth(nv.args, i),
+                    pg_list_nth(nv.args.cast(), i),
                     (*q).kids.add(i as usize),
                     nleaves,
                     err,
@@ -771,7 +771,7 @@ unsafe fn qual_passes(
 }
 
 pub(crate) unsafe fn sift_agg_preagg_cell_passes(
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     cd: *const CSiftPreaggCubeDesc,
     o: *const CSiftF2GranOffer,
     grp: *const CSiftPreaggGroupHdr,

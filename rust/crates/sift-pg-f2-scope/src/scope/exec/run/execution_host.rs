@@ -1,7 +1,7 @@
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 
@@ -120,14 +120,14 @@ pub(crate) use super::pg_leaf::scube_none;
 
 pub(crate) unsafe fn pg_scope_scratch_enter(
     name: *const c_char,
-    cx_out: &mut *mut c_void,
-    old_out: &mut *mut c_void,
+    cx_out: &mut *mut HostMemCtx,
+    old_out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { pg_mcxt_create(ptr::null_mut(), name, err) } {
         Ok(cx) => {
             unsafe {
-                *old_out = switch_cx(cx);
+                *old_out = switch_cx(cx).cast();
                 *cx_out = cx;
             }
             SiftStatus::Ok
@@ -137,9 +137,9 @@ pub(crate) unsafe fn pg_scope_scratch_enter(
 }
 
 #[inline]
-pub(crate) unsafe fn pg_scope_scratch_leave(cx: *mut c_void, old: *mut c_void) {
+pub(crate) unsafe fn pg_scope_scratch_leave(cx: *mut HostMemCtx, old: *mut c_void) {
     unsafe {
-        switch_cx(old);
+        switch_cx(old.cast());
         pg_mcxt_delete(cx);
     }
 }
@@ -216,9 +216,9 @@ pub(crate) unsafe fn pg_merge_copy_key(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ps = unsafe { merge_ctx_ptrs(ptr) };
-    let old = unsafe { switch_cx(if in_grp { ps[1] } else { ps[0] }) };
+    let old = unsafe { switch_cx(if in_grp { ps[1].cast() } else { ps[0].cast() }) };
     let res = unsafe { datum_copy(key, false, key_len, err) };
-    unsafe { switch_cx(old) };
+    unsafe { switch_cx(old.cast()) };
     match res {
         Ok((d, sz)) => {
             *out = d;
@@ -343,12 +343,12 @@ pub(crate) unsafe fn pg_merge_sort_next(
 
 pub(crate) unsafe fn pg_merge_reset_buf(ptr: *mut c_void) {
     let ps = unsafe { merge_ctx_ptrs(ptr) };
-    unsafe { pg_mcxt_reset(ps[0]) };
+    unsafe { pg_mcxt_reset(ps[0].cast()) };
 }
 
 pub(crate) unsafe fn pg_merge_reset_grp(ptr: *mut c_void) {
     let ps = unsafe { merge_ctx_ptrs(ptr) };
-    unsafe { pg_mcxt_reset(ps[1]) };
+    unsafe { pg_mcxt_reset(ps[1].cast()) };
 }
 
 pub(crate) unsafe fn pg_merge_scube_distinct(
@@ -402,7 +402,7 @@ pub(crate) unsafe fn pg_merge_scube_merge(
 
 pub(crate) unsafe fn pg_merge_emit_cb(
     emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut PgCustomScanState,
     key: Datum,
     month: i32,
     cube: &mut SiftScopeCubeAccC,
@@ -445,7 +445,7 @@ pub(crate) unsafe fn pg_scope_pk_table_view(
 
 pub(crate) unsafe fn pg_scope_dim_group_meta(
     sp_p: *const CScopeSpec,
-    sc_p: *const c_void,
+    sc_p: *const HostScope,
     ext_p: *const CSiftScopeDimExt,
     s: i32,
     out: &mut DimGroupMeta,
@@ -479,7 +479,7 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_eval_derived_dim(
-    sc: *const c_void,
+    sc: *const HostScope,
     ext: *const CSiftScopeDimExt,
     slot: i32,
     keys: *const i64,
@@ -508,7 +508,7 @@ pub(crate) unsafe fn pg_scope_eval_derived_dim(
 
 pub(crate) unsafe fn pg_scope_dim_group_datum(
     sp_p: *const CScopeSpec,
-    sc: *const c_void,
+    sc: *const HostScope,
     s: i32,
     gkey: i64,
     v: *mut Datum,
@@ -566,7 +566,7 @@ pub(crate) unsafe fn pg_scope_ext_group_eq(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_emit_row_ext(
     sp_p: *const CScopeSpec,
-    sc: *const c_void,
+    sc: *const HostScope,
     ext_p: *const CSiftScopeDimExt,
     shape: SiftScopeShapeC,
     key: Datum,
@@ -578,7 +578,7 @@ pub(crate) unsafe fn pg_scope_emit_row_ext(
     has_rows: bool,
     aggs: *const ScopeAggAccC,
     _emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut PgCustomScanState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sp = unsafe { &*sp_p };
@@ -598,7 +598,7 @@ pub(crate) unsafe fn pg_scope_emit_row_ext(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_non_month_grain(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     sp_p: *const CScopeSpec,
     grain: u32,
     root: *const c_void,
@@ -606,7 +606,7 @@ pub(crate) unsafe fn pg_scope_read_non_month_grain(
     q: *const CSiftScopeQueryNeeds,
     w: *const ScopeMonthWindowC,
     _add_row_fn: *const c_void,
-    add_arg: *mut c_void,
+    add_arg: *mut PgCustomScanState,
     inexact: *mut bool,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -642,7 +642,7 @@ pub(crate) unsafe fn pg_scope_read_non_month_grain(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_key_months(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     root: *const c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
@@ -683,7 +683,7 @@ pub(crate) unsafe fn pg_scope_key_months(
 
 /// Evaluates a derived dim expression slot using PG's `SiftScopeDerivedDim`.
 pub unsafe fn eval_derived_dim(
-    sc: *const c_void,
+    sc: *const HostScope,
     ext: &CSiftScopeDimExt,
     slot: usize,
     keys: *const i64,
@@ -695,7 +695,7 @@ pub unsafe fn eval_derived_dim(
     let sv = unsafe { scope_view(sc) };
     let m = unsafe { &*sv.meta };
     let n = dd.ninputs.max(0) as usize;
-    unsafe { super::pg_leaf::two_slot_op(dd.slot, -1, 0, 0, err)? };
+    unsafe { super::pg_leaf::two_slot_op(dd.slot.cast(), -1, 0, 0, err)? };
     for &inp in unsafe { sift_pg_base::guard::opt_slice(dd.inputs, n) } {
         let d = inp.dim as usize;
         let dv = unsafe { *keys.add(dim_slot[d] as usize) };
@@ -707,10 +707,10 @@ pub unsafe fn eval_derived_dim(
         }
         let (val, isnull) = unsafe { dim_input_datum(sc, inp.dim, inp.in_type, dv, err)? };
         if !isnull {
-            unsafe { super::pg_leaf::two_slot_op(dd.slot, inp.dim, 0, val as i64, err)? };
+            unsafe { super::pg_leaf::two_slot_op(dd.slot.cast(), inp.dim, 0, val as i64, err)? };
         }
     }
-    unsafe { super::pg_leaf::two_slot_op(dd.slot, 0, 1, 0, err)? };
+    unsafe { super::pg_leaf::two_slot_op(dd.slot.cast(), 0, 1, 0, err)? };
     let (mut res, isnull) = unsafe { super::pg_leaf::eval_expr(dd.state, dd.ectx, err)? };
     let grp = unsafe { &*ext.groups.add(slot) };
     if !isnull && !grp.typbyval {

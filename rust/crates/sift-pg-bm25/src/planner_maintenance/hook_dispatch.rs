@@ -49,7 +49,7 @@ use sift_pg_base::abi::consts::SIFT_WRITE_SHARED;
 #[derive(Copy, Clone)]
 struct JoinSourcesCache {
     root: *mut sift_abi::HostPlannerInfo,
-    scored: *mut c_void,
+    scored: *mut sift_abi::PgList,
     op_rels: *mut c_void,
     aggregate: bool,
 }
@@ -79,7 +79,7 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
         let all_baserels = rt_info.baserels;
         let arr_size = rt_info.size as usize;
         let old = pg_mcxt_switch(planner_cxt);
-        let aggregate = sift_agg_rels_have_index(rt, all_baserels);
+        let aggregate = sift_agg_rels_have_index(rt, all_baserels.cast());
         let mut scored = ptr::null_mut();
         let mut op_rels = ptr::null_mut();
         let check_ops = !aggregate && sift_store_ops_any() && sift_db_has_extension();
@@ -107,7 +107,7 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
         let entry = JoinSourcesCache {
             root: rt,
             scored,
-            op_rels,
+            op_rels: op_rels.cast(),
             aggregate,
         };
         JS_CACHE.with(|cell| *cell.borrow_mut() = Some(entry));
@@ -153,7 +153,7 @@ pub(super) fn sort_put(sort: *mut c_void, data: *mut c_void, size: u64) -> Resul
 
 pub(super) fn report_exhaustion(
     index: *mut sift_abi::HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     queue: *mut c_void,
     bytes: u64,
 ) -> Result<(), SiftError> {
@@ -204,7 +204,7 @@ pub(super) struct BitmapCost {
     pub cost: f64,
     pub selectivity: f64,
     pub rows: f64,
-    pub qual: *mut c_void,
+    pub qual: *mut sift_abi::PgNode,
     pub tuples: u64,
     pub rel_pages: u64,
     pub entries: u64,
@@ -212,14 +212,14 @@ pub(super) struct BitmapCost {
 pub(super) fn bitmap_cost(
     root: *mut sift_abi::HostPlannerInfo,
     relation: *mut sift_abi::HostRelOptInfo,
-    path: *mut c_void,
+    path: *mut sift_abi::PgNode,
 ) -> Result<BitmapCost, SiftError> {
     pg_try(|| unsafe {
         let rinf = host::rel_stats(relation);
         let bmqual = host::node_info(path).child;
         let wm = host::settings().work_mem as usize;
         let (mut ic, mut tups, mut bsel) = (0.0f64, 0.0f64, 0.0f64);
-        let pg = compute_bitmap_pages(root, relation.cast(), bmqual, 1.0, &mut ic, &mut tups);
+        let pg = compute_bitmap_pages(root, relation, bmqual, 1.0, &mut ic, &mut tups);
         cost_bitmap_tree_node(bmqual, &mut ic, &mut bsel);
         BitmapCost {
             qual: bmqual,
@@ -244,7 +244,7 @@ pub(super) struct QualRange {
 }
 pub(super) fn qual_range(
     index: *mut sift_abi::HostIndexOptInfo,
-    clause: *mut c_void,
+    clause: *mut sift_abi::PgNode,
 ) -> Result<QualRange, SiftError> {
     let mut result: QualRange = Default::default();
     pg_try(|| unsafe {
@@ -327,7 +327,7 @@ pub(super) fn qual_range(
 pub(super) fn worker_failure(
     label: *mut c_void,
     relname: *mut c_void,
-    error: *mut c_void,
+    error: *mut sift_abi::PgErrorData,
     index_oid: u64,
 ) -> Result<bool, SiftError> {
     pg_try(|| unsafe {
@@ -347,7 +347,7 @@ pub(super) fn worker_failure(
 pub(super) struct StepTransaction {
     pub rethrow: bool,
     pub damaged: bool,
-    pub error: *mut c_void,
+    pub error: *mut sift_abi::PgErrorData,
 }
 pub(super) fn step_transaction(
     index: *mut sift_abi::HostRel,
@@ -372,13 +372,13 @@ pub(super) fn step_transaction(
 #[derive(Default)]
 pub(super) struct LaunchRanges {
     pub launched: bool,
-    pub leader: *mut c_void,
+    pub leader: *mut sift_abi::HostParallelLeader,
     pub shared: *mut c_void,
     pub generation: u64,
 }
 pub(super) fn launch_ranges(
     index: *mut sift_abi::HostRel,
-    writer: *mut c_void,
+    writer: *mut sift_abi::HostWriteTarget,
     entries: *mut c_void,
     ranges: *mut c_void,
     live: i64,
@@ -430,9 +430,9 @@ pub(super) fn launch_ranges(
 
 pub(super) fn adjust_attrs(
     root: *mut sift_abi::HostPlannerInfo,
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg_try(|| unsafe {
         let tp = host::rel_stats(rel).parent;
         adjust_appendrel_attrs_multilevel(root, node, rel.cast(), tp)
@@ -455,10 +455,13 @@ pub(super) fn parallel_workers(
     })
 }
 
-pub(super) fn add_target(path: *mut c_void, expr: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn add_target(
+    path: *mut sift_abi::PgNode,
+    expr: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let pt = host::inspect_target(path, false);
-        if !list_member(pt.exprs, expr) {
+        if !list_member(pt.exprs, expr.cast()) {
             let target = if pt.shared {
                 host::inspect_target(path, true).target
             } else {
@@ -469,7 +472,7 @@ pub(super) fn add_target(path: *mut c_void, expr: *mut c_void) -> Result<(), Sif
     })
 }
 
-pub(super) fn rewrite_returning(plan: *mut c_void) -> Result<(), SiftError> {
+pub(super) fn rewrite_returning(plan: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let rlists = host::node_info(plan).lists;
     let n = list_len(rlists);
     let mut out = ptr::null_mut();
@@ -478,21 +481,21 @@ pub(super) fn rewrite_returning(plan: *mut c_void) -> Result<(), SiftError> {
         let m = host::mutate_returning(plan, rl)?;
         out = pg_try(|| unsafe { lappend(out, m) })?;
     }
-    host::set_returning(plan, out);
+    host::set_returning(plan, out.cast());
     Ok(())
 }
 
 #[derive(Default)]
 pub(super) struct JoinSources {
     pub aggregate: bool,
-    pub scored: *mut c_void,
+    pub scored: *mut sift_abi::PgList,
     pub op_rels: *mut c_void,
 }
 pub(super) fn join_sources(
     root: *mut sift_abi::HostPlannerInfo,
     join: *mut c_void,
-    outer: *mut c_void,
-    inner: *mut c_void,
+    outer: *mut sift_abi::HostRelOptInfo,
+    inner: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
     kind: i64,
 ) -> Result<JoinSources, SiftError> {
@@ -513,11 +516,11 @@ pub(super) fn join_sources(
 #[derive(Default)]
 pub(super) struct GroupKeys {
     pub valid: bool,
-    pub planner: *mut c_void,
+    pub planner: *mut sift_abi::HostPlannerInfo,
     pub source: *mut c_void,
     pub target: *mut c_void,
-    pub exprs: *mut c_void,
-    pub targets: *mut c_void,
+    pub exprs: *mut sift_abi::PgList,
+    pub targets: *mut sift_abi::PgList,
     pub oid: u64,
 }
 pub(super) fn group_keys(
@@ -540,15 +543,15 @@ pub(super) fn group_keys(
     let mut gexprs = ptr::null_mut();
     for idx in 0..ng {
         let sgc = list_nth(gclause, idx);
-        let ge = pg_try(|| unsafe { get_sortgroupclause_expr(sgc, tlist) })?;
+        let ge = pg_try(|| unsafe { get_sortgroupclause_expr(sgc.cast(), tlist) })?;
         if ge.is_null() {
             result.valid = false;
             return Ok(result);
         }
-        gexprs = pg_try(|| unsafe { lappend(gexprs, ge) })?;
+        gexprs = pg_try(|| unsafe { lappend(gexprs, ge.cast()) })?;
     }
 
-    result.planner = root.cast();
+    result.planner = root;
     result.source = input;
     result.target = output;
     result.exprs = gexprs;
@@ -562,7 +565,7 @@ pub(super) fn group_keys(
 pub(super) struct Inheritance {
     pub inherit: bool,
     pub kind: i64,
-    pub scored: *mut c_void,
+    pub scored: *mut sift_abi::PgList,
 }
 pub(super) fn inheritance(
     root: *mut sift_abi::HostPlannerInfo,
@@ -609,7 +612,7 @@ pub(super) fn sample(
         let local = if context.is_null() {
             0
         } else {
-            MemoryContextMemAllocated(context, true)
+            MemoryContextMemAllocated(context.cast(), true)
         };
         if !tracker.is_null() {
             crate::bm25_host::sift_memtrack_note(tracker, local);

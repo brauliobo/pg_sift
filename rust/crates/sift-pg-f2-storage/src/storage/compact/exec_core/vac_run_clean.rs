@@ -60,13 +60,8 @@ pub(crate) unsafe fn settle_due(
             let mut eb = sift_abi::SiftErrBuf::default();
             let _ = sift_f2_pg_vac_delay_point_try(&mut eb);
             if !backpressure && slab.state == SIFT_SLAB_DUE {
-                let _ = sift_l0_slab_flush_at(
-                    rel,
-                    (*e).part_id,
-                    (*e).key_lo.as_ptr(),
-                    spec.cast(),
-                    slab.head,
-                );
+                let _ =
+                    sift_l0_slab_flush_at(rel, (*e).part_id, (*e).key_lo.as_ptr(), spec, slab.head);
             }
             if !sift_maint_step_spent(budget)
                 && part_pd_head(rel, e) != INVALID_BLOCK_NUMBER
@@ -135,7 +130,7 @@ pub(crate) struct OwedCompactHdr {
 }
 
 pub(crate) unsafe extern "C" fn owed_lookup_compact(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     arg: *const c_void,
     _level: c_int,
 ) {
@@ -184,11 +179,7 @@ pub(crate) unsafe fn defer_scopes(rel: *mut HostRel, scoped: bool) {
     }
 }
 
-pub(crate) unsafe extern "C" fn owed_tail(
-    rel: *mut sift_abi::HostRel,
-    _arg: *const c_void,
-    _level: c_int,
-) {
+pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void, _level: c_int) {
     // SAFETY: executes deferred scope refresh + tail shrink/relocate.
     unsafe {
         let mut skip_scope = false;
@@ -480,7 +471,7 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
 /// Caller upholds PostgreSQL C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_foreground(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     initial: *const CSiftPartitionEntry,
     horizon: u64,

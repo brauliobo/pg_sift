@@ -243,7 +243,7 @@ impl UnParState {
         }
         self.slot_snaps[slot_idx] = new_snaps;
         let sl = &mut *self.slots[slot_idx];
-        unsafe { MemoryContextReset(sl.base.strings) };
+        unsafe { MemoryContextReset(sl.base.strings.cast()) };
         sl.base.n = n;
         sl.base.nelems = nelems;
         for i in 0..=(n as usize) {
@@ -339,7 +339,7 @@ impl UnParState {
         for i in 0..self.ncols {
             let st = unsafe {
                 own_strings(
-                    sl.base.strings,
+                    sl.base.strings.cast(),
                     &mut at,
                     &mut left,
                     &mut sl.base.col[i],
@@ -357,7 +357,7 @@ impl UnParState {
             if ((self.eused >> c) & 1) != 0 {
                 let st = unsafe {
                     own_strings(
-                        sl.base.strings,
+                        sl.base.strings.cast(),
                         &mut at,
                         &mut left,
                         &mut sl.base.elem[c],

@@ -48,26 +48,44 @@ pub(crate) const TUPLESORT_RANDOMACCESS: c_int = 1;
 
 unsafe extern "C" {
     /* Lists & nodes */
-    pub fn lappend_oid(list: *mut c_void, datum: u32) -> *mut c_void;
-    pub(crate) fn list_append_unique(list: *mut c_void, datum: *mut c_void) -> *mut c_void;
-    pub(crate) fn list_concat_unique(list1: *mut c_void, list2: *const c_void) -> *mut c_void;
-    pub(crate) fn list_delete_ptr(list: *mut c_void, datum: *mut c_void) -> *mut c_void;
-    pub(crate) fn list_truncate(list: *mut c_void, new_size: c_int) -> *mut c_void;
+    pub fn lappend_oid(list: *mut sift_abi::PgList, datum: u32) -> *mut sift_abi::PgList;
+    pub(crate) fn list_append_unique(
+        list: *mut sift_abi::PgList,
+        datum: *mut c_void,
+    ) -> *mut sift_abi::PgList;
+    pub(crate) fn list_concat_unique(
+        list1: *mut sift_abi::PgList,
+        list2: *const sift_abi::PgList,
+    ) -> *mut sift_abi::PgList;
+    pub(crate) fn list_delete_ptr(
+        list: *mut sift_abi::PgList,
+        datum: *mut c_void,
+    ) -> *mut sift_abi::PgList;
+    pub(crate) fn list_truncate(
+        list: *mut sift_abi::PgList,
+        new_size: c_int,
+    ) -> *mut sift_abi::PgList;
 
     /* Bitmapsets */
-    pub(crate) fn bms_overlap(a: *const c_void, b: *const c_void) -> bool;
-    pub(crate) fn bms_membership(a: *const c_void) -> c_int;
-    pub(crate) fn bms_singleton_member(a: *const c_void) -> c_int;
+    pub(crate) fn bms_overlap(
+        a: *const sift_abi::PgBitmapset,
+        b: *const sift_abi::PgBitmapset,
+    ) -> bool;
+    pub(crate) fn bms_membership(a: *const sift_abi::PgBitmapset) -> c_int;
+    pub(crate) fn bms_singleton_member(a: *const sift_abi::PgBitmapset) -> c_int;
 
     /* Expr / AST / Catalog / Planner */
     pub fn makeTargetEntry(
-        expr: *mut c_void,
+        expr: *mut sift_abi::PgNode,
         resno: i16,
         resname: *mut c_char,
         resjunk: bool,
+    ) -> *mut sift_abi::PgNode;
+    pub(crate) fn tlist_member(
+        node: *mut sift_abi::PgNode,
+        targetlist: *mut sift_abi::PgList,
     ) -> *mut c_void;
-    pub(crate) fn tlist_member(node: *mut c_void, targetlist: *mut c_void) -> *mut c_void;
-    pub(crate) fn strip_implicit_coercions(node: *mut c_void) -> *mut c_void;
+    pub(crate) fn strip_implicit_coercions(node: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
     pub(crate) fn get_negator(opno: u32) -> u32;
     pub fn GetDefaultOpClass(type_id: u32, am_id: u32) -> u32;
     pub(crate) fn get_opfamily_member(
@@ -76,41 +94,41 @@ unsafe extern "C" {
         righttype: u32,
         strategy: i16,
     ) -> u32;
-    pub(crate) fn contain_var_clause(node: *mut c_void) -> bool;
-    pub(crate) fn contain_leaked_vars(clause: *mut c_void) -> bool;
+    pub(crate) fn contain_var_clause(node: *mut sift_abi::PgNode) -> bool;
+    pub(crate) fn contain_leaked_vars(clause: *mut sift_abi::PgNode) -> bool;
     pub(crate) fn restriction_is_securely_promotable(
-        restrictinfo: *mut c_void,
+        restrictinfo: *mut sift_abi::PgNode,
         rel: *mut sift_abi::HostRelOptInfo,
     ) -> bool;
     pub(crate) fn adjust_appendrel_attrs_multilevel(
         root: *mut sift_abi::HostPlannerInfo,
-        node: *mut c_void,
+        node: *mut sift_abi::PgNode,
         childrel: *mut c_void,
         parentrel: *mut c_void,
-    ) -> *mut c_void;
+    ) -> *mut sift_abi::PgNode;
     pub(crate) fn pull_varnos(
         root: *mut sift_abi::HostPlannerInfo,
-        node: *mut c_void,
-    ) -> *mut c_void;
+        node: *mut sift_abi::PgNode,
+    ) -> *mut sift_abi::PgBitmapset;
     pub fn clauselist_selectivity(
         root: *mut sift_abi::HostPlannerInfo,
-        clauses: *mut c_void,
+        clauses: *mut sift_abi::PgList,
         var_relid: c_int,
         jointype: c_int,
         sjinfo: *mut c_void,
     ) -> f64;
     pub(crate) fn estimate_array_length(
         root: *mut sift_abi::HostPlannerInfo,
-        arrayexpr: *mut c_void,
+        arrayexpr: *mut sift_abi::PgNode,
     ) -> f64;
     pub(crate) fn clamp_row_est(nrows: f64) -> f64;
     pub(crate) fn extract_actual_clauses(
-        restrictinfo_list: *mut c_void,
+        restrictinfo_list: *mut sift_abi::PgList,
         pseudoconstant: bool,
-    ) -> *mut c_void;
+    ) -> *mut sift_abi::PgNode;
     pub(crate) fn add_partial_path(
         parent_rel: *mut sift_abi::HostRelOptInfo,
-        new_path: *mut c_void,
+        new_path: *mut sift_abi::PgNode,
     );
     pub fn compute_parallel_worker(
         rel: *mut sift_abi::HostRelOptInfo,
@@ -138,20 +156,20 @@ unsafe extern "C" {
         vartypmod: i32,
         varcollid: u32,
         varlevelsup: u32,
-    ) -> *mut c_void;
+    ) -> *mut sift_abi::PgNode;
     pub(crate) fn make_opclause(
         opno: u32,
         opresulttype: u32,
         opretset: bool,
         leftop: *mut c_void,
-        rightop: *mut c_void,
+        rightop: *mut sift_abi::PgNode,
         opcollid: u32,
         inputcollid: u32,
-    ) -> *mut c_void;
-    pub(crate) fn set_opfuncid(opexpr: *mut c_void);
+    ) -> *mut sift_abi::PgNode;
+    pub(crate) fn set_opfuncid(opexpr: *mut sift_abi::PgNode);
     pub(crate) fn clause_selectivity(
         root: *mut sift_abi::HostPlannerInfo,
-        clause: *mut c_void,
+        clause: *mut sift_abi::PgNode,
         var_relid: c_int,
         jointype: c_int,
         sjinfo: *mut c_void,
@@ -174,7 +192,11 @@ unsafe extern "C" {
     pub fn BuildIndexInfo(index: *mut sift_abi::HostRel) -> *mut c_void;
     pub fn RelationGetNumberOfBlocksInFork(rel: *mut sift_abi::HostRel, fork: c_int) -> u32;
     pub fn create_empty_pathtarget() -> *mut c_void;
-    pub fn add_column_to_pathtarget(target: *mut c_void, expr: *mut c_void, sortgroupref: u32);
+    pub fn add_column_to_pathtarget(
+        target: *mut c_void,
+        expr: *mut sift_abi::PgNode,
+        sortgroupref: u32,
+    );
     pub fn set_pathtarget_cost_width(root: *mut sift_abi::HostPlannerInfo, target: *mut c_void);
     pub(crate) fn mark_partial_aggref(agg: *mut c_void, aggsplit: c_int);
     pub(crate) fn construct_array(
@@ -187,7 +209,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     pub(crate) fn CommitTransactionCommand();
     pub(crate) fn PopActiveSnapshot();
-    pub(crate) fn CopyErrorData() -> *mut c_void;
+    pub(crate) fn CopyErrorData() -> *mut sift_abi::PgErrorData;
     pub(crate) fn FlushErrorState();
     pub(crate) fn AbortCurrentTransaction();
     pub(crate) fn SearchSysCache3(
@@ -207,8 +229,8 @@ unsafe extern "C" {
         oper: c_int,
     );
     pub(crate) fn getTypeOutputInfo(typid: u32, typ_output: *mut u32, typ_is_varlena: *mut bool);
-    pub fn fmgr_info_cxt(function_id: u32, finfo: *mut c_void, mcxt: *mut c_void);
-    pub(crate) fn OutputFunctionCall(flinfo: *mut c_void, val: usize) -> *mut c_char;
+    pub fn fmgr_info_cxt(function_id: u32, finfo: *mut c_void, mcxt: *mut sift_abi::HostMemCtx);
+    pub(crate) fn OutputFunctionCall(flinfo: *mut sift_abi::HostMemCtx, val: usize) -> *mut c_char;
     pub(crate) fn OidOutputFunctionCall(function_id: u32, val: usize) -> *mut c_char;
     pub fn check_enable_rls(relid: u32, check_as_user: u32, no_error: bool) -> c_int;
     pub(crate) fn pg_class_aclcheck(table_oid: u32, roleid: u32, mode: u64) -> c_int;
@@ -225,21 +247,24 @@ unsafe extern "C" {
         parentrelId: u32,
         lockmode: c_int,
         numparents: *mut *mut c_void,
-    ) -> *mut c_void;
-    pub(crate) fn pull_vars_of_level(node: *mut c_void, levelsup: c_int) -> *mut c_void;
+    ) -> *mut sift_abi::PgList;
+    pub(crate) fn pull_vars_of_level(
+        node: *mut sift_abi::PgNode,
+        levelsup: c_int,
+    ) -> *mut sift_abi::PgList;
     pub fn try_index_open(relation_id: u32, lockmode: c_int) -> *mut sift_abi::HostRel;
-    pub fn CreateExecutorState() -> *mut c_void;
+    pub fn CreateExecutorState() -> *mut sift_abi::PgExecutorState;
     pub fn ExplainPropertyFloat(
         qlabel: *const c_char,
         unit: *const c_char,
         value: f64,
         ndigits: c_int,
-        es: *mut c_void,
+        es: *mut sift_abi::PgExplainState,
     );
-    pub fn ExecEndNode(node: *mut c_void);
-    pub(crate) fn FreeTupleDesc(tupdesc: *mut c_void);
+    pub fn ExecEndNode(node: *mut sift_abi::PgNode);
+    pub(crate) fn FreeTupleDesc(tupdesc: *mut sift_abi::PgTupleDesc);
     pub fn tuplesort_begin_heap(
-        tup_desc: *mut c_void,
+        tup_desc: *mut sift_abi::PgTupleDesc,
         nkeys: c_int,
         att_nums: *mut i16,
         sort_operators: *mut u32,
@@ -250,12 +275,12 @@ unsafe extern "C" {
         sortopt: c_int,
     ) -> *mut c_void;
     pub(crate) fn tuplesort_set_bound(state: *mut c_void, bound: i64);
-    pub fn tuplesort_puttupleslot(state: *mut c_void, slot: *mut c_void);
+    pub fn tuplesort_puttupleslot(state: *mut c_void, slot: *mut sift_abi::HostSlot);
     pub fn tuplesort_gettupleslot(
         state: *mut c_void,
         forward: bool,
         copy: bool,
-        slot: *mut c_void,
+        slot: *mut sift_abi::HostSlot,
         abbrev: *mut usize,
     ) -> bool;
     pub fn tuplestore_begin_heap(
@@ -263,7 +288,7 @@ unsafe extern "C" {
         inter_xact: bool,
         max_kbytes: c_int,
     ) -> *mut c_void;
-    pub fn tuplestore_puttupleslot(state: *mut c_void, slot: *mut c_void);
+    pub fn tuplestore_puttupleslot(state: *mut c_void, slot: *mut sift_abi::HostSlot);
     pub(crate) fn tuplestore_rescan(state: *mut c_void);
     pub fn tuplestore_end(state: *mut c_void);
     pub(crate) fn SPI_connect() -> c_int;
@@ -292,10 +317,10 @@ unsafe extern "C" {
     pub fn tuplesort_performsort(state: *mut c_void);
     pub fn tuplesort_end(state: *mut c_void);
     pub fn InitMaterializedSRF(fcinfo: *mut sift_abi::HostCallInfo, flags: u32);
-    pub fn PredicateLockRelation(rel: *mut sift_abi::HostRel, snap: *mut c_void);
-    pub fn GetActiveSnapshot() -> *mut c_void;
-    pub(crate) fn GetTransactionSnapshot() -> *mut c_void;
-    pub(crate) fn PushActiveSnapshot(snap: *mut c_void);
+    pub fn PredicateLockRelation(rel: *mut sift_abi::HostRel, snap: *mut sift_abi::HostSnap);
+    pub fn GetActiveSnapshot() -> *mut sift_abi::HostSnap;
+    pub(crate) fn GetTransactionSnapshot() -> *mut sift_abi::HostSnap;
+    pub(crate) fn PushActiveSnapshot(snap: *mut sift_abi::HostSnap);
     pub fn get_opfamily_proc(opfamily: u32, lefttype: u32, righttype: u32, procnum: i16) -> u32;
     pub(crate) fn get_typlenbyvalalign(
         typid: u32,
@@ -306,13 +331,17 @@ unsafe extern "C" {
     pub(crate) fn cstring_to_text(s: *const c_char) -> *mut c_void;
     pub(crate) fn compute_bitmap_pages(
         root: *mut sift_abi::HostPlannerInfo,
-        baserel: *mut c_void,
-        bitmapqual: *mut c_void,
+        baserel: *mut sift_abi::HostRelOptInfo,
+        bitmapqual: *mut sift_abi::PgNode,
         loop_count: f64,
         cost: *mut f64,
         tuple: *mut f64,
     ) -> f64;
-    pub(crate) fn cost_bitmap_tree_node(path: *mut c_void, cost: *mut f64, selec: *mut f64);
+    pub(crate) fn cost_bitmap_tree_node(
+        path: *mut sift_abi::PgNode,
+        cost: *mut f64,
+        selec: *mut f64,
+    );
     pub(crate) fn tbm_calculate_entries(maxbytes: usize) -> i64;
 
     /* Non-Rust C helpers in sibling host_pg files (NOT exported by sift-ffi) */
@@ -334,7 +363,7 @@ pub(crate) unsafe fn AllocSetContextCreateInternal(
     min_size: usize,
     init_size: usize,
     max_size: usize,
-) -> *mut c_void {
+) -> *mut sift_abi::HostMemCtx {
     unsafe {
         crate::pg::server::AllocSetContextCreateInternal(
             parent.cast(),
@@ -349,15 +378,16 @@ pub(crate) unsafe fn AllocSetContextCreateInternal(
 
 #[inline]
 #[allow(non_snake_case)]
-pub(crate) unsafe fn MemoryContextAllocZero(context: *mut c_void, size: usize) -> *mut c_void {
-    unsafe { crate::pg::server::MemoryContextAllocZero(context.cast(), size) }
+pub(crate) unsafe fn MemoryContextAllocZero(
+    context: *mut sift_abi::HostMemCtx,
+    size: usize,
+) -> *mut c_void {
+    unsafe { crate::pg::server::MemoryContextAllocZero(context, size) }
 }
 
 #[inline]
 pub(crate) unsafe fn palloc(size: usize) -> *mut c_void {
-    unsafe {
-        crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext.cast(), size)
-    }
+    unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }
 }
 
 #[inline]
@@ -370,7 +400,7 @@ pub(crate) unsafe fn makeConst(
     constvalue: usize,
     constisnull: bool,
     constbyval: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     unsafe {
         crate::pg::server::makeConst(
             consttype,
@@ -393,7 +423,7 @@ pub(crate) unsafe fn makeFuncExpr(
     funccollid: u32,
     inputcollid: u32,
     fformat: c_int,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     unsafe {
         crate::pg::server::makeFuncExpr(
             funcid,

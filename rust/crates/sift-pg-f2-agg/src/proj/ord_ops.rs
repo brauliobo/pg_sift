@@ -56,7 +56,7 @@ fn xtime_pair(a: u32, b: u32) -> bool {
 #[inline]
 unsafe fn f2as_row_bound_err(
     r_rel: *const c_void,
-    f_rel: *const c_void,
+    f_rel: *const sift_pg_table::types::CSiftF2Store,
     desc: *mut c_void,
     rk: *const c_void,
     rb: *mut c_void,
@@ -149,7 +149,11 @@ unsafe fn f2as_row_bound_err(
     true
 }
 
-pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut c_void, s: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn f2_scan_prepare_err(
+    scan: *mut sift_abi::HostF2Scan,
+    s: *mut c_void,
+    err: *mut SiftErrBuf,
+) {
     let idx_rel: *mut c_void = unsafe { rd_off(scan, 8) };
     let mut ck = MaybeUninit::<CColKeys>::zeroed();
     unsafe { sift_r3_pg_scan_col_keys(idx_rel.cast(), ck.as_mut_ptr().cast(), err) };
@@ -204,7 +208,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut c_void, s: *mut c_void, err:
             }
         }
     }
-    let scx: *mut c_void = unsafe { rd_off(s, 128) };
+    let scx: *mut sift_abi::HostMemCtx = unsafe { rd_off(s, 128) };
     let n_ext: c_int = unsafe { rd_off(s, 4032) };
     let old = unsafe { f2_mcxt_switch(scx) };
     unsafe {
@@ -278,7 +282,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut c_void, s: *mut c_void, err:
         if unsafe {
             f2as_row_bound_err(
                 r_rel,
-                f_rel,
+                f_rel.cast(),
                 itupdesc,
                 rows[i],
                 ptr_off_mut(s, 4096 + (nrowcmp as usize) * 328),
@@ -382,7 +386,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut c_void, s: *mut c_void, err:
         let want: *const c_void = unsafe { rd_off(s, 2064) };
         let first: *const c_int = unsafe { rd_off(r_rel, 704) };
         for a in 1..=natts {
-            if (!project || unsafe { bms_is_member(a, want) })
+            if (!project || unsafe { bms_is_member(a, want.cast()) })
                 && unsafe { f2_amcanreturn_err(idx_rel.cast(), a, err) }
             {
                 let nr: c_int = unsafe { rd_off(s, 2076) };
@@ -402,7 +406,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut c_void, s: *mut c_void, err:
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut c_void, s: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostF2Scan, s: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             f2_scan_prepare_err(scan, s, eb);
@@ -693,7 +697,7 @@ pub(crate) unsafe fn f2_sort_alloc_state(
 }
 
 pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: *mut SiftErrBuf) {
-    let scx: *mut c_void = unsafe { rd_off(s, 128) };
+    let scx: *mut sift_abi::HostMemCtx = unsafe { rd_off(s, 128) };
     let old = unsafe { f2_mcxt_switch(scx) };
     let fwd = if os.is_null() {
         true

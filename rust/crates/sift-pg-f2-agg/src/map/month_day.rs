@@ -89,7 +89,7 @@ pub fn sift_agg_map_month_day_split_ok(sp: &CSiftPreaggMonthDaySplit) -> bool {
 /// # Safety
 /// `out` must be valid; `rdim` may be null or a valid `SiftStarDim`.
 pub(crate) unsafe fn sift_agg_map_split_range_dim(
-    rdim: *const c_void,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     out: &mut CMapRangeMonthDaySplit,
 ) -> bool {
     let mut res = CMapRangeMonthDaySplit::default();
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_agg_map_split_range_dim(
         let mut lo = 0i64;
         let mut hi = 0i64;
         // SAFETY: `r < nrng`.
-        if !unsafe { sift_star_dim_range(rdim.cast(), r, &mut lo, &mut hi) }
+        if !unsafe { sift_star_dim_range(rdim, r, &mut lo, &mut hi) }
             || lo < SIFT_PAG_MONTH_DAY_MIN
             || hi > SIFT_PAG_MONTH_DAY_MAX
         {
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
 /// # Safety
 /// `rdim`, `rsplit`, and the 3 boolean output pointers must be valid; `rz` may be null.
 pub(crate) unsafe fn sift_agg_map_classify_range_zone(
-    rdim: *const c_void,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     sp: &CMapRangeMonthDaySplit,
     rz: *const SiftZone,
     skip_month: &mut bool,
@@ -259,9 +259,7 @@ pub(crate) unsafe fn sift_agg_map_classify_range_zone(
             let mut lo = 0i64;
             let mut hi = 0i64;
             // SAFETY: `r < nrng`.
-            if !unsafe { sift_star_dim_range(rdim.cast(), r, &mut lo, &mut hi) }
-                || zmax < lo
-                || zmin > hi
+            if !unsafe { sift_star_dim_range(rdim, r, &mut lo, &mut hi) } || zmax < lo || zmin > hi
             {
                 continue;
             }

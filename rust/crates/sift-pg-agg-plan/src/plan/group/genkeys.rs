@@ -4,7 +4,6 @@ use crate::plan::node::ca::{self, Request};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_agg_vexpr::agg_root::{genkeys_presize_target, genkeys_raw_probe_step};
 use sift_agg_vexpr::datum_ops::{agg_type_is_generic, next_dict_epoch};
 use sift_host::SiftError;
@@ -45,7 +44,7 @@ const N_VEC_TYPES: usize = (SVEC_NUM256 as usize) + 1;
 pub struct RsAggGenKeys {
     spec: CSiftAggSpec,
     key_cols: [CSiftAggCol; SIFT_AGG_MAX_KEYS],
-    scratch: *mut c_void,
+    scratch: *mut sift_abi::HostMemCtx,
     owned: *mut OwnedSlot,
     nkeys: usize,
     agen: [*mut c_void; SIFT_AGG_MAX_KEYS],
@@ -269,7 +268,7 @@ fn key_row_code(
 }
 
 pub fn genkeys_new_res(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     spec_ptr: *const CSiftAggSpec,
     code_text: bool,
 ) -> Result<*mut RsAggGenKeys, SiftError> {
@@ -338,7 +337,7 @@ pub fn genkeys_new_res(
         gk.typbyval[i] = tc.flag2;
         let mut ma = ca::Allocate::default();
         ma.oid0 = 1;
-        ma.arg0 = cx;
+        ma.arg0 = cx.cast();
         ma.value0 = (SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD) as u64;
         ma.value1 = SIFT_VEC_ALIGN as u64;
         ma.execute()?;
@@ -365,7 +364,7 @@ pub fn genkeys_new_res(
 /// `cx` and `spec` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_genkeys_new(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     spec: *const CSiftAggSpec,
     code_text: bool,
 ) -> *mut RsAggGenKeys {
@@ -434,7 +433,7 @@ pub fn genkeys_apply_res(
         // SAFETY: `kv_ptr` is a valid `CSiftVec`.
         let v = unsafe { &*kv_ptr };
         // SAFETY: switches into scratch context and restores before returning.
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch.cast::<HostMemCtx>()) };
+        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
         let res: Result<(), SiftError> = (|| {
             if v.r#type == SVEC_DICT32 {
                 // SAFETY: `v.dict` is a valid `CSiftGranuleDict`.
@@ -493,7 +492,7 @@ pub fn genkeys_apply_res(
         g.out[i] = &raw const g.vec[i];
     }
     // SAFETY: resets scratch context after batch.
-    unsafe { sift_r3_mcxt_reset(g.scratch.cast::<HostMemCtx>()) };
+    unsafe { sift_r3_mcxt_reset(g.scratch) };
     Ok(g.out.as_ptr())
 }
 
@@ -532,11 +531,11 @@ pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
                 return Ok(unsafe { sift_genkey_code_hash(g.agen[ki], g.nan_code[ki]) });
             }
             // SAFETY: switches to scratch context, restores and resets after hash.
-            let old = unsafe { sift_r3_mcxt_switch(g.scratch.cast::<HostMemCtx>()) };
+            let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
             let res = datum_numeric_nan_res().and_then(|d| genkey_value_hash_res(g.agen[ki], d));
             unsafe {
                 sift_r3_mcxt_switch(old);
-                sift_r3_mcxt_reset(g.scratch.cast::<HostMemCtx>());
+                sift_r3_mcxt_reset(g.scratch);
             }
             return res;
         }
@@ -552,12 +551,12 @@ pub unsafe extern "C" fn sift_agg_genkeys_vec_hash(
             g.scale[ki]
         };
         // SAFETY: switches to scratch context, restores and resets after hash.
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch.cast::<HostMemCtx>()) };
+        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
         let res = native_datum_res(v, r, g.typid[ki], scale)
             .and_then(|d| genkey_value_hash_res(g.agen[ki], d));
         unsafe {
             sift_r3_mcxt_switch(old);
-            sift_r3_mcxt_reset(g.scratch.cast::<HostMemCtx>());
+            sift_r3_mcxt_reset(g.scratch);
         }
         res
     })
@@ -794,7 +793,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_get(
     rs_out(|| {
         // SAFETY: caller guarantees valid `g_ptr` and `p`.
         let g = unsafe { &mut *g_ptr };
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch.cast::<HostMemCtx>()) };
+        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
         let res = (|| {
             let a = ca::Serialize {
                 oid0: 1,
@@ -808,7 +807,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_get(
         })();
         unsafe {
             sift_r3_mcxt_switch(old);
-            sift_r3_mcxt_reset(g.scratch.cast::<HostMemCtx>());
+            sift_r3_mcxt_reset(g.scratch);
         }
         res
     })
@@ -827,7 +826,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_equal(
     rs_out(|| {
         // SAFETY: caller guarantees valid pointers.
         let g = unsafe { &mut *g_ptr };
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch.cast::<HostMemCtx>()) };
+        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
         let res = (|| {
             let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
                 let r = ca::Serialize {
@@ -845,7 +844,7 @@ pub unsafe extern "C" fn sift_agg_genkeys_equal(
         })();
         unsafe {
             sift_r3_mcxt_switch(old);
-            sift_r3_mcxt_reset(g.scratch.cast::<HostMemCtx>());
+            sift_r3_mcxt_reset(g.scratch);
         }
         res
     })
@@ -891,7 +890,7 @@ pub fn genkeys_free_res(g_ptr: *mut RsAggGenKeys) {
         }
     }
     // SAFETY: `scratch` was allocated via `pg_mcxt_create`.
-    unsafe { sift_r3_mcxt_delete(scratch.cast::<HostMemCtx>()) };
+    unsafe { sift_r3_mcxt_delete(scratch) };
     // SAFETY: disarms callback and drops `Box<RsAggGenKeys>`.
     unsafe { owned_drop(owned) };
 }

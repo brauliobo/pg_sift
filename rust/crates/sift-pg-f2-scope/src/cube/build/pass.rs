@@ -55,8 +55,8 @@ unsafe fn part_gen_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u
 /// # Safety
 /// `b` and `src` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_on_granule(
-    b: *mut c_void,
-    src: *const c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         sift_f2a_mcxt_reset(v.gran_cx);
         *v.in_granule = true;
         sift_f2a_bld_source_active(
-            b.cast(),
+            b,
             &mut active_gen,
             &mut active_part_id,
             &mut has_source,
@@ -367,8 +367,8 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
 /// # Safety
 /// `b` and `src` must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_pass2(
-    b: *mut c_void,
-    src: *const c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller guarantees `b`, `src`, and `err` are valid.
@@ -376,8 +376,8 @@ pub unsafe fn sift_rs_f2a_scope_build_pass2(
 }
 
 unsafe fn build_pass_common(
-    b: *mut c_void,
-    src: *const c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: Option<(*const u32, u32)>,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -416,7 +416,7 @@ unsafe fn build_pass_common(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_f2a_bld_progress_phase(c"scan".as_ptr(), total) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let has_preagg = unsafe { sift_f2a_bld_src_has_preagg(src.cast()) };
+    let has_preagg = unsafe { sift_f2a_bld_src_has_preagg(src) };
     let mut i = 0u32;
     while i < count {
         let gi = gran_at(i);
@@ -477,8 +477,8 @@ unsafe fn build_pass_common(
 /// # Safety
 /// `b`, `src`, and `gidx` (for `n > 0`) must be valid.
 pub unsafe fn sift_rs_f2a_scope_build_pass_list(
-    b: *mut c_void,
-    src: *const c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: *const u32,
     n: u32,
     err: *mut SiftErrBuf,

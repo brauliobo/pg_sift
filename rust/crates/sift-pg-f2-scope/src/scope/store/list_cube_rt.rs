@@ -48,7 +48,7 @@ use super::scan_rt::{
     sift_f2b_hook_cursor_begin_pass_run, sift_f2b_hook_cursor_close_run,
     sift_f2b_hook_cursor_find_run, sift_f2b_hook_cursor_part_run,
 };
-use super::store_structs::{CScopeCursor, CSiftPart};
+use super::store_structs::CScopeCursor;
 use super::structs::{CScopeHandle, CScopeParts};
 use super::syn_rt::CSiftF2ScopeLayout;
 
@@ -71,7 +71,7 @@ unsafe fn tags_exact_or_invalidate(
 }
 
 unsafe fn mark_want_leaf(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     leaf: u16,
     want: &mut [bool],
@@ -90,7 +90,7 @@ unsafe fn mark_want_leaf(
 /* ---- 2. list_cube hooks ---- */
 
 pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     cfg_ptr: *const CScopeCfgFull,
     groups: *mut CSiftScopeListCubeGroup,
 ) -> u16 {
@@ -165,7 +165,7 @@ unsafe fn slc_scan_grp(
     lcb: *mut c_void,
     gi: u8,
     g: &CSiftScopeListCubeGroup,
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     v: &CGranuleView,
     nr: usize,
@@ -284,7 +284,7 @@ unsafe fn slc_scan_grp(
             Err(e) => return e,
         }
     }
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let t_unit = unsafe { (*p.sc).time_unit };
     for r in 0..nr {
         let (e0, e1) = (eoff[r] as usize, eoff[r + 1] as usize);
@@ -354,7 +354,7 @@ unsafe fn slc_scan_grp(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     scan_ptr: *mut c_void,
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     excl_leaf: i32,
     first: u32,
     end: u32,
@@ -382,7 +382,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     let mut gcx = ptr::null_mut();
     let rs = unsafe {
         sift_pg_mcxt_create(
-            parent_cx.cast(),
+            parent_cx,
             c"sift scope list cube granule".as_ptr(),
             false,
             &mut gcx,
@@ -406,7 +406,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         if status != SiftStatus::Ok {
             break;
         }
-        let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
+        let p = unsafe { &mut *p_ptr };
         let s_ptr = p.s.cast::<c_void>();
         let s = unsafe { &mut *p.s };
         let lim = end.min(s.base + s.ng);
@@ -435,7 +435,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         p.excl_leaf = excl_leaf;
         s.end = lim - s.base;
         if mp >= 0 && tp >= 0 {
-            let ncols = usize::from(unsafe { (*part_ptr.cast::<CSiftPart>()).hdr.ncols });
+            let ncols = usize::from(unsafe { (*part_ptr).hdr.ncols });
             for gi in (g - s.base)..(lim - s.base) {
                 status = unsafe { sift_host_check_interrupts(err) };
                 if status != SiftStatus::Ok {
@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                     }
                 }
                 let _ = unsafe { sift_pg_mcxt_switch(old) };
-                let _ = unsafe { sift_host_pg_mcxt_reset(gcx.cast(), err) };
+                let _ = unsafe { sift_host_pg_mcxt_reset(gcx, err) };
                 if status != SiftStatus::Ok {
                     break;
                 }
@@ -577,7 +577,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         i += 1;
     }
     let _ = unsafe { sift_f2b_hook_cursor_close_run(scan_ptr.cast(), err) };
-    let _ = unsafe { sift_host_pg_mcxt_delete(gcx.cast(), err) };
+    let _ = unsafe { sift_host_pg_mcxt_delete(gcx, err) };
     if status == SiftStatus::Ok {
         let mut wrote = false;
         let mut out_ptr = ptr::null_mut();

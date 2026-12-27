@@ -625,7 +625,7 @@ pub(super) unsafe fn pin_begin_impl(
     s: *mut CAggScan,
     index: *mut HostRel,
     first: *const c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: `s.cols` covers `s.ncols`.

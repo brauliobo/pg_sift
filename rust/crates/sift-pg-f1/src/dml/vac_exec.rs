@@ -106,13 +106,15 @@ unsafe extern "C" fn relocate_page_cb(page: *mut c_void, map: *const c_void) {
 }
 
 #[inline]
-fn st_opts(st: *const c_void) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
+fn st_opts(
+    st: *const sift_abi::HostTableState,
+) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
 fn batch_drain_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     batch: *mut c_void,
     irel: *mut c_void,
     nindexes: c_int,
@@ -151,7 +153,7 @@ fn batch_drain_rs(
 
 fn batch_drain_full_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     batch: *mut c_void,
     irel: *mut c_void,
     nindexes: c_int,
@@ -166,7 +168,7 @@ fn batch_drain_full_rs(
 
 fn group_dead_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     batch: *mut c_void,
     irel: *mut c_void,
     nindexes: c_int,
@@ -188,7 +190,7 @@ fn group_dead_rs(
         Vec::new()
     };
     let mut walk = [0u8; 72];
-    let tomb_ptr = unsafe { ptr_at(st, rel_off::TOMB) };
+    let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
     unsafe { sift_tomb_walk_begin(walk.as_mut_ptr().cast(), tomb_ptr.cast()) };
     let res: Result<(), SiftError> = (|| {
         loop {
@@ -219,7 +221,7 @@ fn group_dead_rs(
 
 fn merge_steps_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     oldest: u32,
     cap: u64,
 ) -> Result<c_int, SiftError> {
@@ -259,7 +261,7 @@ fn relation_vacuum_rs(
     let do_trunc = init.truncate;
 
     let batch = sift_rs_f1_vac_batch_new(oldest_xmin, budget);
-    let _ = maint_lock_rs(rel, st, true, oldest_xmin)?;
+    let _ = maint_lock_rs(rel, st.cast(), true, oldest_xmin)?;
     sift_rs_f1_maint_set_flag(1, 1);
 
     let mut nindexes = 0;
@@ -280,7 +282,7 @@ fn relation_vacuum_rs(
                 let _ = wbuf_page_rs(rel, &mut seg, 0)?;
                 for p in 0..seg.npages {
                     crate::table::f2::leaf_fast::check_interrupts()?;
-                    batch_drain_full_rs(rel, st, batch, irel, nindexes, istat, bstrategy)?;
+                    batch_drain_full_rs(rel, st.cast(), batch, irel, nindexes, istat, bstrategy)?;
                     let buf = crate::table::f2::pg::lock_segment(rel, (&raw mut seg).cast(), p)?;
                     let mut xs = [0u8; 80];
                     let p_res: Result<(), SiftError> = (|| {
@@ -301,7 +303,7 @@ fn relation_vacuum_rs(
                                     && unsafe {
                                         sift_rs_f1_vac_eval_wbuf_rec(
                                             batch,
-                                            st,
+                                            st.cast(),
                                             vb,
                                             off as u16,
                                             &mut (*rec).flags,
@@ -325,10 +327,11 @@ fn relation_vacuum_rs(
                     crate::table::f2::pg::vacuum_delay()?;
                 }
             }
-            group_dead_rs(rel, st, batch, irel, nindexes, istat, bstrategy)?;
+            group_dead_rs(rel, st.cast(), batch, irel, nindexes, istat, bstrategy)?;
             let mut scan = CSiftTblAbortScan::default();
             let mut tmp_runs = CSiftTblKeyRuns {
-                mcxt: tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 1) as usize as *mut c_void,
+                mcxt: tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 1) as usize
+                    as *mut sift_abi::HostMemCtx,
                 n: 0,
                 cap: 0,
                 run: ptr::null_mut(),
@@ -339,7 +342,7 @@ fn relation_vacuum_rs(
                 let room = unsafe { sift_rs_f1_vac_batch_runs_room(batch) };
                 let done = aborted_runs_rs(
                     rel,
-                    st,
+                    st.cast(),
                     &mut tmp_runs,
                     &mut scan,
                     room,
@@ -351,13 +354,13 @@ fn relation_vacuum_rs(
                         sift_rs_f1_vac_batch_add_runs(batch, tmp_runs.run, tmp_runs.n, sb_lo, sb_hi)
                     };
                 }
-                batch_drain_full_rs(rel, st, batch, irel, nindexes, istat, bstrategy)?;
+                batch_drain_full_rs(rel, st.cast(), batch, irel, nindexes, istat, bstrategy)?;
                 if done {
                     break;
                 }
             }
-            batch_drain_rs(rel, st, batch, irel, nindexes, istat, bstrategy)?;
-            let glive = group_live_rows_rs(rel, st)?;
+            batch_drain_rs(rel, st.cast(), batch, irel, nindexes, istat, bstrategy)?;
+            let glive = group_live_rows_rs(rel, st.cast())?;
             unsafe { sift_rs_f1_vac_note_and_live(batch, 0, true, glive) };
         }
         unsafe { sift_rs_f1_vac_summary(batch, &mut sum) };
@@ -373,11 +376,11 @@ fn relation_vacuum_rs(
             let rw_budget = crate::table::f2::leaf_fast::rewrite_budget(u64::from(aggressive))?;
             let mcap = sift_rs_f1_maint_get_flag(4);
             let scap = sift_rs_f1_maint_get_flag(3);
-            let _ = drop_dead_groups_rs(rel, st)?;
-            close_wbuf_rs(rel, st, VACUUM_CLOSE_PAGES)?;
-            let _ = promote_rs(rel, st, oldest_xmin, true)?;
-            let _ = freeze_groups_rs(rel, st, oldest_xmin)?;
-            let _ = merge_steps_rs(rel, st, oldest_xmin, mcap.min(rw_budget))?;
+            let _ = drop_dead_groups_rs(rel, st.cast())?;
+            close_wbuf_rs(rel, st.cast(), VACUUM_CLOSE_PAGES)?;
+            let _ = promote_rs(rel, st.cast(), oldest_xmin, true)?;
+            let _ = freeze_groups_rs(rel, st.cast(), oldest_xmin)?;
+            let _ = merge_steps_rs(rel, st.cast(), oldest_xmin, mcap.min(rw_budget))?;
             if sift_rs_f1_maint_get_flag(5) != 0 && rw_budget < mcap {
                 crate::table::f2::pg::vacuum_deferred(sift_rs_f1_maint_get_flag(6), elevel)?;
             }
@@ -385,7 +388,7 @@ fn relation_vacuum_rs(
             let tomb_ptr = unsafe { ptr_at(st, rel_off::TOMB) };
             let mut tctx = CF1TombCtx {
                 batch,
-                st,
+                st: st.cast(),
                 tomb: tomb_ptr,
             };
             let mut w1 = [0u8; 72];
@@ -395,7 +398,7 @@ fn relation_vacuum_rs(
                 if e.is_null() {
                     break;
                 }
-                unsafe { sift_rs_f1_vac_note_passed_step(batch, st, tomb_ptr, e) };
+                unsafe { sift_rs_f1_vac_note_passed_step(batch, st.cast(), tomb_ptr, e) };
             }
             unsafe { sift_tomb_walk_end(w1.as_mut_ptr().cast()) };
             unsafe { sift_rs_f1_vac_sort_passed(batch) };
@@ -423,7 +426,7 @@ fn relation_vacuum_rs(
                     sift_rs_f1_vac_tomb_keep as *mut c_void,
                     (&raw mut tctx).cast(),
                 )?;
-                refresh_rs(rel, st)?;
+                refresh_rs(rel, st.cast())?;
             }
             let cap = crate::table::f2::leaf_fast::rewrite_cap()?.min(scap);
             crate::table::f2::pg::recycle(
@@ -433,7 +436,7 @@ fn relation_vacuum_rs(
                 cap,
                 elevel,
             )?;
-            for s in unsafe { dir_segs(st) } {
+            for s in unsafe { dir_segs(st.cast()) } {
                 if seg_is_unfrozen(
                     u32::from(s.kind),
                     u32::from(s.flags),
@@ -471,7 +474,7 @@ fn relation_vacuum_rs(
         None,
         None,
     )?;
-    key_order_vacuum_rs(rel, st)?;
+    key_order_vacuum_rs(rel, st.cast())?;
     Ok(())
 }
 
@@ -499,19 +502,19 @@ pub(crate) fn maintain_rs(
         blocks_after: nblks,
         ..Default::default()
     };
-    refresh_rs(rel, st)?;
+    refresh_rs(rel, st.cast())?;
     if !unsafe { rd_at::<bool>(st, rel_off::INITIALIZED) } {
         return Ok(());
     }
-    if !maint_lock_rs(rel, st, false, oldest)? {
+    if !maint_lock_rs(rel, st.cast(), false, oldest)? {
         r.busy = true;
         return Ok(());
     }
     sift_rs_f1_maint_set_flag(1, 1);
     let mut batch = ptr::null_mut();
     let res: Result<(), SiftError> = (|| {
-        close_wbuf_rs(rel, st, VACUUM_CLOSE_PAGES)?;
-        r.promoted = promote_rs(rel, st, oldest, false)?;
+        close_wbuf_rs(rel, st.cast(), VACUUM_CLOSE_PAGES)?;
+        r.promoted = promote_rs(rel, st.cast(), oldest, false)?;
         if clear {
             let vbud = tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 5);
             batch = sift_rs_f1_vac_batch_new(oldest, vbud);
@@ -519,7 +522,7 @@ pub(crate) fn maintain_rs(
             unsafe { sift_tomb_sync_all(rel, tomb_ptr.cast()) };
             group_dead_rs(
                 rel,
-                st,
+                st.cast(),
                 batch,
                 ptr::null_mut(),
                 0,
@@ -528,7 +531,7 @@ pub(crate) fn maintain_rs(
             )?;
             batch_drain_rs(
                 rel,
-                st,
+                st.cast(),
                 batch,
                 ptr::null_mut(),
                 0,
@@ -539,9 +542,9 @@ pub(crate) fn maintain_rs(
             unsafe { sift_rs_f1_vac_summary(batch, &mut sum) };
             r.dead_rows = sum.cleared;
         }
-        let _ = drop_dead_groups_rs(rel, st)?;
-        let _ = freeze_groups_rs(rel, st, oldest)?;
-        r.merged = merge_steps_rs(rel, st, oldest, sift_rs_f1_maint_get_flag(4))?;
+        let _ = drop_dead_groups_rs(rel, st.cast())?;
+        let _ = freeze_groups_rs(rel, st.cast(), oldest)?;
+        r.merged = merge_steps_rs(rel, st.cast(), oldest, sift_rs_f1_maint_get_flag(4))?;
         let space_cap = if background {
             rw_cap.min(DEFRAG_RELOCATE_BYTES)
         } else {
@@ -581,11 +584,11 @@ pub unsafe extern "C" fn sift_tbl_maintain(
 
 fn removable_tombs_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     all: bool,
 ) -> Result<u64, SiftError> {
     let horizon = crate::table::f2::pg::oldest_xid(rel)?;
-    let tomb_ptr = unsafe { ptr_at(st, rel_off::TOMB) };
+    let tomb_ptr = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
     unsafe {
         if all {
             sift_tomb_sync_all(rel, tomb_ptr.cast());
@@ -623,7 +626,7 @@ pub(crate) fn scan_note_rs(rel: *mut sift_abi::HostRel, st: *mut c_void) -> Resu
 
 pub(crate) fn settle_async_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
 ) -> Result<bool, SiftError> {
     if !f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_ASYNC_PROMOTE)
         || sift_rs_f1_maint_get_flag(1) != 0
@@ -643,7 +646,7 @@ pub(crate) fn settle_async_rs(
 
 pub(crate) fn auto_defrag_tick_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
 ) -> Result<(), SiftError> {
     if !f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG) || unsafe { IsInParallelMode() } {
         return Ok(());
@@ -775,7 +778,7 @@ fn worker_pass_rs(
     let pass_res: Result<(), SiftError> = (|| {
         if !rel.is_null() && locked {
             let st = tbl_rel_impl(rel)?;
-            let budget = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET);
+            let budget = f1_opt_int_rs(st_opts(st.cast()), SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET);
             sift_rs_f1_maint_set_flag(
                 4,
                 if budget > 0 {
@@ -785,7 +788,7 @@ fn worker_pass_rs(
                 },
             );
             if !settle_only {
-                let coal = f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE);
+                let coal = f1_opt_bool_rs(st_opts(st.cast()), SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE);
                 let _ = tbl_q(
                     Q_F1_GUC_VAL,
                     ptr::null(),
@@ -793,17 +796,17 @@ fn worker_pass_rs(
                     101 | (i64::from(coal) << 8),
                 );
             }
-            refresh_rs(rel, st)?;
+            refresh_rs(rel, st.cast())?;
             let dir: *mut c_void = unsafe { rd_at(st, rel_off::DIR) };
             let entries = crate::table::f2::pg::tomb_entries(rel, dir)?;
             let scans = unsafe { sift_scans_paid(rel, ptr_at(dir, dir_off::META)) };
             let tomb_press = sift_tomb_pressure(entries);
             if settle_only {
                 let oldest = crate::table::f2::pg::oldest_xid(rel)?;
-                r.promoted = settle_rs(rel, st, oldest, false, SIFT_TBL_SETTLE_STEPS)?;
+                r.promoted = settle_rs(rel, st.cast(), oldest, false, SIFT_TBL_SETTLE_STEPS)?;
                 r.blocks_after = crate::table::f2::pg::blocks(rel)?;
             } else {
-                let tombs = removable_tombs_rs(rel, st, true)?;
+                let tombs = removable_tombs_rs(rel, st.cast(), true)?;
                 let wtombs = sift_rs_f1_maint_get_flag(7);
                 let wscans = sift_rs_f1_maint_get_flag(8);
                 let next_vb: u64 = unsafe { rd_at(dir, dir_off::META_NEXT_VB) };
@@ -816,7 +819,7 @@ fn worker_pass_rs(
                             scans - scans.min(wscans),
                         ))
                 {
-                    if f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES) {
+                    if f1_opt_bool_rs(st_opts(st.cast()), SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES) {
                         let nblks = crate::table::f2::pg::blocks(rel)?;
                         *r = CSiftTblMaintain {
                             blocks_before: nblks,
@@ -830,8 +833,8 @@ fn worker_pass_rs(
                         maintain_rs(rel, true, true, r)?;
                     }
                     sift_rs_f1_maint_set_flag(5, 1);
-                    refresh_rs(rel, st)?;
-                    sift_rs_f1_maint_set_flag(6, removable_tombs_rs(rel, st, true)?);
+                    refresh_rs(rel, st.cast())?;
+                    sift_rs_f1_maint_set_flag(6, removable_tombs_rs(rel, st.cast(), true)?);
                     let dir2: *mut c_void = unsafe { rd_at(st, rel_off::DIR) };
                     let sc2 = unsafe { sift_scans_paid(rel, ptr_at(dir2, dir_off::META)) };
                     sift_rs_f1_maint_set_flag(7, sc2);

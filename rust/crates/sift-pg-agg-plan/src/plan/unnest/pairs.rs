@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_un_month_column(
     src: *const CSiftVec,
     n: c_int,
     mask: *const u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> CSiftVec {
     let empty = CSiftVec {
         data: ptr::null_mut(),
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_un_setup(
             let mut pr = requests::PipeExec::default();
             pr.i32s[0] = 0;
             pr.i32s[1] = nslots;
-            pr.arg0 = cur_cx;
+            pr.arg0 = cur_cx.cast();
             pr.arg1 = em.spec.cast_mut().cast();
             pr.arg2 = group;
             pr.arg3 = em.rows;
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_un_setup(
                         }
                         let mut ofr = requests::VectorExpr::default();
                         ofr.i32s[0] = 2;
-                        ofr.arg0 = cur_cx;
+                        ofr.arg0 = cur_cx.cast();
                         ofr.arg1 = em.spec.cast_mut().cast();
                         ofr.arg2 = (d as *const CSiftAggDerive).cast_mut().cast();
                         ofr.arg3 = (&raw const it).cast_mut().cast();
@@ -419,7 +419,7 @@ pub unsafe extern "C" fn sift_un_setup(
                         *em.pg.add(k) = ofr.execute()?.arg0;
                         crate::hooks::sift_vx_out_init(
                             em.pgout.cast::<CSiftVxOut>().add(k),
-                            cur_cx.cast(),
+                            cur_cx,
                         );
                     } else {
                         let ar = &mut *em.arith.cast::<CSiftUnArith>().add(k);
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_un_setup(
 /// Pointers must be valid per `agg/unnest/pairs.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_un_pairs_new(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     pipe: *mut CSiftAggPipe,
     ncols: c_int,
     nel: c_int,
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sift_un_pairs_new(
                 (*p).out_data[s] =
                     mcxt_alloc_aligned(cx, SIFT_UN_BATCH * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?;
                 (*p).out_valid[s] = mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
-                (*p).out[s] = (&raw mut (*p).outv[s]).cast();
+                (*p).out[s] = (&raw mut (*p).outv[s]);
             }
             Ok(p.cast())
         }
@@ -553,11 +553,7 @@ pub unsafe fn un_pairs_emit(p: *mut c_void, fact: *const CSiftVec, elems: *const
             &mut up.bs,
             m,
         );
-        crate::hooks::sift_agg_pipe_run(
-            up.pipe.cast(),
-            up.out.as_ptr().cast(),
-            (&raw mut up.bs).cast(),
-        );
+        crate::hooks::sift_agg_pipe_run(up.pipe, up.out.as_ptr(), (&raw mut up.bs));
     }
 }
 

@@ -52,7 +52,7 @@ pub(super) unsafe fn load_node_and_hits(
     err: *mut SiftErrBuf,
 ) -> Result<(SiftScopeL1NodeC, bool), SiftStatus> {
     // SAFETY: reads L1 node `idx`.
-    let nd = unsafe { crate::f2::cube::scope_node_at_val(key_old.cast::<c_void>(), idx, err)? };
+    let nd = unsafe { crate::f2::cube::scope_node_at_val(key_old, idx, err)? };
     if usize::from(nd.nrefs) > SIFT_SCOPE_L1_CAP {
         let msg = format!("scope refresh: a node of {} refs", nd.nrefs);
         return Err(set_err(err, SiftStatus::ErrInvariant, &msg));
@@ -242,7 +242,7 @@ unsafe fn granules_hit(
     nparts: u32,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     coded: bool,
     hits: &mut [Vec<u32>],
     err: *mut SiftErrBuf,
@@ -518,16 +518,16 @@ unsafe fn resolve_old_key(
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_dirty_key(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: *const SiftScopeDirtyC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     held: *const u32,
     nheld: u32,
     p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `old`, `d`, `p` are valid.

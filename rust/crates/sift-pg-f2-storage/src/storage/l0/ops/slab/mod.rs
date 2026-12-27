@@ -121,9 +121,9 @@ pub(crate) fn read_slab_rows_into(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
-    rb: *mut c_void,
-    spec: *const c_void,
-    snap: *mut c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: reads slab chain into `rb` via Rust `sift_r3_l0_slab_read_full`.
@@ -132,7 +132,7 @@ pub(crate) fn read_slab_rows_into(
                 rel,
                 part_id,
                 head,
-                rb,
+                rb.cast(),
                 spec,
                 snap,
                 0,
@@ -338,7 +338,7 @@ pub unsafe fn sift_l0_slab_eff_limits(max_pages: &mut u32, flush_rows: &mut u32)
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_page_batch_at`.
 pub unsafe fn sift_l0_page_batch_at(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u32,
     p_2: c_int,
     p_3: *const c_char,
@@ -390,7 +390,7 @@ pub unsafe fn sift_r3_l0_page_batch_at(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_slab_rows`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut sift_abi::HostRel, p_1: u64, p_2: u32) -> u64 {
+pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_l0_slab_rows(p_0, p_1, p_2, out)) }
 }
@@ -639,7 +639,7 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
 struct DirDecodeCtx {
     rel: *mut HostRel,
     rb: *mut CRowBuf,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     want: *const bool,
     tid: u64,
     start_n: c_int,

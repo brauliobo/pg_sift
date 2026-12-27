@@ -6,7 +6,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostMemCtx, HostRel, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftStatus};
 
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FORMAT_MAJOR, cm_peek_format, cm_rel_info,
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_scope_has_journal(index: *mut HostRel, scope: c_in
 pub unsafe extern "C" fn sift_scope_take(
     index: *mut HostRel,
     scope: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stamp: *mut SiftConnStampC,
 ) -> c_int {
     unsafe {
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_scope_vouch(
     index: *mut HostRel,
     scope: c_int,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> c_int {
     unsafe {
         pg_result_out(index, SIFT_CONN_NO_JOURNAL, |out| {
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_scope_changed(
     index: *mut HostRel,
     scope: c_int,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cap: u32,
     keys: *const i64,
     nkeys: u32,
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_scope_changed(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_start(
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     index: *mut HostRel,
     read_after: bool,
 ) {

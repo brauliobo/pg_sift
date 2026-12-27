@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{GranSlotC, TidSlotC, build_tid_index_slots, fill_tid_slots_tree};
 use sift_host::SiftError;
 
@@ -43,7 +43,7 @@ unsafe fn free_cached_index(p: *mut TidIndex) {
     unsafe {
         let cx = sift_r3_gp_chunk_context(p.cast());
         ptr::drop_in_place(p);
-        crate::host::sift_cache_delete_context(cx);
+        crate::host::sift_cache_delete_context(cx.cast());
     }
 }
 
@@ -314,7 +314,7 @@ unsafe extern "C" fn tid_visit_done_cb(arg: *mut c_void) {
 pub(super) unsafe fn acquire_tid_index(
     rel: *mut HostRel,
     v: &CSiftPlanSnapshot,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<(*mut TidIndex, Option<Box<TidIndex>>), SiftError> {
     TIDS.with(|c| {
         let mut st = c.borrow_mut();
@@ -341,14 +341,8 @@ pub(super) unsafe fn acquire_tid_index(
             ix.visits += 1;
             TIDS.with(|c| c.borrow_mut().touch(p));
             let mut eb = SiftErrBuf::zeroed();
-            let st = unsafe {
-                sift_host_mcxt_register_cb(
-                    mcxt.cast::<HostMemCtx>(),
-                    tid_visit_done_cb,
-                    p.cast(),
-                    &mut eb,
-                )
-            };
+            let st =
+                unsafe { sift_host_mcxt_register_cb(mcxt, tid_visit_done_cb, p.cast(), &mut eb) };
             if st != SiftStatus::Ok {
                 ix.visits -= 1;
                 return Err(err_from_buf(st, &eb));
@@ -385,14 +379,7 @@ pub(super) unsafe fn acquire_tid_index(
         st.touch(p);
     });
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_host_mcxt_register_cb(
-            mcxt.cast::<HostMemCtx>(),
-            tid_visit_done_cb,
-            p.cast(),
-            &mut eb,
-        )
-    };
+    let st = unsafe { sift_host_mcxt_register_cb(mcxt, tid_visit_done_cb, p.cast(), &mut eb) };
     if st != SiftStatus::Ok {
         unsafe { (*p).visits -= 1 };
         return Err(err_from_buf(st, &eb));
@@ -410,7 +397,7 @@ use crate::guard::run_ffi;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn locate_checked_packed_res(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
     check: *const c_void,
     arg: *mut c_void,
@@ -434,7 +421,7 @@ pub unsafe fn locate_checked_packed_res(
         let mut found = false;
         let st = unsafe {
             sift_f2s3_loc_point_try(
-                pins,
+                pins.cast(),
                 rel,
                 store,
                 tid,
@@ -463,7 +450,7 @@ pub unsafe fn locate_checked_packed_res(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_locate_checked_packed(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
     check: *const c_void,
     arg: *mut c_void,
@@ -484,7 +471,7 @@ pub unsafe fn sift_f2_locate_checked_packed(
 
 pub unsafe extern "C" fn sift_f2_locate_checked(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
     check: *const c_void,
     arg: *mut c_void,

@@ -577,7 +577,7 @@ pub unsafe fn sift_rs_pw_end_term_mem(
     ops: *const SiftPostwHostOps,
     info_out: *mut SiftTermInfo,
     alloc_cb: Option<unsafe extern "C" fn(*mut c_void, usize) -> *mut u8>,
-    alloc_arg: *mut c_void,
+    alloc_arg: *mut sift_abi::HostMemCtx,
     blob_out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `w` and `ops` are valid.
@@ -591,7 +591,7 @@ pub unsafe fn sift_rs_pw_end_term_mem(
         })?;
         let len = meta.post_len as usize;
         // SAFETY: `cb` allocates `len + SIFT_KERN_PAD` zero-padded bytes in caller `mcxt`.
-        let dst = unsafe { cb(alloc_arg, len) };
+        let dst = unsafe { cb(alloc_arg.cast(), len) };
         // SAFETY: `dst` has at least `len` writable bytes.
         let dst_slice = unsafe { opt_slice_mut(dst, len) };
         dst_slice.copy_from_slice(&d.out[..len]);

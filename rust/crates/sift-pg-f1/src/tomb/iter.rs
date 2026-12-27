@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_maint::tomb_alg::find_tomb_run;
 use sift_maint::tomb_ops::{
@@ -71,7 +71,7 @@ unsafe fn key_enter_inner(w: &mut CSiftTombKeyWalk) -> Result<(), SiftError> {
 }
 
 unsafe fn init_empty_run_cur(
-    cxt: *mut c_void,
+    cxt: *mut HostMemCtx,
     has_runs: bool,
 ) -> Result<CTombSortRunCur, SiftError> {
     let mut cur = CTombSortRunCur {
@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
     w: *mut CSiftTombKeyWalk,
     t: *const CSiftTombLog,
     key: u64,
-    cxt: *mut c_void,
+    cxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -514,7 +514,7 @@ pub unsafe extern "C" fn sift_tomb_walk_end(w: *mut CSiftTombWalk) {
 pub(crate) unsafe fn sift_rs_f1_tomb_each_begin(
     e: *mut CSiftTombEach,
     t: *const CSiftTombLog,
-    cxt: *mut c_void,
+    cxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     // SAFETY: `e` and `t` are valid.
     let it = unsafe { e.as_mut() }.ok_or_else(|| invariant_err("null tomb each"))?;

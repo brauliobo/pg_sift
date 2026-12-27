@@ -166,8 +166,8 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
     summary_oid: u32,
     ord: c_int,
     keys: *mut c_void,
-    econtext: *mut c_void,
-    snap: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
+    snap: *mut sift_abi::HostSnap,
     cx: *mut c_void,
 ) -> *const c_void {
     unsafe {
@@ -362,7 +362,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
     sources: *mut c_void,
     nsources: c_int,
     star: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cx: *mut c_void,
 ) {
     unsafe {
@@ -485,7 +485,7 @@ pub unsafe extern "C" fn sift_agg_scope_router(spec: *const c_void) -> *const c_
 pub unsafe extern "C" fn sift_agg_scope_route_explain(
     r: *const CSiftAggScopeRoute,
     indexoid: u32,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     unsafe {
         scope_pg_call((), || {

@@ -87,31 +87,31 @@ pub(crate) use host::{idx_info, index_clause_info, node_info as node_inspect, ro
 pub(crate) use host::{
     list_len, list_nth, list_nth_int, list_nth_oid, list_set_nth, list_set_nth_int,
 };
-pg_function!(list_append(list: *mut c_void, elem: *mut c_void) -> *mut c_void => pg::lappend(list, elem));
-pg_function!(list_concat(a: *mut c_void, b: *mut c_void) -> *mut c_void => pg::list_concat(a, b));
-pg_function!(list_concat_unique(a: *mut c_void, b: *mut c_void) -> *mut c_void => pg::list_concat_unique(a, b));
-pg_function!(list_delete_ptr(list: *mut c_void, elem: *mut c_void) -> *mut c_void => pg::list_delete_ptr(list, elem));
-pg_function!(list_copy_head(list: *mut c_void, len: usize) -> *mut c_void => pg::list_copy_head(list, len as i32));
-pg_function!(list_truncate(list: *mut c_void, len: usize) -> *mut c_void => pg::list_truncate(list, len as i32));
-pg_function!(copy_object(obj: *mut c_void) -> *mut c_void => pg::copyObjectImpl(obj));
-pg_function!(node_equal(a: *mut c_void, b: *mut c_void) -> bool => pg::equal(a, b));
-pg_function!(bms_is_member(x: i32, a: *mut c_void) -> bool => pg::bms_is_member(x, a));
-pg_function!(bms_is_subset(a: *mut c_void, b: *mut c_void) -> bool => pg::bms_is_subset(a, b));
-pg_function!(bms_add_member(a: *mut c_void, x: i32) -> *mut c_void => pg::bms_add_member(a, x));
-pg_function!(bms_is_singleton(a: *mut c_void) -> bool => pg::bms_membership(a) == pg_layout().bms_singleton);
-pg_function!(bms_singleton_member(a: *mut c_void) -> i32 => pg::bms_singleton_member(a));
-pg_function!(bms_next_member(a: *mut c_void, prev: i32) -> i32 => pg::bms_next_member(a, prev));
-pg_function!(bms_is_empty(a: *mut c_void) -> bool => a.is_null() || pg::bms_membership(a) == 0);
+pg_function!(list_append(list: *mut sift_abi::PgList, elem: *mut sift_abi::PgNode) -> *mut sift_abi::PgList => pg::lappend(list, elem.cast()));
+pg_function!(list_concat(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> *mut sift_abi::PgList => pg::list_concat(a, b));
+pg_function!(list_concat_unique(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> *mut sift_abi::PgList => pg::list_concat_unique(a, b));
+pg_function!(list_delete_ptr(list: *mut sift_abi::PgList, elem: *mut sift_abi::PgNode) -> *mut sift_abi::PgList => pg::list_delete_ptr(list, elem.cast()));
+pg_function!(list_copy_head(list: *mut sift_abi::PgList, len: usize) -> *mut sift_abi::PgList => pg::list_copy_head(list, len as i32));
+pg_function!(list_truncate(list: *mut sift_abi::PgList, len: usize) -> *mut sift_abi::PgList => pg::list_truncate(list, len as i32));
+pg_function!(copy_object(obj: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode => pg::copyObjectImpl(obj));
+pg_function!(node_equal(a: *mut sift_abi::PgNode, b: *mut c_void) -> bool => pg::equal(a, b.cast()));
+pg_function!(bms_is_member(x: i32, a: *mut sift_abi::PgBitmapset) -> bool => pg::bms_is_member(x, a));
+pg_function!(bms_is_subset(a: *mut sift_abi::PgBitmapset, b: *mut sift_abi::PgBitmapset) -> bool => pg::bms_is_subset(a, b));
+pg_function!(bms_add_member(a: *mut sift_abi::PgBitmapset, x: i32) -> *mut sift_abi::PgBitmapset => pg::bms_add_member(a, x));
+pg_function!(bms_is_singleton(a: *mut sift_abi::PgBitmapset) -> bool => pg::bms_membership(a) == pg_layout().bms_singleton);
+pg_function!(bms_singleton_member(a: *mut sift_abi::PgBitmapset) -> i32 => pg::bms_singleton_member(a));
+pg_function!(bms_next_member(a: *mut sift_abi::PgBitmapset, prev: i32) -> i32 => pg::bms_next_member(a, prev));
+pg_function!(bms_is_empty(a: *mut sift_abi::PgBitmapset) -> bool => a.is_null() || pg::bms_membership(a) == 0);
 
-pg_function!(make_int8_const(v: i64) -> *mut c_void => pg::makeConst(INT8OID, -1, 0, 8, v as usize, false, true));
-pg_function!(make_int4_const(v: i32) -> *mut c_void => pg::makeConst(INT4OID, -1, 0, 4, v as usize, false, true));
-pg_function!(make_oid_const(v: u32) -> *mut c_void => pg::makeConst(OIDOID, -1, 0, 4, v as usize, false, true));
-pg_function!(make_bool_const(v: bool) -> *mut c_void => pg::makeConst(BOOLOID, -1, 0, 1, usize::from(v), false, true));
-pg_function!(make_float8_const(v: f64) -> *mut c_void =>
+pg_function!(make_int8_const(v: i64) -> *mut sift_abi::PgNode => pg::makeConst(INT8OID, -1, 0, 8, v as usize, false, true));
+pg_function!(make_int4_const(v: i32) -> *mut sift_abi::PgNode => pg::makeConst(INT4OID, -1, 0, 4, v as usize, false, true));
+pg_function!(make_oid_const(v: u32) -> *mut sift_abi::PgNode => pg::makeConst(OIDOID, -1, 0, 4, v as usize, false, true));
+pg_function!(make_bool_const(v: bool) -> *mut sift_abi::PgNode => pg::makeConst(BOOLOID, -1, 0, 1, usize::from(v), false, true));
+pg_function!(make_float8_const(v: f64) -> *mut sift_abi::PgNode =>
     pg::makeConst(FLOAT8OID, -1, 0, 8, v.to_bits() as usize, false, true));
 
 #[inline]
-pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut c_void, SiftError> {
+pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(host::make_set(
         if set.is_empty() {
             ptr::null_mut()
@@ -123,7 +123,9 @@ pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut c_void, SiftError
 }
 
 #[inline]
-pub(crate) fn strip_relabel(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn strip_relabel(
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -131,7 +133,9 @@ pub(crate) fn strip_relabel(node: *mut c_void) -> Result<*mut c_void, SiftError>
 }
 
 #[inline]
-pub(crate) fn strip_implicit(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn strip_implicit(
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if node.is_null() {
         return Ok(ptr::null_mut());
     }

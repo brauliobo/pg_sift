@@ -389,7 +389,7 @@ pub(crate) unsafe fn vet_pg_try(
             return Ok(());
         }
         if !few && cur.marked {
-            let source = unsafe { &*src.cast::<crate::abi::src::SiftColSourceC>() };
+            let source = unsafe { &*src };
             unsafe {
                 sift_col_marks_note(
                     source.index,

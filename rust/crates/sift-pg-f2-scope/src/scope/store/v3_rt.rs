@@ -26,7 +26,7 @@ use super::refresh_budget::CSiftF2PartDiff;
 use super::store_structs::{
     CGenMap, CManifestRead, sift_pg_gen_map_init, sift_pg_gen_map_put, sift_pg_scan_parts_add,
 };
-use super::structs::{CScopeParts, CScopeSlot};
+use super::structs::CScopeSlot;
 
 mod lazy_run_index;
 pub(crate) use self::lazy_run_index::*;
@@ -79,7 +79,7 @@ const _: () = {
 
 #[inline]
 pub(crate) unsafe fn sift_pg_mem_delete_release_of(
-    ptr: *mut c_void,
+    ptr: *mut crate::scope::store::structs::CScopeParts,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_mem_delete_release(super::delta_rt::sift_pg_mcxt_of(ptr), err) }
@@ -309,7 +309,9 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_free(i_ptr: *mut CV3RunIndex) {
     unsafe { free_ptrs_and_gen_map(i.runs.cast(), i.next.cast(), &i.head) };
 }
 
-pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(p: *mut c_void) {
+pub(crate) unsafe fn sift_f2b_hook_refresh_parts_free(
+    p: *mut crate::scope::store::structs::CScopeParts,
+) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_pg_mem_delete_release_of(p, &mut eb) };
 }
@@ -438,14 +440,14 @@ pub(super) unsafe fn read_v3_run_at(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     gidx: u32,
     g: *mut u32,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
-    let m = unsafe { &*p.lazy_old.cast::<SiftScopeMetaC>() };
+    let p = unsafe { &mut *p_ptr };
+    let m = unsafe { &*p.lazy_old };
     let mut sp: CScopePartitionV3 = unsafe { core::mem::zeroed() };
     let mut fnd = false;
     for pi in 0..m.root_v3.npartitions {

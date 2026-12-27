@@ -3,7 +3,7 @@
 
 use core::ffi::{CStr, c_char, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::{
     PgAstRead, PgCteInfo, PgJoinInfo, PgPtr, PgQueryInfo, PgRteInfo, PgVarInfo,
@@ -31,10 +31,10 @@ use crate::plan::host::client::read;
 /// Pointers extracted from a PostgreSQL `Query` node.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPgQueryPtrs {
-    pub rtable: *mut c_void,
+    pub rtable: *mut PgList,
     pub jointree: *mut c_void,
     pub setops: *mut c_void,
-    pub tlist: *mut c_void,
+    pub tlist: *mut PgList,
     pub ctes: *mut c_void,
     pub gclause: *mut c_void,
     pub wclause: *mut c_void,
@@ -62,7 +62,7 @@ pub struct SiftPgJoinInfo {
     pub rti: i32,
     pub a: *mut c_void,
     pub b: *mut c_void,
-    pub quals: *mut c_void,
+    pub quals: *mut PgList,
 }
 
 /// Fields extracted from a PostgreSQL `CommonTableExpr`.
@@ -228,10 +228,10 @@ pub fn query_ptrs(q: PgPtr) -> SiftPgQueryPtrs {
     }
     let p = q.0;
     SiftPgQueryPtrs {
-        rtable: read::query_rtable(p) as usize as *mut c_void,
+        rtable: read::query_rtable(p) as usize as *mut PgList,
         jointree: fd_get(p, FD_Q_JOINTREE) as usize as *mut c_void,
         setops: fd_get(p, FD_Q_SETOPS) as usize as *mut c_void,
-        tlist: read::query_target_list(p) as usize as *mut c_void,
+        tlist: read::query_target_list(p) as usize as *mut PgList,
         ctes: fd_get(p, FD_Q_CTES) as usize as *mut c_void,
         gclause: fd_get(p, FD_Q_GCLAUSE) as usize as *mut c_void,
         wclause: fd_get(p, FD_Q_WCLAUSE) as usize as *mut c_void,
@@ -251,14 +251,14 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
         NK_RTR => out.rti = fd_get(p, FD_RTR_RTI) as i32,
         NK_FROM => {
             out.a = fd_get(p, FD_FROM_LIST) as usize as *mut c_void;
-            out.quals = fd_get(p, FD_FROM_QUALS) as usize as *mut c_void;
+            out.quals = fd_get(p, FD_FROM_QUALS) as usize as *mut PgList;
         }
         NK_JOIN => {
             out.jtype = enc_jtype_u8(fd_get(p, FD_JOIN_TYPE));
             out.rti = fd_get(p, FD_JOIN_RTI) as i32;
             out.a = fd_get(p, FD_JOIN_LARG) as usize as *mut c_void;
             out.b = fd_get(p, FD_JOIN_RARG) as usize as *mut c_void;
-            out.quals = fd_get(p, FD_JOIN_QUALS) as usize as *mut c_void;
+            out.quals = fd_get(p, FD_JOIN_QUALS) as usize as *mut PgList;
         }
         NK_SETOP => {
             out.jtype =
@@ -452,10 +452,10 @@ impl PgAstRead for PgCteHost {
         let p = query_ptrs(q);
         PgQueryInfo {
             flags: query_flags(q),
-            rtable: from_ptr(p.rtable),
+            rtable: from_ptr(p.rtable.cast()),
             jointree: from_ptr(p.jointree),
             setops: from_ptr(p.setops),
-            tlist: from_ptr(p.tlist),
+            tlist: from_ptr(p.tlist.cast()),
             ctes: from_ptr(p.ctes),
             gclause: from_ptr(p.gclause),
             wclause: from_ptr(p.wclause),
@@ -486,7 +486,7 @@ impl PgAstRead for PgCteHost {
             rti: j.rti,
             a: from_ptr(j.a),
             b: from_ptr(j.b),
-            quals: from_ptr(j.quals),
+            quals: from_ptr(j.quals.cast()),
         }
     }
 

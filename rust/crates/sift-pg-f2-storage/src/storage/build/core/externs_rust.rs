@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
 
 use super::*;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
@@ -41,7 +41,7 @@ pub(crate) unsafe fn sift_r3_bs_stage_begin_try(
     est_stage_bytes: usize,
     worker_id: c_int,
     nparticipants: c_int,
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
     fileset: *mut c_void,
     slots: *mut c_void,
     shared_pool_used: *mut c_void,
@@ -92,22 +92,21 @@ pub(crate) unsafe fn sift_r3_bs_stage_end_try(
     SiftStatus::Ok
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_bs_stage_dsa(st: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_r3_bs_stage_dsa(st: *const c_void) -> *mut PgDsaArea {
     unsafe { sift_r3_f2_stage_dsa(st.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_allocset_create_try(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
-    out: &mut *mut c_void,
+    out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cx =
-        unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.cast(), name, err) };
+    let cx = unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err) };
     if cx.is_null() {
         return crate::f2::storage::common::status_from_eb(unsafe { &*err }, SiftStatus::ErrOom);
     }
-    *out = cx.cast();
+    *out = cx;
     SiftStatus::Ok
 }
 #[inline]
@@ -190,7 +189,7 @@ pub(crate) unsafe fn sift_r3_bs_format_version() -> u32 {
     unsafe { crate::f2::storage::abi::base::sift_f2d_format_version() as u32 }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_bs_build_note_tiny(bs: *mut c_void, tiny: bool) {
+pub(crate) unsafe fn sift_r3_bs_build_note_tiny(bs: *mut sift_abi::HostF2Build, tiny: bool) {
     unsafe { sift_r3_f2_build_note_tiny(bs, tiny) };
 }
 #[inline]
@@ -414,7 +413,7 @@ pub(crate) unsafe fn sift_r3_bs_key_marks_aux_bytes(marks: *const c_void, len: u
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_kll_begin_try(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     cols: *const c_void,
     part_gen: u64,
     out: &mut *mut c_void,
@@ -423,7 +422,7 @@ pub(crate) unsafe fn sift_r3_bs_kll_begin_try(
     let mut b = ptr::null_mut();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            crate::host::sift_rs_f2_kll_begin(cx.cast(), cols.cast(), part_gen, &mut b)
+            crate::host::sift_rs_f2_kll_begin(cx, cols.cast(), part_gen, &mut b)
         })
     };
     *out = b.cast();

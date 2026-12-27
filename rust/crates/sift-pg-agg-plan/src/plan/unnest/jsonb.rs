@@ -105,22 +105,22 @@ pub fn unnest_rte_col_inner(
 ) -> Result<c_int, SiftError> {
     // SAFETY: `name` is a valid NUL-terminated C string.
     let target = unsafe { CStr::from_ptr(name).to_bytes() };
-    let n = list_len(rte.names)?;
+    let n = list_len(rte.names.cast())?;
     for at in 0..n {
-        let ns = node_inspect(list_nth(rte.names, at)?)?.cstr;
+        let ns = node_inspect(list_nth(rte.names.cast(), at)?)?.cstr;
         // SAFETY: `ns` is a PG String node value.
         let cur = unsafe { CStr::from_ptr(ns).to_bytes() };
-        let k = !rte.kinds.is_null() && list_nth_int(rte.kinds, at)? != 0;
-        if cur == target && list_nth_oid(rte.types, at)? == typid && k == kind {
+        let k = !rte.kinds.is_null() && list_nth_int(rte.kinds.cast(), at)? != 0;
+        if cur == target && list_nth_oid(rte.types.cast(), at)? == typid && k == kind {
             return Ok(at);
         }
     }
     if n as usize == SIFT_AGG_XELEM_COLS {
         return Ok(-1);
     }
-    rte.names = lappend(rte.names, make_string_cstr(name)?)?;
-    rte.types = lappend_oid(rte.types, typid)?;
-    rte.kinds = lappend_int(rte.kinds, i32::from(kind))?;
+    rte.names = lappend(rte.names.cast(), make_string_cstr(name)?)?.cast();
+    rte.types = lappend_oid(rte.types.cast(), typid)?.cast();
+    rte.kinds = lappend_int(rte.kinds.cast(), i32::from(kind))?.cast();
     Ok(n)
 }
 
@@ -208,13 +208,13 @@ pub fn unnest_rte_function_inner(
         return Ok(false);
     }
     out.r#fn = SAGG_E_RECORDSET;
-    out.names = rt.ptrs[1];
+    out.names = rt.ptrs[1].cast();
     for c in 0..rt.i32s[0] {
         let t = list_nth_oid(rt.ptrs[2], c)?;
         if list_nth_int(rt.ptrs[3], c)? != -1 {
             return Ok(false);
         }
-        out.types = lappend_oid(out.types, t)?;
+        out.types = lappend_oid(out.types.cast(), t)?.cast();
     }
     Ok(true)
 }
@@ -431,12 +431,12 @@ pub unsafe fn seed_recordset(
                 }
             }
         }
-        let n = list_len(rte.names)?;
+        let n = list_len(rte.names.cast())?;
         for c in 0..n as usize {
-            let s = node_inspect(list_nth(rte.names, c as i32)?)?.cstr;
+            let s = node_inspect(list_nth(rte.names.cast(), c as i32)?)?.cstr;
             let leaf = sift_agg_unnest_member_leaf(pv.leaves, att, e.group_leaf, s);
-            let t = list_nth_oid(rte.types, c as i32)?;
-            let kind = !rte.kinds.is_null() && list_nth_int(rte.kinds, c as i32)? != 0;
+            let t = list_nth_oid(rte.types.cast(), c as i32)?;
+            let kind = !rte.kinds.is_null() && list_nth_int(rte.kinds.cast(), c as i32)? != 0;
             if leaf < 0 || (!kind && !sift_agg_leaf_holds(t, -1, cols.add(leaf as usize))) {
                 return Ok(false);
             }

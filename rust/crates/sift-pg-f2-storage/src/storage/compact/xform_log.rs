@@ -130,7 +130,14 @@ fn part_open_and_blocks(
     rel: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
-) -> Result<(*mut c_void, *mut CExtent, c_int), SiftError> {
+) -> Result<
+    (
+        *mut sift_pg_col::host::types::CSiftPart,
+        *mut CExtent,
+        c_int,
+    ),
+    SiftError,
+> {
     let part = open_part_try(rel, header_blk, meta_gen)?;
     let (exts, next) = part_blocks_raw_try(part)?;
     Ok((part, exts, next))

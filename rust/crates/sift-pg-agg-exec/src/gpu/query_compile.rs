@@ -408,7 +408,7 @@ impl GpuQueryBox {
 
     pub unsafe fn compile_conj(
         &mut self,
-        quals: *const c_void,
+        quals: *const sift_abi::PgList,
         prog: *mut CSiftVexprProg,
         scan: bool,
         has: &mut bool,

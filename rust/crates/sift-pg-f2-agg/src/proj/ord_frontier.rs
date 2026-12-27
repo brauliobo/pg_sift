@@ -93,7 +93,7 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
         return 0;
     }
     let fnkey: c_int = unsafe { rd_off(f, 48) };
-    let fkc: *const c_int = unsafe { crate::leaf::pg_req::ptr_off(f, 32).cast() };
+    let fkc: *const c_int = unsafe { crate::leaf::pg_req::ptr_off(f.cast(), 32).cast() };
     let lead_key = fnkey > 0 && unsafe { *fkc } == bleaf;
     let sf0: u8 = unsafe { rd_off(f, 168) };
     let tc0: i16 = unsafe { rd_off(f, 228) };
@@ -131,7 +131,7 @@ pub unsafe fn sift_f2as_pg_frontier_partition_step(
     s: *mut c_void,
     plan: *const c_void,
     tails: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     staged_px: *const c_void,
     pi: c_int,
     fn_cb: *const c_void,

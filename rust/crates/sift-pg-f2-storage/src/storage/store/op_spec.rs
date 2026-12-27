@@ -216,7 +216,7 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
     if vqual.is_null() {
         return Ok((ok, 0, 0));
     }
-    let quals = pg_list_ptrs(vqual)?;
+    let quals = pg_list_ptrs(vqual.cast())?;
     if quals.is_empty() {
         return Ok((ok, 0, 0));
     }
@@ -237,13 +237,15 @@ pub(super) fn cubeable(spec: *mut c_void) -> Result<(bool, u64, u64), SiftError>
     Ok((compiled, 0, 0))
 }
 
-pub(super) fn pg_list_ptrs(list: *mut c_void) -> Result<Vec<*mut c_void>, SiftError> {
+pub(super) fn pg_list_ptrs(list: *mut sift_abi::PgList) -> Result<Vec<*mut c_void>, SiftError> {
     super::pg_ops::pg_list_ptrs::<c_void>(list)
 }
 
 pub(crate) fn range_prune(spec: *mut c_void) -> Result<f64, SiftError> {
     let sp_ptr = spec.cast::<CSiftAggSpec>();
     unsafe {
-        pg_try(move || sift_f2_agg_range_prune((*sp_ptr).relid, (*sp_ptr).vqual.cast_const()))
+        pg_try(move || {
+            sift_f2_agg_range_prune((*sp_ptr).relid, (*sp_ptr).vqual.cast_const().cast())
+        })
     }
 }

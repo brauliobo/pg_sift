@@ -294,7 +294,7 @@ pub(super) unsafe fn part_lock_acq(
 
 pub(super) unsafe fn check_put_prob(
     a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p1: *mut sift_abi::PgErrorData,
     a_u0: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -390,15 +390,15 @@ pub(super) unsafe fn check_one_exec(
             err
         ));
         let scratch = ma_ret as usize as *mut c_void;
-        let old = pg::sift_crt_pg_switch_context(scratch) as usize as *mut c_void;
+        let old = pg::sift_crt_pg_switch_context(scratch) as usize as *mut sift_abi::HostMemCtx;
         let st = crate::crt::errctx_extlock::sift_rs_r3_check_relation(
             core::ptr::from_mut(ck).cast(),
             relid,
             heapall,
             err,
         );
-        let _ = pg::sift_crt_pg_switch_context(old);
-        MemoryContextDelete(scratch);
+        let _ = pg::sift_crt_pg_switch_context(old.cast());
+        MemoryContextDelete(scratch.cast());
         st
     }
 }

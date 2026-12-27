@@ -179,12 +179,13 @@ pub(super) fn derived_par_abort(index: *mut sift_abi::HostRel, ldr: *mut c_void,
     }
 }
 
-pub(super) fn guard_cx_of(build: *mut SiftDerivedBuildPrefix) -> *mut c_void {
+pub(super) fn guard_cx_of(build: *mut SiftDerivedBuildPrefix) -> *mut sift_abi::HostMemCtx {
     // offsetof(SiftUncommittedGuard, cx) == 8 (`Relation rel` is at 0).
     unsafe {
-        *(build
+        (*(build
             .byte_add(size_of::<SiftDerivedBuildPrefix>() + 8)
-            .cast::<*mut c_void>())
+            .cast::<*mut c_void>()))
+        .cast()
     }
 }
 
@@ -293,11 +294,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
                         crate::f2::preagg::host_try::host_try_unit(&mut eb, || {
                             let mut wplan =
                                 crate::host::sift_plan_cache_get(base.rel, gcx).cast::<c_void>();
-                            crate::host::sift_plan_ensure_hydrated(
-                                base.rel,
-                                &raw mut wplan,
-                                gcx.cast(),
-                            );
+                            crate::host::sift_plan_ensure_hydrated(base.rel, &raw mut wplan, gcx);
                             (*build).plan = wplan;
                         })
                     };
@@ -379,7 +376,7 @@ pub(crate) unsafe fn sift_derived_refresh_max_workers(
 
 pub(super) fn par_setup_build_ctx(
     ldr: *mut c_void,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     view_bytes: usize,
     shared_bytes: u64,
     nworkers: c_int,
@@ -389,7 +386,7 @@ pub(super) fn par_setup_build_ctx(
         i64::from(nworkers),
         ldr,
         c"sift_derived_build_worker".as_ptr().cast_mut().cast(),
-        snapshot,
+        snapshot.cast(),
         sh_sz,
         shared_bytes,
     )?;
@@ -424,7 +421,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
     info: *const c_void,
     parts: *const SiftDerivedSourcePart,
     n: c_int,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     pg_call_val(|| {
@@ -440,7 +437,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
             sift_pdl_workers(info)
         };
         let preagg = if unsafe { (*ops).kind } == PDL_AM_PREAGG {
-            spec.cast::<CPreaggIndexSpec>()
+            spec
         } else {
             ptr::null()
         };
@@ -471,7 +468,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
         nworkers = shape.nworkers;
         if refresh && snapshot.is_null() {
             let sn = sift_pdl_pg_active_snapshot_set()?;
-            snapshot = sn;
+            snapshot = sn.cast();
         }
         let share = { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1) };
         let mut range_bytes = 0u64;

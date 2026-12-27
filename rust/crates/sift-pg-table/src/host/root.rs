@@ -5,13 +5,13 @@ use crate::types::{
     CSiftPlanSnapshot, CTidHashMatchFn, CVariantExcSummary, TidScan,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 host_table! {
 root RootHost;
 rs_unsafe fn locate_checked_packed_res(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     tid: u64,
     check: *const c_void,
     arg: *mut c_void,
@@ -38,14 +38,14 @@ c_unsafe fn sift_f2_gbuf_unhold(gb: *mut c_void);
 c_unsafe fn sift_f2_gbuf_untrack_xact(gb: *mut c_void);
 c_unsafe fn sift_f2_locate_checked(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     tid: u64,
     check: *const c_void,
     arg: *mut c_void,
     loc: *mut CSiftF2Loc,
     version: *mut u64,
 ) -> bool;
-c_unsafe fn sift_f2_locate_order(rel: *mut HostRel, store: *mut c_void, tid: u64) -> u64;
+c_unsafe fn sift_f2_locate_order(rel: *mut HostRel, store: *mut crate::types::CSiftF2Store, tid: u64) -> u64;
 c_unsafe fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta;
 c_unsafe fn sift_f2_par_plan_stream(
     scan: *mut c_void,
@@ -55,8 +55,8 @@ c_unsafe fn sift_f2_par_plan_stream(
 ) -> usize;
 c_unsafe fn sift_f2_parallel_view(
     rel: *mut HostRel,
-    store: *const c_void,
-    mcxt: *mut c_void,
+    store: *const crate::types::CSiftF2Store,
+    mcxt: *mut HostMemCtx,
 ) -> *const CSiftPlanSnapshot;
 rs_unsafe fn sift_f2_pg_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus;
 c_unsafe fn sift_f2_pin_exc(
@@ -78,16 +78,16 @@ c_unsafe fn sift_f2_scan_morsel_begin(
 );
 c_unsafe fn sift_f2_slab_desc_read(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
     d: *mut sift_pg_base::abi::sift_types::CSiftPartDesc,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> bool;
-c_unsafe fn sift_f2_spec_key_sig(spec: *const c_void) -> u32;
+c_unsafe fn sift_f2_spec_key_sig(spec: *const sift_pg_base::abi::CSiftPartSpec) -> u32;
 c_unsafe fn sift_f2_tail_relocate_ex(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     horizon: u64,
     a3: i64,
     skip_scope: bool,
@@ -98,7 +98,7 @@ c_unsafe fn sift_f2_tail_relocate_ex(
 c_unsafe fn sift_f2_tid_scan_view(scan: *const c_void) -> *const c_void;
 c_unsafe fn sift_f2s3_chk_mcxt_create_try(
     name: *const c_char,
-    out: *mut *mut c_void,
+    out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 rs_unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
@@ -112,11 +112,11 @@ c_unsafe fn sift_part_try_seal(
     d: *mut CPartDesc,
     hc: *mut c_void,
 ) -> bool;
-c_unsafe fn sift_plan_cache_get(rel: *mut HostRel, mcxt: *mut c_void) -> *const CSiftPlanSnapshot;
-rs_unsafe fn sift_skip_open(rel: *mut HostRel, part: *const c_void) -> *mut c_void;
+c_unsafe fn sift_plan_cache_get(rel: *mut HostRel, mcxt: *mut HostMemCtx) -> *const CSiftPlanSnapshot;
+rs_unsafe fn sift_skip_open(rel: *mut HostRel, part: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void;
 rs_unsafe fn sift_skip_probe(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     r: *mut c_void,
     q: *const c_void,
     g: u32,
@@ -131,7 +131,7 @@ rs_unsafe fn sift_skip_query(
 ) -> *mut c_void;
 rs_unsafe fn sift_tid_hash_probe(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     nrows: u64,
     tid: u64,
@@ -141,8 +141,8 @@ rs_unsafe fn sift_tid_hash_probe(
 );
 rs_unsafe fn tid_scan_open_res(
     rel: *mut HostRel,
-    store: *mut c_void,
-    cx: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
+    cx: *mut HostMemCtx,
 ) -> Result<*mut TidScan, sift_host::SiftError>;
 rs_unsafe fn tid_scan_visit_res(
     sc: &TidScan,
@@ -154,14 +154,14 @@ rs_unsafe fn tid_scan_visit_res(
 ) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn view_matching_res(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     match_fn: *const c_void,
     arg: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, sift_host::SiftError>;
 rs_unsafe fn visit_granules_res(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     lo: u64,
     hi: u64,
     cb: *const c_void,

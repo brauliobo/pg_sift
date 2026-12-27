@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_r3_mcxt_set_parent(cx: *mut HostMemCtx, parent: *mut H
 
 #[inline]
 pub(crate) unsafe fn sift_r3_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    unsafe { MemoryContextMemAllocated(cx.cast(), recurse) }
+    unsafe { MemoryContextMemAllocated(cx, recurse) }
 }
 
 #[inline]
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_r3_cache_create_context_try(
 
 #[inline]
 pub unsafe fn sift_r3_cache_delete_context(cx: *mut HostMemCtx) {
-    unsafe { crate::host::sift_cache_delete_context(cx.cast()) };
+    unsafe { crate::host::sift_cache_delete_context(cx) };
 }
 
 pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_mem_release_os;
@@ -531,7 +531,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
     rel: *mut HostRel,
     n: c_int,
     cap: c_int,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     part_gen: u64,
     part_id: u32,
     ext: *const CSiftExtent,
@@ -547,7 +547,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
         n,
         cap,
         alloc: ext_alloc_meta,
-        alloc_arg: (&raw mut wa).cast::<c_void>(), // replaced below with guard
+        alloc_arg: (&raw mut wa).cast(), // replaced below with guard
         fill: ext_fill_cb,
         arg: (&raw mut wa).cast(),
     };

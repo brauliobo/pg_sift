@@ -32,7 +32,9 @@ use super::scan_storage::{
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe fn sift_f2s_object_pairs(p: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn sift_f2s_object_pairs(
+    p: *mut crate::scope::store::structs::CScopeParts,
+) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_object_pairs` under `pg_rs_call`.
     unsafe {
@@ -53,7 +55,7 @@ pub(crate) unsafe fn sift_f2s_key_map(
     index: *mut sift_abi::HostRel,
     spec: *const c_void,
     write: bool,
-) -> *mut c_void {
+) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_key_map` under `pg_rs_call`.
     unsafe {
@@ -91,8 +93,8 @@ pub(crate) unsafe extern "C" fn sift_f2s_build_pairs(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     sc: *const c_void,
-    snap: *mut c_void,
-    km: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_build_pairs` under `pg_rs_call`.
@@ -129,8 +131,8 @@ pub(crate) unsafe fn sift_f2s_fuse_parts_gen_map(
 pub(crate) unsafe fn sift_f2s_fuse_srcs_open(
     h: *const c_void,
     s: i32,
-    fs: *mut c_void,
-    local: *const *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
+    local: *const *mut sift_abi::HostBufFile,
     parts: *const CSiftScopePartMapEntry,
     nparts: u32,
     gm: *const c_void,
@@ -150,7 +152,7 @@ pub(crate) unsafe fn sift_f2s_fuse_srcs_open(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_fuse_srcs_close(
     srcs: *mut c_void,
-    close_file: Option<unsafe extern "C" fn(*mut *mut c_void)>,
+    close_file: Option<unsafe extern "C" fn(*mut *mut sift_abi::HostBufFile)>,
 ) {
     // SAFETY: invokes `sift_rs_f2b_fuse_srcs_close` under `pg_rs_call`.
     unsafe {
@@ -167,7 +169,7 @@ pub(crate) unsafe fn sift_f2s_fuse_srcs_close(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_leader(
     fz: *mut c_void,
-    sfs: *mut c_void,
+    sfs: *mut sift_abi::PgSharedFileSet,
     dsa: *mut c_void,
     ranges: *const c_void,
     range_out: *const c_void,
@@ -190,7 +192,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_leader(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_par_worker(
     fuse_shm: *mut c_void,
-    sfs: *mut c_void,
+    sfs: *mut sift_abi::PgSharedFileSet,
     dsa: *mut c_void,
 ) {
     // SAFETY: invokes `sift_rs_f2b_fuse_par_worker` under `pg_rs_call`.
@@ -263,7 +265,10 @@ pub(crate) unsafe fn sift_f2s_cursor_close(scan: *mut c_void) {
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe fn sift_f2s_cursor_part(scan: *mut c_void, i: u32) -> *mut c_void {
+pub(crate) unsafe fn sift_f2s_cursor_part(
+    scan: *mut c_void,
+    i: u32,
+) -> *mut crate::scope::store::structs::CScopeParts {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_cursor_part` under `pg_rs_call`.
     unsafe {
@@ -309,7 +314,7 @@ pub(crate) unsafe fn sift_f2s_cursor_begin_pass(scan: *mut c_void) {
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_scan(
     scan: *mut c_void,
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     excl_leaf: i32,
     dims: *const c_void,
     first: u32,
@@ -527,7 +532,7 @@ pub(crate) unsafe fn sift_f2s_readiness_memo(
 pub unsafe extern "C" fn sift_f2s_derived_readiness(
     base: *mut c_void,
     summary: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> i32 {
     let mut ret_val = 0i32;
     // SAFETY: invokes `sift_rs_f2b_derived_readiness` under `pg_rs_call`.
@@ -547,7 +552,7 @@ pub unsafe extern "C" fn sift_f2s_derived_readiness(
 pub unsafe extern "C" fn sift_scope_relocate_tail(
     index: *mut sift_abi::HostRel,
     previous: *const c_void,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     skip_gen_from: u64,
 ) -> bool {
     let mut ret_val = false;
@@ -731,7 +736,7 @@ pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_root_read(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     out: *mut *mut CScopeChunkExtent,
     count: *mut u32,
@@ -754,7 +759,7 @@ pub unsafe extern "C" fn sift_scope_root_read(
 pub unsafe extern "C" fn sift_scope_extent_open(
     rel: *mut sift_abi::HostRel,
     ext: *const CScopeChunkExtent,
-) -> *mut c_void {
+) -> *mut sift_pg_col::host::types::CSiftPart {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_scope_extent_open` under `pg_rs_call`.
     unsafe {
@@ -813,8 +818,8 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_part_blocks(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
-    keep: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    keep: *const sift_pg_col::host::types::CSiftPart,
     owned_only: bool,
     n: *mut i32,
 ) -> *mut c_void {

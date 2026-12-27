@@ -115,7 +115,7 @@ unsafe fn record_phase_visit(which: usize) {
     }
 }
 
-pub(super) unsafe fn mcxt_parent(p0: *const c_void, i0: i64) -> u64 {
+pub(super) unsafe fn mcxt_parent(p0: *const sift_abi::HostMemCtx, i0: i64) -> u64 {
     unsafe {
         if i0 != 0 {
             TopMemoryContext as usize as u64
@@ -125,28 +125,28 @@ pub(super) unsafe fn mcxt_parent(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn mcxt_set_parent(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(super) unsafe fn mcxt_set_parent(p0: *const sift_abi::HostMemCtx, p1: *const c_void) -> u64 {
     unsafe {
-        MemoryContextSetParent(p0.cast_mut(), p1.cast_mut());
+        MemoryContextSetParent(p0.cast_mut(), p1.cast_mut().cast());
         0
     }
 }
 
-pub(super) unsafe fn mcxt_delete(p0: *const c_void) -> u64 {
+pub(super) unsafe fn mcxt_delete(p0: *const sift_abi::HostMemCtx) -> u64 {
     unsafe {
         MemoryContextDelete(p0.cast_mut());
         0
     }
 }
 
-pub(super) unsafe fn mcxt_reset(p0: *const c_void) -> u64 {
+pub(super) unsafe fn mcxt_reset(p0: *const sift_abi::HostMemCtx) -> u64 {
     unsafe {
         MemoryContextReset(p0.cast_mut());
         0
     }
 }
 
-pub(super) unsafe fn mcxt_reg_cb(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(super) unsafe fn mcxt_reg_cb(p0: *const sift_abi::HostMemCtx, p1: *const c_void) -> u64 {
     unsafe {
         MemoryContextRegisterResetCallback(p0.cast_mut(), p1.cast_mut());
         0
@@ -154,7 +154,7 @@ pub(super) unsafe fn mcxt_reg_cb(p0: *const c_void, p1: *const c_void) -> u64 {
 }
 
 pub(super) unsafe fn mcxt_alloc_nooom(p0: *const c_void, i0: i64) -> u64 {
-    unsafe { MemoryContextAllocExtended(p0.cast_mut(), i0 as usize, 0x02) as usize as u64 }
+    unsafe { MemoryContextAllocExtended(p0.cast_mut().cast(), i0 as usize, 0x02) as usize as u64 }
 }
 
 pub(super) unsafe fn pg_hash_destroy(p0: *const c_void) -> u64 {
@@ -449,7 +449,7 @@ pub(super) fn struct_read_active() -> u64 {
     u64::from(sift_struct_read_active())
 }
 
-pub(super) unsafe fn wt_is_bulk(p0: *const c_void) -> u64 {
+pub(super) unsafe fn wt_is_bulk(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {
         let wt = &*p0.cast::<super::pg_syms::CSiftWriteTarget>();
         u64::from(!wt.bulk.is_null())
@@ -460,7 +460,7 @@ pub(super) unsafe fn wt_expect(p0: *const c_void) -> u64 {
     unsafe { (*p0.cast::<super::pg_syms::CSiftWriteTarget>()).expect }
 }
 
-pub(super) unsafe fn wt_index(p0: *const c_void) -> u64 {
+pub(super) unsafe fn wt_index(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe { (*p0.cast::<super::pg_syms::CSiftWriteTarget>()).index as usize as u64 }
 }
 
@@ -485,7 +485,7 @@ pub(super) unsafe fn page_data_ptr(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn wt_bm25_f21(p0: *const c_void) -> u64 {
+pub(super) unsafe fn wt_bm25_f21(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {
         if p0.is_null() {
             return 0;
@@ -506,7 +506,7 @@ pub(super) unsafe fn wt_bm25_f21(p0: *const c_void) -> u64 {
     }
 }
 
-pub(super) unsafe fn wt_set_bulk_pages(p0: *const c_void, i0: i64) -> u64 {
+pub(super) unsafe fn wt_set_bulk_pages(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
     unsafe {
         let wt = &mut *p0.cast_mut().cast::<super::pg_syms::CSiftWriteTarget>();
         let bytes = i0 as usize;
@@ -516,7 +516,7 @@ pub(super) unsafe fn wt_set_bulk_pages(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn wt_set_expect(p0: *const c_void, i0: i64) -> u64 {
+pub(super) unsafe fn wt_set_expect(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
     unsafe {
         let wt = &mut *p0.cast_mut().cast::<super::pg_syms::CSiftWriteTarget>();
         wt.expect = (i0 as u64).div_ceil(8160);
@@ -524,7 +524,7 @@ pub(super) unsafe fn wt_set_expect(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn wt_pace_worker(p0: *const c_void, i0: i64) -> u64 {
+pub(super) unsafe fn wt_pace_worker(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
     unsafe {
         let wt = &mut *p0.cast_mut().cast::<super::pg_syms::CSiftWriteTarget>();
         wt.paced = i0 != 0;
@@ -532,7 +532,7 @@ pub(super) unsafe fn wt_pace_worker(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn wt_charge(p0: *const c_void, i0: i64) -> u64 {
+pub(super) unsafe fn wt_charge(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
     unsafe {
         let wt = &*p0.cast::<super::pg_syms::CSiftWriteTarget>();
         if wt.paced {

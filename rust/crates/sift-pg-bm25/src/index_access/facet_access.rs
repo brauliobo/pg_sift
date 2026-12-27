@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 
 use crate::analyze_api::sift_analyze_doc;
 use crate::bm25_host::sift_mem_sort_kb;
@@ -42,7 +42,7 @@ const SPI_OK_CONNECT: c_int = 1;
 #[allow(clippy::too_many_arguments)]
 unsafe fn facet_sort_next_rs(
     sort: *mut c_void,
-    got: *mut c_void,
+    got: *mut HostSlot,
     out_cap: c_int,
     out_buf: *mut u8,
     with_count: bool,
@@ -244,7 +244,7 @@ pub(crate) unsafe fn facet_rls_close_rs(rls_ctx: *mut c_void) {
             let mut a = Bm25aCall::new((rls_ctx,));
             let _ = bm25a_leaf_facet(6, &mut a, ptr::null_mut());
             sift_vis_end(a.p[1].cast());
-            ExecDropSingleTupleTableSlot(a.p[2]);
+            ExecDropSingleTupleTableSlot(a.p[2].cast());
             pfree(a.p[3]);
             pfree(rls_ctx);
         })
@@ -255,9 +255,9 @@ pub(crate) unsafe fn facet_rls_close_rs(rls_ctx: *mut c_void) {
 struct RsFctFwd {
     heap: *mut HostRel,
     findex: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     fiinfo: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut HostSlot,
     vis: *mut c_void,
 }
 
@@ -294,7 +294,7 @@ pub(crate) unsafe fn facet_fwd_open_rs(
 pub(crate) unsafe fn facet_fwd_visit_rs(
     fwd: *mut c_void,
     fst: *mut c_void,
-    tmpcx: *mut c_void,
+    tmpcx: *mut sift_abi::HostMemCtx,
     blk: u32,
     off: u16,
     term_buf: *mut u8,
@@ -347,10 +347,10 @@ pub(crate) unsafe fn facet_fwd_close_rs(fwd: *mut c_void) {
 
 #[repr(C)]
 struct RsFctBufSort {
-    desc: *mut c_void,
+    desc: *mut sift_abi::PgTupleDesc,
     sort: *mut c_void,
-    put: *mut c_void,
-    got: *mut c_void,
+    put: *mut HostSlot,
+    got: *mut HostSlot,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -443,8 +443,8 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
 #[repr(C)]
 struct RsFctRedSort {
     sort: *mut c_void,
-    put: *mut c_void,
-    got: *mut c_void,
+    put: *mut HostSlot,
+    got: *mut HostSlot,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -488,7 +488,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 let fst = usize::from(partial);
                 let bnd = !partial && lim > 0;
                 (*rd).sort = tuplesort_begin_heap(
-                    desc,
+                    desc.cast(),
                     (2 - fst) as c_int,
                     cols.as_mut_ptr().add(fst),
                     ops.as_mut_ptr().add(fst),
@@ -501,8 +501,8 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 if bnd {
                     tuplesort_set_bound((*rd).sort, lim);
                 }
-                (*rd).put = MakeSingleTupleTableSlot(desc, ops_v);
-                (*rd).got = MakeSingleTupleTableSlot(desc, ops_m);
+                (*rd).put = MakeSingleTupleTableSlot(desc.cast(), ops_v);
+                (*rd).got = MakeSingleTupleTableSlot(desc.cast(), ops_m);
                 *state_slot = rd.cast();
             } else if op == 1 {
                 let rd = (*state_slot).cast::<RsFctRedSort>();

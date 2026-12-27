@@ -4,7 +4,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgDsaArea, SiftErrBuf, SiftStatus};
 
 use super::host_try_out;
 use crate::par_api::{CSiftPar, SiftParEmitCb, SiftParNextCb};
@@ -103,7 +103,7 @@ unsafe fn spin_op(lock: *mut c_void, sub: i64) {
 
 #[inline]
 unsafe fn dsa_alloc_try(
-    area: *mut c_void,
+    area: *mut PgDsaArea,
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> Result<(u64, *mut c_void), SiftStatus> {
@@ -118,7 +118,7 @@ unsafe fn dsa_alloc_try(
 }
 
 #[inline]
-unsafe fn dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void {
+unsafe fn dsa_addr(area: *mut PgDsaArea, dp: u64) -> *mut c_void {
     if dp == 0 {
         return ptr::null_mut();
     }
@@ -126,7 +126,7 @@ unsafe fn dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void {
 }
 
 #[inline]
-unsafe fn dsa_free(area: *mut c_void, dp: u64) {
+unsafe fn dsa_free(area: *mut PgDsaArea, dp: u64) {
     if dp != 0 {
         let _ = unsafe {
             pg_leaf!(crate::host_ops::Bm25Parallel; i0: 2, p0: area, i1: 2, u0: dp).run()
@@ -216,11 +216,11 @@ pub(crate) unsafe fn par_reinit_free(sh: *mut c_void, area: *mut c_void) {
     unsafe {
         for i in 0..nslots {
             let dp = (*par_slot_ptr(sh, &lay, i)).hits;
-            dsa_free(area, dp);
+            dsa_free(area.cast(), dp);
         }
-        dsa_free(area, (*par_bind_ptr(sh, &lay)).bind);
-        dsa_free(area, *par_filter_bm_ptr(sh, &lay));
-        dsa_free(area, (*par_units_ptr(sh, &lay)).units);
+        dsa_free(area.cast(), (*par_bind_ptr(sh, &lay)).bind);
+        dsa_free(area.cast(), *par_filter_bm_ptr(sh, &lay));
+        dsa_free(area.cast(), (*par_units_ptr(sh, &lay)).units);
     }
 }
 
@@ -232,7 +232,7 @@ pub(crate) unsafe fn par_set_bind_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let lay = unsafe { par_layout(sh) };
-    let (dp, addr) = match unsafe { dsa_alloc_try(area, len, err) } {
+    let (dp, addr) = match unsafe { dsa_alloc_try(area.cast(), len, err) } {
         Ok(v) => v,
         Err(st) => return st,
     };
@@ -253,7 +253,7 @@ pub(crate) unsafe fn par_get_bind_raw(par: *const CSiftPar, len_out: *mut usize)
         let lay = par_layout(sh);
         let bp = *par_bind_ptr(sh, &lay);
         *len_out = bp.bind_len;
-        dsa_addr((*par).area, bp.bind)
+        dsa_addr((*par).area.cast(), bp.bind)
     }
 }
 
@@ -335,7 +335,7 @@ pub(crate) unsafe fn par_units_grow_try(
     let (sh, area) = unsafe { ((*par).sh, (*par).area) };
     let lay = unsafe { par_layout(sh) };
     let bytes = (ncap as usize).saturating_mul(width);
-    let (dp, dst) = match unsafe { dsa_alloc_try(area, bytes, err) } {
+    let (dp, dst) = match unsafe { dsa_alloc_try(area.cast(), bytes, err) } {
         Ok(v) => v,
         Err(st) => return st,
     };
@@ -344,14 +344,14 @@ pub(crate) unsafe fn par_units_grow_try(
         let old = (*up).units;
         if old != 0 {
             if ncur > 0 {
-                let src = dsa_addr(area, old);
+                let src = dsa_addr(area.cast(), old);
                 ptr::copy_nonoverlapping(
                     src.cast::<u8>(),
                     dst.cast::<u8>(),
                     (ncur as usize) * width,
                 );
             }
-            dsa_free(area, old);
+            dsa_free(area.cast(), old);
         }
         (*up).units = dp;
         *out = dst;
@@ -382,7 +382,7 @@ pub(crate) unsafe fn par_units_attach_raw(par: *mut CSiftPar, nunit_out: *mut i6
         let up = *par_units_ptr(sh, &lay);
         *nunit_out = up.units_n;
         if up.units_n > 0 {
-            dsa_addr((*par).area, up.units)
+            dsa_addr((*par).area.cast(), up.units)
         } else {
             ptr::null_mut()
         }
@@ -403,7 +403,7 @@ pub(crate) unsafe fn par_claim_wbuf_raw(par: *mut CSiftPar) -> bool {
 }
 
 pub(crate) unsafe fn par_dsa_alloc_try(
-    area: *mut c_void,
+    area: *mut PgDsaArea,
     bytes: usize,
     dp_out: &mut u64,
     addr_out: &mut *mut c_void,
@@ -442,7 +442,7 @@ pub(crate) unsafe fn par_filter_wait_raw(par: *mut CSiftPar) -> *const c_void {
             spin_op(lay.filter_cv, 5);
         }
         spin_op(lay.filter_cv, 6);
-        dsa_addr((*par).area, *par_filter_bm_ptr(sh, &lay))
+        dsa_addr((*par).area.cast(), *par_filter_bm_ptr(sh, &lay))
     }
 }
 
@@ -458,7 +458,7 @@ pub(crate) unsafe fn par_slot_publish_try(
         let slot = par_slot_ptr(sh, &lay, (*par).slot);
         if n > 0 {
             let bytes = (n as usize) * size_of::<CSiftParHit>();
-            let (dp, addr) = match dsa_alloc_try((*par).area, bytes, err) {
+            let (dp, addr) = match dsa_alloc_try((*par).area.cast(), bytes, err) {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -511,7 +511,7 @@ pub(crate) unsafe fn par_slot_info(
         *nhits_out = sl.nhits;
         *streaming_out = sl.streaming;
         *addr_out = if sl.nhits > 0 && sl.hits != 0 {
-            dsa_addr((*par).area, sl.hits).cast()
+            dsa_addr((*par).area.cast(), sl.hits).cast()
         } else {
             ptr::null()
         };
@@ -527,7 +527,7 @@ pub(crate) unsafe fn par_stream_alloc_slot_try(
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
-        let (dp, addr) = match dsa_alloc_try((*par).area, bytes, err) {
+        let (dp, addr) = match dsa_alloc_try((*par).area.cast(), bytes, err) {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -635,7 +635,7 @@ pub(crate) unsafe fn par_stream_wait_ready(
         if !ready {
             return false;
         }
-        *buf_out = dsa_addr((*par).area, (*slot).hits).cast();
+        *buf_out = dsa_addr((*par).area.cast(), (*slot).hits).cast();
         *n_out = (*slot).nhits;
         true
     }

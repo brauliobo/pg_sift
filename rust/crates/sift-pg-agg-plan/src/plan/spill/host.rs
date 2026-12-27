@@ -18,22 +18,22 @@ pub use crate::plan::bridge::shells::{
 
 #[inline]
 pub unsafe fn sift_spill_nparts_of(s: *const c_void) -> u32 {
-    unsafe { crate::hooks::sift_spill_nparts_of(s.cast()) }
+    unsafe { crate::hooks::sift_spill_nparts_of(s) }
 }
 
 #[inline]
 pub unsafe fn sift_spill_part_records(s: *const c_void, part: u32) -> u64 {
-    unsafe { crate::hooks::sift_spill_part_records(s.cast(), part) }
+    unsafe { crate::hooks::sift_spill_part_records(s, part) }
 }
 
 #[inline]
 pub unsafe fn sift_spill_part_bytes(s: *const c_void, part: u32) -> u64 {
-    unsafe { crate::hooks::sift_spill_part_bytes(s.cast(), part) }
+    unsafe { crate::hooks::sift_spill_part_bytes(s, part) }
 }
 
 #[inline]
 pub unsafe fn sift_spill_total_bytes(s: *const c_void) -> u64 {
-    unsafe { crate::hooks::sift_spill_total_bytes(s.cast()) }
+    unsafe { crate::hooks::sift_spill_total_bytes(s) }
 }
 
 #[inline]

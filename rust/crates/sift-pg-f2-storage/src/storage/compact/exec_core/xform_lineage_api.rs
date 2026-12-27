@@ -132,7 +132,7 @@ pub unsafe fn sift_compact_lineage_build_hybrid(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_build_full`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_compact_lineage_build_full(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     spec: *const CSiftPartSpec,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
@@ -179,7 +179,7 @@ pub unsafe fn sift_compact_lineage_build_full(
 /// # Safety
 /// `rel` and `delta_cut` must be valid.
 pub unsafe fn sift_transform_folded_bloom_cut(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     fold: *mut c_void,
     delta_cut: &mut u64,
 ) -> u64 {
@@ -202,7 +202,7 @@ pub unsafe fn sift_transform_folded_bloom_cut(
             if !leaves.is_null() && !store.is_null() {
                 for c in 0..(*store).ncols {
                     if *leaves.add(c as usize) {
-                        bloom |= sift_f2d_cd_att_bit(sift_f2d_store_delta_attnum(store.cast(), c));
+                        bloom |= sift_f2d_cd_att_bit(sift_f2d_store_delta_attnum(store, c));
                     }
                 }
             }
@@ -214,7 +214,7 @@ pub unsafe fn sift_transform_folded_bloom_cut(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_granule_state_build`.
 pub unsafe fn sift_compact_granule_state_build(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     at: *const *const CSiftPartDesc,
     src_ngranules: *const u32,
     in_parts: *const crate::f2::storage::compact::hybrid_emit::CSiftHybridIn,
@@ -298,7 +298,7 @@ pub unsafe fn sift_compact_lineage_read_desc(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_read_for_ledger`.
 pub unsafe fn sift_compact_lineage_read_for_ledger(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     previous: *const c_void,
     out: *mut CSiftCompactLineageView,
@@ -322,7 +322,7 @@ pub unsafe fn sift_compact_lineage_read_for_ledger(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_lineage_source_gens`.
 pub unsafe fn sift_compact_lineage_source_gens(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     gens: *mut c_void,
 ) {
@@ -647,7 +647,7 @@ pub unsafe fn sift_transform_draft_clone(src: *const CSiftTransformDraft) -> CSi
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_inline_ok`.
 pub unsafe fn sift_transform_inline_ok(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     need_bridge: bool,
     inputs: *const c_char,
     stride: usize,
@@ -683,7 +683,7 @@ pub unsafe fn sift_transform_inline_ok(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_collect_inline_inputs`.
 pub unsafe fn sift_transform_collect_inline_inputs(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     inputs: *const c_char,
     stride: usize,
     nold: c_int,

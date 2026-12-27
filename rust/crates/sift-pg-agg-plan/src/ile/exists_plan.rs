@@ -91,7 +91,8 @@ pub fn subst_subplan(
             }
             if kind == PARAM_EXEC {
                 for k in 0..list_len(par_param)? {
-                    if crate::plan::host::client::list_int(par_param, k as i64) as i64 as i32 == pid
+                    if crate::plan::host::client::list_int(par_param.cast(), k as i64) as i64 as i32
+                        == pid
                     {
                         return Ok(MutAction::Replace(copy_object(list_nth(sp_args, k)?)?));
                     }
@@ -476,7 +477,7 @@ impl ExistsPlanHost for IleExHost {
             reset_subquery(cp);
             self.map[lid as usize] = leaf::append_rte(self.root, cp)? as u32;
         }
-        self.outer_resid_len = list_len(s.resid)?;
+        self.outer_resid_len = list_len(s.resid.cast())?;
         Ok(true)
     }
 
@@ -657,12 +658,12 @@ impl ExistsPlanHost for IleExHost {
             return Ok(1);
         }
         let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-        if rinfos_may_raise_impl(br)? {
+        if rinfos_may_raise_impl(br.cast())? {
             return Ok(2);
         }
         let at = self.shape().nd - 1;
         if is_plain {
-            let mut on_c: *mut c_void = ptr::null_mut();
+            let mut on_c: *mut sift_abi::PgList = ptr::null_mut();
             for p in on_ris {
                 let c = self.in_root(u64_ptr(p.0))?;
                 if c.is_null() {
@@ -670,7 +671,7 @@ impl ExistsPlanHost for IleExHost {
                 }
                 on_c = list_append(on_c, c)?;
             }
-            let mut base_c: *mut c_void = ptr::null_mut();
+            let mut base_c: *mut sift_abi::PgList = ptr::null_mut();
             for p in base_ris {
                 base_c = list_append(base_c, u64_ptr(p.0))?;
             }
@@ -743,9 +744,9 @@ impl ExistsPlanHost for IleExHost {
             let d_idx = (td_dim as usize) + di;
             let jd = &s.dim[d_idx];
             let mut on_ok = true;
-            for j in 0..list_len(jd.on)? {
+            for j in 0..list_len(jd.on.cast())? {
                 let cl = u64_ptr::<c_void>(
-                    native::restriction_raw((ptr_u64(list_nth(jd.on, j)?)) as *mut _)?[0],
+                    native::restriction_raw((ptr_u64(list_nth(jd.on.cast(), j)?)) as *mut _)?[0],
                 );
                 on_ok &= !node_may_raise_impl(cl)?
                     && pg_op(8, ptr_u64(cl), 0, 0)? == 0
@@ -786,12 +787,12 @@ impl ExistsPlanHost for IleExHost {
                 } else if pr_is_var {
                     list_append(ptr::null_mut(), pr.cast_mut())?
                 } else {
-                    native::vars_ptr(pr as *mut _)?
+                    (native::vars_ptr(pr as *mut _)?).cast()
                 };
                 let voff = vars.len() as u32;
-                let nv = list_len(vlist)?;
+                let nv = list_len(vlist.cast())?;
                 for vi in 0..nv {
-                    let v = list_nth(vlist, vi)?;
+                    let v = list_nth(vlist.cast(), vi)?;
                     let vv = pg_op(10, ptr_u64(v), 0, 0)?;
                     let role = leaf::join_role(ptr_u64(self.sh), ptr_u64(v))? as i64 as i32;
                     vars.push(ExProbeVarIr {

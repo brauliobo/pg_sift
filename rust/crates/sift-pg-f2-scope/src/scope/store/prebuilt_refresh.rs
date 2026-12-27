@@ -46,7 +46,7 @@ use super::pg_leaf::{
 };
 use super::refresh_budget::CSiftF2PartDiff;
 use super::scan_storage::sift_rs_f2b_write_sections;
-use super::store_structs::{CSecInput, CSiftPart, sift_pg_rel_locator_copy};
+use super::store_structs::{CSecInput, sift_pg_rel_locator_copy};
 use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
 
 const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432;
@@ -113,9 +113,9 @@ unsafe fn sift_pg_lz4_decompress(
 }
 
 unsafe fn sift_pg_v3_validate_compat(
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     _rel: *mut c_void,
-    store_ptr: *mut c_void,
+    store_ptr: *mut sift_pg_table::types::CSiftF2Store,
     cfg_ptr: *mut c_void,
     old_ptr: *const c_void,
     then_out: &mut *mut SiftScopePairMapC,
@@ -253,7 +253,7 @@ unsafe fn fast_flip_inplace(
     if r.part.is_null() || r.sec.is_null() {
         return Ok(false);
     }
-    let pt = unsafe { &*r.part.cast::<CSiftPart>() };
+    let pt = unsafe { &*r.part };
     let sec = unsafe { &*r.sec.cast::<CSiftSecDirEntry>() };
     if pt.is_packed
         || !pt.remote.is_null()
@@ -383,7 +383,7 @@ unsafe fn fast_flip_write(
                 r.hdr.hot_hdr_raw_len,
             )
         } {
-            let pgen = unsafe { (*r.part.cast::<CSiftPart>()).hdr.part_gen };
+            let pgen = unsafe { (*r.part).hdr.part_gen };
             return Err(unsafe {
                 sift_pg_seg_corrupt(
                     r.rel,
@@ -395,7 +395,7 @@ unsafe fn fast_flip_write(
         }
     }
     if r.hdr.hot_hdr_crc != crc32c(&hraw) {
-        let pgen = unsafe { (*r.part.cast::<CSiftPart>()).hdr.part_gen };
+        let pgen = unsafe { (*r.part).hdr.part_gen };
         return Err(unsafe {
             sift_pg_seg_corrupt(
                 r.rel,
@@ -585,10 +585,10 @@ unsafe fn fast_flip_write(
 pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     heap: *mut HostRel,
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     base_ptr: *const c_void,
     mr: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     ref_out: *mut CSiftManifestScopeRef,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -621,7 +621,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         return rs;
     }
     let mut diff: CSiftF2PartDiff = unsafe { core::mem::zeroed() };
-    unsafe { sift_f2s_diff_parts(rel, (&raw const old).cast(), mr, &mut diff) };
+    unsafe { sift_f2s_diff_parts(rel, (&raw const old), mr, &mut diff) };
     if then_pm.is_null() || diff.added_rows > diff.kept_rows {
         let _ = unsafe { sift_rs_f2a_scope_meta_close(&mut old, err) };
         if !then_pm.is_null() {

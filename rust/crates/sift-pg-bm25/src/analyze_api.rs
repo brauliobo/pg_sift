@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_analyzer_config_from_options(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_analyzer_create(
     cfg: *const SiftAnalyzerConfig,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut RsAnalyzer {
     let mut utf8 = false;
     let mut eb = SiftErrBuf::zeroed();

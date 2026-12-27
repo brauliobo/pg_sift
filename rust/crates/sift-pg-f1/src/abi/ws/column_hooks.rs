@@ -68,7 +68,7 @@ pub(crate) use crate::wbuf::core_wbuf::sift_rs_cwbuf_invalidate_plans;
 /// Caller upholds `sift_rs_cseg_prune` pointer contracts.
 #[inline]
 pub unsafe fn cseg_prune_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     t: *const SiftCTestC,
     keep: *mut u64,
@@ -80,7 +80,7 @@ pub unsafe fn cseg_prune_try(
     unsafe {
         let st = sift_pg_base::guard::run_ffi(err, || {
             crate::seg::prune::sift_rs_cseg_prune(
-                seg.cast(),
+                seg,
                 col,
                 t,
                 keep,
@@ -97,7 +97,7 @@ pub unsafe fn cseg_prune_try(
 /// Caller upholds `sift_rs_cseg_zone` pointer contracts.
 #[inline]
 pub unsafe fn cseg_zone_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     u: u32,
     z: *mut SiftCZoneC,
@@ -106,7 +106,7 @@ pub unsafe fn cseg_zone_try(
     // SAFETY: forwards caller-validated pointers directly to Rust segment zone.
     unsafe {
         let st = sift_pg_base::guard::run_ffi(err, || {
-            crate::seg::zone_prune::sift_rs_cseg_zone(seg.cast(), col, u, z)
+            crate::seg::zone_prune::sift_rs_cseg_zone(seg, col, u, z)
         });
         crate::seg::hooks::seg_direct_status(seg, st)
     }
@@ -115,7 +115,7 @@ pub unsafe fn cseg_zone_try(
 /// Caller upholds `sift_rs_cseg_run` pointer contracts.
 #[inline]
 pub unsafe fn cseg_run_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     u: u32,
     r: *mut SiftCRunC,
@@ -126,7 +126,7 @@ pub unsafe fn cseg_run_try(
     // SAFETY: forwards caller-validated pointers directly to Rust segment run.
     unsafe {
         let st = sift_pg_base::guard::run_ffi(err, || {
-            crate::seg::sets_exports::sift_rs_cseg_run(seg.cast(), col, u, r, at, out)
+            crate::seg::sets_exports::sift_rs_cseg_run(seg, col, u, r, at, out)
         });
         crate::seg::hooks::seg_direct_status(seg, st)
     }
@@ -135,7 +135,7 @@ pub unsafe fn cseg_run_try(
 /// Caller upholds `sift_rs_cseg_run_heads` pointer contracts.
 #[inline]
 pub unsafe fn cseg_run_heads_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     at: u64,
     r: *const SiftCRunC,
     e: *mut SiftCHeadEntC,
@@ -144,7 +144,7 @@ pub unsafe fn cseg_run_heads_try(
     // SAFETY: forwards caller-validated pointers directly to Rust segment run heads.
     unsafe {
         let st = sift_pg_base::guard::run_ffi(err, || {
-            crate::seg::sets_exports::sift_rs_cseg_run_heads(seg.cast(), at, r, e)
+            crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, r, e)
         });
         crate::seg::hooks::seg_direct_status(seg, st)
     }

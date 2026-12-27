@@ -50,13 +50,13 @@ pub(super) fn pass_list(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
-    stats: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut job = ptr::null_mut();
@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads spec info and borrows `old`.
     let (sinfo, oldr) = unsafe {
-        sift_f2a_refresh_spec_info_raw(spec.cast(), sinfo.as_mut_ptr());
+        sift_f2a_refresh_spec_info_raw(spec, sinfo.as_mut_ptr());
         (sinfo.assume_init(), &*old)
     };
     let np = oldr.hdr.nparts;
@@ -96,9 +96,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     };
 
     // SAFETY: copies part map from `old`.
-    let mut status = unsafe {
-        sift_rs_f2a_v3_copy_parts(old.cast::<c_void>(), parts, part_ids, part_phys_first, err)
-    };
+    let mut status =
+        unsafe { sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first, err) };
     if status.is_ok() {
         // SAFETY: initializes kept pool on `job`.
         status = unsafe { sift_rs_f2a_refresh_kept_init(job, spec, err) };
@@ -148,7 +147,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     }
     .cast::<SiftCubeKeyPlanC>();
     // SAFETY: gets pointer to `job->sub_granules`.
-    let sub_g_ptr = unsafe { sift_f2a_rjob_sub_granules_ptr(job.cast()) };
+    let sub_g_ptr = unsafe { sift_f2a_rjob_sub_granules_ptr(job) };
     let mut keys = Vec::with_capacity(ndirty as usize);
     if status.is_ok() {
         for (k, hit_k) in hits.iter().enumerate().take(ndirty as usize) {
@@ -224,7 +223,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         // SAFETY: populates `job` fields and records changed members.
         unsafe {
             sift_f2a_rjob_init_fields(
-                job.cast(),
+                job,
                 old,
                 spec,
                 sub,
@@ -256,7 +255,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     }
     if status.is_ok() {
         // SAFETY: flushes optional SIFT_TESTING counters into `stats`.
-        unsafe { sift_f2a_rjob_flush_stats(job.cast(), stats) };
+        unsafe { sift_f2a_rjob_flush_stats(job, stats) };
     }
 
     // Cleanup
@@ -268,9 +267,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             let _ = sift_rs_f2a_spm_free(sub, &mut eb_c);
         }
         pfree(pass);
-        sift_f2a_rjob_set_plans(job.cast(), plans, ndirty);
+        sift_f2a_rjob_set_plans(job, plans, ndirty);
         let _ = sift_rs_f2a_refresh_free_plans(job, &mut eb_c);
-        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
+        sift_f2a_rjob_get(job, snap.as_mut_ptr());
         let sn = snap.assume_init();
         pfree(parts);
         pfree(part_ids);
@@ -387,7 +386,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
 
 pub(super) unsafe fn keys_touched(
     pm: *const SiftScopePairMapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     lo: u32,
     hi: u32,
     out: &mut Vec<i64>,
@@ -498,13 +497,13 @@ unsafe fn retire_parts(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn prepare_part_swap(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
-    stats: *mut c_void,
-    job: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
+    job: *mut crate::cube::abi::RustRefreshJob,
     retired_out: &mut Vec<SiftScopeGranRangeC>,
     proceed_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -542,7 +541,7 @@ pub(super) unsafe fn prepare_part_swap(
 
     // SAFETY: copies part map from `old`.
     crate::try_status!(unsafe {
-        sift_rs_f2a_v3_copy_parts(old.cast::<c_void>(), parts, part_ids, part_phys_first, err)
+        sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first, err)
     });
     // SAFETY: retires parts named in `swap`.
     crate::try_status!(unsafe { retire_parts(old, swr, parts, err) });
@@ -552,9 +551,7 @@ pub(super) unsafe fn prepare_part_swap(
         if pe.part_gen == 0 {
             let mut old_pe = SiftScopePartMapEntryC::default();
             // SAFETY: reads original part `p`.
-            crate::try_status!(unsafe {
-                sift_f2a_scope_part_at(old.cast::<c_void>(), p, &mut old_pe, err)
-            });
+            crate::try_status!(unsafe { sift_f2a_scope_part_at(old, p, &mut old_pe, err) });
             if old_pe.part_gen != 0 {
                 retired_out.push(SiftScopeGranRangeC {
                     lo: pe.base_granule_idx,
@@ -666,7 +663,7 @@ pub(super) unsafe fn prepare_part_swap(
     // SAFETY: initializes `job` with prepared part arrays and kept pool.
     unsafe {
         sift_f2a_rjob_init_fields(
-            job.cast(),
+            job,
             old,
             spec,
             ptr::null_mut(),

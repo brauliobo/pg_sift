@@ -49,12 +49,12 @@ unsafe extern "C" {
 #[inline]
 #[allow(non_snake_case)]
 unsafe fn MemoryContextAllocAligned(
-    context: *mut c_void,
+    context: *mut sift_abi::HostMemCtx,
     size: usize,
     alignto: usize,
     flags: c_int,
 ) -> *mut c_void {
-    unsafe { crate::pg::server::MemoryContextAllocAligned(context.cast(), size, alignto, flags) }
+    unsafe { crate::pg::server::MemoryContextAllocAligned(context, size, alignto, flags) }
 }
 
 #[inline]
@@ -93,7 +93,9 @@ pub(crate) unsafe fn pg_cache_register_extra(
 }
 #[inline]
 unsafe fn pg_cache_alloc_aligned_no_oom(cx: *mut c_void, size: usize, align: usize) -> *mut c_void {
-    unsafe { MemoryContextAllocAligned(cx, size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM) }
+    unsafe {
+        MemoryContextAllocAligned(cx.cast(), size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM)
+    }
 }
 #[inline]
 unsafe fn pg_tsort_begin_bytea(
@@ -136,26 +138,33 @@ unsafe fn pg_tsort_get_bytes(
 }
 
 #[inline]
-unsafe fn pg_semi_snapshot_ok(snap: *mut c_void, xmax_out: &mut u64) -> bool {
+unsafe fn pg_semi_snapshot_ok(snap: *mut sift_abi::HostSnap, xmax_out: &mut u64) -> bool {
     let mut a = crate::index_access::host_system::Bm25aCall::default();
     a.i[0] = 1;
-    a.p[0] = snap;
+    a.p[0] = snap.cast();
     let _ =
         unsafe { crate::index_access::host_system::bm25a_leaf_sys(70, &mut a, ptr::null_mut()) };
     *xmax_out = a.u[0];
     a.b[0]
 }
-unsafe extern "C" fn pg_semi_vis_eq(vis: *const c_void, snap: *mut c_void) -> bool {
+unsafe extern "C" fn pg_semi_vis_eq(vis: *const c_void, snap: *mut sift_abi::HostSnap) -> bool {
     unsafe { crate::bm25_host::sift_snap_vis_equal(vis.cast(), snap) }
 }
 
 #[inline]
-unsafe fn pg_semi_vis_copy(snap: *mut c_void, cx: *mut c_void, xbytes: usize) -> *mut c_void {
+unsafe fn pg_semi_vis_copy(
+    snap: *mut sift_abi::HostSnap,
+    cx: *mut sift_abi::HostMemCtx,
+    xbytes: usize,
+) -> *mut c_void {
     unsafe {
-        let vis = MemoryContextAlloc(cx, size_of::<sift_pg_base::abi::engine::SiftSnapVisKey>())
-            .cast::<sift_pg_base::abi::engine::SiftSnapVisKey>();
+        let vis = MemoryContextAlloc(
+            cx.cast(),
+            size_of::<sift_pg_base::abi::engine::SiftSnapVisKey>(),
+        )
+        .cast::<sift_pg_base::abi::engine::SiftSnapVisKey>();
         let xids = if xbytes > 0 {
-            MemoryContextAlloc(cx, xbytes).cast::<u32>()
+            MemoryContextAlloc(cx.cast(), xbytes).cast::<u32>()
         } else {
             ptr::null_mut()
         };
@@ -178,7 +187,7 @@ unsafe fn pg_misc_stat_inc(kind: c_int) {
  * ========================================================================= */
 
 pub(crate) unsafe fn hitspill_begin_st(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     work_mem_kb: c_int,
     ordered: bool,
     out: *mut *mut c_void,
@@ -292,7 +301,7 @@ pub(crate) unsafe fn hitspill_next_pair_st(
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub(crate) unsafe fn sift_hitspill_begin(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     work_mem_kb: c_int,
     ordered: bool,
 ) -> *mut CSiftHitSpill {
@@ -367,7 +376,7 @@ unsafe extern "C" fn semi_evict_cb(_ctx: *mut c_void) -> bool {
         return false;
     }
     // SAFETY: deletes evicted semi-set memory context.
-    unsafe { crate::bm25_host::sift_cache_delete_context(cx) };
+    unsafe { crate::bm25_host::sift_cache_delete_context(cx.cast()) };
     true
 }
 
@@ -377,8 +386,8 @@ pub unsafe fn sift_semi_cache_get(
     dim: u32,
     attno: i16,
     quals: *const c_char,
-    snapshot: *mut c_void,
-    into: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
+    into: *mut sift_abi::HostMemCtx,
     set: &mut *mut i64,
     nset: &mut c_int,
 ) -> bool {
@@ -423,7 +432,7 @@ pub unsafe fn sift_semi_cache_put(
     dim: u32,
     attno: i16,
     quals: *const c_char,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     set: *const i64,
     nset: c_int,
 ) {
@@ -477,7 +486,7 @@ pub unsafe fn sift_semi_cache_put(
             copy = raw.cast::<i64>();
         }
         let slot = CSemiSlot {
-            cx,
+            cx: cx.cast(),
             dim,
             attno,
             _pad: 0,
@@ -552,7 +561,7 @@ pub unsafe extern "C" fn sift_segcache_get(
     kind: c_int,
     id: u64,
     size: usize,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     obj: *mut *mut c_void,
     handle: *mut *mut c_void,
 ) -> bool {
@@ -563,7 +572,8 @@ pub unsafe extern "C" fn sift_segcache_get(
         if sift_segcache_can_keep(size) {
             let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
             if scx.is_null() {
-                scx = crate::bm25_host::sift_cache_create_context(c"sift cache segments".as_ptr());
+                scx = crate::bm25_host::sift_cache_create_context(c"sift cache segments".as_ptr())
+                    .cast();
                 pg_cache_register_extra(
                     2,
                     c"bm25_segcache".as_ptr(),

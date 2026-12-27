@@ -102,9 +102,9 @@ pub fn inner_var_bad_walk(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
     root: *mut sift_abi::HostPlannerInfo,
-    joinrel: *mut c_void,
-    outerrel: *mut c_void,
-    innerrel: *mut c_void,
+    joinrel: *mut sift_abi::HostRelOptInfo,
+    outerrel: *mut sift_abi::HostRelOptInfo,
+    innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
     extra: *mut c_void,
 ) {

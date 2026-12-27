@@ -59,7 +59,7 @@ unsafe fn eligible_impl(
         || s.relid == 0
         || route.summary_oid == 0
         || route.joined
-        || unsafe { list_len(ext.elem_where) } != 1
+        || unsafe { list_len(ext.elem_where.cast()) } != 1
     {
         return Ok(false);
     }
@@ -114,7 +114,7 @@ unsafe fn eligible_impl(
                     err,
                 )
             })?;
-            let w0 = unsafe { list_nth(ext.elem_where, 0) };
+            let w0 = unsafe { list_nth(ext.elem_where.cast(), 0) };
             let mut ew_ok = false;
             for c in 0..(ext.elem.ncols.max(0) as usize) {
                 if unsafe {
@@ -206,7 +206,7 @@ unsafe fn level_impl(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     star: *mut c_void,
     spine_hash: *mut c_void,
     arm_desc: *mut c_void,
@@ -234,7 +234,7 @@ unsafe fn level_impl(
         f2s_pg_two_op(
             1,
             index.cast(),
-            snap,
+            snap.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             0,
@@ -264,7 +264,11 @@ unsafe fn level_impl(
     if summary.is_null()
         || (summary == index
             && !unsafe {
-                crate::f2::scope::store::cfg_maps::sift_f2s_supported(index.cast(), store_p, ord)
+                crate::f2::scope::store::cfg_maps::sift_f2s_supported(
+                    index.cast(),
+                    store_p.cast(),
+                    ord,
+                )
             })
     {
         if summary != index {
@@ -275,7 +279,7 @@ unsafe fn level_impl(
 
     let tcx = unsafe { pg_mcxt_create(ptr::null_mut(), c"sift two scope".as_ptr(), err)? };
     let old_cx = unsafe { switch_cx(tcx) };
-    let mut sc: *mut c_void = ptr::null_mut();
+    let mut sc: *mut sift_abi::HostScope = ptr::null_mut();
 
     let run_res = (|| -> Result<bool, SiftStatus> {
         let mut storage = CSiftScopeStorage {
@@ -347,7 +351,7 @@ unsafe fn level_impl(
                 if !unsafe {
                     crate::f2::scope::store::cfg_maps::sift_f2s_maps_of(
                         (&raw mut cfg).cast(),
-                        store_p,
+                        store_p.cast(),
                         (&raw const meta).cast(),
                     )
                 } {
@@ -412,7 +416,7 @@ unsafe fn level_impl(
             has_month_key: false,
             months: Vec::new(),
             scratch: ptr::null_mut(),
-            stage: TwoSpoolBuf::new(budget, tcx),
+            stage: TwoSpoolBuf::new(budget, tcx.cast()),
             val_ecol: -1,
             preds: ptr::null(),
             npred: 0,
@@ -500,7 +504,7 @@ unsafe fn level_impl(
             return Ok(false);
         }
         if !tp.scope_dim.is_null()
-            && !unsafe { scope_members_match(&*tp.scope_dim, sc, scope_key, err)? }
+            && !unsafe { scope_members_match(&*tp.scope_dim, sc.cast(), scope_key, err)? }
         {
             return Ok(false);
         }
@@ -614,7 +618,7 @@ unsafe fn level_impl(
         unsafe { rel_close(summary, false, false) };
     }
     unsafe {
-        switch_cx(old_cx);
+        switch_cx(old_cx.cast());
         pg_mcxt_delete(tcx);
     }
     run_res
@@ -636,7 +640,7 @@ pub unsafe extern "C" fn sift_agg_two_scope_level(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     star: *mut c_void,
     spine_hash: *mut c_void,
     arm_desc: *mut c_void,

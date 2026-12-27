@@ -11,7 +11,7 @@ use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::table::sift_rs_col_ops_for_build;
 use crate::host::types::{CParentKey, CVxidConflict, SiftConnSpecsC};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 pub unsafe fn sift_r3_col_vacuum_stats_try(
     stats: *mut c_void,
@@ -22,12 +22,12 @@ pub unsafe fn sift_r3_col_vacuum_stats_try(
         *out = stats;
         return SiftStatus::Ok;
     }
-    unsafe { sift_cpg_palloc(sift_cpg_mcxt_current(), 128, true, out, err) }
+    unsafe { sift_cpg_palloc(sift_cpg_mcxt_current().cast(), 128, true, out, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_col_amcostestimate_run_try(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
     loop_count: f64,
     startup: *mut f64,
@@ -45,7 +45,7 @@ pub unsafe fn sift_r3_col_amcostestimate_run_try(
             selectivity.cast(),
             correlation.cast(),
             pages as usize as u64,
-            root,
+            root.cast(),
             loop_count,
             err,
         )
@@ -386,7 +386,7 @@ pub unsafe fn sift_r3_lock_evtrig_parsetree(
 // ---- col_am_conn.rs host helpers ----
 
 pub unsafe fn cm_peek_format(
-    idx: *mut sift_abi::HostRel,
+    idx: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> Result<(u64, u16, u64), SiftStatus> {
     let mut c_u0: u64 = 0;
@@ -402,11 +402,11 @@ pub unsafe fn cm_peek_format(
 
 unsafe extern "C" {
     pub fn sift_r3_col_aminsert_run_try(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         values: *mut c_void,
         isnull: *mut bool,
         heap_tid: *mut c_void,
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         check_unique: c_int,
         index_unchanged: bool,
         index_info: *mut c_void,
@@ -428,7 +428,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_col_ambeginscan_run_try(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         nkeys: c_int,
         norderbys: c_int,
         quar_flag: u32,
@@ -436,7 +436,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_col_amcanreturn_run_try(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         attno: c_int,
         out: *mut bool,
         err: *mut SiftErrBuf,

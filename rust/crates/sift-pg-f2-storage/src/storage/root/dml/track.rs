@@ -7,7 +7,7 @@ use core::mem::zeroed;
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CRelFileLocator;
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_f2_track_seal(heap: *mut HostRel, index: *mut Host
 }
 
 pub unsafe fn sift_f2_track_seal_step(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     allow_rearm: bool,
     allow_probe: bool,
     enqueued_at: i64,
@@ -364,7 +364,7 @@ unsafe fn track_seal_ask(index: *mut HostRel, heap: *mut HostRel) -> Result<(), 
 pub(crate) unsafe fn track_readiness_ver(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     manifest_ver: *mut u64,
     have_ver: *mut bool,
 ) -> Result<c_int, SiftError> {
@@ -433,7 +433,7 @@ pub(crate) unsafe fn track_readiness_ver(
 pub unsafe extern "C" fn sift_f2_track_readiness(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> c_int {
     unsafe {
         pg_rs_call_out(index, SIFT_SCOPE_TRACKING_UNSEALED, |out, eb| {
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_f2_track_readiness(
 pub unsafe extern "C" fn sift_f2_deletes_heard_ver(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     manifest_ver: *mut u64,
     have_ver: *mut bool,
 ) -> bool {
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_f2_deletes_heard_ver(
 pub unsafe extern "C" fn sift_f2_deletes_heard(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> bool {
     unsafe { sift_f2_track_readiness(index, heap, snap) == SIFT_SCOPE_READY }
 }

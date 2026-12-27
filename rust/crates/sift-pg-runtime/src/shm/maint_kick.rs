@@ -1,6 +1,5 @@
 //! Live C-ABI cutover for `src/core/maint/sched_kick.c` and `src/core/maint/sched_dispatch.c` (deleted).
 
-use core::ffi::c_void;
 use core::slice;
 use core::sync::atomic::Ordering;
 
@@ -26,7 +25,11 @@ use super::maint_types::{
     sift_maint_worker_free, sift_maint_worker_starts_blocked,
 };
 
-unsafe fn ticket_free_locked(m: *mut c_void, v: &CMaintFullView, t: CMaintTicket) {
+unsafe fn ticket_free_locked(
+    m: *mut sift_abi::HostMaintTable,
+    v: &CMaintFullView,
+    t: CMaintTicket,
+) {
     // SAFETY: caller holds `m->lock` exclusively and `t.worker` is in range.
     unsafe {
         if t.worker >= 0 && (t.worker as usize) < MAX_WORKERS {
@@ -90,7 +93,7 @@ unsafe fn reserve_locked(
 }
 
 unsafe fn reserve_over_shared_limit(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     host: *const CMaintHost,
     t: CMaintTicket,
@@ -108,7 +111,11 @@ unsafe fn reserve_over_shared_limit(
     }
 }
 
-unsafe fn effective_max_of(m: *mut c_void, v: &CMaintFullView, host: *const CMaintHost) -> i32 {
+unsafe fn effective_max_of(
+    m: *mut sift_abi::HostMaintTable,
+    v: &CMaintFullView,
+    host: *const CMaintHost,
+) -> i32 {
     // SAFETY: `effective_max` is non-throwing.
     unsafe {
         (*host)
@@ -203,7 +210,12 @@ unsafe fn collect_wakes(
     }
 }
 
-unsafe fn pool_needs_fast(m: *const c_void, v: &CMaintFullView, db: u32, now: i64) -> bool {
+unsafe fn pool_needs_fast(
+    m: *const sift_abi::HostMaintTable,
+    v: &CMaintFullView,
+    db: u32,
+    now: i64,
+) -> bool {
     // SAFETY: caller holds `m->lock`.
     unsafe {
         if !sift_maint_has_due_p0(m, db, now) {
@@ -220,7 +232,7 @@ unsafe fn pool_needs_fast(m: *const c_void, v: &CMaintFullView, db: u32, now: i6
 /// `m` and `host` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_reserve(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     db: u32,
     tier: u32,
@@ -247,7 +259,7 @@ pub unsafe extern "C" fn sift_maint_worker_reserve(
 /// # Safety
 /// `m` and `host` must be valid.
 pub(crate) unsafe fn sift_maint_spawn_reserved(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     db: u32,
     t: CMaintTicket,
@@ -270,7 +282,10 @@ pub(crate) unsafe fn sift_maint_spawn_reserved(
 /// # Safety
 /// `m` and `host` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_kick(m: *mut c_void, host: *const CMaintHost) -> u32 {
+pub unsafe extern "C" fn sift_maint_kick(
+    m: *mut sift_abi::HostMaintTable,
+    host: *const CMaintHost,
+) -> u32 {
     // SAFETY: forwards to `sift_maint_kick_but`.
     unsafe { sift_maint_kick_but(m, host, 0) }
 }
@@ -278,7 +293,7 @@ pub unsafe extern "C" fn sift_maint_kick(m: *mut c_void, host: *const CMaintHost
 /// # Safety
 /// `m` and `host` must be valid.
 pub(crate) unsafe fn sift_maint_kick_but(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     skip: u32,
 ) -> u32 {
@@ -520,7 +535,7 @@ pub(crate) unsafe fn sift_maint_kick_but(
 /// `m`, `host`, and `req` must be valid (or `m` null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_request(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     mode: u32,
     req: *const CMaintReq,
@@ -542,7 +557,12 @@ pub unsafe extern "C" fn sift_maint_request(
 // Dispatch & Handoff (`src/core/maint/sched_dispatch.c`)
 // ============================================================================
 
-unsafe fn kick_deferred(m: *mut c_void, host: *const CMaintHost, skip: u32, kick: u32) -> u32 {
+unsafe fn kick_deferred(
+    m: *mut sift_abi::HostMaintTable,
+    host: *const CMaintHost,
+    skip: u32,
+    kick: u32,
+) -> u32 {
     // SAFETY: acquires shared lock on `m` then reserves/spawns.
     unsafe {
         let now = (*host).now.map_or(0, |f| f());
@@ -575,7 +595,12 @@ unsafe fn kick_deferred(m: *mut c_void, host: *const CMaintHost, skip: u32, kick
     }
 }
 
-unsafe fn dispatch_one(m: *mut c_void, host: *const CMaintHost, mode: u32, skip: u32) -> u32 {
+unsafe fn dispatch_one(
+    m: *mut sift_abi::HostMaintTable,
+    host: *const CMaintHost,
+    mode: u32,
+    skip: u32,
+) -> u32 {
     // SAFETY: `m` and `host` are valid.
     unsafe {
         let mut kick = sift_maint_kick_but(m, host, skip);
@@ -601,7 +626,7 @@ unsafe fn dispatch_one(m: *mut c_void, host: *const CMaintHost, mode: u32, skip:
 /// `m`, `host`, and `ticket` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_handoff(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     ticket: *mut CMaintTicket,
     db: u32,
@@ -654,7 +679,7 @@ pub unsafe extern "C" fn sift_maint_worker_handoff(
 /// `m` and `host` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_dispatch(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     mode: u32,
     skip: u32,

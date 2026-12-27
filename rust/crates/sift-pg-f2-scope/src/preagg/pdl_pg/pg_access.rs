@@ -3,15 +3,17 @@ use core::ffi::c_char;
 
 leaf!(sift_pdl_pg_build_reloptions(p1: *mut c_void, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64) -> (out_p0: *mut c_void));
 leaf!(sift_pdl_pg_add_reloption_kind() -> (out_u0: u64));
-leaf!(sift_pdl_pg_ereport(i1: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64) -> ());
+leaf!(
+    sift_pdl_pg_ereport(i1: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64) -> ()
+);
 leaf!(sift_pdl_pg_corrupt(p0: *mut c_void, p1: *mut c_void) -> ());
 leaf!(sift_pdl_pg_seg_corrupt(p0: *mut c_void, p1: *mut c_void, u0: u64) -> ());
 leaf!(sift_pdl_pg_fail_corrupt(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_aclcheck_error(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_error_rethrow(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_subxact_rethrow(p0: *mut c_void) -> ());
-leaf!(sift_pdl_pg_subxact_warn_free(p0: *mut c_void, p1: *mut c_void) -> ());
-leaf!(sift_pdl_pg_free_error_data(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_error_rethrow(p0: *mut sift_abi::PgErrorData) -> ());
+leaf!(sift_pdl_pg_subxact_rethrow(p0: *mut sift_abi::PgErrorData) -> ());
+leaf!(sift_pdl_pg_subxact_warn_free(p0: *mut sift_abi::PgErrorData, p1: *mut c_void) -> ());
+leaf!(sift_pdl_pg_free_error_data(p0: *mut sift_abi::PgErrorData) -> ());
 leaf!(sift_pdl_pg_check_for_interrupts() -> ());
 leaf!(sift_pdl_pg_check_stack_depth() -> ());
 leaf!(sift_pdl_pg_table_open(u0: u64, u1: u64, u2: u64) -> (out_p0: *mut c_void));
@@ -61,7 +63,7 @@ leaf!(sift_pdl_pg_free_attrmap(p0: *mut c_void) -> ());
 leaf!(sift_pdl_pg_relation_get_index_predicate(p0: *mut c_void) -> (out: *mut c_void));
 leaf!(sift_pdl_pg_relation_get_index_expressions(p0: *mut c_void) -> (out: *mut c_void));
 leaf!(sift_pdl_pg_predicate_implied_by(p0: *mut c_void, p1: *mut c_void) -> (out_u0: u64));
-leaf!(sift_pdl_pg_pull_varattnos(node: *mut c_void, attrs: *mut c_void) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_pull_varattnos(node: *mut c_void, attrs: *mut sift_abi::PgBitmapset) -> (out: *mut sift_abi::PgBitmapset));
 leaf!(sift_pdl_pg_node_to_string(p0: *mut c_void) -> (out: *mut c_char));
 leaf!(sift_pdl_pg_make_options(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_p0: *mut c_void));
 leaf!(sift_pdl_pg_f2_store_open(p0: *mut c_void) -> (out: *mut c_void));
@@ -75,7 +77,14 @@ leaf!(sift_pdl_pg_validate(p0: *mut c_void, p2: *mut c_void, p3: *mut c_void, u0
 leaf!(sift_pdl_pg_prepare(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, u0: u64) -> (out_p4: *mut c_void));
 leaf!(sift_pdl_pg_base_error(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void) -> (out_p4: *mut c_void));
 leaf!(sift_pdl_pg_covers(p0: *mut c_void, p2: *mut c_void, p3: *mut c_void) -> (out_u0: u64));
-leaf!(sift_pdl_pg_prepare_build(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void) -> ());
+leaf!(
+    sift_pdl_pg_prepare_build(
+        p0: *mut c_void,
+        p1: *mut c_void,
+        p2: *mut c_void,
+        p3: *mut c_void,
+    ) -> ()
+);
 leaf!(sift_pdl_pg_prepare_concurrent_scan(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
 leaf!(sift_pdl_pg_progress_build(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
 leaf!(sift_pdl_pg_progress_build_end() -> ());
@@ -92,7 +101,7 @@ leaf!(sift_pdl_pg_tbl_track_reindex_build(u0: u64, u1: u64) -> ());
 leaf!(sift_pdl_pg_plan_create_index_workers(u0: u64, u1: u64) -> (out_i2: i64));
 leaf!(sift_pdl_pg_quarantine_skips(p0: *mut c_void, u0: u64) -> (out_u0: u64));
 leaf!(sift_pdl_pg_vacuum_defer(p0: *mut c_void) -> (out_u0: u64));
-leaf!(sift_pdl_pg_run_in_subxact(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, u0: u64, u1: u64) -> (out_p0: *mut c_void));
+leaf!(sift_pdl_pg_run_in_subxact(p0: *mut c_void, p1: *mut sift_abi::HostMemCtx, p2: *mut c_void, p3: *mut c_void, u0: u64, u1: u64) -> (out_p0: *mut sift_abi::PgErrorData));
 leaf!(sift_pdl_pg_f2_queue_refresh(p0: *mut c_void, p1: *mut c_void, u0: u64) -> ());
 leaf!(sift_pdl_pg_f2_queue_refresh_wake(p0: *mut c_void, p1: *mut c_void, u0: u64) -> ());
 leaf!(sift_pdl_pg_catmemo_begin() -> (out_u0: u64));

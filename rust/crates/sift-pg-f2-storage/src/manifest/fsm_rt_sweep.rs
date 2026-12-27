@@ -525,12 +525,12 @@ pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, Si
     }
     impl Drop for SweepMcxtGuard {
         fn drop(&mut self) {
-            unsafe { sift_f2_pg_sweep_mcxt_leave(self.old, self.cx) };
+            unsafe { sift_f2_pg_sweep_mcxt_leave(self.old.cast(), self.cx.cast()) };
         }
     }
     let _mcxt_guard = SweepMcxtGuard {
         old: old_cx,
-        cx: sweep_cx,
+        cx: sweep_cx.cast(),
     };
     sweep_locked_inner(rel)
 }

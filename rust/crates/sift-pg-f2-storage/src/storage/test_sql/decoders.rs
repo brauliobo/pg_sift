@@ -474,15 +474,7 @@ fn tid_hash_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(&mut eb, || {
-            sift_rs_tid_hash_find(
-                rel,
-                part.cast(),
-                1,
-                tid,
-                ptr::null_mut(),
-                &mut hits,
-                &mut nhits,
-            )
+            sift_rs_tid_hash_find(rel, part, 1, tid, ptr::null_mut(), &mut hits, &mut nhits)
         })
     };
     check_st(st, &eb)

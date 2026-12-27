@@ -531,7 +531,7 @@ unsafe fn dead_resid_ok(
                 0,
             )?;
             ast_set_lhs(if is_op { 11 } else { 4 }, copy, v)?;
-            ext.mapped_elem_quals = lappend(ext.mapped_elem_quals, copy)?;
+            ext.mapped_elem_quals = lappend(ext.mapped_elem_quals.cast(), copy)?.cast();
             ext.mapped_elem_where_cols |= 1u64 << (slot as u32);
             if !is_op && qn.i32s[0] != 0 {
                 let mut ar = requests::PlanOutput::default();

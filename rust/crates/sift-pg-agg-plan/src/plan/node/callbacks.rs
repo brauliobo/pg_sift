@@ -32,7 +32,11 @@ pub unsafe extern "C" fn exec_agg_bind_params(st: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ca_agg_begin(node: *mut c_void, estate: *mut c_void, eflags: c_int) {
+pub unsafe extern "C" fn sift_ca_agg_begin(
+    node: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+    eflags: c_int,
+) {
     rs_void(|| exec_begin_run(node, estate, eflags));
 }
 
@@ -78,7 +82,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
         let snap = crate::plan::node::snapshot::aggregate(ss)?;
         let spec = unsafe { &*snap.spec.cast::<CSiftAggSpec>() };
         if !snap.ran && (spec.rows || !agg_parallel(ss, snap.parallel)?) {
-            exec_run_run(ss, n0.estate)?;
+            exec_run_run(ss, n0.estate.cast())?;
         }
         let mut rm = crate::plan::node::snapshot::run_state(ss)?;
         if spec.nord > 0 && rm.order.is_null() {
@@ -91,8 +95,8 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
             .execute()?;
             rm = super::snapshot::run_state(ss)?;
         }
-        crate::plan::node::clear_slot(slot)?;
-        let (_, _, ptm) = super::exec_slot_meta(ss, n0.estate, slot, n0.context)?;
+        crate::plan::node::clear_slot(slot.cast())?;
+        let (_, _, ptm) = super::exec_slot_meta(ss, n0.estate.cast(), slot.cast(), n0.context)?;
         unsafe { sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>()) };
         let got = if !rm.rows.is_null() {
             if !rm.batch.is_null() {
@@ -135,7 +139,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
             return Ok(ptr::null_mut());
         }
         // SAFETY: The scan has populated every attribute in the virtual slot.
-        Ok(unsafe { crate::plan::host::exec::runtime::ExecStoreVirtualTuple(slot) })
+        Ok(unsafe { crate::plan::host::exec::runtime::ExecStoreVirtualTuple(slot.cast()) })
     })
 }
 
@@ -164,7 +168,7 @@ pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut c_void) -> *mut c_void {
                 }
             }
             if snap.path_avgs != 0 && !snap.ran && !agg_parallel(node, snap.parallel)? {
-                exec_run_run(node, n0.estate)?;
+                exec_run_run(node, n0.estate.cast())?;
                 snap = crate::plan::node::snapshot::aggregate(node)?;
             }
             if !snap.fallback.is_null() {
@@ -194,7 +198,7 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
         unsafe { sift_pipe_batch_reset(out) };
         while usize::from(unsafe { (*out).nrows }) < SIFT_VEC_LEN {
             let slot = unsafe { sift_ca_agg_exec(ctx) };
-            if !slot_has_row(slot) {
+            if !slot_has_row(slot.cast()) {
                 break;
             }
             let mut ap = ca::RescanNode::default();

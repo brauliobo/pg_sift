@@ -19,7 +19,7 @@ use crate::pg_leaf::slot_fetch::fetch_rel;
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slot_patch_datum(
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     att: *mut c_void,
     kind: c_int,
     scale: u8,
@@ -42,14 +42,14 @@ pub unsafe extern "C" fn sift_f2_slot_patch_datum(
 /// `slot` and `isnull` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slot_getattr_single(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     attnum: c_int,
     isnull: *mut bool,
 ) -> usize {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         crate::common::tbl_pg_out(ptr::null_mut(), 0usize, |out| {
-            crate::pg_leaf::slot_fetch::sl_getattr_single_try(slot, attnum, isnull, out)
+            crate::pg_leaf::slot_fetch::sl_getattr_single_try(slot.cast(), attnum, isnull, out)
         })
     }
 }
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_end(data: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
     data: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     vblock: u32,
     offmask: *mut u64,
 ) -> c_int {
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
     unsafe {
         let rel = fetch_rel(data);
         crate::common::tbl_pg_out(rel.cast(), 0, |out| {
-            crate::pg_leaf::slot_fetch::ft_filter_page_try(data, snap, vblock, offmask, out)
+            crate::pg_leaf::slot_fetch::ft_filter_page_try(data, snap.cast(), vblock, offmask, out)
         })
     }
 }
@@ -130,8 +130,8 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
     scan: *mut c_void,
     tid: *const CItemPointerData,
-    snap: *mut c_void,
-    slot: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    slot: *mut sift_abi::HostSlot,
     call_again: *mut bool,
     all_dead: *mut bool,
 ) -> bool {
@@ -172,9 +172,9 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_order(
 /// All pointers must be valid.
 pub unsafe fn sift_tbl_f2_store_locked_row(
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     loc: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {

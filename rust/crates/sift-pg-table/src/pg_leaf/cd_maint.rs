@@ -71,7 +71,7 @@ use crate::pg_leaf::{
 };
 use crate::row::orch::row_state_at_inner;
 use crate::types::{
-    CCacheKind, CSiftColDeltaStage, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2Store, CSiftPartTailView,
+    CCacheKind, CSiftColDeltaStage, CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView,
     CSiftPartitionEntry, CSiftStageColDelta, CSiftTblVis, CStageBy, StructReadGuard,
 };
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
@@ -141,7 +141,7 @@ pub unsafe fn mc_xid_in_snap(x: u32, v_p: *mut c_void) -> bool {
     let v = unsafe { &*v_p.cast::<CSiftTblVis>() };
     let mut io = CSiftF2PgIo {
         a: 1,
-        p1: v.snap,
+        p1: v.snap.cast(),
         b: x,
         ..Default::default()
     };
@@ -216,7 +216,7 @@ pub unsafe fn mc_req_info_try(
     let (mut xmin, mut xmax) = (0u32, 0u32);
     unsafe {
         sift_f2_pg_snap_info(
-            v.snap,
+            v.snap.cast(),
             &mut snap_ty,
             ptr::null_mut(),
             &mut xmin,
@@ -227,7 +227,7 @@ pub unsafe fn mc_req_info_try(
     let is_mvcc = snap_ty == SNAPSHOT_MVCC;
     let mut sio = CSiftF2PgIo {
         a: 0,
-        p1: v.snap,
+        p1: v.snap.cast(),
         ..Default::default()
     };
     cd_op(8, &mut sio)?;
@@ -321,8 +321,8 @@ pub unsafe fn cd_mc_map_with_try(
         return Ok(());
     }
     let cur = unsafe { sift_r3_mcxt_current() };
-    let mcx = unsafe { sift_col_delta_part_map_context(cur.cast()) };
-    let old = unsafe { sift_r3_mcxt_switch(mcx.cast()) };
+    let mcx = unsafe { sift_col_delta_part_map_context(cur) };
+    let old = unsafe { sift_r3_mcxt_switch(mcx) };
     let m = unsafe { sift_col_delta_part_map_merge(base.cast(), goes, c.cast(), pg, ng) };
     unsafe { sift_r3_mcxt_switch(old) };
     unsafe { *out = sift_col_delta_part_map_share(mcx, m).cast() };
@@ -339,7 +339,7 @@ unsafe extern "C" fn mc_s_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> bool {
         let mut xmin = 0u32;
         unsafe {
             sift_f2_pg_snap_info(
-                (*n.vis).snap,
+                (*n.vis).snap.cast(),
                 &mut snap_ty,
                 ptr::null_mut(),
                 &mut xmin,
@@ -420,7 +420,7 @@ pub unsafe fn cd_vt_entries(vt: *const c_void) -> *const CSiftColDeltaDirEntry {
 }
 
 pub unsafe fn cdf_stage_rs(
-    txn: *mut c_void,
+    txn: *mut sift_abi::HostTransactionStage,
     p: u64,
     k: *const u8,
     mg: u64,
@@ -456,7 +456,7 @@ pub unsafe fn cdf_stage_rs(
             7,
             &mut CSiftF2PgIo {
                 a: 16,
-                p1: txn,
+                p1: txn.cast(),
                 p2: cd_p,
                 p3: sift_col_delta_stage_event as *mut c_void,
                 cp0: sift_col_delta_stage_holds_in as *const c_void,
@@ -473,7 +473,7 @@ pub unsafe fn cdf_stage_rs(
         7,
         &mut CSiftF2PgIo {
             a: 17,
-            p1: txn,
+            p1: txn.cast(),
             b: 1,
             ..Default::default()
         },
@@ -484,7 +484,7 @@ pub unsafe fn cdf_stage_rs(
 }
 
 pub unsafe fn cdf_subxact_rs(
-    txn: *mut c_void,
+    txn: *mut sift_abi::HostTransactionStage,
     sub: u32,
     par: u32,
     commit: bool,
@@ -501,7 +501,7 @@ pub unsafe fn cdf_subxact_rs(
                 7,
                 &mut CSiftF2PgIo {
                     a: 17,
-                    p1: txn,
+                    p1: txn.cast(),
                     b: 0,
                     ..Default::default()
                 },
@@ -512,10 +512,10 @@ pub unsafe fn cdf_subxact_rs(
     Ok(())
 }
 
-pub unsafe fn cdf_finish_rs(txn: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn cdf_finish_rs(txn: *mut sift_abi::HostTransactionStage) -> Result<(), SiftError> {
     let mut sio = CSiftF2PgIo {
         a: 15,
-        p1: txn,
+        p1: txn.cast(),
         ..Default::default()
     };
     cd_op(7, &mut sio)?;
@@ -524,7 +524,7 @@ pub unsafe fn cdf_finish_rs(txn: *mut c_void) -> Result<(), SiftError> {
         7,
         &mut CSiftF2PgIo {
             a: 16,
-            p1: txn,
+            p1: txn.cast(),
             p2: ptr::null_mut(),
             b0: true,
             ..Default::default()
@@ -536,7 +536,7 @@ pub unsafe fn cdf_finish_rs(txn: *mut c_void) -> Result<(), SiftError> {
 
 pub unsafe fn cdf_flush_rs(
     rel: *mut HostRel,
-    txn: *mut c_void,
+    txn: *mut sift_abi::HostTransactionStage,
     pr: bool,
     at_end: bool,
 ) -> Result<(), SiftError> {
@@ -557,21 +557,14 @@ pub unsafe fn cdf_flush_rs(
         }
     }
     let top = unsafe { sift_f2_pg_top_xact_cx() };
-    let sc = crate::pg_leaf::alloc_mcxt(top, c"sift column delta flush")?;
-    let cal = unsafe { sift_r3_mcxt_switch(sc) };
+    let sc = crate::pg_leaf::alloc_mcxt(top.cast(), c"sift column delta flush")?;
+    let cal = unsafe { sift_r3_mcxt_switch(sc.cast()) };
     cd.flushing = true;
     let res = (|| -> Result<(), SiftError> {
         let st = store_open_impl(rel)?;
         let next = unsafe { sift_f2d_read_next_fxid() };
         unsafe {
-            sift_rs_col_delta_flush_stage_loop(
-                rel,
-                st.cast(),
-                txn,
-                ptr::from_mut(cd).cast(),
-                pr,
-                next,
-            )
+            sift_rs_col_delta_flush_stage_loop(rel, st, txn, ptr::from_mut(cd).cast(), pr, next)
         }
     })();
     cd.flushing = false;
@@ -589,7 +582,7 @@ pub unsafe fn cdf_flush_rs(
         7,
         &mut CSiftF2PgIo {
             a: 17,
-            p1: txn,
+            p1: txn.cast(),
             b: 2,
             c: cd.n as u32,
             ..Default::default()
@@ -601,7 +594,7 @@ pub unsafe fn cdf_flush_rs(
 
 pub unsafe fn cdf_stage_event_try(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     ev: c_int,
     sub: u32,
     par: u32,
@@ -617,7 +610,7 @@ pub unsafe fn cdf_stage_event_try(
 /* ---- C-ABI trampolines for `sift_delta_writer` ops table ---- */
 
 pub unsafe extern "C" fn sift_rs_cdf_stage_cb(
-    txn: *mut c_void,
+    txn: *mut sift_abi::HostTransactionStage,
     p: u64,
     k: *const u8,
     mg: u64,
@@ -629,7 +622,7 @@ pub unsafe extern "C" fn sift_rs_cdf_stage_cb(
 
 pub unsafe extern "C" fn sift_rs_cdf_flush_cb(
     rel: *mut HostRel,
-    txn: *mut c_void,
+    txn: *mut sift_abi::HostTransactionStage,
     pr: bool,
     at_end: bool,
 ) {
@@ -637,7 +630,7 @@ pub unsafe extern "C" fn sift_rs_cdf_flush_cb(
 }
 
 pub unsafe extern "C" fn sift_rs_cdf_subxact_cb(
-    txn: *mut c_void,
+    txn: *mut sift_abi::HostTransactionStage,
     sub: u32,
     par: u32,
     commit: bool,
@@ -647,7 +640,7 @@ pub unsafe extern "C" fn sift_rs_cdf_subxact_cb(
     };
 }
 
-pub unsafe extern "C" fn sift_rs_cdf_finish_cb(txn: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_cdf_finish_cb(txn: *mut sift_abi::HostTransactionStage) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || cdf_finish_rs(txn)) };
 }
 

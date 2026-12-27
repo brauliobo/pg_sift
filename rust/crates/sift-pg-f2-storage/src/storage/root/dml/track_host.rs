@@ -50,14 +50,14 @@ use crate::f2::storage::abi::consts::SIFT_META_FLAG_DELETES_HEARD;
 
 struct TrackTargetRs {
     index: u32,
-    stage: *mut c_void,
+    stage: *mut sift_abi::HostTransactionStage,
     cells: *mut c_void,
     direct: bool,
     plain: bool,
     index_att: [i16; SIFT_KEY_ORDER_MAX],
     heap_att: [i16; SIFT_KEY_ORDER_MAX],
     info: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     slot: *mut c_void,
     pred: *mut c_void,
     journal_att: i16,
@@ -103,7 +103,7 @@ struct TrackCtxRs {
     live: bool,
     own: TrackTargetRs,
     copies: Vec<TrackTargetRs>,
-    diff_cx: *mut c_void,
+    diff_cx: *mut sift_abi::HostMemCtx,
     hot: *mut c_void,
     recursive: bool,
 }
@@ -205,7 +205,7 @@ unsafe fn extract_leaf_call(
 
 unsafe fn stage_for_target(
     t: &TrackTargetRs,
-    diff_cx: *mut c_void,
+    diff_cx: *mut sift_abi::HostMemCtx,
     td: *mut c_void,
     tid_ptr: *const c_void,
     is_update: bool,
@@ -294,7 +294,7 @@ unsafe fn stage_for_target(
                     diff_cx,
                     t.info,
                     t.estate,
-                    t.slot,
+                    t.slot.cast(),
                     t.pred,
                     tid_u64,
                     queued,
@@ -334,7 +334,7 @@ unsafe fn stage_for_target(
             })?;
         }
 
-        unsafe { leaf::f2r_reset_diff(t.slot, diff_cx) };
+        unsafe { leaf::f2r_reset_diff(t.slot, diff_cx.cast()) };
     }
     if !staged && held {
         let mut fc = leaf::RootFlushDelete::default();
@@ -359,7 +359,7 @@ unsafe fn stage_for_target(
 struct BusyGuard {
     ctx: *mut TrackCtxRs,
     entry: *mut c_void,
-    old_cx: *mut c_void,
+    old_cx: *mut sift_abi::HostMemCtx,
 }
 
 impl Drop for BusyGuard {
@@ -371,7 +371,7 @@ impl Drop for BusyGuard {
                 let rcx = ctx.cx;
                 drop(Box::from_raw(self.ctx));
 
-                leaf::f2r_delete_recursive(self.old_cx, rcx);
+                leaf::f2r_delete_recursive(self.old_cx.cast(), rcx);
             }
             let _ = self.entry;
         }
@@ -464,7 +464,7 @@ pub(super) unsafe fn trk_trigger_rust(
                     cid: 0,
                     generation: 0,
                     epoch: 0,
-                    cx: entry_cx,
+                    cx: entry_cx.cast(),
                     busy: false,
                     live: false,
                     own: TrackTargetRs::default(),
@@ -482,7 +482,7 @@ pub(super) unsafe fn trk_trigger_rust(
             let _guard = BusyGuard {
                 ctx: ctx_ptr,
                 entry,
-                old_cx: cur_cx,
+                old_cx: cur_cx.cast(),
             };
             let ctx = &mut *ctx_ptr;
 
@@ -530,7 +530,7 @@ pub(super) unsafe fn trk_trigger_rust(
                     let dc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
                         leaf::f2r_diff_context(ctx.cx, idx, ctx.live, output, eb)
                     })?;
-                    ctx.diff_cx = dc;
+                    ctx.diff_cx = dc.cast();
                 }
                 ctx.cid = cur_cid;
                 ctx.epoch = stage_ep;

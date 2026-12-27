@@ -180,7 +180,7 @@ struct Opened {
     policy: CSiftTierPolicy,
     backend: *mut CTierBackend,
     cache: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 }
 
 thread_local! {
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: *mut c_void) {
     refs_cache_forget(0, 0, 0, true);
     let cx = POLICY_CX.with(Cell::get);
     if cx != 0 {
-        unsafe { pg_mcxt_reset(cx as *mut c_void) };
+        unsafe { pg_mcxt_reset(cx as *mut sift_abi::HostMemCtx) };
     }
 }
 
@@ -289,15 +289,15 @@ pub unsafe extern "C" fn sift_rs_tier_policies_inval_cb(_hashvalue: u32) {
     POLICY_SESSION.with(|s| s.borrow_mut().note_invalidation());
 }
 
-fn ensure_policy_cx() -> Result<*mut c_void, SiftError> {
+fn ensure_policy_cx() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     let cur = POLICY_CX.with(Cell::get);
     if cur != 0 {
-        return Ok(cur as *mut c_void);
+        return Ok(cur as *mut sift_abi::HostMemCtx);
     }
     let mut op = CTierPgOp::default();
     tier_op(5, &mut op)?;
     POLICY_CX.with(|c| c.set(op.p0 as usize));
-    Ok(op.p0)
+    Ok(op.p0.cast())
 }
 
 pub(crate) fn policy_row_by_relid(
@@ -361,7 +361,10 @@ pub(crate) fn revalidate_policies() -> Result<(), SiftError> {
     Ok(())
 }
 
-fn dup_opt_cstr(cx: *mut c_void, src: *const c_char) -> Result<*mut c_char, SiftError> {
+fn dup_opt_cstr(
+    cx: *mut sift_abi::HostMemCtx,
+    src: *const c_char,
+) -> Result<*mut c_char, SiftError> {
     if src.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -390,13 +393,13 @@ fn opened_for(policy_id: u32) -> Result<*mut Opened, SiftError> {
     let root_cx = ensure_policy_cx()?;
     let o = pg_alloc_in(root_cx, size_of::<Opened>(), true)?.cast::<Opened>();
     let mut cop = CTierPgOp {
-        p1: root_cx,
+        p1: root_cx.cast(),
         ..Default::default()
     };
     tier_op(6, &mut cop)?;
     unsafe {
         (*o).policy_id = policy_id;
-        (*o).cx = cop.p0;
+        (*o).cx = cop.p0.cast();
     }
     POLICY_SESSION.with(|s| {
         let _ = s.borrow_mut().insert(policy_id, o as usize, tick);

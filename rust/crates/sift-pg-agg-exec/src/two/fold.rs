@@ -59,7 +59,7 @@ pub struct TwoIn {
 #[derive(Debug)]
 pub struct TwoFold {
     pub group: *mut c_void,
-    pub econtext: *mut c_void,
+    pub econtext: *mut sift_abi::PgExprContext,
     pub bcx: *mut c_void,
     pub ninputs: i32,
     pub inp: *mut TwoIn,
@@ -420,7 +420,7 @@ unsafe fn eval_spine_slot(
             };
         } else if inp.has_var && inp.varno == pg_layout().outer_var {
             crate::try_status!(sift_r3_tf_slot_getattr(
-                spine,
+                spine.cast(),
                 inp.varattno,
                 d_out,
                 &mut isnull,
@@ -704,16 +704,21 @@ pub unsafe fn sift_rs_two_fold_arm(
                 return SiftStatus::Ok;
             }
             if hash.is_null() {
-                crate::try_status!(sift_rs_two_fold_cell(fold, cell, ptr::null_mut(), err));
+                crate::try_status!(sift_rs_two_fold_cell(
+                    fold,
+                    cell.cast(),
+                    ptr::null_mut(),
+                    err
+                ));
             } else {
-                crate::try_status!(sift_r3_tf_hash_probe(hash, cell, err));
+                crate::try_status!(sift_r3_tf_hash_probe(hash, cell.cast(), err));
                 loop {
                     let mut spine = ptr::null_mut();
                     crate::try_status!(sift_r3_tf_hash_next(hash, &mut spine, err));
                     if spine.is_null() {
                         break;
                     }
-                    crate::try_status!(sift_rs_two_fold_cell(fold, cell, spine, err));
+                    crate::try_status!(sift_rs_two_fold_cell(fold, cell.cast(), spine, err));
                 }
             }
         }
@@ -742,7 +747,7 @@ pub unsafe fn sift_rs_two_run_raw(
     group: *mut c_void,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.

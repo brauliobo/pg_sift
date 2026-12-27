@@ -265,7 +265,7 @@ pub unsafe extern "C" fn sift_keymap_open(
         let m = pg_alloc_cur(size_of::<CSiftKeyMap>(), true)?.cast::<CSiftKeyMap>();
         // SAFETY: `m` is freshly allocated.
         let km = unsafe { &mut *m };
-        km.cx = cur_mcxt();
+        km.cx = cur_mcxt().cast();
         km.store = store;
         km.typid = typid;
         km.collation = coll;
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_keymap_transient(rel: *mut c_void, att: i16) -> *m
         let m = pg_alloc_cur(size_of::<CSiftKeyMap>(), true)?.cast::<CSiftKeyMap>();
         // SAFETY: `m` is freshly allocated.
         let km = unsafe { &mut *m };
-        km.cx = cur_mcxt();
+        km.cx = cur_mcxt().cast();
         km.typid = typid;
         km.collation = coll;
         out = m;
@@ -436,7 +436,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
             c = -1 - i64::from(id);
         } else if c < 0 && m.write {
             // SAFETY: `cur_mcxt()` is valid.
-            let one = unsafe { sift_cdict_create(cur_mcxt().cast()) };
+            let one = unsafe { sift_cdict_create(cur_mcxt()) };
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             // SAFETY: `one`, `s`, `len` are valid.
             let id = unsafe { sift_rs_cdict_intern(one, s, len, &mut eb) };
@@ -447,7 +447,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
                 ));
             }
             let mut nc = 0u32;
-            km_intern_batch(m, one.cast(), &mut nc)?;
+            km_intern_batch(m, one, &mut nc)?;
             c = i64::from(nc);
         }
     }
@@ -458,11 +458,11 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
             ca.arg0 = m.cx;
             ca.arg2 = c"sift keymap transient codes".as_ptr().cast_mut().cast();
             ca.execute()?;
-            m.extra_cx = ca.value0 as usize as *mut c_void;
+            m.extra_cx = ca.value0 as usize as *mut sift_abi::HostMemCtx;
         }
         if m.extra.is_null() {
             // SAFETY: `extra_cx` is valid.
-            m.extra = unsafe { sift_cdict_create(m.extra_cx.cast()) }.cast();
+            m.extra = unsafe { sift_cdict_create(m.extra_cx) }.cast();
         }
         let mut eb = sift_abi::SiftErrBuf::zeroed();
         // SAFETY: `extra`, `s`, `len` are valid.

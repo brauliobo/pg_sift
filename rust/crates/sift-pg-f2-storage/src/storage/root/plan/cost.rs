@@ -90,7 +90,7 @@ fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
 }
 
 unsafe fn cost_part_count(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     loc: CRelFileLocator,
     version: u64,
 ) -> Result<CostPartStats, sift_host::SiftError> {
@@ -150,7 +150,7 @@ unsafe fn cost_part_count(
 /// Caller upholds PostgreSQL `amcostestimate` C-ABI invariants.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_amcostestimate(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
     loop_count: f64,
     index_startup_cost: *mut f64,

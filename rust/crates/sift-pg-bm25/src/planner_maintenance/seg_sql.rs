@@ -63,7 +63,7 @@ pub(crate) fn kind_name_cstr(kind: u8) -> &'static CStr {
 pub(crate) fn open_seg_rs(
     index: *mut sift_abi::HostRel,
     entry: &SiftSegEntry,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     once: bool,
 ) -> Result<*mut CSiftSegment, SiftError> {
     let mut seg = ptr::null_mut();
@@ -71,10 +71,12 @@ pub(crate) fn open_seg_rs(
     Ok(seg)
 }
 
-pub(crate) fn meta_ref_from_snap(snap: *const c_void) -> CSiftScoreRef {
+pub(crate) fn meta_ref_from_snap(
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
+) -> CSiftScoreRef {
     let mut k1 = 0.0f32;
     let mut b = 0.0f32;
-    unsafe { eval_dir_k1_b(snap, &raw mut k1, &raw mut b) };
+    unsafe { eval_dir_k1_b(snap.cast(), &raw mut k1, &raw mut b) };
     CSiftScoreRef {
         k1,
         b,
@@ -110,7 +112,7 @@ pub(crate) fn with_srf_segs(
     let (index, snap, cxt) = (beg.index, beg.snap, beg.context);
     let mut nsegs: c_int = 0;
     let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
-    let res = f(index.cast(), snap, cxt, beg.minor, &segs);
+    let res = f(index.cast(), snap.cast(), cxt.cast(), beg.minor, &segs);
     let _ = write_buffer_ops::close_index(index, false);
     res
 }
@@ -149,7 +151,7 @@ pub(crate) fn sql_sift_segments(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(
                 vals[8] = u64::from((e.flags & SIFT_SEG_DIRTY) != 0);
                 nulls[9..17].fill(true);
                 if e.kind == SIFT_SEG_IMMUTABLE {
-                    let seg = open_seg_rs(index.cast(), e, cxt, false)?;
+                    let seg = open_seg_rs(index.cast(), e, cxt.cast(), false)?;
                     let mut live_docs = 0u64;
                     let lr = host_status!(sift_rs_r3_seg_live_docs, seg, &raw mut live_docs);
                     let hdr = unsafe { *(*seg).hdr };
@@ -170,7 +172,7 @@ pub(crate) fn sql_sift_segments(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(
                 }
                 pg_emit_row(fcinfo, &SEGMENTS_KINDS, &vals, &nulls)?;
                 if e.kind == SIFT_SEG_IMMUTABLE {
-                    unsafe { pg_mcxt_reset(cxt) };
+                    unsafe { pg_mcxt_reset(cxt.cast()) };
                 }
             }
             Ok(())
@@ -184,7 +186,8 @@ pub(crate) fn bm25_stats_snap(
     st_ptr: *mut CSiftIndexStats,
 ) -> Result<(), SiftError> {
     let mut nsegs: c_int = 0;
-    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
+    let segs =
+        unsafe { opt_slice(pg_dir_segs(snap.cast(), &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let mut segments = 0i64;
     let mut rows = 0u64;
     let mut dead_rows = 0u64;
@@ -229,7 +232,7 @@ pub(crate) fn bm25_stats(
     st_ptr: *mut CSiftIndexStats,
 ) -> Result<(), SiftError> {
     let snap = maintenance_ops::read_dir(index)?.snap;
-    let res = bm25_stats_snap(index, snap, st_ptr);
+    let res = bm25_stats_snap(index, snap.cast(), st_ptr);
     let _ = maintenance_ops::free_dir(snap);
     res
 }
@@ -369,13 +372,13 @@ pub(crate) fn sql_sift_segment_postings(
     ];
     let nulls = [false; 10];
     with_srf_segs(fcinfo, None, |index, snap, cxt, _fm, segs| {
-        let score_ref = meta_ref_from_snap(snap);
+        let score_ref = meta_ref_from_snap(snap.cast());
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let old = unsafe { pg_mcxt_switch(cxt) };
-            let seg = open_seg_rs(index.cast(), e, cxt, false);
+            let old = unsafe { pg_mcxt_switch(cxt.cast()) };
+            let seg = open_seg_rs(index.cast(), e, cxt.cast(), false);
             let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
             let wr = seg.and_then(|s| {
                 let r = seg_walk_op(s, &score_ref, false, &mut st, None, ptr::null_mut());
@@ -404,7 +407,7 @@ pub(crate) fn sql_sift_segment_postings(
                 ];
                 pg_emit_row(fcinfo, &SEGMENT_POSTINGS_KINDS, &vals, &nulls)?;
             }
-            unsafe { pg_mcxt_reset(cxt) };
+            unsafe { pg_mcxt_reset(cxt.cast()) };
         }
         Ok(())
     })

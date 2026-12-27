@@ -62,7 +62,7 @@ fn empty_par_state() -> CSiftSourceParState {
 
 struct RsSipState {
     own: *mut c_void,
-    priv_list: *mut c_void,
+    priv_list: *mut sift_abi::PgList,
     dimqual: *mut c_void,
     attnos: *mut i16,
     nattrs: c_int,
@@ -72,7 +72,7 @@ struct RsSipState {
     fvals: *mut usize,
     fnull: *mut bool,
     cx: *mut c_void,
-    par_cx: *mut c_void,
+    par_cx: *mut sift_abi::HostMemCtx,
     sip: *mut c_void,
     par_sip: *mut c_void,
     par_plan: SiftParPlanC,
@@ -171,7 +171,7 @@ pub unsafe fn sift_agg_sip_wrap(
 }
 
 pub fn sip_emit_row_impl(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     src: *mut CSiftAggSource,
     b: *const CSiftAggBatch,
     pos: *mut u16,
@@ -181,7 +181,7 @@ pub fn sip_emit_row_impl(
     fnull: *mut bool,
     slots: *const c_int,
     cols: *const SiftAggInColC,
-    per_tuple_mcx: *mut c_void,
+    per_tuple_mcx: *mut sift_abi::HostMemCtx,
     fetches: *mut u64,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `b` and `pos` are valid.
@@ -243,7 +243,7 @@ pub fn sip_emit_row_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_emit_row(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     src: *mut CSiftAggSource,
     b: *const CSiftAggBatch,
     pos: *mut u16,
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_agg_sip_emit_row(
     fnull: *mut bool,
     slots: *const c_int,
     cols: *const SiftAggInColC,
-    per_tuple_mcx: *mut c_void,
+    per_tuple_mcx: *mut sift_abi::HostMemCtx,
     fetches: *mut u64,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
@@ -285,15 +285,15 @@ fn sip_hash_text(data: *const u8, len: usize) -> u64 {
 fn sip_build(
     st: &RsSipState,
     css: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     cxt: *mut c_void,
     key_type: u32,
     max_bytes: u64,
 ) -> Result<*mut c_void, SiftError> {
-    let ints = list_nth(st.priv_list, 0)?;
-    let dim_oid = list_nth_int(ints, 2)? as u32;
-    let key_att = list_nth_int(ints, 5)? as i16;
-    let est_rows = f64::from(list_nth_int(ints, 6)?);
+    let ints = list_nth(st.priv_list.cast(), 0)?;
+    let dim_oid = list_nth_int(ints.cast(), 2)? as u32;
+    let key_att = list_nth_int(ints.cast(), 5)? as i16;
+    let est_rows = f64::from(list_nth_int(ints.cast(), 6)?);
     let dim = native::close_ptr(0, u64::from(dim_oid), ACCESS_SHARE_LOCK as u64)?;
     let csw = native::custom_state_raw(ptr_u64(css), 0, core::ptr::null_mut())?;
     let ec = u64_ptr::<c_void>(csw[5]);
@@ -320,7 +320,7 @@ fn sip_build(
             leaf::reset_tuple(ec)?;
             continue;
         }
-        let old = mcxt_switch(per_tuple)?;
+        let old = mcxt_switch(per_tuple.cast())?;
         let res = (|| -> Result<(), SiftError> {
             let gw = native::slot_raw(
                 4,
@@ -336,12 +336,12 @@ fn sip_build(
                     let tw = native::packed_raw(d)?;
                     let h = sip_hash_text(u64_ptr(tw[0]), tw[1] as usize);
                     // SAFETY: `sip` is valid.
-                    unsafe { sift_sip_insert_hash(sip.cast(), h) };
+                    unsafe { sift_sip_insert_hash(sip, h) };
                 } else if typid == UUIDOID {
                     let up = native::uuid_ptr(d)?.cast::<u8>();
                     // SAFETY: UUID is 16 bytes.
                     let h = sift_ht::hash_bytes(unsafe { opt_slice(up, UUID_LEN) });
-                    unsafe { sift_sip_insert_hash(sip.cast(), h) };
+                    unsafe { sift_sip_insert_hash(sip, h) };
                 } else {
                     let k = if typid == INT2OID {
                         i64::from(d as i16)
@@ -360,7 +360,7 @@ fn sip_build(
         res?;
         leaf::reset_tuple(ec)?;
     }
-    leaf::end_scan(slot, scan)?;
+    leaf::end_scan(slot.cast(), scan)?;
     leaf::close_table(dim, NO_LOCK as u64)?;
     // SAFETY: `sip` is valid.
     unsafe { sift_agg_sip_finish(sip) };
@@ -404,15 +404,15 @@ fn sip_flush_par(st: &mut RsSipState) {
 fn sip_key_input(
     st: &RsSipState,
     css: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     enter: bool,
     inp: &mut SiftAggInputC,
 ) -> Result<c_int, SiftError> {
-    let ints = list_nth(st.priv_list, 0)?;
-    let src_oid = list_nth_int(ints, 0)? as u32;
-    let fact_rti = list_nth_int(ints, 1)? as u32;
-    let fact_key = list_nth_int(ints, 4)? as i16;
-    let is_table = list_nth_int(ints, 7)? != 0;
+    let ints = list_nth(st.priv_list.cast(), 0)?;
+    let src_oid = list_nth_int(ints.cast(), 0)? as u32;
+    let fact_rti = list_nth_int(ints.cast(), 1)? as u32;
+    let fact_key = list_nth_int(ints.cast(), 4)? as i16;
+    let is_table = list_nth_int(ints.cast(), 7)? != 0;
     let source = native::explain_ptr(
         0,
         u64::from(src_oid),
@@ -441,12 +441,16 @@ fn sip_key_input(
     sip_add_key_col_impl(inp, mv)
 }
 
-fn sip_run(st: &mut RsSipState, css: *mut c_void, estate: *mut c_void) -> Result<(), SiftError> {
-    let ints = list_nth(st.priv_list, 0)?;
-    let pushed = list_nth(st.priv_list, SIFT_SIP_PRIV_FACT_QUALS)?;
-    let src_oid = list_nth_int(ints, 0)? as u32;
-    let fact_rti = list_nth_int(ints, 1)? as u32;
-    let covered_flag = list_nth_int(ints, 8)? != 0;
+fn sip_run(
+    st: &mut RsSipState,
+    css: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+) -> Result<(), SiftError> {
+    let ints = list_nth(st.priv_list.cast(), 0)?;
+    let pushed = list_nth(st.priv_list.cast(), SIFT_SIP_PRIV_FACT_QUALS)?;
+    let src_oid = list_nth_int(ints.cast(), 0)? as u32;
+    let fact_rti = list_nth_int(ints.cast(), 1)? as u32;
+    let covered_flag = list_nth_int(ints.cast(), 8)? != 0;
     // SAFETY: zero-initialized `SiftAggInputC` matches `{0}` in C.
     let mut inp: SiftAggInputC = unsafe { core::mem::zeroed() };
     let slot = sip_key_input(st, css, estate, st.dsm.is_null(), &mut inp)?;
@@ -454,8 +458,13 @@ fn sip_run(st: &mut RsSipState, css: *mut c_void, estate: *mut c_void) -> Result
     st.cx = native::reset_ptr(0, esw[0], 0)?;
     if covered_flag {
         let na = st.nattrs.max(1) as usize;
-        st.slots = pg_alloc_in(st.cx, na * core::mem::size_of::<c_int>(), false)?.cast();
-        st.cols = pg_alloc_in(st.cx, na * core::mem::size_of::<SiftAggInColC>(), false)?.cast();
+        st.slots = pg_alloc_in(st.cx.cast(), na * core::mem::size_of::<c_int>(), false)?.cast();
+        st.cols = pg_alloc_in(
+            st.cx.cast(),
+            na * core::mem::size_of::<SiftAggInColC>(),
+            false,
+        )?
+        .cast();
         let cur_rel =
             u64_ptr::<c_void>(native::custom_state_raw(ptr_u64(css), 0, core::ptr::null_mut())?[2]);
         let cur_oid = native::close_raw(4, ptr_u64(cur_rel), 0)?[0] as u32;
@@ -558,7 +567,7 @@ fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_begin(
     node: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     _eflags: c_int,
 ) {
     ile_pg_entry!((), {
@@ -568,7 +577,7 @@ pub unsafe extern "C" fn sift_ile_sip_begin(
         let priv_l = u64_ptr::<c_void>(csw[6]);
         let qcx = native::custom_state_raw(ptr_u64(estate), 3, core::ptr::null_mut())?[0];
         let mut st = Box::new(RsSipState::new_empty());
-        st.priv_list = priv_l;
+        st.priv_list = priv_l.cast();
         let dim_q = list_nth(priv_l, SIFT_SIP_PRIV_DIM_QUALS)?;
         st.dimqual = native::custom_state_ptr(ptr_u64(dim_q), 5, core::ptr::null_mut())?;
         // SAFETY: calls our own `sift_agg_sip_begin_attrs`.
@@ -606,7 +615,7 @@ pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut c_void) -> *mut c_void {
         let scan_slot = u64_ptr::<c_void>(csw[4]);
         let per_tuple = native::custom_state_ptr(csw[5], 4, core::ptr::null_mut())?;
         if !st.ran {
-            sip_run(st, ss, estate)?;
+            sip_run(st, ss, estate.cast())?;
         }
         while !st.src.is_null() {
             if !st.in_batch {
@@ -619,7 +628,7 @@ pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut c_void) -> *mut c_void {
                 st.pos = 0;
             }
             let res = sip_emit_row_impl(
-                scan_slot,
+                scan_slot.cast(),
                 st.src,
                 &st.b,
                 &mut st.pos,
@@ -629,7 +638,7 @@ pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut c_void) -> *mut c_void {
                 st.fnull,
                 st.slots,
                 st.cols,
-                per_tuple,
+                per_tuple.cast(),
                 &mut st.fetches,
             )?;
             if !res.is_null() {
@@ -658,11 +667,11 @@ pub unsafe extern "C" fn sift_ile_sip_end(node: *mut c_void) {
         st.sip = ptr::null_mut();
         st.par_state = empty_par_state();
         if !st.par_cx.is_null() {
-            leaf::delete_context(st.par_cx)?;
+            leaf::delete_context(st.par_cx.cast())?;
             st.par_cx = ptr::null_mut();
         }
         if !st.own.is_null() {
-            leaf::disown(st.own.cast())?;
+            leaf::disown(st.own)?;
         }
         leaf::set_scan(ptr_u64(node), 0)?;
         // SAFETY: ownership disarmed and slot cleared; drop Box.
@@ -699,12 +708,12 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mu
         let st = unsafe { &mut *u64_ptr::<RsSipState>(csw[0]) };
         let estate = u64_ptr::<c_void>(csw[3]);
         let qcx = native::custom_state_raw(ptr_u64(estate), 3, core::ptr::null_mut())?[0];
-        st.par_cx = native::reset_ptr(0, qcx, 1)?;
+        st.par_cx = native::reset_ptr(0, qcx, 1)?.cast();
         let old = mcxt_switch(st.par_cx)?;
         let res = (|| -> Result<usize, SiftError> {
             // SAFETY: zero-initialized `SiftAggInputC`.
             let mut inp: SiftAggInputC = unsafe { core::mem::zeroed() };
-            let slot = sip_key_input(st, node, estate, true, &mut inp)?;
+            let slot = sip_key_input(st, node, estate.cast(), true, &mut inp)?;
             if slot < 0 {
                 return Err(SiftError::Invariant {
                     msg: "parallel join filter key column missing".to_owned(),
@@ -714,8 +723,8 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mu
             st.par_sip = sip_build(
                 st,
                 node,
-                estate,
-                st.par_cx,
+                estate.cast(),
+                st.par_cx.cast(),
                 inp.col[slot as usize].r#type as u32,
                 budget,
             )?;
@@ -727,7 +736,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mu
                 nstaged: 0,
                 pad_36: [0; 20],
             };
-            rel_par_plan_impl(estate, &inp, (&raw mut st.par_plan).cast())?;
+            rel_par_plan_impl(estate.cast(), &inp, (&raw mut st.par_plan).cast())?;
             let n_blocks = native::explain_raw(5, ptr_u64(st.par_sip), 0, 0, 0)?[0] as u32;
             // SAFETY: out pointers are valid.
             Ok(unsafe {
@@ -794,7 +803,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_init(
         }
         sip_bind_dsm(st, dsm);
         if !st.par_cx.is_null() {
-            leaf::delete_context(st.par_cx)?;
+            leaf::delete_context(st.par_cx.cast())?;
             st.par_cx = ptr::null_mut();
         }
         Ok(())
@@ -825,7 +834,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_reinit(
         let sip = sip_build(
             st,
             node,
-            estate,
+            estate.cast(),
             cx,
             sh_ktype,
             (sh_blocks as u64) * (SIFT_SBBF_BLOCK_BYTES as u64),
@@ -901,7 +910,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_shutdown(node: *mut c_void) {
 pub unsafe extern "C" fn sift_ile_sip_explain(
     node: *mut c_void,
     _ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     ile_pg_entry!((), {
         let rsp = u64_ptr::<RsSipState>(
@@ -914,10 +923,10 @@ pub unsafe extern "C" fn sift_ile_sip_explain(
         } else {
             &st.stats
         };
-        let ints = list_nth(st.priv_list, 0)?;
-        let src_oid = list_nth_int(ints, 0)? as u32;
-        let dim_oid = list_nth_int(ints, 2)? as u32;
-        let is_table = list_nth_int(ints, 7)? != 0;
+        let ints = list_nth(st.priv_list.cast(), 0)?;
+        let src_oid = list_nth_int(ints.cast(), 0)? as u32;
+        let dim_oid = list_nth_int(ints.cast(), 2)? as u32;
+        let is_table = list_nth_int(ints.cast(), 7)? != 0;
         native::explain(6, ptr_u64(es), 0, u64::from(src_oid), u64::from(is_table))?;
         leaf::explain_lookup(es, dim_oid)?;
         if st.ran || st.has_par_totals {

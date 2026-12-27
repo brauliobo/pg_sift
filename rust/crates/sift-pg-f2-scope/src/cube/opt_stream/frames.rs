@@ -1,7 +1,7 @@
 use super::*;
 
 pub(crate) unsafe fn opt_stream_read_frame_inner(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     expect_magic: u32,
     ordinal: u32,
     is_dset: bool,
@@ -67,7 +67,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         // SAFETY: reads block start offset.
         crate::check_status(unsafe {
             sift_f2a_bytes_read(
-                dir_sec.cast::<c_void>(),
+                dir_sec,
                 cache.ft.restarts_off + u64::from(block) * 8,
                 8,
                 ptr::from_mut(&mut cache.block_off).cast::<c_void>(),
@@ -77,7 +77,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         // SAFETY: reads block frame lengths.
         crate::check_status(unsafe {
             sift_f2a_bytes_read(
-                dir_sec.cast::<c_void>(),
+                dir_sec,
                 cache.ft.lengths_off + u64::from(block) * u64::from(SIFT_OPT_STREAM_RESTART) * 4,
                 u64::from(cnt) * 4,
                 cache.lens.as_mut_ptr().cast::<c_void>(),
@@ -102,15 +102,8 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
     let buf = unsafe { palloc(flen.max(1) as usize, false) };
     if flen > 0 {
         // SAFETY: reads frame payload.
-        let st = unsafe {
-            sift_f2a_bytes_read(
-                sec.cast::<c_void>(),
-                off,
-                u64::from(flen),
-                buf.cast::<c_void>(),
-                err,
-            )
-        };
+        let st =
+            unsafe { sift_f2a_bytes_read(sec, off, u64::from(flen), buf.cast::<c_void>(), err) };
         if !st.is_ok() {
             // SAFETY: frees buffer on error.
             unsafe { pfree(buf) };

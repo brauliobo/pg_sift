@@ -1,6 +1,5 @@
 //! Live C-ABI cutover for `src/core/maint/sched.c` and `src/core/maint/sched_purge.c` (deleted).
 
-use core::ffi::c_void;
 use core::slice;
 use core::sync::atomic::{Ordering, fence};
 
@@ -142,7 +141,10 @@ unsafe fn remove_active(v: &CMaintFullView, s: &CMaintSlot, index: *mut u16, cou
 
 /// # Safety
 /// `m` must be locked exclusively and `s` must point to a queued slot inside `m->slot`.
-pub(crate) unsafe extern "C" fn sift_maint_dequeue(m: *mut c_void, s: *mut CMaintSlot) {
+pub(crate) unsafe extern "C" fn sift_maint_dequeue(
+    m: *mut sift_abi::HostMaintTable,
+    s: *mut CMaintSlot,
+) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
@@ -164,7 +166,7 @@ pub(crate) unsafe extern "C" fn sift_maint_dequeue(m: *mut c_void, s: *mut CMain
 
 /// # Safety
 /// `m` must be locked exclusively and `s` must point to a claimed slot inside `m->slot`.
-pub unsafe fn sift_maint_unclaim(m: *mut c_void, s: *mut CMaintSlot) {
+pub unsafe fn sift_maint_unclaim(m: *mut sift_abi::HostMaintTable, s: *mut CMaintSlot) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
@@ -178,7 +180,7 @@ pub unsafe fn sift_maint_unclaim(m: *mut c_void, s: *mut CMaintSlot) {
 
 /// # Safety
 /// `m` must be locked exclusively and `0 <= i < MAINT_SLOTS`.
-pub(crate) unsafe extern "C" fn sift_maint_slot_free(m: *mut c_void, i: i32) {
+pub(crate) unsafe extern "C" fn sift_maint_slot_free(m: *mut sift_abi::HostMaintTable, i: i32) {
     let iu = i as usize;
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
@@ -195,7 +197,11 @@ pub(crate) unsafe extern "C" fn sift_maint_slot_free(m: *mut c_void, i: i32) {
 
 /// # Safety
 /// `m` must be locked exclusively and `s` must point to a slot inside `m->slot`.
-pub unsafe fn sift_maint_requeue(m: *mut c_void, s: *mut CMaintSlot, not_before: i64) {
+pub unsafe fn sift_maint_requeue(
+    m: *mut sift_abi::HostMaintTable,
+    s: *mut CMaintSlot,
+    not_before: i64,
+) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
@@ -228,7 +234,7 @@ pub unsafe fn sift_maint_requeue(m: *mut c_void, s: *mut CMaintSlot, not_before:
 }
 
 unsafe fn refuse_req(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     r: &CMaintReq,
     tier: u32,
@@ -290,7 +296,7 @@ unsafe fn refuse_req(
 
 /// # Safety
 /// `m` must be locked exclusively.
-pub(crate) unsafe extern "C" fn sift_maint_requeue_refused(m: *mut c_void) {
+pub(crate) unsafe extern "C" fn sift_maint_requeue_refused(m: *mut sift_abi::HostMaintTable) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let v = fetch_full_view(m);
@@ -332,7 +338,7 @@ unsafe fn horizon_blocks(v: &CMaintFullView, i: usize, horizon: u64) -> bool {
 }
 
 unsafe fn slot_update_sched(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     i: i32,
     score: u32,
@@ -366,7 +372,7 @@ unsafe fn slot_update_sched(
     }
 }
 
-unsafe fn collapse_slot_to_whole(m: *mut c_void, v: &CMaintFullView, i: i32) {
+unsafe fn collapse_slot_to_whole(m: *mut sift_abi::HostMaintTable, v: &CMaintFullView, i: i32) {
     let iu = i as usize;
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
@@ -415,7 +421,7 @@ unsafe fn collapse_slot_to_whole(m: *mut c_void, v: &CMaintFullView, i: i32) {
     }
 }
 
-unsafe fn collapse_parallel(m: *mut c_void, v: &CMaintFullView) {
+unsafe fn collapse_parallel(m: *mut sift_abi::HostMaintTable, v: &CMaintFullView) {
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
         let mut at = (*v.nqueued as i32) - 1;
@@ -432,7 +438,13 @@ unsafe fn collapse_parallel(m: *mut c_void, v: &CMaintFullView) {
     }
 }
 
-unsafe fn collapse_compact_l2_rel(m: *mut c_void, v: &CMaintFullView, db: u32, rel: u32, xid: u32) {
+unsafe fn collapse_compact_l2_rel(
+    m: *mut sift_abi::HostMaintTable,
+    v: &CMaintFullView,
+    db: u32,
+    rel: u32,
+    xid: u32,
+) {
     let rb = sift_maint_rel_bucket(db, rel) as usize;
     // SAFETY: caller holds `m->lock` exclusively.
     unsafe {
@@ -465,7 +477,7 @@ unsafe fn collapse_compact_l2_rel(m: *mut c_void, v: &CMaintFullView, db: u32, r
 }
 
 unsafe fn enqueue_locked(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     v: &CMaintFullView,
     r: &CMaintReq,
     tier: u32,
@@ -676,7 +688,13 @@ unsafe fn enqueue_locked(
     }
 }
 
-unsafe fn covered(m: *mut c_void, v: &CMaintFullView, r: &CMaintReq, score: u32, now: i64) -> bool {
+unsafe fn covered(
+    m: *mut sift_abi::HostMaintTable,
+    v: &CMaintFullView,
+    r: &CMaintReq,
+    score: u32,
+    now: i64,
+) -> bool {
     // SAFETY: seqlock read under even `seq` with acquire fences.
     unsafe {
         let seq = load_u32(v.seq);
@@ -726,7 +744,7 @@ unsafe fn covered(m: *mut c_void, v: &CMaintFullView, r: &CMaintReq, score: u32,
 /// `m`, `host`, and `req` must be valid (or `m` null).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_enqueue(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     req: *const CMaintReq,
 ) -> u32 {

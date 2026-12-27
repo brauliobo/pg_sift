@@ -135,7 +135,7 @@ unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_periodic_ranges(
-    keep: *mut c_void,
+    keep: *mut sift_abi::HostMemCtx,
     clause: *const c_void,
     relid: u32,
     params: *mut c_void,
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
         let f_copy = copy_object(l)?;
         let fc_args = u64_ptr::<c_void>(pg_op(13, ptr_u64(f_copy), 0, 1)?);
         let zero_ts = native::constant_ptr(u64::from(ttype), (-1i32) as i64 as u64, 0, 8, 0, 0, 1)?;
-        crate::plan::host::client::list_replace(fc_args, x as i64, zero_ts);
+        crate::plan::host::client::list_replace(fc_args.cast(), x as i64, zero_ts);
         let res_t = pg_op(13, ptr_u64(f_copy), 0, 3)? as u32;
         let opno = pg_op(12, ptr_u64(clause), 0, 0)? as u32;
         let icoll = pg_op(12, ptr_u64(clause), 0, 2)? as u32;
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             };
         }
         let calls_cx = native::reset_ptr(1, 0, 0)?;
-        let old = mcxt_switch(calls_cx)?;
+        let old = mcxt_switch(calls_cx.cast())?;
         let mut step = PeriodicStep {
             f: f_copy,
             ttype,
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_agg_text_index(ix: *const c_void) -> bool {
 pub unsafe extern "C" fn sift_agg_text_match(
     rel: *mut c_void,
     ri: *mut c_void,
-    branches: *mut *mut c_void,
+    branches: *mut *mut sift_abi::PgList,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: caller provides writable `branches`.
@@ -425,11 +425,11 @@ pub unsafe extern "C" fn sift_agg_text_match(
         let clauses = if is_or {
             u64_ptr::<c_void>(pg_op(14, ptr_u64(clause), 0, 1)?)
         } else {
-            list_append(ptr::null_mut(), clause)?
+            list_append(ptr::null_mut(), clause)?.cast()
         };
         let nc = list_len(clauses)?;
         let mut text: *mut c_void = ptr::null_mut();
-        let mut out_br: *mut c_void = ptr::null_mut();
+        let mut out_br: *mut sift_abi::PgList = ptr::null_mut();
         for c in 0..nc {
             let branch = list_nth(clauses, c)?;
             let mut found: *mut c_void = ptr::null_mut();
@@ -492,7 +492,7 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
         let relid = rw[0] as u32;
         let tuples = f64::from_bits(rw[4]);
         let br = u64_ptr::<c_void>(rw[6]);
-        let mut own: *mut c_void = ptr::null_mut();
+        let mut own: *mut sift_abi::PgList = ptr::null_mut();
         for i in 0..list_len(br)? {
             let ri = list_nth(br, i)?;
             if !text_clause_impl(rel, ri)? {
@@ -520,8 +520,8 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
             {
                 continue;
             }
-            for j in 0..list_len(own)? {
-                let ri = list_nth(own, j)?;
+            for j in 0..list_len(own.cast())? {
+                let ri = list_nth(own.cast(), j)?;
                 let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
                 let mut col: *mut c_void = ptr::null_mut();
                 let mut other: *mut c_void = ptr::null_mut();
@@ -597,7 +597,7 @@ struct RsAggText {
     rank: *mut c_void,
     vis: *mut c_void,
     info: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     slot: *mut c_void,
 }
 
@@ -705,7 +705,7 @@ unsafe extern "C" fn text_rank_verify(
         }
         // SAFETY: `arg` points to `RsAggText`.
         let t = unsafe { &*arg.cast::<RsAggText>() };
-        let old = mcxt_switch(t.tmp)?;
+        let old = mcxt_switch(t.tmp.cast())?;
         let res = native::visibility_raw(
             2,
             ptr_u64(t.vis),
@@ -788,7 +788,7 @@ unsafe extern "C" fn text_scored_next(arg: *mut c_void, key: *mut u64, score: *m
 fn text_heap_begin(
     t: &mut RsAggText,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     plan: *const c_void,
 ) -> Result<(), SiftError> {
     let w = native::visibility_raw(
@@ -815,12 +815,12 @@ fn text_heap_begin(
 pub unsafe extern "C" fn sift_agg_text_open(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     parent: *mut c_void,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
         let cx = native::reset_ptr(0, ptr_u64(parent), 2)?;
-        let old = mcxt_switch(cx)?;
+        let old = mcxt_switch(cx.cast())?;
         let res = (|| -> Result<*mut c_void, SiftError> {
             // SAFETY: caller passes valid `spec`.
             let sp = unsafe { &*spec };
@@ -939,7 +939,7 @@ pub unsafe extern "C" fn sift_agg_text_close(ptr: *mut c_void) {
         // SAFETY: `ptr` came from `sift_agg_text_open`.
         let t = unsafe { &*ptr.cast::<RsAggText>() };
         if !t.own.is_null() {
-            leaf::disown(t.own.cast())?;
+            leaf::disown(t.own)?;
         }
         if !t.rank.is_null() {
             native::visibility(

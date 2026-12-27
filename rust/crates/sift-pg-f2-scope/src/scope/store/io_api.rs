@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
 /// `rel`, `part`, and `out` must be valid.
 pub(crate) unsafe fn sift_scope_dj_read_hdr(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut CScopeDeltaJournalHdr,
 ) -> bool {
     let mut ok = false;
@@ -209,7 +209,10 @@ pub(crate) unsafe fn sift_f2s_unnamed_written(rel: *mut sift_abi::HostRel) {
 /// # Safety
 /// `x` and `es` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_xs_explain(x: *const CSiftScopeExecStats, es: *mut c_void) {
+pub unsafe extern "C" fn sift_scope_xs_explain(
+    x: *const CSiftScopeExecStats,
+    es: *mut sift_abi::PgExplainState,
+) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_xs_explain(x, es)) };
 }
@@ -275,7 +278,7 @@ pub unsafe fn sift_scope_route_members_keys(
 /// # Safety
 /// All pointers must satisfy the C signature contract.
 pub unsafe fn sift_scope_member_mask_multi(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
     multi: *const CSiftScopeMultiKeyList,
@@ -296,7 +299,7 @@ pub unsafe fn sift_scope_member_mask_multi(
 /// `owner`, `cx`, and `new_gens` must be valid.
 pub(crate) unsafe fn sift_f2s_bridge_mark_replacements(
     owner: *const c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     new_gens: *const u64,
     nnew: u32,
 ) {
@@ -315,7 +318,7 @@ pub(crate) unsafe fn sift_f2s_bridge_mark_replacements(
 /// `owner`, `cx`, and `desc` must be valid.
 pub(crate) unsafe fn sift_f2s_bridge_mark_unnamed(
     owner: *const c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     desc: *const PartDescGenPrefix,
     part_id: u64,
     dead: *const c_void,
@@ -380,8 +383,8 @@ pub unsafe extern "C" fn sift_f2s_key_members(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: i32,
-    snap: *mut c_void,
-    km: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     keys: *const i64,
     nkeys: u32,
     member_type: u32,

@@ -2,7 +2,7 @@
 //! unheld exception sampling, lazy per-column zone folding, histogram synthesis,
 //! `hydrate_chosen`, and `sift_f2_card_ensure_col`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
@@ -298,7 +298,7 @@ unsafe fn fold_leaf(
             } else {
                 c_int::from(*pk.phys.add(leaf))
             };
-            let zs = sift_part_section(part, SEC_ZONES);
+            let zs = sift_part_section(part.cast(), SEC_ZONES);
             let (ncols, _) = part_hdr_dims(part);
             if col < 0
                 || zs.is_null()
@@ -434,7 +434,7 @@ pub(super) unsafe fn copy_chosen_parts(
 pub(super) unsafe fn count_and_choose_parts(
     rel: *mut HostRel,
     locator: CRelFileLocator,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     plan: &CSiftPlanSnapshot,
     chosen: &mut [CardPart; SIFT_AGG_CARD_PARTS],
     need_stats: bool,

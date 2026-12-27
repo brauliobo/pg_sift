@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_dimcache_try(
     ps: *mut c_void,
     xd_ptr: *const CSiftAggXDim,
     sh_ptr: *const CSiftStarShape,
-    mcx: *mut c_void,
+    mcx: *mut HostMemCtx,
 ) -> *mut SiftDimTry {
     rs_out(|| {
         // SAFETY: caller guarantees `xd_ptr` and `sh_ptr` are valid.
@@ -256,7 +256,7 @@ pub unsafe extern "C" fn sift_dimcache_try(
         let mut t = Box::new(SiftDimTry {
             mcx,
             rcx: ptr::null_mut(),
-            snap,
+            snap: snap.cast(),
             heap: ptr::null_mut(),
             index: 0,
             index_loc: CRelFileLocator::default(),
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_dimcache_try(
             if dimcache_unstable(s.filters)?
                 || dimcache_unstable(p0.targets)?
                 || dimcache_unstable(sp_plan.targets)?
-                || !dimcache_journal_try(&mut t, s.heap, snap)?
+                || !dimcache_journal_try(&mut t, s.heap, snap.cast())?
             {
                 return Ok(ptr::null_mut());
             }
@@ -349,7 +349,7 @@ fn multi_readable(t: &SiftDimTry, stamps: &[DimStamp]) -> Result<bool, SiftError
         a.oid1 = s.index;
         a.arg0 = t.stamps[i].heap.cast();
         a.arg1 = (&raw const s.stamp).cast_mut().cast();
-        a.arg2 = t.snap;
+        a.arg2 = t.snap.cast();
         a.execute()?;
         if !a.flag0 {
             return Ok(false);
@@ -368,7 +368,7 @@ fn multi_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
         a.oid1 = s.index;
         a.arg0 = s.heap.cast();
         a.arg1 = (&raw mut s.stamp).cast();
-        a.arg2 = t.snap;
+        a.arg2 = t.snap.cast();
         a.execute()?;
         if !a.flag0 {
             return Ok(false);
@@ -450,7 +450,7 @@ pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<*mut c_void, SiftError
     if t.rcx.is_null() {
         t.rcx = pg_mcxt_create(4, t.mcx, c"sift cache dimension")?;
     }
-    Ok(t.rcx)
+    Ok(t.rcx.cast())
 }
 
 /// Returns the child `MemoryContext` to build a cacheable dimension into (`sift_dimcache_read_cx`).
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn sift_dimcache_read_cx(t: *mut SiftDimTry) -> *mut c_voi
 }
 
 pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
-    let old = unsafe { sift_r3_mcxt_switch(t.rcx.cast::<HostMemCtx>()) };
+    let old = unsafe { sift_r3_mcxt_switch(t.rcx) };
     let res: Result<*mut DimEnt, SiftError> = (|| {
         let mut e = Box::new(DimEnt {
             key: t.key.clone(),
@@ -521,7 +521,7 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, 
     if dimcache_expr_changed(e, t) {
         return Ok(false);
     }
-    let bytes = unsafe { sift_cache_cx_bytes(e.cx.cast::<HostMemCtx>()) };
+    let bytes = unsafe { sift_cache_cx_bytes(e.cx) };
     if !unsafe { sift_cache_room(bytes) } {
         return Ok(false);
     }
@@ -540,9 +540,9 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, 
     }
     e.used = unsafe { sift_cache_tick() };
     let cache_cx = CACHE_CX.with(Cell::get);
-    unsafe { sift_cache_adopt_in(e.cx.cast::<HostMemCtx>(), cache_cx.cast::<HostMemCtx>()) };
+    unsafe { sift_cache_adopt_in(e.cx, cache_cx.cast::<HostMemCtx>()) };
     if !unsafe { sift_cache_commit() } {
-        unsafe { sift_cache_adopt_in(e.cx.cast::<HostMemCtx>(), t.mcx.cast::<HostMemCtx>()) };
+        unsafe { sift_cache_adopt_in(e.cx, t.mcx) };
         return Ok(false);
     }
     let hashes: Vec<CDimHashPair> = if !e.stamps.is_empty() {
@@ -559,7 +559,7 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, 
             index_hash: e.index_hash,
         }]
     };
-    dimcache_publish_inner(e_ptr.cast(), e.cx, &e.key, e.used, &hashes);
+    dimcache_publish_inner(e_ptr.cast(), e.cx.cast(), &e.key, e.used, &hashes);
     Ok(true)
 }
 

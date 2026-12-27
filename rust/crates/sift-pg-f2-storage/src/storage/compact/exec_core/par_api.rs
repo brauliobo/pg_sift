@@ -9,7 +9,6 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use sift_abi::HostMemCtx;
 use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction};
 use sift_host::SiftError;
 
@@ -160,7 +159,7 @@ unsafe fn share_directories(
                 let part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw)
                     .cast::<CSiftPart>();
                 let dir = sift_part_granule_dir(rel, part);
-                (dir, cx_raw.cast::<HostMemCtx>(), (*part).hdr.ngranules)
+                (dir, cx_raw, (*part).hdr.ngranules)
             })?;
             if count != ng {
                 pg_free(dir);
@@ -618,7 +617,7 @@ pub unsafe fn sift_compact_par_run(
                 let part =
                     sift_compact_open_input(rel, descs.add(i).cast(), part_id as u32, &mut icx);
                 sift_compact_release_part(part, rel_ext, nrel);
-                sift_f2d_mcxt_delete(icx.cast());
+                sift_f2d_mcxt_delete(icx);
             }
         }
         par

@@ -58,7 +58,7 @@ pub struct CBrinCheckInfo {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUtilityPreInfo {
-    pub relids: *mut c_void,
+    pub relids: *mut sift_abi::PgBitmapset,
     pub formats: *mut c_void,
     pub named: u32,
     pub lock: c_int,
@@ -278,9 +278,9 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
         check_alter_deps_leaf(parse, pre.named, pre.lock)?;
     }
     crate::f2::tuple_ops::prepare_connect(parse)?;
-    let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids, ptr::null(), 0) as i64;
+    let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids.cast(), ptr::null(), 0) as i64;
     for i in 0..n {
-        let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids, ptr::null(), i) as u32;
+        let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids.cast(), ptr::null(), i) as u32;
         let ops = tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats, ptr::null(), i) as usize as *mut c_void;
         let s = if id == pre.named { parse } else { inh };
         if !s.is_null() && tbl_q(Q_UTIL_NODE_TAG, s, ptr::null(), 0) == 1 {
@@ -335,10 +335,10 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
         }
     } else if tag == 1 {
         let info = crate::f2::ast::alter_stmt(parse)?;
-        let nc = tbl_q(Q_UTIL_LIST_LEN, info.commands, ptr::null(), 0) as i64;
+        let nc = tbl_q(Q_UTIL_LIST_LEN, info.commands.cast(), ptr::null(), 0) as i64;
         for i in 0..nc {
-            let item =
-                tbl_q(Q_UTIL_LIST_NTH_PTR, info.commands, ptr::null(), i) as usize as *mut c_void;
+            let item = tbl_q(Q_UTIL_LIST_NTH_PTR, info.commands.cast(), ptr::null(), i) as usize
+                as *mut c_void;
             let ci = crate::f2::ast::alter_command(item)?;
             if ci.kind == 9 && !ci.partition.is_null() {
                 check_part_pub_leaf(ci.partition)?;
@@ -348,9 +348,9 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
     if pre.is_discard_all {
         unsafe { sift_cache_discard_all() };
     }
-    let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids, ptr::null(), 0) as i64;
+    let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids.cast(), ptr::null(), 0) as i64;
     for i in 0..n {
-        let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids, ptr::null(), i) as u32;
+        let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids.cast(), ptr::null(), i) as u32;
         let fallback_ops =
             tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats, ptr::null(), i) as usize as *mut c_void;
         let s = if id == pre.named { parse } else { inh };

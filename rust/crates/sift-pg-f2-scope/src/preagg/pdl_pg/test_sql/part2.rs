@@ -30,9 +30,12 @@ pub(crate) fn sift_host_derived_test_add_pages_records(pages: u64, records: u64)
     sift_pdl_note_reads(pages as usize, records as usize);
 }
 
-pub(crate) unsafe fn sift_host_derived_test_track_retired(part_cx: *mut c_void, live: *mut u64) {
+pub(crate) unsafe fn sift_host_derived_test_track_retired(
+    part_cx: *mut sift_abi::HostMemCtx,
+    live: *mut u64,
+) {
     pg_call(|| {
-        sift_pdl_pg_palloc_object(part_cx, live.cast())?;
+        sift_pdl_pg_palloc_object(part_cx.cast(), live.cast())?;
         unsafe {
             *live += 1;
             if *live > sift_retired_peak {

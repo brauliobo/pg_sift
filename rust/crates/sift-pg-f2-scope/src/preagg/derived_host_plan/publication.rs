@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let o = &*ops.cast::<CDerivedOps>();
-        let mut spec: *const c_void = ptr::null();
+        let mut spec: *const crate::preagg::api::abi::CPreaggIndexSpec = ptr::null();
         let mut bloom = 0u64;
         if o.col_delta_bloom.is_some() || (o.kind == SIFT_AM_PREAGG && sync_stamps) {
             spec = sift_host_derived_ops_prepare(ops.cast(), heap, index, base);
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
 ) -> *const c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let mut plan = sift_plan_cache_get(base_rel.cast(), sift_f2c_current_mem_ctx().cast());
+        let mut plan = sift_plan_cache_get(base_rel.cast(), sift_f2c_current_mem_ctx());
         #[cfg(feature = "testing")]
         if count_hydration && (*plan).tails.is_null() {
             sift_test_derived_plan_hydrations += 1;
@@ -123,11 +123,7 @@ pub(crate) unsafe fn sift_host_derived_plan_get(
         #[cfg(not(feature = "testing"))]
         let _ = count_hydration;
         if hydrate {
-            sift_plan_ensure_hydrated(
-                base_rel.cast(),
-                &mut plan,
-                sift_f2c_current_mem_ctx().cast(),
-            );
+            sift_plan_ensure_hydrated(base_rel.cast(), &mut plan, sift_f2c_current_mem_ctx());
         }
         *manifest_ver_out = (*plan).manifest_version;
         *total_rows_out = (*plan).total_rows;
@@ -142,11 +138,7 @@ pub(crate) unsafe fn sift_host_derived_plan_hydrate(
 ) {
     // SAFETY: direct call.
     unsafe {
-        sift_plan_ensure_hydrated(
-            base_rel.cast(),
-            plan_ptr.cast(),
-            sift_f2c_current_mem_ctx().cast(),
-        );
+        sift_plan_ensure_hydrated(base_rel.cast(), plan_ptr.cast(), sift_f2c_current_mem_ctx());
     }
 }
 

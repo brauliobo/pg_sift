@@ -265,7 +265,7 @@ unsafe fn load_end_node_at(
     // SAFETY: views section bytes.
     let (owned, bytes) = match unsafe {
         crate::f2::cube::bytes_view(
-            ptr::from_ref(&end.block).cast::<c_void>(),
+            ptr::from_ref(&end.block),
             u64::from(node.d.ref_off),
             u64::from(node.d.ref_len),
             err,
@@ -299,12 +299,7 @@ unsafe fn view_read_cube_from_block(
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
     // SAFETY: views cube bytes.
     let (owned, bytes) = unsafe {
-        crate::f2::cube::bytes_view(
-            ptr::from_ref(block).cast::<c_void>(),
-            u64::from(off),
-            u64::from(len),
-            err,
-        )?
+        crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)?
     };
     let mut c = MaybeUninit::<SiftScopeCubeAccC>::zeroed();
     let mut ok = false;
@@ -332,12 +327,7 @@ unsafe fn view_block(
 ) -> Result<(*mut c_char, *const c_char), SiftStatus> {
     // SAFETY: views bytes from `block`.
     unsafe {
-        crate::f2::cube::bytes_view(
-            ptr::from_ref(block).cast::<c_void>(),
-            u64::from(off),
-            u64::from(len),
-            err,
-        )
+        crate::f2::cube::bytes_view(ptr::from_ref(block), u64::from(off), u64::from(len), err)
     }
 }
 
@@ -393,7 +383,7 @@ unsafe fn decode_end_block(
         // SAFETY: reads month cell descriptor `j`.
         let cell: SiftScopeMonthCellC = match unsafe {
             crate::f2::cube::read_pod(
-                ptr::from_ref(block).cast::<c_void>(),
+                ptr::from_ref(block),
                 u64::from(nd.month_dir_off) + u64::from(j) * mcsz,
                 err,
             )
@@ -540,7 +530,7 @@ unsafe fn decode_end_block(
 /// # Safety
 /// `b`, `k`, `l1_sec`, and `nodes` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     l1_sec: *const SiftScopeSectionC,
     nodes: *const SiftScopeSectionC,

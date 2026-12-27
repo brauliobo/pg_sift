@@ -53,7 +53,7 @@ pub struct SiftKeyRecC {
     pub topk_wide: bool,
     pub pad1: [u8; 7],
     pub monthmap: *const c_char,
-    pub from: *const c_void,
+    pub from: *const crate::cube::abi::SiftScopeMetaC,
     pub from_ord: u32,
     pub pad2: u32,
     pub l2section: SiftScopeSectionC,
@@ -286,7 +286,7 @@ impl SiftPck2StageC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct EmOutC {
-    pub out: *mut c_void,
+    pub out: *mut crate::cube::abi::SiftScopeWriteC,
     pub base: u64,
     pub entries_pool: [u64; 184],
     pub n: u32,

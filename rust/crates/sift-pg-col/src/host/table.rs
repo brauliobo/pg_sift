@@ -98,7 +98,7 @@ host_group! { table: TableHost {
         heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         cap: u32,
         heap_rows: bool,
         out_keys: *mut c_void,
@@ -113,7 +113,7 @@ host_group! { table: TableHost {
         heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         out_rows: *mut u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_jrnl_on(index: *mut sift_abi::HostRel, out: *mut bool) -> Result<(), sift_host::SiftError>;
@@ -121,7 +121,7 @@ host_group! { table: TableHost {
     raw sift_rs_jrnl_take(
         heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         stamp: *mut sift_abi::ffi::CSiftConnStamp,
         out_why: *mut i32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
@@ -129,20 +129,20 @@ host_group! { table: TableHost {
         heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         out_ok: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_jrnl_vouches(
         heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         out_why: *mut i32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_scope_journal_read_stamp(
         rel: *mut sift_abi::HostRel,
         stamp: *const sift_abi::ffi::CSiftConnStamp,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         out: *mut sift_abi::ffi::CSiftConnStamp) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_build_lock(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus;
@@ -309,7 +309,7 @@ host_group! { table: TableHost {
         out: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_route_amcostestimate(
-        root: *mut c_void,
+        root: *mut sift_abi::HostPlannerInfo,
         path: *mut c_void,
         loop_count: f64,
         startup: *mut f64,

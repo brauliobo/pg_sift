@@ -8,7 +8,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::amscan::key_to_tid_d;
@@ -39,10 +39,10 @@ use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
 
 unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_int, SiftError> {
     let qi = unsafe { pg::inspect_node(q) }.unwrap_or_default();
-    if qi.0 != TAG_OP_EXPR || unsafe { list_len(qi.3) } != 2 {
+    if qi.0 != TAG_OP_EXPR || unsafe { list_len(qi.3.cast()) } != 2 {
         return Ok(-1);
     }
-    let (i0, i1) = unsafe { super::pg_preagg_pred::binary_args(qi.3) };
+    let (i0, i1) = unsafe { super::pg_preagg_pred::binary_args(qi.3.cast()) };
     if i0.0 != TAG_VAR || !(i1.0 == TAG_CONST || i1.0 == TAG_PARAM) {
         return Ok(-1);
     }
@@ -71,9 +71,9 @@ unsafe fn gwalk_rows_impl(
     unsafe { rs.try_call()? };
     let group = st.gord_group[leaf as usize];
     let mut pinned = false;
-    let nq = unsafe { list_len(indexqual) };
+    let nq = unsafe { list_len(indexqual.cast()) };
     for i in 0..nq {
-        let q = unsafe { list_nth_ptr(indexqual, i) };
+        let q = unsafe { list_nth_ptr(indexqual.cast(), i) };
         if group >= 0 && unsafe { pinned_leaf(lay, q)? } == group {
             pinned = true;
         }
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     _router: *const c_void,
     stats: *mut c_void,
     next_chunk: *const c_void,
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
     unsafe {
         pg_result(ptr::null_mut(), || {
             let mut sh = rows_shape(spec)?;
-            sh.clauses = spec.vqual;
+            sh.clauses = spec.vqual.cast();
             walked = super::cube_abi::with_f1_rel(spec.relid, false, |rel| {
                 gwalk_rows_impl(&sh, rel.rel, spec.indexqual, sel)
             })?;
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
 struct TopNSrc {
     cx: *mut HostMemCtx,
     heap: *mut HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut HostSnap,
     nkeys: usize,
     typid: [u32; SIFT_TOURN_MAX_KEYS],
     att: [i16; SIFT_TOURN_MAX_KEYS],
@@ -336,11 +336,11 @@ unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     spec_p: *const CSiftAggTopNSpec,
     _in_p: *const c_void,
     _quals: *const c_void,
-    clauses: *mut c_void,
+    clauses: *mut sift_abi::PgList,
     dst: *mut CSiftAggTopNSource,
 ) -> bool {
     let mut ok = false;
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                     ptr::from_ref(&sh).cast(),
                     heap,
                     index,
-                    snap,
+                    snap.cast(),
                     ptr::null_mut(),
                     &mut w_out,
                     &mut answered,
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let mut s = Box::new(TopNSrc {
                 cx,
                 heap,
-                snapshot: snap,
+                snapshot: snap.cast(),
                 nkeys: spec.nkeys as usize,
                 typid: [0; SIFT_TOURN_MAX_KEYS],
                 att: [0; SIFT_TOURN_MAX_KEYS],

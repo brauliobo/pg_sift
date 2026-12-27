@@ -193,7 +193,7 @@ pub unsafe fn sift_part_granule_dir(
     rel: *mut HostRel,
     part: *const CSiftPart,
 ) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part.cast()) }).cast()
+    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
 }
 
 #[inline]
@@ -406,9 +406,9 @@ impl CompactJobState {
         unsafe {
             if (*c).part.is_null() {
                 pg_try_void(move || {
-                    let mut cx_raw: *mut c_void = ptr::null_mut();
-                    (*c).part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw).cast();
-                    (*c).cx = cx_raw.cast();
+                    let mut cx_raw: *mut HostMemCtx = ptr::null_mut();
+                    (*c).part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw);
+                    (*c).cx = cx_raw;
                 })?;
             }
         }

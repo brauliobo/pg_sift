@@ -271,7 +271,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                             b.views.add(lf),
                             r as c_int,
                             ret_arr.add(slot as usize),
-                            itupdesc,
+                            itupdesc.cast(),
                             att - 1,
                             err,
                         )
@@ -297,7 +297,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
     fwd: bool,
     err: *mut SiftErrBuf,
 ) {
-    let s = unsafe { rd_off::<*mut c_void>(os, OFF_OS_S) };
+    let s = unsafe { rd_off::<*mut sift_abi::HostF2Scan>(os, OFF_OS_S) };
     let scx = unsafe { rd_off::<*mut HostMemCtx>(s, OFF_S_CX) };
     let old = unsafe { sift_r3_pg_mcxt_switch(scx) };
     unsafe {
@@ -317,9 +317,9 @@ pub(crate) unsafe fn ord_cur_load_impl(
     };
     let (snap, e, px) = unsafe {
         (
-            rd_off::<*mut c_void>(os, OFF_OS_SNAP),
+            rd_off::<*mut sift_abi::HostSnap>(os, OFF_OS_SNAP),
             rd_off::<*const CSiftPartitionEntry>(c, OFF_C_E),
-            rd_off::<*const c_void>(c, OFF_C_PX),
+            rd_off::<*const sift_abi::HostPendingIndex>(c, OFF_C_PX),
         )
     };
     if pin.is_null() {
@@ -557,7 +557,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     let (rel, snap, staged_px, rc) = unsafe {
         (
             rd_off::<*mut c_void>(os, OFF_OS_REL),
-            rd_off::<*mut c_void>(os, OFF_OS_SNAP),
+            rd_off::<*mut sift_abi::HostSnap>(os, OFF_OS_SNAP),
             rd_off::<*const c_void>(os, OFF_OS_STAGED_PX),
             rd_off::<*mut c_void>(os, OFF_OS_RC),
         )
@@ -707,7 +707,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
 
 /// Rust-migrated `ord_begin_init`.
 pub(crate) unsafe fn ord_begin_init_impl(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostF2Scan,
     fwd: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
@@ -814,7 +814,8 @@ pub(crate) unsafe fn ord_begin_init_impl(
         .enumerate()
     {
         let lf = unsafe { *ret_leaf.add(j) };
-        let byval = unsafe { crate::leaf::pg_leaf::sift_f2as_pg_tupdesc_byval(itupdesc, att - 1) };
+        let byval =
+            unsafe { crate::leaf::pg_leaf::sift_f2as_pg_tupdesc_byval(itupdesc.cast(), att - 1) };
         unsafe { leaf_add_arr(all_leaves, nall_leaves, lf) };
         if byval {
             unsafe {
@@ -864,7 +865,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
         unsafe {
             sift_f2as_pg_stage_plan_init(
                 rel.cast(),
-                snap,
+                snap.cast(),
                 scx,
                 &mut staged_px,
                 ptr::null_mut(),

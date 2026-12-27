@@ -1,6 +1,6 @@
 //! Live C-ABI cutover replacing `src/col/f2/del/{pend_ready,route,slab}.c`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_pg_base::pg::frame::pg_result;
@@ -262,7 +262,7 @@ fn route_finish_impl(
     rel: *mut HostRel,
     mut part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     mut blocked_slab: u32,
 ) -> Result<(), SiftError> {
     let mut more = blocked_slab != INVALID_BLOCK_NUMBER;
@@ -395,7 +395,7 @@ pub unsafe fn sift_r3_pend_del_chain_ready_at(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_pend_del_foldable`.
 pub unsafe fn sift_pend_del_foldable(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: c_int,
@@ -430,11 +430,7 @@ pub unsafe fn sift_r3_pend_del_foldable(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_pend_del_request_ready`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pend_del_request_ready(
-    p_0: *mut sift_abi::HostRel,
-    p_1: u64,
-    p_2: *const u8,
-) {
+pub unsafe extern "C" fn sift_pend_del_request_ready(p_0: *mut HostRel, p_1: u64, p_2: *const u8) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready(p_0, p_1, p_2)) };
 }
@@ -482,7 +478,7 @@ fn request_fold_if_chain_ready(
 /// Caller upholds C-ABI invariants for `sift_pend_del_request_ready_at`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_request_ready_at(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *const CPartitionEntryBuf,
     p_2: *const CPartTailViewBuf,
     p_3: bool,
@@ -532,12 +528,12 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
 /// Caller upholds C-ABI invariants for `sift_del_route`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_del_route(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u64,
     p_2: *const u8,
     p_3: *const CPendDelRec,
     p_4: c_int,
-    p_5: *const c_void,
+    p_5: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
@@ -553,7 +549,7 @@ pub unsafe fn sift_r3_del_route(
     key_lo: *const u8,
     recs: *const CPendDelRec,
     n: c_int,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     out_blk: *mut u32,
 ) -> Result<(), SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -658,7 +654,7 @@ pub unsafe fn sift_r3_del_route_range(
     key_hi: *const u8,
     recs: *const CPendDelRec,
     n: c_int,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     out_ok: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -695,10 +691,10 @@ pub unsafe fn sift_r3_del_route_range(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_del_route_finish`.
 pub unsafe extern "C" fn sift_del_route_finish(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u64,
     p_2: *const u8,
-    p_3: *const c_void,
+    p_3: *const sift_pg_base::abi::CSiftPartSpec,
     p_4: u32,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
@@ -709,7 +705,7 @@ pub unsafe fn sift_r3_del_route_finish(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     blocked_slab: u32,
 ) -> Result<(), SiftError> {
     route_finish_impl(rel, part_id, key_lo, spec, blocked_slab)
@@ -719,7 +715,7 @@ pub unsafe fn sift_r3_del_slab_flush(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     tail: u32,
     recs: *const CPendDelRec,
     n: c_int,

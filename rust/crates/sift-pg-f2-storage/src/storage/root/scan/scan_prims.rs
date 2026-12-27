@@ -23,7 +23,7 @@ pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut HostRel, loc_out: &mut CRe
 
 pub(super) unsafe fn sift_f2s3_slab_read_try(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     part_id: u64,
     head: u32,
     limit: c_int,
@@ -41,7 +41,7 @@ pub(super) unsafe fn sift_f2s3_slab_read_try(
 
 pub(super) unsafe fn sift_f2s3_slab_build_part_try(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     part_id: u64,
     rb: *mut c_void,
     copy_first: bool,
@@ -62,7 +62,7 @@ pub(super) unsafe fn sift_f2s3_slab_free_rb(rb: *mut c_void) {
 
 pub(super) unsafe fn sift_f2s3_slab_locate_try(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
     tid: u64,
@@ -74,7 +74,7 @@ pub(super) unsafe fn sift_f2s3_slab_locate_try(
 
 pub(super) unsafe fn sift_f2s3_slab_hydrated_try(
     rel: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     match_fn: *const c_void,
     arg: *mut c_void,
     flush_stage: bool,
@@ -99,7 +99,7 @@ pub(super) unsafe fn sift_f2s3_slab_tail_head(snap: *const CSiftPlanSnapshot, id
 
 pub(super) unsafe fn sift_f2s3_slab_flush_part_try(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     e: *const CSiftPartitionEntry,
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
@@ -120,7 +120,7 @@ pub(super) unsafe fn sift_f2s3_par_stream_ref_try(
 
 pub(super) unsafe fn sift_f2s3_par_stream_parts_try(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     bytes: usize,
     min_bytes: usize,
     emit: *const c_void,
@@ -207,7 +207,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_meta(
     tid_max_out: &mut u64,
     nrows_out: &mut u64,
     ext_flags_out: &mut u8,
-    part_out: &mut *const c_void,
+    part_out: &mut *const sift_pg_col::host::types::CSiftPart,
 ) {
     unsafe {
         *ng_out = (*(*pin).part).hdr.ngranules;
@@ -216,7 +216,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_meta(
         *tid_max_out = (*pin).tid_max;
         *nrows_out = (*pin).desc.nrows;
         *ext_flags_out = (*(&raw const (*pin).desc).cast::<CSiftPartDesc>()).ext_flags;
-        *part_out = (*pin).part.cast();
+        *part_out = (*pin).part;
     }
 }
 
@@ -261,12 +261,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
             return Ok(());
         }
         let mut km_raw = core::ptr::null();
-        crate::f2::storage::part::marks::sift_rs_part_key_marks(
-            rel,
-            (*pin).part.cast(),
-            f,
-            &mut km_raw,
-        )?;
+        crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, (*pin).part, f, &mut km_raw)?;
         if km_raw.is_null() {
             return Ok(());
         }
@@ -310,7 +305,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
 
 pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     desc: *const CSiftPartDesc,
     part_id: u32,
     pin_out: &mut *mut CSiftF2PartPin,
@@ -348,7 +343,7 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
         sift_pg_base::guard::run_ffi(err, || {
             crate::f2::storage::part::tid::sift_rs_tid_hash_find(
                 rel,
-                (*pin).part.cast(),
+                (*pin).part,
                 (*pin).desc.nrows,
                 tid,
                 (&raw mut (*pin).tid_hash).cast(),
@@ -377,7 +372,7 @@ pub(super) unsafe fn sift_f2s3_loc_tidx_try(
 
 pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     pin: *mut CSiftF2PartPin,
     g: u32,
     load_fn: *const c_void,
@@ -393,7 +388,7 @@ pub(super) unsafe fn sift_f2s3_loc_gcache_has_try(
 
 pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     pin: *mut CSiftF2PartPin,
     entry: *const CSiftPartitionEntry,
     tail: *const c_void,
@@ -456,7 +451,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
 
 pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     entry: *const CSiftPartitionEntry,
     desc: *const CSiftPartDesc,
     granule: u32,
@@ -521,7 +516,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
 
 pub(super) unsafe fn sift_f2s3_loc_slab_env_try(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     snap_ver: u64,
     entry: *const CSiftPartitionEntry,
     l0_head_inout: &mut u32,
@@ -563,7 +558,7 @@ pub(super) unsafe fn sift_f2s3_loc_slab_env_try(
 pub(super) unsafe fn sift_f2s3_loc_point_try(
     pins: *mut c_void,
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
     live_only: bool,
     published: bool,
@@ -626,7 +621,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s3_par_visit_window();
     pub(super) fn sift_f2s3_loc_register_cache();
     pub(super) fn sift_f2s3_loc_rel_meta(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         relid: *mut u32,
         relhash: *mut u32,
         is_index: *mut bool,
@@ -656,8 +651,8 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_load(
-        rel: *mut sift_abi::HostRel,
-        store: *mut c_void,
+        rel: *mut HostRel,
+        store: *mut sift_pg_table::types::CSiftF2Store,
         pin: *mut c_void,
         granule: u32,
         loader: *mut c_void,
@@ -665,7 +660,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_loc_rel(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         metadata: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;

@@ -4,7 +4,7 @@ use super::pg;
 use super::{set_invariant, sift_par_host_pfree};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub use sift_pg_agg_abi::sys_crt_host_hybrid_driver::{
     CSiftHybridBatch, SiftHybridBatchCheck, SiftHybridHeapCheck, SiftHybridHitFn, SiftHybridPageFn,
     SiftHybridSink,
@@ -73,7 +73,7 @@ pub struct CSiftHybridStore {
 pub struct CSiftHybridRun {
     pub dir: c_int,
     pub store: *const CSiftHybridStore,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
     pub budget: usize,
     pub br: *mut SiftTidBridge,
     pub stats: CSiftHybridStats,
@@ -290,7 +290,7 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hybrid_begin(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     dir: c_int,
     store: *const CSiftHybridStore,
     budget_bytes: usize,
@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_hybrid_a_bridge(
             } else {
                 0
             }) | (if want_rowloc { SIFT_TBR_HAS_ROWLOC } else { 0 });
-            r.br = sift_tidbridge_create(r.mcxt.cast(), r.budget, flags);
+            r.br = sift_tidbridge_create(r.mcxt, r.budget, flags);
             r.exact_vis = true;
             r.exact_quals = st_ref.exact_quals;
             let mut ba = BuildArg {
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
                     r.chunk_hits = r.chunk_hits.min(hyb_b_first_hits(r.limit));
                 }
                 r.br = sift_tidbridge_create(
-                    r.mcxt.cast(),
+                    r.mcxt,
                     if by_bytes { usize::MAX } else { r.budget },
                     if with_scores { SIFT_TBR_HAS_SCORES } else { 0 },
                 );
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
             }
             if r.br.is_null() {
                 r.scores = false;
-                r.br = sift_tidbridge_create(r.mcxt.cast(), usize::MAX, SIFT_TBR_COMPACT);
+                r.br = sift_tidbridge_create(r.mcxt, usize::MAX, SIFT_TBR_COMPACT);
             } else {
                 sift_tidbridge_reset(r.br);
             }

@@ -47,7 +47,7 @@ impl DistinctOn {
 pub struct FirstExecState {
     pub child: *mut c_void,
     pub keys: CSiftAggFirstKeys,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub first: *mut c_void,
     pub sorted: *mut c_void,
     pub done: CSiftAggFirstStats,
@@ -63,7 +63,11 @@ thread_local! {
     pub static FIRST_STATES: RefCell<HashMap<usize, Box<FirstExecState>>> = RefCell::new(HashMap::new());
 }
 
-fn target_att(pathtarget: *mut c_void, exprs: *mut c_void, sref: u32) -> Result<i16, SiftError> {
+fn target_att(
+    pathtarget: *mut c_void,
+    exprs: *mut sift_abi::PgList,
+    sref: u32,
+) -> Result<i16, SiftError> {
     let n = pg_list_len(exprs)?;
     for i in 0..n {
         let a = ca::Sortref {
@@ -92,7 +96,7 @@ pub fn sgc_meta(sgc: *mut c_void) -> Result<(u32, u32, u32, bool), SiftError> {
 
 fn first_col(
     pathtarget: *mut c_void,
-    exprs: *mut c_void,
+    exprs: *mut sift_abi::PgList,
     sgc: *mut c_void,
 ) -> Result<Option<(i16, u32)>, SiftError> {
     let (sref, _, _, _) = sgc_meta(sgc)?;
@@ -108,12 +112,12 @@ fn first_col(
 fn first_keys(
     q: *mut c_void,
     pathtarget: *mut c_void,
-    exprs: *mut c_void,
+    exprs: *mut sift_abi::PgList,
 ) -> Result<Option<CSiftAggFirstKeys>, SiftError> {
     let dist = pg_op(21, q as usize as u64, 0, 5)? as usize as *const c_void;
     let sort = pg_op(21, q as usize as u64, 0, 6)? as usize as *const c_void;
-    let nd = pg_list_len(dist)?;
-    let ns = pg_list_len(sort)?;
+    let nd = pg_list_len(dist.cast())?;
+    let ns = pg_list_len(sort.cast())?;
     // SAFETY: static C string.
     let max_cols = unsafe { sift_host_limit_get(c"first_cols".as_ptr(), 32) }.clamp(0, 32) as usize;
     if nd > max_cols || ns > max_cols {
@@ -121,7 +125,7 @@ fn first_keys(
     }
     let mut k = CSiftAggFirstKeys::default();
     for i in 0..nd {
-        let sgc = pg_list_nth(dist, i)?;
+        let sgc = pg_list_nth(dist.cast(), i)?;
         let Some((att, coll)) = first_col(pathtarget, exprs, sgc)? else {
             return Ok(None);
         };
@@ -142,7 +146,7 @@ fn first_keys(
         k.nkey += 1;
     }
     for i in 0..ns {
-        let sgc = pg_list_nth(sort, i)?;
+        let sgc = pg_list_nth(sort.cast(), i)?;
         let sidx = k.nsort as usize;
         if sidx >= max_cols {
             return Ok(None);
@@ -170,58 +174,58 @@ fn first_keys(
 
 fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut c_void, SiftError> {
     let mut l = ptr::null_mut();
-    l = pg_lappend_int(l, k.nkey)?;
-    l = pg_lappend_int(l, k.nord)?;
+    l = pg_lappend_int(l, k.nkey)?.cast();
+    l = pg_lappend_int(l, k.nord)?.cast();
     for i in 0..(k.nkey as usize) {
-        l = pg_lappend_int(l, i32::from(k.key_att[i]))?;
-        l = pg_lappend_int(l, k.key_eqop[i] as i32)?;
-        l = pg_lappend_int(l, k.key_coll[i] as i32)?;
-        l = pg_lappend_int(l, k.key_sortop[i] as i32)?;
-        l = pg_lappend_int(l, i32::from(k.key_nulls_first[i]))?;
+        l = pg_lappend_int(l, i32::from(k.key_att[i]))?.cast();
+        l = pg_lappend_int(l, k.key_eqop[i] as i32)?.cast();
+        l = pg_lappend_int(l, k.key_coll[i] as i32)?.cast();
+        l = pg_lappend_int(l, k.key_sortop[i] as i32)?.cast();
+        l = pg_lappend_int(l, i32::from(k.key_nulls_first[i]))?.cast();
     }
     for i in 0..(k.nord as usize) {
-        l = pg_lappend_int(l, i32::from(k.ord_att[i]))?;
-        l = pg_lappend_int(l, k.ord_sortop[i] as i32)?;
-        l = pg_lappend_int(l, k.ord_coll[i] as i32)?;
-        l = pg_lappend_int(l, i32::from(k.ord_nulls_first[i]))?;
+        l = pg_lappend_int(l, i32::from(k.ord_att[i]))?.cast();
+        l = pg_lappend_int(l, k.ord_sortop[i] as i32)?.cast();
+        l = pg_lappend_int(l, k.ord_coll[i] as i32)?.cast();
+        l = pg_lappend_int(l, i32::from(k.ord_nulls_first[i]))?.cast();
     }
-    l = pg_lappend_int(l, k.nsort)?;
+    l = pg_lappend_int(l, k.nsort)?.cast();
     for i in 0..(k.nsort as usize) {
-        l = pg_lappend_int(l, i32::from(k.sort_att[i]))?;
-        l = pg_lappend_int(l, k.sort_op[i] as i32)?;
-        l = pg_lappend_int(l, k.sort_coll[i] as i32)?;
-        l = pg_lappend_int(l, i32::from(k.sort_nulls_first[i]))?;
+        l = pg_lappend_int(l, i32::from(k.sort_att[i]))?.cast();
+        l = pg_lappend_int(l, k.sort_op[i] as i32)?.cast();
+        l = pg_lappend_int(l, k.sort_coll[i] as i32)?.cast();
+        l = pg_lappend_int(l, i32::from(k.sort_nulls_first[i]))?.cast();
     }
-    Ok(l)
+    Ok(l.cast())
 }
 
 pub fn keys_unpack(l: *const c_void) -> Result<CSiftAggFirstKeys, SiftError> {
     let mut k = CSiftAggFirstKeys::default();
-    k.nkey = pg_list_nth_int(l, 0)?;
-    k.nord = pg_list_nth_int(l, 1)?;
+    k.nkey = pg_list_nth_int(l.cast(), 0)?;
+    k.nord = pg_list_nth_int(l.cast(), 1)?;
     let mut at = 2usize;
     for i in 0..(k.nkey as usize) {
-        k.key_att[i] = pg_list_nth_int(l, at)? as i16;
-        k.key_eqop[i] = pg_list_nth_int(l, at + 1)? as u32;
-        k.key_coll[i] = pg_list_nth_int(l, at + 2)? as u32;
-        k.key_sortop[i] = pg_list_nth_int(l, at + 3)? as u32;
-        k.key_nulls_first[i] = pg_list_nth_int(l, at + 4)? != 0;
+        k.key_att[i] = pg_list_nth_int(l.cast(), at)? as i16;
+        k.key_eqop[i] = pg_list_nth_int(l.cast(), at + 1)? as u32;
+        k.key_coll[i] = pg_list_nth_int(l.cast(), at + 2)? as u32;
+        k.key_sortop[i] = pg_list_nth_int(l.cast(), at + 3)? as u32;
+        k.key_nulls_first[i] = pg_list_nth_int(l.cast(), at + 4)? != 0;
         at += 5;
     }
     for i in 0..(k.nord as usize) {
-        k.ord_att[i] = pg_list_nth_int(l, at)? as i16;
-        k.ord_sortop[i] = pg_list_nth_int(l, at + 1)? as u32;
-        k.ord_coll[i] = pg_list_nth_int(l, at + 2)? as u32;
-        k.ord_nulls_first[i] = pg_list_nth_int(l, at + 3)? != 0;
+        k.ord_att[i] = pg_list_nth_int(l.cast(), at)? as i16;
+        k.ord_sortop[i] = pg_list_nth_int(l.cast(), at + 1)? as u32;
+        k.ord_coll[i] = pg_list_nth_int(l.cast(), at + 2)? as u32;
+        k.ord_nulls_first[i] = pg_list_nth_int(l.cast(), at + 3)? != 0;
         at += 4;
     }
-    k.nsort = pg_list_nth_int(l, at)?;
+    k.nsort = pg_list_nth_int(l.cast(), at)?;
     at += 1;
     for i in 0..(k.nsort as usize) {
-        k.sort_att[i] = pg_list_nth_int(l, at)? as i16;
-        k.sort_op[i] = pg_list_nth_int(l, at + 1)? as u32;
-        k.sort_coll[i] = pg_list_nth_int(l, at + 2)? as u32;
-        k.sort_nulls_first[i] = pg_list_nth_int(l, at + 3)? != 0;
+        k.sort_att[i] = pg_list_nth_int(l.cast(), at)? as i16;
+        k.sort_op[i] = pg_list_nth_int(l.cast(), at + 1)? as u32;
+        k.sort_coll[i] = pg_list_nth_int(l.cast(), at + 2)? as u32;
+        k.sort_nulls_first[i] = pg_list_nth_int(l.cast(), at + 3)? != 0;
         at += 4;
     }
     Ok(k)
@@ -241,8 +245,8 @@ pub(crate) fn distinct_on_res(p: *const c_void) -> Result<Option<DistinctOn>, Si
         return Ok(None);
     }
     Ok(Some(DistinctOn {
-        input: pg_list_nth(plan.chain_or_operators, 0)?,
-        first: keys_unpack(pg_list_nth(plan.secondary, 0)?)?,
+        input: pg_list_nth(plan.chain_or_operators.cast(), 0)?,
+        first: keys_unpack(pg_list_nth(plan.secondary.cast(), 0)?)?,
         unique: None,
     }))
 }
@@ -308,15 +312,16 @@ fn make_first_path(
     }
     let pathtarget = ca.arg1;
     let exprs = ca.arg2;
-    let Some(keys) = first_keys(q, pathtarget, exprs)? else {
+    let Some(keys) = first_keys(q, pathtarget, exprs.cast())? else {
         return Ok(None);
     };
     let mut key_exprs = ptr::null_mut();
     for i in 0..(keys.nkey as usize) {
         key_exprs = pg_lappend(
             key_exprs,
-            pg_list_nth(exprs, (keys.key_att[i] - 1) as usize)?,
-        )?;
+            pg_list_nth(exprs.cast(), (keys.key_att[i] - 1) as usize)?,
+        )?
+        .cast();
     }
     let gucs = pg_gucs()?;
     let hash_budget = gucs.value0 / 2;
@@ -327,7 +332,7 @@ fn make_first_path(
     let mut ea = ca::PathRuntime::default();
     ea.oid0 = 4;
     ea.arg0 = root.cast();
-    ea.arg1 = key_exprs;
+    ea.arg1 = key_exprs.cast();
     ea.cost0 = ca.cost0;
     ea.execute()?;
     let width = f64::from(ca.index0) + FIRST_ENTRY_OVERHEAD;

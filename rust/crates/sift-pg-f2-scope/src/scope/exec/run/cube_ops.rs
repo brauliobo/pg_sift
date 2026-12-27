@@ -1,10 +1,10 @@
 //! Direct Rust wrappers over `f2a_cube_ffi` and `f2b_scope_ffi` (thin PG-leaf
 //! wrappers live in `pg_ops.rs`).
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScope, HostScopeEntity, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SiftScopeDictMapC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
@@ -144,7 +144,7 @@ pub unsafe fn scube_add_row_checked(
 pub unsafe fn scope_months_live_vec(
     meta: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
-    entity: *const c_void,
+    entity: *const HostScopeEntity,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<i32>, SiftStatus> {
     let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
@@ -162,7 +162,7 @@ pub unsafe fn scope_overlay_classify_checked(
     meta: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
     key: i64,
-    entity: *const c_void,
+    entity: *const HostScopeEntity,
     changed: *const i64,
     nchanged: u32,
     err: *mut SiftErrBuf,
@@ -170,7 +170,7 @@ pub unsafe fn scope_overlay_classify_checked(
     let mut ed: SiftScopeEditC = unsafe { core::mem::zeroed() };
     let st = unsafe {
         crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-            meta.cast(),
+            meta,
             root,
             key,
             entity,
@@ -219,25 +219,13 @@ pub unsafe fn scope_excl_cube_checked(
     let st = if is_year {
         unsafe {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube(
-                meta.cast(),
-                key_ord,
-                mo_or_yr,
-                false,
-                out,
-                &mut got,
-                err,
+                meta, key_ord, mo_or_yr, false, out, &mut got, err,
             )
         }
     } else {
         unsafe {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube(
-                meta.cast(),
-                key_ord,
-                mo_or_yr,
-                false,
-                out,
-                &mut got,
-                err,
+                meta, key_ord, mo_or_yr, false, out, &mut got, err,
             )
         }
     };
@@ -316,7 +304,7 @@ pub unsafe fn scope_dict_count(
 }
 
 pub unsafe fn scope_key_cube(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     out: *mut SiftScopeCubeAccC,
@@ -344,7 +332,7 @@ pub unsafe fn scope_key_cube(
 }
 
 pub unsafe fn scope_window_cube(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     lo: i64,
@@ -478,8 +466,7 @@ pub unsafe fn scope_root_at(
     scratch: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeL2RootC, SiftStatus> {
-    let st =
-        unsafe { crate::f2::cube::abi::sift_f2a_scope_root_at(meta.cast(), ord, scratch, err) };
+    let st = unsafe { crate::f2::cube::abi::sift_f2a_scope_root_at(meta, ord, scratch, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -488,7 +475,7 @@ pub unsafe fn scope_root_at(
 }
 
 pub unsafe fn scope_root_at_or_find(
-    sc: *const c_void,
+    sc: *const HostScope,
     by_idx: bool,
     arg: i64,
     scratch: *mut SiftScopeL2RootC,

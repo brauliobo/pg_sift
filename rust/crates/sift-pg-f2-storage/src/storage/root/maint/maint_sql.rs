@@ -20,7 +20,7 @@ use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
 use crate::f2::manifest::rt_inspect::{inspect_free_inner, inspect_partitions_with};
 use crate::f2::manifest::rt_walk::{CSiftF2BlockWalk, walk_blocks_inner};
 use crate::f2::storage::abi::base::pg_free;
-use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::compact::core::sift_compact_pressure_target;
 use crate::f2::storage::granule::api::{
     sift_f2_granules_emit_part, sift_f2_granules_walk_manifest,
@@ -389,7 +389,7 @@ pub(super) unsafe fn insp_shrink_detail_rs(
 }
 
 unsafe extern "C" fn emit_derived_granules(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     id: u64,
     desc: *const CSiftPartDesc,
     arg: *mut c_void,
@@ -608,10 +608,10 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                                     eb,
                                 )
                             })?;
-                        let part = part_raw.cast::<CSiftPart>();
+                        let part = part_raw;
                         let mut nb: c_int = 0;
                         let mut exts = ptr::null_mut();
-                        sift_r3_part_blocks(part.cast(), &mut nb, &mut exts)?;
+                        sift_r3_part_blocks(part, &mut nb, &mut exts)?;
                         if !exts.is_null() {
                             pg_free(exts);
                         }
@@ -725,7 +725,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                                     eb,
                                 )
                             })?;
-                        let part = p_raw.cast::<CSiftPart>();
+                        let part = p_raw;
                         let ng = if d.ngranules != 0 {
                             d.ngranules
                         } else {
@@ -733,7 +733,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         };
                         granules += i64::from(ng);
                         if (d.ext_flags & SIFT_PART_EXT_PREAGG) != 0 {
-                            let sec = sift_part_section(part.cast(), SEC_PREAGG);
+                            let sec = sift_part_section(part, SEC_PREAGG);
                             if !sec.is_null() {
                                 preagg_bytes += (*sec).len as i64;
                                 preagg_units += i64::from((*part).hdr.ngranules);

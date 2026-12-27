@@ -51,7 +51,7 @@ pub unsafe fn sift_rs_f2a_scope_slice_cube_needs_stored(
     // SAFETY: reads L0 slice cube.
     unsafe {
         sift_rs_f2a_scube_read_needs(
-            ptr::from_ref(&mr.l0).cast::<c_void>(),
+            ptr::from_ref(&mr.l0),
             off,
             slice.cube_len,
             distinct,
@@ -112,8 +112,7 @@ unsafe fn key_is_part_local(
 ) -> Result<bool, SiftStatus> {
     let mut part_local = false;
     // SAFETY: checks if key is v3 part-local.
-    let st =
-        unsafe { sift_f2a_v3_key_is_part_local(m.cast::<c_void>(), key_ord, &mut part_local, err) };
+    let st = unsafe { sift_f2a_v3_key_is_part_local(m, key_ord, &mut part_local, err) };
     if st.is_ok() { Ok(part_local) } else { Err(st) }
 }
 
@@ -145,8 +144,7 @@ unsafe fn with_dayblock_view(
         return Ok(false);
     }
     // SAFETY: views dayblock payload.
-    let (owned, bytes) =
-        unsafe { crate::f2::cube::bytes_view(sec.cast::<c_void>(), off, u64::from(len), err)? };
+    let (owned, bytes) = unsafe { crate::f2::cube::bytes_view(sec, off, u64::from(len), err)? };
     let mut ok = false;
     let st = run(bytes, &mut ok);
     // SAFETY: frees view copy if allocated.
@@ -264,12 +262,7 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
             let mdoff = unsafe { sift_f2a_l2_month_dir_off(r) };
             // SAFETY: reads month cell.
             crate::try_status!(unsafe {
-                crate::f2::cube::read_pod_into(
-                    ptr::from_ref(&mr.l2).cast::<c_void>(),
-                    mdoff,
-                    &mut cell,
-                    err,
-                )
+                crate::f2::cube::read_pod_into(ptr::from_ref(&mr.l2), mdoff, &mut cell, err)
             });
             if sift_scope_year_of(cell.month_id) != year {
                 // SAFETY: `ok_out` is valid.
@@ -297,7 +290,7 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
         // SAFETY: reads year cell.
         crate::try_status!(unsafe {
             crate::f2::cube::read_pod_into(
-                ptr::from_ref(&mr.l2_year).cast::<c_void>(),
+                ptr::from_ref(&mr.l2_year),
                 off + u64::from(mid) * (size_of::<SiftScopeYearCellC>() as u64),
                 &mut cell,
                 err,
@@ -307,8 +300,8 @@ pub unsafe fn sift_rs_f2a_scope_key_year_cube_mask_stored(
             // SAFETY: reads year cube.
             return unsafe {
                 sift_rs_f2a_scube_read_ext(
-                    m.cast::<c_void>(),
-                    ptr::from_ref(&mr.l2_year).cast::<c_void>(),
+                    m,
+                    ptr::from_ref(&mr.l2_year),
                     cell.cube_off,
                     cell.cube_len,
                     need,
@@ -379,13 +372,7 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
     let esz = size_of::<SiftScopeDayBlockEntryC>() as u64;
     let read_entry = |idx: u32| -> Result<SiftScopeDayBlockEntryC, SiftStatus> {
         // SAFETY: reads dayblock directory entry.
-        unsafe {
-            crate::f2::cube::read_pod(
-                sec.cast::<c_void>(),
-                entries_off + u64::from(idx) * esz,
-                err,
-            )
-        }
+        unsafe { crate::f2::cube::read_pod(sec, entries_off + u64::from(idx) * esz, err) }
     };
 
     let mut lo = 0u32;

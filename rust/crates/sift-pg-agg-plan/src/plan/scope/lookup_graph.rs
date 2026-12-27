@@ -181,7 +181,7 @@ pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) ->
 pub unsafe fn sift_agg_scope_add_lookup_out_exprs(
     p: *mut CScopePlan,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
     unsafe {
         crate::plan::scope::pg_leaf::walk_plan_outs(

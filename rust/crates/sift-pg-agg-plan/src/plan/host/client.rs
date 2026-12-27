@@ -270,50 +270,50 @@ pub fn node_tags(mut n: *const c_void, strip_relabel: bool) -> (u32, u8, u8, u8,
 }
 
 #[inline]
-fn list_cell(l: *const c_void, idx: i64) -> *mut sift_pg_sys::ListCell {
+fn list_cell(l: *const sift_abi::PgList, idx: i64) -> *mut sift_pg_sys::ListCell {
     // SAFETY: the caller supplies an index into the live list.
     unsafe { pg::pg_list_nth_cell(l.cast(), idx as usize).expect("valid list index") }
 }
-pub(crate) fn list_int(l: *const c_void, idx: i64) -> u64 {
+pub(crate) fn list_int(l: *const sift_abi::PgList, idx: i64) -> u64 {
     // SAFETY: the list is an IntList.
     unsafe { pg::pg_cell_int(list_cell(l, idx)) as u64 }
 }
-pub(crate) fn list_oid(l: *const c_void, idx: i64) -> u64 {
+pub(crate) fn list_oid(l: *const sift_abi::PgList, idx: i64) -> u64 {
     // SAFETY: the list is an OidList.
     unsafe { pg::pg_cell_oid(list_cell(l, idx)) as u64 }
 }
-pub(crate) fn list_slot(l: *const c_void, idx: i64) -> u64 {
+pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> u64 {
     // SAFETY: the list is a pointer list.
     unsafe { list_cell(l, idx).byte_add(pg::pg_layout().cell_ptr) as u64 }
 }
-pub(crate) fn list_replace(l: *const c_void, idx: i64, value: *mut c_void) {
+pub(crate) fn list_replace(l: *const sift_abi::PgList, idx: i64, value: *mut c_void) {
     // SAFETY: the planner owns this mutable list cell.
     unsafe { (list_slot(l, idx) as *mut *mut c_void).write(value) }
 }
-pub(crate) fn contains_int(l: *const c_void, v: i64) -> u64 {
+pub(crate) fn contains_int(l: *const sift_abi::PgList, v: i64) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_int(l, i as i64) as i32 == v as i32))
 }
-pub(crate) fn contains_oid(l: *const c_void, v: u64) -> u64 {
+pub(crate) fn contains_oid(l: *const sift_abi::PgList, v: u64) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_oid(l, i as i64) == v))
 }
-pub(crate) fn contains_ptr(l: *const c_void, v: *mut c_void) -> u64 {
+pub(crate) fn contains_ptr(l: *const sift_abi::PgList, v: *mut c_void) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_ptr(l, i as i64) == v as u64))
 }
 
 #[inline]
-pub(crate) fn list_length(l: *const c_void) -> u64 {
+pub(crate) fn list_length(l: *const sift_abi::PgList) -> u64 {
     // SAFETY: planner lists are NIL or live in the current PG context.
     unsafe { pg::pg_list_len(l.cast()) as u64 }
 }
 
 #[inline]
-pub(crate) fn list_ptr(l: *const c_void, idx: i64) -> u64 {
+pub(crate) fn list_ptr(l: *const sift_abi::PgList, idx: i64) -> u64 {
     // SAFETY: the caller supplies a pointer list and a valid index.
     unsafe { pg::pg_list_nth_ptr(l.cast(), idx as usize).expect("valid list index") as u64 }
 }
 
 #[inline]
-pub(crate) fn ptr_list_vec(l: *const c_void) -> Vec<u64> {
+pub(crate) fn ptr_list_vec(l: *const sift_abi::PgList) -> Vec<u64> {
     let n = list_length(l) as usize;
     if n == 0 {
         return Vec::new();
@@ -323,11 +323,11 @@ pub(crate) fn ptr_list_vec(l: *const c_void) -> Vec<u64> {
 }
 
 #[inline(always)]
-pub(crate) fn bitmap(p: *const c_void) -> Bitmap {
+pub(crate) fn bitmap(p: *const sift_abi::PgBitmapset) -> Bitmap {
     Bitmap(p)
 }
 
-pub(crate) struct Bitmap(*const c_void);
+pub(crate) struct Bitmap(*const sift_abi::PgBitmapset);
 impl Bitmap {
     #[inline(always)]
     fn words(&self) -> &[usize] {
@@ -420,7 +420,7 @@ pub fn pull_vars(node: *mut c_void, flags: c_int) -> Result<*mut c_void, SiftErr
 
 pub use super::inspect::struct_size;
 #[inline]
-pub(crate) fn slot_has_row(slot: *const c_void) -> bool {
+pub(crate) fn slot_has_row(slot: *const sift_abi::HostSlot) -> bool {
     // SAFETY: A non-null executor result is a live TupleTableSlot.
     !slot.is_null()
         && unsafe { pg::pg_slot_flags(slot.cast()) } & pg::pg_layout().tts_flag_empty as u16 == 0

@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostParallelLeader, HostRel, SiftErrBuf, SiftStatus};
 
 use super::set_invariant;
 use crate::crt::dispatch::{
@@ -274,7 +274,7 @@ pub(crate) unsafe fn sift_r3_host_par_wait_workers_finish(
 }
 
 pub(crate) unsafe fn sift_r3_host_par_launch_core(
-    ldr: *mut c_void,
+    ldr: *mut HostParallelLeader,
     what: *const c_char,
     index: *mut c_void,
     _nworkers: i32,
@@ -293,7 +293,7 @@ pub(crate) fn sift_crt_par_members_exit() {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut c_void {
+pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut HostParallelLeader {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             super::return_value(out, |result| {
@@ -305,12 +305,12 @@ pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut c_void {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_setup(
-    ldr: *mut c_void,
+    ldr: *mut HostParallelLeader,
     worker: *const c_char,
     nworkers: c_int,
     shared_size: usize,
     parts_size: usize,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
 ) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_par_setup(
                 super::leaf_op_par::par_setup(
                     ldr,
                     worker.cast_mut().cast(),
-                    snapshot,
+                    snapshot.cast(),
                     shared_size as u64,
                     parts_size as u64,
                     i64::from(nworkers),
@@ -331,7 +331,7 @@ pub unsafe extern "C" fn sift_par_setup(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut HostParallelLeader) -> c_int {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
             super::return_value(out, |result| {
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut c_void) -> c_int {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_launch(
-    ldr: *mut c_void,
+    ldr: *mut HostParallelLeader,
     what: *const c_char,
     index: *mut HostRel,
     nworkers: c_int,
@@ -363,25 +363,25 @@ pub unsafe extern "C" fn sift_par_launch(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_wait(ldr: *mut c_void) {
+pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| super::leaf_op_par::par_wait(ldr, eb)) };
 }
 
-pub unsafe fn sift_par_terminate(ldr: *mut c_void) {
+pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
     unsafe {
         super::leaf_q_rt::terminate_workers(ldr, false);
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_stop(ldr: *mut c_void) {
+pub unsafe extern "C" fn sift_par_stop(ldr: *mut HostParallelLeader) {
     unsafe {
         super::leaf_q_rt::terminate_workers(ldr, true);
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_par_end(ldr: *mut c_void) {
+pub unsafe extern "C" fn sift_par_end(ldr: *mut HostParallelLeader) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| super::leaf_op_par::par_end(ldr, eb)) };
 }
 

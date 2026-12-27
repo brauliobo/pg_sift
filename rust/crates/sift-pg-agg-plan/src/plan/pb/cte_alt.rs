@@ -32,8 +32,8 @@ fn plan_adaptive_alt(
     pp: PlannerParams,
     w: *mut c_void,
     mark_dimensions: bool,
-    cx: *mut c_void,
-    caller: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    caller: *mut sift_abi::HostMemCtx,
     plain: *const c_void,
     rewritten: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
@@ -68,8 +68,8 @@ fn plan_adaptive_alt(
     a.query_string = pp.query_string.cast_mut();
     a.params = pp.bound_params;
     a.context = alt_snap;
-    a.plan = cx;
-    a.alternative = caller;
+    a.plan = cx.cast();
+    a.alternative = caller.cast();
     a.stats = plain.cast_mut();
     a.extra = rewritten.cast_mut();
     a.explain_state = pp.explain_state as usize as u64;
@@ -85,11 +85,11 @@ pub(super) fn plan_cte_alt_rs(
     pp: PlannerParams,
     alt_orig: *mut c_void,
     w: *mut c_void,
-    caller: *mut c_void,
-    cx: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
+    cx: *mut sift_abi::HostMemCtx,
     plain_out: *mut *mut c_void,
-    plain_cx: *mut *mut c_void,
-    best_cx: *mut *mut c_void,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
+    best_cx: *mut *mut sift_abi::HostMemCtx,
     postgres: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let _ = pg_mcxt_switch(cx)?;
@@ -296,16 +296,16 @@ pub(super) fn plan_dim_alt_rs(
     orig_parse: *const c_void,
     w: *mut c_void,
     mark_dimensions: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     mut plain: *mut c_void,
     plain_out: *mut *mut c_void,
-    plain_cx: *mut *mut c_void,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     let mut trial = CteTrial {
         cx,
         ..Default::default()
     };
-    let mut pcx: *mut c_void = ptr::null_mut();
+    let mut pcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     let caller = pg_mcxt_switch(trial.cx)?;
     let (alt, fences) = prepare_fences(pp.parse, w)?;
     let mut wi = backend::cte_gsets::cte_dependencies::WalkFlags {
@@ -372,10 +372,10 @@ pub(super) fn plan_dim_alt_rs(
             if !plain_out.is_null() && !plain_cx.is_null() {
                 unsafe {
                     *plain_out = plain;
-                    *plain_cx = p_cx;
+                    *plain_cx = p_cx.cast();
                 }
             } else {
-                pcx = p_cx;
+                pcx = p_cx.cast();
             }
         }
     }
@@ -449,12 +449,12 @@ pub(super) fn plan_dim_alt_rs(
 pub(super) fn plan_lateral_share_alt_rs(
     pp: PlannerParams,
     lat: *mut c_void,
-    lcx: *mut c_void,
+    lcx: *mut sift_abi::HostMemCtx,
     memo: *mut c_void,
     join_origins: *const c_void,
-    caller: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
     best: *mut c_void,
-    best_cx: *mut c_void,
+    best_cx: *mut sift_abi::HostMemCtx,
     mut plain: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
     let mut trial = CteTrial {
@@ -569,7 +569,7 @@ fn query_has_setops_walk(n: *mut c_void) -> Result<bool, SiftError> {
 
 pub(super) fn plan_union_buckets_alt_rs(
     pp: PlannerParams,
-    caller: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     if !query_has_setops_walk(pp.parse)? {
         return Ok(ptr::null_mut());
@@ -618,7 +618,7 @@ pub(super) fn plan_union_buckets_alt_rs(
             && (agg_force
                 || plan_no_costlier_plain_rs(trial.stmt, plain, 1.0, Some(&mut plain_cost))?)
         {
-            pg_mcxt_delete(pcx)?;
+            pg_mcxt_delete(pcx.cast())?;
             return Ok(trial.stmt);
         }
         trial_discard(&mut trial, None, 0, plain_cost)?;
@@ -635,10 +635,10 @@ pub(super) fn plan_union_buckets_alt_rs(
     let (plain, pcx) = plan_in_cx(pp, caller, "sift union buckets base", true)?;
     let mut plain_cost = stmt_total_cost(plain);
     if plan_no_costlier_plain_rs(trial.stmt, plain, 1.0, Some(&mut plain_cost))? {
-        pg_mcxt_delete(pcx)?;
+        pg_mcxt_delete(pcx.cast())?;
         return Ok(trial.stmt);
     }
     trial_discard(&mut trial, None, 0, plain_cost)?;
-    pg_mcxt_delete(pcx)?;
+    pg_mcxt_delete(pcx.cast())?;
     Ok(ptr::null_mut())
 }

@@ -16,7 +16,7 @@ pub struct CColTrackEntry {
     pub index: u32,
     pub generation: u64,
     pub ops: *const c_void,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub state: *mut c_void,
     pub release: Option<unsafe extern "C" fn(*mut c_void)>,
     #[cfg(feature = "testing")]

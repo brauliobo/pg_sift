@@ -63,14 +63,14 @@ pub fn pgstat_count_index_scan(rel: *mut c_void) -> Result<(), SiftError> {
 pub fn sift_index_beginscan(
     hp: *mut c_void,
     ix: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nkeys: i64,
 ) -> Result<*mut c_void, SiftError> {
     unsafe extern "C" {
         fn sift_ap_index_beginscan(
             hp: *mut c_void,
             ix: *mut c_void,
-            snap: *mut c_void,
+            snap: *mut sift_abi::HostSnap,
             nkeys: c_int,
             out: *mut *mut c_void,
             err: *mut sift_abi::SiftErrBuf,
@@ -86,14 +86,14 @@ pub fn sift_index_beginscan(
 
 pub fn sift_table_beginscan(
     hp: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nkeys: i64,
     keys: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     unsafe extern "C" {
         fn sift_ap_table_beginscan(
             hp: *mut c_void,
-            snap: *mut c_void,
+            snap: *mut sift_abi::HostSnap,
             nkeys: c_int,
             keys: *mut c_void,
             out: *mut *mut c_void,
@@ -116,10 +116,10 @@ pub fn sift_index_scan_set_instrument(sc: *mut c_void, ps: *mut c_void) -> Resul
     Ok(unsafe { sift_ap_index_scan_set_instrument(sc, ps) })
 }
 
-pub fn sift_tupdesc_finalize(td: *mut c_void) -> Result<(), SiftError> {
+pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) -> Result<(), SiftError> {
     unsafe extern "C" {
         fn sift_ap_tupdesc_finalize(
-            td: *mut c_void,
+            td: *mut sift_abi::PgTupleDesc,
             err: *mut sift_abi::SiftErrBuf,
         ) -> sift_abi::SiftStatus;
     }
@@ -130,12 +130,12 @@ pub fn sift_tupdesc_finalize(td: *mut c_void) -> Result<(), SiftError> {
 
 pub fn sift_rel_unique_bound(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     unsafe extern "C" {
         fn sift_ap_rel_unique_bound(
             root: *mut sift_abi::HostPlannerInfo,
-            rel: *mut c_void,
+            rel: *mut sift_abi::HostRelOptInfo,
             out: *mut bool,
             err: *mut sift_abi::SiftErrBuf,
         ) -> sift_abi::SiftStatus;
@@ -160,7 +160,7 @@ pub fn sift_op_strategies(opno: u64) -> Result<*mut c_void, SiftError> {
     unsafe extern "C" {
         fn sift_ap_btree_strategies(
             opno: u32,
-            out: *mut *mut c_void,
+            out: *mut *mut sift_abi::PgList,
             err: *mut sift_abi::SiftErrBuf,
         ) -> sift_abi::SiftStatus;
     }
@@ -169,7 +169,7 @@ pub fn sift_op_strategies(opno: u64) -> Result<*mut c_void, SiftError> {
     crate::guard::host_try(|err| unsafe {
         sift_ap_btree_strategies(opno as _, &raw mut out, err)
     })?;
-    Ok(out)
+    Ok(out.cast())
 }
 
 pub fn sift_numeric_int8(num: *mut c_void) -> Result<(i64, bool), SiftError> {
@@ -443,7 +443,7 @@ pub fn sift_agg_tlist_add(
     resjunk: bool,
 ) -> Result<*mut c_void, SiftError> {
     let cur = unsafe { *tlist_pp };
-    let len = list_length(cur) as i64;
+    let len = list_length(cur.cast()) as i64;
     let node = pg_leaf::target_entry(expr, len + 1, name, 0, i64::from(resjunk))?;
     let nl = pg_leaf::append(cur, node)?;
     unsafe { *tlist_pp = nl };
@@ -699,7 +699,7 @@ struct SiftScopeRtiPool {
 
 fn rti_pool_add(
     pool: *mut SiftScopeRtiPool,
-    bms: *const c_void,
+    bms: *const sift_abi::PgBitmapset,
 ) -> Result<SiftRsRtiSpan, SiftError> {
     let p = unsafe { &mut *pool };
     let mut sp = SiftRsRtiSpan {
@@ -729,7 +729,7 @@ fn rti_pool_add(
 }
 
 pub fn sift_scope_pack_sjs(
-    list: *const c_void,
+    list: *const sift_abi::PgList,
     pool: *mut c_void,
     nsjs_out: *mut c_int,
 ) -> Result<*mut c_void, SiftError> {
@@ -756,10 +756,10 @@ pub fn sift_scope_pack_sjs(
         let entry = SiftRsSpecialJoin {
             jointype: jt as c_int,
             ojrelid: oj as u32,
-            min_lh: rti_pool_add(pp, u2p(mlh))?,
-            syn_lh: rti_pool_add(pp, u2p(slh))?,
-            min_rh: rti_pool_add(pp, u2p(mrh))?,
-            syn_rh: rti_pool_add(pp, u2p(srh))?,
+            min_lh: rti_pool_add(pp, u2p(mlh).cast())?,
+            syn_lh: rti_pool_add(pp, u2p(slh).cast())?,
+            min_rh: rti_pool_add(pp, u2p(mrh).cast())?,
+            syn_rh: rti_pool_add(pp, u2p(srh).cast())?,
         };
         unsafe { *sjs.add(i as usize) = entry };
     }

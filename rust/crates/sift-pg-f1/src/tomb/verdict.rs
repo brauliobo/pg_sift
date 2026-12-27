@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for tombstone visibility verdicts and deleted-block/offset scans.
 
 use crate::tomb::tomb::CSiftTomb;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_abi::xid::xid_is_normal;
@@ -25,7 +25,10 @@ use crate::tomb::runtime::{
 };
 use crate::tomb::tomb::as_tomb_slice;
 
-unsafe fn eval_tomb_verdict(snap: *const c_void, e: &CSiftTomb) -> Result<c_int, SiftError> {
+unsafe fn eval_tomb_verdict(
+    snap: *const sift_abi::HostSnap,
+    e: &CSiftTomb,
+) -> Result<c_int, SiftError> {
     let (mut snap_ty, mut curcid) = (0, 0u32);
     // SAFETY: reads snapshot type and curcid.
     unsafe { sift_f1lt_snap_info(snap, &mut snap_ty, &mut curcid) };
@@ -53,7 +56,10 @@ unsafe fn xid_did_commit(xid: u32) -> Result<bool, SiftError> {
     })
 }
 
-unsafe fn eval_tomb_deletes(snap: *mut c_void, e: &CSiftTomb) -> Result<bool, SiftError> {
+unsafe fn eval_tomb_deletes(
+    snap: *mut sift_abi::HostSnap,
+    e: &CSiftTomb,
+) -> Result<bool, SiftError> {
     let (mut snap_ty, mut curcid) = (0, 0u32);
     // SAFETY: reads snapshot metadata.
     unsafe { sift_f1lt_snap_info(snap, &mut snap_ty, &mut curcid) };
@@ -118,7 +124,7 @@ struct VerdictRunState {
 }
 
 impl VerdictRunState {
-    unsafe fn new(snap: *const c_void) -> Self {
+    unsafe fn new(snap: *const sift_abi::HostSnap) -> Self {
         let (mut snap_ty, mut _curcid) = (0, 0u32);
         // SAFETY: reads snapshot type.
         unsafe { sift_f1lt_snap_info(snap, &mut snap_ty, &mut _curcid) };
@@ -132,7 +138,12 @@ impl VerdictRunState {
         }
     }
 
-    unsafe fn next(&mut self, snap: *mut c_void, e: &CSiftTomb, memo: *mut CSiftTombMemo) -> c_int {
+    unsafe fn next(
+        &mut self,
+        snap: *mut sift_abi::HostSnap,
+        e: &CSiftTomb,
+        memo: *mut CSiftTombMemo,
+    ) -> c_int {
         if self.err.is_some() {
             return VERDICT_KEEPS;
         }
@@ -223,7 +234,7 @@ pub(crate) unsafe fn sift_rs_f1_xid_state(xid: u32, out: *mut c_int) -> Result<(
 /// # Safety
 /// `snap`, `e`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_verdict(
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     e: *const CSiftTomb,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
@@ -241,7 +252,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_verdict(
 /// # Safety
 /// `snap`, `e`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_deletes(
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     e: *const CSiftTomb,
     out: *mut bool,
 ) -> Result<(), SiftError> {
@@ -280,7 +291,7 @@ unsafe fn collect_range_slices(
 /// `t`, `snap`, `out` must be valid; `mask` and `memo` may be null.
 pub(crate) unsafe fn sift_rs_f1_tomb_deleted_blocks(
     t: *const CSiftTombLog,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     first: u32,
     nblocks: u32,
     mask: *mut u64,
@@ -332,7 +343,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_deleted_blocks(
 /// `t`, `snap`, `pages`, `out` must be valid; `memo` may be null.
 pub(crate) unsafe fn sift_rs_f1_tomb_deleted_in(
     t: *const CSiftTombLog,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     first: u32,
     nblocks: u32,
     pages: *const u64,
@@ -379,7 +390,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_deleted_in(
 pub(crate) unsafe fn sift_rs_f1_tomb_deleted_offsets(
     rel: *mut HostRel,
     t: *const CSiftTombLog,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     block: u32,
     budget: u32,
     mask: *mut u64,

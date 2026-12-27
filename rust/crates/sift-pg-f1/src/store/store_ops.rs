@@ -474,7 +474,7 @@ pub fn dir_read_rs(
 pub(crate) fn dir_reload_rs(
     index: *mut sift_abi::HostRel,
     slot: *mut *mut c_void,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cur = unsafe { *slot }.cast::<CSiftDirSnapshot>();

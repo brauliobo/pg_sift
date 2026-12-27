@@ -170,7 +170,7 @@ pub(super) unsafe fn src_fetch_doc_impl(
 
     {
         {
-            let _ = unsafe { pg::reset_expr_context(ec) };
+            let _ = unsafe { pg::reset_expr_context(ec.cast()) };
         }
     };
     let mut rev = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: unsafe { *s.doc_expr.add(idx) }, p1: ec, p2: s.fslot);
@@ -381,7 +381,7 @@ unsafe fn exception_member(
     if isnull {
         return Ok(ptr::null());
     }
-    if unsafe { list_len(l.path) } == 1 {
+    if unsafe { list_len(l.path.cast()) } == 1 {
         let mut rm =
             pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 2, u64s_0: doc as u64, p0: l.path);
         unsafe { rm.try_call()? };

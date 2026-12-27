@@ -12,7 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_realloc;
@@ -291,9 +291,9 @@ unsafe fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
 
 #[inline]
 pub unsafe fn sift_r3_bld_small_allocset_try(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const core::ffi::c_char,
-    out: &mut *mut c_void,
+    out: &mut *mut HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_host_pg_mcxt_create_small(parent, name, out, err) }
@@ -390,14 +390,12 @@ unsafe extern "C" {
 
 #[inline]
 unsafe fn sift_host_pg_mcxt_create_small(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const core::ffi::c_char,
-    out: *mut *mut c_void,
+    out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::pg::externs::sift_host_pg_mcxt_create_small(parent.cast(), name, out.cast(), err)
-    }
+    unsafe { crate::pg::externs::sift_host_pg_mcxt_create_small(parent, name, out, err) }
 }
 
 unsafe fn run_full(b: CBuildPtr) -> bool {

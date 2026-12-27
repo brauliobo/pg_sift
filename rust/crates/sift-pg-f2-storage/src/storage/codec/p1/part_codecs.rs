@@ -321,7 +321,7 @@ fn zstd_probe(col: &CColIn, n: usize, cdict: *const c_void) -> (u64, u64, u64) {
 }
 
 fn zstd_for(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     col: &CColIn,
     n: usize,
     sm: &StrSample,
@@ -449,7 +449,7 @@ fn part_codecs_train_impl(
             unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)? };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let pc = unsafe { &mut *pc_ptr };
-        pc.cx = cx;
+        pc.cx = cx.cast();
         pc.ncols = rows.ncols;
         pc.fsst = scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
         pc.cdict = scope_alloc(nc * core::mem::size_of::<*mut c_void>(), true)?.cast();
@@ -572,7 +572,7 @@ fn part_codecs_train_impl(
 pub unsafe fn sift_part_codecs_free(pc: *mut CPartCodecs) {
     if !pc.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_rb_ctx_delete((*pc).cx) };
+        unsafe { sift_r3_rb_ctx_delete((*pc).cx.cast()) };
     }
 }
 

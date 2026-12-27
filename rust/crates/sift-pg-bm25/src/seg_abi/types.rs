@@ -135,7 +135,7 @@ pub struct CSiftAttrBlock {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStreamReader {
     pub index: *mut sift_abi::HostRel,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub extents: *const CSiftExtent,
     pub nextents: c_int,
     pub seg_gen: u64,
@@ -171,7 +171,7 @@ pub struct CSiftSegment {
     pub hdr: *mut CSiftSegHeaderData,
     pub sr: CSiftStreamReader,
     pub dict: *mut c_void,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub docmap: *mut CDocMap,
     pub live: *mut c_void,
     pub l2: *mut CLive2,
@@ -244,7 +244,7 @@ pub struct CDocMap {
     pub dlcode: c_int,
     pub indexed: bool,
     pub ix: *mut CDocIndex,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub xdl: *mut u16,
     pub xcap: usize,
     pub xdone: [u64; SIFT_PAGEMASK_WORDS],
@@ -341,7 +341,7 @@ pub struct CSBDocs {
 pub struct CDocSet {
     pub used: usize,
     pub budget: usize,
-    pub entries: *mut c_void,
+    pub entries: *mut sift_abi::HostMemCtx,
     pub share: *mut u8,
     pub buckets: *mut *mut CSBDocs,
     pub nbuckets: usize,
@@ -351,7 +351,7 @@ pub struct CDocSet {
 #[derive(Copy, Clone, Debug)]
 pub struct CDocCache {
     pub seg: *mut CSiftSegment,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub own: CDocSet,
     pub set: *mut CDocSet,
     pub spare: *mut CSBDocs,

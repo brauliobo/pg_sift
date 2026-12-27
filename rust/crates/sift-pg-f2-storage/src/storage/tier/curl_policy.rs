@@ -78,7 +78,7 @@ const _: () = assert!(size_of::<CCurlMessage>() == 24);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftCurl {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub lib: *mut c_void,
     pub easy: *mut c_void,
     pub multi: *mut c_void,

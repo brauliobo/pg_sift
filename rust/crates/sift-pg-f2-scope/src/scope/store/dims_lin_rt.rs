@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
     let (old, log) = unsafe { (&*old_ptr, &*log_ptr) };
     Phase::LineagePlanRemap.visit();
     crate::try_status!(unsafe {
-        sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed).cast(), ab_buf.cast(), err)
+        sift_rs_f2a_scope_absorbed_read((&raw const old.absorbed), ab_buf.cast(), err)
     });
     *mg = old.hdr.max_part_gen;
     *nev = log.nevents;
@@ -306,7 +306,7 @@ pub(crate) unsafe fn sift_f2b_hook_dims_finalize_apply(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     cd_ptr: *const c_void,
     cfg_ptr: *mut c_void,
     excl_leaf: i32,

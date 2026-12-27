@@ -63,7 +63,7 @@ unsafe fn lag_value(
     arg_type: u32,
     fs: *mut CSiftWinFuncSpec,
 ) -> Result<bool, SiftError> {
-    if node_tag(n) != PWT_TAG_CONST {
+    if node_tag(n.cast()) != PWT_TAG_CONST {
         return Ok(false);
     }
     let cf = node_fields(1, n)?;
@@ -129,7 +129,7 @@ unsafe fn int4_arg(
     fs: *mut CSiftWinFuncSpec,
     slot_out: *mut c_int,
 ) -> Result<bool, SiftError> {
-    let tag = node_tag(n);
+    let tag = node_tag(n.cast());
     // SAFETY: populates constant or Var int4 argument in `fs`.
     unsafe {
         if tag == PWT_TAG_CONST {
@@ -181,7 +181,7 @@ pub unsafe fn sift_agg_win_func_spec(
             let wff = node_fields(9, wf)?;
             let wintype = wff[1] as u32;
             let winstar = wff[3] != 0;
-            let args: *const c_void = u64_p(wff[4]);
+            let args: *const sift_abi::PgList = u64_p(wff[4]);
             let nargs = list_len(args);
             if wff[5] != 0 {
                 return Ok(false);
@@ -239,7 +239,7 @@ pub unsafe fn sift_agg_win_func_spec(
                 return Ok(false);
             }
             let a = list_nth_ptr(args, 0);
-            if node_tag(a) != PWT_TAG_VAR {
+            if node_tag(a.cast()) != PWT_TAG_VAR {
                 return Ok(false);
             }
             let slot = add_arg_col(inp, a, kind)?;
@@ -265,7 +265,7 @@ pub unsafe fn sift_agg_win_func_spec(
                 (*fs).offset = 1;
                 if nargs > 1 {
                     let off = list_nth_ptr(args, 1);
-                    if node_tag(off) != PWT_TAG_CONST {
+                    if node_tag(off.cast()) != PWT_TAG_CONST {
                         return Ok(false);
                     }
                     let cf = node_fields(1, off)?;

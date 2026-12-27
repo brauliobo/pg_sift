@@ -220,7 +220,7 @@ pub struct CPdlListLookupResolved {
     pub bypass: c_int,
     pub qual: *mut c_void,
     pub where_columns: *mut c_void,
-    pub where_value_atts: *mut c_void,
+    pub where_value_atts: *mut sift_abi::PgBitmapset,
     pub where_str: *const c_char,
 }
 const _: () = assert!(size_of::<CPdlListLookupResolved>() == 104);

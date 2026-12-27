@@ -185,16 +185,16 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_store_par_stream(
 /// All pointer arguments must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_r3_rs_f2_store_compile_quals(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     quals: *const c_void,
     jsonqual: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut CSiftStoreQuals,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_pg_store_compile_quals`.
-        unsafe { sift_r3_pg_store_compile_quals(rel, store, quals, jsonqual, cx, out, err) };
+        unsafe { sift_r3_pg_store_compile_quals(rel, store, quals.cast(), jsonqual, cx, out, err) };
     };
     err_status(err)
 }
@@ -205,9 +205,9 @@ pub unsafe extern "C" fn sift_r3_rs_f2_store_compile_quals(
 /// `rel`, `store`, `q`, `econtext`, `err` must be valid per the C-ABI contract.
 pub unsafe extern "C" fn sift_r3_rs_f2_store_bind_quals(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     q: *mut CSiftStoreQuals,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {

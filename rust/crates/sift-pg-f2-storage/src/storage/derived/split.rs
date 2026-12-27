@@ -112,7 +112,7 @@ unsafe fn sift_part_open_desc(
     rel: *mut HostRel,
     desc: *const SiftPartDesc,
     pid: u32,
-) -> *mut c_void {
+) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe { part_open_desc(rel, desc, pid) }
 }
 
@@ -199,7 +199,7 @@ unsafe fn sift_r3_derived_open_part_dir_try(
     base_rel: *mut c_void,
     desc: *const SiftPartDesc,
     part_id: u32,
-    out_part: *mut *const c_void,
+    out_part: *mut *const sift_pg_col::host::types::CSiftPart,
     out_dir: *mut *const CGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -220,7 +220,7 @@ unsafe fn sift_r3_derived_open_part_dir_try(
 #[inline]
 unsafe fn sift_r3_derived_read_lineage_try(
     base_rel: *mut c_void,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     previous: *const c_void,
     lin_out: *mut u8,
     ok_out: *mut bool,

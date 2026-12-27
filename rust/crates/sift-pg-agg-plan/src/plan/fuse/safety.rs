@@ -3,7 +3,7 @@
 
 use core::ffi::{CStr, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_ht::fuse_safety::{
     FS_AGG_AVG, FS_AGG_AVG_DISTINCT, FS_AGG_STDDEV_POP, FS_AGG_SUM, FS_AGG_SUM_DISTINCT,
@@ -126,7 +126,7 @@ struct PgFuseHost {
     cb: CFuseCb,
     ctx: *const c_void,
     spec: *const CSiftAggSpec,
-    root: *const c_void,
+    root: *const HostPlannerInfo,
     fact_spec: *const CSiftAggSpec,
 }
 
@@ -147,7 +147,7 @@ impl PgFuseHost {
     fn expr_bad(
         &self,
         kind: c_int,
-        root: *const c_void,
+        root: *const HostPlannerInfo,
         node: *const c_void,
     ) -> Result<bool, SiftError> {
         if node.is_null() {
@@ -155,13 +155,13 @@ impl PgFuseHost {
         }
         let mut io = CFuseIo::default();
         io.i[0] = i64::from(kind);
-        io.p[0] = root;
+        io.p[0] = root.cast();
         io.p[1] = node;
         self.call(0, &mut io)?;
         Ok(io.b[0])
     }
 
-    fn plan_ok(&self, root: *const c_void) -> Result<(bool, bool), SiftError> {
+    fn plan_ok(&self, root: *const HostPlannerInfo) -> Result<(bool, bool), SiftError> {
         // SAFETY: caller guarantees `self.spec` is a valid `CSiftAggSpec`.
         let s = unsafe { &*self.spec };
         let mut date_raises = false;
@@ -187,7 +187,7 @@ impl PgFuseHost {
         if !s.pgexpr.is_null() {
             let mut io = CFuseIo::default();
             io.i[0] = 6;
-            io.p[0] = root;
+            io.p[0] = root.cast();
             io.p[1] = s.pgexpr;
             self.call(0, &mut io)?;
             if io.b[0] {
@@ -200,7 +200,7 @@ impl PgFuseHost {
         if !gen_list.is_null() {
             let mut io = CFuseIo::default();
             io.i[0] = 3;
-            io.p[0] = root;
+            io.p[0] = root.cast();
             io.p[1] = gen_list;
             io.b[0] = use_written;
             self.call(0, &mut io)?;
@@ -587,7 +587,7 @@ pub unsafe fn sift_rs_fuse_run(
     b0: bool,
     b1: bool,
     spec: *const CSiftAggSpec,
-    root: *const c_void,
+    root: *const HostPlannerInfo,
     fact_spec: *const CSiftAggSpec,
     cb: Option<CFuseCb>,
     ctx: *const c_void,

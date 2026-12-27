@@ -12,7 +12,6 @@ pub(crate) use crate::crt::host::shm_budget_host::{
 };
 use crate::root::cache::limit::sift_cache_auto_cap_kb;
 use crate::root::cache::limit::sift_cache_host_ram_bytes;
-use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::cachebudget::{
@@ -145,7 +144,7 @@ pub unsafe fn sift_cache_kind_at(i: i32, evicted: *mut u64) -> *const CCacheKind
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_cache_cx_bytes(cx: *mut c_void) -> usize {
+pub unsafe fn sift_cache_cx_bytes(cx: *mut sift_abi::HostMemCtx) -> usize {
     if cx.is_null() {
         0
     } else {

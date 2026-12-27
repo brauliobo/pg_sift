@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
 }
 
 pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     cx: *const c_void,
 ) -> bool {
     if root.is_null() || cx.is_null() {
@@ -492,7 +492,7 @@ pub unsafe extern "C" fn sift_agg_short_mutator(
     n: *mut c_void,
     fn_ptr: *mut c_void,
     ctx: *mut c_void,
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     in_short: *mut c_int,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.

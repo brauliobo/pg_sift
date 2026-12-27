@@ -334,7 +334,7 @@ impl core::fmt::Debug for SiftScopePreaggCellC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEmitStreamStitchC {
-    pub out: *mut c_void,
+    pub out: *mut crate::cube::abi::SiftScopeWriteC,
     pub l1_start: u64,
     pub wide: bool,
     pub pad0: [u8; 3],
@@ -342,18 +342,18 @@ pub struct SiftEmitStreamStitchC {
     pub has_time: bool,
     pub has_excl: bool,
     pub pad1: [u8; 6],
-    pub mm_wr: *mut c_void,
-    pub l2_wr: *mut c_void,
-    pub year_wr: *mut c_void,
+    pub mm_wr: *mut crate::cube::abi::SiftScopeWriteC,
+    pub l2_wr: *mut crate::cube::abi::SiftScopeWriteC,
+    pub year_wr: *mut crate::cube::abi::SiftScopeWriteC,
     pub year_desc_pool: *mut c_void,
     pub nyears: *mut u32,
-    pub day_wr: *mut c_void,
+    pub day_wr: *mut crate::cube::abi::SiftScopeWriteC,
     pub day_desc_pool: *mut c_void,
     pub ndays: *mut u32,
-    pub excl_wr: *mut c_void,
-    pub excl_key_pool: *mut c_void,
+    pub excl_wr: *mut crate::cube::abi::SiftScopeWriteC,
+    pub excl_key_pool: *mut crate::cube::abi::SiftScopePoolC,
     pub excl_year_pool: *mut c_void,
-    pub excl_month_pool: *mut c_void,
+    pub excl_month_pool: *mut crate::cube::abi::SiftScopePoolC,
     pub excl_db_pool: *mut c_void,
     pub nexcl_keys: *mut u32,
     pub nexcl_years: *mut u32,
@@ -370,7 +370,7 @@ pub struct SiftScopePoolBudgetC {
     pub used: u64,
     pub peak: u64,
     pub limit: u64,
-    pub live_cx: *mut c_void,
+    pub live_cx: *mut sift_abi::HostMemCtx,
 }
 
 /// C-ABI mirror of `SiftPartContribWriter` (72 bytes).

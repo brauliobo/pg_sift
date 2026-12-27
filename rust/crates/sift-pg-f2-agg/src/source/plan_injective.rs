@@ -7,7 +7,7 @@ use core::{ptr, slice};
 
 use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
 use crate::scan::fill::CAggScan;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -509,9 +509,9 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_preagg_map_injective(
 pub unsafe extern "C" fn sift_r3_rs_preagg_cover_parts(
     heap: *mut HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     router: *const c_void,
-    stored: *mut c_void,
+    stored: *mut sift_abi::PgList,
     skip_out: *mut *const u64,
     nskip_out: *mut c_int,
     fold_fn: *const c_void,
@@ -526,7 +526,16 @@ pub unsafe extern "C" fn sift_r3_rs_preagg_cover_parts(
             ptr::null()
         } else {
             sift_r3_pg_preagg_cover_parts(
-                heap, base, snap, router, stored, skip_out, nskip_out, fold_fn, arg, err,
+                heap,
+                base,
+                snap,
+                router,
+                stored.cast(),
+                skip_out,
+                nskip_out,
+                fold_fn,
+                arg,
+                err,
             )
         }
     };
@@ -555,7 +564,7 @@ pub unsafe extern "C" fn sift_r3_rs_two_preagg_ctx_init(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     router: *const c_void,
     stats: *mut c_void,
     star: *mut c_void,

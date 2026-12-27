@@ -359,7 +359,7 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
 pub unsafe fn sift_agg_preagg_bind_cond_agg(
     pa: *const c_void,
     o: *const CSiftF2GranOffer,
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     j: c_int,
     out: *mut c_void,
 ) -> bool {
@@ -413,7 +413,7 @@ pub unsafe fn sift_agg_preagg_bind_agg_filter(
     pa: *const c_void,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
-    pb: *mut c_void,
+    pb: *mut sift_abi::HostPreaggBlock,
     j: c_int,
     bound: bool,
     allow_residual: bool,

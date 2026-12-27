@@ -26,7 +26,7 @@ struct UMorselState {
     index: *mut HostRel,
     map: *mut c_void,
     map_tried: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 }
 
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
     star: *mut c_void,
     out: *mut *mut c_void,
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         out
     } else {
         // SAFETY: direct Rust `sift_f2_staged_index`.
-        unsafe { sift_f2_staged_index(staged, nstaged as c_int) }
+        unsafe { sift_f2_staged_index(staged, nstaged as c_int).cast() }
     };
     let old = unsafe { u_pg_mcxt_ctx(p.cx, 2) };
     // SAFETY: direct Rust `sift_r3_rs_pull_begin_units`.

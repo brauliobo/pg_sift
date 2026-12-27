@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
                 sk_buf.as_mut_ptr().cast(),
                 i32::from(has_gt && !is_table),
                 quals_c,
-                snap,
+                snap.cast(),
                 ptr::null(),
                 ptr::from_mut(&mut stats).cast(),
                 ptr::null(),
@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 },
                 ptr::null_mut(),
                 0,
-                snap,
+                snap.cast(),
                 ptr::null(),
                 ptr::from_mut(&mut stats).cast(),
                 ptr::null_mut(),
@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
         let mut rgf = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 2, p0: g, b1: true);
         unsafe {
             {
-                let _ = pg::scan_free_executor_state(estate);
+                let _ = pg::scan_free_executor_state(estate.cast());
             };
             rgf.try_call()?;
         }

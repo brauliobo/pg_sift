@@ -4,11 +4,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 unsafe extern "C" {
     pub(super) fn sift_leaf_spill_limit() -> u64;
-    pub(super) fn sift_leaf_mvcc(snap: *mut c_void) -> bool;
+    pub(super) fn sift_leaf_mvcc(snap: *mut sift_abi::HostSnap) -> bool;
     pub(super) fn sift_leaf_prefetch(heap: *mut c_void, limit: i32) -> i32;
     pub(super) fn sift_leaf_latch(procno: i32);
     pub(super) fn sift_leaf_rows(ps: *const c_void) -> f64;
-    pub(super) fn sift_leaf_store(tuple: *mut c_void, slot: *mut c_void);
+    pub(super) fn sift_leaf_store(tuple: *mut c_void, slot: *mut sift_abi::HostSlot);
     pub(super) fn sift_leaf_outer(ec: *mut c_void, slot: *mut c_void);
     pub(super) fn sift_leaf_int_key(typ: u32, val: i64) -> u64;
     pub(super) fn sift_leaf_sort_key(ss: *mut c_void, i: i32) -> *mut c_void;
@@ -83,20 +83,20 @@ pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i6
             11 => u64::from(MyProcPid as u32),
             12 => u64::from(MyProcNumber as u32),
             14 => {
-                MemoryContextReset(p0.cast_mut());
+                MemoryContextReset(p0.cast_mut().cast());
                 0
             }
             15 => {
-                MemoryContextDelete(p0.cast_mut());
+                MemoryContextDelete(p0.cast_mut().cast());
                 0
             }
-            16 => MemoryContextMemAllocated(p0.cast_mut(), i0 != 0) as u64,
+            16 => MemoryContextMemAllocated(p0.cast_mut().cast(), i0 != 0) as u64,
             18 => u64::from(crate::host::two_plan_sift_agg_genkeys_is(p0, i0 as c_int)),
             19 => {
                 let uses = &mut *p1.cast_mut().cast::<u32>();
                 *uses += 1;
-                if *uses >= 64 || MemoryContextMemAllocated(p0.cast_mut(), false) > 65536 {
-                    MemoryContextReset(p0.cast_mut());
+                if *uses >= 64 || MemoryContextMemAllocated(p0.cast_mut().cast(), false) > 65536 {
+                    MemoryContextReset(p0.cast_mut().cast());
                     *uses = 0;
                 }
                 0
@@ -110,7 +110,7 @@ pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i6
                 if !p1.is_null() {
                     crate::host::sift_bsort_end(p1.cast_mut().cast());
                 }
-                MemoryContextDelete(p0.cast_mut());
+                MemoryContextDelete(p0.cast_mut().cast());
                 0
             }
             31 => {
@@ -119,12 +119,12 @@ pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i6
             }
             35 => {
                 tuplesort_end(p0.cast_mut());
-                ExecDropSingleTupleTableSlot(p1.cast_mut());
+                ExecDropSingleTupleTableSlot(p1.cast_mut().cast());
                 0
             }
             36 => {
                 if !p0.is_null() {
-                    ExecDropSingleTupleTableSlot(p0.cast_mut());
+                    ExecDropSingleTupleTableSlot(p0.cast_mut().cast());
                 }
                 0
             }
@@ -152,7 +152,7 @@ pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i6
             46 => u64::from(crate::abi::inline::group_acc_op(p0.cast())),
             49 => crate::filter::pivot::sift_fmasks_rows(p0.cast_mut().cast()) as usize as u64,
             3 => sift_leaf_spill_limit(),
-            6 => u64::from(sift_leaf_mvcc(a)),
+            6 => u64::from(sift_leaf_mvcc(a.cast())),
             7 => sift_leaf_prefetch(a, i0 as i32) as u64,
             13 => {
                 sift_leaf_latch(i0 as i32);
@@ -160,7 +160,7 @@ pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i6
             }
             17 => sift_leaf_rows(p0).to_bits(),
             20 => {
-                sift_leaf_store(a, b);
+                sift_leaf_store(a, b.cast());
                 b as u64
             }
             21 => {

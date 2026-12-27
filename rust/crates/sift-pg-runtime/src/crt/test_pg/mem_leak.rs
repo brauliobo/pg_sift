@@ -7,7 +7,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_col_am::memtrack_telemetry::{assert_limit_bytes, classify_leak_kind};
 
 use crate::abi::consts::ERRCODE_INTERNAL_ERROR;
@@ -53,7 +53,7 @@ fn tracker_args(op: u32) -> TestMemory {
 }
 
 fn mcxt_info(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     recursive: bool,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*mut c_void, *mut c_void, String, bool, u64, *mut c_void)> {
@@ -70,11 +70,11 @@ fn mcxt_info(
 }
 
 fn report_contexts_rs(parent: *mut c_void, parent_name: &str, err: *mut SiftErrBuf) {
-    let Ok((mut cx, _, _, _, _, _)) = mcxt_info(parent, false, err) else {
+    let Ok((mut cx, _, _, _, _, _)) = mcxt_info(parent.cast(), false, err) else {
         return;
     };
     while !cx.is_null() {
-        let Ok((_, next, name, is_msg, alloc_rec, _)) = mcxt_info(cx, true, err) else {
+        let Ok((_, next, name, is_msg, alloc_rec, _)) = mcxt_info(cx.cast(), true, err) else {
             break;
         };
         if !is_msg && !name.starts_with("sift cache") {
@@ -136,14 +136,14 @@ fn ensure_exit_hook(err: *mut SiftErrBuf) {
 }
 
 fn walk_kinds_rs(cx: *mut c_void, k: *mut c_void, err: *mut SiftErrBuf) {
-    let Ok((mut child, _, name, _, alloc_self, _)) = mcxt_info(cx, false, err) else {
+    let Ok((mut child, _, name, _, alloc_self, _)) = mcxt_info(cx.cast(), false, err) else {
         return;
     };
     let cname = std::ffi::CString::new(name).unwrap_or_default();
     unsafe { sift_rs_memt_kinds_add(k, cname.as_ptr(), alloc_self) };
     while !child.is_null() {
         walk_kinds_rs(child, k, err);
-        let Ok((_, next, _, _, _, _)) = mcxt_info(child, false, err) else {
+        let Ok((_, next, _, _, _, _)) = mcxt_info(child.cast(), false, err) else {
             break;
         };
         child = next;
@@ -173,7 +173,7 @@ fn serial_tracker(t: &CMemTracker, err: *mut SiftErrBuf) -> bool {
 
 pub(crate) fn serial_release_cb(arg: *mut c_void) {
     let mut eb = SiftErrBuf::zeroed();
-    let bytes = mcxt_info(arg, true, &mut eb).map_or(0, |x| x.4);
+    let bytes = mcxt_info(arg.cast(), true, &mut eb).map_or(0, |x| x.4);
     let msg = format!(
         "ADMIT {} {} free bytes={bytes}",
         phase_gate_val(),
@@ -191,7 +191,7 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
             .into_owned()
     };
     let (_, _, _, _, live, pcx) = mcxt_info(t.root_cx, true, err)?;
-    let query = mcxt_info(pcx, true, err).map_or(0, |x| x.4);
+    let query = mcxt_info(pcx.cast(), true, err).map_or(0, |x| x.4);
     let msg = format!(
         "ADMIT {} {} {} owner=serial parent={parent_name} request={} grant={} class={} live={live} query={query}",
         phase_gate_val(),
@@ -213,7 +213,7 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
 
 fn note_tree_rs(
     name: *const c_char,
-    root_cx: *mut c_void,
+    root_cx: *mut HostMemCtx,
     used: usize,
     budget: usize,
     census_only: bool,
@@ -228,7 +228,7 @@ fn note_tree_rs(
         ptr::null_mut()
     };
     if !k.is_null() {
-        walk_kinds_rs(root_cx, k, err);
+        walk_kinds_rs(root_cx.cast(), k, err);
     }
     unsafe {
         sift_rs_memt_note(
@@ -257,7 +257,7 @@ pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
             ensure_exit_hook(eb);
             if serial_tracker(t, eb) {
                 let mut ca = tracker_args(6);
-                ca.p0 = t.root_cx;
+                ca.p0 = t.root_cx.cast();
                 if let Err(st) = crate::crt::test_pg::checked(ca.call(eb)) {
                     return st;
                 }
@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_memtrack_note(t_ptr: *mut c_void, used: usize) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut c_void) {
+pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
     let check_on = unsafe { *sift_core_test_guc_var(49).cast::<bool>() };
     if !check_on {
         return;
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut c_void) {
             if used > limit {
                 let k = sift_rs_memt_kinds_new();
                 let mut top: [c_char; 512] = [0; 512];
-                walk_kinds_rs(t.root_cx, k, eb);
+                walk_kinds_rs(t.root_cx.cast(), k, eb);
                 sift_rs_memt_kinds_top(k, top.as_mut_ptr(), top.len());
                 sift_rs_memt_kinds_drop(k);
                 let top_s = CStr::from_ptr(top.as_ptr()).to_string_lossy();
@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mem_assert_within(t_ptr: *mut c_void) {
+pub unsafe extern "C" fn sift_mem_assert_within(t_ptr: *mut HostMemTracker) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -441,7 +441,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         55 => {
             srf_init(fc.cast(), err)?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?);
+            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?.cast());
             let nm = sift_rs_memt_mark_count();
             let r: CtResult<()> = (|| {
                 for i in 0..nm {
@@ -489,7 +489,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         56 | 57 => {
             srf_init(fc.cast(), err)?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?);
+            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?.cast());
             let st = if id == 56 {
                 unsafe { sift_rs_memt_dump_kinds(fc, emit_kind_cb, err) }
             } else {

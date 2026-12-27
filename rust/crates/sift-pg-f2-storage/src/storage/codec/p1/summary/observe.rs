@@ -388,7 +388,7 @@ pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
     let mut freed = unsafe { sift_r3_p1_ctx_mem_allocated(sum.cx) };
     if !sum.preagg_rb.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        freed += unsafe { sift_r3_p1_ctx_mem_allocated((*sum.preagg_rb).cx) };
+        freed += unsafe { sift_r3_p1_ctx_mem_allocated((*sum.preagg_rb).cx.cast()) };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_rowbuf_free(sum.preagg_rb) };
         sum.preagg_rb = ptr::null_mut();

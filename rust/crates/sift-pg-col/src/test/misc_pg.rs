@@ -78,7 +78,7 @@ pub(super) struct CountCacheRs {
 pub(super) struct TestScanRs {
     pub(super) index: *mut sift_abi::HostRel,
     pub(super) heap: *mut sift_abi::HostRel,
-    pub(super) src: *mut c_void,
+    pub(super) src: *mut sift_abi::HostColSource,
     pub(super) top: *mut SiftColPredC,
     pub(super) ntop: c_int,
     pub(super) grp: *mut SiftColGroupPredC,
@@ -403,7 +403,7 @@ pub(super) fn open_test_scan(
         sift_rs_col_open(
             heap,
             idx,
-            snap,
+            snap.cast(),
             mcxt,
             oflags,
             ptr::null(),

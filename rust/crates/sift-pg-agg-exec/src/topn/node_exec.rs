@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 
 use crate::guard::run_ffi;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
@@ -42,9 +42,9 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
             c_try(|| crate::abi::pg_leaves::sift_agg_test_wait())?;
             let mut csf = [0u64; 9];
             fast(18, p_u64(node), p_u64(csf.as_mut_ptr()), 0);
-            let priv_: *mut c_void = u64_p(csf[0]);
+            let priv_: *mut sift_abi::PgList = u64_p(csf[0]);
             let tlist = list_nth_ptr(priv_, 1);
-            let spec = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0)))?;
+            let spec = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0).cast()))?;
             let quals = list_nth_ptr(priv_, 2);
             let ps: *mut c_void = u64_p(fast(15, 4, p_u64(node), 0));
             let offset = if (*spec).skips_offset {
@@ -52,10 +52,10 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
             } else {
                 ptr::null_mut()
             };
-            let nattrs = list_len(tlist) as usize;
+            let nattrs = list_len(tlist.cast()) as usize;
             let mut attnos = Vec::with_capacity(nattrs);
             for i in 0..nattrs {
-                let te = list_nth_ptr(tlist, i as i32);
+                let te = list_nth_ptr(tlist.cast(), i as i32);
                 let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
                 attnos.push(node_fields(0, expr)?[1] as i64 as i16);
             }
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
                 node,
                 spec,
                 attnos,
-                quals,
+                quals: quals.cast(),
                 cx: ptr::null_mut(),
                 src: core::mem::zeroed(),
                 tourn: ptr::null_mut(),
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
             let mut csf = [0u64; 9];
             fast(18, p_u64(ss), p_u64(csf.as_mut_ptr()), 0);
             let slot: *mut c_void = u64_p(csf[1]);
-            let estate: *mut c_void = u64_p(csf[2]);
+            let estate: *mut sift_abi::PgExecutorState = u64_p(csf[2]);
             if !st.ran {
                 let mut ectx = [0u64; 25];
                 sift_errctx_push(ectx.as_mut_ptr().cast(), (*st.spec).indexoid);
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(
     }
 }
 
-pub unsafe fn sift_agg_topn_explain_fetches(es: *mut c_void, n: u64) {
+pub unsafe fn sift_agg_topn_explain_fetches(es: *mut PgExplainState, n: u64) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -217,7 +217,7 @@ pub unsafe fn sift_agg_topn_explain_fetches(es: *mut c_void, n: u64) {
 pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
     node: *mut c_void,
     _anc: *mut c_void,
-    es: *mut c_void,
+    es: *mut PgExplainState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: runs inside `run_ffi`.
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
             let bnd = sift_agg_topn_bound(spec.limit, spec.offset);
             c_try(|| {
                 sift_agg_explain_index(es, spec.indexoid, spec.is_table);
-                sift_agg_topn_explain(es, spec.desc, bnd, false, spec.with_ties);
+                sift_agg_topn_explain(es, spec.desc.cast(), bnd, false, spec.with_ties);
                 if verbose && !spec.serial_because.is_null() {
                     ExplainPropertyText(c"Parallel Restriction".as_ptr(), spec.serial_because, es);
                 }

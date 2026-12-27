@@ -279,14 +279,15 @@ impl LatPlanHost for IleLatHost {
             self.t.probes = list_append(ptr::null_mut(), copy_object(one)?)?;
             self.t.colls = native::append_oid_ptr(core::ptr::null_mut(), 0)?;
             self.t.ops = native::append_oid_ptr(core::ptr::null_mut(), 0)?;
-            self.t.null_safe = list_append_int(ptr::null_mut(), 0)?;
+            self.t.null_safe = list_append_int(ptr::null_mut(), 0)?.cast();
         } else {
             for k in 0..keys.len() {
                 self.t.keys = list_append(self.t.keys, copy_object(u64_ptr(keys[k].0))?)?;
                 self.t.probes = list_append(self.t.probes, u64_ptr(probes[k].0))?;
                 self.t.colls = native::append_oid_ptr(self.t.colls as *mut _, u64::from(colls[k]))?;
                 self.t.ops = native::append_oid_ptr(self.t.ops as *mut _, u64::from(ops[k]))?;
-                self.t.null_safe = list_append_int(self.t.null_safe, i32::from(null_safe[k]))?;
+                self.t.null_safe =
+                    list_append_int(self.t.null_safe.cast(), i32::from(null_safe[k]))?.cast();
             }
         }
         for r in rest {
@@ -366,14 +367,15 @@ impl LatPlanHost for IleLatHost {
         } else {
             ptr::null_mut()
         };
-        let nk_keys = list_len(self.t.keys)?.clamp(0, 8) as usize;
+        let nk_keys = list_len(self.t.keys.cast())?.clamp(0, 8) as usize;
         let mut ks = Vec::with_capacity(32);
         for k in 0..nk_keys {
             ks.push(CSiftAggKey {
-                expr: list_nth(self.t.keys, k as i32)?,
-                opno: crate::plan::host::client::list_oid(self.t.ops, k as i64) as u32,
-                collid: crate::plan::host::client::list_oid(self.t.colls, k as i64) as u32,
-                null_safe: crate::plan::host::client::list_int(self.t.null_safe, k as i64) != 0,
+                expr: list_nth(self.t.keys.cast(), k as i32)?,
+                opno: crate::plan::host::client::list_oid(self.t.ops.cast(), k as i64) as u32,
+                collid: crate::plan::host::client::list_oid(self.t.colls.cast(), k as i64) as u32,
+                null_safe: crate::plan::host::client::list_int(self.t.null_safe.cast(), k as i64)
+                    != 0,
             });
         }
         let src_oid = pg_op(22, ptr_u64(self.source), 0, 2)? as u32;
@@ -391,7 +393,7 @@ impl LatPlanHost for IleLatHost {
         let scl = u64_ptr::<c_void>(pg_op(21, ptr_u64(subq), 0, 6)?);
         let stl = u64_ptr::<c_void>(pg_op(21, ptr_u64(subq), 0, 1)?);
         let mut tord = false;
-        if !uniq && !scl.is_null() && list_len(self.t.keys)? <= 32 {
+        if !uniq && !scl.is_null() && list_len(self.t.keys.cast())? <= 32 {
             let mut ok_o = true;
             let mut no = 0usize;
             for i in 0..list_len(scl)? {
@@ -440,8 +442,8 @@ impl LatPlanHost for IleLatHost {
             }
         }
         let mut tie_attnos = Vec::new();
-        for i in 0..list_len(self.t.keys)? {
-            let k = list_nth(self.t.keys, i)?;
+        for i in 0..list_len(self.t.keys.cast())? {
+            let k = list_nth(self.t.keys.cast(), i)?;
             if node_tag(k)? == TAG_VAR && tie_attnos.len() < 8 {
                 tie_attnos.push(((pg_op(10, ptr_u64(k), 0, 0)? >> 16) & 0xffff) as i16);
             }
@@ -575,7 +577,7 @@ impl LatPlanHost for IleLatHost {
                     let brel = native::make_raw(11, ptr_u64(plan.sub), 0, 0, 0, 0, 0, 0, 0)?[5];
                     let bplist =
                         u64_ptr::<c_void>(native::join_path_raw(0, brel, 0, 0, 0, 0, 0, 0, 0)?[2]);
-                    let nk = list_len(self.t.keys)?;
+                    let nk = list_len(self.t.keys.cast())?;
                     let cheap_rows =
                         native::join_path_raw(2, ptr_u64(cheap), 0, 0, 0, 0, 0, 0, 0)?[5];
                     let f_ut = native::make_raw(11, ptr_u64(plan.sub), 0, 0, 0, 0, 0, 0, 0)?[4];
@@ -724,43 +726,43 @@ impl LatPlanHost for IleLatHost {
             return Ok(None);
         }
         let cols = outer_cols_impl(sub)?;
-        if !outer_cols_match_impl(cols, self.t.probes)? {
+        if !outer_cols_match_impl(cols.cast(), self.t.probes)? {
             return Ok(None);
         }
-        let rels = key_rels_impl(self.root, self.sh.cast(), self.at as c_int, cols)?;
+        let rels = key_rels_impl(self.root, self.sh.cast(), self.at as c_int, cols.cast())?;
         if rels.is_null() {
             return Ok(None);
         }
-        let mut kquals = list_concat(key_ties_impl(self.root, rels)?, self.t.gates)?;
-        for i in 0..list_len(sh.resid)? {
-            let riw = native::restriction_raw((ptr_u64(list_nth(sh.resid, i)?)) as *mut _)?;
+        let mut kquals = list_concat(key_ties_impl(self.root, rels)?.cast(), self.t.gates)?;
+        for i in 0..list_len(sh.resid.cast())? {
+            let riw = native::restriction_raw((ptr_u64(list_nth(sh.resid.cast(), i)?)) as *mut _)?;
             if (riw[6] & 1) == 0
                 && !node_may_raise_impl(u64_ptr(riw[0]))?
                 && pg_op(8, riw[0], 0, 0)? == 0
             {
-                kquals = native::change_ptr(ptr_u64(kquals), 7, riw[0], 0)?;
+                kquals = native::change_ptr(ptr_u64(kquals), 7, riw[0], 0)?.cast();
             }
         }
-        let keys = keys_query_impl(self.root, rels, kquals, cols)?;
+        let keys = keys_query_impl(self.root, rels, kquals, cols.cast())?;
         if keys.is_null() {
             return Ok(None);
         }
         if !sh.elem.is_null() {
             keys_order_impl(
                 keys,
-                cols,
+                cols.cast(),
                 self.t.keys,
                 self.t.probes,
                 native_scan(self.lateral)?,
             )?;
         }
-        let kq = keyed_query(self.attrs, sub, keys, &self.t, cols, self.fl_low)?;
+        let kq = keyed_query(self.attrs, sub, keys, &self.t, cols.cast(), self.fl_low)?;
         let mut sup = SupArg {
             sub: subq,
             map: self.map,
             keys,
             t: &self.t,
-            cols,
+            cols: cols.cast(),
             ix: ptr::null(),
             unique: false,
             fl_low: self.fl_low,
@@ -797,7 +799,7 @@ impl LatPlanHost for IleLatHost {
         }
         attach_dim_path(kld.rel, kp.final_path)?;
         self.krels = rels;
-        let krows = keys_rows_impl(self.root, rels, cols)?;
+        let krows = keys_rows_impl(self.root, rels, cols.cast())?;
         let orows = f64::from_bits(
             native::join_path_raw(2, ptr_u64(kp.outerjoinpath), 0, 0, 0, 0, 0, 0, 0)?[5],
         );

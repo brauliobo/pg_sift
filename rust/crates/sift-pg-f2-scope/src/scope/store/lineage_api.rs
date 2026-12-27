@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_f2s_dim_plan_unpack(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_dim_plan_write_fs(
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     plan: *const CSiftScopeDimPlan,
 ) {
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_f2s_dim_plan_write_fs(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_dim_plan_read_fs(
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     n: u32,
     dbytes: usize,
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_f2s_dims_finalize(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_dims_from_p1(
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     codecs: *const c_void,
     cfg: *mut c_void,
     excl_leaf: i32,
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_f2s_dims_layout(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const CSiftScopeSection,
     plan: *const c_void,
 ) {
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_f2s_handoff_rewrite_ent_route(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_handoff_rewrite_mpost(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old: *const c_void,
     plan: *const c_void,
 ) {
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_f2s_handoff_build_object(
     old: *const c_void,
     plan: *const c_void,
     summary: *const c_void,
-    sw: *mut c_void,
+    sw: *mut crate::cube::abi::SiftScopeWriteC,
     new_hdr_out: *mut c_void,
     need_rewrite_out: *mut bool,
 ) {
@@ -291,10 +291,10 @@ pub unsafe extern "C" fn sift_f2_scope_prebuildable(rel: *mut sift_abi::HostRel)
 pub(crate) unsafe fn sift_f2s_validate_one(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     base: *const c_void,
     mr: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef {
     let mut ret_val = MaybeUninit::<CSiftManifestScopeRef>::zeroed();
     // SAFETY: initializes `ret_val` via `sift_rs_f2b_validate_one` under `pg_rs_call`.
@@ -454,7 +454,7 @@ pub(crate) unsafe fn sift_f2s_lineage_has_folded(
 pub(crate) unsafe fn sift_f2s_lineage_retired_lossless(
     rel: *mut sift_abi::HostRel,
     diff: *const CSiftF2PartDiff,
-    parts: *const c_void,
+    parts: *const crate::scope::store::structs::CScopeParts,
 ) -> bool {
     let mut ret_val = false;
     // SAFETY: invokes `sift_rs_f2b_lineage_retired_lossless` under `pg_rs_call`.
@@ -487,7 +487,7 @@ pub unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut c_v
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_foreach_summary(
     rel: *mut sift_abi::HostRel,
-    func: Option<unsafe extern "C" fn(*const c_void, *mut c_void)>,
+    func: Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
     arg: *mut c_void,
 ) -> bool {
     let mut ret_val = false;
@@ -535,7 +535,7 @@ pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut sift_abi::HostRel) {
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_lazy_slot_load(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     gidx: u32,
     g: *mut u32,
 ) -> *mut c_void {
@@ -559,7 +559,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
     heap: *mut sift_abi::HostRel,
     owner: *mut c_void,
     cfg: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     old: *const c_void,
     write: bool,
     limit: u32,
@@ -594,9 +594,9 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
 pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
     storage: *const c_void,
     heap: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     cfg: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     old: *const c_void,
     rb: *const c_void,
     live_rows: u64,
@@ -641,14 +641,14 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
 pub(crate) unsafe fn sift_f2s_refresh_parts(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     cfg: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     pm: *mut c_void,
     mr: *const c_void,
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
-) -> *mut c_void {
+) -> *mut crate::scope::store::structs::CScopeParts {
     let mut ret_val = ptr::null_mut();
     // SAFETY: invokes `sift_rs_f2b_refresh_parts` under `pg_rs_call`.
     unsafe {

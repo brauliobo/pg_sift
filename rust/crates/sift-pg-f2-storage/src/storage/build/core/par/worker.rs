@@ -10,7 +10,7 @@ const EMPTY_MEMBER: CParMember = CParMember {
 };
 
 pub(super) unsafe fn check_unique(
-    leader: *mut c_void,
+    leader: *mut sift_abi::HostF2Build,
     sort: &mut CSortCoordinateData,
     nparticipants: c_int,
 ) -> Result<(), SiftError> {
@@ -37,11 +37,11 @@ pub(super) unsafe fn check_unique(
 pub(super) unsafe fn leader_end(
     ldr: *mut CParLeader,
     phase: &mut CParMember,
-    leader: *mut c_void,
+    leader: *mut sift_abi::HostF2Build,
     live: bool,
     entered: bool,
     ranged: bool,
-    dsa: *mut c_void,
+    dsa: *mut sift_abi::PgDsaArea,
     unwind: bool,
 ) {
     // SAFETY: called during normal completion or error unwind of `sift_r3_f2_build_par`.
@@ -97,7 +97,7 @@ pub unsafe fn sift_r3_f2_build_par(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     info: *mut c_void,
-    leader: *mut c_void,
+    leader: *mut sift_abi::HostF2Build,
     res: *mut CIndexBuildResult,
     out_ran: *mut bool,
     err: *mut SiftErrBuf,
@@ -127,7 +127,7 @@ pub unsafe fn sift_r3_f2_build_par(
             sharedsort: ptr::null_mut(),
         };
         let mut phase = EMPTY_MEMBER;
-        let mut dsa: *mut c_void = ptr::null_mut();
+        let mut dsa: *mut sift_abi::PgDsaArea = ptr::null_mut();
         let mut live = false;
         let mut entered = true;
 
@@ -142,7 +142,7 @@ pub unsafe fn sift_r3_f2_build_par(
                 nworkers,
                 lay.shared_size + probe_bytes,
                 lay.parts_size,
-                drv_snap,
+                drv_snap.cast(),
                 &mut setup_ok,
             )?;
             live = setup_ok;
@@ -308,7 +308,7 @@ pub unsafe fn sift_r3_f2_build_par(
 
 unsafe fn stage_check_unique_step(
     sh: &mut CF2BuildShared,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
 ) -> Result<bool, SiftError> {
     // SAFETY: `bs` and `sh` are valid per caller contract.
     unsafe {
@@ -326,7 +326,7 @@ unsafe fn stage_check_unique_step(
 
 unsafe fn stage_merge_and_note_tiny(
     sh: &mut CF2BuildShared,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
 ) -> Result<(), SiftError> {
     // SAFETY: `bs` and `sh` are valid per caller contract.
     unsafe {
@@ -344,7 +344,7 @@ unsafe fn stage_merge_and_note_tiny(
 
 pub(super) unsafe fn worker_stage_ready(
     sh: &mut CF2BuildShared,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     phase: &mut CParMember,
 ) -> Result<bool, SiftError> {
     // SAFETY: `sh`, `bs`, `phase` are valid.
@@ -369,8 +369,8 @@ pub(super) unsafe fn worker_stage_ready(
 pub(super) unsafe fn worker_end(
     w: &mut CParWorker,
     phase: &mut CParMember,
-    bs: *mut c_void,
-    dsa: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
+    dsa: *mut sift_abi::PgDsaArea,
     outer_b: u32,
     outer_bulk: u32,
     unwind: bool,
@@ -427,12 +427,12 @@ pub unsafe fn sift_r3_f2_build_worker(
         sift_r3_par_worker_register_abort(bs);
         if w.restored {
             let drv = CBuildPtr(bs.cast()).derived_ptr().cast_mut().cast::<u8>();
-            *drv.add(8).cast::<*mut c_void>() = w.snapshot;
+            *drv.add(8).cast::<*mut c_void>() = w.snapshot.cast();
             ptr::copy_nonoverlapping(sh.derived_stamps.as_ptr(), drv.add(16), 48);
             if sh.derived_probe_offset > 0 {
                 *drv.add(64).cast::<*const u8>() = sh_ptr.cast::<u8>().add(sh.derived_probe_offset);
             }
-            *drv.add(256).cast::<*mut c_void>() = cx;
+            *drv.add(256).cast::<*mut c_void>() = cx.cast();
         }
 
         let mut sort = CSortCoordinateData {

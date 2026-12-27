@@ -460,7 +460,7 @@ pub unsafe fn sift_rs_scope_merge_add(
 fn emit_spilled(
     m: &mut ScopeMergeState,
     emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgCustomScanState,
     nkeys_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -707,7 +707,7 @@ fn build_row_cube(
 fn emit_in_memory(
     m: &mut ScopeMergeState,
     emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgCustomScanState,
     nkeys_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -819,7 +819,7 @@ fn emit_in_memory(
 pub unsafe fn sift_rs_scope_merge_emit_counted(
     merge: *mut ScopeMergeState,
     emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgCustomScanState,
     nkeys_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

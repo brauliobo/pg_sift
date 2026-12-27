@@ -3,7 +3,7 @@ unsafe extern "C" {
     pub fn sift_table_pg_build_callback(
         in_relation: *mut sift_abi::HostRel,
         in_info: *mut c_void,
-        estate: *mut c_void,
+        estate: *mut sift_abi::PgExecutorState,
         exprcontext: *mut c_void,
         in_slot: *mut c_void,
         indexbuildcallback: *mut c_void,
@@ -15,7 +15,7 @@ unsafe extern "C" {
     pub fn sift_table_pg_end_executor(
         in_snapshot: *mut sift_abi::HostSnap,
         in_slot: *mut c_void,
-        estate: *mut c_void,
+        estate: *mut sift_abi::PgExecutorState,
         in_info: *mut c_void,
         in_bool: bool,
         err: *mut SiftErrBuf,
@@ -23,16 +23,16 @@ unsafe extern "C" {
     pub fn sift_table_pg_prepare_executor(
         in_relation: *mut sift_abi::HostRel,
         in_info: *mut c_void,
-        out_estate: *mut *mut c_void,
+        out_estate: *mut *mut sift_abi::PgExecutorState,
         out_context: *mut *mut c_void,
-        out_slot: *mut *mut c_void,
+        out_slot: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_validate_version(
         in_relation: *mut sift_abi::HostRel,
         in_relation2: *mut sift_abi::HostRel,
         in_info: *mut c_void,
-        estate: *mut c_void,
+        estate: *mut sift_abi::PgExecutorState,
         exprcontext: *mut c_void,
         in_slot: *mut c_void,
         in_snapshot: *mut sift_abi::HostSnap,
@@ -45,7 +45,7 @@ unsafe extern "C" {
         in_relation: *mut sift_abi::HostRel,
         in_relation2: *mut sift_abi::HostRel,
         in_info: *mut c_void,
-        estate: *mut c_void,
+        estate: *mut sift_abi::PgExecutorState,
         exprcontext: *mut c_void,
         in_slot: *mut c_void,
         validateindexstate: *mut c_void,
@@ -155,7 +155,7 @@ unsafe extern "C" {
         in_oid2: *mut c_void,
         in_number: i32,
         out_sort: *mut *mut c_void,
-        out_slot: *mut *mut c_void,
+        out_slot: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_put_slot(
@@ -166,7 +166,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_table_pg_minimal_slot(
         in_descriptor: *mut c_void,
-        out_slot: *mut *mut c_void,
+        out_slot: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_get_slot(
@@ -242,7 +242,7 @@ unsafe extern "C" {
 pg_call!(build_callback(
     in_relation: *mut sift_abi::HostRel,
     in_info: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     exprcontext: *mut c_void,
     in_slot: *mut c_void,
     indexbuildcallback: *mut c_void,
@@ -253,7 +253,7 @@ pg_call!(build_callback(
 pg_call!(end_executor(
     in_snapshot: *mut sift_abi::HostSnap,
     in_slot: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     in_info: *mut c_void,
     in_bool: bool
 ) => sift_table_pg_end_executor);
@@ -261,15 +261,15 @@ pg_call!(prepare_executor(
     in_relation: *mut sift_abi::HostRel,
     in_info: *mut c_void
 ) -> PrepareExecutor {
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     context: *mut c_void,
-    slot: *mut c_void
+    slot: *mut sift_abi::HostSlot
 } => sift_table_pg_prepare_executor);
 pg_call!(validate_version(
     in_relation: *mut sift_abi::HostRel,
     in_relation2: *mut sift_abi::HostRel,
     in_info: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     exprcontext: *mut c_void,
     in_slot: *mut c_void,
     in_snapshot: *mut sift_abi::HostSnap,
@@ -281,7 +281,7 @@ pg_call!(validate_tuple(
     in_relation: *mut sift_abi::HostRel,
     in_relation2: *mut sift_abi::HostRel,
     in_info: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     exprcontext: *mut c_void,
     in_slot: *mut c_void,
     validateindexstate: *mut c_void,
@@ -349,13 +349,13 @@ pg_call!(heap_sort(
     in_oid: *mut c_void,
     in_oid2: *mut c_void,
     in_number: i32
-) -> HeapSort { sort: *mut c_void, slot: *mut c_void } => sift_table_pg_heap_sort);
+) -> HeapSort { sort: *mut c_void, slot: *mut sift_abi::HostSlot } => sift_table_pg_heap_sort);
 pg_call!(put_slot(
     in_sort: *mut c_void,
     in_slot: *mut c_void,
     in_tuple: *mut c_void
 ) => sift_table_pg_put_slot);
-pg_call!(minimal_slot(in_descriptor: *mut c_void) -> *mut c_void => sift_table_pg_minimal_slot);
+pg_call!(minimal_slot(in_descriptor: *mut c_void) -> *mut sift_abi::HostSlot => sift_table_pg_minimal_slot);
 pg_call!(get_slot(
     in_sort: *mut c_void,
     in_slot: *mut c_void

@@ -69,7 +69,7 @@ pub fn quals_in_order_inner(
         let rin = node_inspect(ri)?;
         let mut cr = requests::QualCost::default();
         cr.arg0 = rin.ptrs[0];
-        cr.arg1 = root.cast();
+        cr.arg1 = root;
         let c_pt = cr.execute()?.f64s[1];
         let olen = list_len(ordered)?;
         let mut at = 0;
@@ -77,7 +77,7 @@ pub fn quals_in_order_inner(
             let ori = node_inspect(list_nth(ordered, at)?)?;
             let mut or = requests::QualCost::default();
             or.arg0 = ori.ptrs[0];
-            or.arg1 = root.cast();
+            or.arg1 = root;
             if c_pt < or.execute()?.f64s[1] {
                 break;
             }
@@ -298,7 +298,7 @@ pub unsafe fn where_order_unsafe_inner(
     // SAFETY: `pv` points to valid `AggPlan` fields.
     unsafe {
         if !(*pv.tests).is_null() {
-            let ordered = quals_in_order_inner((*pv.root).cast(), rinfos)?;
+            let ordered = quals_in_order_inner(*pv.root, rinfos)?;
             for i in 0..list_len(ordered)? {
                 let ri_ptr = list_nth(ordered, i)?;
                 let ri = node_inspect(ri_ptr)?;
@@ -312,7 +312,7 @@ pub unsafe fn where_order_unsafe_inner(
                     sr.arg0 = p;
                     sr.arg1 = ri.ptrs[0];
                     let stripped = sr.execute(45)?.arg0;
-                    if safety_flag(6, *pv.root, stripped, 0)? {
+                    if safety_flag(6, (*pv.root).cast(), stripped, 0)? {
                         nontest_raises = true;
                         late_nontest |= where_test;
                     }
@@ -353,7 +353,7 @@ pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
         let mut rr = requests::RelationPaths::default();
         rr.arg0 = *pv.rel;
         let br = rr.execute()?.arg3;
-        let ordered = quals_in_order_inner((*pv.root).cast(), br)?;
+        let ordered = quals_in_order_inner(*pv.root, br)?;
         for i in 0..list_len(ordered)? {
             let ri_ptr = list_nth(ordered, i)?;
             if !unnest_test_ri_inner(p, ri_ptr)? {
@@ -372,7 +372,7 @@ pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
         }
         let test_dims_vqual_raises = !(*pv.test_dims).is_null()
             && !spec.vqual.is_null()
-            && safety_flag(8, *pv.root, spec.vqual, 0)?;
+            && safety_flag(8, (*pv.root).cast(), spec.vqual, 0)?;
         if spec.indexqual.is_null() {
             return if test_dims_vqual_raises {
                 agg_refuse_where(p)
@@ -385,7 +385,7 @@ pub unsafe fn unnest_where_inner(p: *mut c_void) -> Result<bool, SiftError> {
                 .assume_init();
         let mut cr = requests::TupleExec::default();
         cr.i32s[0] = 2;
-        cr.arg0 = mcxt_current()?;
+        cr.arg0 = mcxt_current()?.cast();
         cr.arg1 = spec.indexqual;
         cr.arg2 = pv.spec.cast();
         cr.arg3 = (&raw mut clause).cast();
@@ -425,7 +425,7 @@ unsafe fn vquals_native(p: *mut c_void) -> Result<bool, SiftError> {
                     jsonb_cast: false,
                     jint: false,
                 };
-                sift_agg_vec_type(vn.u32s[0], vn.i32s[3], (&raw mut col).cast())
+                sift_agg_vec_type(vn.u32s[0], vn.i32s[3], (&raw mut col))
                     && col.r#type == SVEC_NUM64
             } else {
                 true
@@ -553,7 +553,7 @@ pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
             if node_inspect(expr)?.tag == TAG_VAR
                 || expr_type(expr)? != FLOAT8OID
                 || !bms_equal(
-                    pull_varnos((*pv.root).cast(), list_make2(an.ptrs[1], expr)?)?,
+                    pull_varnos(*pv.root, list_make2(an.ptrs[1], expr)?)?,
                     bms_make_singleton(elem_id)?,
                 )?
             {

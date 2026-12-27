@@ -165,9 +165,12 @@ pub fn cut_find_rs(cuts: *mut c_void, a: *mut c_void) -> Result<*mut c_void, Sif
     Ok(a)
 }
 
-pub fn slice_cuts_rs(exprs: *mut c_void, having: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn slice_cuts_rs(
+    exprs: *mut sift_abi::PgList,
+    having: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     let mut uses: Vec<(*mut c_void, i32)> = Vec::new();
-    let _ = uses_walk(exprs, &mut uses)?;
+    let _ = uses_walk(exprs.cast(), &mut uses)?;
     let _ = uses_walk(having, &mut uses)?;
     let mut cuts: *mut c_void = ptr::null_mut();
     for &(ua, _) in &uses {
@@ -211,7 +214,7 @@ pub fn cut_desc_rs(buf: *mut c_void, a: *const c_void) -> Result<(), SiftError> 
 
 pub fn hybrid_par_shape_ok_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     rte: *mut c_void,
     for_agg: bool,
 ) -> Result<bool, SiftError> {
@@ -220,7 +223,7 @@ pub fn hybrid_par_shape_ok_rs(
     let fmt_ver = gf.format_version;
 
     let rti = query::rte_info(rte);
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
     let secured = backend::core_ops::path_properties::secured(root.cast(), rel)?;
@@ -259,14 +262,14 @@ pub fn hybrid_par_shape_ok_rs(
 #[allow(clippy::too_many_arguments)]
 pub fn hybrid_par_can_parallel_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     disjunct: bool,
     ranked: bool,
     k: i64,
     keyset: *mut c_void,
-    queries: *mut c_void,
+    queries: *mut sift_abi::PgList,
     quals: *mut c_void,
-    clauses: *mut c_void,
+    clauses: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let gf = query::guc_flags();
     if gf.format_version < u64::from(SIFT_F2_FMT_2_1)
@@ -279,7 +282,7 @@ pub fn hybrid_par_can_parallel_rs(
     }
     let pi = query::planner_info(root);
     let par_mode_ok = (pi.parallel_ok & 1) != 0;
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let consider_par = (ri.parallel & 1) != 0;
     let reltarget_exprs = ri.target_exprs;
     if !par_mode_ok || !consider_par {
@@ -289,15 +292,15 @@ pub fn hybrid_par_can_parallel_rs(
     if has_score {
         return Ok(false);
     }
-    Ok((pg_leaf::parallel_safe(root.cast(), queries)? != 0)
+    Ok((pg_leaf::parallel_safe(root.cast(), queries.cast())? != 0)
         && (pg_leaf::parallel_safe(root.cast(), quals)? != 0)
-        && (pg_leaf::parallel_safe(root.cast(), clauses)? != 0)
-        && (pg_leaf::parallel_safe(root.cast(), reltarget_exprs)? != 0))
+        && (pg_leaf::parallel_safe(root.cast(), clauses.cast())? != 0)
+        && (pg_leaf::parallel_safe(root.cast(), reltarget_exprs.cast())? != 0))
 }
 
 pub fn hybrid_par_add_partial_rs(
     _root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     text_ix: *mut c_void,
     serial: *const c_void,
     cost: f64,
@@ -306,7 +309,7 @@ pub fn hybrid_par_add_partial_rs(
     let gf = query::guc_flags();
     let max_par = gf.max_workers as i32;
     let leader_part = (gf.flags & (1 << 7)) != 0;
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let consider_par = (ri.parallel & 1) != 0;
     if max_par <= 0 || !consider_par {
         return Ok(());
@@ -464,7 +467,7 @@ fn oldest_memo_slot(ring_ptr: *const c_void) -> Result<(*mut c_void, usize), Sif
     for i in 0..n {
         // SAFETY: `base + i * stride` is a valid `SiftScopeMemoSlot`.
         let slot = unsafe { base.add(i * stride) }.cast::<c_void>();
-        let (context, used) = query::node_fields::memo_slot(slot);
+        let (context, used) = query::node_fields::memo_slot(slot.cast());
         let is_pop = !context.is_null();
         pop.push(is_pop);
         xact.push(is_pop && query::node_fields::used_in_transaction(used)?);
@@ -488,7 +491,7 @@ pub fn scope_memo_oldest_rs(ctx: *mut c_void) -> Result<u64, SiftError> {
     if slot.is_null() {
         return Ok(u64::MAX);
     }
-    let (_, used) = query::node_fields::memo_slot(slot);
+    let (_, used) = query::node_fields::memo_slot(slot.cast());
     Ok(used)
 }
 
@@ -497,7 +500,7 @@ pub fn scope_memo_evict_oldest_rs(ctx: *mut c_void) -> Result<bool, SiftError> {
     if slot.is_null() {
         return Ok(false);
     }
-    let (context, _) = query::node_fields::memo_slot(slot);
+    let (context, _) = query::node_fields::memo_slot(slot.cast());
     backend::core_ops::path_properties::clear_memo(context, slot, stride)?;
     Ok(true)
 }

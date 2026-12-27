@@ -1,7 +1,6 @@
 //! Thin FFI shim for `src/col/f2/cube/mask.c` delegating bitset and span math
 //! to `#![forbid(unsafe_code)]` `sift_f2_cube::read_mask`.
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::slice;
 
@@ -32,7 +31,7 @@ const fn to_span(s: &SiftScopeSpanC) -> ScopeTimeSpan {
 }
 
 unsafe fn mark_months(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     span: ScopeTimeSpan,
     nmonths: u32,
@@ -72,7 +71,7 @@ unsafe fn mark_months(
 }
 
 unsafe fn mark_key(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     span: ScopeTimeSpan,
     words: &mut [u64],
@@ -127,10 +126,10 @@ unsafe fn mark_key(
 }
 
 unsafe fn mark_changed(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     nparts: u32,
     changed: &[i64],
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: ScopeTimeSpan,
     words: &mut [u64],
     err: *mut SiftErrBuf,
@@ -172,7 +171,7 @@ unsafe fn alloc_mask<'a>(total_granules: u64, out: &mut SiftScopeReadMaskC) -> &
 }
 
 unsafe fn mark_keys(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     keys: &[i64],
     span: ScopeTimeSpan,
     words: &mut [u64],
@@ -204,13 +203,13 @@ unsafe fn opt_i64_slice<'a>(p: *const i64, n: u32) -> &'a [i64] {
 }
 
 unsafe fn prepare_rmask<'a>(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     out: *mut SiftScopeReadMaskC,
 ) -> (&'a mut SiftScopeReadMaskC, &'a mut [u64], u32, u32) {
     let (mut total_granules, mut meta_nkeys, mut nparts) = (0u64, 0u32, 0u32);
     // SAFETY: queries meta counts and allocates mask buffer.
     unsafe {
-        sift_f2a_meta_rmask_counts(m.cast(), &mut total_granules, &mut meta_nkeys, &mut nparts);
+        sift_f2a_meta_rmask_counts(m, &mut total_granules, &mut meta_nkeys, &mut nparts);
         let or = &mut *out;
         let words = alloc_mask(total_granules, or);
         (or, words, meta_nkeys, nparts)
@@ -223,12 +222,12 @@ unsafe fn prepare_rmask<'a>(
 /// Pointers must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_rmask_build(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
     changed: *const i64,
     nchanged: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: *const SiftScopeSpanC,
     out: *mut SiftScopeReadMaskC,
     err: *mut SiftErrBuf,
@@ -268,12 +267,12 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
 /// Pointers must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_rmask_members(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
     members: *const i64,
     nmembers: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut SiftScopeReadMaskC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

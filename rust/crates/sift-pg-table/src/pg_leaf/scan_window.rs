@@ -46,16 +46,14 @@ pub(super) fn sc_restart(s: &mut ScanStateRs) {
 pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
     let mut eio = CSiftF2PgIo {
         p0: s.rel.cast(),
-        p1: s.cx,
+        p1: s.cx.cast(),
         ..Default::default()
     };
     d_op(22, &mut eio)?;
     if eio.b0 {
         unsafe { crate::pg_leaf::scan_prune::sp_read_root_try(s.rel, &mut s.root) }?;
     } else {
-        let v = unsafe {
-            view_matching_res(s.rel, s.store.cast(), ptr::null(), ptr::null_mut(), s.cx)?
-        };
+        let v = unsafe { view_matching_res(s.rel, s.store, ptr::null(), ptr::null_mut(), s.cx)? };
         s.view = unsafe { sift_col_delta_scan_set_view(s.delta.cast(), v.cast()) }.cast();
         s.root = CScanRoot {
             block: INVALID_BLOCK_NUMBER,
@@ -140,7 +138,7 @@ fn sc_next_src(
                 if !unsafe {
                     sift_f2_slab_desc_read(
                         s.rel,
-                        s.store.cast(),
+                        s.store,
                         ptr::from_ref(&e),
                         c.tail.l0_head,
                         ptr::from_mut(&mut d),
@@ -275,7 +273,7 @@ fn sc_list_units(
                 crate::pg_leaf::scan_prune::pr_spans_try(
                     s.prune,
                     s.rel,
-                    s.store.cast(),
+                    s.store,
                     ptr::from_ref(&part.entry).cast(),
                     part.tail.has_col_delta,
                     ptr::from_ref(&part.desc).cast(),
@@ -401,7 +399,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         unsafe {
             sift_r3_pin_open(
                 s.rel,
-                s.store.cast(),
+                s.store,
                 ptr::from_ref(&p.desc).cast(),
                 p.entry.part_id as u32,
                 false,
@@ -471,7 +469,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         p0: s.rel.cast(),
         p2: s.store.cast(),
         p3: s.pin.cast(),
-        p4: s.cx,
+        p4: s.cx.cast(),
         a: u32::from((s.flags & SO_TYPE_ANALYZE) != 0),
         b: g,
         ..Default::default()
@@ -501,7 +499,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         };
         refresh(&mut s.pdel, s.snap)?;
         if !s.alive_snap.is_null() {
-            refresh(&mut s.alive_pdel, s.alive_snap)?;
+            refresh(&mut s.alive_pdel, s.alive_snap.cast())?;
         }
         s.pdel_part = p.entry.part_id;
         s.pdel_valid = true;
@@ -593,9 +591,8 @@ pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
             par.cursor.source.chain.what = c"the list of a partition".as_ptr();
             if par.has_image {
                 let mut eb = SiftErrBuf::zeroed();
-                let img = unsafe {
-                    sift_host_alloc(s.cx.cast(), ptr::null_mut(), BLCKSZ, 8, false, &mut eb)
-                };
+                let img =
+                    unsafe { sift_host_alloc(s.cx, ptr::null_mut(), BLCKSZ, 8, false, &mut eb) };
                 if img.is_null() {
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }

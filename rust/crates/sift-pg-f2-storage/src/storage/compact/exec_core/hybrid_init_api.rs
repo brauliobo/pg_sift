@@ -4,8 +4,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
-use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_part_read_vers(
 
 #[inline]
 unsafe fn sift_preagg_part_open(rel: *mut HostRel, part: *const CSiftPart) -> *mut c_void {
-    (unsafe { crate::host::sift_preagg_part_open(rel, part.cast()) }).cast()
+    (unsafe { crate::host::sift_preagg_part_open(rel, part) }).cast()
 }
 
 #[inline]
@@ -135,16 +135,16 @@ unsafe fn part_codec_entry_matches(
         let bb = pg_alloc(ptr::null_mut(), len.max(1), false);
         sift_part_read_section_bytes(
             rel,
-            a.cast(),
-            sift_f2d_part_section(a.cast(), SEC_DICTS),
+            a,
+            sift_f2d_part_section(a, SEC_DICTS),
             (*ea).off,
             (*ea).len,
             ba.cast(),
         );
         sift_part_read_section_bytes(
             rel,
-            b.cast(),
-            sift_f2d_part_section(b.cast(), SEC_DICTS),
+            b,
+            sift_f2d_part_section(b, SEC_DICTS),
             (*eb).off,
             (*eb).len,
             bb.cast(),
@@ -204,9 +204,9 @@ pub(crate) unsafe fn hyb_class_helper_try(
             let hx = &*hx_p.cast::<CSiftHybridCtx>();
             let pu = p as usize;
             let dom = hx.dp.dominant as usize;
-            let dom_part = (*hx.in_parts.add(dom)).part.cast::<CSiftPart>();
+            let dom_part = (*hx.in_parts.add(dom)).part;
             let inp = &*hx.in_parts.add(pu);
-            let inp_part = inp.part.cast::<CSiftPart>();
+            let inp_part = inp.part;
             match op {
                 0 => {
                     let dd = sift_part_dicts(hx.rel, dom_part);
@@ -301,8 +301,8 @@ unsafe fn same_optional_section(
     // SAFETY: reads section `tag` from both parts and compares raw bytes.
     unsafe {
         let (mut la, mut lb) = (0u64, 0u64);
-        let pa = sift_part_read_section(rel, a.cast(), tag, &mut la);
-        let pb = sift_part_read_section(rel, b.cast(), tag, &mut lb);
+        let pa = sift_part_read_section(rel, a, tag, &mut la);
+        let pb = sift_part_read_section(rel, b, tag, &mut lb);
         let eq = pa.is_null() == pb.is_null()
             && la == lb
             && (pa.is_null()
@@ -328,7 +328,7 @@ unsafe fn input_section_try(
     let (sec, len) = unsafe {
         pg_try(move || {
             let mut l = 0u64;
-            let s = sift_part_read_section(rel, p.cast(), tag, &mut l);
+            let s = sift_part_read_section(rel, p, tag, &mut l);
             (s, l)
         })?
     };
@@ -379,7 +379,7 @@ pub(crate) unsafe fn init_inputs(
             true,
         )
         .cast();
-        let spec_ksig = sift_f2_spec_key_sig(h.spec.cast());
+        let spec_ksig = sift_f2_spec_key_sig(h.spec);
         let mut dom: c_int = -1;
         let (mut best_l2, mut best_any) = (0u64, 0u64);
         for (i, &ati) in sift_pg_base::guard::opt_slice(at, h.ngens.max(0) as usize)
@@ -400,21 +400,21 @@ pub(crate) unsafe fn init_inputs(
                     let mut cx_raw = ptr::null_mut();
                     let p = sift_compact_open_input(rel, ati.cast(), pid, &mut cx_raw)
                         .cast::<CSiftPart>();
-                    (p, cx_raw.cast::<HostMemCtx>())
+                    (p, cx_raw)
                 })?;
                 (*inp).cx = cx_out.cast();
                 p_out
             };
-            (*inp).part = part.cast();
+            (*inp).part = part;
             sift_f2c_hyb_set_io_seq(part);
-            let ksig_ok = pg_try(move || sift_f2_part_key_sig(rel, part.cast()) == spec_ksig)?;
+            let ksig_ok = pg_try(move || sift_f2_part_key_sig(rel, part) == spec_ksig)?;
             if ((*part).hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0
                 || c_int::from((*part).hdr.ncols) != nc
                 || !ksig_ok
             {
                 return Ok(false);
             }
-            if !sift_f2d_part_section(part.cast(), SEC_ROW_PACK).is_null() {
+            if !sift_f2d_part_section(part, SEC_ROW_PACK).is_null() {
                 (*inp).force_rewrite = true;
             }
             let dir = pg_try(move || sift_part_granule_dir(rel, part))?;
@@ -438,7 +438,7 @@ pub(crate) unsafe fn init_inputs(
             );
             let (km_blob, km_len) = pg_try(move || {
                 let mut l = 0u64;
-                let b = sift_part_read_section(rel, part.cast(), SEC_KEY_MARKS, &mut l);
+                let b = sift_part_read_section(rel, part, SEC_KEY_MARKS, &mut l);
                 (b, l)
             })?;
             (*inp).km_blob = km_blob;
@@ -463,23 +463,19 @@ pub(crate) unsafe fn init_inputs(
                 (*inp).pp = sift_preagg_part_open(rel, part);
                 if !(*inp).pp.is_null() {
                     (*inp).pa_blob =
-                        sift_part_read_section(rel, part.cast(), SEC_PREAGG, &mut (*inp).pa_len);
+                        sift_part_read_section(rel, part, SEC_PREAGG, &mut (*inp).pa_len);
                 }
                 (*inp).cs_blob =
-                    sift_part_read_section(rel, part.cast(), SEC_COL_STATS, &mut (*inp).cs_len);
-                (*inp).ms_blob = sift_part_read_section(
-                    rel,
-                    part.cast(),
-                    SEC_MERGEABLE_STATS,
-                    &mut (*inp).ms_len,
-                );
+                    sift_part_read_section(rel, part, SEC_COL_STATS, &mut (*inp).cs_len);
+                (*inp).ms_blob =
+                    sift_part_read_section(rel, part, SEC_MERGEABLE_STATS, &mut (*inp).ms_len);
                 (*inp).skip_blob =
-                    sift_part_read_section(rel, part.cast(), SEC_SKIP_INDEX, &mut (*inp).skip_len);
+                    sift_part_read_section(rel, part, SEC_SKIP_INDEX, &mut (*inp).skip_len);
                 (*inp).rz = sift_range_zone_read(rel, part, &mut (*inp).nrz).cast();
             })?;
             let (excs, ex_len) = pg_try(move || {
                 let mut l = 0u64;
-                let p = sift_part_read_section(rel, part.cast(), SEC_VARIANT_EXC, &mut l);
+                let p = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &mut l);
                 (p, l)
             })?;
             if !excs.is_null() && !ex_len.is_multiple_of(size_of::<CVariantExcSummary>() as u64) {
@@ -495,7 +491,7 @@ pub(crate) unsafe fn init_inputs(
             };
             let (ts_sec, ts_len) = pg_try(move || {
                 let mut l = 0u64;
-                let p = sift_part_read_section(rel, part.cast(), SEC_GRANULE_TSTRIDE, &mut l);
+                let p = sift_part_read_section(rel, part, SEC_GRANULE_TSTRIDE, &mut l);
                 (p, l)
             })?;
             if !ts_sec.is_null() {
@@ -508,7 +504,7 @@ pub(crate) unsafe fn init_inputs(
             (*inp).tstride_sec = ts_sec.cast();
             (*inp).tstride_len = ts_len;
             h.has_tstride |= !ts_sec.is_null();
-            h.any_tid_hash |= !sift_f2d_part_section(part.cast(), SEC_TID_HASH).is_null();
+            h.any_tid_hash |= !sift_f2d_part_section(part, SEC_TID_HASH).is_null();
             if !(*inp).force_rewrite
                 && (!sp.preagg || !(*inp).pp.is_null())
                 && (h.derived.is_null() || !(*inp).derived.is_null())
@@ -536,10 +532,10 @@ pub(crate) unsafe fn init_inputs(
         if (*h.in_parts.add(dom_u)).force_rewrite {
             return Ok(false);
         }
-        let dom_part = (*h.in_parts.add(dom_u)).part.cast::<CSiftPart>();
+        let dom_part = (*h.in_parts.add(dom_u)).part;
         for i in 0..h.ngens.max(0) as usize {
             if i != dom_u {
-                let p = (*h.in_parts.add(i)).part.cast::<CSiftPart>();
+                let p = (*h.in_parts.add(i)).part;
                 let same = pg_try(move || {
                     same_optional_section(rel, dom_part, p, SEC_SCHEMA)
                         && same_optional_section(rel, dom_part, p, SEC_SCHEMA_DEFAULTS)

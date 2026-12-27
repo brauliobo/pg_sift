@@ -31,7 +31,7 @@ pub(crate) unsafe fn dict_open_status(
     sr: *mut CSiftStreamReader,
     hdr: *const CSiftSegHeaderData,
     fmt64: bool,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     out: *mut *mut CSiftDict,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -105,7 +105,7 @@ pub(crate) unsafe fn dict_iter_open_status(
     d: *mut CSiftDict,
     lo: *const c_char,
     lolen: c_int,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     out: &mut *mut CSiftDictIter,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -139,7 +139,7 @@ pub unsafe fn sift_dict_iter(
     d: *mut CSiftDict,
     lo: *const c_char,
     lolen: c_int,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftDictIter {
     let mut it = ptr::null_mut();
     // SAFETY: delegates to status helper.

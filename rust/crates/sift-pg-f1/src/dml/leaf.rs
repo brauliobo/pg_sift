@@ -152,7 +152,7 @@ pub struct CSiftTblAbortScan {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblKeyRuns {
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub n: c_int,
     pub cap: c_int,
     pub run: *mut [u64; 2],
@@ -179,7 +179,7 @@ pub struct CSealWriter {
     pub rel: *mut sift_abi::HostRel,
     pub l: *const CSiftTblLayout,
     pub policy: *const c_void,
-    pub cxt: *mut c_void,
+    pub cxt: *mut sift_abi::HostMemCtx,
     pub batch: *mut c_void,
     pub wt: *mut c_void,
     pub w: *mut c_void,
@@ -241,19 +241,19 @@ pub(crate) fn t1_xid_dirty_status(xid: u32) -> i32 {
     ) as i32
 }
 #[inline]
-pub(crate) fn t1_xid_mvcc_status(xid: u32, snap: *mut c_void, locked_ok: bool) -> i32 {
+pub(crate) fn t1_xid_mvcc_status(xid: u32, snap: *mut sift_abi::HostSnap, locked_ok: bool) -> i32 {
     crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
-        snap,
+        snap.cast(),
         (usize::from(locked_ok)) as *const c_void,
         (i64::from(xid) << 4) | 1,
     ) as i32
 }
 #[inline]
-pub(crate) fn t1_xid_mvcc_visible(status: i32, cmin: u32, snap: *mut c_void) -> bool {
+pub(crate) fn t1_xid_mvcc_visible(status: i32, cmin: u32, snap: *mut sift_abi::HostSnap) -> bool {
     crate::table::f2::leaf::tbl_q(
         Q_F1_XID_OP,
-        snap,
+        snap.cast(),
         (status as usize) as *const c_void,
         (i64::from(cmin) << 4) | 2,
     ) != 0
@@ -331,8 +331,12 @@ pub(crate) fn t1_xid_follows(a: u32, b: u32) -> bool {
     ) != 0
 }
 #[inline]
-pub(crate) unsafe fn t1_snap_info(snap: *mut c_void, stype_out: *mut i32, curcid_out: *mut u32) {
-    let packed = crate::table::f2::leaf::tbl_q(Q_F1_SNAP_OP, snap, core::ptr::null(), 0);
+pub(crate) unsafe fn t1_snap_info(
+    snap: *mut sift_abi::HostSnap,
+    stype_out: *mut i32,
+    curcid_out: *mut u32,
+) {
+    let packed = crate::table::f2::leaf::tbl_q(Q_F1_SNAP_OP, snap.cast(), core::ptr::null(), 0);
     // SAFETY: caller provides writable output pointers.
     unsafe {
         *stype_out = (packed & 0xFFFF_FFFF) as i32;
@@ -349,18 +353,27 @@ pub(crate) fn t1_snap_set_dirty(snap: *mut c_void, xmin: u32, xmax: u32, spec_to
     );
 }
 #[inline]
-pub(crate) fn t1_serial_conflict_out(rel: *mut sift_abi::HostRel, xid: u32, snap: *mut c_void) {
-    let _ = crate::table::f2::leaf::tbl_q(Q_F1_SERIAL_CONFLICT, rel.cast(), snap, i64::from(xid));
+pub(crate) fn t1_serial_conflict_out(
+    rel: *mut sift_abi::HostRel,
+    xid: u32,
+    snap: *mut sift_abi::HostSnap,
+) {
+    let _ = crate::table::f2::leaf::tbl_q(
+        Q_F1_SERIAL_CONFLICT,
+        rel.cast(),
+        snap.cast(),
+        i64::from(xid),
+    );
 }
 #[inline]
 pub(crate) unsafe fn t1_rel_id_tomb_gen(
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     relid_out: *mut u32,
     relnum_out: *mut u32,
     tomb_gen_out: *mut u64,
 ) {
-    let ids = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st, core::ptr::null(), 13);
-    let tg = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st, core::ptr::null(), 14);
+    let ids = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st.cast(), core::ptr::null(), 13);
+    let tg = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st.cast(), core::ptr::null(), 14);
     // SAFETY: caller provides writable output pointers.
     unsafe {
         *relid_out = (ids & 0xFFFF_FFFF) as u32;

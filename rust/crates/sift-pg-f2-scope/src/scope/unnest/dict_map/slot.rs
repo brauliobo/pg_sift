@@ -16,7 +16,7 @@ use sift_abi::agg::SVEC_DICT32;
 use super::{UnDictMapState, copy_cell, resolve_todo_all, use_dict_inner};
 
 unsafe fn alloc_vbuf(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     old: *mut c_void,
     ob: usize,
     nb: usize,
@@ -254,7 +254,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 if (unsafe { (*dr.valid.add(c >> 6) >> (c & 63)) & 1 }) != 0 {
                     crate::try_status!(unsafe {
                         copy_cell(
-                            sl.base.strings,
+                            sl.base.strings.cast(),
                             dr.vtype,
                             dr.typlen,
                             dr.typbyval,
@@ -286,7 +286,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 if (unsafe { (*dd.kexpr_valid.add(c >> 6) >> (c & 63)) & 1 }) != 0 {
                     crate::try_status!(unsafe {
                         copy_cell(
-                            sl.base.strings,
+                            sl.base.strings.cast(),
                             dd.dim_ktype,
                             dd.dim_ktyplen,
                             dd.dim_ktypbyval,

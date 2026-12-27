@@ -103,7 +103,7 @@ use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 
 #[inline]
 unsafe fn sift_mem_allocset_create(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: *const core::ffi::c_char,
 ) -> *mut c_void {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
@@ -166,7 +166,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         let mut bp_pids: *mut u32 = ptr::null_mut();
 
         let part_cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx().cast(),
+            sift_f2c_current_mem_ctx(),
             c"sift check derived part".as_ptr(),
         );
         let reps = host_alloc_bytes((ledger.n.max(1) as usize) * size_of::<c_int>(), false)
@@ -176,7 +176,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             sift_host_derived_check_interrupts();
             let i = *reps.add(k as usize);
             let r = &*ledger.records.add(i as usize);
-            let saved = MemoryContextSwitchTo(part_cx);
+            let saved = MemoryContextSwitchTo(part_cx.cast());
             let mut part_ng = 0u32;
             let mut part_nrows = 0u64;
             let mut has_dv_sec = false;
@@ -368,10 +368,10 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             }
             sift_host_derived_check_part_blocks(part);
             MemoryContextSwitchTo(saved);
-            MemoryContextReset(part_cx);
+            MemoryContextReset(part_cx.cast());
         }
         sift_host_free(reps);
-        MemoryContextDelete(part_cx);
+        MemoryContextDelete(part_cx.cast());
         if check_dv {
             sift_host_derived_check_close_base(
                 ctx.heap,

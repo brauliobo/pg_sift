@@ -175,7 +175,7 @@ pub unsafe fn sift_rs_skip_query(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_skip_probe_kind(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     r: *mut CSkipReader,
     q: *const CSkipQuery,
     g: u32,

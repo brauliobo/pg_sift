@@ -16,8 +16,8 @@ pub(super) fn find_journal(
     let mut ambiguous = false;
     let mut conflict_index: Option<String> = None;
     let mut conflict_att = 0i16;
-    for i in 0..list_len(oids) {
-        let oid = list_nth_oid(oids, i);
+    for i in 0..list_len(oids.cast()) {
+        let oid = list_nth_oid(oids.cast(), i);
         let (ok, j) = list_lookup_open_index_rs(oid, ddl)?;
         if !ok {
             *status = PDL_LOOKUP_BUSY;
@@ -99,7 +99,7 @@ pub(super) fn find_journal(
         }
         sift_pdl_pg_index_close(j, PDL_ACCESS_SHARE_LOCK)?;
     }
-    list_free_pg(oids)?;
+    list_free_pg(oids.cast())?;
     if found.is_null() && ddl && candidate != 0 {
         sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_UPDATE_EXCL_LOCK)?;
         sift_pdl_pg_col_drain_writers(u64::from(heap_oid), PDL_SHARE_LOCK)?;

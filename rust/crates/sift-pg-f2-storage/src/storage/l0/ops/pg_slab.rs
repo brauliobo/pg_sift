@@ -488,7 +488,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
-    rows: *const c_void,
+    rows: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     bounds: *const CL0Bounds,
     dels: *const c_void,
     ndel: c_int,

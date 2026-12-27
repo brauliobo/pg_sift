@@ -3,7 +3,7 @@
 use crate::hooks::sift_maint_begin;
 use crate::hooks::sift_maint_end;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 
 use sift_maint::step_acct::{
@@ -262,7 +262,7 @@ use crate::hooks::sift_maint_db_mark_rescan;
 /// # Safety
 /// `m` must be a valid `SiftMaintShmem*`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_rescan_database(m: *mut c_void, db: u32) {
+pub unsafe extern "C" fn sift_maint_rescan_database(m: *mut sift_abi::HostMaintTable, db: u32) {
     if m.is_null() {
         return;
     }

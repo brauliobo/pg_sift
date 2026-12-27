@@ -17,9 +17,9 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_w6a_cur_subxid() -> u64;
     pub(super) fn sift_f2s_pg_w6b_par_worker_num() -> u64;
     pub(super) fn sift_f2s_pg_w6b_current_resowner(out_p0: *mut *mut c_void);
-    pub(super) fn sift_f2s_pg_w6b_top_xact_mcxt(out_p0: *mut *mut c_void);
+    pub(super) fn sift_f2s_pg_w6b_top_xact_mcxt(out_p0: *mut *mut sift_abi::HostMemCtx);
     pub(super) fn sift_f2s_pg_interrupt_holdoff() -> u64;
-    pub(super) fn sift_f2s_pg_current_memory_context() -> *mut c_void;
+    pub(super) fn sift_f2s_pg_current_memory_context() -> *mut sift_abi::HostMemCtx;
     pub(super) fn sift_f2s_pg_note_dir_load();
     pub(super) fn sift_f2s_pg_test_dsm_fail(p0: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_f2s_note_window(p0: *mut c_void) -> u64;
@@ -31,25 +31,28 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_get_pgproc_by_number(i0: i64, i1: i64) -> u64;
     pub(super) fn sift_f2s_pg_w6b_log_refresh_fallback(p0: *mut c_void, p1: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_call_write_stop(p0: *mut c_void) -> u64;
-    pub(super) fn sift_f2s_pg_mcxt_switch(p0: *mut c_void, out_p0: *mut *mut c_void) -> u64;
-    pub(super) fn sift_f2s_pg_memory_context_mem_allocated(p0: *mut c_void) -> u64;
+    pub(super) fn sift_f2s_pg_mcxt_switch(
+        p0: *mut sift_abi::HostMemCtx,
+        out_p0: *mut *mut sift_abi::HostMemCtx,
+    ) -> u64;
+    pub(super) fn sift_f2s_pg_memory_context_mem_allocated(p0: *mut sift_abi::HostMemCtx) -> u64;
     pub(super) fn sift_f2s_pg_get_memory_chunk_context(
         p0: *mut c_void,
-        out_p0: *mut *mut c_void,
+        out_p0: *mut *mut sift_abi::HostMemCtx,
     ) -> u64;
     pub(super) fn sift_f2s_pg_memory_context_get_parent(
-        p0: *mut c_void,
+        p0: *mut sift_abi::HostMemCtx,
         out_p0: *mut *mut c_void,
     ) -> u64;
     pub(super) fn sift_f2s_pg_memory_context_set_parent_w6b_mcxt_set_parent(
-        p0: *mut c_void,
-        p1: *mut c_void,
+        p0: *mut sift_abi::HostMemCtx,
+        p1: *mut sift_abi::HostMemCtx,
     );
-    pub(super) fn sift_f2s_pg_unregister_snapshot(p0: *mut c_void);
+    pub(super) fn sift_f2s_pg_unregister_snapshot(p0: *mut sift_abi::HostSnap);
     pub(super) fn sift_f2s_pg_unregister_snapshot_from_owner(p0: *mut c_void, p1: *mut c_void);
-    pub(super) fn sift_f2s_pg_w5a_snap_is_mvcc(p0: *mut c_void) -> u64;
+    pub(super) fn sift_f2s_pg_w5a_snap_is_mvcc(p0: *mut sift_abi::HostSnap) -> u64;
     pub(super) fn sift_f2s_pg_w5b_snap_fields(
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         xmin: *mut u32,
         xmax: *mut u32,
         cid: *mut u32,
@@ -62,7 +65,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_mem_used_w5a_batch_room(p0: *mut c_void, u1: u64) -> u64;
     pub(super) fn sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_abi::HostMemCtx,
     );
     pub(super) fn sift_f2s_pg_dsa_get_address(p0: *mut c_void, u1: u64, out_p0: *mut *mut c_void);
     pub(super) fn sift_f2s_pg_rel_is_index(p0: *mut c_void) -> u64;
@@ -143,22 +146,24 @@ unsafe extern "C" {
     ) -> u64;
     pub(super) fn sift_f2s_pg_f2_store_rel(p0: *mut c_void, p1: *mut c_void);
     pub(super) fn sift_f2s_pg_f2_rel_key_info(p0: *mut c_void, out_i0: *mut i64, out_i1: *mut i64);
-    pub(super) fn sift_f2s_pg_part_header_blk(p0: *mut c_void) -> u64;
+    pub(super) fn sift_f2s_pg_part_header_blk(p0: *mut sift_pg_col::host::types::CSiftPart) -> u64;
     pub(super) fn sift_f2s_pg_part_set_read_page_part_set_read_page_if_unset(
-        p0: *mut c_void,
+        p0: *mut sift_pg_col::host::types::CSiftPart,
         p1: *mut c_void,
         u1: u64,
         out_p2: *mut *mut c_void,
         out_u2: *mut u64,
     ) -> u64;
     pub(super) fn sift_f2s_pg_part_set_read_page_part_swap_read_page(
-        p0: *mut c_void,
+        p0: *mut sift_pg_col::host::types::CSiftPart,
         p1: *mut c_void,
         u1: u64,
         out_p2: *mut *mut c_void,
         out_u2: *mut u64,
     ) -> u64;
-    pub(super) fn sift_f2s_pg_part_granule_hdrlen(p0: *mut c_void) -> u64;
+    pub(super) fn sift_f2s_pg_part_granule_hdrlen(
+        p0: *mut sift_pg_col::host::types::CSiftPart,
+    ) -> u64;
     pub(super) fn sift_f2s_pg_preagg_ngranules(p0: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_plan_scopes(
         plan: *const c_void,
@@ -179,9 +184,12 @@ unsafe extern "C" {
         out_i2: *mut i64,
         out_u1: *mut u64,
     ) -> u64;
-    pub(super) fn sift_f2s_pg_store_is_table(p0: *mut c_void) -> u64;
+    pub(super) fn sift_f2s_pg_store_is_table(p0: *mut sift_pg_table::types::CSiftF2Store) -> u64;
     pub(super) fn sift_f2s_pg_scope_list_meas_slots(p0: *mut c_void) -> u64;
-    pub(super) fn sift_f2s_pg_f2_delta_attnum(i0: i64, p0: *mut c_void) -> u64;
+    pub(super) fn sift_f2s_pg_f2_delta_attnum(
+        i0: i64,
+        p0: *mut sift_pg_table::types::CSiftF2Store,
+    ) -> u64;
     pub(super) fn sift_f2s_pg_col_def_value_lanes(p0: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_rowbuf_is_group(i0: i64, p0: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_u64set_has(p0: *mut c_void, u1: u64) -> u64;
@@ -222,7 +230,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_f2_rel_hash(
         p0: *mut c_void,
         p1: *mut c_void,
-        p2: *mut c_void,
+        p2: *mut sift_abi::HostSnap,
         p3: *mut c_void,
     ) -> u64;
     pub(super) fn sift_f2s_pg_worker_paced(

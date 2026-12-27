@@ -52,14 +52,14 @@ use crate::f2::preagg::common::{MemoryContextAllocHuge, bms_next_member};
 
 /// Replaces `MemoryContextSwitchTo` (`static inline` in PG `palloc.h`).
 #[inline]
-pub unsafe fn pg_memctx_switch(cx: *mut c_void) -> *mut c_void {
+pub unsafe fn pg_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     // SAFETY: delegates to `sift_r3_memctx_switch` in `f2_preagg_pg_bridge.c`.
     unsafe { sift_r3_memctx_switch(cx) }
 }
 
 /// Replaces `sift_part_gen_of`.
 #[inline]
-pub(crate) unsafe fn part_gen_of(part: *const c_void) -> u64 {
+pub(crate) unsafe fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
     // SAFETY: `part` is a valid `CPart`.
     unsafe { (*part.cast::<CPart>()).hdr.part_gen }
 }
@@ -273,7 +273,10 @@ pub(crate) unsafe fn preagg_part_cube_stats(pp: *const CPreaggPart, k: c_int) ->
 }
 
 /// Replaces `sift_preagg_inputs_att_bloom`.
-pub(crate) unsafe fn preagg_inputs_att_bloom(inputs: *const c_void, store: *const CF2Store) -> u64 {
+pub(crate) unsafe fn preagg_inputs_att_bloom(
+    inputs: *const sift_abi::PgBitmapset,
+    store: *const CF2Store,
+) -> u64 {
     // SAFETY: `inputs` is a PG `Bitmapset`, `store` is `CF2Store`.
     unsafe {
         let st = &*store;
@@ -452,8 +455,8 @@ unsafe fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
             s.key = s.stack_key.as_mut_ptr();
             s.used = s.stack_used.as_mut_ptr();
         } else {
-            s.key = MemoryContextAllocHuge(s.cxt, cap as usize * size_of::<u64>()).cast();
-            s.used = MemoryContextAllocHuge(s.cxt, words * size_of::<u64>()).cast();
+            s.key = MemoryContextAllocHuge(s.cxt.cast(), cap as usize * size_of::<u64>()).cast();
+            s.used = MemoryContextAllocHuge(s.cxt.cast(), words * size_of::<u64>()).cast();
         }
         ptr::write_bytes(s.used, 0, words);
     }
@@ -478,7 +481,7 @@ pub(crate) unsafe fn u64set_init(set: *mut CSiftU64Set, n: u64) {
             cap *= 2;
         }
         s.n = 0;
-        s.cxt = sift_f2c_current_mem_ctx();
+        s.cxt = sift_f2c_current_mem_ctx().cast();
         u64set_alloc(s, cap);
     }
 }

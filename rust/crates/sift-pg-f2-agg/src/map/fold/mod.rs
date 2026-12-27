@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
         let mr = &mut *m;
         sift_agg_preagg_dist3_cells_ok(
             o,
-            mr.bcx.cast(),
+            mr.bcx,
             cd,
             gran.cast(),
             cells,

@@ -27,7 +27,7 @@ pub(super) unsafe fn sift_host_preagg_stamp_part(
 #[inline]
 pub(super) unsafe fn sift_plan_cache_get(
     rel: *mut sift_abi::HostRel,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *const CPlanSnapshot {
     unsafe { (crate::host::sift_plan_cache_get(rel, cx)).cast() }
 }
@@ -36,9 +36,9 @@ pub(super) unsafe fn sift_plan_cache_get(
 pub(super) unsafe fn sift_plan_ensure_hydrated(
     rel: *mut sift_abi::HostRel,
     plan: *mut *const CPlanSnapshot,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) {
-    unsafe { crate::host::sift_plan_ensure_hydrated(rel, plan.cast(), cx.cast()) }
+    unsafe { crate::host::sift_plan_ensure_hydrated(rel, plan.cast(), cx) }
 }
 
 #[inline]

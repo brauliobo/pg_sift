@@ -97,13 +97,17 @@ pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
             (6, 1) => r[0] = c_try(|| sift_pwt_minimal(p(1)))? as u64,
             (6, 2) => c_try(|| sift_pwt_attribute(p(1), a[2] as c_int, r.as_mut_ptr()))?,
             (6, 3) => c_try(|| sift_pwt_deform(p(1)))?,
-            (7, _) if a[6] == 0 => r[0] = c_try(|| sift_pwt_fetch(p(0), p(1), a[2], p(3)))? as u64,
+            (7, _) if a[6] == 0 => {
+                r[0] = c_try(|| sift_pwt_fetch(p(0), p(1).cast(), a[2], p(3).cast()))? as u64
+            }
             (7, _) if a[6] == 2 => {
-                r[0] = c_try(|| sift_pwt_index_fetch(p(0), p(1), a[2], p(3)))? as u64
+                r[0] = c_try(|| sift_pwt_index_fetch(p(0), p(1).cast(), a[2], p(3).cast()))? as u64
             }
             (7, _) if a[6] == 3 => c_try(|| sift_pwt_release(p(1), p(4)))?,
             (7, _) => {
-                r[0] = c_try(|| sift_pwt_buffer_fetch(p(0), p(1), a[2], p(3), p(4), p(5)))? as u64
+                r[0] = c_try(|| {
+                    sift_pwt_buffer_fetch(p(0), p(1).cast(), a[2], p(3).cast(), p(4), p(5))
+                })? as u64
             }
             (8, 0) => c_try(|| sift_pwt_statistic(a[1] as u32, a[2] as c_int, r.as_mut_ptr()))?,
             (8, 1) => r[0] = c_try(|| sift_pwt_index_att(a[1] as u32, a[2] as c_int))? as u64,
@@ -138,33 +142,45 @@ pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
         match (op, a[0]) {
             (0, kind) => return node_fields(kind as u32, p(1)),
             (1, _) => c_try(|| sift_plan_param(p(0), a[1] as c_int, r.as_mut_ptr()))?,
-            (2, _) => {
-                c_try(|| sift_plan_rte(p(0), p(1), a[2] as u32, a[3] as c_int, r.as_mut_ptr()))?
-            }
-            (3, _) => c_try(|| sift_plan_distinct(p(0), p(1), r.as_mut_ptr()))?,
-            (4, _) => r[0] = c_try(|| sift_plan_qual_cost(p(0), p(1)))?.to_bits(),
+            (2, _) => c_try(|| {
+                sift_plan_rte(
+                    p(0).cast(),
+                    p(1).cast(),
+                    a[2] as u32,
+                    a[3] as c_int,
+                    r.as_mut_ptr(),
+                )
+            })?,
+            (3, _) => c_try(|| sift_plan_distinct(p(0).cast(), p(1), r.as_mut_ptr()))?,
+            (4, _) => r[0] = c_try(|| sift_plan_qual_cost(p(0), p(1).cast()))?.to_bits(),
             (5, 0) => sift_plan_price(p(1), d(2), d(3)),
             (5, 1) => r[0] = p_u64(c_try(|| sift_plan_copy(p(1)))?),
             (5, 2) => sift_plan_parallel(p(1), a[2] as c_int, d(3), d(4), p(5), p(6)),
             (5, 3) => sift_plan_keys(p(1), p(2)),
             (5, 4) => c_try(|| sift_plan_limit(p(1), p(2), p(3), p(4)))?,
             (6, _) => {
-                r[0] =
-                    i64::from(sift_plan_width(p(0), a[1] as u32, a[2] as i16, a[3] as i32)) as u64
+                r[0] = i64::from(sift_plan_width(
+                    p(0).cast(),
+                    a[1] as u32,
+                    a[2] as i16,
+                    a[3] as i32,
+                )) as u64
             }
-            (7, _) => r[0] = c_try(|| sift_plan_index_cost(p(0), p(1)))?.to_bits(),
-            (8, _) => r[0] = p_u64(c_try(|| sift_plan_init(p(0), p(1)))?),
+            (7, _) => r[0] = c_try(|| sift_plan_index_cost(p(0).cast(), p(1)))?.to_bits(),
+            (8, _) => r[0] = p_u64(c_try(|| sift_plan_init(p(0), p(1).cast()))?),
             (9, 0) => r[0] = p_u64(c_try(|| sift_plan_nulltest(p(1), p(2)))?),
             (9, 1) => r[0] = p_u64(c_try(|| sift_plan_operator(p(1), p(2), a[3] as u32, p(4)))?),
             (9, 2) => r[0] = p_u64(c_try(|| sift_plan_array(p(1), p(2), p(4)))?),
             (10, _) => c_try(|| sift_plan_eval(p(0), p(1), r.as_mut_ptr()))?,
             (11, 0) => c_try(|| sift_plan_reset(p(1)))?,
-            (11, 1) => sift_plan_slot(p(1), p(2)),
+            (11, 1) => sift_plan_slot(p(1), p(2).cast()),
             (11, _) => r[0] = p_u64(c_try(|| sift_plan_row(p(1), p(2), p(3)))?),
-            (12, 0) => c_try(|| sift_plan_source_cost(p(1), p(2), p(3), p(4), r.as_mut_ptr()))?,
+            (12, 0) => {
+                c_try(|| sift_plan_source_cost(p(1).cast(), p(2), p(3), p(4), r.as_mut_ptr()))?
+            }
             (12, _) => c_try(|| {
                 sift_plan_sort_cost(
-                    p(1),
+                    p(1).cast(),
                     d(2),
                     d(3),
                     a[4] as c_int,
@@ -197,13 +213,13 @@ pub fn fast(op: u32, a0: u64, a1: u64, a2: u64) -> u64 {
             4 => sift_fast_barrier(),
             5 => sift_fast_phase(a0),
             6 if a1 == 0 => sift_fast_clear(p0),
-            6 => sift_fast_store(p0),
+            6 => sift_fast_store(p0.cast()),
             7 => sift_fast_length(p0),
             8 => sift_fast_item(p0, a1),
             9 => sift_fast_integer(p0, a1),
             10 if a1 == 1 => sift_fast_window_tag(a0),
             10 => sift_fast_tag(p0),
-            11 if a1 == 0 => sift_fast_mvcc(p0),
+            11 if a1 == 0 => sift_fast_mvcc(p0.cast()),
             11 => sift_fast_disabled(p0),
             12 => sift_fast_size(p0),
             13 => sift_fast_string(p0),
@@ -257,7 +273,7 @@ pub unsafe fn fn_ptr<F: Copy>(p: *const c_void) -> F {
 #[inline]
 pub fn mcxt_cur() -> *mut HostMemCtx {
     // SAFETY: reads PG `CurrentMemoryContext`.
-    unsafe { CurrentMemoryContext.cast() }
+    unsafe { CurrentMemoryContext }
 }
 
 #[inline]
@@ -265,8 +281,8 @@ pub fn mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     // SAFETY: updates PG `CurrentMemoryContext`.
     unsafe {
         let old = CurrentMemoryContext;
-        CurrentMemoryContext = cx.cast();
-        old.cast()
+        CurrentMemoryContext = cx;
+        old
     }
 }
 
@@ -354,7 +370,7 @@ pub fn mcxt_alloc_huge(
 ) -> Result<*mut c_void, SiftError> {
     let fl = 1 | if zero { 4 } else { 0 };
     // SAFETY: `MemoryContextAllocExtended` runs under `c_try`.
-    unsafe { c_try(|| MemoryContextAllocExtended(cx.cast(), sz, fl)) }
+    unsafe { c_try(|| MemoryContextAllocExtended(cx, sz, fl)) }
 }
 
 #[inline]
@@ -407,32 +423,32 @@ pub fn invariant_check(cond: bool, msg: &str) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub fn list_len(l: *const c_void) -> i32 {
+pub fn list_len(l: *const sift_abi::PgList) -> i32 {
     unsafe { pg::pg_list_len(l.cast()) as i32 }
 }
 
 #[inline]
-pub fn list_nth_ptr(l: *const c_void, i: i32) -> *mut c_void {
+pub fn list_nth_ptr(l: *const sift_abi::PgList, i: i32) -> *mut c_void {
     unsafe { pg::pg_list_nth_ptr(l.cast(), i as usize).expect("valid list index") }
 }
 
 #[inline]
-pub fn list_nth_i32(l: *const c_void, i: i32) -> i32 {
+pub fn list_nth_i32(l: *const sift_abi::PgList, i: i32) -> i32 {
     unsafe { pg::pg_cell_int(list_cell(l, i)) }
 }
 
 #[inline]
-pub(crate) fn list_nth_oid(l: *const c_void, i: i32) -> u32 {
+pub(crate) fn list_nth_oid(l: *const sift_abi::PgList, i: i32) -> u32 {
     unsafe { pg::pg_cell_oid(list_cell(l, i)) }
 }
 
 #[inline]
-fn list_cell(l: *const c_void, i: i32) -> *mut pg::ListCell {
+fn list_cell(l: *const sift_abi::PgList, i: i32) -> *mut pg::ListCell {
     unsafe { pg::pg_list_nth_cell(l.cast(), i as usize).expect("valid list index") }
 }
 
 #[inline]
-pub fn node_tag(n: *const c_void) -> u64 {
+pub fn node_tag(n: *const sift_abi::PgNode) -> u64 {
     fast(10, p_u64(n), 0, 0)
 }
 

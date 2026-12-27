@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftMemTrackerC};
@@ -52,7 +52,7 @@ use super::transaction_hooks::{
 #[derive(Debug)]
 pub struct SiftColDeadRs {
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     cxt: *mut HostMemCtx,
     xid: u32,
     cid: u32,
@@ -240,7 +240,7 @@ impl SiftColDeadRs {
         })?;
 
         let mut locked = false;
-        let mut snap_out: *mut c_void = ptr::null_mut();
+        let mut snap_out: *mut sift_abi::HostSnap = ptr::null_mut();
         let mut segs_out: *mut TrackSegInfoC = ptr::null_mut();
 
         let res: Result<Option<Vec<u64>>, SiftError> = (|| {
@@ -251,7 +251,7 @@ impl SiftColDeadRs {
             locked = true;
 
             let (snap, _partial, segs, nsegs) = self.dir_read()?;
-            snap_out = snap;
+            snap_out = snap.cast();
             segs_out = segs;
 
             let seg_slice = if segs.is_null() {
@@ -351,7 +351,7 @@ impl SiftColDeadRs {
         }
         if !snap_out.is_null() || !segs_out.is_null() {
             // SAFETY: freeing snapshot and segment list from `dir_read`.
-            unsafe { sift_r3_dv_dir_free(snap_out, segs_out) };
+            unsafe { sift_r3_dv_dir_free(snap_out.cast(), segs_out) };
         }
         if !tmp_mcxt.is_null() {
             // SAFETY: deleting temporary memory context created at top of function.
@@ -400,7 +400,7 @@ impl SiftColDeadRs {
 /// `index`, `log`, `old_rel`, `out` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dead_begin(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     old_rel: *mut c_void,
     out: &mut *mut SiftColDeadRs,
 ) -> Result<(), SiftError> {
@@ -464,7 +464,7 @@ pub unsafe fn sift_rs_col_dead_note_row(
     // SAFETY: `old` is a valid TupleTableSlot and `cut_def_ptr` outlives `SiftColDeadRs`.
     let val: i64 = host_out(0, |output, err| unsafe {
         sift_r3_dv_slot_cut_val(
-            old,
+            old.cast(),
             upto,
             st.cut_att,
             st.cut_def_ptr,

@@ -671,8 +671,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
         let mut ev: CSiftTransformEventView = unsafe { core::mem::zeroed() };
         let mut found = false;
         // SAFETY: reads inline event section into `ev`.
-        let st =
-            unsafe { sift_rs_xform_read_part_ev(rel, part.cast(), &mut ev, &mut found, &mut eb) };
+        let st = unsafe { sift_rs_xform_read_part_ev(rel, part, &mut ev, &mut found, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }

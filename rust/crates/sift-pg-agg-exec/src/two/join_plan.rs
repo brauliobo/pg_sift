@@ -8,7 +8,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{
+    PgBitmapset, PgCustomScanState, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus,
+};
 
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggSpec};
 use crate::group::summary::{
@@ -40,7 +42,7 @@ use crate::two::plan_exports::{
 };
 
 pub unsafe fn two_fold_pair(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
     cell: *mut c_void,
     sp: *mut c_void,
@@ -61,7 +63,7 @@ pub unsafe fn two_fold_pair(
 }
 
 struct TwoSpillEmit {
-    st: *mut c_void,
+    st: *mut PgCustomScanState,
     fold: *mut TwoFold,
     err_st: SiftStatus,
     eb: *mut SiftErrBuf,
@@ -79,7 +81,7 @@ unsafe extern "C" fn fold_spilled_pair(arg: *mut c_void, cell: *mut c_void, sp: 
 }
 
 pub unsafe fn two_fold_unmatched(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
     hash: *mut CTwoHash,
     eb: *mut SiftErrBuf,
@@ -102,13 +104,14 @@ pub unsafe fn two_fold_unmatched(
         }
     }
     let _ = unsafe {
-        super::ops::drop_slot(none).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
+        super::ops::drop_slot(none.cast())
+            .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
     };
     res
 }
 
 pub unsafe fn two_fold_hashed(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
     hash: *mut CTwoHash,
     eb: *mut SiftErrBuf,
@@ -172,7 +175,7 @@ unsafe fn store_dim(
 ) -> Result<(), SiftStatus> {
     unsafe {
         super::ops_exec::store_dimension(
-            st.dim_slot,
+            st.dim_slot.cast(),
             sp,
             i64::from(*st.dim_off.add(d as usize)),
             i64::from(*st.dim_ncols.add(d as usize)),
@@ -182,7 +185,7 @@ unsafe fn store_dim(
 }
 
 unsafe fn probe_dims(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
     hashes: &[*mut CTwoHash],
     cell: *mut c_void,
@@ -235,7 +238,7 @@ unsafe fn probe_dims(
 }
 
 pub unsafe fn two_fold_arms(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -261,7 +264,7 @@ pub unsafe fn two_fold_arms(
             super::abi::output(|out| {
                 super::hash::sift_rs_two_hash_new(
                     list_nth_ptr(st.dims, 0),
-                    list_nth_ptr(custom_ps, 0),
+                    list_nth_ptr(custom_ps.cast(), 0),
                     st.hash_cx,
                     st.gcx,
                     true,
@@ -284,7 +287,7 @@ pub unsafe fn two_fold_arms(
                 super::abi::output(|out| {
                     super::hash::sift_rs_two_hash_new(
                         list_nth_ptr(st.dims, d as c_int),
-                        list_nth_ptr(custom_ps, d as c_int),
+                        list_nth_ptr(custom_ps.cast(), d as c_int),
                         st.hash_cx,
                         st.gcx,
                         false,
@@ -308,7 +311,8 @@ pub unsafe fn two_fold_arms(
                 fold
             };
             unsafe {
-                super::ops::clear_slot(st.dim_slot).map_err(|e| crate::guard::write_error(eb, &e))
+                super::ops::clear_slot(st.dim_slot.cast())
+                    .map_err(|e| crate::guard::write_error(eb, &e))
             }?;
             loop {
                 let mut pio = CTgvIo::default().integers(&[4]).ptrs((arm,));
@@ -341,7 +345,8 @@ pub unsafe fn two_fold_arms(
             let [_, null_slot, ..] = nio.p;
             none = null_slot;
             unsafe {
-                super::ops::clear_slot(st.dim_slot).map_err(|e| crate::guard::write_error(eb, &e))
+                super::ops::clear_slot(st.dim_slot.cast())
+                    .map_err(|e| crate::guard::write_error(eb, &e))
             }?;
             loop {
                 let sp = unsafe { sift_two_hash_unmatched(hashes[0]) };
@@ -356,7 +361,8 @@ pub unsafe fn two_fold_arms(
     })();
     if !none.is_null() {
         let _ = unsafe {
-            super::ops::drop_slot(none).map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
+            super::ops::drop_slot(none.cast())
+                .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
         };
     }
     for h in hashes {
@@ -384,8 +390,8 @@ unsafe fn two_add_group_stats(g: *const c_void, ex: &mut CSiftAggExplainStats, s
 }
 
 pub unsafe fn two_explain_routes(
-    st_ptr: *mut c_void,
-    es: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
+    es: *mut PgExplainState,
     analyze: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -465,8 +471,8 @@ pub unsafe fn two_explain_routes(
 }
 
 pub unsafe fn two_explain_arms(
-    st_ptr: *mut c_void,
-    es: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
+    es: *mut PgExplainState,
     text_fmt: bool,
     verbose: bool,
     eb: *mut SiftErrBuf,
@@ -545,7 +551,7 @@ struct DimCompatCtx {
     y: *const crate::abi::spec::CSiftAggExt,
     pa: *const c_void,
     pb: *const c_void,
-    estate: *mut c_void,
+    estate: *mut PgExecutorState,
     eb: *mut SiftErrBuf,
 }
 
@@ -630,11 +636,11 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut Sift
             y: plan_b.cast(),
             pa: paths_a,
             pb: paths_b,
-            estate: estate_addr as usize as *mut c_void,
+            estate: estate_addr as usize as *mut PgExecutorState,
             eb,
         };
-        let npa = list_len(ctx.pa);
-        let npb = list_len(ctx.pb);
+        let npa = list_len(ctx.pa.cast());
+        let npb = list_len(ctx.pb.cast());
         if !unsafe {
             sift_rs_two_star_dims_compat(
                 ctx.x,
@@ -667,7 +673,7 @@ pub unsafe fn two_partition_cohorts_inner(
     order: *const c_int,
     nord: c_int,
     narms: c_int,
-    eligible: *const c_void,
+    eligible: *const PgBitmapset,
     csss: *mut *mut c_void,
     ists: *mut *mut c_void,
     has_pair: bool,
@@ -723,7 +729,7 @@ pub unsafe fn sift_two_partition_cohorts(
     order: *const c_int,
     nord: c_int,
     narms: c_int,
-    eligible: *const c_void,
+    eligible: *const PgBitmapset,
     csss: *mut *mut c_void,
     ists: *mut *mut c_void,
     has_pair: bool,

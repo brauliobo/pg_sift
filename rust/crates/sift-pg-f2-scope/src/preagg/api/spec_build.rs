@@ -94,10 +94,10 @@ unsafe fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
     // SAFETY: PG `bms_add_member` in caller's memory context.
     unsafe {
         if kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32 {
-            s.dict_leaves = bms_add_member(s.dict_leaves, leaf);
+            s.dict_leaves = bms_add_member(s.dict_leaves.cast(), leaf).cast();
         }
         if kind == SIFT_PDIM_IMAGE32 {
-            s.image_leaves = bms_add_member(s.image_leaves, leaf);
+            s.image_leaves = bms_add_member(s.image_leaves.cast(), leaf).cast();
         }
     }
 }
@@ -304,7 +304,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
         if p.enum_leaf >= 0 {
             s.plan.cube[0].enum_leaf = p.enum_leaf as u16;
             s.input_leaves = bms_add_member(s.input_leaves, p.enum_leaf);
-            s.dict_leaves = bms_add_member(s.dict_leaves, p.enum_leaf);
+            s.dict_leaves = bms_add_member(s.dict_leaves.cast(), p.enum_leaf).cast();
         }
 
         // 4. Unnest / element / list / map flags
@@ -377,8 +377,8 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             if p.bypass >= 0 {
                 s.input_leaves = bms_add_member(s.input_leaves, p.bypass);
             }
-            s.dict_leaves = bms_del_member(s.dict_leaves, schema.ncols);
-            s.dict_leaves = bms_del_member(s.dict_leaves, schema.ncols + 1);
+            s.dict_leaves = bms_del_member(s.dict_leaves.cast(), schema.ncols).cast();
+            s.dict_leaves = bms_del_member(s.dict_leaves.cast(), schema.ncols + 1).cast();
             if dp.per_fact
                 && nelem_dims == 2
                 && *elem_dims == schema.ncols

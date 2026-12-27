@@ -355,7 +355,7 @@ unsafe fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEvent
 
 struct PgResolveHost {
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     prev: *const c_void,
 }
 
@@ -442,11 +442,7 @@ impl ResolveHost for PgResolveHost {
         // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_read_part_ev`.
         let st = unsafe {
             crate::f2::storage::compact::xform_batch::sift_rs_xform_read_part_ev(
-                self.rel,
-                self.part.cast(),
-                &mut ev,
-                &mut ok,
-                &mut eb,
+                self.rel, self.part, &mut ev, &mut ok, &mut eb,
             )
         };
         Self::take_event(st, ok, &eb, &mut ev)
@@ -490,7 +486,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     unsafe { *ok_out = false };
     let mut host = PgResolveHost {
         rel: base_rel.cast(),
-        part,
+        part: part.cast(),
         prev: previous,
     };
     let Some(res) = resolve_preagg_chain(
@@ -563,7 +559,7 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
 /// `ok_out` must be writable.
 pub unsafe fn sift_rs_xform_source_gens(
     base_rel: *mut c_void,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     part_gen: u64,
     gens_set: *mut c_void,
     ok_out: *mut bool,

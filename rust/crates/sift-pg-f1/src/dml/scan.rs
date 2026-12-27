@@ -176,7 +176,7 @@ pub(crate) fn call_io(ctx: *mut c_void, op: c_int, io: &mut CF1ScanIo) -> Result
 
 pub(crate) struct PgF1ScanHost {
     pub(crate) scan: *mut c_void,
-    pub(crate) slot: *mut c_void,
+    pub(crate) slot: *mut sift_abi::HostSlot,
     pub(crate) extra: *mut c_void,
 }
 
@@ -275,7 +275,7 @@ impl F1ScanHost for PgF1ScanHost {
             CF1ScanIo {
                 b1: in_groups,
                 rv: rv_to_c(rv),
-                p0: self.slot,
+                p0: self.slot.cast(),
                 ..Default::default()
             },
         )
@@ -286,7 +286,7 @@ impl F1ScanHost for PgF1ScanHost {
         self.io(
             OP_CLEAR_SLOT,
             CF1ScanIo {
-                p0: self.slot,
+                p0: self.slot.cast(),
                 ..Default::default()
             },
         )
@@ -481,7 +481,7 @@ impl F1ScanHost for PgF1ScanHost {
         self.io(
             OP_STORE_TUPLE,
             CF1ScanIo {
-                p0: self.slot,
+                p0: self.slot.cast(),
                 p1: tup_ptr as *mut c_void,
                 ..Default::default()
             },
@@ -497,7 +497,7 @@ impl F1ScanHost for PgF1ScanHost {
                     a: row.key,
                     u0: row.token,
                     u1: row.pos,
-                    p0: self.slot,
+                    p0: self.slot.cast(),
                     ..Default::default()
                 },
             )?
@@ -511,7 +511,7 @@ impl F1ScanHost for PgF1ScanHost {
                 CF1ScanIo {
                     a: key,
                     b1: no_visible,
-                    p0: self.slot,
+                    p0: self.slot.cast(),
                     ..Default::default()
                 },
             )?
@@ -551,7 +551,7 @@ impl F1ScanHost for PgF1ScanHost {
         self.io(
             OP_STORE_SAMPLE_TUP,
             CF1ScanIo {
-                p0: self.slot,
+                p0: self.slot.cast(),
                 p1: tup_ptr as *mut c_void,
                 ..Default::default()
             },
@@ -764,7 +764,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_next_ver(
 pub(crate) unsafe fn sift_rs_f1_scan_getnextslot(
     rs: *mut c_void,
     scan: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     fwd: bool,
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
@@ -814,7 +814,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_bitmap_page(
 pub(crate) unsafe fn sift_rs_f1_scan_bitmap_emit(
     rs: *mut c_void,
     scan: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     no_visible: bool,
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
@@ -857,7 +857,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_sample_tup(
     rs: *mut c_void,
     scan: *mut c_void,
     scanstate: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `rs` is a valid `F1ScanEngine`.

@@ -1,6 +1,5 @@
 //! MVCC snapshot visibility key helpers replacing `src/core/visibility/snapkey.c`.
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
@@ -53,7 +52,7 @@ unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
 ///
 /// # Safety
 /// `snap` must be a valid PostgreSQL `Snapshot` pointer.
-pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const c_void) -> usize {
+pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize {
     if snap.is_null() {
         return 0;
     }
@@ -68,7 +67,10 @@ pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const c_void) -> usize {
 /// # Safety
 /// `snap` must be a valid `Snapshot`; when `sift_snap_vis_bytes(snap) > 0`, `xids` must
 /// have at least that many writable bytes.
-pub unsafe extern "C" fn sift_snap_vis_copy(snap: *const c_void, xids: *mut u32) -> SiftSnapVisKey {
+pub unsafe extern "C" fn sift_snap_vis_copy(
+    snap: *const sift_abi::HostSnap,
+    xids: *mut u32,
+) -> SiftSnapVisKey {
     let mut f = PgSnapFields::default();
     if !snap.is_null() {
         // SAFETY: reads `SnapshotData` fields without longjmp.
@@ -101,7 +103,7 @@ pub unsafe extern "C" fn sift_snap_vis_copy(snap: *const c_void, xids: *mut u32)
 /// `k` must be a valid `SiftSnapVisKey`; `snap` may be null or a valid `Snapshot`.
 pub unsafe extern "C" fn sift_snap_vis_equal(
     k: *const SiftSnapVisKey,
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
 ) -> bool {
     if k.is_null() || snap.is_null() {
         return false;

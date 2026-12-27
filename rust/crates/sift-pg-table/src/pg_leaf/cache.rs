@@ -62,8 +62,8 @@ use crate::pg_leaf::{
 use crate::row::orch::row_pack_read_block_rs;
 use crate::types::{
     CCacheKind, CPendDelRec, CSiftColDeltaRecs, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin,
-    CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED,
-    SIFT_PD_CHAIN_ALL, sift_host_mcxt_register_cb,
+    CSiftPartTailView, CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, SIFT_PD_CHAIN_ALL,
+    sift_host_mcxt_register_cb,
 };
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::host_try;
@@ -374,13 +374,13 @@ static GC_B_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
 
 #[derive(Copy, Clone)]
 struct CacheCxState {
-    cc_cx: *mut c_void,
+    cc_cx: *mut HostMemCtx,
     gc_inval_reg: bool,
-    gc_g_cx: *mut c_void,
-    gc_f_cx: *mut c_void,
-    gc_fu_cx: *mut c_void,
-    gc_b_cx: *mut c_void,
-    gc_bu_cx: *mut c_void,
+    gc_g_cx: *mut HostMemCtx,
+    gc_f_cx: *mut HostMemCtx,
+    gc_fu_cx: *mut HostMemCtx,
+    gc_b_cx: *mut HostMemCtx,
+    gc_bu_cx: *mut HostMemCtx,
     gc_bu_blk: *mut c_void,
 }
 
@@ -439,14 +439,14 @@ unsafe fn init_cache_kind(
     if with_inval {
         ensure_gc_inval();
     }
-    cx
+    cx.cast()
 }
 
 unsafe fn make_unkept_cx(
     name: &core::ffi::CStr,
     cb: unsafe extern "C" fn(*mut c_void),
 ) -> Result<*mut c_void, SiftError> {
-    let cx = crate::pg_leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx() }, name)?;
+    let cx = crate::pg_leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx().cast() }, name)?;
     host_try(|eb| unsafe {
         sift_host_mcxt_register_cb(cx.cast::<HostMemCtx>(), cb, ptr::null_mut(), eb)
     })?;
@@ -474,21 +474,19 @@ unsafe fn pin_key_base(
 pub unsafe fn cc_init_host() {
     let cx = unsafe { init_cache_kind(c"sift cache f2 table chains", &CC_KIND.0, false) };
     let mut s = CACHE_CX.get();
-    s.cc_cx = cx;
+    s.cc_cx = cx.cast();
     CACHE_CX.set(s);
     unsafe { sift_f2_invalidator_register(sift_rs_cc_invalidate) };
 }
 
-pub unsafe fn cc_adopt_uncached(cx: *mut c_void, is_cd: bool) {
+pub unsafe fn cc_adopt_uncached(cx: *mut HostMemCtx, is_cd: bool) {
     let mut eb = SiftErrBuf::zeroed();
     let cb: unsafe extern "C" fn(*mut c_void) = if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
-    let _ = unsafe {
-        sift_host_mcxt_register_cb(cx.cast::<HostMemCtx>(), cb, ptr::null_mut(), &mut eb)
-    };
-    unsafe { sift_cache_adopt_in_raw(cx, sift_f2_pg_top_xact_cx()) };
+    let _ = unsafe { sift_host_mcxt_register_cb(cx, cb, ptr::null_mut(), &mut eb) };
+    unsafe { sift_cache_adopt_in_raw(cx, sift_f2_pg_top_xact_cx().cast()) };
 }
 
-pub unsafe fn cc_adopt_cached(cx: *mut c_void) {
+pub unsafe fn cc_adopt_cached(cx: *mut HostMemCtx) {
     let parent = CACHE_CX.get().cc_cx;
     unsafe {
         sift_cache_adopt_in_raw(cx, parent);
@@ -583,7 +581,7 @@ pub unsafe fn cc_pd_load_try(
     rel: *mut HostRel,
     entry: *const c_void,
     head: u32,
-    cx_out: &mut *mut c_void,
+    cx_out: &mut *mut HostMemCtx,
     log_out: &mut *mut c_void,
     stamp_out: &mut CPageStamp,
     is_probe_out: &mut bool,
@@ -844,7 +842,7 @@ pub unsafe fn cc_cd_follow_try(
     rel: *mut HostRel,
     entry: *const c_void,
     tv: *const c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     log: *mut c_void,
     ext_out: &mut bool,
 ) -> Result<(), SiftError> {

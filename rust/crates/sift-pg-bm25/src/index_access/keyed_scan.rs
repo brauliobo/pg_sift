@@ -110,7 +110,7 @@ pub(crate) fn keyed_close(ss: &mut CScanState) -> Result<(), SiftError> {
 
 struct PgKeyedHost<'a> {
     ss: &'a mut CScanState,
-    round_cx: *mut c_void,
+    round_cx: *mut sift_abi::HostMemCtx,
     had_ties: bool,
 }
 
@@ -374,7 +374,7 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     let (res, had_ties) = {
         let mut host = PgKeyedHost {
             ss,
-            round_cx,
+            round_cx: round_cx.cast(),
             had_ties: false,
         };
         let r = keyed_round(&mut host, kheld)?;

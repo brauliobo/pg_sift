@@ -662,8 +662,8 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         let x = &*spec.ext;
         let p = &*(*s).pipe.cast::<CSiftAggPipe>();
         if x.series.lo > 0 {
-            let lo_e = pg_list_nth(x.kexpr, (x.series.lo - 1) as usize);
-            let hi_e = pg_list_nth(x.kexpr, (x.series.hi - 1) as usize);
+            let lo_e = pg_list_nth(x.kexpr.cast(), (x.series.lo - 1) as usize);
+            let hi_e = pg_list_nth(x.kexpr.cast(), (x.series.hi - 1) as usize);
             let k = conds_raising(s, r, lo_e, hi_e, i, err);
             return_on_error!(err, false);
             if k >= 0 {
@@ -685,7 +685,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 k = if xdim_key_is_col(xd, j) {
                     slot_raising(s, r, p.fslot[d][j], i)
                 } else {
-                    let ke = pg_list_nth(x.kexpr, (xd.kx[j] - 1) as usize);
+                    let ke = pg_list_nth(x.kexpr.cast(), (xd.kx[j] - 1) as usize);
                     conds_raising(s, r, ke, ptr::null(), i, err)
                 };
                 return_on_error!(err, false);
@@ -694,11 +694,11 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         }
         for d_idx in 0..((x.ndims.max(0) as usize) + 1) {
             let conds = if d_idx == 0 { x.resid } else { x.on[d_idx - 1] };
-            let len = pg_list_len(conds);
+            let len = pg_list_len(conds.cast());
             let mut pos = 0u32;
             let mut fcol: c_int = -1;
             for idx in 0..len {
-                let e = pg_list_nth(conds, idx);
+                let e = pg_list_nth(conds.cast(), idx);
                 let k = conds_raising(s, r, e, ptr::null(), i, err);
                 return_on_error!(err, false);
                 if k >= 0 {

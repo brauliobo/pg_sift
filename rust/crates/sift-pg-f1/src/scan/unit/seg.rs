@@ -2,8 +2,8 @@ use super::*;
 use crate::scan::source::seg_nsb;
 
 unsafe fn table_allvisible_impl(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `src` and `seg` are valid.
@@ -27,8 +27,8 @@ unsafe fn table_allvisible_impl(
 }
 
 unsafe fn seg_exact_impl(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `src` and `seg` are valid.
@@ -83,7 +83,7 @@ unsafe fn seg_exact_impl(
 }
 
 unsafe fn seg_overflows_impl(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -102,8 +102,8 @@ unsafe fn seg_overflows_impl(
 }
 
 unsafe fn units_allvisible_impl(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     first: u32,
     n: u32,
     err: *mut SiftErrBuf,
@@ -149,7 +149,7 @@ unsafe fn keep_all(c: *const ColCursorC, first: u32, n: u32) -> bool {
 }
 
 pub(crate) unsafe fn col_super_take_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
     cu: *mut ColUnitC,
     err: *mut SiftErrBuf,
@@ -187,7 +187,7 @@ pub(crate) unsafe fn col_super_take_impl(
             if dirty {
                 continue;
             }
-            let sbdir = seg_sbdir(seg);
+            let sbdir = (*seg).sbdir;
             let mut rows = 0u32;
             for i in 0..n {
                 rows += (*sbdir.add(((*c).cur + i) as usize)).nrows;
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_rs_unit_chunk_sel(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_segments_pin(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     flags: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_col_hf_open(src: *mut c_void, err: *mut SiftErrBuf) -> Sif
 /// # Safety
 /// Pointers must be valid for the call.
 pub(crate) unsafe extern "C" fn sift_rs_col_hf_unit(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cu: *const ColUnitC,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -273,7 +273,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_hf_unit(
 /// # Safety
 /// Pointers must be valid for the call.
 pub(crate) unsafe extern "C" fn sift_rs_col_hf_filter_page(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     blk: u32,
     offmask: *mut u64,
     left: *mut c_int,
@@ -615,11 +615,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                     let mut dirty = false;
                     if *exact.add(u as usize) {
                         check_status(sift_pg_base::guard::run_ffi(err, || {
-                            crate::seg::seg_core_exports::sift_rs_unit_dirty(
-                                seg.cast(),
-                                u,
-                                &mut dirty,
-                            )
+                            crate::seg::seg_core_exports::sift_rs_unit_dirty(seg, u, &mut dirty)
                         }))?;
                     }
                     let ex = *exact.add(u as usize) && !dirty;
@@ -665,7 +661,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                     if !*exact.add(u as usize) {
                         check_status(bms_add_member_try(
                             cx,
-                            read_bms,
+                            read_bms.cast(),
                             cseg_unit_sb(seg, u) as c_int,
                             err,
                         ))?;
@@ -691,7 +687,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
 /// Pointers must be valid for the call.
 pub unsafe fn sift_col_unit_super(
     unit: *const SiftColUnitC,
-    seg: &mut *mut c_void,
+    seg: &mut *mut sift_pg_col::host::types::SiftColSegmentC,
     k: &mut u32,
 ) -> bool {
     // SAFETY: Caller supplies valid pointers.
@@ -706,7 +702,7 @@ pub unsafe fn sift_col_unit_super(
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_col_unit_stored(
     unit: *const SiftColUnitC,
-    seg: *mut *mut c_void,
+    seg: *mut *mut sift_pg_col::host::types::SiftColSegmentC,
     u: *mut u32,
 ) -> bool {
     // SAFETY: Caller supplies valid pointers.

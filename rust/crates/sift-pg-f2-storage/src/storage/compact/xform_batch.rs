@@ -52,7 +52,7 @@ thread_local! {
 
 fn read_sec_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> Result<(*mut c_void, u64), SiftError> {
     read_sec_raw_try(rel, part, tag)
@@ -178,7 +178,7 @@ fn parse_corr_into_view(
 
 fn read_event_section_kept(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     name: &str,
     cx: *mut HostMemCtx,
@@ -332,7 +332,7 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
             return Ok(());
         }
         // SAFETY: checks if `SEC_TRANSFORM_EVENT` exists in `part`.
-        if unsafe { sift_f2d_part_section(part.cast(), SEC_TRANSFORM_EVENT) }.is_null() {
+        if unsafe { sift_f2d_part_section(part, SEC_TRANSFORM_EVENT) }.is_null() {
             return Ok(());
         }
         // SAFETY: `part` is non-null.
@@ -340,7 +340,7 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_part_ev(
         let loc = rel_loc_key(rel);
         let (mut raw, mut len) = ev_cache_get_pg(loc, pgen, hblk)?;
         if raw.is_null() {
-            let (p, l) = read_sec_try(rel, part.cast(), SEC_TRANSFORM_EVENT)?;
+            let (p, l) = read_sec_try(rel, part, SEC_TRANSFORM_EVENT)?;
             if p.is_null() {
                 return Ok(());
             }
@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
         *ok_out = false;
         ((*part).hdr.ngranules, (*part).hdr.nrows)
     };
-    let (blob, blen) = read_sec_try(rel, part.cast(), SEC_COMPACT_LINEAGE)?;
+    let (blob, blen) = read_sec_try(rel, part, SEC_COMPACT_LINEAGE)?;
     if !blob.is_null() {
         // SAFETY: `blob` holds `blen` bytes.
         let bslice = unsafe { opt_slice(blob.cast::<u8>(), blen as usize) };
@@ -471,7 +471,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                 if (view.hdr.flags & (SIFT_CLNG_GRANULE_CONCAT | SIFT_CLNG_GRANULE_MAP)) == 0
                     && (view.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0
                 {
-                    let (gptr, glen) = read_sec_try(rel, part.cast(), SEC_GRANULE_SOURCE_GENS)?;
+                    let (gptr, glen) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
                     if !gptr.is_null() && glen == u64::from(view.hdr.nsources) * 8 {
                         // SAFETY: `view.sources` and `gptr` hold `nsources` entries.
                         let c_srcs = unsafe { opt_slice(view.sources, view.hdr.nsources as usize) };
@@ -540,17 +540,17 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
         }
     }
     // Legacy fallback: SEC_JOIN_SOURCE_GENS / SEC_GRANULE_SOURCE_GENS / SEC_COMPACT_SOURCE_GENS
-    let (mut gptr, mut glen) = read_sec_try(rel, part.cast(), SEC_JOIN_SOURCE_GENS)?;
+    let (mut gptr, mut glen) = read_sec_try(rel, part, SEC_JOIN_SOURCE_GENS)?;
     let joined = !gptr.is_null();
     let mut gran_concat = joined;
     if !joined {
-        let (p, l) = read_sec_try(rel, part.cast(), SEC_GRANULE_SOURCE_GENS)?;
+        let (p, l) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
         gptr = p;
         glen = l;
         gran_concat = !gptr.is_null();
     }
     if gptr.is_null() {
-        let (p, l) = read_sec_try(rel, part.cast(), SEC_COMPACT_SOURCE_GENS)?;
+        let (p, l) = read_sec_try(rel, part, SEC_COMPACT_SOURCE_GENS)?;
         gptr = p;
         glen = l;
     }

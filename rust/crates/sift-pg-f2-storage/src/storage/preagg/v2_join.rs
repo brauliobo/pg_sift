@@ -48,7 +48,7 @@ use crate::host::host_try_unit;
 #[inline]
 unsafe fn sift_part_read_section(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len_out: *mut u64,
 ) -> *mut u8 {
@@ -59,7 +59,7 @@ unsafe fn sift_part_read_section(
 #[inline]
 unsafe fn sift_r3_part_read_section_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len_out: *mut u64,
     data_out: *mut *mut u8,
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_join(
     rel: *mut HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     dir: *mut CGranuleDesc,
     decl: *const c_void,

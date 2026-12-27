@@ -369,7 +369,7 @@ pub unsafe fn sift_row_state_read(rel: *mut sift_abi::HostRel, tid: u64) -> Sift
 pub unsafe extern "C" fn sift_row_sysattr_read(
     rel: *mut sift_abi::HostRel,
     tid: u64,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> SiftRowStateC {
     // SAFETY: reads row state + delta writers via host op and finalizes in Rust.
     unsafe {
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_row_sysattr_read(
             let mut rs = crate::row::state::SiftRowStateC::default();
             let mut io = CRowOp {
                 p0: rel.cast(),
-                p1: snap,
+                p1: snap.cast(),
                 p2: (&raw mut rs).cast(),
                 u64_0: tid,
                 ..Default::default()
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_row_sysattr_read(
 pub unsafe extern "C" fn sift_row_version_at(
     rel: *mut sift_abi::HostRel,
     tid: u64,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     loc: *const c_void,
     mut base: SiftRowStateC,
 ) -> SiftRowStateC {
@@ -414,7 +414,7 @@ pub unsafe extern "C" fn sift_row_version_at(
         tbl_pg_val(rel, || {
             let mut io = CRowOp {
                 p0: rel.cast(),
-                p1: snap,
+                p1: snap.cast(),
                 p2: loc.cast_mut(),
                 u64_0: tid,
                 ..Default::default()
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_row_version_at(
 /// `scan` and `tid` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
-    scan: *mut c_void,
+    scan: *mut sift_abi::PgList,
     tid: *mut CItemPointerData,
 ) {
     // SAFETY: flushes stage and follows visible successor chain in Rust.

@@ -83,15 +83,15 @@ host_group! { f2_store: F2StoreHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw pg_mcxt_delete(cx: *mut c_void);
+    raw pg_mcxt_delete(cx: *mut sift_abi::HostMemCtx);
     #[cfg(feature = "host-pg")]
-    raw pg_mcxt_reset(cx: *mut c_void);
+    raw pg_mcxt_reset(cx: *mut sift_abi::HostMemCtx);
     #[cfg(feature = "host-pg")]
     raw_c sift_epoch_parse(spec: *const c_char, kind: *mut u32, mult: *mut u32) -> *const c_char;
     #[cfg(feature = "host-pg")]
     raw_c sift_r3_dv_mask64(
         g: *const crate::host::types::CDvGran,
-        snap: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
         words128: *mut u64,
         out: *mut u16,
         err: *mut SiftErrBuf
@@ -151,7 +151,7 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_part_spans(
         q_raw: *const c_void,
-        part: *const c_void,
+        part: *const crate::host::types::CSiftPart,
         kp_p: *const c_void,
         plan_cx: *mut HostMemCtx,
         spans_out: *mut *mut [u32; 2],

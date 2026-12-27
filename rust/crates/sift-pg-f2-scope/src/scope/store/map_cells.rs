@@ -67,7 +67,7 @@ pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 /// # Safety
 /// `p`, `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_strings(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     out: &mut *const CMapDispatch,
 ) -> Result<(), sift_host::SiftError> {
     let mut existing = ptr::null();
@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
 /// # Safety
 /// `p`, `s`, `m`, `code_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_map_part_code(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,
     key_leaf: i32,
@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_granule_cells(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     g: u32,
     rows: *const *const CSiftScopeNewest,
@@ -319,7 +319,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_scope_cells(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     rows: *const CSiftScopeNewest,
     nrows: i32,
     leaves: *const i32,

@@ -53,10 +53,10 @@ fn agg_run_end(st: *mut c_void) -> Result<usize, SiftError> {
         .execute()?;
     }
     if !a.topk.is_null() {
-        unsafe { sift_agg_topk_run_end(a.topk.cast()) };
+        unsafe { sift_agg_topk_run_end(a.topk) };
     }
     if !a.rows.is_null() {
-        unsafe { sift_agg_rows_end(a.rows.cast()) };
+        unsafe { sift_agg_rows_end(a.rows) };
     }
     if !a.order.is_null() {
         ca::End {
@@ -111,7 +111,7 @@ fn bind_params_local(st: *mut c_void) -> Result<(), SiftError> {
         let ra = crate::plan::node::snapshot::source_keys(st, k)?;
         if ra.count > 0 {
             if rtkeys_cx.is_null() {
-                rtkeys_cx = pg_mcxt_create(0, m.query_context, c"sift agg rtkeys")?;
+                rtkeys_cx = pg_mcxt_create(0, m.query_context.cast(), c"sift agg rtkeys")?.cast();
                 crate::plan::node::snapshot::set_keys_context(st, rtkeys_cx)?;
             }
             let old = unsafe { sift_r3_mcxt_switch(rtkeys_cx.cast::<HostMemCtx>()) };
@@ -201,17 +201,18 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
             } else {
                 unsafe { (*spec.ext).ndims }
             };
-            let paths = if nsources > 0 && (pg_list_len(p1.chain_or_operators)? as i32) > ndims {
-                unsafe { super::misc::sift_agg_numeric_paths(spec_ptr) }
-            } else {
-                ptr::null_mut()
-            };
+            let paths =
+                if nsources > 0 && (pg_list_len(p1.chain_or_operators.cast())? as i32) > ndims {
+                    unsafe { super::misc::sift_agg_numeric_paths(spec_ptr) }
+                } else {
+                    ptr::null_mut()
+                };
             a.flag_b = !paths.is_null();
             if !paths.is_null() && (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
                 let mut pa = ca::Exact::default();
                 pa.index0 = 0;
                 pa.arg0 = st;
-                pa.arg1 = paths;
+                pa.arg1 = paths.cast();
                 pa.execute()?;
                 if !pa.flag0 {
                     ca::Enter {
@@ -256,7 +257,7 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                 .run()?;
                 if sa.flag2 {
                     let sspec = crate::plan::node::snapshot::source_keys(st, k)?;
-                    exec_rebind_vqual_res(sspec.spec.cast::<CSiftAggSpec>(), query_cxt)?;
+                    exec_rebind_vqual_res(sspec.spec.cast::<CSiftAggSpec>(), query_cxt.cast())?;
                 }
             }
             if !paths.is_null() && (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) != 0 && spec.ext.is_null() {
@@ -299,7 +300,7 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                         ));
                     }
                     if leader_reads {
-                        let pl = pg_list_nth(p1.chain_or_operators, d)?;
+                        let pl = pg_list_nth(p1.chain_or_operators.cast(), d)?;
                         let mut ia = ca::Child::default();
 
                         ia.arg1 = a.ptr_a;
@@ -308,7 +309,7 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                         ia.flag0 = (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 && ext.dim[d].probed;
                         ia.execute()?;
                         children[d] = ia.arg3;
-                        cps = pg_lappend(cps, children[d])?;
+                        cps = pg_lappend(cps.cast(), children[d])?;
                     }
                 }
                 if leader_reads {
@@ -388,7 +389,7 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
             let quals = pg_list_make2(spec.indexqual, spec.jsonqual)?;
             let mut nt = ca::Rewrite::default();
             nt.flag3 = true;
-            nt.arg0 = quals;
+            nt.arg0 = quals.cast();
             nt.execute()?;
             let text_ptr = nt.arg3.cast::<c_char>();
             let text_len = unsafe { CStr::from_ptr(text_ptr) }.to_bytes().len();
@@ -460,15 +461,15 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                     return Ok(());
                 }
             }
-            let rcx = pg_mcxt_create(0, info.query_context, c"sift agg run")?;
+            let rcx = pg_mcxt_create(0, info.query_context.cast(), c"sift agg run")?;
             let gcx = pg_mcxt_create(0, rcx, c"sift agg groups")?;
             let mut sr = ca::Ran::default();
 
             sr.arg0 = st;
-            sr.arg1 = rcx;
-            sr.arg2 = gcx;
+            sr.arg1 = rcx.cast();
+            sr.arg2 = gcx.cast();
             sr.execute()?;
-            unsafe { sift_r3_mcxt_switch(rcx.cast::<HostMemCtx>()) };
+            unsafe { sift_r3_mcxt_switch(rcx) };
             let spec = unsafe { &*snap.spec.cast::<CSiftAggSpec>() };
             a.flag_b = spec.rows;
             if !spec.rows && snap.owned {
@@ -498,7 +499,7 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
         12 => {
             let snap = crate::plan::node::snapshot::aggregate(st)?;
             let rm = crate::plan::node::snapshot::run_state(st)?;
-            unsafe { sift_agg_rows_source(rm.rows.cast(), a.i32_a as u32) };
+            unsafe { sift_agg_rows_source(rm.rows, a.i32_a as u32) };
             let mut kc = ca::KeepCtx::default();
 
             kc.arg0 = st;
@@ -526,8 +527,8 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                             break;
                         }
                         let cur = unsafe { sift_r3_mcxt_current() };
-                        let pass_cx = pg_mcxt_create(0, cur.cast(), c"sift agg star pass")?;
-                        let old = unsafe { sift_r3_mcxt_switch(pass_cx.cast::<HostMemCtx>()) };
+                        let pass_cx = pg_mcxt_create(0, cur, c"sift agg star pass")?;
+                        let old = unsafe { sift_r3_mcxt_switch(pass_cx) };
                         let pres: Result<(), SiftError> = (|| {
                             if so.index1 == SSO_SCAN {
                                 let op = crate::plan::node::snapshot::star_budget(st, snap.budget)?;
@@ -549,7 +550,7 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                         })();
                         unsafe {
                             sift_r3_mcxt_switch(old);
-                            sift_r3_mcxt_delete(pass_cx.cast::<HostMemCtx>());
+                            sift_r3_mcxt_delete(pass_cx);
                         }
                         pres?;
                     }
@@ -581,8 +582,8 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                 let spec = unsafe { &*rf.spec.cast::<CSiftAggSpec>() };
                 let gcx = rf.context;
                 let naggs = spec.naggs.max(0) as usize;
-                let totals = pg_alloc_cx(gcx, naggs * size_of::<usize>(), 8, false)?;
-                let tnull = pg_alloc_cx(gcx, naggs * size_of::<bool>(), 1, false)?;
+                let totals = pg_alloc_cx(gcx.cast(), naggs * size_of::<usize>(), 8, false)?;
+                let tnull = pg_alloc_cx(gcx.cast(), naggs * size_of::<bool>(), 1, false)?;
                 unsafe { sift_agg_group_finish(rf.group.cast()) };
                 if !unsafe { sift_agg_group_next(rf.group.cast(), totals.cast(), tnull.cast()) } {
                     return Err(SiftError::invariant(
@@ -627,7 +628,7 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
             let n0 = crate::plan::node::snapshot::scan_node(st)?;
             let snap = crate::plan::node::snapshot::aggregate(st)?;
             if !a.flag_a {
-                sift_batch_unregister(n0.estate, st);
+                sift_batch_unregister(n0.estate.cast(), st);
                 if !snap.parallel.is_null() {
                     crate::plan::node::snapshot::parallel_summary(st, a.ptr_a)?;
                 }
@@ -635,11 +636,7 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                 if !rm.group.is_null() {
                     let mut sb = 0u64;
                     unsafe {
-                        crate::hooks::sift_agg_group_spill_stats(
-                            rm.group.cast(),
-                            &mut a.u64_a,
-                            &mut sb,
-                        );
+                        crate::hooks::sift_agg_group_spill_stats(rm.group, &mut a.u64_a, &mut sb);
                     }
                 }
                 if !snap.star.is_null() {
@@ -672,10 +669,10 @@ pub fn exec_host(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                     }
                     .execute()?;
                 }
-                for i in 0..pg_list_len(n0.children)? {
+                for i in 0..pg_list_len(n0.children.cast())? {
                     ca::RescanNode {
                         arg0: st,
-                        arg1: pg_list_nth(n0.children, i)?,
+                        arg1: pg_list_nth(n0.children.cast(), i)?,
                         flag1: true,
                         ..Default::default()
                     }

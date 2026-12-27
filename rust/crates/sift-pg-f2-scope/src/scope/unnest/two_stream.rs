@@ -70,7 +70,7 @@ pub(crate) struct StreamFoldState {
     pub(crate) inputs: *const c_void,
     pub(crate) spine: *mut c_void,
     pub(crate) probe: *mut c_void,
-    pub(crate) spine_keys: *const c_void,
+    pub(crate) spine_keys: *const sift_abi::PgList,
     pub(crate) last_spine: *mut c_void,
     pub(crate) reuse_spine: bool,
     pub(crate) probed_spine: bool,

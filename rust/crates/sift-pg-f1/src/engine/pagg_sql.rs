@@ -58,9 +58,12 @@ pub struct PaggSqlCbs {
 
 use crate::common::put_row;
 
-fn next_unit(src: *mut c_void, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
+fn next_unit(
+    src: *mut crate::abi::src::SiftColSourceC,
+    unit: &mut SiftColUnitC,
+) -> Result<bool, SiftError> {
     host_out(false, |output, err| unsafe {
-        sift_rs_col_next(src, unit, output, err)
+        sift_rs_col_next(src.cast(), unit, output, err)
     })
 }
 
@@ -68,7 +71,7 @@ fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
     let mut seg_p = ptr::null_mut();
     let mut u: u32 = 0;
     if unsafe { sift_col_unit_stored(unit, &mut seg_p, &mut u) } {
-        Some((seg_p.cast::<SiftColSegmentC>(), u))
+        Some((seg_p, u))
     } else {
         None
     }
@@ -82,7 +85,7 @@ fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
 pub unsafe fn sift_rs_col_unit_aggs_sql(
     rsi: *mut c_void,
     index: *mut HostRel,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     sc: *const SiftColSchema,
     leaf: c_int,
     cbs: *const PaggSqlCbs,
@@ -151,7 +154,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
 pub unsafe fn sift_rs_col_unit_hists_sql(
     rsi: *mut c_void,
     index: *mut HostRel,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     mcxt: *mut HostMemCtx,
     sc: *const SiftColSchema,
     dim: c_int,
@@ -311,7 +314,7 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
             sift_rs_col_open(
                 heap,
                 index,
-                snap,
+                snap.cast(),
                 mcxt,
                 0,
                 ptr::null(),
@@ -329,7 +332,7 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
             })?;
             if !is_hist {
                 let leaf = find_leaf_rs(index, sc, desc, n1, false)?;
-                unsafe { sift_rs_col_unit_aggs_sql(rsi, index, src, sc, leaf, cbs) }
+                unsafe { sift_rs_col_unit_aggs_sql(rsi, index, src.cast(), sc, leaf, cbs) }
             } else {
                 let dim = find_leaf_rs(index, sc, desc, n1, true)?;
                 let meas = if !unsafe { sift_cpg_arg_isnull(fcinfo, 2) } {
@@ -340,7 +343,9 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
                 } else {
                     -1
                 };
-                unsafe { sift_rs_col_unit_hists_sql(rsi, index, src, mcxt, sc, dim, meas, cbs) }
+                unsafe {
+                    sift_rs_col_unit_hists_sql(rsi, index, src.cast(), mcxt, sc, dim, meas, cbs)
+                }
             }
         })();
         let cr = host_try(|eb| unsafe { sift_rs_col_close(src, eb) });

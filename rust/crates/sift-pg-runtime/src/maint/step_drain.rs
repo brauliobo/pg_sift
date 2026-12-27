@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
             fa.execute()?;
             if fa.value1 as u32 == SIFT_FORMAT_MAJOR {
                 // SAFETY: `ops` and `rel` are valid.
-                out = unsafe { sift_mops_f1_step(ops, rel) };
+                out = unsafe { sift_mops_f1_step(ops.cast(), rel) };
             }
             return Ok(());
         }
@@ -436,7 +436,7 @@ pub unsafe fn sift_maint_classify_error(
 }
 
 pub unsafe fn sift_maint_handle_step_error(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     host: *const CMaintHost,
     claim: &CMaintClaim,
     pid: c_int,
@@ -474,7 +474,7 @@ pub unsafe fn sift_maint_handle_step_error(
     // SAFETY: `m` and `host` are valid.
     let _ = unsafe { sift_maint_release_pid(m, host, pid, true) };
     // SAFETY: pure check.
-    was_stepping && !unsafe { sift_damage_caught(err) }
+    was_stepping && !unsafe { sift_damage_caught(err.cast()) }
 }
 
 #[unsafe(no_mangle)]

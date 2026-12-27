@@ -104,7 +104,7 @@ pub(crate) struct CF2AggCtx {
     pub schema: *const SiftColSchema,
     pub rel: *const CSiftColRelPrefix,
     pub plan: *const CSiftPlanSnapshot,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub staged_px: *const c_void,
     pub _tail: [u8; 1264],
 }
@@ -162,7 +162,7 @@ pub(super) struct F2Run {
     pub part: *mut CF2AggPart,
     pub e: *const CSiftPartitionEntry,
     pub d: *const CSiftPartDesc,
-    pub px: *const c_void,
+    pub px: *const sift_abi::HostPendingIndex,
     pub l0_head: u32,
     pub cx: *mut HostMemCtx,
     pub g: u32,
@@ -231,7 +231,7 @@ pub(crate) struct CF2Src {
     pub(super) par_e: CSiftPartitionEntry,
     pub(super) par_d: CSiftPartDesc,
     pub(super) par_px_part: u64,
-    pub(super) par_px: *const c_void,
+    pub(super) par_px: *const sift_abi::HostPendingIndex,
     pub(super) par_have_px: bool,
 }
 
@@ -493,7 +493,7 @@ pub(crate) unsafe fn eval_slab_wanted(s: *const CF2Src, tv: *const CSiftPartTail
             return false;
         }
         let f = &*(*(*s).c).f;
-        let sig = sift_f2_spec_key_sig(ptr::from_ref(&f.spec).cast());
+        let sig = sift_f2_spec_key_sig(ptr::from_ref(&f.spec));
         sift_f2_l0_bounds_wanted(
             tv.cast(),
             (*s).keys.as_ptr().cast(),
@@ -759,7 +759,7 @@ pub(crate) unsafe fn eval_rows_impl(
 /// All pointers must match `sift_f2_agg_index_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_index_open(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     in_p: *const CSiftAggInput,
     quals: *const F2ScanQuals,
     sorted: bool,
@@ -778,7 +778,7 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
             if !(*in_p).par.is_null() {
                 let par = &*(*in_p).par.cast::<CSiftSourceParState>();
                 let old = mcxt_switch(cx);
-                (*c).staged_px = sift_f2_staged_index(par.staged_dead, par.nstaged as c_int);
+                (*c).staged_px = sift_f2_staged_index(par.staged_dead, par.nstaged as c_int).cast();
                 mcxt_switch(old);
             }
             let s = eval_new_impl(cx, c, in_p, quals, sorted, eb);

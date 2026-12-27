@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_tbl_f2_tid_next(
     sub: u32,
     is_temp: bool,
     vm_rmgr: bool,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     tid: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let epoch = tid_touch_rs(relid, sub, is_temp, vm_rmgr);
@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_tbl_f2_tid_ensure(
     sub: u32,
     is_temp: bool,
     vm_rmgr: bool,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     nrows: u64,
 ) -> Result<(), sift_host::SiftError> {
     let epoch = tid_touch_rs(relid, sub, is_temp, vm_rmgr);

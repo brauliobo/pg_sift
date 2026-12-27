@@ -34,7 +34,7 @@ fn pack_aux_subs(
     start: u64,
     raw_len: u64,
     spans: &[CScopePlaneSpan],
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     has_mark: bool,
     old_ctree: *mut CScopeChunkReader,
     old_off: u64,
@@ -49,7 +49,7 @@ fn pack_aux_subs(
         return Ok(true);
     }
     // SAFETY: checks `out->stop`.
-    if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
+    if unsafe { sift_f2b_hook_write_stopped(out) } {
         return Ok(false);
     }
     *out_off = out_len_of(out);
@@ -111,7 +111,7 @@ pub(crate) fn free_patches(patches: &mut Vec<CScopeSubIndexPatch>) {
 
 pub(crate) struct PackTailArgs<'a> {
     pub(crate) raw_obj: *const CSiftScopeSection,
-    pub(crate) out: *mut c_void,
+    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
     pub(crate) old_ctree: *mut CScopeChunkReader,
     pub(crate) dir: &'a [CSiftScopeSecEntry],
     pub(crate) spans_s: &'a [CScopePlaneSpan],
@@ -177,7 +177,7 @@ pub(crate) fn pack_tail_and_patch(
     // Section 4: route, dset, lazy_groups, opt_dir, em, dict, monthmap
     let stopped = || {
         // SAFETY: checks `out->stop`.
-        unsafe { sift_f2b_hook_write_stopped(out.cast()) }
+        unsafe { sift_f2b_hook_write_stopped(out) }
     };
     if route_raw_len > 0 && has_mark && !stopped() {
         let r_lvl = if !small_stream(route_raw_len) {
@@ -402,7 +402,7 @@ pub(crate) fn pack_tail_and_patch(
                         // SAFETY: guarded `mark_reused`.
                         unsafe {
                             sift_f2b_hook_write_mark_reused(
-                                out.cast(),
+                                out,
                                 oct.monthmap.blob_off,
                                 oct.monthmap.blob_len,
                                 SEC_SCOPE_COW_MM,
@@ -414,7 +414,7 @@ pub(crate) fn pack_tail_and_patch(
                     if ok {
                         monthmap.blob_len = oct.monthmap.blob_len;
                         // SAFETY: advances `out->len`.
-                        unsafe { sift_f2b_hook_write_add_len(out.cast(), monthmap.blob_len) };
+                        unsafe { sift_f2b_hook_write_add_len(out, monthmap.blob_len) };
                         reused_mm = true;
                     }
                 }
@@ -448,7 +448,7 @@ pub(crate) fn pack_tail_and_patch(
             }
             unsafe {
                 sift_f2b_hook_write_mark(
-                    out.cast(),
+                    out,
                     monthmap.blob_off,
                     monthmap.blob_len,
                     SEC_SCOPE_COW_MM,
@@ -459,7 +459,7 @@ pub(crate) fn pack_tail_and_patch(
             // SAFETY: patches `monthmap` metadata in-place.
             unsafe {
                 sift_f2b_hook_write_at_or_si(
-                    out.cast(),
+                    out,
                     monthmap_meta,
                     core::ptr::from_ref(monthmap).cast(),
                     size_of::<CScopePackedRange>() as u64,
@@ -473,7 +473,7 @@ pub(crate) fn pack_tail_and_patch(
     let patch_at = |off: u64, ptr_data: *const c_void, plen: u64| -> Result<(), SiftError> {
         let mut peb = SiftErrBuf::zeroed();
         // SAFETY: guarded `write_at` / StringInfo patch.
-        let st = unsafe { sift_f2b_hook_write_at_or_si(out.cast(), off, ptr_data, plen, &mut peb) };
+        let st = unsafe { sift_f2b_hook_write_at_or_si(out, off, ptr_data, plen, &mut peb) };
         status_to_err(st, &peb)
     };
     patch_at(

@@ -2,7 +2,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSlot, SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_mcxt_switch, f2_op_err, f2_palloc_in, ptr_off_mut, rd_off,
@@ -39,9 +39,9 @@ pub struct PartDead {
 }
 
 pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
-    slot: *mut c_void,
+    slot: *mut HostSlot,
     cols: *const crate::proj::sort_ios::CSortIosCols,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     row: *const CSiftCell,
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -89,7 +89,7 @@ pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
 
 pub unsafe fn sift_r3_pg_sort_ios_answers(
     guard: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     rel: *mut HostRel,
     addr: u64,
     vmbuf: *mut c_int,
@@ -129,7 +129,7 @@ pub unsafe fn sift_r3_pg_vet_cache_make_slot(
     if unsafe { sift_f2as_slot_info(&mut sinfo, err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
-    let old = unsafe { f2_mcxt_switch(cx.cast()) };
+    let old = unsafe { f2_mcxt_switch(cx) };
     let mut mr = SiftF2AsPgReq::default().b(0, true).p(0, sinfo.p[1]);
     let _ = unsafe { sift_f2as_slot_create(&mut mr, err) };
     let _ = unsafe { f2_mcxt_switch(old) };
@@ -145,7 +145,7 @@ pub unsafe fn sift_r3_pg_vet_cache_copy_minimal(
     src: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let old = unsafe { f2_mcxt_switch(cx.cast()) };
+    let old = unsafe { f2_mcxt_switch(cx) };
     let mut r = SiftF2AsPgReq::default().p(0, src);
     let _ = unsafe { sift_f2as_slot_copy(&mut r, err) };
     let _ = unsafe { f2_mcxt_switch(old) };
@@ -177,7 +177,7 @@ pub unsafe fn sift_r3_pg_vet_cache_copy_out(
     let _ = unsafe { sift_f2as_slot_action(&mut r, err) };
 }
 
-pub unsafe fn sift_r3_pg_drop_slot(slot: *mut c_void, err: *mut SiftErrBuf) {
+pub unsafe fn sift_r3_pg_drop_slot(slot: *mut HostSlot, err: *mut SiftErrBuf) {
     let mut r = SiftF2AsPgReq::default().p(0, slot);
     let _ = unsafe { sift_f2as_slot_drop(&mut r, err) };
 }
@@ -188,7 +188,7 @@ pub unsafe fn sift_r3_pg_sort_bound_fixed(e: *const c_void, err: *mut SiftErrBuf
 }
 
 pub unsafe fn sift_r3_pg_sort_plan_limit_vals(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     q: *const c_void,
     guess: i64,
     n_out: &mut i64,
@@ -240,7 +240,7 @@ pub unsafe fn sift_r3_pg_sort_plan_limit_vals(
 pub unsafe fn sift_r3_pg_sort_exec_limit_vals(
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
     has_limit_out: &mut bool,
     n_out: &mut i64,
     off_out: &mut i64,
@@ -450,7 +450,7 @@ pub unsafe fn sift_r3_pg_sort_served_gens(
 }
 
 pub unsafe fn sift_r3_pg_sort_part_spec_new(
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     cols: *const sift_pg_agg_exec::f2_proj::CSiftProjColumns,
     nlay_out: &mut c_int,
@@ -585,7 +585,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
         return ptr::null_mut();
     }
     let cur = cr.p[2];
-    let old = unsafe { f2_mcxt_switch(seek_cx.cast()) };
+    let old = unsafe { f2_mcxt_switch(seek_cx) };
     let mut seek = [0u8; 1392];
     let ks_p = seek.as_mut_ptr().cast::<c_void>();
     let plan_p = unsafe { ptr_off_mut(ks_p, 24) };

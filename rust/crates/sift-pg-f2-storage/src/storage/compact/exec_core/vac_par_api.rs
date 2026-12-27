@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_maint_window(
             let launched =
                 sift_par_launch(leader, c"maintenance".as_ptr(), rel, n - 1, ptr::null_mut());
             if launched {
-                struct ParEndGuard(*mut c_void);
+                struct ParEndGuard(*mut sift_abi::HostParallelLeader);
                 impl Drop for ParEndGuard {
                     fn drop(&mut self) {
                         // SAFETY: tears down parallel context unconditionally.
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_maint_window(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_maint_index_window`.
 pub unsafe fn sift_maint_index_window(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     window: *mut CSiftMaintWindow,
     entries: *const CSiftPartitionEntry,
     remaining: c_int,

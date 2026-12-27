@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/col/f1/scan/{point.c,scope.c}`.
 
 use crate::common::host_out;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_DATE, SIFT_COLT_INT2,
@@ -50,7 +50,10 @@ pub unsafe extern "C" fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
 ///
 /// # Safety
 /// `src` and `n` must be valid pointers.
-pub unsafe fn sift_col_point_tids(src: *const c_void, n: *mut u32) -> *const u64 {
+pub unsafe fn sift_col_point_tids(
+    src: *const crate::abi::src::SiftColSourceC,
+    n: *mut u32,
+) -> *const u64 {
     // SAFETY: `src` points to a valid `SiftColSource` and `n` is valid.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
@@ -101,7 +104,7 @@ pub unsafe fn sift_col_wbuf_lookup_ok(def: *const SiftColDef, p: *const SiftColP
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_col_wbuf_lookup(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     mcxt: *mut HostMemCtx,
     n_out: *mut u32,
@@ -183,7 +186,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
 ///
 /// # Safety
 /// `src` must be a valid `SiftColSource*`.
-pub unsafe fn sift_col_point_lazy(src: *const c_void) -> bool {
+pub unsafe fn sift_col_point_lazy(src: *const crate::abi::src::SiftColSourceC) -> bool {
     // SAFETY: `src` points to a valid `SiftColSource`.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
@@ -201,7 +204,7 @@ pub unsafe fn sift_col_point_lazy(src: *const c_void) -> bool {
 /// # Safety
 /// Caller must pass valid pointers.
 pub(crate) unsafe fn sift_rs_col_point_next(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     out_tids: *mut u64,
     max: u32,
     n_out: &mut u32,
@@ -247,7 +250,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
             if b != sb {
                 sb = b;
                 // SAFETY: queries unit of superblock.
-                let u = unsafe { crate::seg::seg_core::sift_cseg_unit_of_sb(seg.cast(), sb) };
+                let u = unsafe { crate::seg::seg_core::sift_cseg_unit_of_sb(seg, sb) };
                 if u == SIFT_CUNIT_UNKNOWN {
                     // SAFETY: saves `pstream`.
                     unsafe { (*sp).pstream = pstream };
@@ -470,8 +473,8 @@ pub unsafe fn sift_rs_scope_groups(
     heap: *mut HostRel,
     index: *mut HostRel,
     ord: c_int,
-    km: *mut c_void,
-    snap: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
     n: *mut u32,
@@ -493,8 +496,8 @@ pub unsafe fn sift_rs_scope_members(
     heap: *mut HostRel,
     index: *mut HostRel,
     key_name: *const c_char,
-    km: *mut c_void,
-    snap: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     n: *mut u32,
@@ -516,8 +519,8 @@ pub unsafe fn sift_rs_scope_key_pairs(
     heap: *mut HostRel,
     index: *mut HostRel,
     key_name: *const c_char,
-    km: *mut c_void,
-    snap: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     n: *mut u32,

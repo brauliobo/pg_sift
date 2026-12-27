@@ -198,8 +198,7 @@ pub unsafe fn sift_win_spill_begin(
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
-            let cx =
-                c_try(|| sift_mem_allocset_create(parent.cast(), c"sift window spill".as_ptr()))?;
+            let cx = c_try(|| sift_mem_allocset_create(parent, c"sift window spill".as_ptr()))?;
             let old = mcxt_switch(cx.cast());
             let res = (|| -> Result<*mut CSiftWinSpill, SiftError> {
                 let sp = palloc0(size_of::<CSiftWinSpill>())?.cast::<CSiftWinSpill>();
@@ -274,7 +273,7 @@ pub unsafe fn sift_win_spill_begin(
                 (*sp).codec_own =
                     c_try(|| sift_rs_own(cx.cast(), cp.cast(), sift_rs_win_spill_codec_drop))?;
                 let td = c_try(|| CreateTemplateTupleDesc((2 * n_ord + 2) as i32))?;
-                (*sp).desc = td;
+                (*sp).desc = td.cast();
                 for k in 0..n_ord {
                     let kind = ord_kind(sp, k);
                     let ok = &*(*spec).ord.add(k);
@@ -325,7 +324,7 @@ pub unsafe fn sift_win_spill_begin(
                     c_try(|| {
                         sift_bsort_begin_tuple(
                             cx,
-                            td,
+                            td.cast(),
                             nkeys as i32,
                             att.as_ptr(),
                             op.as_ptr(),
@@ -338,13 +337,14 @@ pub unsafe fn sift_win_spill_begin(
                     })?
                     .cast()
                 };
-                (*sp).slot_in = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?;
+                (*sp).slot_in =
+                    c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
                 let out_ops = if (*sp).raw_keys {
                     &raw const TTSOpsVirtual
                 } else {
                     &raw const TTSOpsMinimalTuple
                 };
-                (*sp).slot_out = c_try(|| MakeSingleTupleTableSlot(td, out_ops))?;
+                (*sp).slot_out = c_try(|| MakeSingleTupleTableSlot(td, out_ops))?.cast();
                 Ok(sp)
             })();
             mcxt_switch(old);
@@ -479,12 +479,12 @@ pub unsafe fn sift_win_spill_put(
                 *vals.add(2 * n + 1) = b;
                 fast(6, p_u64(sl_in), 1, 0);
                 let ts = (*sp).ts;
-                c_try(|| sift_bsort_put_slot(ts.cast(), sl_in))?;
+                c_try(|| sift_bsort_put_slot(ts.cast(), sl_in.cast()))?;
             }
             Ok(())
         })();
         mcxt_switch(old);
-        let reset = c_try(|| MemoryContextReset(((*sp).row_cx).cast()));
+        let reset = c_try(|| MemoryContextReset((*sp).row_cx));
         res.and(reset)
     }
 }
@@ -570,7 +570,7 @@ unsafe fn step_peers(
                     && slice::from_raw_parts(u64_p::<u8>(ra[0]), ra[1] as usize)
                         == slice::from_raw_parts(u64_p::<u8>(rb[0]), rb[1] as usize))
             },
-            || MemoryContextReset(sp.prev_cx.cast()),
+            || MemoryContextReset(sp.prev_cx),
             |k, kind, val| {
                 let old = mcxt_switch(sp.prev_cx);
                 let slot = (*sp.spec.ord.add(k)).slot as usize;
@@ -619,7 +619,7 @@ unsafe fn next_payload(
             return Ok(row.add(key_bytes + VARHDR_BYTES));
         }
         let ts = (*sp).ts;
-        if !c_try(|| sift_bsort_get_slot(ts.cast(), true, sl_out))? {
+        if !c_try(|| sift_bsort_get_slot(ts.cast(), true, sl_out.cast()))? {
             return Ok(ptr::null());
         }
         let _ = pg_op(6, &[3, p_u64(sl_out)])?;
@@ -685,13 +685,13 @@ pub unsafe fn sift_win_spill_end(sp: *mut CSiftWinSpill) {
     unsafe {
         pwt_pg_entry(|| {
             c_try(|| {
-                ExecDropSingleTupleTableSlot((*sp).slot_in);
-                ExecDropSingleTupleTableSlot((*sp).slot_out);
+                ExecDropSingleTupleTableSlot((*sp).slot_in.cast());
+                ExecDropSingleTupleTableSlot((*sp).slot_out.cast());
             })?;
             sift_bsort_end((*sp).ts.cast());
             c_try(|| {
                 sift_rs_owned_drop((*sp).codec_own);
-                MemoryContextDelete(((*sp).cx).cast());
+                MemoryContextDelete((*sp).cx);
             })
         });
     }

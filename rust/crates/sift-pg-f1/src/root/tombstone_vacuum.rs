@@ -74,32 +74,32 @@ unsafe fn journal_horizon_rs(
     let users = r_uc.p1;
     let children = r_uc.p2;
     if users.is_null() {
-        unsafe { list_free(children) };
+        unsafe { list_free(children.cast()) };
         return Ok(fb);
     }
-    let nch = unsafe { list_len(children) };
+    let nch = unsafe { list_len(children.cast()) };
     let mut all_in = true;
     for i in 0..nch {
-        let c = unsafe { list_nth_oid(children, i) };
-        if !unsafe { list_member_oid(users, c) } {
+        let c = unsafe { list_nth_oid(children.cast(), i) };
+        if !unsafe { list_member_oid(users.cast(), c) } {
             all_in = false;
             break;
         }
     }
-    unsafe { list_free(children) };
+    unsafe { list_free(children.cast()) };
     if !all_in {
-        unsafe { list_free(users) };
+        unsafe { list_free(users.cast()) };
         return Ok(fb);
     }
     let mut min_xmin = 0u32;
     let mut found = false;
-    let nu = unsafe { list_len(users) };
+    let nu = unsafe { list_len(users.cast()) };
     let mut ok_all = true;
     for i in 0..nu {
-        let uoid = unsafe { list_nth_oid(users, i) };
+        let uoid = unsafe { list_nth_oid(users.cast(), i) };
         let mut r_op = pg_leaf!(RootOpen; i32s_0: 3, u32s_0: uoid, i32s_2: ACCESS_SHARE_LOCK);
         if let Err(e) = unsafe { r_op.try_call() } {
-            unsafe { list_free(users) };
+            unsafe { list_free(users.cast()) };
             return Err(e);
         }
         let u = r_op.p0;
@@ -162,7 +162,7 @@ unsafe fn journal_horizon_rs(
             let _ = r_cl.try_call();
         };
         if let Err(e) = u_res {
-            unsafe { list_free(users) };
+            unsafe { list_free(users.cast()) };
             return Err(e);
         }
         if !ok {
@@ -170,7 +170,7 @@ unsafe fn journal_horizon_rs(
             break;
         }
     }
-    unsafe { list_free(users) };
+    unsafe { list_free(users.cast()) };
     if !ok_all || !found {
         return Ok(fb);
     }
@@ -503,7 +503,7 @@ pub(crate) unsafe fn sup_probe_rs(
             unsafe { r_sl.try_call()? };
             let slot = r_sl.p1;
             let (scan, heapfetch) =
-                unsafe { super::rowkey_checks::begin_unique_scan(heap, uidx, snap)? };
+                unsafe { super::rowkey_checks::begin_unique_scan(heap, uidx, snap.cast())? };
             let scan_res = (|| -> Result<(), SiftError> {
                 let mut r_rs = pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: 0, i32s_3: 1, u32s_0: INVALID_OID, u32s_1: coll0, u32s_2: eq, u64s_0: key);
                 unsafe { r_rs.try_call()? };

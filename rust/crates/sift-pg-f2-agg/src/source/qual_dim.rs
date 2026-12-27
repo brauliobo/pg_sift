@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_r3_rs_preagg_stored_implied_preds(
     schema: *const c_void,
     pred: *const c_void,
     npred: c_int,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_abi::PgBitmapset,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res =

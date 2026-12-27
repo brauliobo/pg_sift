@@ -437,10 +437,10 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
 pub(crate) unsafe fn sift_r3_del_mem_begin_try(
     name: *const c_char,
     mem_out: &mut *mut c_void,
-    root_cx_out: &mut *mut c_void,
+    root_cx_out: &mut *mut sift_abi::HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let res = (|| -> Result<(*mut c_void, *mut sift_abi::HostMemCtx), SiftError> {
         let m = scope_alloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
         let st = host_try(|eb| unsafe {
             sift_rs_r3_mem_init(

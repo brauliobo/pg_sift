@@ -64,9 +64,9 @@ unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool
 unsafe fn has_viable_stored(m: *const CMapPreagg, rej_mask: u64) -> bool {
     // SAFETY: `m` valid.
     unsafe {
-        let n = sift_pg_map_list_len((*m).stored);
+        let n = sift_pg_map_list_len((*m).stored.cast());
         for idx in 0..n {
-            let st = &*sift_pg_map_list_nth((*m).stored, idx).cast::<CMapPreaggStored>();
+            let st = &*sift_pg_map_list_nth((*m).stored.cast(), idx).cast::<CMapPreaggStored>();
             if !st.rejected && (idx >= 64 || ((rej_mask >> (idx as u32)) & 1) == 0) {
                 return true;
             }
@@ -293,7 +293,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
         (*preds.add(hi_idx as usize)).op = SIFT_COLOP_LE;
         (*preds.add(hi_idx as usize)).vals = ptr::addr_of!(tmp_hi);
 
-        sift_pg_map_mcxt_reset(mr.gcx, false);
+        sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
         sub_o.rows_pass = false;
         if same_preds && !or.decided.is_null() {
             let sub_decided =
@@ -460,10 +460,11 @@ unsafe fn bind_granule_rs(
             let mut fast_tried = false;
             if !mr.pb.stored.is_null() {
                 let fast_rej = if mr.pb.stored_idx >= 0
-                    && mr.pb.stored_idx < sift_pg_map_list_len(mr.stored)
+                    && mr.pb.stored_idx < sift_pg_map_list_len(mr.stored.cast())
                 {
-                    (*sift_pg_map_list_nth(mr.stored, mr.pb.stored_idx).cast::<CMapPreaggStored>())
-                        .rejected
+                    (*sift_pg_map_list_nth(mr.stored.cast(), mr.pb.stored_idx)
+                        .cast::<CMapPreaggStored>())
+                    .rejected
                 } else {
                     false
                 };
@@ -506,11 +507,11 @@ unsafe fn bind_granule_rs(
                 }
                 return_on_error!(err, false);
             }
-            let nstored = sift_pg_map_list_len(mr.stored).max(0) as usize;
+            let nstored = sift_pg_map_list_len(mr.stored.cast()).max(0) as usize;
             let pass_start = if prefer_month { 0 } else { 1 };
             for pass in pass_start..2 {
                 for cur_idx in 0..nstored {
-                    let st = sift_pg_map_list_nth(mr.stored, cur_idx as c_int);
+                    let st = sift_pg_map_list_nth(mr.stored.cast(), cur_idx as c_int);
                     if st.is_null() {
                         continue;
                     }
@@ -660,10 +661,11 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                 );
                 return Ok(());
             }
-            let nlazy = sift_pg_map_list_len(mr.lazy_stored);
+            let nlazy = sift_pg_map_list_len(mr.lazy_stored.cast());
             let mut has_lazy = false;
             for i in 0..nlazy {
-                let cand = &*sift_pg_map_list_nth(mr.lazy_stored, i).cast::<CMapLazyStored>();
+                let cand =
+                    &*sift_pg_map_list_nth(mr.lazy_stored.cast(), i).cast::<CMapLazyStored>();
                 if !cand.opened && cand.rej_part_gen != part_gen {
                     has_lazy = true;
                     break;
@@ -740,7 +742,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_map_preagg_cover(
     m: *mut CMapPreagg,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     skip: *mut *const u64,
     nskip: *mut c_int,
     ret_out: *mut *const c_void,

@@ -288,7 +288,7 @@ pub fn add_path_parts(
     parts: u64,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out_rel: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<(), SiftError> {
     let p_ptr = u2p::<CScopePlan>(list_nth(parts, 0)?);
     // SAFETY: `p_ptr` is valid readable `CScopePlan`.
@@ -521,9 +521,9 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
     root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
     _clauses: *mut c_void,
-    custom_plans: *mut c_void,
+    custom_plans: *mut sift_abi::PgList,
     out_plan: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

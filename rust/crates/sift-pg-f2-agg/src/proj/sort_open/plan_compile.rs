@@ -94,12 +94,12 @@ pub(super) unsafe fn pack_sort_spec(
 pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: *mut SiftErrBuf) -> *mut CSortSpec {
     // SAFETY: reads `custom_private` 5-element PG List via `sift_pt_list_dispatch` + `strVal`.
     unsafe {
-        let ints = pg_list_nth(l, 0);
+        let ints = pg_list_nth(l.cast(), 0);
         let s = pg_alloc_cur(size_of::<CSortSpec>(), true).cast::<CSortSpec>();
         let sr = &mut *s;
         let mut at = 0;
         let mut next_i = || {
-            let v = pg_list_nth_int(ints, at);
+            let v = pg_list_nth_int(ints.cast(), at);
             at += 1;
             v
         };
@@ -108,9 +108,9 @@ pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: *mut SiftErrBuf) -
         sr.residual = next_i() != 0;
         sr.norder = next_i();
         sr.ios = next_i() != 0;
-        sr.key_list = pg_list_nth(l, 1);
-        sr.limit_expr = pg_list_nth(l, 3);
-        sr.offset_expr = pg_list_nth(l, 4);
+        sr.key_list = pg_list_nth(l.cast(), 1);
+        sr.limit_expr = pg_list_nth(l.cast(), 3);
+        sr.offset_expr = pg_list_nth(l.cast(), 4);
         for i in 0..(sr.norder.max(0) as usize) {
             sr.order_att[i] = next_i();
             sr.heap_att[i] = next_i() as i16;
@@ -126,7 +126,7 @@ pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: *mut SiftErrBuf) -
             sr.iosc.leaf[i] = next_i() as i16;
         }
         sr.derivedoid = next_i() as u32;
-        let pstr = pg_string_value(pg_list_nth(l, 2));
+        let pstr = pg_string_value(pg_list_nth(l.cast(), 2));
         if !pstr.is_null() {
             let bytes = CStr::from_ptr(pstr).to_bytes();
             let n = bytes.len().min(SIFT_PROJ_NAME_LEN - 1);
@@ -223,9 +223,9 @@ unsafe fn qual_key_of(
                 0,
                 true,
             )
-        } else if cv.kind == 1 && pg_list_len(cv.args) == 2 {
-            let mut l0 = pg_list_nth(cv.args, 0).cast_const();
-            let mut r0 = pg_list_nth(cv.args, 1).cast_const();
+        } else if cv.kind == 1 && pg_list_len(cv.args.cast()) == 2 {
+            let mut l0 = pg_list_nth(cv.args.cast(), 0).cast_const();
+            let mut r0 = pg_list_nth(cv.args.cast(), 1).cast_const();
             let mut op = cv.opno;
             let lv = ps_node(l0, false);
             let rv = ps_node(r0, false);
@@ -244,12 +244,12 @@ unsafe fn qual_key_of(
                 return_on_error!(err, -1);
             }
             (op, cv.collid, l0, r0, 0, false)
-        } else if cv.kind == 2 && cv.flag && pg_list_len(cv.args) == 2 {
+        } else if cv.kind == 2 && cv.flag && pg_list_len(cv.args.cast()) == 2 {
             (
                 cv.opno,
                 cv.collid,
-                pg_list_nth(cv.args, 0).cast_const(),
-                pg_list_nth(cv.args, 1).cast_const(),
+                pg_list_nth(cv.args.cast(), 0).cast_const(),
+                pg_list_nth(cv.args.cast(), 1).cast_const(),
                 SK_SEARCHARRAY,
                 false,
             )
@@ -357,9 +357,9 @@ impl SortPlanCtx {
             let owner_td = rel_descr(self.owner.cast(), err);
             return_on_error!(err, false);
             let mut residual: *mut c_void = ptr::null_mut();
-            let nri = pg_list_len(self.sh.baserestrictinfo);
+            let nri = pg_list_len(self.sh.baserestrictinfo.cast());
             for i in 0..nri {
-                let ri = pg_list_nth(self.sh.baserestrictinfo, i);
+                let ri = pg_list_nth(self.sh.baserestrictinfo.cast(), i);
                 let mut k = ptr::null_mut();
                 let mut att: c_int = 0;
                 let rc = qual_key_of(self, ri, att_first, &mut k, &mut att, err);
@@ -386,13 +386,13 @@ impl SortPlanCtx {
                             owner_td.cast_mut(),
                             sk.as_ptr().cast(),
                             &mut pred,
-                            sift_host_current_mcxt().cast(),
+                            sift_host_current_mcxt(),
                             &mut ok_p,
                             err,
                         );
                         return_on_error!(err, false);
                         if ok_p {
-                            self.keys = pg_list_append_ptr(self.keys, k, err);
+                            self.keys = pg_list_append_ptr(self.keys.cast(), k, err).cast();
                             return_on_error!(err, false);
                             accepted = true;
                         }
@@ -411,12 +411,12 @@ impl SortPlanCtx {
                     );
                     return_on_error!(err, false);
                     if !implied {
-                        residual = pg_list_append_ptr(residual, ri, err);
+                        residual = pg_list_append_ptr(residual.cast(), ri, err).cast();
                         return_on_error!(err, false);
                     }
                 }
             }
-            if pg_list_len(self.keys) as usize > SAGG_P_MAX {
+            if pg_list_len(self.keys.cast()) as usize > SAGG_P_MAX {
                 return false;
             }
             self.spec.residual = !residual.is_null();
@@ -424,7 +424,7 @@ impl SortPlanCtx {
             if self.spec.residual {
                 sift_pg_ps_plan_op(
                     1,
-                    self.root,
+                    self.root.cast(),
                     residual,
                     self.rel,
                     ptr::null_mut(),
@@ -456,11 +456,11 @@ impl SortPlanCtx {
         }
         // SAFETY: guarded PG varattno extraction.
         unsafe {
-            let mut need: *mut c_void = ptr::null_mut();
+            let mut need: *mut sift_abi::PgBitmapset = ptr::null_mut();
             let mut rid: u32 = 0;
             sift_pg_ps_plan_op(
                 2,
-                self.root,
+                self.root.cast(),
                 self.rel,
                 ptr::addr_of_mut!(need).cast(),
                 ptr::addr_of_mut!(rid).cast(),
@@ -529,7 +529,7 @@ impl SortPlanCtx {
             if !ok {
                 return false;
             }
-            (self.spec.norder + pg_list_len(self.keys) + self.spec.iosc.n)
+            (self.spec.norder + pg_list_len(self.keys.cast()) + self.spec.iosc.n)
                 <= (self.sh.proj_max_cols as c_int) * 2
         }
     }

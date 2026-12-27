@@ -475,7 +475,7 @@ pub(crate) fn live_clear_rs(
 }
 
 pub(crate) struct LiveEmit {
-    pub(crate) wt: *mut c_void,
+    pub(crate) wt: *mut sift_abi::HostWriteTarget,
     pub(crate) generation: u64,
     pub(crate) first: u32,
     pub(crate) next: u32,
@@ -723,7 +723,7 @@ pub unsafe extern "C" fn sift_seg_mark_dirty(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live_write(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     generation: u64,
     nsb: u32,
     nbits: u64,

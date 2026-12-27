@@ -234,7 +234,7 @@ pub(super) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                         let mut gd: CGranuleDesc = zeroed();
                         fr.rec = sift_part_read_granule(
                             hx.rel,
-                            (*hx.in_parts.add(usize::from(og.src_part))).part.cast(),
+                            (*hx.in_parts.add(usize::from(og.src_part))).part,
                             og.src_g,
                             &mut gd,
                         );
@@ -313,7 +313,7 @@ unsafe fn granule_range(
         } else {
             sift_part_read_granule_cols(
                 h.rel,
-                (*h.in_parts.add(usize::from(ogr.src_part))).part.cast(),
+                (*h.in_parts.add(usize::from(ogr.src_part))).part,
                 ogr.src_g,
                 want,
                 &mut gd,
@@ -394,8 +394,8 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         for k in 0..sp.nsort.max(0) as usize {
             *want.add(usize::from(*sp.sort_cols.add(k))) = true;
         }
-        sift_part_read_granule_into(h.rel, inp.part.cast(), g, ptr::null(), gd, rec);
-        let v = sift_granule_open_part(h.rel, inp.part.cast(), rec, gd.data_len, gd);
+        sift_part_read_granule_into(h.rel, inp.part, g, ptr::null(), gd, rec);
+        let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
         sift_rowbuf_add_granule_rows(
             rb.cast(),
             (&raw const v),

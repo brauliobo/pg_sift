@@ -25,8 +25,8 @@ use crate::shared::F2AggLeafArgs;
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::shared::SIFT_MEM_GEN_BLOCK;
 
-pub(crate) unsafe fn f2s_pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
-    unsafe { pg_mcxt_switch(cx.cast()) }.cast()
+pub(crate) unsafe fn f2s_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
+    unsafe { pg_mcxt_switch(cx) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -160,7 +160,7 @@ struct F2sVarFind {
 }
 
 pub(crate) unsafe fn f2s_pg_derived_init(
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     de: *mut c_void,
     dd: *mut CSiftScopeDerivedDim,
     ok_out: &mut bool,
@@ -202,7 +202,7 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     if st != SiftStatus::Ok {
         return st;
     }
-    let mut m = leaf::custom_scan_pg::Spec::new(css);
+    let mut m = leaf::custom_scan_pg::Spec::new(css.cast());
     unsafe { m.call(err) };
     let ps = m.arg6;
     let estate = unsafe { *ps.cast::<*mut c_void>().add(2) };
@@ -243,7 +243,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
     owner: *mut c_void,
     is_table: bool,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     km: *mut c_void,
     key: i64,
     out: &mut *mut i64,
@@ -259,7 +259,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
     } else {
         let mut sn = leaf::custom_scan_pg::F2SFreshSnapshot::new(true);
         crate::try_status!(unsafe { sn.call(err) });
-        sn.arg0
+        sn.arg0.cast()
     };
     let mut ss = leaf::custom_scan_pg::ScopeSpecs::new(ord, owner);
     let mut st = unsafe { ss.call(err) };
@@ -322,7 +322,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                         heap,
                         owner,
                         sspec,
-                        use_snap,
+                        use_snap.cast(),
                         km,
                     );
                     st = unsafe { rm2.call(err) };
@@ -406,7 +406,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
     if snap.is_null() && !use_snap.is_null() {
         let _ur = unsafe {
             leaf::custom_scan_pg::F2SFreshSnapshot {
-                arg0: use_snap,
+                arg0: use_snap.cast(),
                 ..Default::default()
             }
             .query()

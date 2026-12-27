@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::cell::RefCell;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
 
 use super::CRelFileLocator;
 use super::chunk_cow::CScopeHotSubKey;
@@ -628,14 +628,14 @@ pub(crate) fn settled_visible(mv: &HotVis, snap_xmin: u64) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn mvcc_matches(mv: &HotVis, snap: *const c_void, snap_xmin: u64) -> bool {
+pub(crate) unsafe fn mvcc_matches(mv: &HotVis, snap: *const HostSnap, snap_xmin: u64) -> bool {
     // SAFETY: `sift_snap_vis_equal` validates `snap` and `mv.vis`.
     settled_visible(mv, snap_xmin) || unsafe { sift_snap_vis_equal(&raw const mv.vis, snap) }
 }
 
 pub(crate) fn build_hot_vis(
     cx: *mut HostMemCtx,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
 ) -> Result<HotVis, sift_host::SiftError> {

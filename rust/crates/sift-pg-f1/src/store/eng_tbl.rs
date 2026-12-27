@@ -135,7 +135,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                 if e.kind != SiftSegKind::Immutable as u8 || (e.flags & SIFT_SEG_DIRTY) == 0 {
                     continue;
                 }
-                let old = switch_mcxt(segcx);
+                let old = switch_mcxt(segcx.cast());
                 let mut oa = pg_leaf!(StoreCatalog; n0: 4, p0: rel, p1: ptr::from_ref(e).cast_mut(), p3: segcx);
                 let st = oa.call(eb);
                 if !st.is_ok() {
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                         if !st.is_ok() {
                             err_st = st;
                         } else if nw.u0 == 0 {
-                            sift_wt_abort(wt);
+                            sift_wt_abort(wt.cast());
                         } else {
                             sift_log_maint(
                                 rel,
@@ -176,12 +176,12 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
                 }
                 sift_cseg_close(seg);
                 switch_mcxt(old);
-                MemoryContextReset(segcx);
+                MemoryContextReset(segcx.cast());
                 if !err_st.is_ok() {
                     break;
                 }
             }
-            MemoryContextDelete(segcx);
+            MemoryContextDelete(segcx.cast());
             if err_st.is_ok() && wrote {
                 let mut ra2 = pg_leaf!(StoreCatalog; n0: 7, p0: rel, p1: st_rel);
                 err_st = ra2.call(eb);
@@ -288,7 +288,10 @@ pub unsafe extern "C" fn sift_col_track_made(index: u32) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_track_made_before(index: u32, snap: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_col_track_made_before(
+    index: u32,
+    snap: *const sift_abi::HostSnap,
+) -> bool {
     let mut qa = pg_leaf!(InspectSnapshot; p0: snap.cast_mut());
     unsafe { qa.read() };
     sift_rs_f1_track_made_before(index, qa.n0)

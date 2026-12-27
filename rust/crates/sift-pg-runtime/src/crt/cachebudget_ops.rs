@@ -1,7 +1,7 @@
 //! Rust cutover of `src/core/cachebudget.c` (context creation, adoption, retirement, resync, charge, delete, free, hash destroy).
 
 use core::ffi::{c_char, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use super::cachebudget::{
     CACHE, CContainerSlot, CEntrySlot, alloc_tracking_slot, cache_sync_container,
@@ -27,7 +27,7 @@ pub(crate) fn compact_tracking() {
         core::mem::replace(&mut s.reserved_entry, core::ptr::null_mut())
     });
     if !reserved.is_null() {
-        free_tracking_slot(reserved.cast::<c_void>());
+        free_tracking_slot(reserved.cast());
     }
     let idle_slab = CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
@@ -43,7 +43,7 @@ pub(crate) fn compact_tracking() {
     }
 }
 
-pub(crate) fn root_context(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
+pub(crate) fn root_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftStatus> {
     resolve_resets();
     let cur = CACHE.with(|c| c.borrow().cache_root);
     if !cur.is_null() {
@@ -62,7 +62,7 @@ pub(crate) fn root_context(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStat
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_cache_root_context(
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match root_context(err) {
@@ -81,7 +81,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_cache_root_context(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
     name: *const c_char,
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let root = match root_context(err) {
@@ -131,8 +131,8 @@ pub unsafe extern "C" fn sift_rs_r3_cache_create_context(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
-    cx: *mut c_void,
-    parent_in: *mut c_void,
+    cx: *mut HostMemCtx,
+    parent_in: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     resolve_resets();
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_rs_r3_cache_adopt_in(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_cache_retire_context(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if cx.is_null() {
@@ -297,7 +297,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_cache_retire_context(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_cache_resync_context(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if cx.is_null() {
@@ -340,7 +340,7 @@ unsafe extern "C" fn uncharge_cb(_arg: *mut c_void) {
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_cache_charge(cx: *mut c_void) {
+pub unsafe fn sift_cache_charge(cx: *mut HostMemCtx) {
     CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
         debug_assert!(s.charged.is_null());
@@ -359,7 +359,7 @@ pub unsafe fn sift_cache_charge(cx: *mut c_void) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut c_void) {
+pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
     if cx.is_null() {
         return;
     }

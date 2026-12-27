@@ -1,5 +1,5 @@
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     pub(super) fn sift_f2s_pg_table_open_w4_table_open_fact(
         p0: *mut c_void,
@@ -135,7 +135,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_scope_take(
         i0: i64,
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut HostSnap,
         p2: *mut c_void,
         out_i1: *mut i64,
         error: *mut SiftErrBuf,
@@ -144,7 +144,7 @@ unsafe extern "C" {
         i0: i64,
         p0: *mut c_void,
         p1: *mut c_void,
-        p2: *mut c_void,
+        p2: *mut HostSnap,
         out_i1: *mut i64,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -152,9 +152,9 @@ unsafe extern "C" {
         i0: i64,
         p0: *mut c_void,
         p1: *mut c_void,
-        p2: *mut c_void,
+        p2: *mut HostSnap,
         p3: *mut c_void,
-        p4: *mut c_void,
+        p4: *mut sift_pg_base::abi::engine::CSiftKeyMap,
         p5: *mut c_void,
         u1: u64,
         u2: u64,
@@ -219,15 +219,15 @@ unsafe extern "C" {
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_is_in_parallel_mode_register_latest_snap(
-        out_p0: *mut *mut c_void,
+        out_p0: *mut *mut HostSnap,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_get_latest_snapshot(
-        out_p0: *mut *mut c_void,
+        out_p0: *mut *mut HostSnap,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_register_snapshot_w6b_latest_snapshot(
-        out_p0: *mut *mut c_void,
+        out_p0: *mut *mut HostSnap,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_register_snapshot_w6b_tx_snapshot(
@@ -236,12 +236,12 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_vacuum_maint_snap(
         u1: u64,
-        out_p0: *mut *mut c_void,
+        out_p0: *mut *mut HostSnap,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_stage_has_pending(
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut HostSnap,
         out_i0: *mut i64,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -256,13 +256,13 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_part_granule_dir(
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         out_p2: *mut *mut c_void,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_part_read_granule_cols(
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         p2: *mut c_void,
         p3: *mut c_void,
         u1: u64,
@@ -270,8 +270,8 @@ unsafe extern "C" {
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_part_read_granule_into(
-        rel: *mut sift_abi::HostRel,
-        part: *mut c_void,
+        rel: *mut HostRel,
+        part: *mut sift_pg_col::host::types::CSiftPart,
         want: *const bool,
         gd: *const sift_abi::ffi::CSiftGranuleDesc,
         rec: *mut core::ffi::c_char,
@@ -281,7 +281,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_part_read_ranges(
         i0: i64,
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         p2: *mut c_void,
         p3: *mut c_void,
         error: *mut SiftErrBuf,
@@ -289,7 +289,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_part_read_nonnull_rows(
         i0: i64,
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         p2: *mut c_void,
         p3: *mut c_void,
         u1: u64,
@@ -298,7 +298,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_part_read_vers(
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         p2: *mut c_void,
         u1: u64,
         out_p3: *mut *mut c_void,
@@ -306,7 +306,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_part_read_tstride(
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         u1: u64,
         out_i0: *mut i64,
         out_p2: *mut *mut c_void,
@@ -314,7 +314,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_part_read_tids(
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         p2: *mut c_void,
         u1: u64,
         out_p3: *mut *mut c_void,
@@ -323,7 +323,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_part_dict_load(
         i0: i64,
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         out_p2: *mut *mut c_void,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -334,8 +334,8 @@ unsafe extern "C" {
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_granule_open_part(
-        rel: *mut sift_abi::HostRel,
-        part: *mut c_void,
+        rel: *mut HostRel,
+        part: *mut sift_pg_col::host::types::CSiftPart,
         rec: *const core::ffi::c_char,
         gd: *const sift_abi::ffi::CSiftGranuleDesc,
         view: *mut super::super::cfg_structs::CGranuleView,
@@ -411,7 +411,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_build_col_map(
         p0: *mut c_void,
         p1: *mut c_void,
-        p2: *mut c_void,
+        p2: *mut sift_pg_col::host::types::CSiftPart,
         out_p3: *mut *mut c_void,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -487,7 +487,7 @@ unsafe extern "C" {
         p0: *mut c_void,
         p1: *mut c_void,
         p2: *mut c_void,
-        p3: *mut c_void,
+        p3: *mut sift_pg_col::host::types::CSiftPart,
         p4: *mut c_void,
         u1: u64,
         out_p6: *mut *mut c_void,
@@ -496,7 +496,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_open(
         i0: i64,
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_col::host::types::CSiftPart,
         p2: *mut c_void,
         p3: *mut c_void,
         out_p4: *mut *mut c_void,
@@ -529,14 +529,14 @@ unsafe extern "C" {
     -> SiftStatus;
     pub(super) fn sift_f2s_pg_keymap_bytes(
         i0: i64,
-        p0: *mut c_void,
+        p0: *mut sift_pg_base::abi::engine::CSiftKeyMap,
         p1: *mut c_void,
         out_p2: *mut *mut c_void,
         out_u1: *mut u64,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_keystore_find_code(
-        p0: *mut c_void,
+        p0: *mut sift_pg_base::abi::engine::CSiftKeyMap,
         p1: *mut c_void,
         p2: *mut c_void,
         u1: u64,
@@ -574,7 +574,7 @@ unsafe extern "C" {
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_uncommitted_guard_track_part(
-        p0: *mut c_void,
+        p0: *mut sift_abi::HostBuildGuard,
         p1: *mut c_void,
         u1: u64,
         u2: u64,
@@ -582,7 +582,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_derived_identity(
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut sift_pg_table::types::CSiftF2Store,
         p2: *mut c_void,
         p3: *mut c_void,
         error: *mut SiftErrBuf,
@@ -646,7 +646,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_register_snapshot_w6b_par_setup(
         i0: i64,
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut HostSnap,
         u1: u64,
         u2: u64,
         out_u3: *mut u64,
@@ -686,7 +686,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_exec_clear_tuple(
         p0: *mut c_void,
         p1: *mut c_void,
-        out_p2: *mut *mut c_void,
+        out_p2: *mut *mut HostMemCtx,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_pred_match(
@@ -704,7 +704,7 @@ unsafe extern "C" {
         p0: *mut c_void,
         p1: *mut c_void,
         p2: *mut c_void,
-        p3: *mut c_void,
+        p3: *mut HostMemCtx,
         out_u1: *mut u64,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -754,7 +754,7 @@ unsafe extern "C" {
         p0: *mut c_void,
         p1: *mut c_void,
         p2: *mut c_void,
-        p3: *mut c_void,
+        p3: *mut HostSnap,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_ixscan_rescan(
@@ -792,13 +792,13 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_scope_key_datum(
         i0: i64,
-        p0: *mut c_void,
+        p0: *mut sift_pg_base::abi::engine::CSiftKeyMap,
         u1: u64,
         out_u2: *mut u64,
         error: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s_pg_scope_key_code(
-        p0: *mut c_void,
+        p0: *mut sift_pg_base::abi::engine::CSiftKeyMap,
         u1: u64,
         u2: u64,
         out_i0: *mut i64,
@@ -840,7 +840,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_conn_probe_begin_on(
         i0: i64,
         p0: *mut c_void,
-        p1: *mut c_void,
+        p1: *mut HostSnap,
         p2: *mut c_void,
         p3: *mut c_void,
         p4: *mut c_void,

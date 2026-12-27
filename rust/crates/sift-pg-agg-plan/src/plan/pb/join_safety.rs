@@ -18,12 +18,12 @@ use crate::plan::consts::TAG_FUNCEXPR;
 use crate::plan::consts::{RTE_CTE, RTE_FUNCTION, RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES};
 
 fn dim_clauses(
-    rinfos: *const c_void,
-    rels: *mut c_void,
-    mut clauses: *mut c_void,
+    rinfos: *const sift_abi::PgList,
+    rels: *mut sift_abi::PgBitmapset,
+    mut clauses: *mut sift_abi::PgList,
 ) -> Result<*mut c_void, SiftError> {
-    for i in 0..list_len(rinfos) {
-        let rii = query::restrict_info(list_nth(rinfos, i));
+    for i in 0..list_len(rinfos.cast()) {
+        let rii = query::restrict_info(list_nth(rinfos.cast(), i));
         if u64::from(
             crate::plan::host::client::bitmap(rii.clause_relids)
                 .subset(crate::plan::host::client::bitmap(rels)),
@@ -40,30 +40,30 @@ fn dim_clauses(
                 continue;
             }
         }
-        clauses = pg_lappend(clauses, rii.clause)?;
+        clauses = pg_lappend(clauses.cast(), rii.clause)?.cast();
     }
-    Ok(clauses)
+    Ok(clauses.cast())
 }
 
 pub fn join_rel_raises_impl(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
-    rels: *mut c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
-    let ri = query::rel_info(rel.cast_mut());
-    let rli = query::rel_lists(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
+    let rli = query::rel_lists(rel.cast_mut().cast());
     let rta = query::planner_rt(root, ri.relid);
     let rte = rta;
     let rti = query::rte_info(rte);
 
-    let scanned = match rti.kind {
-        RTE_VALUES => rti.values,
+    let scanned: *mut c_void = match rti.kind {
+        RTE_VALUES => rti.values.cast(),
         RTE_FUNCTION => rti.functions,
         RTE_CTE => rte,
         _ => ptr::null_mut(),
     };
     let c1 = dim_clauses(rli.restrictions, rels, ptr::null_mut())?;
-    let c2 = dim_clauses(rli.joins, rels, c1)?;
+    let c2 = dim_clauses(rli.joins.cast(), rels, c1.cast())?;
     let pair = pg_list_make2(c2, scanned)?;
     let mut a = backend::jstar_fuse::RteSafety {
         flags: u64::from(rti.kind == RTE_SUBQUERY),
@@ -80,11 +80,11 @@ pub fn join_rel_raises_impl(
 
 fn rinfos_memoize_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
-    rinfos: *const c_void,
+    rinfos: *const sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let mut raises = false;
-    for i in 0..list_len(rinfos) {
-        let rii = query::restrict_info(list_nth(rinfos, i));
+    for i in 0..list_len(rinfos.cast()) {
+        let rii = query::restrict_info(list_nth(rinfos.cast(), i));
         if (rii.flags & 1) == 0 && node_tag(rii.clause) != TAG_SUBPLAN {
             let mut a = backend::jstar_fuse::join_inputs::ExpressionSafety {
                 root: root.cast(),
@@ -111,8 +111,8 @@ pub fn join_memoize_params_may_raise_impl(
     let nd = si.count as i32;
 
     let pi = query::planner_info(root);
-    if rinfos_memoize_may_raise(root, resid)?
-        || rinfos_memoize_may_raise(root, fact_ji)?
+    if rinfos_memoize_may_raise(root, resid.cast())?
+        || rinfos_memoize_may_raise(root, fact_ji.cast())?
         || super::join_star::join_eclasses_raise_rs(root, pi.base_rels)?
     {
         return Ok(true);
@@ -128,11 +128,11 @@ pub fn join_memoize_params_may_raise_impl(
             return Ok(true);
         }
     } else if !elem.is_null() {
-        let eli = query::rel_lists(elem);
-        if rinfos_memoize_may_raise(root, eli.joins)? {
+        let eli = query::rel_lists(elem.cast());
+        if rinfos_memoize_may_raise(root, eli.joins.cast())? {
             return Ok(true);
         }
-        let eri = query::rel_info(elem);
+        let eri = query::rel_info(elem.cast());
         let rta = query::planner_rt(root, eri.relid);
         if !rta.is_null() {
             let rti = query::rte_info(rta);
@@ -169,8 +169,8 @@ pub fn join_memoize_params_may_raise_impl(
         di.shape = sh.cast_mut();
         di.count = d as i64;
         di.execute()?;
-        if rinfos_memoize_may_raise(root, di.shape)?
-            || rinfos_memoize_may_raise(root, di.join_info)?
+        if rinfos_memoize_may_raise(root, di.shape.cast())?
+            || rinfos_memoize_may_raise(root, di.join_info.cast())?
         {
             return Ok(true);
         }

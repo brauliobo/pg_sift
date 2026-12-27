@@ -387,12 +387,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
     let blen = (block_end(ndr) - u64::from(base)) as u32;
     // SAFETY: views section bytes.
     let (owned, blk) = match unsafe {
-        crate::f2::cube::bytes_view(
-            ptr::from_ref(&oldr.l1).cast::<c_void>(),
-            blk_off,
-            u64::from(blen),
-            err,
-        )
+        crate::f2::cube::bytes_view(ptr::from_ref(&oldr.l1), blk_off, u64::from(blen), err)
     } {
         Ok(v) => v,
         Err(st) => return st,
@@ -517,7 +512,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     // SAFETY: reads all-time L2 cube.
     let st = unsafe {
         sift_f2a_scope_key_cube(
-            old.cast::<c_void>(),
+            old,
             r,
             SIFT_SCOPE_NO_MONTH,
             all.as_mut_ptr(),
@@ -544,7 +539,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
         // SAFETY: loads v3 cold partition contributions.
         let st = unsafe {
             sift_rs_f2a_v3_load_cold(
-                old.cast::<c_void>(),
+                old,
                 r,
                 ord,
                 ptr::null(),
@@ -627,7 +622,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
         // SAFETY: reads month directory cells.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&oldr.l2).cast::<c_void>(),
+                ptr::from_ref(&oldr.l2),
                 mdoff,
                 (nm * size_of::<SiftScopeMonthCellC>()) as u64,
                 cells.as_mut_ptr().cast::<c_void>(),
@@ -643,8 +638,8 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             // SAFETY: reads month cube.
             let mut mc = match unsafe {
                 crate::f2::cube::cube::ops::read_cube_opt(
-                    old.cast::<c_void>(),
-                    ptr::from_ref(&oldr.l2).cast::<c_void>(),
+                    old,
+                    ptr::from_ref(&oldr.l2),
                     off,
                     cell.cube_len,
                     need_all_mask(),
@@ -678,7 +673,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     if l2r.dual_excl && oldr.excl.len > 0 {
         // SAFETY: merges excluded cubes for key `ord`.
         crate::try_status!(unsafe {
-            sift_f2a_scope_excl_merge_key(old.cast::<c_void>(), ord, l2r.shape, &mut l2r.excl, err)
+            sift_f2a_scope_excl_merge_key(old, ord, l2r.shape, &mut l2r.excl, err)
         });
     }
     *ok_out = true;

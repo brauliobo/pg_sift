@@ -4,7 +4,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_months,
 };
@@ -32,7 +32,7 @@ use super::delta_rt::{
 use super::query_rt::sift_f2b_hook_scube_dset_append;
 
 fn range_fill_dsets(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     root_buf: *const c_void,
     found_root: bool,
     key_ord: u32,
@@ -213,7 +213,7 @@ pub(crate) fn fold_checked(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn range_cube_impl(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     ranged: bool,
@@ -512,7 +512,7 @@ pub(crate) fn range_cube_impl(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_scope_range_cube(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     qv: &CSiftScopeQueryNeeds,
     ranged: bool,

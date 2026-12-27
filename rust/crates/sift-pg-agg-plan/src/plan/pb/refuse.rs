@@ -69,19 +69,19 @@ pub struct RefuseState {
     count: bool,
     pub explaining: bool,
     pub explained: *mut c_void,
-    pub explain_cx: *mut c_void,
+    pub explain_cx: *mut sift_abi::HostMemCtx,
     pub why_store: *mut c_void,
     pub why_desc: *mut c_void,
     pub noticing: bool,
-    pub arms_cx: *mut c_void,
-    watched_cx: *mut c_void,
+    pub arms_cx: *mut sift_abi::HostMemCtx,
+    watched_cx: *mut sift_abi::HostMemCtx,
     pub arms: Vec<ArmPrice>,
     trial_refusals: Vec<TrialRefusal>,
     trial_depth: i32,
     cur_query_level: i32,
     saved_stack: Vec<Option<SavedArms>>,
     pub executed_preagg_oids: Vec<u32>,
-    pub executed_preagg_cx: *mut c_void,
+    pub executed_preagg_cx: *mut sift_abi::HostMemCtx,
 }
 
 impl Default for RefuseState {
@@ -156,19 +156,19 @@ pub fn on_assign_count(newval: bool) {
 pub fn on_forget_cx(arg: *mut c_void) {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
-        if arg == st.explain_cx {
+        if arg == st.explain_cx.cast() {
             st.explain_cx = ptr::null_mut();
             st.explained = ptr::null_mut();
             st.executed_preagg_oids.clear();
             st.executed_preagg_cx = ptr::null_mut();
             st.explaining = false;
         }
-        if arg == st.arms_cx {
+        if arg == st.arms_cx.cast() {
             st.arms_cx = ptr::null_mut();
             reset_arms_state(&mut st);
             st.noticing = false;
         }
-        if arg == st.watched_cx {
+        if arg == st.watched_cx.cast() {
             st.watched_cx = ptr::null_mut();
         }
         set_explain_from_state(&st);
@@ -219,9 +219,9 @@ pub extern "C" fn sift_agg_refuse_leave_level(prev: c_int) {
 
 fn watched_cx() -> Result<*mut c_void, SiftError> {
     let cur = REFUSE.with(|r| r.borrow().watched_cx);
-    let cx = backend::core_ops::path_properties::scope_context(cur)?;
+    let cx = backend::core_ops::path_properties::scope_context(cur.cast())?;
 
-    REFUSE.with(|r| r.borrow_mut().watched_cx = cx);
+    REFUSE.with(|r| r.borrow_mut().watched_cx = cx.cast());
     Ok(cx)
 }
 
@@ -618,10 +618,10 @@ pub(super) fn export_explain_begin() -> Result<(), SiftError> {
         st.explaining = true;
         st.explained = ptr::null_mut();
         reset_arms_state(&mut st);
-        st.explain_cx = cx;
-        st.arms_cx = cx;
+        st.explain_cx = cx.cast();
+        st.arms_cx = cx.cast();
         st.executed_preagg_oids.clear();
-        st.executed_preagg_cx = cx;
+        st.executed_preagg_cx = cx.cast();
         set_explain_from_state(&st);
     });
     Ok(())
@@ -638,7 +638,7 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
             let mut st = r.borrow_mut();
             st.noticing = true;
             reset_arms_state(&mut st);
-            st.arms_cx = cx;
+            st.arms_cx = cx.cast();
         });
     }
     Ok(())

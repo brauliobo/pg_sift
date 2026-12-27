@@ -122,14 +122,14 @@ impl Drop for McxtDeleteGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
             // SAFETY: deletes PG MemoryContext created for this scope.
-            unsafe { pg_mcxt_delete(self.0) };
+            unsafe { pg_mcxt_delete(self.0.cast()) };
         }
     }
 }
 
 pub(crate) struct HeapCloseGuard {
     pub(crate) heap: *mut HostRel,
-    pub(crate) snap: *mut c_void,
+    pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) moves: *mut c_void,
 }
 
@@ -149,7 +149,7 @@ pub(crate) unsafe fn create_mcxt(name: &CStr) -> Result<McxtDeleteGuard, SiftErr
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    Ok(McxtDeleteGuard(cx))
+    Ok(McxtDeleteGuard(cx.cast()))
 }
 
 unsafe fn read_section_try(
@@ -161,8 +161,7 @@ unsafe fn read_section_try(
     let mut len = 0u64;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_part_read_section` returns `SiftStatus` without longjmping.
-    let st =
-        unsafe { sift_r3_part_read_section(rel, part.cast(), tag, &mut len, &mut out, &mut eb) };
+    let st = unsafe { sift_r3_part_read_section(rel, part, tag, &mut len, &mut out, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -176,7 +175,7 @@ unsafe fn section_of_size(
     size: u64,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `sift_part_section` is non-throwing Rust.
-    let e = unsafe { sift_part_section(part.cast(), tag) };
+    let e = unsafe { sift_part_section(part, tag) };
     if e.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -386,7 +385,7 @@ unsafe fn check_sections(
     // SAFETY: `CKeySpec` is POD.
     let mut km: CKeySpec = unsafe { zeroed() };
     // SAFETY: `sift_f2_part_key_spec` is non-throwing Rust.
-    let has_km = unsafe { sift_f2_part_key_spec(core::ptr::from_ref(spec).cast(), &mut km) };
+    let has_km = unsafe { sift_f2_part_key_spec(core::ptr::from_ref(spec), &mut km) };
     let ap = CSiftAuxPart {
         ngranules: part.hdr.ngranules,
         ncols: part.hdr.ncols,
@@ -423,7 +422,11 @@ unsafe fn check_sections(
     }
     // SAFETY: `sift_part_section` is non-throwing Rust.
     let has_sec = |tag: u16| unsafe {
-        !sift_part_section(part as *const CSiftPart as *const c_void, tag).is_null()
+        !sift_part_section(
+            part as *const CSiftPart as *const sift_pg_col::host::types::CSiftPart,
+            tag,
+        )
+        .is_null()
     };
     if !has_sec(SEC_VERS) {
         // SAFETY: `ap` is valid.
@@ -438,7 +441,7 @@ unsafe fn check_sections(
     }
     if has_sec(SEC_SKIP_INDEX) {
         // SAFETY: `sift_rs_skip_check` returns `SiftStatus` without longjmping.
-        unsafe { sift_rs_skip_check(rel, core::ptr::from_ref(part).cast()) }?;
+        unsafe { sift_rs_skip_check(rel, core::ptr::from_ref(part)) }?;
     }
     if d.dv_blk != INVALID_BLOCK_NUMBER {
         let mut dv_len = 0u32;
@@ -461,7 +464,7 @@ unsafe fn check_sections(
     }
     if has_sec(SEC_TID_HASH) {
         // SAFETY: `sift_rs_tid_hash_check` returns `SiftStatus` without longjmping.
-        unsafe { sift_rs_tid_hash_check(rel, core::ptr::from_ref(part).cast(), part.hdr.nrows) }?;
+        unsafe { sift_rs_tid_hash_check(rel, core::ptr::from_ref(part), part.hdr.nrows) }?;
     }
     if has_sec(SEC_ROW_PACK) {
         unsafe { sift_f2s3_chk_row_pack_try(rel, part, part.hdr.nrows) }?;
@@ -471,7 +474,7 @@ unsafe fn check_sections(
         unsafe { check_dyn_jsonb(rel, part)? };
     }
     // SAFETY: `sift_r3_wide_check` returns `SiftStatus` without longjmping.
-    unsafe { sift_r3_wide_check(rel, core::ptr::from_ref(part).cast()) }?;
+    unsafe { sift_r3_wide_check(rel, core::ptr::from_ref(part)) }?;
     let _ = part_id;
     Ok(())
 }
@@ -538,8 +541,8 @@ pub(crate) unsafe fn check_part_impl(
     let mut marks: SiftKeyMarksC = unsafe { zeroed() };
     let mut has_marks = false;
     // SAFETY: `sift_part_section` is non-throwing Rust.
-    if unsafe { !sift_part_section(part_ptr.cast(), SEC_KEY_MARKS).is_null() }
-        && unsafe { sift_f2_part_key_spec((&raw const spec).cast(), &mut km_spec) }
+    if unsafe { !sift_part_section(part_ptr, SEC_KEY_MARKS).is_null() }
+        && unsafe { sift_f2_part_key_spec((&raw const spec), &mut km_spec) }
     {
         let (blob, blen) = unsafe { read_section_try(rel, part, SEC_KEY_MARKS)? };
         // SAFETY: `sift_key_marks_open` is non-throwing Rust.
@@ -550,7 +553,7 @@ pub(crate) unsafe fn check_part_impl(
     let mut exc = ptr::null();
     let mut nexc = 0u32;
     // SAFETY: `sift_part_section` is non-throwing Rust.
-    let ex_ent = unsafe { sift_part_section(part_ptr.cast(), SEC_VARIANT_EXC) };
+    let ex_ent = unsafe { sift_part_section(part_ptr, SEC_VARIANT_EXC) };
     if !ex_ent.is_null() {
         // SAFETY: `ex_ent` is a valid `CSecDirEntry`.
         let ex_len = unsafe { (*ex_ent).len };
@@ -576,7 +579,7 @@ pub(crate) unsafe fn check_part_impl(
         nexc,
         exc_at: 0,
         read_wide,
-        col_cx: col_cx.0,
+        col_cx: col_cx.0.cast(),
     };
 
     let nint = spec_int_keys(&spec);
@@ -585,7 +588,7 @@ pub(crate) unsafe fn check_part_impl(
 
     for g in 0..ng {
         // SAFETY: switches into `gran_cx` for this granule and restores/resets after.
-        let old = unsafe { sift_f2s3_chk_mcxt_switch(gran_cx.0) };
+        let old = unsafe { sift_f2s3_chk_mcxt_switch(gran_cx.0.cast()) };
         let gres = (|| -> Result<u16, SiftError> {
             let want_n = (part.hdr.ncols as usize).max(1);
             let want = pg_alloc_cur(want_n, false)?;
@@ -660,7 +663,7 @@ pub(crate) unsafe fn check_part_impl(
         // SAFETY: restores context and resets per-granule context.
         unsafe {
             sift_f2s3_chk_mcxt_switch(old);
-            pg_mcxt_reset(gran_cx.0);
+            pg_mcxt_reset(gran_cx.0.cast());
         }
         let nr = gres?;
         // SAFETY: `g < ng` in `granule_rows`.
@@ -680,7 +683,7 @@ pub(crate) unsafe fn check_part_impl(
     // SAFETY: `rel`, `spec`, `part`, `d` are valid.
     unsafe {
         check_sketches(rel, &spec, part, d)?;
-        sift_rs_f2_check_section_sums(rel, part_ptr.cast())?;
+        sift_rs_f2_check_section_sums(rel, part_ptr)?;
         check_sections(rel, &spec, d, part, e.part_id as u32, granule_rows)?;
     }
     Ok(())

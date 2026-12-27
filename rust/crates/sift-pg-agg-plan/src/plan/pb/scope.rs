@@ -142,7 +142,7 @@ pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool,
     }
     backend::win_scope::SetBands {
         plan: p,
-        values: vals,
+        values: vals.cast(),
         group: g,
         masks: masks.as_ptr().cast_mut().cast(),
         count: nbands as i64,
@@ -168,7 +168,7 @@ pub fn scope_finalize_bin_bands_rs(p: *mut c_void) -> Result<bool, SiftError> {
     let nlookups = sa.limit as i32;
     // SAFETY: `backend::win_scope::op_scope` op 7 populates `na` entries in p[0..3] and `nbin_bands` in p[3].
     let kinds = unsafe { pb_slice_ro::<u32>(sa.plan, na) };
-    let fclauses = unsafe { pb_slice_ro::<i32>(sa.values, na) };
+    let fclauses = unsafe { pb_slice_ro::<i32>(sa.values.cast(), na) };
     let attnos = unsafe { pb_slice_ro::<i32>(sa.group, na) };
     let band_masks = unsafe { pb_slice_mut::<u8>(sa.filters, nbin_bands) };
     Ok(bin_band_finalize(
@@ -191,7 +191,7 @@ pub fn scope_finalize_bin_bands_rs(p: *mut c_void) -> Result<bool, SiftError> {
 
 pub(super) fn scope_compile_member_rollup_rs(
     p: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     super::rollup_markers::scope_compile_member_rollup_rs(p, tlist)
 }
@@ -202,7 +202,7 @@ pub(super) fn scope_compile_member_rollup_rs(
 
 pub fn scope_shape_why_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut c_void,
+    rels: *mut sift_abi::PgBitmapset,
 ) -> Result<*const c_char, SiftError> {
     super::rollup_markers::scope_shape_why_rs(root, rels)
 }
@@ -227,7 +227,10 @@ pub fn scope_table_usable_rs(p: *mut c_void) -> Result<bool, SiftError> {
     Ok(sa.bound != 0)
 }
 
-pub(super) fn scope_index_usable_rs(p: *mut c_void, ix: *const c_void) -> Result<bool, SiftError> {
+pub(super) fn scope_index_usable_rs(
+    p: *mut c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
+) -> Result<bool, SiftError> {
     let mut sa = backend::win_scope::ScopeIndex {
         plan: p,
         index: ix.cast_mut(),
@@ -260,9 +263,9 @@ fn refuse_scope_index(ix_oid: u32, ix_relam: u32, why: u32) -> Result<bool, Sift
 pub(super) fn scope_candidate_rs(
     p: *mut c_void,
     rel: *mut c_void,
-    ix: *mut c_void,
+    ix: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
-    let ii = query::index_info(ix);
+    let ii = query::index_info(ix.cast());
     let ix_oid = ii.oid as u32;
     let ix_relam = ii.am as u32;
     let cat = query::catalog_oids();
@@ -288,8 +291,8 @@ pub(super) fn scope_candidate_rs(
                 let mut fin = backend::win_scope::FinishScope::default();
 
                 fin.plan = p;
-                fin.index = ca.plan; // base
-                fin.context = ix;
+                fin.index = ca.plan.cast(); // base
+                fin.context = ix.cast();
                 fin.execute()?;
                 return Ok(fin.valid != 0);
             }
@@ -311,7 +314,7 @@ pub(super) fn scope_candidate_rs(
 
 fn scope_float_nan_walk(
     node: *mut c_void,
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     found: &mut bool,
 ) -> Result<bool, SiftError> {
     if node.is_null() || *found {
@@ -329,13 +332,13 @@ fn scope_float_nan_walk(
             let arg = st.left;
             if !arg.is_null() && node_tag(arg) == TAG_VAR {
                 let vi = query::var_info(arg);
-                let pi = query::planner_info(root.cast_mut().cast());
+                let pi = query::planner_info(root.cast_mut());
                 if vi.levelsup == 0
                     && vi.varno > 0
                     && (vi.varno as i64) < pi.array_size
                     && vi.attno > 0
                 {
-                    let rta = query::planner_rt(root.cast_mut().cast(), vi.varno);
+                    let rta = query::planner_rt(root.cast_mut(), vi.varno);
                     if !rta.is_null() {
                         let rti = query::rte_info(rta);
                         if rti.kind == RTE_RELATION {
@@ -355,18 +358,18 @@ fn scope_float_nan_walk(
 }
 
 pub(super) fn scope_out_float_sum_has_nan_rs(
-    root: *const c_void,
-    out: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
+    out: *const sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     if root.is_null() || out.is_null() {
         return Ok(false);
     }
-    let ri = query::rel_info(out.cast_mut());
+    let ri = query::rel_info(out.cast_mut().cast());
     if ri.target.is_null() {
         return Ok(false);
     }
     let mut found = false;
-    let _ = scope_float_nan_walk(ri.target_exprs, root, &mut found)?;
+    let _ = scope_float_nan_walk(ri.target_exprs.cast(), root, &mut found)?;
     Ok(found)
 }
 
@@ -378,7 +381,7 @@ pub(super) fn marker_joins_rs(p: *mut c_void) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     let scope_en = (gf.flags & (1 << 3)) != 0;
     let api = query::node_fields::aggplan_info(p);
-    let rli = query::rel_lists(api.rel);
+    let rli = query::rel_lists(api.rel.cast());
     for i in 0..list_len(rli.joins) {
         let ri = list_nth(rli.joins, i);
         let rii = query::restrict_info(ri);

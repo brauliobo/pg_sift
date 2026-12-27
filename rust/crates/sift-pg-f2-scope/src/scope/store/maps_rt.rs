@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_rows_meta(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_map_parent_phys(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     m_ptr: *const CSiftScopeMapMeasure,
     v_ptr: *const CGranuleView,
@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_parent_phys(
     hp_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let (st, m) = unsafe { (&*p.store.cast::<CF2Store>(), &*m_ptr) };
     let par = i32::from(unsafe { (*(*st.schema).cols.add(usize::from(m.val_leaf))).parent });
     *par_out = par;
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_f2b_hook_rows_set_meas(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
-    _p_ptr: *mut c_void,
+    _p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut CScopeSlot,
     v_ptr: *const CGranuleView,
     parent: i32,
@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
 /* ---- 3. ent_batch hooks ---- */
 
 pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     members: *const i64,
     n: u32,
     first: u32,
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
     keep: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let mut s_ptr = ptr::null_mut();
     let mut local = 0u32;
     crate::try_status!(unsafe { sift_pg_over_slot_of(p_ptr, first, &mut s_ptr, &mut local, err) });
@@ -510,29 +510,21 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
     if rs == SiftStatus::Ok {
         rs = unsafe {
             super::members_scan_rt::member_mask_probe_rust(
-                p_ptr.cast(),
-                part,
-                leaf,
-                local,
-                ng,
-                members,
-                n,
-                keep,
-                err,
+                p_ptr, part, leaf, local, ng, members, n, keep, err,
             )
         };
     }
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
+    let _ = unsafe { sift_pg_mcxt_switch(old.cast()) };
     let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
     rs
 }
 
 unsafe fn route_want_slots(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     members: &[i64],
     err: *mut SiftErrBuf,
 ) -> Result<Option<Vec<bool>>, SiftStatus> {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     if p.meta.is_null() || p.n == 0 {
         return Ok(None);
     }
@@ -623,7 +615,7 @@ unsafe fn route_want_slots(
             for ni in 0..r.l1_count {
                 let mut nd_buf: SiftScopeL1NodeC = unsafe { core::mem::zeroed() };
                 crate::check_status(unsafe {
-                    sift_f2a_scope_node_at(p.meta.cast(), r.l1_first + ni, &mut nd_buf, err)
+                    sift_f2a_scope_node_at(p.meta, r.l1_first + ni, &mut nd_buf, err)
                 })?;
                 let nd_ptr = &raw const nd_buf;
                 let mut hits = false;
@@ -669,7 +661,7 @@ unsafe fn route_want_slots(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn members_cubes_try_em_or_route(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     members: *const i64,
     n: u32,
     span: CSiftScopeSpan,
@@ -691,7 +683,7 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
         *handled_out = true;
         return SiftStatus::Ok;
     }
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let out = out_ptr;
     let mems = unsafe { slice::from_raw_parts(members, n as usize) };

@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_r3_host_store_removable(
 
 pub(crate) unsafe fn sift_r3_host_verify_read_view(
     index: *mut HostRel,
-    out_snap: *mut *mut c_void,
+    out_snap: *mut *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: locks maint page SHARE and calls `sift_dir_read`.
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_r3_host_verify_release_view(index: *mut HostRel, snap:
 
 pub(crate) unsafe fn sift_r3_host_verify_dir_read(
     index: *mut HostRel,
-    out_snap: *mut *mut c_void,
+    out_snap: *mut *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: calls `sift_dir_read` under `SIFT_HOST_TRY`.
@@ -188,7 +188,7 @@ struct CSnapInfoOut {
 }
 
 pub(crate) unsafe fn sift_r3_host_verify_snap_info(
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     out_segs: &mut *const CSegEntry,
     out_nsegs: &mut i32,
     out_chain: &mut *const u32,
@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_r3_host_verify_snap_info(
     };
     // SAFETY: extracts fields from `SiftDirSnapshot`.
     unsafe {
-        super::leaf_q::verify_snap_info(snap, (&raw mut info).cast());
+        super::leaf_q::verify_snap_info(snap.cast(), (&raw mut info).cast());
         *out_segs = info.segs;
         *out_nsegs = info.nsegs;
         *out_chain = info.chain;
@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_r3_host_bms_next(bms: *const c_void, prev: i32) -> i32
     // SAFETY: `bms_next_member`.
     unsafe {
         (i64::from(super::pg_syms::bms_next_member(
-            bms,
+            bms.cast(),
             (i64::from(prev)) as c_int,
         )) as u64) as i32
     }
@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_r3_host_palloc(
 }
 
 pub(crate) unsafe fn sift_r3_host_repalloc(
-    ptr: *mut c_void,
+    ptr: *mut sift_abi::HostWriteTarget,
     bytes: usize,
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -378,7 +378,7 @@ pub unsafe extern "C" fn sift_store_extent_map(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_store_verify(index: *mut sift_abi::HostRel) {
+pub unsafe extern "C" fn sift_store_verify(index: *mut HostRel) {
     // SAFETY: calls Rust `verify::sift_rs_r3_store_verify`.
     unsafe { pg_rs_call(index, |eb| sift_rs_r3_store_verify(index, eb)) };
 }
@@ -636,12 +636,12 @@ pub(crate) fn sift_r3_host_api_am_is_derived(am: i32) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_tbl_is_table(rel: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_r3_host_tbl_is_table(rel: *mut HostRel) -> bool {
     unsafe { super::leaf_q::tbl_is_table(rel.cast()) != 0 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_col_is_index(rel: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_r3_host_col_is_index(rel: *mut HostRel) -> bool {
     unsafe { super::leaf_q::col_is_index(rel.cast()) != 0 }
 }
 
@@ -748,10 +748,7 @@ pub unsafe extern "C" fn sift_maint_storage_failed(rel: *mut HostRel, ed: *const
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_storage_step(
-    rel: *mut sift_abi::HostRel,
-    claim: *const c_void,
-) -> c_int {
+pub unsafe extern "C" fn sift_maint_storage_step(rel: *mut HostRel, claim: *const c_void) -> c_int {
     let is_ts = unsafe { pg::sift_crt_pg_track_seal(claim) };
     // SAFETY: calls Rust `meta_peek::sift_rs_r3_maint_storage_step`.
     unsafe {
@@ -812,7 +809,7 @@ pub unsafe extern "C" fn sift_maint_rescan_db() {
     }
 }
 
-pub unsafe fn sift_meta_restart_maintenance(index: *mut sift_abi::HostRel, col: bool) {
+pub unsafe fn sift_meta_restart_maintenance(index: *mut HostRel, col: bool) {
     // SAFETY: restarts maintenance for derived, f2, or f1 index.
     unsafe {
         pg_rs_call(index, |eb| {

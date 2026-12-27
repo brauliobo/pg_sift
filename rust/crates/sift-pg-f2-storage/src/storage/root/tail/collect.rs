@@ -177,7 +177,7 @@ pub(super) unsafe fn part_blocks_try(
     let mut ext = ptr::null_mut();
     let mut n: c_int = 0;
     // SAFETY: `sift_r3_part_blocks` returns `SiftStatus` without longjmping.
-    unsafe { sift_r3_part_blocks(part.cast(), &mut n, &mut ext) }?;
+    unsafe { sift_r3_part_blocks(part, &mut n, &mut ext) }?;
     Ok((ext.cast::<Extent>(), usize::try_from(n).unwrap_or(0)))
 }
 
@@ -205,7 +205,7 @@ pub(super) unsafe fn part_open_try(
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
-    Ok(out.cast::<CSiftPart>())
+    Ok(out)
 }
 
 #[inline]

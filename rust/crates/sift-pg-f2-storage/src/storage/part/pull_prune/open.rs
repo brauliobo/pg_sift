@@ -16,7 +16,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         )
     };
     let part = pinr.part.cast_const();
-    let part_void = part.cast::<c_void>();
     let gdir = pinr.gdir.cast_const();
     // SAFETY: `part` points to a valid `SiftPart`.
     let phdr = unsafe { &(*part).hdr };
@@ -35,7 +34,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
     prr.part = part;
     prr.zs = if nzt > 0 {
         // SAFETY: checks whether `SEC_ZONES` exists on `part`.
-        unsafe { sift_f2d_part_section(part_void, SEC_ZONES) }
+        unsafe { sift_f2d_part_section(part, SEC_ZONES) }
     } else {
         ptr::null()
     };
@@ -214,9 +213,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let mut none = false;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: checks element string dictionary predicate.
-        let st = unsafe {
-            sift_f2d_elem_dict_none_try(index, part_void, elem.add(k), &mut none, &mut eb)
-        };
+        let st =
+            unsafe { sift_f2d_elem_dict_none_try(index, part, elem.add(k), &mut none, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
@@ -240,7 +238,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let sst = unsafe {
             sift_rs_f2_granule_spans(
                 index,
-                part_void,
+                part,
                 f.cast(),
                 keys_ptr,
                 plan_ptr,
@@ -290,7 +288,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let st = unsafe {
             sift_f2d_part_cfilt_try(
                 index,
-                part_void,
+                part,
                 schema_void.cast(),
                 exc,
                 nexc,
@@ -313,7 +311,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let mut skip = ptr::null_mut();
         let mut skeb = SiftErrBuf::zeroed();
         // SAFETY: opens skip reader under SIFT_HOST_TRY.
-        let skst = unsafe { sift_f2d_skip_open_try(index, part_void, &mut skip, &mut skeb) };
+        let skst = unsafe { sift_f2d_skip_open_try(index, part, &mut skip, &mut skeb) };
         if skst != SiftStatus::Ok {
             return Err(err_from_buf(skst, &skeb));
         }
@@ -344,7 +342,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 let mut qeb = SiftErrBuf::zeroed();
                 // SAFETY: builds skip query under SIFT_HOST_TRY.
                 let qst = unsafe {
-                    sift_f2d_skip_query_try(skip, cdef, pk, pdict, pset, &mut sqk, &mut qeb)
+                    sift_f2d_skip_query_try(skip, cdef, pk, pdict.cast(), pset, &mut sqk, &mut qeb)
                 };
                 if qst != SiftStatus::Ok {
                     return Err(err_from_buf(qst, &qeb));
@@ -446,7 +444,6 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
     let end = prr.end;
     let router = prr.router;
     let part = prr.part;
-    let part_void = part.cast::<c_void>();
     // SAFETY: `part` points to a valid `SiftPart`.
     let pgen = unsafe { (*part).hdr.part_gen };
     let dir = prr.dir;
@@ -516,7 +513,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                     zt.cast::<c_void>(),
                     nzt,
                     schema,
-                    part_void,
+                    part,
                     zs,
                     zbl,
                     at,
@@ -559,7 +556,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                 // SAFETY: probes skip index under SIFT_HOST_TRY.
                 let st = unsafe {
                     sift_f2d_skip_probe_kind_try(
-                        index, part_void, skip, sqk, at, no_nulls, &mut kind, &mut res, &mut eb,
+                        index, part, skip, sqk, at, no_nulls, &mut kind, &mut res, &mut eb,
                     )
                 };
                 if st != SiftStatus::Ok {

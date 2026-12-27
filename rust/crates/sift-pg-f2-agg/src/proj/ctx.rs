@@ -193,7 +193,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
     if unsafe { sift_f2as_snapshot(&mut snr, err) } != SiftStatus::Ok || snr.p[1].is_null() {
         return all;
     }
-    h.snap = snr.p[1];
+    h.snap = snr.p[1].cast();
     let cur_cx = unsafe { f2_cur_mcxt() };
     let cx = unsafe { f2_mcxt_create(0, cur_cx, c"sift proj plan", err) };
     if crate::common::err_failed(err) {
@@ -235,7 +235,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
     }
     unsafe {
         let _ = f2_mcxt_switch(old);
-        sift_f2as_pg_mcxt_delete(cx.cast(), err);
+        sift_f2as_pg_mcxt_delete(cx, err);
     }
     if crate::common::err_failed(err) {
         all
@@ -259,7 +259,7 @@ pub unsafe fn sift_r3_pg_proj_part_missing_err(
 }
 
 pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     td: *mut c_void,
     sk: *const c_void,
     out: &mut CKeyScanMeta,
@@ -355,7 +355,7 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let old = unsafe { f2_mcxt_switch(cx.cast()) };
+    let old = unsafe { f2_mcxt_switch(cx) };
     let sk_arg: u64 = unsafe { rd_off(sk, 64) };
     let mut ok = false;
     if is_array {
@@ -469,7 +469,7 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
 pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
     heap: *mut HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     probe_fn: *const c_void,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -582,5 +582,5 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
     } else {
         let _ = unsafe { f2_mcxt_switch(old) };
     }
-    unsafe { sift_f2as_pg_mcxt_delete(scratch.cast(), err) };
+    unsafe { sift_f2as_pg_mcxt_delete(scratch, err) };
 }

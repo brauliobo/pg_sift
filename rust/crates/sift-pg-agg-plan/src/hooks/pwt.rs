@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             a5,
             a6,
             a7,
-            a8,
+            a8.cast(),
         )
     }
 }
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_agg_par_launched(
 /// # Safety
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
 pub unsafe extern "C" fn sift_agg_threads_price(
-    a0: *mut core::ffi::c_void,
+    a0: *mut sift_abi::HostPlannerInfo,
     a1: *mut core::ffi::c_void,
     a2: *const sift_pg_agg_abi::agg::CSiftAggSpec,
     a3: *const core::ffi::c_void,
@@ -132,7 +132,7 @@ pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::sift_agg_join_paral
 /// # Safety
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
 pub unsafe extern "C" fn sift_agg_par_add_path(
-    a0: *mut core::ffi::c_void,
+    a0: *mut sift_abi::HostPlannerInfo,
     a1: *mut core::ffi::c_void,
     a2: *mut core::ffi::c_void,
     a3: *const sift_pg_agg_abi::agg::CSiftAggSpec,
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
 /// # Safety
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
 pub unsafe extern "C" fn sift_agg_par_add_rows(
-    a0: *mut core::ffi::c_void,
+    a0: *mut sift_abi::HostPlannerInfo,
     a1: *mut core::ffi::c_void,
     a2: *const sift_pg_agg_abi::agg::CSiftAggSpec,
     a3: *const core::ffi::c_void,

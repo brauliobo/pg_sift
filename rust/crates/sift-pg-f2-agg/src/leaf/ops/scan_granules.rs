@@ -3,7 +3,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::time::{CSiftPreaggQual, CTimeBoundOut};
@@ -27,7 +27,10 @@ use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_CDCOL_HAS_TAG;
 
 #[inline]
-pub(crate) unsafe fn sift_f2e_pg_bms_is_member(x: c_int, bms: *const c_void) -> bool {
+pub(crate) unsafe fn sift_f2e_pg_bms_is_member(
+    x: c_int,
+    bms: *const sift_abi::PgBitmapset,
+) -> bool {
     unsafe { pg_bms_is_member(x, bms) }
 }
 
@@ -157,8 +160,11 @@ pub(crate) unsafe fn sift_f2e_pg_star_push_exact_exceeds_point(dim: *const c_voi
     a.flag0
 }
 
-pub(crate) unsafe fn sift_f2e_pg_f2scan_bridge_view(s: *const c_void, out: &mut CF2ScanBridgeView) {
-    let a = unsafe { leaf::preaggregate_pg::Opaque::new(s.cast_mut()).query() };
+pub(crate) unsafe fn sift_f2e_pg_f2scan_bridge_view(
+    s: *const HostF2Scan,
+    out: &mut CF2ScanBridgeView,
+) {
+    let a = unsafe { leaf::preaggregate_pg::Opaque::new(s.cast_mut().cast()).query() };
     let leaf::preaggregate_pg::Opaque {
         arg0: p0,
         arg1: p1,
@@ -185,10 +191,10 @@ pub(crate) unsafe fn sift_f2e_pg_f2scan_bridge_view(s: *const c_void, out: &mut 
 }
 
 pub(crate) unsafe fn sift_f2e_pg_f2scan_verdict_view(
-    scan: *const c_void,
+    scan: *const HostF2Scan,
     out: &mut CF2ScanVerdictView,
 ) {
-    let a = unsafe { leaf::preaggregate_pg::Opaque::new(scan.cast_mut()).query() };
+    let a = unsafe { leaf::preaggregate_pg::Opaque::new(scan.cast_mut().cast()).query() };
     *out = CF2ScanVerdictView {
         preds: a.arg5.cast(),
         psets: a.arg8.cast(),
@@ -199,8 +205,11 @@ pub(crate) unsafe fn sift_f2e_pg_f2scan_verdict_view(
     };
 }
 
-pub(crate) unsafe fn sift_f2e_pg_f2scan_decode_view(s: *const c_void, out: &mut CF2ScanDecodeView) {
-    let a = unsafe { leaf::preaggregate_pg::Opaque1050::new(1, s.cast_mut()).query() };
+pub(crate) unsafe fn sift_f2e_pg_f2scan_decode_view(
+    s: *const HostF2Scan,
+    out: &mut CF2ScanDecodeView,
+) {
+    let a = unsafe { leaf::preaggregate_pg::Opaque1050::new(1, s.cast_mut().cast()).query() };
     let o = &mut *out;
     o.preds = a.arg0.cast();
     o.npreds = a.index0;
@@ -213,22 +222,23 @@ pub(crate) unsafe fn sift_f2e_pg_f2scan_decode_view(s: *const c_void, out: &mut 
     o.bytes_decoded = a.arg4.cast();
 }
 
-pub(crate) unsafe fn sift_f2e_pg_f2scan_set_bscores(s: *mut c_void, bscores: *mut f32) {
-    let _a = unsafe { leaf::preaggregate_pg::Opaque10502::new(s, bscores.cast()).query() };
+pub(crate) unsafe fn sift_f2e_pg_f2scan_set_bscores(s: *mut HostF2Scan, bscores: *mut f32) {
+    let _a = unsafe { leaf::preaggregate_pg::Opaque10502::new(s.cast(), bscores.cast()).query() };
 }
 
-pub(crate) unsafe fn sift_f2e_pg_f2scan_note_pruned_search(s: *mut c_void) {
-    let _a = unsafe { leaf::preaggregate_pg::F2Grans::new(s).query() };
+pub(crate) unsafe fn sift_f2e_pg_f2scan_note_pruned_search(s: *mut HostF2Scan) {
+    let _a = unsafe { leaf::preaggregate_pg::F2Grans::new(s.cast()).query() };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_f2scan_note_bridge_probe(
-    s: *mut c_void,
+    s: *mut HostF2Scan,
     bytes_comp: u64,
     kept: c_int,
     no_bridge: bool,
 ) {
-    let _a =
-        unsafe { leaf::preaggregate_pg::F2Grans1050::new(kept, bytes_comp, no_bridge, s).query() };
+    let _a = unsafe {
+        leaf::preaggregate_pg::F2Grans1050::new(kept, bytes_comp, no_bridge, s.cast()).query()
+    };
 }
 
 pub(crate) unsafe fn sift_f2e_pg_scan_set_ext_preds(
@@ -278,11 +288,11 @@ pub(crate) unsafe fn sift_f2e_pg_scan_set_dyn_preds(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_f2scan_zones(
-    s: *const c_void,
+    s: *const HostF2Scan,
     zones_out: &mut *const CSiftColPrune,
     nzones_out: &mut c_int,
 ) {
-    let a = unsafe { leaf::preaggregate_pg::Opaque::new(s.cast_mut()).query() };
+    let a = unsafe { leaf::preaggregate_pg::Opaque::new(s.cast_mut().cast()).query() };
     *zones_out = a.arg7.cast();
     *nzones_out = a.index1;
 }
@@ -300,7 +310,7 @@ pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
     lg: *mut c_void,
     v: *const c_void,
     dg: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     tids: *mut u64,
     dead: *mut u64,
     n_out: &mut c_int,
@@ -326,7 +336,7 @@ pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
         arg1: tids.cast(),
         arg2: cd_map.cast_mut(),
         arg3: dg.cast_mut(),
-        arg4: snap,
+        arg4: snap.cast(),
         arg5: dead.cast(),
         ..Default::default()
     };

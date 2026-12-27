@@ -14,7 +14,7 @@ use crate::csys::store_qual::{
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 // =========================================================================
@@ -32,14 +32,14 @@ pub(crate) unsafe fn sift_store_host_relid_relam(relid: u32) -> u32 {
 }
 
 pub(crate) unsafe fn sift_store_host_mcxt_alloc(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     bytes: usize,
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out, |result| {
-            pg::sift_crt_pg_alloc(cx, bytes as u64, result, err)
+            pg::sift_crt_pg_alloc(cx.cast(), bytes as u64, result, err)
         })
     }
 }
@@ -109,7 +109,7 @@ pub(crate) unsafe fn sift_qual_host_col_info(
 }
 
 pub(crate) unsafe fn sift_qual_host_node_expr_type(
-    node: *const c_void,
+    node: *const PgNode,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -129,7 +129,7 @@ struct CConstInfoOut {
 }
 
 pub(crate) unsafe fn sift_qual_host_const_info(
-    node: *const c_void,
+    node: *const PgNode,
     is_const_out: &mut bool,
     is_null_out: &mut bool,
     typid_out: &mut u32,
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_qual_host_numeric_exact(
 }
 
 pub(crate) unsafe fn sift_qual_host_strip_var(
-    node: *mut c_void,
+    node: *mut PgNode,
     is_var_out: &mut bool,
     levelsup_out: &mut u32,
     attno_out: &mut i16,
@@ -194,13 +194,13 @@ pub(crate) unsafe fn sift_qual_host_strip_var(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_qual_host_clause_kind(clause: *const c_void) -> u32 {
+pub(crate) unsafe fn sift_qual_host_clause_kind(clause: *const PgNode) -> u32 {
     unsafe { pg::sift_crt_pg_clause_kind(clause) as u32 }
 }
 
 pub(crate) unsafe fn sift_qual_host_bool_qual(
-    clause: *mut c_void,
-    out_op: *mut *mut c_void,
+    clause: *mut PgNode,
+    out_op: *mut *mut PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -211,10 +211,10 @@ pub(crate) unsafe fn sift_qual_host_bool_qual(
 }
 
 pub(crate) unsafe fn sift_qual_host_copy_opexpr(
-    op: *mut c_void,
-    out_copy: &mut *mut c_void,
-    out_l: &mut *mut c_void,
-    out_r: &mut *mut c_void,
+    op: *mut PgNode,
+    out_copy: &mut *mut PgNode,
+    out_l: &mut *mut PgNode,
+    out_r: &mut *mut PgNode,
     out_opno: &mut u32,
     out_nargs: &mut c_int,
     err: *mut SiftErrBuf,
@@ -239,9 +239,9 @@ pub(crate) unsafe fn sift_qual_host_copy_opexpr(
 }
 
 pub(crate) unsafe fn sift_qual_host_commute_opexpr(
-    q: *mut c_void,
-    lp: *mut *mut c_void,
-    rp: *mut *mut c_void,
+    q: *mut PgNode,
+    lp: *mut *mut PgNode,
+    rp: *mut *mut PgNode,
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_qual_host_commute_opexpr(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_qual_host_opexpr_opno(q: *const c_void) -> u32 {
+pub(crate) unsafe fn sift_qual_host_opexpr_opno(q: *const PgNode) -> u32 {
     unsafe { pg::sift_crt_pg_opno(q) as u32 }
 }
 
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_qual_host_op_strategy(opno: u32, opfamily: u32) -> c_i
 }
 
 #[inline]
-pub(crate) unsafe fn sift_qual_host_opexpr_strip_lhs(q: *mut c_void, l: *mut c_void) {
+pub(crate) unsafe fn sift_qual_host_opexpr_strip_lhs(q: *mut PgNode, l: *mut PgNode) {
     unsafe {
         pg::sift_crt_pg_strip_lhs(q, l);
     }
@@ -272,18 +272,18 @@ pub(crate) unsafe fn sift_qual_host_opexpr_strip_lhs(q: *mut c_void, l: *mut c_v
 
 #[repr(C)]
 struct CSaopInspectOut {
-    l: *mut c_void,
-    r: *mut c_void,
+    l: *mut PgNode,
+    r: *mut PgNode,
     opno: u32,
     use_or: bool,
 }
 
 pub(crate) unsafe fn sift_qual_host_saop_inspect(
-    sa: *mut c_void,
+    sa: *mut PgNode,
     use_or_out: &mut bool,
     opno_out: &mut u32,
-    l_out: &mut *mut c_void,
-    r_out: &mut *mut c_void,
+    l_out: &mut *mut PgNode,
+    r_out: &mut *mut PgNode,
 ) {
     let mut out = CSaopInspectOut {
         l: ptr::null_mut(),
@@ -344,28 +344,28 @@ pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
 }
 
 pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs(
-    sa: *mut c_void,
-    l: *mut c_void,
-    out: *mut *mut c_void,
+    sa: *mut PgNode,
+    l: *mut PgNode,
+    out: *mut *mut PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::return_value(out, |result| pg::sift_crt_pg_qual_left(sa, l, result, err)) }
 }
 
 pub(crate) unsafe fn sift_qual_host_nulltest_inspect(
-    nt: *mut c_void,
+    nt: *mut PgNode,
     argisrow_out: &mut bool,
-    arg_out: &mut *mut c_void,
+    arg_out: &mut *mut PgNode,
 ) {
     let mut arg: *mut c_void = ptr::null_mut();
     let isrow = unsafe { pg::sift_crt_pg_null_test(nt, (&raw mut arg).cast()) != 0 };
     *argisrow_out = isrow;
-    *arg_out = arg;
+    *arg_out = arg.cast();
 }
 
 pub(crate) unsafe fn sift_qual_host_copy_nulltest_strip(
-    nt: *mut c_void,
-    out: *mut *mut c_void,
+    nt: *mut PgNode,
+    out: *mut *mut PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::return_value(out, |result| pg::sift_crt_pg_qual_right(nt, result, err)) }
@@ -522,7 +522,7 @@ pub unsafe extern "C" fn sift_store_caps_intersect(
 pub unsafe extern "C" fn sift_store_table_operand_exact(
     coltype: u32,
     scale: c_int,
-    operand: *const c_void,
+    operand: *const PgNode,
     eq: bool,
 ) -> bool {
     unsafe {
@@ -534,9 +534,9 @@ pub unsafe extern "C" fn sift_store_table_operand_exact(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_commute_opexpr(
-    q: *mut c_void,
-    lp: *mut *mut c_void,
-    rp: *mut *mut c_void,
+    q: *mut PgNode,
+    lp: *mut *mut PgNode,
+    rp: *mut *mut PgNode,
 ) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
@@ -579,7 +579,7 @@ pub unsafe extern "C" fn sift_store_deconstruct_array(
     }
 }
 
-pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut PgNode) -> *mut PgNode {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             sift_qual_host_bool_qual(clause, out, eb)
@@ -590,8 +590,8 @@ pub unsafe extern "C" fn sift_store_bool_qual(clause: *mut c_void) -> *mut c_voi
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_table_qual(
     t: *const c_void,
-    clause: *mut c_void,
-) -> *mut c_void {
+    clause: *mut PgNode,
+) -> *mut PgNode {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             sift_rs_store_table_qual(t, clause, out, eb)

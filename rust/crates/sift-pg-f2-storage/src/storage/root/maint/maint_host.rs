@@ -321,7 +321,7 @@ unsafe fn load_col_stats(
     unsafe {
         crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(
             rel,
-            part.cast(),
+            part,
             (&raw mut cs).cast(),
             &mut has,
         )
@@ -340,7 +340,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
     unsafe {
         run_ffi(err, || {
             let nc = ncols.max(0) as usize;
-            let ds = crate::f2::storage::granule::part::read::part_dicts_impl(rel, part.cast())?;
+            let ds = crate::f2::storage::granule::part::read::part_dicts_impl(rel, part)?;
             if !ds.is_null() {
                 for k in 0..((*ds).n.max(0) as usize) {
                     let e = &*(*ds).dir.add(k);
@@ -454,27 +454,27 @@ pub(super) unsafe fn insp_col_stats_rs(
 
 unsafe extern "C" {
     fn f2e_pack_publish(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         updated: u64,
         retired: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_pack_track(guard: *mut c_void, block: u32, err: *mut SiftErrBuf) -> SiftStatus;
     fn f2e_pack_lock(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         group: u64,
         change: bool,
         acquired: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_pack_begin(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         split: bool,
         guard: *mut *mut c_void,
         locked: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn f2e_pack_end(guard: *mut c_void, committed: bool);
-    fn f2e_pack_split_unlock(rel: *mut sift_abi::HostRel);
-    fn f2e_pack_unlock(rel: *mut sift_abi::HostRel, group: u64, change: bool);
+    fn f2e_pack_split_unlock(rel: *mut HostRel);
+    fn f2e_pack_unlock(rel: *mut HostRel, group: u64, change: bool);
 }

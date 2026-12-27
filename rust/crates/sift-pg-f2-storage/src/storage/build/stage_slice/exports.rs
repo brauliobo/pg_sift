@@ -111,14 +111,18 @@ pub unsafe fn sift_r3_stage_measure_slice(
     Ok(())
 }
 
-fn buffile_write_raw(out: *mut c_void, data: *const u8, len: usize) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::c_host::buffile_write(out.cast(), data, len) }
+fn buffile_write_raw(
+    out: *mut sift_abi::HostBufFile,
+    data: *const u8,
+    len: usize,
+) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::c_host::buffile_write(out, data, len) }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_begin(
-    out: *mut c_void,
+    out: *mut sift_abi::HostBufFile,
     fileno: &mut c_int,
     offset: &mut i64,
     written_out: &mut usize,
@@ -146,7 +150,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     rb: *const CRowBuf,
     dels: *const CSliceStageDel,
     ndels: c_int,
-    out: *mut c_void,
+    out: *mut sift_abi::HostBufFile,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `rb` is valid and `dels` holds `ndels` entries.
@@ -179,7 +183,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_end(
-    out: *mut c_void,
+    out: *mut sift_abi::HostBufFile,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let sentinel = CStageChunkHdr::default();

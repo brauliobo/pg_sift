@@ -439,7 +439,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
         let dom_rows = cins[dom].d.nrows;
         if dom_rows.saturating_mul(4) >= total_rows || dom_rows >= 500_000 || any_part_has_pass {
             // SAFETY: adopts FSST/ZSTD codec dicts from dominant part directly in Rust.
-            unsafe { hyb_adopt_codecs_try(rel, cins[dom].part.cast(), dp, nc as c_int)? };
+            unsafe { hyb_adopt_codecs_try(rel, cins[dom].part, dp, nc as c_int)? };
         }
         // SAFETY: `ok_out` non-null.
         unsafe { *ok_out = true };

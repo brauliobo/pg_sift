@@ -65,7 +65,7 @@ const _: () = assert!(size_of::<CTierCacheStats>() == 72);
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTierCache {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub cleanup: *mut c_void,
     pub engine: *mut c_void,
     pub dir: [c_char; 480],

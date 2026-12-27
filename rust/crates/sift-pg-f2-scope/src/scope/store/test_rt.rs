@@ -74,7 +74,7 @@ unsafe fn sift_scope_am_owner(storage: *const CScopeStorageFull) -> *mut c_void 
 #[inline]
 unsafe fn sift_v3_part_owner_at(m: *const SiftScopeMetaC, i: u32) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_v3_part_owner_at(m.cast(), i) }
+    unsafe { crate::f2::cube::api_io::sift_v3_part_owner_at(m, i) }
 }
 
 #[inline]
@@ -86,13 +86,13 @@ unsafe fn sift_v3_resolve_local(
     pgran: *mut u32,
 ) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_v3_resolve_local(m.cast(), owner, base_g, pgen, pgran) }
+    unsafe { crate::f2::cube::api_io::sift_v3_resolve_local(m, owner, base_g, pgen, pgran) }
 }
 
 #[inline]
 unsafe fn sift_v3_unreachable_bytes(m: *const SiftScopeMetaC) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_v3_unreachable_bytes(m.cast()) }
+    unsafe { crate::f2::cube::api_io::sift_v3_unreachable_bytes(m) }
 }
 
 #[inline]
@@ -100,7 +100,7 @@ unsafe fn sift_scope_cube_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
-    ent: *const c_void,
+    ent: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st: *mut c_void,
 ) -> bool {
@@ -115,13 +115,13 @@ unsafe fn sift_scope_ring_excl_mask(
     ring: u32,
 ) -> u64 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_build::sift_scope_ring_excl_mask(m.cast(), r.cast(), ring) }
+    unsafe { crate::f2::cube::api_build::sift_scope_ring_excl_mask(m, r.cast(), ring) }
 }
 
 #[inline]
 unsafe fn sift_v3_key_months(m: *const SiftScopeMetaC, k: u32, out: *mut *mut i32) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_v3_key_months(m.cast(), k, out) }
+    unsafe { crate::f2::cube::api_io::sift_v3_key_months(m, k, out) }
 }
 
 #[inline]
@@ -275,7 +275,7 @@ unsafe fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
     }
     for ring in 0..u32::from(m.ntopk_rings) {
         let mut e: [SiftScopeNewestC; 64] = unsafe { core::mem::zeroed() };
-        let n = if unsafe { sift_scope_ring_present(core::ptr::from_ref(m).cast(), r, ring) } {
+        let n = if unsafe { sift_scope_ring_present(core::ptr::from_ref(m), r, ring) } {
             unsafe { sift_scope_topk_get_ring(m, r, ring, e.as_mut_ptr()) }
         } else {
             0
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
     fact: *mut c_void,
     options_ptr: &CScopeOptions,
     pairs: *mut SiftScopePairMapC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     do_build: bool,
     out: &mut StringInfoDataC,
     err_msg_out: &mut *const c_char,
@@ -549,7 +549,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             );
             let p = &mut *p_raw;
             p.pair_gen = meta.hdr.meta_epoch;
-            sift_f2s_parts_meta(p_raw.cast(), (&raw const meta).cast());
+            sift_f2s_parts_meta(p_raw, (&raw const meta).cast());
             p.fkeys = &(*root).scope_key;
             p.nfkeys = 1;
             let low = if cfg.shape.nmeas >= 64 {
@@ -698,8 +698,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_v3_info(
 }
 
 pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
-    cx: *mut c_void,
-    snap: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    snap: *mut sift_abi::HostSnap,
     nparts: i32,
     ok_out: &mut bool,
 ) {
@@ -781,7 +781,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
 unsafe fn open_store_and_cfg(
     storage: &CScopeStorageFull,
     options_ptr: *const CScopeOptions,
-) -> (*mut c_void, CScopeCfgFull) {
+) -> (*mut sift_pg_table::types::CSiftF2Store, CScopeCfgFull) {
     let mut store = ptr::null_mut();
     // SAFETY: opens F2 store and populates `CScopeCfgFull` via `sift_f2s_cfg_options`.
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };

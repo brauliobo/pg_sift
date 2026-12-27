@@ -125,13 +125,13 @@ pub(crate) fn sql_test_posblk(
             data: ptr::null_mut(),
             len: 0,
             cap: 0,
-            mcxt: mcxt.cast(),
+            mcxt,
         };
         let mut back = SiftPosBytes {
             data: ptr::null_mut(),
             len: 0,
             cap: 0,
-            mcxt: mcxt.cast(),
+            mcxt,
         };
         unsafe { sift_posblk_put(rec.as_ptr(), rec.len(), k as u32, &raw mut blk) };
         let mut buf = vec![0u8; blk.len + 8];
@@ -438,7 +438,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
     )?;
     let old = unsafe { pg_mcxt_switch(cx) };
     let res = (|| -> Result<(), SiftError> {
-        let br = unsafe { sift_tidbridge_create(cx.cast(), bud, SIFT_TBR_EXACT) };
+        let br = unsafe { sift_tidbridge_create(cx, bud, SIFT_TBR_EXACT) };
         for &key in &keys {
             unsafe { sift_tidbridge_add_tid(br, key) };
         }

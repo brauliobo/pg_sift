@@ -1,7 +1,7 @@
 use super::*;
 
 unsafe fn route_merge_parts(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     raw: bool,
@@ -175,8 +175,7 @@ unsafe fn route_merge_parts(
             .take(inited as usize)
         {
             // SAFETY: closes initialized pool during cleanup.
-            let _ =
-                unsafe { sift_f2a_scpool_close(p.as_mut_ptr().cast::<c_void>(), true, &mut eb) };
+            let _ = unsafe { sift_f2a_scpool_close(p.as_mut_ptr().cast(), true, &mut eb) };
         }
     };
 
@@ -270,8 +269,8 @@ unsafe fn route_merge_parts(
                 // SAFETY: flushes previous entity home list into `refs_p` / `over_p`.
                 let st = unsafe {
                     flush_entity_homes(
-                        refs_p.as_mut_ptr().cast::<c_void>(),
-                        over_p.as_mut_ptr().cast::<c_void>(),
+                        refs_p.as_mut_ptr().cast(),
+                        over_p.as_mut_ptr().cast(),
                         &ehomes[..en as usize],
                         &mut overflow,
                         err,
@@ -296,7 +295,7 @@ unsafe fn route_merge_parts(
             // SAFETY: appends entity id to `ids_p`.
             let st = unsafe {
                 sift_f2a_scpool_append(
-                    ids_p.as_mut_ptr().cast::<c_void>(),
+                    ids_p.as_mut_ptr().cast(),
                     ptr::from_ref(&cur_ent).cast::<c_void>(),
                     8,
                     err,
@@ -328,7 +327,7 @@ unsafe fn route_merge_parts(
         // SAFETY: appends triple to `tr_p`.
         let st = unsafe {
             sift_f2a_scpool_append(
-                tr_p.as_mut_ptr().cast::<c_void>(),
+                tr_p.as_mut_ptr().cast(),
                 ptr::from_ref(&tr).cast::<c_void>(),
                 size_of::<SiftEntRoutePartTripleC>() as u64,
                 err,
@@ -343,8 +342,8 @@ unsafe fn route_merge_parts(
         // SAFETY: flushes final entity home list into `refs_p` / `over_p`.
         status = unsafe {
             flush_entity_homes(
-                refs_p.as_mut_ptr().cast::<c_void>(),
-                over_p.as_mut_ptr().cast::<c_void>(),
+                refs_p.as_mut_ptr().cast(),
+                over_p.as_mut_ptr().cast(),
                 &ehomes[..en as usize],
                 &mut overflow,
                 err,
@@ -364,23 +363,23 @@ unsafe fn route_merge_parts(
 
     // SAFETY: streams and closes each pool in order matching C layout.
     unsafe {
-        status = stream_and_close_one_pool(out, ids_p.as_mut_ptr().cast::<c_void>(), false, err);
+        status = stream_and_close_one_pool(out, ids_p.as_mut_ptr().cast(), false, err);
         if !status.is_ok() {
             let mut eb = SiftErrBuf::zeroed();
             for p in [refs_p.as_mut_ptr(), over_p.as_mut_ptr(), tr_p.as_mut_ptr()] {
-                let _ = sift_f2a_scpool_close(p.cast::<c_void>(), true, &mut eb);
+                let _ = sift_f2a_scpool_close(p.cast(), true, &mut eb);
             }
             return status;
         }
-        status = stream_and_close_one_pool(out, refs_p.as_mut_ptr().cast::<c_void>(), true, err);
+        status = stream_and_close_one_pool(out, refs_p.as_mut_ptr().cast(), true, err);
         if !status.is_ok() {
             let mut eb = SiftErrBuf::zeroed();
             for p in [over_p.as_mut_ptr(), tr_p.as_mut_ptr()] {
-                let _ = sift_f2a_scpool_close(p.cast::<c_void>(), true, &mut eb);
+                let _ = sift_f2a_scpool_close(p.cast(), true, &mut eb);
             }
             return status;
         }
-        status = stream_and_close_one_pool(out, over_p.as_mut_ptr().cast::<c_void>(), true, err);
+        status = stream_and_close_one_pool(out, over_p.as_mut_ptr().cast(), true, err);
         if status.is_ok() {
             status = crate::f2::cube::write_pod_st(out, &ph, err);
         }
@@ -394,17 +393,17 @@ unsafe fn route_merge_parts(
         }
         if !status.is_ok() {
             let mut eb = SiftErrBuf::zeroed();
-            let _ = sift_f2a_scpool_close(tr_p.as_mut_ptr().cast::<c_void>(), true, &mut eb);
+            let _ = sift_f2a_scpool_close(tr_p.as_mut_ptr().cast(), true, &mut eb);
             return status;
         }
-        status = stream_and_close_one_pool(out, tr_p.as_mut_ptr().cast::<c_void>(), true, err);
+        status = stream_and_close_one_pool(out, tr_p.as_mut_ptr().cast(), true, err);
     }
     status
 }
 
 unsafe fn flush_entity_homes(
-    refs_p: *mut c_void,
-    over_p: *mut c_void,
+    refs_p: *mut crate::cube::abi::SiftScopePoolC,
+    over_p: *mut crate::cube::abi::SiftScopePoolC,
     ehomes: &[u32],
     overflow: &mut u32,
     err: *mut SiftErrBuf,
@@ -439,8 +438,8 @@ unsafe fn flush_entity_homes(
 }
 
 unsafe fn stream_and_close_one_pool(
-    out: *mut c_void,
-    pool: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     pad: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -448,8 +447,7 @@ unsafe fn stream_and_close_one_pool(
     // SAFETY: captures pool section, streams it to `out`, and closes it.
     unsafe {
         sift_f2a_scpool_section(pool, &mut sec);
-        let mut st =
-            sift_f2a_scope_stream_range(out, ptr::from_ref(&sec).cast::<c_void>(), 0, sec.len, err);
+        let mut st = sift_f2a_scope_stream_range(out, ptr::from_ref(&sec), 0, sec.len, err);
         let _ = sift_f2a_scpool_close(pool, false, err);
         if st.is_ok() && pad {
             st = sift_f2a_scope_write_pad(out, err);
@@ -463,7 +461,7 @@ unsafe fn stream_and_close_one_pool(
 /// # Safety
 /// `out` must be valid; `old_sec`, `new_sec`, and `retired_gens` may be null.
 pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_sec: *const SiftScopeSectionC,
     new_sec: *const SiftScopeSectionC,
     retired_gens: *const u64,
@@ -505,7 +503,7 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
 /// # Safety
 /// `out` and `secs` (for `nsecs` entries) must be valid.
 pub unsafe fn sift_rs_f2a_ent_route_union(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     max_part_gen: u64,
@@ -520,7 +518,7 @@ pub unsafe fn sift_rs_f2a_ent_route_union(
 /// # Safety
 /// `out` and `parts` must be valid.
 pub unsafe fn sift_rs_f2a_ent_route_write_parts(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     parts: *const SiftScopeSectionC,
     max_part_gen: u64,
     err: *mut SiftErrBuf,

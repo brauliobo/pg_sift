@@ -1,6 +1,6 @@
 use crate::guard::host_try;
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 mod bindings_1;
 use bindings_1::*;
@@ -35,7 +35,7 @@ request!(AggAggPrice { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, e
 request!(AggCompileOn { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, value0: u64 } |a, err| sift_pg_plan_agg_compile_on(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err));
 request!(AggDocChain { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, number1: i64, value0: u64 } |a, err| sift_pg_plan_agg_doc_chain(a.arg0, a.arg1, &raw mut a.arg2, &raw mut a.number1, &raw mut a.value0, err));
 request!(AggDropUnusedLaterals { arg0: *mut c_void } |a, err| sift_pg_plan_agg_drop_unused_laterals(a.arg0, err));
-request!(AggExplainHeapChecks { arg0: *mut c_void, arg1: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_plan_agg_explain_heap_checks(a.arg0, a.arg1, a.value0, a.value1, err));
+request!(AggExplainHeapChecks { arg0: *mut PgExplainState, arg1: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_plan_agg_explain_heap_checks(a.arg0, a.arg1, a.value0, a.value1, err));
 request!(AggFuseGatesFit { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_plan_agg_fuse_gates_fit(a.arg0, &raw mut a.value0, err));
 request!(AggGroupExprsOf { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_plan_agg_group_exprs_of(a.arg0, &raw mut a.value0, err));
 request!(AggNormalizeOrMembership { arg0: *mut c_void } |a, err| sift_pg_plan_agg_normalize_or_membership(a.arg0, err));
@@ -182,13 +182,13 @@ request!(
     } | a,
     err | sift_pg_plan_datum_is_equal(a.number1, &raw mut a.value0, a.value1, a.value2, err)
 );
-request!(DeparseExpression { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg4: *mut c_void, value0: u64 } |a, err| sift_pg_plan_deparse_expression(a.arg0, a.arg1, a.arg2, a.arg4, &raw mut a.value0, err));
+request!(DeparseExpression { arg0: *mut c_void, arg1: *mut PgExplainState, arg2: *mut c_void, arg4: *mut c_void, value0: u64 } |a, err| sift_pg_plan_deparse_expression(a.arg0, a.arg1, a.arg2, a.arg4, &raw mut a.value0, err));
 request!(DirectFunctionCall1 { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_plan_direct_function_call1(a.arg0, a.arg1, a.value0, err));
 request!(DistinctNumericWire { arg1: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_plan_distinct_numeric_wire(&raw mut a.arg1, a.value0, &raw mut a.value1, err));
 request!(Equal { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_plan_equal(a.arg0, a.arg1, &raw mut a.value0, err));
-request!(ExplainPropertyInteger { arg0: *mut c_void, arg2: *mut c_void, number1: i64 } |a, err| sift_pg_plan_explain_property_integer(a.arg0, a.arg2, a.number1, err));
-request!(ExplainPropertyText { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void } |a, err| sift_pg_plan_explain_property_text(a.arg0, a.arg1, a.arg2, err));
-request!(ExplainPropertyUinteger { arg0: *mut c_void, arg2: *mut c_void, value0: u64 } |a, err| sift_pg_plan_explain_property_uinteger(a.arg0, a.arg2, a.value0, err));
+request!(ExplainPropertyInteger { arg0: *mut c_void, arg2: *mut PgExplainState, number1: i64 } |a, err| sift_pg_plan_explain_property_integer(a.arg0, a.arg2, a.number1, err));
+request!(ExplainPropertyText { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgExplainState } |a, err| sift_pg_plan_explain_property_text(a.arg0, a.arg1, a.arg2, err));
+request!(ExplainPropertyUinteger { arg0: *mut c_void, arg2: *mut PgExplainState, value0: u64 } |a, err| sift_pg_plan_explain_property_uinteger(a.arg0, a.arg2, a.value0, err));
 request!(ExprType { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_plan_expr_type(a.arg0, &raw mut a.value0, err));
 request!(ExpressionTreeMutator { arg0: *mut c_void, arg2: *mut c_void, value0: u64 } |a, err| sift_pg_plan_expression_tree_mutator(a.arg0, a.arg2, &raw mut a.value0, err));
 request!(ExpressionTreeWalker231 { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_plan_expression_tree_walker_23_1(a.arg0, a.arg1, &raw mut a.value0, err));
@@ -262,7 +262,7 @@ request!(
     Limit { value0: u64 } | a,
     err | sift_pg_plan_limit(&raw mut a.value0, err)
 );
-request!(ListFree { arg0: *mut c_void } |a, err| sift_pg_plan_list_free(a.arg0, err));
+request!(ListFree { arg0: *mut c_void } |a, err| sift_pg_plan_list_free(a.arg0.cast(), err));
 request!(ListFreeDeep { arg0: *mut c_void } |a, err| sift_pg_plan_list_free_deep(a.arg0, err));
 request!(ListMake1 { arg0: *mut c_void, value0: u64 } |a, err| sift_pg_plan_list_make1(a.arg0, &raw mut a.value0, err));
 request!(ListMake5 { arg0: *mut c_void, number1: i64, number2: i64, number3: i64, value0: u64 } |a, err| sift_pg_plan_list_make5(&raw mut a.arg0, a.number1, a.number2, a.number3, a.value0, err));

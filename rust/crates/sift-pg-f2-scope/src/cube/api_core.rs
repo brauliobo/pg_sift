@@ -19,7 +19,7 @@ pub unsafe extern "C" fn sift_dayblock_pack_month(
     dt: *const SiftScopeDayTableC,
     start: u32,
     nentries: u32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     entry: *mut SiftScopeDayBlockEntryC,
 ) {
@@ -102,7 +102,10 @@ pub unsafe extern "C" fn sift_em_begin(
 /// # Safety
 /// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_em_finish(a: *mut SiftEntityMonthAccC, out: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_em_finish(
+    a: *mut SiftEntityMonthAccC,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+) -> bool {
     // SAFETY: delegates via `rs_out` to `ent_month::finish::sift_rs_f2a_em_finish`.
     unsafe {
         rs_out(false, |o, eb| {
@@ -119,7 +122,7 @@ pub unsafe extern "C" fn sift_em_finish(a: *mut SiftEntityMonthAccC, out: *mut c
 pub unsafe extern "C" fn sift_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
 ) {
     // SAFETY: delegates via `rs_void` to `ent_month_read::merge_sec::sift_rs_f2a_em_merge_sections`.
     unsafe {
@@ -271,7 +274,7 @@ pub unsafe extern "C" fn sift_mpost_finish(
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
-    out_pool: *mut c_void,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) {
     // SAFETY: delegates via `rs_void` to `mpost::serialize::sift_rs_f2a_mpost_finish`.
@@ -295,7 +298,7 @@ pub unsafe extern "C" fn sift_mpost_finish_ver(
     part_ids: *const u64,
     nparts: u32,
     use_v2: bool,
-    out_pool: *mut c_void,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) {
     // SAFETY: delegates via `rs_void` to `mpost::serialize::sift_rs_f2a_mpost_finish_ver`.
@@ -365,7 +368,7 @@ pub unsafe extern "C" fn sift_mpost_lookup_parts(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mpost_merge_sources(
     job: *const c_void,
-    out_pool: *mut c_void,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) -> bool {
     // SAFETY: delegates via `rs_out` to `mpost_read::merge::sift_rs_f2a_mpost_merge_sources`.
@@ -403,8 +406,8 @@ pub unsafe extern "C" fn sift_mpost_note(
 pub unsafe extern "C" fn sift_mpost_refresh_merge(
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,
-    job: *const c_void,
-    out_pool: *mut c_void,
+    job: *const crate::cube::abi::RustRefreshJob,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
 ) -> bool {
     // SAFETY: delegates via `rs_out` to `mpost_read::merge::sift_rs_f2a_mpost_refresh_merge`.
@@ -499,7 +502,7 @@ pub(crate) unsafe fn sift_pck2_overlay_pairmap(
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_add_part_owned(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
     part_id: u64,
@@ -519,9 +522,9 @@ pub(crate) unsafe fn sift_scope_build_add_part_owned(
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_begin(
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
-) -> *mut c_void {
+) -> *mut crate::cube::abi::RustScopeBuild {
     // SAFETY: delegates via `rs_out` to `build::sift_rs_f2a_scope_build_begin`.
     unsafe {
         rs_out(ptr::null_mut(), |o, eb| {
@@ -534,7 +537,7 @@ pub(crate) unsafe fn sift_scope_build_begin(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_em_live(b: *const c_void) -> bool {
+pub(crate) unsafe fn sift_scope_build_em_live(b: *const crate::cube::abi::RustScopeBuild) -> bool {
     // SAFETY: delegates directly to `build_run::sift_rs_f2a_scope_build_em_live`.
     unsafe { crate::f2::cube::build_run::sift_rs_f2a_scope_build_em_live(b) }
 }
@@ -544,9 +547,9 @@ pub(crate) unsafe fn sift_scope_build_em_live(b: *const c_void) -> bool {
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_end(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
-    stats: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
 ) {
     // SAFETY: delegates via `rs_void` to `build_end::emit::exports::sift_rs_f2a_scope_build_end`.
     unsafe {
@@ -568,7 +571,11 @@ pub(crate) fn sift_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) ->
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_on_granule(b: *mut c_void, src: *const c_void, gidx: u32) {
+pub(crate) unsafe fn sift_scope_build_on_granule(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    gidx: u32,
+) {
     // SAFETY: delegates via `rs_void` to `build::pass::sift_rs_f2a_scope_build_on_granule`.
     unsafe {
         rs_void(|eb| {
@@ -581,7 +588,10 @@ pub(crate) unsafe fn sift_scope_build_on_granule(b: *mut c_void, src: *const c_v
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_reports_granule(b: *const c_void, gidx: u32) -> bool {
+pub(crate) unsafe fn sift_scope_build_reports_granule(
+    b: *const crate::cube::abi::RustScopeBuild,
+    gidx: u32,
+) -> bool {
     // SAFETY: delegates directly to `build_run::sift_rs_f2a_scope_build_reports_granule`.
     unsafe { crate::f2::cube::build_run::sift_rs_f2a_scope_build_reports_granule(b, gidx) }
 }
@@ -590,7 +600,10 @@ pub(crate) unsafe fn sift_scope_build_reports_granule(b: *const c_void, gidx: u3
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_scope_build_ring_order(b: *mut c_void, order: *const c_void) {
+pub(crate) unsafe fn sift_scope_build_ring_order(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    order: *const c_void,
+) {
     // SAFETY: delegates directly to `build::sift_rs_f2a_scope_build_ring_order`.
     unsafe { crate::f2::cube::build::sift_rs_f2a_scope_build_ring_order(b, order) }
 }

@@ -405,7 +405,7 @@ pub(super) unsafe fn unnest_read_impl(
     index: *mut sift_abi::HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     range: *const c_void,
 ) -> Result<(), SiftError> {
     let (src, has_elems) =
@@ -431,7 +431,7 @@ pub(crate) unsafe fn sift_rs_f1_unnest_run(
     index: *mut sift_abi::HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut c_void,
     star: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -452,7 +452,7 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
     arms: *const c_void,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     alone: *mut bool,
 ) -> Result<(), SiftError> {
     let n = unsafe {

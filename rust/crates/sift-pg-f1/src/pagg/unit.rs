@@ -54,7 +54,7 @@ fn seg_try(
     host_try(|eb| {
         let st = f(eb);
         // SAFETY: `seg` is a live `SiftColSegmentC`.
-        unsafe { seg_direct_status(seg.cast(), st) }
+        unsafe { seg_direct_status(seg, st) }
     })
 }
 
@@ -67,7 +67,7 @@ fn corrupt_cube(seg: *mut SiftColSegmentC, u: u32) -> SiftError {
         } else {
             core::ffi::CStr::from_ptr(nm).to_str().unwrap_or("?")
         };
-        let _ = seg_direct_status(seg.cast(), SiftStatus::ErrCorruptIndex);
+        let _ = seg_direct_status(seg, SiftStatus::ErrCorruptIndex);
         (s, (*seg).entry.seg_gen)
     };
     SiftError::CorruptIndex {
@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_col_unit_agg(
     let mut u = 0u32;
     // SAFETY: checks super-unit case first.
     if unsafe { sift_col_unit_super(unit, &mut seg_raw, &mut u) } {
-        let seg = seg_raw.cast::<SiftColSegmentC>();
+        let seg = seg_raw;
         // SAFETY: reads super-unit agg.
         seg_try(seg, |eb| unsafe {
             sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_super_agg(seg, col, u, a, out))
@@ -348,7 +348,7 @@ pub unsafe fn sift_rs_col_unit_agg(
     }
     // SAFETY: retrieves stored segment and unit ordinal.
     let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
-    let seg = seg_raw.cast::<SiftColSegmentC>();
+    let seg = seg_raw;
     // SAFETY: checks net-dead path.
     if unsafe { sift_col_unit_net_dead(unit) } != 0 {
         seg_try(seg, |eb| unsafe {
@@ -394,7 +394,7 @@ pub unsafe fn col_unit_src_presence(
         *out = false;
         return Ok(());
     }
-    let seg = seg_raw.cast::<SiftColSegmentC>();
+    let seg = seg_raw;
     let mut cp = MaybeUninit::<SiftCPresenceC>::zeroed();
     let mut has = false;
     // SAFETY: switches into `mcxt` while reading presence arrays, then restores context.
@@ -446,7 +446,7 @@ pub unsafe fn sift_rs_col_unit_hll(
     }
     // SAFETY: retrieves stored segment and unit ordinal.
     let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
-    let seg = seg_raw.cast::<SiftColSegmentC>();
+    let seg = seg_raw;
     let mut len = 0u32;
     let mut b = ptr::null();
     // SAFETY: reads unit HLL blob.
@@ -472,7 +472,7 @@ pub unsafe fn sift_rs_col_unit_keeps_except(
     let mut u = 0u32;
     // SAFETY: checks stored segment and exception cube leaf.
     let ok = if unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) } {
-        let seg = seg_raw.cast::<SiftColSegmentC>();
+        let seg = seg_raw;
         unsafe { x_cube(seg, u)? }.is_some_and(|(xl, _, _)| xl == leaf)
     } else {
         false
@@ -529,7 +529,7 @@ pub unsafe fn sift_rs_col_unit_hist(
     let mut seg_raw = ptr::null_mut();
     let mut u = 0u32;
     let (ok, seg) = if unsafe { sift_col_unit_super(unit, &mut seg_raw, &mut u) } {
-        let seg = seg_raw.cast::<SiftColSegmentC>();
+        let seg = seg_raw;
         // SAFETY: reads super-unit histogram.
         (unsafe { super_hist(seg, u, dim, mcxt, need, d)? }, seg)
     } else if unsafe { !unit_preagg_ok(unit)? } {
@@ -537,7 +537,7 @@ pub unsafe fn sift_rs_col_unit_hist(
     } else {
         // SAFETY: retrieves stored segment and unit ordinal.
         let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
-        let seg = seg_raw.cast::<SiftColSegmentC>();
+        let seg = seg_raw;
         // SAFETY: reads unit histogram and applies exception subtraction if active.
         let net = unsafe { sift_col_unit_net_dead(unit) } != 0;
         let got = unsafe { seg_hist(seg, u, net, dim, mcxt, need, d)? }
@@ -601,7 +601,7 @@ pub unsafe fn sift_rs_col_unit_rollup(
     }
     // SAFETY: retrieves stored segment and unit ordinal.
     let _ = unsafe { sift_col_unit_stored(unit, &mut seg_raw, &mut u) };
-    let seg = seg_raw.cast::<SiftColSegmentC>();
+    let seg = seg_raw;
     // SAFETY: checks net-dead count.
     let net_dead = unsafe { sift_col_unit_net_dead(unit) };
     let mut len = 0u32;

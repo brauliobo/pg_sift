@@ -3,7 +3,7 @@
 use crate::index_access::guarded_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::eval_abi::CSiftPageMatch;
@@ -145,7 +145,7 @@ pub(crate) struct Bm25aFuncArgs {
     pub vals: [u64; 6],
     pub arg0_type: u32,
     pub collation: u32,
-    pub fn_mcxt: *mut c_void,
+    pub fn_mcxt: *mut HostMemCtx,
     pub fn_extra: *mut c_void,
     pub rsinfo: *mut c_void,
     pub arg0_is_const: bool,
@@ -161,7 +161,7 @@ pub(crate) struct Bm25aSupportInfo {
     pub is_join: bool,
     pub has_root: bool,
     pub root: *mut c_void,
-    pub arg0: *mut c_void,
+    pub arg0: *mut sift_abi::PgNode,
     pub arg1: *mut c_void,
     pub arg2: *mut c_void,
     pub var_relid: c_int,
@@ -182,10 +182,10 @@ unsafe extern "C" {
         bytes: unsafe extern "C" fn(*mut c_void) -> usize,
     );
     pub(crate) fn bm25a_rs_own_try(
-        cx: *mut c_void,
+        cx: *mut HostMemCtx,
         ptr: *mut c_void,
         drop_fn: unsafe extern "C" fn(*mut c_void),
-        out_slot: *mut *mut c_void,
+        out_slot: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     static work_mem: c_int;
@@ -239,16 +239,16 @@ pub(crate) use crate::pg::externs::sift_rs_owned_drop as bm25a_rs_owned_drop;
 /* ---- Compact bm25a_leaf_sys dispatchers ---- */
 
 pub(crate) unsafe fn bm25a_mcxt_create_try(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
     tracked: bool,
-    out: *mut *mut c_void,
+    out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new((parent, name.cast_mut())).flags([tracked]);
     let st = unsafe { bm25a_leaf_sys(4, &mut a, err) };
     if st == SiftStatus::Ok && !out.is_null() {
-        unsafe { *out = a.p[2] };
+        unsafe { *out = a.p[2].cast() };
     }
     st
 }
@@ -443,7 +443,7 @@ pub(crate) unsafe fn bm25a_analyzer_cfg_lookup_try(
 }
 pub(crate) unsafe fn bm25a_analyzer_create_try(
     cfg: &SiftAnalyzerConfig,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
 ) -> Result<*mut crate::analyze::RsAnalyzer, SiftError> {
     guarded_call(|| unsafe { crate::analyze_api::sift_analyzer_create(cfg, cx) })
 }

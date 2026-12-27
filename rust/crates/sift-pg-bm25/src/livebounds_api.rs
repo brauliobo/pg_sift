@@ -106,7 +106,7 @@ fn is_field_term(first: u8, nfields: c_int) -> bool {
 pub(crate) unsafe fn seg_post_open_local(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftPostingCursor {
     // SAFETY: `seg`, `info`, and `mcxt` are valid.
     unsafe {
@@ -191,8 +191,8 @@ struct BoundScan {
     dm: *mut CDocMap,
     ref_s: CSiftScoreRef,
     nfields: c_int,
-    cx: *mut c_void,
-    termcx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    termcx: *mut sift_abi::HostMemCtx,
     sess: *mut RsBoundSession,
     pc: *mut CSiftPostingCursor,
     cur: *mut SiftCur,

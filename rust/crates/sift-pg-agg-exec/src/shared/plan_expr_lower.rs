@@ -29,7 +29,7 @@ pub struct CSiftAggInput {
     pub col: [CSiftAggInCol; SIFT_AGG_MAX_COLS],
     pub nmasks: c_int,
     pub mask: [CSiftAggInMask; SIFT_AGG_MAX_MASKS],
-    pub estate: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
     pub part_att: *const i16,
     pub sip: *const c_void,
     pub sip_slot: c_int,

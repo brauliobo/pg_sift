@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSlot, PgExprContext, SiftErrBuf, SiftStatus};
 
 use crate::abi::vec::CSiftAggSlot64;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
@@ -67,7 +67,7 @@ pub unsafe fn sift_r3_tf_flush(
     keyvec: *mut *mut c_void,
     argvec: *mut *mut c_void,
     bcx: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut PgExprContext,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -87,7 +87,7 @@ pub unsafe fn sift_r3_tf_flush(
             bs.all_active = true;
             bs.has_sel = false;
             crate::host::sift_agg_group_update(group.cast(), bs, keyvec.cast(), argvec.cast());
-            crate::pg::externs::MemoryContextReset(bcx);
+            crate::pg::externs::MemoryContextReset(bcx.cast());
             let _ =
                 crate::abi::pg_leaves::plan_op(11, &[0, crate::abi::pg_leaves::p_u64(econtext)]);
         })
@@ -95,14 +95,14 @@ pub unsafe fn sift_r3_tf_flush(
 }
 
 pub(crate) unsafe fn eval_fold_expr(
-    econtext: *mut c_void,
+    econtext: *mut PgExprContext,
     scantuple: *mut c_void,
     outertuple: *mut c_void,
     expr: *mut c_void,
     reset_after: bool,
 ) -> Result<(usize, bool), sift_host::SiftError> {
     let args = SiftAggLeafArgs::new(
-        &[econtext, scantuple, outertuple, expr],
+        &[econtext.cast(), scantuple, outertuple, expr],
         &[u64::from(reset_after)],
         &[],
     );
@@ -112,13 +112,13 @@ pub(crate) unsafe fn eval_fold_expr(
 }
 
 pub unsafe fn sift_r3_tf_slot_getattr(
-    slot: *mut c_void,
+    slot: *mut HostSlot,
     attno: c_int,
     out_val: *mut usize,
     out_null: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::new(&[slot], &[], &[i64::from(attno)]);
+    let mut a = SiftAggLeafArgs::new(&[slot.cast()], &[], &[i64::from(attno)]);
     let st = unsafe { leaf_op(LOP_TF_SLOT_GETATTR, &mut a, err) };
     if st.is_ok() {
         unsafe {
@@ -130,8 +130,8 @@ pub unsafe fn sift_r3_tf_slot_getattr(
     st
 }
 
-pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: *mut c_void, spine: *mut c_void) {
-    unsafe { leaf_q(LQ_SET_OUTER_TUPLE, econtext, spine, 0) };
+pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: *mut PgExprContext, spine: *mut c_void) {
+    unsafe { leaf_q(LQ_SET_OUTER_TUPLE, econtext.cast(), spine, 0) };
 }
 
 pub unsafe fn sift_r3_tf_merge_dist(
@@ -231,7 +231,7 @@ pub unsafe fn sift_r3_tf_alloc_outer_spec(
 
 pub unsafe fn sift_r3_tf_exec_arm_next(
     arm: *mut c_void,
-    out_slot: *mut *mut c_void,
+    out_slot: *mut *mut HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[arm], &[], &[]);
@@ -239,7 +239,7 @@ pub unsafe fn sift_r3_tf_exec_arm_next(
     if st.is_ok() {
         unsafe {
             let [_, tuple_slot, ..] = a.p;
-            *out_slot = tuple_slot
+            *out_slot = tuple_slot.cast()
         };
     }
     st
@@ -267,7 +267,7 @@ pub unsafe fn sift_r3_tf_run_raw(
     group: *mut c_void,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -279,7 +279,7 @@ pub unsafe fn sift_r3_tf_run_raw(
                 c"sift agg two raw pass".as_ptr(),
             );
             let saved = crate::pg::externs::CurrentMemoryContext;
-            crate::pg::externs::CurrentMemoryContext = cx;
+            crate::pg::externs::CurrentMemoryContext = cx.cast();
             if !ist.star.is_null() {
                 crate::host::sift_agg_star_open_raw(ist.star);
             }
@@ -303,18 +303,18 @@ pub unsafe fn sift_r3_tf_run_raw(
                     src.index.cast(),
                     keys,
                     nkeys,
-                    snap,
+                    snap.cast(),
                     src.router,
                     &raw mut ist.stats,
                     ist.star,
                 );
-                crate::pg::externs::MemoryContextReset(cx);
+                crate::pg::externs::MemoryContextReset(cx.cast());
                 if ist.star.is_null() || !crate::host::sift_agg_star_next_raw(ist.star) {
                     break;
                 }
             }
             crate::pg::externs::CurrentMemoryContext = saved;
-            sift_pg_base::abi::externs::MemoryContextDelete(cx);
+            sift_pg_base::abi::externs::MemoryContextDelete(cx.cast());
         })
     }
 }

@@ -66,7 +66,7 @@ fn dir_bytes_rs(dir: *const c_void) -> usize {
 
 pub(crate) struct TblPartRs {
     pub schema: *const c_void,
-    pub src: *mut c_void,
+    pub src: *mut crate::abi::src::SiftColSourceC,
     pub col: Vec<c_int>,
     pub leaf_of_col: Vec<c_int>,
     pub zones: Box<[u8; src_off::ZONES_SIZE]>,
@@ -76,9 +76,9 @@ pub(crate) struct TblPartRs {
 
 pub(crate) struct SiftF1TblRs {
     pub rel: *mut sift_abi::HostRel,
-    pub st: *mut c_void,
-    pub cxt: *mut c_void,
-    pub snapshot: *mut c_void,
+    pub st: *mut sift_abi::HostTableState,
+    pub cxt: *mut sift_abi::HostMemCtx,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub dir: *mut c_void,
     pub wbuf: Vec<CSiftTblSeg>,
     pub vers: *mut c_void,
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut
     unsafe {
         tbl_pg_ptr(rel, || {
             let st = tbl_rel_impl(rel)?;
-            let l = layout_of_rs(rel, st)?;
+            let l = layout_of_rs(rel, st.cast())?;
             let cur = (*l).schema;
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             let natts = crate::table::f2::leaf_fast::natts(desc)? as c_int;
@@ -219,19 +219,19 @@ pub unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut sift_abi::HostRel) -> *mut
 pub unsafe extern "C" fn sift_rs_f1_rdr_open(
     heap: *mut sift_abi::HostRel,
     _index: *mut c_void,
-    snapshot: *mut c_void,
-    mcxt: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
+    mcxt: *mut sift_abi::HostMemCtx,
     view: *const c_void,
 ) -> *mut c_void {
     unsafe {
         tbl_pg_ptr(heap, || {
             let st = tbl_rel_impl(heap)?;
-            auto_defrag_tick_rs(heap, st)?;
-            refresh_rs(heap, st)?;
+            auto_defrag_tick_rs(heap, st.cast())?;
+            refresh_rs(heap, st.cast())?;
             scan_note_rs(heap, st)?;
             let old = MemoryContextSwitchTo(mcxt);
             let open_res: Result<*mut c_void, SiftError> = (|| {
-                let reg_snap = crate::table::f2::pg::register_snapshot(snapshot.cast())?;
+                let reg_snap = crate::table::f2::pg::register_snapshot(snapshot)?;
                 let relid = tbl_q(Q_REL_OID, heap.cast(), ptr::null(), 0);
                 let mut sel = [0u8; src_off::SEL_SIZE];
                 let _ =
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                 let tomb_ptr = ptr_at(st, rel_off::TOMB);
                 let (dir, mut wbuf): (*mut c_void, Vec<CSiftTblSeg>) = if !view.is_null() {
                     let vh = &*view.cast::<TblViewHdr>();
-                    let d = pg_alloc_in(mcxt.cast(), vh.dir_len, false)?;
+                    let d = pg_alloc_in(mcxt, vh.dir_len, false)?;
                     ptr::copy_nonoverlapping(
                         view.cast::<u8>().add(size_of::<TblViewHdr>()),
                         d.cast::<u8>(),
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                     }
                     (d, wb)
                 };
-                let vers = sift_tbl_vers_build(heap, st, dir, mcxt);
+                let vers = sift_tbl_vers_build(heap, st.cast(), dir, mcxt);
                 let mut wbuf_lo = u32::MAX;
                 let mut wbuf_hi = 0u32;
                 for s in &wbuf {
@@ -336,9 +336,9 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                     mcxt,
                     SiftF1TblRs {
                         rel: heap,
-                        st,
+                        st: st.cast(),
                         cxt: mcxt,
-                        snapshot: reg_snap,
+                        snapshot: reg_snap.cast(),
                         dir,
                         wbuf,
                         vers,
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                             nwbuf: nwbuf_c,
                             _pad: 0,
                             vers,
-                            snapshot: reg_snap,
+                            snapshot: reg_snap.cast(),
                         },
                         lay,
                         sel,
@@ -388,13 +388,13 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                 };
                 let next_vb: u64 = rd_at(dir, dir_off::META_NEXT_VB);
                 let sbs = (next_vb / u64::from(SIFT_SB_PAGES) + 1) as u32;
-                let cur = (*layout_of_rs(heap, st)?).schema;
+                let cur = (*layout_of_rs(heap, st.cast())?).schema;
                 let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
                 let dir_segs: *const CSiftSegEntry = ptr_at(dir, dir_off::SEGS).cast();
                 let mut layouts: Vec<*const c_void> = vec![ptr::null(); nsegs.max(1)];
                 for i in 0..nsegs {
                     if (*dir_segs.add(i)).kind == SIFT_SEG_IMMUTABLE {
-                        layouts[i] = schema_of_rs(heap, st, dir, i)?;
+                        layouts[i] = schema_of_rs(heap, st.cast(), dir, i)?;
                     }
                 }
                 let cur_cols: *const u8 = rd_at(cur, col_off::SCHEMA_COLS);
@@ -422,7 +422,8 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                         (&raw mut vis).cast(),
                         mcxt,
                         u64::from(sbs),
-                    )? as usize as *mut c_void;
+                    )? as usize
+                        as *mut crate::abi::src::SiftColSourceC;
                     let sc_nc = rd_at::<c_int>(sc, col_off::SCHEMA_NCOLS).max(0) as usize;
                     let sc_cols: *const u8 = rd_at(sc, col_off::SCHEMA_COLS);
                     let mut col = vec![-1i32; nl];
@@ -543,7 +544,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_close(impl_ptr: *mut c_void) {
             for p in &t.parts {
                 crate::dml::stor_direct::col_close(p.src)?;
             }
-            crate::table::f2::pg::unregister_snapshot(t.snapshot.cast())?;
+            crate::table::f2::pg::unregister_snapshot(t.snapshot)?;
             Ok(())
         });
     }
@@ -614,7 +615,7 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
         if sb >= sb_lo && sb < sb_hi {
             kept.push((sb, cx));
         } else {
-            let _ = mcxt_delete(cx);
+            let _ = mcxt_delete(cx.cast());
         }
     }
     t.wb = kept;
@@ -630,13 +631,13 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
         let mut b_arr = [batch];
         let _ =
             crate::dml::stor_direct::col_add_batches(1, t.parts[0].src, b_arr.as_mut_ptr().cast())?;
-        t.wb.push((sb_lo, cx));
+        t.wb.push((sb_lo, cx.cast()));
     }
     let mut preds = vec![0u8; SIFT_SRCZONE_MAX * SIFT_COL_PRED_SIZE];
     for p in &mut t.parts {
         let np = crate::table::f2::pg::zone_preds(
             p.zones.as_mut_ptr().cast(),
-            t.cxt,
+            t.cxt.cast(),
             p.col.as_mut_ptr().cast(),
             t.absent.as_mut_ptr().cast(),
             t.prune.cast_mut(),

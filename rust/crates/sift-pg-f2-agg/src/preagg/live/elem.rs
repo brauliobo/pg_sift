@@ -124,7 +124,7 @@ unsafe fn elem_cd_check(
                         has_live_patch = true;
                         continue;
                     }
-                    if !sift_f2e_pg_bms_is_member(c_int::from(pr.attnum) - 1, eff_inputs) {
+                    if !sift_f2e_pg_bms_is_member(c_int::from(pr.attnum) - 1, eff_inputs.cast()) {
                         continue;
                     }
                     ok = false;

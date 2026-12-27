@@ -564,20 +564,20 @@ unsafe fn rank_to_bsort(
     })?;
     for &tup in st.tups.iter().take(st.nrows as usize) {
         // SAFETY: loads buffered tuple into `scan_slot` and inserts into block sort.
-        unsafe { sift_apc_rank_store_tuple(st.scan_slot, tup) };
+        unsafe { sift_apc_rank_store_tuple(st.scan_slot.cast(), tup) };
         // SAFETY: puts tuple into `ts`.
-        let st_put = unsafe { sift_rs_bsort_put_slot(ts, st.scan_slot, err) };
+        let st_put = unsafe { sift_rs_bsort_put_slot(ts, st.scan_slot.cast(), err) };
         if st_put != SiftStatus::Ok {
             // SAFETY: clears slot and frees fallback block sort on error.
             unsafe {
-                sift_apc_rank_clear_slot(st.scan_slot);
+                sift_apc_rank_clear_slot(st.scan_slot.cast());
                 super::bsort::sift_bsort_end(ts);
             }
             return Err(st_put);
         }
     }
     // SAFETY: clears temporary slot after draining buffered tuples.
-    unsafe { sift_apc_rank_clear_slot(st.scan_slot) };
+    unsafe { sift_apc_rank_clear_slot(st.scan_slot.cast()) };
     st.ts = ts;
     st.why_code = why_code;
     // SAFETY: releases rank buffers now owned by block sort.

@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_sql_host_get_am_name(amoid: u32) -> *const c_char {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_rel_am(rel: *mut sift_abi::HostRel) -> u32 {
+pub(crate) unsafe fn sift_sql_host_rel_am(rel: *mut HostRel) -> u32 {
     unsafe { super::leaf_q_sql::sql_rel_am(rel.cast()) as u32 }
 }
 
@@ -584,7 +584,7 @@ pub(crate) unsafe fn sift_crt_status_row_unreadable(
 pub(crate) unsafe fn sift_sql_host_status_guarded(
     cand: *const CStatusCandidate,
     row: *mut CStatusResult,
-    scratch: *mut c_void,
+    scratch: *mut sift_abi::HostMemCtx,
     out_emit: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -614,7 +614,7 @@ pub(crate) unsafe fn sift_sql_host_status_emit_row(
 
 pub(crate) unsafe fn sift_sql_host_scratch_create(
     name: *const c_char,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -625,14 +625,14 @@ pub(crate) unsafe fn sift_sql_host_scratch_create(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_scratch_reset(cx: *mut c_void) {
+pub(crate) unsafe fn sift_sql_host_scratch_reset(cx: *mut sift_abi::HostMemCtx) {
     unsafe {
         super::leaf_q::mcxt_reset(cx);
     }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_sql_host_scratch_delete(cx: *mut c_void) {
+pub(crate) unsafe fn sift_sql_host_scratch_delete(cx: *mut sift_abi::HostMemCtx) {
     unsafe {
         super::leaf_q::mcxt_delete(cx);
     }
@@ -757,7 +757,7 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut sift_abi::HostRel) {
+pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
             super::leaf_op_sql::sql_maint_tbl_acl(rel.cast(), eb)

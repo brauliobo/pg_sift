@@ -16,7 +16,7 @@ use super::externs::{
 /// # Safety
 /// Must be called on the PostgreSQL backend main thread.
 #[inline]
-pub unsafe fn mcxt_current() -> *mut c_void {
+pub unsafe fn mcxt_current() -> *mut HostMemCtx {
     // SAFETY: `CurrentMemoryContext` is a backend-thread-local PG global.
     unsafe { CurrentMemoryContext }
 }
@@ -27,7 +27,7 @@ pub unsafe fn mcxt_current() -> *mut c_void {
 /// `new_cx` must be a valid PostgreSQL `MemoryContext` pointer and called on the
 /// backend main thread.
 #[inline]
-pub unsafe fn mcxt_switch(new_cx: *mut c_void) -> *mut c_void {
+pub unsafe fn mcxt_switch(new_cx: *mut HostMemCtx) -> *mut HostMemCtx {
     // SAFETY: backend main thread owns `CurrentMemoryContext`.
     unsafe {
         let old = CurrentMemoryContext;
@@ -40,7 +40,7 @@ pub unsafe fn mcxt_switch(new_cx: *mut c_void) -> *mut c_void {
 /// previous context on `Drop` (even on early return).
 #[derive(Debug)]
 pub struct PgMcxtGuard {
-    prev: *mut c_void,
+    prev: *mut HostMemCtx,
 }
 
 impl PgMcxtGuard {
@@ -50,7 +50,7 @@ impl PgMcxtGuard {
     /// `new_cx` must be a valid PostgreSQL `MemoryContext` pointer, and the guard
     /// must not outlive the prior context.
     #[inline]
-    pub unsafe fn switch(new_cx: *mut c_void) -> Self {
+    pub unsafe fn switch(new_cx: *mut HostMemCtx) -> Self {
         // SAFETY: caller upholds `mcxt_switch` contract.
         let prev = unsafe { mcxt_switch(new_cx) };
         Self { prev }
@@ -73,7 +73,7 @@ impl Drop for PgMcxtGuard {
 /// `cx` must be null or a valid PostgreSQL `MemoryContext` pointer whose reset
 /// callbacks cannot `ereport(ERROR)` across Rust frames.
 #[inline]
-pub unsafe fn mcxt_reset(cx: *mut c_void) {
+pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
     if !cx.is_null() {
         // SAFETY: caller guarantees `cx` is a valid `MemoryContext`.
         unsafe { MemoryContextReset(cx) };
@@ -85,7 +85,7 @@ pub unsafe fn mcxt_reset(cx: *mut c_void) {
 /// # Safety
 /// `cx` must be null or a valid PostgreSQL `MemoryContext` pointer not currently active.
 #[inline]
-pub unsafe fn mcxt_delete(cx: *mut c_void) {
+pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
     if !cx.is_null() {
         // SAFETY: caller guarantees `cx` is a valid non-current `MemoryContext`.
         unsafe { MemoryContextDelete(cx) };
@@ -97,7 +97,7 @@ pub unsafe fn mcxt_delete(cx: *mut c_void) {
 /// # Safety
 /// `cx` must be null or a valid PostgreSQL `MemoryContext` pointer.
 #[inline]
-pub unsafe fn mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize {
+pub unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
     if cx.is_null() {
         0
     } else {

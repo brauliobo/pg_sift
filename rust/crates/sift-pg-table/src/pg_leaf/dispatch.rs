@@ -473,8 +473,8 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         33 => {
             let oids = rel_index_oids(io.p0.cast())?;
             let st = unsafe { &mut *io.p1.cast::<CSiftF2Store>() };
-            let x = unsafe { &mut *crate::pg_leaf::tbl_extra(io.p1) };
-            let old = unsafe { sift_r3_mcxt_switch(st.cx.cast()) };
+            let x = unsafe { &mut *crate::pg_leaf::tbl_extra(io.p1.cast()) };
+            let old = unsafe { sift_r3_mcxt_switch(st.cx) };
             let res = (|| -> Result<(), SiftError> {
                 let mut hb = ptr::null_mut();
                 for oid in oids {
@@ -500,7 +500,10 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     },
                 )?;
                 x.protected_attrs = unsafe {
-                    crate::pg_leaf::cd_exec::sift_col_delta_protected_attrs(io.p0.cast(), io.p1)
+                    crate::pg_leaf::cd_exec::sift_col_delta_protected_attrs(
+                        io.p0.cast(),
+                        io.p1.cast(),
+                    )
                 };
                 Ok(())
             })();
@@ -513,7 +516,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 io.b1 = true;
                 return Ok(());
             }
-            let old = unsafe { sift_r3_mcxt_switch(io.p1) };
+            let old = unsafe { sift_r3_mcxt_switch(io.p1.cast()) };
             let mut raw = 0u64;
             let mut isn = true;
             let res = host_try(|eb| unsafe {
@@ -610,7 +613,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
 }
 
 #[inline]
-unsafe fn slot_unpack_tid(slot: *mut c_void, pk: u64) {
+unsafe fn slot_unpack_tid(slot: *mut sift_abi::HostSlot, pk: u64) {
     let blk = (pk >> 16) as u32;
     let dst = unsafe { slot.byte_add(pg_layout().slot_tid).cast::<u16>() };
     unsafe {
@@ -692,7 +695,7 @@ pub unsafe fn snap_set_dirty_raw(s: *mut c_void, xmin: u32, xmax: u32, tok: u32)
 }
 
 #[inline]
-pub unsafe fn slot_pack_tid(slot: *const c_void) -> u64 {
+pub unsafe fn slot_pack_tid(slot: *const sift_abi::HostSlot) -> u64 {
     let src = unsafe { slot.byte_add(pg_layout().slot_tid).cast::<u16>() };
     let (hi, lo, pos) = unsafe { (*src, *src.add(1), *src.add(2)) };
     let blk = (u32::from(hi) << 16) | u32::from(lo);

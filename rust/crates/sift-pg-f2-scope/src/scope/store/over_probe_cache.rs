@@ -6,7 +6,7 @@ use core::{ptr, slice};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use super::caches::{
     CGonePartsKey, CProbeEnv, CSiftScopeSpan, CacheCounts, CacheKind, GONE_SLOTS,
@@ -297,14 +297,14 @@ fn gone_slot_matches(c: &GoneCacheSlot, pk: &CGonePartsKey, exact_need: bool) ->
 /// # Safety
 /// `p` must be valid; `cube` may be null.
 pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
     cube: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut pk = CGonePartsKey::default();
     // SAFETY: reads `SiftF2ScopeParts` key fields.
-    unsafe { sift_f2b_hook_gone_parts_key(p.cast(), &mut pk) };
+    unsafe { sift_f2b_hook_gone_parts_key(p, &mut pk) };
     let need_bytes = if cube.is_null() {
         size_of::<GoneEntry>()
     } else {
@@ -472,13 +472,13 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
 /// # Safety
 /// `p` must be a valid `const SiftF2ScopeParts *`.
 pub(crate) unsafe fn sift_f2s_gone_cache_has(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
 ) -> bool {
     let mut pk = CGonePartsKey::default();
     // SAFETY: reads `SiftF2ScopeParts` key fields.
-    unsafe { sift_f2b_hook_gone_parts_key(p.cast(), &mut pk) };
+    unsafe { sift_f2b_hook_gone_parts_key(p, &mut pk) };
     let gk = GoneKey::from_span(key, span);
     with_gone(|st| {
         let pool = &raw mut *st.pool;
@@ -505,7 +505,7 @@ pub(crate) unsafe fn sift_f2s_gone_cache_has(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     key: i64,
     span: CSiftScopeSpan,
     out: *mut c_void,
@@ -514,7 +514,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
 ) -> Result<(), sift_host::SiftError> {
     let mut pk = CGonePartsKey::default();
     // SAFETY: reads `SiftF2ScopeParts` key fields.
-    unsafe { sift_f2b_hook_gone_parts_key(p.cast(), &mut pk) };
+    unsafe { sift_f2b_hook_gone_parts_key(p, &mut pk) };
     let gk = GoneKey::from_span(key, span);
     let hit_cube: Option<*mut c_void> = with_gone(|st| {
         let pool = &raw mut *st.pool;
@@ -657,7 +657,7 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
     a_att: i16,
     b_att: i16,
     key: i64,
-    snap: *const c_void,
+    snap: *const HostSnap,
     vals_out: *mut *const i64,
     n_out: *mut u32,
     pin_out: *mut *mut c_void,
@@ -732,7 +732,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_put(
     a_att: i16,
     b_att: i16,
     key: i64,
-    snap: *const c_void,
+    snap: *const HostSnap,
     vals: *const i64,
     n: u32,
 ) {

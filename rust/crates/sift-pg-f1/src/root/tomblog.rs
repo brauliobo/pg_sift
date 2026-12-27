@@ -107,7 +107,7 @@ unsafe fn drop_entry(cxt: *mut HostMemCtx, log: *mut c_void) {
         unsafe { crate::tomb::runtime::sift_tomb_forget(log.cast()) };
     }
     if !cxt.is_null() {
-        unsafe { crate::host::sift_cache_delete_context(cxt.cast()) };
+        unsafe { crate::host::sift_cache_delete_context(cxt) };
     }
 }
 
@@ -285,7 +285,7 @@ unsafe fn refresh_dir_slot(
 ) -> Result<(), SiftError> {
     let cur = unsafe { *dir_slot };
     let dv = unsafe { dir_version(index)? };
-    if !cur.is_null() && unsafe { snap_version(cur) } == dv {
+    if !cur.is_null() && unsafe { snap_version(cur.cast()) } == dv {
         return Ok(());
     }
     if !cur.is_null() {
@@ -587,10 +587,10 @@ pub(crate) unsafe fn maint_bulkdelete_tomb_impl(
 pub unsafe fn sift_rs_col_log(
     index: *mut HostRel,
     entries: bool,
-    out_log: *mut *mut c_void,
+    out_log: *mut *mut sift_abi::HostF1Log,
 ) -> Result<(), SiftError> {
     let log = col_log_impl(index, entries)?;
-    unsafe { *out_log = log };
+    unsafe { *out_log = log.cast() };
     Ok(())
 }
 

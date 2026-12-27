@@ -103,7 +103,7 @@ pub(crate) type ScopeBuilderFn = unsafe extern "C" fn(
     *mut CF2Store,
     *const CScopeCfgFull,
     *const CManifestRead,
-    *mut c_void,
+    *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef;
 
 #[repr(C)]
@@ -120,7 +120,7 @@ pub(super) struct CScopeSecInput {
 #[repr(C)]
 pub(super) struct CScopeCopy {
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSiftSecDirEntry,
     crc: u32,
 }
@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
     rel: *mut sift_abi::HostRel,
     store_ptr: *const CF2Store,
     sc_ptr: *const CScopeCfgFull,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     gen_val: u64,
     spec_ptr: *mut CScopeBuildSpec,
 ) {
@@ -409,21 +409,19 @@ pub(super) unsafe fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpe
     let nparts = unsafe { (*scan.input).nparts };
     for i in 0..nparts {
         let p = unsafe { sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), i) };
-        let s = unsafe { (*p.cast::<CScopeParts>()).s.cast::<CScopeSlotFull>() };
+        let s = unsafe { (*p).s.cast::<CScopeSlotFull>() };
         for l in 0..store.ncols.max(0) {
-            unsafe {
-                (*stats.add(l as usize)).inexact |= !sift_f2s_dim_leaf_exact_all(p.cast(), l)
-            };
+            unsafe { (*stats.add(l as usize)).inexact |= !sift_f2s_dim_leaf_exact_all(p, l) };
         }
         let ng = unsafe { (*s).ng };
         for g in 0..ng {
-            let rows = u32::from(unsafe { (*sift_f2s_slot_gdesc(p.cast(), s.cast(), g)).nrows });
+            let rows = u32::from(unsafe { (*sift_f2s_slot_gdesc(p, s.cast(), g)).nrows });
             for l in 0..store.ncols.max(0) {
                 let st = unsafe { &mut *stats.add(l as usize) };
                 if !st.shape_needed {
                     continue;
                 }
-                let z = unsafe { sift_f2s_slot_zone(p.cast(), s.cast(), l, g) };
+                let z = unsafe { sift_f2s_slot_zone(p, s.cast(), l, g) };
                 let mut acc = CLeafShapeAcc {
                     nrows: st.shape.nrows,
                     nnull: st.shape.nnull,
@@ -491,7 +489,7 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
     while g < total {
         let idx = unsafe { sift_f2s_cursor_find(core::ptr::from_mut(scan).cast(), g) };
         let p = unsafe { sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), idx) };
-        let src = unsafe { sift_f2s_source(p.cast()) };
+        let src = unsafe { sift_f2s_source(p) };
         let n = unsafe { src_runs(src.arg, g, runs.as_mut_ptr()) };
         let h: Vec<i64> = runs[..n as usize].iter().map(|r| r.home).collect();
         homes += u64::from(unsafe { sift_rs_f2b_distinct_i64_count(h.as_ptr(), n) });
@@ -531,10 +529,10 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(
 pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     cfg_ptr: *const CScopeCfgFull,
     mr_ptr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     input: *mut c_void,
 ) -> bool {
     let (cfg, mr) = unsafe { (&*cfg_ptr, &*mr_ptr) };
@@ -565,7 +563,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
         let cur = sift_host_current_mcxt();
         pg_rs_call(rel, |eb| {
             sift_pg_mcxt_create(
-                cur.cast(),
+                cur,
                 c"sift scope build check".as_ptr(),
                 false,
                 &mut scan.cx,
@@ -582,12 +580,11 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
         if !ok {
             break;
         }
-        ok =
-            unsafe { sift_f2s_parts_exact(sift_f2s_cursor_part((&raw mut scan).cast(), i).cast()) };
+        ok = unsafe { sift_f2s_parts_exact(sift_f2s_cursor_part((&raw mut scan).cast(), i)) };
     }
     unsafe {
         sift_f2s_cursor_close((&raw mut scan).cast());
-        pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(scan.cx.cast(), eb));
+        pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(scan.cx, eb));
     }
     ok && if !cfg.owner.is_null() {
         unsafe { sift_f2s_cfg_deltas_clear(rel, store.cast(), cfg_ptr, ptr::null(), mr.version) }
@@ -600,10 +597,10 @@ pub(crate) unsafe extern "C" fn sift_f2s_input_buildable(
 pub(crate) unsafe fn sift_f2s_buildable(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     cfg: *const CScopeCfgFull,
     mr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     unsafe { sift_f2s_input_buildable(heap, rel, store, cfg, mr, snap, ptr::null_mut()) }
 }

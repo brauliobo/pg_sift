@@ -62,7 +62,7 @@ unsafe fn json_categorize(
     let ca_p0: *mut c_void = (&raw mut cat).cast();
     let ca_p1: *mut c_void = (&raw mut outfn_oid).cast();
     let ca_p2: *mut c_void = finfo.as_mut_ptr().cast();
-    let ca_p3: *mut c_void = unsafe { super::pg_syms::CurrentMemoryContext };
+    let ca_p3: *mut c_void = unsafe { super::pg_syms::CurrentMemoryContext.cast() };
     let ca_u0: u64 = u64::from(typid);
     let st = unsafe { pg::sift_crt_pg_categorize(ca_p0, ca_p1, ca_p2, ca_p3, ca_u0, err) };
     if st == SiftStatus::Ok {
@@ -385,7 +385,7 @@ pub(super) unsafe fn jsonb_build_obj(
 
 pub(super) unsafe fn argext_state_set(
     a_p0: *mut c_void,
-    a_p1: *mut c_void,
+    a_p1: *mut sift_abi::HostMemCtx,
     a_u0: u64,
     a_u1: u64,
     a_u2: u64,
@@ -398,7 +398,7 @@ pub(super) unsafe fn argext_state_set(
         let cmp_arg = a_u0 as usize;
         let val_arg = a_u1 as usize;
         let val_null = a_u2 != 0;
-        let old = pg::sift_crt_pg_switch_context(cx) as usize as *mut c_void;
+        let old = pg::sift_crt_pg_switch_context(cx.cast()) as usize as *mut sift_abi::HostMemCtx;
         let copy = |datum: usize, byval: bool, len: i16, out: &mut u64| {
             pg::sift_crt_pg_copy_datum(datum as u64, u64::from(byval), i64::from(len), out, err)
         };
@@ -408,7 +408,7 @@ pub(super) unsafe fn argext_state_set(
         if st == SiftStatus::Ok && !val_null {
             st = copy(val_arg, m.val_byval, m.val_len, &mut new_val);
         }
-        pg::sift_crt_pg_switch_context(old);
+        pg::sift_crt_pg_switch_context(old.cast());
         st_try!(st);
         let new_cmp = new_cmp as usize;
         let new_val = new_val as usize;
@@ -545,7 +545,7 @@ pub(super) unsafe fn argext_deserial(
         );
         let mut ca_ret: u64 = 0; // AggCheckCallContext
         st_try!(pg::sift_crt_pg_arg_init(fc, &mut ca_ret, err));
-        let agg_cx = ca_ret as usize as *mut c_void;
+        let agg_cx = ca_ret as usize as *mut sift_abi::HostMemCtx;
         let mut ma_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_arg_meta(
             fc,
@@ -556,7 +556,8 @@ pub(super) unsafe fn argext_deserial(
             err
         ));
         let meta = ma_ret as usize as *mut CArgMeta;
-        let old = pg::sift_crt_pg_switch_context(agg_cx) as usize as *mut c_void;
+        let old =
+            pg::sift_crt_pg_switch_context(agg_cx.cast()) as usize as *mut sift_abi::HostMemCtx;
         let mut sa_ret: u64 = 0;
         let st = pg::sift_crt_pg_alloc_zero(
             agg_cx,
@@ -565,7 +566,7 @@ pub(super) unsafe fn argext_deserial(
             err,
         );
         if st != SiftStatus::Ok {
-            let _ = pg::sift_crt_pg_switch_context(old);
+            let _ = pg::sift_crt_pg_switch_context(old.cast());
             return st;
         }
         let s = &mut *sa_ret.cast_ptr::<CArgState>();
@@ -576,7 +577,7 @@ pub(super) unsafe fn argext_deserial(
         let mut r1_p0: *mut c_void = body.add(24).cast_mut().cast();
         let st1 = pg::sift_crt_pg_restore_datum(r1_p0, &mut r1_p0, &mut r1_u0, &mut r1_ret, err);
         if st1 != SiftStatus::Ok {
-            let _ = pg::sift_crt_pg_switch_context(old);
+            let _ = pg::sift_crt_pg_switch_context(old.cast());
             return st1;
         }
         s.cmp = r1_ret as usize;
@@ -584,7 +585,7 @@ pub(super) unsafe fn argext_deserial(
         let mut r2_ret: u64 = 0;
         let mut r2_p0: *mut c_void = r1_p0;
         let st2 = pg::sift_crt_pg_restore_datum(r2_p0, &mut r2_p0, &mut r2_u0, &mut r2_ret, err);
-        let _ = pg::sift_crt_pg_switch_context(old);
+        let _ = pg::sift_crt_pg_switch_context(old.cast());
         st_try!(st2);
         s.val = r2_ret as usize;
         s.val_null = r2_u0 != 0;

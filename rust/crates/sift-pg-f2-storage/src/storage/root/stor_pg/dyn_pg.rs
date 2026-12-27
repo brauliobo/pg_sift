@@ -73,8 +73,8 @@ unsafe fn dyn_decode_jsonb(
     p: *const c_char,
     len: u32,
     jbuf: &mut Vec<u8>,
-    row_cx: *mut c_void,
-    scratch: *mut c_void,
+    row_cx: *mut sift_abi::HostMemCtx,
+    scratch: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     if p.is_null() || len < 1 {
         return Ok(ptr::null_mut());
@@ -127,8 +127,8 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         if store.is_null() {
             return Ok(());
         }
-        let s0 = unsafe { stor_store_info(store.cast(), 0) };
-        let s1 = unsafe { stor_store_info(store.cast(), 1) };
+        let s0 = unsafe { stor_store_info(store, 0) };
+        let s1 = unsafe { stor_store_info(store, 1) };
         let o = &mut *out;
         o.is_index = is_index;
         o.store = store.cast();
@@ -330,12 +330,12 @@ pub unsafe fn sift_r3_dyn_builder_free(b: *mut c_void) {
 pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
     b: *mut c_void,
     is_index: bool,
-    out_cx: *mut c_void,
+    out_cx: *mut sift_abi::HostMemCtx,
     wire_out: &mut *mut c_void,
     len_out: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = st_req(12, 4, b, out_cx);
+    let mut r = st_req(12, 4, b, out_cx.cast());
     r.i32s[2] = i32::from(is_index);
     let st = unsafe { st_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -350,8 +350,8 @@ unsafe fn dyn_read_exc_jsonb(
     col: c_int,
     row: c_int,
     jbuf: &mut Vec<u8>,
-    row_cx: *mut c_void,
-    scratch: *mut c_void,
+    row_cx: *mut sift_abi::HostMemCtx,
+    scratch: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     let mut er: CExcReader = unsafe { core::mem::zeroed() };
     let mut rlen: u32 = 0;
@@ -372,8 +372,8 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
     data_len: u32,
     gd_ptr: *const c_void,
     b: *mut c_void,
-    row_cx: *mut c_void,
-    scratch: *mut c_void,
+    row_cx: *mut sift_abi::HostMemCtx,
+    scratch: *mut sift_abi::HostMemCtx,
     non_empty: &mut u64,
     incomplete: &mut bool,
     err: &mut SiftErrBuf,
@@ -387,7 +387,14 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
         host_try(|eb| unsafe {
             if has_dicts {
                 sift_pg_base::guard::run_ffi(eb, || {
-                    sift_rs_granule_open_part(rel, tmp_part, rec, data_len, gd_ptr.cast(), &mut v)
+                    sift_rs_granule_open_part(
+                        rel,
+                        tmp_part.cast(),
+                        rec,
+                        data_len,
+                        gd_ptr.cast(),
+                        &mut v,
+                    )
                 })
             } else {
                 sift_pg_base::guard::run_ffi(eb, || {
@@ -620,9 +627,9 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     }
                     .and_then(|()| -> Result<bool, SiftError> {
                         if !rref.is_null() && rlen > 0 {
-                            let mut wr = st_req(4, 0, rel.cast(), probe.store);
+                            let mut wr = st_req(4, 0, rel.cast(), probe.store.cast());
                             wr.p[2] = rref.cast_mut().cast();
-                            wr.p[3] = row_cx;
+                            wr.p[3] = row_cx.cast();
                             wr.u32s[0] = rlen;
                             unsafe { st_op_res(3, &mut wr)? };
                             let mut jr =

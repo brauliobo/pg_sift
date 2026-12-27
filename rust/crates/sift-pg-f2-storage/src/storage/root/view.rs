@@ -15,7 +15,7 @@ use sift_abi::col::{
 use sift_abi::format::SIFT_GRANULE_ROWS;
 
 use crate::f2::storage::abi::granule::{
-    CChunkRef, CExcReader, CGranuleDict, CGranuleView, COLUMN_PADDING_BYTES, SIFT_CHUNK_ALL_VALID,
+    CChunkRef, CExcReader, CGranuleDict, COLUMN_PADDING_BYTES, SIFT_CHUNK_ALL_VALID,
     SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
 };
 use crate::f2::storage::abi::granule_gp::{
@@ -72,13 +72,16 @@ unsafe extern "C" {
 }
 
 #[inline]
-unsafe fn sift_granule_chunk_len(v: *const c_void, c: c_int) -> c_int {
+unsafe fn sift_granule_chunk_len(
+    v: *const sift_pg_col::host::types::CGranuleView,
+    c: c_int,
+) -> c_int {
     unsafe { crate::host::sift_granule_chunk_len(v, c) }
 }
 
 #[inline]
 unsafe fn sift_granule_exc_payload_in(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     r: c_int,
     er: *mut CExcReader,
@@ -89,7 +92,7 @@ unsafe fn sift_granule_exc_payload_in(
 
 #[inline]
 unsafe fn sift_granule_str_codes_cap(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     dc: *mut u32,
     cap: u32,
@@ -100,13 +103,17 @@ unsafe fn sift_granule_str_codes_cap(
 }
 
 #[inline]
-unsafe fn sift_granule_strs(v: *const c_void, c: c_int, sc: *mut CStrCell) {
+unsafe fn sift_granule_strs(
+    v: *const sift_pg_col::host::types::CGranuleView,
+    c: c_int,
+    sc: *mut CStrCell,
+) {
     unsafe { crate::host::sift_granule_strs(v, c, sc.cast()) };
 }
 
 #[inline]
 unsafe fn sift_granule_point_str_codes(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     rows: *const u16,
     nrows: u16,
@@ -119,7 +126,7 @@ unsafe fn sift_granule_point_str_codes(
 
 #[inline]
 unsafe extern "C" fn sift_granule_point_ints(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     rows: *const u16,
     nrows: u16,
@@ -131,7 +138,7 @@ unsafe extern "C" fn sift_granule_point_ints(
 
 #[inline]
 unsafe extern "C" fn sift_granule_point_f8(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     rows: *const u16,
     nrows: u16,
@@ -143,7 +150,7 @@ unsafe extern "C" fn sift_granule_point_f8(
 
 #[inline]
 unsafe fn sift_granule_point_strs(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     rows: *const u16,
     nrows: u16,
@@ -153,24 +160,38 @@ unsafe fn sift_granule_point_strs(
 }
 
 #[inline]
-unsafe fn sift_granule_ints(v: *const c_void, c: c_int, iv: *mut i64, nl: *mut bool) {
+unsafe fn sift_granule_ints(
+    v: *const sift_pg_col::host::types::CGranuleView,
+    c: c_int,
+    iv: *mut i64,
+    nl: *mut bool,
+) {
     unsafe { crate::host::sift_granule_ints(v, c, iv, nl) };
 }
 
 #[inline]
-unsafe fn sift_granule_f8(v: *const c_void, c: c_int, fv: *mut f64, nl: *mut bool) {
+unsafe fn sift_granule_f8(
+    v: *const sift_pg_col::host::types::CGranuleView,
+    c: c_int,
+    fv: *mut f64,
+    nl: *mut bool,
+) {
     unsafe { crate::host::sift_granule_f8(v, c, fv, nl) };
 }
 
 #[inline]
-unsafe fn sift_granule_tags(v: *const c_void, c: c_int, tg: *mut u8) -> c_int {
+unsafe fn sift_granule_tags(
+    v: *const sift_pg_col::host::types::CGranuleView,
+    c: c_int,
+    tg: *mut u8,
+) -> c_int {
     unsafe { crate::host::sift_granule_tags(v, c, tg) }
 }
 
 #[inline]
 unsafe fn sift_cfstr_memo_strs_in(
     memo: *const c_void,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     rows: *const u16,
     nrows: u16,
@@ -224,7 +245,11 @@ fn cell_kind_of(store: u8) -> u32 {
 /// # Safety
 /// `v` and `cv` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_decode_payloads(v: *const c_void, c: c_int, cv: *mut CColView) {
+pub unsafe extern "C" fn sift_f2_decode_payloads(
+    v: *const sift_pg_col::host::types::CGranuleView,
+    c: c_int,
+    cv: *mut CColView,
+) {
     // SAFETY: zero live `Drop` locals; uses arena-safe `sift_alloc`/`sift_alloc0`/`sift_free`.
     unsafe {
         let n = sift_granule_chunk_len(v, c);
@@ -261,7 +286,7 @@ pub unsafe extern "C" fn sift_f2_decode_payloads(v: *const c_void, c: c_int, cv:
 
 unsafe fn strs_view(
     memo: *const c_void,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     n: c_int,
     nl: *mut bool,
@@ -310,7 +335,7 @@ unsafe fn strs_view(
 }
 
 unsafe fn sparse_codes(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     n: c_int,
     rows: *const u16,
@@ -338,13 +363,20 @@ unsafe fn sparse_codes(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 unsafe fn sparse_scalar_view<T: Copy>(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     n: c_int,
     rows: *const u16,
     nrows: c_int,
     sn: *mut bool,
-    point_fn: unsafe extern "C" fn(*const c_void, c_int, *const u16, u16, *mut T, *mut bool),
+    point_fn: unsafe extern "C" fn(
+        *const sift_pg_col::host::types::CGranuleView,
+        c_int,
+        *const u16,
+        u16,
+        *mut T,
+        *mut bool,
+    ),
 ) -> *const T {
     let nu = n.max(0) as usize;
     let nru = nrows.max(0) as usize;
@@ -367,7 +399,7 @@ unsafe fn sparse_scalar_view<T: Copy>(
 #[allow(clippy::too_many_arguments)]
 unsafe fn sparse_view(
     memo: *const c_void,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     n: c_int,
     codes: bool,
@@ -423,7 +455,7 @@ unsafe fn sparse_view(
 unsafe fn decode_view(
     memo: *const c_void,
     d: *const CSiftColDefView,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     mut n: c_int,
     codes: bool,
@@ -439,7 +471,7 @@ unsafe fn decode_view(
             rows = ptr::null();
         }
         let nu = n.max(0) as usize;
-        let hdr = (*v.cast::<CGranuleView>()).hdr;
+        let hdr = (*v).hdr;
         let has_chunk = !hdr.is_null() && c >= 0 && (c + 1) < c_int::from((*hdr).nchunks);
         let chunk_flags = if has_chunk {
             (*hdr.add(1).cast::<CChunkRef>().add((c + 1) as usize)).flags
@@ -534,7 +566,7 @@ pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_decode_view(
     d: *const CSiftColDefView,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     n: c_int,
     codes: bool,
@@ -551,7 +583,7 @@ pub unsafe extern "C" fn sift_f2_decode_view(
 /// All pointers must be valid per C contract.
 pub unsafe fn sift_f2_decode_elem_view(
     d: *const CSiftColDefView,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     elems: *const u16,
     nelems: c_int,
@@ -637,7 +669,7 @@ pub unsafe fn sift_f2_decode_elem_view(
 struct DecodeViewArgs {
     memo: *const c_void,
     d: *const CSiftColDefView,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     n: c_int,
     codes: bool,
@@ -665,7 +697,7 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
     err: *mut c_void,
     memo: *const c_void,
     d: *const CSiftColDefView,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     c: c_int,
     n: c_int,
     codes: bool,

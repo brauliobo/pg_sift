@@ -302,7 +302,7 @@ fn mark_wbuf(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
 
 fn referenced_blocks(
     index: *mut HostRel,
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     visit: CExtentVisitFn,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_immutable_extents(
     let mut grown = core::ptr::null_mut();
     let new_bytes = ((n as usize) + 2) * core::mem::size_of::<CExtent>();
     // SAFETY: grows `ext` array via `repalloc` inside `SIFT_HOST_TRY`.
-    st_try!(unsafe { sift_r3_host_repalloc(ext.cast::<c_void>(), new_bytes, &mut grown, err) });
+    st_try!(unsafe { sift_r3_host_repalloc(ext.cast(), new_bytes, &mut grown, err) });
     let ext = grown.cast::<CExtent>();
     let mut count = n as usize;
     // SAFETY: `grown` has room for `n + 2` entries and `s` is valid.
@@ -447,7 +447,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_store_extent_map(
     crate::try_status!(unsafe { sift_r3_host_verify_read_view(index, &mut snap, err) });
     let res = referenced_blocks(index, snap, visit, arg, err);
     // SAFETY: always releases snapshot and maintenance lock.
-    unsafe { sift_r3_host_verify_release_view(index, snap) };
+    unsafe { sift_r3_host_verify_release_view(index, snap.cast()) };
     match res {
         Ok(_) => SiftStatus::Ok,
         Err(st) => st,
@@ -460,7 +460,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_store_extent_map(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
     index: *mut HostRel,
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     before: *const c_void,
     out_bms: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
     // SAFETY: reads snapshot arrays.
     unsafe {
         sift_r3_host_verify_snap_info(
-            before,
+            before.cast(),
             &mut b_segs,
             &mut b_n,
             &mut c_p,
@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
         Ok(s) => s,
         Err(st) => {
             // SAFETY: frees snapshot on error.
-            unsafe { sift_r3_host_verify_dir_free(snap) };
+            unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
             return st;
         }
     };
@@ -565,7 +565,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
         let st_i = unsafe { sift_r3_host_check_interrupts(err) };
         if st_i != SiftStatus::Ok {
             // SAFETY: frees snapshot on error.
-            unsafe { sift_r3_host_verify_dir_free(snap) };
+            unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
             return st_i;
         }
         if ref_set.contains(b) {
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
         };
         if st_p != SiftStatus::Ok {
             // SAFETY: frees snapshot on error.
-            unsafe { sift_r3_host_verify_dir_free(snap) };
+            unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
             return st_p;
         }
         let in_flight = if !ok {
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
         Ok(b) => b,
         Err(st) => {
             // SAFETY: frees snapshot on error.
-            unsafe { sift_r3_host_verify_dir_free(snap) };
+            unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
             return st;
         }
     };
@@ -608,7 +608,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
         // SAFETY: `seen` is writable.
         unsafe {
             *seen = if any_orphan {
-                snap
+                snap.cast()
             } else {
                 core::ptr::null_mut()
             }
@@ -616,7 +616,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
     }
     if seen.is_null() || !any_orphan {
         // SAFETY: frees unused snapshot.
-        unsafe { sift_r3_host_verify_dir_free(snap) };
+        unsafe { sift_r3_host_verify_dir_free(snap.cast()) };
     }
     // SAFETY: `out_bms` is writable.
     unsafe { *out_bms = bms };
@@ -624,7 +624,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
 }
 
 unsafe fn read_verify_snap_info_full(
-    snap: *mut c_void,
+    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
 ) -> (*const CSegEntry, i32, *const u32, i32, u32, u64, u32) {
     let (mut segs, mut nsegs, mut c_p, mut c_n) =
         (core::ptr::null(), 0i32, core::ptr::null(), 0i32);
@@ -645,7 +645,9 @@ unsafe fn read_verify_snap_info_full(
     (segs, nsegs, c_p, c_n, ver, next_gen, hwm)
 }
 
-unsafe fn read_verify_snap_info(snap: *mut c_void) -> (*const CSegEntry, i32, u32, u64, u32) {
+unsafe fn read_verify_snap_info(
+    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
+) -> (*const CSegEntry, i32, u32, u64, u32) {
     // SAFETY: reads snapshot info from valid `snap`.
     let (segs, nsegs, _, _, ver, next_gen, hwm) = unsafe { read_verify_snap_info_full(snap) };
     (segs, nsegs, ver, next_gen, hwm)
@@ -751,6 +753,6 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_store_verify(
         }
     })();
     // SAFETY: always releases snapshot and maintenance lock.
-    unsafe { sift_r3_host_verify_release_view(index, snap) };
+    unsafe { sift_r3_host_verify_release_view(index, snap.cast()) };
     res
 }

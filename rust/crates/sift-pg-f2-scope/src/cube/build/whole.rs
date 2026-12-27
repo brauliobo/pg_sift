@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) unsafe fn close_ref(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
@@ -48,7 +48,7 @@ fn ring_zone(h: &SiftScopeGranHeadC, ring: u32) -> &SiftScopeZoneC {
 pub(super) unsafe fn em_fold_granule(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: *const SiftScopeGranHeadC,
     gc: *const SiftScopeGranCubeC,
@@ -87,7 +87,7 @@ pub(super) unsafe fn em_fold_granule(
 pub(super) unsafe fn em_fold_rows(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -139,7 +139,7 @@ pub(super) unsafe fn key_ensure_l1_excl(
 }
 
 pub(super) unsafe fn store_slice(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     gidx: u32,
@@ -194,14 +194,8 @@ pub(super) unsafe fn store_slice(
         e.cube_len = sb.len as u32;
         if direct {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            status = unsafe {
-                sift_f2a_scope_write(
-                    out.cast::<c_void>(),
-                    sb.data.cast::<c_void>(),
-                    sb.len as u64,
-                    err,
-                )
-            };
+            status =
+                unsafe { sift_f2a_scope_write(out, sb.data.cast::<c_void>(), sb.len as u64, err) };
         } else {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             status = unsafe {
@@ -244,10 +238,10 @@ pub(super) unsafe fn first_owner(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn granule_whole(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     mut owners: SiftScopeOwnersC,

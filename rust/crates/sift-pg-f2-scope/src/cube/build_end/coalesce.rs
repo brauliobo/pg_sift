@@ -79,7 +79,7 @@ unsafe fn coalesce_end_run(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         status = unsafe {
             sift_f2a_bytes_view(
-                ptr::from_ref(&cur.block).cast::<c_void>(),
+                ptr::from_ref(&cur.block),
                 0,
                 u64::from(member_end),
                 &mut owned,
@@ -550,7 +550,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             status = unsafe {
                 sift_f2a_bytes_read(
-                    ptr::from_ref(&sorted).cast::<c_void>(),
+                    ptr::from_ref(&sorted),
                     u64::from(idx) * crsz,
                     crsz,
                     cn.as_mut_ptr().cast::<c_void>(),
@@ -756,22 +756,22 @@ pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_stream_room(b: *mut c_void) -> u64 {
+pub unsafe fn sift_rs_f2a_sbld_stream_room(b: *mut crate::cube::abi::RustScopeBuild) -> u64 {
     // SAFETY: computes per-pool stream budget.
-    let used = unsafe { sift_f2a_bld_mem_used(b.cast()) };
+    let used = unsafe { sift_f2a_bld_mem_used(b) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let room = unsafe { sift_rs_f2a_sbld_room(b, used) };
     ((room - used.min(room)) / SIFT_EMIT_STREAM_NPOOLS).max(BLCKSZ) as u64
 }
 
 pub(super) unsafe fn update_stream_room(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
     st: *mut SiftEmitStreamState,
 ) {
     // SAFETY: computes available stream pool cap and shares across stream pools.
     unsafe {
-        let total = sift_f2a_bld_mem_used(b.cast()) as u64;
+        let total = sift_f2a_bld_mem_used(b) as u64;
         let room = sift_rs_f2a_sbld_room(b, total as usize) as u64;
         let st_used = sift_emit_stream_mem_used(st);
         let non_st = total.saturating_sub(st_used);
@@ -788,7 +788,7 @@ pub(super) unsafe fn update_stream_room(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn end_next_key(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     raw: *mut SiftSbldRawIterState,
     l1_sec: &SiftScopeSectionC,

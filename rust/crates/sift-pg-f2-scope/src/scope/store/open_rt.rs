@@ -9,7 +9,7 @@ use super::pg_host::{
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC,
@@ -63,11 +63,11 @@ pub(super) const OFF_PARTS_SKIPPED_MISSING: usize = 7537;
 pub(super) struct F2bScopeOpen {
     storage: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     excl_col: i32,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     maps: *const c_void,
     span: CSiftScopeSpan,
     complete_maps: bool,
@@ -76,8 +76,8 @@ pub(super) struct F2bScopeOpen {
     owner: *mut c_void,
     heap: *mut HostRel,
     store: *mut CF2Store,
-    cx: *mut c_void,
-    old: *mut c_void,
+    cx: *mut HostMemCtx,
+    old: *mut HostMemCtx,
     plan: *const CPlanSnapshot,
     sref: *const CSiftManifestScopeRef,
     sc: *mut CScopeHandle,
@@ -90,7 +90,7 @@ pub(super) struct F2bScopeOpen {
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_plan_hydrated_get(
     rel: *mut HostRel,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -102,7 +102,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_pin(
     p: *mut CScopeParts,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
+    let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel)
@@ -117,7 +117,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_repl(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
+    let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n)
@@ -133,7 +133,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
     dead: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
+    let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
@@ -160,7 +160,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_unpin(
 #[inline]
 unsafe fn sift_v3_part_phys_first_at(m: *const SiftScopeMetaC, idx: u32) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_v3_part_phys_first_at(m.cast(), idx) }
+    unsafe { crate::f2::cube::api_io::sift_v3_part_phys_first_at(m, idx) }
 }
 
 #[inline]
@@ -190,14 +190,14 @@ unsafe fn sift_scope_rmask_build(
     nkeys: u32,
     changed: *const i64,
     nchanged: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: *const CSiftScopeSpan,
     mask: *mut SiftScopeReadMaskC,
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
         crate::f2::cube::api_build::sift_scope_rmask_build(
-            m.cast(),
+            m,
             keys,
             nkeys,
             changed,
@@ -212,7 +212,7 @@ unsafe fn sift_scope_rmask_build(
 /// Replaces `sift_f2s_close_reader` (`src/col/f2/scope/open.c`).
 pub(crate) unsafe fn sift_f2s_close_reader(sc_ptr: *mut CScopeHandle) {
     let sc = unsafe { &mut *sc_ptr };
-    let p = sc.entity.arg.cast::<CScopeParts>();
+    let p = sc.entity.arg;
     if !p.is_null() {
         let pm = unsafe { (*p).pm.cast::<SiftScopePairMapC>() };
         if !pm.is_null() && !unsafe { (*pm).probe }.is_null() {
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_f2b_open_parts(
             meta.hdr.nparts as i32,
         );
         o.p = p_ptr;
-        (*o.sc).entity.arg = p_ptr.cast();
+        (*o.sc).entity.arg = p_ptr;
         let p = &mut *p_ptr;
         p.path_meas = nd.path_meas;
         p.map_meas = nd.map_meas;
@@ -493,7 +493,7 @@ pub(crate) unsafe fn sift_f2b_open_parts(
             -1
         };
         p.km = o.km;
-        sift_f2s_parts_meta(p_ptr.cast(), (meta as *const SiftScopeMetaC).cast());
+        sift_f2s_parts_meta(p_ptr, (meta as *const SiftScopeMetaC).cast());
         p.fkeys = o.keys;
         p.nfkeys = o.nkeys;
     }

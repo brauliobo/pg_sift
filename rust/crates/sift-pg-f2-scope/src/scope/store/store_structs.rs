@@ -116,15 +116,15 @@ pub(crate) struct CScopePartSource {
 #[derive(Debug)]
 pub struct CScopeCursor {
     pub input: *mut CScopeInput,
-    pub file: *mut c_void,
-    pub cx: *mut c_void,
+    pub file: *mut sift_abi::HostBufFile,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub rel: *mut HostRel,
     pub heap: *mut HostRel,
-    pub store: *mut c_void,
+    pub store: *mut sift_pg_table::types::CSiftF2Store,
     pub cfg: *const c_void,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub pm: *mut c_void,
-    pub part: *mut c_void,
+    pub part: *mut crate::scope::store::structs::CScopeParts,
     pub stats: *mut c_void,
     pub(crate) source: CScopePartSource,
     pub peak: usize,
@@ -177,7 +177,7 @@ pub(crate) struct CScopePartMapEntry {
 
 /// Exact C ABI mirror of `SiftGenMap` (24 bytes).
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug)]
 pub(crate) struct CGenMap {
     pub gen_arr: *mut u64,
     pub val_arr: *mut u32,
@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_pg_horizon_vac_end(rel: *mut HostRel) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_uncommitted_abort_quiet(guard: *mut c_void) {
+pub(crate) unsafe fn sift_pg_uncommitted_abort_quiet(guard: *mut sift_abi::HostBuildGuard) {
     unsafe { crate::host::sift_uncommitted_guard_abort_quiet(guard.cast()) };
 }
 
@@ -340,14 +340,16 @@ pub(crate) fn sift_maint_step_lock_waiter() -> bool {
 pub(crate) use crate::f2::preagg::lookup_host_rs::sift_meta_is_f2;
 
 #[inline]
-pub(crate) unsafe fn sift_derived_part_hi_block(p: *const c_void) -> u32 {
+pub(crate) unsafe fn sift_derived_part_hi_block(
+    p: *const sift_pg_col::host::types::CSiftPart,
+) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::preagg::derived_maint_api::tail::sift_derived_part_hi_block(p) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_derived_part_touches_tail(
-    p: *const c_void,
+    p: *const sift_pg_col::host::types::CSiftPart,
     cut: u32,
     pw_out: *mut u64,
 ) -> bool {
@@ -364,7 +366,10 @@ pub(crate) unsafe fn sift_source_begin(c: *mut c_void, e: *const CSiftPartitionE
 }
 
 #[inline]
-pub(crate) unsafe fn sift_scope_build_reports_granule(b: *const c_void, g: u32) -> bool {
+pub(crate) unsafe fn sift_scope_build_reports_granule(
+    b: *const crate::cube::abi::RustScopeBuild,
+    g: u32,
+) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_core::sift_scope_build_reports_granule(b, g) }
 }
@@ -388,13 +393,13 @@ pub(crate) unsafe fn enter_temp_mcxt_vac(
     rel: *mut HostRel,
     name: *const c_char,
     err: *mut SiftErrBuf,
-) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
+) -> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx), SiftStatus> {
     let (cx, old) = unsafe { super::pg_leaf::enter_temp_mcxt(name, err)? };
     let st = unsafe { sift_pg_horizon_vac_begin(rel, err) };
     if st != SiftStatus::Ok {
-        let _ = unsafe { super::pg_leaf::sift_pg_mcxt_switch(old) };
+        let _ = unsafe { super::pg_leaf::sift_pg_mcxt_switch(old.cast()) };
         let _ = unsafe { super::pg_leaf::sift_host_pg_mcxt_delete(cx.cast(), err) };
         return Err(st);
     }
-    Ok((cx, old))
+    Ok((cx.cast(), old.cast()))
 }

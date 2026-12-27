@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
 /// Replaces `sift_f2s_bridge_deletes` (`src/col/f2/scope/bridge.c`).
 pub(crate) unsafe fn sift_f2s_bridge_deletes(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     desc_ptr: *const SiftPartDesc,
     part_id: u64,
     expected_sig: u64,
@@ -311,14 +311,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                 let nb = (cap as usize) * size_of::<u64>();
                 let np = if d.tids.is_null() {
                     unsafe {
-                        crate::c_host::sift_host_alloc(
-                            old.cast(),
-                            ptr::null_mut(),
-                            nb,
-                            0,
-                            false,
-                            &mut eb,
-                        )
+                        crate::c_host::sift_host_alloc(old, ptr::null_mut(), nb, 0, false, &mut eb)
                     }
                 } else {
                     unsafe {

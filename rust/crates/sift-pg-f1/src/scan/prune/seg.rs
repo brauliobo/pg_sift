@@ -2,7 +2,7 @@ use super::*;
 use crate::guard::host_try;
 
 pub(crate) unsafe fn scan_keep_cached_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
     zones: *const SiftColPruneC,
@@ -110,7 +110,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_scan_keep_cached(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
     zones: *const SiftColPruneC,
@@ -123,8 +123,8 @@ pub unsafe fn sift_rs_scan_keep_cached(
 }
 
 unsafe fn prune_points_once(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: usize,
@@ -207,7 +207,7 @@ unsafe fn prune_points_once(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_new_words(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: usize,
@@ -252,7 +252,7 @@ unsafe fn prune_new_words(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_segment_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: c_int,
@@ -277,12 +277,12 @@ pub(crate) unsafe fn scan_prune_segment_impl(
     };
     let nw = col_nwords(nsb as usize);
     // SAFETY: computes unit range lower bounds.
-    let ulo = unsafe { crate::seg::seg_core::sift_cseg_unit_lower_bound(seg.cast(), sb_lo) };
+    let ulo = unsafe { crate::seg::seg_core::sift_cseg_unit_lower_bound(seg, sb_lo) };
     let uhi = if sb_hi == u32::MAX {
         nsb
     } else {
         // SAFETY: computes unit lower bound for `sb_hi`.
-        unsafe { crate::seg::seg_core::sift_cseg_unit_lower_bound(seg.cast(), sb_hi) }
+        unsafe { crate::seg::seg_core::sift_cseg_unit_lower_bound(seg, sb_hi) }
     };
     // SAFETY: resets cursor heap valid flag (`COL_HEAD_RESET`).
     unsafe { (*sp).hvalid = false };
@@ -380,7 +380,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scan_prune_segment(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: c_int,
@@ -404,7 +404,7 @@ pub unsafe fn sift_rs_scan_prune_segment(
 /// Caller must pass valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_zone_rows(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     tests: *const SiftColZoneTestC,
     ntests: c_int,
     col: c_int,

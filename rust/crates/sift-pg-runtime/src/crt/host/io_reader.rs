@@ -27,7 +27,7 @@ pub(crate) unsafe fn sift_crt_sr_page_block(
 
 pub(crate) unsafe fn sift_r3_host_sr_init_env(
     nextents: i32,
-    out_mcxt: *mut *mut c_void,
+    out_mcxt: *mut *mut sift_abi::HostMemCtx,
     out_bas: *mut *mut c_void,
     out_pagestart: *mut *mut u32,
     err: *mut SiftErrBuf,
@@ -45,7 +45,7 @@ pub(crate) unsafe fn sift_r3_host_sr_init_env(
     } {
         Ok((result_p0, result_p1, result_p2)) => {
             unsafe {
-                *out_mcxt = result_p0;
+                *out_mcxt = result_p0.cast();
                 *out_bas = result_p1;
                 *out_pagestart = result_p2.cast();
             }

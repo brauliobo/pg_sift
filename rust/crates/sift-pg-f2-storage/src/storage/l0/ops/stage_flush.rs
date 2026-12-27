@@ -1,7 +1,7 @@
 //! Live C-ABI cutover replacing `src/col/f2/l0/stage_flush.c`.
 
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -106,7 +106,7 @@ pub unsafe fn sift_r3_stage_note_uncommitted_layout(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_del_pages(
-    st: *const c_void,
+    st: *const sift_abi::HostTransactionStage,
     n_out: &mut c_int,
     out: &mut *mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -160,7 +160,7 @@ pub unsafe fn sift_r3_stage_conflict_in(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush_deletes(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     at_end: bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: reads `st->ndels`.
@@ -181,7 +181,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
         return Err(err_from_buf(SiftStatus::ErrOom, &eb));
     }
     // SAFETY: switches into `sc`, always restored after closure.
-    let caller = unsafe { sift_r3_mcxt_switch(sc) };
+    let caller = unsafe { sift_r3_mcxt_switch(sc.cast()) };
     let res = (|| -> Result<(), sift_host::SiftError> {
         let n = ndels as usize;
         let v: *mut CStageDel = if at_end {
@@ -371,7 +371,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
     // SAFETY: always restores caller context and deletes scratch context.
     unsafe {
         let _ = sift_r3_mcxt_switch(caller);
-        sift_r3_rb_ctx_delete(sc);
+        sift_r3_rb_ctx_delete(sc.cast());
     }
     res?;
     // SAFETY: clears staged deletes and resets delete hash index.
@@ -387,7 +387,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_bulk_check(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     p: *mut CStagePart,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -403,7 +403,7 @@ pub unsafe fn sift_r3_stage_bulk_check(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush_rows(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     at_end: bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -520,7 +520,7 @@ pub(super) unsafe fn sift_rs_stage_build_run_recs(
 
 pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     p: *mut CStagePart,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -600,7 +600,7 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
 
 pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     at_end: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -650,7 +650,11 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
     unsafe { sift_r3_sf_on_stage_written_try(rel, err) }
 }
 
-pub(super) unsafe fn disarm_wide(rb_raw: *mut c_void, r0: c_int, r1: c_int) {
+pub(super) unsafe fn disarm_wide(
+    rb_raw: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    r0: c_int,
+    r1: c_int,
+) {
     use crate::f2::storage::abi::structs::CSiftRowBuf;
     use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_WIDE_BLOB};
     if rb_raw.is_null() {

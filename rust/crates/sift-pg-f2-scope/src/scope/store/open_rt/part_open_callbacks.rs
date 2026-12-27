@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_f2b_open_object_pairs(
     _e: *mut SiftErrBuf,
 ) -> SiftStatus {
     let o = unsafe { &mut *o_ptr };
-    unsafe { (*o.p).pm = sift_f2s_object_pairs(o.p.cast()) };
+    unsafe { (*o.p).pm = sift_f2s_object_pairs(o.p) };
     SiftStatus::Ok
 }
 
@@ -209,7 +209,7 @@ pub(super) unsafe fn scope_abandon(
         sift_f2s_close_reader(o.sc);
         let _ = sift_pg_mcxt_switch(o.old);
         let mut eb = SiftErrBuf::zeroed();
-        let _ = sift_host_pg_mcxt_delete(o.cx.cast(), &mut eb);
+        let _ = sift_host_pg_mcxt_delete(o.cx, &mut eb);
         if o.heap != o.rel {
             sift_pg_w4_table_close_nolock(o.heap);
         }
@@ -222,12 +222,12 @@ pub(super) unsafe fn scope_abandon(
 pub(crate) unsafe fn sift_f2s_scope_open(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     excl_col: i32,
     live: bool,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     measures: CSiftMeasMask,
     dim_mask: u32,
     maps: *const c_void,
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
             let parent = sift_host_current_mcxt();
             pg_rs_call(o.rel, |eb| {
                 crate::try_status!(sift_pg_mcxt_create(
-                    parent.cast(),
+                    parent,
                     c"sift scope reader".as_ptr(),
                     false,
                     &mut o.cx,

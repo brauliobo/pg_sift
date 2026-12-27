@@ -20,7 +20,7 @@ unsafe fn em_next_entry(
         // SAFETY: reads entry `*at`.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&m.entity_month).cast::<c_void>(),
+                ptr::from_ref(&m.entity_month),
                 hdr.entries_off + u64::from(*at) * esz,
                 esz,
                 ptr::from_mut(e).cast::<c_void>(),
@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_cube(
                     return Ok(true);
                 }
                 let (owned, bytes) = crate::f2::cube::bytes_view(
-                    ptr::from_ref(&mr.entity_month).cast::<c_void>(),
+                    ptr::from_ref(&mr.entity_month),
                     hdr.cubes_off + e.cube_off,
                     u64::from(e.cube_len),
                     err,
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         // SAFETY: reads small cube into stack buffer.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&mr.entity_month).cast::<c_void>(),
+                ptr::from_ref(&mr.entity_month),
                 hr.cubes_off + er.cube_off,
                 u64::from(er.cube_len),
                 cbuf.as_mut_ptr().cast::<c_void>(),
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         // SAFETY: views larger cube via `sift_scope_bytes_view`.
         crate::try_status!(unsafe {
             sift_f2a_bytes_view(
-                ptr::from_ref(&mr.entity_month).cast::<c_void>(),
+                ptr::from_ref(&mr.entity_month),
                 hr.cubes_off + er.cube_off,
                 u64::from(er.cube_len),
                 &mut owned,
@@ -488,7 +488,7 @@ impl EmSecCur {
             // SAFETY: reads `part_ids` table.
             return unsafe {
                 sift_f2a_bytes_read(
-                    self.sec.cast::<c_void>(),
+                    self.sec,
                     off,
                     u64::from(self.hdr.npart_ids) * (size_of::<u64>() as u64),
                     self.part_ids.as_mut_ptr().cast::<c_void>(),
@@ -508,7 +508,7 @@ impl EmSecCur {
                 // SAFETY: reads batch of entries.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(
-                        self.sec.cast::<c_void>(),
+                        self.sec,
                         self.hdr.entries_off + u64::from(self.pos) * esz,
                         u64::from(take) * esz,
                         self.buf.as_mut_ptr().cast::<c_void>(),

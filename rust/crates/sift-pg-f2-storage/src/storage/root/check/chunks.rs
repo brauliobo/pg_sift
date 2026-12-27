@@ -1,6 +1,6 @@
 //! Format 2 granule chunk checker (replaces `src/host_pg/f2_check_pg_chunks.c`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::zeroed;
 use core::{ptr, slice};
 
@@ -56,7 +56,7 @@ pub(super) struct ChunkCheckState {
     pub nexc: u32,
     pub exc_at: u32,
     pub read_wide: Option<super::prims::ReadWideBlob>,
-    pub col_cx: *mut c_void,
+    pub col_cx: *mut sift_abi::HostMemCtx,
 }
 
 #[inline]

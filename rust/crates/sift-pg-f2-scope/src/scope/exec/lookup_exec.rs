@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::SAGG_COUNT_DISTINCT;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_SKIP};
@@ -36,7 +36,7 @@ impl LookupAccum {
     fn new(
         sp: *const c_void,
         info: &ScopeSpecInfo,
-        ext: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
         key: Datum,
         grain: u32,
         inexact: &mut bool,
@@ -45,7 +45,7 @@ impl LookupAccum {
             ptr::null()
         } else {
             // SAFETY: `ext` is non-null and valid.
-            unsafe { pg_scope_ext_lookup_ptr(ext.cast()) }
+            unsafe { pg_scope_ext_lookup_ptr(ext) }
         };
         if ls_ptr.is_null() {
             *inexact = true;
@@ -129,9 +129,9 @@ impl LookupAccum {
     fn resolve_and_find_bucket(
         &mut self,
         info: &ScopeSpecInfo,
-        ext: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
         ls: &LookupState,
-        sc: *mut c_void,
+        sc: *mut HostScope,
         keys: *const i64,
         dim_slot: *const i32,
         member_id: i64,
@@ -181,9 +181,9 @@ impl LookupAccum {
         &mut self,
         sp: *const c_void,
         info: &ScopeSpecInfo,
-        sc: *mut c_void,
+        sc: *mut HostScope,
         dx: *const c_void,
-        ext: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
         ls: &LookupState,
         shape: SiftScopeShapeC,
         rv: &crate::f2::scope::common::ScopeRecView,
@@ -271,9 +271,9 @@ impl LookupAccum {
         &mut self,
         sp: *const c_void,
         info: &ScopeSpecInfo,
-        sc: *mut c_void,
+        sc: *mut HostScope,
         dx: *const c_void,
-        ext: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
         cube: *const SiftScopeCubeAccC,
         member_id: i64,
         bucket: i32,
@@ -282,7 +282,7 @@ impl LookupAccum {
         err: *mut SiftErrBuf,
     ) -> Result<(), SiftStatus> {
         // SAFETY: `ext` is valid and `ext->lookup` is a live `LookupState *`.
-        let ls_ptr = unsafe { pg_scope_ext_lookup_ptr(ext.cast()) };
+        let ls_ptr = unsafe { pg_scope_ext_lookup_ptr(ext) };
         if ls_ptr.is_null() {
             *inexact = true;
             return Ok(());
@@ -480,9 +480,9 @@ impl LookupAccum {
     fn emit_all(
         &self,
         sp: *const c_void,
-        ext: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
         emit_fn: *const c_void,
-        arg: *mut c_void,
+        arg: *mut PgCustomScanState,
         err: *mut SiftErrBuf,
     ) -> SiftStatus {
         if self.buckets.is_empty() {
@@ -501,7 +501,7 @@ impl LookupAccum {
             crate::try_status!(unsafe {
                 pg_lookup_emit_bucket(
                     sp.cast(),
-                    ext.cast(),
+                    ext,
                     self.key,
                     self.grain,
                     self.float_meas,
@@ -545,15 +545,15 @@ impl LookupAccum {
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_lookup_emit(
     sp: *const c_void,
-    sc: *mut c_void,
+    sc: *mut HostScope,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
     key: Datum,
     bucket: i32,
     grain: u32,
     emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut PgCustomScanState,
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -590,9 +590,9 @@ pub unsafe fn sift_rs_scope_lookup_emit(
 struct MemberLookupCbCtx {
     sp: *const c_void,
     info: ScopeSpecInfo,
-    sc: *mut c_void,
+    sc: *mut HostScope,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     grain: u32,
     acc: *mut LookupAccum,
     inexact: *mut bool,
@@ -646,17 +646,17 @@ unsafe extern "C" fn member_lookup_trampoline(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_lookup_read_member(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     sp: *const c_void,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     grain: u32,
     w: *const ScopeMonthWindowC,
     key: i64,
     kdatum: Datum,
     nkeys: u32,
     emit_fn: *const c_void,
-    emit_arg: *mut c_void,
+    emit_arg: *mut PgCustomScanState,
     keys_read: &mut u64,
     inexact: &mut bool,
     fallback: &mut *const core::ffi::c_char,

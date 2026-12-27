@@ -68,12 +68,7 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
     if !sr.p.is_null() {
         // SAFETY: writes in-memory slice directly.
         return unsafe {
-            sift_f2a_scope_write(
-                out.cast::<c_void>(),
-                sr.p.add(off as usize).cast::<c_void>(),
-                len,
-                err,
-            )
+            sift_f2a_scope_write(out, sr.p.add(off as usize).cast::<c_void>(), len, err)
         };
     }
     if len == 0 {
@@ -100,7 +95,7 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
         // SAFETY: reads chunk from `section` and writes to `out`.
         if let Err(st) = unsafe {
             crate::f2::cube::read_bytes(
-                section.cast::<c_void>(),
+                section,
                 off + at,
                 n,
                 buf.as_mut_ptr().cast::<c_void>(),
@@ -111,7 +106,7 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
         }
         // SAFETY: writes chunk to `out`.
         crate::try_status!(unsafe {
-            crate::f2::cube::write_bytes_st(out.cast::<c_void>(), &buf[..n as usize], err)
+            crate::f2::cube::write_bytes_st(out, &buf[..n as usize], err)
         });
         at += n;
     }
@@ -146,14 +141,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
         let mut raw = ptr::null();
         // SAFETY: views block bytes.
         crate::try_status!(unsafe {
-            sift_f2a_bytes_view(
-                section.cast::<c_void>(),
-                lo,
-                u64::from(len),
-                &mut owned,
-                &mut raw,
-                err,
-            )
+            sift_f2a_bytes_view(section, lo, u64::from(len), &mut owned, &mut raw, err)
         });
         raw
     };
@@ -166,24 +154,17 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
         let st = rebase_cells(&mut rebased, nmonths, delta, err);
         if st.is_ok() {
             // SAFETY: writes prefix, rebased cells, and suffix.
-            let s1 = unsafe {
-                sift_f2a_scope_write(out.cast::<c_void>(), bytes.cast::<c_void>(), at as u64, err)
-            };
+            let s1 = unsafe { sift_f2a_scope_write(out, bytes.cast::<c_void>(), at as u64, err) };
             if s1.is_ok() {
                 // SAFETY: writes rebased cells.
                 let s2 = unsafe {
-                    sift_f2a_scope_write(
-                        out.cast::<c_void>(),
-                        rebased.as_ptr().cast::<c_void>(),
-                        size as u64,
-                        err,
-                    )
+                    sift_f2a_scope_write(out, rebased.as_ptr().cast::<c_void>(), size as u64, err)
                 };
                 if s2.is_ok() {
                     // SAFETY: writes suffix.
                     unsafe {
                         sift_f2a_scope_write(
-                            out.cast::<c_void>(),
+                            out,
                             bytes.add(at + size).cast::<c_void>(),
                             ((len as usize) - at - size) as u64,
                             err,
@@ -200,14 +181,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
         }
     } else {
         // SAFETY: writes block bytes verbatim.
-        unsafe {
-            sift_f2a_scope_write(
-                out.cast::<c_void>(),
-                bytes.cast::<c_void>(),
-                u64::from(len),
-                err,
-            )
-        }
+        unsafe { sift_f2a_scope_write(out, bytes.cast::<c_void>(), u64::from(len), err) }
     };
     // SAFETY: frees temporary view copy if any.
     unsafe { pfree(owned) };
@@ -285,7 +259,7 @@ pub unsafe fn sift_rs_f2a_emit_begin_section(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: pads output to 8 bytes.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     // SAFETY: records section directory entry.
     unsafe {
         let off = (*out).len;
@@ -352,7 +326,7 @@ unsafe fn l0_read_batch(
     // SAFETY: reads `total` bytes from `em.l0_entries_sec`.
     unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(&em.l0_entries_sec).cast::<c_void>(),
+            ptr::from_ref(&em.l0_entries_sec),
             u64::from(pos) * (ebytes as u64),
             total as u64,
             dst,
@@ -422,7 +396,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         );
     }
     // SAFETY: pads output to 8 bytes.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
 
     let mut cur = 0u64;
     let mut entry_hash = 0u64;
@@ -471,7 +445,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         // SAFETY: writes batch of L0 entries.
         crate::try_status!(unsafe {
             sift_f2a_scope_write(
-                out.cast::<c_void>(),
+                out,
                 batch.as_ptr().cast::<c_void>(),
                 u64::from(take) * (size_of::<SiftScopeL0SliceEntryC>() as u64),
                 err,
@@ -509,12 +483,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             }
             // SAFETY: writes high 32-bit offset array.
             crate::try_status!(unsafe {
-                sift_f2a_scope_write(
-                    out.cast::<c_void>(),
-                    hi.as_ptr().cast::<c_void>(),
-                    u64::from(take) * 4,
-                    err,
-                )
+                sift_f2a_scope_write(out, hi.as_ptr().cast::<c_void>(), u64::from(take) * 4, err)
             });
             pos += take;
         }
@@ -526,17 +495,10 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         if use64 { SIFT_SEC_FOOTER_OFF64 } else { 0 },
     ];
     // SAFETY: writes footer count, flags, and payload length.
-    crate::try_status!(unsafe {
-        sift_f2a_scope_write(out.cast::<c_void>(), f.as_ptr().cast::<c_void>(), 8, err)
-    });
+    crate::try_status!(unsafe { sift_f2a_scope_write(out, f.as_ptr().cast::<c_void>(), 8, err) });
     // SAFETY: writes L0 payload length.
     crate::try_status!(unsafe {
-        sift_f2a_scope_write(
-            out.cast::<c_void>(),
-            ptr::from_ref(&emr.l0.len).cast::<c_void>(),
-            8,
-            err,
-        )
+        sift_f2a_scope_write(out, ptr::from_ref(&emr.l0.len).cast::<c_void>(), 8, err)
     });
     // SAFETY: ends L0 section.
     unsafe { sift_emit_end_section(out, dir, nsec, 0) };
@@ -627,7 +589,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
         0
     };
     // SAFETY: pads output to 8 bytes.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     // SAFETY: reads `out->len`.
     let at = unsafe { (*out).len } - l1_start;
     // SAFETY: emits aligned L1 block.

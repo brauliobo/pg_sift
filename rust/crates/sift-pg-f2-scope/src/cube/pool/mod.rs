@@ -73,7 +73,7 @@ fn pool_next_cap(buf: &StringInfoDataC, len: u64) -> u64 {
 unsafe fn pool_budget_live(budget: &SiftScopePoolBudgetC) -> u64 {
     let live = if !budget.live_cx.is_null() {
         // SAFETY: queries allocated bytes of `budget.live_cx`.
-        unsafe { sift_f2a_mcxt_mem_allocated(budget.live_cx.cast::<HostMemCtx>(), true) as u64 }
+        unsafe { sift_f2a_mcxt_mem_allocated(budget.live_cx, true) as u64 }
     } else {
         0
     };

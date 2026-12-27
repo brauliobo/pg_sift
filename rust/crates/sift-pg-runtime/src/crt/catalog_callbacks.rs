@@ -498,14 +498,14 @@ pub unsafe extern "C" fn sift_create_matview(
     namespace_id: u32,
     owner_id: u32,
     access_method: u32,
-    tupdesc: *mut c_void,
+    tupdesc: *mut sift_abi::PgTupleDesc,
     persistence: c_char,
 ) -> u32 {
     unsafe {
         sift_catalog_write_guard(c"a relation".as_ptr());
         let mut r = EntryCreateHeap::default();
         r.p0 = name.cast_mut().cast();
-        r.p1 = tupdesc;
+        r.p1 = tupdesc.cast();
         r.u32s_0 = namespace_id;
         r.u32s_1 = owner_id;
         r.u32s_2 = access_method;
@@ -584,12 +584,12 @@ pub(crate) unsafe fn nan_probe_add(
 }
 
 pub(crate) unsafe fn pg_snap_read(
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     out: &mut crate::root::vis_snapkey::PgSnapFields,
 ) {
     let mut r = EntrySnapshot::default();
     let mut eb = SiftErrBuf::zeroed();
-    r.p0 = snap.cast_mut();
+    r.p0 = snap.cast_mut().cast();
     let _ = unsafe { r.call(&mut eb) };
     (*out).mvcc = r.b0;
     (*out).suboverflowed = r.b1;
@@ -667,7 +667,7 @@ pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
     let mut out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_rs_r3_cache_create_context(name, &mut out, &mut eb) };
-    out.cast()
+    out
 }
 
 pub(crate) unsafe fn cache_destroy_hash(htab: *mut c_void) {

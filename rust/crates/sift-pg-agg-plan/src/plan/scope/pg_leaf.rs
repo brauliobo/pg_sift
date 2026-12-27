@@ -538,7 +538,7 @@ pub struct TryAuxCtx {
     pub root: *mut sift_abi::HostPlannerInfo,
     pub input_rel: *mut sift_abi::HostRelOptInfo,
     pub out: *mut c_void,
-    pub extra: *mut c_void,
+    pub extra: *mut sift_abi::PgGroupPathExtra,
     pub semi: *const crate::plan::abi::scope::CSiftScopeSemi,
 }
 
@@ -573,12 +573,12 @@ pub fn make_text_const_cstr(key_ptr: *const c_char, coll: u64) -> Result<u64, Si
 pub unsafe fn walk_plan_outs(
     p: *mut crate::plan::abi::scope::CScopePlan,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     count: impl FnOnce(&crate::plan::abi::scope::CScopePlan) -> c_int,
     walk: impl FnOnce(
         *mut crate::plan::abi::scope::CScopePlan,
         *mut c_void,
-        *mut c_void,
+        *mut sift_abi::PgGroupPathExtra,
     ) -> Result<bool, SiftError>,
 ) -> bool {
     let mut ok = false;

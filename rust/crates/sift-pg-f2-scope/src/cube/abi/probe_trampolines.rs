@@ -230,11 +230,7 @@ unsafe extern "C" fn cow_pr_write(arg: *mut c_void, out: *mut SiftScopeWriteC) {
     // SAFETY: delegates via `rs_void`.
     unsafe {
         rs_void(|eb| {
-            crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(
-                st.cast(),
-                out.cast(),
-                eb,
-            )
+            crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_write_pck2(st.cast(), out, eb)
         });
     }
 }

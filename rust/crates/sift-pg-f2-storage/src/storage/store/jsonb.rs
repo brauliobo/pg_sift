@@ -142,7 +142,7 @@ fn path_granule_exact_impl(
     let mut reader = MaybeUninit::<CExcReader>::zeroed();
     let st = super::op_dispatch::open_reader(
         rel,
-        part.cast_mut().cast(),
+        part.cast_mut(),
         want.as_ptr().cast_mut().cast(),
         gd.cast_mut().cast(),
         rec,
@@ -172,8 +172,7 @@ fn part_paths_exact(
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
     let part = pg_part_open_desc(rel, d, part_id)?;
-    let (sec_data, sec_len) =
-        super::op_dispatch::read_section(rel, part.cast(), SIFT_SEC_VARIANT_EXC)?;
+    let (sec_data, sec_len) = super::op_dispatch::read_section(rel, part, SIFT_SEC_VARIANT_EXC)?;
     let exc_ptr = sec_data.cast::<SiftVariantExcSummary>();
     let nexc = if exc_ptr.is_null() {
         0
@@ -183,18 +182,14 @@ fn part_paths_exact(
     let dir = if exc_ptr.is_null() {
         ptr::null()
     } else {
-        let gd_dir = super::op_dispatch::granule_dir(rel, part.cast())?;
+        let gd_dir = super::op_dispatch::granule_dir(rel, part)?;
         gd_dir.cast::<CGranuleDesc>()
     };
     let phys = if store.is_null() {
         ptr::null()
     } else {
-        let cm_map = super::op_dispatch::build_map(
-            store.cast_mut().cast(),
-            rel,
-            part.cast(),
-            core::ptr::null_mut(),
-        )?;
+        let cm_map =
+            super::op_dispatch::build_map(store.cast_mut(), rel, part, core::ptr::null_mut())?;
         store_part_phys_impl(store, cm_map.cast(), ptr::null_mut())?
     };
     // SAFETY: `part` is valid; `exc_ptr` holds `nexc` entries when non-null.
@@ -314,7 +309,7 @@ fn l0_paths_covered(
     }
     let (op_buffer, op_budget) = super::op_dispatch::read_slab(
         rel,
-        spec_ptr.cast_mut().cast(),
+        spec_ptr.cast_mut(),
         want.as_ptr().cast_mut().cast(),
         e.part_id,
         u64::from(l0_head),
@@ -774,7 +769,7 @@ pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
             return Ok(unsafe { sift_f2_jsonb_path_leaf(relid, att, path) });
         }
         let st = store_from_oid_impl(relid)?;
-        let op_leaf = super::op_dispatch_meta::key_leaf(st.cast(), path.cast_mut(), att)?;
+        let op_leaf = super::op_dispatch_meta::key_leaf(st, path.cast_mut(), att)?;
         Ok(op_leaf)
     })
 }

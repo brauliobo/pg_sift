@@ -369,7 +369,7 @@ pub unsafe fn sift_plan_set_attrs(plan: *mut CSiftPlan, tests: *const CSiftAttrT
 /// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
     index: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     dir: *const c_void,
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,

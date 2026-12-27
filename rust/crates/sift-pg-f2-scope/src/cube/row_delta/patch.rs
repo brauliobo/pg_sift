@@ -1,8 +1,13 @@
 use super::*;
 
 unsafe fn spec_row_delta_info(
-    spec: *const c_void,
-) -> (SiftScopeShapeC, *const [f64; 2], *const c_void, bool) {
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+) -> (
+    SiftScopeShapeC,
+    *const [f64; 2],
+    *const crate::cube::abi::SiftScopeGranSourceC,
+    bool,
+) {
     let mut spec_shape = SiftScopeShapeC::default();
     let mut bin_cut: *const [f64; 2] = ptr::null();
     let mut taken_src = ptr::null();
@@ -10,7 +15,7 @@ unsafe fn spec_row_delta_info(
     // SAFETY: reads spec row-delta fields.
     unsafe {
         sift_f2a_spec_row_delta_info(
-            spec.cast(),
+            spec,
             &mut spec_shape,
             &mut bin_cut,
             &mut taken_src,
@@ -52,7 +57,7 @@ unsafe fn with_l2_and_psub(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn finish_patch_plan(
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     old: *const SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
@@ -156,7 +161,7 @@ unsafe fn finish_patch_plan(
     // SAFETY: allocates sentinel 1-element mask (matches C `palloc(sizeof(uint32))`).
     pr.mask = unsafe { palloc(size_of::<u32>(), false) }.cast::<u32>();
     // SAFETY: updates testing counter on `job`.
-    unsafe { sift_f2a_refresh_job_row_delta_update(job.cast(), u64::from(hit_granules), false, 0) };
+    unsafe { sift_f2a_refresh_job_row_delta_update(job, u64::from(hit_granules), false, 0) };
     Ok(true)
 }
 
@@ -167,16 +172,16 @@ unsafe fn finish_patch_plan(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: *const SiftScopeDirtyC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     taken: *const u32,
     ntaken: u32,
     live: *const u32,
     nlive: u32,
     p: *mut SiftCubeKeyPlanC,
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -203,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
         with_l2_and_psub(old, p, err, |l2, psub| {
             let mut sub_granules = ptr::null_mut();
             let mut new_l0_slices = 0u32;
-            sift_f2a_refresh_job_row_delta_info(job.cast(), &mut sub_granules, &mut new_l0_slices);
+            sift_f2a_refresh_job_row_delta_info(job, &mut sub_granules, &mut new_l0_slices);
 
             let mut dl = Delta {
                 spec_shape,
@@ -265,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_l1_patch_loop(
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     old: *const SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
@@ -304,8 +309,7 @@ unsafe fn run_l1_patch_loop(
         }
         let mut nd = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node.
-        let st =
-            unsafe { sift_f2a_scope_node_at(old.cast::<c_void>(), l1_first + i, &mut nd, err) };
+        let st = unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) };
         if !st.is_ok() {
             step_err = st;
             break;
@@ -371,7 +375,7 @@ unsafe fn patch_mem_node(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     d: &SiftScopeDirtyC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     l2: *mut SiftKeySubStateC,
     psub: *mut c_void,
@@ -584,14 +588,14 @@ unsafe fn patch_mem_node(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     d: *const SiftScopeDirtyC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     hits: *const u32,
     nhits: u32,
     p: *mut SiftCubeKeyPlanC,
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -604,7 +608,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     let mut has_rows_cb = false;
     let mut has_cube_cb = false;
     // SAFETY: checks `src->rows`.
-    unsafe { sift_f2a_gran_source_caps(src.cast(), &mut has_rows_cb, &mut has_cube_cb) };
+    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb) };
     if dr.rows_only
         || dr.nmembers == 0
         || pr.old.is_null()
@@ -629,7 +633,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
             let (spec_shape, bin_cut, taken_src, moves) = spec_row_delta_info(spec);
             let mut sub_granules = ptr::null_mut();
             let mut cur_new_l0 = 0u32;
-            sift_f2a_refresh_job_row_delta_info(job.cast(), &mut sub_granules, &mut cur_new_l0);
+            sift_f2a_refresh_job_row_delta_info(job, &mut sub_granules, &mut cur_new_l0);
             let mut next_new_sid = oldr.hdr.nl0_slices + cur_new_l0;
 
             let mut dl = Delta {
@@ -685,7 +689,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
             ) {
                 Ok(true) => {
                     sift_f2a_refresh_job_row_delta_update(
-                        job.cast(),
+                        job,
                         0,
                         true,
                         next_new_sid - oldr.hdr.nl0_slices,

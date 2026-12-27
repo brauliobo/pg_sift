@@ -118,15 +118,15 @@ fn sip_path(
         core::ptr::null_mut(),
     )?;
 
-    let mut sys: *mut c_void = ptr::null_mut();
+    let mut sys: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for i in 0..list_len(br)? {
         let cl = native::restriction_raw((ptr_u64(list_nth(br, i)?)) as *mut _)?[0];
-        sys = native::attributes_ptr(cl as *mut _, u64::from(rel_relid), sys as *mut _)?;
+        sys = (native::attributes_ptr(cl as *mut _, u64::from(rel_relid), sys as *mut _)?).cast();
     }
     let rtw = native::rel_paths_raw(rel as *mut _)?;
     let rt_exprs = u64_ptr::<c_void>(rtw[1]);
     let rt_ptr = u64_ptr::<c_void>(rtw[2]);
-    sys = native::attributes_ptr(rt_exprs as *mut _, u64::from(rel_relid), sys as *mut _)?;
+    sys = (native::attributes_ptr(rt_exprs as *mut _, u64::from(rel_relid), sys as *mut _)?).cast();
     let first = bitmap(sys).next(-1);
     let fl_low = native::constants_raw()?[0] as i64 as i32;
     if first >= 0 && first < -fl_low {
@@ -285,10 +285,10 @@ fn sip_path(
         i32::from(is_table),
         i32::from(cover),
     ] {
-        ints = list_append_int(ints, v)?;
+        ints = list_append_int(ints.cast(), v)?.cast();
     }
 
-    let mut pushed: *mut c_void = ptr::null_mut();
+    let mut pushed: *mut sift_abi::PgList = ptr::null_mut();
     let mut pr_buf = [0u64; 5202];
     for i in 0..list_len(br)? {
         let ri = list_nth(br, i)?;
@@ -310,7 +310,7 @@ fn sip_path(
             pushed = list_append(pushed, u64_ptr(riw[0]))?;
         }
     }
-    let mut dcl: *mut c_void = ptr::null_mut();
+    let mut dcl: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(dim_br)? {
         let cl = u64_ptr::<c_void>(
             native::restriction_raw((ptr_u64(list_nth(dim_br, i)?)) as *mut _)?[0],
@@ -326,8 +326,8 @@ fn sip_path(
     )?;
     let total = scan + dim_cost + g.cpu_operator_cost * rel_rows;
     let mut priv_l = list_append(ptr::null_mut(), ints)?;
-    priv_l = list_append(priv_l, pushed)?;
-    priv_l = list_append(priv_l, dcl)?;
+    priv_l = list_append(priv_l, pushed.cast())?;
+    priv_l = list_append(priv_l, dcl.cast())?;
     native::path(
         0,
         rel as *mut _,
@@ -473,13 +473,13 @@ fn sip_try_join(
     let dk_att = ((rvv >> 16) & 0xffff) as i16;
     let fk_att = ((lvv >> 16) & 0xffff) as i16;
     let fl_low = native::constants_raw()?[0] as i64 as i32;
-    let mut on_key: *mut c_void = ptr::null_mut();
-    let mut others: *mut c_void = ptr::null_mut();
+    let mut on_key: *mut sift_abi::PgList = ptr::null_mut();
+    let mut others: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(dim_br)? {
         let ri = list_nth(dim_br, i)?;
         let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
         let a = native::attributes_ptr(cl as *mut _, u64::from(dim_relid), core::ptr::null_mut())?;
-        if bitmap(a).membership() == BMS_SINGLETON
+        if bitmap(a.cast()).membership() == BMS_SINGLETON
             && native::bitmap_bool(ptr_u64(a), 1, (i32::from(dk_att) - fl_low) as i64 as u64)?
         {
             let item = if same_t { sip_to_fact(cl, &j)? } else { ri };
@@ -535,7 +535,7 @@ fn sip_std_merge(ri: *const c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     for i in 0..list_len(mops)? {
-        if list_nth_oid(mops, i)? >= FIRST_NORMAL_OID {
+        if list_nth_oid(mops.cast(), i)? >= FIRST_NORMAL_OID {
             return Ok(false);
         }
     }
@@ -668,8 +668,8 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
 pub unsafe extern "C" fn sift_agg_sip_plan_init(
     rel: *mut c_void,
     best: *mut c_void,
-    tlist: *mut c_void,
-    clauses: *mut c_void,
+    tlist: *mut sift_abi::PgList,
+    clauses: *mut sift_abi::PgList,
     methods: *const c_void,
     priv_a: c_int,
     priv_b: c_int,
@@ -692,8 +692,8 @@ pub unsafe extern "C" fn sift_agg_sip_plan_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     best: *mut c_void,
-    tlist: *mut c_void,
-    clauses: *mut c_void,
+    tlist: *mut sift_abi::PgList,
+    clauses: *mut sift_abi::PgList,
     _custom_plans: *mut c_void,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
@@ -712,7 +712,7 @@ pub unsafe extern "C" fn sift_agg_sip_plan_path(
 
 pub fn sip_read_attrs_impl(
     heap: *mut sift_abi::HostRel,
-    exprs: *const c_void,
+    exprs: *const sift_abi::PgList,
     relid: u32,
     atts: *mut i16,
 ) -> Result<c_int, SiftError> {
@@ -739,7 +739,7 @@ pub fn sip_read_attrs_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_sip_read_attrs(
     heap: *mut sift_abi::HostRel,
-    exprs: *const c_void,
+    exprs: *const sift_abi::PgList,
     relid: u32,
     atts: *mut i16,
 ) -> c_int {

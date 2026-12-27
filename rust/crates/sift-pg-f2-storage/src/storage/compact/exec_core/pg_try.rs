@@ -540,7 +540,7 @@ impl Drop for McxtOwnedGuard {
             // SAFETY: deletes owned child MemoryContext.
             unsafe {
                 if self.release_os {
-                    sift_mem_delete_release(self.cx.cast());
+                    sift_mem_delete_release(self.cx);
                 } else {
                     sift_f2d_mcxt_delete(self.cx);
                 }

@@ -127,7 +127,7 @@ struct PreaggSpecInfo {
     has_lookup: bool,
     summary_flags: u32,
     plan: *const SiftPreaggPlan,
-    input_leaves_ptr: *mut *mut c_void,
+    input_leaves_ptr: *mut *mut sift_abi::PgBitmapset,
 }
 
 unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
@@ -142,7 +142,7 @@ unsafe fn sift_part_in_memory(
     rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
     desc: *mut SiftPartDesc,
-) -> *const c_void {
+) -> *const sift_pg_col::host::types::CSiftPart {
     unsafe { crate::host::sift_part_in_memory(rel, part_in, desc.cast()).cast_const() }
 }
 
@@ -164,14 +164,18 @@ unsafe fn read_spec_info(spec: *const c_void) -> PreaggSpecInfo {
 
 unsafe extern "C" {
 
-    fn bms_add_range(a: *mut c_void, lower: c_int, upper: c_int) -> *mut c_void;
+    fn bms_add_range(
+        a: *mut sift_abi::PgBitmapset,
+        lower: c_int,
+        upper: c_int,
+    ) -> *mut sift_abi::PgBitmapset;
 
 }
 
 use crate::f2::preagg::common::{bms_add_member, bms_next_member};
 #[inline]
 unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     part: *const SiftPartDesc,
     part_id: u32,
 ) {
@@ -205,7 +209,7 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMerg
         (*part).inline_len = range.len as u32;
         CPreaggMergePart {
             rel: inputs.index,
-            part: sift_preagg_part_open(inputs.index, part.cast()),
+            part: sift_preagg_part_open(inputs.index, part),
             cube: 0,
             first_gran: 0,
             ngrans: 0,
@@ -450,7 +454,7 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(spec: *mut c_void, base: *cons
         }
         let mut bit = -1;
         loop {
-            bit = bms_next_member(b.required, bit);
+            bit = bms_next_member(b.required.cast(), bit);
             if bit < 0 {
                 break;
             }
@@ -583,7 +587,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         if step == SIFT_GLOBAL_REUSE {
             record = *prior;
         } else if step != SIFT_GLOBAL_DROP {
-            let mut adjusted: *const c_void = ptr::null();
+            let mut adjusted: *const sift_pg_col::host::types::CSiftPart = ptr::null();
             let mut desc: SiftPartDesc = MaybeUninit::zeroed().assume_init();
             if step == SIFT_GLOBAL_SUBTRACT_MEMBERS {
                 adjusted = sift_preagg_global_subtract_ledger(
@@ -607,7 +611,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                                 record.part.nbytes as i64;
                         }
                         sift_uncommitted_guard_track_part(
-                            guard_ptr,
+                            guard_ptr.cast(),
                             &record.part,
                             SIFT_DERIVED_PART_ID,
                         );
@@ -657,7 +661,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                                 record.part.nbytes as i64;
                         }
                         sift_uncommitted_guard_track_part(
-                            guard_ptr,
+                            guard_ptr.cast(),
                             &record.part,
                             SIFT_DERIVED_PART_ID,
                         );

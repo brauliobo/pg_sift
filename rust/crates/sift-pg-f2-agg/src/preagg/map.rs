@@ -117,7 +117,7 @@ pub unsafe fn sift_agg_preagg_bind_map(
 pub(crate) unsafe fn sift_agg_preagg_fold_map(
     pa: *mut c_void,
     spec: *const c_void,
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     o: *const CSiftF2GranOffer,
     gran: *const CSiftPreaggGranPrefix,
 ) -> bool {

@@ -68,7 +68,9 @@ unsafe fn sift_manifest_walk_partitions(
     ) -> bool,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { crate::host::sift_manifest_walk_partitions(walk.cast(), cb as *const c_void, arg) }
+    unsafe {
+        crate::host::sift_manifest_walk_partitions(walk.cast(), cb as *const c_void, arg.cast())
+    }
 }
 use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_bsort_end;
@@ -169,7 +171,7 @@ pub struct CParticipant {
     pub arena: *mut c_void,
     pub phase: [u8; 32],
     pub mem: [u8; 112],
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub granules: u64,
     pub who: c_int,
     pub _pad: u32,
@@ -181,7 +183,7 @@ pub struct CSchedule {
     pub leader: CParticipant,
     pub build: *mut SiftDerivedBuildPrefix,
     pub whole: *mut c_void,
-    pub scratch: *mut c_void,
+    pub scratch: *mut sift_abi::HostMemCtx,
     pub peak: usize,
     pub pages: u64,
     pub reads: u64,
@@ -229,9 +231,12 @@ use crate::f2::preagg::common::{
 };
 
 #[inline]
-unsafe fn sift_mem_allocset_exact_create(parent: *mut c_void, name: *const c_char) -> *mut c_void {
+unsafe fn sift_mem_allocset_exact_create(
+    parent: *mut sift_abi::HostMemCtx,
+    name: *const c_char,
+) -> *mut c_void {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_mem_allocset_exact_create(parent, name) }
+    unsafe { crate::host::sift_mem_allocset_exact_create(parent, name).cast() }
 }
 
 use sift_pg_core::sys::runtime::spool::sift_spool_arena_init;
@@ -313,7 +318,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
             (*b).budget = (*w).budget as u64;
             (*b).mem = (*p).mem.as_mut_ptr().cast();
             // SiftDerivedBuild.guard.cx is at offset 520 + 8
-            *b.byte_add(528).cast::<*mut c_void>() = (*p).cx;
+            *b.byte_add(528).cast::<*mut c_void>() = (*p).cx.cast();
             (*b).no_yield = true;
             (*b).ledger.header.link_mode = (*w).link_mode;
             (*b).ledger.output = (&raw mut out).cast();
@@ -591,7 +596,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                         (*s).scratch,
                         c"sift preagg part header".as_ptr(),
                     );
-                    let old = MemoryContextSwitchTo(header);
+                    let old = MemoryContextSwitchTo(header.cast());
                     let p = sift_part_open_desc(
                         rel,
                         (d as *const sift_pg_base::abi::sift_types::CSiftPartDesc).cast(),
@@ -600,7 +605,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                     .cast::<CPart>();
                     src.part.ngranules = (*p).hdr.ngranules;
                     MemoryContextSwitchTo(old);
-                    MemoryContextDelete(header);
+                    MemoryContextDelete(header.cast());
                 }
                 let mut sort_key = 0u64;
                 let act = sift_derived_schedule_visit_part(
@@ -664,11 +669,11 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
         (*ledger).validated.part_gen = (*mw).version;
         (*out).pending = sift_spool_budget(8192);
         (*ledger).output = out.cast();
-        (*s).loads = MemoryContextAllocZero((*s).scratch.cast(), n * size_of::<u64>()).cast();
+        (*s).loads = MemoryContextAllocZero((*s).scratch, n * size_of::<u64>()).cast();
         crate::pg_result(ptr::null_mut(), || {
             sift_rs_derived_claim_worker_cap((*s).vst.total, (*s).participants, &mut (*s).cap)
         });
-        (*s).tail = MemoryContextAlloc((*s).scratch.cast(), n * size_of::<c_int>()).cast();
+        (*s).tail = MemoryContextAlloc((*s).scratch, n * size_of::<c_int>()).cast();
         let head = window_head(w);
         for i in 0..n {
             *head.add(i) = -1;

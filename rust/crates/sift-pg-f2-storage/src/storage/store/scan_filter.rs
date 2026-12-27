@@ -73,7 +73,7 @@ pub(crate) fn store_partition_in_window_impl(
     dirty: &[bool; 2],
 ) -> bool {
     // SAFETY: `s.store` is valid.
-    let key_sig = unsafe { sift_f2_spec_key_sig((&raw const (*s.store).spec).cast()) };
+    let key_sig = unsafe { sift_f2_spec_key_sig((&raw const (*s.store).spec)) };
     let slab_ok = unsafe {
         sift_f2_l0_bounds_wanted(
             core::ptr::from_ref(tv).cast(),
@@ -387,7 +387,7 @@ impl PartFilter for StorePartHost {
         if dict_p.is_null() {
             return Ok(None);
         }
-        let dp_cache = super::filter_pg::prepare_dict(ppred.cast(), dict_p.cast_mut())?;
+        let dp_cache = super::filter_pg::prepare_dict(ppred.cast(), dict_p.cast_mut().cast())?;
         let dc = dp_cache.cast::<CSiftDictPredCache>();
         // SAFETY: `dc` is a valid `SiftDictPredCache`.
         unsafe {
@@ -399,7 +399,7 @@ impl PartFilter for StorePartHost {
     fn load_fsst(&mut self, pred: usize) -> Result<(), SiftError> {
         let (ppred, dict_p) = self.load_pred_dict(pred, SIFT_DICT_KIND_FSST as i32)?;
         if !dict_p.is_null() {
-            let fp_cache = super::filter_pg::prepare_fsst(ppred.cast(), dict_p.cast_mut())?;
+            let fp_cache = super::filter_pg::prepare_fsst(ppred.cast(), dict_p.cast_mut().cast())?;
             unsafe { (*(*(*self.p).r).cf.add(pred)).fsst_part = fp_cache };
         }
         Ok(())
@@ -407,7 +407,7 @@ impl PartFilter for StorePartHost {
 
     fn open_skip(&mut self) -> Result<bool, SiftError> {
         let (rel, part) = unsafe { ((*(*(*self.p).s).o).rel, (*(*self.p).pin).part) };
-        let op_skip = super::filter_pg::open_skip(rel, part.cast())?;
+        let op_skip = super::filter_pg::open_skip(rel, part)?;
         unsafe { (*(*self.p).r).skip = op_skip };
         Ok(!op_skip.is_null())
     }
@@ -421,7 +421,7 @@ impl PartFilter for StorePartHost {
                 r.skip,
                 (*(*s.store).schema).cols.add(col).cast(),
                 r.phys_preds.add(pred).cast(),
-                (*r.cf.add(pred)).part,
+                (*r.cf.add(pred)).part.cast(),
                 s.psets.cast::<u8>().add(pred * SIFT_PRED_SET_BYTES).cast(),
             )
         }?;
@@ -447,7 +447,7 @@ impl PartFilter for StorePartHost {
         if !pp_dir.is_null() {
             let pc_found = super::filter_pg::point_candidates(
                 rel,
-                unsafe { (*pin).part.cast() },
+                unsafe { (*pin).part },
                 pp_dir,
                 schema.cast(),
                 preds.cast_mut().cast(),
@@ -468,7 +468,7 @@ impl PartFilter for StorePartHost {
             let o = &*s.o;
             super::filter_pg::seed_filter(
                 o.rel,
-                (*(*self.p).pin).part.cast(),
+                (*(*self.p).pin).part,
                 (*self.p).d.cast_mut().cast(),
                 o.preds.cast_mut().cast(),
                 (&raw mut s.lf.af).cast(),
@@ -579,7 +579,7 @@ impl DynGranule for StoreDynHost<'_> {
     fn subcol(&mut self, pred: usize) -> Result<Option<i32>, SiftError> {
         let d = &self.preds[pred];
         let op_subcol = super::filter_pg::find_subcol(
-            self.dp.cast_mut(),
+            self.dp.cast_mut().cast(),
             d.key.cast_mut().cast(),
             u64::from(d.klen),
         )?;
@@ -636,7 +636,7 @@ pub(crate) fn dyn_prune_granule_impl(
         return Ok(StorePrune::Keep);
     }
     let mut st = CSiftDynStats::default();
-    let sto_attno = super::filter_pg::dynamic_stats(dpo_dynamic, (&raw mut st).cast())?;
+    let sto_attno = super::filter_pg::dynamic_stats(dpo_dynamic.cast(), (&raw mut st).cast())?;
     let part_attno = sto_attno as i16;
     let (ng, part_nrows) = unsafe { ((*(*pin).part).hdr.ngranules, (*(*pin).part).hdr.nrows) };
     let gnr: Vec<u32> = (0..ng)
@@ -764,7 +764,7 @@ impl GranuleFacts for StorePruneHost {
         let no_nulls = !zbase.is_null() && unsafe { (*zbase.add(self.g as usize)).nnull == 0 };
         let (sp_status, sp_bloom) = super::filter_pg::probe_skip(
             o.rel,
-            unsafe { (*pin).part.cast() },
+            unsafe { (*pin).part },
             r.skip,
             unsafe { *r.sq.add(pred) },
             u64::from(self.g),

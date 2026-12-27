@@ -353,7 +353,11 @@ pub fn price_distinct_sorts_impl(root: u64, out_rel: u64) -> Result<(), SiftErro
 // ---- Exported C-ABI entrypoints ----
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_index(es: *mut c_void, relid: u32, is_table: bool) {
+pub unsafe extern "C" fn sift_agg_explain_index(
+    es: *mut sift_abi::PgExplainState,
+    relid: u32,
+    is_table: bool,
+) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
@@ -373,7 +377,11 @@ pub unsafe extern "C" fn sift_agg_explain_index(es: *mut c_void, relid: u32, is_
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_count(es: *mut c_void, label: *const c_char, value: i64) {
+pub unsafe extern "C" fn sift_agg_explain_count(
+    es: *mut sift_abi::PgExplainState,
+    label: *const c_char,
+    value: i64,
+) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
@@ -391,9 +399,9 @@ pub unsafe extern "C" fn sift_agg_add_path(
     startup: f64,
     total: f64,
     rows: f64,
-    pathkeys: *mut c_void,
-    custom_private: *mut c_void,
-    custom_paths: *mut c_void,
+    pathkeys: *mut sift_abi::PgList,
+    custom_private: *mut sift_abi::PgList,
+    custom_paths: *mut sift_abi::PgList,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
@@ -422,9 +430,9 @@ pub unsafe extern "C" fn sift_agg_make_path(
     startup: f64,
     total: f64,
     rows: f64,
-    pathkeys: *mut c_void,
-    custom_private: *mut c_void,
-    custom_paths: *mut c_void,
+    pathkeys: *mut sift_abi::PgList,
+    custom_private: *mut sift_abi::PgList,
+    custom_paths: *mut sift_abi::PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
@@ -452,9 +460,9 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     total: f64,
     rows: f64,
     nworkers: i32,
-    pathkeys: *mut c_void,
-    custom_private: *mut c_void,
-    custom_paths: *mut c_void,
+    pathkeys: *mut sift_abi::PgList,
+    custom_private: *mut sift_abi::PgList,
+    custom_paths: *mut sift_abi::PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
@@ -517,10 +525,10 @@ pub unsafe extern "C" fn sift_agg_spec_collect_params(
 pub unsafe extern "C" fn sift_agg_plan_scan(
     root: *mut sift_abi::HostPlannerInfo,
     best: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
     methods: *const c_void,
     indexoid: u32,
-    exprs: *const c_void,
+    exprs: *const sift_abi::PgList,
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe {
@@ -544,7 +552,7 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scan_tlist(
-    exprs: *const c_void,
+    exprs: *const sift_abi::PgList,
     relid: u32,
     extra: c_int,
 ) -> *mut c_void {

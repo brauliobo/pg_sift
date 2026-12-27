@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf};
 use sift_f2_agg::scan::scan_plan::{
     SC_CUBES, SC_PAR, SC_PIN, SC_PREAGG, SC_STAT, agg_scan_shortcuts,
 };
@@ -71,7 +71,7 @@ unsafe fn scan_pass(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     mut skip: *const u64,
     mut nskip: c_int,
     bridge: *const c_void,
@@ -88,7 +88,7 @@ unsafe fn scan_pass(
                 5,
                 heap.cast(),
                 index.cast(),
-                snap,
+                snap.cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 nkeys,
@@ -264,7 +264,7 @@ pub(super) unsafe fn scan_run(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     skip: *const u64,
     nskip: c_int,
     star: *mut c_void,
@@ -351,7 +351,7 @@ pub(super) unsafe fn scan_run(
             1,
             ptr::addr_of_mut!((*s).vet).cast(),
             heap.cast(),
-            snap,
+            snap.cast(),
             (*s).stats.cast(),
             ptr::null_mut(),
             0,
@@ -359,9 +359,9 @@ pub(super) unsafe fn scan_run(
         );
         return_on_error!(err);
         (*s).rows_rel = heap.cast();
-        (*s).rows_snap = snap;
+        (*s).rows_snap = snap.cast();
         let cur_cx = mcxt_cur();
-        sift_agg_vis_init(ptr::addr_of_mut!((*s).vis).cast(), cur_cx.cast());
+        sift_agg_vis_init(ptr::addr_of_mut!((*s).vis).cast(), cur_cx);
         if reads && next_chunk.is_null() && nkeys == 0 && spec.derived_preagg == 0 {
             sift_pg_scan_prefetch_open(
                 s,

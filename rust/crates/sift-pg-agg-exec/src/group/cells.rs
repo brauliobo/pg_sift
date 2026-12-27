@@ -536,7 +536,7 @@ pub unsafe fn sift_rs_cells_update(
             }
         }
         (*g).codes_in_flight = false;
-        sift_r3_cells_leave_pg(g, old_cx, err)
+        sift_r3_cells_leave_pg(g, old_cx.cast(), err)
     }
 }
 
@@ -716,7 +716,7 @@ pub unsafe fn sift_rs_cells_dist_update(
         }
         (*g).codes_in_flight = false;
         let leave_st = if fail_st.is_ok() {
-            sift_r3_cells_leave_pg(g, old_cx, err)
+            sift_r3_cells_leave_pg(g, old_cx.cast(), err)
         } else {
             crate::shared::externs::sift_cpg_mcxt_switch(old_cx.cast());
             fail_st

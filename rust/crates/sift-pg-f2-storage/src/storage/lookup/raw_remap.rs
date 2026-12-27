@@ -9,10 +9,10 @@ use sift_pg_base::pg::frame::pg_result;
 
 #[inline]
 unsafe fn sift_derived_cache_prefetch_fks(
-    cache: *mut c_void,
+    cache: *mut HostLookupCache,
     fks: *mut i64,
     nfks: c_int,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe { crate::host::sift_derived_cache_prefetch_fks(cache.cast(), fks, nfks, cx) }
 }
@@ -22,7 +22,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use std::collections::HashMap;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostLookupCache, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 
 use crate::c_host::sift_host_free;
@@ -126,7 +126,7 @@ unsafe fn sift_r3_raw_gran_read_try(
 
 #[inline]
 unsafe fn sift_r3_raw_prefetch_fks_try(
-    cache: *mut c_void,
+    cache: *mut HostLookupCache,
     fks: *mut i64,
     nfks: c_int,
     err: *mut SiftErrBuf,
@@ -134,14 +134,14 @@ unsafe fn sift_r3_raw_prefetch_fks_try(
     // SAFETY: zero-Drop closure inside `SIFT_HOST_TRY`.
     unsafe {
         host_try_unit(err, || {
-            sift_derived_cache_prefetch_fks(cache, fks, nfks, sift_f2c_current_mem_ctx().cast());
+            sift_derived_cache_prefetch_fks(cache, fks, nfks, sift_f2c_current_mem_ctx());
         })
     }
 }
 
 #[inline]
 unsafe fn sift_r3_raw_cache_entity_try(
-    cache: *mut c_void,
+    cache: *mut HostLookupCache,
     fk: i64,
     attr_out: *mut *const c_void,
     ok_out: *mut bool,
@@ -159,7 +159,7 @@ unsafe fn sift_r3_raw_cache_entity_try(
 
 #[inline]
 unsafe fn sift_r3_raw_cache_probe_try(
-    cache: *mut c_void,
+    cache: *mut HostLookupCache,
     lkey: *const CDerivedLookupKey,
     invalid_out: *mut bool,
     out0: *mut *const c_void,
@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_lookup_raw_remap_granule(
     g: u32,
     slot: u32,
     gd: *const CGranuleDesc,
-    cache: *mut c_void,
+    cache: *mut HostLookupCache,
     intern_fn: RawInternFn,
     intern_arg: *mut c_void,
     note_ref: Option<RawNoteRefFn>,
@@ -320,7 +320,7 @@ unsafe fn lookup_raw_remap_inner(
     g: u32,
     slot: u32,
     gd: *const CGranuleDesc,
-    cache: *mut c_void,
+    cache: *mut HostLookupCache,
     intern_fn: RawInternFn,
     intern_arg: *mut c_void,
     note_ref: Option<RawNoteRefFn>,

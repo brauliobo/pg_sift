@@ -180,12 +180,12 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
             );
             res = f2a_op(14, &mut ra, err);
             if res == SiftStatus::Ok {
-                res = sift_f2a_scope_write(out.cast(), raw.cast(), u64::from(len), err);
+                res = sift_f2a_scope_write(out, raw.cast(), u64::from(len), err);
             }
             b += 1;
         }
         if res == SiftStatus::Ok && wlen > 0 {
-            res = sift_f2a_scope_write(out.cast(), wbuf, u64::from(wlen), err);
+            res = sift_f2a_scope_write(out, wbuf, u64::from(wlen), err);
         }
         if !compressed.is_null() {
             pfree(compressed);
@@ -271,12 +271,12 @@ pub unsafe fn sift_f2a_spec_join_full_info(
 
 #[inline]
 pub unsafe fn sift_f2a_mcxt_delete_release(cx: *mut HostMemCtx) {
-    unsafe { sift_mem_delete_release(cx.cast()) };
+    unsafe { sift_mem_delete_release(cx) };
 }
 
 #[inline]
 pub unsafe fn sift_f2a_mcxt_reset_release(cx: *mut HostMemCtx) {
-    unsafe { sift_mem_reset_release(cx.cast()) };
+    unsafe { sift_mem_reset_release(cx) };
 }
 
 #[inline]
@@ -288,7 +288,7 @@ pub fn sift_f2a_progress_build_count(done: u32, total: u32) {
 pub unsafe fn sift_f2a_scope_merge_granules(job: *const SiftScopeMergeJobC) -> u32 {
     unsafe {
         let j = &*job;
-        let sp = &*j.spec.cast::<SiftScopeBuildSpecC>();
+        let sp = &*j.spec;
         if !sp.source.is_null() {
             return (*sp.source).granules;
         }
@@ -317,7 +317,7 @@ pub unsafe fn sift_f2a_merge_spec_info(
     opt_v2_out: &mut bool,
 ) {
     unsafe {
-        let sp = &*(*job).spec.cast::<SiftScopeBuildSpecC>();
+        let sp = &*(*job).spec;
         let mut a = SiftF2aPgArgs::new(&[3, 1, 8], &[]).unsigned(&[sp.mem_budget, sp.pool_limit]);
         f2a_q(8, &mut a);
         *total_out = sift_f2a_scope_merge_granules(job);
@@ -459,7 +459,7 @@ pub unsafe fn sift_f2a_par_worker_budgets(
 ) {
     unsafe {
         let j = &*job;
-        let sp = &*j.spec.cast::<SiftScopeBuildSpecC>();
+        let sp = &*j.spec;
         let mut a = SiftF2aPgArgs::new(&[3, j.nsrc.max(1), 16], &[])
             .unsigned(&[sp.mem_budget, sp.pool_limit]);
         f2a_q(8, &mut a);
@@ -484,7 +484,7 @@ pub unsafe fn sift_f2a_handoff_writer_init(
     hw: *mut c_void,
     slot_shm: *mut c_char,
     slot_cap: u64,
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     wcx: *mut HostMemCtx,
     _err: *mut SiftErrBuf,
@@ -496,7 +496,7 @@ pub unsafe fn sift_f2a_handoff_writer_init(
             slot_cap,
             fs,
             name,
-            wcx.cast(),
+            wcx,
         );
     }
     SiftStatus::Ok

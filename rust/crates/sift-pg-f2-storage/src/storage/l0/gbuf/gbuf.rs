@@ -40,7 +40,7 @@ fn gbuf_resync(gb: CGbufPtr) {
         if !gb.cached() {
             return;
         }
-        sift_cache_resync_context(gb.cx());
+        sift_cache_resync_context(gb.cx().cast());
         if let Some(on_idle) = gb.on_idle() {
             on_idle(gb.cache_entry(), false);
         }
@@ -52,7 +52,7 @@ fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
     let (cur_tids, nrows) = unsafe { (*gb.tids(), gb.nrows() as usize) };
     if cur_tids.is_null() {
         // SAFETY: switches to `gb.cx()` for TID buffer allocation, then restores previous context.
-        let old = unsafe { sift_r3_mcxt_switch(gb.cx()) };
+        let old = unsafe { sift_r3_mcxt_switch(gb.cx().cast()) };
         let res = (|| -> Result<*mut u64, SiftError> {
             let tids = scope_alloc(nrows.max(1) * 8, false)?.cast::<u64>();
             unsafe { sift_rs_granule_tids_head(gb.view(), nrows as c_int, tids) }?;
@@ -79,7 +79,7 @@ fn gbuf_tids_impl(gb: CGbufPtr) -> Result<*const u64, SiftError> {
 
 fn tid_table_build(gb: CGbufPtr) -> Result<(), SiftError> {
     // SAFETY: reads `nrows` and switches to `gb.cx()`.
-    let (nrows, old) = unsafe { (gb.nrows() as usize, sift_r3_mcxt_switch(gb.cx())) };
+    let (nrows, old) = unsafe { (gb.nrows() as usize, sift_r3_mcxt_switch(gb.cx().cast())) };
     let cap = tid_ht_cap(nrows);
     let mask = (cap - 1) as u32;
     let res = scope_alloc(cap * 2, true);
@@ -150,7 +150,7 @@ fn decode_column(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftError
         let _ = unsafe { sift_cache_room(nrows * (1 + vbytes + usize::from(tagged))) };
     }
     // SAFETY: switches into `gb.cx()` for column allocations.
-    let old = unsafe { sift_r3_mcxt_switch(gb.cx()) };
+    let old = unsafe { sift_r3_mcxt_switch(gb.cx().cast()) };
     let res = (|| -> Result<(), SiftError> {
         let p = phys as usize;
         let isnull = scope_alloc(nrows.max(1), false)?.cast::<bool>();
@@ -270,7 +270,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
 pub unsafe extern "C" fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
     let gb = CGbufPtr(gb_p.cast_mut().cast());
     // SAFETY: queries allocated bytes for `gb.cx()`.
-    unsafe { sift_r3_p1_ctx_mem_allocated(gb.cx()) }
+    unsafe { sift_r3_p1_ctx_mem_allocated(gb.cx().cast()) }
 }
 
 /// # Safety
@@ -287,8 +287,8 @@ pub unsafe extern "C" fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
             on_idle(gb.cache_entry(), true);
         }
         if rc == 0 {
-            let freed = sift_r3_p1_ctx_mem_allocated(gb.cx());
-            sift_cache_delete_cx_raw(gb.cx());
+            let freed = sift_r3_p1_ctx_mem_allocated(gb.cx().cast());
+            sift_cache_delete_cx_raw(gb.cx().cast());
             sift_r3_p1_mem_release_os(freed);
         }
     }
@@ -301,10 +301,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_unref(gb_p: *mut c_void) {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_pin_tidx`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pin_tidx(
-    p_0: *mut sift_abi::HostRel,
-    p_1: *mut c_void,
-) -> *const c_void {
+pub unsafe extern "C" fn sift_f2_pin_tidx(p_0: *mut HostRel, p_1: *mut c_void) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
@@ -323,13 +320,13 @@ pub unsafe fn sift_r3_pin_tidx(
     if unsafe { (*pin.tidx()).is_null() } {
         // SAFETY: switches into `pin.cx()`, reads `SEC_TID_INDEX`, restores context.
         let (st, eb, sec, len, ng) = unsafe {
-            let old = sift_r3_mcxt_switch(pin.cx());
+            let old = sift_r3_mcxt_switch(pin.cx().cast());
             let mut len = 0u64;
             let mut sec = ptr::null_mut();
             let mut eb = SiftErrBuf::uninit_header();
             let st = sift_r3_del_part_read_sec_try(
                 rel,
-                pin.part(),
+                pin.part().cast(),
                 SEC_TID_INDEX,
                 &mut len,
                 &mut sec,
@@ -352,7 +349,7 @@ pub unsafe fn sift_r3_pin_tidx(
         unsafe {
             *pin.tidx() = sec;
             if !pin.uncached() {
-                sift_cache_resync_context(pin.cx());
+                sift_cache_resync_context(pin.cx().cast());
                 if !sift_cache_commit() {
                     sift_f2_pin_uncache(pin_p);
                 }
@@ -559,7 +556,7 @@ pub unsafe fn sift_r3_pin_granule_tids(
     // SAFETY: `pin_p` is valid; reads `part` and `gdir[g]`.
     let (part, gd) = unsafe { (pin.part().cast_const(), pin.gdir().add(g as usize)) };
     let mut lg = core::mem::MaybeUninit::<CLazyGranule>::zeroed();
-    unsafe { sift_r3_lazy_granule_open_desc(rel, part, g, gd, lg.as_mut_ptr()) }?;
+    unsafe { sift_r3_lazy_granule_open_desc(rel, part.cast(), g, gd, lg.as_mut_ptr()) }?;
     // SAFETY: `sift_r3_lazy_granule_open_desc` initialized `lg`.
     let mut lg = unsafe { lg.assume_init() };
     let tid_chunk: c_int = 0;
@@ -570,7 +567,7 @@ pub unsafe fn sift_r3_pin_granule_tids(
     unsafe {
         sift_r3_gb_granule_open_part_try(
             rel,
-            part,
+            part.cast(),
             lg.rec,
             lg.gd.data_len,
             &lg.gd,

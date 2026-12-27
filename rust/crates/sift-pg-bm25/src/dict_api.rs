@@ -47,7 +47,7 @@ pub type SiftDictSampleFn =
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDictWriter {
-    pub sw: *mut c_void,
+    pub sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     pub fmt64: bool,
     pub fst: *mut CSiftFstBuilder,
     pub fst_spool: *mut c_void,
@@ -64,7 +64,7 @@ pub struct CSiftDictWriter {
 #[derive(Debug)]
 pub struct CSiftDict {
     pub sr: *mut CSiftStreamReader,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub fst: *mut SiftFst,
     pub rs: *mut RsDictReader,
 }
@@ -216,7 +216,7 @@ unsafe fn alloc_dict_spool(
 }
 
 pub(crate) unsafe fn dict_writer_begin_status(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     packed: bool,
     pos2: bool,
     fmt64: bool,

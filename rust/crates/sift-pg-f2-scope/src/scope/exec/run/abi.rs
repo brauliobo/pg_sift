@@ -168,8 +168,8 @@ pub struct CScopeStateTail {
     pub offset: *mut c_void,
     pub member_cover: *mut c_void,
     pub member_cover_type: Oid,
-    pub rcx: *mut c_void,
-    pub row_cx: *mut c_void,
+    pub rcx: *mut sift_abi::HostMemCtx,
+    pub row_cx: *mut sift_abi::HostMemCtx,
     pub ts: *mut c_void,
     pub ts_slot: *mut c_void,
     pub mt: CSiftMemTracker,
@@ -189,7 +189,7 @@ pub struct CScopeStateTail {
     pub scan_spec: *mut crate::shared::ExecCSiftAggSpec,
     pub inexact: bool,
     pub mode: i32,
-    pub sc: *mut c_void,
+    pub sc: *mut sift_abi::HostScope,
     pub dx: CSiftScopeDimExec,
     pub dim_ext: CSiftScopeDimExt,
     pub lookup: *mut c_void,
@@ -219,12 +219,12 @@ pub struct CScopeStateTail {
 #[derive(Copy, Clone)]
 pub struct ScopeView {
     pub meta: *const SiftScopeMetaC,
-    pub entity: *const c_void,
-    pub parts: *mut c_void,
+    pub entity: *const sift_abi::HostScopeEntity,
+    pub parts: *mut crate::scope::store::structs::CScopeParts,
     pub rel: *mut sift_abi::HostRel,
     pub summary: *mut c_void,
     pub heap: *mut sift_abi::HostRel,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub changed: *const i64,
     pub patched_leaves: *const bool,
     pub added: *const c_void,
@@ -326,7 +326,7 @@ pub struct CSiftF2ScopeCfg {
     pub time_unit: i64,
     pub topk: c_int,
     pub dims: *mut c_void,
-    pub measure_options: *mut c_void,
+    pub measure_options: *mut sift_abi::PgList,
     pub buckets: *const c_void,
     pub predicate: *mut c_void,
     pub explicit_dims: bool,
@@ -353,7 +353,11 @@ pub struct CSiftF2ScopeCfg {
 ///
 /// # Safety
 /// `sp` must be null or a valid `CScopeSpec`; `sc` must be null or a valid `SiftF2Scope`.
-pub unsafe fn read_spec_info(sp_p: *const c_void, sc_p: *const c_void, out: &mut ScopeSpecInfo) {
+pub unsafe fn read_spec_info(
+    sp_p: *const c_void,
+    sc_p: *const sift_abi::HostScope,
+    out: &mut ScopeSpecInfo,
+) {
     *out = ScopeSpecInfo::default();
     if sp_p.is_null() {
         return;
@@ -459,7 +463,7 @@ pub unsafe fn read_col_at(sp_p: *const CScopeSpec, i: i32) -> i32 {
 /// `sp_p`, `sc_p`, `dx_p` must be valid pointers with `0 <= f < sp.ndim_filters`.
 pub unsafe fn read_dim_filter_desc(
     sp_p: *const CScopeSpec,
-    sc_p: *const c_void,
+    sc_p: *const sift_abi::HostScope,
     dx_p: *const CSiftScopeDimExec,
     f: i32,
     out: &mut ScopeDimFilterDesc,
@@ -619,7 +623,7 @@ pub unsafe fn scope_input_layout(
                 n_dn += 1;
             }
         }
-        let njfr = unsafe { super::pg_leaf::list_len(sp.join_filter_refs) };
+        let njfr = unsafe { super::pg_leaf::list_len(sp.join_filter_refs.cast()) };
         for r in 0..njfr {
             let (jk, _) = unsafe { super::pg_leaf::list_int_pair(sp.join_filter_refs, r) };
             let dj = unsafe { &*sp.dim_joins.add(jk as usize) };

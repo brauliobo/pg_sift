@@ -36,11 +36,13 @@ const F_SCALARGTSEL: u64 = 104;
 const F_SCALARGESEL: u64 = 337;
 const SIFT_AGG_LIFT_GROUPS: f64 = 1000.0;
 
-pub fn index_view(ix: *const c_void) -> Result<*const SiftCardStatsView, SiftError> {
+pub fn index_view(
+    ix: *const sift_abi::HostIndexOptInfo,
+) -> Result<*const SiftCardStatsView, SiftError> {
     if ix.is_null() {
         return Ok(ptr::null());
     }
-    let ii = query::index_info(ix.cast_mut());
+    let ii = query::index_info(ix.cast_mut().cast());
     if (ii.flags & 1) != 0 {
         return Ok(ptr::null());
     }
@@ -99,7 +101,7 @@ fn zone_answers(clause: *const c_void) -> Result<bool, SiftError> {
 
 fn clause_share(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
     ri: *mut c_void,
     lead_att: i16,
     strict_lead: bool,
@@ -137,7 +139,7 @@ fn clause_share(
     let gc = query::guc_costs();
     let gran_rows = gc.granule_rows as f64;
     if rii.selectivity < 0.0 && c <= 0.7 && !rel.is_null() {
-        let reli = query::rel_info(rel.cast_mut());
+        let reli = query::rel_info(rel.cast_mut().cast());
         if reli.tuples > 0.0 && reli.rows > 1.0 {
             let min_sel = (reli.rows / reli.tuples).min(1.0);
             if clause_share_exact(min_sel, 0.0, gran_rows) >= 0.999999 {
@@ -151,7 +153,7 @@ fn clause_share(
 
 pub(super) fn key_skew_or_excess(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     att: i16,
     excess_args: Option<(f64, f64)>,
 ) -> Result<f64, SiftError> {
@@ -160,7 +162,7 @@ pub(super) fn key_skew_or_excess(
     {
         return Ok(0.0);
     }
-    let var = pg_leaf::make_var(query::rel_info(rel).relid, att as i64, 0, 0, 0, 0)?;
+    let var = pg_leaf::make_var(query::rel_info(rel.cast()).relid, att as i64, 0, 0, 0, 0)?;
     let sa = pg_leaf::variable_stats(root.cast(), var, 3, 0.0)?;
     if sa.found == 0 {
         return Ok(if excess_args.is_some() { 0.0 } else { 1.0 });
@@ -195,7 +197,7 @@ pub(super) fn key_skew_or_excess(
 
 pub fn sets_groups_rs(
     p: *const c_void,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
     rows: f64,
     use_card: bool,
 ) -> Result<f64, SiftError> {
@@ -212,11 +214,11 @@ pub fn sets_groups_rs(
     let nsets = sp.sets_count as usize;
     let mut total = 0.0f64;
 
-    let est_one = |exprs: *mut c_void| -> Result<f64, SiftError> {
+    let est_one = |exprs: *mut sift_abi::PgList| -> Result<f64, SiftError> {
         if use_card {
             card_group_estimate_rs(root.cast(), rel, ix, exprs, rows)
         } else {
-            let eg = pg_leaf::estimate_groups(root, exprs, rows)?;
+            let eg = pg_leaf::estimate_groups(root, exprs.cast(), rows)?;
             Ok(eg)
         }
     };
@@ -230,7 +232,7 @@ pub fn sets_groups_rs(
     } else {
         // SAFETY: `sp.sets` holds `nsets` readable `u32` masks.
         let masks = unsafe { core::slice::from_raw_parts(sp.sets.cast::<u32>(), nsets) };
-        let nge = list_len(group_exprs);
+        let nge = list_len(group_exprs.cast());
         for &mask in masks {
             if mask == 0 {
                 total += 1.0;
@@ -239,14 +241,14 @@ pub fn sets_groups_rs(
             let mut set_exprs: *mut c_void = ptr::null_mut();
             for j in 0..nge {
                 if (mask & (1u32 << j)) != 0 {
-                    set_exprs = pg_lappend(set_exprs, list_nth(group_exprs, j))?;
+                    set_exprs = pg_lappend(set_exprs, list_nth(group_exprs.cast(), j))?;
                 }
             }
             if set_exprs.is_null() {
                 total += 1.0;
             } else {
-                let g = est_one(set_exprs);
-                let _ = pg_list_free(set_exprs);
+                let g = est_one(set_exprs.cast());
+                let _ = pg_list_free(set_exprs.cast());
                 total += g?;
             }
         }
@@ -260,7 +262,7 @@ pub fn sets_groups_rs(
 
 pub(super) fn reported_groups_rs(
     p: *const c_void,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
     groups: f64,
 ) -> Result<f64, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
@@ -276,21 +278,27 @@ pub(super) fn reported_groups_rs(
 
 fn clauses_prune(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
-    clauses: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    clauses: *const sift_abi::PgList,
     lead_att: i16,
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
     let mut share = 1.0f64;
-    for i in 0..list_len(clauses) {
-        share *= clause_share(root, rel, list_nth(clauses, i), lead_att, strict_lead)?;
+    for i in 0..list_len(clauses.cast()) {
+        share *= clause_share(
+            root,
+            rel,
+            list_nth(clauses.cast(), i),
+            lead_att,
+            strict_lead,
+        )?;
     }
     Ok(share)
 }
 
 pub fn clause_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
     lead_att: i16,
 ) -> Result<f64, SiftError> {
     clauses_prune(root, ptr::null(), clauses, lead_att, true)
@@ -343,12 +351,12 @@ thread_local! {
 pub(super) fn table_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
     lead_att: i16,
 ) -> Result<f64, SiftError> {
     let gf = query::guc_flags();
     let plan_epoch = gf.path_flags;
-    let nclauses = list_len(clauses);
+    let nclauses = list_len(clauses.cast());
     if plan_epoch != 0 {
         let hit = TBL_PRUNE_MEMO.with(|m| {
             let (arr, _) = *m.borrow();
@@ -390,7 +398,7 @@ pub(super) fn table_prune_rs(
         } else {
             block_share(reloid, lo, hi, lead_att)?
         };
-        base_sh * clauses_prune(root, rel, rest, lead_att, false)?
+        base_sh * clauses_prune(root, rel, rest.cast(), lead_att, false)?
     };
     if plan_epoch != 0 {
         TBL_PRUNE_MEMO.with(|m| {
@@ -411,7 +419,7 @@ pub(super) fn table_prune_rs(
     Ok(share)
 }
 
-pub fn lead_heap_att_rs(ix: *const c_void) -> Result<i16, SiftError> {
+pub fn lead_heap_att_rs(ix: *const sift_abi::HostIndexOptInfo) -> Result<i16, SiftError> {
     if ix.is_null() {
         return Ok(0);
     }
@@ -421,7 +429,7 @@ pub fn lead_heap_att_rs(ix: *const c_void) -> Result<i16, SiftError> {
 
 fn clause_indexed(
     relid: u32,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
     tid_ok: bool,
     ri: *const c_void,
 ) -> Result<bool, SiftError> {
@@ -430,7 +438,7 @@ fn clause_indexed(
     let attrs = ex;
     let mut a = -1;
     loop {
-        a = bms_next_member(attrs, a);
+        a = bms_next_member(attrs.cast(), a);
         if a < 0 {
             break;
         }
@@ -465,25 +473,25 @@ fn param_zone_clause(ri: *const c_void) -> Result<bool, SiftError> {
 
 pub fn f_prune(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     view: *const SiftCardStatsView,
     granules: f64,
     lead: i16,
-    clauses: *mut c_void,
+    clauses: *mut sift_abi::PgList,
 ) -> Result<f64, SiftError> {
-    let ri_info = query::rel_info(rel);
+    let ri_info = query::rel_info(rel.cast());
     let relid = ri_info.relid as u32;
 
     let mut ixc: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(clauses) {
-        let ri = list_nth(clauses, i);
+    for i in 0..list_len(clauses.cast()) {
+        let ri = list_nth(clauses.cast(), i);
         if clause_indexed(relid, ix, !view.is_null(), ri)? {
             ixc = pg_lappend(ixc, ri)?;
         }
     }
-    let (zones, mut rest) = card_prune_rs(root, rel, ix, view, ixc)?;
-    let (tbounded, lo, hi, others) = tid_bounds_rs(relid, rest)?;
+    let (zones, mut rest) = card_prune_rs(root, rel, ix, view, ixc.cast())?;
+    let (tbounded, lo, hi, others) = tid_bounds_rs(relid, rest.cast())?;
     let tids = if tbounded {
         tid_share(view, lo, hi)
     } else {
@@ -492,7 +500,7 @@ pub fn f_prune(
     if tids >= 0.0 {
         rest = others;
     }
-    let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, rest)?;
+    let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, rest.cast())?;
     let mut share =
         shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
     for i in 0..list_len(rest2) {
@@ -509,12 +517,12 @@ pub fn f_prune(
 
 pub fn index_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
-    clauses: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
+    clauses: *mut sift_abi::PgList,
 ) -> Result<f64, SiftError> {
     let view = index_view(ix)?;
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let gc = query::guc_costs();
     let granules = if let Some(sv) = unsafe { view.as_ref() } {
         (sv.total_granules.max(1)) as f64
@@ -534,12 +542,12 @@ pub fn stats_parts(view: *const SiftCardStatsView) -> f64 {
 
 pub(super) fn parts_open_cost_rs(
     base: f64,
-    rel: *const c_void,
-    ix: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     parts: f64,
 ) -> Result<f64, SiftError> {
     let v = index_view(ix)?;
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let rows = if let Some(sv) = unsafe { v.as_ref() } {
         (sv.total_live_rows.max(1)) as f64
     } else {

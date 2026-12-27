@@ -128,7 +128,7 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
                 );
             } else if (fl & 16) != 0 {
                 let args = u2p(read::agg_args(cp as u64));
-                let tle = u2p(list_ptr(args, 0));
+                let tle = u2p(list_ptr(args.cast(), 0));
                 fd_set(tle, FD_TARGETENTRY_EXPR, a3);
                 let ta = pg_leaf::expression_info(u2p(a3))?;
                 let atypes = pg_leaf::oid_list(ta.ty)?;
@@ -146,7 +146,7 @@ fn make_node_s1(io: &S1Io) -> Result<u64, SiftError> {
                 );
             } else if (fl & 128) != 0 {
                 let args = u2p(read::agg_args(cp as u64));
-                let tle = u2p(list_ptr(args, 0));
+                let tle = u2p(list_ptr(args.cast(), 0));
                 fd_set(tle, FD_TARGETENTRY_EXPR, a3);
             }
             if (fl & 64) != 0 {
@@ -170,7 +170,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             let _ = op_d(10, ap)?;
             Ok(0)
         }
-        2 => Ok(crate::plan::host::client::list_int(u2p(a0), i0)),
+        2 => Ok(crate::plan::host::client::list_int(u2p(a0).cast(), i0)),
         3 => {
             let ap = crate::plan::host::inlines::sift_op_strategies(a0)?;
             Ok(p2u(ap))
@@ -288,9 +288,9 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
             5 => {
                 let pids = u2p(fd_get(u2p(a0), FD_SUBPLAN_PARAMIDS));
                 Ok(if i1 < 0 {
-                    list_length(pids)
+                    list_length(pids.cast())
                 } else {
-                    crate::plan::host::client::list_int(pids, i1)
+                    crate::plan::host::client::list_int(pids.cast(), i1)
                 })
             }
             6 => {
@@ -325,11 +325,11 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     || args != 0
                     || sp != 0
                     || pid_i < 1
-                    || pid_i > list_length(sps) as i64
+                    || pid_i > list_length(sps.cast()) as i64
                 {
                     return Ok(0);
                 }
-                let pl = u2p(list_ptr(sps, pid_i - 1));
+                let pl = u2p(list_ptr(sps.cast(), pid_i - 1));
                 Ok(u64::from(u2p(fd_get(pl, FD_PLAN_EXTPARAM)).is_null()))
             }
             7 => {
@@ -470,7 +470,7 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     lvl = FD_AGGREF_AGGLEVELSUP,
                     spl = FD_AGGREF_AGGSPLIT
                 );
-                io.out[1..3].copy_from_slice(&[da, list_length(u2p(dd))]);
+                io.out[1..3].copy_from_slice(&[da, list_length(u2p(dd).cast())]);
                 let ffs = invoke::call!(sift_agg_float_factor_sum, bool_ptr, a1)? != 0;
                 let osa = invoke::call!(sift_agg_osa_eligible, bool_ptr, a1)?;
                 Ok(u64::from(lvl != 0 || spl != 0 || ffs) | (osa << 1))
@@ -588,25 +588,25 @@ pub fn ast_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
         }
         106 => match i0 {
             0 => Ok(u64::from(
-                crate::plan::host::client::bitmap(u2p(a0)).member((i1) as i32),
+                crate::plan::host::client::bitmap(u2p(a0).cast()).member((i1) as i32),
             )),
             1 => Ok(p2u(pg_leaf::bms_add_member(u2p(a0), i1)?)),
             2 => {
                 let _ = pg_leaf::bms_free(u2p(a0))?;
                 Ok(0)
             }
-            3 => Ok(crate::plan::host::client::bitmap(u2p(a0)).next((i1) as i32) as u64),
+            3 => Ok(crate::plan::host::client::bitmap(u2p(a0).cast()).next((i1) as i32) as u64),
             4 => Ok(p2u(pg_leaf::bms_intersect(u2p(a0), u2p(a1))?)),
             5 => Ok(p2u(pg_leaf::bms_add_members(u2p(a0), u2p(a1))?)),
             6 => Ok(u64::from(
-                crate::plan::host::client::bitmap(u2p(a0))
-                    .overlaps(crate::plan::host::client::bitmap(u2p(a1))),
+                crate::plan::host::client::bitmap(u2p(a0).cast())
+                    .overlaps(crate::plan::host::client::bitmap(u2p(a1).cast())),
             )),
-            7 => Ok(crate::plan::host::client::bitmap(u2p(a0)).membership()),
-            8 => Ok(crate::plan::host::client::bitmap(u2p(a0)).count()),
-            9 => Ok(crate::plan::host::client::bitmap(u2p(a0)).next(-1) as u64),
+            7 => Ok(crate::plan::host::client::bitmap(u2p(a0).cast()).membership()),
+            8 => Ok(crate::plan::host::client::bitmap(u2p(a0).cast()).count()),
+            9 => Ok(crate::plan::host::client::bitmap(u2p(a0).cast()).next(-1) as u64),
             10 => Ok(p2u(pg_leaf::truncate(u2p(a0), i1)?)),
-            11 => Ok(crate::plan::host::client::contains_int(u2p(a0), i1)),
+            11 => Ok(crate::plan::host::client::contains_int(u2p(a0).cast(), i1)),
             12 => Ok(p2u(pg_leaf::ast_var_clause(u2p(a0), i1)?)),
             13 => Ok(pg_leaf::ast_has_vars(u2p(a0))?),
             14 => Ok(p2u(pg_leaf::ast_varnos(u2p(a1), u2p(a0))?)),

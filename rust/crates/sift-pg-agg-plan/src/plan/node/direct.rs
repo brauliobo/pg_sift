@@ -49,20 +49,24 @@ unsafe extern "C" {
         objtype: *const c_char,
         labelname: *const c_char,
         labeled: bool,
-        es: *mut c_void,
+        es: *mut sift_abi::PgExplainState,
     );
     fn ExplainCloseGroup(
         objtype: *const c_char,
         labelname: *const c_char,
         labeled: bool,
-        es: *mut c_void,
+        es: *mut sift_abi::PgExplainState,
     );
-    fn ExplainPropertyListNested(qlabel: *const c_char, data: *mut c_void, es: *mut c_void);
+    fn ExplainPropertyListNested(
+        qlabel: *const c_char,
+        data: *mut c_void,
+        es: *mut sift_abi::PgExplainState,
+    );
     pub fn tuplestore_gettupleslot(
         ts: *mut c_void,
         fwd: bool,
         copy: bool,
-        slot: *mut c_void,
+        slot: *mut sift_abi::HostSlot,
     ) -> bool;
     fn tuplestore_clear(ts: *mut c_void);
 }
@@ -122,9 +126,12 @@ impl Request for Allocate {
                 .cast(),
                 _ => {
                     if !a.arg0.is_null() {
-                        c_try(|| crate::hooks::sift_cache_create_context_in(a.arg0, a.arg2.cast()))?
+                        c_try(|| {
+                            crate::hooks::sift_cache_create_context_in(a.arg0.cast(), a.arg2.cast())
+                        })?
+                        .cast()
                     } else {
-                        c_try(|| crate::hooks::sift_cache_create_context(a.arg2.cast()))?
+                        c_try(|| crate::hooks::sift_cache_create_context(a.arg2.cast()))?.cast()
                     }
                 }
             };
@@ -168,33 +175,53 @@ impl Request for ExplainProperty {
             match a.oid0 {
                 0 => {
                     if a.flag1 {
-                        c_try(|| ExplainCloseGroup(a.arg1.cast(), a.arg1.cast(), a.flag0, es))?;
-                    } else {
-                        c_try(|| ExplainOpenGroup(a.arg1.cast(), a.arg1.cast(), a.flag0, es))?;
-                    }
-                }
-                1 => c_try(|| ExplainPropertyText(a.arg1.cast(), a.arg2.cast(), es))?,
-                2 => {
-                    if a.flag0 {
                         c_try(|| {
-                            ExplainPropertyUInteger(a.arg1.cast(), a.arg2.cast(), a.value0, es)
+                            ExplainCloseGroup(a.arg1.cast(), a.arg1.cast(), a.flag0, es.cast())
                         })?;
                     } else {
                         c_try(|| {
-                            ExplainPropertyInteger(a.arg1.cast(), a.arg2.cast(), a.number0, es)
+                            ExplainOpenGroup(a.arg1.cast(), a.arg1.cast(), a.flag0, es.cast())
+                        })?;
+                    }
+                }
+                1 => c_try(|| ExplainPropertyText(a.arg1.cast(), a.arg2.cast(), es.cast()))?,
+                2 => {
+                    if a.flag0 {
+                        c_try(|| {
+                            ExplainPropertyUInteger(
+                                a.arg1.cast(),
+                                a.arg2.cast(),
+                                a.value0,
+                                es.cast(),
+                            )
+                        })?;
+                    } else {
+                        c_try(|| {
+                            ExplainPropertyInteger(
+                                a.arg1.cast(),
+                                a.arg2.cast(),
+                                a.number0,
+                                es.cast(),
+                            )
                         })?;
                     }
                 }
                 3 => {
                     c_try(|| {
-                        ExplainPropertyFloat(a.arg1.cast(), a.arg2.cast(), a.cost0, a.index0, es);
+                        ExplainPropertyFloat(
+                            a.arg1.cast(),
+                            a.arg2.cast(),
+                            a.cost0,
+                            a.index0,
+                            es.cast(),
+                        );
                     })?;
                 }
                 _ => {
                     if a.flag0 {
-                        c_try(|| ExplainPropertyListNested(a.arg1.cast(), a.arg2, es))?;
+                        c_try(|| ExplainPropertyListNested(a.arg1.cast(), a.arg2, es.cast()))?;
                     } else {
-                        c_try(|| ExplainPropertyList(a.arg1.cast(), a.arg2, es))?;
+                        c_try(|| ExplainPropertyList(a.arg1.cast(), a.arg2, es.cast()))?;
                     }
                 }
             }
@@ -207,11 +234,11 @@ impl Request for ExplainMarker {
         let a = self;
         unsafe {
             c_try(|| {
-                sift_agg_marker_explain(a.arg0, a.oid1, a.arg2);
+                sift_agg_marker_explain(a.arg0, a.oid1, a.arg2.cast());
                 crate::plan::scope::route_plan::sift_agg_scope_route_explain(
                     a.arg1.cast(),
                     a.oid1,
-                    a.arg2,
+                    a.arg2.cast(),
                 );
             })
         }
@@ -236,7 +263,7 @@ impl Request for TupleStore {
                     let wm = sift_pg_agg_abi::externs::work_mem.max(4096);
                     let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
                     let fifo = a.arg0.cast::<sift_pg_agg_abi::stream_exec::CSiftAggFifo>();
-                    (*fifo).row_cx = rcx.cast();
+                    (*fifo).row_cx = rcx;
                     (*fifo).store = ts;
                     Ok(())
                 })();
@@ -251,7 +278,8 @@ impl Request for TupleStore {
                         a.flag0 = true;
                     }
                     1 => {
-                        a.flag0 = c_try(|| tuplestore_gettupleslot(a.arg0, true, false, a.arg1))?;
+                        a.flag0 =
+                            c_try(|| tuplestore_gettupleslot(a.arg0, true, false, a.arg1.cast()))?;
                     }
                     2 => c_try(|| tuplestore_clear(a.arg0))?,
                     3 => c_try(|| tuplestore_end(a.arg0))?,
@@ -282,7 +310,7 @@ impl Request for PathRuntime {
                 })?;
             } else if a.oid0 == 9 {
                 a.flag0 = match a.index0 {
-                    1 => c_try(|| sift_bsort_get_slot(a.arg0.cast(), true, a.arg1))?,
+                    1 => c_try(|| sift_bsort_get_slot(a.arg0.cast(), true, a.arg1.cast()))?,
                     2 => c_try(|| {
                         sift_bsort_next_raw(
                             a.arg0.cast(),
@@ -291,13 +319,11 @@ impl Request for PathRuntime {
                         )
                     })?,
                     3 => {
-                        c_try(|| sift_bsort_put_slot(a.arg0.cast(), a.arg1))?;
+                        c_try(|| sift_bsort_put_slot(a.arg0.cast(), a.arg1.cast()))?;
                         true
                     }
                     4 => {
-                        c_try(|| {
-                            sift_bsort_put_raw(a.arg0.cast(), a.value0, a.arg1.cast(), a.oid1)
-                        })?;
+                        c_try(|| sift_bsort_put_raw(a.arg0.cast(), a.value0, a.arg1, a.oid1))?;
                         true
                     }
                     5 => {
@@ -327,10 +353,10 @@ impl Request for PathRuntime {
                         true
                     }
                     1 => {
-                        c_try(|| sift_agg_first_offer(a.arg0.cast(), a.arg1))?;
+                        c_try(|| sift_agg_first_offer(a.arg0, a.arg1))?;
                         true
                     }
-                    _ => c_try(|| sift_agg_first_next(a.arg0.cast(), a.arg1))?,
+                    _ => c_try(|| sift_agg_first_next(a.arg0, a.arg1))?,
                 };
             }
             Ok(())
@@ -363,10 +389,10 @@ impl Request for GroupUpdate {
                 5 => c_try(|| {
                     group_dist_init(g);
                     crate::hooks::group_filter_init(a.arg0);
-                    crate::hooks::sift_hbytes_init((&raw mut (*g).kbuf).cast(), (*g).cx);
+                    crate::hooks::sift_hbytes_init((&raw mut (*g).kbuf), (*g).cx);
                 })?,
                 6 => {
-                    (*g).r#gen = c_try(|| agg_gen_new(a.arg2.cast(), (*g).cx.cast(), (*g).budget))?;
+                    (*g).r#gen = c_try(|| agg_gen_new(a.arg2, (*g).cx.cast(), (*g).budget))?;
                 }
                 7 => c_try(|| {
                     if a.flag0 {
@@ -428,7 +454,7 @@ impl Request for GroupUpdate {
                         sift_rec_flush_ht(
                             a.arg0.cast(),
                             a.arg1.cast(),
-                            a.arg2.cast(),
+                            a.arg2,
                             sift_pg_agg_abi::pwt_pg_leaves::fn_ptr(a.arg3),
                             a.arg4,
                         );
@@ -526,7 +552,7 @@ impl Request for GroupUpdate {
                     0 => {
                         a.arg3 = c_try(|| {
                             sift_ht_upsert_wide_lazy(
-                                (&raw mut (*set).ht).cast(),
+                                (&raw mut (*set).ht),
                                 a.value0,
                                 a.arg2,
                                 a.oid1,
@@ -536,7 +562,7 @@ impl Request for GroupUpdate {
                         })?
                         .cast();
                     }
-                    1 => c_try(|| sift_ht_reserve_batch((&raw mut (*set).ht).cast(), a.oid1))?,
+                    1 => c_try(|| sift_ht_reserve_batch((&raw mut (*set).ht), a.oid1))?,
                     2 => c_try(|| {
                         if !(*set).tlht.is_null() {
                             sift_tlht_upsert_batch(
@@ -544,13 +570,13 @@ impl Request for GroupUpdate {
                                 (*g).hash.as_ptr(),
                                 (*g).ikey.as_ptr().cast(),
                                 u32::from(a.oid1 as u16),
-                                (*g).slots.as_mut_ptr().cast(),
+                                (*g).slots.as_mut_ptr(),
                             );
                         } else {
                             sift_ht_upsert_batch(
                                 &raw mut (*set).ht,
                                 (*g).hash.as_ptr(),
-                                ((*g).ikey.as_ptr()).cast(),
+                                (*g).ikey.as_ptr(),
                                 u32::from(a.oid1 as u16),
                                 (*g).slots.as_mut_ptr(),
                             );
@@ -558,35 +584,31 @@ impl Request for GroupUpdate {
                     })?,
                     3 => c_try(|| {
                         sift_str_batch_upsert(
-                            (&raw mut (*set).ht).cast(),
+                            (&raw mut (*set).ht),
                             a.arg2.cast(),
                             (*g).sel.as_ptr(),
                             a.oid1 as u16,
                             (*g).hash.as_mut_ptr(),
-                            (*g).slots.as_mut_ptr().cast(),
+                            (*g).slots.as_mut_ptr(),
                         );
                     })?,
                     4 => c_try(|| sift_ht_presize(&raw mut (*set).ht, a.oid1))?,
                     5 => c_try(|| {
-                        sift_wide_batch_init(
-                            (&raw mut (*g).wb).cast(),
-                            (*g).cx.cast(),
-                            a.oid1 as u16,
-                        );
+                        sift_wide_batch_init((&raw mut (*g).wb), (*g).cx, a.oid1 as u16);
                     })?,
                     6 => {
                         host_try(|err| {
                             sift_rs_wide_dict_upsert(
-                                (&raw mut (*g).wb).cast(),
-                                (*g).cx.cast(),
-                                (&raw mut (*set).ht).cast(),
+                                (&raw mut (*g).wb),
+                                (*g).cx,
+                                (&raw mut (*set).ht),
                                 (*set).kidx.as_ptr(),
                                 (*set).nk,
                                 a.arg2.cast(),
                                 (*g).sel.as_ptr(),
                                 a.oid1 as u16,
                                 (*g).hash.as_mut_ptr(),
-                                (*g).slots.as_mut_ptr().cast(),
+                                (*g).slots.as_mut_ptr(),
                                 &mut a.flag0,
                                 err,
                             )
@@ -594,7 +616,7 @@ impl Request for GroupUpdate {
                     }
                     _ => host_try(|err| {
                         let st = sift_rs_wide_batch_build(
-                            (&raw mut (*g).wb).cast(),
+                            (&raw mut (*g).wb),
                             (*set).kidx.as_ptr(),
                             (*set).nk,
                             a.arg2.cast(),
@@ -606,10 +628,10 @@ impl Request for GroupUpdate {
                             return st;
                         }
                         sift_rs_wide_batch_upsert(
-                            (&raw mut (*set).ht).cast(),
-                            (&raw mut (*g).wb).cast(),
+                            (&raw mut (*set).ht),
+                            (&raw mut (*g).wb),
                             a.oid1 as u16,
-                            (*g).slots.as_mut_ptr().cast(),
+                            (*g).slots.as_mut_ptr(),
                             err,
                         )
                     })?,
@@ -635,12 +657,11 @@ impl Request for Parallel {
             if a.oid0 == 8 {
                 match a.index0 {
                     0 => {
-                        a.flag0 =
-                            c_try(|| crate::hooks::sift_agg_par_node_attached(st.par.cast()))?;
+                        a.flag0 = c_try(|| crate::hooks::sift_agg_par_node_attached(st.par))?;
                     }
-                    1 => c_try(|| sift_agg_par_node_summary(st.par.cast(), a.arg1.cast()))?,
+                    1 => c_try(|| sift_agg_par_node_summary(st.par, a.arg1))?,
                     2 => c_try(|| {
-                        crate::hooks::sift_agg_par_node_set_alone(st.par.cast(), a.flag0);
+                        crate::hooks::sift_agg_par_node_set_alone(st.par, a.flag0);
                     })?,
                     3 => {
                         c_try(|| {
@@ -649,11 +670,11 @@ impl Request for Parallel {
                                 a.arg1,
                             );
                         })?;
-                        a.flag0 = c_try(|| sift_agg_star_one_pass(st.star.cast()))?;
+                        a.flag0 = c_try(|| sift_agg_star_one_pass(st.star))?;
                     }
                     4 => {
                         if a.flag0 {
-                            c_try(|| sift_agg_star_close(st.star.cast()))?;
+                            c_try(|| sift_agg_star_close(st.star))?;
                         } else {
                             let _ = c_try(|| {
                                 crate::plan::star::host::key_filters::sift_agg_star_cache(
@@ -703,12 +724,12 @@ impl Request for Parallel {
                         crate::hooks::sift_agg_gpu_end(&raw mut st.gpu);
                     })?,
                     8 => c_try(|| {
-                        sift_agg_rows_finish(st.rows.cast());
-                        sift_agg_rows_skip(st.rows.cast(), a.number0);
+                        sift_agg_rows_finish(st.rows);
+                        sift_agg_rows_skip(st.rows, a.number0);
                     })?,
                     _ => {
                         a.flag0 = c_try(|| {
-                            sift_agg_rows_next(st.rows.cast(), &raw mut a.oid1, &raw mut a.value0)
+                            sift_agg_rows_next(st.rows, &raw mut a.oid1, &raw mut a.value0)
                         })?;
                     }
                 }

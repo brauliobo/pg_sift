@@ -12,9 +12,9 @@ pub unsafe extern "C" fn sift_l0_slab_read(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: u32,
-    p_3: *mut c_void,
-    p_4: *const c_void,
-    p_5: *mut c_void,
+    p_3: *mut sift_abi::HostRowBuf,
+    p_4: *const sift_pg_base::abi::CSiftPartSpec,
+    p_5: *mut sift_abi::HostSnap,
     p_6: *mut *mut u32,
     p_7: *mut c_int,
 ) -> bool {
@@ -46,9 +46,9 @@ pub unsafe extern "C" fn sift_l0_slab_read_cols(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: u32,
-    p_3: *mut c_void,
-    p_4: *const c_void,
-    p_5: *mut c_void,
+    p_3: *mut sift_abi::HostRowBuf,
+    p_4: *const sift_pg_base::abi::CSiftPartSpec,
+    p_5: *mut sift_abi::HostSnap,
     p_6: *const bool,
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -76,9 +76,9 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     head: u32,
-    rb: *mut c_void,
-    spec: *const c_void,
-    snap: *mut c_void,
+    rb: *mut sift_abi::HostRowBuf,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    snap: *mut sift_abi::HostSnap,
     tid: u64,
     want_cols: *const bool,
     pages: *mut *mut u32,
@@ -96,7 +96,16 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
             drop(first);
             // SAFETY: delegates heap-ref slab read to Rust `sift_r3_l0_href_read`.
             unsafe {
-                sift_r3_l0_href_read(rel, part_id, head, rb, snap, want_cols, pages, npages)
+                sift_r3_l0_href_read(
+                    rel,
+                    part_id,
+                    head,
+                    rb.cast(),
+                    snap,
+                    want_cols,
+                    pages,
+                    npages,
+                )
             }?;
         } else if is_dir {
             drop(first);
@@ -151,7 +160,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
                 let found =
                     visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
                         unsafe {
-                            sift_rs_l0_decode_batch_cols(rel, rb, spec, bptr, tid, want_cols)
+                            sift_rs_l0_decode_batch_cols(rel, rb.cast(), spec, bptr, tid, want_cols)
                         }?;
                         // SAFETY: checks `rb.n > start_n`.
                         Ok(tid != 0 && unsafe { (*rb.cast::<CRowBuf>()).n } > start_n)
@@ -183,7 +192,7 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
 pub unsafe fn sift_r3_l0_slab_write_part(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     rb_ptr: *mut c_void,
     d: *mut CPartDesc,
     admission: *const CPartAdmission,
@@ -319,8 +328,8 @@ pub unsafe fn sift_r3_l0_slab_append(
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
-    rows: *const c_void,
-    spec: *const c_void,
+    rows: *const sift_abi::HostRowBuf,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     bounds: &CL0Bounds,
     committed: &mut bool,
     out: &mut c_int,
@@ -334,7 +343,13 @@ pub unsafe fn sift_r3_l0_slab_append(
     // SAFETY: encodes batches into PG `StringInfo` array under `SIFT_HOST_TRY`.
     let st = unsafe {
         sift_r3_l0c_encode_batches_try(
-            rows, &mut recs, &mut lens, &mut sbufs, &mut nrecs, &mut ok, &mut eb,
+            rows.cast(),
+            &mut recs,
+            &mut lens,
+            &mut sbufs,
+            &mut nrecs,
+            &mut ok,
+            &mut eb,
         )
     };
     if st != SiftStatus::Ok {
@@ -571,7 +586,7 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
     part_id: u64,
     key_lo: *const u8,
     key_hi: *const u8,
-    rows: *const c_void,
+    rows: *const sift_abi::HostRowBuf,
     bounds: *const CL0Bounds,
     dels: *const c_void,
     ndel: c_int,
@@ -581,7 +596,16 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         sift_r3_l0c_slab_append_del_try(
-            rel, part_id, key_lo, key_hi, rows, bounds, dels, ndel, committed, out,
+            rel,
+            part_id,
+            key_lo,
+            key_hi,
+            rows.cast(),
+            bounds,
+            dels,
+            ndel,
+            committed,
+            out,
         )
     }
 }
@@ -593,7 +617,7 @@ pub unsafe fn sift_r3_l0_slab_publish(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     rb: *mut c_void,
     pages: *const u32,
     npages: c_int,

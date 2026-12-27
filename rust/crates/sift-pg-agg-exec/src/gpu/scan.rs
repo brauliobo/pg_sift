@@ -4,7 +4,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_gpu::scan_exec::{
     GpuAccSlot, GpuChunkData, GpuConnCaps, GpuDriveOutcome, GpuJobMeta, GpuPlanView, GpuRangeRes,
     GpuRunStats, GpuScanCfg, GpuScanDriver, GpuScanHost, ProgErrDesc, RES_PART_ACC, RES_PART_CAND,
@@ -847,8 +847,12 @@ fn cand_from_safe(c: GpuTopnCand) -> CSiftGpuCand {
     }
 }
 
-type ExplainEmitFn =
-    unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char, *mut SiftErrBuf) -> SiftStatus;
+type ExplainEmitFn = unsafe extern "C" fn(
+    *mut PgExplainState,
+    *const c_char,
+    *const c_char,
+    *mut SiftErrBuf,
+) -> SiftStatus;
 
 /// Formats and emits EXPLAIN text lines for `SiftGpuRun` (`sift_gpu_agg_explain`).
 ///
@@ -857,7 +861,7 @@ type ExplainEmitFn =
 pub unsafe fn sift_rs_gpu_explain(
     run: *const CSiftGpuRun,
     analyze: bool,
-    cb_ctx: *mut c_void,
+    cb_ctx: *mut PgExplainState,
     emit_cb: ExplainEmitFn,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

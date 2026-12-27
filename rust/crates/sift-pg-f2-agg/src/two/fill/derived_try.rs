@@ -162,7 +162,7 @@ unsafe fn bind_payload(
             part = if !opened.is_null() {
                 opened.cast::<c_void>()
             } else {
-                offer.part
+                offer.part.cast()
             };
             if !err_failed(err) {
                 derived = derived_list_bind_part_rs(
@@ -188,7 +188,7 @@ unsafe fn bind_payload(
         let mut dict = *offer;
         if dict_gen != 0 {
             dict.rel = rel;
-            dict.part = part;
+            dict.part = part.cast();
             dict.desc = (&raw const (*record).part).cast();
         }
         let same_layout = ctx.bound

@@ -470,11 +470,14 @@ pub unsafe fn sift_rs_f2_sel_popcount(sel: *const u64, nrows: u16) -> u16 {
 }
 
 /// Path-ready cache replacing `HTAB *path_parts` in `aux_pg.c`.
-pub extern "C" fn sift_rs_f2_path_ready_has(store: *const c_void, gen_id: u64) -> bool {
+pub extern "C" fn sift_rs_f2_path_ready_has(
+    store: *const crate::types::CSiftF2Store,
+    gen_id: u64,
+) -> bool {
     F2_PATH_READY.with(|r| r.borrow().contains(store as usize, gen_id))
 }
 
-pub extern "C" fn sift_rs_f2_path_ready_put(store: *const c_void, gen_id: u64) {
+pub extern "C" fn sift_rs_f2_path_ready_put(store: *const crate::types::CSiftF2Store, gen_id: u64) {
     F2_PATH_READY.with(|r| r.borrow_mut().insert(store as usize, gen_id));
 }
 

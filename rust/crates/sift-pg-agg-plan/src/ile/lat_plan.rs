@@ -39,14 +39,14 @@ const LAT_PLAN_TAG_LIMIT_PATH: i32 = 70;
 
 #[derive(Default, Debug)]
 pub struct Ties {
-    pub keys: *mut c_void,
-    pub probes: *mut c_void,
+    pub keys: *mut sift_abi::PgList,
+    pub probes: *mut sift_abi::PgList,
     pub colls: *mut c_void,
     pub ops: *mut c_void,
     pub null_safe: *mut c_void,
-    pub rest: *mut c_void,
-    pub gates: *mut c_void,
-    pub gate_quals: *mut c_void,
+    pub rest: *mut sift_abi::PgList,
+    pub gates: *mut sift_abi::PgList,
+    pub gate_quals: *mut sift_abi::PgList,
 }
 
 pub fn count_of(n: *mut c_void) -> Result<i64, SiftError> {
@@ -75,10 +75,10 @@ pub fn visible_outputs(
     attrs: *const c_void,
     q: *mut c_void,
     fl_low: i32,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
+) -> Result<(*mut c_void, *mut sift_abi::PgList), SiftError> {
     let tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 1)?);
-    let mut visible: *mut c_void = ptr::null_mut();
-    let mut junk: *mut c_void = ptr::null_mut();
+    let mut visible: *mut sift_abi::PgList = ptr::null_mut();
+    let mut junk: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(tl)? {
         let te = list_nth(tl, i)?;
         let meta = pg_op(18, ptr_u64(te), 0, 1)?;
@@ -101,7 +101,7 @@ pub fn visible_outputs(
             visible = list_append(visible, te)?;
         }
     }
-    Ok((visible, junk))
+    Ok((visible.cast(), junk))
 }
 
 pub fn scan_of(mut p: *const c_void) -> Result<*const c_void, SiftError> {
@@ -130,7 +130,7 @@ pub fn native_scan(lateral: *const c_void) -> Result<*const c_void, SiftError> {
 pub fn add_sort_clause(
     q: *mut c_void,
     te: *mut c_void,
-    out: &mut *mut c_void,
+    out: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let sgc = native::upper_ptr(18, ptr_u64(q), ptr_u64(te), 0, 0, 0, 0, 0)?;
     if sgc.is_null() {
@@ -145,28 +145,28 @@ pub fn init_dim_query(
     sub: *const c_void,
     t: &Ties,
     fl_low: i32,
-) -> Result<(*mut c_void, *mut c_void, *mut c_void), SiftError> {
+) -> Result<(*mut c_void, *mut sift_abi::PgList, *mut sift_abi::PgList), SiftError> {
     let q = copy_object(sub)?;
     let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
     let mut tl = vis;
     let rq = if t.rest.is_null() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(pg_op(7, ptr_u64(copy_object(t.rest)?), 0, 1)?)
+        u64_ptr::<c_void>(pg_op(7, ptr_u64(copy_object(t.rest.cast())?), 0, 1)?)
     };
     set_join_quals(q, ptr_u64(rq));
     fd_set(q, FD_QUERY_LIMITCOUNT, 0);
-    let mut keys_out: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(t.keys)? {
+    let mut keys_out: *mut sift_abi::PgList = ptr::null_mut();
+    for i in 0..list_len(t.keys.cast())? {
         let nm = format!("sift_key{}\0", i + 1);
         let te = native::state_ptr(
-            ptr_u64(copy_object(list_nth(t.keys, i)?)?),
+            ptr_u64(copy_object(list_nth(t.keys.cast(), i)?)?),
             8,
             0,
             ptr_u64(nm.as_ptr()),
             0,
         )?;
-        tl = list_append(tl, te)?;
+        tl = list_append(tl.cast(), te)?.cast();
         keys_out = list_append(keys_out, te)?;
     }
     fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
@@ -204,15 +204,15 @@ pub fn dimension_query(
     if unique {
         fd_set(q, FD_QUERY_SORTCLAUSE, 0);
     } else {
-        tl = list_concat(tl, junk)?;
+        tl = list_concat(tl.cast(), junk)?.cast();
         fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
         let mut order = ptr::null_mut();
         if ix.is_null() {
             let tid = make_tid_te()?;
-            tl = list_append(tl, tid)?;
+            tl = list_append(tl.cast(), tid)?.cast();
             fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
-            for i in 0..list_len(keys)? {
-                if !add_sort_clause(q, list_nth(keys, i)?, &mut order)? {
+            for i in 0..list_len(keys.cast())? {
+                if !add_sort_clause(q, list_nth(keys.cast(), i)?, &mut order)? {
                     return Ok(ptr::null_mut());
                 }
             }
@@ -253,7 +253,7 @@ pub fn dimension_query(
                         c"sift_order".as_ptr() as usize as u64,
                         1,
                     )?;
-                    tl = list_append(tl, found)?;
+                    tl = list_append(tl.cast(), found)?.cast();
                     fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
                 }
                 if !add_sort_clause(q, found, &mut order)? {
@@ -263,7 +263,7 @@ pub fn dimension_query(
             let dcl = native::operand_ptr(
                 6,
                 ptr_u64(order),
-                list_len(keys)? as u64,
+                list_len(keys.cast())? as u64,
                 0,
                 core::ptr::null_mut(),
             )?;
@@ -290,7 +290,7 @@ pub fn ranked_query(
     let (inn, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
     fd_set(inn, FD_QUERY_LIMITOFFSET, 0);
     lat_levels_query(inn, r)?;
-    lat_levels_walk(junk, r)?;
+    lat_levels_walk(junk.cast(), r)?;
     let wfw = native::make_raw(8, 3, 0, 0, 0, 0, 0, 0, 0)?;
     let wc = u64_ptr::<c_void>(wfw[0]);
     let rank = u64_ptr::<c_void>(wfw[1]);
@@ -303,11 +303,11 @@ pub fn ranked_query(
         0,
     )?;
     let mut in_tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(inn), 0, 1)?);
-    in_tl = list_append(list_concat(list_append(in_tl, r_te)?, junk)?, tid)?;
+    in_tl = list_append(list_concat(list_append(in_tl.cast(), r_te)?, junk)?, tid)?.cast();
     fd_set(inn, FD_QUERY_TARGETLIST, ptr_u64(in_tl));
     let mut part = ptr::null_mut();
-    for i in 0..list_len(keys)? {
-        if !add_sort_clause(inn, list_nth(keys, i)?, &mut part)? {
+    for i in 0..list_len(keys.cast())? {
+        if !add_sort_clause(inn, list_nth(keys.cast(), i)?, &mut part)? {
             return Ok(ptr::null_mut());
         }
     }
@@ -329,8 +329,8 @@ pub fn ranked_query(
         0,
     )?;
     fd_set(inn, FD_QUERY_SORTCLAUSE, 0);
-    let mut cols: *mut c_void = ptr::null_mut();
-    let mut tlist: *mut c_void = ptr::null_mut();
+    let mut cols: *mut sift_abi::PgList = ptr::null_mut();
+    let mut tlist: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(in_tl)? {
         let te = list_nth(in_tl, i)?;
         fd_set(te, FD_TARGETENTRY_RESNO, (i + 1) as u64);
@@ -361,7 +361,7 @@ pub fn ranked_query(
     )?;
     let rv = native::var_ptr(
         1,
-        (list_len(tlist)? + 1) as u64,
+        (list_len(tlist.cast())? + 1) as u64,
         u64::from(INT8OID),
         -1i32 as i64 as u64,
         0,
@@ -408,7 +408,7 @@ pub fn keyed_query(
     sub: *const c_void,
     keys: *mut c_void,
     t: &Ties,
-    cols: *mut c_void,
+    cols: *mut sift_abi::PgList,
     fl_low: i32,
 ) -> Result<*mut c_void, SiftError> {
     let s = key_cols_query_impl(sub, cols)?;
@@ -446,9 +446,9 @@ pub fn keyed_query(
             leaf::add_target((&raw mut tl).cast(), ex, rn)?;
         }
     }
-    for i in 0..list_len(t.probes)? {
+    for i in 0..list_len(t.probes.cast())? {
         let nm = format!("sift_key{}\0", i + 1);
-        let p = key_cols_impl(list_nth(t.probes, i)?, cols)?;
+        let p = key_cols_impl(list_nth(t.probes.cast(), i)?, cols)?;
         leaf::add_target((&raw mut tl).cast(), p, ptr_u64(nm.as_ptr()))?;
     }
     fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
@@ -487,7 +487,7 @@ pub fn dimension_rel(
         remap_var(col, Some(u64::from(relid)), None, None);
         leaf::add_column(target, col)?;
     }
-    out.nkeys = list_len(t.keys)?;
+    out.nkeys = list_len(t.keys.cast())?;
     for k in 0..(out.nkeys.clamp(0, 8) as usize) {
         let attno = (nvis - out.nkeys + (k as i32) + 1) as i16;
         let kte = native::expression_ptr(ptr_u64(ptl), 15, i64::from(attno) as u64)?;
@@ -506,11 +506,11 @@ pub fn dimension_rel(
         )?;
         leaf::add_column(target, col)?;
         out.key[k] = col;
-        out.probe[k] = list_nth(t.probes, k as i32)?;
-        out.coll[k] = crate::plan::host::client::list_oid(t.colls, k as i64) as u32;
-        out.op[k] = crate::plan::host::client::list_oid(t.ops, k as i64) as u32;
-        out.null_safe[k] = crate::plan::host::client::list_int(t.null_safe, k as i64) != 0;
-        let orig_kt = expr_type(list_nth(t.keys, k as i32)?)?;
+        out.probe[k] = list_nth(t.probes.cast(), k as i32)?;
+        out.coll[k] = crate::plan::host::client::list_oid(t.colls.cast(), k as i64) as u32;
+        out.op[k] = crate::plan::host::client::list_oid(t.ops.cast(), k as i64) as u32;
+        out.null_safe[k] = crate::plan::host::client::list_int(t.null_safe.cast(), k as i64) != 0;
+        let orig_kt = expr_type(list_nth(t.keys.cast(), k as i32)?)?;
         if ktype != orig_kt {
             let eq = native::type_cache_raw(u64::from(ktype))?[5] as u32;
             out.op[k] = eq;
@@ -554,7 +554,7 @@ pub fn ungated_sub(
 ) -> Result<*mut c_void, SiftError> {
     let q = copy_object(sub)?;
     let conjs = u64_ptr::<c_void>(pg_op(7, pg_op(21, ptr_u64(sub), 0, 3)?, 0, 0)?);
-    let mut quals: *mut c_void = ptr::null_mut();
+    let mut quals: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..list_len(conjs)? {
         let ql = list_nth(conjs, i)?;
         if !native::operand_bool(
@@ -570,7 +570,11 @@ pub fn ungated_sub(
     let qn = u64_ptr::<c_void>(pg_op(7, ptr_u64(quals), 0, 1)?);
     set_join_quals(q, ptr_u64(qn));
     let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
-    fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(list_concat(vis, junk)?));
+    fd_set(
+        q,
+        FD_QUERY_TARGETLIST,
+        ptr_u64(list_concat(vis.cast(), junk)?),
+    );
     if !map.is_null() {
         lift_outer_cols_impl(q, map)
     } else {
@@ -584,7 +588,7 @@ pub struct SupArg<'a> {
     pub map: *const u32,
     pub keys: *mut c_void,
     pub t: &'a Ties,
-    pub cols: *mut c_void,
+    pub cols: *mut sift_abi::PgList,
     pub ix: *const c_void,
     pub unique: bool,
     pub fl_low: i32,
@@ -681,15 +685,15 @@ pub unsafe fn sift_agg_lateral_join_exists_dim(
 
 pub unsafe extern "C" fn sift_agg_lateral_adopt(
     root: *mut sift_abi::HostPlannerInfo,
-    dim_paths: *const c_void,
-    dim_plans: *const c_void,
+    dim_paths: *const sift_abi::PgList,
+    dim_plans: *const sift_abi::PgList,
 ) {
     ile_pg_entry!((), {
-        let n = list_len(dim_paths)?.min(list_len(dim_plans)?);
+        let n = list_len(dim_paths.cast())?.min(list_len(dim_plans.cast())?);
         for i in 0..n {
-            let p = list_nth(dim_paths, i)?;
+            let p = list_nth(dim_paths.cast(), i)?;
             let parent = native::join_path_raw(2, ptr_u64(p), 0, 0, 0, 0, 0, 0, 0)?[7];
-            let plan = list_nth(dim_plans, i)?;
+            let plan = list_nth(dim_plans.cast(), i)?;
             leaf::register_lateral(root, parent, plan)?;
         }
         Ok(())

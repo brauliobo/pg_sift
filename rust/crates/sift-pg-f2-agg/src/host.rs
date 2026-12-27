@@ -2,8 +2,9 @@ use std::sync::OnceLock;
 
 #[allow(missing_debug_implementations)]
 pub struct F2AggHost {
-    pub sift_cache_adopt_in: unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_void),
-    pub sift_cache_delete_context: unsafe extern "C" fn(*mut core::ffi::c_void),
+    pub sift_cache_adopt_in:
+        unsafe extern "C" fn(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx),
+    pub sift_cache_delete_context: unsafe extern "C" fn(*mut sift_abi::HostMemCtx),
     pub sift_cache_room: unsafe extern "C" fn(usize) -> bool,
     pub sift_cache_tick: extern "C" fn() -> u64,
     pub sift_catalog: unsafe extern "C" fn() -> *const sift_pg_base::abi::sift_types::CSiftCatalog,
@@ -49,7 +50,7 @@ pub struct F2AggHost {
     pub sift_rs_r3_mem_init: unsafe extern "C" fn(
         *mut sift_pg_base::abi::engine::CMemTracker,
         *const core::ffi::c_char,
-        *mut core::ffi::c_void,
+        *mut sift_abi::HostMemCtx,
         bool,
         i32,
         i32,
@@ -57,7 +58,7 @@ pub struct F2AggHost {
         *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus,
     pub sift_xid_cache_init:
-        unsafe extern "C" fn(*mut sift_pg_table::types::CXidCache, *mut core::ffi::c_void),
+        unsafe extern "C" fn(*mut sift_pg_table::types::CXidCache, *mut sift_abi::HostSnap),
     pub zone_cover:
         unsafe extern "C" fn(*mut sift_pg_agg_exec::shared::sys_root_zoneoff::ZoneOff, i64, i64),
 }

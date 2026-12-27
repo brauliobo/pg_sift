@@ -94,7 +94,7 @@ pub(super) unsafe extern "C" fn route_amvacuumcleanup(
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn route_amcostestimate(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
     lc: f64,
     st: *mut f64,
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn sift_ixscan_init(
     s: *mut CSiftIxScan,
     rel: *mut sift_abi::HostRel,
     ix: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nkeys: c_int,
     atts: *const i16,
     natts: c_int,
@@ -384,7 +384,7 @@ pub unsafe extern "C" fn sift_ixscan_init2(
     s: *mut CSiftIxScan,
     rel: *mut sift_abi::HostRel,
     ix: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nkeys: c_int,
     a: i16,
     b: i16,
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn sift_ixscan_rescan(s: *mut CSiftIxScan, keys: *mut c_vo
     unsafe { pg_result(ix.cast(), || sift_rs_ixscan_rescan(s, keys)) };
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ixscan_next_slot(s: *mut CSiftIxScan) -> *mut c_void {
+pub unsafe extern "C" fn sift_ixscan_next_slot(s: *mut CSiftIxScan) -> *mut sift_abi::HostSlot {
     let ix = unsafe { (*s).ix };
     unsafe {
         pg_result_out(ix.cast(), ptr::null_mut(), |out| {

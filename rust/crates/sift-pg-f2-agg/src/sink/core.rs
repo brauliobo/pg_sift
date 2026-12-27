@@ -76,7 +76,7 @@ unsafe fn alloc_pull_field<T>(
 
 unsafe fn pull_new(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     spec_in: *const CSiftF2PullSpec,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
@@ -104,7 +104,7 @@ unsafe fn pull_new(
     // SAFETY: initializes `index`, `snap`, `xc`, and copies `spec`.
     unsafe {
         *pull_field_mut::<*mut c_void>(p, OFF_INDEX) = rel.cast();
-        *pull_field_mut::<*mut c_void>(p, OFF_SNAP) = snap;
+        *pull_field_mut::<*mut sift_abi::HostSnap>(p, OFF_SNAP) = snap;
         sift_f2as_pg_xid_cache_init(p.byte_add(48), snap);
         let sp = &mut *pull_spec_mut_ptr(p);
         *sp = sp_in;
@@ -241,7 +241,7 @@ unsafe fn pull_vectors(p: *mut c_void) {
 /// Pointers must be valid.
 pub unsafe extern "C" fn sift_r3_rs_pull_begin(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     spec: *const CSiftF2PullSpec,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_r3_rs_pull_begin(
 /// Pointers must be valid.
 pub unsafe extern "C" fn sift_r3_rs_pull_begin_units(
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     spec: *const CSiftF2PullSpec,
     staged: *const c_void,
     out: *mut *mut c_void,

@@ -26,7 +26,7 @@ struct PlanPreaggHdr {
     cov: [f64; SIFT_PREAGG_MAX_CUBES],
 }
 
-pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut sift_abi::HostRel, out: &mut F2CacheEnv) {
+pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut HostRel, out: &mut F2CacheEnv) {
     let mut c = leaf::RootCacheEnv::default();
     unsafe {
         crate::f2::storage::common::pg_rs_call(rel, |eb| leaf::f2r_cache_env(rel, &mut c, eb));
@@ -47,7 +47,7 @@ pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut sift_abi::HostRel, out: &mut 
 }
 
 pub(super) unsafe fn sift_f2s3_cache_init_cx_try(
-    cx_out: &mut *mut c_void,
+    cx_out: &mut *mut sift_abi::HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_cache_init(cx_out, err) }
@@ -237,7 +237,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         let total = size_of::<PlanPreaggHdr>() + (nc as usize) * cube_sz;
         let mut raw = ptr::null_mut();
         let st = sift_pg_base::guard::run_ffi(err, || {
-            sift_f2s3_tail_mcxt_alloc_in_try((*s).cx, total, true, &mut raw)
+            sift_f2s3_tail_mcxt_alloc_in_try((*s).cx.cast(), total, true, &mut raw)
         });
         if st != SiftStatus::Ok {
             return st;
@@ -260,7 +260,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
             let mut prow = ptr::null_mut();
             let st2 = sift_pg_base::guard::run_ffi(err, || {
                 sift_f2s3_tail_mcxt_alloc_in_try(
-                    (*s).cx,
+                    (*s).cx.cast(),
                     (nphys as usize) * size_of::<i16>(),
                     false,
                     &mut prow,

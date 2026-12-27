@@ -258,7 +258,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 if !h.kcx.is_null() {
                     MemoryContextDelete(h.kcx);
                 }
-                h.kcx = sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr());
+                h.kcx = sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr()).cast();
                 let old = pg_mcxt_switch(h.kcx);
                 let mut a = Bm25aCall::new((pg_handles,)).ints([0]);
                 check_st(bm25a_leaf_fb(21, &mut a, &mut eb), &eb);
@@ -323,7 +323,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
 
 pub(crate) unsafe fn fb_begin_rs(
     node: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
     nclause_out: &mut c_int,
     need_max_out: &mut bool,
@@ -341,12 +341,12 @@ pub(crate) unsafe fn fb_begin_rs(
             let heapslot = table_slot_create(heap.cast(), ttable.cast());
             let loadslot = table_slot_create(heap.cast(), ttable.cast());
             let rowslot = MakeSingleTupleTableSlot(td, min_ops);
-            let cxt = sift_mem_allocset_create(qcxt, c"sift score scan".as_ptr());
+            let cxt = sift_mem_allocset_create(qcxt.cast(), c"sift score scan".as_ptr());
             let mut b = Bm25aCall::new((h, heapslot, loadslot, rowslot, cxt));
             b.i[0] = 1;
             check_st(bm25a_leaf_fb(24, &mut b, &mut eb), &eb);
             if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
-                PredicateLockRelation(heap.cast(), snap);
+                PredicateLockRelation(heap.cast(), snap.cast());
             }
             *nclause_out = a.i[1] as c_int;
             *need_max_out = a.b[0];

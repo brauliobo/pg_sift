@@ -305,16 +305,16 @@ pub fn plan_query_ok_rs(
         // reltarget == NULL
         return Ok(false);
     }
-    let triple = pg_list_make3(tlist, having_qual, jointree)?;
+    let triple = pg_list_make3(tlist.cast(), having_qual, jointree)?;
     let ca = backend::sift_range::nulled_placeholder(triple, root)?;
     Ok(ca == 0)
 }
 
 pub fn plan_fact_ok_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let reloptkind = ri.kind;
     let relid = ri.relid;
     let lateral_relids = ri.lateral_relids;
@@ -339,14 +339,14 @@ pub fn plan_fact_ok_rs(
 
 pub fn plan_base_relids_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<*mut c_void, SiftError> {
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let relids = ri.relids;
     let pi = query::planner_info(root);
     let simple_size = pi.array_size as i32;
 
-    let mut base: *mut c_void = ptr::null_mut();
+    let mut base: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let mut r = -1;
     loop {
         r = bms_next_member(relids, r);
@@ -357,15 +357,15 @@ pub fn plan_base_relids_rs(
             let pr = query::planner_rel(root, r as i64);
             let sub = pr;
             if !sub.is_null() {
-                let sri = query::rel_info(sub);
+                let sri = query::rel_info(sub.cast());
                 if sri.kind == RELOPT_BASEREL {
-                    let ba = pg_leaf::bms_add_member(base, r as i64)?;
-                    base = ba;
+                    let ba = pg_leaf::bms_add_member(base.cast(), r as i64)?;
+                    base = ba.cast();
                 }
             }
         }
     }
-    Ok(base)
+    Ok(base.cast())
 }
 
 pub fn plan_shape_rs(
@@ -398,7 +398,7 @@ pub fn plan_shape_rs(
     if rtekind != RTE_RELATION || !tablesample.is_null() {
         return Ok(false);
     }
-    let ca = backend::sift_range::relation_flags(root, input_rel.cast(), rte)?;
+    let ca = backend::sift_range::relation_flags(root, input_rel, rte)?;
     let sec_ok = (ca & 1) != 0;
     let rte_stored = (ca & 2) != 0;
     if !sec_ok {
@@ -410,13 +410,13 @@ pub fn plan_shape_rs(
 
 fn dependent_cols_walk(
     node: *mut c_void,
-    keys: &mut *mut c_void,
+    keys: &mut *mut sift_abi::PgList,
     grouped: *mut c_void,
 ) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
-    if pg_leaf::list_member(*keys, node)? != 0 {
+    if pg_leaf::list_member((*keys).cast(), node)? != 0 {
         return Ok(false);
     }
     let tag = node_tag(node);
@@ -439,7 +439,7 @@ fn dependent_cols_walk(
         false
     };
     if is_top_var || is_grouped_var {
-        *keys = pg_lappend(*keys, node)?;
+        *keys = pg_lappend((*keys).cast(), node)?.cast();
         return Ok(false);
     }
     pg_expr_walk(node, &mut |child| dependent_cols_walk(child, keys, grouped))
@@ -455,20 +455,20 @@ pub fn group_exprs_of_rs(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut c_
     let group_clause = ql.groups;
     let grouping_sets = ql.grouping_sets;
 
-    let ex = pg_leaf::sort_expressions(group_clause, tlist)?;
+    let ex = pg_leaf::sort_expressions(group_clause, tlist.cast())?;
     let grouped = ex;
 
-    let mut keys = ptr::null_mut();
-    let n = list_len(proc_gc);
+    let mut keys = ptr::null_mut::<sift_abi::PgList>();
+    let n = list_len(proc_gc.cast());
     for i in 0..n {
-        let sgc = list_nth(proc_gc, i);
-        let ge = pg_leaf::sort_expression(sgc, tlist)?;
-        keys = pg_lappend(keys, ge)?;
+        let sgc = list_nth(proc_gc.cast(), i);
+        let ge = pg_leaf::sort_expression(sgc, tlist.cast())?;
+        keys = pg_lappend(keys.cast(), ge)?.cast();
     }
     if !upper_group_exprs.is_null() && grouping_sets.is_null() {
-        let _ = dependent_cols_walk(upper_group_exprs, &mut keys, grouped)?;
+        let _ = dependent_cols_walk(upper_group_exprs.cast(), &mut keys, grouped)?;
     }
-    Ok(keys)
+    Ok(keys.cast())
 }
 
 // ============================================================================
@@ -610,7 +610,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
     }
 
     let cx = backend::core_ops::path_properties::specs_context()?;
-    let old = pg_mcxt_switch(cx)?;
+    let old = pg_mcxt_switch(cx.cast())?;
     let mut parse_err = ptr::null();
     let specs_res = scope_parse_rs(text_ptr, &raw mut parse_err);
     let specs = match specs_res {
@@ -634,7 +634,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
     };
     let _ = pg_mcxt_switch(old)?;
 
-    backend::core_ops::path_properties::publish_specs(relid, cx, kept_text.cast(), specs)?;
+    backend::core_ops::path_properties::publish_specs(relid, cx.cast(), kept_text.cast(), specs)?;
     SCOPE_MEMO_STATE.with(|s| {
         s.borrow_mut().specs_registered = true;
     });

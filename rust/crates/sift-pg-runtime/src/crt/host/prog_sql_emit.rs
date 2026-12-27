@@ -24,10 +24,10 @@ use crate::crt::worker::sift_job_name;
 use crate::crt::{PhaseVisit, cstr_or_empty, pg_rs_call};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgExplainState, SiftErrBuf, SiftStatus};
 
 unsafe fn explain_reading(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     r: &CProgressRow,
     m: &Reading,
     err: *mut SiftErrBuf,
@@ -190,7 +190,8 @@ unsafe fn emit_reading(
     let resources = unsafe { resources_slice() };
     let p = (r.phase as usize != phases.len()).then(|| &phases[r.phase as usize]);
     let d = m.res_idx.map(|ri| &resources[ri]);
-    let old = unsafe { pg::sift_crt_pg_switch_context(out.scratch) as usize as *mut c_void };
+    let old =
+        unsafe { pg::sift_crt_pg_switch_context(out.scratch.cast()) as usize as *mut HostMemCtx };
 
     let st = (|| -> SiftStatus {
         let mut f = Fields::new();
@@ -338,7 +339,7 @@ unsafe fn emit_reading(
 
     // SAFETY: restores memory context and resets scratch.
     unsafe {
-        pg::sift_crt_pg_switch_context(old);
+        pg::sift_crt_pg_switch_context(old.cast());
         super::leaf_q::mcxt_reset(out.scratch);
     }
     st
@@ -742,7 +743,11 @@ pub(crate) unsafe fn sift_crt_resource_usage(
     out.status
 }
 
-pub unsafe fn sift_progress_explain(es: *mut c_void, phase: c_int, row: *const CProgressRow) {
+pub unsafe fn sift_progress_explain(
+    es: *mut PgExplainState,
+    phase: c_int,
+    row: *const CProgressRow,
+) {
     // SAFETY: pushes/pops `SiftFfiFrame` and emits EXPLAIN resource groups.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

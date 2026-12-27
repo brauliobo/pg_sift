@@ -8,7 +8,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_table::col::api::SiftColSchema;
 
 use super::*;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostF2Scan, HostRel, SiftErrBuf};
 
 /// Preloads per-leaf `SiftZone` arrays referenced by `zones[0..nzones]` (`sift_f2_prune_preload_zones`).
 ///
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_f2_prune_exclude_part(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_exclude_part(
     rel: *mut HostRel,
-    s: *const c_void,
+    s: *const HostF2Scan,
     schema: *const SiftColSchema,
     part: *const c_void,
     zs: *const c_void,
@@ -199,7 +199,7 @@ unsafe fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_filter_batch(
     rel: *mut HostRel,
-    s: *const c_void,
+    s: *const HostF2Scan,
     schema: *const SiftColSchema,
     part: *const c_void,
     zs: *const c_void,

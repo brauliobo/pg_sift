@@ -19,7 +19,7 @@ const MEM_STR_CACHE_MASK: usize = MEM_STR_CACHE_SIZE - 1;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2Mem {
-    pub map: *mut c_void,
+    pub map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     pub store_oid: u32,
     pub pad0: u32,
     pub store: *mut c_void,
@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_f2s_mem_leaf(d: *const c_void) -> bool {
 pub(crate) unsafe fn sift_rs_f2b_mem_open(
     heap: *mut HostRel,
     index: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     sc: *const c_void,
     write: bool,
     out: &mut *mut CSiftF2Mem,
@@ -195,7 +195,9 @@ pub(crate) unsafe fn sift_rs_f2b_mem_release(
 ///
 /// # Safety
 /// `mem` may be null or a valid `SiftF2Mem` pointer.
-pub(crate) unsafe fn sift_f2s_mem_map(mem: *const CSiftF2Mem) -> *mut c_void {
+pub(crate) unsafe fn sift_f2s_mem_map(
+    mem: *const CSiftF2Mem,
+) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
     if mem.is_null() {
         ptr::null_mut()
     } else {
@@ -213,7 +215,7 @@ pub(crate) unsafe fn sift_f2s_mem_transient(mem: *const CSiftF2Mem) -> bool {
         false
     } else {
         // SAFETY: `mem->map` is valid.
-        unsafe { sift_keymap_transient_n((*mem).map.cast()) > 0 }
+        unsafe { sift_keymap_transient_n((*mem).map) > 0 }
     }
 }
 
@@ -488,7 +490,7 @@ fn translate_transient_st(
     // SAFETY: reads transient count from keymap.
     let map = unsafe { (*mem).map };
     // SAFETY: pure count getter.
-    let nt = unsafe { sift_keymap_transient_n(map.cast()) };
+    let nt = unsafe { sift_keymap_transient_n(map) };
     if nt == 0 {
         return Ok(true);
     }
@@ -758,7 +760,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_owns_cell(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     cell: &CSiftF2ScopeCell,
     key: i64,
     owns_out: &mut bool,

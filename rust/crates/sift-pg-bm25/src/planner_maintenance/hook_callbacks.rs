@@ -33,7 +33,7 @@ unsafe extern "C" {
 fn append_score_target_entries(
     query: *mut c_void,
     src: *mut c_void,
-    mut tl: *mut c_void,
+    mut tl: *mut sift_abi::PgList,
     named: bool,
 ) -> Result<(), SiftError> {
     let found = host::find_scores(src)?;
@@ -57,7 +57,10 @@ fn append_score_target_entries(
                 }
                 None => ptr::null_mut(),
             };
-            lappend(tl, makeTargetEntry(copyObjectImpl(e), tlen, ps, true))
+            lappend(
+                tl,
+                makeTargetEntry(copyObjectImpl(e), tlen, ps, true).cast(),
+            )
         })?;
     }
     if nf > 0 {
@@ -101,7 +104,7 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
 ) {
     crate::index_access::pg_call(ptr::null_mut(), || {
         let err = pg_try(|| unsafe {
-            let _ = pg_mcxt_switch(cx);
+            let _ = pg_mcxt_switch(cx.cast());
             let e = CopyErrorData();
             FlushErrorState();
             AbortCurrentTransaction();
@@ -153,9 +156,13 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
             let keys = *fields.add(0);
             let rowcx = *fields.add(1);
             let rs_ctx = *fields.add(2);
-            crate::host_ops::pg_mcxt_reset(rowcx);
-            let t =
-                crate::index_access::doc::sift_bm25_keys_doc(keys, values.cast(), isnull, rowcx);
+            crate::host_ops::pg_mcxt_reset(rowcx.cast());
+            let t = crate::index_access::doc::sift_bm25_keys_doc(
+                keys,
+                values.cast(),
+                isnull,
+                rowcx.cast(),
+            );
             if !t.is_null() {
                 let mut ptr = ptr::null();
                 let mut len: c_int = 0;
@@ -176,15 +183,15 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bm25_returning_lookup_rs(
     node: *mut c_void,
-    seen_slot: *mut *mut c_void,
-    tlist: *mut c_void,
+    seen_slot: *mut *mut sift_abi::PgList,
+    tlist: *mut sift_abi::PgList,
 ) -> *mut c_void {
     unsafe {
         let mut seen = *seen_slot;
         let nseen = list_len(seen);
         let mut idx: Option<usize> = None;
         for i in 0..nseen {
-            if equal(list_nth(seen, i), node) {
+            if equal(list_nth(seen, i), node.cast()) {
                 idx = Some(i);
                 break;
             }
@@ -206,7 +213,7 @@ pub unsafe extern "C" fn bm25_returning_lookup_rs(
                     .to_str()
                     .unwrap_or("");
                 if nm == want {
-                    return makeVar(-2, ti.kind as i16, 700, -1, 0, 0);
+                    return makeVar(-2, ti.kind as i16, 700, -1, 0, 0).cast();
                 }
             }
         }
@@ -238,7 +245,7 @@ pub unsafe extern "C" fn sift_rs_bm25_stage_xact(kind: c_int, speculating: *mut 
 /// `parse` must be a valid PostgreSQL `Query *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
-    parse: *mut c_void,
+    parse: *mut sift_abi::PgNode,
     enable_scan: bool,
     has_am: bool,
 ) {
@@ -246,7 +253,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
         return;
     }
     crate::index_access::pg_call(ptr::null_mut(), || {
-        let q = host::query_info(parse);
+        let q = host::query_info(parse.cast());
         let cmd = q.command;
         if enable_scan
             && (cmd == i64::from(pg_layout().cmd_update)
@@ -271,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
                 host::materialize_score(cte)?;
             }
             if cmd == i64::from(pg_layout().cmd_merge) {
-                append_score_target_entries(parse, q.actions, q.targets, false)?;
+                append_score_target_entries(parse.cast(), q.actions, q.targets, false)?;
             }
         }
         let add_ret = |qp: *mut c_void| -> Result<(), SiftError> {
@@ -284,7 +291,7 @@ pub unsafe extern "C" fn sift_rs_bm25_score_planner_prep(
             }
             append_score_target_entries(qp, qi.returning, qi.targets, true)
         };
-        add_ret(parse)?;
+        add_ret(parse.cast())?;
         let ncte = list_len(q.ctes);
         for i in 0..ncte {
             let cte = list_nth(q.ctes, i);

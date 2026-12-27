@@ -39,7 +39,7 @@ use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, heap_freetuple, tbl_q, tbl_q
 
 pub(crate) fn write_overflow_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     gen_id: u64,
     mtup: *mut c_void,
 ) -> Result<u32, SiftError> {
@@ -215,7 +215,10 @@ pub(crate) fn free_row_rs(rv: &mut CSiftTblRowVer) {
     }
 }
 
-pub(crate) fn store_tuple_free_rs(slot: *mut c_void, tup: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn store_tuple_free_rs(
+    slot: *mut sift_abi::HostSlot,
+    tup: *mut c_void,
+) -> Result<(), SiftError> {
     slot_store_tuple_rs(slot, tup)?;
     unsafe { heap_freetuple(tup) };
     Ok(())
@@ -223,7 +226,7 @@ pub(crate) fn store_tuple_free_rs(slot: *mut c_void, tup: *mut c_void) -> Result
 
 pub(crate) fn fetch_row_impl(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
     lazy: bool,
@@ -283,7 +286,7 @@ pub(crate) fn fetch_row_impl(
 
 pub(crate) fn fetch_row_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
 ) -> Result<bool, SiftError> {
@@ -292,7 +295,7 @@ pub(crate) fn fetch_row_rs(
 
 pub(crate) fn fetch_lazy_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
 ) -> Result<bool, SiftError> {
@@ -301,7 +304,7 @@ pub(crate) fn fetch_lazy_rs(
 
 pub(crate) fn fetch_tuple_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
 ) -> Result<(), SiftError> {
@@ -322,9 +325,9 @@ pub(crate) fn fetch_tuple_rs(
 }
 
 pub(crate) fn slot_locate_rs(
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     tid: CItemPointerData,
 ) -> Result<bool, SiftError> {
     let Some((g, tok, pos)) = group_locate_rs(rel, st, tid)? else {
@@ -353,12 +356,18 @@ pub(crate) fn read_wbuf_page_copy_rs(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_refresh(rel: *mut sift_abi::HostRel, st: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_refresh(
+    rel: *mut sift_abi::HostRel,
+    st: *mut sift_abi::HostTableState,
+) {
     unsafe { tbl_pg_void(rel, || refresh_rs(rel, st)) };
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_refresh_full(rel: *mut sift_abi::HostRel, st: *mut c_void) {
+pub unsafe extern "C" fn sift_tbl_refresh_full(
+    rel: *mut sift_abi::HostRel,
+    st: *mut sift_abi::HostTableState,
+) {
     unsafe { tbl_pg_void(rel, || refresh_full_rs(rel, st)) };
 }
 

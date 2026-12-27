@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_agg_price_cost(
     }
 }
 
-fn index_leaf(ix: *const c_void, col: i32) -> Result<i32, SiftError> {
+fn index_leaf(ix: *const sift_abi::HostIndexOptInfo, col: i32) -> Result<i32, SiftError> {
     if col > 0 && col < SIFT_AGG_ELEM_VATT {
         card_leaf_rs(ix, col - 1)
     } else {
@@ -96,7 +96,7 @@ fn index_leaf(ix: *const c_void, col: i32) -> Result<i32, SiftError> {
     }
 }
 
-fn heap_leaf(ix: *const c_void, attno: i32) -> Result<i32, SiftError> {
+fn heap_leaf(ix: *const sift_abi::HostIndexOptInfo, attno: i32) -> Result<i32, SiftError> {
     if ix.is_null() {
         return Ok(-1);
     }
@@ -129,10 +129,10 @@ fn leaf_stat_bytes(view: *const SiftCardStatsView, leaf: i32, stored: bool, unsi
 #[allow(clippy::too_many_arguments)]
 fn one_col_bytes(
     view: *const SiftCardStatsView,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
     index_cols: bool,
-    rel: *const c_void,
-    wide: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    wide: *const sift_abi::PgBitmapset,
     stored: bool,
     unsized_b: f64,
     a_bit: i32,
@@ -180,11 +180,11 @@ fn one_col_bytes(
 #[allow(clippy::too_many_arguments)]
 fn cols_bytes(
     view: *const SiftCardStatsView,
-    cols: *const c_void,
-    ix: *const c_void,
+    cols: *const sift_abi::PgBitmapset,
+    ix: *const sift_abi::HostIndexOptInfo,
     index_cols: bool,
-    rel: *const c_void,
-    wide: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    wide: *const sift_abi::PgBitmapset,
     stored: bool,
     unsized_b: f64,
 ) -> Result<f64, SiftError> {
@@ -203,12 +203,12 @@ fn cols_bytes(
 #[allow(clippy::too_many_arguments)]
 fn filter_bytes(
     view: *const SiftCardStatsView,
-    filter: *const c_void,
-    read: *const c_void,
-    ix: *const c_void,
+    filter: *const sift_abi::PgBitmapset,
+    read: *const sift_abi::PgBitmapset,
+    ix: *const sift_abi::HostIndexOptInfo,
     index_cols: bool,
-    rel: *const c_void,
-    wide: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    wide: *const sift_abi::PgBitmapset,
     stored: bool,
     unsized_b: f64,
     keep: Option<&[f64]>,
@@ -237,7 +237,7 @@ fn filter_bytes(
 
 fn leaves_bytes(
     view: *const SiftCardStatsView,
-    leaves: *const c_void,
+    leaves: *const sift_abi::PgBitmapset,
     stored: bool,
     unsized_b: f64,
 ) -> f64 {
@@ -255,12 +255,12 @@ fn leaves_bytes(
 
 fn image_ops(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
-    ix: *const c_void,
-    cols: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
+    cols: *const sift_abi::PgBitmapset,
     index_cols: bool,
 ) -> Result<f64, SiftError> {
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let rta = query::planner_rt(root, ri.relid);
     let rti = query::rte_info(rta);
     let reloid = rti.relid;
@@ -298,13 +298,13 @@ fn image_ops(
 
 fn pg_qual_cost(
     root: *mut sift_abi::HostPlannerInfo,
-    pg_vquals: *const c_void,
+    pg_vquals: *const sift_abi::PgList,
 ) -> Result<f64, SiftError> {
     let gc = query::guc_costs();
     let cpu_op = gc.operator_cost;
     let mut per_row = 0.0;
-    for i in 0..list_len(pg_vquals) {
-        let clause = list_nth(pg_vquals, i);
+    for i in 0..list_len(pg_vquals.cast()) {
+        let clause = list_nth(pg_vquals.cast(), i);
         let qc = pg_leaf::qual_cost(clause, root.cast(), 0)?;
         let ex = backend::core_ops::array_column_count(clause)?;
         per_row += qc.per_tuple + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
@@ -314,16 +314,16 @@ fn pg_qual_cost(
 
 pub fn in_lists_cost(
     view: *const SiftCardStatsView,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
     index_cols: bool,
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
 ) -> Result<f64, SiftError> {
     let mut ops = 0.0;
     // SAFETY: `view` is null-checked.
     let sv_opt = unsafe { view.as_ref() };
     let total_gran = sv_opt.map_or(1.0, |sv| sv.total_granules.max(1) as f64);
-    for i in 0..list_len(clauses) {
-        let n = list_nth(clauses, i);
+    for i in 0..list_len(clauses.cast()) {
+        let n = list_nth(clauses.cast(), i);
         let cl = if node_tag(n) == TAG_RINFO {
             let rii = query::restrict_info(n);
             rii.clause
@@ -411,22 +411,22 @@ fn match_walk(node: *mut c_void, ops: &mut f64) -> Result<bool, SiftError> {
 
 fn pg_qual_rows_cost(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
-    pg_vquals: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    pg_vquals: *const sift_abi::PgList,
     sel: f64,
 ) -> Result<f64, SiftError> {
     if pg_vquals.is_null() {
         return Ok(0.0);
     }
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let relid = ri.relid as u32;
     let mut pg: *mut c_void = ptr::null_mut();
-    let mut cols: *mut c_void = ptr::null_mut();
+    let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let mut ops = 0.0;
-    for i in 0..list_len(pg_vquals) {
-        let own = pg_copy_object(list_nth(pg_vquals, i))?;
+    for i in 0..list_len(pg_vquals.cast()) {
+        let own = pg_copy_object(list_nth(pg_vquals.cast(), i))?;
         let ex = backend::core_ops::remap_columns(own, cols, relid as u64)?;
-        cols = ex;
+        cols = ex.cast();
         let _ = match_walk(own, &mut ops)?;
         pg = pg_lappend(pg, own)?;
     }
@@ -460,17 +460,17 @@ struct ScanBytes {
 
 fn scan_bytes_init(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     lead: i16,
 ) -> Result<ScanBytes, SiftError> {
     let view = index_view(ix)?;
-    let ri = query::rel_info(rel);
-    let rli = query::rel_lists(rel);
+    let ri = query::rel_info(rel.cast());
+    let rli = query::rel_lists(rel.cast());
     let gc = query::guc_costs();
     let gran_rows = gc.granule_rows as f64;
     let (ix_pages, ix_ncols) = if !ix.is_null() {
-        let ii = query::index_info(ix.cast_mut());
+        let ii = query::index_info(ix.cast_mut().cast());
         (ii.pages as f64, (ii.columns as i32).max(1) as f64)
     } else {
         (ri.pages as f64, 1.0)
@@ -501,24 +501,24 @@ fn scan_bytes_init(
 #[allow(clippy::too_many_arguments)]
 fn fill_scan_price_inputs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     b: &ScanBytes,
-    filter: *const c_void,
-    filter_leaves: *const c_void,
-    read: *const c_void,
-    measure: *const c_void,
-    measure_leaves: *const c_void,
-    filter_wide: *const c_void,
-    measure_wide: *const c_void,
+    filter: *const sift_abi::PgBitmapset,
+    filter_leaves: *const sift_abi::PgBitmapset,
+    read: *const sift_abi::PgBitmapset,
+    measure: *const sift_abi::PgBitmapset,
+    measure_leaves: *const sift_abi::PgBitmapset,
+    filter_wide: *const sift_abi::PgBitmapset,
+    measure_wide: *const sift_abi::PgBitmapset,
     index_cols: bool,
     keep: Option<&[f64]>,
-    pg_vquals: *const c_void,
+    pg_vquals: *const sift_abi::PgList,
     in_clauses: *const c_void,
 ) -> Result<SiftCostInputs, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
     let addr = if !ix.is_null() {
-        let ii = query::index_info(ix.cast_mut());
+        let ii = query::index_info(ix.cast_mut().cast());
         let ca = backend::sift_range::index_paths::address_fraction(ii.oid)?;
         ca
     } else {
@@ -581,11 +581,11 @@ fn fill_scan_price_inputs(
         b.pages,
         &p,
     );
-    let bu = pg_leaf::bms_union(filter.cast_mut(), measure.cast_mut())?;
+    let bu = pg_leaf::bms_union(filter.cast_mut().cast(), measure.cast_mut().cast())?;
     let gc = query::guc_costs();
     let qual_row = pg_qual_cost(root, pg_vquals)?
-        + in_lists_cost(b.view, ix, index_cols, in_clauses)?
-        + image_ops(root, rel, ix, bu, index_cols)? * gc.operator_cost;
+        + in_lists_cost(b.view, ix, index_cols, in_clauses.cast())?
+        + image_ops(root, rel, ix, bu.cast(), index_cols)? * gc.operator_cost;
     Ok(SiftCostInputs {
         g_eff: ci.g_eff,
         b_dec: ci.b_dec,
@@ -601,8 +601,8 @@ fn fill_scan_price_inputs(
 
 pub fn agg_price_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     spec: *const c_void,
 ) -> Result<CSiftAggAggPrice, SiftError> {
     // SAFETY: caller provides a valid `SiftAggSpec *`.
@@ -627,7 +627,7 @@ pub fn agg_price_rs(
 
     let lead = lead_heap_att_rs(ix)?;
     let mut b = scan_bytes_init(root, rel, ix, lead)?;
-    let ii = query::index_info(ix.cast_mut());
+    let ii = query::index_info(ix.cast_mut().cast());
     let ix_oid = ii.oid as u32;
     let base = open_cost_rs(root, rel, spec, ix_oid, false)?;
     let range_share = if nparts == 0 {
@@ -641,15 +641,15 @@ pub fn agg_price_rs(
     let mut open_prune = b.f_prune;
     let keep = card_undecided_rs(root, rel, ix, b.view)?;
 
-    let ri = query::rel_info(rel);
-    let rli = query::rel_lists(rel);
+    let ri = query::rel_info(rel.cast());
+    let rli = query::rel_lists(rel.cast());
     if nparts > 0 {
         let sel = if ri.tuples > 0.0 {
             ri.rows / ri.tuples
         } else {
             let sa = pg_leaf::clauselist_selectivity(
                 root.cast(),
-                rli.restrictions,
+                rli.restrictions.cast(),
                 ri.relid as i64,
                 0,
                 core::ptr::null_mut(),
@@ -686,9 +686,9 @@ pub fn agg_price_rs(
         b.surv = (b.surv * scale).max(1.0);
     }
     let rows_in_units = (b.f_prune * b.table_rows).max(b.surv);
-    let md = pg_leaf::bms_difference(read, filter)?;
+    let md = pg_leaf::bms_difference(read.cast(), filter.cast())?;
     let measure = md;
-    let ml = pg_leaf::bms_del_members(measure_leaves_all, filter_leaves)?;
+    let ml = pg_leaf::bms_del_members(measure_leaves_all.cast(), filter_leaves.cast())?;
     let measure_leaves = ml;
 
     let mut inp = fill_scan_price_inputs(
@@ -699,13 +699,13 @@ pub fn agg_price_rs(
         filter,
         filter_leaves,
         read,
-        measure,
-        measure_leaves,
+        measure.cast(),
+        measure_leaves.cast(),
         keys,
         keys,
         true,
         keep.as_deref(),
-        pg_vquals,
+        pg_vquals.cast(),
         indexqual,
     )?;
     let gc = query::guc_costs();
@@ -713,7 +713,7 @@ pub fn agg_price_rs(
     let cpu_op = gc.operator_cost;
     let selectivity = (b.surv / (inp.g_eff * gran_rows)).min(1.0);
     inp.qual_row += derive_row * selectivity
-        + pg_qual_rows_cost(root, rel, pg_vquals, selectivity)?
+        + pg_qual_rows_cost(root, rel, pg_vquals.cast(), selectivity)?
         + (n_datum_keys as f64) * 3.0 * cpu_op * selectivity;
     let extra_parts =
         open_prune * (stats_parts(b.view) - f64::from(rli.restrictions.is_null() && bare_scan));
@@ -732,8 +732,8 @@ pub fn agg_price_rs(
 
 pub fn agg_cost_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     spec: *const c_void,
     groups: f64,
 ) -> Result<(f64, f64), SiftError> {
@@ -746,13 +746,13 @@ pub fn agg_cost_rs(
 
 pub(super) fn scan_price_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     key: i16,
     vqual: *const c_void,
 ) -> Result<(f64, f64), SiftError> {
-    let _ri = query::rel_info(rel);
-    let rli = query::rel_lists(rel);
+    let _ri = query::rel_info(rel.cast());
+    let rli = query::rel_lists(rel.cast());
     let sa = backend::sift_range::index_paths::read_columns(
         rel,
         ix.cast_mut(),
@@ -779,7 +779,7 @@ pub(super) fn scan_price_rs(
         false,
         keep.as_deref(),
         pg_vquals,
-        rli.restrictions,
+        rli.restrictions.cast(),
     )?;
     let gc = query::guc_costs();
     let gran_rows = gc.granule_rows as f64;
@@ -808,6 +808,9 @@ pub(super) fn scan_price_rs(
     Ok((open, total))
 }
 
-pub(super) fn export_in_lists_cost(ix: *mut c_void, cl: *mut c_void) -> Result<f64, SiftError> {
-    Ok(in_lists_cost(index_view(ix)?, ix, false, cl)?)
+pub(super) fn export_in_lists_cost(
+    ix: *mut sift_abi::HostIndexOptInfo,
+    cl: *mut c_void,
+) -> Result<f64, SiftError> {
+    Ok(in_lists_cost(index_view(ix)?, ix, false, cl.cast())?)
 }

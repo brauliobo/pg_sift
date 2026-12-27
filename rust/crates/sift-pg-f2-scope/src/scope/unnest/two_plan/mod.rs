@@ -410,14 +410,14 @@ pub(crate) unsafe fn two_stream_date_key(
     let mut shift: *const c_void = ptr::null();
     let mut base: *const c_void = n;
     if let Some(dargs) = unsafe { as_func_call(n, F_DATE_TIMESTAMP, 1) } {
-        let arg = unsafe { sift_r3_pg_list_nth(dargs, 0) };
+        let arg = unsafe { sift_r3_pg_list_nth(dargs.cast(), 0) };
         let mut oi = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(arg, false, &mut oi) };
         if oi.kind == UN_NODE_OPEXPR
             && oi.i1 == 2
             && (oi.oid2 == F_DATE_PL_INTERVAL || oi.oid2 == F_INTERVAL_PL_DATE)
         {
-            let a0 = unsafe { sift_r3_pg_list_nth(oi.p1, 0) };
+            let a0 = unsafe { sift_r3_pg_list_nth(oi.p1.cast(), 0) };
             let a1 = oi.p2;
             if oi.oid2 == F_DATE_PL_INTERVAL {
                 base = a0;
@@ -450,7 +450,7 @@ pub(crate) unsafe fn two_stream_date_key(
         return false;
     };
     let pick = |tz_oid, plain_oid| if tz { tz_oid } else { plain_oid };
-    let a0 = unsafe { sift_r3_pg_list_nth(dargs, 0) };
+    let a0 = unsafe { sift_r3_pg_list_nth(dargs.cast(), 0) };
     let Some(targs) = (unsafe {
         as_func_call(
             a0,
@@ -460,14 +460,18 @@ pub(crate) unsafe fn two_stream_date_key(
     }) else {
         return false;
     };
-    let (u_node, ts_arg) =
-        unsafe { (sift_r3_pg_list_nth(targs, 0), sift_r3_pg_list_nth(targs, 1)) };
+    let (u_node, ts_arg) = unsafe {
+        (
+            sift_r3_pg_list_nth(targs.cast(), 0),
+            sift_r3_pg_list_nth(targs.cast(), 1),
+        )
+    };
     let Some(ts_args) =
         (unsafe { as_func_call(ts_arg, pick(F_TIMESTAMPTZ_DATE, F_TIMESTAMP_DATE), 1) })
     else {
         return false;
     };
-    let v_node = unsafe { sift_r3_pg_list_nth(ts_args, 0) };
+    let v_node = unsafe { sift_r3_pg_list_nth(ts_args.cast(), 0) };
     let mut ui = CUNodeInfo::default();
     let mut vi = CUNodeInfo::default();
     unsafe {
@@ -507,12 +511,12 @@ unsafe fn test_parts_quiet(parts: *const c_void) -> bool {
     if parts.is_null() {
         return true;
     }
-    let np = unsafe { sift_r3_pg_list_len(parts) };
+    let np = unsafe { sift_r3_pg_list_len(parts.cast()) };
     for pi in 0..np {
-        let qs = unsafe { sift_r3_pg_list_nth(parts, pi) };
-        let nq = unsafe { sift_r3_pg_list_len(qs) };
+        let qs = unsafe { sift_r3_pg_list_nth(parts.cast(), pi) };
+        let nq = unsafe { sift_r3_pg_list_len(qs.cast()) };
         for qi in 0..nq {
-            let q = unsafe { sift_r3_pg_list_nth(qs, qi) };
+            let q = unsafe { sift_r3_pg_list_nth(qs.cast(), qi) };
             let mut ni = CUNodeInfo::default();
             unsafe { u_pg_node_unpack(q, false, &mut ni) };
             let tgt = if ni.kind == 8 && !ni.p2.is_null() {
@@ -564,16 +568,16 @@ pub(crate) unsafe fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     let ntq = if x.test_quals.is_null() {
         0
     } else {
-        unsafe { sift_r3_pg_list_len(x.test_quals) }
+        unsafe { sift_r3_pg_list_len(x.test_quals.cast()) }
     };
     for i in 0..ntq {
-        let tq = unsafe { sift_r3_pg_list_nth(x.test_quals, i) };
+        let tq = unsafe { sift_r3_pg_list_nth(x.test_quals.cast(), i) };
         let t = &x.test[i as usize];
         let (l0, l1, l2) = unsafe {
             (
-                sift_r3_pg_list_nth(tq, 0),
-                sift_r3_pg_list_nth(tq, 1),
-                sift_r3_pg_list_nth(tq, 2),
+                sift_r3_pg_list_nth(tq.cast(), 0),
+                sift_r3_pg_list_nth(tq.cast(), 1),
+                sift_r3_pg_list_nth(tq.cast(), 2),
             )
         };
         if t.joined
@@ -590,10 +594,10 @@ pub(crate) unsafe fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     let new_l = if x.elem_where.is_null() {
         0
     } else {
-        unsafe { sift_r3_pg_list_len(x.elem_where) }
+        unsafe { sift_r3_pg_list_len(x.elem_where.cast()) }
     };
     for i in 0..new_l {
-        let q = unsafe { sift_r3_pg_list_nth(x.elem_where, i) };
+        let q = unsafe { sift_r3_pg_list_nth(x.elem_where.cast(), i) };
         if unsafe { t_pg_node_pred(q, ptr::null(), 2) } {
             return false;
         }
@@ -663,20 +667,20 @@ pub(crate) unsafe fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool
     for i in 0..(x.ntests.max(0) as usize) {
         let ta = &x.test[i];
         let tb = &y.test[i];
-        let l = unsafe { sift_r3_pg_list_nth(x.test_quals, i as c_int) };
-        let r = unsafe { sift_r3_pg_list_nth(y.test_quals, i as c_int) };
+        let l = unsafe { sift_r3_pg_list_nth(x.test_quals.cast(), i as c_int) };
+        let r = unsafe { sift_r3_pg_list_nth(y.test_quals.cast(), i as c_int) };
         let (l0, l1, l2) = unsafe {
             (
-                sift_r3_pg_list_nth(l, 0),
-                sift_r3_pg_list_nth(l, 1),
-                sift_r3_pg_list_nth(l, 2),
+                sift_r3_pg_list_nth(l.cast(), 0),
+                sift_r3_pg_list_nth(l.cast(), 1),
+                sift_r3_pg_list_nth(l.cast(), 2),
             )
         };
         let (r0, r1, r2) = unsafe {
             (
-                sift_r3_pg_list_nth(r, 0),
-                sift_r3_pg_list_nth(r, 1),
-                sift_r3_pg_list_nth(r, 2),
+                sift_r3_pg_list_nth(r.cast(), 0),
+                sift_r3_pg_list_nth(r.cast(), 1),
+                sift_r3_pg_list_nth(r.cast(), 2),
             )
         };
         if ta.need != tb.need
@@ -737,19 +741,19 @@ pub(crate) unsafe fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool
     let lj_p = if p.jmembers.is_null() {
         0
     } else {
-        unsafe { sift_r3_pg_list_len(p.jmembers) }
+        unsafe { sift_r3_pg_list_len(p.jmembers.cast()) }
     };
     let lj_b = if bp.jmembers.is_null() {
         0
     } else {
-        unsafe { sift_r3_pg_list_len(bp.jmembers) }
+        unsafe { sift_r3_pg_list_len(bp.jmembers.cast()) }
     };
     if lj_p > lj_b {
         return false;
     }
     for i in 0..lj_p {
-        let a = unsafe { sift_r3_pg_list_nth(p.jmembers, i) };
-        let b = unsafe { sift_r3_pg_list_nth(bp.jmembers, i) };
+        let a = unsafe { sift_r3_pg_list_nth(p.jmembers.cast(), i) };
+        let b = unsafe { sift_r3_pg_list_nth(bp.jmembers.cast(), i) };
         if !unsafe { t_pg_node_pred(a, b, 0) } {
             return false;
         }

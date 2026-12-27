@@ -125,7 +125,7 @@ fn td_init_entry(
 /// Pointers must be valid per `agg/unnest/jsonb.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_new(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     e_ptr: *const CSiftAggXElem,
     names: *const c_void,
 ) -> *mut c_void {
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
 }
 
 unsafe fn put_cell(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     v: &mut CSiftVec,
     typid: u32,
     k: u32,
@@ -314,7 +314,7 @@ pub fn json_type_inner(d: u64) -> Result<i32, SiftError> {
 unsafe fn recfn_open_inner(
     f: *mut c_void,
     doc: u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: `f` is a valid `SiftAggRecFn`.
@@ -328,7 +328,7 @@ unsafe fn recfn_open_inner(
         r.i32s[0] = 4;
         r.i32s[1] = i32::from(*rv.r#fn == SAGG_E_MEMBERS);
         r.arg0 = f;
-        r.arg1 = cx;
+        r.arg1 = cx.cast();
         r.arg2 = err.cast();
         r.u64s[0] = doc;
         r.execute()?;
@@ -344,7 +344,7 @@ unsafe fn recfn_open_inner(
 pub unsafe extern "C" fn sift_agg_recfn_open(
     f: *mut c_void,
     doc: u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: *mut *mut c_void,
 ) {
     pg_call(|| {
@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_agg_recfn_open(
 
 unsafe fn recfn_next_inner(
     f: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     max: u32,
 ) -> Result<u32, SiftError> {
@@ -614,7 +614,7 @@ unsafe fn recfn_next_inner(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_recfn_next(
     f: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     max: u32,
 ) -> u32 {
@@ -632,7 +632,7 @@ pub unsafe extern "C" fn sift_agg_recfn_next(
 pub unsafe extern "C" fn sift_agg_recfn_call(
     f: *mut c_void,
     doc: u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     err: *mut *mut c_void,
 ) -> u32 {
@@ -681,11 +681,15 @@ pub unsafe extern "C" fn sift_agg_recfn_free(f: *mut c_void) {
     });
 }
 
-fn json_cast_error(f: *mut c_void, value: u64, cx: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn json_cast_error(
+    f: *mut c_void,
+    value: u64,
+    cx: *mut sift_abi::HostMemCtx,
+) -> Result<*mut c_void, SiftError> {
     let mut r = requests::RecordFunction::default();
     r.i32s[0] = 9;
     r.arg0 = f;
-    r.arg1 = cx;
+    r.arg1 = cx.cast();
     r.u64s[0] = value;
     Ok(r.execute()?.arg0)
 }
@@ -695,7 +699,7 @@ unsafe fn put_cstr_cast(
     rv: &RecFnView,
     c: usize,
     k: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     cstr: *const c_char,
     error: &mut *mut c_void,
@@ -729,7 +733,7 @@ unsafe fn member_casts(
     rv: &RecFnView,
     jbv_sz: usize,
     k: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     error: &mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -832,7 +836,7 @@ unsafe fn each_value(
     rv: &RecFnView,
     null_cast_raises: bool,
     k: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     error: &mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -891,7 +895,7 @@ unsafe fn each_value(
             let mut xr = requests::RecordFunction::default();
             xr.i32s[0] = 12;
             xr.arg0 = f;
-            xr.arg1 = cx;
+            xr.arg1 = cx.cast();
             xr.u64s[0] = d;
             let xout = xr.execute()?;
             if xout.u32s[0] == SAGG_JX_VALUE {
@@ -928,7 +932,7 @@ unsafe fn each_value(
 pub unsafe fn recfn_values_inner(
     f: *mut c_void,
     keep: *const u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     n: u32,
     late: *mut *mut c_void,
@@ -976,7 +980,7 @@ pub unsafe fn recfn_values_inner(
 pub unsafe extern "C" fn sift_agg_recfn_values(
     f: *mut c_void,
     keep: *const u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     n: u32,
     late: *mut *mut c_void,

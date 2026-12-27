@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_colz_available;
@@ -45,7 +45,7 @@ pub(super) fn range_within(off: u64, len: u64, bound: u64) -> bool {
 }
 
 pub(super) fn alloc_in(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     bytes: usize,
     zero: bool,
     huge: bool,
@@ -61,7 +61,7 @@ pub(super) fn alloc_in(
 
 fn str_chunks(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     e: &CDictsEntry,
     d: *mut CPartDict,
     capacity: usize,
@@ -171,8 +171,8 @@ fn str_chunks(
 
 pub(super) fn read_str_dict(
     rel: *mut HostRel,
-    part: *const c_void,
-    dst: *mut c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    dst: *mut HostMemCtx,
     e: &CDictsEntry,
     d: &mut CPartDict,
 ) -> Result<(), SiftError> {
@@ -184,7 +184,7 @@ pub(super) fn read_str_dict(
     let pin = part_pin(part);
     if !pin.is_null()
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        && dst == unsafe { CPinPtr(pin.cast()).cx() }
+        && dst == unsafe { CPinPtr(pin.cast()).cx().cast() }
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         && !unsafe { sift_r3_gb_cache_room(bytes) }
     {
@@ -201,7 +201,7 @@ pub(super) fn read_str_dict(
 }
 
 pub(super) fn read_fsst_dict(
-    dst: *mut c_void,
+    dst: *mut HostMemCtx,
     sec: *const u8,
     e: &CDictsEntry,
     d: &mut CPartDict,
@@ -214,7 +214,7 @@ pub(super) fn read_fsst_dict(
     let mut fsst = ptr::null_mut();
     let nsym = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_r3_gp_fsst_read_table(dst, sec, e.len as u32, &mut fsst, output, eb) }
+        unsafe { sift_r3_gp_fsst_read_table(dst.cast(), sec, e.len as u32, &mut fsst, output, eb) }
     })?;
     if fsst.is_null() {
         return Err(corrupt_err(
@@ -227,7 +227,7 @@ pub(super) fn read_fsst_dict(
 }
 
 pub(super) fn read_zstd_dict(
-    dst: *mut c_void,
+    dst: *mut HostMemCtx,
     sec: *const u8,
     e: &CDictsEntry,
     d: &mut CPartDict,
@@ -247,7 +247,8 @@ pub(super) fn read_zstd_dict(
     let mut ddict = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let st = unsafe { sift_r3_gp_zstd_create_ddict_try(dst, zbytes, e.len, &mut ddict, &mut eb) };
+    let st =
+        unsafe { sift_r3_gp_zstd_create_ddict_try(dst.cast(), zbytes, e.len, &mut ddict, &mut eb) };
     if st != SiftStatus::Ok {
         unsafe { scope_free(zbytes) };
         return Err(err_from_buf(st, &eb));
@@ -273,7 +274,7 @@ pub(super) fn read_zstd_dict(
 
 pub(crate) fn part_dicts_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<*const CPartDicts, SiftError> {
     let slot = part_dicts_slot(part);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -306,11 +307,12 @@ pub(crate) fn part_dicts_impl(
         ));
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let cx = unsafe { sift_r3_gp_chunk_context(part) };
-    let out = alloc_in(cx, core::mem::size_of::<CPartDicts>(), true, false)?.cast::<CPartDicts>();
-    let dir = alloc_in(cx, (len as usize).max(1), false, false)?.cast::<CDictsEntry>();
+    let cx = unsafe { sift_r3_gp_chunk_context(part.cast()) };
+    let out =
+        alloc_in(cx.cast(), core::mem::size_of::<CPartDicts>(), true, false)?.cast::<CPartDicts>();
+    let dir = alloc_in(cx.cast(), (len as usize).max(1), false, false)?.cast::<CDictsEntry>();
     let d = alloc_in(
-        cx,
+        cx.cast(),
         (hdr[0].max(1) as usize) * core::mem::size_of::<CPartDict>(),
         true,
         false,
@@ -354,7 +356,7 @@ pub(crate) fn part_dicts_impl(
 
 pub(super) fn part_dict_load_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     col: c_int,
     kind: u16,
 ) -> Result<*const CPartDict, SiftError> {
@@ -379,7 +381,7 @@ pub(super) fn part_dict_load_impl(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let sec = unsafe { sift_r3_del_part_section(part, SEC_DICTS) };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let part_cx = unsafe { sift_r3_gp_chunk_context(part) };
+        let part_cx = unsafe { sift_r3_gp_chunk_context(part.cast()) };
         let mut bytes = Vec::new();
         if kind != SIFT_DICT_KIND_STR {
             bytes.resize((e.len as usize).max(1), 0u8);
@@ -396,9 +398,9 @@ pub(super) fn part_dict_load_impl(
         }
         let mut decoded = *d;
         match kind {
-            SIFT_DICT_KIND_STR => read_str_dict(rel, part, part_cx, e, &mut decoded)?,
-            SIFT_DICT_KIND_FSST => read_fsst_dict(part_cx, bytes.as_ptr(), e, &mut decoded)?,
-            SIFT_DICT_KIND_ZSTD => read_zstd_dict(part_cx, bytes.as_ptr(), e, &mut decoded)?,
+            SIFT_DICT_KIND_STR => read_str_dict(rel, part, part_cx.cast(), e, &mut decoded)?,
+            SIFT_DICT_KIND_FSST => read_fsst_dict(part_cx.cast(), bytes.as_ptr(), e, &mut decoded)?,
+            SIFT_DICT_KIND_ZSTD => read_zstd_dict(part_cx.cast(), bytes.as_ptr(), e, &mut decoded)?,
             _ => {}
         }
         d.off = decoded.off;
@@ -407,7 +409,7 @@ pub(super) fn part_dict_load_impl(
         d.zstd_ddict = decoded.zstd_ddict;
         d.n = decoded.n;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_gb_cache_resync_cx(part_cx) };
+        unsafe { sift_r3_gb_cache_resync_cx(part_cx.cast()) };
         let pin = part_pin(part);
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         if !unsafe { sift_r3_gb_cache_commit() } && !pin.is_null() {
@@ -428,7 +430,7 @@ fn granule_prefix_len(base: u64, hdrlen: u32, len: u32) -> u32 {
 
 pub(super) fn read_granule_ranges(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     ranges: &mut [CByteRange],
     rec: *mut c_char,
 ) -> Result<(), SiftError> {
@@ -474,17 +476,19 @@ pub(super) fn read_granule_ranges(
     Ok(())
 }
 
-pub(crate) fn part_aux(part: *const c_void) -> Result<*mut CPartAux, SiftError> {
+pub(crate) fn part_aux(
+    part: *const sift_pg_col::host::types::CSiftPart,
+) -> Result<*mut CPartAux, SiftError> {
     let slot = part_aux_slot(part);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mut a = unsafe { *slot };
     if a.is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let cx = unsafe { sift_r3_gp_chunk_context(part) };
-        a = alloc_in(cx, core::mem::size_of::<CPartAux>(), true, false)?.cast::<CPartAux>();
+        let cx = unsafe { sift_r3_gp_chunk_context(part.cast()) };
+        a = alloc_in(cx.cast(), core::mem::size_of::<CPartAux>(), true, false)?.cast::<CPartAux>();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            (*a).cx = cx;
+            (*a).cx = cx.cast();
             *slot = a;
         }
     }
@@ -493,7 +497,7 @@ pub(crate) fn part_aux(part: *const c_void) -> Result<*mut CPartAux, SiftError> 
 
 pub(crate) fn part_tid_ends_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<*const u32, SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let a = unsafe { &mut *part_aux(part)? };
@@ -517,7 +521,7 @@ pub(crate) fn part_tid_ends_impl(
 
 pub(super) fn part_read_gdesc_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     g: u32,
 ) -> Result<CGranuleDesc, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -544,7 +548,7 @@ pub(super) fn part_read_gdesc_impl(
 }
 
 pub(super) fn lazy_granule_init(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gs: *const c_void,
     g: u32,
     gd: *const CGranuleDesc,
@@ -567,7 +571,7 @@ pub(super) fn lazy_granule_init(
     } else {
         granule_prefix_len(base, hdrlen, data_len)
     };
-    lg.part = part;
+    lg.part = part.cast();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     lg.gd = unsafe { *gd };
     lg.base = base;
@@ -631,13 +635,13 @@ pub(super) fn lazy_load_impl(
             bytes += end - from as u64;
         }
     }
-    read_granule_ranges(rel, lg.part, &mut ranges, lg.rec)?;
+    read_granule_ranges(rel, lg.part.cast(), &mut ranges, lg.rec)?;
     Ok(bytes)
 }
 
 pub(super) fn read_granule_into_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     g: u32,
     want: *const bool,
     d: *const CGranuleDesc,
@@ -742,7 +746,7 @@ pub(super) fn read_granule_into_impl(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_granule_fits(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gs: *const c_void,
     gd: *const CGranuleDesc,
 ) -> bool {
@@ -761,7 +765,7 @@ pub unsafe fn sift_part_granule_fits(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_granule_head_ok(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     rec: *const c_char,
     gd: *const CGranuleDesc,
 ) -> bool {

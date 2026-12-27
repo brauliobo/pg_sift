@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_skip_join(
             let s = unsafe {
                 crate::f2::storage::part::base::read::sift_r3_part_read_section(
                     rel,
-                    p.cast(),
+                    p,
                     sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
                     &mut slen,
                     &mut sptr,

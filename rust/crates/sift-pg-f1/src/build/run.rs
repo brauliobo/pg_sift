@@ -27,7 +27,7 @@ pub fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
 pub unsafe fn sift_rs_col_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     out_res: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let res = crate::build::build_driver::ambuild_impl(heap, index, info)?;

@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     rel: *mut HostRel,
-    card_cx: *mut c_void,
+    card_cx: *mut sift_abi::HostMemCtx,
     key: *const CCardShmKey,
     tlr: u64,
     tg: u64,
@@ -110,9 +110,14 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     err: *mut SiftErrBuf,
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
-    let old = unsafe { pg_mcxt_switch(card_cx.cast()) };
-    let mut al =
-        leaf::preaggregate_pg::F2CardViewAlloc::new(ncols, nparts, n_sample, rel.cast(), card_cx);
+    let old = unsafe { pg_mcxt_switch(card_cx) };
+    let mut al = leaf::preaggregate_pg::F2CardViewAlloc::new(
+        ncols,
+        nparts,
+        n_sample,
+        rel.cast(),
+        card_cx.cast(),
+    );
     let st = unsafe { al.call(err) };
     unsafe { pg_mcxt_switch(old) };
     if st != SiftStatus::Ok || al.arg0.is_null() {
@@ -157,13 +162,13 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
-    card_cx: *mut c_void,
+    card_cx: *mut sift_abi::HostMemCtx,
     n_sample: u32,
     src: *const CSiftCardZone,
     err: *mut SiftErrBuf,
 ) -> *const CSiftCardZone {
     let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
-    let cz = unsafe { pg_mcxt_alloc(card_cx.cast(), bytes, 0, false, err) };
+    let cz = unsafe { pg_mcxt_alloc(card_cx, bytes, 0, false, err) };
     if !cz.is_null() && bytes > 0 {
         unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), cz.cast::<u8>(), bytes) };
     }

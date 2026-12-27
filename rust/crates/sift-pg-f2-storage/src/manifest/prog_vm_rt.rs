@@ -276,7 +276,7 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
     let mut sa = pg_leaf!(PeekSwitchContext; p0: old);
     unsafe {
         sa.read();
-        MemoryContextDelete(cx);
+        MemoryContextDelete(cx.cast());
     }
     res?;
     Ok(c)

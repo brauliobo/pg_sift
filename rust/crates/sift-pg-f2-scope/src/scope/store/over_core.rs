@@ -368,7 +368,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_run_sink(
 /// # Safety
 /// `p`, `a`, `k` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_rowset_sink(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     a: *mut c_void,
     scope_key: i64,
     span: CSiftScopeSpan,
@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_sink(
 /// # Safety
 /// `p`, `s`, `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_slot_pending(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *const c_void,
     pending: *const CSiftPendDelIndex,
     out: &mut *const CSiftPendDelIndex,
@@ -436,7 +436,7 @@ pub unsafe fn sift_rs_f2b_slot_pending(
 /// # Safety
 /// `p`, `s`, `tix`, `hit_out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_px_may_hit(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     g: u32,
     tix: *const c_void,
@@ -545,14 +545,14 @@ pub(crate) unsafe fn sift_f2s_pend_need_mask(p: *const c_void, mr: *const c_void
 /// # Safety
 /// `p`, `span`, `out` must be valid pointers.
 pub unsafe fn sift_rs_f2b_keys_mask(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     span: *const CSiftScopeSpan,
     out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut found = ptr::null();
     let mut slot_idx = 0i32;
     // SAFETY: checks 2-slot cache on `p->keys_mask`.
-    unsafe { sift_f2b_hook_keys_mask_lookup_or_slot(p.cast(), span, &mut found, &mut slot_idx) };
+    unsafe { sift_f2b_hook_keys_mask_lookup_or_slot(p, span, &mut found, &mut slot_idx) };
     if !found.is_null() {
         *out = found;
         return Ok(());

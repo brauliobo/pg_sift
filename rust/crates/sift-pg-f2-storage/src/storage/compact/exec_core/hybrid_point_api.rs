@@ -41,7 +41,7 @@ unsafe fn sift_part_dict_load(
     col: c_int,
     kind: c_int,
 ) -> *const CPartDict {
-    (unsafe { crate::host::sift_part_dict_load(rel.cast(), part.cast(), col, kind) }).cast()
+    (unsafe { crate::host::sift_part_dict_load(rel.cast(), part, col, kind) }).cast()
 }
 
 #[inline]
@@ -79,7 +79,7 @@ unsafe fn sift_granule_ints(
     dst: *mut i64,
     nulls: *mut bool,
 ) {
-    unsafe { crate::host::sift_granule_ints(v.cast(), col, dst, nulls) };
+    unsafe { crate::host::sift_granule_ints(v, col, dst, nulls) };
 }
 
 #[inline]
@@ -200,7 +200,7 @@ unsafe fn build_point_rew_dicts(
                 };
                 let s = sift_part_dict_load(
                     h.rel,
-                    (*h.in_parts.add(dom)).part.cast(),
+                    (*h.in_parts.add(dom)).part,
                     c as c_int,
                     c_int::from(kind),
                 );

@@ -35,7 +35,7 @@ pub(crate) fn ensure_granule_dir_impl(
     let bytes = n * size_of::<u32>();
     // SAFETY: `pp.read` is a valid PG chunk pointer.
     let cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
-    let dir_ptr = pg_alloc_in(cx, bytes, false)?.cast::<u32>();
+    let dir_ptr = pg_alloc_in(cx.cast(), bytes, false)?.cast::<u32>();
     preagg_read_bytes(
         rel,
         pp,

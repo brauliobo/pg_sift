@@ -248,7 +248,7 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_f2_unique_lookup(
     scan: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut CUniqLookup,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {

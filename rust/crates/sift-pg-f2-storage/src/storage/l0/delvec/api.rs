@@ -1,6 +1,6 @@
 //! Direct C-ABI entrypoints replacing `src/col/f2/del/pg_ext.c`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::zeroed;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
@@ -38,7 +38,7 @@ pub unsafe fn sift_dv_row_deleted(g: *const CDvGran, row: u16, xc: *mut CXidCach
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_mask64(
     g: *const CDvGran,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     words128: *mut u64,
 ) -> u16 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_dv_mask64(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_visible_rows(
     g: *const CDvGran,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out_rows: *mut u16,
     max: u16,
 ) -> u16 {

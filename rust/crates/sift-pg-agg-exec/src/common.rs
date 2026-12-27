@@ -169,7 +169,7 @@ pub fn host_limit(name: &core::ffi::CStr, def: i64) -> i64 {
 // ---- Shared PgAstBridge convenience wrappers ----
 
 #[inline]
-pub fn pg_list_len(list: *const c_void) -> Result<usize, SiftError> {
+pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
     if list.is_null() {
         return Ok(0);
     }
@@ -177,12 +177,12 @@ pub fn pg_list_len(list: *const c_void) -> Result<usize, SiftError> {
 }
 
 #[inline]
-pub fn pg_list_nth(list: *const c_void, idx: usize) -> Result<*mut c_void, SiftError> {
+pub fn pg_list_nth(list: *const sift_abi::PgList, idx: usize) -> Result<*mut c_void, SiftError> {
     Ok(PgAstBridge.list_nth(list as usize as u64, idx)? as usize as *mut c_void)
 }
 
 #[inline]
-pub fn pg_list_free(list: *mut c_void) -> Result<(), SiftError> {
+pub fn pg_list_free(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
     if list.is_null() {
         return Ok(());
     }
@@ -200,12 +200,18 @@ pub fn pg_coll_det(collid: u32) -> Result<bool, SiftError> {
 }
 
 #[inline]
-pub fn pg_bms_add(bms: *mut c_void, member: c_int) -> Result<*mut c_void, SiftError> {
-    Ok(PgAstBridge.bms_add_member(bms as usize as u64, member as u32)? as usize as *mut c_void)
+pub fn pg_bms_add(
+    bms: *mut sift_abi::PgBitmapset,
+    member: c_int,
+) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
+    Ok(
+        PgAstBridge.bms_add_member(bms as usize as u64, member as u32)? as usize
+            as *mut sift_abi::PgBitmapset,
+    )
 }
 
 #[inline]
-pub fn pg_bms_count(bms: *const c_void) -> Result<c_int, SiftError> {
+pub fn pg_bms_count(bms: *const sift_abi::PgBitmapset) -> Result<c_int, SiftError> {
     if bms.is_null() {
         return Ok(0);
     }
@@ -213,7 +219,7 @@ pub fn pg_bms_count(bms: *const c_void) -> Result<c_int, SiftError> {
 }
 
 #[inline]
-pub fn pg_bms_next(bms: *const c_void, prev: c_int) -> Result<c_int, SiftError> {
+pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: c_int) -> Result<c_int, SiftError> {
     if bms.is_null() {
         return Ok(-1);
     }

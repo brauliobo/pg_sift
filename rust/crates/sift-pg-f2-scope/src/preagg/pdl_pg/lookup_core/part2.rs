@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
     nslots: u32,
     base: *mut c_void,
     schema: *const CColSchema,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     pg_call_val(|| {
         let lp = unsafe { &mut *lookup };
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
         )?;
         // offsetof(SiftMemTracker, root_cx) == 8 (`const char *name` is at 0).
         let root_cx = unsafe { *(val_buf.as_ptr().add(8).cast::<*mut c_void>()) };
-        let old = mcxt_switch(root_cx)?;
+        let old = mcxt_switch(root_cx.cast())?;
         let unnest = if opts.is_null() {
             ptr::null()
         } else {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             unsafe { (*schema).ncols },
             ptr::null(),
             snap,
-            root_cx,
+            root_cx.cast(),
             val_buf.as_mut_ptr().cast(),
         )?;
         mcxt_switch(old)?;
@@ -205,7 +205,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
     view: *mut CDerivedListBuildView,
     int_card: *const u8,
     rows: *const c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     owns_cache_out: *mut bool,
     schema_out: *mut *const CColSchema,
     row_card_out: *mut *mut u8,
@@ -300,8 +300,8 @@ pub(crate) unsafe fn sift_host_lookup_entity_full_find(
     })
 }
 
-pub(crate) unsafe fn sift_host_lookup_free_estate(estate: *mut c_void) {
-    pg_call(|| sift_pdl_pg_exec_reset_tuple_table(estate));
+pub(crate) unsafe fn sift_host_lookup_free_estate(estate: *mut sift_abi::PgExecutorState) {
+    pg_call(|| sift_pdl_pg_exec_reset_tuple_table(estate.cast()));
 }
 
 pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
         mcxt_switch(old)?;
         if !attr.is_null()
             && (attr == ENTITY_ATTR_NULL
-                || (sift_pdl_chunk_context(attr)) != unsafe { (*c).entity_wide_cx })
+                || (sift_pdl_chunk_context(attr)) != unsafe { (*c).entity_wide_cx.cast() })
         {
             unsafe { sift_rs_lookup_entity_cache_put(c.cast(), key, attr) };
         }
@@ -362,7 +362,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
     c: *mut CDerivedListCache,
     fks: *mut i64,
     nfks: c_int,
-    scratch_cx: *mut c_void,
+    scratch_cx: *mut sift_abi::HostMemCtx,
 ) {
     pg_call(|| {
         let eidx = unsafe { (*c).entity_idx };
@@ -461,7 +461,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
 
 pub(crate) unsafe fn sift_derived_cache_prepare_view(
     r: *const CPdlListLookupResolved,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> CDerivedListBuildView {
     let mut out = unsafe { core::mem::zeroed::<CDerivedListBuildView>() };
     pg_call(|| {
@@ -476,8 +476,8 @@ pub unsafe extern "C" fn sift_derived_cache_open(
     source: *const CListLookupSource,
     ncols: c_int,
     view: *const CDerivedListBuildView,
-    snap: *mut c_void,
-    parent_cx: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    parent_cx: *mut sift_abi::HostMemCtx,
     validation: *mut c_void,
 ) -> *mut CDerivedListCache {
     pg_call_val(|| {

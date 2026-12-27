@@ -110,16 +110,16 @@ pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, param
         spec.text_queries = bind_param_node_res(spec.text_queries, params)?;
         spec.topk_count = bind_param_node_res(spec.topk_count, params)?;
         spec.skip = bind_param_node_res(spec.skip, params)?;
-        let npg = pg_list_len(spec.pgexpr)?;
+        let npg = pg_list_len(spec.pgexpr.cast())?;
         let mut pgexpr = ptr::null_mut();
         for i in 0..npg {
-            let item = pg_list_nth(spec.pgexpr, i)?;
-            let e0 = bind_param_node_res(pg_list_nth(item, 0)?, params)?;
-            let e1 = pg_list_nth(item, 1)?;
+            let item = pg_list_nth(spec.pgexpr.cast(), i)?;
+            let e0 = bind_param_node_res(pg_list_nth(item.cast(), 0)?, params)?;
+            let e1 = pg_list_nth(item.cast(), 1)?;
             let pair = pg_list_make2(e0, e1)?;
-            pgexpr = pg_lappend(pgexpr, pair)?;
+            pgexpr = pg_lappend(pgexpr, pair.cast())?.cast();
         }
-        spec.pgexpr = pgexpr;
+        spec.pgexpr = pgexpr.cast();
         if !spec.ext.is_null() {
             // SAFETY: `spec.ext` is valid when non-null.
             let ext = unsafe { &mut *spec.ext };
@@ -256,7 +256,7 @@ fn bound_of_op(
 ) -> Result<(), SiftError> {
     let opno = (pg_op(12, op as usize as u64, 0, 0)? & 0xffff_ffff) as u32;
     let args = pg_op(12, op as usize as u64, 0, 1)? as usize as *const c_void;
-    if pg_list_len(args)? != 2 {
+    if pg_list_len(args.cast())? != 2 {
         return Ok(());
     }
     let (Some(name), ns) = op_name_and_ns(opno)? else {
@@ -271,8 +271,8 @@ fn bound_of_op(
     if !unsafe { sift_agg_cmp_op_of(cname.as_ptr(), &mut cmp) } {
         return Ok(());
     }
-    let l = pg_list_nth(args, 0)?;
-    let r = pg_list_nth(args, 1)?;
+    let l = pg_list_nth(args.cast(), 0)?;
+    let r = pg_list_nth(args.cast(), 1)?;
     let ltag = pg_op(9, l as usize as u64, 0, 0)?;
     let swapped = ltag != 1 && ltag != 11;
     let (lhs, rhs) = if swapped { (r, l) } else { (l, r) };
@@ -285,10 +285,10 @@ fn bound_of_op(
         (lhs, v)
     } else if lhstag == 11 {
         let cargs = pg_op(26, lhs as usize as u64, 0, 0)? as usize as *const c_void;
-        if pg_list_len(cargs)? != 2 {
+        if pg_list_len(cargs.cast())? != 2 {
             return Ok(());
         }
-        let a0 = pg_list_nth(cargs, 0)?;
+        let a0 = pg_list_nth(cargs.cast(), 0)?;
         if pg_op(9, a0 as usize as u64, 0, 0)? != 1 {
             return Ok(());
         }
@@ -296,7 +296,7 @@ fn bound_of_op(
         let Some(v) = bound_operand(c, rhs, vt)? else {
             return Ok(());
         };
-        let Some(d) = bound_operand(c, pg_list_nth(cargs, 1)?, vt)? else {
+        let Some(d) = bound_operand(c, pg_list_nth(cargs.cast(), 1)?, vt)? else {
             return Ok(());
         };
         let ecmp = if swapped {
@@ -340,7 +340,7 @@ fn scalar_array_ints(
         return Ok(None);
     }
     let args = pg_op(27, sa as usize as u64, 0, 1)? as usize as *const c_void;
-    let var = pg_list_nth(args, 0)?;
+    let var = pg_list_nth(args.cast(), 0)?;
     if pg_op(9, var as usize as u64, 0, 0)? != 1 {
         return Ok(None);
     }
@@ -349,7 +349,7 @@ fn scalar_array_ints(
         return Ok(None);
     }
     let mut a = ca::Array::default();
-    a.arg0 = pg_list_nth(args, 1)?;
+    a.arg0 = pg_list_nth(args.cast(), 1)?;
     a.oid1 = vt;
     a.arg1 = c.params;
     a.arg2 = c.input;
@@ -382,16 +382,16 @@ fn bounds_of_res(
         // BoolExpr: NOT_EXPR (2) of DistinctExpr (tag 28)
         let bop = pg_op(14, clause as usize as u64, 0, 0)?;
         let args = pg_op(14, clause as usize as u64, 0, 1)? as usize as *const c_void;
-        if bop == 2 && pg_list_len(args)? == 1 {
-            let de = pg_list_nth(args, 0)?;
+        if bop == 2 && pg_list_len(args.cast())? == 1 {
+            let de = pg_list_nth(args.cast(), 0)?;
             if pg_op(9, de as usize as u64, 0, 0)? == 28 {
                 let dargs = pg_op(12, de as usize as u64, 0, 1)? as usize as *const c_void;
                 let dopno = (pg_op(12, de as usize as u64, 0, 0)? & 0xffff_ffff) as u32;
-                if pg_list_len(dargs)? == 2 {
+                if pg_list_len(dargs.cast())? == 2 {
                     if let (Some(name), PG_CATALOG_NAMESPACE) = op_name_and_ns(dopno)? {
                         if name == "=" {
-                            let l = pg_list_nth(dargs, 0)?;
-                            let r = pg_list_nth(dargs, 1)?;
+                            let l = pg_list_nth(dargs.cast(), 0)?;
+                            let r = pg_list_nth(dargs.cast(), 1)?;
                             let sw = pg_op(9, l as usize as u64, 0, 0)? != 1;
                             let (var, other) = if sw { (r, l) } else { (l, r) };
                             if pg_op(9, var as usize as u64, 0, 0)? == 1 {
@@ -483,8 +483,8 @@ fn ranges_of(
     if tag == 6 && pg_op(14, d as usize as u64, 0, 0)? == 1 {
         // OR_EXPR
         let args = pg_op(14, d as usize as u64, 0, 1)? as usize as *const c_void;
-        for i in 0..pg_list_len(args)? {
-            if !ranges_of(c, pg_list_nth(args, i)?, out)? {
+        for i in 0..pg_list_len(args.cast())? {
+            if !ranges_of(c, pg_list_nth(args.cast(), i)?, out)? {
                 return Ok(false);
             }
         }
@@ -519,8 +519,8 @@ fn ranges_of(
     let mut items = Vec::new();
     if is_and {
         let args = pg_op(14, d as usize as u64, 0, 1)? as usize as *const c_void;
-        for i in 0..pg_list_len(args)? {
-            items.push(pg_list_nth(args, i)? as *const c_void);
+        for i in 0..pg_list_len(args.cast())? {
+            items.push(pg_list_nth(args.cast(), i)? as *const c_void);
         }
     } else {
         items.push(d);
@@ -561,7 +561,7 @@ fn range_set_of(
         return Ok(false);
     }
     let arr = pg_alloc_cx(
-        keep,
+        keep.cast(),
         SIFT_AGG_MAX_RANGES * size_of::<CSiftAggRange>(),
         align_of::<CSiftAggRange>(),
         false,

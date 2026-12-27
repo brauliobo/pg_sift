@@ -114,7 +114,7 @@ struct OrphanShmPrefix {
 #[derive(Copy, Clone)]
 struct VmlState {
     reg: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 }
 
 struct DhashState {
@@ -187,11 +187,11 @@ pub unsafe fn vml_rel_info(
     }
 }
 
-pub unsafe fn vml_store_next_vblock(store: *mut c_void) -> u64 {
+pub unsafe fn vml_store_next_vblock(store: *mut crate::types::CSiftF2Store) -> u64 {
     unsafe { (*tbl_extra(store)).pool.next_vblock }
 }
 
-pub unsafe fn vml_store_clear_pool(store: *mut c_void) {
+pub unsafe fn vml_store_clear_pool(store: *mut crate::types::CSiftF2Store) {
     let p = unsafe { &mut (*tbl_extra(store)).pool };
     p.next_vblock = 0;
     p.end_vblock = 0;
@@ -211,7 +211,7 @@ pub unsafe fn vml_run_left(relid: u32, loc: *const RelFileLocator) -> bool {
     if s.is_null() || !rel_loc_eq(unsafe { (*s).locator }, unsafe { *loc }) {
         return false;
     }
-    let p = unsafe { &(*tbl_extra(s.cast())).pool };
+    let p = unsafe { &(*tbl_extra(s)).pool };
     p.next_vblock < p.end_vblock
 }
 

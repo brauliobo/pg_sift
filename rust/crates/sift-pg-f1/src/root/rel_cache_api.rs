@@ -133,7 +133,7 @@ unsafe fn col_index_meta_impl(
     if cx.is_null() {
         let (meta, snap) = unsafe { rc_index_meta_read_rs(index)? };
         let lres = if has_memo {
-            leaf_cache_entry(index, snap).map(|(l0, _, l1, _)| (l0, l1))
+            leaf_cache_entry(index, snap.cast()).map(|(l0, _, l1, _)| (l0, l1))
         } else {
             Ok((ptr::null(), ptr::null()))
         };
@@ -174,7 +174,7 @@ unsafe fn col_index_meta_impl(
     let (meta, lres) = match read_r {
         Ok((meta, snap)) => {
             let lr = if has_memo {
-                leaf_cache_entry(index, snap).map(|(l0, _, l1, _)| (l0, l1))
+                leaf_cache_entry(index, snap.cast()).map(|(l0, _, l1, _)| (l0, l1))
             } else {
                 Ok((ptr::null(), ptr::null()))
             };

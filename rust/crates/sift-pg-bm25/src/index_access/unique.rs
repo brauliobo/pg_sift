@@ -43,7 +43,7 @@ unsafe extern "C" fn unique_bloom_cb(arg: *mut c_void, bloom: *const u64, nwords
 fn scan_seg_candidates(
     seg: *mut c_void,
     term: &[u8; SIFT_UNIQUE_TERM_BYTES],
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
     let mut info: crate::SiftTermInfo = unsafe { core::mem::zeroed() };
@@ -121,7 +121,7 @@ fn scan_wbuf_candidates(
     entry: &SiftSegEntry,
     term: &[u8; SIFT_UNIQUE_TERM_BYTES],
     mut hash: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
     let r = guarded_call(|| unsafe {
@@ -166,18 +166,18 @@ fn key_lock_tid(key: u64) -> (u32, u16) {
 
 struct CachedSeg {
     seg: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 }
 
 struct Prober {
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,
     info: *mut c_void,
-    estate: *mut c_void,
-    slot: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+    slot: *mut sift_abi::HostSlot,
     fetch: *mut c_void,
     predicate: *mut c_void,
-    segcx: *mut c_void,
+    segcx: *mut sift_abi::HostMemCtx,
     dir_version: u32,
     held: usize,
     segs: Vec<Option<CachedSeg>>,
@@ -188,7 +188,7 @@ impl Prober {
     fn open(
         heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
-        segcx: *mut c_void,
+        segcx: *mut sift_abi::HostMemCtx,
     ) -> Result<Self, SiftError> {
         let (info, estate, slot, fetch, pred) = sift_pg_base::guard::host_out(
             (
@@ -216,7 +216,7 @@ impl Prober {
             index,
             heap,
             info,
-            estate,
+            estate: estate.cast(),
             slot,
             fetch,
             predicate: pred,
@@ -280,7 +280,7 @@ fn scan_candidates(
     layout: u32,
     all: bool,
     seen: Option<&DirSnapshotInfo>,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(Vec<u64>, DirSnapshotInfo), SiftError> {
     unsafe { bm25a_phase_visit(VISIT_UNIQUE_CANDIDATES) };
     let mut term = [0u8; SIFT_UNIQUE_TERM_BYTES];
@@ -400,7 +400,7 @@ struct LockedProbeHost<'a> {
     lock_blk: u32,
     lock_off: u16,
     key: u64,
-    attempt_cx: *mut c_void,
+    attempt_cx: *mut sift_abi::HostMemCtx,
     layout: u32,
     imm_seen: Option<DirSnapshotInfo>,
     found: Vec<u64>,
@@ -586,7 +586,7 @@ pub(crate) struct UniqueBuilder {
     index: *mut sift_abi::HostRel,
     desc: *mut c_void,
     sort: *mut c_void,
-    put: *mut c_void,
+    put: *mut sift_abi::HostSlot,
     finished: bool,
 }
 
@@ -594,7 +594,7 @@ impl UniqueBuilder {
     pub(crate) fn begin(
         heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
-        cx: *mut c_void,
+        cx: *mut sift_abi::HostMemCtx,
         budget: usize,
     ) -> Result<Self, SiftError> {
         let work_kb: c_int = if budget <= (256usize << 10) {
@@ -613,14 +613,14 @@ impl UniqueBuilder {
             index,
             desc,
             sort,
-            put,
+            put: put.cast(),
             finished: false,
         })
     }
 
     pub(crate) fn add(&mut self, blk: u32, off: u16, key: u64) -> Result<(), SiftError> {
         host_try(|eb| unsafe {
-            bm25a_unique_tsort_put_try(self.sort, self.put, key as i64, blk, off, eb)
+            bm25a_unique_tsort_put_try(self.sort, self.put.cast(), key as i64, blk, off, eb)
         })
     }
 
@@ -694,7 +694,7 @@ impl UniqueBuilder {
             }
             Ok(())
         })();
-        unsafe { bm25a_unique_tsort_end(self.sort, self.put, got) };
+        unsafe { bm25a_unique_tsort_end(self.sort, self.put.cast(), got) };
         self.sort = ptr::null_mut();
         self.put = ptr::null_mut();
         res
@@ -704,7 +704,7 @@ impl UniqueBuilder {
 impl Drop for UniqueBuilder {
     fn drop(&mut self) {
         if !self.sort.is_null() {
-            unsafe { bm25a_unique_tsort_end(self.sort, self.put, ptr::null_mut()) };
+            unsafe { bm25a_unique_tsort_end(self.sort, self.put.cast(), ptr::null_mut()) };
         }
     }
 }
@@ -714,7 +714,7 @@ impl Drop for UniqueBuilder {
 pub unsafe fn sift_bm25_unique_probe(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     pg_call(index, || {
         with_mcxt(cx, || {

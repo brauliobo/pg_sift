@@ -246,10 +246,11 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             if !sh.elem.is_null() && native::rel_info_raw(sh.elem as *mut _)?[0] == b {
                 out[0] = ptr_u64(sh.elem);
             } else {
-                for i in 0..list_len(sh.test_dims)? {
+                for i in 0..list_len(sh.test_dims.cast())? {
                     // SAFETY: list element is `CSiftAggExistsTestDim`.
-                    let td =
-                        unsafe { &*list_nth(sh.test_dims, i)?.cast::<CSiftAggExistsTestDim>() };
+                    let td = unsafe {
+                        &*list_nth(sh.test_dims.cast(), i)?.cast::<CSiftAggExistsTestDim>()
+                    };
                     if !td.elem_rel.is_null()
                         && native::rel_info_raw(td.elem_rel as *mut _)?[0] == b
                     {

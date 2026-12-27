@@ -156,7 +156,7 @@ pub struct CLiveGran {
     pub cells: *mut u8,
     pub rel: *mut HostRel,
     pub pp: *const c_void,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub dist: CLivePartBuf,
     pub span: *mut c_void,
     pub borrowed: bool,
@@ -291,7 +291,7 @@ pub struct CLiveStored {
     pub heap: *mut HostRel,
     pub _pad0: [u8; 304],
     pub att_bloom: u64,
-    pub inputs: *const c_void,
+    pub inputs: *const sift_abi::PgBitmapset,
     pub live: bool,
     pub _pad1: [u8; 39],
     pub granularity: u32,
@@ -506,13 +506,13 @@ pub(crate) unsafe fn live_open_view(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     reads: *const CLiveReads,
-    partial_inputs: *const c_void,
+    partial_inputs: *const sift_abi::PgBitmapset,
     view_out: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
     // SAFETY: builds `want` array and calls guarded `sift_agg_correction_view`.
     unsafe {
-        let (ncols, _) = part_hdr_dims((*o).part);
+        let (ncols, _) = part_hdr_dims((*o).part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
         sift_pg_base::guard::run_ffi(err, || {
             sift_rs_preagg_v2_subtract_cols(cd, reads.cast(), want, ncols as c_int)

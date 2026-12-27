@@ -55,7 +55,7 @@ const _: () = assert!(core::mem::size_of::<CSiftColDeltaPatch>() == 16);
 #[derive(Debug)]
 pub struct SiftRsFoldIdx {
     inner: FoldIdxState,
-    pub wcx: *mut c_void,
+    pub wcx: *mut sift_abi::HostMemCtx,
     pub win_map: *mut c_void,
 }
 
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_new(
     gens: *const u64,
     ngens: c_int,
     npages: c_int,
-    wcx: *mut c_void,
+    wcx: *mut sift_abi::HostMemCtx,
 ) -> *mut SiftRsFoldIdx {
     let ng = ngens.max(0) as usize;
     let np = npages.max(0) as usize;
@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_rs_fold_idx_info(
             *part_gen_out = idx.inner.part_gen(g);
         }
         if !wcx_out.is_null() {
-            *wcx_out = idx.wcx;
+            *wcx_out = idx.wcx.cast();
         }
     }
 }

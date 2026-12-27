@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
         let mut opts: crate::types::CSiftStoreScanOpts = unsafe { zeroed() };
         opts.rel = rel;
         opts.store = store;
-        opts.snap = snap;
+        opts.snap = snap.cast();
         opts.leaves = &leaf;
         opts.nleaves = 1;
         let mut probe = CTestPlanProbe {
@@ -260,7 +260,7 @@ struct CF2BatchPrefix {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     pages: *const usize,
     npages: c_int,
     n: c_int,
@@ -270,9 +270,9 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
     ffi_guard!(err, {
         let cur = unsafe { sift_r3_mcxt_current() };
         let cx = crate::pg_leaf::alloc_mcxt(cur, c"sift test filter pages")?;
-        let old = unsafe { sift_r3_mcxt_switch(cx) };
+        let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
         let fetch = unsafe { sift_tbl_f2_index_fetch_begin_rs(rel) };
-        let before = unsafe { sift_r3_host_mcxt_allocated(cx, true) };
+        let before = unsafe { sift_r3_host_mcxt_allocated(cx.cast(), true) };
         let np = npages.max(1) as usize;
         for i in 0..n.max(0) as usize {
             let mut mask = [u64::MAX; SIFT_TBL_OFFMASK_WORDS];
@@ -280,11 +280,12 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
             let vb = unsafe { (u32::from(*ip) << 16) | u32::from(*ip.add(1)) };
             unsafe { sift_tbl_f2_fetch_filter_page(fetch, snap, vb, mask.as_mut_ptr()) };
         }
-        let growth = unsafe { sift_r3_host_mcxt_allocated(cx, true) }.saturating_sub(before) as i64;
+        let growth =
+            unsafe { sift_r3_host_mcxt_allocated(cx.cast(), true) }.saturating_sub(before) as i64;
         unsafe {
             sift_tbl_f2_index_fetch_end(fetch);
             sift_r3_mcxt_switch(old);
-            pg_mcxt_delete(cx);
+            pg_mcxt_delete(cx.cast());
             *out_growth = growth;
         }
         Ok(())
@@ -441,7 +442,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
             let f = unsafe {
                 locate_checked_packed_res(
                     rel,
-                    store.cast(),
+                    store,
                     tid,
                     ptr::null(),
                     ptr::null_mut(),

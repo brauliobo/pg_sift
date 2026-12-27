@@ -111,7 +111,7 @@ unsafe fn shard_copy_to_write(
     hr: *mut c_void,
     mut off: u64,
     mut len: u64,
-    dst: *mut c_void,
+    dst: *mut crate::cube::abi::SiftScopeWriteC,
     buf: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -427,7 +427,7 @@ unsafe fn merge_members(
             job.nsrc,
             lo,
             hi,
-            wr.cast::<c_void>(),
+            wr,
             pool_limit,
             budget,
             err,
@@ -443,7 +443,7 @@ unsafe fn merge_members(
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     job: *const SiftScopeMergeJobC,
     plan: *mut SiftScopeParMergePlanC,
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
     shm: *mut c_char,
     err: *mut SiftErrBuf,

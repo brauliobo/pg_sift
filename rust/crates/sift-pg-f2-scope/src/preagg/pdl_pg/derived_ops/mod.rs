@@ -102,7 +102,7 @@ pub(crate) fn sift_derived_guard_in_parallel() -> bool {
 pub(crate) unsafe fn sift_derived_guard_run_direct(
     fn_cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
-    run_cx: *mut c_void,
+    run_cx: *mut sift_abi::HostMemCtx,
 ) {
     pg_call(|| {
         let old = if !run_cx.is_null() {
@@ -129,8 +129,8 @@ pub(crate) unsafe fn sift_derived_guard_run_direct(
 pub(crate) unsafe fn sift_derived_guard_run_subxact(
     fn_cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
-    run_cx: *mut c_void,
-) -> *mut c_void {
+    run_cx: *mut sift_abi::HostMemCtx,
+) -> *mut sift_abi::PgErrorData {
     pg_call_val(|| {
         // CurrentMemoryContext
         let a = sift_pdl_pg_run_in_subxact(
@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_derived_guard_run_subxact(
 
 pub(crate) unsafe fn sift_derived_guard_handle_err(
     index: *mut sift_abi::HostRel,
-    e: *mut c_void,
+    e: *mut sift_abi::PgErrorData,
     what: *const c_char,
 ) {
     pg_call(|| {

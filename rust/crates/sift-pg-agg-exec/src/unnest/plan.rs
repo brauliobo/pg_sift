@@ -86,7 +86,7 @@ pub struct CSiftUnEmit {
     pub pidx: *mut u32,
     pub eidx: *mut u32,
     pub probe: *mut c_void,
-    pub econtext: *mut c_void,
+    pub econtext: *mut sift_abi::PgExprContext,
 }
 
 #[inline]

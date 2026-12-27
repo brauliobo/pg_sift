@@ -153,14 +153,8 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
     sift_f1lt_visit_journal_phase(1);
     if t.journal_pages.is_null() {
         // SAFETY: allocates 512-slot page cache in `t.cxt`.
-        let jp = unsafe {
-            pg_alloc(
-                t.cxt.cast::<HostMemCtx>(),
-                size_of::<CSiftJournalPages>(),
-                true,
-            )?
-        }
-        .cast::<CSiftJournalPages>();
+        let jp = unsafe { pg_alloc(t.cxt, size_of::<CSiftJournalPages>(), true)? }
+            .cast::<CSiftJournalPages>();
         // SAFETY: `jp` is newly allocated.
         unsafe { (*jp).dir_blk = INVALID_BLOCK_NUMBER };
         t.journal_pages = jp.cast();

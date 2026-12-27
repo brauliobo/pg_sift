@@ -23,7 +23,7 @@ use crate::pg_leaf::mvcc::vis_rel;
 pub unsafe extern "C" fn sift_tbl_f2_vis_begin(
     v: *mut c_void,
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) {
     // SAFETY: initializes `SiftTblVis`.
     unsafe { crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(v, rel, snap) }
@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     pd_head: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
 /// `rel` and `snap` must be valid pointers.
 pub unsafe extern "C" fn sift_tbl_f2_predicate_scan(
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -118,8 +118,8 @@ pub unsafe extern "C" fn sift_tbl_f2_predicate_scan(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
     rel: *mut sift_abi::HostRel,
-    slot: *mut c_void,
-    snap: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -157,7 +157,7 @@ pub unsafe fn sift_col_delta_log(
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_f2_gcache_get(
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     pin: *mut c_void,
     g: u32,
 ) -> *mut c_void {
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sift_f2_gcache_get(
 }
 
 /// Direct C-ABI entrypoint `sift_f2_gcache_frame_new`.
-pub fn sift_f2_gcache_frame_new(cx: *mut c_void) -> *mut c_void {
+pub fn sift_f2_gcache_frame_new(cx: *mut sift_abi::HostMemCtx) -> *mut c_void {
     crate::f2::gcache_fb::sift_rs_f2_gcache_frame_new(cx)
 }
 

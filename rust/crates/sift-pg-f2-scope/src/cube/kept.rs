@@ -10,11 +10,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_mem_budget_bytes;
 use crate::f2::cube::abi::{
-    RustRefreshJob, SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC,
-    SiftScopeMonthTableC, sift_f2a_key_tables_fold, sift_f2a_key_tables_put,
-    sift_f2a_phase_visit_kept_load, sift_f2a_scope_free_taken, sift_f2a_scope_inline_pool_cap,
-    sift_f2a_scpool_append, sift_f2a_scpool_attach_budget, sift_f2a_scpool_close,
-    sift_f2a_scpool_init, sift_f2a_scpool_len, sift_f2a_scpool_read, sift_f2a_spec_pool_info,
+    SiftCubeKeyPlanC, SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeMonthTableC,
+    sift_f2a_key_tables_fold, sift_f2a_key_tables_put, sift_f2a_phase_visit_kept_load,
+    sift_f2a_scope_free_taken, sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append,
+    sift_f2a_scpool_attach_budget, sift_f2a_scpool_close, sift_f2a_scpool_init,
+    sift_f2a_scpool_len, sift_f2a_scpool_read, sift_f2a_spec_pool_info,
 };
 use crate::f2::cube::cube::{
     scube_init_inner, sift_scube_free, sift_smonth_free, sift_smonth_init,
@@ -33,11 +33,11 @@ use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 ///
 /// # Safety
 /// `spec` must be a valid `SiftScopeBuildSpec` pointer.
-pub unsafe fn sift_refresh_pool_inline(spec: *const c_void) -> u64 {
+pub unsafe fn sift_refresh_pool_inline(spec: *const crate::cube::abi::SiftScopeBuildSpecC) -> u64 {
     let mut pool_limit = 0u64;
     let mut pool_budget = ptr::null_mut();
     // SAFETY: reads `pool_limit` and `pool_budget` from `spec`.
-    unsafe { sift_f2a_spec_pool_info(spec.cast(), &mut pool_limit, &mut pool_budget) };
+    unsafe { sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget) };
     if pool_limit != 0 {
         pool_limit
     } else {
@@ -52,15 +52,15 @@ pub unsafe fn sift_refresh_pool_inline(spec: *const c_void) -> u64 {
 /// # Safety
 /// `job` and `spec` must be valid.
 pub unsafe fn sift_rs_f2a_refresh_kept_init(
-    job: *mut c_void,
-    spec: *const c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pool_limit = 0u64;
     let mut pool_budget = ptr::null_mut();
     // SAFETY: reads `pool_limit` and `pool_budget`.
-    unsafe { sift_f2a_spec_pool_info(spec.cast(), &mut pool_limit, &mut pool_budget) };
-    let job = job.cast::<RustRefreshJob>();
+    unsafe { sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget) };
+    let job = job;
     let kept_pool = unsafe { (&raw mut (*job).kept).cast::<c_void>() };
     // SAFETY: computes inline limit and gets current memory context.
     let limit = unsafe { sift_refresh_pool_inline(spec) };
@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
     // SAFETY: initializes pool in current context.
     crate::try_status!(unsafe { sift_f2a_scpool_init(kept_pool, mcxt, limit, err) });
     // SAFETY: attaches pool budget.
-    unsafe { sift_f2a_scpool_attach_budget(kept_pool, pool_budget) };
+    unsafe { sift_f2a_scpool_attach_budget(kept_pool.cast(), pool_budget) };
     SiftStatus::Ok
 }
 
@@ -120,7 +120,7 @@ pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
 /// # Safety
 /// `job` and `p` must be valid.
 pub unsafe fn sift_rs_f2a_refresh_kept_spool(
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     p: *mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -198,14 +198,19 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         }
     }
 
-    let job = job.cast::<RustRefreshJob>();
+    let job = job;
     let kept_pool = unsafe { (&raw mut (*job).kept).cast::<c_void>() };
     // SAFETY: reads pool length.
     pr.kept_off = unsafe { sift_f2a_scpool_len(kept_pool.cast()) };
     pr.kept_len = buf.len as u32;
     // SAFETY: appends serialized record to pool.
     let st = unsafe {
-        sift_f2a_scpool_append(kept_pool, buf.data.cast::<c_void>(), buf.len as u64, err)
+        sift_f2a_scpool_append(
+            kept_pool.cast(),
+            buf.data.cast::<c_void>(),
+            buf.len as u64,
+            err,
+        )
     };
     // SAFETY: frees StringInfo buffer.
     unsafe { pfree(buf.data) };
@@ -220,7 +225,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
 /// # Safety
 /// `job` and `p` must be valid.
 pub unsafe fn sift_rs_f2a_refresh_kept_load(
-    job: *const c_void,
+    job: *const crate::cube::abi::RustRefreshJob,
     pr: &mut SiftCubeKeyPlanC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -230,7 +235,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
     // SAFETY: records refresh phase visit counter.
     unsafe { sift_f2a_phase_visit_kept_load() };
 
-    let job = job.cast::<RustRefreshJob>();
+    let job = job;
     let kept_pool = unsafe { (&raw const (*job).kept).cast_mut().cast::<c_void>() };
     let shape = unsafe { (*job).spec.shape };
 
@@ -362,8 +367,11 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
 ///
 /// # Safety
 /// `job` must be valid.
-pub unsafe fn sift_rs_f2a_refresh_free_plans(job: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    let job = job.cast::<RustRefreshJob>();
+pub unsafe fn sift_rs_f2a_refresh_free_plans(
+    job: *mut crate::cube::abi::RustRefreshJob,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    let job = job;
     let kept_pool = unsafe { (&raw mut (*job).kept).cast::<c_void>() };
     let (plans, nplans) = unsafe { ((*job).plans, (*job).nplans) };
     if !plans.is_null() {
@@ -423,5 +431,5 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(job: *mut c_void, err: &mut SiftErr
         unsafe { pfree(plans) };
     }
     // SAFETY: closes kept pool.
-    unsafe { sift_f2a_scpool_close(kept_pool, false, err) }
+    unsafe { sift_f2a_scpool_close(kept_pool.cast(), false, err) }
 }

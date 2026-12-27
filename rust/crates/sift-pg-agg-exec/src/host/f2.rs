@@ -4,7 +4,7 @@ crate::agg_exec_hooks! {
     f2: F2Hooks;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_pgexpr_item(s: *const crate::abi::spec::CSiftAggSpec, d: *const crate::vexpr::expr_str::CSiftAggDerive, out: *mut crate::shared::f2_preagg_core::CSiftAggPgItem);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn two_plan_sift_agg_genkeys_is(codes: *const core::ffi::c_void, k: core::ffi::c_int) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_two_stream_explain(arms: i32, batches: u64, es: *mut core::ffi::c_void);
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_two_stream_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_pin_slot_filter_a(sl: *const core::ffi::c_void, a: *mut core::ffi::c_void, err: *mut core::ffi::c_void, memo: *mut core::ffi::c_void, active: *mut u64, nactive: *mut u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_pin_slot_view_a(sl: *const core::ffi::c_void, a: *mut core::ffi::c_void, err: *mut core::ffi::c_void, memo: *const core::ffi::c_void, leaf: core::ffi::c_int, codes: bool, rows: *const u16, nrows: core::ffi::c_int, out: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_pin_win_end(w: *mut core::ffi::c_void);
@@ -16,7 +16,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_pin_win_feed(w: *mut core::ffi::c_void, item: u32, jobno: u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_pin_win_items(w: *const core::ffi::c_void) -> u32;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_pin_win_job_zone(w: *const core::ffi::c_void, job: u32, min: *mut i64, max: *mut i64, has_null: *mut bool) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_pin_win_new(rel: *mut sift_abi::HostRel, snap: *mut core::ffi::c_void, leaves: *const core::ffi::c_int, nleaves: core::ffi::c_int, nslots: u32, part_ok: *const core::ffi::c_void, part_arg: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_pin_win_new(rel: *mut sift_abi::HostRel, snap: *mut sift_abi::HostSnap, leaves: *const core::ffi::c_int, nleaves: core::ffi::c_int, nslots: u32, part_ok: *const core::ffi::c_void, part_arg: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_pin_win_refused(w: *const core::ffi::c_void) -> u32;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_pin_win_release(_w: *mut core::ffi::c_void, _item: u32);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_pin_win_rows(w: *const core::ffi::c_void) -> u64;

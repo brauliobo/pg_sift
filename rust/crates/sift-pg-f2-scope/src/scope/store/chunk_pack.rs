@@ -1,7 +1,6 @@
 //! Plane transposition and chunk-packing helpers replacing the first half of
 //! `src/col/f2/scope/chunk_pack.c`.
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
@@ -135,13 +134,16 @@ pub(crate) fn stream_level(len: u64) -> i32 {
     }
 }
 
-pub(crate) fn write_chunk(out: *mut c_void, data: &[u8]) -> Result<u64, SiftError> {
+pub(crate) fn write_chunk(
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    data: &[u8],
+) -> Result<u64, SiftError> {
     unsafe { sift_rs_f2b_align_chunk_out(out, data.len() as u32) }?;
-    unsafe { super::write_scope_data(out.cast(), data.as_ptr().cast(), data.len() as u64) }?;
+    unsafe { super::write_scope_data(out, data.as_ptr().cast(), data.len() as u64) }?;
     let mut cur_len = 0u64;
     let (mut hm, mut hmr, mut rr) = (false, false, false);
     // SAFETY: reads `out->len`.
-    unsafe { sift_f2b_hook_write_meta(out.cast(), &mut cur_len, &mut hm, &mut hmr, &mut rr) };
+    unsafe { sift_f2b_hook_write_meta(out, &mut cur_len, &mut hm, &mut hmr, &mut rr) };
     Ok(cur_len - data.len() as u64)
 }
 
@@ -335,7 +337,7 @@ fn raw_range_crc(raw_obj: *const CSiftScopeSection, off: u64, len: u32) -> Resul
 #[allow(clippy::too_many_arguments)]
 fn put_planned_chunk(
     raw_obj: *const CSiftScopeSection,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     p: &CScopeStreamChunkPlan,
     cold_end: u64,
     spans: &[CScopePlaneSpan],
@@ -414,14 +416,12 @@ fn put_planned_chunk(
             let off = if is_hot {
                 write_chunk(out, &blob)?
             } else {
-                unsafe {
-                    super::write_scope_data(out.cast(), blob.as_ptr().cast(), u64::from(blen))
-                }?;
+                unsafe { super::write_scope_data(out, blob.as_ptr().cast(), u64::from(blen)) }?;
                 cur_len
             };
             if has_mark {
                 unsafe {
-                    sift_f2b_hook_write_mark(out.cast(), off, u64::from(blen), SEC_SCOPE_COW_CHUNK)
+                    sift_f2b_hook_write_mark(out, off, u64::from(blen), SEC_SCOPE_COW_CHUNK)
                 }?;
             }
             (off, blen, computed_crc.unwrap_or(bcrc))
@@ -456,9 +456,7 @@ fn put_planned_chunk(
                 });
             }
             if has_mark && plen > 0 {
-                unsafe {
-                    sift_f2b_hook_write_mark(out.cast(), cur_len, plen, SEC_SCOPE_COW_CHUNK)
-                }?;
+                unsafe { sift_f2b_hook_write_mark(out, cur_len, plen, SEC_SCOPE_COW_CHUNK) }?;
             }
             if !patch.index.is_null() {
                 patches.push(patch);
@@ -481,7 +479,7 @@ fn put_planned_chunk(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pack_stream_chunks(
     raw_obj: *const CSiftScopeSection,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     segs: &[CScopeStreamSeg],
     hot_segs: &[CScopeStreamSeg],
     nchunks: u16,
@@ -651,7 +649,7 @@ pub(crate) fn pack_stream_chunks(
     if nsmall < 2 || !super::pack_par::sift_scope_pack_par_ready(nsmall) {
         for c in 0..usize::from(nchunks) {
             // SAFETY: checks `out->stop`.
-            if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
+            if unsafe { sift_f2b_hook_write_stopped(out) } {
                 return Ok(false);
             }
             put_planned_chunk(
@@ -674,7 +672,7 @@ pub(crate) fn pack_stream_chunks(
     let nc = usize::from(nchunks);
     while c0 < nc {
         // SAFETY: checks `out->stop`.
-        if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
+        if unsafe { sift_f2b_hook_write_stopped(out) } {
             return Ok(false);
         }
         if (plan[c0].rlen as usize) > SIFT_SCOPE_CHUNK_BYTES {

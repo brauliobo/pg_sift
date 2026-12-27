@@ -72,8 +72,8 @@ pub use sift_pg_agg_exec::abi::par::CSiftParPlan;
 struct CPlanStream {
     emit: *const c_void,
     arg: *mut c_void,
-    caller: *mut c_void,
-    cx: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     peak: usize,
     cd_view_off: u32,
@@ -144,8 +144,8 @@ pub(super) unsafe fn par_stream_ref_rs(
 }
 
 struct ParMcxtGuard {
-    caller: *mut c_void,
-    scx: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
+    scx: *mut sift_abi::HostMemCtx,
 }
 
 impl Drop for ParMcxtGuard {
@@ -192,7 +192,7 @@ unsafe extern "C" fn par_staged_collect_cb(arg: *mut c_void, ids: *mut u64, n: c
 #[allow(clippy::too_many_arguments)]
 unsafe fn stream_parts_inner<FM, FV>(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     bytes: usize,
     min_bytes: usize,
     emit: *const c_void,
@@ -325,24 +325,24 @@ where
         unsafe { sift_source_begin(&mut cur.0, e) };
         let mut spage: CSiftSourcePage = unsafe { zeroed() };
         while source_next_inner(rel, e, &mut cur.0, &mut spage)? {
-            let pm = unsafe { sift_f2s3_tail_mcxt_bytes(part_cx, false) };
+            let pm = unsafe { sift_f2s3_tail_mcxt_bytes(part_cx.cast(), false) };
             par_charge_rs(&mut stream, cur.0.peak + pm)?;
             for i in 0..(spage.n as usize) {
-                let prev = unsafe { sift_f2s3_chk_mcxt_switch(part_cx) };
+                let prev = unsafe { sift_f2s3_chk_mcxt_switch(part_cx.cast()) };
                 let r = visit_cb(&mut stream, e, &tv, ver, Some(&spage.parts[i]));
                 unsafe {
                     sift_f2s3_chk_mcxt_switch(prev);
-                    pg_mcxt_reset(part_cx);
+                    pg_mcxt_reset(part_cx.cast());
                 }
                 r?;
             }
         }
         if tv.l0_head != INVALID_BLOCK_NUMBER {
-            let prev = unsafe { sift_f2s3_chk_mcxt_switch(part_cx) };
+            let prev = unsafe { sift_f2s3_chk_mcxt_switch(part_cx.cast()) };
             let r = visit_cb(&mut stream, e, &tv, ver, None);
             unsafe {
                 sift_f2s3_chk_mcxt_switch(prev);
-                pg_mcxt_reset(part_cx);
+                pg_mcxt_reset(part_cx.cast());
             }
             r?;
         }
@@ -356,7 +356,7 @@ where
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn par_stream_parts_rs(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     bytes: usize,
     min_bytes: usize,
     emit: *const c_void,

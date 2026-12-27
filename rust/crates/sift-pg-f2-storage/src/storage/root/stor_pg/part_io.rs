@@ -40,13 +40,16 @@ use crate::f2::storage::abi::consts::SIFT_EXTLIST_CAP;
 
 #[repr(C)]
 struct CPartReadPage {
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     block: u32,
     data: [u8; BLCKSZ],
 }
 
 #[inline]
-unsafe fn part_rp_slot(part: *const c_void, block: u32) -> *mut CPartReadPage {
+unsafe fn part_rp_slot(
+    part: *const sift_pg_col::host::types::CSiftPart,
+    block: u32,
+) -> *mut CPartReadPage {
     // SiftPart.read_page @224, read_page_mask @232
     let rp = unsafe { *part.byte_add(224).cast::<*mut CPartReadPage>() };
     if rp.is_null() {
@@ -56,7 +59,7 @@ unsafe fn part_rp_slot(part: *const c_void, block: u32) -> *mut CPartReadPage {
     unsafe { rp.add((block & mask) as usize) }
 }
 
-unsafe fn rp_find(part: *const c_void, block: u32) -> *const u8 {
+unsafe fn rp_find(part: *const sift_pg_col::host::types::CSiftPart, block: u32) -> *const u8 {
     let slot = unsafe { part_rp_slot(part, block) };
     if slot.is_null() {
         return ptr::null();
@@ -69,7 +72,7 @@ unsafe fn rp_find(part: *const c_void, block: u32) -> *const u8 {
     }
 }
 
-unsafe fn rp_store(part: *const c_void, block: u32, data: *const u8) {
+unsafe fn rp_store(part: *const sift_pg_col::host::types::CSiftPart, block: u32, data: *const u8) {
     let slot = unsafe { part_rp_slot(part, block) };
     if slot.is_null() {
         return;
@@ -83,7 +86,7 @@ unsafe fn rp_store(part: *const c_void, block: u32, data: *const u8) {
 
 unsafe fn read_page_cached_into(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     block: u32,
     buf: &mut [u8; SIFT_PAGE_PAYLOAD],
 ) -> Result<*const u8, SiftError> {
@@ -108,7 +111,7 @@ pub unsafe fn sift_f2d_phase_visit(which: c_int) {
 
 pub unsafe fn sift_r3_part_read_page_cached_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     blk: u32,
     in_page: u64,
     n: u64,
@@ -128,7 +131,7 @@ pub unsafe fn sift_r3_part_read_page_cached_try(
 
 pub unsafe fn sift_r3_part_read_streamed_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     mut off: u64,
     mut len: u64,
     mut out: *mut c_char,
@@ -208,7 +211,7 @@ pub unsafe fn sift_r3_part_read_streamed_try(
 
 pub unsafe fn sift_r3_part_read_single_req_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     req: *const CBlockReq,
     slices: *const CCopySlice,
     dst_base: *mut c_char,
@@ -275,7 +278,7 @@ pub unsafe fn sift_r3_wide_colz_require_try(alg: c_int) -> Result<(), SiftError>
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_wide_read_block_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     stream_id: u32,
     bidx: u32,
     boff: u32,
@@ -513,7 +516,7 @@ pub unsafe fn sift_r3_pf_preagg_cell_counts_try(
 
 pub unsafe fn sift_r3_pf_fsm_alloc_meta_try(
     rel: *mut HostRel,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -755,7 +758,7 @@ pub unsafe fn sift_r3_pf_write_moved_hdr_page_try(
 }
 
 pub unsafe fn sift_r3_pf_buffile_write_try(
-    bf: *mut c_void,
+    bf: *mut sift_abi::HostBufFile,
     src: *const c_void,
     len: usize,
     fileno: &mut c_int,

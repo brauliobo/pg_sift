@@ -8,7 +8,7 @@ use core::{ptr, slice};
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_SCOPE};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::crc32c;
 use sift_f2_wire::synopses::{
@@ -109,7 +109,7 @@ pub(crate) struct CSiftF2ScopeLayout {
 /// Pure-Rust replacement for `sift_f2b_hook_ctree_verify_part`.
 pub(crate) unsafe fn ctree_verify_part(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: checks whether `part` has `SEC_SCOPE_DELTA_JOURNAL`.
@@ -306,7 +306,7 @@ pub(crate) unsafe fn syn_collect(
         Ok(m) => m,
         Err(st) => {
             let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-            let _ = unsafe { sift_host_pg_mcxt_delete(scratch.cast::<HostMemCtx>(), err) };
+            let _ = unsafe { sift_host_pg_mcxt_delete(scratch, err) };
             return st;
         }
     };
@@ -398,25 +398,23 @@ pub(crate) unsafe fn syn_collect(
     if meta.hdr.nkeys > 0 {
         let bytes = (meta.hdr.nkeys as usize) * size_of::<CPlanSynopsisKeyRow>();
         // SAFETY: allocates `rows` in `old_cx` (caller's context).
-        let rows = unsafe { sift_host_alloc(old_cx.cast(), ptr::null_mut(), bytes, 0, false, err) }
+        let rows = unsafe { sift_host_alloc(old_cx, ptr::null_mut(), bytes, 0, false, err) }
             .cast::<CPlanSynopsisKeyRow>();
         if rows.is_null() {
             let _ = unsafe { sift_rs_f2a_scope_meta_close(&mut meta, err) };
             let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-            let _ = unsafe { sift_host_pg_mcxt_delete(scratch.cast::<HostMemCtx>(), err) };
+            let _ = unsafe { sift_host_pg_mcxt_delete(scratch, err) };
             return SiftStatus::ErrOom;
         }
         let mut cnt = 0u32;
         for i in 0..meta.hdr.nkeys {
             let mut rbuf: SiftScopeL2RootC = unsafe { core::mem::zeroed() };
             // SAFETY: reads root `i` via `f2a_cube_ffi`.
-            let st_r = unsafe {
-                sift_f2a_scope_root_at((&raw const meta).cast::<c_void>(), i, &mut rbuf, err)
-            };
+            let st_r = unsafe { sift_f2a_scope_root_at((&raw const meta), i, &mut rbuf, err) };
             if st_r != SiftStatus::Ok {
                 let _ = unsafe { sift_rs_f2a_scope_meta_close(&mut meta, err) };
                 let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-                let _ = unsafe { sift_host_pg_mcxt_delete(scratch.cast::<HostMemCtx>(), err) };
+                let _ = unsafe { sift_host_pg_mcxt_delete(scratch, err) };
                 return st_r;
             }
             // SAFETY: `cnt < meta.hdr.nkeys`.
@@ -437,7 +435,7 @@ pub(crate) unsafe fn syn_collect(
     }
     let st_close = unsafe { sift_rs_f2a_scope_meta_close(&mut meta, err) };
     let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
-    let st_del = unsafe { sift_host_pg_mcxt_delete(scratch.cast::<HostMemCtx>(), err) };
+    let st_del = unsafe { sift_host_pg_mcxt_delete(scratch, err) };
     if st_close != SiftStatus::Ok {
         st_close
     } else {

@@ -323,7 +323,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
 
 pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
     _index: *mut c_void,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     vec: &mut CExtVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

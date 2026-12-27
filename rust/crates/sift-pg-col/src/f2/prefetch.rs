@@ -88,7 +88,7 @@ fn issue_pages(rel: *mut HostRel, part: *const c_void, pages: &[u64]) -> Result<
     let n = pages.len().min(SIFT_PF_BATCH_PAGES);
     for (i, &pg) in pages[..n].iter().enumerate() {
         // SAFETY: `part` is a valid `SiftPart`.
-        blks[i] = unsafe { sift_part_page_block(part, pg) };
+        blks[i] = unsafe { sift_part_page_block(part.cast(), pg) };
     }
     // SAFETY: `blks[..n]` is readable; `sift_f2d_prefetch_blocks_try` runs under `SIFT_HOST_TRY`.
     unsafe { sift_f2d_prefetch_blocks_try(rel, blks.as_ptr(), n as u32) }?;
@@ -99,7 +99,7 @@ fn load_pf_part_info(part: *const c_void) -> PrefetchPartInfo {
     // SAFETY: `part` is a valid `SiftPart` (`CSiftPart` layout verified by `rust-abi.py`).
     let p = unsafe { &*part.cast::<CSiftPart>() };
     // SAFETY: `part` is a valid `SiftPart`.
-    let gs = unsafe { sift_part_section(part, SEC_GRANULES) };
+    let gs = unsafe { sift_part_section(part.cast(), SEC_GRANULES) };
     let (has_granules_sec, gs_off, gs_len) = if gs.is_null() {
         (false, 0, 0)
     } else {
@@ -138,7 +138,7 @@ fn prefetch_wide_if_applicable(
         unsafe {
             sift_r3_wide_prefetch_pages(
                 rel,
-                part,
+                part.cast(),
                 spans,
                 nspans,
                 want,
@@ -305,7 +305,7 @@ unsafe fn prefetch_cols_impl(
         unsafe {
             sift_r3_part_read_ranges(
                 rel,
-                (&raw const pcopy).cast(),
+                (&raw const pcopy),
                 hdr_ranges.as_ptr(),
                 ng as c_int,
                 hdrs.as_mut_ptr().cast(),

@@ -16,7 +16,7 @@ use super::{
 use crate::f2::cube::route_api::{rs_out, rs_void};
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_rjob_free(job: *mut c_void) {
+pub(crate) unsafe fn sift_f2a_rjob_free(job: *mut crate::cube::abi::RustRefreshJob) {
     // SAFETY: `job` was allocated with `palloc0` in the PG memory context.
     unsafe { crate::f2::cube::pfree(job) };
 }
@@ -63,22 +63,24 @@ pub(crate) unsafe fn sift_f2a_scsort_cap(s: *const SiftScopeSortC) -> u64 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2a_meta_em_sec(meta: *const SiftScopeMetaC) -> *const c_void {
+pub(crate) unsafe fn sift_f2a_meta_em_sec(
+    meta: *const SiftScopeMetaC,
+) -> *const crate::cube::abi::SiftScopeSectionC {
     let m = meta;
     // SAFETY: field projection within valid `SiftScopeMetaC`.
-    unsafe { ptr::addr_of!((*m).entity_month).cast() }
+    unsafe { ptr::addr_of!((*m).entity_month) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_dict_info(
     meta: *const SiftScopeMetaC,
-    sec_out: &mut *const c_void,
+    sec_out: &mut *const crate::cube::abi::SiftScopeSectionC,
     wide_out: &mut bool,
 ) {
     let m = meta;
     // SAFETY: `meta`, `sec_out`, `wide_out` are valid pointers.
     unsafe {
-        *sec_out = ptr::addr_of!((*m).dict).cast();
+        *sec_out = ptr::addr_of!((*m).dict);
         *wide_out = ((*m).hdr.flags & SIFT_SMETA_DICT64) != 0;
     }
 }
@@ -86,13 +88,13 @@ pub(crate) unsafe fn sift_f2a_meta_dict_info(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_excl_info(
     meta: *const SiftScopeMetaC,
-    sec_out: &mut *const c_void,
+    sec_out: &mut *const crate::cube::abi::SiftScopeSectionC,
     flags_out: &mut u32,
 ) {
     let m = meta;
     // SAFETY: `meta`, `sec_out`, `flags_out` are valid pointers.
     unsafe {
-        *sec_out = ptr::addr_of!((*m).excl).cast();
+        *sec_out = ptr::addr_of!((*m).excl);
         *flags_out = (*m).hdr.flags;
     }
 }
@@ -116,16 +118,16 @@ pub(crate) unsafe fn sift_f2a_meta_rmask_counts(
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_dayblock_emit_secs(
     meta: *const SiftScopeMetaC,
-    l2_year: &mut *const c_void,
-    dayblocks: &mut *const c_void,
-    excl: &mut *const c_void,
+    l2_year: &mut *const crate::cube::abi::SiftScopeSectionC,
+    dayblocks: &mut *const crate::cube::abi::SiftScopeSectionC,
+    excl: &mut *const crate::cube::abi::SiftScopeSectionC,
 ) {
     let m = meta;
     // SAFETY: pointers are valid per caller contract.
     unsafe {
-        *l2_year = ptr::addr_of!((*m).l2_year).cast();
-        *dayblocks = ptr::addr_of!((*m).dayblocks).cast();
-        *excl = ptr::addr_of!((*m).excl).cast();
+        *l2_year = ptr::addr_of!((*m).l2_year);
+        *dayblocks = ptr::addr_of!((*m).dayblocks);
+        *excl = ptr::addr_of!((*m).excl);
     }
 }
 
@@ -374,12 +376,12 @@ pub(crate) unsafe fn sift_f2a_meta_v3_info(
     is_v3: *mut bool,
     nparts: *mut u32,
     root_v3: *mut ScopeRootV3C,
-    part_dir: *mut *const c_void,
-    key_part_route: *mut *const c_void,
-    part_cubes: *mut *const c_void,
-    partmap: *mut *const c_void,
-    part_owner: *mut *const c_void,
-    part_contrib: *mut *const c_void,
+    part_dir: *mut *const crate::cube::abi::SiftScopeSectionC,
+    key_part_route: *mut *const crate::cube::abi::SiftScopeSectionC,
+    part_cubes: *mut *const crate::cube::abi::SiftScopeSectionC,
+    partmap: *mut *const crate::cube::abi::SiftScopeSectionC,
+    part_owner: *mut *const crate::cube::abi::SiftScopeSectionC,
+    part_contrib: *mut *const crate::cube::abi::SiftScopeSectionC,
 ) {
     let m = meta;
     // SAFETY: pointers are valid per caller contract.
@@ -387,12 +389,12 @@ pub(crate) unsafe fn sift_f2a_meta_v3_info(
         *is_v3 = is_native_v3(m);
         *nparts = (*m).hdr.nparts;
         *root_v3 = (*m).root_v3;
-        *part_dir = ptr::addr_of!((*m).part_dir).cast();
-        *key_part_route = ptr::addr_of!((*m).key_part_route).cast();
-        *part_cubes = ptr::addr_of!((*m).part_cubes).cast();
-        *partmap = ptr::addr_of!((*m).partmap).cast();
-        *part_owner = ptr::addr_of!((*m).part_owner).cast();
-        *part_contrib = ptr::addr_of!((*m).part_contrib).cast();
+        *part_dir = ptr::addr_of!((*m).part_dir);
+        *key_part_route = ptr::addr_of!((*m).key_part_route);
+        *part_cubes = ptr::addr_of!((*m).part_cubes);
+        *partmap = ptr::addr_of!((*m).partmap);
+        *part_owner = ptr::addr_of!((*m).part_owner);
+        *part_contrib = ptr::addr_of!((*m).part_contrib);
     }
 }
 
@@ -402,7 +404,7 @@ pub(crate) unsafe fn sift_f2a_meta_pcontrib_info(
     is_part_aligned: *mut bool,
     has_time: *mut bool,
     dual: *mut bool,
-    l2_sec: *mut *const c_void,
+    l2_sec: *mut *const crate::cube::abi::SiftScopeSectionC,
     excl_len: *mut u64,
 ) {
     let m = meta;
@@ -420,7 +422,7 @@ pub(crate) unsafe fn sift_f2a_meta_pcontrib_info(
                     && (*m).part_owner.len == u64::from((*m).hdr.nparts) * 8);
             *has_time = (*m).hdr.time_leaf >= 0;
             *dual = ((*m).hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-            *l2_sec = ptr::addr_of!((*m).l2).cast();
+            *l2_sec = ptr::addr_of!((*m).l2);
             *excl_len = (*m).excl.len;
         }
     }

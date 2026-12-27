@@ -113,22 +113,22 @@ pub(super) unsafe fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> 
     Ok(out)
 }
 
-pub(super) unsafe fn bms_next(bms: *mut c_void, prev: i32) -> i32 {
-    let r = unsafe { pg::bms_next_member(bms, prev) };
+pub(super) unsafe fn bms_next(bms: *mut sift_abi::PgBitmapset, prev: i32) -> i32 {
+    let r = unsafe { pg::bms_next_member(bms.cast(), prev) };
     r
 }
 
 pub(super) unsafe fn pull_varattnos(
     bm: *mut c_void,
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     varno: u32,
 ) -> Result<*mut c_void, SiftError> {
-    let r = unsafe { pg::pull_varattnos(bm, node, varno) }?;
+    let r = unsafe { pg::pull_varattnos(bm, node.cast(), varno) }?;
     Ok(r)
 }
 
-pub(super) unsafe fn node_inspect(node: *mut c_void) -> pg::NodeInfo {
-    let r = unsafe { pg::inspect_node(node) }.unwrap_or_default();
+pub(super) unsafe fn node_inspect(node: *mut sift_abi::PgNode) -> pg::NodeInfo {
+    let r = unsafe { pg::inspect_node(node.cast()) }.unwrap_or_default();
     r
 }
 
@@ -234,7 +234,7 @@ unsafe fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), Si
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn clause_range(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     opfamily: u32,
     clause: *mut c_void,
     lo: &mut i64,
@@ -247,19 +247,19 @@ unsafe fn clause_range(
     *set = ptr::null();
     *nset = 0;
 
-    let ni = unsafe { node_inspect(clause) };
+    let ni = unsafe { node_inspect(clause.cast()) };
     let tag = ni.0;
     if tag != TAG_OP_EXPR && tag != TAG_SAO_EXPR {
         return Ok(false);
     }
     let opno = ni.1;
     let args = ni.3;
-    let (left, right0) = unsafe { (list_nth_ptr(args, 0), list_nth_ptr(args, 1)) };
+    let (left, right0) = unsafe { (list_nth_ptr(args.cast(), 0), list_nth_ptr(args.cast(), 1)) };
     let mut strat = unsafe { pg::get_op_opfamily_strategy(opno, opfamily) }? as i32;
 
     let re = unsafe { pg::estimate_expression_value(root, right0) }?;
     let right = re;
-    let ri = unsafe { node_inspect(right) };
+    let ri = unsafe { node_inspect(right.cast()) };
     if ri.0 != TAG_CONST || ri.4 {
         return Ok(false);
     }
@@ -314,7 +314,7 @@ unsafe fn clause_range(
     Ok(true)
 }
 
-unsafe fn prefix_clause(args: *mut c_void, strategy: i32) -> Result<bool, SiftError> {
+unsafe fn prefix_clause(args: *mut sift_abi::PgList, strategy: i32) -> Result<bool, SiftError> {
     if strategy != i32::from(COL_STRAT_LIKE) && strategy != COL_STRAT_STARTS_WITH {
         return Ok(false);
     }
@@ -322,7 +322,7 @@ unsafe fn prefix_clause(args: *mut c_void, strategy: i32) -> Result<bool, SiftEr
         return Ok(false);
     }
     let snd = unsafe { list_nth_ptr(args, 1) };
-    let ci = unsafe { node_inspect(snd) };
+    let ci = unsafe { node_inspect(snd.cast()) };
     if ci.0 != TAG_CONST || ci.4 || ci.1 != TEXTOID {
         return Ok(false);
     }
@@ -344,12 +344,12 @@ unsafe fn ios_var_columns(
     rel_r: &pg::RelationInfo,
 ) -> Result<c_int, SiftError> {
     let relid = rel_r.6;
-    let mut used = unsafe { pull_varattnos(ptr::null_mut(), rel_r.0, relid)? };
-    let nri = unsafe { list_len(rel_r.1) };
+    let mut used = unsafe { pull_varattnos(ptr::null_mut(), rel_r.0.cast(), relid)? };
+    let nri = unsafe { list_len(rel_r.1.cast()) };
     for i in 0..nri {
-        let ri = unsafe { list_nth_ptr(rel_r.1, i) };
+        let ri = unsafe { list_nth_ptr(rel_r.1.cast(), i) };
         let rri = unsafe { pg::pseudoconstant(ri) };
-        used = unsafe { pull_varattnos(used, rri.0, relid)? };
+        used = unsafe { pull_varattnos(used, rri.0.cast(), relid)? };
     }
     let nk = ii_r.9;
     let keys = ii_r.3;
@@ -366,7 +366,7 @@ unsafe fn ios_var_columns(
 }
 
 pub(crate) unsafe fn sift_cpg_amcost_range_sel(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
     ris: *const *mut c_void,
     nris: c_int,
@@ -382,18 +382,18 @@ pub(crate) unsafe fn sift_cpg_amcost_range_sel(
     }
     let mut rs: f64 = Default::default();
     let sel_res = {
-        unsafe { pg::clauselist_selectivity(root, lst, rrel.6) }.map(|value| {
+        unsafe { pg::clauselist_selectivity(root, lst.cast(), rrel.6) }.map(|value| {
             rs = value;
         })
     };
-    unsafe { list_free(lst) };
+    unsafe { list_free(lst.cast()) };
     sel_res?;
     *out_sel = rs;
     Ok(())
 }
 
 pub(crate) unsafe fn sift_cpg_amcost_extract(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
     loop_count: f64,
     out: &mut CostPlanInC,
@@ -439,7 +439,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
 
         let mut handed = 0.0f64;
         let mut eb = SiftErrBuf::zeroed();
-        let st = unsafe { sift_rs_col_handed_sel(root, path, false, &mut handed, &mut eb) };
+        let st = unsafe { sift_rs_col_handed_sel(root.cast(), path, false, &mut handed, &mut eb) };
         check_host_st(st, &eb)?;
         if index_sel > 0.0 {
             num_index_tuples *= handed / index_sel;
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             let mut pair = false;
             let mut te0_expr = ptr::null_mut();
             if !rii.1.is_null() {
-                let te0 = unsafe { list_nth_ptr(rii.1, 0) };
+                let te0 = unsafe { list_nth_ptr(rii.1.cast(), 0) };
                 let rte = unsafe { pg::resname(te0) };
                 te0_expr = rte.0;
                 if !rte.1.is_null() {
@@ -518,14 +518,14 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
 
         let rroot = unsafe { pg::query_info(root) };
         let ic_list = rp.1;
-        let nic = unsafe { list_len(ic_list) };
+        let nic = unsafe { list_len(ic_list.cast()) };
         if rroot.7 {
             for i in 0..nic {
-                let ic = unsafe { list_nth_ptr(ic_list, i) };
+                let ic = unsafe { list_nth_ptr(ic_list.cast(), i) };
                 let ric = unsafe { pg::indexquals(ic) };
-                let nq = unsafe { list_len(ric.1) };
+                let nq = unsafe { list_len(ric.1.cast()) };
                 for j in 0..nq {
-                    let ri = unsafe { list_nth_ptr(ric.1, j) };
+                    let ri = unsafe { list_nth_ptr(ric.1.cast(), j) };
                     let rri = unsafe { pg::pseudoconstant(ri) };
                     if unsafe { pg::f1a1_exec_param_of_parent(rri.0, root) }? {
                         o.rescan = 0.9 * (rrel.8 * env.seq_page_cost + rrel.9 * env.cpu_tuple_cost);
@@ -536,9 +536,9 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
 
         let mut total_q = 0usize;
         for i in 0..nic {
-            let ic = unsafe { list_nth_ptr(ic_list, i) };
+            let ic = unsafe { list_nth_ptr(ic_list.cast(), i) };
             let ric = unsafe { pg::indexquals(ic) };
-            total_q += unsafe { list_len(ric.1).max(0) as usize };
+            total_q += unsafe { list_len(ric.1.cast()).max(0) as usize };
         }
         let qs = if total_q > 0 {
             unsafe { palloc_cur(total_q * size_of::<CostQualC>(), true)? }.cast::<CostQualC>()
@@ -548,17 +548,17 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         let opfams = rii.2.cast::<u32>();
         let mut qi = 0usize;
         for i in 0..nic {
-            let ic = unsafe { list_nth_ptr(ic_list, i) };
+            let ic = unsafe { list_nth_ptr(ic_list.cast(), i) };
             let ric = unsafe { pg::indexquals(ic) };
             let col = ric.0;
             let leaf = unsafe { *first_copy.add((col + 1) as usize) };
             let opf = unsafe { *opfams.add(col as usize) };
-            let nq = unsafe { list_len(ric.1) };
+            let nq = unsafe { list_len(ric.1.cast()) };
             for j in 0..nq {
-                let ri = unsafe { list_nth_ptr(ric.1, j) };
+                let ri = unsafe { list_nth_ptr(ric.1.cast(), j) };
                 let rri = unsafe { pg::pseudoconstant(ri) };
                 let cl = rri.0;
-                let ci = unsafe { node_inspect(cl) };
+                let ci = unsafe { node_inspect(cl.cast()) };
                 let tag = ci.0;
                 let opno = if tag == TAG_OP_EXPR || tag == TAG_SAO_EXPR {
                     ci.1
@@ -580,11 +580,11 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                 } else {
                     0
                 };
-                q.is_prefix = q.is_op && unsafe { prefix_clause(ci.3, q.strategy)? };
+                q.is_prefix = q.is_op && unsafe { prefix_clause(ci.3.cast(), q.strategy)? };
                 let rcs = unsafe { pg::clause_selectivity(root, ri, rrel.6) }?;
                 q.sel = rcs;
                 q.arr_len = if q.is_sao {
-                    let snd = unsafe { list_nth_ptr(ci.3, 1) };
+                    let snd = unsafe { list_nth_ptr(ci.3.cast(), 1) };
                     let ral = unsafe { pg::array_length(root, snd) }?;
                     ral
                 } else {
@@ -612,11 +612,11 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                         q.set = set_p;
                         if !q.has_range
                             && q.is_op
-                            && unsafe { list_len(ci.3) } == 2
+                            && unsafe { list_len(ci.3.cast()) } == 2
                             && q.strategy == BT_EQUAL
                         {
-                            let a0 = unsafe { node_inspect(list_nth_ptr(ci.3, 0)) };
-                            let a1 = unsafe { node_inspect(list_nth_ptr(ci.3, 1)) };
+                            let a0 = unsafe { node_inspect(list_nth_ptr(ci.3.cast(), 0).cast()) };
+                            let a1 = unsafe { node_inspect(list_nth_ptr(ci.3.cast(), 1).cast()) };
                             if a0.0 != TAG_CONST && a1.0 != TAG_CONST {
                                 q.is_param_eq = true;
                             }

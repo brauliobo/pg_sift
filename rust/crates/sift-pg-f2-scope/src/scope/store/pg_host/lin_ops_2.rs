@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::c_host::sift_host_mem_budget_bytes;
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
                 1,
             ) {
                 if let Some(f) = c.func {
-                    f((&raw const sm).cast(), c.arg);
+                    f((&raw const sm), c.arg);
                 }
                 crate::f2::cube::route_api::object::sift_scope_meta_close(&mut sm);
             }
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
 pub(crate) unsafe fn sift_pg_visit_derived_summary(
     base: *mut c_void,
     oid: u32,
-    func: Option<unsafe extern "C" fn(*const c_void, *mut c_void)>,
+    func: Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
     arg: *mut c_void,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -251,8 +251,8 @@ pub(crate) unsafe fn sift_pg_key_members_run(
     index: *mut HostRel,
     summary: *mut c_void,
     ord: i32,
-    snap: *mut c_void,
-    km: *mut c_void,
+    snap: *mut HostSnap,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     keys: *const i64,
     nkeys: u32,
     member_type: u32,
@@ -515,7 +515,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
         *busy_out = true;
         return SiftStatus::Ok;
     }
-    let mut snap: *mut c_void = ptr::null_mut();
+    let mut snap: *mut HostSnap = ptr::null_mut();
     let st2 = unsafe {
         host_try_copy(err, || {
             snap = super::super::cur_rt::sift_f2s_fresh_snapshot();

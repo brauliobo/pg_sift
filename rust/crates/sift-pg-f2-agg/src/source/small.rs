@@ -102,7 +102,7 @@ struct CTwoMvccCacheEntry {
     n_out: u8,
     bypass_only: bool,
     where_ptr: *mut c_char,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     ok: bool,
 }
 
@@ -133,7 +133,7 @@ unsafe fn read_two_ctx_pull_spec(ctxs: *const c_void, idx: c_int) -> CPullSpecHe
 }
 
 #[inline]
-unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const c_void) -> DlpMvccInfo {
+unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const sift_abi::HostSnap) -> DlpMvccInfo {
     let h = unsafe { dlp.cast::<u8>().add(OFF_DLP_HDR).cast::<c_void>() };
     unsafe {
         DlpMvccInfo {
@@ -503,7 +503,7 @@ unsafe fn cstr_opt_eq(a: *const c_char, b: *const c_char) -> bool {
 unsafe fn mvcc_entry_matches(
     e: &CTwoMvccCacheEntry,
     info: &DlpMvccInfo,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     let bypass_only = (info.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
     if e.snap != snap || e.bypass_only != bypass_only {
@@ -546,7 +546,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
     cache: *mut *mut c_void,
     cache_cx: *mut HostMemCtx,
     dlp: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -571,13 +571,13 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
         // SAFETY: reads list pointer.
         let list = unsafe { *cache };
         // SAFETY: reads PG list length.
-        let len = unsafe { sift_r3_pg_list_len(list) }.max(0) as usize;
+        let len = unsafe { sift_r3_pg_list_len(list.cast()) }.max(0) as usize;
         let mut existing_ok: *mut CTwoMvccCacheEntry = ptr::null_mut();
 
         for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
             // SAFETY: `i < len`.
-            let e_ptr =
-                unsafe { sift_r3_pg_list_nth(list, i as c_int) }.cast::<CTwoMvccCacheEntry>();
+            let e_ptr = unsafe { sift_r3_pg_list_nth(list.cast(), i as c_int) }
+                .cast::<CTwoMvccCacheEntry>();
             if e_ptr.is_null() {
                 continue;
             }
@@ -675,8 +675,13 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_mvcc_cached(
                         snap,
                         ok,
                     };
-                    *cache =
-                        sift_r3_pg_list_append_in(cache_cx, list, ent_ptr.cast::<c_void>(), err);
+                    *cache = sift_r3_pg_list_append_in(
+                        cache_cx,
+                        list.cast(),
+                        ent_ptr.cast::<c_void>(),
+                        err,
+                    )
+                    .cast();
                 }
                 if !err_failed(err) && ok {
                     unsafe { wr_off(dlp, OFF_DLP_MVCC_CACHED, true) };
@@ -702,11 +707,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
             break 'body;
         }
         // SAFETY: reads list length.
-        let len = unsafe { sift_r3_pg_list_len(mvcc_cache) }.max(0) as usize;
+        let len = unsafe { sift_r3_pg_list_len(mvcc_cache.cast()) }.max(0) as usize;
         for i in 0..len.min(TWO_MVCC_CACHE_MAX) {
             // SAFETY: `i < len`.
-            let e_ptr =
-                unsafe { sift_r3_pg_list_nth(mvcc_cache, i as c_int) }.cast::<CTwoMvccCacheEntry>();
+            let e_ptr = unsafe { sift_r3_pg_list_nth(mvcc_cache.cast(), i as c_int) }
+                .cast::<CTwoMvccCacheEntry>();
             if e_ptr.is_null() {
                 continue;
             }
@@ -742,7 +747,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_derived_list_close_mvcc_cache(
 pub unsafe extern "C" fn sift_r3_rs_preagg_probe_first_granule(
     heap: *mut HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     probe_fn: *const c_void,
     arg: *mut c_void,
     err: *mut SiftErrBuf,

@@ -7,7 +7,7 @@ use crate::test::store_ops;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
@@ -79,7 +79,7 @@ pub(super) fn f1t_text_datum(s: &str) -> Result<usize, SiftError> {
 }
 
 pub(super) fn run_seg_srf(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     which: c_int,
     am_check: i64,
     leaf: c_int,
@@ -147,14 +147,14 @@ where
         schema,
         pagg,
         unit,
-        src: scan.src,
+        src: scan.src.cast(),
         callbacks,
         ncols,
     };
     f(&sc).and(crate::test::misc_pg::close_test_scan(scan))
 }
 
-fn run_blob_damage(fcinfo: *mut sift_abi::HostCallInfo, is_run: bool) -> Result<usize, SiftError> {
+fn run_blob_damage(fcinfo: *mut HostCallInfo, is_run: bool) -> Result<usize, SiftError> {
     let (oid, maxunits) = unsafe { (sift_cpg_arg_oid(fcinfo, 0), sift_cpg_arg_i32(fcinfo, 1)) };
     let mut d = CBlobDamage::default();
     with_test_scan(oid, ptr::null_mut(), TEST_NOWBUF, false, |sc| {
@@ -189,10 +189,7 @@ fn run_blob_damage(fcinfo: *mut sift_abi::HostCallInfo, is_run: bool) -> Result<
     f1t_result_row(fcinfo, &vals, &[false; 12])
 }
 
-fn run_section_damage(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    which: c_int,
-) -> Result<usize, SiftError> {
+fn run_section_damage(fcinfo: *mut HostCallInfo, which: c_int) -> Result<usize, SiftError> {
     let oid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     let stride = if which == 0 {
         1u64
@@ -283,7 +280,7 @@ fn run_section_damage(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_test_sql(
     id: i32,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out_d: *mut usize,
     out_isnull: *mut bool,
     eb: *mut SiftErrBuf,
@@ -307,7 +304,7 @@ pub unsafe extern "C" fn sift_rs_f1_test_sql(
 
 fn dispatch_store(
     id: i32,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     isnull: &mut bool,
 ) -> Result<usize, SiftError> {
     if (0..=18).contains(&id) {
@@ -480,7 +477,7 @@ fn dispatch_store(
                         unsafe {
                             sift_rs_test_col_tids(
                                 rsi,
-                                src,
+                                src.cast(),
                                 scan.top,
                                 scan.ntop,
                                 scan.grp,
@@ -493,7 +490,9 @@ fn dispatch_store(
                     }
                     42 => {
                         let leaf = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
-                        unsafe { pg_leaf!(sift_rs_test_col_zones, rsi, src, leaf, qtcbs.cast()) }
+                        unsafe {
+                            pg_leaf!(sift_rs_test_col_zones, rsi, src.cast(), leaf, qtcbs.cast())
+                        }
                     }
                     43 => {
                         let leaf = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
@@ -503,7 +502,7 @@ fn dispatch_store(
                         unsafe {
                             sift_rs_test_col_types(
                                 rsi,
-                                src,
+                                src.cast(),
                                 ncols,
                                 leaf,
                                 mask,
@@ -519,7 +518,7 @@ fn dispatch_store(
                         let (mut u, mut a, mut ng, mut r, mut tot) = (0i64, 0i64, 0i32, 0i64, 0i64);
                         unsafe {
                             sift_rs_test_col_pagg_fold(
-                                src,
+                                src.cast(),
                                 schema.cast(),
                                 dim,
                                 meas,
@@ -540,7 +539,7 @@ fn dispatch_store(
                         unsafe {
                             pg_leaf!(
                                 sift_rs_test_col_zone_flags,
-                                src,
+                                src.cast(),
                                 ncols,
                                 &mut u,
                                 &mut jn,

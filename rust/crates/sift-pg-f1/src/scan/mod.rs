@@ -155,19 +155,19 @@ pub struct GExactC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ColCursorC {
-    pub seg: *mut c_void,
+    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     pub keep: *mut u64,
     pub setcut: *mut u64,
     pub ckeep: *mut u64,
     pub csetcut: *mut u64,
     pub cdone: *mut u64,
     pub cgen: u32,
-    pub cseg: *const c_void,
+    pub cseg: *const sift_pg_col::host::types::SiftColSegmentC,
     pub cseg_gen: u64,
     pub cur: u32,
     pub end: u32,
     pub nosuper_to: u32,
-    pub src: *mut c_void,
+    pub src: *mut crate::abi::src::SiftColSourceC,
     pub ahead: u32,
     pub ahead_end: u32,
     pub ahead_skip: bool,
@@ -262,8 +262,8 @@ pub struct ColUnitRunC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ColUnitC {
-    pub src: *mut c_void,
-    pub seg: *mut c_void,
+    pub src: *mut crate::abi::src::SiftColSourceC,
+    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     pub u: u32,
     pub nsu: u32,
     pub sb: u32,
@@ -303,7 +303,7 @@ pub struct ColUnitC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ColTestC {
-    pub seg: *const c_void,
+    pub seg: *const sift_pg_col::host::types::SiftColSegmentC,
     pub pred: SiftColPredC,
     pub vals: *mut SiftColValueC,
     pub t: SiftCTestC,
@@ -514,8 +514,6 @@ const _: () = {
 
 pub const CSEG_OFF_ENTRY: usize = 16;
 pub const CSEG_OFF_SCHEMA: usize = 304;
-pub const CSEG_OFF_NSB: usize = 312;
-pub const CSEG_OFF_SBDIR: usize = 320;
 
 // Offsets into `SiftDirSnapshot`
 pub const DIR_OFF_META: usize = 0;

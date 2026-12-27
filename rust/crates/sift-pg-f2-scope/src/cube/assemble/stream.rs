@@ -1,8 +1,8 @@
 use super::*;
 
 pub(super) struct RefreshStreamArgs<'a> {
-    pub(super) job: *mut c_void,
-    pub(super) src: *const c_void,
+    pub(super) job: *mut crate::cube::abi::RustRefreshJob,
+    pub(super) src: *const crate::cube::abi::SiftScopeGranSourceC,
     pub(super) out: *mut StringInfoDataC,
     pub(super) snap: &'a SiftRefreshJobSnapC,
     pub(super) sinfo: &'a SiftRefreshSpecInfoC,
@@ -68,7 +68,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
     {
         // SAFETY: seeds opt writers from `old`.
         crate::try_status!(unsafe {
-            sift_rs_f2a_opt_writers_seed(sift_emit_stream_opt(st_ptr), old.cast::<c_void>(), err)
+            sift_rs_f2a_opt_writers_seed(sift_emit_stream_opt(st_ptr), old, err)
         });
     }
     // SAFETY: closes L0 pools immediately after L0 emission.
@@ -464,7 +464,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
                             sift_rs_f2a_em_merge_sections(
                                 em_secs.as_ptr(),
                                 2,
-                                ptr::from_mut(&mut em_wr).cast::<c_void>(),
+                                ptr::from_mut(&mut em_wr),
                                 err,
                             )
                         };
@@ -535,7 +535,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
                     old,
                     fresh,
                     job,
-                    mp_pool.as_mut_ptr().cast::<c_void>(),
+                    mp_pool.as_mut_ptr(),
                     &mut em.member_postings,
                     err,
                 )
@@ -564,7 +564,7 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
         if own_scratch {
             sift_scpool_close(scratch_pool);
         }
-        sift_f2a_rjob_set_base_order(job.cast(), ptr::null_mut());
+        sift_f2a_rjob_set_base_order(job, ptr::null_mut());
         pfree(base_order);
     }
     status

@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::abi::agg::SIFT_PAR_MAX_THREADS;
@@ -227,7 +227,7 @@ pub unsafe fn sift_agg_star_pin_begin(
     g: *mut CSiftAggGroup,
     stats: *mut CSiftAggScanStats,
     idx: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     ok: *const c_void,
     parg: *mut c_void,
     pipe: *const c_void,
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_par_unnest_new(
                         words.cast(),
                     )
                 })?;
-                let pairs = c_try(|| sift_un_pairs_new(cx.cast(), cloned, ncols, nel, eused))?;
+                let pairs = c_try(|| sift_un_pairs_new(cx, cloned, ncols, nel, eused))?;
                 (*un).w[t] = UnnestSlot {
                     words: words.cast(),
                     pairs,
@@ -415,7 +415,7 @@ pub unsafe fn sift_agg_tseries_begin(
     st: *mut CSiftAggScanStats,
     first: *const c_int,
     idx: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     ok: *const c_void,
     parg: *mut c_void,
 ) -> *mut CSiftAggPinRun {

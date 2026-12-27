@@ -312,7 +312,7 @@ unsafe fn elem_pg_step(p: *mut c_void, clause: *mut c_void) -> Result<*mut c_voi
     unsafe {
         let mut r1 = requests::VectorExpr::default();
         r1.i32s[0] = 6;
-        r1.arg0 = *pv.root;
+        r1.arg0 = (*pv.root).cast();
         r1.arg1 = mut_clause;
         if r1.execute()?.u64s[0] == 0 {
             return Ok(ptr::null_mut());
@@ -355,10 +355,10 @@ unsafe fn elem_pg_step(p: *mut c_void, clause: *mut c_void) -> Result<*mut c_voi
 }
 
 pub unsafe fn unnest_elem_clause_exec_inner(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
     params: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     allow_unbound: bool,
     out: *mut CSiftClause,
     col: *mut c_int,
@@ -370,11 +370,11 @@ pub unsafe fn unnest_elem_clause_exec_inner(
         let mut r = requests::TupleExec::default();
         r.i32s[0] = 1;
         r.i32s[1] = i32::from(allow_unbound);
-        r.arg0 = cx;
+        r.arg0 = cx.cast();
         r.arg1 = quals.cast_mut();
         r.arg2 = (&raw mut tmp).cast();
         r.arg3 = params;
-        r.arg4 = estate;
+        r.arg4 = estate.cast();
         r.arg5 = out.cast();
         if r.execute()?.u64s[0] == 0 {
             return Ok(false);
@@ -453,7 +453,7 @@ pub unsafe fn unnest_elem_quals_inner(p: *mut c_void) -> Result<bool, SiftError>
         let mut rr = requests::RelationPaths::default();
         rr.arg0 = *pv.elem_rel;
         let br = rr.execute()?.arg3;
-        let ordered = quals_in_order_inner((*pv.root).cast(), br)?;
+        let ordered = quals_in_order_inner(*pv.root, br)?;
         let mut steps = ptr::null_mut();
         let mut late = false;
         let mut pg = false;

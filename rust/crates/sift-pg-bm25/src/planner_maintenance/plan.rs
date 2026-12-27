@@ -78,7 +78,7 @@ fn split_quals(
     Ok(Some(cand))
 }
 
-fn score_cutoffs(rel: *mut sift_abi::HostRelOptInfo) -> Result<*mut c_void, SiftError> {
+fn score_cutoffs(rel: *mut sift_abi::HostRelOptInfo) -> Result<*mut sift_abi::PgList, SiftError> {
     let ri = host::rel_info(rel);
     let relid = ri.relid as u32;
     let mut cuts = ptr::null_mut();
@@ -91,7 +91,7 @@ fn score_cutoffs(rel: *mut sift_abi::HostRelOptInfo) -> Result<*mut c_void, Sift
     Ok(cuts)
 }
 
-fn reads_max_score(relid: u32, scores: *mut c_void) -> Result<bool, SiftError> {
+fn reads_max_score(relid: u32, scores: *mut sift_abi::PgList) -> Result<bool, SiftError> {
     let n = list_len(scores);
     for i in 0..n {
         if is_score_expr(list_nth(scores, i), relid)? == Some(true) {
@@ -101,7 +101,7 @@ fn reads_max_score(relid: u32, scores: *mut c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-pub(crate) fn bm25_scans_only(mut path: *mut c_void) -> Result<bool, SiftError> {
+pub(crate) fn bm25_scans_only(mut path: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     loop {
         let pi = node_inspect(path);
         if pi.tag == NT_PROJECTIONPATH {
@@ -113,12 +113,12 @@ pub(crate) fn bm25_scans_only(mut path: *mut c_void) -> Result<bool, SiftError> 
         }
         if pi.tag == NT_APPENDPATH || pi.tag == NT_MERGEAPPENDPATH {
             let subs = pi.child;
-            let n = list_len(subs);
+            let n = list_len(subs.cast());
             if n == 0 {
                 return Ok(false);
             }
             for i in 0..n {
-                if !bm25_scans_only(list_nth(subs, i))? {
+                if !bm25_scans_only(list_nth(subs.cast(), i))? {
                     return Ok(false);
                 }
             }
@@ -128,12 +128,15 @@ pub(crate) fn bm25_scans_only(mut path: *mut c_void) -> Result<bool, SiftError> 
     }
 }
 
-fn is_append(path: *mut c_void) -> Result<bool, SiftError> {
+fn is_append(path: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let t = node_inspect(path).tag;
     Ok(t == NT_APPENDPATH || t == NT_MERGEAPPENDPATH)
 }
 
-fn carry_scores(path: *mut c_void, scores: *mut c_void) -> Result<(), SiftError> {
+fn carry_scores(
+    path: *mut sift_abi::PgNode,
+    scores: *mut sift_abi::PgList,
+) -> Result<(), SiftError> {
     let n = list_len(scores);
     for i in 0..n {
         hook_dispatch::add_target(path, list_nth(scores, i))?;
@@ -160,8 +163,8 @@ fn carry_parent_scores(
 fn join_scores(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut sift_abi::HostRelOptInfo,
-    scored: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    scored: *mut sift_abi::PgList,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     let jrelids = host::rel_info(joinrel).relids;
     let mut scores = ptr::null_mut();
     let n = list_len(scored);
@@ -178,7 +181,7 @@ fn join_scores(
 fn carry_join_scores(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut sift_abi::HostRelOptInfo,
-    scored: *mut c_void,
+    scored: *mut sift_abi::PgList,
 ) -> Result<(), SiftError> {
     let scores = join_scores(root, joinrel, scored)?;
     if scores.is_null() {
@@ -200,8 +203,8 @@ fn carry_join_scores(
 pub(super) fn set_join_pathlist(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut sift_abi::HostRelOptInfo,
-    outerrel: *mut c_void,
-    innerrel: *mut c_void,
+    outerrel: *mut sift_abi::HostRelOptInfo,
+    innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: i32,
     extra: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -238,7 +241,7 @@ pub(super) fn set_rel_pathlist(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,
-    rte: *mut c_void,
+    rte: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let pre = planner_costs::rel_agg_paths(root, rel.cast(), rte, u64::from(rti))?;
     let (rtekind, relkind, reloptkind, cmd) = (pre.rtekind, pre.relkind, pre.kind, pre.command);
@@ -425,7 +428,7 @@ pub(super) fn set_rel_pathlist(
 
 /* ---- Upper paths (BM25 count & sorted gather pruning) ---- */
 
-fn plain_count(expr: *mut c_void) -> Result<bool, SiftError> {
+fn plain_count(expr: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let ai = node_inspect(expr);
     if ai.tag != NT_AGGREF || !ai.simple_agg {
         return Ok(false);
@@ -433,18 +436,18 @@ fn plain_count(expr: *mut c_void) -> Result<bool, SiftError> {
     if ai.count_all {
         return Ok(true);
     }
-    if !ai.count_any || list_len(ai.child) != 1 {
+    if !ai.count_any || list_len(ai.child.cast()) != 1 {
         return Ok(false);
     }
-    let te = node_inspect(list_nth(ai.child, 0));
+    let te = node_inspect(list_nth(ai.child.cast(), 0));
     let ce = node_inspect(te.child);
     Ok(ce.tag == NT_CONST && !ce.is_null)
 }
 
 fn count_match_groups(
     ii: *mut sift_abi::HostIndexOptInfo,
-    group_exprs: *mut c_void,
-    target_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
+    target_exprs: *mut sift_abi::PgList,
     cand: &mut ScanCand,
 ) -> Result<bool, SiftError> {
     cand.ngroup_cols = 0;
@@ -544,7 +547,7 @@ pub(crate) fn count_upper_paths(
     Ok(())
 }
 
-fn sorted_gather_of_ranked(path: *mut c_void) -> Result<bool, SiftError> {
+fn sorted_gather_of_ranked(path: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let pi = node_inspect(path);
     if pi.tag != NT_SORTPATH {
         return Ok(false);
@@ -561,7 +564,7 @@ fn sorted_gather_of_ranked(path: *mut c_void) -> Result<bool, SiftError> {
     if si.tag != NT_CUSTOMPATH || si.kind != 1 || !si.parallel_aware {
         return Ok(false);
     }
-    let mode = node_inspect(list_nth(si.detail, SIFT_PRIV_MODE as usize)).value as i32;
+    let mode = node_inspect(list_nth(si.detail.cast(), SIFT_PRIV_MODE as usize)).value as i32;
     Ok(mode == SIFT_MODE_RANKED)
 }
 
@@ -600,29 +603,32 @@ pub(super) fn upper_paths_post(
 
 /* ---- Post-planning plan walk (`bm25_plan_post.c`) ---- */
 
-fn bitmap_serves(plan: *mut c_void, match_expr: *mut c_void) -> Result<bool, SiftError> {
+fn bitmap_serves(
+    plan: *mut sift_abi::PgNode,
+    match_expr: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
     let cat = catalog_oids()?;
     let pi = node_inspect(plan);
     if pi.tag == NT_BITMAPAND {
-        let n = list_len(pi.child);
+        let n = list_len(pi.child.cast());
         for i in 0..n {
-            if bitmap_serves(list_nth(pi.child, i), match_expr)? {
+            if bitmap_serves(list_nth(pi.child.cast(), i), match_expr)? {
                 return Ok(true);
             }
         }
     } else if pi.tag == NT_BITMAPINDEXSCAN {
         let margs = node_inspect(match_expr).child;
-        let ma0 = list_nth(margs, 0);
-        let ma1 = list_nth(margs, 1);
-        let ma2 = node_inspect(list_nth(margs, 2)).value;
-        let n = list_len(pi.child);
+        let ma0 = list_nth(margs.cast(), 0);
+        let ma1 = list_nth(margs.cast(), 1);
+        let ma2 = node_inspect(list_nth(margs.cast(), 2)).value;
+        let n = list_len(pi.child.cast());
         for i in 0..n {
-            let q = list_nth(pi.child, i);
+            let q = list_nth(pi.child.cast(), i);
             let qi = node_inspect(q);
             if qi.tag == NT_OPEXPR
                 && qi.oid as u32 == cat.match_op
-                && node_equal(list_nth(qi.child, 0), ma0)?
-                && node_equal(list_nth(qi.child, 1), ma1)?
+                && node_equal(list_nth(qi.child.cast(), 0), ma0.cast())?
+                && node_equal(list_nth(qi.child.cast(), 1), ma1.cast())?
             {
                 return Ok(planner_ops::serves(pi.oid, ma2)?);
             }
@@ -631,19 +637,19 @@ fn bitmap_serves(plan: *mut c_void, match_expr: *mut c_void) -> Result<bool, Sif
     Ok(false)
 }
 
-fn bitmap_recheck(plan: *mut c_void) -> Result<(), SiftError> {
+fn bitmap_recheck(plan: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let pi = node_inspect(plan);
     if pi.tag != NT_BITMAPHEAPSCAN {
         return Ok(());
     }
     let cat = catalog_oids()?;
     let mut served = Vec::new();
-    let n = list_len(pi.detail);
+    let n = list_len(pi.detail.cast());
     for i in 0..n {
-        let q = list_nth(pi.detail, i);
+        let q = list_nth(pi.detail.cast(), i);
         let qi = node_inspect(q);
         if qi.tag == NT_FUNCEXPR && qi.oid as u32 == cat.match_idx_func {
-            let a3 = node_inspect(list_nth(qi.child, 2));
+            let a3 = node_inspect(list_nth(qi.child.cast(), 2));
             if a3.tag == NT_CONST && bitmap_serves(pi.child, q)? {
                 served.push(q);
             }
@@ -655,7 +661,7 @@ fn bitmap_recheck(plan: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn has_score_column(mt: *mut c_void) -> Result<bool, SiftError> {
+fn has_score_column(mt: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let tl = host::modify_targets(mt);
     let n = list_len(tl);
     for i in 0..n {
@@ -670,7 +676,11 @@ fn has_score_column(mt: *mut c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-fn finish_walk(stmt: *mut c_void, plan: *mut c_void, scans: bool) -> Result<(), SiftError> {
+fn finish_walk(
+    stmt: *mut c_void,
+    plan: *mut sift_abi::PgNode,
+    scans: bool,
+) -> Result<(), SiftError> {
     if plan.is_null() {
         return Ok(());
     }
@@ -693,7 +703,7 @@ fn finish_walk(stmt: *mut c_void, plan: *mut c_void, scans: bool) -> Result<(), 
                 finish_walk(stmt, list_nth(pi.extra, i), scans)?;
             }
         }
-        NT_SUBQUERYSCAN => finish_walk(stmt, pi.extra, scans)?,
+        NT_SUBQUERYSCAN => finish_walk(stmt, pi.extra.cast(), scans)?,
         NT_CUSTOMSCAN => {
             let n = list_len(pi.lists);
             for i in 0..n {

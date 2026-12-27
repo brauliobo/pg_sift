@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_unlock(rel: *mut HostRel, had_rel: bool, g
 #[inline]
 pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_enter_try(
     out_old: &mut *mut c_void,
-    out_cx: &mut *mut c_void,
+    out_cx: &mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2Allocset; p0: c"sift orphan sweep".as_ptr().cast_mut());
@@ -551,7 +551,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_enter_try(
         ptr::null_mut()
     };
     *out_cx = if st == SiftStatus::Ok {
-        a.p2
+        a.p2.cast()
     } else {
         ptr::null_mut()
     };
@@ -559,7 +559,10 @@ pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_enter_try(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(old: *mut c_void, cx: *mut c_void) {
+pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(
+    old: *mut sift_abi::HostMemCtx,
+    cx: *mut sift_abi::HostMemCtx,
+) {
     unsafe {
         if !old.is_null() {
             let mut a = pg_leaf!(PeekSwitchContext; p0: old);

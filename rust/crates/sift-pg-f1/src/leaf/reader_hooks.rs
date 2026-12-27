@@ -6,7 +6,7 @@ use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgList, PgTupleDesc, SiftErrBuf, SiftStatus};
 
 use crate::abi::ws::{
     SiftCRunC, SiftColLeafMemoC, SiftColUnitC, SiftColWTestC, SiftSrcBoundC, SiftSrcDictC,
@@ -117,11 +117,11 @@ pub(crate) unsafe fn ctest_make_try(
 
 #[inline]
 pub(crate) unsafe fn cseg_meta(
-    seg: *const c_void,
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
     schema_out: &mut *const SiftColSchema,
     nsb_out: &mut u32,
 ) {
-    let s = unsafe { &*seg.cast::<crate::seg::SiftColSegmentC>() };
+    let s = unsafe { &*seg };
     *schema_out = s.schema;
     *nsb_out = s.nsb;
 }
@@ -204,7 +204,7 @@ pub(crate) unsafe fn shape_test_try(
             u64::from(typid),
             i64::from(op),
             d as u64,
-            mcxt.cast(),
+            mcxt,
             t.cast(),
             err,
         )
@@ -294,8 +294,8 @@ pub(crate) unsafe fn crun_head_info(r: *const SiftCRunC, nlo: &mut u32, nhi: &mu
 }
 
 #[inline]
-pub(crate) unsafe fn tupdesc_attname(desc: *const c_void, attno: c_int) -> *const c_char {
-    unsafe { pg::reader_attname(desc.cast_mut(), i64::from(attno)) as *const c_char }
+pub(crate) unsafe fn tupdesc_attname(desc: *const PgTupleDesc, attno: c_int) -> *const c_char {
+    unsafe { pg::reader_attname(desc.cast_mut().cast(), i64::from(attno)) as *const c_char }
 }
 
 pub(crate) unsafe fn def_typid_try(
@@ -307,20 +307,20 @@ pub(crate) unsafe fn def_typid_try(
 }
 
 pub(crate) unsafe fn list_append_str_try(
-    list: *mut c_void,
+    list: *mut PgList,
     s: *const c_char,
     len: usize,
-) -> Result<*mut c_void, sift_host::SiftError> {
+) -> Result<*mut PgList, sift_host::SiftError> {
     let c = unsafe { pg::lappend(list, true, s.cast_mut().cast(), len as u64) }?;
-    Ok(c)
+    Ok(c.cast())
 }
 
 pub(crate) unsafe fn list_append_ptr_try(
-    list: *mut c_void,
+    list: *mut PgList,
     p: *mut c_void,
-) -> Result<*mut c_void, sift_host::SiftError> {
+) -> Result<*mut PgList, sift_host::SiftError> {
     let c = unsafe { pg::lappend(list, false, p, 0) }?;
-    Ok(c)
+    Ok(c.cast())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -330,7 +330,7 @@ pub(crate) unsafe fn index_meta_copy_try(
     natts: &mut c_int,
     ncols: &mut c_int,
     cols: &mut *const SiftColDef,
-    tupdesc: *mut *const c_void,
+    tupdesc: *mut *const PgTupleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::col_index_defs(index.cast(), err) };
@@ -340,7 +340,7 @@ pub(crate) unsafe fn index_meta_copy_try(
             *natts = c.1 as c_int;
             *ncols = c.2 as c_int;
             *cols = c.3.cast();
-            *tupdesc = c.4;
+            *tupdesc = c.4.cast();
         }
     }
     st
@@ -378,7 +378,7 @@ pub(crate) unsafe fn col_index_meta_try(
 
 pub(crate) unsafe fn col_scan_note_try(
     index: *mut HostRel,
-    cs: *mut c_void,
+    cs: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let settings = unsafe { pg::maintenance_settings(index.cast(), 0, 0) };
@@ -388,7 +388,10 @@ pub(crate) unsafe fn col_scan_note_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn col_view_export_try(cs: *const c_void, buf: *mut c_void) {
+pub(crate) unsafe fn col_view_export_try(
+    cs: *const crate::abi::src::SiftColSourceC,
+    buf: *mut c_void,
+) {
     unsafe { sift_col_view_export(cs, buf) };
 }
 
@@ -410,7 +413,7 @@ pub(crate) unsafe fn srczone_preds_try(
     let c = unsafe {
         pg::srczone_preds(
             zones.cast(),
-            mcxt.cast(),
+            mcxt,
             prune.cast_mut().cast(),
             i64::from(nprune),
             preds.cast(),
@@ -420,7 +423,7 @@ pub(crate) unsafe fn srczone_preds_try(
 }
 
 pub(crate) unsafe fn col_unit_split_try(
-    cs: *mut c_void,
+    cs: *mut crate::abi::src::SiftColSourceC,
     unit: *const SiftColUnitC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::col_unit_split(cs, unit.cast_mut().cast()) }

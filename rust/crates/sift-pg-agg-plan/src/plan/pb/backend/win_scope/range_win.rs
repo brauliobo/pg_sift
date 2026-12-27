@@ -143,7 +143,7 @@ impl Periods {
 
 #[derive(Default)]
 pub(crate) struct NewSpec {
-    pub(crate) keys: *mut core::ffi::c_void,
+    pub(crate) keys: *mut sift_abi::PgList,
 }
 impl NewSpec {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -164,7 +164,7 @@ impl NewSpec {
             0
         };
         invoke::call!(sift_agg_scope_dim_unpack, void_ptr_ptr, d, p2u(sp))?;
-        a.keys = sp;
+        a.keys = sp.cast();
 
         Ok(())
     }
@@ -181,22 +181,22 @@ impl SetPeriods {
         let a = self;
 
         let [s, ex] = [a.spec, a.extra];
-        let n = list_length(ex);
+        let n = list_length(ex.cast());
         fd_set_batch(
             s,
             [
-                (FD_SCOPESPEC_TOPK_DIM_EXPRS, list_ptr(ex, 2)),
+                (FD_SCOPESPEC_TOPK_DIM_EXPRS, list_ptr(ex.cast(), 2)),
                 (
                     FD_SCOPESPEC_MAP_SLOT_VALS,
-                    if n >= 4 { list_ptr(ex, 3) } else { 0 },
+                    if n >= 4 { list_ptr(ex.cast(), 3) } else { 0 },
                 ),
                 (
                     FD_SCOPESPEC_BIN_BAND_VALS,
-                    if n >= 5 { list_ptr(ex, 4) } else { 0 },
+                    if n >= 5 { list_ptr(ex.cast(), 4) } else { 0 },
                 ),
                 (
                     FD_SCOPESPEC_LC_FILTER_VALS,
-                    if n >= 6 { list_ptr(ex, 5) } else { 0 },
+                    if n >= 6 { list_ptr(ex.cast(), 5) } else { 0 },
                 ),
             ],
         );
@@ -220,7 +220,7 @@ impl WindowDimensionQuals {
             fd_set(
                 bridge::topk_dimension(a.spec, k),
                 FD_SCOPETOPKDIM_QUALS,
-                list_ptr(a.quals, k),
+                list_ptr(a.quals.cast(), k),
             );
         }
 
@@ -240,8 +240,8 @@ impl FindIndexes {
 
         let il = pg_leaf::relation_indexes(a.relation)?;
         let mut ixs = ptr::null_mut();
-        for i in 0..list_length(il) as i64 {
-            let ix = crate::plan::host::client::list_oid(il, i);
+        for i in 0..list_length(il.cast()) as i64 {
+            let ix = crate::plan::host::client::list_oid(il.cast(), i);
             let am = pg_leaf::relation_am(ix)?;
             if am == a.first_am || am == a.second_am {
                 let sy = pg_leaf::lookup_index(ix, 0)?;
@@ -387,8 +387,9 @@ impl RangeRelation {
         let ixs = u2p(invoke::call!(sift_scope_read_indexes, ptr_ptr, p2u(hp))?);
         let buf = pg_leaf::alloc(192 * 8)?;
         let mut cnt = 0i64;
-        for i in 0..list_length(ixs) as i64 {
-            let ir_a = pg_leaf::relation_open(crate::plan::host::client::list_oid(ixs, i), 1, 1)?;
+        for i in 0..list_length(ixs.cast()) as i64 {
+            let ir_a =
+                pg_leaf::relation_open(crate::plan::host::client::list_oid(ixs.cast(), i), 1, 1)?;
             if !ir_a.is_null() {
                 let _ = collect_legs_buf(ir_a, buf.cast(), &mut cnt)?;
                 pg_leaf::relation_close(ir_a, 1)?;
@@ -439,9 +440,18 @@ impl WindowTarget {
             coll = FD_SCALARARRAYOPEXPR_INPUTCOLLID,
             sargs = FD_SCALARARRAYOPEXPR_ARGS
         );
-        let oe = pg_leaf::make_op(opno, 16, 0, u2p(list_ptr(u2p(sargs), 0)), pm, 0, coll, 1)?;
+        let oe = pg_leaf::make_op(
+            opno,
+            16,
+            0,
+            u2p(list_ptr(u2p(sargs).cast(), 0)),
+            pm,
+            0,
+            coll,
+            1,
+        )?;
         let inn = pg_leaf::make_or_copy(19, core::ptr::null_mut())?;
-        let sub2 = fd_get(u2p(list_ptr(u2p(sargs), 1)), FD_SUBLINK_SUBSELECT);
+        let sub2 = fd_get(u2p(list_ptr(u2p(sargs).cast(), 1)), FD_SUBLINK_SUBSELECT);
         fd_set_batch(
             inn,
             [

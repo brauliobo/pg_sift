@@ -208,7 +208,7 @@ pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
 /// # Safety
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_ctx_reset(cx: *mut c_void) {
+pub unsafe extern "C" fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: delegates to canonical `sift_host_pg_mcxt_reset`.
     unsafe { crate::f2::storage::common::pg_mcxt_reset(cx) };
 }
@@ -218,16 +218,16 @@ pub unsafe extern "C" fn sift_r3_rb_ctx_reset(cx: *mut c_void) {
 /// # Safety
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
-pub unsafe extern "C" fn sift_r3_rb_ctx_delete(cx: *mut c_void) {
+pub unsafe extern "C" fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: delegates to canonical `sift_host_pg_mcxt_delete`.
     unsafe { crate::f2::storage::common::pg_mcxt_delete(cx) };
 }
 
 #[inline]
 unsafe fn sift_r3_host_alloc_exact_cx(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out, err) }
@@ -241,11 +241,11 @@ unsafe fn sift_r3_host_alloc_exact_cx(
 pub unsafe fn sift_r3_rb_ctx_create_exact(
     name: *const c_char,
     err: &mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::HostMemCtx {
     let mut cx = core::ptr::null_mut();
     // SAFETY: `sift_r3_host_alloc_exact_cx` runs under `SIFT_HOST_TRY`.
     let st = unsafe {
-        let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt().cast();
+        let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
         sift_r3_host_alloc_exact_cx(cur, name, &mut cx, err)
     };
     if st == SiftStatus::Ok {
@@ -261,12 +261,12 @@ pub unsafe fn sift_r3_rb_ctx_create_exact(
 /// `parent` must be a valid PG `MemoryContext`; `name` a C string; `err` valid.
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_create(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::HostMemCtx {
     // SAFETY: delegates to `sift_f2d_mcxt_create` (`SIFT_HOST_TRY`-guarded).
-    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.cast(), name, err).cast() }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err) }
 }
 
 /// Allocates `bytes` in PG `MemoryContext` `cx` (supports huge and zeroed allocations).
@@ -275,14 +275,14 @@ pub unsafe fn sift_r3_rb_ctx_create(
 /// `cx` must be null or a valid PG `MemoryContext`; `err` valid.
 #[inline]
 pub unsafe fn sift_r3_rb_alloc(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     zero: bool,
     _huge: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: `sift_f2d_alloc_huge` uses `MemoryContextAllocHuge` under `SIFT_HOST_TRY`.
-    unsafe { crate::f2::storage::abi::base::sift_f2d_alloc_huge(cx.cast(), bytes, zero, err) }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_alloc_huge(cx, bytes, zero, err) }
 }
 
 pub use crate::f2::storage::abi::base::sift_f2d_repalloc_huge as sift_r3_rb_repalloc_huge;
@@ -292,9 +292,9 @@ pub use crate::f2::storage::abi::base::sift_f2d_repalloc_huge as sift_r3_rb_repa
 /// # Safety
 /// `arena` must point to writable `CStrArena`; `cx` must be a valid `MemoryContext`.
 #[inline]
-pub unsafe fn sift_r3_rb_str_arena_init(arena: *mut c_void, cx: *mut c_void) {
+pub unsafe fn sift_r3_rb_str_arena_init(arena: *mut c_void, cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: direct Rust call to `sift_str_arena_init`.
-    unsafe { crate::f2::storage::root::entry::sift_str_arena_init(arena.cast(), cx.cast()) };
+    unsafe { crate::f2::storage::root::entry::sift_str_arena_init(arena.cast(), cx) };
 }
 
 /// Copies a string into a `SiftStrArena` in Rust.

@@ -62,7 +62,11 @@ pub unsafe fn sift_epq_ack_record(
 
 /// # Safety
 /// `rel` must be valid; `snap` may be null.
-pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: *mut sift_abi::HostRel, snap: *mut c_void, tid: u64) {
+pub unsafe fn sift_epq_ack_on_mvcc_fetch(
+    rel: *mut sift_abi::HostRel,
+    snap: *mut sift_abi::HostSnap,
+    tid: u64,
+) {
     let mut cid = 0u32;
     // SAFETY: checks MVCC snapshot and drops unscoped ACK.
     unsafe {
@@ -193,7 +197,7 @@ pub unsafe fn sift_col_delta_fold_idx_new(
     // SAFETY: allocates window memory context and registers Rust handle ownership.
     unsafe {
         let wcx = cd_fold_idx_alloc_cx();
-        let x = sift_rs_fold_idx_new(gens, ngens, npages, wcx);
+        let x = sift_rs_fold_idx_new(gens, ngens, npages, wcx.cast());
         sift_pg_cd_own(x.cast(), sift_rs_fold_idx_drop);
         x
     }
@@ -217,7 +221,7 @@ pub unsafe fn sift_col_delta_fold_idx_reset(x: *mut SiftRsFoldIdx) {
             &mut wcx,
         );
         if !wcx.is_null() {
-            cd_mcxt_reset(wcx);
+            cd_mcxt_reset(wcx.cast());
         }
         sift_rs_fold_idx_win_set(x, false, 0, 0, 0, false, ptr::null_mut());
     }
@@ -264,7 +268,7 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
             ptr::null_mut(),
             &mut wcx,
         );
-        let old = cd_mcxt_switch(wcx);
+        let old = cd_mcxt_switch(wcx.cast());
         let gm = rs_out(ptr::null_mut(), ptr::null(), |out, eb| {
             sift_rs_fold_idx_gran_build(
                 x,

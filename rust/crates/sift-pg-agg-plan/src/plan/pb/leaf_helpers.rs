@@ -26,22 +26,31 @@ pub fn is_widening_int_cast(funcid: u64, include_float4: bool) -> bool {
 }
 
 #[inline]
-pub fn pb_list_append_oid(list: *mut c_void, oid: u32) -> Result<*mut c_void, SiftError> {
-    pg_leaf::append_oid(list, u64::from(oid))
+pub fn pb_list_append_oid(
+    list: *mut sift_abi::PgList,
+    oid: u32,
+) -> Result<*mut sift_abi::PgList, SiftError> {
+    Ok(pg_leaf::append_oid(list.cast(), u64::from(oid))?.cast())
 }
 
 #[inline]
-pub fn pb_list_append_int(list: *mut c_void, val: i32) -> Result<*mut c_void, SiftError> {
-    pg_leaf::append_int(list, i64::from(val))
+pub fn pb_list_append_int(
+    list: *mut sift_abi::PgList,
+    val: i32,
+) -> Result<*mut sift_abi::PgList, SiftError> {
+    Ok(pg_leaf::append_int(list.cast(), i64::from(val))?.cast())
 }
 
 #[inline]
-pub fn pb_list_member_oid(list: *mut c_void, oid: u32) -> bool {
+pub fn pb_list_member_oid(list: *mut sift_abi::PgList, oid: u32) -> bool {
     crate::plan::host::client::contains_oid(list, u64::from(oid)) != 0
 }
 
 #[inline]
-pub fn pb_list_append_unique_oid(list: *mut c_void, oid: u32) -> Result<*mut c_void, SiftError> {
+pub fn pb_list_append_unique_oid(
+    list: *mut sift_abi::PgList,
+    oid: u32,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     if pb_list_member_oid(list, oid) {
         return Ok(list);
     }

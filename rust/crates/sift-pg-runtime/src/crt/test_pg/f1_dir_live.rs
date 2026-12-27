@@ -115,7 +115,16 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
             return Err(st);
         }
     };
-    unsafe { sift_live_write(wt, l.generation, nsb, l.nbits, &mut l.first, &mut l.npages) };
+    unsafe {
+        sift_live_write(
+            wt.cast(),
+            l.generation,
+            nsb,
+            l.nbits,
+            &mut l.first,
+            &mut l.npages,
+        )
+    };
     let st = crate::f1::store::host::wt_finish_op(wt, err);
     if !st.is_ok() {
         maint_unlock(idx.cast(), true);

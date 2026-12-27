@@ -263,7 +263,7 @@ pub(super) unsafe fn check_key_plan(
     }
     if kp.kind == STWO_KEY_RDIM_PAY {
         let ok = !tp.rdim.is_null()
-            && unsafe { crate::host::sift_agg_preagg_star_vec_type(tp.rdim.cast(), kp.idx) }
+            && unsafe { crate::host::sift_agg_preagg_star_vec_type(tp.rdim, kp.idx) }
                 != sift_abi::agg::SVEC_DATUM;
         return ok.then_some(kb);
     }
@@ -352,12 +352,12 @@ pub(super) unsafe fn bind_list_and_aggs(
     if lists.n == 0
         || ext.elem_where_cols != 0
         || ext.elem_notnull_cols.count_ones() != 1
-        || unsafe { list_len((*inner.ext).elem_where) } != 1
+        || unsafe { list_len((*inner.ext).elem_where.cast()) } != 1
     {
         return Ok(false);
     }
     let val_ecol = ext.elem_notnull_cols.trailing_zeros() as i32;
-    let w0 = unsafe { list_nth((*inner.ext).elem_where, 0) };
+    let w0 = unsafe { list_nth((*inner.ext).elem_where.cast(), 0) };
     if !unsafe { crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(w0, val_ecol) }
         || val_ecol >= el.ncols
     {

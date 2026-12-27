@@ -2,7 +2,6 @@
 //! `emit_row`, `push_row`, `add_row`, and row-building emitters previously in
 //! `pg_exec_bridge.c`, `pg_run.c`, `pg_hooks.c`, `pg_hooks_ext.c`, `pg_lookup.c`.
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
@@ -44,7 +43,7 @@ pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
 // ---- 1. Row push & column helpers ----
 
 pub unsafe fn dim_push_row(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     v: &mut [Datum],
     n: &mut [bool],
     err: *mut SiftErrBuf,
@@ -57,7 +56,7 @@ pub unsafe fn dim_push_row(
         .enumerate()
     {
         if let Some((SCOPE_COL_PERIOD, lidx)) = scope_col_decode(ci) {
-            let p_list = unsafe { list_nth(sp.period_labels, st.period) };
+            let p_list = unsafe { list_nth(sp.period_labels.cast(), st.period) };
             let (cv, cn) = unsafe { list_const(p_list, lidx as i32) };
             n[i] = cn;
             v[i] = cv;
@@ -72,7 +71,7 @@ pub unsafe fn dim_push_row(
 }
 
 pub unsafe fn emit_zero_row(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     key: Datum,
     include_keys_col: bool,
@@ -102,9 +101,9 @@ pub unsafe fn emit_zero_row(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn emit_dim_bucket_row(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
     key: Datum,
@@ -127,7 +126,7 @@ unsafe fn emit_dim_bucket_row(
     {
         if let Some(gr) = grp_rep {
             if let Some((SCOPE_COL_MAP_KEY, mkidx)) = scope_col_decode(c) {
-                let mlist = unsafe { list_nth(sp.map_slot_vals, gr) };
+                let mlist = unsafe { list_nth(sp.map_slot_vals.cast(), gr) };
                 let (mv, mn) = unsafe { list_const(mlist, mkidx as i32) };
                 n[i] = mn;
                 v[i] = mv;
@@ -182,9 +181,9 @@ unsafe fn emit_dim_bucket_row(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_row_ext(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
     key: Datum,
@@ -206,7 +205,7 @@ pub unsafe fn emit_row_ext(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_map_dim_bucket(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
@@ -242,7 +241,7 @@ pub unsafe fn emit_map_dim_bucket(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_lookup_bucket(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     ext: Option<&CSiftScopeDimExt>,
     key: Datum,
@@ -302,7 +301,7 @@ pub unsafe fn emit_lookup_bucket(
                     v[i] = dv[idx];
                 }
                 SCOPE_COL_MAP_KEY => {
-                    let mlist = unsafe { list_nth(sp.map_slot_vals, grp_rep) };
+                    let mlist = unsafe { list_nth(sp.map_slot_vals.cast(), grp_rep) };
                     let (mv, mn) = unsafe { list_const(mlist, idx as i32) };
                     n[i] = mn;
                     v[i] = mv;
@@ -348,7 +347,7 @@ unsafe fn fill_common_col(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn bin_band_emit_leaf(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     grain: u32,
     key: Datum,
@@ -385,7 +384,7 @@ pub unsafe fn bin_band_emit_leaf(
                 v[i] = bv;
             } else if map_slot_rep >= 0 && matches!(dec, Some((SCOPE_COL_MAP_KEY, _))) {
                 let mkidx = dec.map_or(0, |(_, idx)| idx as i32);
-                let mlist = unsafe { list_nth(sp.map_slot_vals, map_slot_rep) };
+                let mlist = unsafe { list_nth(sp.map_slot_vals.cast(), map_slot_rep) };
                 let (mv, mn) = unsafe { list_const(mlist, mkidx) };
                 n[i] = mn;
                 v[i] = mv;
@@ -413,8 +412,8 @@ pub unsafe fn bin_band_emit_leaf(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn emit_map_each_group(
-    st_ptr: *mut c_void,
-    sc: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -471,7 +470,7 @@ pub unsafe fn emit_map_each_group(
     {
         let dec = scope_col_decode(ci);
         if let Some((SCOPE_COL_MAP_KEY, mkidx)) = dec {
-            let mlist = unsafe { list_nth(sp.map_slot_vals, grp_rep_g) };
+            let mlist = unsafe { list_nth(sp.map_slot_vals.cast(), grp_rep_g) };
             let (mv, mn) = unsafe { list_const(mlist, mkidx as i32) };
             n[i] = mn;
             v[i] = mv;
@@ -561,7 +560,7 @@ fn row_keys(st: &super::abi::CScopeStateTail, sp: &CScopeSpec, c: &SiftScopeCube
 }
 
 pub unsafe fn emit_row(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     key: Datum,
     month: i32,
     c: &SiftScopeCubeAccC,
@@ -690,7 +689,7 @@ pub unsafe fn emit_row(
                 v[i] = int_key_datum(typid, key as i64);
             }
         } else if let Some((SCOPE_COL_PERIOD, lidx)) = dec {
-            let p_list = unsafe { list_nth(sp.period_labels, st.period) };
+            let p_list = unsafe { list_nth(sp.period_labels.cast(), st.period) };
             let (cv, cn) = unsafe { list_const(p_list, lidx as i32) };
             n[i] = cn;
             v[i] = cv;
@@ -729,15 +728,15 @@ pub unsafe fn emit_row(
     if res.is_ok() && !st.inexact {
         res = unsafe { push_row_raw(st_ptr, &mut v, &mut n, err) };
     }
-    unsafe { switch_cx(old) };
-    if old != st.row_cx {
+    unsafe { switch_cx(old.cast()) };
+    if old != st.row_cx.cast() {
         unsafe { pg_mcxt_reset(st.row_cx) };
     }
     res
 }
 
 pub unsafe fn add_row(
-    st_ptr: *mut c_void,
+    st_ptr: *mut sift_abi::PgCustomScanState,
     c: &SiftScopeCubeAccC,
     key: i64,
     month: i32,
@@ -817,7 +816,7 @@ pub unsafe fn add_row(
                     st.spec.cast(),
                     st.sc,
                     (&raw const st.dx).cast(),
-                    (&raw const st.dim_ext).cast(),
+                    (&raw const st.dim_ext),
                     c,
                     datum,
                     month,
@@ -830,7 +829,7 @@ pub unsafe fn add_row(
             })?;
         } else if sp.has_dim_usage {
             let ext_p = if st.dim_ext.use_ext {
-                (&raw const st.dim_ext).cast()
+                (&raw const st.dim_ext)
             } else {
                 ptr::null()
             };
@@ -878,7 +877,7 @@ pub unsafe fn add_row(
         Ok(())
     })();
     unsafe {
-        switch_cx(old);
+        switch_cx(old.cast());
         pg_mcxt_reset(st.row_cx);
     }
     res

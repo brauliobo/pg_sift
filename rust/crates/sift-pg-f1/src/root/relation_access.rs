@@ -730,9 +730,9 @@ pub(crate) unsafe fn stmt_note_pg_rs(qd: *mut c_void, late: bool) -> Result<(), 
     unsafe { r_pt.try_call()? };
     let mut spec = r_pt.b0;
     let mut upd = r_pt.b1;
-    let nsub = unsafe { list_len(subplans) };
+    let nsub = unsafe { list_len(subplans.cast()) };
     for i in 0..nsub {
-        let sp = unsafe { list_nth_ptr(subplans, i) };
+        let sp = unsafe { list_nth_ptr(subplans.cast(), i) };
         let mut r_sp = pg_leaf!(RootQuery; i32s_0: 1, p0: sp, p1: ps);
         unsafe { r_sp.try_call()? };
         spec |= r_sp.b0;
@@ -758,7 +758,7 @@ pub(crate) unsafe fn stmt_note_pg_rs(qd: *mut c_void, late: bool) -> Result<(), 
             roots.push(r_pt.u32s_0);
         }
         for i in 0..nsub {
-            let sp = unsafe { list_nth_ptr(subplans, i) };
+            let sp = unsafe { list_nth_ptr(subplans.cast(), i) };
             let mut r_sp = pg_leaf!(RootQuery; i32s_0: 1, p0: sp, p1: ps);
             unsafe { r_sp.try_call()? };
             if r_sp.u32s_0 != INVALID_OID {
@@ -768,7 +768,7 @@ pub(crate) unsafe fn stmt_note_pg_rs(qd: *mut c_void, late: bool) -> Result<(), 
     }
     let res = unsafe {
         stmt_note_impl(
-            estate,
+            estate.cast(),
             spec,
             upd,
             wrt,

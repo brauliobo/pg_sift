@@ -213,7 +213,7 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 op_e(operations::star_build, 6, ca)?.u[0]
             };
             io.out[1] = if pc || pdisc {
-                let c0 = u2p(list_ptr(u2p(da), 0));
+                let c0 = u2p(list_ptr(u2p(da).cast(), 0));
                 read::const_value(c0 as u64)
             } else {
                 0.0f64.to_bits()
@@ -389,7 +389,7 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                 pack!(ap, p = [u2p(a0)], u[1] = [a1, a2], i = [0]);
                 op_e(operations::star_exec, 1, ap).map(|_| 0)
             }
-            3 => crate::plan::host::inlines::sift_tupdesc_finalize(u2p(a0)).map(|_| 0),
+            3 => crate::plan::host::inlines::sift_tupdesc_finalize(u2p(a0).cast()).map(|_| 0),
             4 => {
                 let ap = pg_leaf::single_slot(u2p(a0), a1 as i64)?;
                 Ok(p2u(ap))

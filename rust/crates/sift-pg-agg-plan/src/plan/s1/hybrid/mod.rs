@@ -122,10 +122,9 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             io.out[2] = relid | (touches << 32);
             io.out[3] = il;
             let is_part = invoke::call!(is_partition, bool_ptr, a1)?;
-            let sing = crate::plan::host::client::bitmap(u2p(fd_get(
-                u2p(a0),
-                FD_PLANNERINFO_ALL_BASERELS,
-            )))
+            let sing = crate::plan::host::client::bitmap(
+                u2p(fd_get(u2p(a0), FD_PLANNERINFO_ALL_BASERELS)).cast(),
+            )
             .membership()
                 == 1;
             let g7 = crate::plan::host::snapshot::store_settings();
@@ -176,7 +175,9 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let has_sc = op_d(11, ap)?.u[0];
             io.out[1] = pc | (vol << 1) | (is_or << 2) | (has_sc << 3);
             io.out[2] = if is_or != 0 {
-                crate::plan::host::client::list_length(u2p(fd_get(u2p(cl), FD_BOOLEXPR_ARGS)))
+                crate::plan::host::client::list_length(
+                    u2p(fd_get(u2p(cl), FD_BOOLEXPR_ARGS)).cast(),
+                )
             } else {
                 0
             };
@@ -327,7 +328,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             1 => {
                 io.out[1] = fd_get(u2p(a0), FD_SUBPLAN_PLAN_ID) as u32 as u64;
                 Ok(crate::plan::host::client::contains_int(
-                    u2p(fd_get(u2p(a0), FD_SUBPLAN_SETPARAM)),
+                    u2p(fd_get(u2p(a0), FD_SUBPLAN_SETPARAM)).cast(),
                     a1 as i32 as i64,
                 ))
             }
@@ -400,7 +401,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         9 => {
             let ls = u2p(a2);
-            let l = |i| list_ptr(ls, i);
+            let l = |i| list_ptr(ls.cast(), i);
             invoke::call!(
                 sift_hybrid_par_can_parallel,
                 bool_ptr_ptr_bool_bool_i64_ptr_ptr_ptr_ptr,

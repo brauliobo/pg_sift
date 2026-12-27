@@ -455,7 +455,7 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(
                 c_try(|| TupleDescInitEntry(desc, (j + 1) as i16, ptr::null(), rty, -1, 0))?;
             }
             let _ = pg_op(13, &[0, p_u64(desc)])?;
-            c_try(|| crate::host::sift_agg_group_new(totals, cx.cast(), desc)).map(|p| p.cast())
+            c_try(|| crate::host::sift_agg_group_new(totals, cx, desc.cast())).map(|p| p.cast())
         })
     }
 }
@@ -471,7 +471,7 @@ struct TwoHashPgHead {
     _cell_hash: *mut c_void,
     _spine_hash: *mut c_void,
     _match: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
 }
 
 #[inline]
@@ -490,7 +490,7 @@ fn fmix64(mut k: u64) -> u64 {
 
 pub unsafe fn sift_two_hash_unique_for_exprs(
     h_in: *mut CTwoHash,
-    exprs: *mut c_void,
+    exprs: *mut sift_abi::PgList,
     colls: *const u32,
 ) -> bool {
     unsafe {
@@ -661,15 +661,15 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                         next[p] = ht[slot_b];
                         ht[slot_b] = p as i64;
                     }
-                    let _ = c_try(|| MemoryContextReset(tmp_cx.cast()));
+                    let _ = c_try(|| MemoryContextReset(tmp_cx));
                     mcxt_switch(h.eval_cx);
                 }
                 Ok(uniq)
             })();
             let _ = fast(6, p_u64(h.slot), 0, 0);
             mcxt_switch(old);
-            let _ = c_try(|| MemoryContextReset(h.eval_cx.cast()));
-            let _ = c_try(|| MemoryContextDelete(tmp_cx.cast()));
+            let _ = c_try(|| MemoryContextReset(h.eval_cx));
+            let _ = c_try(|| MemoryContextDelete(tmp_cx));
             res
         })
     }
@@ -679,8 +679,8 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_two_fold_new(
     spec: *const CSiftAggSpec,
-    inputs: *mut c_void,
-    econtext: *mut c_void,
+    inputs: *mut sift_abi::PgList,
+    econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     desc: *mut c_void,
 ) -> *mut TwoFold {
@@ -689,8 +689,8 @@ pub unsafe extern "C" fn sift_two_fold_new(
 
 pub(super) unsafe fn new_fold(
     spec: *const CSiftAggSpec,
-    inputs: *mut c_void,
-    econtext: *mut c_void,
+    inputs: *mut sift_abi::PgList,
+    econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     desc: *mut c_void,
 ) -> Result<*mut TwoFold, SiftError> {
@@ -708,10 +708,9 @@ pub(super) unsafe fn new_fold(
             let f = mcxt_alloc0(cx, size_of::<TwoFold>())?.cast::<TwoFold>();
             let sp = &*spec;
             let ninputs = fast(7, p_u64(inputs), 0, 0) as i32;
-            (*f).group = c_try(|| crate::host::sift_agg_group_new(spec, cx.cast(), desc))?.cast();
+            (*f).group = c_try(|| crate::host::sift_agg_group_new(spec, cx, desc))?.cast();
             (*f).econtext = econtext;
-            (*f).bcx =
-                c_try(|| sift_mem_allocset_create(cx.cast(), c"sift agg two cells".as_ptr()))?;
+            (*f).bcx = c_try(|| sift_mem_allocset_create(cx, c"sift agg two cells".as_ptr()))?;
             (*f).ninputs = ninputs;
             let nin = ninputs.max(1) as usize;
             (*f).inp = mcxt_alloc0(cx, nin * size_of::<TwoIn>())?.cast::<TwoIn>();
@@ -719,7 +718,7 @@ pub(super) unsafe fn new_fold(
             for idx in 0..(ninputs.max(0) as usize) {
                 let e = u64_p::<c_void>(fast(8, p_u64(inputs), idx as u64, 0));
                 let inp = &mut *(*f).inp.add(idx);
-                let typid = c_try(|| getBaseType(exprType(e)))?;
+                let typid = c_try(|| getBaseType(exprType(e.cast())))?;
                 let vtype = crate::host::sift_agg_vec_type_of(typid);
                 inp.typid = typid;
                 inp.vtype = vtype as i32;

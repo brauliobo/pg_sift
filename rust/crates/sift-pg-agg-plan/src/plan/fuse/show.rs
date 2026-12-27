@@ -27,12 +27,12 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
     crate::plan::bridge::pg_common::pg_call(|| {
         let mut si = [0u64; 4];
         let _ = leaf_q(2, sa, si.as_mut_ptr().cast(), 8);
-        let args = si[0] as usize as *const c_void;
-        if list_len(args) != 2 {
+        let args = si[0] as usize as *const sift_abi::PgList;
+        if list_len(args.cast()) != 2 {
             return Ok(());
         }
-        let l = strip_relabel_node(list_nth(args, 0));
-        let r = strip_relabel_node(list_nth(args, 1));
+        let l = strip_relabel_node(list_nth(args.cast(), 0));
+        let r = strip_relabel_node(list_nth(args.cast(), 1));
         let opno = si[1] as u32;
         let use_or = si[2] != 0;
         let icoll = si[3] as u32;
@@ -63,8 +63,8 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
             }
             let mut fi = [0u64; 5];
             let _ = leaf_q(2, l, fi.as_mut_ptr().cast(), 1);
-            let fargs = fi[4] as usize as *const c_void;
-            if list_len(fargs) != 1 || fi[2] != 0 || (fi[1] as u32) != TEXTOID {
+            let fargs = fi[4] as usize as *const sift_abi::PgList;
+            if list_len(fargs.cast()) != 1 || fi[2] != 0 || (fi[1] as u32) != TEXTOID {
                 return Ok(());
             }
             let mut fa = planner_pg::FuncVolatile::default();
@@ -74,7 +74,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
             if fa.value0 == 0 {
                 return Ok(());
             }
-            da.arg1 = strip_relabel_node(list_nth(fargs, 0)).cast_mut();
+            da.arg1 = strip_relabel_node(list_nth(fargs.cast(), 0)).cast_mut();
             da.execute()?;
             d = da.number1 as c_int;
             kind = da.value0 as u32;
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
     s: *const c_void,
     ps: *mut c_void,
     ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     crate::plan::bridge::pg_common::pg_call(|| {
         let mut si = [0u64; 9];
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_agg_scope_show_scan(
     workers: c_int,
     serial_because: *const c_char,
     unnest: bool,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     crate::plan::bridge::pg_common::pg_call(|| {
         let mut si = [0u64; 8];
@@ -342,12 +342,12 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         }
         let mut oi = [0u64; 4];
         let _ = leaf_q(2, clause, oi.as_mut_ptr().cast(), 2);
-        let args = oi[3] as usize as *const c_void;
-        if list_len(args) != 2 {
+        let args = oi[3] as usize as *const sift_abi::PgList;
+        if list_len(args.cast()) != 2 {
             return Ok(());
         }
-        let mut l = list_nth(args, 0);
-        let mut r = list_nth(args, 1);
+        let mut l = list_nth(args.cast(), 0);
+        let mut r = list_nth(args.cast(), 1);
         let mut opno = oi[0] as u32;
         if node_kind(l) == 2 {
             core::mem::swap(&mut l, &mut r);
@@ -407,10 +407,10 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if (fi[0] as u32) != F_JSONB_ARRAY_LENGTH {
             return Ok(());
         }
-        let fargs = fi[4] as usize as *const c_void;
+        let fargs = fi[4] as usize as *const sift_abi::PgList;
         let mut da = planner_pg::AggDocChain::default();
 
-        da.arg0 = list_nth(fargs, 0);
+        da.arg0 = list_nth(fargs.cast(), 0);
         da.arg1 = rel.cast_mut();
         da.execute()?;
         if da.value0 == 0 {
@@ -418,8 +418,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         }
         let att = da.number1 as c_int;
         // SAFETY: `leaves` and `da.arg2` (nullable C string) are valid.
-        let leaf =
-            unsafe { sift_agg_unnest_group_of((&raw const leaves).cast(), att, da.arg2.cast()) };
+        let leaf = unsafe { sift_agg_unnest_group_of((&raw const leaves), att, da.arg2.cast()) };
         if leaf < 0 {
             return Ok(());
         }

@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_post_vis_ok(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
     cd: *const CSiftPreaggCubeDesc,
-    rdim: *const c_void,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     range_leaf: c_int,
     month_leaf: c_int,
     distinct_pay: bool,

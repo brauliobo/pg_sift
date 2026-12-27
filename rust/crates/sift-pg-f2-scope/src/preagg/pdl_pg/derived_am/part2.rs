@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(
                 pfree_pg(cand.leaf.cast())?;
                 cand.leaf = ptr::null_mut();
             }
-            bms_free_pg(cand.required)?;
+            bms_free_pg(cand.required.cast())?;
             if let Some(why) = why_str {
                 let dname = rel_name(derived);
                 let bname = rel_name(base_rel);

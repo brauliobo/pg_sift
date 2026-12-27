@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 let cur = sift_host_current_mcxt();
                 pg_rs_call(index, |eb| {
                     sift_pg_mcxt_create(
-                        cur.cast(),
+                        cur,
                         c"sift scope quantum slice".as_ptr(),
                         false,
                         &mut slice_cx,
@@ -539,8 +539,8 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
 unsafe fn release_old_blocks(
     index: *mut sift_abi::HostRel,
     vec: &CExtVec,
-    old_cx: *mut c_void,
-    cx: *mut c_void,
+    old_cx: *mut sift_abi::HostMemCtx,
+    cx: *mut sift_abi::HostMemCtx,
 ) {
     if vec.n > 0 {
         unsafe {
@@ -574,7 +574,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
     let mut new_p = ptr::null_mut();
     let mut old_dj = CScopeDeltaJournalHdr::default();
     let mut new_dj = CScopeDeltaJournalHdr::default();
-    let open_part = |blk: u32, gen_id: u64, dst: &mut *mut c_void| {
+    let open_part = |blk: u32, gen_id: u64, dst: &mut *mut sift_pg_col::host::types::CSiftPart| {
         // SAFETY: opens part handle via `pg_rs_call`.
         unsafe {
             pg_rs_call(index, |eb| {
@@ -589,7 +589,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
     if new_is_dj && !old_is_dj && new_dj.base_header_blk == old_root.header_blk {
         unsafe {
             let _ = sift_pg_mcxt_switch(old_cx);
-            delete_mcxt(index, cx);
+            delete_mcxt(index, cx.cast());
         }
         return;
     }
@@ -605,7 +605,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
     };
     if old_is_dj {
         if new_is_dj && new_dj.base_header_blk == old_dj.base_header_blk {
-            unsafe { release_old_blocks(index, &vec, old_cx, cx) };
+            unsafe { release_old_blocks(index, &vec, old_cx, cx.cast()) };
             return;
         }
         // SAFETY: records delta-journal base blocks and re-opens base part.
@@ -736,5 +736,5 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             }
         }
     }
-    unsafe { release_old_blocks(index, &vec, old_cx, cx) };
+    unsafe { release_old_blocks(index, &vec, old_cx, cx.cast()) };
 }

@@ -158,7 +158,7 @@ pub fn guc_flags() -> GucFlags {
                 | (((f8 >> 2) & 1) << 8) // sift_explain_refusals
                 | (((f0 >> 11) & 1) << 9); // enable_hashjoin
     GucFlags {
-        flags: flags,
+        flags,
         format_version: g7.format_version,
         path_flags: g6.flags >> 32,
         max_workers: g0.max_workers,
@@ -235,11 +235,11 @@ pub fn catalog_oids() -> CatalogOids {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlannerInfo {
     pub parse: *mut c_void,
-    pub base_rels: *mut c_void,
-    pub group_clause: *mut c_void,
+    pub base_rels: *mut sift_abi::PgBitmapset,
+    pub group_clause: *mut sift_abi::PgList,
     pub row_marks: *mut c_void,
     pub equivalences: *mut c_void,
-    pub target_exprs: *mut c_void,
+    pub target_exprs: *mut sift_abi::PgList,
     pub parent_root: *mut c_void,
     pub parallel_ok: u64,
     pub array_size: i64,
@@ -258,11 +258,11 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
     let pmok = u64::from(glob != 0 && fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
     PlannerInfo {
         parse: u2p(parse),
-        base_rels: u2p(br),
-        group_clause: u2p(pgc),
+        base_rels: u2p(br).cast(),
+        group_clause: u2p(pgc).cast(),
         row_marks: u2p(rm),
         equivalences: u2p(ec),
-        target_exprs: u2p(ut_ex),
+        target_exprs: u2p(ut_ex).cast(),
         parent_root: u2p(pr),
         parallel_ok: pmok,
         array_size: sras as i64,
@@ -277,17 +277,18 @@ pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut c_void 
         0
     })
 }
-pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut c_void {
+pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut sift_abi::HostRelOptInfo {
     let rels = fd_get(root.cast(), FD_PLANNERINFO_SIMPLE_REL_ARRAY);
     u2p(if rels != 0 {
         arr_rw(u2p(rels), 8, i0 as u64, false, 0)
     } else {
         0
     })
+    .cast()
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryInfo {
-    pub rtable: *mut c_void,
+    pub rtable: *mut sift_abi::PgList,
     pub limit_count: *mut c_void,
     pub command: u64,
     pub flags: u64,
@@ -298,7 +299,7 @@ pub fn query_info(p0: *mut c_void) -> QueryInfo {
     let [hrs, lop] = fd_batch(p0, [FD_QUERY_HASROWSECURITY, FD_QUERY_LIMITOPTION]);
     let fl = ha | (hwf << 1) | (hts << 2) | (hdo << 3) | (hsl << 4) | (hrs << 5);
     QueryInfo {
-        rtable: u2p(rt),
+        rtable: u2p(rt).cast(),
         limit_count: u2p(lc),
         command: ct,
         flags: fl,
@@ -307,9 +308,9 @@ pub fn query_info(p0: *mut c_void) -> QueryInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryLists {
-    pub targets: *mut c_void,
+    pub targets: *mut sift_abi::PgList,
     pub groups: *mut c_void,
-    pub grouping_sets: *mut c_void,
+    pub grouping_sets: *mut sift_abi::PgList,
     pub distinct: *mut c_void,
     pub having: *mut c_void,
     pub ctes: *mut c_void,
@@ -319,9 +320,9 @@ pub struct QueryLists {
 pub fn query_lists(p0: *mut c_void) -> QueryLists {
     let [tl, gc, gs, dc, hq, cl, jt, so] = fd_batch(p0, BRIDGE_QUERY_CLAUSES_FIELDS);
     QueryLists {
-        targets: u2p(tl),
+        targets: u2p(tl).cast(),
         groups: u2p(gc),
-        grouping_sets: u2p(gs),
+        grouping_sets: u2p(gs).cast(),
         distinct: u2p(dc),
         having: u2p(hq),
         ctes: u2p(cl),
@@ -331,14 +332,14 @@ pub fn query_lists(p0: *mut c_void) -> QueryLists {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RelInfo {
-    pub relids: *mut c_void,
+    pub relids: *mut sift_abi::PgBitmapset,
     pub target: *mut c_void,
-    pub lateral_relids: *mut c_void,
-    pub paths: *mut c_void,
+    pub lateral_relids: *mut sift_abi::PgBitmapset,
+    pub paths: *mut sift_abi::PgList,
     pub indexes: *mut c_void,
     pub cheapest: *mut c_void,
     pub partitions: *mut c_void,
-    pub target_exprs: *mut c_void,
+    pub target_exprs: *mut sift_abi::PgList,
     pub kind: u64,
     pub relid: u64,
     pub parallel: u64,
@@ -354,14 +355,14 @@ pub fn rel_info(p0: *mut c_void) -> RelInfo {
     let a = p2u(p0);
     let rt = read::relopt_reltarget(a);
     RelInfo {
-        relids: u2p(read::relopt_relids(a)),
+        relids: u2p(read::relopt_relids(a)).cast(),
         target: u2p(rt),
-        lateral_relids: u2p(read::relopt_lateral_relids(a)),
-        paths: u2p(read::relopt_pathlist(a)),
+        lateral_relids: u2p(read::relopt_lateral_relids(a)).cast(),
+        paths: u2p(read::relopt_pathlist(a)).cast(),
         indexes: u2p(read::relopt_indexlist(a)),
         cheapest: u2p(read::relopt_cheapest_total_path(a)),
         partitions: u2p(read::relopt_scheme(a)),
-        target_exprs: u2p(read::target_exprs(rt)),
+        target_exprs: u2p(read::target_exprs(rt)).cast(),
         kind: read::relopt_reloptkind(a),
         relid: read::relopt_relid(a),
         parallel: read::relopt_parallel(a),
@@ -376,7 +377,7 @@ pub fn rel_info(p0: *mut c_void) -> RelInfo {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RelLists {
-    pub restrictions: *mut c_void,
+    pub restrictions: *mut sift_abi::PgList,
     pub joins: *mut c_void,
     pub stats: *mut c_void,
     pub subroot: *mut c_void,
@@ -392,7 +393,7 @@ pub fn rel_lists(p0: *mut c_void) -> RelLists {
         csp = FD_RELOPTINFO_CHEAPEST_STARTUP_PATH
     );
     RelLists {
-        restrictions: u2p(bri),
+        restrictions: u2p(bri).cast(),
         joins: u2p(ji),
         stats: u2p(sl),
         subroot: u2p(sr),
@@ -405,7 +406,7 @@ pub struct RteInfo {
     pub security_quals: *mut c_void,
     pub subquery: *mut c_void,
     pub functions: *mut c_void,
-    pub values: *mut c_void,
+    pub values: *mut sift_abi::PgList,
     pub cte_name: *mut c_void,
     pub kind: u64,
     pub relkind: u64,
@@ -421,7 +422,7 @@ pub fn rte_info(p0: *mut c_void) -> RteInfo {
         security_quals: u2p(sq),
         subquery: u2p(sub),
         functions: u2p(fns),
-        values: u2p(vl),
+        values: u2p(vl).cast(),
         cte_name: u2p(cn),
         kind: rk,
         relkind: rkd & 0xFF,
@@ -433,7 +434,7 @@ pub fn rte_info(p0: *mut c_void) -> RteInfo {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct IndexInfo {
     pub predicate: *mut c_void,
-    pub restrictions: *mut c_void,
+    pub restrictions: *mut sift_abi::PgList,
     pub oid: u64,
     pub am: u64,
     pub pages: u64,
@@ -452,9 +453,9 @@ pub fn index_info(p0: *mut c_void) -> IndexInfo {
     };
     IndexInfo {
         predicate: u2p(ip),
-        restrictions: u2p(ir),
-        oid: oid,
-        am: am,
+        restrictions: u2p(ir).cast(),
+        oid,
+        am,
         pages: pgs,
         flags: hyp | (pok << 1),
         collation: c0,
@@ -466,8 +467,8 @@ pub fn index_info(p0: *mut c_void) -> IndexInfo {
 pub struct RestrictInfo {
     pub clause: *mut c_void,
     pub or_clause: *mut c_void,
-    pub clause_relids: *mut c_void,
-    pub required_relids: *mut c_void,
+    pub clause_relids: *mut sift_abi::PgBitmapset,
+    pub required_relids: *mut sift_abi::PgBitmapset,
     pub flags: u64,
     pub selectivity: f64,
 }
@@ -476,8 +477,8 @@ pub fn restrict_info(p0: *mut c_void) -> RestrictInfo {
     RestrictInfo {
         clause: u2p(cl),
         or_clause: u2p(oc),
-        clause_relids: u2p(cr),
-        required_relids: u2p(rr),
+        clause_relids: u2p(cr).cast(),
+        required_relids: u2p(rr).cast(),
         flags: pc | (pd << 1) | (cj << 2),
         selectivity: f64::from_bits(ns),
     }

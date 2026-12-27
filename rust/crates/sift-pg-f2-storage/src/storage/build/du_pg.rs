@@ -168,7 +168,7 @@ pub(crate) unsafe fn alloc_small_cx(
 }
 
 /// Resets a PG `MemoryContext` (`MemoryContextReset`).
-pub(crate) unsafe fn reset_mcxt(cx: *mut c_void) {
+pub(crate) unsafe fn reset_mcxt(cx: *mut sift_abi::HostMemCtx) {
     let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, cx);
     unsafe { du_fast(4, &mut r) };
 }

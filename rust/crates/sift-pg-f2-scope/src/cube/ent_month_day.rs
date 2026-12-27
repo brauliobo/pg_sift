@@ -120,14 +120,14 @@ pub unsafe fn sift_rs_f2a_em_dm_encode(
 }
 
 pub(crate) unsafe fn em_dm_wire_len_inner(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     entry_dmlen: u8,
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `sec` is valid.
-    let slen = unsafe { sift_f2a_section_len(sec.cast()) };
+    let slen = unsafe { sift_f2a_section_len(sec) };
     if entry_dmlen < SIFT_EM_DM_WIDE_LEN {
         *len_out = u32::from(entry_dmlen);
         return Ok(entry_dmlen == 0 || (off <= slen && u64::from(entry_dmlen) <= slen - off));

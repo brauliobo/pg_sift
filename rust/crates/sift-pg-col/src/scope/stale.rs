@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
 
 use crate::host::f2::sift_rs_f2b_journal_floor_changed;
@@ -28,9 +28,9 @@ struct StaleScopeEntry {
 }
 
 struct ScopeStaleState {
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    snap: *mut HostSnap,
     priced: i8,
     floored: i8,
     drop_slot: *mut c_void,
@@ -48,14 +48,14 @@ unsafe extern "C" fn drop_stale_state(p: *mut c_void) {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_stale_begin(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     out_st: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe { *out_st = ptr::null_mut() };
     let mut oc_count: i64 = Default::default();
     let mut oc_heap: *mut c_void = Default::default();
-    let oc_snapshot: *mut c_void =
+    let oc_snapshot: *mut HostSnap =
         sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
             super::host_b2::stale_open(index.cast(), &mut oc_count, &mut oc_heap, output, eb)
         })?;
@@ -265,7 +265,7 @@ pub unsafe fn sift_rs_scope_stale_end(st_p: *mut c_void) -> Result<(), SiftError
     }
     let mut st = unsafe { Box::from_raw(st_p.cast::<ScopeStaleState>()) };
     unsafe { sift_cpg_mcxt_disarm_drop(st.drop_slot) };
-    unsafe { super::host_b2::stale_close(st.heap.cast(), st.snap) };
+    unsafe { super::host_b2::stale_close(st.heap.cast(), st.snap.cast()) };
     for e in &mut st.entries {
         e.j.close()?;
     }

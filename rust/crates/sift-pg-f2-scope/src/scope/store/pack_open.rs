@@ -51,13 +51,13 @@ pub(crate) unsafe fn sift_f2_scope_ref(
 /// # Safety
 /// `file` and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_scope_file_seek(
-    file: *mut c_void,
+    file: *mut sift_abi::HostBufFile,
     off: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let fileno = (off / (1u64 << 30)) as i32;
     let offset = (off % (1u64 << 30)) as i64;
-    unsafe { sift_host_buffile_seek(file.cast(), fileno, offset, 0, err) }
+    unsafe { sift_host_buffile_seek(file, fileno, offset, 0, err) }
 }
 
 /// Replaces `sift_f2_scope_file_read` (`src/col/f2/scope/pack.c`).
@@ -65,14 +65,14 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_seek(
 /// # Safety
 /// `file`, `out` (`len` bytes) must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
-    file: *mut c_void,
+    file: *mut sift_abi::HostBufFile,
     off: u64,
     len: u64,
     out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::host_try(|eb| unsafe { sift_rs_f2b_scope_file_seek(file, off, eb) })?;
     if len > 0 {
-        unsafe { sift_pg_base::c_host::buffile_read_exact(file.cast(), out, len as usize) }?;
+        unsafe { sift_pg_base::c_host::buffile_read_exact(file, out, len as usize) }?;
     }
     Ok(())
 }
@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
 /// `rel`, `part`, `m`, `ok_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     m: *mut c_void,
     flags: u32,
     ok_out: &mut bool,
@@ -104,7 +104,7 @@ pub(crate) use super::cow_rt::sift_f2b_hook_scope_open_ref_run as sift_rs_f2b_sc
 /// `rel`, `part`, `m`, `ok_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_ctree_open(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     m: *mut c_void,
     flags: u32,
     ok_out: &mut bool,

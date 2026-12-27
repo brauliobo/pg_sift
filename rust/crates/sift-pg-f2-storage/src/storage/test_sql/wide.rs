@@ -323,7 +323,7 @@ fn corrupt_sec_offset(
     let page_no = phys / (SIFT_PAGE_PAYLOAD as u64);
     let page_off = (phys % (SIFT_PAGE_PAYLOAD as u64)) as usize;
     // SAFETY: `sift_part_page_block` is non-throwing Rust.
-    let blk = unsafe { sift_part_page_block(p.cast(), page_no) };
+    let blk = unsafe { sift_part_page_block(p, page_no) };
     corrupt_wal_byte(rel, blk, page_off)?;
     Ok(true)
 }
@@ -452,7 +452,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             let page_no = phys / (SIFT_PAGE_PAYLOAD as u64);
             let page_off = (phys % (SIFT_PAGE_PAYLOAD as u64)) as usize;
             // SAFETY: `sift_part_page_block` is non-throwing Rust.
-            let blk = unsafe { sift_part_page_block(p.cast(), page_no) };
+            let blk = unsafe { sift_part_page_block(p, page_no) };
             corrupt_wal_byte(rel.raw(), blk, page_off)?;
             return Ok(SqlRet::i64(pd.part_gen as i64));
         }
@@ -501,7 +501,7 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 blk_sz = bh.block_size as i32;
             } else if (se.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
                 // SAFETY: `sift_rs_part_decoded_size` returns `SiftStatus`.
-                unsafe { sift_rs_part_decoded_size(rel.raw(), p.cast(), se, &mut raw_len) }?;
+                unsafe { sift_rs_part_decoded_size(rel.raw(), p, se, &mut raw_len) }?;
             }
             let v = [
                 d_i64(pd.part_gen as i64),

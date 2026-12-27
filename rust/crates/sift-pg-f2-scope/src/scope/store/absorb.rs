@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_f2s_view_counts_cells(p: *const c_void, s: *const c_vo
 /// # Safety
 /// `p`, `s`, and `rows` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     s: *const c_void,
     g: u32,
     rows: *mut u16,
@@ -142,7 +142,7 @@ fn has_u16(arr: *const u16, len: u32, target: u32) -> bool {
 /// All pointers must be valid (`at` may be null).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     s: *const c_void,
     g: u32,
     at: *const u16,
@@ -199,16 +199,24 @@ pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
 ///
 /// # Safety
 /// `p` and `out` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_view_source(p: *mut c_void, view: i32, out: *mut c_void) {
+pub(crate) unsafe fn sift_rs_f2b_view_source(
+    p: *mut crate::scope::store::structs::CScopeParts,
+    view: i32,
+    out: *mut c_void,
+) {
     // SAFETY: initializes `SiftScopeGranSource` view wrapper.
-    unsafe { sift_f2b_hook_view_source_init(p.cast(), view, out.cast()) };
+    unsafe { sift_f2b_hook_view_source_init(p, view, out.cast()) };
 }
 
 /// Replaces `sift_f2s_absorbed_count` (`src/col/f2/scope/absorb.c`).
 ///
 /// # Safety
 /// `p` and `s` must be valid pointers.
-pub(crate) unsafe fn sift_f2s_absorbed_count(p: *const c_void, s: *const c_void, g: u32) -> u32 {
+pub(crate) unsafe fn sift_f2s_absorbed_count(
+    p: *const crate::scope::store::structs::CScopeParts,
+    s: *const c_void,
+    g: u32,
+) -> u32 {
     let mut n = 0u32;
     // SAFETY: queries absorbed row count (infallible).
     unsafe {

@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_limit_get, sift_host_mem_budget_bytes};
@@ -82,7 +82,7 @@ pub struct CValidationShared {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCandidateRows {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub peak: usize,
     pub rows: *mut c_void,
     pub desc: *mut c_void,
@@ -266,7 +266,7 @@ unsafe fn claim_word(
 unsafe fn scan_candidates(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut HostSnap,
     plan_ptr: *mut CValidationPlan,
     build_snap: *mut c_void,
     mode: c_int,
@@ -383,7 +383,7 @@ unsafe fn validate_parallel(
     index: *mut HostRel,
     ins: *mut c_void,
     state: *mut CValidateIndexState,
-    snapshot: *mut c_void,
+    snapshot: *mut HostSnap,
     build: *const CBuildSnapshot,
     plan_ptr: *mut CValidationPlan,
     spill: c_int,
@@ -518,7 +518,7 @@ unsafe fn validate_parallel(
 /// Caller upholds C-ABI invariants for `sift_f2_concurrent_build_scan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: *mut c_void,
 ) -> *mut c_void {
@@ -648,7 +648,7 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut c_void,
-    snapshot: *mut c_void,
+    snapshot: *mut HostSnap,
     state: *mut CValidateIndexState,
     build: *mut CBuildSnapshot,
     out_blocks: *mut u64,

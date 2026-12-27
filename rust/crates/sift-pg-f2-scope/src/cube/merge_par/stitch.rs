@@ -69,7 +69,7 @@ pub(super) unsafe fn stitch_l1_nodes(
     // SAFETY: pads output and computes L1 byte base.
     crate::try_status!(unsafe { sift_f2a_scope_write_pad(info.out, err) });
     // SAFETY: reads `info.out->len`.
-    let l1_byte_base = unsafe { (*info.out.cast::<SiftScopeWriteC>()).len } - info.l1_start;
+    let l1_byte_base = unsafe { (*info.out).len } - info.l1_start;
 
     // SAFETY: copies L1 payload bytes.
     crate::try_status!(unsafe {
@@ -301,13 +301,8 @@ pub(super) unsafe fn stitch_excl(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads running bases from `info`.
-    let (excl_base, year_base, month_base) = unsafe {
-        (
-            (*info.excl_wr.cast::<SiftScopeWriteC>()).len,
-            *info.nexcl_years,
-            *info.nexcl_months,
-        )
-    };
+    let (excl_base, year_base, month_base) =
+        unsafe { ((*info.excl_wr).len, *info.nexcl_years, *info.nexcl_months) };
     // SAFETY: copies excl payload bytes.
     crate::try_status!(unsafe {
         shard_copy_to_write(hr, ft.excl_off, ft.excl_len, info.excl_wr, io_buf, err)
@@ -331,7 +326,7 @@ pub(super) unsafe fn stitch_excl(
                         k.month_dir_off += month_base;
                     }
                     sift_rs_f2a_scpool_append(
-                        info.excl_key_pool.cast::<SiftScopePoolC>(),
+                        info.excl_key_pool,
                         batch.as_ptr().cast::<c_void>(),
                         (batch.len() as u64) * ksz,
                         err,
@@ -381,7 +376,7 @@ pub(super) unsafe fn stitch_excl(
             // SAFETY: appends patched excl month cells.
             crate::try_status!(unsafe {
                 sift_rs_f2a_scpool_append(
-                    info.excl_month_pool.cast::<SiftScopePoolC>(),
+                    info.excl_month_pool,
                     cells.as_ptr().cast::<c_void>(),
                     u64::from(take) * msz,
                     err,
@@ -412,7 +407,7 @@ pub(super) unsafe fn rebind_one_cube(
     lr_sec: *const SiftScopeSectionC,
     off: u64,
     len: u32,
-    dst: *mut c_void,
+    dst: *mut crate::cube::abi::SiftScopeWriteC,
     opt: *mut SiftOptWritersC,
     len_out: &mut u32,
     err: *mut SiftErrBuf,
@@ -434,7 +429,7 @@ pub(super) unsafe fn rebind_one_cube(
         sift_rs_f2a_opt_rebind_cube(
             ptr::from_mut(&mut cb).cast::<c_void>(),
             ptr::null(),
-            lr_sec.cast::<c_void>(),
+            lr_sec,
             off,
             len,
             opt,
@@ -459,7 +454,7 @@ pub(super) unsafe fn rebind_l2_root(
     lr_sec: *const SiftScopeSectionC,
     l2_sec_off: u64,
     r: &mut SiftScopeL2RootC,
-    l2_wr: *mut c_void,
+    l2_wr: *mut crate::cube::abi::SiftScopeWriteC,
     opt: *mut SiftOptWritersC,
     need_off64: &mut bool,
     err: *mut SiftErrBuf,
@@ -496,7 +491,7 @@ pub(super) unsafe fn rebind_l2_root(
             sift_rs_f2a_opt_rebind_cube(
                 ptr::from_mut(&mut blk).cast::<c_void>(),
                 ptr::null(),
-                lr_sec.cast::<c_void>(),
+                lr_sec,
                 orig_all_abs,
                 orig_all_len,
                 opt,
@@ -511,7 +506,7 @@ pub(super) unsafe fn rebind_l2_root(
         st = unsafe {
             sift_rs_f2a_opt_rebind_months(
                 ptr::null(),
-                lr_sec.cast::<c_void>(),
+                lr_sec,
                 base + u64::from(r.month_dir_off),
                 u32::from(r.nmonths),
                 cbase,
@@ -531,7 +526,7 @@ pub(super) unsafe fn rebind_l2_root(
         st = unsafe { sift_f2a_scope_write_pad(l2_wr, err) };
         if st.is_ok() {
             // SAFETY: reads `l2_wr->len`.
-            let new_l2 = unsafe { (*l2_wr.cast::<SiftScopeWriteC>()).len };
+            let new_l2 = unsafe { (*l2_wr).len };
             // SAFETY: writes block bytes.
             st = unsafe {
                 sift_f2a_scope_write(l2_wr, blk.data.cast::<c_void>(), blk.len as u64, err)
@@ -568,7 +563,7 @@ pub(super) struct OptCellCursor {
     pub(super) data_off: u64,
     pub(super) total: u32,
     pub(super) pos: u32,
-    pub(super) dst_wr: *mut c_void,
+    pub(super) dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
     pub(super) dst_pool: *mut SiftScopePoolC,
     pub(super) dst_cnt: *mut u32,
     pub(super) opt: *mut SiftOptWritersC,
@@ -601,7 +596,7 @@ pub(super) unsafe fn opt_drain_year_cells(
         let orig_off = cell.cube_off;
         cell.key_ord += key_ord_base;
         // SAFETY: reads destination write offset.
-        cell.cube_off = unsafe { (*c.dst_wr.cast::<SiftScopeWriteC>()).len };
+        cell.cube_off = unsafe { (*c.dst_wr).len };
         // SAFETY: rebinds year cube.
         crate::try_status!(unsafe {
             rebind_one_cube(

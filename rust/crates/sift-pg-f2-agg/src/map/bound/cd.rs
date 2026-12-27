@@ -2,7 +2,7 @@
 //! `src/col/f2/agg/map_preagg_bound.c`).
 
 pub(crate) use crate::leaf::ops::{sift_pg_map_filter_inputs_bms, sift_pg_map_pull_quals_attnos};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::SiftErrBuf;
@@ -137,7 +137,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
     cd: *const CSiftPreaggCubeDesc,
     pb: *const CMapBind,
     att_bloom_out: &mut u64,
-    inputs_out: &mut *const c_void,
+    inputs_out: &mut *const sift_abi::PgBitmapset,
     err: *mut SiftErrBuf,
 ) {
     // SAFETY: pointers checked non-null before deref.

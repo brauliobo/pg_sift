@@ -81,7 +81,7 @@ unsafe fn point_zone(
     let st = unsafe {
         sift_r3_part_read_section_bytes(
             rel,
-            part.cast(),
+            part,
             zs,
             off,
             size_of::<SiftZone>() as u64,
@@ -98,7 +98,7 @@ unsafe fn point_zone(
 #[allow(clippy::too_many_arguments)]
 unsafe fn ensure_exc(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     cd_map: *const c_void,
     schema: *const CSiftColSchema,
     part: *const CSiftPart,
@@ -112,7 +112,7 @@ unsafe fn ensure_exc(
     let (raw, len) = {
         let (mut l, mut r, mut eb) = (0u64, ptr::null_mut(), SiftErrBuf::zeroed());
         let st = unsafe {
-            sift_r3_part_read_section(rel, part.cast(), SEC_VARIANT_EXC, &mut l, &mut r, &mut eb)
+            sift_r3_part_read_section(rel, part, SEC_VARIANT_EXC, &mut l, &mut r, &mut eb)
         };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
@@ -132,13 +132,13 @@ unsafe fn ensure_exc(
 
 unsafe fn sparse_prefetch_granules(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     info: &CScanPgInfo,
     part: *const CSiftPart,
     gds: &[CGranuleDesc],
     surv: &[usize],
 ) -> Result<(), SiftError> {
-    let gs = unsafe { sift_part_section(part.cast(), SEC_GRANULES) };
+    let gs = unsafe { sift_part_section(part, SEC_GRANULES) };
     let p = unsafe { &*part };
     if info.flag(FLG_SURVEY)
         || gs.is_null()
@@ -187,15 +187,15 @@ unsafe fn sparse_prefetch_granules(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sparse_part_scan_impl(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     f: *const CSiftF2Rel,
     schema: *const CSiftColSchema,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     ver: u64,
     d: *const CSiftPartDesc,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     let info = unsafe { CScanPgInfo::load(s) };
     let desc = unsafe { &*d };
@@ -254,11 +254,11 @@ pub(crate) unsafe fn sparse_part_scan_impl(
     struct ResetGuard(*mut c_void);
     impl Drop for ResetGuard {
         fn drop(&mut self) {
-            unsafe { pg_mcxt_reset(self.0) };
+            unsafe { pg_mcxt_reset(self.0.cast()) };
         }
     }
     unsafe { pg_mcxt_reset(part_cx) };
-    let _rg = ResetGuard(part_cx);
+    let _rg = ResetGuard(part_cx.cast());
     let _mg = unsafe { McxtRestoreGuard::switch_to(part_cx) };
 
     let mut pop = CScanOp {
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
     };
     pg_op(47, &mut pop)?;
     let part = pop.p0.cast::<CSiftPart>();
-    let zs = unsafe { sift_part_section(part.cast(), SEC_ZONES) };
+    let zs = unsafe { sift_part_section(part, SEC_ZONES) };
     let mut need_tix = CScanOp {
         s,
         px,
@@ -277,13 +277,12 @@ pub(crate) unsafe fn sparse_part_scan_impl(
     };
     unsafe { sift_scan_pg_misc_cb(6, &mut need_tix) };
     let ts = if need_tix.b0 {
-        unsafe { sift_part_section(part.cast(), SEC_TID_INDEX) }
+        unsafe { sift_part_section(part, SEC_TID_INDEX) }
     } else {
         ptr::null()
     };
     let patched = !tv.is_null() && unsafe { (*tv).has_col_delta };
-    let mut exc_loaded =
-        unsafe { sift_part_section(part.cast(), SEC_VARIANT_EXC) }.is_null() && !patched;
+    let mut exc_loaded = unsafe { sift_part_section(part, SEC_VARIANT_EXC) }.is_null() && !patched;
     let mut exc: *const CVariantExcSummary = ptr::null();
     let mut nexc: c_int = 0;
     let np = info.npreds.max(1) as usize;
@@ -544,7 +543,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             let tst = unsafe {
                 sift_r3_part_read_section_bytes(
                     rel,
-                    part.cast(),
+                    part,
                     ts,
                     u64::from(g) * size_of::<CTidIndexEntry>() as u64,
                     size_of::<CTidIndexEntry>() as u64,
@@ -663,8 +662,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
     unsafe { sift_scan_pg_set(s, 1, usize::from(info2.flag(FLG_TIDS_UNNEEDED) && !patched)) };
 
     let mut stride_pred: c_int = -1;
-    if info.npreds > 0 && !unsafe { sift_part_section(part.cast(), SEC_GRANULE_TSTRIDE) }.is_null()
-    {
+    if info.npreds > 0 && !unsafe { sift_part_section(part, SEC_GRANULE_TSTRIDE) }.is_null() {
         let stride_leaf = unsafe { (*f).spec.time_cols[0] } - 1;
         let mut use_st = false;
         let mut slo = 0i64;
@@ -790,7 +788,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             }
             let offer = CSiftF2GranOffer {
                 rel,
-                part: part.cast(),
+                part,
                 desc: d.cast(),
                 schema: schema.cast(),
                 g,
@@ -831,13 +829,13 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         };
         let gold = cur_mcxt();
         {
-            let _mg = unsafe { McxtRestoreGuard::switch_to(gcx) };
+            let _mg = unsafe { McxtRestoreGuard::switch_to(gcx.cast()) };
             let mut mop = CScanOp {
-                cx: gcx,
+                cx: gcx.cast(),
                 ..Default::default()
             };
             pg_op(17, &mut mop)?;
-            let gdec = pg_alloc_in(gcx, np, false)?.cast::<bool>();
+            let gdec = pg_alloc_in(gcx.cast(), np, false)?.cast::<bool>();
             unsafe { ptr::copy_nonoverlapping(decided[i * np..].as_ptr(), gdec, np) };
             unsafe { sift_scan_pg_stat(STAT_READ, 1) };
             let ncand = unsafe {
@@ -875,7 +873,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                     dg,
                     px,
                     snap,
-                    gcx,
+                    gcx.cast(),
                     g,
                     &raw mut lg,
                     gdec,
@@ -889,7 +887,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                 )?;
             }
         }
-        unsafe { pg_mcxt_reset(gcx) };
+        unsafe { pg_mcxt_reset(gcx.cast()) };
     }
     Ok(true)
 }

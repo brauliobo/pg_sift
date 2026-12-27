@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_aminsert(
 pub(crate) unsafe fn sift_wbuf_open(
     index: *mut sift_abi::HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     filter: Option<SiftWbufPageFilter>,
     filter_arg: *mut c_void,
 ) -> *mut RsPgWbufReader {
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn bm25_refresh_dead_cb(index: *mut sift_abi::HostRel) {
 /// `StepFn` callback for `promote_one`.
 pub(crate) unsafe extern "C" fn bm25_promote_one_cb(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     arg: *const c_void,
 ) {
     unsafe { call_void(index, || step::promote_one_cb(index, wt, &*arg.cast())) };
@@ -446,7 +446,7 @@ pub(crate) unsafe extern "C" fn bm25_promote_one_cb(
 /// `StepFn` callback for `merge_segments`.
 pub(crate) unsafe extern "C" fn bm25_merge_segments_cb(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     arg: *const c_void,
 ) {
     unsafe { call_void(index, || step::merge_segments_cb(index, wt, arg.cast_mut())) };
@@ -499,7 +499,7 @@ unsafe extern "C" fn bm25_run_step(
     propagate: bool,
     callback: *mut c_void,
     arg: *mut c_void,
-    rethrow: *mut *mut c_void,
+    rethrow: *mut *mut sift_abi::PgErrorData,
 ) -> i32 {
     unsafe {
         call_val(index, 0, || {
@@ -512,7 +512,7 @@ unsafe extern "C" fn bm25_rel_paths(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     rti: u32,
-    rte: *mut c_void,
+    rte: *mut sift_abi::PgNode,
 ) {
     unsafe {
         call_void(ptr::null_mut(), || {
@@ -524,8 +524,8 @@ unsafe extern "C" fn bm25_rel_paths(
 unsafe extern "C" fn bm25_join_paths(
     root: *mut sift_abi::HostPlannerInfo,
     join: *mut c_void,
-    outer: *mut c_void,
-    inner: *mut c_void,
+    outer: *mut sift_abi::HostRelOptInfo,
+    inner: *mut sift_abi::HostRelOptInfo,
     kind: i32,
     extra: *mut c_void,
 ) {

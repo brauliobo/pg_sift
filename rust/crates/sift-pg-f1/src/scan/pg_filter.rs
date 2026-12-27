@@ -59,7 +59,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub(crate) unsafe fn cs_ptr<T>(src: *mut c_void, off: usize) -> *mut T {
+pub(crate) unsafe fn cs_ptr<T>(src: *mut crate::abi::src::SiftColSourceC, off: usize) -> *mut T {
     unsafe { src.byte_add(off).cast::<T>() }
 }
 
@@ -236,7 +236,7 @@ pub(crate) unsafe fn filter_run_window_try(
         return Ok(());
     }
     let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| unsafe {
-        sift_rs_cseg_zone(cur.seg.cast(), col, cur.u, output)
+        sift_rs_cseg_zone(cur.seg, col, cur.u, output)
     })?;
     if (z.flags & SIFT_COLZ_INLINE) == 0
         && z.max > z.min
@@ -271,14 +271,7 @@ pub(crate) unsafe fn filter_run_window_try(
     let ents = if rr.kind == SIFT_CRUN_ORD {
         buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
         unsafe {
-            sift_rs_cseg_run_bytes_read(
-                cur.seg.cast(),
-                cur.run.at,
-                rr,
-                0,
-                rr.nvals,
-                buf.as_mut_ptr(),
-            )
+            sift_rs_cseg_run_bytes_read(cur.seg, cur.run.at, rr, 0, rr.nvals, buf.as_mut_ptr())
         }?;
         buf.as_ptr()
     } else {
@@ -463,14 +456,14 @@ pub(crate) unsafe fn load_stored_pg_try(
     ffi_guard!(err, {
         let (cur, cr) = unsafe { (&mut *cu, &*c) };
         let src = cur.src;
-        let seg = cr.seg.cast::<SiftColSegmentC>();
+        let seg = cr.seg;
         let reads = unsafe { sift_cpg_shared_blks_read() };
         let unit_seg_p = unsafe { cs_ptr::<*mut SiftColSegmentC>(src, CS_OFF_UNIT_SEG) };
         if unsafe { !(*unit_seg_p).is_null() && *unit_seg_p != seg } {
             unsafe { sift_cseg_unit_release(*unit_seg_p) };
         }
         unsafe { *unit_seg_p = seg };
-        cur.seg = seg.cast();
+        cur.seg = seg;
         cur.u = u;
         cur.sb = unsafe { (*(*seg).sbdir.add(u as usize)).id };
         let ok = host_out(false, |output, err| unsafe {

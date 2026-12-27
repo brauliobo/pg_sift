@@ -21,15 +21,15 @@ impl RangeClause {
         }
         let [args, fnid] = fd_batch(u2p(cl), [FD_OPEXPR_ARGS, FD_OPEXPR_OPFUNCID]);
         // F_ELEM_CONTAINED_BY_RANGE == 3860, F_RANGE_CONTAINS_ELEM == 3858
-        if list_length(u2p(args)) != 2 || (fnid != 3860 && fnid != 3858) {
+        if list_length(u2p(args).cast()) != 2 || (fnid != 3860 && fnid != 3858) {
             return Ok(());
         }
         let na = u2p(crate::plan::host::client::list_ptr(
-            u2p(args),
+            u2p(args).cast(),
             i64::from(fnid == 3858),
         ));
         let nb = u2p(crate::plan::host::client::list_ptr(
-            u2p(args),
+            u2p(args).cast(),
             i64::from(fnid != 3858),
         ));
         if node_tags(na, false).1 != 6 || node_tags(nb, false).1 != 6 {
@@ -87,9 +87,9 @@ impl RangeClause {
         }
         let (mut uc, mut cls) = (ptr::null_mut(), ptr::null_mut());
         let ti = pg_leaf::type_layout(cl_ty as u32)?;
-        let nrgs = list_length(rgs);
+        let nrgs = list_length(rgs.cast());
         for i in 0..nrgs as i64 {
-            let r = u2p(list_ptr(rgs, i));
+            let r = u2p(list_ptr(rgs.cast(), i));
             if read::const_type(r as u64) != rn_ty {
                 return Ok(());
             }
@@ -137,8 +137,8 @@ impl RangeClause {
             let orc = pg_leaf::ast_make_or(uc)?;
             let l1 = pg_leaf::list1(orc)?;
             if pg_leaf::ast_implied(l1, u2p(rs), 0)? != 0 {
-                let r0 = if list_length(u2p(rs)) == 1 {
-                    u2p(list_ptr(u2p(rs), 0))
+                let r0 = if list_length(u2p(rs).cast()) == 1 {
+                    u2p(list_ptr(u2p(rs).cast(), 0))
                 } else {
                     ptr::null_mut()
                 };
@@ -153,8 +153,8 @@ impl RangeClause {
                     sm = pg_leaf::ast_equal(u2p(fd_get(r0, FD_RESTRICTINFO_CLAUSE)), orc)? != 0;
                     if sm {
                         let arms = u2p(fd_get(r0_or, FD_BOOLEXPR_ARGS));
-                        for j in 0..list_length(arms) as i64 {
-                            if pg_leaf::ast_is_and(u2p(list_ptr(arms, j))) == 0 {
+                        for j in 0..list_length(arms.cast()) as i64 {
+                            if pg_leaf::ast_is_and(u2p(list_ptr(arms.cast(), j))) == 0 {
                                 sm = false;
                             }
                         }
@@ -165,12 +165,13 @@ impl RangeClause {
                     let mut al = 0.0f64;
                     if sm {
                         let arms = u2p(fd_get(r0_or, FD_BOOLEXPR_ARGS));
-                        for j in 0..list_length(arms) as i64 {
-                            al += sel(u2p(fd_get(u2p(list_ptr(arms, j)), FD_BOOLEXPR_ARGS)))?;
+                        for j in 0..list_length(arms.cast()) as i64 {
+                            al +=
+                                sel(u2p(fd_get(u2p(list_ptr(arms.cast(), j)), FD_BOOLEXPR_ARGS)))?;
                         }
                     } else {
-                        for j in 0..list_length(cls) as i64 {
-                            al += sel(u2p(list_ptr(cls, j)))?;
+                        for j in 0..list_length(cls.cast()) as i64 {
+                            al += sel(u2p(list_ptr(cls.cast(), j)))?;
                         }
                     }
                     tg = (al / ov).max(1.0);
@@ -179,8 +180,8 @@ impl RangeClause {
         }
         if tg < 0.0 {
             tg = 0.0;
-            for j in 0..list_length(cls) as i64 {
-                let cd = u2p(list_ptr(cls, j));
+            for j in 0..list_length(cls.cast()) as i64 {
+                let cd = u2p(list_ptr(cls.cast(), j));
                 let cp = pg_leaf::copy_list(u2p(rs))?;
                 let cat = pg_leaf::concat(cp, cd)?;
                 tg += (sel(cat)? / bs).min(1.0);
@@ -348,8 +349,8 @@ impl MergeClause {
             }
             let arm = if cd.is_null() {
                 pg_leaf::bool_const(1, 0)?
-            } else if list_length(cd) == 1 {
-                u2p(list_ptr(cd, 0))
+            } else if list_length(cd.cast()) == 1 {
+                u2p(list_ptr(cd.cast(), 0))
             } else {
                 pg_leaf::ast_make_and(cd)?
             };
@@ -357,14 +358,14 @@ impl MergeClause {
         }
         let mut rf = ptr::null_mut();
         if !uc.is_null() {
-            let top = if list_length(uc) == 1 {
-                u2p(list_ptr(uc, 0))
+            let top = if list_length(uc.cast()) == 1 {
+                u2p(list_ptr(uc.cast(), 0))
             } else {
                 pg_leaf::ast_make_or(uc)?
             };
             let im = pg_leaf::ast_ands_implicit(top)?;
-            for j in 0..list_length(im) as i64 {
-                let sr = pg_leaf::restrict_info(rt, u2p(list_ptr(im, j)))?;
+            for j in 0..list_length(im.cast()) as i64 {
+                let sr = pg_leaf::restrict_info(rt, u2p(list_ptr(im.cast(), j)))?;
                 rf = pg_leaf::append(rf, sr)?;
             }
         }
@@ -381,7 +382,7 @@ pub(crate) struct RangeIndex {
     pub(crate) count: i64,
     pub(crate) root: *mut c_void,
     pub(crate) relation: *mut c_void,
-    pub(crate) metadata: *mut c_void,
+    pub(crate) metadata: *mut sift_abi::HostIndexOptInfo,
     pub(crate) details: *mut c_void,
     pub(crate) view: *mut c_void,
     pub(crate) valid: u64,
@@ -391,7 +392,7 @@ impl RangeIndex {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let [rt, rl, ix, xd, vw] = [a.root, a.relation, a.metadata, a.details, a.view];
+        let [rt, rl, ix, xd, vw] = [a.root, a.relation, a.metadata.cast(), a.details, a.view];
         let la = if !ix.is_null() && a.cost > 1.0 {
             invoke::call!(sift_agg_lead_heap_att, i16_ptr, p2u(ix))? as i64
         } else {
@@ -439,17 +440,17 @@ impl RangeIndex {
             }
             let mut eci = -1i64;
             loop {
-                eci =
-                    crate::plan::host::client::bitmap(u2p(rl_eci)).next((eci) as i32) as u64 as i64;
+                eci = crate::plan::host::client::bitmap(u2p(rl_eci).cast()).next((eci) as i32)
+                    as u64 as i64;
                 if eci < 0 {
                     break;
                 }
-                let ec = u2p(list_ptr(u2p(ecs), eci));
+                let ec = u2p(list_ptr(u2p(ecs).cast(), eci));
                 let ms = u2p(fd_get(ec, FD_EQUIVALENCECLASS_EC_MEMBERS));
-                let nm = list_length(ms) as i64;
+                let nm = list_length(ms.cast()) as i64;
                 let mut hc = false;
                 for j in 0..nm {
-                    let em = u2p(list_ptr(ms, j));
+                    let em = u2p(list_ptr(ms.cast(), j));
                     let (_, vt, _, _, v) =
                         node_tags(u2p(fd_get(em, FD_EQUIVALENCEMEMBER_EM_EXPR)), true);
                     if vt == 6
@@ -464,7 +465,7 @@ impl RangeIndex {
                     continue;
                 }
                 for j in 0..nm {
-                    let em = u2p(list_ptr(ms, j));
+                    let em = u2p(list_ptr(ms.cast(), j));
                     let (_, vt, _, _, ot) =
                         node_tags(u2p(fd_get(em, FD_EQUIVALENCEMEMBER_EM_EXPR)), true);
                     if vt != 6 || read::var_levelsup(ot as u64) != 0 {
@@ -501,10 +502,10 @@ impl RangeIndex {
                                 };
                                 if !bq_q.is_null()
                                     && (oatt as i64) >= 1
-                                    && (oatt as i64) <= list_length(u2p(btl)) as i64
+                                    && (oatt as i64) <= list_length(u2p(btl).cast()) as i64
                                 {
                                     let te = u2p(crate::plan::host::client::list_ptr(
-                                        u2p(btl),
+                                        u2p(btl).cast(),
                                         oatt as i64 - 1,
                                     ));
                                     let (_, ct, _, _, cv) =
@@ -523,8 +524,8 @@ impl RangeIndex {
                         }
                     }
                     let (mut hl, mut hh, mut lo, mut hi) = (false, false, 0i64, 0i64);
-                    for qi in 0..list_length(qs) as i64 {
-                        let nd = u2p(list_ptr(qs, qi));
+                    for qi in 0..list_length(qs.cast()) as i64 {
+                        let nd = u2p(list_ptr(qs.cast(), qi));
                         let cl = if node_tags(nd, false).1 == 42 {
                             u2p(fd_get(nd, FD_RESTRICTINFO_CLAUSE))
                         } else {
@@ -537,17 +538,19 @@ impl RangeIndex {
                         } else {
                             pg_leaf::list1(cl)?
                         };
-                        for ai in 0..list_length(arms) as i64 {
-                            let am = u2p(list_ptr(arms, ai));
+                        for ai in 0..list_length(arms.cast()) as i64 {
+                            let am = u2p(list_ptr(arms.cast(), ai));
                             if node_tags(am, false).1 != 9 {
                                 continue;
                             }
                             let [oargs, mut on] = fd_batch(am, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
-                            if list_length(u2p(oargs)) != 2 {
+                            if list_length(u2p(oargs).cast()) != 2 {
                                 continue;
                             }
-                            let (a0, a1) =
-                                (u2p(list_ptr(u2p(oargs), 0)), u2p(list_ptr(u2p(oargs), 1)));
+                            let (a0, a1) = (
+                                u2p(list_ptr(u2p(oargs).cast(), 0)),
+                                u2p(list_ptr(u2p(oargs).cast(), 1)),
+                            );
                             let (_, mut vt, _, _, mut v) = node_tags(a0, true);
                             let mut kn = a1;
                             if vt != 6

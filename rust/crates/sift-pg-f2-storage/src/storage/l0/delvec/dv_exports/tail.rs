@@ -160,7 +160,7 @@ pub unsafe fn sift_r3_dv_read_masks(
     .cast::<CDvMask>();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        let _ = sift_r3_mcxt_switch(scratch);
+        let _ = sift_r3_mcxt_switch(scratch.cast());
     }
     let res = (|| -> Result<(), SiftError> {
         let rows = scope_alloc((ngranules.max(1) as usize) * 2, false)?.cast::<u16>();
@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_dv_read_masks(
                         ndead: g.ndead,
                         _pad: 0,
                     };
-                    let _ = sift_r3_mcxt_switch(scratch);
+                    let _ = sift_r3_mcxt_switch(scratch.cast());
                 }
             }
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -212,7 +212,7 @@ pub unsafe fn sift_r3_dv_read_masks(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let _ = sift_r3_mcxt_switch(caller);
-        sift_r3_dv_delete_release_cx(scratch);
+        sift_r3_dv_delete_release_cx(scratch.cast());
     }
     res?;
     *out = masks;

@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
 #[allow(clippy::too_many_arguments)]
 fn replace_n(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     old: *const u64,
     nold: c_int,
     neu: *const CSiftSegEntry,
@@ -171,7 +171,7 @@ fn replace_n(
             arg1: (index).cast(),
             arg2: (&raw mut sw).cast(),
             arg3: (release).cast(),
-            arg4: (wt),
+            arg4: wt.cast(),
             number1: i64::from(nrelease),
             number2: i64::from(nneu.max(1)),
         };
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_maint_promote_n(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_maint_replace(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     old: *const u64,
     nold: c_int,
     neu: *const CSiftSegEntry,
@@ -345,7 +345,10 @@ pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mops_cut_free_end(ops: *const c_void, index: *mut sift_abi::HostRel) {
+pub unsafe extern "C" fn sift_mops_cut_free_end(
+    ops: *const sift_abi::HostMaintOps,
+    index: *mut sift_abi::HostRel,
+) {
     // SAFETY: `ops` and `index` are valid.
     unsafe { cut_free_end(ops, index, false) };
 }
@@ -398,14 +401,14 @@ pub unsafe extern "C" fn sift_try_open_index_under(
 }
 
 fn mops_open_impl(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     indexoid: u32,
     lock: c_int,
     maint: bool,
 ) -> Result<*mut c_void, SiftError> {
     let idx = open_index_table_first(indexoid, lock, lock, false)?;
     let mut is_a = maintenance_pg::IsIndex {
-        arg0: (ops.cast_mut()),
+        arg0: ops.cast_mut().cast(),
         arg1: (idx).cast(),
         ..Default::default()
     };
@@ -425,7 +428,7 @@ fn mops_open_impl(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mops_open(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     indexoid: u32,
     lock: c_int,
 ) -> *mut c_void {
@@ -438,7 +441,10 @@ pub unsafe extern "C" fn sift_mops_open(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mops_open_maintain(ops: *const c_void, indexoid: u32) -> *mut c_void {
+pub unsafe extern "C" fn sift_mops_open_maintain(
+    ops: *const sift_abi::HostMaintOps,
+    indexoid: u32,
+) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_call(|| {
         out = mops_open_impl(ops, indexoid, ROW_EXCLUSIVE_LOCK as c_int, true)?;

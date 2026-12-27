@@ -8,7 +8,7 @@ pub(super) unsafe fn refresh_incremental(
     store: *mut CF2Store,
     base: *const CScopeCfgFull,
     mr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     old_in: &mut SiftScopeMetaC,
     mode: i32,
     cap: u64,
@@ -74,17 +74,11 @@ pub(super) unsafe fn refresh_incremental(
         }
     }
     if allow_v3_skip {
-        unsafe { sift_f2s_diff_parts(rel.cast(), old.cast(), mr.cast(), (&raw mut diff).cast()) };
+        unsafe { sift_f2s_diff_parts(rel.cast(), old, mr.cast(), (&raw mut diff).cast()) };
     } else {
         diff.no_v3_skip = true;
         unsafe {
-            sift_f2s_diff_parts_with_mode(
-                rel.cast(),
-                old.cast(),
-                mr.cast(),
-                false,
-                (&raw mut diff).cast(),
-            )
+            sift_f2s_diff_parts_with_mode(rel.cast(), old, mr.cast(), false, (&raw mut diff).cast())
         };
     }
     unsafe {
@@ -368,7 +362,7 @@ pub(super) unsafe fn refresh_incremental(
             store,
             &cfg,
             mr,
-            snap,
+            snap.cast(),
             &mut *old,
             &diff,
             &mut changed,
@@ -430,7 +424,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
     store: *mut CF2Store,
     cfg: &CScopeCfgFull,
     mr: &CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     summary: &mut SiftPartDesc,
     cap: u64,
     building: bool,
@@ -464,7 +458,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         SCOPE_REFRESH_FORCED
     };
     unsafe {
-        sift_pg_w6b_mem_init_maint(&mut mem, c"scope_refresh".as_ptr(), cx);
+        sift_pg_w6b_mem_init_maint(&mut mem, c"scope_refresh".as_ptr(), cx.cast());
         sift_f2_scope_open_ref(
             storage.summaries.cast(),
             &out_ref,
@@ -499,7 +493,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         let _ = sift_pg_w6b_mem_used(&mut mem);
         sift_pg_w6b_mem_end(&mut mem);
         let _ = sift_pg_mcxt_switch(parent);
-        sift_pg_w6b_mem_delete_release(cx);
+        sift_pg_w6b_mem_delete_release(cx.cast());
     }
     let res = sift_rs_f2b_storage_refresh_classify(
         sift_pg_w6a_maint_step_lock_waiter(),
@@ -520,7 +514,7 @@ pub(super) unsafe fn refresh_one(
     store: *mut CF2Store,
     base: *const CScopeCfgFull,
     mr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     mode: i32,
 ) -> CSiftManifestScopeRef {
     let storage = CScopeStorageFull {
@@ -590,7 +584,7 @@ unsafe extern "C" fn refresh_due(
     store: *mut CF2Store,
     cfg: *const CScopeCfgFull,
     mr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef {
     unsafe { refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_DUE) }
 }
@@ -600,7 +594,7 @@ unsafe extern "C" fn refresh_merged(
     store: *mut CF2Store,
     cfg: *const CScopeCfgFull,
     mr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef {
     unsafe { refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_MERGED) }
 }
@@ -611,7 +605,7 @@ unsafe extern "C" fn refresh_stale_for_test(
     store: *mut CF2Store,
     cfg: *const CScopeCfgFull,
     mr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef {
     unsafe { refresh_one(heap, rel, store, cfg, mr, snap, SCOPE_REFRESH_FORCED) }
 }
@@ -648,7 +642,7 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         let mut needs_refresh = vec![false; nscope as usize];
         let mut stale = 0i32;
         let mut no_snap = false;
-        let mut snap: *mut c_void = ptr::null_mut();
+        let mut snap: *mut sift_abi::HostSnap = ptr::null_mut();
         unsafe {
             pg_rs_call(rel, |eb| sift_host_check_interrupts(eb));
             pg_rs_call(rel, |eb| sift_pg_w6b_fsm_reclaim(rel, eb));

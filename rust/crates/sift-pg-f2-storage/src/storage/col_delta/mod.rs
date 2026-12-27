@@ -98,7 +98,7 @@ pub struct CCdOps {
 #[derive(Copy, Clone, Debug)]
 pub struct CCdScanInfo {
     pub cd: *mut c_void,
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
     pub preds: *const CColPred,
     pub npreds: c_int,
     pub has_bound: bool,
@@ -197,20 +197,13 @@ pub use crate::f2::storage::common::check_interrupts;
 
 #[inline]
 pub unsafe fn sift_host_pg_mcxt_create_small(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small`.
-    unsafe {
-        sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(
-            parent.cast(),
-            name,
-            out_cx.cast(),
-            err,
-        )
-    }
+    unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(parent, name, out_cx, err) }
 }
 
 pub(crate) use crate::pg::externs::sift_f2_inval_hits;
@@ -218,9 +211,9 @@ pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_alloc_exact_cx(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::pg::externs::sift_r3_host_alloc_exact_cx(parent, name, out_cx, err) }
@@ -254,11 +247,11 @@ pub(crate) fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(
 
 /// RAII guard that switches PG `CurrentMemoryContext` and restores it on `Drop`.
 pub(crate) struct McxtRestoreGuard {
-    old: *mut c_void,
+    old: *mut HostMemCtx,
 }
 
 impl McxtRestoreGuard {
-    pub(crate) unsafe fn switch_to(cx: *mut c_void) -> Self {
+    pub(crate) unsafe fn switch_to(cx: *mut HostMemCtx) -> Self {
         // SAFETY: `sift_cd_pg_mcxt_op(2, cx)` calls `MemoryContextSwitchTo(cx)`.
         let old = unsafe { sift_cd_pg_mcxt_op(2, cx) };
         Self { old }

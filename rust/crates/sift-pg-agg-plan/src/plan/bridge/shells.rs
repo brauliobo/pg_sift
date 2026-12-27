@@ -319,7 +319,8 @@ pub unsafe extern "C" fn sift_asof_open(
 ) -> *mut CSiftAsofStream {
     let mut out = ptr::null_mut();
     crate::plan::bridge::pg_common::pg_call(|| {
-        let s = pg_alloc_in(cx, size_of::<CSiftAsofStream>(), true)?.cast::<CSiftAsofStream>();
+        let s =
+            pg_alloc_in(cx.cast(), size_of::<CSiftAsofStream>(), true)?.cast::<CSiftAsofStream>();
         // SAFETY: `s` is freshly zero-allocated in `cx`.
         unsafe {
             (*s).spec = spec;

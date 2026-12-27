@@ -5,7 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostPendingIndex, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CDv, CDvGran, CGranuleDesc, CPartBuf, CPartDesc, CRowVer, CSecDirEntry,
@@ -29,7 +29,7 @@ pub unsafe fn sift_f2d_read_next_fxid() -> u64 {
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len_out: &mut u64,
     out_ptr: &mut *mut c_void,
@@ -45,7 +45,7 @@ pub unsafe fn sift_f2d_part_read_sec_try(
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_bytes_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     off: u64,
     len: u64,
@@ -63,7 +63,7 @@ pub unsafe fn sift_f2d_part_read_sec_bytes_try(
 #[inline]
 pub unsafe fn sift_f2d_part_read_sec_kept_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     off: u64,
     len: u64,
@@ -72,13 +72,7 @@ pub unsafe fn sift_f2d_part_read_sec_kept_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_section_kept(
-            rel,
-            part,
-            sec,
-            off,
-            len,
-            cx.cast(),
-            out_ptr,
+            rel, part, sec, off, len, cx, out_ptr,
         )
     }
 }
@@ -90,7 +84,7 @@ pub unsafe fn sift_f2d_part_open_desc_try(
     rel: *mut HostRel,
     desc: *const CPartDesc,
     part_id: u32,
-    out_part: &mut *mut c_void,
+    out_part: &mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -99,7 +93,10 @@ pub unsafe fn sift_f2d_part_open_desc_try(
 }
 
 #[inline]
-pub unsafe fn sift_f2d_part_section(part: *const c_void, tag: u16) -> *const CSecDirEntry {
+pub unsafe fn sift_f2d_part_section(
+    part: *const sift_pg_col::host::types::CSiftPart,
+    tag: u16,
+) -> *const CSecDirEntry {
     unsafe { crate::f2::storage::part::base::read::sift_part_section(part, tag) }
 }
 
@@ -242,7 +239,7 @@ pub use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as 
 #[inline]
 pub unsafe fn sift_f2d_part_granule_dir_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: *mut *mut CGranuleDesc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -259,7 +256,7 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
 #[inline]
 pub unsafe fn sift_f2d_part_read_vers_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
     out_ptr: &mut *mut CRowVer,
@@ -300,7 +297,7 @@ pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {
 #[inline]
 pub unsafe fn sift_f2d_point_dir_open_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut HostMemCtx,
     out_ptr: &mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -318,7 +315,7 @@ pub unsafe fn sift_f2d_point_dir_open_try(
 pub use crate::f2::storage::l0::ops::href::sift_r3_l0h_xid_fxid_at as sift_f2d_xid_fxid_at;
 
 #[inline]
-pub unsafe fn sift_f2d_xid_cache_init(cache: *mut c_void, snap: *const c_void) {
+pub unsafe fn sift_f2d_xid_cache_init(cache: *mut c_void, snap: *const sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(cache.cast(), snap.cast_mut()) };
 }
 
@@ -527,7 +524,7 @@ pub unsafe fn sift_f2d_part_add_section(
 }
 #[inline]
 pub unsafe fn sift_f2d_row_key(
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     cells: *const c_void,
     tid: u64,
     key_out: *mut u8,
@@ -539,7 +536,7 @@ pub unsafe fn sift_f2d_row_key(
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub unsafe fn sift_f2d_rowbuf_add_try(
-    rb: *mut c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     tid: u64,
     xmin: u32,
     cmin: u32,
@@ -629,21 +626,23 @@ pub unsafe fn sift_f2d_pend_del_read_live_try(
 pub unsafe fn sift_f2d_pdel_idx_chain(
     tids: *const u64,
     n: c_int,
-    base: *const c_void,
-) -> *mut c_void {
+    base: *const HostPendingIndex,
+) -> *mut HostPendingIndex {
     unsafe {
         crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_chain(tids, n, base.cast())
             .cast()
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_part_secdir_of(part: *const c_void) -> *const CSecDirEntry {
-    unsafe { (*part.cast::<crate::f2::storage::abi::structs::CSiftPart>()).secdir }
+pub unsafe fn sift_f2d_part_secdir_of(
+    part: *const sift_pg_col::host::types::CSiftPart,
+) -> *const CSecDirEntry {
+    unsafe { (*part).secdir }
 }
 #[inline]
 pub unsafe fn sift_f2d_part_sec_len_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -711,7 +710,7 @@ pub unsafe fn sift_f2d_manifest_overlaps(
 #[inline]
 pub unsafe fn sift_f2d_part_key_marks_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     f: *const c_void,
     km_out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {

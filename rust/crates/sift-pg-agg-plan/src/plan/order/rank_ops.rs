@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostSlot, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_planner::sort_layout::RANK_MAX_KEYS;
 
 use super::bsort::sift_bsort_end;
@@ -34,7 +34,7 @@ struct RankInputs {
 unsafe extern "C" {
     fn sift_rank_begin_pg(
         node: *mut c_void,
-        estate: *mut c_void,
+        estate: *mut PgExecutorState,
         flags: c_int,
         keys: *mut CRankKeyInit,
         out: *mut RankInputs,
@@ -47,7 +47,7 @@ unsafe extern "C" {
         release: unsafe extern "C" fn(*mut c_void),
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    fn sift_rank_scan(node: *mut c_void, slot: *mut *mut c_void) -> bool;
+    fn sift_rank_scan(node: *mut c_void, slot: *mut *mut HostSlot) -> bool;
     fn sift_rank_state(node: *mut c_void) -> *mut c_void;
     fn sift_rank_end_pg(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_rank_rescan_pg(node: *mut c_void, reuse: *mut bool, err: *mut SiftErrBuf)
@@ -56,7 +56,7 @@ unsafe extern "C" {
     fn sift_rank_explain_keys(
         node: *mut c_void,
         ancestors: *mut c_void,
-        es: *mut c_void,
+        es: *mut PgExplainState,
         analyze: *mut bool,
         text: *mut bool,
         err: *mut SiftErrBuf,
@@ -176,10 +176,12 @@ pub unsafe fn sift_rs_rank_exec(
     if !ex.ts.is_null() {
         let mut has_row = false;
         // SAFETY: reads next tuple from fallback block sort.
-        return unsafe { sift_rs_bsort_get_slot(ex.ts, forward, ex.scan_slot, &mut has_row, err) };
+        return unsafe {
+            sift_rs_bsort_get_slot(ex.ts, forward, ex.scan_slot.cast(), &mut has_row, err)
+        };
     }
     // SAFETY: clears output scan slot.
-    unsafe { sift_apc_rank_clear_slot(ex.scan_slot) };
+    unsafe { sift_apc_rank_clear_slot(ex.scan_slot.cast()) };
     if forward {
         if ex.current >= ex.nrows {
             ex.eof = true;
@@ -188,7 +190,7 @@ pub unsafe fn sift_rs_rank_exec(
         let idx = ex.perm[ex.current as usize] as usize;
         ex.current += 1;
         // SAFETY: stores MinimalTuple into scan slot.
-        unsafe { sift_apc_rank_store_tuple(ex.scan_slot, ex.tups[idx]) };
+        unsafe { sift_apc_rank_store_tuple(ex.scan_slot.cast(), ex.tups[idx]) };
         return SiftStatus::Ok;
     }
     if ex.current == 0 {
@@ -204,7 +206,7 @@ pub unsafe fn sift_rs_rank_exec(
     }
     let idx = ex.perm[(ex.current - 1) as usize] as usize;
     // SAFETY: stores MinimalTuple into scan slot.
-    unsafe { sift_apc_rank_store_tuple(ex.scan_slot, ex.tups[idx]) };
+    unsafe { sift_apc_rank_store_tuple(ex.scan_slot.cast(), ex.tups[idx]) };
     SiftStatus::Ok
 }
 
@@ -355,7 +357,7 @@ pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: &mut CRankExp
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_begin(
     node: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut PgExecutorState,
     eflags: c_int,
 ) {
     // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
@@ -412,7 +414,7 @@ pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut c_void) -> *mut c_void {
             sift_rs_rank_exec(sift_rank_state(node).cast(), forward, eb)
         });
     }
-    slot
+    slot.cast()
 }
 
 /// `EndCustomScan` for `Sift Sort`.
@@ -483,7 +485,7 @@ pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut c_void) {
 unsafe fn rank_explain_inner(
     node: *mut c_void,
     ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut PgExplainState,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut analyze = false;
@@ -638,7 +640,7 @@ unsafe fn rank_explain_inner(
 pub unsafe extern "C" fn sift_tgv_rank_explain(
     node: *mut c_void,
     ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut PgExplainState,
 ) {
     // SAFETY: `rank_explain_inner` drops all `String` locals before returning to `tgv_pg_rs_call`.
     unsafe {

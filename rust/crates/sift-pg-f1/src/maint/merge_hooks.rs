@@ -133,7 +133,7 @@ unsafe extern "C" fn vo_scope_cb(
 
 pub(super) unsafe fn view_open_rs(
     index: *mut HostRel,
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     cx: *mut HostMemCtx,
     out: *mut *mut RewriteViewC,
     eb: *mut SiftErrBuf,
@@ -144,7 +144,7 @@ pub(super) unsafe fn view_open_rs(
     });
     let v = raw.cast::<RewriteViewC>();
     let mut nsegs = 0;
-    let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
+    let segs = unsafe { sift_r3_dir_segs(snap.cast(), &mut nsegs) };
     let room = nsegs.max(1) as usize;
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
     let kc = q.8 && q.9;
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info(
     let o = unsafe { &mut *out };
     o.is_index = true;
     o.r = rc.1;
-    o.schema = rc.2.cast();
+    o.schema = rc.2;
     o.policy = rc.3;
     o.pagg = rc.4.cast();
     o.key_cut = rc.10;

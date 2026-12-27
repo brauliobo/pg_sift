@@ -15,7 +15,7 @@ fn direct_out<T>(init: T, call: impl FnOnce(&mut T, *mut SiftErrBuf) -> SiftStat
 /// Caller upholds `sift_rs_cseg_dirty_any` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dirty_any_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     from: u32,
     n: u32,
     out: &mut bool,
@@ -25,7 +25,7 @@ pub unsafe fn cseg_dirty_any_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::seg_core_exports::sift_rs_cseg_dirty_any(seg.cast(), from, n, out, err),
+            crate::seg::seg_core_exports::sift_rs_cseg_dirty_any(seg, from, n, out, err),
         )
     }
 }
@@ -33,7 +33,7 @@ pub unsafe fn cseg_dirty_any_try(
 /// Caller upholds `sift_rs_cseg_unit_pagemask` pointer contracts.
 #[inline]
 pub unsafe fn cseg_unit_pagemask_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     pm: *mut u64,
     out: &mut bool,
@@ -44,7 +44,7 @@ pub unsafe fn cseg_unit_pagemask_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::pagg_super_exports::sift_rs_cseg_unit_pagemask(seg.cast(), u, pm, out)
+                crate::seg::pagg_super_exports::sift_rs_cseg_unit_pagemask(seg, u, pm, out)
             }),
         )
     }
@@ -53,7 +53,7 @@ pub unsafe fn cseg_unit_pagemask_try(
 /// Caller upholds `sift_rs_cseg_unit_pagemasks` pointer contracts.
 #[inline]
 pub unsafe fn cseg_unit_pagemasks_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     first: u32,
     n: u32,
     pm: *mut u64,
@@ -64,12 +64,7 @@ pub unsafe fn cseg_unit_pagemasks_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::pagg_super_exports::sift_rs_cseg_unit_pagemasks(
-                    seg.cast(),
-                    first,
-                    n,
-                    pm,
-                )
+                crate::seg::pagg_super_exports::sift_rs_cseg_unit_pagemasks(seg, first, n, pm)
             }),
         )
     }
@@ -78,7 +73,7 @@ pub unsafe fn cseg_unit_pagemasks_try(
 /// Caller upholds `sift_rs_cseg_dict_count` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_count_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     op: c_int,
     c: *const SiftColValueC,
@@ -91,14 +86,7 @@ pub unsafe fn cseg_dict_count_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::dict_search_exports::sift_rs_cseg_dict_count(
-                    seg.cast(),
-                    col,
-                    op,
-                    c,
-                    rows,
-                    out,
-                )
+                crate::seg::dict_search_exports::sift_rs_cseg_dict_count(seg, col, op, c, rows, out)
             }),
         )
     }
@@ -107,7 +95,7 @@ pub unsafe fn cseg_dict_count_try(
 /// Caller upholds `sift_rs_cseg_ktab` pointer contracts.
 #[inline]
 pub unsafe fn cseg_ktab_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     out: *mut *const SiftCHistDimC,
     err: *mut SiftErrBuf,
@@ -117,7 +105,7 @@ pub unsafe fn cseg_ktab_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::sets_exports::sift_rs_cseg_ktab(seg.cast(), col, out)
+                crate::seg::sets_exports::sift_rs_cseg_ktab(seg, col, out)
             }),
         )
     }
@@ -126,7 +114,7 @@ pub unsafe fn cseg_ktab_try(
 /// Caller upholds `sift_rs_cseg_gorder` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_info_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     entries: *mut u32,
     values: *mut u32,
@@ -138,13 +126,7 @@ pub unsafe fn cseg_gorder_info_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::gorder_core_exports::sift_rs_cseg_gorder(
-                    seg.cast(),
-                    col,
-                    entries,
-                    values,
-                    out,
-                )
+                crate::seg::gorder_core_exports::sift_rs_cseg_gorder(seg, col, entries, values, out)
             }),
         )
     }
@@ -153,7 +135,7 @@ pub unsafe fn cseg_gorder_info_try(
 /// Caller upholds `sift_rs_cseg_dict_view_lazy` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_view_lazy_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     d: *mut SiftColDictC,
     out: &mut bool,
@@ -164,7 +146,7 @@ pub unsafe fn cseg_dict_view_lazy_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::dict_exports::sift_rs_cseg_dict_view_lazy(seg.cast(), col, d, out)
+                crate::seg::dict_exports::sift_rs_cseg_dict_view_lazy(seg, col, d, out)
             }),
         )
     }
@@ -173,7 +155,7 @@ pub unsafe fn cseg_dict_view_lazy_try(
 /// Caller upholds `sift_rs_cseg_dict_get` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dict_get_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     code: u32,
     len: &mut u32,
@@ -186,14 +168,7 @@ pub unsafe fn cseg_dict_get_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::dict_exports::sift_rs_cseg_dict_get(
-                    seg.cast(),
-                    col,
-                    code,
-                    len,
-                    buf,
-                    out,
-                )
+                crate::seg::dict_exports::sift_rs_cseg_dict_get(seg, col, code, len, buf, out)
             }),
         )
     }
@@ -202,7 +177,7 @@ pub unsafe fn cseg_dict_get_try(
 /// Caller upholds `sift_rs_cseg_live` pointer contracts.
 #[inline]
 pub unsafe fn cseg_live_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     bits: *mut u64,
     err: *mut SiftErrBuf,
@@ -212,7 +187,7 @@ pub unsafe fn cseg_live_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::seg_core_exports::sift_rs_cseg_live(seg.cast(), u, bits)
+                crate::seg::seg_core_exports::sift_rs_cseg_live(seg, u, bits)
             }),
         )
     }
@@ -221,7 +196,7 @@ pub unsafe fn cseg_live_try(
 /// Caller upholds `sift_rs_cseg_gorder_group_at` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_group_at_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     gi: u32,
     group: *mut i64,
@@ -237,14 +212,7 @@ pub unsafe fn cseg_gorder_group_at_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_core_exports::sift_rs_cseg_gorder_group_at(
-                    seg.cast(),
-                    slot,
-                    gi,
-                    group,
-                    vs,
-                    ve,
-                    ns,
-                    ne,
+                    seg, slot, gi, group, vs, ve, ns, ne,
                 )
             }),
         )
@@ -254,7 +222,7 @@ pub unsafe fn cseg_gorder_group_at_try(
 /// Caller upholds `sift_rs_cseg_gorder_ends` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_ends_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     entries: *mut u32,
     values: *mut u32,
@@ -269,13 +237,7 @@ pub unsafe fn cseg_gorder_ends_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_core_exports::sift_rs_cseg_gorder_ends(
-                    seg.cast(),
-                    slot,
-                    entries,
-                    values,
-                    head,
-                    vtotal,
-                    out,
+                    seg, slot, entries, values, head, vtotal, out,
                 )
             }),
         )
@@ -285,7 +247,7 @@ pub unsafe fn cseg_gorder_ends_try(
 /// Caller upholds `sift_rs_cseg_gorder_range` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_range_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     gval: i64,
     vs: *mut u32,
@@ -300,13 +262,7 @@ pub unsafe fn cseg_gorder_range_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_core_exports::sift_rs_cseg_gorder_range(
-                    seg.cast(),
-                    slot,
-                    gval,
-                    vs,
-                    ve,
-                    ns,
-                    ne,
+                    seg, slot, gval, vs, ve, ns, ne,
                 )
             }),
         )
@@ -316,7 +272,7 @@ pub unsafe fn cseg_gorder_range_try(
 /// Caller upholds `sift_rs_cseg_gorder_seek` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_seek_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     vs: u32,
     ve: u32,
@@ -332,7 +288,7 @@ pub unsafe fn cseg_gorder_seek_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_scan::sift_rs_cseg_gorder_seek(
-                    seg.cast(),
+                    seg,
                     slot,
                     vs,
                     ve,
@@ -349,7 +305,7 @@ pub unsafe fn cseg_gorder_seek_try(
 /// Caller upholds `sift_rs_cseg_gorder_before` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_before_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     vs: u32,
     ve: u32,
@@ -367,7 +323,7 @@ pub unsafe fn cseg_gorder_before_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_scan::sift_rs_cseg_gorder_before(
-                    seg.cast(),
+                    seg,
                     slot,
                     vs,
                     ve,
@@ -386,7 +342,7 @@ pub unsafe fn cseg_gorder_before_try(
 /// Caller upholds `sift_rs_cseg_gorder_fill` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_fill_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     p: u32,
     w: u32,
@@ -399,7 +355,7 @@ pub unsafe fn cseg_gorder_fill_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_core_exports::sift_rs_cseg_gorder_fill(
-                    seg.cast(),
+                    seg,
                     slot,
                     p,
                     w,
@@ -413,7 +369,7 @@ pub unsafe fn cseg_gorder_fill_try(
 /// Caller upholds `sift_rs_cseg_gorder_str` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_str_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     key: u32,
     len: *mut u32,
@@ -425,7 +381,7 @@ pub unsafe fn cseg_gorder_str_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::gorder_exports::sift_rs_cseg_gorder_str(seg.cast(), slot, key, len, out)
+                crate::seg::gorder_exports::sift_rs_cseg_gorder_str(seg, slot, key, len, out)
             }),
         )
     }
@@ -434,7 +390,7 @@ pub unsafe fn cseg_gorder_str_try(
 /// Caller upholds `sift_rs_cseg_gorder_strrank` pointer contracts.
 #[inline]
 pub unsafe fn cseg_gorder_strrank_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     s: *const c_char,
     len: u32,
@@ -448,12 +404,7 @@ pub unsafe fn cseg_gorder_strrank_try(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
                 crate::seg::gorder_exports::sift_rs_cseg_gorder_strrank(
-                    seg.cast(),
-                    slot,
-                    s,
-                    len,
-                    after,
-                    out,
+                    seg, slot, s, len, after, out,
                 )
             }),
         )
@@ -463,7 +414,7 @@ pub unsafe fn cseg_gorder_strrank_try(
 /// Caller upholds `sift_rs_cseg_unit_view` pointer contracts.
 #[inline]
 pub unsafe fn cseg_unit_view_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     v: &mut SiftCUnitViewC,
     out: &mut bool,
@@ -473,7 +424,7 @@ pub unsafe fn cseg_unit_view_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::seg_core_exports::sift_rs_cseg_unit_view(seg.cast(), u, v, out, err),
+            crate::seg::seg_core_exports::sift_rs_cseg_unit_view(seg, u, v, out, err),
         )
     }
 }
@@ -481,7 +432,7 @@ pub unsafe fn cseg_unit_view_try(
 /// Caller upholds `sift_rs_cseg_live_rows` pointer contracts.
 #[inline]
 pub unsafe fn cseg_live_rows_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -490,7 +441,7 @@ pub unsafe fn cseg_live_rows_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::seg_core_exports::sift_rs_cseg_live_rows(seg.cast(), out)
+                crate::seg::seg_core_exports::sift_rs_cseg_live_rows(seg, out)
             }),
         )
     }
@@ -499,7 +450,7 @@ pub unsafe fn cseg_live_rows_try(
 /// Caller upholds `sift_rs_cseg_dirty_units` pointer contracts.
 #[inline]
 pub unsafe fn cseg_dirty_units_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     dirty: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -508,7 +459,7 @@ pub unsafe fn cseg_dirty_units_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::seg_core_exports::sift_rs_cseg_dirty_units(seg.cast(), dirty)
+                crate::seg::seg_core_exports::sift_rs_cseg_dirty_units(seg, dirty)
             }),
         )
     }
@@ -517,7 +468,7 @@ pub unsafe fn cseg_dirty_units_try(
 /// Caller upholds `sift_rs_cseg_unit_dead` pointer contracts.
 #[inline]
 pub unsafe fn cseg_unit_dead_try(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     cx: *mut HostMemCtx,
     dead: &mut *mut u64,
@@ -531,7 +482,7 @@ pub unsafe fn cseg_unit_dead_try(
         seg_direct_status(
             seg,
             sift_pg_base::guard::run_ffi(err, || {
-                crate::seg::dead::sift_rs_cseg_unit_dead(seg.cast(), u, cx, dead, ndead, room, out)
+                crate::seg::dead::sift_rs_cseg_unit_dead(seg, u, cx, dead, ndead, room, out)
             }),
         )
     }
@@ -539,220 +490,262 @@ pub unsafe fn cseg_unit_dead_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_point_is_tid` pointer contracts.
 #[inline]
-pub unsafe fn cseg_point_is_tid(seg: *const c_void, col: c_int) -> bool {
+pub unsafe fn cseg_point_is_tid(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_point_is_tid`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::points::sift_rs_cseg_point_is_tid(seg.cast_mut().cast(), col, out)
+            crate::seg::points::sift_rs_cseg_point_is_tid(seg.cast_mut(), col, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_point_count` pointer contracts.
 #[inline]
-pub unsafe fn cseg_point_count(seg: *const c_void, col: c_int) -> u32 {
+pub unsafe fn cseg_point_count(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+) -> u32 {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_point_count`.
     direct_out(0, |out, eb| unsafe {
-        crate::seg::points_stream::sift_rs_cseg_point_count(seg.cast_mut().cast(), col, out, eb)
+        crate::seg::points_stream::sift_rs_cseg_point_count(seg.cast_mut(), col, out, eb)
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_point_nkeys` pointer contracts.
 #[inline]
-pub unsafe fn cseg_point_nkeys(seg: *const c_void, col: c_int) -> u32 {
+pub unsafe fn cseg_point_nkeys(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+) -> u32 {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_point_nkeys`.
     direct_out(0, |out, eb| unsafe {
-        crate::seg::points_stream::sift_rs_cseg_point_nkeys(seg.cast_mut().cast(), col, out, eb)
+        crate::seg::points_stream::sift_rs_cseg_point_nkeys(seg.cast_mut(), col, out, eb)
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_grouped_by` pointer contracts.
 #[inline]
-pub unsafe fn cseg_gorder_grouped_by(seg: *mut c_void, col: c_int, gcol: c_int) -> bool {
+pub unsafe fn cseg_gorder_grouped_by(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+    gcol: c_int,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_grouped_by`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_grouped_by(seg.cast(), col, gcol, out)
+            crate::seg::gorder_exports::sift_rs_cseg_gorder_grouped_by(seg, col, gcol, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_set_kinds` pointer contracts.
 #[inline]
-pub unsafe fn cseg_set_kinds(seg: *const c_void, col: c_int) -> u32 {
+pub unsafe fn cseg_set_kinds(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+) -> u32 {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_set_kinds`.
     direct_out(0, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::sets_exports::sift_rs_cseg_set_kinds(seg.cast_mut().cast(), col, out)
+            crate::seg::sets_exports::sift_rs_cseg_set_kinds(seg.cast_mut(), col, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_dict_counted` pointer contracts.
 #[inline]
-pub unsafe fn cseg_dict_counted(seg: *mut c_void, col: c_int) -> bool {
+pub unsafe fn cseg_dict_counted(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_dict_counted`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::dict_exports::sift_rs_cseg_dict_counted(seg.cast(), col, out)
+            crate::seg::dict_exports::sift_rs_cseg_dict_counted(seg, col, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_group` pointer contracts.
 #[inline]
-pub unsafe fn cseg_gorder_group(seg: *mut c_void, slot: c_int) -> c_int {
+pub unsafe fn cseg_gorder_group(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+) -> c_int {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_group`.
     direct_out(-1, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_group(seg.cast(), slot, out)
+            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_group(seg, slot, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_super_fan` pointer contracts.
 #[inline]
-pub unsafe fn cseg_super_fan(seg: *const c_void) -> u32 {
+pub unsafe fn cseg_super_fan(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> u32 {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_super_fan`.
     direct_out(0, |out, eb| unsafe {
-        crate::seg::pagg_super_exports::sift_rs_cseg_super_fan(seg.cast_mut().cast(), out, eb)
+        crate::seg::pagg_super_exports::sift_rs_cseg_super_fan(seg.cast_mut(), out, eb)
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_super_at` pointer contracts.
 #[inline]
-pub unsafe fn cseg_super_at(seg: *const c_void, u: u32, skip: u32, k: &mut u32) -> bool {
+pub unsafe fn cseg_super_at(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    u: u32,
+    skip: u32,
+    k: &mut u32,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_super_at`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::pagg_super_exports::sift_rs_cseg_super_at(
-                seg.cast_mut().cast(),
-                u,
-                skip,
-                k,
-                out,
-            )
+            crate::seg::pagg_super_exports::sift_rs_cseg_super_at(seg.cast_mut(), u, skip, k, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_super_range` pointer contracts.
 #[inline]
-pub unsafe fn cseg_super_range(seg: *const c_void, k: u32, first: &mut u32, n: &mut u32) {
+pub unsafe fn cseg_super_range(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    k: u32,
+    first: &mut u32,
+    n: &mut u32,
+) {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_super_range`.
     let _ = unsafe {
         sift_pg_base::guard::run_ffi(eb.as_mut_ptr(), || {
-            crate::seg::pagg_super_exports::sift_rs_cseg_super_range(
-                seg.cast_mut().cast(),
-                k,
-                first,
-                n,
-            )
+            crate::seg::pagg_super_exports::sift_rs_cseg_super_range(seg.cast_mut(), k, first, n)
         })
     };
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_super_of` pointer contracts.
 #[inline]
-pub unsafe fn cseg_super_of(seg: *const c_void, u: u32, nsu: u32, k: *mut u32) -> bool {
+pub unsafe fn cseg_super_of(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    u: u32,
+    nsu: u32,
+    k: *mut u32,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_super_of`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::pagg_super_exports::sift_rs_cseg_super_of(
-                seg.cast_mut().cast(),
-                u,
-                nsu,
-                k,
-                out,
-            )
+            crate::seg::pagg_super_exports::sift_rs_cseg_super_of(seg.cast_mut(), u, nsu, k, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_dict_lazy` pointer contracts.
 #[inline]
-pub unsafe fn cseg_dict_lazy(seg: *mut c_void, col: c_int, m: u32) -> bool {
+pub unsafe fn cseg_dict_lazy(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+    m: u32,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_dict_lazy`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::dict_exports::sift_rs_cseg_dict_lazy(seg.cast(), col, m, out)
+            crate::seg::dict_exports::sift_rs_cseg_dict_lazy(seg, col, m, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_dict_inplace` pointer contracts.
 #[inline]
-pub unsafe fn cseg_dict_inplace(seg: *mut c_void, col: c_int) -> bool {
+pub unsafe fn cseg_dict_inplace(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_dict_inplace`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::vers_live::sift_rs_cseg_dict_inplace(seg.cast(), col, out)
+            crate::seg::vers_live::sift_rs_cseg_dict_inplace(seg, col, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_has` pointer contracts.
 #[inline]
-pub unsafe fn cseg_gorder_has(seg: *mut c_void, col: c_int) -> bool {
+pub unsafe fn cseg_gorder_has(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_has`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_has(seg.cast(), col, out)
+            crate::seg::gorder_exports::sift_rs_cseg_gorder_has(seg, col, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_slot` pointer contracts.
 #[inline]
-pub unsafe fn cseg_gorder_slot(seg: *mut c_void, col: c_int, grouped: bool) -> c_int {
+pub unsafe fn cseg_gorder_slot(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+    grouped: bool,
+) -> c_int {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_slot`.
     direct_out(-1, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_slot(seg.cast(), col, grouped, out)
+            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_slot(seg, col, grouped, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_ngroups` pointer contracts.
 #[inline]
-pub unsafe fn cseg_gorder_ngroups(seg: *mut c_void, slot: c_int) -> u32 {
+pub unsafe fn cseg_gorder_ngroups(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+) -> u32 {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_ngroups`.
     direct_out(0, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_ngroups(seg.cast(), slot, out)
+            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_ngroups(seg, slot, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_collation` pointer contracts.
 #[inline]
-pub unsafe fn cseg_gorder_collation(seg: *mut c_void, slot: c_int) -> u32 {
+pub unsafe fn cseg_gorder_collation(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+) -> u32 {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_collation`.
     direct_out(0, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_collation(seg.cast(), slot, out)
+            crate::seg::gorder_exports::sift_rs_cseg_gorder_collation(seg, slot, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_compact` pointer contracts.
 #[inline]
-pub unsafe fn cseg_gorder_compact(seg: *mut c_void, slot: c_int) -> bool {
+pub unsafe fn cseg_gorder_compact(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+) -> bool {
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_gorder_compact`.
     direct_out(false, |out, eb| unsafe {
         sift_pg_base::guard::run_ffi(eb, || {
-            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_compact(seg.cast(), slot, out)
+            crate::seg::gorder_core_exports::sift_rs_cseg_gorder_compact(seg, slot, out)
         })
     })
 }
 /// # Safety
 /// Caller upholds `sift_rs_cseg_dead_fits` pointer contracts.
 #[inline]
-pub unsafe fn cseg_dead_fits(seg: *mut c_void) -> bool {
+pub unsafe fn cseg_dead_fits(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> bool {
     let (mut out, mut eb) = (false, SiftErrBuf::uninit_header());
     // SAFETY: forwards validated `seg` pointer directly to Rust `sift_rs_cseg_dead_fits`.
-    let _ =
-        unsafe { crate::seg::dead::sift_rs_cseg_dead_fits(seg.cast(), &mut out, eb.as_mut_ptr()) };
+    let _ = unsafe { crate::seg::dead::sift_rs_cseg_dead_fits(seg, &mut out, eb.as_mut_ptr()) };
     out
 }

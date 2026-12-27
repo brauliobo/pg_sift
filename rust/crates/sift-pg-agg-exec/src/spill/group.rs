@@ -569,8 +569,8 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
         let m_ht = merge.ht;
         let mut ext_copy: *mut c_void = merge.ext_copy.cast();
         if ext_copy.is_null() {
-            let ht_cxt: *mut c_void = (*m_ht).cxt.cast();
-            ext_copy = sift_host_alloc_huge(ht_cxt.cast(), stride as usize, 16, false, err);
+            let ht_cxt: *mut sift_abi::HostMemCtx = (*m_ht).cxt;
+            ext_copy = sift_host_alloc_huge(ht_cxt, stride as usize, 16, false, err);
             if ext_copy.is_null() {
                 return SiftStatus::ErrOom;
             }

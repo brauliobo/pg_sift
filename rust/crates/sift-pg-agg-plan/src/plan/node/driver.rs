@@ -181,7 +181,7 @@ pub unsafe fn exec_project_row_out(
         let o = outs[i];
         if o.from == SAGG_OUT_KEY {
             // SAFETY: `sift_agg_rows_key` is a pure read of the current winner key.
-            vals[i] = unsafe { crate::hooks::sift_agg_rows_key(rows.cast(), o.at, &mut nulls[i]) };
+            vals[i] = unsafe { crate::hooks::sift_agg_rows_key(rows, o.at, &mut nulls[i]) };
         } else {
             let at = o.at.max(0) as usize;
             // SAFETY: `totals` and `totals_null` cover `at`.
@@ -196,12 +196,12 @@ pub unsafe fn exec_project_row_out(
 /// Drives `agg_begin` (`src/agg/exec.c`).
 pub fn exec_begin_run(
     st: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
 ) -> Result<(), SiftError> {
     let mut a = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         i32_a: eflags,
         ..CExecArgs::default()
     };
@@ -211,7 +211,7 @@ pub fn exec_begin_run(
     let nsources = exec_source_count(sp.parts_none, sp.nparts);
     let mut s = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         i32_a: eflags,
         i32_b: nsources,
         ..CExecArgs::default()
@@ -219,7 +219,7 @@ pub fn exec_begin_run(
     exec_op(EOP_BEGIN_SOURCES, &mut s)?;
     let mut af = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         i32_a: eflags,
         ..CExecArgs::default()
     };
@@ -229,7 +229,7 @@ pub fn exec_begin_run(
     }
     let mut tail = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         i32_a: eflags,
         flag_a: af.flag_b,
         ..CExecArgs::default()
@@ -244,7 +244,7 @@ pub fn exec_begin_run(
         if cf.flag_a {
             let mut ra = CExecArgs {
                 st,
-                ptr_a: estate,
+                ptr_a: estate.cast(),
                 i32_a: eflags,
                 u32_a: cf.u32_a,
                 ..CExecArgs::default()
@@ -254,7 +254,7 @@ pub fn exec_begin_run(
     }
     let mut fin = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         i32_a: eflags,
         flag_b: true,
         ..CExecArgs::default()
@@ -274,7 +274,7 @@ pub fn exec_bind_params_run(st: *mut c_void) -> Result<(), SiftError> {
 fn run_fused_inner(
     st: *mut c_void,
     cohort: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     let mut info = CExecArgs {
         st,
@@ -310,7 +310,7 @@ fn run_fused_inner(
         let mut ta = CExecArgs {
             st,
             ptr_a: cohort,
-            ptr_b: estate,
+            ptr_b: estate.cast(),
             ptr_c: lead_kept,
             i32_a: i as c_int,
             ..CExecArgs::default()
@@ -341,7 +341,7 @@ fn run_fused_inner(
         let mut al = CExecArgs {
             st,
             ptr_a: owner,
-            ptr_b: estate,
+            ptr_b: estate.cast(),
             ..CExecArgs::default()
         };
         exec_op(EOP_FUSED_RUN_ALONE, &mut al)?;
@@ -359,7 +359,7 @@ fn run_fused_inner(
     let mut run_a = CExecArgs {
         st,
         ptr_a: cohort,
-        ptr_b: estate,
+        ptr_b: estate.cast(),
         u64_a: total_budget,
         u64_b: share,
         ..CExecArgs::default()
@@ -374,10 +374,13 @@ fn run_fused_inner(
     )
 }
 
-fn run_rows_inner(st: *mut c_void, estate: *mut c_void) -> Result<(), SiftError> {
+fn run_rows_inner(
+    st: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+) -> Result<(), SiftError> {
     let mut rp = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         ..CExecArgs::default()
     };
     exec_op(EOP_RUN_ROWS_INIT, &mut rp)?;
@@ -386,7 +389,7 @@ fn run_rows_inner(st: *mut c_void, estate: *mut c_void) -> Result<(), SiftError>
     let nsources = rp.i32_b;
     let mut init2 = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         u64_a: skip_rows,
         flag_a: true,
         ..CExecArgs::default()
@@ -395,7 +398,7 @@ fn run_rows_inner(st: *mut c_void, estate: *mut c_void) -> Result<(), SiftError>
     for k in 0..nsources {
         let mut src = CExecArgs {
             st,
-            ptr_a: estate,
+            ptr_a: estate.cast(),
             i32_a: k,
             ..CExecArgs::default()
         };
@@ -403,7 +406,7 @@ fn run_rows_inner(st: *mut c_void, estate: *mut c_void) -> Result<(), SiftError>
     }
     let mut fin = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         i64_a: skip,
         ..CExecArgs::default()
     };
@@ -411,14 +414,17 @@ fn run_rows_inner(st: *mut c_void, estate: *mut c_void) -> Result<(), SiftError>
 }
 
 /// Drives `agg_run` + `agg_run_scan` + `agg_run_fused` + `agg_run_rows` (`src/agg/exec.c`).
-pub fn exec_run_run(st: *mut c_void, estate: *mut c_void) -> Result<(), SiftError> {
+pub fn exec_run_run(
+    st: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+) -> Result<(), SiftError> {
     let mut p0 = CExecArgs::default();
     exec_op(EOP_PACER_BEGIN, &mut p0)?;
     let (sampled, t0) = (p0.flag_a, p0.i64_a);
 
     let mut prep = CExecArgs {
         st,
-        ptr_a: estate,
+        ptr_a: estate.cast(),
         ..CExecArgs::default()
     };
     exec_op(EOP_RUN_PREP, &mut prep)?;
@@ -432,7 +438,7 @@ pub fn exec_run_run(st: *mut c_void, estate: *mut c_void) -> Result<(), SiftErro
         } else {
             let mut sg = CExecArgs {
                 st,
-                ptr_a: estate,
+                ptr_a: estate.cast(),
                 flag_a: false,
                 ..CExecArgs::default()
             };
@@ -441,7 +447,7 @@ pub fn exec_run_run(st: *mut c_void, estate: *mut c_void) -> Result<(), SiftErro
         r.and_then(|()| {
             let mut tk = CExecArgs {
                 st,
-                ptr_a: estate,
+                ptr_a: estate.cast(),
                 flag_a: true,
                 ..CExecArgs::default()
             };

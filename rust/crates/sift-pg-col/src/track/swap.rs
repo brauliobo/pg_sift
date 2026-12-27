@@ -166,7 +166,7 @@ pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Res
         })
         .collect();
     // SAFETY: frees `tlist`.
-    unsafe { sift_r3_th_list_free_deep(tlist) };
+    unsafe { sift_r3_th_list_free_deep(tlist.cast()) };
     if oids.is_empty() {
         return Ok(());
     }
@@ -460,14 +460,14 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
                     let own_trigs = extract_trigs(own_list)?;
                     let own_res = hear_read_impl(heap_oid, orig.cast(), &own_trigs);
                     // SAFETY: frees `own_list`.
-                    unsafe { sift_r3_th_list_free_deep(own_list) };
+                    unsafe { sift_r3_th_list_free_deep(own_list.cast()) };
                     own_res?
                 };
                 o.whole = own[0].whole && own[1].whole;
                 Ok(())
             })();
             // SAFETY: frees `tlist`.
-            unsafe { sift_r3_th_list_free_deep(tlist) };
+            unsafe { sift_r3_th_list_free_deep(tlist.cast()) };
             body?;
         }
         Ok(())

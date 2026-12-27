@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_f2_colview_decoded_bytes(
 /// All pointers must match `sift_f2_scan_decode_pred_views`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
     v: *const c_void,
     decided: *const bool,
@@ -272,7 +272,7 @@ unsafe fn decode_view_and_count(
     }
 }
 
-unsafe fn load_decode_view(s: *const c_void) -> CF2ScanDecodeView {
+unsafe fn load_decode_view(s: *const sift_abi::HostF2Scan) -> CF2ScanDecodeView {
     let mut dv = CF2ScanDecodeView {
         preds: core::ptr::null(),
         npreds: 0,
@@ -294,7 +294,7 @@ unsafe fn load_decode_view(s: *const c_void) -> CF2ScanDecodeView {
 /// # Safety
 /// All pointers must match `sift_f2_scan_decode_payload_views`.
 pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
     v: *const c_void,
     n: c_int,

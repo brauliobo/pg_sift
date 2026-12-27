@@ -58,24 +58,24 @@ struct TblTopSrc {
     src: *mut CSiftAggSource,
     rel: *mut sift_abi::HostRel,
     ops: *const CSiftStoreOps,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     cx: *mut HostMemCtx,
     spec: CSiftAggTopNSpec,
-    clauses: *mut c_void,
+    clauses: *mut sift_abi::PgList,
     key_slot: [c_int; SIFT_TOURN_MAX_KEYS],
     skips: CSiftAggSkipStats,
     fetches: u64,
 }
 
 unsafe fn strip_domain_relabel(n: *mut c_void) -> Result<*mut c_void, SiftError> {
-    if node_tag(n) != PWT_TAG_RELABEL {
+    if node_tag(n.cast()) != PWT_TAG_RELABEL {
         return Ok(n);
     }
     let rf = node_fields(22, n)?;
     let arg: *mut c_void = u64_p(rf[0]);
-    if node_tag(arg) == PWT_TAG_VAR {
+    if node_tag(arg.cast()) == PWT_TAG_VAR {
         // SAFETY: `getBaseType(exprType(arg))` runs under `c_try`.
-        let bt = unsafe { c_try(|| getBaseType(exprType(arg)))? };
+        let bt = unsafe { c_try(|| getBaseType(exprType(arg.cast())))? };
         if bt == (rf[1] as u32) {
             return Ok(arg);
         }
@@ -84,7 +84,7 @@ unsafe fn strip_domain_relabel(n: *mut c_void) -> Result<*mut c_void, SiftError>
 }
 
 unsafe fn index_operand_ok(n: *const c_void) -> Result<bool, SiftError> {
-    let tag = node_tag(n);
+    let tag = node_tag(n.cast());
     if tag == PWT_TAG_CONST {
         return Ok(node_fields(1, n)?[1] == 0);
     }
@@ -124,7 +124,7 @@ unsafe fn clause_to_indexqual(
     rti: u32,
     schema: &CSiftStoreSchema,
 ) -> Result<*mut c_void, SiftError> {
-    let tag = node_tag(clause);
+    let tag = node_tag(clause.cast());
     // SAFETY: inspects NullTest/OpExpr/ScalarArrayOpExpr and builds INDEX_VAR copy via `plan_op(9, ...)`.
     unsafe {
         if tag == PWT_TAG_NULLTEST {
@@ -133,7 +133,7 @@ unsafe fn clause_to_indexqual(
                 return Ok(ptr::null_mut());
             }
             let arg = strip_domain_relabel(u64_p(nf[1]))?;
-            if node_tag(arg) == PWT_TAG_VAR && index_var_ok(arg, rti, schema, false)? {
+            if node_tag(arg.cast()) == PWT_TAG_VAR && index_var_ok(arg, rti, schema, false)? {
                 return Ok(u64_p(plan_op(9, &[0, p_u64(clause), p_u64(arg)])?[0]));
             }
             return Ok(ptr::null_mut());
@@ -141,20 +141,20 @@ unsafe fn clause_to_indexqual(
         if tag == PWT_TAG_OPEXPR {
             let of = node_fields(3, clause)?;
             let mut opno = of[0] as u32;
-            let args: *mut c_void = u64_p(of[1]);
+            let args: *mut sift_abi::PgList = u64_p(of[1]);
             if list_len(args) != 2 {
                 return Ok(ptr::null_mut());
             }
             let mut l = strip_domain_relabel(list_nth_ptr(args, 0))?;
             let mut r = strip_domain_relabel(list_nth_ptr(args, 1))?;
-            if node_tag(r) == PWT_TAG_VAR && index_operand_ok(l)? {
+            if node_tag(r.cast()) == PWT_TAG_VAR && index_operand_ok(l)? {
                 opno = c_try(|| get_commutator(opno))?;
                 if opno == 0 {
                     return Ok(ptr::null_mut());
                 }
                 core::mem::swap(&mut l, &mut r);
             }
-            if node_tag(l) != PWT_TAG_VAR
+            if node_tag(l.cast()) != PWT_TAG_VAR
                 || !index_operand_ok(r)?
                 || !index_var_ok(l, rti, schema, true)?
             {
@@ -173,14 +173,14 @@ unsafe fn clause_to_indexqual(
         if tag == PWT_TAG_SCALARARRAYOP {
             let sf = node_fields(6, clause)?;
             let opno = sf[0] as u32;
-            let args: *mut c_void = u64_p(sf[2]);
+            let args: *mut sift_abi::PgList = u64_p(sf[2]);
             if sf[1] == 0 || list_len(args) != 2 {
                 return Ok(ptr::null_mut());
             }
             let l = strip_domain_relabel(list_nth_ptr(args, 0))?;
             let r = list_nth_ptr(args, 1);
-            if node_tag(l) != PWT_TAG_VAR
-                || node_tag(r) != PWT_TAG_CONST
+            if node_tag(l.cast()) != PWT_TAG_VAR
+                || node_tag(r.cast()) != PWT_TAG_CONST
                 || node_fields(1, r)?[1] != 0
                 || !index_var_ok(l, rti, schema, true)?
             {
@@ -253,8 +253,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
     // SAFETY: runs zone- and bound-pruned scan through `SiftStoreOps::order::scan_rows`.
     unsafe {
         let spec = &(*s).spec;
-        let scx =
-            c_try(|| sift_mem_allocset_create(((*s).cx).cast(), c"sift topn tbl scan".as_ptr()))?;
+        let scx = c_try(|| sift_mem_allocset_create((*s).cx, c"sift topn tbl scan".as_ptr()))?;
         let old = mcxt_switch(scx.cast());
         let res = (|| -> Result<(), SiftError> {
             let mut schema: CSiftStoreSchema = core::mem::zeroed();
@@ -267,12 +266,14 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 let clause = list_nth_ptr((*s).clauses, i);
                 let iq = clause_to_indexqual(clause, spec.rti, &schema)?;
                 if !iq.is_null() {
-                    indexqual = c_try(|| lappend(indexqual, iq))?;
+                    indexqual = c_try(|| lappend(indexqual.cast(), iq))?.cast();
                 } else {
-                    let q = c_try(|| copyObjectImpl(clause))?;
+                    let q = c_try(|| copyObjectImpl(clause.cast()))?;
                     let rti = spec.rti as i32;
-                    c_try(|| ChangeVarNodes(q, rti, crate::abi::par::SIFT_AGG_BQ_RELID as i32, 0))?;
-                    vqual = c_try(|| lappend(vqual, q))?;
+                    c_try(|| {
+                        ChangeVarNodes(q.cast(), rti, crate::abi::par::SIFT_AGG_BQ_RELID as i32, 0)
+                    })?;
+                    vqual = c_try(|| lappend(vqual.cast(), q.cast()))?.cast();
                 }
             }
             let mut keys: [CSiftAggCol; SIFT_TOURN_MAX_KEYS] = core::mem::zeroed();
@@ -295,10 +296,10 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             agg_spec.topk = spec.rows as u32;
             agg_spec.topk_ties = spec.with_ties;
             agg_spec.vqual = vqual;
-            agg_spec.vqual_prune_n = list_len(vqual);
+            agg_spec.vqual_prune_n = list_len(vqual.cast());
             let mut ef = [0u64; 4];
             fast(24, p_u64((*s).estate), p_u64(ef.as_mut_ptr()), 0);
-            let snap: *mut c_void = u64_p(ef[0]);
+            let snap: *mut sift_abi::HostSnap = u64_p(ef[0]);
             let params: *mut c_void = u64_p(ef[1]);
             c_try(|| sift_agg_bind_params(&raw mut agg_spec, params))?;
             let zone = &*(*(*s).ops).zone;
@@ -309,7 +310,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             let est = (*s).estate;
             let ec = c_try(|| CreateExprContext(est))?;
             c_try(|| {
-                bind_fn(rel.cast(), sq, ec);
+                bind_fn(rel.cast(), sq, ec.cast());
                 FreeExprContext(ec, false);
             })?;
             let rows = c_try(|| sift_agg_rows_new(scx.cast(), &raw const agg_spec))?;
@@ -328,7 +329,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                     ptr::null_mut(),
                     0,
                     sq,
-                    snap,
+                    snap.cast(),
                     ptr::null(),
                     &raw mut stats,
                     ptr::null(),
@@ -361,7 +362,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             Ok(())
         })();
         mcxt_switch(old);
-        let _ = c_try(|| MemoryContextDelete(scx));
+        let _ = c_try(|| MemoryContextDelete(scx.cast()));
         res
     }
 }
@@ -414,11 +415,11 @@ unsafe extern "C" fn tbl_close_cb(vsrc: *mut c_void) {
 }
 
 pub unsafe extern "C" fn sift_agg_topn_table_open(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     spec: *const CSiftAggTopNSpec,
     inp: *const CSiftAggInput,
     quals: *const c_void,
-    clauses: *mut c_void,
+    clauses: *mut sift_abi::PgList,
     dst: *mut CSiftAggTopNSource,
 ) -> bool {
     // SAFETY: runs inside `pwt_pg_entry`.

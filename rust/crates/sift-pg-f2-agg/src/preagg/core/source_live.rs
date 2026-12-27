@@ -531,7 +531,7 @@ pub(crate) unsafe fn live_parts_inner(
     stored: *mut CSiftPreaggStored,
     heap: *mut HostRel,
     base: *mut c_void,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     plan: *mut *const CSiftPlanSnapshot,
     filter: *const CSiftF2GranOffer,
     total: &mut c_int,
@@ -586,7 +586,16 @@ pub(crate) unsafe fn live_parts_inner(
             let px = *parts.seg_pdel.add(seg);
             let vis = *parts.vis.add(i);
             let del_heard = vis == SPV_LIVE_DV
-                && sift_pg_pp_call_c(16, base, heap.cast(), snap, ptr::null_mut(), 0, 0, err);
+                && sift_pg_pp_call_c(
+                    16,
+                    base,
+                    heap.cast(),
+                    snap.cast(),
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    err,
+                );
             return_on_error!(err, ptr::null_mut());
             let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
             let has_pdel_and_cd =

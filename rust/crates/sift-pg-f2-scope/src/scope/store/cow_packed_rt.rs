@@ -65,8 +65,8 @@ pub(crate) struct RootHdr {
 
 pub(crate) struct PackedOut {
     pub bytes: Vec<u8>,
-    pub file: *mut c_void,
-    pub mcxt: *mut c_void,
+    pub file: *mut sift_abi::HostBufFile,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub limit: u64,
     pub phys_len: u64,
     pub borrowed_total: u64,
@@ -79,7 +79,11 @@ pub(crate) struct PackedOut {
 }
 
 impl PackedOut {
-    pub(crate) fn new(limit: u64, mcxt: *mut c_void, prior: *const CScopeCowDir) -> Self {
+    pub(crate) fn new(
+        limit: u64,
+        mcxt: *mut sift_abi::HostMemCtx,
+        prior: *const CScopeCowDir,
+    ) -> Self {
         Self {
             bytes: Vec::new(),
             file: ptr::null_mut(),
@@ -123,13 +127,13 @@ pub(crate) unsafe extern "C" fn pmark_cb(arg: *mut c_void, mut off: u64, mut len
                 pg_rs_call(ptr::null_mut(), |eb| {
                     let s_sz = (new_cap as usize) * size_of::<CScopeCowSpan>();
                     let b_sz = (new_cap as usize) * size_of::<u64>();
-                    let ns = sift_host_alloc(o.mcxt.cast(), ptr::null_mut(), s_sz, 0, false, eb)
+                    let ns = sift_host_alloc(o.mcxt, ptr::null_mut(), s_sz, 0, false, eb)
                         .cast::<CScopeCowSpan>();
                     if ns.is_null() {
                         return SiftStatus::ErrOom;
                     }
-                    let nb = sift_host_alloc(o.mcxt.cast(), ptr::null_mut(), b_sz, 0, false, eb)
-                        .cast::<u64>();
+                    let nb =
+                        sift_host_alloc(o.mcxt, ptr::null_mut(), b_sz, 0, false, eb).cast::<u64>();
                     if nb.is_null() {
                         sift_host_free(ns);
                         return SiftStatus::ErrOom;
@@ -191,7 +195,7 @@ pub(crate) unsafe extern "C" fn pmark_reused_cb(
                 &mut o.nspans,
                 &mut o.cap,
                 &mut o.borrowed_total,
-                o.mcxt.cast(),
+                o.mcxt,
                 &mut ok,
             )
         });
@@ -299,7 +303,7 @@ pub(crate) unsafe extern "C" fn file_read_fill_cb(
 ) {
     unsafe {
         crate::pg_result(ptr::null_mut(), || {
-            sift_rs_f2b_scope_file_read(arg, off, len, out.cast())
+            sift_rs_f2b_scope_file_read(arg.cast(), off, len, out.cast())
         });
     }
 }
@@ -376,12 +380,12 @@ pub(crate) unsafe fn enable_meas_only(
 
 pub(crate) unsafe fn read_root_hdr(
     rel: *mut HostRel,
-    part_ptr: *const c_void,
+    part_ptr: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSiftSecDirEntry,
     out: *mut *mut CScopeChunkExtent,
     err: *mut SiftErrBuf,
 ) -> Result<RootHdr, SiftStatus> {
-    let (part, se) = unsafe { (&*part_ptr.cast::<CSiftPart>(), &*sec) };
+    let (part, se) = unsafe { (&*part_ptr, &*sec) };
     if se.len < size_of::<RootHdr>() as u64 {
         return Err(unsafe {
             sift_pg_seg_corrupt(
@@ -556,11 +560,10 @@ unsafe fn store_extent(
         };
         let pv = unsafe { sift_pg_mcxt_switch(cx) };
         if fits_inl(len) {
-            let b =
-                unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), len as usize, 0, false, err) };
+            let b = unsafe { sift_host_alloc(cx, ptr::null_mut(), len as usize, 0, false, err) };
             if b.is_null() {
                 let _ = unsafe { sift_pg_mcxt_switch(pv) };
-                let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
+                let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
                 return SiftStatus::ErrOom;
             }
             unsafe { fill_slice_cb((&raw mut slc).cast(), 0, len, b.cast()) };
@@ -592,9 +595,9 @@ unsafe fn store_extent(
             unsafe {
                 sift_pg_chunk_stats_add(8, 1);
                 sift_pg_chunk_stats_add(10, len);
-                note_part_blocks(pt.cast());
+                note_part_blocks(pt);
             }
-            let total_ext = unsafe { (*pt.cast::<CSiftPart>()).hdr.total_extents };
+            let total_ext = unsafe { (*pt).hdr.total_extents };
             unsafe {
                 *ex.add(sl as usize) = CScopeChunkExtent {
                     chunk_gen: rf.meta_gen,
@@ -605,7 +608,7 @@ unsafe fn store_extent(
             }
         }
         let _ = unsafe { sift_pg_mcxt_switch(pv) };
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
         if st != SiftStatus::Ok {
             return st;
         }
@@ -919,7 +922,7 @@ pub(crate) unsafe fn write_root_object(
         if unsafe { sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut op, err) }
             == SiftStatus::Ok
         {
-            unsafe { note_part_blocks(op.cast()) };
+            unsafe { note_part_blocks(op) };
         }
     }
     unsafe { *ref_out = rf };

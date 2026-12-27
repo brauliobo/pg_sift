@@ -288,7 +288,7 @@ pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter)
         let mut dp: u64 = 0;
         let mut dst_raw = ptr::null_mut();
         let st = par_dsa_alloc_try(
-            (*par).area,
+            (*par).area.cast(),
             size_of::<ParFilterHdr>() + sbbytes + rowbytes,
             &mut dp,
             &mut dst_raw,
@@ -321,7 +321,10 @@ pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter)
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-pub unsafe fn sift_par_filter_attach(par: *mut CSiftPar, mcxt: *mut c_void) -> *mut CSiftFilter {
+pub unsafe fn sift_par_filter_attach(
+    par: *mut CSiftPar,
+    mcxt: *mut sift_abi::HostMemCtx,
+) -> *mut CSiftFilter {
     let mut raw = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates `CSiftFilter` view pointing into shared DSA buffer.

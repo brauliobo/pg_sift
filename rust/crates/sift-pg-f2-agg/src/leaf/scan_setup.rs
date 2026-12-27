@@ -1,7 +1,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::leaf::pg_leaf::{CF2Batch, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
@@ -79,7 +79,7 @@ pub unsafe fn sift_f2as_pg_rel_close_pair(
 pub unsafe fn sift_f2as_pg_vet_begin(
     vet: *mut c_void,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stats: *mut c_void,
     fence_ctx: *mut c_void,
     err: *mut SiftErrBuf,
@@ -129,7 +129,7 @@ pub unsafe fn sift_f2as_pg_vet_fetch(
     if unsafe { f2_op_err(10, &mut r, err) } != SiftStatus::Ok || !r.b[0] {
         return false;
     }
-    let slot: *mut c_void = unsafe { rd_off(vet, 24) }; // SiftAggVet.slot
+    let slot: *mut sift_abi::HostSlot = unsafe { rd_off(vet, 24) }; // SiftAggVet.slot
     for i in 0..n.max(0) as usize {
         let mut sr = SiftF2AsPgReq::default()
             .p(0, slot)
@@ -282,7 +282,7 @@ pub unsafe fn sift_f2as_pg_agg_star_joins_none(star: *const c_void) -> bool {
 pub unsafe fn sift_f2as_pg_agg_preagg_setup(
     s: *mut c_void,
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     first: *const c_int,
     star: *mut c_void,
     cover: bool,
@@ -334,7 +334,7 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
 pub unsafe fn sift_f2as_pg_agg_par_attach(
     s: *mut c_void,
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     first: *const c_int,
     o: &mut CSiftStoreScanOpts,
     err: *mut SiftErrBuf,
@@ -573,7 +573,7 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     zones: *const CSiftColPrune,
     nzones: c_int,
     dict_leaves: *const bool,
@@ -623,8 +623,13 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
     }
     let st = unsafe {
         crate::scan::fetch_part::sift_r3_rs_scan_sink_run(
-            scan, cbs1[1], // f2as_arms_sink_cb
-            arms_ctx, leaves, nleaves, false, err,
+            scan.cast(),
+            cbs1[1], // f2as_arms_sink_cb
+            arms_ctx,
+            leaves,
+            nleaves,
+            false,
+            err,
         )
     };
     if st != SiftStatus::Ok {
@@ -662,7 +667,7 @@ pub unsafe fn sift_f2as_pg_agg_store_key_preds(
     unsafe {
         crate::proj::host::sift_r3_pg_store_key_preds(
             heap,
-            store.cast(),
+            store,
             keys,
             nkeys,
             cx,
@@ -683,7 +688,11 @@ pub unsafe fn sift_f2as_pg_part_tail_read_ver(
         .u64v(0, mver);
     unsafe { f2_op_err(5, &mut r, err) == SiftStatus::Ok && r.b[0] }
 }
-pub unsafe fn sift_f2as_pg_call_f2_sink(s: *mut c_void, b: *const CF2Batch, err: *mut SiftErrBuf) {
+pub unsafe fn sift_f2as_pg_call_f2_sink(
+    s: *mut sift_abi::HostF2Scan,
+    b: *const CF2Batch,
+    err: *mut SiftErrBuf,
+) {
     let sink: *mut c_void = unsafe { rd_off(s, 8) };
     let arg: *mut c_void = unsafe { rd_off(s, 16) };
     let mut r = SiftF2AsPgReq::default()

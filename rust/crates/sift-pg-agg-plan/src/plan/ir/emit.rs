@@ -74,7 +74,7 @@ pub struct CScanDiscovery {
 pub struct CCteWalk {
     pub top: *mut c_void,
     pub memo: *mut CScanMemo,
-    pub proof_cx: *mut c_void,
+    pub proof_cx: *mut sift_abi::HostMemCtx,
     pub folded_cache: *mut c_void,
     pub safe_queries: *mut c_void,
     pub hoist_reads: *mut c_void,
@@ -151,7 +151,7 @@ pub fn cte_plan_dim_alt(
     cx: *mut c_void,
     plain: *mut c_void,
     plain_out: *mut *mut c_void,
-    plain_cx: *mut *mut c_void,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     let mut a = planner_pg::CtePlanDimensionAlternative {
         arg0: pctx,
@@ -169,10 +169,10 @@ pub fn cte_plan_dim_alt(
     Ok(a.value0 as usize as *mut c_void)
 }
 
-pub fn mcxt_switch(cx: *mut c_void) -> Result<(), SiftError> {
+pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
     let mut a = planner_pg::MemoryContextSwitchTo::default();
 
-    a.arg0 = cx;
+    a.arg0 = cx.cast();
     a.execute()
 }
 
@@ -185,7 +185,7 @@ pub fn plan_kept_dimensions(
     dcx: *mut c_void,
     caller: *mut c_void,
     plain_out: *mut *mut c_void,
-    plain_cx: *mut *mut c_void,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
     kept_done: &mut bool,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `dw` is valid.
@@ -200,7 +200,7 @@ pub fn plan_kept_dimensions(
         false,
         &mut w,
     )?;
-    mcxt_switch(caller)?;
+    mcxt_switch(caller.cast())?;
     let kept = cte_plan_dim_alt(
         pctx,
         kept_q,
@@ -230,7 +230,7 @@ pub fn plan_kept_dimensions(
         )?;
         if best != kept {
             // SAFETY: `cx` is a valid PG MemoryContext.
-            unsafe { pg_mcxt_delete(cx) };
+            unsafe { pg_mcxt_delete(cx.cast()) };
         }
     } else {
         *kept_done = !w.full_join_order_needed;
@@ -299,11 +299,11 @@ pub fn notify_cte_driver_feed(
     let _ = unsafe { sift_rs_cte_driver_feed(drv, &summ, step) };
 }
 
-pub fn single_plain_rel_rte(rtable: *const c_void) -> Option<(u32, bool)> {
-    let n = list_len(rtable);
+pub fn single_plain_rel_rte(rtable: *const sift_abi::PgList) -> Option<(u32, bool)> {
+    let n = list_len(rtable.cast());
     let mut only: Option<(u32, bool)> = None;
     for i in 0..n {
-        let rte = list_nth(rtable, i);
+        let rte = list_nth(rtable.cast(), i);
         let mut ri = [0u64; 7];
         let _ = leaf_q(4, rte, ri.as_mut_ptr().cast(), 1);
         if (ri[2] & 32) != 0 {
@@ -320,11 +320,11 @@ pub fn single_plain_rel_rte(rtable: *const c_void) -> Option<(u32, bool)> {
     only
 }
 
-pub fn query_has_lateral_rte(rtable: *const c_void) -> bool {
-    let n = list_len(rtable);
+pub fn query_has_lateral_rte(rtable: *const sift_abi::PgList) -> bool {
+    let n = list_len(rtable.cast());
     for i in 0..n {
         let mut ri = [0u64; 7];
-        let _ = leaf_q(4, list_nth(rtable, i), ri.as_mut_ptr().cast(), 1);
+        let _ = leaf_q(4, list_nth(rtable.cast(), i), ri.as_mut_ptr().cast(), 1);
         if (ri[2] & 1) != 0 {
             return true;
         }
@@ -332,11 +332,11 @@ pub fn query_has_lateral_rte(rtable: *const c_void) -> bool {
     false
 }
 
-pub fn tlist_has_func_expr(tlist: *const c_void) -> bool {
-    let n = list_len(tlist);
+pub fn tlist_has_func_expr(tlist: *const sift_abi::PgList) -> bool {
+    let n = list_len(tlist.cast());
     for i in 0..n {
         let mut ti = [0u64; 5];
-        let _ = leaf_q(4, list_nth(tlist, i), ti.as_mut_ptr().cast(), 2);
+        let _ = leaf_q(4, list_nth(tlist.cast(), i), ti.as_mut_ptr().cast(), 2);
         let k = node_kind(ti[0] as usize as *const c_void);
         if !matches!(k, 1 | 2 | 9) {
             return true;
@@ -361,16 +361,16 @@ pub fn plan_statement_impl(
     }
     let flat_mask = 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512;
     if cmd == CMD_SELECT && (fl & flat_mask) == 0 {
-        let rtable = qi[2] as usize as *const c_void;
-        let tlist = qi[3] as usize as *const c_void;
+        let rtable = qi[2] as usize as *const sift_abi::PgList;
+        let tlist = qi[3] as usize as *const sift_abi::PgList;
         if let Some((relid, has_sec)) = single_plain_rel_rte(rtable) {
             if !has_sec {
                 let mut may_factor = false;
                 if (fl & 1024) != 0 {
-                    let n = list_len(tlist);
+                    let n = list_len(tlist.cast());
                     'outer: for i in 0..n {
                         let mut ti = [0u64; 5];
-                        let _ = leaf_q(4, list_nth(tlist, i), ti.as_mut_ptr().cast(), 2);
+                        let _ = leaf_q(4, list_nth(tlist.cast(), i), ti.as_mut_ptr().cast(), 2);
                         let expr = ti[0] as usize as *const c_void;
                         let k = node_kind(expr);
                         if k == 9 {
@@ -380,11 +380,16 @@ pub fn plan_statement_impl(
                                 may_factor = true;
                                 break;
                             }
-                            let aargs = ai[1] as usize as *const c_void;
-                            let na = list_len(aargs);
+                            let aargs = ai[1] as usize as *const sift_abi::PgList;
+                            let na = list_len(aargs.cast());
                             for j in 0..na {
                                 let mut ati = [0u64; 5];
-                                let _ = leaf_q(4, list_nth(aargs, j), ati.as_mut_ptr().cast(), 2);
+                                let _ = leaf_q(
+                                    4,
+                                    list_nth(aargs.cast(), j),
+                                    ati.as_mut_ptr().cast(),
+                                    2,
+                                );
                                 if node_kind(ati[0] as usize as *const c_void) == 4 {
                                     may_factor = true;
                                     break 'outer;
@@ -452,7 +457,7 @@ pub fn plan_statement_impl(
     let mut w = CCteWalk::with_memo(&mut memo);
     let mut dw = CCteWalk::with_memo(&mut memo);
     let mut probe_once = false;
-    let mut plain_cx: *mut c_void = ptr::null_mut();
+    let mut plain_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     let mut plain: *mut c_void = ptr::null_mut();
     let mut best: *mut c_void = ptr::null_mut();
 
@@ -484,7 +489,10 @@ pub fn plan_statement_impl(
             }
         }
         if cmd == CMD_SELECT {
-            if has_cte || (fl & 8) != 0 || query_has_lateral_rte(qi[2] as usize as *const c_void) {
+            if has_cte
+                || (fl & 8) != 0
+                || query_has_lateral_rte(qi[2] as usize as *const sift_abi::PgList)
+            {
                 let mut a = planner_pg::AggDropUnusedLaterals::default();
 
                 a.arg0 = parse;
@@ -530,7 +538,7 @@ pub fn plan_statement_impl(
 
             ua.arg0 = pctx;
             ua.arg1 = parse;
-            ua.arg3 = caller;
+            ua.arg3 = caller.cast();
             ua.execute()?;
             best = ua.value0 as usize as *mut c_void;
             if !best.is_null() {
@@ -539,7 +547,7 @@ pub fn plan_statement_impl(
         }
         let (mut dimensions, mut dcx) = cte_prepare_variant(
             parse,
-            caller,
+            caller.cast(),
             c"sift inlined dimensions plan",
             has_cte,
             agg_scope,
@@ -553,7 +561,7 @@ pub fn plan_statement_impl(
         let mut kept_done = false;
         let mut alt: *mut c_void = ptr::null_mut();
         let mut cx: *mut c_void = ptr::null_mut();
-        let mut best_cx: *mut c_void = ptr::null_mut();
+        let mut best_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut lcx: *mut c_void = ptr::null_mut();
         let mut lat: *mut c_void = ptr::null_mut();
 
@@ -564,7 +572,7 @@ pub fn plan_statement_impl(
                 dimensions,
                 &mut dw,
                 dcx,
-                caller,
+                caller.cast(),
                 &mut plain,
                 &mut plain_cx,
                 &mut kept_done,
@@ -607,11 +615,11 @@ pub fn plan_statement_impl(
         if has_cte && cmd == CMD_SELECT && !agg_force && dw.lateral_share_eligible {
             let mut ca = planner_pg::MemAllocsetCreate::default();
 
-            ca.arg0 = caller;
+            ca.arg0 = caller.cast();
             ca.arg2 = c"sift shared lateral cte plan".as_ptr().cast_mut().cast();
             ca.execute()?;
             lcx = ca.value0 as usize as *mut c_void;
-            mcxt_switch(lcx)?;
+            mcxt_switch(lcx.cast())?;
             let mut cnt = planner_pg::SiftPlanCount::default();
 
             cnt.execute()?;
@@ -629,7 +637,7 @@ pub fn plan_statement_impl(
             let mut pa = planner_pg::CtePlanPlainIn {
                 arg0: pctx,
                 arg1: parse,
-                arg2: caller,
+                arg2: caller.cast(),
                 arg3: (&raw mut plain_cx).cast(),
                 arg4: (&raw mut dw).cast(),
                 arg6: postgres,
@@ -653,7 +661,7 @@ pub fn plan_statement_impl(
             )?;
             notify_cte_driver_feed(rs_driver, best, &mut rs_step);
             if best != plain {
-                best_cx = dcx;
+                best_cx = dcx.cast();
             } else {
                 dimensions = ptr::null_mut();
             }
@@ -671,7 +679,7 @@ pub fn plan_statement_impl(
                 } else {
                     let (a_q, a_cx) = cte_prepare_variant(
                         parse,
-                        caller,
+                        caller.cast(),
                         c"sift rewritten plan",
                         has_cte,
                         false,
@@ -694,7 +702,7 @@ pub fn plan_statement_impl(
                     arg1: parse,
                     arg2: alt,
                     arg3: (&raw mut w).cast(),
-                    arg4: caller,
+                    arg4: caller.cast(),
                     arg5: cx,
                     arg6: (&raw mut plain).cast(),
                     arg8: (&raw mut plain_cx).cast(),
@@ -719,9 +727,9 @@ pub fn plan_statement_impl(
                     arg3: lcx,
                     arg4: (&raw mut memo).cast(),
                     arg5: dw.join_origins.cast_mut(),
-                    arg6: caller,
+                    arg6: caller.cast(),
                     arg7: best,
-                    arg9: best_cx,
+                    arg9: best_cx.cast(),
                     value0: plain as usize as u64,
                     ..Default::default()
                 };
@@ -729,7 +737,7 @@ pub fn plan_statement_impl(
                 best = la.value0 as usize as *mut c_void;
             } else {
                 // SAFETY: `lcx` is a valid PG MemoryContext.
-                unsafe { pg_mcxt_delete(lcx) };
+                unsafe { pg_mcxt_delete(lcx.cast()) };
             }
         }
         Ok(())

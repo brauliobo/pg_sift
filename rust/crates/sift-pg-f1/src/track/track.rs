@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF1Log, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::common::corrupt_err;
@@ -100,7 +100,7 @@ fn channel_read(
 fn channel_vouched(
     heap: *mut HostRel,
     index: *mut HostRel,
-    log: *const c_void,
+    log: *const HostF1Log,
     chan: &SiftTombChanC,
 ) -> Result<bool, SiftError> {
     let (ok, witness) = channel_read(heap, index)?;
@@ -115,7 +115,7 @@ fn channel_vouched(
 fn channel_as_asked(
     heap: *mut HostRel,
     index: *mut HostRel,
-    log: *const c_void,
+    log: *const HostF1Log,
     chan: &SiftTombChanC,
 ) -> Result<bool, SiftError> {
     Ok(channel_vouched(heap, index, log, chan)? && chan.flags == SIFT_TOMB_CURRENT)
@@ -295,7 +295,7 @@ pub(crate) fn track_install_impl(
 
 unsafe fn set_log_chan_current(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     witness: [u32; 2],
 ) -> Result<(), SiftError> {
     let xid = sift_pg_base::guard::host_out(0u32, |output, eb| {
@@ -592,7 +592,7 @@ pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut HostRel) -> Result<(), 
 
 /// # Safety
 /// `log` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_track_own(log: *const c_void) -> bool {
+pub unsafe fn sift_rs_col_track_own(log: *const HostF1Log) -> bool {
     if log.is_null() {
         return false;
     }
@@ -606,8 +606,8 @@ pub unsafe fn sift_rs_col_track_own(log: *const c_void) -> bool {
 pub(crate) fn track_ok_log_impl(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
-    log: *const c_void,
+    snap: *mut HostSnap,
+    log: *const HostF1Log,
 ) -> Result<bool, SiftError> {
     let (trk, ok, witness) = track_state(heap, index)?;
     if !trk || log.is_null() {
@@ -645,8 +645,8 @@ pub(crate) fn track_ok_log_impl(
 pub unsafe fn sift_rs_col_track_ok_log(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
-    log: *const c_void,
+    snap: *mut HostSnap,
+    log: *const HostF1Log,
     out_ok: *mut bool,
 ) -> Result<(), SiftError> {
     let ok = track_ok_log_impl(index, heap, snap, log)?;
@@ -660,7 +660,7 @@ pub unsafe fn sift_rs_col_track_ok_log(
 pub unsafe fn sift_rs_col_track_ok(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     out_ok: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

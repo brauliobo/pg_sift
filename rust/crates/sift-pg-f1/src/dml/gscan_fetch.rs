@@ -45,7 +45,7 @@ pub(crate) unsafe extern "C" fn fetch_free_ctx(p: *mut c_void) {
 
 pub(crate) fn schema_of_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     seg_entry: *const CSiftSegEntry,
 ) -> Result<*const c_void, SiftError> {
     // SAFETY: `seg_entry` is valid; checks Rust schema cache before opening segment.
@@ -65,8 +65,8 @@ pub(crate) fn schema_of_rs(
             if sc.is_null() {
                 let ncols: c_int = unsafe { rd_at(seg_sc, col_off::SCHEMA_NCOLS) };
                 let cols: *mut c_void = unsafe { rd_at(seg_sc, col_off::SCHEMA_COLS) };
-                let st_cxt: *mut c_void = unsafe { rd_at(st, rel_off::CXT) };
-                sc = crate::table::f2::pg::schema_create(st_cxt, cols, ncols)?;
+                let st_cxt: *mut sift_abi::HostMemCtx = unsafe { rd_at(st, rel_off::CXT) };
+                sc = crate::table::f2::pg::schema_create(st_cxt.cast(), cols, ncols)?;
             }
             sift_rs_f1_gcache_schema_put(st, gen_id, hash, sc);
             Ok(sc)
@@ -82,14 +82,17 @@ unsafe extern "C" {
     static TransactionXmin: u32;
 }
 
-fn fetch_drop_scan_rs(st: *mut c_void, g: *mut GscanState) -> Result<(), SiftError> {
+fn fetch_drop_scan_rs(
+    st: *mut sift_abi::HostTableState,
+    g: *mut GscanState,
+) -> Result<(), SiftError> {
     if unsafe { (*g).refs } > 0 {
         sift_rs_f1_fcache_push_dropped(st, g.cast());
     }
     gscan_end_rs(g)
 }
 
-fn fetch_fit_rs(st: *mut c_void, begin: bool) -> Result<c_int, SiftError> {
+fn fetch_fit_rs(st: *mut sift_abi::HostTableState, begin: bool) -> Result<c_int, SiftError> {
     loop {
         let mut slots = [ptr::null_mut::<c_void>(); SIFT_TBL_FETCH_SCANS];
         let mut bytes = [u64::MAX; SIFT_TBL_FETCH_SCANS];
@@ -118,7 +121,7 @@ fn fetch_fit_rs(st: *mut c_void, begin: bool) -> Result<c_int, SiftError> {
 
 fn fetch_scan_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     sb: u32,
 ) -> Result<*mut GscanState, SiftError> {
     unsafe {
@@ -147,7 +150,7 @@ fn fetch_scan_rs(
     if !prev.is_null() {
         fetch_drop_scan_rs(st, prev.cast())?;
     }
-    let st_cxt: *mut c_void = unsafe { rd_at(st, rel_off::CXT) };
+    let st_cxt: *mut sift_abi::HostMemCtx = unsafe { rd_at(st, rel_off::CXT) };
     let old_cx = unsafe { MemoryContextSwitchTo(st_cxt) };
     let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
     let res = gscan_begin_rs(rel, desc, st, dir, ptr::null_mut(), sb);
@@ -158,7 +161,7 @@ fn fetch_scan_rs(
     Ok(g)
 }
 
-pub(crate) fn fetch_trim_rs(st: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn fetch_trim_rs(st: *mut sift_abi::HostTableState) -> Result<(), SiftError> {
     unsafe {
         sift_rs_f1_fcache_sweep_dropped(st, true, Some(fetch_can_free), Some(fetch_free_ctx))
     };
@@ -168,7 +171,7 @@ pub(crate) fn fetch_trim_rs(st: *mut c_void) -> Result<(), SiftError> {
 
 pub(crate) fn group_locate_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     tid: CItemPointerData,
 ) -> Result<Option<(*mut GscanState, u32, u32)>, SiftError> {
     let init: bool = unsafe { rd_at(st, rel_off::INITIALIZED) };
@@ -193,7 +196,7 @@ pub(crate) fn group_locate_rs(
 
 pub(crate) fn group_fetch_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
     lazy: bool,

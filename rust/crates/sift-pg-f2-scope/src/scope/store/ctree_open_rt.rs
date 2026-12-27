@@ -7,7 +7,7 @@ use core::ptr;
 use std::ffi::CString;
 
 use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeSectionC};
@@ -73,7 +73,7 @@ unsafe extern "C" fn ctree_set_rel_cb(arg: *mut c_void, rel: *mut HostRel) {
 
 pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     m: *mut c_void,
     flags: u32,
     ok_out: &mut bool,
@@ -98,13 +98,13 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
     };
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     if st != SiftStatus::Ok {
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), err) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
         return st;
     }
     if ok {
-        unsafe { (*m.cast::<SiftScopeMetaC>()).owner = cx.cast::<HostMemCtx>() };
+        unsafe { (*m.cast::<SiftScopeMetaC>()).owner = cx };
     } else {
-        crate::try_status!(unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), err) });
+        crate::try_status!(unsafe { sift_host_pg_mcxt_delete(cx, err) });
     }
     *ok_out = ok;
     SiftStatus::Ok
@@ -115,7 +115,7 @@ pub(crate) unsafe fn open_part_then(
     blk: u32,
     gen_id: u64,
     err: *mut SiftErrBuf,
-    opener: impl FnOnce(*const c_void) -> SiftStatus,
+    opener: impl FnOnce(*const sift_pg_col::host::types::CSiftPart) -> SiftStatus,
 ) -> SiftStatus {
     let mut part = ptr::null_mut();
     // SAFETY: opens part at `(blk, gen_id)`.
@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
 
 pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     m_ptr: *mut c_void,
     flags: u32,
     ok_out: &mut bool,
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     r.root_prefix = root_prefix;
     r.nextents = nextents;
     r.extents = extents;
-    r.cx = sift_host_current_mcxt().cast();
+    r.cx = sift_host_current_mcxt();
     r.no_put = want_cache;
     r.nlru = SIFT_SCOPE_SUB_LRU_SLOTS as u32;
     if want_cache {

@@ -494,7 +494,10 @@ pub unsafe extern "C" fn sift_rs_maint_paced_step(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(m: *mut c_void, ed: *const c_void) {
+pub unsafe extern "C" fn sift_rs_maint_run_catch_cb(
+    m: *mut sift_abi::HostMaintTable,
+    ed: *const c_void,
+) {
     let (mut started_at, mut written, mut wal_at) = (0i64, 0u64, 0u64);
     // SAFETY: out pointers are writable.
     let was_stepping =
@@ -620,7 +623,7 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
         let mut ran: c_int = 0;
         pg_call(|| {
             let mut ra = maintenance_pg::MaintRun {
-                arg0: (m),
+                arg0: m.cast(),
                 arg1: (&raw mut yielded).cast(),
                 value1: u64::from(db),
                 ..Default::default()
@@ -691,9 +694,9 @@ pub extern "C" fn sift_rs_maint_sched_worker_main(db: u32) {
         }
         if ran == 0 {
             let mut ti = [0u64; 6];
-            let _ = leaf_q(3, m, ti.as_mut_ptr().cast(), 14);
+            let _ = leaf_q(3, m.cast(), ti.as_mut_ptr().cast(), 14);
             if ti[5] != 0 {
-                let _ = leaf_q(4, m, ptr::null(), 11);
+                let _ = leaf_q(4, m.cast(), ptr::null(), 11);
             }
             if !sift_maint_async_enabled() {
                 break;
@@ -726,7 +729,7 @@ pub fn sift_maint_launcher_register() {
     });
 }
 
-fn spawn_startup_rescan(m: *mut c_void) {
+fn spawn_startup_rescan(m: *mut sift_abi::HostMaintTable) {
     let async_on = RT.with(|r| r.borrow().async_on);
     // SAFETY: `m` is valid.
     if async_on && !unsafe { sift_maint_worker_starts_blocked(m) } {

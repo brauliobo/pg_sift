@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/table/f2/defaults.c` and `src/table/f2/paths.c`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use std::ffi::CString;
@@ -43,7 +43,7 @@ use crate::pg_leaf::aux::{
 /// `rel`, `store`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_tbl_f2_defaults_attach(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
     let mut bad_att: c_int = 0;
     let mut bad_st: c_int = SIFT_DEFAULTS_OK;
@@ -217,7 +217,7 @@ fn resolve_table_paths_bytes(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_path_leaf_count(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     paths: *const c_char,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -353,7 +353,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_check_opt(
 /// # Safety
 /// `store`, `flags_out`, and `hash16_out` must be valid pointers.
 pub unsafe fn sift_rs_tbl_f2_path_identity(
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     leaf: c_int,
     flags_out: *mut u8,
     hash16_out: *mut u16,
@@ -376,7 +376,7 @@ pub unsafe fn sift_rs_tbl_f2_path_identity(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     attno: c_int,
     n: c_int,
     out_next: &mut c_int,

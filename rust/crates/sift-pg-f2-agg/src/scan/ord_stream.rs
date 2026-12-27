@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{ord_fan_in_window, ord_heap_heapify, ord_heap_sift_down};
 
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, host_realloc_ptr};
@@ -185,7 +185,7 @@ unsafe fn ord_fill(os: *mut c_void, err: *mut SiftErrBuf) -> bool {
     }
 }
 
-unsafe fn ord_next(scan: *mut c_void, os: *mut c_void, err: *mut SiftErrBuf) -> bool {
+unsafe fn ord_next(scan: *mut HostF2Scan, os: *mut c_void, err: *mut SiftErrBuf) -> bool {
     // SAFETY: `scan`, `os`, and `err` are valid per caller contract.
     unsafe {
         let ended: bool = rd(os, OFF_OS_ENDED);
@@ -312,7 +312,7 @@ unsafe fn order_inputs(os: *mut c_void, err: *mut SiftErrBuf) {
 /// # Safety
 /// `scan`, `s`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_gettuple(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     s: *mut c_void,
     dir: c_int,
     out: *mut bool,
@@ -451,7 +451,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_markpos(
 /// # Safety
 /// `scan`, `s`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2_ord_restrpos(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     s: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -25,7 +25,7 @@ pub(crate) unsafe fn sift_fsm_alloc_below(
 }
 #[inline]
 pub(crate) unsafe fn sift_uncommitted_guard_track_extents(
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     to: *const SiftExtentC,
     n: c_int,
 ) {
@@ -140,7 +140,7 @@ unsafe fn live_tail_part(
     hw: u32,
     skip_gen_from: u64,
     tail_dir: &mut bool,
-) -> *const c_void {
+) -> *const sift_pg_col::host::types::CSiftPart {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIVE_TAIL_PART);
     *tail_dir = false;
     // SAFETY: zero live `Drop` locals across PG buffer/part reads.
@@ -217,7 +217,7 @@ unsafe fn live_tail_part(
 /// # Safety
 /// `p` must be valid.
 pub(crate) unsafe extern "C" fn sift_derived_part_touches_tail(
-    p: *const c_void,
+    p: *const sift_pg_col::host::types::CSiftPart,
     cut: u32,
     pwant: *mut u64,
 ) -> bool {
@@ -281,7 +281,9 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
 ///
 /// # Safety
 /// `p` must be valid.
-pub(crate) unsafe fn sift_derived_part_hi_block(p: *const c_void) -> u32 {
+pub(crate) unsafe fn sift_derived_part_hi_block(
+    p: *const sift_pg_col::host::types::CSiftPart,
+) -> u32 {
     let mut pi = CPartTailInfo::default();
     let mut hi = 0u32;
     // SAFETY: `p` is valid.
@@ -414,14 +416,14 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     next: *mut SiftDerivedLedger,
-    parts: *mut *const c_void,
+    parts: *mut *const sift_pg_col::host::types::CSiftPart,
     mut nparts: c_int,
     mut cut: u32,
     span_cut: u32,
     hw: u32,
     max_dir: u32,
     reusable: u64,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG/FSM calls.
     unsafe {
@@ -552,7 +554,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
 pub unsafe extern "C" fn sift_derived_move_idle_tail(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     skip_gen_from: u64,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MOVE_IDLE_TAIL);
@@ -597,7 +599,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
             sift_host_derived_part_tail_info(part.cast(), &mut live_info);
         }
         let mut cands_vec: Vec<SiftIdleTailCandC> = Vec::new();
-        let mut cand_parts_vec: Vec<*const c_void> = Vec::new();
+        let mut cand_parts_vec: Vec<*const sift_pg_col::host::types::CSiftPart> = Vec::new();
         let mut seen = std::collections::HashSet::<u64>::new();
         for r in sift_pg_base::guard::opt_slice(next.records, next.n as usize) {
             if r.link.derived_gen == 0 || !seen.insert(r.link.derived_gen) {
@@ -648,7 +650,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         }
         let parts_pg = if nparts > 0 {
             let p = host_alloc_bytes((nparts as usize) * size_of::<*const c_void>(), false)
-                .cast::<*const c_void>();
+                .cast::<*const sift_pg_col::host::types::CSiftPart>();
             for i in 0..(nparts as usize) {
                 p.add(i).write(cand_parts_vec[kept_idx[i] as usize]);
             }

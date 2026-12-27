@@ -168,7 +168,7 @@ fn leaves_of_granule(
     g: u32,
     dv: *const CDv,
     pend: &[u64],
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     let (_rec, gd, v) = open_part_granule_rs(rel, p, g)?;
     let mut eb = SiftErrBuf::zeroed();
@@ -329,7 +329,7 @@ fn leaves_of_granule(
                     let mut sw2 = F2tCall::default().p(0, old_cx).with_i([2]);
                     let _ = host_call(15, &mut sw2);
                     // SAFETY: `pg_mcxt_reset` uses `SIFT_HOST_TRY`.
-                    unsafe { pg_mcxt_reset(row_cx) };
+                    unsafe { pg_mcxt_reset(row_cx.cast()) };
                     put_res
                 };
 
@@ -364,7 +364,7 @@ fn leaves_of_granule(
     })();
 
     // SAFETY: `pg_mcxt_delete` uses `SIFT_HOST_TRY`.
-    unsafe { pg_mcxt_delete(row_cx) };
+    unsafe { pg_mcxt_delete(row_cx.cast()) };
     run
 }
 

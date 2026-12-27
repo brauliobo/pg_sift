@@ -293,7 +293,7 @@ pub unsafe fn sift_rs_col_route_amvacuumcleanup(
 /// All pointers must match PG's `amcostestimate` ABI; `err` must be writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_route_amcostestimate(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     path: *mut c_void,
     loop_count: f64,
     startup: *mut f64,

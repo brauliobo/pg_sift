@@ -138,7 +138,7 @@ pub(crate) unsafe fn read_live_rows_impl(
     live: *mut u64,
     n: c_int,
     dead: *const u64,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
     tid: *const u64,
     pend_hit: bool,
 ) {
@@ -257,7 +257,7 @@ pub(crate) unsafe fn read_view_of(
     cv.tag = tg;
     let has_path = !d.path.is_null() && unsafe { *d.path != 0 };
     if d.col_type == SIFT_COLT_NUMERIC || has_path {
-        unsafe { sift_f2_decode_payloads(v, col, &mut cv) };
+        unsafe { sift_f2_decode_payloads(v.cast(), col, &mut cv) };
     }
     cv
 }
@@ -296,12 +296,12 @@ unsafe fn granule_begin_impl(
     err: *mut SiftErrBuf,
 ) {
     let index = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
-    let snap = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_SNAP) };
+    let snap = unsafe { rd_off::<*mut sift_abi::HostSnap>(c, OFF_CTX_SNAP) };
     let schema = unsafe { &*rd_off::<*const CSiftColSchema>(c, OFF_CTX_SCHEMA) };
     let d = unsafe { &*rd_off::<*const CSiftPartDesc>(p, OFF_PART_D) };
     let pin = unsafe { rd_off::<*mut CSiftF2PartPin>(p, OFF_PART_PIN) };
     let part = unsafe { rd_off::<*const CSiftPart>(p, OFF_PART_PART) };
-    let px = unsafe { rd_off::<*const c_void>(p, OFF_PART_PX) };
+    let px = unsafe { rd_off::<*const sift_abi::HostPendingIndex>(p, OFF_PART_PX) };
     let cd = unsafe { rd_off::<*mut CSiftColDeltaPartMap>(p, OFF_PART_CD) };
     let dg = if d.dv_blk != u32::MAX {
         let r = unsafe { sift_f2as_pg_pin_aux(index.cast(), pin, 1, g, err) };
@@ -524,7 +524,7 @@ unsafe fn granule_views_rows_impl(
 /// `cx`, `snap`, `out`, `err` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_begin(
     cx: *mut HostMemCtx,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     indexoid: u32,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -602,13 +602,13 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_pending(
     c: *mut c_void,
     part_id: u64,
     pd_head: u32,
-    out: *mut *const c_void,
+    out: *mut *const sift_abi::HostPendingIndex,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (index, snap, staged_px) = unsafe {
         (
             rd_off::<*mut c_void>(c, OFF_CTX_INDEX),
-            rd_off::<*mut c_void>(c, OFF_CTX_SNAP),
+            rd_off::<*mut sift_abi::HostSnap>(c, OFF_CTX_SNAP),
             rd_off::<*const c_void>(c, OFF_CTX_STAGED_PX),
         )
     };
@@ -667,7 +667,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_part_open(
     c: *mut c_void,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

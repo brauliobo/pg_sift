@@ -117,14 +117,14 @@ pub fn unique_index_on(
     nkey: usize,
     nord: usize,
     keys: &[CSiftAggKey],
-    quals: *const c_void,
+    quals: *const sift_abi::PgList,
     max_keys: i32,
 ) -> Result<bool, SiftError> {
     let rel = native::close_ptr(0, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
     let ixs = native::relation_ptr(2, ptr_u64(rel), 0)?;
     let mut found = false;
     for i in 0..list_len(ixs)? {
-        let ioid = crate::plan::host::client::list_oid(ixs, i as i64);
+        let ioid = crate::plan::host::client::list_oid(ixs.cast(), i as i64);
         let idx = native::close_ptr(2, ioid, ACCESS_SHARE_LOCK as u64)?;
         let im = native::relation_raw(15, ptr_u64(idx), 0)?;
         let fl = im[0];
@@ -240,14 +240,14 @@ pub unsafe extern "C" fn sift_agg_unique_key_under(
     varno: u32,
     nkey: c_int,
     keys: *const CSiftAggKey,
-    quals: *const c_void,
+    quals: *const sift_abi::PgList,
 ) -> bool {
     ile_pg_entry!(false, {
         let nk = (nkey.max(0) as usize).min(SIFT_AGG_UNIQUE_KEYS);
         // SAFETY: `keys` holds `nk` entries.
         let mut all = unsafe { opt_slice(keys, nk) }.to_vec();
-        for i in 0..list_len(quals)? {
-            let op = list_nth(quals, i)?;
+        for i in 0..list_len(quals.cast())? {
+            let op = list_nth(quals.cast(), i)?;
             let Some((a0, a1, mut opno, ic)) = opexpr_binary(op)? else {
                 continue;
             };

@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_gjoin_create(
 ) -> *mut CSiftGraceJoin {
     let mut out = ptr::null_mut();
     crate::plan::bridge::pg_common::pg_call(|| {
-        let j = pg_alloc_in(cx, size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
+        let j = pg_alloc_in(cx.cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
         let rs = sift_rs_gjoin_create(cx.cast(), jtype, hash_mem_bytes, est_build_bytes);
         let mut a = planner_pg::RsOwn::default();
 
@@ -215,7 +215,8 @@ pub unsafe extern "C" fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
 pub unsafe extern "C" fn sift_star_radix_new(cx: *mut c_void) -> *mut CSiftStarRadix {
     let mut out = ptr::null_mut();
     crate::plan::bridge::pg_common::pg_call(|| {
-        let rx = pg_alloc_in(cx, size_of::<CSiftStarRadix>(), true)?.cast::<CSiftStarRadix>();
+        let rx =
+            pg_alloc_in(cx.cast(), size_of::<CSiftStarRadix>(), true)?.cast::<CSiftStarRadix>();
         // SAFETY: `rx` is freshly zero-allocated.
         unsafe {
             (*rx).cx = cx.cast();
@@ -243,7 +244,7 @@ pub unsafe extern "C" fn sift_star_radix_free(rx: *mut CSiftStarRadix) {
             sift_host_free((*rx).scan_buf);
         }
         if !(*rx).pend_cx.is_null() {
-            pg_mcxt_delete((*rx).pend_cx.cast());
+            pg_mcxt_delete((*rx).pend_cx);
         }
         sift_bytes_free((&raw mut (*rx).rec).cast());
         sift_host_free(rx);
@@ -323,12 +324,12 @@ pub unsafe extern "C" fn sift_star_radix_fit(
     fits
 }
 
-fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     let mut a = planner_pg::MemoryContextSwitchTo::default();
 
-    a.arg0 = cx;
+    a.arg0 = cx.cast();
     a.execute()?;
-    Ok(a.value0 as usize as *mut c_void)
+    Ok(a.value0 as usize as *mut sift_abi::HostMemCtx)
 }
 
 pub unsafe extern "C" fn sift_star_radix_stream_nulls(
@@ -346,7 +347,7 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
         ca.arg2 = c"sift agg star NULL keys".as_ptr().cast_mut().cast();
         ca.execute()?;
         let cx = ca.value0 as usize as *mut c_void;
-        let old = mcxt_switch(cx)?;
+        let old = mcxt_switch(cx.cast())?;
         // SAFETY: `rx` is valid.
         let nulls = unsafe { (*rx).nulls };
         let res = (|| -> Result<(), SiftError> {
@@ -380,9 +381,9 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
                 ea.arg1 = ctx;
                 ea.arg2 = (&raw mut batch).cast();
                 ea.execute()?;
-                let _ = mcxt_switch(cx)?;
+                let _ = mcxt_switch(cx.cast())?;
                 // SAFETY: `cx` is valid.
-                unsafe { pg_mcxt_reset(cx) };
+                unsafe { pg_mcxt_reset(cx.cast()) };
                 // SAFETY: `batch` and `sh` are valid.
                 unsafe { sift_star_dim_init(&mut batch, sh) };
                 // SAFETY: `batch` and `row` are valid.
@@ -400,7 +401,7 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
         })();
         let _ = mcxt_switch(old);
         // SAFETY: `cx` is valid.
-        unsafe { pg_mcxt_delete(cx) };
+        unsafe { pg_mcxt_delete(cx.cast()) };
         res
     });
 }
@@ -446,14 +447,14 @@ pub unsafe extern "C" fn sift_agg_elems_seed(
             return Ok(());
         }
         // SAFETY: `r` and `key` are valid.
-        let gl = unsafe { sift_agg_unnest_group_of(r.cast(), att, key) };
+        let gl = unsafe { sift_agg_unnest_group_of(r, att, key) };
         // SAFETY: `e` is valid.
         unsafe { (*e).group_leaf = gl };
         if gl < 0 {
             return Ok(());
         }
         // SAFETY: `r` is valid.
-        let cl = unsafe { sift_agg_elems_leaf(r.cast(), att, gl) };
+        let cl = unsafe { sift_agg_elems_leaf(r, att, gl) };
         // SAFETY: `e` is valid.
         unsafe { (*e).col_leaf[0] = cl };
         if cl < 0 {
@@ -524,10 +525,10 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
         if !n.is_null() && node_kind(n) == 3 {
             let mut fi = [0u64; 5];
             let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
-            let args = fi[4] as usize as *const c_void;
-            let lane = length_lane(fi[0] as u32, args);
-            if lane != 0 && list_len(args) >= 1 {
-                let arg = list_nth(args, 0);
+            let args = fi[4] as usize as *const sift_abi::PgList;
+            let lane = length_lane(fi[0] as u32, args.cast());
+            if lane != 0 && list_len(args.cast()) >= 1 {
+                let arg = list_nth(args.cast(), 0);
                 let mut pi = [0u64; 11];
                 let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 1);
                 let relid = pi[4] as u32;

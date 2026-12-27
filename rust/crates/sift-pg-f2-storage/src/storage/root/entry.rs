@@ -15,7 +15,7 @@ use crate::f2::storage::abi::base::{
     CDv, CDvGran, CPartHeaderData, INVALID_BLOCK_NUMBER, pg_alloc, pg_free,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
 };
-use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftPartitionEntry};
+use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::f2::storage::part::sec_comp::sift_rs_part_check_blocked_section;
 use crate::f2::storage::part::vis::sift_vis_deleted_cached;
@@ -332,12 +332,14 @@ fn compute_key_sig(cols: &[KeyCol]) -> u32 {
 /// # Safety
 /// `spec` points to a readable `SiftPartSpec`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_spec_key_sig(spec: *const c_void) -> u32 {
+pub unsafe extern "C" fn sift_f2_spec_key_sig(
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+) -> u32 {
     if spec.is_null() {
         return 0;
     }
     // SAFETY: `spec` points to a valid `SiftPartSpec`.
-    let sp = unsafe { &*spec.cast::<CSiftPartSpec>() };
+    let sp = unsafe { &*spec };
     let col_ids = sp.col_ids.cast::<u8>();
     if col_ids.is_null() {
         return 0;
@@ -369,7 +371,10 @@ pub unsafe extern "C" fn sift_f2_spec_key_sig(spec: *const c_void) -> u32 {
 /// Called via `SIFT_RS_CALL` trampoline for `sift_f2_part_key_sig`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_part_key_sig`.
-pub unsafe fn sift_f2_part_key_sig(p_0: *mut sift_abi::HostRel, p_1: *const c_void) -> u32 {
+pub unsafe fn sift_f2_part_key_sig(
+    p_0: *mut HostRel,
+    p_1: *const sift_pg_col::host::types::CSiftPart,
+) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
@@ -380,7 +385,7 @@ pub unsafe fn sift_f2_part_key_sig(p_0: *mut sift_abi::HostRel, p_1: *const c_vo
 
 pub unsafe fn sift_rs_f2_part_key_sig(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sig_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -470,7 +475,7 @@ pub unsafe fn sift_rs_f2_part_key_sig(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_key_trusted_gen`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut sift_abi::HostRel, p_1: u32) -> u64 {
+pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut HostRel, p_1: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, 0, |out| sift_rs_f2_key_trusted_gen(p_0, p_1, out)) }
 }
@@ -513,7 +518,7 @@ unsafe fn collect_unsorted_pending_dead(
     rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
 ) -> Result<Option<Vec<u64>>, sift_host::SiftError> {
     if pd_head == INVALID_BLOCK_NUMBER {
         return Ok(None);
@@ -551,10 +556,10 @@ unsafe fn collect_unsorted_pending_dead(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_pending_dead_head`.
 pub unsafe fn sift_f2_pending_dead_head(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u64,
     p_2: u32,
-    p_3: *const c_void,
+    p_3: *const sift_abi::HostSnap,
     p_4: *mut c_int,
 ) -> *mut u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -569,7 +574,7 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
     rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     n_out: *mut c_int,
     out_ptr: *mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -601,7 +606,7 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
 pub unsafe fn sift_rs_f2_pending_dead(
     rel: *mut HostRel,
     entry: *const c_void,
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     n_out: &mut c_int,
     out_ptr: &mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -622,7 +627,7 @@ pub unsafe fn sift_rs_f2_pending_dead(
 pub unsafe extern "C" fn sift_f2_staged_index(
     mut staged: *const u64,
     mut nstaged: c_int,
-) -> *mut c_void {
+) -> *mut sift_abi::HostPendingIndex {
     if nstaged >= 2 && !staged.is_null() {
         // SAFETY: `staged` holds at least 2 u64s.
         if unsafe { *staged } == SIFT_PAR_VIEW_MAGIC {
@@ -643,12 +648,12 @@ pub unsafe extern "C" fn sift_f2_staged_index(
 /// Caller upholds C-ABI invariants for `sift_f2_pending_index_head`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pending_index_head(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u64,
     p_2: u32,
-    p_3: *const c_void,
-    p_4: *const c_void,
-) -> *mut c_void {
+    p_3: *const sift_abi::HostSnap,
+    p_4: *const sift_abi::HostPendingIndex,
+) -> *mut sift_abi::HostPendingIndex {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
@@ -661,9 +666,9 @@ pub unsafe fn sift_rs_f2_pending_index_head(
     rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
-    snap: *const c_void,
-    staged_px: *const c_void,
-    out_px: *mut *mut c_void,
+    snap: *const sift_abi::HostSnap,
+    staged_px: *const sift_abi::HostPendingIndex,
+    out_px: *mut *mut sift_abi::HostPendingIndex,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let dead = unsafe { collect_unsorted_pending_dead(rel, part_id, pd_head, snap)? };
@@ -686,7 +691,7 @@ pub unsafe fn sift_rs_f2_pending_index_head(
 
 pub unsafe fn sift_rs_f2_check_section_sums(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0 (`nsec: u16`).
     let nsec = usize::from(unsafe { (*part.cast::<CPartHeaderData>()).nsec });
@@ -751,7 +756,7 @@ pub unsafe fn sift_rs_f2_check_section_sums(
 
 pub unsafe fn sift_rs_f2_check_l0(
     rel: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

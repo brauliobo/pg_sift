@@ -775,7 +775,7 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part_ex(
             let nrows = unsafe {
                 sift_f2e_pg_part_gran_nrows(
                     or.rel,
-                    or.part,
+                    or.part.cast(),
                     &mut dir,
                     g,
                     SiftErrBuf::uninit_header().as_mut_ptr(),

@@ -21,7 +21,6 @@ use crate::conn::pg_ops::{
 };
 
 use crate::scan::point_scope::sift_scope_pairs_distinct;
-use crate::table::col::api::SiftColSchema;
 use sift_abi::ffi::CSiftScopePair;
 
 use crate::abi::bm::SIFT_SCOPE_MAX;
@@ -41,9 +40,9 @@ struct PairScanRs {
     btree: u32,
     member: i16,
     skey: i16,
-    kma: *mut c_void,
-    km: *mut c_void,
-    snap: *mut c_void,
+    kma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     keys: Vec<i64>,
     has_keys: bool,
     out: Vec<CSiftScopePair>,
@@ -51,7 +50,7 @@ struct PairScanRs {
 }
 
 impl PairScanRs {
-    fn new(snap: *mut c_void, keys: &[i64], has_keys: bool) -> Self {
+    fn new(snap: *mut sift_abi::HostSnap, keys: &[i64], has_keys: bool) -> Self {
         Self {
             rel: ptr::null_mut(),
             btree: 0,
@@ -112,7 +111,7 @@ unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> boo
     let mut m = 0i64;
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
-    if unsafe { conn_slot_code_rs(slot, ps.member, ps.kma, &mut m, &mut ok, &mut eb) }
+    if unsafe { conn_slot_code_rs(slot.cast(), ps.member, ps.kma, &mut m, &mut ok, &mut eb) }
         == SiftStatus::Ok
         && ok
     {
@@ -224,8 +223,8 @@ unsafe fn sc_hop(
     spec: *mut c_void,
     hop: c_int,
     ps: &mut PairScanRs,
-    km: *mut c_void,
-    mm: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe {
@@ -278,8 +277,8 @@ unsafe fn sc_key_pairs(
     heap: *mut HostRel,
     idx: *mut HostRel,
     kn: *const c_char,
-    km: *mut c_void,
-    snap: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     err: *mut SiftErrBuf,
@@ -333,7 +332,7 @@ unsafe fn sc_key_pairs(
         unsafe { sift_cpg_table_close(ps.rel, NO_LOCK) };
         return Err(st);
     }
-    ps.kma = tc as *mut c_void;
+    ps.kma = tc as *mut sift_pg_base::abi::engine::CSiftKeyMap;
     let st = unsafe { sc_pairs_of_keys(&mut ps, err) };
     unsafe { sift_cpg_table_close(ps.rel, NO_LOCK) };
     if st != SiftStatus::Ok {
@@ -408,7 +407,7 @@ pub(crate) unsafe fn scope_columns_try(
     let rc = crate::pg_value!(unsafe {
         pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), err)
     });
-    let schema = rc.2.cast::<SiftColSchema>();
+    let schema = rc.2;
     let scope_cols = rc.0 as usize as *const [bool; SIFT_COL_MAX_COLS];
     let (ncols, cols) = unsafe { ((*schema).ncols.max(0) as usize, (*schema).cols) };
     let mut k = 0;
@@ -438,8 +437,8 @@ pub(crate) unsafe fn scope_groups_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     ord: c_int,
-    km: *mut c_void,
-    snap: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
     n: *mut u32,
@@ -475,8 +474,8 @@ pub(crate) unsafe fn scope_members_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     key_name: *const c_char,
-    km: *mut c_void,
-    snap: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     n: *mut u32,
@@ -501,8 +500,8 @@ pub(crate) unsafe fn scope_key_pairs_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     key_name: *const c_char,
-    km: *mut c_void,
-    snap: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     n: *mut u32,

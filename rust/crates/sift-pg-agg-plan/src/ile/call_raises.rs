@@ -208,8 +208,8 @@ fn cal_unit_raises(
     args: *mut c_void,
     part: bool,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     if !matches!(
@@ -410,8 +410,8 @@ fn build_array_raises(args: *mut c_void, is_jsonb: bool) -> Result<bool, SiftErr
 
 fn series_ts_safe(
     d: *const c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let d = u64_ptr::<c_void>(pg_op(5, ptr_u64(d), 0, 0)?);
     if d.is_null() || node_tag(d)? != TAG_VAR || rtable.is_null() {
@@ -420,10 +420,10 @@ fn series_ts_safe(
     let vv = pg_op(10, ptr_u64(d), 0, 0)?;
     let vno = (vv & 0xffff) as i32;
     let vatt = ((vv >> 16) & 0xffff) as i16;
-    if ((vv >> 32) & 0xffff) != 0 || vatt != 1 || vno < 1 || vno > list_len(rtable)? {
+    if ((vv >> 32) & 0xffff) != 0 || vatt != 1 || vno < 1 || vno > list_len(rtable.cast())? {
         return Ok(false);
     }
-    let rte = list_nth(rtable, vno - 1)?;
+    let rte = list_nth(rtable.cast(), vno - 1)?;
     let rw = fields::rte(ptr_u64(rte));
     let fns = u64_ptr::<c_void>(rw[4]);
     if rw[0] != RTE_FUNCTION || list_len(fns)? != 1 {
@@ -480,8 +480,8 @@ fn series_ts_op_safe(
     name: &str,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     if list_len(args)? != 2 {
         return Ok(false);
@@ -511,8 +511,8 @@ pub fn name_raises(
     name: &str,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     if name.starts_with("pg_advisory_") || name.starts_with("pg_try_advisory_") {
@@ -705,7 +705,7 @@ pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
         let chs = native::children_ptr(u64::from(relid))?;
         let mut found = false;
         for i in 0..list_len(chs)? {
-            let ch = crate::plan::host::client::list_oid(chs, i as i64);
+            let ch = crate::plan::host::client::list_oid(chs.cast(), i as i64);
             if leaf::relation_kind(ch)? == RELKIND_FOREIGN_TABLE {
                 found = true;
                 break;

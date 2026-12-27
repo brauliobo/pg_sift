@@ -111,7 +111,7 @@ use super::store_host::{
 #[inline]
 unsafe fn sift_v3_part_phys_first_at(m: *const SiftScopeMetaC, idx: u32) -> u32 {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::f2::cube::api_io::sift_v3_part_phys_first_at(m.cast(), idx) }
+    unsafe { crate::f2::cube::api_io::sift_v3_part_phys_first_at(m, idx) }
 }
 
 #[inline]
@@ -121,14 +121,14 @@ unsafe fn sift_scope_rmask_build(
     nkeys: u32,
     changed: *const i64,
     nchanged: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: *const CSiftScopeSpan,
     mask: *mut SiftScopeReadMaskC,
 ) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
         crate::f2::cube::api_build::sift_scope_rmask_build(
-            m.cast(),
+            m,
             keys,
             nkeys,
             changed,
@@ -153,7 +153,7 @@ unsafe fn sift_scope_rmask_members(
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe {
         crate::f2::cube::api_build::sift_scope_rmask_members(
-            m.cast(),
+            m,
             keys,
             nkeys,
             keyless,
@@ -258,7 +258,7 @@ pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> 
 
 pub(super) unsafe extern "C" fn route_read_sec_cb(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     off: u64,
     len: u64,
@@ -342,7 +342,7 @@ pub(super) unsafe fn route_meta_acquire(
             sift_pg_cache_create_cx(c"sift cache scope reader".as_ptr(), &mut cx, eb)
         })
     };
-    let old = unsafe { sift_pg_mcxt_switch(cx.cast()) };
+    let old = unsafe { sift_pg_mcxt_switch(cx) };
     let mut part = ptr::null_mut();
     unsafe {
         pg_rs_call(rel, |eb| {
@@ -533,7 +533,7 @@ pub(super) unsafe fn named_parts_open(
     plan: *const CPlanSnapshot,
     m: *const SiftScopeMetaC,
     cfg: &CScopeCfgFull,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     heap_out: &mut *mut c_void,
 ) -> *mut CScopeParts {
     let mut heap = rel;
@@ -564,8 +564,8 @@ pub(super) unsafe fn named_parts_open(
 pub(super) unsafe fn with_scope_meta(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
-    mcxt: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    mcxt: *mut sift_abi::HostMemCtx,
     ctx_name: &'static core::ffi::CStr,
     cb: impl FnOnce(
         *const CSiftScopeStorage,
@@ -618,6 +618,6 @@ pub(super) unsafe fn with_scope_meta(
         }
         let _ = sift_pg_mcxt_switch(old);
         let mut eb = SiftErrBuf::zeroed();
-        let _ = sift_host_pg_mcxt_delete(scratch.cast(), &mut eb);
+        let _ = sift_host_pg_mcxt_delete(scratch, &mut eb);
     }
 }

@@ -14,7 +14,7 @@ use crate::crt::memtrack::{
 use crate::crt::{CLockRelId, pg_rs_call};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgErrorData, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 // ---- Memtrack host adapters & direct C-ABI exports ----
@@ -55,15 +55,18 @@ pub(crate) unsafe fn sift_r3_host_hash_mem_limit() -> usize {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_reset(cx: *mut c_void) {
+pub(crate) unsafe fn sift_r3_host_mcxt_reset(cx: *mut HostMemCtx) {
     unsafe {
         super::leaf_q::mcxt_reset(cx);
     }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(cx: *mut c_void, bytes: usize) -> *mut c_void {
-    unsafe { super::leaf_q::mcxt_alloc_nooom(cx, bytes as i64) as usize as *mut c_void }
+pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+) -> *mut c_void {
+    unsafe { super::leaf_q::mcxt_alloc_nooom(cx.cast(), bytes as i64) as usize as *mut c_void }
 }
 
 #[inline]
@@ -105,17 +108,17 @@ pub(crate) fn sift_r3_host_have_mallinfo2() -> bool {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_allocset_create(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> *mut c_void {
-    unsafe { super::crt_create_mcxt_mcxt_create_allocset(parent, name) }
+    unsafe { super::create_context(parent, name, pg::sift_crt_pg_create_allocset).cast() }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_allocset_exact_create(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
-) -> *mut c_void {
+) -> *mut HostMemCtx {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             sift_r3_host_alloc_exact_cx(parent, name, out, eb)
@@ -125,17 +128,17 @@ pub unsafe extern "C" fn sift_mem_allocset_exact_create(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_generation_create(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: *const c_char,
-) -> *mut c_void {
-    unsafe { super::crt_create_mcxt_mcxt_create_gen(parent, name) }
+) -> *mut HostMemCtx {
+    unsafe { super::create_context(parent, name, pg::sift_crt_pg_create_generation) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_init(
     t: *mut CMemTracker,
     name: *const c_char,
-    parent_cx: *mut c_void,
+    parent_cx: *mut HostMemCtx,
     create_child: bool,
     cls: c_int,
     np: c_int,
@@ -149,7 +152,7 @@ pub unsafe extern "C" fn sift_mem_init(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mem_commit(grant: *mut CMemGrant, cx: *mut c_void, bytes: usize) {
+pub unsafe extern "C" fn sift_mem_commit(grant: *mut CMemGrant, cx: *mut HostMemCtx, bytes: usize) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_r3_mem_commit(grant, cx, bytes, eb)
@@ -376,25 +379,25 @@ pub(crate) unsafe fn sift_r3_host_check_run_direct(
 pub(crate) unsafe fn sift_r3_host_check_run_subxact(
     step: CCheckStepFn,
     arg: *mut c_void,
-    err_cx: *mut c_void,
-    out_edata: *mut *mut c_void,
+    err_cx: *mut HostMemCtx,
+    out_edata: *mut *mut PgErrorData,
     out_sqlerrcode: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_run_step(step, arg, err_cx, out_edata, out_sqlerrcode, err) }
+    unsafe { pg::sift_crt_pg_run_step(step, arg, err_cx.cast(), out_edata, out_sqlerrcode, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_check_put_problem_and_free(
     ck: *mut CCheck,
     segment: u64,
-    edata: *mut c_void,
+    edata: *mut PgErrorData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::leaf_op_rt::check_put_prob(ck.cast(), edata, segment, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_check_rethrow_edata(
-    edata: *mut c_void,
+    edata: *mut PgErrorData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_rethrow(edata, err) }
@@ -417,12 +420,12 @@ pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const PgErrorData) -> bool {
     unsafe { super::leaf_q_rt::subxact_must_rethrow(e) != 0 }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut c_void) {
+pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             if super::leaf_q_rt::subxact_must_rethrow(ptr::null()) != 0 {

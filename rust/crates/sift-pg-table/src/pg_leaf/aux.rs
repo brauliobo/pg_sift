@@ -71,7 +71,7 @@ use sift_pg_base::abi::consts_shared::SIFT_PT_DATA;
 use crate::types::CSiftColRemap;
 
 #[inline]
-pub unsafe fn scan_rel(sc: *mut c_void) -> *mut c_void {
+pub unsafe fn scan_rel(sc: *mut sift_abi::HostScan) -> *mut c_void {
     unsafe { *sc.cast::<*mut c_void>() }
 }
 
@@ -97,13 +97,13 @@ pub unsafe fn ops_store_open_try(
     rel: *mut HostRel,
     nk: &mut c_int,
     hp: &mut bool,
-    so: &mut *mut c_void,
+    so: &mut *mut crate::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
     let s = store_open_impl(rel)?;
     let sr = unsafe { &*s };
     *nk = sr.nkey;
     *hp = !sr.paths.is_null();
-    *so = s.cast();
+    *so = s;
     Ok(())
 }
 
@@ -392,17 +392,17 @@ fn plain_varlena(s: *const u8, len: u32) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn def_attach_scan_try(
     rel: *mut HostRel,
-    store_p: *mut c_void,
+    store_p: *mut crate::types::CSiftF2Store,
     bad_att: &mut c_int,
     bad_st: &mut c_int,
     bad_txt: &mut *const c_char,
     enc_fail: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let store = unsafe { &mut *store_p.cast::<CSiftF2Store>() };
-    let old = unsafe { sift_r3_mcxt_switch(store.cx.cast()) };
+    let store = unsafe { &mut *store_p };
+    let old = unsafe { sift_r3_mcxt_switch(store.cx) };
     let mut tmp: *mut c_void = ptr::null_mut();
     let res = (|| -> Result<(), SiftError> {
-        tmp = crate::pg_leaf::alloc_mcxt(store.cx.cast(), c"sift table defaults")?;
+        tmp = crate::pg_leaf::alloc_mcxt(store.cx, c"sift table defaults")?;
         let natts = rel_natts(rel)?;
         let d = sift_defaults_new();
         *bad_att = 0;
@@ -430,7 +430,7 @@ pub unsafe fn def_attach_scan_try(
                     sift_f2_pg_def_pth_op_try(
                         3,
                         rel,
-                        store_p,
+                        store_p.cast(),
                         tmp,
                         a,
                         0,
@@ -464,7 +464,7 @@ pub unsafe fn def_attach_scan_try(
             }
         }
         if !tmp.is_null() {
-            unsafe { pg_mcxt_delete(tmp) };
+            unsafe { pg_mcxt_delete(tmp.cast()) };
             tmp = ptr::null_mut();
         }
         let dr = unsafe { &*d };
@@ -490,17 +490,17 @@ pub unsafe fn def_attach_scan_try(
         Ok(())
     })();
     if !tmp.is_null() {
-        unsafe { pg_mcxt_delete(tmp) };
+        unsafe { pg_mcxt_delete(tmp.cast()) };
     }
     unsafe { sift_r3_mcxt_switch(old) };
     res
 }
 
 pub unsafe fn def_build_col_remap_try(
-    store_p: *const c_void,
+    store_p: *const crate::types::CSiftF2Store,
     rel: *mut HostRel,
-    part: *const c_void,
-    cx: *mut c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     let m_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -510,7 +510,7 @@ pub unsafe fn def_build_col_remap_try(
         unsafe { *out = ptr::null() };
         return Ok(());
     }
-    let store = unsafe { &*store_p.cast::<CSiftF2Store>() };
+    let store = unsafe { &*store_p };
     let m = unsafe { &*m_raw.cast::<CSiftF2ColMap>() };
     let mut slen = 0u64;
     let mut bytes = ptr::null_mut();
@@ -562,7 +562,7 @@ pub unsafe fn def_build_col_remap_try(
                 10,
                 &mut CSiftF2PgIo {
                     p0: rel.cast(),
-                    cp0: store_p,
+                    cp0: store_p.cast(),
                     a: c_int::from(e.attnum) as u32,
                     u0: num_d,
                     p2: ptr::from_mut(&mut cell).cast(),
@@ -576,7 +576,7 @@ pub unsafe fn def_build_col_remap_try(
             let cur_cx = unsafe { sift_r3_mcxt_current() };
             let cp = unsafe {
                 sift_host_alloc(
-                    cur_cx.cast(),
+                    cur_cx,
                     ptr::null_mut(),
                     (cell.slen as usize).max(1),
                     8,
@@ -634,9 +634,8 @@ pub unsafe fn def_build_col_remap_try(
         {
             if num64.is_null() {
                 let mut eb = SiftErrBuf::zeroed();
-                let p = unsafe {
-                    sift_host_alloc(cx.cast(), ptr::null_mut(), cur_n * 2, 2, false, &mut eb)
-                };
+                let p =
+                    unsafe { sift_host_alloc(cx, ptr::null_mut(), cur_n * 2, 2, false, &mut eb) };
                 if p.is_null() {
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
@@ -649,7 +648,7 @@ pub unsafe fn def_build_col_remap_try(
     let mut eb = SiftErrBuf::zeroed();
     let rp = unsafe {
         sift_host_alloc(
-            cx.cast(),
+            cx,
             ptr::null_mut(),
             size_of::<CSiftColRemap>(),
             8,

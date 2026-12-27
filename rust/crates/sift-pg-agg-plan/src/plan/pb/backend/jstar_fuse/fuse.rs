@@ -334,7 +334,7 @@ impl GateContext {
 pub(crate) struct CohortArm {
     pub(crate) index: i64,
     pub(crate) cohort: *mut c_void,
-    pub(crate) quals: *mut c_void,
+    pub(crate) quals: *mut sift_abi::PgList,
     pub(crate) flags: u64,
 }
 impl CohortArm {
@@ -353,7 +353,7 @@ impl CohortArm {
         let pp = u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(ext)));
         *a = Self {
             cohort: sp,
-            quals: u2p(iq),
+            quals: u2p(iq).cast(),
             flags: pp,
             ..Default::default()
         };
@@ -373,7 +373,7 @@ impl GateClause {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        a.accepted = bridge::make_clause(a.root, a.arm, a.clause)?;
+        a.accepted = bridge::make_clause(a.root.cast(), a.arm, a.clause)?;
 
         Ok(())
     }
@@ -438,13 +438,13 @@ impl FuseScanArm {
 pub(crate) struct ArmQuals {
     pub(crate) cohort: *mut c_void,
     pub(crate) relation: *mut c_void,
-    pub(crate) quals: *mut c_void,
+    pub(crate) quals: *mut sift_abi::PgList,
 }
 impl ArmQuals {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let [c, sr, base_q] = [a.cohort, a.relation, a.quals];
+        let [c, sr, base_q] = [a.cohort, a.relation, a.quals.cast()];
         let ld = u2p(arr_rw(
             fd_addr(c, FD_SIFTAGGFUSECOHORT_ARMS),
             8,
@@ -531,7 +531,7 @@ pub(crate) struct ScanKeys {
     pub(crate) root: *mut c_void,
     pub(crate) relation: *mut c_void,
     pub(crate) spec: *mut c_void,
-    pub(crate) keys: *mut c_void,
+    pub(crate) keys: *mut sift_abi::PgList,
     pub(crate) quals: *mut c_void,
     pub(crate) same_keys: u64,
 }

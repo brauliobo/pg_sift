@@ -599,7 +599,7 @@ pub unsafe fn sift_rs_range_zone_build(
 /// Called via granule trampoline for `sift_range_zone_read`.
 pub unsafe fn sift_rs_range_zone_read(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     n_out: *mut c_int,
     out_ptr: *mut *const CRangeZone,
 ) -> Result<(), sift_host::SiftError> {
@@ -627,7 +627,7 @@ pub unsafe fn sift_rs_range_zone_read(
 pub unsafe fn sift_rs_range_zone_join(
     out: *mut CPartBuf,
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     goff: u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut n: c_int = 0;

@@ -478,7 +478,7 @@ pub(super) unsafe fn sift_f2s3_trk_catmemo_valid(r#gen: u64) -> bool {
 pub(super) unsafe fn sift_f2s3_trk_readiness_info_try(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     info_out: &mut CTrackReadinessInfo,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -605,7 +605,7 @@ pub(super) unsafe fn sift_f2s3_trk_state_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_trk_close_heap(heap: *mut sift_abi::HostRel) {
+pub(super) unsafe fn sift_f2s3_trk_close_heap(heap: *mut HostRel) {
     unsafe { leaf::f2r_close_heap(heap) };
 }
 

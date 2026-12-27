@@ -266,14 +266,20 @@ pub(super) unsafe fn write_scope_data(
     })
 }
 
-pub(crate) fn scope_write_bytes(out: *mut c_void, data: &[u8]) -> Result<(), SiftError> {
+pub(crate) fn scope_write_bytes(
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    data: &[u8],
+) -> Result<(), SiftError> {
     scope_write_slice(out, data)
 }
 
-pub(crate) fn scope_write_slice<T>(out: *mut c_void, items: &[T]) -> Result<(), SiftError> {
+pub(crate) fn scope_write_slice<T>(
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    items: &[T],
+) -> Result<(), SiftError> {
     unsafe {
         write_scope_data(
-            out.cast(),
+            out,
             items.as_ptr().cast(),
             core::mem::size_of_val(items) as u64,
         )
@@ -281,12 +287,12 @@ pub(crate) fn scope_write_slice<T>(out: *mut c_void, items: &[T]) -> Result<(), 
 }
 
 /// Reads `(len, has_mark, has_mark_reused, reference_reused)` from `SiftScopeWrite *`.
-pub(crate) fn scope_write_meta(out: *const c_void) -> (u64, bool, bool, bool) {
+pub(crate) fn scope_write_meta(
+    out: *const crate::cube::abi::SiftScopeWriteC,
+) -> (u64, bool, bool, bool) {
     let (mut len, mut hm, mut hmr, mut rr) = (0u64, false, false, false);
     // SAFETY: reads `SiftScopeWrite` header metadata.
-    unsafe {
-        chunk_cow::sift_f2b_hook_write_meta(out.cast(), &mut len, &mut hm, &mut hmr, &mut rr)
-    };
+    unsafe { chunk_cow::sift_f2b_hook_write_meta(out, &mut len, &mut hm, &mut hmr, &mut rr) };
     (len, hm, hmr, rr)
 }
 
@@ -314,7 +320,7 @@ pub(crate) unsafe fn c_slice<'a, T>(p: *const T, n: u32) -> &'a [T] {
 
 /// Marks `[old_off, old_off + len)` reused on `out` and advances `out->len` if accepted.
 pub(crate) fn scope_write_try_mark_reused(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_off: u64,
     len: u64,
     tag: u16,
@@ -323,19 +329,12 @@ pub(crate) fn scope_write_try_mark_reused(
     call_eb(|eb| {
         // SAFETY: guarded `mark_reused` inside `SIFT_HOST_TRY`.
         unsafe {
-            chunk_planes_io::sift_f2b_hook_write_mark_reused(
-                out.cast(),
-                old_off,
-                len,
-                tag,
-                &mut ok,
-                eb,
-            )
+            chunk_planes_io::sift_f2b_hook_write_mark_reused(out, old_off, len, tag, &mut ok, eb)
         }
     })?;
     if ok {
         // SAFETY: advances `out->len` after accepted COW mark.
-        unsafe { chunk_planes_io::sift_f2b_hook_write_add_len(out.cast(), len) };
+        unsafe { chunk_planes_io::sift_f2b_hook_write_add_len(out, len) };
     }
     Ok(ok)
 }
@@ -360,7 +359,7 @@ pub(crate) unsafe fn parts_rel(p: *const ScopePartsRelPrefix) -> *mut c_void {
 pub(crate) struct ScopeCursorRelPrefix {
     _input: *mut c_void,
     _file: *mut c_void,
-    _cx: *mut c_void,
+    _cx: *mut HostMemCtx,
     rel: *mut HostRel,
 }
 
@@ -376,7 +375,7 @@ pub(crate) unsafe fn cursor_rel(s: *const ScopeCursorRelPrefix) -> *mut c_void {
 
 #[repr(C)]
 pub(crate) struct ScopeFuseIndexPrefix {
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     index: *mut HostRel,
 }
 
@@ -460,12 +459,11 @@ pub(crate) unsafe fn mcxt_create_child(
     name: &core::ffi::CStr,
     exact: bool,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut HostMemCtx, SiftStatus> {
     let parent = super::pg_leaf::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    let rs = unsafe {
-        super::pg_host::sift_pg_mcxt_create(parent.cast(), name.as_ptr(), exact, &mut cx, err)
-    };
+    let rs =
+        unsafe { super::pg_host::sift_pg_mcxt_create(parent, name.as_ptr(), exact, &mut cx, err) };
     if rs != SiftStatus::Ok {
         Err(rs)
     } else {
@@ -483,17 +481,17 @@ pub(crate) unsafe fn mcxt_create_switch(
     rel: *mut HostRel,
     name: &core::ffi::CStr,
     exact: bool,
-) -> (*mut c_void, *mut c_void) {
+) -> (*mut c_void, *mut HostMemCtx) {
     let mut cx = ptr::null_mut();
     // SAFETY: creates child memory context and switches to it.
     let old = unsafe {
         let cur = super::pg_leaf::sift_host_current_mcxt();
         sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
-            super::pg_host::sift_pg_mcxt_create(cur.cast(), name.as_ptr(), exact, &mut cx, eb)
+            super::pg_host::sift_pg_mcxt_create(cur, name.as_ptr(), exact, &mut cx, eb)
         });
         super::pg_host::sift_pg_mcxt_switch(cx)
     };
-    (cx, old)
+    (cx.cast(), old)
 }
 
 /// Builds a `CSiftMeasMask` with the lowest `nb` measure bits set.

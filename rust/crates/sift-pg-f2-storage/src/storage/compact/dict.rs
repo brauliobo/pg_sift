@@ -209,10 +209,10 @@ unsafe fn merge_column(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_dict_merge_plan_from`.
 pub unsafe fn sift_dict_merge_plan_from(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: u32,
     p_2: *const *const c_void,
-    p_3: *const *mut c_void,
+    p_3: *const *mut sift_pg_col::host::types::CSiftPart,
     p_4: c_int,
     p_5: *const c_void,
     p_6: *const bool,
@@ -231,7 +231,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
     rel: *mut HostRel,
     part_id: u32,
     at: *const *const c_void,
-    opened: *const *mut c_void,
+    opened: *const *mut sift_pg_col::host::types::CSiftPart,
     nparts: c_int,
     spec: *const c_void,
     keep_strings: *const bool,

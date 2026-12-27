@@ -23,7 +23,7 @@ const JOIN_RIGHT: u64 = 3;
 
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CteTrial {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub stmt: *mut c_void,
     pub saved: *mut c_void,
     pub has_agg: bool,
@@ -147,7 +147,7 @@ pub fn plan_postgres_rs(pp: PlannerParams) -> Result<*mut c_void, SiftError> {
 
 pub fn plan_in_cx(
     pp: PlannerParams,
-    caller: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
     name: &str,
     postgres_only: bool,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
@@ -169,7 +169,7 @@ pub fn plan_in_cx(
         }
     })();
     let _ = pg_mcxt_switch(caller);
-    Ok((res?, cx))
+    Ok((res?, cx.cast()))
 }
 
 pub fn cte_inline_ctes_rs(
@@ -220,7 +220,7 @@ pub fn plan_with_fences(
     w: *mut c_void,
     rewrites: &mut (bool, bool, bool, bool, bool),
     trial: &mut CteTrial,
-    caller: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
     plain_cost: f64,
     save_arms: bool,
 ) -> Result<(), SiftError> {
@@ -365,8 +365,8 @@ pub fn alt_agg_ok(
 #[allow(clippy::too_many_arguments)]
 pub fn cte_plan_plain_in_rs(
     pp: PlannerParams,
-    caller: *mut c_void,
-    plain_cx: *mut *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
     w: *mut c_void,
     postgres: *mut c_void,
     scope_inline: bool,
@@ -417,12 +417,12 @@ pub fn cte_plan_plain_in_rs(
 
 pub fn cte_prepare_variant_rs(
     parse: *const c_void,
-    caller: *mut c_void,
+    caller: *mut sift_abi::HostMemCtx,
     cx_name: *const c_void,
     has_cte: bool,
     mark_dimensions: bool,
     w: *mut c_void,
-    cx_out: *mut *mut c_void,
+    cx_out: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     let mut ca = backend::cte_gsets::cte_dependencies::ReaderContext {
         parent: caller,
@@ -504,8 +504,8 @@ pub(super) fn resolve_values_rtes_rs(
     }
     let qi = query::query_info(q);
     let rtable = qi.rtable;
-    for idx in 0..list_len(rtable) {
-        let rte = list_nth(rtable, idx);
+    for idx in 0..list_len(rtable.cast()) {
+        let rte = list_nth(rtable.cast(), idx);
         let rti = query::rte_info(rte);
         let is_cand = (rti.kind == RTE_CTE && (rti.flags & 4) == 0)
             || (rti.kind == RTE_SUBQUERY && !rti.subquery.is_null());

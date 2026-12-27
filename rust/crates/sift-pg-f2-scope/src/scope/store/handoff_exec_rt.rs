@@ -155,7 +155,7 @@ unsafe extern "C" fn lh_map_holds_cb(
 }
 
 unsafe extern "C" fn lh_v3_find_part_cb(
-    old_v: *const c_void,
+    old_v: *const crate::cube::abi::SiftScopeMetaC,
     part_id: u64,
     found_out: *mut bool,
     pidx_out: *mut u64,
@@ -168,7 +168,7 @@ unsafe extern "C" fn lh_v3_find_part_cb(
 }
 
 unsafe extern "C" fn lh_v3_remap_cb(
-    old_v: *const c_void,
+    old_v: *const crate::cube::abi::SiftScopeMetaC,
     diff: *const CSiftF2PartDiff,
     log: *const CSiftLineageLog,
     aff: *mut CSiftHandoffAffPart,
@@ -182,17 +182,7 @@ unsafe extern "C" fn lh_v3_remap_cb(
 ) -> SiftStatus {
     unsafe {
         sift_pg_w4_v3_remap_run(
-            old_v.cast(),
-            diff,
-            log,
-            aff,
-            naff,
-            naff_runs,
-            runs,
-            read_bloom,
-            ok_out,
-            out,
-            err,
+            old_v, diff, log, aff, naff, naff_runs, runs, read_bloom, ok_out, out, err,
         )
     }
 }
@@ -313,7 +303,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         .visit();
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_rs_f2a_scope_absorbed_read(
-                (&raw const old.absorbed).cast(),
+                (&raw const old.absorbed),
                 absorbed.as_mut_ptr().cast(),
                 eb,
             )
@@ -324,7 +314,7 @@ pub(crate) unsafe fn sift_f2s_lineage_plan_handoff(
         unsafe {
             crate::pg_result(ptr::null_mut(), || {
                 sift_rs_f2b_lineage_plan_v3_exec(
-                    old_ptr.cast(),
+                    old_ptr,
                     (&raw const old.part_dir).cast(),
                     (&raw const old.root_v3).cast(),
                     old.hdr.nparts,
@@ -482,7 +472,7 @@ unsafe fn rewrite_handoff_section(
     pool: *mut SiftScopePoolC,
     has_pool: &mut bool,
     pb: *mut CSiftScopePoolBudget,
-    f: impl FnOnce(*mut c_void),
+    f: impl FnOnce(*mut crate::cube::abi::SiftScopeWriteC),
 ) -> SiftScopeSectionC {
     let mut sw = unsafe { handoff_pool_open(pool, has_pool, SIFT_SCOPE_POOL_INLINE, pb) };
     f((&raw mut sw).cast());

@@ -5,7 +5,7 @@ use crate::test::scope_ops;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_scope_plan::legs::scope_preagg_kept;
 
@@ -75,7 +75,7 @@ fn cstr_ptr_datum(s: *const c_char) -> Result<usize, SiftError> {
 }
 
 fn read_stamps_arg(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     more: c_int,
 ) -> [SiftConnStampC; SIFT_SCOPE_JOURNALS] {
     let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
@@ -108,7 +108,7 @@ fn dir_read_all(
 }
 
 fn result_row(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<usize, SiftError> {
@@ -120,7 +120,7 @@ fn result_row(
 /// Dispatches `f1t_scope_exec` (`id = 80..=99`, `w = id - 80`).
 pub(super) fn dispatch_scope_test(
     w: i32,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     isnull: &mut bool,
 ) -> Result<usize, SiftError> {
     match w {
@@ -249,7 +249,9 @@ pub(super) fn dispatch_scope_test(
             let mut why = 0;
             let res = (|| -> Result<usize, SiftError> {
                 host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
-                unsafe { sift_rs_scope_take(idx.cast(), ord, snap, st.as_mut_ptr(), &mut why) }?;
+                unsafe {
+                    sift_rs_scope_take(idx.cast(), ord, snap.cast(), st.as_mut_ptr(), &mut why)
+                }?;
                 if w == 10 {
                     let mut out = 0usize;
                     unsafe {
@@ -296,7 +298,7 @@ pub(super) fn dispatch_scope_test(
                         idx.cast(),
                         sift_cpg_arg_i32(fcinfo, 1),
                         st.as_ptr(),
-                        snap,
+                        snap.cast(),
                         sift_cpg_arg_i32(fcinfo, 4) as u32,
                         ptr::null(),
                         0,
@@ -326,7 +328,7 @@ pub(super) fn dispatch_scope_test(
                         idx.cast(),
                         sift_cpg_arg_i32(fcinfo, 1),
                         st.as_ptr(),
-                        snap,
+                        snap.cast(),
                         &mut why,
                     )
                 }
@@ -410,7 +412,7 @@ pub(super) fn dispatch_scope_test(
 /// Dispatches `f1t_tomb_conn_exec` (`id = 100..=119`, `w = id - 100`).
 pub(super) fn dispatch_tomb_conn_test(
     w: i32,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
 ) -> Result<usize, SiftError> {
     match w {
         0 => {
@@ -453,8 +455,9 @@ pub(super) fn dispatch_tomb_conn_test(
                 if log.is_null() {
                     return Ok(0);
                 }
-                let seg_gen =
-                    unsafe { crate::leaves::testing::sift_cm_test_tomb_info(log).generation };
+                let seg_gen = unsafe {
+                    crate::leaves::testing::sift_cm_test_tomb_info(log.cast()).generation
+                };
                 Ok(unsafe { sift_col_marks_paid(idx.cast(), meta, seg_gen) } as usize)
             })();
             unsafe { sift_cpg_index_close(idx.cast(), ACCESS_SHARE_I) };
@@ -496,7 +499,7 @@ pub(super) fn dispatch_tomb_conn_test(
                 host_try(|eb| unsafe {
                     sift_cpg_tomb_append(
                         idx.cast(),
-                        log,
+                        log.cast(),
                         key,
                         xid,
                         cid,
@@ -520,7 +523,7 @@ pub(super) fn dispatch_tomb_conn_test(
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
             let r = (|| -> Result<usize, SiftError> {
                 let (snap, _, _, _, _) = dir_read_all(idx.cast())?;
-                let e = unsafe { sift_cpg_tomb_find_seg(snap) };
+                let e = unsafe { sift_cpg_tomb_find_seg(snap.cast()) };
                 Ok(if e.is_null() {
                     0
                 } else {
@@ -574,7 +577,7 @@ pub(super) fn dispatch_tomb_conn_test(
                     sift_rs_conn_take(
                         heap,
                         idx.cast(),
-                        snap,
+                        snap.cast(),
                         (&raw mut st),
                         ptr::null_mut(),
                         &mut why,
@@ -615,7 +618,7 @@ pub(super) fn dispatch_tomb_conn_test(
                         heap,
                         idx.cast(),
                         (&raw const st),
-                        snap,
+                        snap.cast(),
                         cap,
                         false,
                         0,
@@ -682,7 +685,7 @@ pub(super) fn dispatch_tomb_conn_test(
 /// Dispatches `f1t_wbuf_misc_exec` (`id = 129..=140`, `k = id - 129`).
 pub(super) fn dispatch_wbuf_misc_test(
     k: i32,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
 ) -> Result<usize, SiftError> {
     match k {
         0 => {
@@ -777,9 +780,7 @@ pub(super) fn dispatch_wbuf_misc_test(
 }
 
 /// Runs `sift_test_col_wbuf_prepare` (`id = 121`) via leaf op 12.
-pub(super) fn dispatch_wbuf_prepare(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<usize, SiftError> {
+pub(super) fn dispatch_wbuf_prepare(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
     let mut c_res: u64 = 0;
     scope_ops::sift_cm_scope_prepare(fcinfo, &mut c_res)?;
     Ok(c_res as usize)

@@ -94,7 +94,7 @@ unsafe fn f2_num_exc_datum_err(
     {
         return false;
     }
-    let old = unsafe { f2_mcxt_switch(cx.cast()) };
+    let old = unsafe { f2_mcxt_switch(cx) };
     let mut req = SiftF2AsPgReq::default().i(1, r).p(0, cv.cast_mut());
     let st = unsafe { sift_f2as_numeric_exception(&mut req, err) };
     let _ = unsafe { f2_mcxt_switch(old) };
@@ -162,7 +162,7 @@ unsafe fn f2_table_datum_err(
     if c.kind == SIFT_CELL_INT {
         let iv = unsafe { *c.i.add(ru) };
         if unsafe { (*def).r#type } == SIFT_COLT_NUMERIC {
-            let old = unsafe { f2_mcxt_switch(cx.cast()) };
+            let old = unsafe { f2_mcxt_switch(cx) };
             let mut req = SiftF2AsPgReq::default()
                 .i(1, i32::from(unsafe { (*def).scale }))
                 .i64v(0, iv);
@@ -203,7 +203,7 @@ unsafe fn f2_table_datum_err(
         unsafe { *d = req.u64s[0] as usize };
     } else {
         let slen = unsafe { *c.slen.add(ru) } as usize;
-        let dst = unsafe { f2_palloc_in(cx.cast(), slen, false, err) };
+        let dst = unsafe { f2_palloc_in(cx, slen, false, err) };
         if crate::common::err_failed(err) {
             return false;
         }
@@ -376,7 +376,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
 ) {
     let heap: *mut HostRel = unsafe { rd_off(s, 0) };
     let index: *mut HostRel = unsafe { rd_off(s, 8) };
-    let snap: *mut c_void = unsafe { rd_off(s, 16) };
+    let snap: *mut sift_abi::HostSnap = unsafe { rd_off(s, 16) };
     let keys: *mut c_void = unsafe { rd_off(s, 24) };
     let nkeys: c_int = unsafe { rd_off(s, 32) };
     let leaves: *const c_int = unsafe { rd_off(s, 56) };
@@ -469,7 +469,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 sift_f2_scan_set_heap_decide(scan);
             }
         }
-        sift_f2_scan_sink_maybe(scan, hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
+        sift_f2_scan_sink_maybe(scan.cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
         let mut er = SiftF2AsPgReq::sub(2).p(0, scan);
         pg_rs_call(ptr::null_mut(), |eb| f2_op_err(9, &mut er, eb));
         let mut vr = SiftF2AsPgReq::sub(7).p(0, a.vis.as_mut_ptr());
@@ -480,7 +480,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
 pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const c_void) -> u64 {
     let heap: *mut HostRel = unsafe { rd_off(s, 0) };
     let index: *mut HostRel = unsafe { rd_off(s, 8) };
-    let snap: *mut c_void = unsafe { rd_off(s, 16) };
+    let snap: *mut sift_abi::HostSnap = unsafe { rd_off(s, 16) };
     let keys: *mut c_void = unsafe { rd_off(s, 24) };
     let nkeys: c_int = unsafe { rd_off(s, 32) };
     let ext_preds: *const c_void = unsafe { rd_off(s, 40) };
@@ -494,7 +494,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const c_void) -> 
         if n_ext_preds > 0 {
             sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, ptr::null_mut());
         }
-        let n = sift_f2_scan_survey(scan);
+        let n = sift_f2_scan_survey(scan.cast());
         let mut er = SiftF2AsPgReq::sub(2).p(0, scan);
         pg_rs_call(ptr::null_mut(), |eb| f2_op_err(9, &mut er, eb));
         n
@@ -511,11 +511,11 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_compile_quals_tramp(
     let mut sr = SiftF2AsPgReq::sub(2).p(0, heap);
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            q = f2_palloc_in(cx.cast(), 56, true, eb);
+            q = f2_palloc_in(cx, 56, true, eb);
             crate::common::err_status(eb)
         });
         pg_rs_call(ptr::null_mut(), |eb| f2_op_err(3, &mut sr, eb));
-        sift_f2_store_compile_quals(heap.cast(), sr.p[1], indexqual, jsonqual, cx, q);
+        sift_f2_store_compile_quals(heap.cast(), sr.p[1].cast(), indexqual, jsonqual, cx, q);
     }
     q
 }
@@ -523,11 +523,11 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_compile_quals_tramp(
 pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_bind_quals_tramp(
     heap: *mut HostRel,
     q: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
 ) {
     let mut sr = SiftF2AsPgReq::sub(2).p(0, heap);
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| f2_op_err(3, &mut sr, eb));
-        sift_f2_store_bind_quals(heap.cast(), sr.p[1], q, econtext);
+        sift_f2_store_bind_quals(heap.cast(), sr.p[1].cast(), q, econtext.cast());
     }
 }

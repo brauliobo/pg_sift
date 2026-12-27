@@ -145,9 +145,9 @@ pub(crate) const fn partentry_l0_blk(
 /// Direct `SiftStarDim` accessors eliminating `sift_f2e_pg_rdim_*` & `sift_f2e_pg_star_dim_*` C hooks.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn rdim_nrng(dim: *const c_void) -> u32 {
+pub(crate) unsafe fn rdim_nrng(dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim) -> u32 {
     // SAFETY: caller guarantees `dim` is a valid `SiftStarDim`.
-    unsafe { (*dim.cast::<sift_pg_agg_plan::plan::abi::star::CSiftStarDim>()).nrng }
+    unsafe { (*dim).nrng }
 }
 
 /// Reads `dim->rng_ord[r]`.
@@ -156,13 +156,12 @@ pub(crate) unsafe fn rdim_nrng(dim: *const c_void) -> u32 {
 /// `dim` must be a valid `SiftStarDim` with `r < dim->nrng`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn rdim_ord(dim: *const c_void, r: u32) -> u32 {
+pub(crate) unsafe fn rdim_ord(
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    r: u32,
+) -> u32 {
     // SAFETY: caller guarantees `dim` is valid and `r` is in bounds.
-    unsafe {
-        *(*dim.cast::<sift_pg_agg_plan::plan::abi::star::CSiftStarDim>())
-            .rng_ord
-            .add(r as usize)
-    }
+    unsafe { *(*dim).rng_ord.add(r as usize) }
 }
 
 /// Reads `dim->rng_disjoint`.
@@ -171,9 +170,11 @@ pub(crate) unsafe fn rdim_ord(dim: *const c_void, r: u32) -> u32 {
 /// `dim` must be a valid `SiftStarDim`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn rdim_disjoint(dim: *const c_void) -> bool {
+pub(crate) unsafe fn rdim_disjoint(
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+) -> bool {
     // SAFETY: caller guarantees `dim` is a valid `SiftStarDim`.
-    unsafe { (*dim.cast::<sift_pg_agg_plan::plan::abi::star::CSiftStarDim>()).rng_disjoint }
+    unsafe { (*dim).rng_disjoint }
 }
 
 /// Reads `dim->shape.pcls[pay]`.
@@ -182,13 +183,12 @@ pub(crate) unsafe fn rdim_disjoint(dim: *const c_void) -> bool {
 /// `dim` must be a valid `SiftStarDim` and `pay` in bounds of `pcls`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn rdim_pcls(dim: *const c_void, pay: core::ffi::c_int) -> u32 {
+pub(crate) unsafe fn rdim_pcls(
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    pay: core::ffi::c_int,
+) -> u32 {
     // SAFETY: caller guarantees `dim` is valid and `pay` is in bounds.
-    unsafe {
-        (*dim.cast::<sift_pg_agg_plan::plan::abi::star::CSiftStarDim>())
-            .shape
-            .pcls[pay as usize]
-    }
+    unsafe { (*dim).shape.pcls[pay as usize] }
 }
 
 /// Initializes a sub-range `SiftStarDim` copy directly in Rust.
@@ -368,7 +368,7 @@ pub(crate) unsafe fn part_read_gran_zone(
         sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES)
     };
     // SAFETY: `or.rel`, `or.part`, `zs`, `zv_out` are valid.
-    unsafe { read_zone_at(or.rel, or.part, zs.cast(), phys, or.g, zv_out) }
+    unsafe { read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, or.g, zv_out) }
 }
 
 /// Checks whether `o->part` has a valid `SEC_ZONES` section matching `ncols * ng * sizeof(SiftZone)`.
@@ -388,7 +388,7 @@ pub(crate) unsafe fn residual_has_zones_sec(o: *const elem_month::CSiftF2GranOff
         return false;
     }
     // SAFETY: `or.part` and `zs` are valid.
-    let (ncols, ng) = unsafe { part_hdr_dims(or.part) };
+    let (ncols, ng) = unsafe { part_hdr_dims(or.part.cast()) };
     let zsz =
         core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
     // SAFETY: `zs` is non-null.

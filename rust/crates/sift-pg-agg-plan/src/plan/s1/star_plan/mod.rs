@@ -148,7 +148,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let cur = fd_get(u2p(a0), FD_AGGPLAN_EXT_NO_FANOUT) != 0;
             let keep = cur
                 && rid != 0
-                && crate::plan::host::client::bitmap(u2p(rids)).membership() == 1
+                && crate::plan::host::client::bitmap(u2p(rids).cast()).membership() == 1
                 && invoke::call!(sift_agg_rel_unique_on, bool_ptr_u32_ptr, a1, a3, a2)? != 0;
             fd_set(u2p(a0), FD_AGGPLAN_EXT_NO_FANOUT, u64::from(keep));
             let dr = u2p(fd_get(u2p(a0), FD_AGGPLAN_DIM_RELS));
@@ -291,7 +291,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let cur = u2p(fd_get(ext, FD_SIFTAGGEXT_JEXPR));
             let nw = pg_leaf::append(cur, u2p(je))?;
             fd_set(ext, FD_SIFTAGGEXT_JEXPR, p2u(nw));
-            io.out[1] = list_length(nw) - 1;
+            io.out[1] = list_length(nw.cast()) - 1;
             Ok(1)
         }
         16 => invoke::call!(sift_agg_series_column, bool_ptr_ptr_ptr, a0, a1, a2),
@@ -497,9 +497,9 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 sl = FD_SPECIALJOININFO_SYN_LEFTHAND,
                 sr = FD_SPECIALJOININFO_SYN_RIGHTHAND
             );
-            let sing = crate::plan::host::client::bitmap(u2p(sr)).membership() == 1;
+            let sing = crate::plan::host::client::bitmap(u2p(sr).cast()).membership() == 1;
             io.out[1] = if sing {
-                crate::plan::host::client::bitmap(u2p(sr)).next(-1) as u64
+                crate::plan::host::client::bitmap(u2p(sr).cast()).next(-1) as u64
             } else {
                 0
             };

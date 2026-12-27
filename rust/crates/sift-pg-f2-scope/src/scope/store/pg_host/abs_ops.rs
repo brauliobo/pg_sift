@@ -173,7 +173,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
     base: *mut c_void,
     d: *const CSiftPartDesc,
     part_id: u32,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     dv_out: *mut *mut CScopeDv,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
     rel: *mut HostRel,
     ord: i32,
     m: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

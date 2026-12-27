@@ -34,7 +34,7 @@ use crate::host::sift_maint_step_active;
 #[inline]
 unsafe fn sift_f2_scope_open_part(
     index: *mut sift_abi::HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     scope_out: *mut c_void,
     flags: u32,
 ) -> bool {
@@ -45,7 +45,7 @@ unsafe fn sift_f2_scope_open_part(
 #[inline]
 unsafe fn sift_plan_cache_get(
     rel: *mut sift_abi::HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CPlanSnapshotPrefix {
     unsafe { (crate::host::sift_plan_cache_get(rel, mcxt)).cast() }
 }
@@ -132,7 +132,7 @@ use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 unsafe fn sift_mem_init(
     m: *mut c_void,
     name: *const c_char,
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     strict: bool,
     budget: c_int,
     num: c_int,
@@ -174,14 +174,14 @@ struct MoveTailCtx {
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     next: *mut SiftDerivedLedger,
-    parts: *const *const c_void,
+    parts: *const *const sift_pg_col::host::types::CSiftPart,
     nparts: c_int,
     cut: u32,
     span_cut: u32,
     hw: u32,
     max_dir: u32,
     reusable: u64,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     prev_meta: *mut c_void,
     moved: bool,
 }
@@ -219,14 +219,14 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
     index: *mut sift_abi::HostRel,
     previous: *const SiftDerivedLedger,
     next: &mut SiftDerivedLedger,
-    parts: *const *const c_void,
+    parts: *const *const sift_pg_col::host::types::CSiftPart,
     nparts: c_int,
     cut: u32,
     span_cut: u32,
     hw: u32,
     max_dir: u32,
     reusable: u64,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -440,7 +440,7 @@ pub unsafe fn sift_host_derived_check_proj_begin(
 pub unsafe fn sift_host_derived_check_scope_part(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -546,7 +546,7 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
         );
         *consumer_out = sift_f2s_lineage_consumer_begin(base_rel, sift_host_derived_rel_oid(index));
         let root_cx = *mem.byte_add(MEM_TRACKER_ROOT_CX_OFF).cast::<*mut c_void>();
-        let old = MemoryContextSwitchTo(root_cx);
+        let old = MemoryContextSwitchTo(root_cx.cast());
         let input = sift_f2s_snapshot(base_rel.cast(), synced_ver_out);
         sift_f2s_lineage_consumer_set_version(*consumer_out, *synced_ver_out);
         *build
@@ -793,7 +793,7 @@ pub unsafe extern "C" fn sift_derived_rekey(
             let mut guard_buf = [0u64; UNCOMMITTED_GUARD_BYTES / 8];
             let guard = guard_buf.as_mut_ptr().cast::<c_void>();
             sift_uncommitted_guard_init(guard.cast(), index);
-            sift_derived_ledger_write(index, &next, &prev, guard);
+            sift_derived_ledger_write(index, &next, &prev, guard.cast());
             sift_uncommitted_guard_finish(guard.cast(), false);
         }
         if !prev.records.is_null() {

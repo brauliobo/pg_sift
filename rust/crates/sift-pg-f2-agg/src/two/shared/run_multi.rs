@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::cohort::WholeGenSet;
 use sift_f2_agg::two_preagg::shared_coord::{
     GranuleStepInput, SharedStepAction, TwoSharedCacheState, bail_paired_arms, decide_granule_step,
@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
 
 unsafe fn begin_and_pull_next(
     u: *mut CTwoUnRun,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     ps: *const c_void,
     err: *mut SiftErrBuf,
 ) -> Option<*const CSiftF2ExtBatch> {
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     router: *const c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -363,7 +363,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
             let _ = (crate::host().sift_rs_r3_mem_init)(
                 (&raw mut part_mem).cast(),
                 c"sift agg two shared parts".as_ptr(),
-                sh_cx.cast::<c_void>(),
+                sh_cx,
                 true,
                 SIFT_BUDGET_HASH_MEM,
                 1,
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     if err_failed(err) {
                         break 'body;
                     }
-                    let mut active_stored: *mut c_void = ptr::null_mut();
+                    let mut active_stored: *mut sift_abi::PgList = ptr::null_mut();
                     for i in 0..n {
                         if sh.active[i] {
                             let ci = &mut *ctxs.add(i);

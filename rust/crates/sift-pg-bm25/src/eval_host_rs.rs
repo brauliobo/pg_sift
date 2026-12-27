@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::analyze_api::sift_term_encode_field;
 use crate::bitmap_api::{
@@ -214,7 +214,7 @@ pub(crate) unsafe fn eval_dict_iter_next_skipping(
 #[inline]
 pub(crate) unsafe fn eval_postw_mem_begin(
     rf: *const CSiftScoreRef,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     field: c_int,
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
@@ -246,7 +246,7 @@ pub(crate) unsafe fn eval_post_open_blob_or_seg(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
     blob: *const u8,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -347,7 +347,7 @@ pub(crate) unsafe fn eval_leaf_ub_weight(
 #[inline]
 pub(crate) unsafe fn eval_op_cursor(
     cs: *mut CSegCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     kind: c_int,
     kids: *mut *mut c_void,
     k: c_int,
@@ -393,7 +393,7 @@ pub(crate) unsafe fn eval_op_cursor(
 #[inline]
 pub(crate) unsafe fn eval_andnot_cursor(
     cs: *mut CSegCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     keep: *mut c_void,
     drop_c: *mut c_void,
     out: *mut *mut c_void,
@@ -435,7 +435,7 @@ pub(crate) unsafe fn eval_phrase_cursor(
     ph: c_int,
     kid: *mut c_void,
     ic: *const CIterCurs,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {

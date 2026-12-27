@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         )?;
                     }
                     5 => {
-                        let u = unsafe { cseg_unit_of_block(seg.cast(), arg_i64 as u32) };
+                        let u = unsafe { cseg_unit_of_block(seg, arg_i64 as u32) };
                         let keyed = (sg.entry.flags & SIFT_SEG_KEYED) != 0
                             || sg.entry.format == SIFT_COL_FORMAT_KEYED;
                         let kname = if u == u32::MAX {

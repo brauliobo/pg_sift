@@ -29,7 +29,7 @@ pub unsafe fn sift_f2a_sbld_l1_info(
     no_opt_streams: *mut bool,
     acc_cx: *mut *mut HostMemCtx,
     acc_limit: *mut usize,
-    l1pool: *mut *mut c_void,
+    l1pool: *mut *mut crate::cube::abi::SiftScopePoolC,
 ) {
     unsafe {
         let br = &mut *b;
@@ -40,7 +40,7 @@ pub unsafe fn sift_f2a_sbld_l1_info(
         *no_opt_streams = br.spec.no_opt_streams;
         *acc_cx = br.acc_cx;
         *acc_limit = br.acc_limit;
-        *l1pool = (&raw mut br.l1pool).cast();
+        *l1pool = (&raw mut br.l1pool);
     }
 }
 
@@ -82,7 +82,7 @@ pub unsafe fn sift_f2a_sbld_append_node(
 
 #[inline]
 pub unsafe fn sift_f2a_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    unsafe { MemoryContextMemAllocated(cx.cast(), recurse) }
+    unsafe { MemoryContextMemAllocated(cx, recurse) }
 }
 
 #[inline]
@@ -92,9 +92,9 @@ pub unsafe fn sift_f2a_sbld_time_info(
     budget: &mut usize,
     pool_budget: *mut *mut c_void,
     order: &mut *mut c_void,
-    cubes: &mut *mut c_void,
-    directory: &mut *mut c_void,
-    block: &mut *mut c_void,
+    cubes: &mut *mut crate::cube::abi::SiftScopePoolC,
+    directory: &mut *mut crate::cube::abi::SiftScopePoolC,
+    block: &mut *mut crate::cube::abi::SiftScopePoolC,
 ) {
     unsafe {
         let br = &mut *b;
@@ -102,19 +102,22 @@ pub unsafe fn sift_f2a_sbld_time_info(
         *budget = br.budget;
         *pool_budget = br.pool_budget.cast();
         *order = (&raw mut br.end_work.time_order).cast();
-        *cubes = (&raw mut br.end_work.time_cubes).cast();
-        *directory = (&raw mut br.end_work.time_directory).cast();
-        *block = (&raw mut br.end_work.time_block).cast();
+        *cubes = (&raw mut br.end_work.time_cubes);
+        *directory = (&raw mut br.end_work.time_directory);
+        *block = (&raw mut br.end_work.time_block);
     }
 }
 
 #[inline]
-pub unsafe fn sift_f2a_scpool_write_init(wr: *mut SiftScopeWriteC, p: *mut c_void) {
+pub unsafe fn sift_f2a_scpool_write_init(
+    wr: *mut SiftScopeWriteC,
+    p: *mut crate::cube::abi::SiftScopePoolC,
+) {
     unsafe {
         let w = &mut *wr;
         *w = crate::f2::cube::empty_write();
         w.append = sift_f2a_scpool_write_cb_fn();
-        w.arg = p;
+        w.arg = p.cast();
     }
 }
 
@@ -191,15 +194,15 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b_v: *mut RustScopeBuild) {
     }
 }
 
-pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut c_void) {
+pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut crate::cube::abi::RustScopeBuild) {
     unsafe {
-        let b = &mut *b_v.cast::<RustScopeBuild>();
+        let b = &mut *b_v;
         if b.closed {
             return;
         }
-        sift_f2a_sbld_run_close_files(b_v.cast());
+        sift_f2a_sbld_run_close_files(b_v);
         b.closed = true;
-        if !b.pool_budget.is_null() && (*b.pool_budget).live_cx == b.mcxt.cast() {
+        if !b.pool_budget.is_null() && (*b.pool_budget).live_cx == b.mcxt {
             (*b.pool_budget).live_cx = ptr::null_mut();
         }
         sift_mem_end(&raw mut b.mem);
@@ -276,14 +279,14 @@ pub unsafe fn sift_f2a_sbld_preagg_mask_info(
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_head(
     b_v: *mut RustScopeBuild,
-    src_v: *const c_void,
+    src_v: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     head: *mut SiftScopeGranHeadC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
         &[0, gidx],
-        &[src_v.cast_mut(), head.cast(), unsafe {
+        &[src_v.cast_mut().cast(), head.cast(), unsafe {
             (*b_v).caller.cast()
         }],
     );
@@ -293,7 +296,7 @@ pub unsafe fn sift_f2a_sbld_preagg_head(
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_call(
     b_v: *mut RustScopeBuild,
-    src_v: *const c_void,
+    src_v: *const crate::cube::abi::SiftScopeGranSourceC,
     base_gidx: u32,
     ngranules: u32,
     ctx: *mut c_void,
@@ -303,7 +306,7 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
     let mut a = SiftF2aPgArgs::new(
         &[6, base_gidx, ngranules],
         &[
-            src_v.cast_mut(),
+            src_v.cast_mut().cast(),
             core::ptr::null_mut(),
             unsafe { (*b_v).caller.cast() },
             ctx,
@@ -485,7 +488,7 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
 ) -> SiftStatus {
     unsafe {
         let job = &*job_v;
-        let sp = &*job.spec.cast::<SiftScopeBuildSpecC>();
+        let sp = &*job.spec;
         *nsrc = job.nsrc;
         *metas_out = ptr::null();
         *shape = sp.shape;

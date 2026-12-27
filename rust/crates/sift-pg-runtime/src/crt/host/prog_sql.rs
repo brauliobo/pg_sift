@@ -8,7 +8,7 @@ use super::pg;
 use crate::crt::progress::{CBoundValue, IO_COUNT, IO_TEMP_BLKS_WRITTEN};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 const IO_SHARED_BLKS_READ: usize = 1;
 const IO_SHARED_BLKS_WRITTEN: usize = 3;
 const IO_LOCAL_BLKS_READ: usize = 5;
@@ -164,7 +164,7 @@ pub(super) unsafe fn datum_lim_ids(
 }
 
 pub(super) unsafe fn explain_text(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     k: &CStr,
     v: *const c_char,
     err: *mut SiftErrBuf,
@@ -176,7 +176,7 @@ pub(super) unsafe fn explain_text(
 }
 
 pub(super) unsafe fn explain_int(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     k: &CStr,
     unit: *const c_char,
     v: i64,
@@ -195,7 +195,7 @@ pub(super) unsafe fn explain_int(
 }
 
 pub(super) unsafe fn explain_uint(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     k: &CStr,
     unit: *const c_char,
     v: u64,
@@ -214,7 +214,7 @@ pub(super) unsafe fn explain_uint(
 }
 
 pub(super) unsafe fn explain_open(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     gtype: &CStr,
     label: Option<&CStr>,
     labeled: bool,
@@ -234,7 +234,7 @@ pub(super) unsafe fn explain_open(
 }
 
 pub(super) unsafe fn explain_close(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     gtype: &CStr,
     label: Option<&CStr>,
     labeled: bool,
@@ -254,7 +254,7 @@ pub(super) unsafe fn explain_close(
 }
 
 pub(crate) unsafe fn explain_resource_inner(
-    es: *mut c_void,
+    es: *mut PgExplainState,
     id: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -437,8 +437,8 @@ impl Reading {
 
 pub(super) struct ReportCtx {
     pub(super) rsi: *mut c_void,
-    pub(super) es: *mut c_void,
-    pub(super) scratch: *mut c_void,
+    pub(super) es: *mut PgExplainState,
+    pub(super) scratch: *mut sift_abi::HostMemCtx,
     pub(super) local: bool,
     pub(super) truncated: bool,
     pub(super) attached: c_int,

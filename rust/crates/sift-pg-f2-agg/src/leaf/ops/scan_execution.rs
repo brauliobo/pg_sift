@@ -3,7 +3,7 @@ use core::ptr;
 use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::scan::fill::CAggScan;
 use crate::scan::fill::pg_scan_host::CF2ZoneClauseInfo;
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
     first: *const c_int,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     a0: *mut c_void,
     b0: *mut c_void,
     c0: *mut c_void,
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
     s: *mut CAggScan,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     nkeys: c_int,
     plan_out: &mut *const c_void,
     scan_out: &mut *mut c_void,
@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
         s.cast(),
         heap.cast(),
         index.cast(),
-        snap,
+        snap.cast(),
     );
     if unsafe { a.call(err) } == SiftStatus::Ok {
         *plan_out = a.arg4;

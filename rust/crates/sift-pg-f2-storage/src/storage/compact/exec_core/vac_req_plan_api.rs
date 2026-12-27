@@ -198,7 +198,7 @@ unsafe fn maint_request_opts(rel: *mut HostRel, req: CVacuumMaintRequest) -> boo
         }
         let mut cx = ASKED_CX.with(Cell::get);
         if cx.is_null() {
-            cx = sift_cache_create_context(c"sift cache maintenance requests".as_ptr()).cast();
+            cx = sift_cache_create_context(c"sift cache maintenance requests".as_ptr());
             ASKED_CX.with(|c| c.set(cx));
         }
         let inserted = pg_result_out(rel, false, |ins| {
@@ -494,8 +494,7 @@ unsafe fn plan_with_ranges(
     unsafe {
         (*chain).rel = rel;
         (*chain).part_id = part_id;
-        (*chain).ranges =
-            sift_compact_ranges_begin(rel, part_id as u32, spec.cast(), parts.cast(), np);
+        (*chain).ranges = sift_compact_ranges_begin(rel, part_id as u32, spec, parts.cast(), np);
         let groups = sift_compact_plan_chained_cut(parts, np, budget, cut, chain, ngroups);
         sift_compact_ranges_end((*chain).ranges);
         groups

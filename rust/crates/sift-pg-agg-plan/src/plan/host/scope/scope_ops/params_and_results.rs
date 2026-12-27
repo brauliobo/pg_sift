@@ -175,7 +175,7 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let key = if kind == 3 {
                 ptr::null_mut()
             } else {
-                u2p(fd_get(u2p(list_ptr(q, 2)), FD_STRING_SVAL))
+                u2p(fd_get(u2p(list_ptr(q.cast(), 2)), FD_STRING_SVAL))
             };
             let leaf: i64 = if !key.is_null() {
                 let dup = copy_string(key)?;
@@ -634,7 +634,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
 
 /// `intVal` of the `i`th `Integer` node of a jsonb key qual.
 fn int_val(q: *mut c_void, i: i64) -> i64 {
-    inspect::integer_value(u2p(list_ptr(q, i))) as i64
+    inspect::integer_value(u2p(list_ptr(q.cast(), i))) as i64
 }
 
 fn put_values(a: &SiftApArgs, v: &[u64], n: &[bool]) -> Result<(), SiftError> {

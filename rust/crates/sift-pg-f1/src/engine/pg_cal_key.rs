@@ -49,8 +49,8 @@ pub struct SiftSrcFoldArgsC {
     pub emit_arg: *mut c_void,
     pub host: *mut c_void,
     pub is_table: bool,
-    pub quals: *mut c_void,
-    pub estate: *mut c_void,
+    pub quals: *mut sift_abi::PgList,
+    pub estate: *mut sift_abi::PgExecutorState,
 }
 
 #[repr(C)]

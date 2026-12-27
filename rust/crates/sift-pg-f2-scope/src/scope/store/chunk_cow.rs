@@ -179,7 +179,7 @@ struct CowOpenRaw {
 
 unsafe fn cow_open_raw(
     rel: *mut HostRel,
-    root: *const c_void,
+    root: *const sift_pg_col::host::types::CSiftPart,
     data_sec: *const c_void,
 ) -> Result<CowOpenRaw, SiftError> {
     let (g, blk, dlen, slen, p) = sift_pg_base::guard::host_out(
@@ -213,7 +213,7 @@ fn cow_corrupt(rel: *mut HostRel, root_gen: u64, msg: &core::ffi::CStr) -> Resul
 /// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_open(
     rel: *mut HostRel,
-    root: *const c_void,
+    root: *const sift_pg_col::host::types::CSiftPart,
     data_sec: *const c_void,
     dir_out: &mut *const CScopeCowDir,
     err: *mut SiftErrBuf,

@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::ptr;
 use std::cell::RefCell;
 
-use sift_abi::HostRel;
+use sift_abi::{HostMemCtx, HostRel};
 
 use super::host_palloc;
 
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_unlink(owner: *const c_void) {
     });
 }
 
-fn ensure_entry(owner: *const c_void, cx: *mut c_void) -> Result<(), sift_host::SiftError> {
+fn ensure_entry(owner: *const c_void, cx: *mut HostMemCtx) -> Result<(), sift_host::SiftError> {
     let key = owner as usize;
     let exists = SKIP_LIST.with(|cell| cell.borrow().iter().any(|e| e.owner == key));
     if exists {
@@ -210,7 +210,7 @@ fn ensure_entry(owner: *const c_void, cx: *mut c_void) -> Result<(), sift_host::
 /// `owner`, `cx`, `rel`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
     owner: *const c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     ensure_entry(owner, cx)?;
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_f2s_bridge_unpin(owner: *const c_void) {
 /// `owner`, `cx`, `new_gens` (`nnew` items) must be valid.
 pub(crate) unsafe fn sift_rs_f2b_bridge_mark_replacements(
     owner: *const c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     new_gens: *const u64,
     nnew: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_f2s_bridge_is_replacement(owner: *const c_void, part_g
 /// `owner`, `cx`, `desc` (312 bytes) must be valid.
 pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
     owner: *const c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     desc: *const u8,
     part_gen: u64,
     part_id: u64,

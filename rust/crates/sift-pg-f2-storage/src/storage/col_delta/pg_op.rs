@@ -16,9 +16,12 @@ use crate::host::sift_horizon;
 
 use sift_pg_agg_exec::abi::pg_sys::GetMemoryChunkSpace;
 unsafe extern "C" {
-    pub(crate) fn sift_cd_pg_mcxt_op(op: c_int, cx: *mut c_void) -> *mut c_void;
+    pub(crate) fn sift_cd_pg_mcxt_op(
+        op: c_int,
+        cx: *mut sift_abi::HostMemCtx,
+    ) -> *mut sift_abi::HostMemCtx;
     pub fn sift_cd_pg_rel_info(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         loc: *mut CRelFileLocator,
         is_index: *mut bool,
         is_unique: *mut bool,
@@ -36,13 +39,13 @@ unsafe extern "C" {
         open_max_out: *mut c_int,
     );
     pub(crate) fn sift_cd_pg_restore_open_try(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_cd_pg_restore_step_try(
         rc: *mut c_void,
-        st_arg: *mut c_void,
+        st_arg: *mut sift_abi::HostTransactionStage,
         new_tid: u64,
         old_tid: u64,
         has_old: bool,
@@ -52,7 +55,7 @@ unsafe extern "C" {
     pub(crate) fn sift_cd_pg_restore_close_try(rc: *mut c_void, err: *mut SiftErrBuf)
     -> SiftStatus;
     pub(crate) fn sift_cd_pg_col_info(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         r_in: *const c_void,
         attno: c_int,
         shred_out: *mut *mut c_void,
@@ -60,10 +63,10 @@ unsafe extern "C" {
         f_out: *mut *const CSiftF2Rel,
         json_out: *mut bool,
     );
-    pub(crate) fn sift_cd_pg_scan_info(s: *mut c_void, out: *mut CCdScanInfo);
-    pub(crate) fn sift_cd_pg_scan_set_cd(s: *mut c_void, cd: *mut c_void);
+    pub(crate) fn sift_cd_pg_scan_info(s: *mut sift_abi::HostF2Scan, out: *mut CCdScanInfo);
+    pub(crate) fn sift_cd_pg_scan_set_cd(s: *mut sift_abi::HostF2Scan, cd: *mut c_void);
     pub(crate) fn sift_cd_pg_stage_fields(
-        st: *mut c_void,
+        st: *mut sift_abi::HostTransactionStage,
         set_cache: bool,
         new_cache: *mut c_void,
         cd_cache_out: *mut *mut c_void,
@@ -71,8 +74,8 @@ unsafe extern "C" {
         routing_part_id_out: *mut u64,
     );
     pub(crate) fn sift_cd_pg_stage_peek_route(
-        rel: *mut sift_abi::HostRel,
-        st_arg: *mut c_void,
+        rel: *mut HostRel,
+        st_arg: *mut sift_abi::HostTransactionStage,
         key_lo: *const u8,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -105,7 +108,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(crate) fn sift_cd_pg_l0_scan_try(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         part_id: u32,
         l0_head: u32,
         on_page: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
@@ -123,9 +126,9 @@ unsafe extern "C" {
         index_out: *mut *mut c_void,
         range_out: *mut *const CF2KeyRange,
     ) -> *const CSiftF2Rel;
-    pub(crate) fn sift_cd_pg_rel_name(rel: *mut sift_abi::HostRel) -> *const c_char;
+    pub(crate) fn sift_cd_pg_rel_name(rel: *mut HostRel) -> *const c_char;
     pub(crate) fn sift_cd_pg_corrupt_try(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         msg: *const c_char,
         part_id: u64,
         has_part: bool,
@@ -133,14 +136,14 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(crate) fn sift_cd_pg_locate_gate();
     pub(crate) fn sift_cd_pg_moved_gate();
-    fn sift_col_options_skip_index(rel: *mut sift_abi::HostRel) -> *const c_char;
-    fn sift_col_options_time_slice(rel: *mut sift_abi::HostRel) -> *const c_char;
+    fn sift_col_options_skip_index(rel: *mut HostRel) -> *const c_char;
+    fn sift_col_options_time_slice(rel: *mut HostRel) -> *const c_char;
 
 }
 use crate::pg::externs::sift_f2_invalidator_register;
 
 #[inline]
-unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut c_void) -> *const c_void {
+unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx) -> *const c_void {
     (unsafe { crate::host::sift_col_rel_private(rel, cx) }).cast_const()
 }
 
@@ -212,7 +215,7 @@ unsafe extern "C" fn cd_subxact_cb_rs(
 }
 
 pub(crate) unsafe fn sift_cd_pg_remap_init_try(
-    cx_out: *mut *mut c_void,
+    cx_out: *mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -228,7 +231,7 @@ pub(crate) unsafe fn sift_cd_pg_remap_init_try(
 
 pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
     rel: *mut HostRel,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     r_out: *mut *const c_void,
     f_out: *mut *const CSiftF2Rel,
     skip_out: *mut *const c_char,

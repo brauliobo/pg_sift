@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgDsaArea, SiftErrBuf, SiftStatus};
 
 use crate::f2::manifest::mf_rt_write::commit_many_inner;
 use crate::f2::storage::abi::base::{CColIn, CExtent, CPartDesc};
@@ -19,7 +19,7 @@ use crate::host::sift_preagg_v2_begin;
 /* ---- `build_ffi/externs.rs` hooks ---- */
 
 pub unsafe fn sift_r3_bs_needs_unique_sort_try(
-    bs: *const c_void,
+    bs: *const sift_abi::HostF2Build,
     out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -29,7 +29,7 @@ pub unsafe fn sift_r3_bs_needs_unique_sort_try(
             4,
             2,
             0,
-            bs.cast_mut(),
+            bs.cast_mut().cast(),
             ptr::null_mut(),
             2,
             out,
@@ -39,7 +39,7 @@ pub unsafe fn sift_r3_bs_needs_unique_sort_try(
 }
 
 pub unsafe fn sift_r3_bs_dsa_alloc_try(
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
     bytes: usize,
     out: &mut u64,
     err: &mut SiftErrBuf,
@@ -56,7 +56,7 @@ pub unsafe fn sift_r3_bs_dsa_alloc_try(
 }
 
 pub unsafe fn sift_r3_bs_dsa_free_try(
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
     dp: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -67,7 +67,7 @@ pub unsafe fn sift_r3_bs_dsa_free_try(
     unsafe { bl_op(1, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_bs_dsa_get_address(dsa: *mut c_void, dp: u64) -> *mut c_void {
+pub unsafe fn sift_r3_bs_dsa_get_address(dsa: *mut PgDsaArea, dp: u64) -> *mut c_void {
     let mut r = SiftF2BlReq::default()
         .with_i32s([6, 4])
         .p(0, dsa)
@@ -411,7 +411,7 @@ pub unsafe fn sift_r3_bs_emit_page_io_try(
 /* ---- `p1_codecs_ffi` & `stage_slice_ffi` hooks ---- */
 
 pub unsafe fn sift_r3_p1_cdict_in(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     raw: *const c_void,
     len: usize,
     cb_out: &mut *mut c_void,
@@ -420,7 +420,7 @@ pub unsafe fn sift_r3_p1_cdict_in(
 ) -> SiftStatus {
     *cb_out = ptr::null_mut();
     *cdict_out = ptr::null_mut();
-    let mut r = crate::f2::storage::build::bl_pg::bl_req(6, 5, cx, raw.cast_mut());
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(6, 5, cx.cast(), raw.cast_mut());
     r.u64s[0] = len as u64;
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -440,7 +440,7 @@ pub unsafe fn sift_r3_stage_count_chunk() {
 }
 
 pub unsafe fn sift_r3_stage_buffile_tell(
-    out: *mut c_void,
+    out: *mut sift_abi::HostBufFile,
     fileno: *mut c_int,
     offset: *mut i64,
     err: *mut SiftErrBuf,

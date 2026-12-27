@@ -157,7 +157,7 @@ pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
 /// # Safety
 /// `m` and `out` must be valid; `r` may be null.
 pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     out: &mut u64,
     err: *mut SiftErrBuf,
@@ -401,11 +401,13 @@ pub(super) struct MetaPcontribInfo {
     pub(super) is_part_aligned: bool,
     pub(super) has_time: bool,
     pub(super) dual: bool,
-    pub(super) l2_sec: *const c_void,
+    pub(super) l2_sec: *const crate::cube::abi::SiftScopeSectionC,
     pub(super) excl_len: u64,
 }
 
-pub(super) unsafe fn meta_pcontrib_info(m: *const c_void) -> MetaPcontribInfo {
+pub(super) unsafe fn meta_pcontrib_info(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+) -> MetaPcontribInfo {
     // SAFETY: POD/pointer fields initialized by `sift_f2a_meta_pcontrib_info`.
     let mut info: MetaPcontribInfo = unsafe { core::mem::zeroed() };
     let MetaPcontribInfo {
@@ -416,9 +418,7 @@ pub(super) unsafe fn meta_pcontrib_info(m: *const c_void) -> MetaPcontribInfo {
         excl_len,
     } = &mut info;
     // SAFETY: queries metadata flags and sections.
-    unsafe {
-        sift_f2a_meta_pcontrib_info(m.cast(), is_part_aligned, has_time, dual, l2_sec, excl_len)
-    };
+    unsafe { sift_f2a_meta_pcontrib_info(m, is_part_aligned, has_time, dual, l2_sec, excl_len) };
     info
 }
 
@@ -427,7 +427,7 @@ pub(super) unsafe fn meta_pcontrib_info(m: *const c_void) -> MetaPcontribInfo {
 /// # Safety
 /// `m`, `r`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ord: u32,
     out: *mut c_void,

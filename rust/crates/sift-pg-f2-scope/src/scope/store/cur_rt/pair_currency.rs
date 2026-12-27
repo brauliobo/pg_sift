@@ -52,7 +52,7 @@ use super::*;
 
 #[repr(C)]
 pub(super) struct PairDelta {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     locator: CRelFileLocator,
     ord: i32,
     gen_id: u64,
@@ -66,7 +66,7 @@ pub(super) struct PairDelta {
     xip: *mut u32,
     subxip: *mut u32,
     written: bool,
-    journal_cx: *mut c_void,
+    journal_cx: *mut sift_abi::HostMemCtx,
     why: i32,
     cap: u32,
     nraw: u32,
@@ -92,7 +92,7 @@ pub(super) unsafe fn delta_of(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> *mut PairDelta {
     let d_ptr = PARKED.with(|p| p.get());
     let mg = unsafe { meta_part_gen(m) };
@@ -137,7 +137,7 @@ pub(super) unsafe fn delta_park(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     written: bool,
 ) -> *mut PairDelta {
     let cur = unsafe { delta_of(rel, ord, m, snap) };
@@ -151,7 +151,7 @@ pub(super) unsafe fn delta_park(
                 sift_f2s_checkpoint_diff_free((&raw mut (*prev).ckpt).cast());
             }
             let mut eb = SiftErrBuf::zeroed();
-            let _ = sift_host_pg_mcxt_delete((*prev).cx.cast(), &mut eb);
+            let _ = sift_host_pg_mcxt_delete((*prev).cx, &mut eb);
         }
     }
     let mg = unsafe { meta_part_gen(m) };
@@ -171,20 +171,13 @@ pub(super) unsafe fn delta_park(
                 &mut cx,
                 eb,
             ));
-            d_ptr = sift_host_alloc(
-                cx.cast(),
-                ptr::null_mut(),
-                size_of::<PairDelta>(),
-                0,
-                true,
-                eb,
-            )
-            .cast();
+            d_ptr =
+                sift_host_alloc(cx, ptr::null_mut(), size_of::<PairDelta>(), 0, true, eb).cast();
             if d_ptr.is_null() {
                 return SiftStatus::ErrOom;
             }
             let xc = sift_host_alloc(
-                cx.cast(),
+                cx,
                 ptr::null_mut(),
                 (xcnt.max(1) as usize) * 4,
                 0,
@@ -193,7 +186,7 @@ pub(super) unsafe fn delta_park(
             )
             .cast::<u32>();
             let sc = sift_host_alloc(
-                cx.cast(),
+                cx,
                 ptr::null_mut(),
                 (subxcnt.max(1) as usize) * 4,
                 0,
@@ -237,7 +230,7 @@ pub(super) unsafe fn refresh_edits_read(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cap: u32,
     changed: *mut CConnKeysFull,
     edits: *mut *mut SiftScopePairMapC,
@@ -297,7 +290,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cap: u32,
     changed: &mut CConnKeysFull,
     edits: *mut *mut SiftScopePairMapC,
@@ -351,7 +344,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
     }
     let d = unsafe { &mut *d_ptr };
     unsafe {
-        sift_pg_w5b_mcxt_reparent(d.journal_cx, sift_host_current_mcxt().cast());
+        sift_pg_w5b_mcxt_reparent(d.journal_cx, sift_host_current_mcxt());
         d.journal_cx = ptr::null_mut();
         *changed = d.changed;
         *edits = d.edits;
@@ -370,7 +363,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
     rel: *mut HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     for_refresh: bool,
     journal_lagged: *mut bool,
 ) -> bool {
@@ -390,7 +383,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         let d = unsafe { &mut *d_ptr };
         if !d.journal_cx.is_null() {
             let mut eb = SiftErrBuf::zeroed();
-            let _ = unsafe { sift_host_pg_mcxt_delete(d.journal_cx.cast(), &mut eb) };
+            let _ = unsafe { sift_host_pg_mcxt_delete(d.journal_cx, &mut eb) };
         }
         unsafe {
             pg_rs_call(rel, |eb| {
@@ -402,7 +395,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
                     eb,
                 )
             });
-            old_cx = sift_pg_mcxt_switch(d.journal_cx);
+            old_cx = sift_pg_mcxt_switch(d.journal_cx).cast();
         }
     }
     let mut changed: CConnKeysFull = unsafe { core::mem::zeroed() };
@@ -424,7 +417,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         )
     };
     let current = ok && changed.n == 0;
-    let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
+    let _ = unsafe { sift_pg_mcxt_switch(old_cx.cast()) };
     if !journal_lagged.is_null() {
         unsafe { *journal_lagged = wm_ahead || nraw > 0 };
     }
@@ -454,7 +447,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changed(
     heap: *mut HostRel,
     cfg_ptr: *const CScopeCfgFull,
     old: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     park: bool,
 ) -> bool {
     let parkable = (unsafe { (*old).hdr.flags } & SIFT_SMETA_CODED_MEM) == 0;
@@ -502,7 +495,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changes(
     heap: *mut HostRel,
     cfg_ptr: *const CScopeCfgFull,
     old: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out: *mut CCkptDiffWire,
 ) -> bool {
     let parkable = (unsafe { (*old).hdr.flags } & SIFT_SMETA_CODED_MEM) == 0;
@@ -528,7 +521,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changes(
     }
     let d = unsafe { &mut *d_ptr };
     unsafe {
-        sift_pg_w5b_mcxt_reparent(d.ckpt.cx, sift_host_current_mcxt().cast());
+        sift_pg_w5b_mcxt_reparent(d.ckpt.cx, sift_host_current_mcxt());
         *out = d.ckpt;
     }
     d.ckpt.cx = ptr::null_mut();
@@ -541,7 +534,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_record(
     ord: i32,
     part_gen: u64,
     after_member: i64,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) {
     let mut st = [0u8; 48];
     let mut why = -1i32;
@@ -572,7 +565,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
     owner: *mut c_void,
     ord: i32,
     old: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     start_out: *mut i64,
 ) -> bool {
     let mut loc = CRelFileLocator::default();
@@ -617,7 +610,7 @@ pub(crate) use super::super::scope_open_rt::schema_matches_store as sift_f2s_sch
 
 /// Replaces `sift_f2s_fresh_snapshot` (`src/col/f2/scope/cur.c`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut c_void {
+pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let mut snap = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -737,12 +730,15 @@ pub unsafe extern "C" fn sift_f2_scope_current_nowait(
 
 /// Replaces `sift_f2s_readiness` (`src/col/f2/scope/cur.c`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2s_readiness(rel: *mut HostRel, snap: *mut c_void) -> i32 {
-    unsafe { sift_f2s_readiness_memo(rel, snap) }
+pub unsafe extern "C" fn sift_f2s_readiness(
+    rel: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+) -> i32 {
+    unsafe { sift_f2s_readiness_memo(rel, snap.cast()) }
 }
 
 unsafe fn read_snap_fields(
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> (u32, u32, u32, u32, i32, bool, *const u32, *const u32) {
     let (mut xmin, mut xmax, mut curcid, mut xcnt, mut subxcnt, mut subovf) =
         (0, 0, 0, 0, 0, false);

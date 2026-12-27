@@ -74,7 +74,7 @@ pub unsafe fn sift_tier_pf_table_step(
     rel: *mut HostRel,
     pin: *mut c_void,
     g: u32,
-    owner_cx: *mut c_void,
+    owner_cx: *mut sift_abi::HostMemCtx,
     pf_slot: *mut *mut RustTierPrefetch,
     next_g: *mut u32,
     cb_armed: *mut bool,
@@ -97,7 +97,7 @@ pub unsafe fn sift_tier_pf_table_step(
 pub(crate) unsafe fn sift_tier_upload_opts(
     be: *mut CTierBackend,
     key: *const c_char,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     policy_id: u32,
     now: i64,
     v2: bool,

@@ -98,7 +98,7 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
             2 => {
                 let cps = field_ptr(FD_CUSTOMSCANSTATE_CUSTOM_PS);
                 if !cps.is_null() {
-                    u2p(list_ptr(cps, 0))
+                    u2p(list_ptr(cps.cast(), 0))
                 } else {
                     ptr::null_mut()
                 }
@@ -226,7 +226,7 @@ pub fn node_inspect_hint(n: *const c_void, hint: u32) -> Result<SiftUnPgNode, Si
         }
         20 => {
             out.tag = 30;
-            out.i32s[0] = list_length(n) as i32;
+            out.i32s[0] = list_length(n.cast()) as i32;
         }
         43 => {
             out.tag = 31;

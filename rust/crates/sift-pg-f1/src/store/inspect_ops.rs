@@ -33,7 +33,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     if !st.is_ok() || !got_load {
         unsafe {
             sift_dir_free(seen.cast());
-            bms_free(cand);
+            bms_free(cand.cast());
             *freed_out = 0;
         }
         return st;
@@ -43,7 +43,7 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
         unsafe {
             sift_dir_free(seen.cast());
-            bms_free(cand);
+            bms_free(cand.cast());
         }
         return st;
     }
@@ -54,21 +54,19 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
         unsafe {
             sift_dir_free(seen.cast());
-            bms_free(cand);
+            bms_free(cand.cast());
         }
         return st;
     }
     let mut ref_bms = ptr::null_mut();
-    let st = unsafe {
-        sift_rs_r3_store_segment_blocks_since(index, snap.cast(), seen, &mut ref_bms, err)
-    };
+    let st = unsafe { sift_rs_r3_store_segment_blocks_since(index, snap, seen, &mut ref_bms, err) };
     if !st.is_ok() {
         unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
         unlock_page(index, SIFT_LOAD_LOCK_BLKNO as u32, true);
         unsafe {
             sift_dir_free(snap);
             sift_dir_free(seen.cast());
-            bms_free(cand);
+            bms_free(cand.cast());
         }
         return st;
     }
@@ -80,8 +78,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
         unsafe {
             sift_dir_free(snap);
             sift_dir_free(seen.cast());
-            bms_free(ref_bms);
-            bms_free(cand);
+            bms_free(ref_bms.cast());
+            bms_free(cand.cast());
         }
         return st;
     }
@@ -104,8 +102,8 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     unsafe {
         sift_dir_free(snap);
         sift_dir_free(seen.cast());
-        bms_free(ref_bms);
-        bms_free(cand2);
+        bms_free(ref_bms.cast());
+        bms_free(cand2.cast());
         if !ext.is_null() {
             sift_host_free(ext);
         }
@@ -126,7 +124,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
     snap_p: *mut *mut c_void,
     seg_p: *mut *const CSiftSegEntry,
     cxt_out: *mut *mut c_void,
-    snap_out: *mut *mut c_void,
+    snap_out: *mut *mut sift_abi::HostSnap,
     errctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -138,16 +136,16 @@ pub(crate) unsafe fn f1i_verify_run_rs(
     let cxt = sa.p3;
     unsafe {
         *cxt_out = cxt;
-        *snap_out = snapshot;
+        *snap_out = snapshot.cast();
     }
-    switch_mcxt(cxt);
+    switch_mcxt(cxt.cast());
     let mut mt_buf = [0u8; 256];
     let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
     unsafe {
         sift_mem_init_sub(
             mt_buf.as_mut_ptr().cast(),
             ops.tracker_name,
-            cxt,
+            cxt.cast(),
             false,
             budget,
         );
@@ -236,9 +234,9 @@ pub(crate) unsafe fn f1i_verify_run_rs(
     })();
 
     unsafe {
-        UnregisterSnapshot(snapshot);
+        UnregisterSnapshot(snapshot.cast());
         switch_mcxt(old_cx);
-        MemoryContextDelete(cxt);
+        MemoryContextDelete(cxt.cast());
     }
     match run_res {
         Ok(()) => SiftStatus::Ok,

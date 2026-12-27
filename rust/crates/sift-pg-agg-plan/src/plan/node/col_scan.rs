@@ -3,7 +3,7 @@
 
 use core::ffi::c_void;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast_host::PgPtr;
 use sift_agg_vexpr::col_scan_ops::{
     ColScanHost, col_scan_fetch_cost, col_scan_path_costs, col_scan_rel_eligible,
@@ -31,7 +31,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn sift_col_commute(oid: u32, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_col_references(
-        root: *mut c_void,
+        root: *mut HostPlannerInfo,
         expr: *mut c_void,
         relid: u32,
         out: *mut bool,
@@ -189,8 +189,8 @@ pub unsafe fn sift_rs_col_scan_path_costs(
 /// # Safety
 /// All pointers satisfy C-ABI contracts.
 pub unsafe fn sift_rs_col_scan_opfamily_clause(
-    root: *mut sift_abi::HostPlannerInfo,
-    ix: *const c_void,
+    root: *mut HostPlannerInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     clause: *const c_void,
     relid: u32,
     out: *mut bool,

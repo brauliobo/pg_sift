@@ -42,7 +42,7 @@ use crate::host::host_try_unit;
 use crate::host::sift_preagg_v2_finish_ng;
 
 #[inline]
-unsafe fn sift_r3_f2pc_memctx_reset(cx: *mut c_void) {
+unsafe fn sift_r3_f2pc_memctx_reset(cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: PG MemoryContextReset.
     unsafe { mcxt_reset_raw(cx) }
 }

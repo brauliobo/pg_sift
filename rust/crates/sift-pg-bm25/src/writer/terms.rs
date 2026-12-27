@@ -143,12 +143,12 @@ pub unsafe extern "C" fn sift_rs_r3_segw_end_term(
 /// # Safety
 /// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_segw_begin_range(
-    post: *mut c_void,
+    post: *mut sift_pg_base::abi::engine::CStreamWriter,
     ent: *mut c_void,
     emit: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
     emit_arg: *mut c_void,
     rf: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     f21: bool,
     out_w: *mut *mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,

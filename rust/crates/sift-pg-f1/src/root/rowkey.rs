@@ -107,11 +107,11 @@ pub(crate) unsafe fn unique_on_impl(
     let mut r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap);
     unsafe { r_il.try_call()? };
     let oids = r_il.p1;
-    let n = unsafe { list_len(oids) };
+    let n = unsafe { list_len(oids.cast()) };
     let mut found = INVALID_OID;
     let res = (|| -> Result<(), SiftError> {
         for i in 0..n {
-            let ioid = unsafe { list_nth_oid(oids, i) };
+            let ioid = unsafe { list_nth_oid(oids.cast(), i) };
             let (key, primary) = unsafe { unique_key_att_impl(ioid)? };
             if key == 0 || (primary_only && !primary) {
                 continue;
@@ -125,7 +125,7 @@ pub(crate) unsafe fn unique_on_impl(
         }
         Ok(())
     })();
-    unsafe { list_free(oids) };
+    unsafe { list_free(oids.cast()) };
     res?;
     Ok(found)
 }

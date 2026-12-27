@@ -164,7 +164,7 @@ pub(super) unsafe fn price_cb_impl(
 pub(super) unsafe fn colb_spill_price(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     total_rows: u64,
 ) -> Result<f64, SiftError> {
     let nb = unsafe { pg_rel_nblocks(heap)? };
@@ -347,7 +347,7 @@ pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftErro
     let open_ok = sift_rs_colb_open_allowed(b.shared, b.scope_leaf, b.btree != 0);
     let rcap = unsafe { spill_run_cap(b.run_cap) };
     unsafe extern "C" fn rs_colk_run_rows(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         in_b: *const *mut SiftColBatchC,
         n: c_int,
     ) -> u32 {
@@ -637,7 +637,7 @@ unsafe fn sample_add(
 pub(super) unsafe fn colb_spill_sample(
     b: &mut ColBuild,
     heap: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
 ) -> Result<(), SiftError> {
     let nb = unsafe { pg_rel_nblocks(heap)? };
     let nsb = nb.div_ceil(SIFT_SB_PAGES);

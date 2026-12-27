@@ -34,32 +34,43 @@ pub fn cstr_owned(p: *const c_char) -> String {
     unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
 }
 
-pub fn explain_meta(es: *mut c_void) -> Result<(bool, bool, bool, bool), SiftError> {
+pub fn explain_meta(
+    es: *mut sift_abi::PgExplainState,
+) -> Result<(bool, bool, bool, bool), SiftError> {
     let a = ca::Explain {
-        arg0: es,
+        arg0: es.cast(),
         ..Default::default()
     }
     .run()?;
     Ok((a.flag0, a.flag1, a.flag2, a.flag3))
 }
 
-pub fn explain_text(es: *mut c_void, prop: &str, val: &str) -> Result<(), SiftError> {
+pub fn explain_text(
+    es: *mut sift_abi::PgExplainState,
+    prop: &str,
+    val: &str,
+) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let v = cstring_lossy(val);
     let mut a = ca::ExplainProperty::default();
     a.oid0 = 1;
-    a.arg0 = es;
+    a.arg0 = es.cast();
     a.arg1 = p.as_ptr().cast_mut().cast();
     a.arg2 = v.as_ptr().cast_mut().cast();
     a.execute()
 }
 
-fn explain_int(es: *mut c_void, prop: &str, unit: Option<&str>, val: i64) -> Result<(), SiftError> {
+fn explain_int(
+    es: *mut sift_abi::PgExplainState,
+    prop: &str,
+    unit: Option<&str>,
+    val: i64,
+) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let u = unit.map(cstring_lossy);
     let mut a = ca::ExplainProperty::default();
     a.oid0 = 2;
-    a.arg0 = es;
+    a.arg0 = es.cast();
     a.arg1 = p.as_ptr().cast_mut().cast();
     a.arg2 = u
         .as_ref()
@@ -69,7 +80,7 @@ fn explain_int(es: *mut c_void, prop: &str, unit: Option<&str>, val: i64) -> Res
 }
 
 pub fn explain_uint(
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     prop: &str,
     unit: Option<&str>,
     val: u64,
@@ -79,7 +90,7 @@ pub fn explain_uint(
     let mut a = ca::ExplainProperty::default();
     a.oid0 = 2;
     a.flag0 = true;
-    a.arg0 = es;
+    a.arg0 = es.cast();
     a.arg1 = p.as_ptr().cast_mut().cast();
     a.arg2 = u
         .as_ref()
@@ -89,28 +100,31 @@ pub fn explain_uint(
 }
 
 pub fn explain_list(
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     prop: &str,
-    list: *mut c_void,
+    list: *mut sift_abi::PgList,
     nested: bool,
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let mut a = ca::ExplainProperty::default();
     a.oid0 = 4;
     a.flag0 = nested;
-    a.arg0 = es;
+    a.arg0 = es.cast();
     a.arg1 = p.as_ptr().cast_mut().cast();
-    a.arg2 = list;
+    a.arg2 = list.cast();
     a.execute()
 }
 
-pub fn emit_explain_ops(es: *mut c_void, ops: &[ExplainOp]) -> Result<(), SiftError> {
+pub fn emit_explain_ops(
+    es: *mut sift_abi::PgExplainState,
+    ops: &[ExplainOp],
+) -> Result<(), SiftError> {
     for op in ops {
         match op {
             ExplainOp::OpenGroup { label, labeled } => {
                 let l = cstring_lossy(label);
                 let _ = ca::ExplainProperty {
-                    arg0: es,
+                    arg0: es.cast(),
                     arg1: l.as_ptr().cast_mut().cast(),
                     flag0: *labeled,
                     ..Default::default()
@@ -120,7 +134,7 @@ pub fn emit_explain_ops(es: *mut c_void, ops: &[ExplainOp]) -> Result<(), SiftEr
             ExplainOp::CloseGroup { label, labeled } => {
                 let l = cstring_lossy(label);
                 let _ = ca::ExplainProperty {
-                    arg0: es,
+                    arg0: es.cast(),
                     arg1: l.as_ptr().cast_mut().cast(),
                     flag0: *labeled,
                     flag1: true,
@@ -143,7 +157,7 @@ pub fn emit_explain_ops(es: *mut c_void, ops: &[ExplainOp]) -> Result<(), SiftEr
                 let u = unit.as_deref().map(cstring_lossy);
                 let mut a = ca::ExplainProperty::default();
                 a.oid0 = 3;
-                a.arg0 = es;
+                a.arg0 = es.cast();
                 a.arg1 = p.as_ptr().cast_mut().cast();
                 a.arg2 = u
                     .as_ref()
@@ -291,7 +305,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
     spec_ptr: *const CSiftAggSpec,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
         // SAFETY: caller guarantees `spec_ptr` is valid.
@@ -321,9 +335,9 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
         };
         let mut buf = String::new();
         for (list, is_vqual) in [(spec.indexqual, false), (spec.vqual, true)] {
-            let n = pg_list_len(list)?;
+            let n = pg_list_len(list.cast())?;
             for i in 0..n {
-                let q = pg_list_nth(list, i)?;
+                let q = pg_list_nth(list.cast(), i)?;
                 if reads_json_type(q)? || (!mqual.is_null() && q == mqual) {
                     continue;
                 }
@@ -355,7 +369,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
         let mut ma = ca::ExplainMarker::default();
         ma.arg0 = spec.marker;
         ma.arg1 = spec.route;
-        ma.arg2 = es;
+        ma.arg2 = es.cast();
         ma.oid1 = spec.relid;
         ma.execute()?;
         if spec.text_indexoid != 0 {
@@ -364,12 +378,12 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             ra.oid1 = spec.text_indexoid;
             ra.execute()?;
             let idx = cstr_owned(ra.arg0.cast::<c_char>());
-            let narms = pg_list_len(spec.text_queries)?;
+            let narms = pg_list_len(spec.text_queries.cast())?;
             let nested = narms > 1;
             let mut sb = String::new();
             for i in 0..narms {
-                let arm = pg_list_nth(spec.text_queries, i)?;
-                let nq = pg_list_len(arm)?;
+                let arm = pg_list_nth(spec.text_queries.cast(), i)?;
+                let nq = pg_list_len(arm.cast())?;
                 let paren = nested && nq > 1;
                 if !sb.is_empty() {
                     sb.push_str(" OR ");
@@ -378,7 +392,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                     sb.push('(');
                 }
                 for j in 0..nq {
-                    let q = pg_list_nth(arm, j)?;
+                    let q = pg_list_nth(arm.cast(), j)?;
                     if j > 0 {
                         sb.push_str(" AND ");
                     }
@@ -400,7 +414,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
 fn dimension_names(
     ps: *mut c_void,
     mode: u32,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     mut names: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     let wa = crate::plan::node::snapshot::walk_state(ps, 0)?;
@@ -408,14 +422,14 @@ fn dimension_names(
     let tag = explain_join_tag(mode);
     let mut rti = -1i32;
     loop {
-        rti = pg_bms_next(rels, rti)?;
+        rti = pg_bms_next(rels.cast(), rti)?;
         if rti < 0 {
             break;
         }
         let ra = ca::Alias {
             oid0: 7,
             index0: rti,
-            arg1: es,
+            arg1: es.cast(),
             ..Default::default()
         }
         .run()?;
@@ -426,7 +440,7 @@ fn dimension_names(
             _ => format!("{alias}{tag}"),
         };
         let p = pg_strdup_cx(ptr::null_mut(), &label)?;
-        names = pg_lappend(names, p.cast())?;
+        names = pg_lappend(names.cast(), p.cast())?;
     }
     Ok(names)
 }
@@ -438,17 +452,17 @@ fn dimension_names(
 pub unsafe extern "C" fn sift_agg_explain_join_names(
     children: *mut c_void,
     mode: u32,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
         let mut names = ptr::null_mut();
-        let n = pg_list_len(children)?;
+        let n = pg_list_len(children.cast())?;
         for i in 0..n {
-            let ps = pg_list_nth(children, i)?;
+            let ps = pg_list_nth(children.cast(), i)?;
             names = dimension_names(ps, mode, es, names)?;
         }
         if !names.is_null() {
-            explain_list(es, "Lookup Joins", names, false)?;
+            explain_list(es, "Lookup Joins", names.cast(), false)?;
         }
         Ok(())
     });
@@ -463,7 +477,7 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
     css: *mut c_void,
     ext_ptr: *const CSiftAggExt,
     rows_shared: u64,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
         // SAFETY: caller guarantees `ext_ptr` is valid.
@@ -474,14 +488,14 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         let mut names = ptr::null_mut();
         let mut first_rows = 0i64;
         for d in 0..ndims {
-            let child = pg_list_nth(custom_ps, d)?;
+            let child = pg_list_nth(custom_ps.cast(), d)?;
             names = dimension_names(child, ext.dim[d].mode, es, names)?;
             if ext.dim[d].first_row {
                 first_rows += 1;
             }
         }
         if !names.is_null() {
-            explain_list(es, "Lookup Joins", names, false)?;
+            explain_list(es, "Lookup Joins", names.cast(), false)?;
         }
         let (is_text, verbose, analyze, _) = explain_meta(es)?;
         if analyze {
@@ -490,7 +504,7 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
             let mut index_scans = 0u64;
             let mut probes = 0u64;
             for d in 0..ndims {
-                let child = pg_list_nth(custom_ps, d)?;
+                let child = pg_list_nth(custom_ps.cast(), d)?;
                 let ra = crate::plan::node::snapshot::lookup_reads(child)?;
                 read += ra.read;
                 loaded += ra.loaded;
@@ -519,8 +533,8 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
 
 fn explain_grouping_res(
     spec: &CSiftAggSpec,
-    keys: *mut c_void,
-    es: *mut c_void,
+    keys: *mut sift_abi::PgList,
+    es: *mut sift_abi::PgExplainState,
 ) -> Result<(), SiftError> {
     if spec.nsets == 0 {
         if !keys.is_null() {
@@ -543,7 +557,7 @@ fn explain_grouping_res(
         return explain_text(es, "Grouping Sets", &txt);
     }
     ca::ExplainProperty {
-        arg0: es,
+        arg0: es.cast(),
         arg1: c"Grouping Sets".as_ptr().cast_mut().cast(),
         ..Default::default()
     }
@@ -552,13 +566,13 @@ fn explain_grouping_res(
         let mut set = ptr::null_mut();
         for j in 0..nk {
             if (mask & (1u32 << j)) != 0 {
-                set = pg_lappend(set, pg_list_nth(keys, j)?)?;
+                set = pg_lappend(set, pg_list_nth(keys, j)?)?.cast();
             }
         }
         explain_list(es, "Grouping Set", set, true)?;
     }
     ca::ExplainProperty {
-        arg0: es,
+        arg0: es.cast(),
         arg1: c"Grouping Sets".as_ptr().cast_mut().cast(),
         flag1: true,
         ..Default::default()
@@ -573,8 +587,8 @@ fn explain_grouping_res(
 /// `spec` and `es` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_explain_grouping(
     spec: *const CSiftAggSpec,
-    keys: *mut c_void,
-    es: *mut c_void,
+    keys: *mut sift_abi::PgList,
+    es: *mut sift_abi::PgExplainState,
 ) {
     // SAFETY: caller guarantees `spec` is valid.
     rs_void(|| explain_grouping_res(unsafe { &*spec }, keys, es));
@@ -589,7 +603,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
     css: *mut c_void,
     ancestors: *mut c_void,
     spec_ptr: *const CSiftAggSpec,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
         // SAFETY: caller guarantees `spec_ptr` is valid.
@@ -598,7 +612,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
         let tlist = ca.targets;
         let dpctx = ca::Context {
             flag0: true,
-            arg0: es,
+            arg0: es.cast(),
             arg1: css,
             arg2: ancestors,
             ..Default::default()
@@ -611,14 +625,14 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             if spec.nkeys == 0 { "Plain" } else { "Hashed" },
         )?;
         let nkeys = spec.nkeys.max(0) as usize;
-        if spec.affine || pg_list_len(tlist)? < nkeys {
+        if spec.affine || pg_list_len(tlist.cast())? < nkeys {
             return Ok(());
         }
         let oid0 = unsafe { spec_part_oid(spec, 0) };
         let tbl0 = unsafe { spec_part_is_table(spec, 0) };
         let mut keys = ptr::null_mut();
         for i in 0..nkeys {
-            let tle = pg_list_nth(tlist, i)?;
+            let tle = pg_list_nth(tlist.cast(), i)?;
             let e = pg_op(18, tle as usize as u64, 0, 0)? as usize as *mut c_void;
             // SAFETY: `spec.key` covers `nkeys`.
             let col = unsafe { &*spec.key.add(i) };
@@ -638,10 +652,10 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             if has_vars {
                 let label = explain_computed_key(e, dpctx)?;
                 let p = pg_strdup_cx(ptr::null_mut(), &label)?;
-                keys = pg_lappend(keys, p.cast())?;
+                keys = pg_lappend(keys, p.cast())?.cast();
             } else if let Some(qname) = explain_col_name(oid0, tbl0, col, true)? {
                 let p = pg_strdup_cx(ptr::null_mut(), &qname)?;
-                keys = pg_lappend(keys, p.cast())?;
+                keys = pg_lappend(keys, p.cast())?.cast();
             } else {
                 return Ok(());
             }
@@ -655,7 +669,10 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
 /// # Safety
 /// `spec` and `es` must be valid pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_explain_sets(spec: *const CSiftAggSpec, es: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_explain_sets(
+    spec: *const CSiftAggSpec,
+    es: *mut sift_abi::PgExplainState,
+) {
     rs_void(|| {
         let (_, _, analyze, _) = explain_meta(es)?;
         // SAFETY: `spec` is valid.
@@ -679,7 +696,7 @@ pub unsafe extern "C" fn sift_agg_explain_sets(spec: *const CSiftAggSpec, es: *m
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_rows_counted(
     spec_ptr: *const CSiftAggSpec,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
         // SAFETY: caller guarantees `spec_ptr` is valid.
@@ -711,13 +728,13 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_stream_keys(
     ints: *const c_void,
-    keys: *const c_void,
-    es: *mut c_void,
+    keys: *const sift_abi::PgList,
+    es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
-        let relid = pg_list_nth_int(ints, 0)? as u32;
-        let varno = pg_list_nth_int(ints, 1)?;
-        let is_table = pg_list_nth_int(ints, 2)? != 0;
+        let relid = pg_list_nth_int(ints.cast(), 0)? as u32;
+        let varno = pg_list_nth_int(ints.cast(), 1)?;
+        let is_table = pg_list_nth_int(ints.cast(), 2)? != 0;
         let heapoid = if is_table {
             relid
         } else {
@@ -748,7 +765,7 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
                 explain_computed_key(e, dpctx)?
             };
             let p = pg_strdup_cx(ptr::null_mut(), &s)?;
-            labels = pg_lappend(labels, p.cast())?;
+            labels = pg_lappend(labels, p.cast())?.cast();
         }
         explain_list(es, "Group Key", labels, false)
     });
@@ -762,12 +779,12 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
 pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
     css: *mut c_void,
     ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
         let mut dp = ca::Context::default();
         dp.flag0 = true;
-        dp.arg0 = es;
+        dp.arg0 = es.cast();
         dp.arg1 = css;
         dp.arg2 = ancestors;
         dp.execute()?;
@@ -784,7 +801,7 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
                 ..Default::default()
             }
             .run()?;
-            labels = pg_lappend(labels, da.arg2)?;
+            labels = pg_lappend(labels, da.arg2)?.cast();
         }
         if !labels.is_null() {
             explain_list(es, "Aggregates", labels, false)?;

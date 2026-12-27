@@ -19,7 +19,7 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_rs_map_month_day_pair(
     root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     heap: *mut HostRel,
     base: *mut c_void,
     spec: *const c_void,
@@ -69,12 +69,12 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
     };
     let mut month_oid = 0u32;
     let mut day_oid = 0u32;
-    let nix = unsafe { pg_list_len(indexes) };
+    let nix = unsafe { pg_list_len(indexes.cast()) };
     for i in 0..nix {
         if month_oid != 0 && day_oid != 0 {
             break;
         }
-        let ix = unsafe { pg_list_nth(indexes, i) };
+        let ix = unsafe { pg_list_nth(indexes.cast(), i) };
         let mut ix_a = F2AggLeafArgs::default();
         // `IndexOptInfo.indexoid` via leaf_a or preagg_proj; open directly by reading IndexOptInfo.
         // `NodeTag` (4 bytes) + `indexoid` (Oid, 4 bytes) -> offset 4.
@@ -128,10 +128,10 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
             }
         }
         let mut kept: *mut c_void = ptr::null_mut();
-        let n = unsafe { pg_list_len(vl) };
+        let n = unsafe { pg_list_len(vl.cast()) };
         for i in 0..n {
-            let entry = unsafe { pg_list_nth(vl, i) };
-            let mut iv = leaf::primitives_pg::IntVal::new(unsafe { pg_list_nth(entry, 0) });
+            let entry = unsafe { pg_list_nth(vl.cast(), i) };
+            let mut iv = leaf::primitives_pg::IntVal::new(unsafe { pg_list_nth(entry.cast(), 0) });
             unsafe { iv.call(err) };
             let oid = iv.index0 as u32;
             if oid == month_oid || oid == day_oid {

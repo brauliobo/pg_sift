@@ -77,7 +77,7 @@ unsafe fn end_sec_footer(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,
     em: *mut SiftEmitC,
@@ -94,8 +94,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
     // SAFETY: reads job snapshot and spec info.
     let (snap, sinfo) = unsafe {
-        sift_f2a_rjob_get(job.cast(), snap.as_mut_ptr());
-        sift_f2a_rjob_spec_info(job.cast(), sinfo.as_mut_ptr());
+        sift_f2a_rjob_get(job, snap.as_mut_ptr());
+        sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
         (snap.assume_init(), sinfo.assume_init())
     };
     let out = sinfo.output;
@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if oldr.dset_streams.len > 0 || oldr.lazy_groups.len > 0 {
             // SAFETY: seeds opt writers from `old`.
             crate::try_status!(unsafe {
-                sift_rs_f2a_opt_writers_seed(opt_wr.as_mut_ptr(), old.cast::<c_void>(), err)
+                sift_rs_f2a_opt_writers_seed(opt_wr.as_mut_ptr(), old, err)
             });
         }
     }
@@ -300,12 +300,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     if open_ok && patched.hdr.nkeys == snap.nplans {
         // SAFETY: checks topk append eligibility and section footers.
         crate::try_status!(unsafe {
-            sift_rs_f2a_scope_topk_can_append(
-                old.cast::<c_void>(),
-                patched.topk.len,
-                &mut can_append,
-                err,
-            )
+            sift_rs_f2a_scope_topk_can_append(old, patched.topk.len, &mut can_append, err)
         });
         if can_append {
             let l1sz = size_of::<SiftScopeL1NodeC>() as u32;
@@ -426,7 +421,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         // SAFETY: reads patched L1 descriptor `j`.
         let mut d: SiftScopeL1NodeC = match unsafe {
             crate::f2::cube::read_pod(
-                ptr::from_ref(&patched.l1).cast::<c_void>(),
+                ptr::from_ref(&patched.l1),
                 pat_l1_roff + u64::from(j) * l1sz,
                 err,
             )
@@ -449,7 +444,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         // SAFETY: relocates offsets.
         unsafe { sift_emit_relocate_l1_node(&mut d, old_base, at) };
         // SAFETY: writes relocated descriptor.
-        crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out.cast::<c_void>(), &d, err) });
+        crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out, &d, err) });
     }
     // SAFETY: writes L1 footer and ends L1 section.
     crate::try_status!(unsafe {
@@ -482,9 +477,9 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     // SAFETY: appends topk blocks.
     crate::try_status!(unsafe {
         sift_rs_f2a_scope_topk_append_blocks(
-            old.cast::<c_void>(),
+            old,
             &patched.topk,
-            out.cast::<c_void>(),
+            out,
             &mut topk_flags,
             &mut topk_delta,
             err,
@@ -585,7 +580,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             r.reserved0 = (toff >> 32) as u32;
         }
         // SAFETY: writes patched root.
-        crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out.cast::<c_void>(), &r, err) });
+        crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out, &r, err) });
         cur = ord + 1;
     }
     // SAFETY: streams trailing untouched L2 roots.
@@ -671,7 +666,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         // SAFETY: reads old keydir.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&oldr.keydir).cast::<c_void>(),
+                ptr::from_ref(&oldr.keydir),
                 0,
                 u64::from(nkeydir) * 8,
                 keydir.as_mut_ptr().cast::<c_void>(),
@@ -690,7 +685,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             old,
             fresh,
             job,
-            mp_pool.as_mut_ptr().cast::<c_void>(),
+            mp_pool.as_mut_ptr(),
             &mut emr.member_postings,
             err,
         )

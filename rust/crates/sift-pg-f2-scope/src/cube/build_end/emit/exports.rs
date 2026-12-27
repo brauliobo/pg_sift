@@ -7,7 +7,7 @@ use super::*;
 /// # Safety
 /// `b` must be valid; `out` and `output` may be null.
 pub unsafe fn sift_rs_f2a_sbld_emit(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     output: *mut SiftScopeWriteC,
     err: *mut SiftErrBuf,
@@ -46,9 +46,9 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
 /// # Safety
 /// `b` must be valid; `out` and `stats` may be null.
 pub unsafe fn sift_rs_f2a_scope_build_end(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
-    stats: *mut c_void,
+    stats: *mut sift_abi::HostScopeBuildStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads view and spec.
@@ -68,11 +68,11 @@ pub unsafe fn sift_rs_f2a_scope_build_end(
     // SAFETY: detaches pool budget, ends memory tracker, copies stats, and deletes `b->mcxt`.
     unsafe {
         let pb = *v.pool_budget_ptr;
-        if !pb.is_null() && (*pb).live_cx == v.mcxt.cast::<c_void>() {
+        if !pb.is_null() && (*pb).live_cx == v.mcxt {
             (*pb).live_cx = ptr::null_mut();
         }
-        sift_f2a_bld_mem_end(b.cast());
-        sift_f2a_bld_stats_copy(b.cast(), stats);
+        sift_f2a_bld_mem_end(b);
+        sift_f2a_bld_stats_copy(b, stats);
         *v.closed = true;
         sift_f2a_mcxt_delete(v.mcxt);
     }

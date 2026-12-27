@@ -1,5 +1,5 @@
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     pub(super) fn sift_pg_plan_sift_damage_other_data(
         p_0: *mut c_void,
@@ -377,7 +377,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_pg_plan_deparse_expression(
         p_0: *mut c_void,
-        p_1: *mut c_void,
+        p_1: *mut PgExplainState,
         p_2: *mut c_void,
         p_4: *mut c_void,
         u_0: *mut u64,
@@ -394,23 +394,23 @@ unsafe extern "C" {
     pub(super) fn sift_pg_plan_explain_property_text(
         p_0: *mut c_void,
         p_1: *mut c_void,
-        p_2: *mut c_void,
+        p_2: *mut PgExplainState,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_pg_plan_explain_property_integer(
         p_0: *mut c_void,
-        p_2: *mut c_void,
+        p_2: *mut PgExplainState,
         i_1: i64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_pg_plan_explain_property_uinteger(
         p_0: *mut c_void,
-        p_2: *mut c_void,
+        p_2: *mut PgExplainState,
         u_0: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_pg_plan_agg_explain_heap_checks(
-        p_0: *mut c_void,
+        p_0: *mut PgExplainState,
         p_1: *mut c_void,
         u_0: u64,
         u_1: u64,

@@ -5,7 +5,11 @@ use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
 
-pub fn bind_marker(spec: *mut c_void, estate: *mut c_void, flags: i64) -> Result<(), SiftError> {
+pub fn bind_marker(
+    spec: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+    flags: i64,
+) -> Result<(), SiftError> {
     let s = spec;
     let es = estate;
     let m = u2p(fd_get(s, FD_SIFTAGGSPEC_MARKER));
@@ -48,7 +52,7 @@ pub fn bind_marker(spec: *mut c_void, estate: *mut c_void, flags: i64) -> Result
         0
     )?);
     let sc = u2p(fd_get(ops, FD_SIFTSTOREOPS_SCOPE));
-    let [snap, qcx] = fd_batch(es, [FD_ESTATE_ES_SNAPSHOT, FD_ESTATE_ES_QUERY_CXT]);
+    let [snap, qcx] = fd_batch(es.cast(), [FD_ESTATE_ES_SNAPSHOT, FD_ESTATE_ES_QUERY_CXT]);
     let mut mm = SiftScopeMembers {
         n: 0,
         member: ptr::null_mut(),
@@ -322,7 +326,7 @@ pub fn star_keys(
         fl = pg_leaf::bms_add_member(fl, i64::from(att[i]))?;
     }
     unsafe { *count.cast::<c_int>() = no as c_int };
-    let nfl = crate::plan::host::client::bitmap(fl).count();
+    let nfl = crate::plan::host::client::bitmap(fl.cast()).count();
     invoke::call!(sift_agg_star_set_key_filters, void_ptr_u32, p2u(state), nfl)?;
     let result = out;
     Ok(result)
@@ -400,7 +404,7 @@ pub fn preagg_flags(store: *mut c_void) -> Result<u64, SiftError> {
 pub fn answer_fraction(
     store: *mut c_void,
     spec: *mut c_void,
-    clauses: *mut c_void,
+    clauses: *mut sift_abi::PgList,
     index_id: u64,
 ) -> Result<f64, SiftError> {
     let ops = store;
@@ -410,7 +414,7 @@ pub fn answer_fraction(
         index_id,
         0,
         p2u(spec),
-        p2u(clauses),
+        p2u(clauses.cast()),
     )?);
     Ok(result)
 }

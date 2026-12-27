@@ -72,7 +72,7 @@ pub struct CSiftAggStreamSpec {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFifo {
-    pub row_cx: *mut c_void,
+    pub row_cx: *mut sift_abi::HostMemCtx,
     pub store: *mut c_void,
 }
 
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
     pg_run_void(|| unsafe {
         let st = &mut *arg.cast::<StreamStateRs>();
         let mut sw = SiftCoreBArgs {
-            p0: st.fifo.row_cx,
+            p0: st.fifo.row_cx.cast(),
             u0: 1,
             ..SiftCoreBArgs::default()
         };
@@ -407,13 +407,13 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_begin_rs(
     node: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     _eflags: c_int,
 ) {
     pg_run_void(|| unsafe {
         let mut info = SiftCoreBArgs {
             p0: node,
-            p1: estate,
+            p1: estate.cast(),
             u0: 1,
             ..SiftCoreBArgs::default()
         };
@@ -496,7 +496,7 @@ unsafe fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     st.cx = op_a.p0;
     let estate = op_a.p1;
     let old_mcxt = op_a.p2;
-    unsafe { sift_agg_input_bind(&mut in_data, estate) };
+    unsafe { sift_agg_input_bind(&mut in_data, estate.cast()) };
     let mut spec_cx = StreamPlanCxRs {
         root: ptr::null_mut(),
         stage: 0,
@@ -671,13 +671,13 @@ pub unsafe extern "C" fn sift_stream_rescan_rs(node: *mut c_void) {
 pub unsafe extern "C" fn sift_stream_explain_rs(
     node: *mut c_void,
     _ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     pg_run_void(|| unsafe {
         let st = &*get_stream_rs(node)?;
         let mut a = SiftCoreBArgs {
             p0: st.priv_list,
-            p1: es,
+            p1: es.cast(),
             u0: 4,
             u1: st.groups,
             b0: st.started,

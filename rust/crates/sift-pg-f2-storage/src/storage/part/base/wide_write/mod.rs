@@ -31,7 +31,7 @@ use crate::f2::storage::part::base::{
 };
 
 struct WideSpool {
-    file: *mut c_void,
+    file: *mut sift_abi::HostBufFile,
     mem: Vec<u8>,
     mem_limit: usize,
 }
@@ -65,11 +65,7 @@ impl WideSpool {
             crate::guard::host_try(|eb| {
                 // SAFETY: `sift_host_buffile_create_temp` runs under `SIFT_HOST_TRY`.
                 unsafe {
-                    crate::c_host::sift_host_buffile_create_temp(
-                        false,
-                        (&raw mut self.file).cast(),
-                        eb,
-                    )
+                    crate::c_host::sift_host_buffile_create_temp(false, (&raw mut self.file), eb)
                 }
             })?;
             if !self.mem.is_empty() {
@@ -94,16 +90,10 @@ impl WideSpool {
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: `sift_host_buffile_seek` and `sift_host_buffile_read_exact` run under `SIFT_HOST_TRY`.
             let rc = unsafe {
-                let s = crate::c_host::sift_host_buffile_seek(
-                    self.file.cast(),
-                    fileno,
-                    off,
-                    0,
-                    &mut eb,
-                );
+                let s = crate::c_host::sift_host_buffile_seek(self.file, fileno, off, 0, &mut eb);
                 if s == SiftStatus::Ok {
                     crate::c_host::sift_host_buffile_read_exact(
-                        self.file.cast(),
+                        self.file,
                         dst.as_mut_ptr(),
                         dst.len(),
                         &mut eb,

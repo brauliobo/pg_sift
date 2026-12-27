@@ -8,7 +8,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
     sift_cpg_arg_oid, sift_cpg_index_close, sift_cpg_rel_indrelid, sift_cpg_result_row,
@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_begin(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     old_rel: *mut c_void,
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
@@ -320,15 +320,15 @@ pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut HostRel) {
     }
 }
 
-pub unsafe fn sift_col_track_own(log: *const c_void) -> bool {
+pub unsafe fn sift_col_track_own(log: *const HostF1Log) -> bool {
     unsafe { crate::track::track::sift_rs_col_track_own(log) }
 }
 
 pub unsafe fn sift_col_track_ok_log(
     index: *mut HostRel,
     heap: *mut HostRel,
-    snap: *mut c_void,
-    log: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    log: *mut HostF1Log,
 ) -> bool {
     unsafe {
         pg_result_out(ptr::null_mut(), false, |o| {

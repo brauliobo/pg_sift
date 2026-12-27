@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
@@ -49,7 +49,7 @@ pub(super) unsafe fn dict_intern(
     }
 }
 
-pub(super) unsafe fn refs_init(refs: *mut LookupRefs, cx: *mut c_void) {
+pub(super) unsafe fn refs_init(refs: *mut LookupRefs, cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: `refs` and `cx` are valid.
     unsafe {
         ptr::write_bytes(refs, 0, 1);

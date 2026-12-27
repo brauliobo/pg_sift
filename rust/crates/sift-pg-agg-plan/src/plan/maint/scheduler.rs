@@ -39,7 +39,7 @@ thread_local! {
 /// # Safety
 /// `ops`, `index`, `errctx_buf`, `out` must be valid.
 pub unsafe fn sift_rs_mops_f1_step(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     errctx_buf: *mut c_void,
     out: *mut c_int,
@@ -55,7 +55,7 @@ pub unsafe fn sift_rs_mops_f1_step(
     if f1_step_should_defer(snap.flags, backoff_active) {
         host_try(|eb| {
             // SAFETY: schedules deferred F1 retry.
-            unsafe { sift_maint_host_schedule_f1_retry_try(index.cast(), snap.retry_at, eb) }
+            unsafe { sift_maint_host_schedule_f1_retry_try(index, snap.retry_at, eb) }
         })?;
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
@@ -69,7 +69,7 @@ pub unsafe fn sift_rs_mops_f1_step(
     if promoted > 0 {
         host_try(|eb| {
             // SAFETY: records worker success for promote.
-            unsafe { sift_maint_host_worker_ok_try(index.cast(), SIFT_JOB_PROMOTE, began, eb) }
+            unsafe { sift_maint_host_worker_ok_try(index, SIFT_JOB_PROMOTE, began, eb) }
         })?;
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
@@ -83,7 +83,7 @@ pub unsafe fn sift_rs_mops_f1_step(
     if merged {
         host_try(|eb| {
             // SAFETY: records worker success for merge.
-            unsafe { sift_maint_host_worker_ok_try(index.cast(), SIFT_JOB_MERGE, began, eb) }
+            unsafe { sift_maint_host_worker_ok_try(index, SIFT_JOB_MERGE, began, eb) }
         })?;
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_mops_f1_step(
 /// # Safety
 /// `ops`, `index`, `deferred_out` must be valid.
 pub unsafe fn sift_rs_maint_vacuum_merge(
-    ops: *const c_void,
+    ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
     message_level: c_int,
     deferred_out: *mut bool,
@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
             unsafe {
                 sift_maint_host_merge_next_try(
                     ops,
-                    index.cast(),
+                    index,
                     false,
                     SIFT_GOAL_VACUUM,
                     false,
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
             VacMergeAction::WaitClaim(sgen) => {
                 host_try(|eb| {
                     // SAFETY: waits for concurrent segment claim.
-                    unsafe { sift_maint_host_claim_wait_try(index.cast(), sgen, eb) }
+                    unsafe { sift_maint_host_claim_wait_try(index, sgen, eb) }
                 })?;
             }
             VacMergeAction::Continue => {}

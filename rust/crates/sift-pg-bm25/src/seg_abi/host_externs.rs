@@ -3,7 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::{SIFT_CT_AUTO, SiftTermInfo};
 use sift_pg_core::bm25_simd::SiftGrp;
@@ -70,9 +70,9 @@ pub unsafe fn seg_chunk_inspect(
 
 #[inline]
 pub unsafe fn seg_postw_open(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     rf: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     spool_bytes: usize,
     fmt: u8,
     out_pw: *mut *mut c_void,
@@ -132,7 +132,7 @@ pub unsafe fn seg_postw_emit_term(
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn seg_dictw_begin(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     packed: bool,
     posblk: bool,
     f21: bool,
@@ -183,7 +183,7 @@ pub unsafe fn seg_dict_open(
     f21: bool,
     fmt11: bool,
     track_slots: bool,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -232,7 +232,7 @@ pub unsafe fn seg_dict_iter_new(
     dict: *mut c_void,
     lo: *const u8,
     lolen: c_int,
-    cxt: *mut c_void,
+    cxt: *mut HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -343,7 +343,7 @@ pub unsafe fn seg_index_nfields(
 pub unsafe fn seg_legacy_field_dl(
     seg: *mut CSiftSegment,
     nf: c_int,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     out: *mut *mut u16,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -356,7 +356,7 @@ pub unsafe fn seg_legacy_field_dl(
 pub unsafe fn seg_post_open(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     stream_mode: bool,
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
@@ -387,7 +387,7 @@ pub unsafe fn seg_post_group_tf(
 #[inline]
 pub unsafe fn seg_post_pos_reader(
     pc: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::{HostBufFile, HostRel};
+use sift_abi::{HostBufFile, HostRel, HostSnap};
 
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -44,7 +44,7 @@ use super::spool::{
 /// `rel`, `root`, and `data` must be valid.
 pub(crate) unsafe extern "C" fn sift_scope_cow_open(
     rel: *mut HostRel,
-    root: *const c_void,
+    root: *const sift_pg_col::host::types::CSiftPart,
     data: *const c_void,
 ) -> *const CScopeCowDir {
     let mut d = ptr::null();
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_scope_cow_dead_bytes(
 /// `rel`, `build`, and `root` must be valid.
 pub(crate) unsafe fn sift_scope_cow_repack(
     rel: *mut HostRel,
-    build: *mut c_void,
+    build: *mut sift_abi::HostBuildGuard,
     root: *mut c_void,
     publication_cost: u64,
     started: u64,
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_scope_cow_link(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_open_part(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     m: *mut c_void,
     flags: u32,
 ) -> bool {
@@ -255,7 +255,11 @@ pub(crate) unsafe extern "C" fn sift_scope_spool_next(
 ///
 /// # Safety
 /// `w`, `f`, and `mcxt` must be valid.
-pub(crate) unsafe fn sift_lz4w_init(w: *mut c_void, f: *mut HostBufFile, mcxt: *mut c_void) {
+pub(crate) unsafe fn sift_lz4w_init(
+    w: *mut c_void,
+    f: *mut HostBufFile,
+    mcxt: *mut sift_abi::HostMemCtx,
+) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
     unsafe { crate::pg_result(ptr::null_mut(), || sift_rs_f2b_lz4w_init(w, f, mcxt)) };
 }
@@ -367,7 +371,7 @@ pub unsafe extern "C" fn sift_handoff_reader_open(
     r: *mut CSiftHandoffReader,
     shm: *mut c_char,
     len: CSiftHandoffLen,
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
 ) {
     // SAFETY: invokes Rust implementation under `pg_rs_call`.
@@ -409,7 +413,7 @@ pub(crate) unsafe fn sift_handoff_reader_close(r: *mut CSiftHandoffReader) {
 /// `key`, `snap`, and `val` must be valid.
 pub(crate) unsafe fn sift_scope_dv_delta_put(
     key: &CSiftDvDeltaKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const c_void,
@@ -428,7 +432,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_put(
 /// `key`, `snap`, and `val` must be valid.
 pub(crate) unsafe fn sift_scope_slab_cache_put(
     key: *const CSiftSlabCacheKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const c_void,
@@ -447,7 +451,7 @@ pub(crate) unsafe fn sift_scope_slab_cache_put(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_scope_live_cube_get(
     key: *const CSiftLiveCubeKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     snap_xmin: u64,
     out: *mut c_void,
     is_empty: &mut bool,
@@ -468,7 +472,7 @@ pub(crate) unsafe fn sift_scope_live_cube_get(
 /// `key` and `snap` must be valid; `cube` may be null.
 pub(crate) unsafe fn sift_scope_live_cube_put(
     key: *const CSiftLiveCubeKey,
-    snap: *const c_void,
+    snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     cube: *const c_void,
@@ -491,7 +495,7 @@ pub(crate) unsafe fn sift_f2s_probe_cache_get(
     a_att: i16,
     b_att: i16,
     key: i64,
-    snap: *const c_void,
+    snap: *const HostSnap,
     vals: *mut *const i64,
     n: *mut u32,
     pin: *mut *mut c_void,

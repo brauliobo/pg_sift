@@ -95,7 +95,7 @@ unsafe fn leaf_free(lf: *mut WbufLeafC) {
         }
     });
     // SAFETY: deletes PG cache child context owning `lf`.
-    unsafe { sift_cache_delete_context((*lf).cx.cast()) };
+    unsafe { sift_cache_delete_context((*lf).cx) };
 }
 
 fn leaf_victim() -> *mut WbufLeafC {

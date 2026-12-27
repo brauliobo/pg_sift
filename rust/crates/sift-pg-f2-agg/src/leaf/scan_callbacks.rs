@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_f2_amrescan(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_sink(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostF2Scan,
     sink: *const c_void,
     arg: *mut c_void,
     leaves: *const c_int,
@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_f2_scan_sink(
 }
 
 pub unsafe extern "C" fn sift_f2_scan_sink_maybe(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostF2Scan,
     sink: *const c_void,
     arg: *mut c_void,
     leaves: *const c_int,
@@ -96,7 +96,10 @@ pub unsafe extern "C" fn sift_f2_scan_sink_maybe(
     }
 }
 
-pub unsafe extern "C" fn sift_f2_amgetbitmap(scan: *mut c_void, tbm: *mut c_void) -> i64 {
+pub unsafe extern "C" fn sift_f2_amgetbitmap(
+    scan: *mut sift_abi::HostF2Scan,
+    tbm: *mut c_void,
+) -> i64 {
     let mut r = 0i64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -143,7 +146,7 @@ pub unsafe extern "C" fn sift_f2_deferred_load_elems(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_prefetch_window(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     pin: *mut CSiftF2PartPin,
     pp: *const c_void,
     schema: *const CSiftColSchema,
@@ -153,10 +156,10 @@ pub unsafe extern "C" fn sift_f2_prefetch_window(
     g0: u32,
     w: *mut c_void,
     tix: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     oz: *mut *const SiftZone,
     oe: *mut bool,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -184,11 +187,11 @@ pub unsafe extern "C" fn sift_f2_prefetch_window(
 
 pub unsafe extern "C" fn sift_f2_part_dicts_answer(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     _e: *const CSiftPartitionEntry,
     hcd: bool,
     pin: *mut CSiftF2PartPin,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
 ) -> bool {
     let mut r = false;
     unsafe {
@@ -201,12 +204,12 @@ pub unsafe extern "C" fn sift_f2_part_dicts_answer(
 
 pub unsafe extern "C" fn sift_f2_zones_answer(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     pin: *mut CSiftF2PartPin,
     _e: *const CSiftPartitionEntry,
     hcd: bool,
     d: *const CSiftPartDesc,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
 ) -> bool {
     let mut r = false;
     unsafe {
@@ -217,7 +220,7 @@ pub unsafe extern "C" fn sift_f2_zones_answer(
     r
 }
 
-pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut c_void, dir: c_int) -> bool {
+pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, dir: c_int) -> bool {
     let s: *mut c_void = unsafe { rd_off(scan, 56) };
     let mut r = false;
     unsafe {
@@ -235,7 +238,7 @@ pub unsafe extern "C" fn sift_f2_ord_markpos(scan: *mut c_void) {
     }
 }
 
-pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
     let s: *mut c_void = unsafe { rd_off(scan, 56) };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -278,7 +281,20 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_table(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_scan_table(sp, g, rel, q.cast(), sn, sk, nsk, stats, st, nc, ca, eb)
+            sift_r3_rs_agg_scan_table(
+                sp,
+                g,
+                rel,
+                q.cast(),
+                sn.cast(),
+                sk,
+                nsk,
+                stats,
+                st,
+                nc,
+                ca,
+                eb,
+            )
         });
     }
 }
@@ -289,7 +305,7 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
     g: *mut c_void,
     h: *mut c_void,
     idx: *mut sift_abi::HostRel,
-    sn: *mut c_void,
+    sn: *mut sift_abi::HostSnap,
     st: *mut c_void,
     rc: *const c_void,
     ra: *mut c_void,
@@ -335,7 +351,7 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     idx: *mut sift_abi::HostRel,
     k: *mut c_void,
     nk: c_int,
-    sn: *mut c_void,
+    sn: *mut sift_abi::HostSnap,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -344,7 +360,7 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_f2_scan_survey(scan: *mut c_void) -> u64 {
+pub(crate) unsafe extern "C" fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
     let mut r = 0u64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -356,7 +372,7 @@ pub(crate) unsafe extern "C" fn sift_f2_scan_survey(scan: *mut c_void) -> u64 {
 
 pub unsafe extern "C" fn sift_f2_scan_stride_begin(
     rel: *mut sift_abi::HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     pin: *mut CSiftF2PartPin,
     pp: *mut c_void,
 ) {
@@ -384,7 +400,7 @@ pub unsafe extern "C" fn sift_f2_scan_stride_mask(
 
 pub unsafe extern "C" fn sift_f2_scan_point(
     rel: *mut sift_abi::HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     patched: bool,
@@ -413,7 +429,7 @@ pub unsafe extern "C" fn sift_f2_walk_units_frontier(
     rel: *mut sift_abi::HostRel,
     s: *mut c_void,
     plan: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     staged: *const u64,
     nstaged: c_int,
     fn_cb: *const c_void,
@@ -429,14 +445,14 @@ pub unsafe extern "C" fn sift_f2_walk_units_frontier(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_scan_pinned_frontier(
     rel: *mut sift_abi::HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
     pp: *const c_void,
     spans: *const c_void,
     nspans: c_int,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -491,7 +507,7 @@ pub unsafe extern "C" fn sift_store_prefetch_close(p: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pull_begin(
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     spec: *const c_void,
 ) -> *mut c_void {
     let mut r = ptr::null_mut();

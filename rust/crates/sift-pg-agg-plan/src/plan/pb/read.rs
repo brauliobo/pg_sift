@@ -49,9 +49,9 @@ pub extern "C" fn sift_agg_fetch_cost(is_table: bool) -> f64 {
     fetch_cost(is_table, &pg_cost_params())
 }
 
-pub fn rel_read_cost_rs(rel: *const c_void) -> Result<f64, SiftError> {
+pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, SiftError> {
     let p = pg_cost_params();
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let pages = ri.pages as f64;
     let tblspc = ri.tablespace;
     let tuples = ri.tuples;
@@ -83,7 +83,7 @@ fn scan_collate_ops(scan: *const c_void) -> Result<f64, SiftError> {
     let q = index_qual_path(scan);
     let pi = query::tail::path_info(scan.cast_mut());
     let parent = pi.parent;
-    let ri = query::rel_info(parent);
+    let ri = query::rel_info(parent.cast());
     let tuples = ri.tuples;
 
     let coll = if node_tag(q) == TAG_INDEX_PATH {
@@ -117,7 +117,7 @@ fn cached_index_cost(scan: *const c_void, rows: f64, descents: f64) -> Result<f6
             return Ok(scan_total);
         }
     }
-    let ri = query::rel_info(parent);
+    let ri = query::rel_info(parent.cast());
     let pages = ri.pages as f64;
     let per_tuple = ri.tuple_cost;
     let extra = scan_collate_ops(scan)?;
@@ -156,10 +156,10 @@ fn btree_scan_of(p: *const c_void) -> *const c_void {
 
 pub fn native_read_cost_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
     let params = pg_cost_params();
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let relid = ri.relid;
     let rel_pages = ri.pages as f64;
     let tblspc = ri.tablespace;
@@ -180,15 +180,15 @@ pub fn native_read_cost_rs(
         let ii = query::index_info(indexinfo);
         let ix_pages = ii.pages as f64;
 
-        let mut clauses: *mut c_void = ptr::null_mut();
+        let mut clauses: *mut sift_abi::PgList = ptr::null_mut();
         for i in 0..list_len(indexclauses) {
             let ic = list_nth(indexclauses, i);
             let mi = query::node_fields::restriction(ic);
-            clauses = pg_lappend(clauses, mi)?;
+            clauses = pg_lappend(clauses.cast(), mi)?.cast();
         }
         let sa = pg_leaf::clauselist_selectivity(
             root.cast(),
-            clauses,
+            clauses.cast(),
             relid as i64,
             0,
             core::ptr::null_mut(),
@@ -225,7 +225,7 @@ fn param_keyed(scan: *const c_void) -> Result<bool, SiftError> {
         let ic = list_nth(indexclauses, i);
         let mi = query::node_fields::index_clause(ic);
         let ex = backend::core_ops::param_ids(mi)?;
-        if !bms_is_empty(ex) {
+        if !bms_is_empty(ex.cast()) {
             return Ok(true);
         }
     }
@@ -311,13 +311,16 @@ fn whole_index_only(ip: *const c_void) -> bool {
     true
 }
 
-fn rel_scannable(root: *const c_void, rel: *const c_void) -> Result<bool, SiftError> {
-    let ri = query::rel_info(rel.cast_mut());
+fn rel_scannable(
+    root: *const sift_abi::HostPlannerInfo,
+    rel: *const sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
+    let ri = query::rel_info(rel.cast_mut().cast());
     let relid = ri.relid as i64;
     if !root.is_null() && relid > 0 {
-        let pi = query::planner_info(root.cast_mut().cast());
+        let pi = query::planner_info(root.cast_mut());
         if relid < pi.array_size {
-            let rta = query::planner_rt(root.cast_mut().cast(), relid as u64);
+            let rta = query::planner_rt(root.cast_mut(), relid as u64);
             let rti = query::rte_info(rta);
             if rti.kind == RTE_RELATION {
                 let ca = backend::sift_range::scannable(rti.relid)?;
@@ -336,11 +339,11 @@ fn rel_scannable(root: *const c_void, rel: *const c_void) -> Result<bool, SiftEr
 }
 
 pub fn dim_price(
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     child: *const c_void,
     keyed: bool,
     fact_relid: u32,
-    fact: *const c_void,
+    fact: *const sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
     let pi = query::tail::path_info(child.cast_mut());
     let rel = pi.parent;
@@ -394,11 +397,11 @@ pub fn dim_price(
         ));
     }
 
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let rel_id = ri.relid as u32;
     if (fact_relid != 0 && rel_id == fact_relid)
         || (!fact.is_null() && {
-            let fri = query::rel_info(fact.cast_mut());
+            let fri = query::rel_info(fact.cast_mut().cast());
             rel_id == fri.relid as u32
         })
     {
@@ -459,7 +462,7 @@ pub fn dim_price(
     let rel_pages = ri.pages as f64;
     let rel_tuples = ri.tuples;
     if !fact.is_null() {
-        let fri = query::rel_info(fact.cast_mut());
+        let fri = query::rel_info(fact.cast_mut().cast());
         if dim_size_exceeds_fact(
             rel_pages,
             rel_tuples,

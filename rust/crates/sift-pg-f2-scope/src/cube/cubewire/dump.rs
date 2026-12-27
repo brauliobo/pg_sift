@@ -28,7 +28,7 @@ pub(crate) unsafe fn scube_read_slice(
     unsafe {
         scube_read_ext_inner(
             ptr::null(),
-            ptr::from_ref(&sec).cast::<c_void>(),
+            ptr::from_ref(&sec),
             0,
             bytes.len() as u32,
             need,
@@ -44,7 +44,7 @@ pub(crate) unsafe fn scube_read_slice(
 /// `s`, `a`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_read_needs(
-    s: *const c_void,
+    s: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u32,
     distinct: bool,
@@ -201,14 +201,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     let mut hlen = 0u32;
     // SAFETY: reads cube header from in-memory slice.
     let hdr_ok = match unsafe {
-        scube_read_header_inner(
-            ptr::from_ref(&sec).cast::<c_void>(),
-            0,
-            len,
-            &mut h,
-            &mut hlen,
-            err,
-        )
+        scube_read_header_inner(ptr::from_ref(&sec), 0, len, &mut h, &mut hlen, err)
     } {
         Ok(v) => v,
         Err(st) => return st,

@@ -348,7 +348,7 @@ pub(crate) unsafe fn sift_host_derived_plan_collect_sources(
     _ops: *const c_void,
     preagg: *const CPreaggIndexSpec,
     plan_ptr: &mut *const c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     n_out: &mut c_int,
 ) -> *mut SiftDerivedSourcePart {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -539,7 +539,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
         let lp = lplanner_buf;
         let base_rel = (*binding.cast::<CDerivedBase>()).rel;
         let base_guarded = sift_horizon_read_guard(base_rel);
-        let mut plan = sift_plan_cache_get(base_rel, sift_f2c_current_mem_ctx().cast());
+        let mut plan = sift_plan_cache_get(base_rel, sift_f2c_current_mem_ctx());
         if (*ops).build.is_some() {
             let mut splan = CScopeImpactPlan::default();
             if state == SIFT_DERIVED_READY
@@ -577,7 +577,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 ptr::null()
             };
             if spec.is_null() && (*ops).kind == SIFT_AM_PREAGG {
-                spec = sift_host_derived_ops_prepare(ops, heap, index, binding).cast();
+                spec = sift_host_derived_ops_prepare(ops, heap, index, binding);
             }
             if !(*lp).ready
                 && !spec.is_null()
@@ -596,7 +596,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 index,
                 binding,
                 ops.cast(),
-                spec.cast(),
+                spec,
                 prev,
                 plan.cast(),
                 if (*lp).ready {
@@ -694,7 +694,7 @@ pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
 pub(crate) unsafe fn sift_host_derived_collect_sorted_sources(
     base: *const CDerivedBase,
     ops: *const CDerivedOps,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     plan: *const c_void,
     budget: u64,
     unchanged: *const c_void,

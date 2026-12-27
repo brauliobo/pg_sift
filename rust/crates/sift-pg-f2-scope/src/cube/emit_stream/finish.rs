@@ -24,9 +24,9 @@ unsafe fn write_sec_footer(
 ) -> SiftStatus {
     let f: [u32; 2] = [cnt, flags];
     // SAFETY: writes footer count/flags.
-    crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out.cast::<c_void>(), &f, err) });
+    crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out, &f, err) });
     // SAFETY: writes pool byte length.
-    unsafe { crate::f2::cube::write_pod_st(out.cast::<c_void>(), &pool, err) }
+    unsafe { crate::f2::cube::write_pod_st(out, &pool, err) }
 }
 
 unsafe fn stream_pool_and_pad(
@@ -38,7 +38,7 @@ unsafe fn stream_pool_and_pad(
     // SAFETY: streams pool.
     crate::try_status!(unsafe { stream_and_close_pool(out, p, flag, err) });
     // SAFETY: pads output.
-    unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) }
+    unsafe { sift_f2a_scope_write_pad(out, err) }
 }
 
 unsafe fn finish_excl_section(s: &mut SiftEmitStreamState, err: *mut SiftErrBuf) -> SiftStatus {
@@ -91,7 +91,7 @@ unsafe fn finish_excl_section(s: &mut SiftEmitStreamState, err: *mut SiftErrBuf)
         crate::try_status!(unsafe { stream_pool_and_pad(out, pool, &mut *flag, err) });
     }
     // SAFETY: writes excl footer.
-    crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out.cast::<c_void>(), &ft, err) });
+    crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out, &ft, err) });
     // SAFETY: ends EXCL section.
     unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
     SiftStatus::Ok
@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
     // SAFETY: reads `out->len`.
     let pool_l1 = unsafe { (*out).len } - s.l1_start;
     // SAFETY: pads output and streams L1 descriptors.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     // SAFETY: streams L1 descriptors.
     crate::try_status!(unsafe {
         stream_and_close_pool(out, &mut s.l1_desc_pool, &mut s.has_l1_desc_pool, err)
@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
     // SAFETY: reads `out->len`.
     let pool_l2 = unsafe { (*out).len } - start;
     // SAFETY: pads output.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     // SAFETY: streams root descriptor pool.
     crate::try_status!(unsafe {
         stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool, err)
@@ -493,7 +493,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
         // SAFETY: writes shard footer.
         res = unsafe {
             sift_f2a_scope_write(
-                out.cast::<c_void>(),
+                out,
                 ft.cast::<c_void>(),
                 size_of::<SiftParShardFooterC>() as u64,
                 err,
@@ -519,7 +519,7 @@ pub unsafe fn sift_emit_stream_stitch_info(
     // SAFETY: writes stitch descriptor pointers.
     unsafe {
         *info = SiftEmitStreamStitchC {
-            out: s.out.cast::<c_void>(),
+            out: s.out,
             l1_start: s.l1_start,
             wide: s.wide,
             pad0: [0; 3],
@@ -527,18 +527,18 @@ pub unsafe fn sift_emit_stream_stitch_info(
             has_time: s.has_time,
             has_excl: s.has_excl,
             pad1: [0; 6],
-            mm_wr: ptr::from_mut(&mut s.mm_wr).cast::<c_void>(),
-            l2_wr: ptr::from_mut(&mut s.l2_wr).cast::<c_void>(),
-            year_wr: ptr::from_mut(&mut s.year_wr).cast::<c_void>(),
+            mm_wr: ptr::from_mut(&mut s.mm_wr),
+            l2_wr: ptr::from_mut(&mut s.l2_wr),
+            year_wr: ptr::from_mut(&mut s.year_wr),
             year_desc_pool: ptr::from_mut(&mut s.year_desc_pool).cast::<c_void>(),
             nyears: &mut s.nyears,
-            day_wr: ptr::from_mut(&mut s.day_wr).cast::<c_void>(),
+            day_wr: ptr::from_mut(&mut s.day_wr),
             day_desc_pool: ptr::from_mut(&mut s.day_desc_pool).cast::<c_void>(),
             ndays: &mut s.ndays,
-            excl_wr: ptr::from_mut(&mut s.excl_wr).cast::<c_void>(),
-            excl_key_pool: ptr::from_mut(&mut s.excl_key_pool).cast::<c_void>(),
+            excl_wr: ptr::from_mut(&mut s.excl_wr),
+            excl_key_pool: ptr::from_mut(&mut s.excl_key_pool),
             excl_year_pool: ptr::from_mut(&mut s.excl_year_pool).cast::<c_void>(),
-            excl_month_pool: ptr::from_mut(&mut s.excl_month_pool).cast::<c_void>(),
+            excl_month_pool: ptr::from_mut(&mut s.excl_month_pool),
             excl_db_pool: ptr::from_mut(&mut s.excl_db_pool).cast::<c_void>(),
             nexcl_keys: &mut s.nexcl_keys,
             nexcl_years: &mut s.nexcl_years,
@@ -581,7 +581,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
             // SAFETY: writes raw topk bytes.
             status = unsafe {
                 sift_f2a_scope_write(
-                    ptr::from_mut(&mut s.topk_wr).cast::<c_void>(),
+                    ptr::from_mut(&mut s.topk_wr),
                     topk_bytes.cast::<c_void>(),
                     u64::from(topk_len),
                     err,

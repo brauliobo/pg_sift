@@ -157,7 +157,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                     cr.rel,
                     (*e).part_id,
                     (*e).key_lo.as_ptr(),
-                    (&raw const (*cr.store).spec).cast(),
+                    (&raw const (*cr.store).spec),
                     mr.u32_0,
                 );
             }

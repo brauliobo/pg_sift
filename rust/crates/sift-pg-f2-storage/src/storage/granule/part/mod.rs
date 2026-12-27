@@ -87,7 +87,7 @@ pub struct CVersV2Hdr {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPartAux {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub vers_base: *mut u64,
     pub vers_palette: *mut CRowVer,
     pub vers_palette_n: u32,
@@ -114,52 +114,54 @@ const _: () = assert!(core::mem::size_of::<CChunkFrameHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CVersV2Hdr>() == 16);
 
 #[inline]
-pub fn part_flags(p: *const c_void) -> u32 {
+pub fn part_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(12).cast::<u32>() }
 }
 #[inline]
-pub(crate) fn part_ncols(p: *const c_void) -> u16 {
+pub(crate) fn part_ncols(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(30).cast::<u16>() }
 }
 #[inline]
-pub(crate) fn part_ngranules(p: *const c_void) -> u32 {
+pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(48).cast::<u32>() }
 }
 #[inline]
-pub(crate) fn part_fmt21_flags(p: *const c_void) -> u32 {
+pub(crate) fn part_fmt21_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(100).cast::<u32>() }
 }
 #[inline]
-pub(crate) fn part_pin(p: *const c_void) -> *mut c_void {
+pub(crate) fn part_pin(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(104).cast::<*mut c_void>() }
 }
 #[inline]
-pub fn part_remote(p: *const c_void) -> *const c_void {
+pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(176).cast::<*const c_void>() }
 }
 #[inline]
-pub(crate) fn part_wide(p: *const c_void) -> *const c_void {
+pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(184).cast::<*const c_void>() }
 }
 #[inline]
-pub(crate) fn part_dicts_slot(p: *const c_void) -> *mut *mut CPartDicts {
+pub(crate) fn part_dicts_slot(
+    p: *const sift_pg_col::host::types::CSiftPart,
+) -> *mut *mut CPartDicts {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { p.cast_mut().byte_add(192).cast() }
 }
 #[inline]
-pub(crate) fn part_aux_slot(p: *const c_void) -> *mut *mut CPartAux {
+pub(crate) fn part_aux_slot(p: *const sift_pg_col::host::types::CSiftPart) -> *mut *mut CPartAux {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { p.cast_mut().byte_add(216).cast() }
 }
 #[inline]
-pub(crate) fn part_granule_hdrlen(p: *const c_void) -> u32 {
+pub(crate) fn part_granule_hdrlen(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     16 + (part_ncols(p) as u32 + 1) * 16
 }
 
@@ -253,7 +255,7 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_bytes_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -264,7 +266,7 @@ pub(crate) unsafe fn sift_r3_gp_part_read_bytes_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     n: c_int,
     dst: *mut c_void,
@@ -277,11 +279,11 @@ pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     off: u64,
     len: u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_section_kept`.

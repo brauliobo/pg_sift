@@ -28,16 +28,16 @@ c_unsafe fn sift_f2s_bridge_needed(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_f2s_bridge_prune(rel: *mut sift_abi::HostRel);
 c_unsafe fn sift_f2s_lineage_has_consumers(base: *mut c_void) -> bool;
 c_unsafe fn sift_f2_scope_fuse_size(fz: *const CF2ScopeFuse) -> usize;
-rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut sift_abi::HostRel, part: *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
-c_unsafe fn sift_f2s_fresh_snapshot() -> *mut c_void;
+rs_unsafe fn sift_rs_f2b_ctree_verify(rel: *mut sift_abi::HostRel, part: *const sift_pg_col::host::types::CSiftPart, err: *mut SiftErrBuf) -> SiftStatus;
+c_unsafe fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap;
 c_unsafe fn sift_f2s_pair_edits(
     rel: *mut sift_abi::HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     out: *mut *mut i64,
     nout: *mut u32,
 ) -> bool;
@@ -45,22 +45,22 @@ c_unsafe fn sift_f2s_pairs_unchanged(
     rel: *mut sift_abi::HostRel,
     ord: i32,
     m: *const SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool;
 rs_unsafe fn sift_f2s_pairs_unchanged_stamps(
     rel: *mut sift_abi::HostRel,
     ord: i32,
     stamps: *const u8,
     summary_gen: u64,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool;
 c_unsafe fn sift_f2s_key_members(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: i32,
-    snap: *mut c_void,
-    km: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     keys: *const i64,
     nkeys: u32,
     member_type: u32,
@@ -125,35 +125,35 @@ c_unsafe fn sift_f2_scope_refresh_merged(rel: *mut sift_abi::HostRel) -> i32;
 rs_unsafe fn sift_f2_scope_build_member_router_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     members: *const i64,
     nmembers: u32,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CScopeRouter;
 rs_unsafe fn sift_f2_scope_build_router(
     rel: *mut sift_abi::HostRel,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     span: *const CSiftScopeSpan,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CScopeRouter;
 rs_unsafe fn sift_f2_scope_build_router_storage(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     span_ptr: *const CSiftScopeSpan,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CScopeRouter;
 rs_unsafe fn sift_f2_scope_probe_members(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: u32,
     members: *const i64,
@@ -170,7 +170,7 @@ rs_unsafe fn sift_f2_scope_layout_storage(
     ord: i32,
     out_ptr: *mut CScopeLayoutFull,
 ) -> bool;
-rs_unsafe fn sift_f2_scope_keymap(rel: *mut sift_abi::HostRel, ord: i32) -> *mut c_void;
+rs_unsafe fn sift_f2_scope_keymap(rel: *mut sift_abi::HostRel, ord: i32) -> *mut sift_pg_base::abi::engine::CSiftKeyMap;
 rs_unsafe fn sift_f2_scope_reads_any(rel: *mut sift_abi::HostRel, leaves: *const i16, n: i32) -> bool;
 c_unsafe fn sift_f2_scoped(rel: *mut sift_abi::HostRel) -> bool;
 c_unsafe fn sift_f2s_write_sections(
@@ -180,7 +180,7 @@ c_unsafe fn sift_f2s_write_sections(
     nsec: i32,
     gen_id: u64,
     nkeys: u32,
-    part: *mut c_void,
+    part: *mut core::ffi::c_void,
 ) -> sift_abi::ffi::CSiftManifestScopeRef;
 c_unsafe fn sift_scope_storage_open(
     storage: *const CSiftScopeStorage,

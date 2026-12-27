@@ -60,7 +60,7 @@ fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> 
         } else {
             let vm_view = super::op_dispatch_scan::matching_view(
                 o.rel,
-                unsafe { (*s).store.cast() },
+                unsafe { (*s).store },
                 (scan_part_match_cb as *const ()).cast_mut().cast(),
                 s.cast(),
                 unsafe { (*s).cx },
@@ -315,9 +315,7 @@ fn morsel_part(
             pe.as_mut_ptr().cast(),
             u64::from(cd_off),
         )?;
-        super::op_dispatch_scan::release_pending(m.px.cast(), unsafe {
-            (*s).staged_px.cast_mut()
-        })?;
+        super::op_dispatch_scan::release_pending(m.px, unsafe { (*s).staged_px.cast_mut() })?;
         // SAFETY: parallel_entry initialized `pe` and `tv`.
         m.e = unsafe { pe.assume_init() };
         let tv_val = unsafe { tv.assume_init() };
@@ -364,8 +362,7 @@ fn morsel_end(s: *mut CSiftStoreScan) {
     if !m.part.is_null() {
         part_close(m.part);
     }
-    let _ =
-        super::op_dispatch_scan::release_pending(m.px.cast(), unsafe { (*s).staged_px.cast_mut() });
+    let _ = super::op_dispatch_scan::release_pending(m.px, unsafe { (*s).staged_px.cast_mut() });
     // SAFETY: zero-clearing `CMorselPart`.
     unsafe { ptr::write_bytes(m as *mut CMorselPart, 0, 1) };
 }
@@ -414,7 +411,7 @@ pub unsafe fn sift_store_part_wanted(
 pub unsafe extern "C" fn sift_f2_store_part_phys(
     store: *const CSiftF2Store,
     map: *const CSiftF2ColMap,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *const i16 {
     run_store(ptr::null_mut(), ptr::null(), || {
         store_part_phys_impl(store, map, cx)
@@ -499,11 +496,11 @@ pub unsafe extern "C" fn sift_f2_store_part_next(
 pub unsafe extern "C" fn sift_f2_store_scan_next_run(
     s: *mut CSiftStoreScan,
     ordered: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgList {
     run_store(ptr::null_mut(), ptr::null_mut(), || {
         // SAFETY: `s` is valid.
         let old = pg_mcxt_switch(unsafe { (*s).cx });
-        let res = (|| -> Result<*mut c_void, SiftError> {
+        let res = (|| -> Result<*mut sift_abi::PgList, SiftError> {
             drain_run_and_pxs(s);
             while unsafe { (*s).run.is_null() && (*s).possible } {
                 let view = scan_view(s)?;

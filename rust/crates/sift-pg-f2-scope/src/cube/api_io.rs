@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_topk_order_add(
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_v3_key_months(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     months_out: *mut *mut i32,
 ) -> u32 {
@@ -365,7 +365,7 @@ pub(crate) unsafe fn sift_v3_key_months(
 /// Pointers must be valid per C contract.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_v3_part_at(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     i: u32,
     out: *mut SiftScopePartMapEntryC,
 ) {
@@ -380,7 +380,10 @@ pub unsafe extern "C" fn sift_v3_part_at(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_v3_part_owner_at(m: *const c_void, i: u32) -> u64 {
+pub(crate) unsafe fn sift_v3_part_owner_at(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    i: u32,
+) -> u64 {
     // SAFETY: delegates via `rs_out` to `native_v3::lookup::sift_rs_f2a_v3_part_owner_at`.
     unsafe {
         rs_out(0u64, |o, eb| {
@@ -393,7 +396,10 @@ pub(crate) unsafe fn sift_v3_part_owner_at(m: *const c_void, i: u32) -> u64 {
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_v3_part_phys_first_at(m: *const c_void, i: u32) -> u32 {
+pub(crate) unsafe fn sift_v3_part_phys_first_at(
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    i: u32,
+) -> u32 {
     // SAFETY: delegates via `rs_out` to `native_v3::lookup::sift_rs_f2a_v3_part_phys_first_at`.
     unsafe {
         rs_out(0u32, |o, eb| {
@@ -408,7 +414,7 @@ pub(crate) unsafe fn sift_v3_part_phys_first_at(m: *const c_void, i: u32) -> u32
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_v3_resolve_local(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
     local_granule: u64,
     part_gen: *mut u64,
@@ -435,7 +441,7 @@ pub(crate) unsafe fn sift_v3_resolve_local(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-pub(crate) unsafe fn sift_v3_unreachable_bytes(m: *const c_void) -> u64 {
+pub(crate) unsafe fn sift_v3_unreachable_bytes(m: *const crate::cube::abi::SiftScopeMetaC) -> u64 {
     // SAFETY: delegates via `rs_out` to `native_v3::lookup::sift_rs_f2a_v3_unreachable_bytes`.
     unsafe {
         rs_out(0u64, |o, eb| {

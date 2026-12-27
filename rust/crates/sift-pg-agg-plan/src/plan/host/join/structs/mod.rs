@@ -101,9 +101,17 @@ pub fn operator(a: u64) -> Result<[u64; 4], SiftError> {
     let on = read::op_no(a);
     let ic = read::op_inputcollid(a);
     let args = read::op_args(a);
-    let len = list_length(u2p(args));
-    let a0 = if len >= 1 { list_ptr(u2p(args), 0) } else { 0 };
-    let a1 = if len >= 2 { list_ptr(u2p(args), 1) } else { 0 };
+    let len = list_length(u2p(args).cast());
+    let a0 = if len >= 1 {
+        list_ptr(u2p(args).cast(), 0)
+    } else {
+        0
+    };
+    let a1 = if len >= 2 {
+        list_ptr(u2p(args).cast(), 1)
+    } else {
+        0
+    };
     Ok([on, (len & 0xFFFF_FFFF) | (ic << 32), a0, a1])
 }
 pub fn function(a: u64) -> Result<[u64; 4], SiftError> {
@@ -114,8 +122,12 @@ pub fn function(a: u64) -> Result<[u64; 4], SiftError> {
         va = FD_FUNCEXPR_FUNCVARIADIC,
         args = FD_FUNCEXPR_ARGS
     );
-    let len = list_length(u2p(args));
-    let a0 = if args != 0 { list_ptr(u2p(args), 0) } else { 0 };
+    let len = list_length(u2p(args).cast());
+    let a0 = if args != 0 {
+        list_ptr(u2p(args).cast(), 0)
+    } else {
+        0
+    };
     Ok([fid | (u64::from(va != 0) << 32), len, args, a0])
 }
 pub fn parameter(a: u64, b: u64) -> Result<[u64; 4], SiftError> {

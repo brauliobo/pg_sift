@@ -35,7 +35,7 @@ fn slice_prefix_len(base: u64, hdrlen: u32, data_len: u32) -> u32 {
     hdrlen + ((data_len - hdrlen) as u64).min(rem_page) as u32
 }
 
-fn alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
+fn alloc_in(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false, eb.as_mut_ptr()) };
@@ -52,7 +52,7 @@ fn alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut u8, SiftEr
 
 fn read_slice_batch(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gb: CGbufPtr,
     reqs: &[SliceReq],
 ) -> Result<u64, SiftError> {
@@ -65,7 +65,7 @@ fn read_slice_batch(
 
     if reqs.len() == 1 {
         let r = reqs[0];
-        let buf = alloc_in(cx, r.len as usize, false)?;
+        let buf = alloc_in(cx.cast(), r.len as usize, false)?;
         let have = if r.off < prefix_len {
             r.len.min(prefix_len - r.off)
         } else {
@@ -145,7 +145,7 @@ fn read_slice_batch(
     let mut stage = ptr::null_mut();
     let mut total_read = 0u64;
     if !ranges.is_empty() {
-        stage = alloc_in(cx, stage_len as usize, false)?;
+        stage = alloc_in(cx.cast(), stage_len as usize, false)?;
         let mode = if maint {
             SIFT_IOS_MAINT_SEQ
         } else {
@@ -172,7 +172,7 @@ fn read_slice_batch(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *slices.add(r.chunk) = stage.add(dst_off[i] as usize).cast::<c_char>() };
         } else {
-            let buf = alloc_in(cx, r.len as usize, false)?;
+            let buf = alloc_in(cx.cast(), r.len as usize, false)?;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 ptr::copy_nonoverlapping(rec.add(r.off as usize), buf, have[i] as usize);
@@ -261,7 +261,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
             batch += reqs[to].len as u64;
             to += 1;
         }
-        bytes_read += read_slice_batch(rel, part, gb, &reqs[from..to])?;
+        bytes_read += read_slice_batch(rel, part.cast(), gb, &reqs[from..to])?;
         from = to;
     }
     Ok(bytes_read)
@@ -272,7 +272,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_ensure_chunks`.
 pub unsafe fn sift_f2_gbuf_ensure_chunks(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: *const c_int,
     p_3: c_int,
@@ -332,7 +332,7 @@ pub unsafe fn sift_r3_gbuf_load_maint(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_gbuf_init_sliced`.
 pub unsafe fn sift_f2_gbuf_init_sliced(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: *const bool,
     p_3: bool,
@@ -351,7 +351,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let part = unsafe { gb.pin().part() };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let gs = unsafe { sift_r3_del_part_section(part, SEC_GRANULES) };
+    let gs = unsafe { sift_r3_del_part_section(part.cast(), SEC_GRANULES) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let ncols = unsafe { *part.byte_add(30).cast::<u16>() } as u32;
     let nchunks = ncols + 1;
@@ -391,13 +391,13 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         hdrlen
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let hdr_buf = alloc_in(unsafe { gb.cx() }, prefix as usize, false)?;
+    let hdr_buf = alloc_in(unsafe { gb.cx().cast() }, prefix as usize, false)?;
     host_try_uninit(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_r3_gb_part_read_bytes_no_page_try(
                 rel,
-                part,
+                part.cast(),
                 base,
                 prefix as u64,
                 hdr_buf.cast(),
@@ -407,7 +407,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     })?;
     let chunk_slices = alloc_in(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { gb.cx() },
+        unsafe { gb.cx().cast() },
         (nchunks as usize) * core::mem::size_of::<*mut c_char>(),
         true,
     )?
@@ -418,7 +418,14 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_pg_base::guard::run_ffi(eb, || {
-                sift_r3_gb_granule_open_part_try(rel, part, hdr_buf.cast(), data_len, gd, &mut view)
+                sift_r3_gb_granule_open_part_try(
+                    rel,
+                    part.cast(),
+                    hdr_buf.cast(),
+                    data_len,
+                    gd,
+                    &mut view,
+                )
             })
         }
     })?;

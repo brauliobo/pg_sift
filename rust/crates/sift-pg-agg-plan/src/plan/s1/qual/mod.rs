@@ -266,8 +266,8 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(0)
             } else {
                 let args = u2p(read::op_args(a2));
-                let v = u2p(list_ptr(args, 0));
-                let arg = u2p(list_ptr(args, 1));
+                let v = u2p(list_ptr(args.cast(), 0));
+                let arg = u2p(list_ptr(args.cast(), 1));
                 let vatt = read::var_attno(v as u64) as i64;
                 let [opno, coll] = fd_batch(u2p(a2), [FD_OPEXPR_OPNO, FD_OPEXPR_INPUTCOLLID]);
                 let opf = arr_rw(

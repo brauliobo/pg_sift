@@ -1,6 +1,6 @@
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::cost_est::NativeOrderCol;
 
 use crate::f2::storage::abi::base::{CGranuleDesc, CVariantExcSummary};
@@ -17,7 +17,7 @@ use crate::f2::storage::root::plan::cost_host::cost_gather_rust;
 use crate::f2::storage::root::plan::order::{CAutoCandInfo, CSiftColSample, SampleVisitFn};
 
 pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     is_index: bool,
     ncols_out: &mut c_int,
     nblocks_out: &mut u32,
@@ -49,7 +49,7 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
 }
 
 pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     entry: *const c_void,
     has_out: &mut bool,
     err: &mut SiftErrBuf,
@@ -66,7 +66,7 @@ pub(super) unsafe fn sift_f2s3_choices_l0_has_try(
 }
 
 pub(super) unsafe fn sift_f2s3_choices_read_gran_try(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     part: *const CSiftPart,
     g: u32,
     gd: &mut CGranuleDesc,
@@ -88,7 +88,7 @@ pub(super) unsafe fn sift_f2s3_choices_read_gran_try(
 }
 
 pub(super) unsafe fn sift_f2s3_choices_col_label_try(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     col: c_int,
     buf: *mut c_char,
     cap: usize,
@@ -399,7 +399,7 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cost_gather_try(
-    root: *mut c_void,
+    root: *mut HostPlannerInfo,
     path: *mut c_void,
     inp_out: &mut CAmCostPgInput,
     in_arg_out: &mut CScatteredInArg,
@@ -409,7 +409,7 @@ pub(super) unsafe fn sift_f2s3_cost_gather_try(
     unsafe { cost_gather_rust(root, path, inp_out, in_arg_out, rel_out, err) }
 }
 
-pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut sift_abi::HostRel) {
+pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut HostRel) {
     crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
     if !rel.is_null() {
         unsafe { leaf::f2r_index_close(rel, false) };
@@ -417,7 +417,7 @@ pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut sift_abi::HostRel) {
 }
 
 pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     ents_out: &mut *mut CSiftPartitionEntry,
     nents_out: &mut c_int,
     fallback_stats: &mut CPlanPartStats,
@@ -474,12 +474,12 @@ pub(super) unsafe fn sift_f2s3_cost_count_parts_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cost_pages_fetched(
-    root: *mut c_void,
+    root: *mut HostPlannerInfo,
     path: *mut c_void,
     pages_total: f64,
     index_pages: f64,
 ) -> f64 {
-    unsafe { leaf::f2r_pages_fetched(root, path, pages_total, index_pages) }
+    unsafe { leaf::f2r_pages_fetched(root.cast(), path, pages_total, index_pages) }
 }
 
 pub(super) unsafe fn sift_f2s3_cost_visit() {
@@ -531,7 +531,7 @@ pub(super) unsafe fn sift_f2s3_order_visit_stored_try(
 
 pub(super) unsafe fn sift_f2s3_order_visit_range_try(
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     slot: *mut c_void,
     start: u32,
     len: u32,
@@ -547,7 +547,7 @@ pub(super) unsafe fn sift_f2s3_order_visit_range_try(
         leaf::f2r_scan_range(
             heap,
             snap,
-            slot,
+            slot.cast(),
             start,
             len,
             range_idx,
@@ -572,13 +572,13 @@ pub(super) unsafe fn sift_f2s3_order_scan_ctx_try(
 ) -> SiftStatus {
     unsafe {
         if !open {
-            leaf::f2r_scan_close(*snap_inout, *slot_inout);
+            leaf::f2r_scan_close((*snap_inout).cast(), (*slot_inout).cast());
             return SiftStatus::Ok;
         }
         let mut scan = leaf::RootScanOpen::default();
         let st = leaf::f2r_scan_open(heap, &mut scan, err);
-        *snap_inout = scan.snap;
-        *slot_inout = scan.slot;
+        *snap_inout = scan.snap.cast();
+        *slot_inout = scan.slot.cast();
         st
     }
 }

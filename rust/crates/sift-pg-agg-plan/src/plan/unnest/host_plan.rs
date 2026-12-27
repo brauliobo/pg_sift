@@ -25,7 +25,7 @@ use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 /// Unpacked pointers to `AggPlan` fields from `plan_op(1)`.
 #[derive(Copy, Clone, Debug)]
 pub struct AggPlanView {
-    pub root: *mut *mut c_void,
+    pub root: *mut *mut sift_abi::HostPlannerInfo,
     pub rel: *mut *mut c_void,
     pub out: *mut *mut c_void,
     pub index: *mut *mut c_void,
@@ -359,7 +359,7 @@ pub fn pgexpr_renumber(
 }
 
 pub fn pgexpr_open(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     ps: *mut c_void,
     e: *mut c_void,
     nin: i32,
@@ -368,7 +368,7 @@ pub fn pgexpr_open(
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 3;
     r.i32s[1] = nin;
-    r.arg0 = cx;
+    r.arg0 = cx.cast();
     r.arg1 = ps;
     r.arg2 = e;
     r.arg3 = pin.cast_mut().cast();
@@ -420,14 +420,14 @@ pub fn pgexpr_info(
 }
 
 pub fn clause_bind(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
     spec: *const CSiftAggSpec,
     out: *mut CSiftClause,
 ) -> Result<bool, SiftError> {
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 0;
-    r.arg0 = cx;
+    r.arg0 = cx.cast();
     r.arg1 = quals.cast_mut();
     r.arg2 = spec.cast_mut().cast();
     r.arg3 = out.cast();

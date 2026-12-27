@@ -232,12 +232,12 @@ fn add_granule_rows(
             c"sift granule rows",
             c"sift granule column",
             true,
-            |cx| sift_r3_rb_ctx_delete(cx),
+            |cx| sift_r3_rb_ctx_delete(cx.cast()),
         )?
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        let _ = sift_r3_mcxt_switch(tmp);
+        let _ = sift_r3_mcxt_switch(tmp.cast());
     }
 
     let res: Result<(), SiftError> = (|| {
@@ -285,7 +285,7 @@ fn add_granule_rows(
             let constant = pc < 0 || (!want.is_null() && !unsafe { *want.add(c) });
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                let _ = sift_r3_mcxt_switch(col_cx);
+                let _ = sift_r3_mcxt_switch(col_cx.cast());
             }
             if constant {
                 let fill_c = if pc < 0 {
@@ -313,7 +313,7 @@ fn add_granule_rows(
                 }
             }
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_rb_ctx_reset(col_cx) };
+            unsafe { sift_r3_rb_ctx_reset(col_cx.cast()) };
         }
 
         let ng = rb.ngroups as usize;
@@ -365,7 +365,7 @@ fn add_granule_rows(
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
-                    let _ = sift_r3_mcxt_switch(col_cx);
+                    let _ = sift_r3_mcxt_switch(col_cx.cast());
                 }
                 let d = decode_column(
                     rb,
@@ -388,7 +388,7 @@ fn add_granule_rows(
                     &d,
                 )?;
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_rb_ctx_reset(col_cx) };
+                unsafe { sift_r3_rb_ctx_reset(col_cx.cast()) };
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *rb.nelem.add(g) += total };
@@ -396,7 +396,7 @@ fn add_granule_rows(
 
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            let _ = sift_r3_mcxt_switch(tmp);
+            let _ = sift_r3_mcxt_switch(tmp.cast());
         }
         let mut cells = vec![CCell::default(); nc];
         let (sort_cols, tids, keys) = unsafe {
@@ -425,7 +425,7 @@ fn add_granule_rows(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let _ = sift_r3_mcxt_switch(old);
-        sift_r3_rb_ctx_delete(tmp);
+        sift_r3_rb_ctx_delete(tmp.cast());
     }
     res
 }
@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_rowbuf_rows(
 pub unsafe extern "C" fn sift_rowbuf_free(rb: *mut CRowBuf) {
     if !rb.is_null() {
         // SAFETY: deletes the rowbuf's memory context.
-        unsafe { sift_r3_rb_ctx_delete((*rb).cx) };
+        unsafe { sift_r3_rb_ctx_delete((*rb).cx.cast()) };
     }
 }
 

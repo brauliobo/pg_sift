@@ -244,7 +244,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         let mut dsv: *mut crate::shared::CSiftStrView = ptr::null_mut();
         // SAFETY: direct Rust `sift_r3_granule_dict_views`.
         crate::try_status!(unsafe {
-            sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx, (&raw mut dsv).cast(), err)
+            sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx.cast(), (&raw mut dsv).cast(), err)
         });
         u.mat[su][cu].dict_sv = dsv;
     }
@@ -674,7 +674,7 @@ pub(crate) unsafe fn unnest_batch_inner(
 pub(crate) unsafe fn unnest_pull_begin_inner(
     u: &mut CUnRun,
     map: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if !map.is_null() {
@@ -734,7 +734,7 @@ pub unsafe extern "C" fn sift_rs_unnest_open_run(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut c_void,
     star: *mut c_void,
     err: *mut SiftErrBuf,
@@ -771,7 +771,7 @@ unsafe fn open_run_with_router(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     stats: *mut c_void,
     star: *mut c_void,
@@ -812,7 +812,7 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     stats: *mut c_void,
     err: *mut SiftErrBuf,
@@ -859,7 +859,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     stats: *mut c_void,
     star: *mut c_void,

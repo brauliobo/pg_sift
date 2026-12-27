@@ -61,7 +61,7 @@ pub unsafe fn sift_derived_list_mvcc_cached(
     cache: *mut *mut c_void,
     cache_cx: *mut HostMemCtx,
     dlp: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     let mut r = false;
     unsafe {
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_f2_store_par_stream(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_store_compile_quals(
     r: *mut c_void,
-    st: *const c_void,
+    st: *const sift_pg_table::types::CSiftF2Store,
     q: *const c_void,
     jq: *mut c_void,
     cx: *mut HostMemCtx,
@@ -232,20 +232,20 @@ pub unsafe extern "C" fn sift_f2_store_compile_quals(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_store_compile_quals(r.cast(), st, q, jq, cx.cast(), out.cast(), eb)
+            sift_r3_rs_f2_store_compile_quals(r.cast(), st, q, jq, cx, out.cast(), eb)
         });
     }
 }
 
 pub(crate) unsafe extern "C" fn sift_f2_store_bind_quals(
     r: *mut c_void,
-    st: *const c_void,
+    st: *const sift_pg_table::types::CSiftF2Store,
     q: *mut c_void,
     ec: *mut c_void,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_store_bind_quals(r.cast(), st, q.cast(), ec, eb)
+            sift_r3_rs_f2_store_bind_quals(r.cast(), st, q.cast(), ec.cast(), eb)
         });
     }
 }

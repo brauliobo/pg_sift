@@ -17,7 +17,7 @@ unsafe fn stream_topk_key(
             let bytes = unsafe { sift_rings_bytes(&rec.root, s.nrings, s.wide) };
             if !rec.from.is_null() && rec.topk_wide == s.wide {
                 // SAFETY: `rec.from` is valid `SiftScopeMetaC`.
-                let fm = unsafe { &*rec.from.cast::<SiftScopeMetaC>() };
+                let fm = unsafe { &*rec.from };
                 // SAFETY: streams ring bytes directly.
                 status = unsafe {
                     sift_rs_f2a_scope_stream_range(
@@ -37,7 +37,7 @@ unsafe fn stream_topk_key(
                     // SAFETY: writes `s.topk_blk` to `s.topk_wr`.
                     status = unsafe {
                         sift_f2a_scope_write(
-                            ptr::from_mut(&mut s.topk_wr).cast::<c_void>(),
+                            ptr::from_mut(&mut s.topk_wr),
                             s.topk_blk.data.cast::<c_void>(),
                             s.topk_blk.len as u64,
                             err,
@@ -280,7 +280,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
         let off = s.mm_wr.len;
         if !rr.from.is_null() {
             // SAFETY: `rr.from` is valid `SiftScopeMetaC`.
-            let fm = unsafe { &*rr.from.cast::<SiftScopeMetaC>() };
+            let fm = unsafe { &*rr.from };
             let src_off = scope_monthmap_offset(fm, &rr.root);
             let copy_len =
                 align8_u64(u64::from(rr.root.monthmap_len)).min(fm.monthmap.len - src_off);
@@ -292,7 +292,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             // SAFETY: writes inline monthmap bytes.
             crate::try_status!(unsafe {
                 sift_f2a_scope_write(
-                    ptr::from_mut(&mut s.mm_wr).cast::<c_void>(),
+                    ptr::from_mut(&mut s.mm_wr),
                     rr.monthmap.cast::<c_void>(),
                     u64::from(rr.root.monthmap_len),
                     err,
@@ -305,9 +305,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             s.off64 = true;
         }
         // SAFETY: pads `s.mm_wr`.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_write_pad(ptr::from_mut(&mut s.mm_wr).cast::<c_void>(), err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_write_pad(ptr::from_mut(&mut s.mm_wr), err) });
     }
 
     // 3. L2
@@ -342,7 +340,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             sift_rs_f2a_emit_years_key(
                 key_ord,
                 rec,
-                ptr::from_mut(&mut s.year_wr).cast::<c_void>(),
+                ptr::from_mut(&mut s.year_wr),
                 0,
                 &mut s.tmp_years,
                 &mut ny,
@@ -368,7 +366,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 sift_rs_f2a_emit_dayblocks_key(
                     key_ord,
                     rec,
-                    ptr::from_mut(&mut s.day_wr).cast::<c_void>(),
+                    ptr::from_mut(&mut s.day_wr),
                     0,
                     &mut s.tmp_days,
                     &mut nd,
@@ -398,7 +396,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
             sift_rs_f2a_emit_excl_key(
                 key_ord,
                 rec,
-                ptr::from_mut(&mut s.excl_wr).cast::<c_void>(),
+                ptr::from_mut(&mut s.excl_wr),
                 0,
                 &mut s.tmp_ekeys,
                 &mut nk,
@@ -504,7 +502,7 @@ pub(super) unsafe fn finish_topk_section(
         // SAFETY: writes block payload.
         crate::try_status!(unsafe {
             sift_f2a_scope_write(
-                out.cast::<c_void>(),
+                out,
                 s.topk_blk.data.cast::<c_void>(),
                 s.topk_blk.len as u64,
                 err,
@@ -541,7 +539,7 @@ pub(super) unsafe fn finish_topk_section(
             // SAFETY: writes compact 32-bit topk directory.
             crate::try_status!(unsafe {
                 sift_f2a_scope_write(
-                    out.cast::<c_void>(),
+                    out,
                     small.as_ptr().cast::<c_void>(),
                     (small.len() * size_of::<SiftScopeTopKBlockC>()) as u64,
                     err,
@@ -552,7 +550,7 @@ pub(super) unsafe fn finish_topk_section(
             // SAFETY: writes 64-bit topk directory.
             crate::try_status!(unsafe {
                 sift_f2a_scope_write(
-                    out.cast::<c_void>(),
+                    out,
                     s.topk_dir.as_ptr().cast::<c_void>(),
                     (s.topk_dir.len() * size_of::<SiftScopeTopKBlock64C>()) as u64,
                     err,

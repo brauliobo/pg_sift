@@ -157,7 +157,7 @@ pub unsafe fn sift_rs_scan_view_load(
 ///
 /// # Safety
 /// `src` must be a valid `SiftColSource*`.
-pub unsafe extern "C" fn sift_col_view_size(src: *const c_void) -> usize {
+pub unsafe extern "C" fn sift_col_view_size(src: *const crate::abi::src::SiftColSourceC) -> usize {
     // SAFETY: `src` points to a valid `SiftColSource`.
     unsafe {
         let dir = (*(src as *const SiftColSourceC)).dir.cast::<c_void>();
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_col_view_size(src: *const c_void) -> usize {
 ///
 /// # Safety
 /// `src` and `buf` must be valid pointers.
-pub unsafe fn sift_col_view_export(src: *const c_void, buf: *mut c_void) {
+pub unsafe fn sift_col_view_export(src: *const crate::abi::src::SiftColSourceC, buf: *mut c_void) {
     // SAFETY: `src` points to a valid `SiftColSource`; `buf` has space for header + dir.
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
@@ -187,7 +187,7 @@ pub unsafe fn sift_col_view_export(src: *const c_void, buf: *mut c_void) {
 // ---- memload.c ----
 
 pub(crate) unsafe fn scan_load_wbuf_keys_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     keys: *const SiftCWbufKeysC,
 ) -> Result<(), SiftError> {
     let sp = src as *mut SiftColSourceC;
@@ -280,13 +280,15 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
 ///
 /// # Safety
 /// `src` and `err` must be valid pointers.
-pub unsafe fn sift_rs_scan_load_wbuf(src: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_scan_load_wbuf(
+    src: *mut crate::abi::src::SiftColSourceC,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: `src` is valid.
     unsafe { scan_load_wbuf_keys_impl(src, ptr::null()) }
 }
 
 pub(crate) unsafe fn scan_load_mem_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
 ) -> Result<(), SiftError> {
@@ -396,7 +398,7 @@ pub(crate) unsafe fn scan_load_mem_impl(
 /// # Safety
 /// Caller must pass valid pointers.
 pub unsafe fn sift_rs_scan_load_mem(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     preds: *const SiftColPredC,
     npreds: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -538,7 +540,10 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
     }
 }
 
-pub(crate) unsafe fn col_hf_block_any_impl(src: *mut c_void, blk: u32) -> Result<bool, SiftError> {
+pub(crate) unsafe fn col_hf_block_any_impl(
+    src: *mut crate::abi::src::SiftColSourceC,
+    blk: u32,
+) -> Result<bool, SiftError> {
     // SAFETY: looks up or allocates cache entry.
     let b = unsafe { col_hf_block(src as *mut SiftColSourceC, blk)? };
     if b.is_null() {
@@ -558,7 +563,7 @@ pub(crate) unsafe fn col_hf_block_any_impl(src: *mut c_void, blk: u32) -> Result
 }
 
 pub(crate) unsafe fn col_hf_block_gone_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     blk: u32,
     gone: *mut u64,
 ) -> Result<bool, SiftError> {

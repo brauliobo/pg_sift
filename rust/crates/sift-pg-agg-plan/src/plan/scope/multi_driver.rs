@@ -91,7 +91,7 @@ fn attach_dim_rels_and_check_ji(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     rs: &[i32],
     fi: i32,
     pi: i32,
@@ -126,7 +126,7 @@ fn compile_and_emit_summary(
     p: *mut CScopePlan,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<bool, SiftError> {
     // SAFETY: `p`, `extra`, `out` are valid PG planner pointers.
     if !unsafe { sift_agg_scope_compile_summary_rel(p, extra, out) } {
@@ -180,7 +180,7 @@ fn init_semi_pair_plan(
         return Ok(None);
     };
     let is_outer = if check_outer {
-        rs.len() == 2 && outer_join(root.cast())?
+        rs.len() == 2 && outer_join(root)?
     } else {
         false
     };
@@ -271,7 +271,7 @@ pub unsafe fn sift_agg_scope_try_dim_compose(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) -> bool {
     // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
     unsafe {
@@ -346,7 +346,7 @@ pub unsafe fn sift_agg_scope_try_map_each(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     semi: *const CSiftScopeSemi,
 ) -> bool {
     // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.
@@ -536,7 +536,7 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     out: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     semi: *const CSiftScopeSemi,
 ) -> bool {
     // SAFETY: `scope_pg_call` propagates any PG error only after Rust locals drop.

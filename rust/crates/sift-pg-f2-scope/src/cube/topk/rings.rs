@@ -9,7 +9,7 @@ use super::*;
 /// # Safety
 /// Pointers must be valid.
 pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     month: i32,
     out: *mut u32,
@@ -111,9 +111,9 @@ fn span_month_local(month_id: i32) -> SiftScopeSpanC {
 use crate::f2::cube::overlay::span_meets as span_meets_local;
 
 unsafe fn scan_months(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     bound: Option<&SiftScopeNewestC>,
     set: &mut NewestSet<'_>,
     err: *mut SiftErrBuf,
@@ -197,7 +197,7 @@ unsafe fn scan_months(
 }
 
 unsafe fn read_key_refs(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<Vec<SiftScopeGranRefC>, SiftStatus> {
@@ -218,7 +218,7 @@ unsafe fn read_key_refs(
 }
 
 unsafe fn scan_granule_strides<C>(
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     gr: SiftScopeGranRefC,
     scope_key: i64,
     reverse: bool,
@@ -275,10 +275,10 @@ struct RingGran {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn ring_granules(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     lo: i64,
     hi: i64,
     bound: Option<&SiftScopeNewestC>,
@@ -317,10 +317,10 @@ unsafe fn ring_granules(
 }
 
 unsafe fn ring_walk(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     bound: Option<&SiftScopeNewestC>,
     set: &mut NewestSet<'_>,
     err: *mut SiftErrBuf,
@@ -363,12 +363,12 @@ unsafe fn ring_walk(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn latest_ring_raw(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ring: u32,
     n: u32,
     filtered: bool,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
     err: *mut SiftErrBuf,
@@ -468,11 +468,11 @@ unsafe fn latest_ring_raw(
 /// Pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_latest(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     n: u32,
     filtered: bool,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeNewestC,
     from_ring: *mut u32,
     got_out: *mut u32,
@@ -495,12 +495,12 @@ pub unsafe fn sift_rs_f2a_scope_latest(
 /// Pointers must be valid (`tie_at_cut` may be null).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_latest_ring(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
     n: u32,
     filtered: bool,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeNewestC,
     from_ring: *mut u32,
     tie_at_cut: *mut bool,
@@ -568,11 +568,11 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
 /// Pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_ring_ties(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
     value: i64,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: &mut *mut SiftScopeNewestC,
     n_out: &mut u32,
     err: *mut SiftErrBuf,

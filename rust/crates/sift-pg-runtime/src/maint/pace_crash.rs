@@ -686,7 +686,10 @@ pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
     });
 }
 
-pub(super) unsafe fn sift_maint_crash_reap_leftovers(m: *mut c_void, host: *const CMaintHost) {
+pub(super) unsafe fn sift_maint_crash_reap_leftovers(
+    m: *mut sift_abi::HostMaintTable,
+    host: *const CMaintHost,
+) {
     if leaf_q(1, ptr::null(), ptr::null(), 6) == 0 {
         return;
     }

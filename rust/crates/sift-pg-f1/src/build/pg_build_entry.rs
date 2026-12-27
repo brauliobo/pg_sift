@@ -4,7 +4,6 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
-use core::ffi::c_void;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
@@ -57,7 +56,7 @@ impl F1IndexBuild {
         &mut self,
         heap: *mut HostRel,
         index: *mut HostRel,
-        info: *mut c_void,
+        info: *mut sift_abi::PgIndexInfo,
     ) -> Result<(), SiftError> {
         let im = unsafe { rel_meta_info(index)? };
         let rh = unsafe { pg::get_heapam_table_am_routine(heap) };

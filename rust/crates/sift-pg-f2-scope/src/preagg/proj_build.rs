@@ -240,13 +240,13 @@ pub unsafe extern "C" fn sift_proj_columns_of_store(
 ) -> SiftProjColumnsC {
     // SAFETY: zero live `Drop` locals; allocates in current PG MemoryContext and populates each leaf.
     unsafe {
-        let ncols = sift_proj_host_store_ncols(store);
+        let ncols = sift_proj_host_store_ncols(store.cast());
         let alloc_n = ncols.max(1) as usize;
         let cols =
             crate::host::host_alloc_bytes(alloc_n * core::mem::size_of::<SiftProjColumnC>(), true)
                 .cast::<SiftProjColumnC>();
         for l in 0..ncols {
-            sift_proj_host_fill_col(rel, store, l, cols.add(l as usize));
+            sift_proj_host_fill_col(rel, store.cast(), l, cols.add(l as usize));
         }
         SiftProjColumnsC {
             n: ncols,

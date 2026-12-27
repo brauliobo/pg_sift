@@ -20,18 +20,12 @@ pub(super) unsafe fn read_sec_footer(
     let mut pool = 0u64;
     // SAFETY: reads footer fields.
     crate::try_status!(unsafe {
-        sift_f2a_bytes_read(
-            sec.cast::<c_void>(),
-            slen - 16,
-            8,
-            f.as_mut_ptr().cast::<c_void>(),
-            err,
-        )
+        sift_f2a_bytes_read(sec, slen - 16, 8, f.as_mut_ptr().cast::<c_void>(), err)
     });
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     crate::try_status!(unsafe {
         sift_f2a_bytes_read(
-            sec.cast::<c_void>(),
+            sec,
             slen - 8,
             8,
             ptr::from_mut(&mut pool).cast::<c_void>(),
@@ -69,9 +63,7 @@ unsafe fn sec_key_bound(
     let rsz = u64::from(rec_size);
     let read_ko = |idx: u32| -> Result<u32, SiftStatus> {
         // SAFETY: reads leading key_ord u32 at `idx`.
-        unsafe {
-            crate::f2::cube::read_pod(sec.cast::<c_void>(), recs_off + u64::from(idx) * rsz, err)
-        }
+        unsafe { crate::f2::cube::read_pod(sec, recs_off + u64::from(idx) * rsz, err) }
     };
     if lo < nrec {
         let ko = match read_ko(lo) {
@@ -223,11 +215,7 @@ pub(super) unsafe fn patch_desc_section(
         while pi < pat_nrec {
             // SAFETY: peeks patched descriptor key ordinal.
             let ko: u32 = match unsafe {
-                crate::f2::cube::read_pod(
-                    pat_sec.cast::<c_void>(),
-                    pat_roff + u64::from(pi) * rsz,
-                    err,
-                )
+                crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(pi) * rsz, err)
             } {
                 Ok(v) => v,
                 Err(st) => return st,
@@ -302,16 +290,11 @@ unsafe fn patch_copy_rec<T: Default>(
     let mut rec = T::default();
     // SAFETY: reads descriptor `pi`.
     crate::try_status!(unsafe {
-        crate::f2::cube::read_pod_into(
-            pat_sec.cast::<c_void>(),
-            pat_roff + u64::from(pi) * sz,
-            &mut rec,
-            err,
-        )
+        crate::f2::cube::read_pod_into(pat_sec, pat_roff + u64::from(pi) * sz, &mut rec, err)
     });
     patch(&mut rec);
     // SAFETY: writes patched descriptor.
-    unsafe { crate::f2::cube::write_pod_st(out.cast::<c_void>(), &rec, err) }
+    unsafe { crate::f2::cube::write_pod_st(out, &rec, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -357,7 +340,7 @@ pub(super) unsafe fn emit_concat_pool(
         crate::try_status!(unsafe { sift_rs_f2a_scope_stream_range(out, a, 0, a_len, err) });
     }
     // SAFETY: pads output.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     // SAFETY: computes delta.
     *delta_out = unsafe { (*out).len } - sec_start;
     if b_len > 0 {
@@ -367,5 +350,5 @@ pub(super) unsafe fn emit_concat_pool(
     // SAFETY: captures pool length and pads.
     *pool_out = unsafe { (*out).len } - sec_start;
     // SAFETY: pads output.
-    unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) }
+    unsafe { sift_f2a_scope_write_pad(out, err) }
 }

@@ -102,8 +102,8 @@ pub fn range_join_list_vals(
             return Ok(None);
         }
         let mut te: *mut c_void = ptr::null_mut();
-        for i in 0..list_len(ql.targets) {
-            let t = list_nth(ql.targets, i);
+        for i in 0..list_len(ql.targets.cast()) {
+            let t = list_nth(ql.targets.cast(), i);
             let ti = query::tail::tle_info(t);
             if ti.resno as i32 == resno && ti.junk == 0 {
                 te = t;
@@ -117,7 +117,7 @@ pub fn range_join_list_vals(
             return Ok(None);
         }
         let vi = query::var_info(ti.expr);
-        rte = list_nth(qi.rtable, (vi.varno as i32) - 1);
+        rte = list_nth(qi.rtable.cast(), (vi.varno as i32) - 1);
         resno = vi.attno as i32;
         rti = query::rte_info(rte);
     }
@@ -125,8 +125,8 @@ pub fn range_join_list_vals(
         return Ok(None);
     }
     let mut out: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(rti.values) {
-        let row = list_nth(rti.values, i);
+    for i in 0..list_len(rti.values.cast()) {
+        let row = list_nth(rti.values.cast(), i);
         let e = list_nth(row, resno - 1);
         if node_tag(e) != TAG_CONST {
             return Ok(None);
@@ -165,7 +165,7 @@ pub fn range_join_dim_range_consts(
     if !dim.is_null() {
         let mut ra = backend::sift_range::range::RangeDimension {
             root: root.cast(),
-            dimension: dim,
+            dimension: dim.cast(),
             variable: rng.cast_mut(),
             ..Default::default()
         };
@@ -188,18 +188,18 @@ pub fn range_join_dim_range_consts(
 
 pub fn range_join_rows_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(), SiftError> {
     let gf = query::guc_flags();
     if (gf.flags & 1) == 0 || (gf.flags & 2) != 0 {
         return Ok(());
     }
-    let rli = query::rel_lists(rel);
+    let rli = query::rel_lists(rel.cast());
     let joininfo = rli.joins;
     for i in 0..list_len(joininfo) {
         backend::sift_range::range::tail::RangeClause {
             root: root.cast(),
-            relation: rel,
+            relation: rel.cast(),
             restriction: list_nth(joininfo, i),
         }
         .execute()?;
@@ -250,7 +250,7 @@ fn sample_intervals_share(
 
 fn prune_ranges_share(
     root: *mut sift_abi::HostPlannerInfo,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
     view: *const SiftCardStatsView,
     granules: f64,
     col: *mut c_void,
@@ -324,7 +324,7 @@ fn prune_ranges_share(
     } else {
         0
     };
-    let share = clause_prune_rs(root, pr.root, lead)?;
+    let share = clause_prune_rs(root, pr.root.cast(), lead)?;
     Ok(share.max(floor_share).min(1.0))
 }
 
@@ -390,8 +390,8 @@ fn const_range_qual(
 
 pub fn range_join_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     spec: *const c_void,
     view: *const SiftCardStatsView,
     granules: f64,
@@ -399,9 +399,9 @@ pub fn range_join_prune_rs(
     if root.is_null() || rel.is_null() || spec.is_null() {
         return Ok(1.0);
     }
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
-    let rli = query::rel_lists(rel);
+    let rli = query::rel_lists(rel.cast());
     let baserestrict = rli.restrictions;
     let joininfo = rli.joins;
 
@@ -425,7 +425,7 @@ pub fn range_join_prune_rs(
             let mut eq = backend::sift_range::range::tail::RangeIndex::default();
 
             eq.root = root.cast();
-            eq.relation = rel;
+            eq.relation = rel.cast();
             eq.metadata = ix.cast_mut();
             eq.details = (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim)
                 .cast_mut()
@@ -453,7 +453,7 @@ pub fn range_join_prune_rs(
             continue;
         }
         let att: i16 = if !ix.is_null() {
-            let ii = query::index_info(ix.cast_mut());
+            let ii = query::index_info(ix.cast_mut().cast());
             let ik = query::node_fields::index_keys(ix.cast_mut());
             if xd.fatt[0] <= ii.columns as i32 && !ik.is_null() {
                 unsafe { *ik.cast::<i16>().add((xd.fatt[0] - 1) as usize) }
@@ -487,8 +487,8 @@ pub fn range_join_prune_rs(
         }
     }
 
-    for i in 0..list_len(baserestrict) {
-        let rii = query::restrict_info(list_nth(baserestrict, i));
+    for i in 0..list_len(baserestrict.cast()) {
+        let rii = query::restrict_info(list_nth(baserestrict.cast(), i));
         if let Some((col, ranges)) = const_range_qual(rii.clause, relid)? {
             let indexed = if ix.is_null() {
                 true

@@ -31,10 +31,10 @@ thread_local! {
 }
 
 fn key_column_is(
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
     relid: u32,
     attno: i32,
-    keyexpr: *mut c_void,
+    keyexpr: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let e = strip_relabel(expr)?;
     if attno != 0 {
@@ -44,26 +44,26 @@ fn key_column_is(
             && vi.level == 0
             && vi.number as i32 == attno);
     }
-    node_equal(e, strip_relabel(keyexpr)?)
+    node_equal(e, strip_relabel(keyexpr)?.cast())
 }
 
-fn sections_elements(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn sections_elements(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgList, SiftError> {
     let fi = node_inspect(expr);
     if fi.tag != NT_FUNCEXPR {
         return Ok(ptr::null_mut());
     }
     let args = fi.child;
     let funcid = fi.oid as u32;
-    let r = planner_costs::sections_elems(args, u64::from(funcid))?;
+    let r = planner_costs::sections_elems(args.cast(), u64::from(funcid))?;
     Ok(r)
 }
 
 pub(crate) fn key_is_whole(
     nkey: usize,
     keys: &[i32],
-    exprs: *mut c_void,
+    exprs: *mut sift_abi::PgList,
     relid: u32,
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let e = strip_relabel(expr)?;
     if nkey == 1 {
@@ -96,7 +96,7 @@ pub(crate) fn key_is_whole(
 
 pub(crate) fn index_matches_key(
     index: *mut sift_abi::HostIndexOptInfo,
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let cat = catalog_oids()?;
     let idx = super::plan_ast::idx_info(index);
@@ -109,7 +109,7 @@ pub(crate) fn index_matches_key(
 }
 
 fn unwrap_promotable_clause(
-    mut clause: *mut c_void,
+    mut clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<Option<(host::IdxInfo, host::NodeInfo)>, SiftError> {
     let idx = idx_info(index);
@@ -126,9 +126,9 @@ fn unwrap_promotable_clause(
 }
 
 pub(crate) fn match_clause(
-    clause: *mut c_void,
+    clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
-) -> Result<Option<*mut c_void>, SiftError> {
+) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
     let cat = catalog_oids()?;
     let Some((idx, ci)) = unwrap_promotable_clause(clause, index)? else {
         return Ok(None);
@@ -139,7 +139,7 @@ pub(crate) fn match_clause(
         ci.child
     } else if ci.tag == NT_FUNCEXPR && ci.oid as u32 == cat.match_idx_func {
         let a = ci.child;
-        let a3 = node_inspect(list_nth(a, 2));
+        let a3 = node_inspect(list_nth(a.cast(), 2));
         if a3.tag != NT_CONST {
             return Ok(None);
         }
@@ -151,8 +151,8 @@ pub(crate) fn match_clause(
     } else {
         return Ok(None);
     };
-    let lhs = list_nth(args, 0);
-    let rhs = list_nth(args, 1);
+    let lhs = list_nth(args.cast(), 0);
+    let rhs = list_nth(args.cast(), 1);
     if !index_matches_key(index, lhs)? {
         return Ok(None);
     }
@@ -164,9 +164,9 @@ pub(crate) fn match_clause(
 }
 
 fn match_any_clause(
-    clause: *mut c_void,
+    clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
-) -> Result<Option<*mut c_void>, SiftError> {
+) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
     let cat = catalog_oids()?;
     let Some((_, ci)) = unwrap_promotable_clause(clause, index)? else {
         return Ok(None);
@@ -174,8 +174,8 @@ fn match_any_clause(
     if ci.tag != NT_SAOP || !ci.use_or || ci.oid as u32 != cat.match_op {
         return Ok(None);
     }
-    let lhs = list_nth(ci.child, 0);
-    let rhs = list_nth(ci.child, 1);
+    let lhs = list_nth(ci.child.cast(), 0);
+    let rhs = list_nth(ci.child.cast(), 1);
     if !index_matches_key(index, lhs)? || planner_ops::has_vars(rhs)? {
         return Ok(None);
     }
@@ -183,9 +183,9 @@ fn match_any_clause(
 }
 
 fn match_or_clause(
-    mut clause: *mut c_void,
+    mut clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
-) -> Result<Option<*mut c_void>, SiftError> {
+) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
     let idx = super::plan_ast::idx_info(index);
     let ci = node_inspect(clause);
     if ci.tag == NT_RESTRICTINFO {
@@ -235,7 +235,7 @@ pub(crate) fn rel_secured(
     Ok(false)
 }
 
-pub(crate) fn rinfo_pushable(ri: *mut c_void) -> Result<bool, SiftError> {
+pub(crate) fn rinfo_pushable(ri: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let r = node_inspect(ri);
     if r.oid == 0 {
         return Ok(true);
@@ -245,10 +245,10 @@ pub(crate) fn rinfo_pushable(ri: *mut c_void) -> Result<bool, SiftError> {
 
 pub(crate) fn scan_match_clause(
     root: *mut sift_abi::HostPlannerInfo,
-    mut clause: *mut c_void,
+    mut clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
     ranked: bool,
-) -> Result<Option<*mut c_void>, SiftError> {
+) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
     let g = planner_globals();
     if ranked && g.rls_scores {
         let ci = node_inspect(clause);
@@ -269,7 +269,10 @@ pub(crate) fn scan_match_clause(
     match_or_clause(clause, index)
 }
 
-pub(crate) fn is_score_expr(expr: *mut c_void, relid: u32) -> Result<Option<bool>, SiftError> {
+pub(crate) fn is_score_expr(
+    expr: *mut sift_abi::PgNode,
+    relid: u32,
+) -> Result<Option<bool>, SiftError> {
     let fi = node_inspect(expr);
     if fi.tag != NT_FUNCEXPR {
         return Ok(None);
@@ -279,7 +282,7 @@ pub(crate) fn is_score_expr(expr: *mut c_void, relid: u32) -> Result<Option<bool
     if funcid != cat.score_func && funcid != cat.max_score_func {
         return Ok(None);
     }
-    let arg = strip_relabel(list_nth(fi.child, 0))?;
+    let arg = strip_relabel(list_nth(fi.child.cast(), 0))?;
     let vi = node_inspect(arg);
     if vi.tag != NT_VAR
         || vi.kind as u32 != relid
@@ -292,37 +295,37 @@ pub(crate) fn is_score_expr(expr: *mut c_void, relid: u32) -> Result<Option<bool
 }
 
 pub(crate) fn score_walker_collect(
-    node: *mut c_void,
+    node: *mut sift_abi::PgNode,
     relid: u32,
-    found: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    found: *mut sift_abi::PgList,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     if node.is_null() {
         return Ok(found);
     }
     Ok(host::score_refs(node, found, u64::from(relid))?)
 }
 
-pub(crate) fn reads_score_of(node: *mut c_void, relid: u32) -> Result<bool, SiftError> {
+pub(crate) fn reads_score_of(node: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftError> {
     Ok(!score_walker_collect(node, relid, ptr::null_mut())?.is_null())
 }
 
 fn score_operand(mut arg: *mut c_void, relid: u32) -> Result<bool, SiftError> {
-    let fi = node_inspect(arg);
+    let fi = node_inspect(arg.cast());
     if fi.tag == NT_FUNCEXPR && fi.float_cast {
-        arg = list_nth(fi.child, 0);
+        arg = list_nth(fi.child.cast(), 0).cast();
     }
-    Ok(is_score_expr(arg, relid)? == Some(false))
+    Ok(is_score_expr(arg.cast(), relid)? == Some(false))
 }
 
-fn score_cutoff(clause: *mut c_void, relid: u32) -> Result<Option<bool>, SiftError> {
+fn score_cutoff(clause: *mut sift_abi::PgNode, relid: u32) -> Result<Option<bool>, SiftError> {
     let ci = node_inspect(clause);
-    if ci.tag != NT_OPEXPR || list_len(ci.child) != 2 {
+    if ci.tag != NT_OPEXPR || list_len(ci.child.cast()) != 2 {
         return Ok(None);
     }
-    let a0 = list_nth(ci.child, 0);
-    let a1 = list_nth(ci.child, 1);
-    let score_left = score_operand(a0, relid)?;
-    if !score_left && !score_operand(a1, relid)? {
+    let a0 = list_nth(ci.child.cast(), 0);
+    let a1 = list_nth(ci.child.cast(), 1);
+    let score_left = score_operand(a0.cast(), relid)?;
+    if !score_left && !score_operand(a1.cast(), relid)? {
         return Ok(None);
     }
     let mut ff = FLOAT_FAMILY_OID.with(Cell::get);
@@ -346,7 +349,7 @@ fn score_cutoff(clause: *mut c_void, relid: u32) -> Result<Option<bool>, SiftErr
     Ok(Some(lower))
 }
 
-pub(crate) fn cuts_from_above(cuts: *mut c_void, relid: u32) -> Result<bool, SiftError> {
+pub(crate) fn cuts_from_above(cuts: *mut sift_abi::PgList, relid: u32) -> Result<bool, SiftError> {
     let n = list_len(cuts);
     for i in 0..n {
         let clause = node_inspect(list_nth(cuts, i)).child;
@@ -362,16 +365,16 @@ pub(crate) fn is_partition(rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, S
 }
 
 fn pathkey_members(
-    pk: *mut c_void,
+    pk: *mut sift_abi::PgNode,
     rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgList, SiftError> {
     Ok(host::path_members(pk, rel)?)
 }
 
 fn pathkey_exprs(
-    pk: *mut c_void,
+    pk: *mut sift_abi::PgNode,
     rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgList, SiftError> {
     let members = pathkey_members(pk, rel)?;
     let mut exprs = ptr::null_mut();
     let n = list_len(members);
@@ -385,7 +388,7 @@ fn pathkey_exprs(
 pub(crate) fn score_exprs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgList, SiftError> {
     let part = is_partition(rel)?;
     let ri = host::rel_info(rel);
     let relid = ri.relid as u32;
@@ -411,12 +414,15 @@ pub(crate) fn score_exprs(
     if !rinfo.pathkeys.is_null() {
         let pk0 = list_nth(rinfo.pathkeys, 0);
         let pexprs = pathkey_exprs(pk0, rel)?;
-        own = score_walker_collect(pexprs, relid, own)?;
+        own = score_walker_collect(pexprs.cast(), relid, own)?;
     }
     Ok(own)
 }
 
-fn is_score_key(pk: *mut c_void, rel: *mut sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
+fn is_score_key(
+    pk: *mut sift_abi::PgNode,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
     if !host::descending(pk) {
         return Ok(false);
     }
@@ -434,7 +440,7 @@ fn is_score_key(pk: *mut c_void, rel: *mut sift_abi::HostRelOptInfo) -> Result<b
 pub(crate) fn sorted_by_score(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<Option<*mut c_void>, SiftError> {
+) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
     let qpk = super::plan_ast::root_info(root).pathkeys;
     if qpk.is_null() {
         return Ok(None);
@@ -475,7 +481,7 @@ pub(crate) fn joined_limit(
     rel: *mut sift_abi::HostRelOptInfo,
     k: i64,
     kept: f64,
-    skip: *mut c_void,
+    skip: *mut sift_abi::PgBitmapset,
 ) -> Result<i64, SiftError> {
     if k <= 0 {
         return Ok(k);
@@ -516,7 +522,9 @@ pub(crate) fn joined_limit(
     Ok(k.max(est))
 }
 
-pub(crate) fn param_limits(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut c_void, SiftError> {
+pub(crate) fn param_limits(
+    root: *mut sift_abi::HostPlannerInfo,
+) -> Result<*mut sift_abi::PgList, SiftError> {
     let q = host::query_limit(root);
     if !q.simple || q.count.is_null() {
         return Ok(ptr::null_mut());
@@ -540,9 +548,9 @@ pub(crate) fn param_limits(root: *mut sift_abi::HostPlannerInfo) -> Result<*mut 
 
 #[derive(Copy, Clone)]
 pub(crate) struct KeyedOrder {
-    pub pathkeys: *mut c_void,
-    pub exprs: *mut c_void,
-    pub keyops: *mut c_void,
+    pub pathkeys: *mut sift_abi::PgList,
+    pub exprs: *mut sift_abi::PgList,
+    pub keyops: *mut sift_abi::PgList,
 }
 
 impl Default for KeyedOrder {
@@ -616,7 +624,7 @@ pub(crate) fn keyed_order(
 
 /* ---- Ties & MergeAppend floor (`bm25_plan_match.c` lines 590-726) ---- */
 
-fn rows_below(mut plan: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn rows_below(mut plan: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     while !plan.is_null() {
         let pi = node_inspect(plan);
         let pass = pi.detail.is_null()
@@ -631,7 +639,7 @@ fn rows_below(mut plan: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(plan)
 }
 
-fn private_int(cs_priv: *mut c_void, field: i64) -> Result<i64, SiftError> {
+fn private_int(cs_priv: *mut sift_abi::PgList, field: i64) -> Result<i64, SiftError> {
     let ci = node_inspect(list_nth(cs_priv, field as usize));
     Ok(if ci.oid as u32 == INT8OID {
         ci.value as i64
@@ -640,7 +648,7 @@ fn private_int(cs_priv: *mut c_void, field: i64) -> Result<i64, SiftError> {
     })
 }
 
-fn ranked_scan(plan: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn ranked_scan(plan: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pi = node_inspect(plan);
     if pi.tag != NT_CUSTOMSCAN || pi.kind != 1 {
         return Ok(ptr::null_mut());
@@ -656,18 +664,18 @@ fn ranked_scan(plan: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(if ok { plan } else { ptr::null_mut() })
 }
 
-fn tie_scan(plan: *mut c_void, rows: i64) -> Result<(), SiftError> {
+fn tie_scan(plan: *mut sift_abi::PgNode, rows: i64) -> Result<(), SiftError> {
     let pi = node_inspect(plan);
     if pi.tag == NT_CUSTOMSCAN && pi.kind == 3 {
         let ints = list_nth(pi.extra, 0);
         if let Some(next_k) = tie_hybrid_k(
-            list_nth_int(ints, SIFT_HYBP_DIR),
-            list_nth_int(ints, SIFT_HYBP_RANKED) != 0,
-            list_nth_int(ints, SIFT_HYBP_K),
+            list_nth_int(ints.cast(), SIFT_HYBP_DIR),
+            list_nth_int(ints.cast(), SIFT_HYBP_RANKED) != 0,
+            list_nth_int(ints.cast(), SIFT_HYBP_K),
             rows,
         ) {
-            list_set_nth_int(ints, SIFT_HYBP_K, next_k);
-            list_set_nth_int(ints, SIFT_HYBP_TIES, 1);
+            list_set_nth_int(ints.cast(), SIFT_HYBP_K, next_k);
+            list_set_nth_int(ints.cast(), SIFT_HYBP_TIES, 1);
         }
         return Ok(());
     }
@@ -681,7 +689,11 @@ fn tie_scan(plan: *mut c_void, rows: i64) -> Result<(), SiftError> {
     Ok(())
 }
 
-fn floor_scans(stmt: *mut c_void, merge: *mut c_void, rows: i64) -> Result<(), SiftError> {
+fn floor_scans(
+    stmt: *mut c_void,
+    merge: *mut sift_abi::PgNode,
+    rows: i64,
+) -> Result<(), SiftError> {
     let g = planner_globals();
     let mplans = node_inspect(merge).extra;
     let n = list_len(mplans);
@@ -703,17 +715,17 @@ fn floor_scans(stmt: *mut c_void, merge: *mut c_void, rows: i64) -> Result<(), S
     Ok(())
 }
 
-pub(crate) fn tie_node(stmt: *mut c_void, plan: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn tie_node(stmt: *mut c_void, plan: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let pi = node_inspect(plan);
     if pi.tag != NT_LIMIT || pi.kind != i64::from(pg_layout().limit_option_count) {
         return Ok(());
     }
-    let cnt = node_inspect(pi.extra);
+    let cnt = node_inspect(pi.extra.cast());
     if cnt.tag != NT_CONST || cnt.is_null {
         return Ok(());
     }
     let off_val = if !pi.lists.is_null() {
-        let off = node_inspect(pi.lists);
+        let off = node_inspect(pi.lists.cast());
         if off.tag != NT_CONST || off.is_null {
             return Ok(());
         }

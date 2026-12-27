@@ -36,7 +36,7 @@ fn eval_zone_probe(probe: ZoneProbe, z: &CZone, k: &CF2KeyRange, flags: u32) -> 
 #[allow(clippy::too_many_arguments)]
 unsafe fn first_true(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const CSecDirEntry,
     ng: u32,
     col: c_int,
@@ -84,7 +84,7 @@ unsafe fn first_true(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_granule_spans(
     p_0: *mut sift_abi::HostRel,
-    p_1: *const c_void,
+    p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const c_void,
     p_3: *const CF2KeySet,
     p_4: *const c_void,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_f2_granule_spans(
 
 pub unsafe fn sift_rs_f2_granule_spans(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     f: *const c_void,
     ks: *const CF2KeySet,
     plan: *const c_void,

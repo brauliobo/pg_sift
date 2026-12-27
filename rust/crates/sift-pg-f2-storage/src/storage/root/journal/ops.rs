@@ -1,10 +1,10 @@
 //! Format 2 key journal public C-ABI operations, make, trim, and check.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::{SIFT_KJ_MAGIC, SiftKeyJrnlHeader};
 use sift_f2_wire::key_journal::read::{self, NoKeys, Totals};
 use sift_f2_wire::key_journal::{Edit, write};
@@ -54,7 +54,7 @@ pub(super) unsafe fn journal_on_impl(index: *mut HostRel) -> Result<bool, SiftEr
 unsafe fn journal_for(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     latest: bool,
 ) -> Result<(c_int, Option<SiftKeyJrnlHeader>, u32, u32), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -125,7 +125,7 @@ unsafe fn vouch(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: &CConnStamp,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> Result<(c_int, Option<SiftKeyJrnlHeader>, u32), SiftError> {
     let (why, hdr_opt, snap_xmin, next_xid) = unsafe { journal_for(heap, index, snap, false)? };
     if why != SIFT_CONN_OK {
@@ -156,7 +156,7 @@ pub(super) unsafe fn unaffected_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: &CConnStamp,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     attrs: u64,
 ) -> Result<bool, SiftError> {
     // SAFETY: testing phase counter (`f2_journal_unaffected_visits`).
@@ -196,7 +196,7 @@ pub(super) unsafe fn walk_edits_rust<F: FnMut(&Edit) -> Result<(), SiftError>>(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: &CConnStamp,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     mut f: F,
 ) -> Result<c_int, SiftError> {
     let (why, hdr_opt, from) = unsafe { vouch(heap, index, stamp, snap)? };
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_f2_journal_on(index: *mut HostRel) -> bool {
 pub unsafe extern "C" fn sift_f2_journal_take(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     latest: bool,
     stamp: *mut CConnStamp,
 ) -> c_int {
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_f2_journal_unaffected(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CConnStamp,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     attrs: u64,
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn sift_f2_journal_unaffected(
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_take(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stamp: *mut CConnStamp,
 ) -> c_int {
     // SAFETY: forwards to `sift_f2_journal_take` with `latest = false`.
@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CConnStamp,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_vouches(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2s3_jrnl_ops_inserted_rows(
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CConnStamp,
 ) -> u64 {
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CConnStamp,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cap: u32,
     heap_rows: bool,
     out: *mut CConnKeys,
@@ -426,7 +426,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_unchanged(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CConnStamp,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops all Rust locals before any PG error raise.
     unsafe {

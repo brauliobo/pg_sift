@@ -186,7 +186,8 @@ unsafe extern "C" {
     pub fn get_rel_relam(relid: u32) -> u32;
 
     pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const c_void) -> *const c_void;
-    pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const c_void, tid: u64) -> bool;
+    pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64)
+    -> bool;
     pub(crate) fn two_preagg_batch_flush(arg: *mut c_void);
     pub(crate) fn two_preagg_close_stored(ctx: *mut c_void);
     pub(crate) fn two_preagg_open_stored(ctx: *mut c_void);
@@ -278,7 +279,7 @@ pub(crate) unsafe fn sift_agg_par_end(par: *mut c_void) {
 #[inline]
 #[allow(non_snake_case)]
 pub(crate) unsafe fn MemoryContextReset(cx: *mut HostMemCtx) {
-    unsafe { sift_pg_base::pg::externs::MemoryContextReset(cx.cast()) }
+    unsafe { sift_pg_base::pg::externs::MemoryContextReset(cx) }
 }
 
 #[inline]

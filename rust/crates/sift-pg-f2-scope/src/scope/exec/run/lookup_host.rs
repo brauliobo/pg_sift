@@ -32,7 +32,7 @@ struct LookupGrpType {
 }
 
 pub(crate) struct LookupPgCtx {
-    lcx: *mut c_void,
+    lcx: *mut sift_abi::HostMemCtx,
     layout: sift_vec::scope_plan_ops::spec_codec::ScopeInputLayout,
     text_eq: *mut c_void,
     text_hash: *mut c_void,
@@ -45,7 +45,7 @@ pub(crate) struct LookupPgCtx {
 }
 
 pub(crate) unsafe fn pg_lookup_ctx_new(
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     sp: *const CScopeSpec,
     budget: &mut usize,
     out: *mut *mut c_void,
@@ -102,7 +102,7 @@ pub(crate) unsafe fn pg_lookup_map_keys_init(
     let old = unsafe { switch_cx(ctx.lcx) };
     let mut st = SiftStatus::Ok;
     for s in 0..(sp.nmap_active.max(0) as usize) {
-        let entry = unsafe { list_nth(sp.map_meas, s as i32) };
+        let entry = unsafe { list_nth(sp.map_meas.cast(), s as i32) };
         let (s_p, s_len) = unsafe { list_str(entry, 2) };
         match unsafe { cstring_to_text(s_p, s_len as i32, err) } {
             Ok(d) => unsafe { *out.add(s) = d },
@@ -112,13 +112,13 @@ pub(crate) unsafe fn pg_lookup_map_keys_init(
             }
         }
     }
-    unsafe { switch_cx(old) };
+    unsafe { switch_cx(old.cast()) };
     st
 }
 
 pub(crate) unsafe fn pg_lookup_begin_table(
     ptr: *mut c_void,
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     sp_p: *const CScopeSpec,
     k: i32,
     ok_out: &mut bool,
@@ -127,7 +127,7 @@ pub(crate) unsafe fn pg_lookup_begin_table(
     let (ctx, sp) = unsafe { (&mut *ptr.cast::<LookupPgCtx>(), &*sp_p) };
     let lk = unsafe { &*sp.lookups.add(k as usize) };
     let cm = unsafe { css_meta(css) };
-    let lps = unsafe { list_nth(cm.ps_list, ctx.layout.ps_lookups.0 + k) };
+    let lps = unsafe { list_nth(cm.ps_list.cast(), ctx.layout.ps_lookups.0 + k) };
     let nout = lk.nout.max(0) as usize;
     ctx.out_len.resize(nout, 0);
     ctx.out_byval.resize(nout, false);
@@ -180,7 +180,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
         }
         let nkeys = lk.nkeys.max(0) as usize;
         for j in 0..nkeys {
-            let (d, isnull, typid, _, _) = unsafe { slot_col(sl, (1 + j) as i32, err)? };
+            let (d, isnull, typid, _, _) = unsafe { slot_col(sl.cast(), (1 + j) as i32, err)? };
             if isnull {
                 return Ok(2);
             }
@@ -218,7 +218,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
         }
         let nout = lk.nout.max(0) as usize;
         for c in 0..nout {
-            let (od, onull, _, _, _) = unsafe { slot_col(sl, (1 + nkeys + c) as i32, err)? };
+            let (od, onull, _, _, _) = unsafe { slot_col(sl.cast(), (1 + nkeys + c) as i32, err)? };
             unsafe { *on.add(c) = onull };
             if onull {
                 unsafe { *ov.add(c) = 0 };
@@ -236,7 +236,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
         }
         Ok(1)
     })();
-    unsafe { switch_cx(old) };
+    unsafe { switch_cx(old.cast()) };
     match res {
         Ok(st_i) => {
             *status_out = st_i;
@@ -248,7 +248,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
 
 pub(crate) unsafe fn pg_lookup_init_groups(
     ptr: *mut LookupPgCtx,
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     sp_p: *const CScopeSpec,
     nv_out: *mut Datum,
     nn_out: *mut bool,
@@ -281,7 +281,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
             if !unsafe { (*sp.lookups.add(lg.lookup as usize)).left } || lg.has_map_key {
                 continue;
             }
-            let ne = unsafe { list_nth(cm.expr_list, ctx.expr_at) };
+            let ne = unsafe { list_nth(cm.expr_list.cast(), ctx.expr_at) };
             ctx.expr_at += 1;
             let (val, isnull, _) = unsafe { init_and_eval_expr(cm.ps, ne, cm.ec, err)? };
             unsafe {
@@ -295,7 +295,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
         }
         Ok(true)
     })();
-    unsafe { switch_cx(old) };
+    unsafe { switch_cx(old.cast()) };
     match res {
         Ok(ok) => {
             *ok_out = ok;
@@ -308,7 +308,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_lookup_eval_map_null(
     ptr: *mut LookupPgCtx,
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     _sp: *const c_void,
     s: i32,
     _ms: i32,
@@ -319,7 +319,7 @@ pub(crate) unsafe fn pg_lookup_eval_map_null(
     let ctx = unsafe { &mut *ptr };
     let cm = unsafe { css_meta(css) };
     let old = unsafe { switch_cx(ctx.lcx) };
-    let ne = unsafe { list_nth(cm.expr_list, ctx.expr_at) };
+    let ne = unsafe { list_nth(cm.expr_list.cast(), ctx.expr_at) };
     ctx.expr_at += 1;
     let res = unsafe { init_and_eval_expr(cm.ps, ne, cm.ec, err) }.and_then(|(val, isnull, _)| {
         let g = &ctx.groups[s as usize];
@@ -330,7 +330,7 @@ pub(crate) unsafe fn pg_lookup_eval_map_null(
         };
         Ok((v, isnull))
     });
-    unsafe { switch_cx(old) };
+    unsafe { switch_cx(old.cast()) };
     match res {
         Ok((v, n)) => {
             *v_out = v;
@@ -412,7 +412,7 @@ pub(crate) unsafe fn pg_lookup_group_eq(
 }
 
 pub(crate) unsafe fn pg_lookup_dict_text(
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     code: u32,
     out: &mut Datum,
     found: &mut bool,
@@ -437,7 +437,7 @@ pub(crate) unsafe fn pg_lookup_emit_zero(
     sp: *const CScopeSpec,
     key: Datum,
     _emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgCustomScanState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { emit_zero_row(arg, &*sp, key, false, err) } {
@@ -462,7 +462,7 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
     ln: *const bool,
     aggs: *const ScopeAggAccC,
     _emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgCustomScanState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sp = unsafe { &*sp_p };
@@ -485,7 +485,7 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_member_cb(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: *const CScopeSpec,
     grain: u32,
     w: *const ScopeMonthWindowC,

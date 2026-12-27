@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
     // SAFETY: `lay` and `path` are valid.
     let lay_ref = unsafe { &*lay };
     // SAFETY: `path` is a valid PG `List*`.
-    let plen = unsafe { list_length(path) };
+    let plen = unsafe { list_length(path.cast()) };
     for g in 0..lay_ref.nleaves {
         // SAFETY: `lay_ref.leaf[g]` is valid.
         let l = unsafe { &*lay_ref.leaf.add(g as usize) };
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
                 || l.attno != att
                 || l.parent >= 0
                 // SAFETY: `l.path` is a PG List or NIL.
-                || unsafe { list_length(l.path) } != plen - 1
+                || unsafe { list_length(l.path.cast()) } != plen - 1
         {
             continue;
         }

@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_tbl_val_validate_scan(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     info: *mut c_void,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     state: *mut c_void,
 ) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.

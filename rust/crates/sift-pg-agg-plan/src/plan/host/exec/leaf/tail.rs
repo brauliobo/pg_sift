@@ -44,7 +44,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     let es = u2p(fd_get(ps, FD_PLANSTATE_STATE));
                     let rte = if !heap.is_null() {
                         let rtbl = u2p(fd_get(es, FD_ESTATE_ES_RANGE_TABLE));
-                        u2p(list_ptr(rtbl, scanrelid as i64 - 1))
+                        u2p(list_ptr(rtbl.cast(), scanrelid as i64 - 1))
                     } else {
                         ptr::null_mut()
                     };

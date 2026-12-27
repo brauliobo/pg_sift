@@ -52,8 +52,8 @@ use crate::table::f2::leaf::tbl_q_ptr;
 #[inline]
 fn scan_rel_rs(scan: *mut c_void) -> (*mut c_void, *mut c_void) {
     (
-        tbl_q_ptr(Q_F1_SCAN_FIELDS, scan, ptr::null(), 7),
-        tbl_q_ptr(Q_F1_SCAN_FIELDS, scan, ptr::null(), 4),
+        tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 7),
+        tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 4),
     )
 }
 
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
 pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
     scan: *mut c_void,
     direction: c_int,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: pushes errctx via host op, invokes Rust scan engine, pops errctx.
     unsafe {
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_tbl_scan_getnextslot(
         tbl_pg_val(rel.cast(), || {
             let mut io = CF1ScanHostOp {
                 p0: scan,
-                p1: slot,
+                p1: slot.cast(),
                 ..Default::default()
             };
             scan_host_op(1, &mut io)?;
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
 pub unsafe extern "C" fn sift_tbl_scan_sample_next_tuple(
     scan: *mut c_void,
     scanstate: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_tbl_scan_analyze_next_tuple_rs(
     scan: *mut c_void,
     liverows: *mut f64,
     deadrows: *mut f64,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: pushes errctx, invokes Rust analyze tuple step, pops errctx.
     unsafe {

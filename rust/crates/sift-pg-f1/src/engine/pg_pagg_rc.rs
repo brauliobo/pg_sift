@@ -282,10 +282,10 @@ pub(crate) unsafe fn rc_offer_impl(
     unit: *const SiftSrcUnitC,
 ) -> Result<bool, SiftError> {
     let (c, u) = unsafe { (&mut *arg.cast::<RangeCount>(), &*unit) };
-    let seg: *const c_void = if u.nsu == 0 {
+    let seg: *const sift_pg_col::host::types::SiftColSegmentC = if u.nsu == 0 {
         let mut r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut());
         unsafe { r.try_call()? };
-        r.p3
+        r.p3.cast()
     } else {
         ptr::null()
     };
@@ -298,7 +298,7 @@ pub(crate) unsafe fn rc_offer_impl(
         Ok(r.b0)
     };
     let pos = if !seg.is_null() {
-        c.segs.iter().position(|it| it.seg == seg)
+        c.segs.iter().position(|it| it.seg == seg.cast())
     } else {
         None
     };
@@ -321,7 +321,11 @@ pub(crate) unsafe fn rc_offer_impl(
         let counted = rrc.b0;
         let rows = rrc.u64s_0;
         let read = rrc.p5;
-        c.segs.push(SegCount { seg, counted, read });
+        c.segs.push(SegCount {
+            seg: seg.cast(),
+            counted,
+            read,
+        });
         if counted {
             let mut acc: AggAccC = unsafe { core::mem::zeroed() };
             acc.n = rows as i64;
@@ -375,11 +379,11 @@ unsafe fn rc_bind(
     clause: *mut c_void,
 ) -> Result<bool, SiftError> {
     let rni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
-    if rni.0 != TAG_OP_EXPR || unsafe { list_len(rni.3) } != 2 {
+    if rni.0 != TAG_OP_EXPR || unsafe { list_len(rni.3.cast()) } != 2 {
         return Ok(false);
     }
     let opno = rni.1;
-    let (a0, a1) = unsafe { (list_nth_ptr(rni.3, 0), list_nth_ptr(rni.3, 1)) };
+    let (a0, a1) = unsafe { (list_nth_ptr(rni.3.cast(), 0), list_nth_ptr(rni.3.cast(), 1)) };
     let rki = unsafe { pg::inspect_node(a1) }.unwrap_or_default();
     if rki.0 != TAG_CONST || rki.4 {
         return Ok(false);
@@ -515,7 +519,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     let spec = unsafe { &*a.spec.cast::<crate::abi::src::SiftAggSpecC>() };
     let vqual = spec.vqual;
     let quals = a.quals;
-    let n1 = unsafe { list_len(vqual) };
+    let n1 = unsafe { list_len(vqual.cast()) };
     let n2 = unsafe { list_len(quals) };
     let mut rc = Box::new(RangeCount {
         sink: SiftF1UnitSinkC {
@@ -548,7 +552,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
             if !bound {
                 break;
             }
-            let t = unsafe { list_nth_ptr(vqual, i) };
+            let t = unsafe { list_nth_ptr(vqual.cast(), i) };
             bound = unsafe { rc_bind(&mut rc, a.host, lay, t)? };
         }
         for i in 0..n2 {

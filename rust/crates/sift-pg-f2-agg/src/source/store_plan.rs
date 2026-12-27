@@ -93,7 +93,7 @@ unsafe fn f2as_excl_add_part_units(
             .b(1, true)
             .u(0, unsafe { (*e).part_id as u32 })
             .ptrs((
-                unsafe { rd_off::<*mut sift_abi::HostRel>(o, 0) },
+                unsafe { rd_off::<*mut HostRel>(o, 0) },
                 d.cast_mut(),
                 unsafe { rd_off::<*mut c_void>(s, 8) },
             ));
@@ -102,7 +102,7 @@ unsafe fn f2as_excl_add_part_units(
         }
         let pin = pr.p[3].cast::<CSiftF2PartPin>();
         let mut gsr = SiftF2AsPgReq::sub(10).ptrs((
-            unsafe { rd_off::<*mut sift_abi::HostRel>(o, 0) },
+            unsafe { rd_off::<*mut HostRel>(o, 0) },
             unsafe { (*pin).part },
             unsafe { ptr_off_mut(s, 72) },
             unsafe { ptr_off_mut(s, 384) },
@@ -124,7 +124,7 @@ unsafe fn f2as_excl_add_part_units(
         if need > u.cap {
             u.cap = (u.cap * 2).max(need);
             let mut rr = SiftF2AsPgReq::sub(4)
-                .p(0, unsafe { rd_off::<*mut sift_abi::HostRel>(u.out, 0) })
+                .p(0, unsafe { rd_off::<*mut HostRel>(u.out, 0) })
                 .u64v(0, u64::from(u.cap) * 456);
             if unsafe { f2_op_err(0, &mut rr, err) } != SiftStatus::Ok {
                 return;
@@ -186,7 +186,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
         }
         let o: *const c_void = unsafe { rd_off(arg, 0) };
         let mut sdr = SiftF2AsPgReq::sub(19)
-            .ptrs((unsafe { rd_off::<*mut sift_abi::HostRel>(o, 0) }, store, e))
+            .ptrs((unsafe { rd_off::<*mut HostRel>(o, 0) }, store, e))
             .u(0, unsafe { (*tv.cast::<CSiftPartTailView>()).l0_head })
             .p(3, slab.as_mut_ptr());
         unsafe { pg_rs_call(ptr::null_mut(), |eb| f2_op_err(5, &mut sdr, eb)) };
@@ -232,7 +232,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *
     }
     let o: *const c_void = unsafe { rd_off(s, 0) };
     let rel: *mut HostRel = unsafe { rd_off(o, 0) };
-    let snap: *mut c_void = unsafe { rd_off(o, 16) };
+    let snap: *mut sift_abi::HostSnap = unsafe { rd_off(o, 16) };
     let scx: *mut c_void = unsafe { rd_off(s, 24) };
     let mut view: *const c_void = unsafe { rd_off(s, 4496) };
     if view.is_null() {
@@ -344,7 +344,7 @@ pub unsafe fn sift_r3_pg_store_par_stream(
     let o: *const c_void = unsafe { rd_off(s, 0) };
     let cbs = unsafe { cbs_main() };
     let mut r = SiftF2AsPgReq::sub(11).u64v(0, bytes as u64).ptrs((
-        unsafe { rd_off::<*mut sift_abi::HostRel>(o, 0) },
+        unsafe { rd_off::<*mut HostRel>(o, 0) },
         unsafe { rd_off::<*mut c_void>(o, 16) },
         emit.cast_mut(),
         arg,
@@ -361,7 +361,7 @@ pub unsafe fn sift_r3_pg_store_par_stream(
 
 unsafe fn f2as_excl_fill_preds(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     q: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
@@ -411,7 +411,7 @@ unsafe fn f2as_excl_fill_preds(
 }
 
 unsafe fn f2as_excl_key_of_op(
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     opno: u32,
     collid: u32,
     flags: c_int,
@@ -459,10 +459,10 @@ unsafe fn f2as_excl_key_of_op(
 
 pub unsafe fn sift_r3_pg_store_key_preds(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     keys: *const c_void,
     nkeys: c_int,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut crate::proj::host_store::CSiftStoreQuals,
     err: *mut SiftErrBuf,
 ) {
@@ -479,15 +479,15 @@ pub unsafe fn sift_r3_pg_store_key_preds(
 
 pub unsafe fn sift_r3_pg_store_compile_quals(
     rel: *mut HostRel,
-    store: *const c_void,
-    quals: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
+    quals: *const sift_abi::PgList,
     jsonqual: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut crate::proj::host_store::CSiftStoreQuals,
     err: *mut SiftErrBuf,
 ) {
     let nq = unsafe { sift_r3_pg_list_len(quals) };
-    let njq = unsafe { sift_r3_pg_list_len(jsonqual) };
+    let njq = unsafe { sift_r3_pg_list_len(jsonqual.cast()) };
     let keys =
         unsafe { f2_palloc_in(cx, ((nq + njq).max(1) as usize) * 72, false, err) }.cast::<u8>();
     if crate::common::err_failed(err) {
@@ -518,8 +518,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             }
             ptr::null_mut()
         } else if nr.i32s[1] == 8 {
-            let a0 = unsafe { sift_r3_pg_list_nth(nr.p[1], 0) };
-            let a1 = unsafe { sift_r3_pg_list_nth(nr.p[1], 1) };
+            let a0 = unsafe { sift_r3_pg_list_nth(nr.p[1].cast(), 0) };
+            let a1 = unsafe { sift_r3_pg_list_nth(nr.p[1].cast(), 1) };
             unsafe {
                 f2as_excl_key_of_op(
                     store,
@@ -534,8 +534,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             }
             a1
         } else {
-            let a0 = unsafe { sift_r3_pg_list_nth(nr.p[1], 0) };
-            let a1 = unsafe { sift_r3_pg_list_nth(nr.p[1], 1) };
+            let a0 = unsafe { sift_r3_pg_list_nth(nr.p[1].cast(), 0) };
+            let a1 = unsafe { sift_r3_pg_list_nth(nr.p[1].cast(), 1) };
             unsafe { f2as_excl_key_of_op(store, nr.u32s[0], nr.u32s[1], 0, a0, a1, sk, err) };
             a1
         };
@@ -579,7 +579,7 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
         for (i, &k) in rt_indices.iter().enumerate() {
             let cl = unsafe { sift_r3_pg_list_nth(quals, k) };
             let (_, nr) = unsafe { f2_ext1(sift_f2as_node_info, cl, err) };
-            let opnd = unsafe { sift_r3_pg_list_nth(nr.p[1], 1) };
+            let opnd = unsafe { sift_r3_pg_list_nth(nr.p[1].cast(), 1) };
             let mut ir = SiftF2AsPgReq::default().p(0, opnd);
             let mut tr = SiftF2AsPgReq::default().i(1, 1).p(0, opnd);
             if unsafe { sift_f2as_init_expr(&mut ir, err) } != SiftStatus::Ok
@@ -599,9 +599,9 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
 
 pub unsafe fn sift_r3_pg_store_bind_quals(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     q: *mut crate::proj::host_store::CSiftStoreQuals,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
     err: *mut SiftErrBuf,
 ) {
     let qcx: *mut HostMemCtx = unsafe { rd_off(q, 32) };
@@ -610,14 +610,14 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
     if unsafe { sift_f2as_reset_context(&mut ecr, err) } != SiftStatus::Ok {
         return;
     }
-    let old = unsafe { f2_mcxt_switch(qcx.cast()) };
+    let old = unsafe { f2_mcxt_switch(qcx) };
     let nrt: c_int = unsafe { rd_off(q, 40) };
     let rt_arr: *const u8 = unsafe { rd_off(q, 48) };
     let keys: *mut u8 = unsafe { rd_off(q, 0) };
     for i in 0..nrt.max(0) as usize {
         let rt = unsafe { rt_arr.add(i * 24).cast::<c_void>() };
         let kidx: c_int = unsafe { rd_off(rt, 0) };
-        let expr: *mut c_void = unsafe { rd_off(rt, 8) };
+        let expr: *mut sift_abi::PgNode = unsafe { rd_off(rt, 8) };
         let typ: u32 = unsafe { rd_off(rt, 16) };
         let mut ev = SiftF2AsPgReq::default()
             .b(1, true)

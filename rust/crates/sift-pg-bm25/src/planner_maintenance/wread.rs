@@ -190,7 +190,7 @@ impl WbufPageHost for WbufPageState {
 pub(crate) fn wbuf_open(
     index: *mut HostRel,
     entry: &SiftSegEntry,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     filter: Option<SiftWbufPageFilter>,
     filter_arg: *mut c_void,
 ) -> Result<*mut RsPgWbufReader, SiftError> {
@@ -497,7 +497,7 @@ pub(crate) fn sql_test_wbuf_walk_calls(
 pub(crate) unsafe fn wbuf_open_st(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     filter: Option<SiftWbufPageFilter>,
     arg: *mut c_void,
     out: *mut *mut c_void,

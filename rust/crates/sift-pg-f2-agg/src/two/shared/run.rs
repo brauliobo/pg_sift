@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
 
 pub(super) unsafe fn two_preagg_pull(
     ctx: &mut CTwoPreaggCtx,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     used_fallback: *mut bool,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     stats: *mut CSiftAggScanStats,
     star: *mut c_void,

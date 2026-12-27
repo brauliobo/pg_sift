@@ -12,7 +12,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
     match c {
         0 | 1 => {
             let rte = match g(0) {
-                1 => u2p(list_ptr(u2p(a), (b as i64) - 1)),
+                1 => u2p(list_ptr(u2p(a).cast(), (b as i64) - 1)),
                 2 => u2p(a),
                 _ => {
                     let ap = pg_leaf::planner_rte(u2p(a), b)?;
@@ -117,11 +117,11 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
         5 => {
             let [ic_list, ix] =
                 fd_batch(u2p(a), [FD_INDEXPATH_INDEXCLAUSES, FD_INDEXPATH_INDEXINFO]);
-            let n = list_length(u2p(ic_list));
+            let n = list_length(u2p(ic_list).cast());
             let mut rinfos = ptr::null_mut();
             let mut first_ri = 0u64;
             for idx in 0..n as i64 {
-                let ic = u2p(list_ptr(u2p(ic_list), idx));
+                let ic = u2p(list_ptr(u2p(ic_list).cast(), idx));
                 let ri = fd_get(ic, FD_INDEXCLAUSE_RINFO);
                 if idx == 0 {
                     first_ri = ri;

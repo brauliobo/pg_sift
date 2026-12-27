@@ -99,7 +99,7 @@ pub(crate) fn sift_rs_f1_relcache_install(
     relnumber: u32,
     tick: u64,
     st: *mut c_void,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
 ) {
     F1_REL_CACHE.with(|c| {
         c.borrow_mut()
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_rs_f1_relcache_oldest(
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_rs_f1_relcache_evict(
     used_in_xact: Option<unsafe extern "C" fn(u64) -> bool>,
-    cxt_out: *mut *mut c_void,
+    cxt_out: *mut *mut sift_abi::HostMemCtx,
 ) -> bool {
     if cxt_out.is_null() {
         return false;
@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_rs_f1_relcache_evict(
     match evicted {
         Some(addr) => {
             // SAFETY: caller provides writable `cxt_out`.
-            unsafe { *cxt_out = addr as *mut c_void };
+            unsafe { *cxt_out = addr as *mut sift_abi::HostMemCtx };
             true
         }
         None => false,

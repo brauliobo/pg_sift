@@ -60,7 +60,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
     star: *mut c_void,
     err: *mut SiftErrBuf,
@@ -151,7 +151,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             let names = if s == 0 {
                 x.elem_names
             } else if !x.stream_names.is_null() {
-                unsafe { sift_r3_pg_list_nth(x.stream_names, (s - 1) as c_int) }
+                unsafe { sift_r3_pg_list_nth(x.stream_names.cast(), (s - 1) as c_int) }
             } else {
                 ptr::null_mut()
             };
@@ -201,19 +201,19 @@ pub(crate) unsafe fn unnest_open_run_inner(
         for s in 0..(u.nst as usize) {
             let arr_expr = if s == 0 {
                 if !x.elem_array.is_null() {
-                    unsafe { sift_r3_pg_list_nth(x.elem_array, 0) }
+                    unsafe { sift_r3_pg_list_nth(x.elem_array.cast(), 0) }
                 } else {
                     ptr::null_mut()
                 }
             } else if !x.stream_arrays.is_null() {
-                unsafe { sift_r3_pg_list_nth(x.stream_arrays, (s - 1) as c_int) }
+                unsafe { sift_r3_pg_list_nth(x.stream_arrays.cast(), (s - 1) as c_int) }
             } else {
                 ptr::null_mut()
             };
             if !arr_expr.is_null() {
                 crate::try_status!(unsafe {
                     u_pg_prep_in_estate(
-                        u.estate,
+                        u.estate.cast(),
                         1,
                         arr_expr,
                         ptr::null_mut(),
@@ -232,7 +232,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             }
             crate::try_status!(unsafe {
                 u_pg_prep_in_estate(
-                    u.estate,
+                    u.estate.cast(),
                     2,
                     x.late_probe,
                     x.late_where,
@@ -256,7 +256,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.has_where = true;
         let mut ok_b = false;
         crate::try_status!(unsafe {
-            u_pg_clause_bind(x.r#where, spec_p, &mut u.r#where, &mut ok_b, err)
+            u_pg_clause_bind(x.r#where.cast(), spec_p, &mut u.r#where, &mut ok_b, err)
         });
         let nf = spec.nfcols.max(1) as usize;
         u.wvecs = match unsafe { pg_alloc_slice::<*mut CSiftVec>(ptr::null_mut(), nf, true, err) } {
@@ -291,19 +291,19 @@ pub(crate) unsafe fn unnest_open_run_inner(
     }
     if u.ntests > 0 {
         u.path_bounds = unsafe { sift_agg_unnest_path_bounds(x) };
-        let tq_len = unsafe { sift_r3_pg_list_len(x.test_quals) }.min(u.ntests);
+        let tq_len = unsafe { sift_r3_pg_list_len(x.test_quals.cast()) }.min(u.ntests);
         for k in 0..(tq_len as usize) {
             for c in 0..(x.test[k].ncmps.max(0) as usize) {
                 u.outer_att[k * UN_XCMPS + c] =
                     unsafe { u_pg_heap_attno(u.host, u.table, x.test[k].cmp[c].outer) };
             }
-            let tq = unsafe { sift_r3_pg_list_nth(x.test_quals, k as c_int) };
-            let second = unsafe { sift_r3_pg_list_nth(tq, 1) };
-            if !second.is_null() && unsafe { sift_r3_pg_list_len(second) } > 0 {
-                let expr = unsafe { sift_r3_pg_list_nth(second, 0) };
+            let tq = unsafe { sift_r3_pg_list_nth(x.test_quals.cast(), k as c_int) };
+            let second = unsafe { sift_r3_pg_list_nth(tq.cast(), 1) };
+            if !second.is_null() && unsafe { sift_r3_pg_list_len(second.cast()) } > 0 {
+                let expr = unsafe { sift_r3_pg_list_nth(second.cast(), 0) };
                 crate::try_status!(unsafe {
                     u_pg_prep_in_estate(
-                        u.estate,
+                        u.estate.cast(),
                         1,
                         expr,
                         ptr::null_mut(),

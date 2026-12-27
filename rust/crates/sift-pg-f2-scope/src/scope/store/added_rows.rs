@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 
 use super::caches::CSiftScopeSpan;
 use super::map_cells::sift_host_pg_mcxt_delete;
@@ -236,14 +236,14 @@ fn heap_offer(h: &mut Vec<i64>, cap: usize, t: i64) {
 /// # Safety
 /// `sc`, `has_null_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_added_null_time(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     has_null_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: gets `p` and `p->added`.
     let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
     // SAFETY: gets `p->added`.
-    let added = unsafe { sift_f2b_hook_added_rowset(p.cast()) };
+    let added = unsafe { sift_f2b_hook_added_rowset(p) };
     if added.is_null() {
         *has_null_out = false;
         return Ok(());
@@ -287,7 +287,9 @@ pub unsafe fn sift_rs_f2b_added_null_time(
     Ok(())
 }
 
-fn read_added_keys_info(p: *const c_void) -> (u32, usize, *const u8, u32, *const i64, *const u32) {
+fn read_added_keys_info(
+    p: *const crate::scope::store::structs::CScopeParts,
+) -> (u32, usize, *const u8, u32, *const i64, *const u32) {
     let mut out = (
         0u32,
         0usize,
@@ -299,13 +301,7 @@ fn read_added_keys_info(p: *const c_void) -> (u32, usize, *const u8, u32, *const
     // SAFETY: reads key_edits and added rowset key table.
     unsafe {
         sift_f2b_hook_added_keys_info(
-            p.cast(),
-            &mut out.0,
-            &mut out.1,
-            &mut out.2,
-            &mut out.3,
-            &mut out.4,
-            &mut out.5,
+            p, &mut out.0, &mut out.1, &mut out.2, &mut out.3, &mut out.4, &mut out.5,
         );
     }
     out
@@ -316,7 +312,7 @@ fn read_added_keys_info(p: *const c_void) -> (u32, usize, *const u8, u32, *const
 /// # Safety
 /// `sc`, `keys`, `n_out`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_added_keys(
-    sc: *const c_void,
+    sc: *const HostScope,
     keys: &mut *mut i64,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
@@ -370,7 +366,7 @@ pub unsafe fn sift_rs_f2b_added_keys(
 /// `sc`, `out`, `count_out`, and `err` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2b_added_top_ring(
-    sc: *const c_void,
+    sc: *const HostScope,
     key: i64,
     ring: i32,
     n: u32,
@@ -384,7 +380,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
     // SAFETY: gets `p` and `p->added`.
     let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
     // SAFETY: gets `p->added`.
-    let a = unsafe { sift_f2b_hook_added_rowset(p.cast()) };
+    let a = unsafe { sift_f2b_hook_added_rowset(p) };
     if a.is_null() || n == 0 {
         return Ok(());
     }
@@ -502,7 +498,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_added_cells(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     rows: *const CSiftF2ScopeAdded,
     nrows: i32,
     leaves: *const i32,

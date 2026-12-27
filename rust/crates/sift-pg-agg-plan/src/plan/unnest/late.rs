@@ -7,7 +7,7 @@ use crate::plan::unnest::host::requests;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgExprContext, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::hooks::sift_agg_elem_late;
@@ -171,7 +171,7 @@ unsafe fn gate_node(p: *mut c_void, n: *mut c_void) -> Result<(u64, *mut c_void)
     unsafe {
         if ni.tag == TAG_CASEEXPR {
             let mut lr = requests::PlanAction::default();
-            lr.arg0 = *pv.root;
+            lr.arg0 = (*pv.root).cast();
             lr.arg1 = n;
             let lateral = lr.execute(33)?.u64s[0] != 0;
             let mut kids = ptr::null_mut();
@@ -382,7 +382,7 @@ pub unsafe fn late_probe_plan_inner(
         let elem_id = rr2.execute()?.i32s[0] as u32;
         let mut items = ptr::null_mut();
         let mut gr = requests::PlanAction::default();
-        gr.arg0 = *pv.root;
+        gr.arg0 = (*pv.root).cast();
         let gexprs = gr.execute(23)?.arg0;
         for i in 0..list_len(gexprs)? {
             let key = list_nth(gexprs, i)?;
@@ -395,7 +395,7 @@ pub unsafe fn late_probe_plan_inner(
         let mut tr = requests::PlanAction::default();
         tr.arg0 = reltarget;
         let exprs = tr.execute(38)?.arg0;
-        let parse = root_info((*pv.root).cast())?.arg0;
+        let parse = root_info(*pv.root)?.arg0;
         let having_q = node_inspect(parse)?.ptrs[3];
         let mut hr = requests::PlanAction::default();
         hr.arg0 = having_q;
@@ -441,7 +441,7 @@ pub unsafe fn late_where_plan_inner(p: *mut c_void) -> Result<*mut c_void, SiftE
             foreign: false,
             elem_read: false,
         };
-        let ordered = quals_in_order_inner((*pv.root).cast(), elem_info.arg3)?;
+        let ordered = quals_in_order_inner(*pv.root, elem_info.arg3)?;
         let mut wh = ptr::null_mut();
         for i in 0..list_len(ordered)? {
             let ri = node_inspect(list_nth(ordered, i)?)?;
@@ -482,7 +482,7 @@ pub struct SiftAggLateProbe {
 pub unsafe extern "C" fn sift_agg_late_probe_open(
     items: *const c_void,
     r#where: *const c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     rec: *const c_void,
 ) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
@@ -490,9 +490,9 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
         unsafe {
             let mut er = requests::TupleExec::default();
             er.i32s[0] = 3;
-            er.arg0 = estate;
+            er.arg0 = estate.cast();
             let qcx = er.execute()?.arg0;
-            let old = mcxt_switch(qcx)?;
+            let old = mcxt_switch(qcx.cast())?;
             let res = (|| -> Result<*mut c_void, SiftError> {
                 let lp = mcxt_alloc(ptr::null_mut(), size_of::<SiftAggLateProbe>(), true)?
                     .cast::<SiftAggLateProbe>();
@@ -500,14 +500,14 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                 (*lp).rec = rec;
                 let mut sr = requests::TupleExec::default();
                 sr.i32s[0] = 5;
-                sr.arg0 = estate;
+                sr.arg0 = estate.cast();
                 sr.arg1 = rv.desc;
                 (*lp).member = sr.execute()?.arg0;
                 if !r#where.is_null() {
                     let mut wr = requests::TupleExec::default();
                     wr.i32s[0] = 6;
                     wr.arg0 = r#where.cast_mut();
-                    wr.arg1 = estate;
+                    wr.arg1 = estate.cast();
                     (*lp).r#where = wr.execute()?.arg0;
                 }
                 let nitems = list_len(items)?;
@@ -530,7 +530,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                     let mut qr = requests::TupleExec::default();
                     qr.i32s[0] = 6;
                     qr.arg0 = list_make1(list_nth(it, 0)?)?;
-                    qr.arg1 = estate;
+                    qr.arg1 = estate.cast();
                     li.filter = qr.execute()?.arg0;
                     li.raises = it_len == 1;
                     li.nargs = list_len(args)?;
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                         let mut ar = requests::TupleExec::default();
                         ar.i32s[0] = 7;
                         ar.arg0 = list_nth(args, a)?;
-                        ar.arg1 = estate;
+                        ar.arg1 = estate.cast();
                         *li.args.add(a as usize) = ar.execute()?.arg0;
                     }
                 }
@@ -558,7 +558,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
 
 unsafe fn set_member_slot(
     lp: &SiftAggLateProbe,
-    econtext: *mut c_void,
+    econtext: *mut PgExprContext,
     k: u32,
 ) -> Result<(), SiftError> {
     // SAFETY: `lp.rec` is valid `SiftAggRecFn`.
@@ -570,7 +570,7 @@ unsafe fn set_member_slot(
         r.i32s[1] = v;
         r.i32s[2] = i32::from(*(*rv.val_null).add(k as usize));
         r.arg0 = lp.member;
-        r.arg1 = econtext;
+        r.arg1 = econtext.cast();
         if v == 1 {
             r.u64s[0] = *(*rv.key).add(k as usize);
         }
@@ -580,17 +580,17 @@ unsafe fn set_member_slot(
     }
 }
 
-fn exec_qual(state: *mut c_void, econtext: *mut c_void) -> Result<bool, SiftError> {
+fn exec_qual(state: *mut c_void, econtext: *mut PgExprContext) -> Result<bool, SiftError> {
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 8;
     r.arg0 = state;
-    r.arg1 = econtext;
+    r.arg1 = econtext.cast();
     Ok(r.execute()?.u64s[0] != 0)
 }
 
 pub unsafe fn late_probe_check_inner(
     lp_ptr: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut PgExprContext,
     k: u32,
     err: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -609,7 +609,7 @@ pub unsafe fn late_probe_check_inner(
                 let mut er = requests::TupleExec::default();
                 er.i32s[0] = 9;
                 er.arg0 = *li.args.add(a);
-                er.arg1 = econtext;
+                er.arg1 = econtext.cast();
                 er.execute()?;
             }
         }
@@ -626,8 +626,8 @@ pub unsafe extern "C" fn sift_agg_late_keep(
     lp_ptr: *mut c_void,
     ee: *mut c_void,
     rec: *mut c_void,
-    econtext: *mut c_void,
-    cx: *mut c_void,
+    econtext: *mut PgExprContext,
+    cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     nel: u32,
     late_out: *mut *mut *mut c_void,

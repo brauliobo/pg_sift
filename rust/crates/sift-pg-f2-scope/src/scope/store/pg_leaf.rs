@@ -52,7 +52,7 @@ pub(crate) struct PartHdrPrefix {
 #[repr(C)]
 pub(crate) struct MemTrackerPrefix {
     pub name: *const c_char,
-    pub root_cx: *mut c_void,
+    pub root_cx: *mut sift_abi::HostMemCtx,
     pub cls: i32,
     pub pad: u32,
     pub budget: usize,
@@ -60,7 +60,7 @@ pub(crate) struct MemTrackerPrefix {
 
 #[inline]
 pub(crate) unsafe fn sift_pg_part_section(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> *const CSiftSecDirEntry {
     unsafe { crate::host::sift_part_section(part, tag).cast() }
@@ -437,7 +437,7 @@ pub(crate) unsafe fn sift_f2b_hook_part_gen(part: *const PartHdrPrefix) -> u64 {
 
 pub(crate) unsafe fn sift_f2b_hook_mem_info(
     mem: *mut MemTrackerPrefix,
-    root_cx_out: &mut *mut c_void,
+    root_cx_out: &mut *mut sift_abi::HostMemCtx,
     budget_out: &mut usize,
 ) {
     // SAFETY: `mem` is a valid `SiftMemTracker`.
@@ -503,10 +503,10 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_route_opt_info(
 pub(crate) unsafe fn create_temp_mcxt(
     name: *const c_char,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let cur = sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    crate::check_status(unsafe { sift_pg_mcxt_create(cur.cast(), name, false, &mut cx, err) })?;
+    crate::check_status(unsafe { sift_pg_mcxt_create(cur, name, false, &mut cx, err) })?;
     Ok(cx)
 }
 
@@ -516,7 +516,7 @@ pub(crate) unsafe fn enter_temp_mcxt(
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
     let cx = unsafe { create_temp_mcxt(name, err)? };
     let old = unsafe { sift_pg_mcxt_switch(cx) };
-    Ok((cx, old))
+    Ok((cx.cast(), old.cast()))
 }
 
 pub(crate) unsafe fn sift_f2b_hook_ctree_cow_ptr(

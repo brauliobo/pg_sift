@@ -71,7 +71,7 @@ pub fn jpg_path_tag_and_sub(p: *const c_void) -> (u64, u64, bool) {
 pub fn bitmap(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     if c == 3 {
-        out = crate::plan::host::client::bitmap(u2p(a)).window(b as i32);
+        out = crate::plan::host::client::bitmap(u2p(a).cast()).window(b as i32);
     } else {
         let input = inp.as_ptr().cast_mut().cast();
         let count = inp.len() as u64;
@@ -151,9 +151,9 @@ pub fn ast(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
             ap.u[2] = 1; // strip filter -> sift_agg_agg_kind
             operations::scope_catalog(&mut ap)?;
             let (pk_ok, pkind) = (ap.u[0] != 0, ap.u[1]);
-            let alen = list_length(u2p(args));
+            let alen = list_length(u2p(args).cast());
             let a0_ex = if alen == 1 {
-                let tle = u2p(list_ptr(u2p(args), 0));
+                let tle = u2p(list_ptr(u2p(args).cast(), 0));
                 read::tle_expr(tle as u64)
             } else {
                 0

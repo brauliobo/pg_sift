@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
         // SAFETY: reads entity id.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                it.v.s.cast::<c_void>(),
+                it.v.s,
                 it.v.ids + idx * 8,
                 8,
                 ptr::from_mut(&mut it.cur_mem).cast::<c_void>(),
@@ -33,9 +33,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
             )
         });
         // SAFETY: reads ref word.
-        let r: u32 = match unsafe {
-            crate::f2::cube::read_pod(it.v.s.cast::<c_void>(), it.v.refs + idx * 4, err)
-        } {
+        let r: u32 = match unsafe { crate::f2::cube::read_pod(it.v.s, it.v.refs + idx * 4, err) } {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -44,9 +42,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
         if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
             let off = u64::from(r & !SIFT_ENT_ROUTE_MULTI);
             // SAFETY: reads overflow count.
-            count = match unsafe {
-                crate::f2::cube::read_pod(it.v.s.cast::<c_void>(), it.v.over + off * 4, err)
-            } {
+            count = match unsafe { crate::f2::cube::read_pod(it.v.s, it.v.over + off * 4, err) } {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -59,11 +55,9 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
 
     let read_key_at = |pos: u64| -> Result<i64, SiftStatus> {
         // SAFETY: reads key ordinal and home key from route section.
-        let ord: u32 = unsafe { crate::f2::cube::read_pod(it.v.s.cast::<c_void>(), pos * 4, err)? };
+        let ord: u32 = unsafe { crate::f2::cube::read_pod(it.v.s, pos * 4, err)? };
         // SAFETY: reads home key at `ord`.
-        unsafe {
-            crate::f2::cube::read_pod(it.v.s.cast::<c_void>(), it.v.keys + u64::from(ord) * 8, err)
-        }
+        unsafe { crate::f2::cube::read_pod(it.v.s, it.v.keys + u64::from(ord) * 8, err) }
     };
     let p0 = it.pos;
     it.pos += 1;
@@ -295,7 +289,7 @@ impl Pck2ProbeState {
             // SAFETY: reads block payload.
             crate::try_status!(unsafe {
                 sift_f2a_bytes_read(
-                    self.s.cast::<c_void>(),
+                    self.s,
                     self.h.data_off + blk.data_off,
                     dlen as u64,
                     self.raw_buf.as_mut_ptr().cast::<c_void>(),

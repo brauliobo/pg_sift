@@ -56,13 +56,13 @@ fn maint_op(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftError> {
 
 fn promote_sealed_impl(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     oldest: u32,
     vacuum: bool,
 ) -> Result<c_int, SiftError> {
     let mut prep = CF1MaintOp {
         p0: rel.cast(),
-        p1: st,
+        p1: st.cast(),
         ..Default::default()
     };
     maint_op(1, &mut prep)?;
@@ -76,7 +76,7 @@ fn promote_sealed_impl(
     };
     let mut fin = CF1MaintOp {
         p0: rel.cast(),
-        p1: st,
+        p1: st.cast(),
         p2: pctx,
         u64_0: metas as usize as u64,
         i0: promoted,
@@ -89,14 +89,14 @@ fn promote_sealed_impl(
 
 fn with_f1_maint_lock(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     oldest: u32,
     wait: bool,
     f: impl FnOnce() -> Result<c_int, SiftError>,
 ) -> Result<c_int, SiftError> {
     let mut lio = CF1MaintOp {
         p0: rel.cast(),
-        p1: st,
+        p1: st.cast(),
         u32_0: oldest,
         b0: wait,
         ..Default::default()
@@ -116,7 +116,7 @@ fn with_f1_maint_lock(
 
 pub(crate) fn promote_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     oldest: u32,
     vacuum: bool,
 ) -> Result<c_int, SiftError> {
@@ -127,7 +127,7 @@ pub(crate) fn promote_rs(
 
 pub(crate) fn settle_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     oldest: u32,
     wait: bool,
     steps: c_int,
@@ -136,7 +136,7 @@ pub(crate) fn settle_rs(
         let p = promote_sealed_impl(rel, st, oldest, false)?;
         let mut fio = CF1MaintOp {
             p0: rel.cast(),
-            p1: st,
+            p1: st.cast(),
             u32_0: oldest,
             i0: steps,
             ..Default::default()
@@ -152,7 +152,7 @@ pub(crate) fn settle_rs(
 /// `rel` and `st` must be valid pointers.
 pub unsafe fn sift_tbl_promote(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     oldest: u32,
     vacuum: bool,
 ) -> c_int {
@@ -166,7 +166,7 @@ pub unsafe fn sift_tbl_promote(
 /// `rel` and `st` must be valid pointers.
 pub unsafe fn sift_tbl_settle(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     oldest: u32,
     wait: bool,
     steps: c_int,
@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
     rel: *mut sift_abi::HostRel,
     tid: *mut CItemPointerData,
     _snap: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     cid: u32,
     _mode: c_int,
     wp: c_int,
@@ -242,8 +242,18 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
             loop {
                 let mut del = CSiftTblDel::default();
                 let mut rv = zero_row_ver();
-                let res =
-                    tomb_claim_rs(rel, st, tid, cid, true, wp, true, tmfd, &mut del, &mut rv)?;
+                let res = tomb_claim_rs(
+                    rel,
+                    st.cast(),
+                    tid,
+                    cid,
+                    true,
+                    wp,
+                    true,
+                    tmfd,
+                    &mut del,
+                    &mut rv,
+                )?;
                 if res == TM_UPDATED && (fl & TUPLE_LOCK_FLAG_FIND_LAST_VERSION) != 0 {
                     let mut cio = CF1CoreOp {
                         p0: tmfd,
@@ -276,7 +286,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
                     p0: rel.cast(),
                     p1: st,
                     p2: tid.cast(),
-                    p3: slot,
+                    p3: slot.cast(),
                     u32_0: cid,
                     i0: SIFT_TOMB_LOCK as i32,
                     b0: !del.self_locked,
@@ -297,7 +307,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
     rel: *mut sift_abi::HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     _tok: u32,
     ok: bool,
 ) {
@@ -308,7 +318,7 @@ pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
             let mut io = CF1CoreOp {
                 p0: rel.cast(),
                 p1: st,
-                p2: slot,
+                p2: slot.cast(),
                 u32_0: if ok { 0 } else { u32::from(SIFT_TBL_REC_DEAD) },
                 u32_1: if ok { u32::from(SIFT_TBL_REC_SPEC) } else { 0 },
                 i0: SIFT_TBL_OP_INSERT as i32,

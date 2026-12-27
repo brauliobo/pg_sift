@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_f2_unique_build_end(u: *mut c_void, partial: bool)
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_unique_lookup`.
 pub unsafe fn sift_f2_unique_lookup(
     scan: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut CUniqLookup,
 ) -> bool {
     // `IndexScanDescData::indexRelation` is at offset 8 (after `heapRelation`).

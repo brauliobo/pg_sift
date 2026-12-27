@@ -516,7 +516,7 @@ pub fn run_window(
     // SAFETY: all pointers remain live for the duration of `sift_rs_window_step` + `sift_window_free`.
     let st = unsafe {
         sift_rs_window_create(
-            cx.cast(),
+            cx,
             &spec,
             max_bytes,
             Some(wsrc_next_cb),

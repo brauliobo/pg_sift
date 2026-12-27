@@ -1,7 +1,6 @@
 //! Bounded SB doc-length and liveness cache (`DocCache`, `SBDocs`).
 
 use crate::status::status_ok;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::align::align8;
@@ -264,7 +263,7 @@ pub(super) unsafe fn sbdocs_dl_rs(
 
 pub(super) unsafe fn docset_init_rs(
     set: &mut CDocSet,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     budget: usize,
     reserve: bool,
     err: *mut SiftErrBuf,
@@ -303,7 +302,7 @@ pub(super) unsafe fn docset_init_rs(
 pub(super) unsafe fn doccache_init_rs(
     dc: &mut CDocCache,
     seg: *mut CSiftSegment,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     budget: usize,
     shared: *mut CDocSet,
     err: *mut SiftErrBuf,
@@ -336,7 +335,7 @@ pub(super) unsafe fn doccache_init_rs(
 pub unsafe extern "C" fn sift_rs_r3_doccache_init(
     dc: *mut CDocCache,
     seg: *mut CSiftSegment,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     budget: usize,
     shared: *mut CDocSet,
     err: *mut SiftErrBuf,

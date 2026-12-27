@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
     st: *mut CSiftAggScanStats,
     first: *const c_int,
     idx: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     ok: *const c_void,
     parg: *mut c_void,
 ) -> *mut CSiftAggParScan {
@@ -344,11 +344,9 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             if pool < 2 || (*spec).rows != !rows.is_null() || g.is_null() == rows.is_null() {
                 return Ok(ptr::null_mut());
             }
-            let nq = list_len((*spec).vqual);
+            let nq = list_len((*spec).vqual.cast());
             let natts = fast(14, p_u64(idx), 0, 0) as i32;
-            let cx = c_try(|| {
-                sift_mem_allocset_create(mcxt_cur().cast(), c"sift agg par scan".as_ptr())
-            })?;
+            let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg par scan".as_ptr()))?;
             let p = mcxt_alloc0(cx.cast(), size_of::<CSiftAggParScan>())?.cast::<CSiftAggParScan>();
             let mut base: CParShape = core::mem::zeroed();
             base.table = (*spec).is_table;
@@ -372,7 +370,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
                     &raw mut state,
                 ) < 2
             {
-                c_try(|| MemoryContextDelete(cx))?;
+                c_try(|| MemoryContextDelete(cx.cast()))?;
                 return Ok(ptr::null_mut());
             }
             (*p).cx = cx;
@@ -469,9 +467,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     run_replay_from(p, 0)?;
                     return Ok(());
                 }
-                let cx = c_try(|| {
-                    sift_mem_allocset_create(mcxt_cur().cast(), c"sift agg par".as_ptr())
-                })?;
+                let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg par".as_ptr()))?;
                 let old = mcxt_switch(cx.cast());
                 let exec_res = (|| -> Result<bool, SiftError> {
                     let ar =
@@ -511,13 +507,13 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                 mcxt_switch(old);
                 let done = match exec_res {
                     Err(e) => {
-                        let _ = c_try(|| MemoryContextDelete(cx));
+                        let _ = c_try(|| MemoryContextDelete(cx.cast()));
                         return Err(e);
                     }
                     Ok(d) => d,
                 };
                 if (*p).op.is_null() {
-                    c_try(|| MemoryContextDelete(cx))?;
+                    c_try(|| MemoryContextDelete(cx.cast()))?;
                     run_replay_from(p, 0)?;
                     return Ok(());
                 }
@@ -569,13 +565,13 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                         ),
                     )?;
                 }
-                c_try(|| MemoryContextDelete(cx))
+                c_try(|| MemoryContextDelete(cx.cast()))
             })();
             let win = (*p).win;
             let pcx = (*p).cx.cast::<HostMemCtx>();
             let _ = c_try(|| {
                 sift_pin_win_end(win);
-                MemoryContextDelete(pcx.cast());
+                MemoryContextDelete(pcx);
             });
             body_res
         });

@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_plan_card_get(snap: *const CSiftPlanSnapshot) -> *
 pub unsafe extern "C" fn sift_plan_card_put(
     snap: *const CSiftPlanSnapshot,
     view: *mut c_void,
-    card_cx: *mut c_void,
+    card_cx: *mut sift_abi::HostMemCtx,
     schema_hash: u32,
     sampled: *const CPlanCardPart,
     nsampled: c_int,
@@ -159,7 +159,12 @@ pub unsafe fn sift_plan_scope_map_put(
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
                     let mut p = ptr::null_mut();
-                    sift_f2s3_tail_mcxt_alloc_in_try(sr.cx, (n as usize) * elem_sz, true, &mut p)?;
+                    sift_f2s3_tail_mcxt_alloc_in_try(
+                        sr.cx.cast(),
+                        (n as usize) * elem_sz,
+                        true,
+                        &mut p,
+                    )?;
                     sr.scope_maps = p;
                     sr.nscope_maps = n;
                     Ok(())

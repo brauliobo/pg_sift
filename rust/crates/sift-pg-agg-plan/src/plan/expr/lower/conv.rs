@@ -318,7 +318,7 @@ impl ConvCtx {
             ptr_a: p.cast_mut(),
             ptr_b: self.params,
             // SAFETY: `self.input` is valid.
-            ptr_c: unsafe { (*self.input).estate },
+            ptr_c: unsafe { (*self.input).estate.cast() },
             ..CVxArgs::default()
         };
         vx_op(VXO_PARAM_EVAL, &mut a)?;
@@ -660,7 +660,7 @@ pub fn compile_single(
 
 pub fn compile_quals(
     keep: *mut HostMemCtx,
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
     nclauses: c_int,
     relid: u32,
     params: *mut c_void,
@@ -671,7 +671,7 @@ pub fn compile_quals(
     let mut root: *mut CSiftVexprNode = ptr::null_mut();
     let loop_res = (|| -> Result<Option<bool>, SiftError> {
         for i in 0..nclauses {
-            let clause = ctx.list_nth(clauses, i)?;
+            let clause = ctx.list_nth(clauses.cast(), i)?;
             let mut qp = CVxArgs {
                 ptr_a: keep.cast(),
                 ptr_b: clause.cast_mut(),

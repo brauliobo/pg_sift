@@ -181,7 +181,7 @@ fn vec_cursor_open_impl(
     unsafe { ptr::write_bytes(cur as *mut CGranVecCursor, 0, 1) };
     cur.vtype = vtype;
     // SAFETY: `sift_r3_mcxt_current` returns `CurrentMemoryContext`.
-    cur.cx = unsafe { sift_r3_mcxt_current() };
+    cur.cx = unsafe { sift_r3_mcxt_current().cast() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let hdr = unsafe { &*v.hdr };
     if col < 0 || col + 1 >= hdr.nchunks as c_int {
@@ -682,7 +682,7 @@ fn vec_cursor_decode_impl(
     exc_out: *mut *const CVariantExcStream,
 ) -> Result<(), SiftError> {
     // SAFETY: switch to `cur.cx` and restore even on error.
-    let old = unsafe { sift_r3_mcxt_switch(cur.cx) };
+    let old = unsafe { sift_r3_mcxt_switch(cur.cx.cast()) };
     let r = cursor_decode_inner(cur, row_off, nrows, dst, exc_out);
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {

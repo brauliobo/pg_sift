@@ -79,8 +79,8 @@ pub(super) fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError>
 }
 
 pub(super) struct CxScopeGuard {
-    pub old: *mut c_void,
-    pub cx: *mut c_void,
+    pub old: *mut sift_abi::HostMemCtx,
+    pub cx: *mut sift_abi::HostMemCtx,
 }
 impl CxScopeGuard {
     pub(super) unsafe fn enter(name: *const c_char) -> Result<Self, SiftError> {
@@ -108,7 +108,7 @@ impl Drop for CxScopeGuard {
 }
 
 pub(super) struct MemGuard {
-    pub old: *mut c_void,
+    pub old: *mut sift_abi::HostMemCtx,
     pub mem: *mut c_void,
 }
 impl Drop for MemGuard {

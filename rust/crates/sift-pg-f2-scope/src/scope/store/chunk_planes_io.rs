@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
 /// # Safety
 /// `out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_align_chunk_out(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
     let (out_len, has_mark, _, _) = super::scope_write_meta(out);
@@ -259,9 +259,7 @@ pub(crate) unsafe fn sift_rs_f2b_align_chunk_out(
         let next = (out_len / (SIFT_PAGE_PAYLOAD as u64) + 1) * (SIFT_PAGE_PAYLOAD as u64);
         let pad = (next - out_len) as usize;
         let zeros = vec![0u8; pad];
-        unsafe {
-            super::write_scope_data(out.cast(), zeros.as_ptr().cast::<c_void>(), pad as u64)
-        }?;
+        unsafe { super::write_scope_data(out, zeros.as_ptr().cast::<c_void>(), pad as u64) }?;
     }
     Ok(())
 }
@@ -271,7 +269,7 @@ pub(crate) unsafe fn sift_rs_f2b_align_chunk_out(
 /// # Safety
 /// `out`, `off_out` must be valid; `old` may be null.
 pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old: *mut c_void,
     old_off: u64,
     old_len: u32,
@@ -336,9 +334,7 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
         start
     };
     if has_mark && old_len > 0 {
-        unsafe {
-            sift_f2b_hook_write_mark(out.cast(), off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)
-        }?;
+        unsafe { sift_f2b_hook_write_mark(out, off, u64::from(old_len), SEC_SCOPE_COW_CHUNK) }?;
     }
     *off_out = off;
     Ok(())
@@ -352,7 +348,7 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
 /// `rel`, `part`, and `err` must be valid pointers.
 pub unsafe fn sift_rs_f2b_ctree_verify(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {

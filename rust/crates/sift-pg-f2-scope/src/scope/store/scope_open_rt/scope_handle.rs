@@ -37,14 +37,14 @@ use super::super::over_core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::scan_storage::CSiftScopeStorage;
 use super::super::storage_api::sift_scope_storage_ref;
-use super::super::structs::{CScopeHandle, CScopeParts};
+use super::super::structs::CScopeHandle;
 
 use super::*;
 
 /// Replaces `sift_f2_scope_need` (`src/col/f2/scope/scope.c`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_need(sc: *const CScopeHandle) -> SiftScopeNeedMaskC {
-    unsafe { (*(*sc).entity.arg.cast::<CScopeParts>()).need }
+    unsafe { (*(*sc).entity.arg).need }
 }
 
 /// Replaces `sift_f2_scope_close` (`src/col/f2/scope/scope.c`).
@@ -61,9 +61,7 @@ pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
             sift_pg_w4_rel_close_nolock(summary.cast());
         }
         let cx = (*sc).cx;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_host_pg_mcxt_delete(cx.cast(), eb)
-        });
+        pg_rs_call(ptr::null_mut(), |eb| sift_host_pg_mcxt_delete(cx, eb));
         if own_heap {
             sift_pg_w4_table_close_nolock(heap);
         }
@@ -431,7 +429,7 @@ pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
     rel: *mut HostRel,
     summary_oid: u32,
     ord: i32,
-) -> *mut c_void {
+) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
     let mut summary = rel;
     if summary_oid != INVALID_OID {
         unsafe {
@@ -458,11 +456,11 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
     summary_oid: u32,
     summary_gen: u64,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     excl_col: i32,
     keys: *const i64,
     nkeys: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     measures: CSiftMeasMask,
     dim_mask: u32,
     maps: *const c_void,

@@ -155,7 +155,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                 if !cv.xpay.is_null() && *cv.xplen.add(src_idx) > 0 {
                     let xlen = *cv.xplen.add(src_idx);
                     let old = sift_r3_mcxt_current();
-                    sift_r3_mcxt_switch(rb.cx);
+                    sift_r3_mcxt_switch(rb.cx.cast());
                     let xres = (|| -> Result<(), SiftError> {
                         if (*rb.xpay.add(c)).is_null() {
                             *rb.xpay.add(c) = scope_alloc(xpay_cap * 8, true)?.cast();
@@ -215,7 +215,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_stream_begin(
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     part_idx: c_int,
     shared: *const CBuildSharedCodecs,
     est_rows: u64,
@@ -450,7 +450,7 @@ pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: *mut SiftErrBuf)
         sift_r3_bs_derived_abort(*w.derived());
         let mut freed = sift_r3_p1_ctx_mem_allocated(*w.cx());
         if !(*w.gbuf()).is_null() {
-            freed += sift_r3_p1_ctx_mem_allocated((**w.gbuf()).cx);
+            freed += sift_r3_p1_ctx_mem_allocated((**w.gbuf()).cx.cast());
             sift_r3_bs_rowbuf_free(*w.gbuf());
             *w.gbuf() = ptr::null_mut();
         }

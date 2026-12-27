@@ -138,10 +138,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
         let mut ledger = MaybeUninit::<SiftDerivedLedger>::zeroed().assume_init();
         let part_id = sift_derived_part_id(index);
         let scratch = if visit.is_some() {
-            sift_mem_allocset_create(
-                sift_f2c_current_mem_ctx().cast(),
-                c"sift derived part".as_ptr(),
-            )
+            sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived part".as_ptr())
         } else {
             ptr::null_mut()
         };
@@ -151,7 +148,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
         let n = sift_derived_payload_reps(ledger.records, ledger.n, false, reps);
         if let Some(cb) = visit {
             for i in 0..n {
-                let old = MemoryContextSwitchTo(scratch);
+                let old = MemoryContextSwitchTo(scratch.cast());
                 sift_host_derived_check_interrupts();
                 let idx = *reps.add(i as usize);
                 cb(
@@ -161,12 +158,12 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
                     arg,
                 );
                 MemoryContextSwitchTo(old);
-                MemoryContextReset(scratch);
+                MemoryContextReset(scratch.cast());
             }
         }
         sift_host_free(reps);
         if !scratch.is_null() {
-            MemoryContextDelete(scratch);
+            MemoryContextDelete(scratch.cast());
         }
         if !ledger.records.is_null() {
             sift_host_free(ledger.records);

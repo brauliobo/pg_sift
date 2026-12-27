@@ -121,7 +121,7 @@ fn corrupt_stream_byte(
     let page_no = off / (SIFT_PAGE_PAYLOAD as u64);
     let page_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
     // SAFETY: `sift_part_page_block` is non-throwing Rust.
-    let blk = unsafe { sift_part_page_block(part.cast(), page_no) };
+    let blk = unsafe { sift_part_page_block(part, page_no) };
     let pin = BufPin::read(rel, 0, blk, BUF_LOCK_EXCL)?;
     // SAFETY: `page_off < SIFT_PAGE_PAYLOAD`.
     unsafe { *pin.data.add(page_off) ^= 0x55 };
@@ -256,7 +256,7 @@ fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, Si
     let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
     // SAFETY: `CGranuleView` is POD.
     let mut v: CGranuleView = unsafe { zeroed() };
-    unsafe { sift_rs_granule_open_part(rel, part.cast(), rec, gd.data_len, &gd, &mut v) }?;
+    unsafe { sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v) }?;
     // SAFETY: `v.hdr` is valid.
     let nchunks = unsafe { i32::from((*v.hdr).nchunks) };
     let mut blk = INVALID_BLOCK_NUMBER;
@@ -370,8 +370,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             return Err(err_msg("the deletion vector spans a page"));
         }
         // SAFETY: `sift_part_page_block` is non-throwing Rust.
-        let blk =
-            unsafe { sift_part_page_block(part.cast(), entry.off / (SIFT_PAGE_PAYLOAD as u64)) };
+        let blk = unsafe { sift_part_page_block(part, entry.off / (SIFT_PAGE_PAYLOAD as u64)) };
         let dp = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
         // SAFETY: `poff` is inside page payload.
         let b = unsafe { dp.data.add(poff) };

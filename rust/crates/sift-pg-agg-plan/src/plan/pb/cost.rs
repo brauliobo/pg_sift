@@ -50,14 +50,14 @@ pub(super) fn leaf_stats(
     Ok(unsafe { col.cast::<SiftColCardStats>().as_ref() })
 }
 
-pub fn card_leaf_rs(ix: *const c_void, col: i32) -> Result<i32, SiftError> {
-    let ii = query::index_info(ix.cast_mut());
+pub fn card_leaf_rs(ix: *const sift_abi::HostIndexOptInfo, col: i32) -> Result<i32, SiftError> {
+    let ii = query::index_info(ix.cast_mut().cast());
     let ca = backend::sift_range::index_paths::cardinality_leaf(col as i64, ii.oid)?;
     Ok(ca as i32)
 }
 
-pub fn card_ndistinct_stats_rs(rel: *const c_void) -> bool {
-    let rli = query::rel_lists(rel.cast_mut());
+pub fn card_ndistinct_stats_rs(rel: *const sift_abi::HostRelOptInfo) -> bool {
+    let rli = query::rel_lists(rel.cast_mut().cast());
     let statlist = rli.stats;
     for i in 0..list_len(statlist) {
         if query::node_fields::stats_kind(list_nth(statlist, i)) == STATS_EXT_NDISTINCT {
@@ -69,34 +69,34 @@ pub fn card_ndistinct_stats_rs(rel: *const c_void) -> bool {
 
 pub fn card_mixed_groups_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    group_exprs: *const c_void,
+    group_exprs: *const sift_abi::PgList,
     d: &mut [f64],
     rows: f64,
 ) -> Result<f64, SiftError> {
     for (i, slot) in d.iter_mut().enumerate() {
         if *slot < 0.0 {
-            let one = pg_list_make1(list_nth(group_exprs, i as i32))?;
+            let one = pg_list_make1(list_nth(group_exprs.cast(), i as i32))?;
             let res = pg_leaf::estimate_groups(root.cast(), one, rows);
-            let _ = pg_list_free(one);
+            let _ = pg_list_free(one.cast());
             let eg = res?;
             *slot = eg;
         }
     }
-    let eg = pg_leaf::estimate_groups(root.cast(), group_exprs.cast_mut(), rows)?;
+    let eg = pg_leaf::estimate_groups(root.cast(), group_exprs.cast_mut().cast(), rows)?;
     Ok(card_ndv_multi(d, rows, 0.0).min(eg))
 }
 
 pub fn card_group_estimate_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
-    ix: *const c_void,
-    group_exprs: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
+    group_exprs: *mut sift_abi::PgList,
     rows: f64,
 ) -> Result<f64, SiftError> {
     let view: *const SiftCardStatsView = if ix.is_null() {
         ptr::null()
     } else {
-        let ii = query::index_info(ix.cast_mut());
+        let ii = query::index_info(ix.cast_mut().cast());
         if (ii.flags & 1) != 0 {
             ptr::null()
         } else {
@@ -108,7 +108,7 @@ pub fn card_group_estimate_rs(
     if groups >= 1.0 {
         return Ok(groups);
     }
-    let eg = pg_leaf::estimate_groups(root.cast(), group_exprs, rows)?;
+    let eg = pg_leaf::estimate_groups(root.cast(), group_exprs.cast(), rows)?;
     Ok(eg)
 }
 
@@ -225,8 +225,8 @@ fn probe_qual_mut(node: *mut c_void, relid: u32) -> Result<*mut c_void, SiftErro
 
 pub fn preagg_answered_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
-    ix: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
     spec: *const c_void,
 ) -> Result<f64, SiftError> {
     let ca = backend::sift_range::index_paths::can_use_index(
@@ -238,16 +238,19 @@ pub fn preagg_answered_rs(
     if ca == 0 {
         return Ok(0.0);
     }
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let relid = ri.relid as u32;
-    let rli = query::rel_lists(rel.cast_mut());
+    let rli = query::rel_lists(rel.cast_mut().cast());
     let mut quals: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(rli.restrictions) {
-        let rii = query::restrict_info(list_nth(rli.restrictions, i));
+    for i in 0..list_len(rli.restrictions.cast()) {
+        let rii = query::restrict_info(list_nth(rli.restrictions.cast(), i));
         quals = pg_lappend(quals, probe_qual_mut(rii.clause, relid)?)?;
     }
-    let ans =
-        backend::sift_range::index_paths::index_selectivity(ix.cast_mut(), spec.cast_mut(), quals)?;
+    let ans = backend::sift_range::index_paths::index_selectivity(
+        ix.cast_mut(),
+        spec.cast_mut(),
+        quals.cast(),
+    )?;
     Ok(ans)
 }
 
@@ -315,9 +318,9 @@ fn filter_counted(
 
 fn lookup_counted(
     root: *mut sift_abi::HostPlannerInfo,
-    lookup: *const c_void,
+    lookup: *const sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
-    let ri = query::rel_info(lookup.cast_mut());
+    let ri = query::rel_info(lookup.cast_mut().cast());
     if ri.kind == RELOPT_JOINREL {
         let mut all = true;
         let mut r = -1;
@@ -353,16 +356,16 @@ fn lookup_counted(
     if rti.kind != RTE_RELATION {
         return Ok(false);
     }
-    let rli = query::rel_lists(lookup.cast_mut());
-    for i in 0..list_len(rli.restrictions) {
-        if !filter_counted(root, list_nth(rli.restrictions, i))? {
+    let rli = query::rel_lists(lookup.cast_mut().cast());
+    for i in 0..list_len(rli.restrictions.cast()) {
+        if !filter_counted(root, list_nth(rli.restrictions.cast(), i))? {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-fn scan_filtered_bases(p: *const c_void, relids: *const c_void) -> (bool, f64) {
+fn scan_filtered_bases(p: *const c_void, relids: *const sift_abi::PgBitmapset) -> (bool, f64) {
     let pi = query::planner_info(p.cast_mut().cast());
     let size = pi.array_size as i32;
     let (mut nrel, mut nfilt) = (0, 0);
@@ -375,11 +378,11 @@ fn scan_filtered_bases(p: *const c_void, relids: *const c_void) -> (bool, f64) {
         if pr.is_null() {
             continue;
         }
-        let ri = query::rel_info(pr);
+        let ri = query::rel_info(pr.cast());
         if ri.kind != RELOPT_BASEREL {
             continue;
         }
-        let rli = query::rel_lists(pr);
+        let rli = query::rel_lists(pr.cast());
         nrel += 1;
         if !rli.restrictions.is_null() {
             nfilt += 1;
@@ -391,27 +394,34 @@ fn scan_filtered_bases(p: *const c_void, relids: *const c_void) -> (bool, f64) {
     (is_corr, if is_corr { min_rows } else { 0.0 })
 }
 
-fn correlated_join_cap(root: *mut sift_abi::HostPlannerInfo, lookup: *const c_void) -> (bool, f64) {
-    let ri = query::rel_info(lookup.cast_mut());
+pub(super) fn relation_subroot(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const sift_abi::HostRelOptInfo,
+    relid: u64,
+) -> *mut sift_abi::HostPlannerInfo {
+    let rte = query::planner_rt(root, relid);
+    match query::rte_info(rte).kind {
+        RTE_SUBQUERY => query::rel_lists(rel.cast_mut().cast()).subroot.cast(),
+        RTE_CTE => cte_root_rs(root, rte).cast(),
+        _ => ptr::null_mut(),
+    }
+}
+
+fn correlated_join_cap(
+    root: *mut sift_abi::HostPlannerInfo,
+    lookup: *const sift_abi::HostRelOptInfo,
+) -> (bool, f64) {
+    let ri = query::rel_info(lookup.cast_mut().cast());
     if ri.kind == RELOPT_JOINREL {
         return scan_filtered_bases(root.cast(), ri.relids);
     }
     if ri.kind == RELOPT_BASEREL {
-        let rta = query::planner_rt(root, ri.relid);
-        let rti = query::rte_info(rta);
-        let rli = query::rel_lists(lookup.cast_mut());
-        let sub = if rti.kind == RTE_SUBQUERY {
-            rli.subroot
-        } else if rti.kind == RTE_CTE {
-            cte_root_rs(root, rta)
-        } else {
-            ptr::null_mut()
-        };
+        let sub = relation_subroot(root, lookup, ri.relid);
         if !sub.is_null() {
-            let spi = query::planner_info(sub.cast());
+            let spi = query::planner_info(sub);
             let ql = query::query_lists(spi.parse);
             if ql.set_operations.is_null() {
-                return scan_filtered_bases(sub, ptr::null());
+                return scan_filtered_bases(sub.cast(), ptr::null());
             }
         }
     }
@@ -420,18 +430,18 @@ fn correlated_join_cap(root: *mut sift_abi::HostPlannerInfo, lookup: *const c_vo
 
 pub fn lookup_keys_guess_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     att: i16,
-    lookup: *const c_void,
+    lookup: *const sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
     let (is_corr, corr_cap) = correlated_join_cap(root, lookup);
     let counted = lookup_counted(root, lookup)?;
-    let lri = query::rel_info(lookup.cast_mut());
+    let lri = query::rel_info(lookup.cast_mut().cast());
     let lrows = lri.rows;
     let rows = lrows.max(1.0);
     let (mut has_stat, mut isdefault, mut nd) = (false, true, 0.0);
     if (is_corr && corr_cap > rows) || !counted {
-        let ri = query::rel_info(rel);
+        let ri = query::rel_info(rel.cast());
         let var = pg_leaf::make_var(ri.relid, att as i64, 0, 0, 0, 0)?;
         let stats = pg_leaf::variable_stats(root.cast(), var, 0, 0.0)?;
         nd = stats.distinct_count;
@@ -445,9 +455,9 @@ pub fn lookup_keys_guess_rs(
 
 pub fn lookups_guess_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     atts: *const i16,
-    lookups: *const *mut c_void,
+    lookups: *const *mut sift_abi::HostRelOptInfo,
     n: usize,
     input_rows: f64,
 ) -> Result<f64, SiftError> {
@@ -466,7 +476,7 @@ pub fn lookups_guess_rs(
             1.0
         });
     }
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     Ok(unsafe {
         sift_rs_f6_lookups_guess(att_s.as_ptr(), g.as_ptr(), n as u32, ri.rows, input_rows)
     })

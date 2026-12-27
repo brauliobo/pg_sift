@@ -196,10 +196,9 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             1 => {
                 let cp = pg_leaf::ast_copy(u2p(a1))?;
                 pg_leaf::add_column(u2p(a0), cp, 0)?;
-                Ok(crate::plan::host::client::list_length(u2p(fd_get(
-                    u2p(a0),
-                    FD_PATHTARGET_EXPRS,
-                ))))
+                Ok(crate::plan::host::client::list_length(
+                    u2p(fd_get(u2p(a0), FD_PATHTARGET_EXPRS)).cast(),
+                ))
             }
             _ => {
                 pg_leaf::cost_target(u2p(a0), u2p(a2))?;
@@ -253,8 +252,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     hr = FD_AGGPLAN_HEAP_ROWS
                 );
                 let nfr = invoke::call!(sift_freg_count, int_ptr, freg)?;
-                let npg = list_length(u2p(pgx));
-                let njm = list_length(u2p(jm));
+                let npg = list_length(u2p(pgx).cast());
+                let njm = list_length(u2p(jm).cast());
                 let values = [nd, dr, nf, nfl, nfr, npg, njm, jlo];
                 for base in [0, 4] {
                     fd_set_batch(
@@ -329,10 +328,10 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 u2p(a0),
                 [FD_PLANNERINFO_PROCESSED_GROUPCLAUSE, FD_PLANNERINFO_PARSE],
             );
-            if i1 >= list_length(u2p(gc)) as i64 {
+            if i1 >= list_length(u2p(gc).cast()) as i64 {
                 return Ok(0);
             }
-            let sgc = u2p(list_ptr(u2p(gc), i1));
+            let sgc = u2p(list_ptr(u2p(gc).cast(), i1));
             let tl = u2p(read::query_target_list(parse));
             let ap = pg_leaf::sort_tle(sgc, tl)?;
             Ok(if ap.is_null() {
@@ -360,17 +359,19 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     opno = FD_OPEXPR_OPNO,
                     coll = FD_OPEXPR_INPUTCOLLID
                 );
-                let va = crate::plan::bridge::ast_helpers::plain_var_impl(list_ptr(u2p(args), 0));
-                let vb = crate::plan::bridge::ast_helpers::plain_var_impl(list_ptr(u2p(args), 1));
+                let va =
+                    crate::plan::bridge::ast_helpers::plain_var_impl(list_ptr(u2p(args).cast(), 0));
+                let vb =
+                    crate::plan::bridge::ast_helpers::plain_var_impl(list_ptr(u2p(args).cast(), 1));
                 (va, vb, opno | (coll << 32))
             } else {
                 (0, 0, 0)
             };
             let am = va != 0
-                && crate::plan::host::client::bitmap(u2p(or))
+                && crate::plan::host::client::bitmap(u2p(or).cast())
                     .member((read::var_no(va) as i64) as i32);
             let bm = vb != 0
-                && crate::plan::host::client::bitmap(u2p(or))
+                && crate::plan::host::client::bitmap(u2p(or).cast())
                     .member((read::var_no(vb) as i64) as i32);
             io.out[1..4].copy_from_slice(&[va, vb, op_c]);
             Ok(cl
@@ -388,7 +389,7 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(pv)
         }
         50 => {
-            crate::plan::host::client::list_replace(u2p(a0), i1, u2p(a1));
+            crate::plan::host::client::list_replace(u2p(a0).cast(), i1, u2p(a1));
             Ok(0)
         }
         _ => Ok(inspect::simple_rel(u2p(a0), a1 as i64)),

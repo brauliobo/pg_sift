@@ -520,8 +520,8 @@ pub unsafe extern "C" fn sift_scube_group_merge(
 /// # Safety
 /// `m`, `sec`, and `err` must be valid.
 pub(crate) unsafe fn read_cube_opt(
-    m: *const c_void,
-    sec: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u32,
     need: SiftScopeNeedMaskC,
@@ -543,8 +543,8 @@ pub(crate) unsafe fn read_cube_opt(
 /// # Safety
 /// `m`, `sec`, and `err` must be valid.
 pub(crate) unsafe fn read_cube_checked(
-    m: *const c_void,
-    sec: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u32,
     need: SiftScopeNeedMaskC,

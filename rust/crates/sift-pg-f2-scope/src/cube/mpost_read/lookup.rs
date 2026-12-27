@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
         // SAFETY: views section bytes.
         let (rdep_owned, rdep_raw) = match unsafe {
             crate::f2::cube::bytes_view(
-                ptr::from_ref(&oldr.member_postings).cast::<c_void>(),
+                ptr::from_ref(&oldr.member_postings),
                 oldr.member_postings.len - u64::from(h.reserved),
                 u64::from(h.reserved),
                 err,
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             // SAFETY: reads part descriptor `pi`.
             status = unsafe {
                 sift_f2a_bytes_read(
-                    ptr::from_ref(&oldr.member_postings).cast::<c_void>(),
+                    ptr::from_ref(&oldr.member_postings),
                     h.parts_off + (pi as u64) * psz,
                     psz,
                     ptr::from_mut(&mut phdrs[pi]).cast::<c_void>(),
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             // SAFETY: reads `SiftMemberPostPartC` from section.
             let p: SiftMemberPostPartC = match unsafe {
                 crate::f2::cube::read_pod(
-                    ptr::from_ref(&oldr.member_postings).cast::<c_void>(),
+                    ptr::from_ref(&oldr.member_postings),
                     h.parts_off + u64::from(pi) * psz,
                     err,
                 )
@@ -497,7 +497,7 @@ pub(super) unsafe fn decode_part_to_acc(
         // SAFETY: views block bytes.
         let (owned, raw) = unsafe {
             crate::f2::cube::bytes_view(
-                ptr::from_ref(src).cast::<c_void>(),
+                ptr::from_ref(src),
                 sh.data_off + sb.data_off,
                 u64::from(sb.data_len),
                 err,

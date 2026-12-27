@@ -7,7 +7,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
 
 use super::PathBound;
@@ -87,7 +87,7 @@ unsafe fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
     if u.hqual.is_null() {
         {
             {
-                let _ = unsafe { pg::reset_expr_context(u.econtext) };
+                let _ = unsafe { pg::reset_expr_context(u.econtext.cast()) };
             }
         };
         return Ok(true);
@@ -289,7 +289,7 @@ pub(super) unsafe fn evaluate_tests(
                         ebs.child_data[k],
                         ebs.child_valid[k],
                         ebs.layout.n_elems,
-                        u.bcx.cast(),
+                        u.bcx,
                     )
                 });
             }
@@ -302,9 +302,9 @@ pub(super) unsafe fn evaluate_tests(
         for w in 0..words {
             u.held[w] = u.bs.mask[w] & !u.poison[w];
         }
-        let npb = unsafe { list_len(u.path_bounds) };
+        let npb = unsafe { list_len(u.path_bounds.cast()) };
         for bi in 0..npb {
-            let bound = unsafe { &*list_nth_ptr(u.path_bounds, bi).cast::<PathBound>() };
+            let bound = unsafe { &*list_nth_ptr(u.path_bounds.cast(), bi).cast::<PathBound>() };
             let sidx = bound.stream as usize;
             let slot = bound.slot as usize;
             if bound.slot >= 0
@@ -389,7 +389,7 @@ pub(super) unsafe fn filter_batch(
                     bcol.add(i).cast(),
                     c_int::from(b.n),
                     u.bs.mask.as_ptr(),
-                    u.bcx.cast(),
+                    u.bcx,
                 )
             })
         } else {
@@ -444,7 +444,7 @@ pub(super) unsafe fn emit_elements(
                 eb0.child_data[k],
                 eb0.child_valid[k],
                 eb0.layout.n_elems,
-                u.bcx.cast(),
+                u.bcx,
             )
         });
     }
@@ -651,7 +651,7 @@ pub(super) unsafe fn open_shared(
     runs: *mut UnRun,
     alone: *const bool,
     n: usize,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     input: *mut SiftAggInputC,
     elem: *mut SiftF1ElemSpecC,
     elems: bool,
@@ -713,7 +713,7 @@ pub(super) unsafe fn project_arm(
 
 pub(super) unsafe fn open_alone(
     u: &mut UnRun,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> Result<*mut c_void, SiftError> {
     let base = un_scan(u, ptr::null());
     let sc = unsafe { sift_f1_spec_scan(&base, u.spec.cast()) };

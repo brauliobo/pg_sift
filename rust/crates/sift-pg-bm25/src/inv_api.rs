@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "host-pg")]
 use crate::host::pg_pfree;
@@ -50,7 +50,7 @@ const ALLOCSET_SMALL_MAXSIZE: usize = 8 * 1024;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftInvBuf {
-    pub parent: *mut c_void,
+    pub parent: *mut HostMemCtx,
     pub rs: *mut RsInvBuf,
     pub drop_handle: *mut c_void,
     pub sw: *mut CSiftSegmentWriter,
@@ -232,7 +232,7 @@ fn pool_max() -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_create(
     budget: usize,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     positions: bool,
 ) -> *mut CSiftInvBuf {
     // SAFETY: allocates zeroed `CSiftInvBuf` in `mcxt`.
@@ -518,7 +518,7 @@ pub unsafe extern "C" fn sift_inv_add(
 
 unsafe fn inv_write_tracked_inner(
     b: *mut CSiftInvBuf,
-    wt: *mut c_void,
+    wt: *mut HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
     entry: *mut SiftSegEntry,
@@ -614,7 +614,7 @@ unsafe fn inv_write_tracked_inner(
 /// `b`, `wt`, `ref_p`, and `entry` must be valid.
 pub(crate) unsafe fn sift_inv_write_tracked(
     b: *mut CSiftInvBuf,
-    wt: *mut c_void,
+    wt: *mut HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
     entry: *mut SiftSegEntry,
@@ -636,7 +636,7 @@ pub(crate) unsafe fn sift_inv_write_tracked(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_inv_write(
     b: *mut CSiftInvBuf,
-    wt: *mut c_void,
+    wt: *mut HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
     entry: *mut SiftSegEntry,

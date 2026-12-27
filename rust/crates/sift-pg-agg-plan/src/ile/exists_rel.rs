@@ -78,7 +78,7 @@ fn remap_single_var(n: *mut c_void, from: u32) -> Result<Option<*mut c_void>, Si
 fn rel_key_side(
     root: *mut sift_abi::HostPlannerInfo,
     side: *mut c_void,
-    srels: *mut c_void,
+    srels: *mut sift_abi::PgBitmapset,
     relid: u32,
 ) -> Result<Option<(*const c_void, *const c_void)>, SiftError> {
     if bitmap(srels).membership() != BMS_SINGLETON
@@ -140,20 +140,20 @@ fn add_rel_equi_keys(
     at: i32,
     relid: u32,
     sub_relid: u32,
-    on_clauses: *mut c_void,
-    base_clauses: &mut *mut c_void,
+    on_clauses: *mut sift_abi::PgList,
+    base_clauses: &mut *mut sift_abi::PgList,
     is_left: bool,
 ) -> Result<bool, SiftError> {
     // SAFETY: `sh` is valid and `at < 16`.
     let jd_ptr = unsafe { &raw mut (*sh).dim[at as usize] };
-    for i in 0..list_len(on_clauses)? {
-        let c = list_nth(on_clauses, i)?;
+    for i in 0..list_len(on_clauses.cast())? {
+        let c = list_nth(on_clauses.cast(), i)?;
         let cl = u64_ptr::<c_void>(native::restriction_raw(c as *mut _)?[0]);
         let is_op = node_tag(cl)? == TAG_OPEXPR;
         let may_raise = node_may_raise_impl(cl)?;
         let is_vol = pg_op(8, ptr_u64(cl), 0, 0)? != 0;
         let c_rels = native::varnos_ptr(root as *mut _, cl as *mut _)?;
-        let singleton = bitmap(c_rels).membership() == BMS_SINGLETON
+        let singleton = bitmap(c_rels.cast()).membership() == BMS_SINGLETON
             && leaf::singleton_member(ptr_u64(c_rels))? as u32 == relid;
         bms_free(c_rels)?;
         let (nargs, opno, icoll, coll_det, op_ok, a, b) = if is_op {
@@ -187,11 +187,11 @@ fn add_rel_equi_keys(
         if !singleton && op_ok {
             let a_rels = native::varnos_ptr(root as *mut _, a as *mut _)?;
             let b_rels = native::varnos_ptr(root as *mut _, b as *mut _)?;
-            if let Some((kv, ke)) = rel_key_side(root, a, a_rels, relid)? {
+            if let Some((kv, ke)) = rel_key_side(root, a, a_rels.cast(), relid)? {
                 kvar = kv;
                 kexpr = ke;
                 a_ok = true;
-            } else if let Some((kv, ke)) = rel_key_side(root, b, b_rels, relid)? {
+            } else if let Some((kv, ke)) = rel_key_side(root, b, b_rels.cast(), relid)? {
                 kvar = kv;
                 kexpr = ke;
                 b_ok = true;
@@ -273,9 +273,9 @@ pub fn exists_plain_rel_dim_impl(
     sub_home: *mut c_void,
     rel: *mut c_void,
     relid: u32,
-    on_clauses: *mut c_void,
-    mut base_clauses: *mut c_void,
-    resid_out: *mut *mut c_void,
+    on_clauses: *mut sift_abi::PgList,
+    mut base_clauses: *mut sift_abi::PgList,
+    resid_out: *mut *mut sift_abi::PgList,
     sh: *mut CSiftAggJoinShape,
     at: c_int,
     is_left: bool,
@@ -302,10 +302,10 @@ pub fn exists_plain_rel_dim_impl(
     {
         return Ok(false);
     }
-    let mut qlist: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(base_clauses)? {
+    let mut qlist: *mut sift_abi::PgList = ptr::null_mut();
+    for i in 0..list_len(base_clauses.cast())? {
         let cl = u64_ptr::<c_void>(
-            native::restriction_raw((ptr_u64(list_nth(base_clauses, i)?)) as *mut _)?[0],
+            native::restriction_raw((ptr_u64(list_nth(base_clauses.cast(), i)?)) as *mut _)?[0],
         );
         let Some(q) = remap_single_var(cl, r_id)? else {
             return Ok(false);
@@ -321,7 +321,7 @@ pub fn exists_plain_rel_dim_impl(
     let tw = native::close_raw(4, ptr_u64(tbl), 0)?;
     let natts = tw[1] as i32;
     let desc = tw[2];
-    let mut tlist: *mut c_void = ptr::null_mut();
+    let mut tlist: *mut sift_abi::PgList = ptr::null_mut();
     for att in 1..=natts {
         let aw = native::close_raw(5, desc, att as u64)?;
         let ex = if aw[1] != 0 {
@@ -424,8 +424,8 @@ pub fn exists_plain_rel_dim_impl(
             }
         }
     }
-    for i in 0..list_len(jd.on)? {
-        let cl = native::restriction_raw((ptr_u64(list_nth(jd.on, i)?)) as *mut _)?[0];
+    for i in 0..list_len(jd.on.cast())? {
+        let cl = native::restriction_raw((ptr_u64(list_nth(jd.on.cast(), i)?)) as *mut _)?[0];
         let vars = native::vars_ptr(cl as *mut _)?;
         for j in 0..list_len(vars)? {
             let v = list_nth(vars, j)?;
@@ -508,9 +508,9 @@ pub unsafe fn sift_agg_exists_plain_rel_dim(
     sub_home: *mut c_void,
     rel: *mut c_void,
     relid: u32,
-    on_clauses: *mut c_void,
-    base_clauses: *mut c_void,
-    resid_out: *mut *mut c_void,
+    on_clauses: *mut sift_abi::PgList,
+    base_clauses: *mut sift_abi::PgList,
+    resid_out: *mut *mut sift_abi::PgList,
     sh: *mut CSiftAggJoinShape,
     at: c_int,
     is_left: bool,

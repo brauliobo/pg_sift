@@ -117,7 +117,7 @@ pub unsafe fn sift_part_granule_dir(
     rel: *mut HostRel,
     part: *const CSiftPart,
 ) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part.cast()) }).cast()
+    (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
 }
 
 #[inline]
@@ -290,9 +290,9 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
                 ptr::null_mut()
             };
             if (*part_ptr).is_null() {
-                let mut icx_raw: *mut c_void = ptr::null_mut();
-                *part_ptr = sift_compact_open_input(rel, d.cast(), part_id, &mut icx_raw).cast();
-                *icx_ptr = icx_raw.cast();
+                let mut icx_raw: *mut HostMemCtx = ptr::null_mut();
+                *part_ptr = sift_compact_open_input(rel, d.cast(), part_id, &mut icx_raw);
+                *icx_ptr = icx_raw;
                 *dir_ptr = sift_part_granule_dir(rel, *part_ptr);
             }
             let tids = sift_part_read_tids(rel, *part_ptr, *dir_ptr, gid);
@@ -615,7 +615,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         let mut marks_out = ptr::null_mut();
                         let nm = sift_del_locate(
                             rel,
-                            part.cast(),
+                            part,
                             dir,
                             twice_ptr,
                             nrecs,
@@ -720,13 +720,12 @@ pub unsafe extern "C" fn sift_compact_test_delete_first(
 ) {
     // SAFETY: test helper deleting first `count` rows from granule 0.
     unsafe {
-        let mut icx: *mut c_void = ptr::null_mut();
-        let part =
-            sift_compact_open_input(rel, d.cast(), part_id as u32, &mut icx).cast::<CSiftPart>();
+        let mut icx: *mut HostMemCtx = ptr::null_mut();
+        let part = sift_compact_open_input(rel, d.cast(), part_id as u32, &mut icx);
         let dir = sift_part_granule_dir(rel, part);
         let tids = sift_part_read_tids(rel, part, dir, 0);
         let n = count.min(c_int::from((*dir).nrows)).max(0) as usize;
-        sift_f2d_mcxt_delete(icx.cast());
+        sift_f2d_mcxt_delete(icx);
         let recs: Vec<CPendDelRec> = (0..n)
             .map(|i| CPendDelRec {
                 tid: *tids.add(i),
@@ -807,5 +806,5 @@ pub unsafe fn sift_mem_allocset_create(
     name: *const core::ffi::c_char,
 ) -> *mut HostMemCtx {
     // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe { crate::host::sift_mem_allocset_create(parent.cast(), name).cast() }
+    unsafe { crate::host::sift_mem_allocset_create(parent, name).cast() }
 }

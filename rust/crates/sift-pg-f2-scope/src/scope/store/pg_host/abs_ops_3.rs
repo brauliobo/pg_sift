@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::shared::CColPred;
 
@@ -18,7 +18,7 @@ use super::abs_ops::*;
 
 pub(crate) unsafe fn sift_pg_mc_gran_spans(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     f: *const c_void,
     keys: *const c_void,
     plan: *const c_void,
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
                 keys.cast(),
                 plan,
                 sp_buf.cast(),
-                mcxt.cast(),
+                mcxt,
             );
             // SiftF2Spans.items is first pointer field of SiftF2Spans
             *items_out = *(sp_buf.cast::<*const [u32; 2]>());
@@ -47,13 +47,13 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
 
 pub(crate) unsafe fn sift_pg_mc_skip_open(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     def: *const c_void,
     has_mem: bool,
     lf: i32,
     vals: *const CColVal,
     n: u32,
-    ps_cx: *mut c_void,
+    ps_cx: *mut HostMemCtx,
     sk_out: &mut *mut c_void,
     q_out: &mut *mut c_void,
     skip_all_out: &mut bool,
@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
     unsafe {
         host_try_copy(err, || {
             let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
-            ps.cx = ps_cx.cast();
+            ps.cx = ps_cx;
             let sk = crate::host::sift_skip_open(rel, part);
             *sk_out = sk.cast();
             *q_out =
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
 
 pub(crate) unsafe fn sift_pg_mc_skip_probe(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     sk: *mut c_void,
     q: *mut c_void,
     g: u32,
@@ -126,7 +126,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     n: u32,
     mz: *const CSiftZone,
     nrows: u16,
-    ps_cx: *mut c_void,
+    ps_cx: *mut HostMemCtx,
     none_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     unsafe {
         host_try_copy(err, || {
             let mut ps: crate::shared::CSiftPredSet = core::mem::zeroed();
-            ps.cx = ps_cx.cast();
+            ps.cx = ps_cx;
             *none_out = matches!(
                 crate::host::sift_f2_zone_verdict(
                     def.cast(),

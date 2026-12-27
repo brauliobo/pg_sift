@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgExecutorState};
 use sift_host::SiftError;
 
 use crate::consts::INT8OID;
@@ -105,7 +105,7 @@ pub struct TopNState {
     pub node: *mut c_void,
     pub spec: *mut CSiftAggTopNSpec,
     pub attnos: Vec<i16>,
-    pub quals: *mut c_void,
+    pub quals: *mut sift_abi::PgList,
     pub cx: *mut HostMemCtx,
     pub src: CSiftAggTopNSource,
     pub tourn: *mut c_void,
@@ -148,22 +148,22 @@ pub unsafe fn topn_release(st: &mut TopNState) -> Result<(), SiftError> {
         if !st.keycx.is_null() {
             let kc = st.keycx;
             st.keycx = ptr::null_mut();
-            c_try(|| FreeExprContext(kc, true))?;
+            c_try(|| FreeExprContext(kc.cast(), true))?;
         }
         if !st.sort.is_null() {
             sift_bsort_end(st.sort.cast());
             c_try(|| {
-                ExecDropSingleTupleTableSlot(st.sort_in);
-                ExecDropSingleTupleTableSlot(st.sorted);
-                ExecDropSingleTupleTableSlot(st.last);
-                ExecDropSingleTupleTableSlot(st.row);
+                ExecDropSingleTupleTableSlot(st.sort_in.cast());
+                ExecDropSingleTupleTableSlot(st.sorted.cast());
+                ExecDropSingleTupleTableSlot(st.last.cast());
+                ExecDropSingleTupleTableSlot(st.row.cast());
             })?;
             let ss = st.sort_src;
             let close_fn = (*ss).close.unwrap_or_else(|| unreachable!());
             c_try(|| close_fn(ss))?;
         } else if !st.row.is_null() {
             let r = st.row;
-            c_try(|| ExecDropSingleTupleTableSlot(r))?;
+            c_try(|| ExecDropSingleTupleTableSlot(r.cast()))?;
         }
         st.last = ptr::null_mut();
         st.row = ptr::null_mut();
@@ -183,7 +183,7 @@ pub unsafe fn topn_release(st: &mut TopNState) -> Result<(), SiftError> {
         if !st.cx.is_null() {
             let cx = st.cx;
             st.cx = ptr::null_mut();
-            c_try(|| MemoryContextDelete(cx.cast()))?;
+            c_try(|| MemoryContextDelete(cx))?;
         }
         st.resources = ptr::null_mut();
         st.src = core::mem::zeroed();
@@ -222,7 +222,7 @@ unsafe extern "C" fn row_place_cb(ctx: *mut c_void, v: *const c_void) -> c_int {
 
 unsafe fn key_row_init(
     st: &mut TopNState,
-    estate: *mut c_void,
+    estate: *mut PgExecutorState,
     inp: *const CSiftAggInput,
     key_att: &mut [i16; SIFT_TOURN_MAX_KEYS],
 ) -> Result<(), SiftError> {
@@ -282,8 +282,8 @@ unsafe fn key_row_init(
         }
         c_try(|| sift_tupdesc_finalize(td))?;
         st.row_att = rv.row_att;
-        st.row = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?;
-        st.keycx = c_try(|| CreateExprContext(estate))?;
+        st.row = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
+        st.keycx = c_try(|| CreateExprContext(estate))?.cast();
         let _ = plan_op(11, &[1, p_u64(st.keycx), p_u64(st.row)])?;
         let _ = pull_var_clause;
         Ok(())
@@ -330,7 +330,7 @@ unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut c_void) -> Result<b
 
 unsafe fn topn_sort_rows(
     st: &mut TopNState,
-    estate: *mut c_void,
+    estate: *mut PgExecutorState,
     inp: *const CSiftAggInput,
     quals: *const c_void,
 ) -> Result<(), SiftError> {
@@ -390,7 +390,7 @@ unsafe fn topn_sort_rows(
             st.sort = c_try(|| {
                 sift_bsort_begin_tuple(
                     cx.cast(),
-                    td,
+                    td.cast(),
                     nkeys,
                     keys.as_ptr(),
                     spec.sortop.as_ptr(),
@@ -402,9 +402,10 @@ unsafe fn topn_sort_rows(
                 )
             })?
             .cast();
-            st.sort_in = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?;
-            st.sorted = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsMinimalTuple))?;
-            st.last = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsMinimalTuple))?;
+            st.sort_in = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
+            st.sorted =
+                c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsMinimalTuple))?.cast();
+            st.last = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsMinimalTuple))?.cast();
             Ok(())
         })();
         mcxt_switch(old);
@@ -456,7 +457,7 @@ unsafe fn topn_sort_rows(
                     }
                     fast(6, p_u64(input), 1, 0);
                     let srt = st.sort;
-                    c_try(|| sift_bsort_put_slot(srt.cast(), input))?;
+                    c_try(|| sift_bsort_put_slot(srt.cast(), input.cast()))?;
                 }
             }
         }
@@ -499,7 +500,7 @@ pub unsafe fn topn_sorted_next(
     unsafe {
         let nkeys = (*st.spec).nkeys as usize;
         if st.ties_at == 0
-            || !c_try(|| sift_bsort_get_slot(st.sort.cast(), true, st.sorted))?
+            || !c_try(|| sift_bsort_get_slot(st.sort.cast(), true, st.sorted.cast()))?
             || (st.ties_at >= 0 && st.given >= st.ties_at && !topn_tie(st)?)
         {
             return Ok(ptr::null_mut());
@@ -548,7 +549,7 @@ pub unsafe fn topn_sorted_next(
 
 unsafe fn topn_device(
     st: &mut TopNState,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     index: *mut HostRel,
     inp: *mut CSiftAggInput,
 ) -> Result<(), SiftError> {
@@ -610,7 +611,7 @@ pub unsafe fn topn_rewind(st: &mut TopNState) -> Result<(), SiftError> {
     }
 }
 
-pub unsafe fn topn_run(st: &mut TopNState, estate: *mut c_void) -> Result<(), SiftError> {
+pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Result<(), SiftError> {
     // SAFETY: opens source, runs tournament or blocksort fallback, and prepares emission.
     unsafe {
         fast(5, 16, 0, 0);
@@ -618,7 +619,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut c_void) -> Result<(), Si
         fast(18, p_u64(st.node), p_u64(csf.as_mut_ptr()), 0);
         let ec: *mut c_void = u64_p(csf[3]);
         let qcx: *mut HostMemCtx = u64_p(csf[5]);
-        let snap: *mut c_void = u64_p(csf[6]);
+        let snap: *mut HostSnap = u64_p(csf[6]);
         let params: *mut c_void = u64_p(csf[7]);
         let instr = csf[8] != 0;
         let spec = st.spec;
@@ -635,7 +636,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut c_void) -> Result<(), Si
         st.skip = c_try(|| sift_agg_offset_value(st.offset, ec))?;
         (*spec).skip = st.skip as u64;
         c_try(|| sift_agg_source_enter(source, (*spec).is_table, snap))?;
-        st.cx = c_try(|| sift_mem_allocset_create(qcx.cast(), c"sift agg topn".as_ptr()))?.cast();
+        st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg topn".as_ptr()))?.cast();
         crate::host::sift_agg_input_bind(&raw mut inp, estate);
         let mut quals_buf = vec![0u8; 41616];
         let compiled = c_try(|| {

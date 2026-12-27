@@ -6,7 +6,7 @@ use core::mem::zeroed;
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
 use sift_f2_agg::col_delta::srv_validate::CdTxnStageCache;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
@@ -70,7 +70,7 @@ unsafe extern "C" fn stage_cache_release_cb(arg: *mut c_void) {
     }
 }
 
-unsafe fn stage_cache_of(st: *mut c_void) -> Result<*mut CdTxnStageCache, SiftError> {
+unsafe fn stage_cache_of(st: *mut HostTransactionStage) -> Result<*mut CdTxnStageCache, SiftError> {
     let mut existing = ptr::null_mut();
     // SAFETY: reads `st->cd_cache`.
     unsafe {
@@ -96,9 +96,8 @@ unsafe fn stage_cache_of(st: *mut c_void) -> Result<*mut CdTxnStageCache, SiftEr
     unsafe { (*b).inner = inner };
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: registers cleanup callback on `TopTransactionContext`.
-    let cst = unsafe {
-        sift_host_mcxt_register_cb(top_cx.cast(), stage_cache_release_cb, b.cast(), &mut eb)
-    };
+    let cst =
+        unsafe { sift_host_mcxt_register_cb(top_cx, stage_cache_release_cb, b.cast(), &mut eb) };
     if cst != SiftStatus::Ok {
         // SAFETY: frees `inner` on failure.
         unsafe {
@@ -123,7 +122,7 @@ unsafe fn stage_cache_of(st: *mut c_void) -> Result<*mut CdTxnStageCache, SiftEr
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_cache_staged_changed`.
-pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut c_void) {
+pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut HostTransactionStage) {
     let mut existing = ptr::null_mut();
     // SAFETY: reads `st->cd_cache`.
     unsafe {
@@ -153,7 +152,7 @@ pub(crate) unsafe fn sift_cdi_cache_sub_aborted(_st: *mut c_void) {
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_cache_free`.
-pub(crate) unsafe fn sift_cdi_cache_free(st: *mut c_void) {
+pub(crate) unsafe fn sift_cdi_cache_free(st: *mut HostTransactionStage) {
     let mut existing = ptr::null_mut();
     // SAFETY: reads `st->cd_cache`.
     unsafe {
@@ -183,7 +182,7 @@ pub(crate) unsafe fn sift_cdi_cache_free(st: *mut c_void) {
 }
 
 unsafe fn staged_move_find(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     tid: u64,
     anchor_out: &mut u64,
 ) -> Result<bool, SiftError> {
@@ -436,7 +435,7 @@ pub unsafe fn sift_cdi_locate_published(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(
     index: *mut HostRel,
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     tid: u64,
 ) {
     run_pg(index, || {
@@ -472,7 +471,7 @@ use sift_table_f2::col_delta::chain_ops::index_max_pages;
 unsafe fn stage_update_impl(
     queued: bool,
     env: *const c_void,
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     oldt: *mut c_void,
     newt: *mut c_void,
     old_tid: u64,
@@ -799,7 +798,7 @@ unsafe fn stage_update_impl(
 pub unsafe extern "C" fn sift_cdi_stage_update(
     queued: bool,
     env: *const c_void,
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     oldt: *mut c_void,
     newt: *mut c_void,
     old_tid: u64,

@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/col/f1/scan/prune.c`.
 
 use crate::guard::host_try;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 
@@ -107,8 +107,8 @@ unsafe fn range_hint(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_groups(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: usize,
@@ -159,7 +159,7 @@ unsafe fn prune_groups(
 }
 
 unsafe fn make_test(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     def: *const SiftColDef,
     p: *const SiftColPredC,
     t: *mut SiftCTestC,
@@ -173,7 +173,7 @@ unsafe fn make_test(
 }
 
 unsafe fn num_test(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     def: *const SiftColDef,
     preds: *const SiftColPredC,
     i: usize,
@@ -229,8 +229,8 @@ fn is_key_test(t: &SiftCTestC) -> bool {
 }
 
 unsafe fn prune_set_meets(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     preds: *const SiftColPredC,
     npreds: usize,
     keep: *mut u64,
@@ -307,8 +307,8 @@ unsafe fn prune_set_meets(
 }
 
 unsafe fn prune_preds(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     preds: *const SiftColPredC,
     npreds: usize,
     keep: *mut u64,
@@ -561,8 +561,8 @@ unsafe fn prune_preds(
 }
 
 unsafe fn prune_zone(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     z: &SiftColPruneC,
     keep: *mut u64,
     pr: &PruneRangeC,
@@ -596,7 +596,7 @@ unsafe fn prune_zone(
 }
 
 #[inline]
-unsafe fn pred_bytes(src: *const c_void, col: c_int) -> bool {
+unsafe fn pred_bytes(src: *const crate::abi::src::SiftColSourceC, col: c_int) -> bool {
     // SAFETY: `src` points to a valid `SiftColSource`.
     let store = unsafe {
         let sc = (*(src as *const SiftColSourceC)).schema;
@@ -605,7 +605,11 @@ unsafe fn pred_bytes(src: *const c_void, col: c_int) -> bool {
     store != SIFT_COLS_INT && store != SIFT_COLS_F4 && store != SIFT_COLS_F8
 }
 
-unsafe fn sig_same(src: *const c_void, p: *const SiftColPredC, n: c_int) -> bool {
+unsafe fn sig_same(
+    src: *const crate::abi::src::SiftColSourceC,
+    p: *const SiftColPredC,
+    n: c_int,
+) -> bool {
     // SAFETY: `src` points to a valid `SiftColSource`.
     let (nsig, sig, sigsrc) = unsafe {
         let sp = &*(src as *const SiftColSourceC);

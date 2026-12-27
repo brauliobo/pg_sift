@@ -59,7 +59,7 @@ pub struct CSiftCdiMapSlot {
     pub built: bool,
     pub _pad0: [u8; 7],
     pub map: *mut CSiftColDeltaPartMap,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
 }
 
 #[repr(C)]
@@ -271,9 +271,9 @@ pub unsafe fn sift_cdi_part_map(
 }
 
 unsafe fn scan_state_impl(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut SiftCdiScan, SiftError> {
     // SAFETY: `CCdScanInfo` is POD.
     let mut info: CCdScanInfo = unsafe { zeroed() };
@@ -378,7 +378,10 @@ fn is_integer_leaf(d: &CColDef) -> bool {
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_point_pred`.
-pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut HostRel, s: *const c_void) -> *const CColPred {
+pub(crate) unsafe fn sift_cdi_point_pred(
+    rel: *mut HostRel,
+    s: *const sift_abi::HostF2Scan,
+) -> *const CColPred {
     // SAFETY: records phase visit.
     unsafe { sift_cd_pg_misc_hook(0, 2, ptr::null()) };
     let mut f_ptr = ptr::null();
@@ -432,7 +435,7 @@ pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut HostRel, s: *const c_void) ->
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn point_map_impl(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     rel: *mut HostRel,
     schema: *const CSiftColSchema,
@@ -440,7 +443,7 @@ unsafe fn point_map_impl(
     tv: *const CSiftPartTailView,
     ver: u64,
     pin: *mut CSiftF2PartPin,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     g: u32,
     map_out: *mut *const CSiftColDeltaPartMap,
 ) -> Result<bool, SiftError> {
@@ -528,7 +531,7 @@ unsafe fn point_map_impl(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_begin_part_impl(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     rel: *mut HostRel,
     schema: *const CSiftColSchema,
@@ -536,7 +539,7 @@ unsafe fn scan_begin_part_impl(
     tv: *const CSiftPartTailView,
     ver: u64,
     part: *const CSiftPart,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<*const CSiftColDeltaPartMap, SiftError> {
     // SAFETY: `tv` / `e` validity upheld by caller.
     let has_cd = if !tv.is_null() {
@@ -599,7 +602,7 @@ unsafe fn scan_begin_part_impl(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_scan_begin_part`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cdi_scan_begin_part(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     rel: *mut HostRel,
     schema: *const CSiftColSchema,
@@ -607,7 +610,7 @@ pub(crate) unsafe fn sift_cdi_scan_begin_part(
     tv: *const CSiftPartTailView,
     snap_manifest_ver: u64,
     part: *const CSiftPart,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> *const CSiftColDeltaPartMap {
     run_pg_out(rel, ptr::null(), || {
         // SAFETY: caller upholds valid pointers.
@@ -616,7 +619,7 @@ pub(crate) unsafe fn sift_cdi_scan_begin_part(
 }
 
 unsafe fn map_exceptions_impl(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     map: *const CSiftColDeltaPartMap,
     schema: *const CSiftColSchema,
     exc: *const CVariantExcSummary,
@@ -648,7 +651,7 @@ unsafe fn map_exceptions_impl(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_map_exceptions`.
 pub(crate) unsafe fn sift_cdi_map_exceptions(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     map: *const CSiftColDeltaPartMap,
     schema: *const CSiftColSchema,
     exc: *const CVariantExcSummary,
@@ -664,7 +667,7 @@ pub(crate) unsafe fn sift_cdi_map_exceptions(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_pin_exceptions`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cdi_pin_exceptions(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     slot: *mut CSiftCdiMapSlot,
     rel: *mut HostRel,
     schema: *const CSiftColSchema,
@@ -672,7 +675,7 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
     tv: *const CSiftPartTailView,
     ver: u64,
     pin: *mut CSiftF2PartPin,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     only_g: u32,
     nexc: *mut c_int,
     map_out: *mut *const CSiftColDeltaPartMap,
@@ -708,7 +711,7 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_part_patches`.
 pub(crate) unsafe fn sift_cdi_part_patches(
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     map: *const CSiftColDeltaPartMap,
     schema: *const CSiftColSchema,
     npatch: *mut c_int,
@@ -775,7 +778,7 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
     views: *mut CColView,
     tids: *mut u64,
     n: c_int,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> bool {
     run_pg_out(ptr::null_mut(), false, || {
         // SAFETY: caller upholds valid pointers.
@@ -785,7 +788,7 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
                 return Ok(false);
             }
             let mut parent = ptr::null_mut();
-            sift_rs_cdi_schema_parent(schema, cx.cast(), &mut parent)?;
+            sift_rs_cdi_schema_parent(schema, cx, &mut parent)?;
             sift_rs_cdi_patch_granule_att(
                 gm,
                 (*schema).ncols,
@@ -794,7 +797,7 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
                 views,
                 tids,
                 n,
-                cx.cast(),
+                cx,
                 ptr::null(),
                 ptr::null_mut(),
             )?;
@@ -844,7 +847,7 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
         unsafe {
             let mut tids = ptr::null_mut();
             let mut teb = SiftErrBuf::zeroed();
-            let st = sift_r3_part_read_tids(rel, part.cast(), dir, g, &mut tids, &mut teb);
+            let st = sift_r3_part_read_tids(rel, part, dir, g, &mut tids, &mut teb);
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &teb));
             }

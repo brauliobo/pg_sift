@@ -2,7 +2,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn fold_cold_l1_days(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     dirty_parts: *const u64,
     ndirty_parts: u32,
@@ -201,7 +201,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
 }
 
 pub(crate) unsafe fn pcontrib_read_hdr_inner(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: &mut SiftScopePartContribHdrC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -225,7 +225,7 @@ pub(crate) unsafe fn pcontrib_read_hdr_inner(
 /// # Safety
 /// `hdr` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: *mut SiftScopePartContribHdrC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -242,7 +242,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
 }
 
 pub(crate) unsafe fn pcontrib_key_range_inner(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: &SiftScopePartContribHdrC,
     key_ord: u32,
     lo_out: &mut u32,
@@ -282,7 +282,7 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2a_pcontrib_key_range(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: *const SiftScopePartContribHdrC,
     key_ord: u32,
     lo_out: &mut u32,
@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_key_range(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pcontrib_load_cold_inner(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     old_ord: u32,
     dirty_parts: *const u64,
@@ -470,7 +470,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
     } else {
         let mut any_blob_days = false;
         // SAFETY: `blob_sec` is valid.
-        let bsec_len = unsafe { sift_f2a_section_len(blob_sec.cast()) };
+        let bsec_len = unsafe { sift_f2a_section_len(blob_sec) };
         let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
         for i in lo..hi {
             let mut part_id = 0u64;
@@ -584,7 +584,7 @@ pub(crate) unsafe fn pcontrib_load_cold_inner(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_pcontrib_load_cold(
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     old_ord: u32,
     dirty_parts: *const u64,

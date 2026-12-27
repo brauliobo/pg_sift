@@ -706,7 +706,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         // SAFETY: `sift_rs_point_dir_open` returns `SiftStatus`.
         let st = unsafe {
             sift_pg_base::guard::run_ffi(&mut eb, || {
-                sift_rs_point_dir_open(rel.raw(), part.cast(), cx.cast(), &mut dir)
+                sift_rs_point_dir_open(rel.raw(), part, cx, &mut dir)
             })
         };
         check_st(st, &eb)?;

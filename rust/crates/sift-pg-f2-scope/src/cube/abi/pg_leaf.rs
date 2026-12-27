@@ -38,6 +38,24 @@ impl SiftF2aPgArgs {
         }
     }
 
+    pub(crate) fn granule_rows<S, T>(
+        source: *const S,
+        gidx: u32,
+        rows: *mut super::SiftScopeRowsFullC,
+        extra: *mut T,
+        map: *mut *const super::SiftScopeDictMapC,
+    ) -> Self {
+        Self::new(
+            &[2, gidx],
+            &[
+                source.cast_mut().cast(),
+                rows.cast(),
+                extra.cast(),
+                map.cast(),
+            ],
+        )
+    }
+
     pub(crate) fn unsigned(mut self, values: &[u64]) -> Self {
         self.u = crate::pg_args::slots(values);
         self
@@ -257,8 +275,8 @@ pub struct SiftScopeBuildSpecC {
     pub retired_lossless: bool,
     pub pad_ab: [u8; 6],
     pub absorbed: *const SiftScopeAbsorbedC,
-    pub old_src: *const c_void,
-    pub taken_src: *const c_void,
+    pub old_src: *const crate::cube::abi::SiftScopeGranSourceC,
+    pub taken_src: *const crate::cube::abi::SiftScopeGranSourceC,
     pub moves: bool,
     pub pad_hl: [u8; 7],
     pub held: *const c_void,
@@ -760,7 +778,7 @@ pub(crate) fn fill_bld_view(b: &mut RustScopeBuild, v: &mut SiftBuildViewC) {
 pub(crate) fn fill_rjob_snap(j: &RustRefreshJob, out: &mut SiftRefreshJobSnapC) {
     *out = SiftRefreshJobSnapC {
         old: j.old,
-        spec_ptr: (&raw const j.spec).cast(),
+        spec_ptr: (&raw const j.spec),
         sub: j.sub,
         pairs: j.pairs,
         plans: j.plans,

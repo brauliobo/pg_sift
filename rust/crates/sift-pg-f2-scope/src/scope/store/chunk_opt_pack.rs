@@ -72,7 +72,7 @@ fn load_old_opt_ents(
 }
 
 fn try_mark_opt_reused(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_blob_off: u64,
     old_blob_len: u64,
     oe: &CScopeOptSubEntry,
@@ -87,7 +87,7 @@ fn try_mark_opt_reused(
         // SAFETY: guarded `mark_reused`.
         unsafe {
             sift_f2b_hook_write_mark_reused(
-                out.cast(),
+                out,
                 old_blob_off + oe.blob_off,
                 u64::from(clen),
                 SEC_SCOPE_COW_CHUNK,
@@ -99,13 +99,13 @@ fn try_mark_opt_reused(
     if ok {
         ent.comp_len = oe.comp_len;
         // SAFETY: advances `out->len`.
-        unsafe { sift_f2b_hook_write_add_len(out.cast(), u64::from(clen)) };
+        unsafe { sift_f2b_hook_write_add_len(out, u64::from(clen)) };
     }
     Ok(ok)
 }
 
 fn write_opt_block_payload(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     raw: &[u8],
     comp: Option<&[u8]>,
     ent: &mut CScopeOptSubEntry,
@@ -124,7 +124,7 @@ fn write_opt_block_payload(
 }
 
 pub(crate) fn mark_opt_sub_range(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base_off: u64,
     blob_off: u64,
 ) -> Result<(), SiftError> {
@@ -132,7 +132,7 @@ pub(crate) fn mark_opt_sub_range(
     if has_mark && after_len > base_off + blob_off {
         unsafe {
             sift_f2b_hook_write_mark(
-                out.cast(),
+                out,
                 base_off + blob_off,
                 after_len - (base_off + blob_off),
                 SEC_SCOPE_COW_CHUNK,
@@ -143,7 +143,7 @@ pub(crate) fn mark_opt_sub_range(
 }
 
 pub(crate) fn finish_opt_entries(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     ents: &[CScopeOptSubEntry],
     cnt: u32,
 ) -> Result<(), SiftError> {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
     route_start: u64,
     route_raw_len: u64,
     level: i32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_ctree: *mut c_void,
     out_off: *mut u64,
     bytes_out: *mut u64,
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
     raw_obj: *const CSiftScopeSection,
     start: u64,
     raw_len: u64,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_ctree: *mut c_void,
     new_blob_off: &mut u64,
     bytes_out: &mut u64,

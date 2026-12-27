@@ -83,7 +83,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let sc = p2u(crate::plan::host::inlines::sift_index_beginscan(
                 a.p[0],
                 a.p[1],
-                u2p(in_u(7)),
+                u2p(in_u(7)).cast(),
                 nk,
             )?);
             invoke::call!(
@@ -792,7 +792,7 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         9 => {
             let rt = u2p(fd_get(a.p[0], FD_ESTATE_ES_RANGE_TABLE));
-            let rte = u2p(list_ptr(rt, a.u[1] as i64 - 1));
+            let rte = u2p(list_ptr(rt.cast(), a.u[1] as i64 - 1));
             a.u[0] = read::rte_relid(rte as u64);
         }
         12 => {

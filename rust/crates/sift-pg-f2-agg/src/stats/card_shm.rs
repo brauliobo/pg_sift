@@ -346,7 +346,7 @@ pub(crate) unsafe fn card_shm_make_key_impl(
 pub(crate) unsafe fn card_shm_load_impl(
     rel: *mut HostRel,
     key_ref: &CCardShmKey,
-    card_cx: *mut c_void,
+    card_cx: *mut sift_abi::HostMemCtx,
     sampled: *mut CSiftPlanCardPart,
     nsampled: &mut c_int,
 ) -> *mut c_void {

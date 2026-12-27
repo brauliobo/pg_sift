@@ -21,7 +21,7 @@ use crate::host::types::{CColKeys, CSiftConnParent, CSiftConnSpec, CSiftConnSpec
 
 use crate::scope::journal::SiftConnStampC;
 use crate::{pg_rs_call, pg_rs_call_out};
-use sift_abi::{HostRel, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 
@@ -172,13 +172,19 @@ pub unsafe extern "C" fn sift_col_rel_file_view_close(v: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut c_void) -> *mut HostMemCtx {
     let r = unsafe { &mut *(r_ptr.cast::<CSiftColRel>()) };
     if r.rowcxt.is_null() {
         let parent = unsafe { granules::sift_cm_col_rel_rowcxt(r_ptr) };
         r.rowcxt = unsafe {
             pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-                sift_cpg_mcxt_create(parent, c"sift cache col insert".as_ptr(), true, out, eb)
+                sift_cpg_mcxt_create(
+                    parent.cast(),
+                    c"sift cache col insert".as_ptr(),
+                    true,
+                    out,
+                    eb,
+                )
             })
         };
     }
@@ -186,10 +192,13 @@ pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut c_void) -> *mut c_void 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_rel_private(idx: *mut HostRel, cx: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_col_rel_private(
+    idx: *mut HostRel,
+    cx: *mut HostMemCtx,
+) -> *mut c_void {
     let r = unsafe {
         pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
-            sift_rs_col_build_rel(idx, cx.cast(), out, eb)
+            sift_rs_col_build_rel(idx, cx, out, eb)
         })
     };
     #[cfg(feature = "testing")]
@@ -413,7 +422,7 @@ pub unsafe extern "C" fn sift_jrnl_take(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_jrnl_take(h.cast(), idx, s, st.cast(), out)
+            sift_rs_jrnl_take(h.cast(), idx, s.cast(), st.cast(), out)
         })
     }
 }
@@ -425,7 +434,7 @@ pub unsafe extern "C" fn sift_jrnl_vouches(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_jrnl_vouches(h.cast(), idx, st.cast(), s, out)
+            sift_rs_jrnl_vouches(h.cast(), idx, st.cast(), s.cast(), out)
         })
     }
 }
@@ -437,7 +446,7 @@ pub unsafe extern "C" fn sift_scope_journal_read_stamp(
 ) -> SiftConnStampC {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, SiftConnStampC::default(), |out| {
-            sift_rs_scope_journal_read_stamp(rel, st.cast(), s, ptr::from_mut(out).cast())
+            sift_rs_scope_journal_read_stamp(rel, st.cast(), s.cast(), ptr::from_mut(out).cast())
         })
     }
 }
@@ -449,7 +458,7 @@ pub unsafe extern "C" fn sift_jrnl_inserted_rows(
 ) -> u64 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_jrnl_inserted_rows(h.cast(), idx, st.cast(), s, out)
+            sift_rs_jrnl_inserted_rows(h.cast(), idx, st.cast(), s.cast(), out)
         })
     }
 }
@@ -464,7 +473,7 @@ pub unsafe extern "C" fn sift_jrnl_changed(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
-            sift_rs_jrnl_changed(h.cast(), idx, st.cast(), s, cap, hr, keys, out)
+            sift_rs_jrnl_changed(h.cast(), idx, st.cast(), s.cast(), cap, hr, keys, out)
         })
     }
 }
@@ -477,7 +486,7 @@ pub unsafe extern "C" fn sift_jrnl_unchanged(
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(idx, false, |out| {
-            sift_rs_jrnl_unchanged(h.cast(), idx, st.cast(), s, out)
+            sift_rs_jrnl_unchanged(h.cast(), idx, st.cast(), s.cast(), out)
         })
     }
 }

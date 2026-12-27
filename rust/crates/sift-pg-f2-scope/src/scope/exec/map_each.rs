@@ -8,7 +8,7 @@
 use core::ffi::c_void;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, ScopeAggAccState, check_dim_slots_present,
@@ -140,7 +140,7 @@ pub unsafe fn sift_f2_scope_ent_dim_view(
 /// All pointers must be valid (`ext` may be null).
 pub unsafe fn sift_f2_scope_dim_setup(
     sp: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
     sd_out: &mut *const SiftScopeDimC,
     nk_out: &mut u32,
@@ -254,9 +254,9 @@ pub unsafe fn sift_f2_scope_dim_setup(
 /// All pointers must be valid (`ext`, `ge`, `gb` may be null when unused).
 pub unsafe fn sift_f2_scope_map_dim_acc(
     sp: *const c_void,
-    sc: *const c_void,
+    sc: *const HostScope,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     shape: SiftScopeShapeC,
     keys: *const i64,
     dim_slot: *const i32,
@@ -407,7 +407,7 @@ fn accumulate_presence_dist(
 /// All pointers must be valid (`w` may be null).
 pub unsafe fn sift_rs_scope_can_ent_month_dist(
     sp: *const c_void,
-    sc: *mut c_void,
+    sc: *mut HostScope,
     w: *const ScopeMonthWindowC,
     grain: u32,
     bucket: i32,
@@ -479,7 +479,7 @@ fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
 
 #[allow(clippy::too_many_arguments)]
 fn compute_map_each_dist(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     sp: *const c_void,
     info: &ScopeSpecInfo,
     w: *const ScopeMonthWindowC,
@@ -660,7 +660,7 @@ fn compute_map_each_dist(
 /// # Safety
 /// All pointers must be valid (`kr_vals`/`kr_nulls` may be null).
 pub unsafe fn sift_rs_scope_map_each_emit(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     sp: *const c_void,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -673,7 +673,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     merged_keys: i64,
     member_key_datum: Datum,
     emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

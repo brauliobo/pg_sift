@@ -30,7 +30,7 @@ pub const PLAN_F1: F1Hooks = F1Hooks {
             a0: *mut sift_abi::HostMemCtx,
             a1: *mut core::ffi::c_void,
             a2: i16,
-            a3: *mut core::ffi::c_void,
+            a3: *mut sift_abi::HostSnap,
         ) -> *mut core::ffi::c_void {
             // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
             unsafe { crate::f1::conn::pg_fill::sift_conn_probe_begin(a0, a1, a2, a3).cast() }

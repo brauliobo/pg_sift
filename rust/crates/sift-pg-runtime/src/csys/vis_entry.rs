@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_vis_count(
 pub unsafe extern "C" fn sift_vis_begin(
     v: *mut CSiftVis,
     heap: *mut sift_abi::HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     index: *mut sift_abi::HostRel,
     dir_version: u32,
 ) {
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_vis_filter_page(
 pub unsafe extern "C" fn sift_vis_fetch(
     v: *mut CSiftVis,
     tid: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     let mut ok = false;
     // SAFETY: `v` is a valid `SiftVis` pointer.

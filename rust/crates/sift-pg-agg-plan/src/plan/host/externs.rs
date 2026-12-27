@@ -22,7 +22,7 @@ pub use crate::plan::node::direct::tuplestore_gettupleslot;
 pub use sift_pg_agg_abi::externs::ExecIndexEvalRuntimeKeys;
 
 unsafe extern "C" {
-    pub fn CreateStandaloneExprContext() -> *mut c_void;
+    pub fn CreateStandaloneExprContext() -> *mut sift_abi::PgExprContext;
     pub fn ExecIndexBuildScanKeys(
         ps: *mut c_void,
         ix: *mut c_void,
@@ -40,7 +40,7 @@ unsafe extern "C" {
     pub fn ScanKeyInit(sk: *mut c_void, att: i16, strat: u16, proc: u32, arg: u64);
     pub fn deparse_expression(n: *mut c_void, ctx: *mut c_void, fp: bool, si: bool) -> *mut c_void;
     pub fn getTypeInputInfo(ty: u32, ti: *mut u32, iop: *mut u32);
-    pub fn index_getnext_slot(sc: *mut c_void, dir: c_int, sl: *mut c_void) -> bool;
+    pub fn index_getnext_slot(sc: *mut c_void, dir: c_int, sl: *mut sift_abi::HostSlot) -> bool;
     pub fn index_rescan(sc: *mut c_void, sk: *mut c_void, nk: c_int, ob: *mut c_void, nob: c_int);
     pub fn sift_ap_s1_cb(idx: u32) -> *mut c_void;
     pub fn tuplestore_tuple_count(ts: *mut c_void) -> i64;

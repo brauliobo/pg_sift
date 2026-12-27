@@ -198,7 +198,7 @@ unsafe fn emit_unmatched_spilled(
                 Ok(None) => return SiftStatus::Ok,
                 Err(st) => return st,
             }
-            sift_r3_th_store_min_tup(h.buf, h.slot);
+            sift_r3_th_store_min_tup(h.buf, h.slot.cast());
             crate::try_status!(sift_r3_th_call_emit(emit, arg, none_slot, h.slot, err));
         }
     }
@@ -248,7 +248,7 @@ unsafe fn join_spilled_part_chunks(
                     Err(st) => return st,
                 }
                 crate::try_status!(sift_host_check_interrupts(err));
-                sift_r3_th_store_min_tup(h.cell_buf, cell_slot);
+                sift_r3_th_store_min_tup(h.cell_buf, cell_slot.cast());
                 crate::try_status!(sift_rs_two_hash_probe(h, cell_slot, err));
                 loop {
                     let mut sr = ptr::null_mut();

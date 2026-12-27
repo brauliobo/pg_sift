@@ -109,12 +109,12 @@ pub unsafe fn sift_r3_pg_agg_range_test(
     }
     if qr.i32s[1] == 1 {
         let args = qr.p[1];
-        if unsafe { sift_r3_pg_list_len(args) } != 2 {
+        if unsafe { sift_r3_pg_list_len(args.cast()) } != 2 {
             return false;
         }
         let mut opno = qr.u32s[0];
-        let mut arg = unsafe { sift_r3_pg_list_nth(args, 0) };
-        let mut c = unsafe { sift_r3_pg_list_nth(args, 1) };
+        let mut arg = unsafe { sift_r3_pg_list_nth(args.cast(), 0) };
+        let mut c = unsafe { sift_r3_pg_list_nth(args.cast(), 1) };
         let mut ar = SiftF2AsPgReq::default().p(0, arg);
         if unsafe { sift_f2as_node_info(&mut ar, err) } != SiftStatus::Ok {
             return false;
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             {
                 return false;
             }
-            let farg0 = unsafe { sift_r3_pg_list_nth(ar.p[1], 0) };
+            let farg0 = unsafe { sift_r3_pg_list_nth(ar.p[1].cast(), 0) };
             let d = unsafe { f2as_range_col(in_p, schema.cast(), first, farg0, err) };
             if d.is_null() {
                 return false;
@@ -237,7 +237,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
     if qr.i32s[1] == 5 || qr.i32s[1] == 6 {
         let any = qr.i32s[1] == 5;
         let args = qr.p[1];
-        let nargs = unsafe { sift_r3_pg_list_len(args) };
+        let nargs = unsafe { sift_r3_pg_list_len(args.cast()) };
         let kids =
             unsafe { f2_palloc_in(ptr::null_mut(), nargs.max(1) as usize * 104, false, err) };
         if crate::common::err_failed(err) {
@@ -245,7 +245,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         }
         let mut n = 0;
         for i in 0..nargs {
-            let a = unsafe { sift_r3_pg_list_nth(args, i) };
+            let a = unsafe { sift_r3_pg_list_nth(args.cast(), i) };
             if unsafe {
                 sift_r3_pg_agg_range_test(
                     in_p,
@@ -310,7 +310,10 @@ unsafe fn f2as_sample_admits(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const c_void) -> f64 {
+pub unsafe extern "C" fn sift_f2_agg_range_prune(
+    indexoid: u32,
+    quals: *const sift_abi::PgList,
+) -> f64 {
     let mut share = 1.0f64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -391,7 +394,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
 ) {
     let vqual: *const c_void = unsafe { rd_off(spec, 6888) };
     let vqual_prune_n: c_int = unsafe { rd_off(spec, 6896) };
-    let nq = unsafe { sift_r3_pg_list_len(vqual) };
+    let nq = unsafe { sift_r3_pg_list_len(vqual.cast()) };
     let is_table: bool = unsafe { rd_off(in_p, 4) };
     let nkeys: c_int = unsafe { rd_off(in_p, 8) };
     let mut safe_att = 0i16;
@@ -405,7 +408,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
         }
         let mut tb = [0u8; 56];
         let mut tr = SiftF2AsPgReq::default()
-            .p(0, unsafe { sift_r3_pg_list_nth(vqual, i) })
+            .p(0, unsafe { sift_r3_pg_list_nth(vqual.cast(), i) })
             .p(1, params)
             .p(2, tb.as_mut_ptr());
         if unsafe { sift_f2as_time_bound(&mut tr, err) } != SiftStatus::Ok {

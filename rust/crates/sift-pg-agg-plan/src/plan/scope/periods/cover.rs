@@ -446,7 +446,7 @@ pub fn key_state(
 pub fn resolve_semi(
     scope: *const c_void,
     root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *const c_void,
+    input_rel: *const sift_abi::HostRelOptInfo,
     out: *mut CSiftScopeSemi,
 ) -> Result<(), SiftError> {
     let base = bms_intersect(
@@ -560,7 +560,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
     Ok(true)
 }
 
-pub fn outer_join(root: *const c_void) -> Result<bool, SiftError> {
+pub fn outer_join(root: *const sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
     let jinfo = pg(10, p2u(root), 0, 1)?[1];
     run_outer_join(&pg_only_host(), jinfo)
 }

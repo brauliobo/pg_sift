@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_pg_map_mem_init_validation(tr: *mut c_void, err: *mut 
 pub(crate) unsafe fn sift_pg_map_cover_parts<M>(
     heap: *mut HostRel,
     host: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     rtr: *const c_void,
     st: *mut c_void,
     sk: *mut *const u64,
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_pg_map_cover_parts<M>(
     let mut a = leaf::preaggregate_pg::PreaggCoverParts {
         arg0: heap.cast(),
         arg1: host,
-        arg2: snap,
+        arg2: snap.cast(),
         arg3: rtr.cast_mut(),
         arg4: st,
         arg5: sk.cast(),

@@ -15,7 +15,6 @@ use crate::f2::storage::abi::base::{
     CColIn, SEC_AGG_TOTALS, SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_CHINT_NUM64, pg_alloc,
     sift_f2d_alloc_huge, sift_f2d_part_read_sec_try, sift_f2d_repalloc_huge,
 };
-use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::err_from_buf;
 
 #[cfg(feature = "testing")]
@@ -529,7 +528,7 @@ pub unsafe fn sift_agg_totals_find(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_agg_totals_join(
     rel: *mut HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     total_ng: u32,
     len_out: *mut u64,
@@ -559,7 +558,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             unsafe { sift_f2d_part_read_sec_try(rel, p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb) }
         })?;
         // SAFETY: `p` points to a valid `SiftPart`.
-        let ng = unsafe { (*p.cast::<CSiftPart>()).hdr.ngranules };
+        let ng = unsafe { (*p).hdr.ngranules };
         let mut h = ptr::null();
         let mut c = ptr::null();
         if sec_ptr.is_null()

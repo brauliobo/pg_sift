@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -117,7 +117,7 @@ pub unsafe fn sift_r3_rows_sort_finish(sort: *mut c_void, err: *mut SiftErrBuf) 
 
 pub unsafe fn sift_r3_rows_sort_next(
     sort: *mut c_void,
-    out_slot: *mut c_void,
+    out_slot: *mut HostSlot,
     n: i32,
     values: *mut u64,
     isnull: *mut bool,
@@ -127,7 +127,7 @@ pub unsafe fn sift_r3_rows_sort_next(
     unsafe {
         crate::leaf::leaf_output(
             LOP_ROWS_BSORT,
-            &[sort, out_slot, values.cast(), isnull.cast()],
+            &[sort, out_slot.cast(), values.cast(), isnull.cast()],
             &[2],
             &[i64::from(n)],
             got_out,
@@ -151,12 +151,12 @@ pub unsafe fn sift_r3_rows_sort_skip(
 pub unsafe fn sift_r3_rows_sort_end(
     sort: *mut c_void,
     in_slot: *mut c_void,
-    out_slot: *mut c_void,
+    out_slot: *mut HostSlot,
 ) {
     unsafe {
         leaf_q(LQ_BSORT_END, sort, ptr::null(), 0);
         leaf_q(LQ_DROP_SLOT, in_slot, ptr::null(), 0);
-        leaf_q(LQ_DROP_SLOT, out_slot, ptr::null(), 0);
+        leaf_q(LQ_DROP_SLOT, out_slot.cast(), ptr::null(), 0);
     }
 }
 
@@ -250,7 +250,7 @@ pub fn sift_r3_rows_datum_value_fn() -> unsafe extern "C" fn(*mut c_void, i32, *
 pub unsafe fn sift_r3_th_init_pg(
     dim: *mut c_void,
     ps: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     h: *mut CTwoHash,
     err: *mut SiftErrBuf,
@@ -258,7 +258,7 @@ pub unsafe fn sift_r3_th_init_pg(
     unsafe {
         super::leaf_void(
             LOP_TH_INIT,
-            &[dim, ps, econtext, cx.cast(), h.cast()],
+            &[dim, ps, econtext.cast(), cx.cast(), h.cast()],
             &[],
             &[],
             err,
@@ -268,7 +268,7 @@ pub unsafe fn sift_r3_th_init_pg(
 
 pub unsafe fn sift_r3_th_exec_proc_node(
     ps: *mut c_void,
-    slot_out: *mut *mut c_void,
+    slot_out: *mut *mut HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[ps], &[], &[]);
@@ -276,7 +276,7 @@ pub unsafe fn sift_r3_th_exec_proc_node(
     if st.is_ok() {
         unsafe {
             let [_, tuple_slot, ..] = a.p;
-            *slot_out = tuple_slot
+            *slot_out = tuple_slot.cast()
         };
     }
     st
@@ -289,7 +289,7 @@ pub unsafe fn sift_r3_th_plan_rows(ps: *const c_void) -> f64 {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_th_eval_spine_row(
     h: *mut CTwoHash,
-    slot: *mut c_void,
+    slot: *mut HostSlot,
     hash_out: &mut u64,
     tup_out: &mut *mut c_void,
     tlen_out: &mut u32,
@@ -297,7 +297,7 @@ pub unsafe fn sift_r3_th_eval_spine_row(
     keep_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftAggLeafArgs::new(&[h.cast(), slot], &[], &[]);
+    let mut a = SiftAggLeafArgs::new(&[h.cast(), slot.cast()], &[], &[]);
     let st = unsafe { leaf_op(LOP_TH_EVAL_SPINE, &mut a, err) };
     if st.is_ok() {
         {
@@ -548,8 +548,8 @@ pub unsafe fn sift_r3_th_restore_spilled_row(
     }
 }
 
-pub unsafe fn sift_r3_th_store_min_tup(buf: *const u8, slot: *mut c_void) {
-    unsafe { leaf_q(LQ_STORE_MIN_TUP, buf.cast(), slot, 0) };
+pub unsafe fn sift_r3_th_store_min_tup(buf: *const u8, slot: *mut HostSlot) {
+    unsafe { leaf_q(LQ_STORE_MIN_TUP, buf.cast(), slot.cast(), 0) };
 }
 
 pub unsafe fn sift_r3_th_call_emit(

@@ -62,7 +62,7 @@ const F_STRING_AGG_TEXT_TEXT: u64 = 3538;
 
 struct NormalState {
     cx: *mut c_void,
-    rels: Vec<(*const c_void, f64)>,
+    rels: Vec<(*const sift_abi::HostRelOptInfo, f64)>,
 }
 
 thread_local! {
@@ -100,12 +100,12 @@ pub fn sift_agg_path_is_agg(p: *const c_void) -> bool {
     path_is_agg_rs(p)
 }
 
-fn pathlist_normal_cost(rel: *const c_void, k: f64) -> f64 {
-    let ri = query::rel_info(rel.cast_mut());
+fn pathlist_normal_cost(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
+    let ri = query::rel_info(rel.cast_mut().cast());
     let pathlist = ri.paths;
     let mut c = -1.0;
-    for i in 0..list_len(pathlist) {
-        let path = list_nth(pathlist, i);
+    for i in 0..list_len(pathlist.cast()) {
+        let path = list_nth(pathlist.cast(), i);
         if path_is_agg_rs(path) {
             continue;
         }
@@ -118,7 +118,7 @@ fn pathlist_normal_cost(rel: *const c_void, k: f64) -> f64 {
     c
 }
 
-pub fn note_normal_rs(rel: *const c_void) -> Result<(), SiftError> {
+pub fn note_normal_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<(), SiftError> {
     if !arms_noted() {
         return Ok(());
     }
@@ -148,7 +148,7 @@ pub fn note_normal_rs(rel: *const c_void) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn normal_cost_rs(rel: *const c_void, k: f64) -> f64 {
+pub fn normal_cost_rs(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
     let c = pathlist_normal_cost(rel, k);
     if c < 0.0 && k < 0.0 && arms_noted() {
         return NORMAL_RELS.with(|r| {
@@ -261,14 +261,14 @@ fn tid_bound(relid: u32, clause: *const c_void) -> Option<(u8, u64)> {
 
 pub fn tid_bounds_rs(
     relid: u32,
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
 ) -> Result<(bool, u64, u64, *mut c_void), SiftError> {
     let mut bounded = false;
     let mut lo = 0u64;
     let mut hi = SIFT_AGG_TID_END;
     let mut rest: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(clauses) {
-        let ri = list_nth(clauses, i);
+    for i in 0..list_len(clauses.cast()) {
+        let ri = list_nth(clauses.cast(), i);
         let rii = query::restrict_info(ri);
         let pseudoconst = (rii.flags & 1) != 0;
         if !pseudoconst && let Some((code, key)) = tid_bound(relid, rii.clause) {
@@ -298,7 +298,7 @@ pub fn tid_qual_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftError>
         !xseed.is_null() || bms_membership(pi.base_rels) == BMS_SINGLETON
     };
 
-    let reli = query::rel_info(rel);
+    let reli = query::rel_info(rel.cast());
     let relid = reli.relid as u32;
     let rta = query::planner_rt(root.cast(), relid as u64);
     let rti = query::rte_info(rta);
@@ -386,7 +386,7 @@ fn distinct_int_extrema(a: *const c_void) -> Result<Option<u32>, SiftError> {
     let si = query::tail::sgc_info(list_nth(aggdistinct, 0));
     let et = pg_leaf::expression_info(ti.expr)?.ty;
     if aggtype != typid
-        || list_nth_oid(aggargtypes, 0) != typid
+        || list_nth_oid(aggargtypes.cast(), 0) != typid
         || (et as u32) != typid
         || ti.sort_ref == 0
         || si.sort_ref != ti.sort_ref
@@ -459,7 +459,7 @@ pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftErr
     if list_len(aggargtypes) == 1 {
         let ek = backend::sift_range::aggregate_kind(
             name_p.cast(),
-            list_nth_oid(aggargtypes, 0) as u64,
+            list_nth_oid(aggargtypes.cast(), 0) as u64,
         )?;
         if ek.matched != 0 {
             // SAFETY: caller provides writable `kind_out`.

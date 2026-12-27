@@ -166,8 +166,8 @@ pub unsafe fn grouped_slots_inner(
         // SAFETY: `sift_pack_batch` packs `n` rows into `grp.hash` / `grp.ikey`.
         unsafe {
             sift_pack_batch(
-                (&raw const st.pack).cast(),
-                kvs.as_ptr().cast(),
+                (&raw const st.pack),
+                kvs.as_ptr(),
                 grp.sel.as_ptr(),
                 n,
                 grp.hash.as_mut_ptr(),
@@ -268,7 +268,7 @@ unsafe fn grouped_slice_inner(
         n = kept;
     } else if set_locked(st) {
         // SAFETY: `sift_lock_compact` compacts `grp.sel` and `grp.slots` for `n` rows.
-        n = unsafe { sift_lock_compact(grp.sel.as_mut_ptr(), grp.slots.as_mut_ptr().cast(), n) };
+        n = unsafe { sift_lock_compact(grp.sel.as_mut_ptr(), grp.slots.as_mut_ptr(), n) };
     }
     let tiers = group_dist_tiers(grp);
     for d in 0..(grp.ndist.max(0) as usize) {
@@ -319,7 +319,7 @@ unsafe fn batch_rows_inner(
         unsafe {
             sift_lock_set_build(
                 &mut set.lock,
-                (&raw const set.ht).cast(),
+                (&raw const set.ht),
                 set.packed,
                 &set.pack,
                 k0.r#type == SVEC_I64,
@@ -578,14 +578,7 @@ pub fn pack_plan_set(spec: &CSiftAggSpec, set: &mut CAggSet) -> bool {
         sign[i] = s;
     }
     // SAFETY: `sift_pack_plan` reads `nk` items from `width`/`sign` and writes `set.pack`.
-    unsafe {
-        sift_pack_plan(
-            width.as_ptr(),
-            sign.as_ptr(),
-            set.nk,
-            (&raw mut set.pack).cast(),
-        )
-    }
+    unsafe { sift_pack_plan(width.as_ptr(), sign.as_ptr(), set.nk, (&raw mut set.pack)) }
 }
 
 pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Result<(), SiftError> {

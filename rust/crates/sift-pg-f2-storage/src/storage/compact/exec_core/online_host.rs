@@ -111,7 +111,7 @@ impl OnlineHost for PgCompact<'_> {
                     run.key_lo,
                     run.gens,
                     s.ngens,
-                    sift_f2_spec_key_sig(s.spec.cast()),
+                    sift_f2_spec_key_sig(s.spec),
                 );
                 run.rel_ext = pg_alloc(ptr::null_mut(), size_of::<CExtent>(), false).cast();
                 sift_xid_horizon_init(&mut run.hc, CFullTransactionId { value: run.horizon });

@@ -41,7 +41,7 @@ pub(crate) fn keys_doc_impl(
     keys: *mut c_void,
     values: *const u64,
     isnull: *const bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     let index = unsafe { bm25a_doc_keys_index(keys) };
     let mut info = Bm25aIndexInfo::default();
@@ -287,7 +287,7 @@ pub(crate) fn build_attr_layout(
 
 struct HeapAttrState {
     heap: *mut HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     ncols: c_int,
     attnos: [i16; SIFT_ATTR_MAXCOLS],
     types: [u32; SIFT_ATTR_MAXCOLS],
@@ -352,7 +352,10 @@ unsafe extern "C" fn attr_close_cb(arg: *mut c_void) {
     unsafe { attr_src_close_rs(h.heap, h.slot) };
 }
 
-fn attr_src_impl(wt: *mut c_void, mcxt: *mut c_void) -> Result<*mut CSiftAttrSrc, SiftError> {
+fn attr_src_impl(
+    wt: *mut sift_abi::HostWriteTarget,
+    mcxt: *mut sift_abi::HostMemCtx,
+) -> Result<*mut CSiftAttrSrc, SiftError> {
     let mut heap = ptr::null_mut();
     let mut slot = ptr::null_mut();
     let mut attnos = [0i16; SIFT_ATTR_MAXCOLS];
@@ -388,7 +391,7 @@ fn attr_src_impl(wt: *mut c_void, mcxt: *mut c_void) -> Result<*mut CSiftAttrSrc
         )
     })?;
     let state_ptr = Box::into_raw(Box::new(HeapAttrState {
-        heap: heap,
+        heap,
         slot,
         ncols,
         attnos,
@@ -719,7 +722,7 @@ unsafe fn read_tid(tid: *const c_void) -> (u32, u16) {
 pub unsafe extern "C" fn sift_bm25_doc_keys(
     index: *mut HostRel,
     keys: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) {
     pg_call(index, || {
         let mut info = Bm25aIndexInfo::default();
@@ -733,7 +736,7 @@ pub unsafe extern "C" fn sift_bm25_keys_doc(
     keys: *mut c_void,
     values: *const u64,
     isnull: *const bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     let idx = unsafe { bm25a_doc_keys_index(keys) };
     pg_call(idx, || keys_doc_impl(keys, values, isnull, cx))
@@ -744,7 +747,7 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
     index: *mut HostRel,
     values: *const u64,
     isnull: *const bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     pg_call(index, || {
         let cur_cx = unsafe { bm25a_mcxt_current() };
@@ -765,8 +768,8 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut c_void,
-    slot: *mut c_void,
-    estate: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
+    estate: *mut sift_abi::PgExecutorState,
 ) -> *mut c_void {
     pg_call(index, || {
         let mut values = [0u64; INDEX_MAX_KEYS];
@@ -823,7 +826,10 @@ pub unsafe fn sift_attr_array_set(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_attr_src(wt: *mut c_void, mcxt: *mut c_void) -> *mut CSiftAttrSrc {
+pub unsafe extern "C" fn sift_attr_src(
+    wt: *mut sift_abi::HostWriteTarget,
+    mcxt: *mut sift_abi::HostMemCtx,
+) -> *mut CSiftAttrSrc {
     pg_call(ptr::null_mut(), || attr_src_impl(wt, mcxt))
 }
 

@@ -226,7 +226,7 @@ pub(super) unsafe fn card_open_part(
         if cx.is_null() {
             let mut part = ptr::null_mut();
             let _ = sift_r3_part_open_desc(rel, d.cast(), part_id, &mut part, err);
-            return part;
+            return part.cast();
         }
         let key = (
             locator.spc_oid,
@@ -256,7 +256,7 @@ pub(super) unsafe fn card_open_part(
         let _ = sift_pg_card_op(
             8,
             rel,
-            part,
+            part.cast(),
             ptr::null_mut(),
             0,
             cx.cast(),
@@ -269,7 +269,7 @@ pub(super) unsafe fn card_open_part(
                 m.borrow_mut().map.insert(key, part as usize);
             });
         }
-        part
+        part.cast()
     }
 }
 
@@ -277,7 +277,7 @@ pub(super) unsafe fn card_open_part(
 pub(super) unsafe fn choose_parts(
     index: *mut HostRel,
     locator: CRelFileLocator,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     plan: &CSiftPlanSnapshot,
     out: &mut [CardPart; SIFT_AGG_CARD_PARTS],
     total: u32,
@@ -331,14 +331,14 @@ pub(super) unsafe fn choose_parts(
             let (ncols, ng) = part_hdr_dims(p.part);
             p.ng = ng;
             let mut dir = ptr::null_mut();
-            let _ = sift_r3_part_granule_dir(index, p.part, &mut dir, err);
+            let _ = sift_r3_part_granule_dir(index, p.part.cast(), &mut dir, err);
             return_on_error!(err, 0);
             p.dir = dir.cast();
             if !store.is_null() {
                 p.phys = sift_pg_card_op(
                     0,
                     index,
-                    store.cast_mut(),
+                    store.cast_mut().cast(),
                     p.part,
                     0,
                     ptr::null_mut(),
@@ -357,7 +357,7 @@ pub(super) unsafe fn choose_parts(
                 let mut mblob = ptr::null_mut();
                 let _ = sift_r3_part_read_section(
                     index,
-                    p.part,
+                    p.part.cast(),
                     SEC_COL_STATS,
                     &mut len,
                     &mut blob,
@@ -366,7 +366,7 @@ pub(super) unsafe fn choose_parts(
                 return_on_error!(err, 0);
                 let _ = sift_r3_part_read_section(
                     index,
-                    p.part,
+                    p.part.cast(),
                     SEC_MERGEABLE_STATS,
                     &mut mlen,
                     &mut mblob,
@@ -383,7 +383,7 @@ pub(super) unsafe fn choose_parts(
                 let mut exc = ptr::null_mut();
                 let _ = sift_r3_part_read_section(
                     index,
-                    p.part,
+                    p.part.cast(),
                     SEC_VARIANT_EXC,
                     &mut elen,
                     &mut exc,
@@ -408,7 +408,7 @@ unsafe fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
     for ch in chosen {
         // SAFETY: `ch.part` and `ch.d` are valid.
         unsafe {
-            let cube = sift_part_section(ch.part, SEC_PREAGG);
+            let cube = sift_part_section(ch.part.cast(), SEC_PREAGG);
             if !cube.is_null() {
                 cubes += (sec_len(cube.cast()) as f64) * f64::from(ch.parts);
             }
@@ -734,7 +734,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 meta.ncols as u32,
                 meta.timed,
                 is_table,
-                target_cx.cast(),
+                target_cx,
             )
             .cast::<SiftCardStatsView>();
             if !syn_view.is_null() {
@@ -850,7 +850,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                         view = card_shm_load_impl(
                             rel.cast(),
                             &shm_key,
-                            card_cx.cast(),
+                            card_cx,
                             sampled.as_mut_ptr(),
                             &mut nsampled,
                         )
@@ -867,7 +867,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                             meta.timed,
                             has_l0,
                             is_table,
-                            card_cx.cast(),
+                            card_cx,
                         )
                         .cast();
                         if view.is_null() {

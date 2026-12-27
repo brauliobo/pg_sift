@@ -41,8 +41,8 @@ unsafe extern "C" {
     static IsBinaryUpgrade: bool;
     static IsUnderPostmaster: bool;
     static TransactionXmin: u32;
-    static TopMemoryContext: *mut c_void;
-    static CurrentMemoryContext: *mut c_void;
+    static TopMemoryContext: *mut sift_abi::HostMemCtx;
+    static CurrentMemoryContext: *mut sift_abi::HostMemCtx;
     static max_parallel_maintenance_workers: c_int;
     static sift_dead_rewrite_pct: c_int;
     static sift_async_maintenance: bool;
@@ -75,10 +75,14 @@ unsafe extern "C" {
 
     pub fn ActiveSnapshotSet() -> bool;
     fn GetOldestMultiXactId() -> u32;
-    fn CheckForSerializableConflictOut(rel: *mut sift_abi::HostRel, xid: u32, snap: *mut c_void);
+    fn CheckForSerializableConflictOut(
+        rel: *mut sift_abi::HostRel,
+        xid: u32,
+        snap: *mut sift_abi::HostSnap,
+    );
     fn SetCurrentStatementStartTimestamp();
     fn GlobalVisCheckRemovableXid(rel: *mut sift_abi::HostRel, xid: u32) -> bool;
-    static CacheMemoryContext: *mut c_void;
+    static CacheMemoryContext: *mut sift_abi::HostMemCtx;
     static sift_tbl_f1_ops: c_void;
 
 }
@@ -308,7 +312,11 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                 _ => u64::from(GetOldestMultiXactId()),
             },
             215 => {
-                CheckForSerializableConflictOut(p0.cast_mut().cast(), i0 as u32, p1.cast_mut());
+                CheckForSerializableConflictOut(
+                    p0.cast_mut().cast(),
+                    i0 as u32,
+                    p1.cast_mut().cast(),
+                );
                 0
             }
             _ => return None,
@@ -345,12 +353,12 @@ pub fn external_attr(index: i64, desc: *mut c_void, datum: u64) -> Result<u64, S
 }
 
 pub fn identity_member(index: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(bms_is_member((index as c_int) + 8, attrs))) }
+    unsafe { Ok(u64::from(bms_is_member((index as c_int) + 8, attrs.cast()))) }
 }
 
 pub fn free_bitmap(attrs: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        bms_free(attrs);
+        bms_free(attrs.cast());
 
         Ok(())
     }
@@ -747,7 +755,12 @@ pub fn natts(desc: *mut c_void) -> Result<u64, SiftError> {
 }
 
 pub fn attr_member(number: i64, attrs: *mut c_void) -> Result<u64, SiftError> {
-    unsafe { Ok(u64::from(bms_is_member((number as c_int) + 7, attrs))) }
+    unsafe {
+        Ok(u64::from(bms_is_member(
+            (number as c_int) + 7,
+            attrs.cast(),
+        )))
+    }
 }
 
 pub fn outer_user() -> Result<u64, SiftError> {
@@ -871,7 +884,7 @@ pub fn table_cache(relation: *mut c_void) -> Result<TableCache, SiftError> {
         let has_c = !rd_at::<*mut c_void>(r, pg_layout().relation_cache).is_null();
         output.cached = u64::from(has_c);
         if !has_c {
-            let hdr = match pg_alloc_in(CacheMemoryContext.cast(), 8, false) {
+            let hdr = match pg_alloc_in(CacheMemoryContext, 8, false) {
                 Ok(p) => p,
                 Err(e) => return Err(e),
             };

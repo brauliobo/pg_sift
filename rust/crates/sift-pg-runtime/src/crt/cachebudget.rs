@@ -9,7 +9,7 @@ pub(crate) use crate::crt::host::cache_prog::{
 };
 use core::cell::RefCell;
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) use super::memtrack::CMemContextCallback;
@@ -30,10 +30,10 @@ pub use sift_pg_col::host::types::CCacheKind;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CContainerSlot {
-    pub cx: *mut c_void,
-    pub reset_cx: *mut c_void,
-    pub parent_cx: *mut c_void,
-    pub last_head: *mut c_void,
+    pub cx: *mut HostMemCtx,
+    pub reset_cx: *mut HostMemCtx,
+    pub parent_cx: *mut HostMemCtx,
+    pub last_head: *mut HostMemCtx,
     pub last_self: usize,
     pub cb: CMemContextCallback,
     pub pending_reset: bool,
@@ -47,20 +47,20 @@ pub struct CContainerSlot {
 #[derive(Debug)]
 pub struct CEntrySlot {
     pub cb: CMemContextCallback,
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
     pub owner: *mut CContainerSlot,
     pub accounted: usize,
     pub detached: bool,
     pub present: bool,
-    pub reset_parent: *mut c_void,
+    pub reset_parent: *mut HostMemCtx,
 }
 
 pub(crate) struct CacheState {
-    pub cache_root: *mut c_void,
-    pub retired_root: *mut c_void,
-    pub track_cx: *mut c_void,
-    pub deleting_cx: *mut c_void,
-    pub charged: *mut c_void,
+    pub cache_root: *mut HostMemCtx,
+    pub retired_root: *mut HostMemCtx,
+    pub track_cx: *mut HostMemCtx,
+    pub deleting_cx: *mut HostMemCtx,
+    pub charged: *mut HostMemCtx,
     pub charged_cb: Box<CMemContextCallback>,
     pub inline_containers: Box<[CContainerSlot; CACHE_MAX_CONTAINERS]>,
     pub all_containers: Vec<*mut CContainerSlot>,
@@ -182,7 +182,7 @@ impl CacheState {
         }
     }
 
-    pub(crate) fn container_lookup(&self, cx: *mut c_void) -> *mut CContainerSlot {
+    pub(crate) fn container_lookup(&self, cx: *mut HostMemCtx) -> *mut CContainerSlot {
         // SAFETY: phase visit hook.
         unsafe { sift_r3_host_phase_visit(PhaseVisit::CacheContainerLookup as i32) };
         if cx.is_null() {
@@ -194,7 +194,7 @@ impl CacheState {
             .unwrap_or(core::ptr::null_mut())
     }
 
-    pub(crate) fn find_container_raw(&self, cx: *mut c_void) -> *mut CContainerSlot {
+    pub(crate) fn find_container_raw(&self, cx: *mut HostMemCtx) -> *mut CContainerSlot {
         let c = self.container_lookup(cx);
         // SAFETY: `c` is a live `CContainerSlot` if non-null.
         if !c.is_null() && !unsafe { (*c).cx }.is_null() {
@@ -204,7 +204,7 @@ impl CacheState {
         }
     }
 
-    pub(crate) fn find_any_tracked_entry(&self, cx: *mut c_void) -> *mut CEntrySlot {
+    pub(crate) fn find_any_tracked_entry(&self, cx: *mut HostMemCtx) -> *mut CEntrySlot {
         // SAFETY: step & phase visit hook.
         unsafe {
             sift_r3_host_cache_step_lookup();
@@ -219,7 +219,7 @@ impl CacheState {
             .unwrap_or(core::ptr::null_mut())
     }
 
-    pub(crate) fn find_tracked_entry(&self, cx: *mut c_void) -> *mut CEntrySlot {
+    pub(crate) fn find_tracked_entry(&self, cx: *mut HostMemCtx) -> *mut CEntrySlot {
         let te = self.find_any_tracked_entry(cx);
         // SAFETY: `te` is live if non-null.
         if !te.is_null() && !unsafe { (*te).detached } {
@@ -229,7 +229,7 @@ impl CacheState {
         }
     }
 
-    pub(crate) fn in_budget(&self, mut cx: *mut c_void) -> bool {
+    pub(crate) fn in_budget(&self, mut cx: *mut HostMemCtx) -> bool {
         while !cx.is_null() {
             if cx == self.cache_root || cx == self.charged {
                 return true;
@@ -240,7 +240,7 @@ impl CacheState {
         false
     }
 
-    pub(crate) fn is_under_deleting(&self, cx: *mut c_void) -> bool {
+    pub(crate) fn is_under_deleting(&self, cx: *mut HostMemCtx) -> bool {
         if self.deleting_cx.is_null() {
             return false;
         }
@@ -255,7 +255,7 @@ impl CacheState {
         false
     }
 
-    pub(crate) fn ancestor_tracked_entry(&self, mut cx: *mut c_void) -> *mut CEntrySlot {
+    pub(crate) fn ancestor_tracked_entry(&self, mut cx: *mut HostMemCtx) -> *mut CEntrySlot {
         while !cx.is_null() && cx != self.cache_root {
             let te = self.find_tracked_entry(cx);
             if !te.is_null() {
@@ -318,14 +318,14 @@ fn release_tracking_entry(te: *mut CEntrySlot) {
         s.entry_by_cx.remove(&(cx as usize));
         s.active_entries.remove(&(te as usize));
     });
-    free_tracking_slot(te.cast::<c_void>());
+    free_tracking_slot(te.cast());
 }
 
 pub(crate) fn free_container(c: *mut CContainerSlot) {
     // SAFETY: `c` is either overflow (slab-allocated) or inline in `inline_containers`.
     unsafe {
         if (*c).is_overflow {
-            free_tracking_slot(c.cast::<c_void>());
+            free_tracking_slot(c.cast());
         } else {
             *c = zero_container();
         }
@@ -478,7 +478,7 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
     }
 }
 
-fn mark_children(s: &mut CacheState, parent: *mut c_void) {
+fn mark_children(s: &mut CacheState, parent: *mut HostMemCtx) {
     // SAFETY: phase visit + walks `parent->firstchild` chain.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::CacheMarkChildren as i32);
@@ -595,12 +595,12 @@ pub(crate) fn resolve_resets() {
         free_container(c);
     }
     for te in to_free_entries {
-        free_tracking_slot(te.cast::<c_void>());
+        free_tracking_slot(te.cast());
     }
 }
 
 pub(crate) fn register_container(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CContainerSlot, SiftStatus> {
     // SAFETY: phase visit hook.
@@ -656,7 +656,7 @@ pub(crate) fn register_container(
 }
 
 pub(crate) fn track_entry(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     owner: *mut CContainerSlot,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
@@ -733,7 +733,7 @@ pub(crate) fn track_entry(
 
 fn sync_child_entry(
     c: *mut CContainerSlot,
-    ch: *mut c_void,
+    ch: *mut HostMemCtx,
     exact_sum: bool,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
@@ -775,7 +775,7 @@ pub(crate) fn cache_sync_container(
 ) -> Result<usize, SiftStatus> {
     let mut gained = 0usize;
     let mut new_children: Vec<*mut c_void> = Vec::new();
-    let mut head_after: *mut c_void = core::ptr::null_mut();
+    let mut head_after: *mut HostMemCtx = core::ptr::null_mut();
 
     CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
@@ -804,7 +804,7 @@ pub(crate) fn cache_sync_container(
             if fc != (*c).last_head {
                 let mut ch = fc;
                 while !ch.is_null() && ch != (*c).last_head {
-                    new_children.push(ch);
+                    new_children.push(ch.cast());
                     ch = sift_r3_host_mcxt_nextchild(ch);
                 }
                 head_after = fc;
@@ -813,7 +813,7 @@ pub(crate) fn cache_sync_container(
     });
 
     for ch in new_children {
-        gained += sync_child_entry(c, ch, false, err)?;
+        gained += sync_child_entry(c, ch.cast(), false, err)?;
     }
     if !head_after.is_null() {
         // SAFETY: `c` is valid.
@@ -871,7 +871,8 @@ pub(crate) fn cache_reconcile(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
             }
         }
         let all = s.all_containers.clone();
-        let mut live: Vec<(*mut CContainerSlot, Vec<*mut c_void>, usize)> = Vec::new();
+        let mut live: Vec<(*mut CContainerSlot, Vec<*mut sift_abi::HostMemCtx>, usize)> =
+            Vec::new();
         for c in all {
             // SAFETY: `c` is live.
             unsafe {

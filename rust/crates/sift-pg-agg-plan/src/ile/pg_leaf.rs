@@ -3,7 +3,7 @@ use crate::ile::leaf;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::run_ffi;
@@ -110,33 +110,33 @@ pub fn list_nth(l: *const c_void, idx: i32) -> Result<*mut c_void, SiftError> {
 }
 
 #[inline]
-pub fn list_nth_int(l: *const c_void, idx: i32) -> Result<i32, SiftError> {
+pub fn list_nth_int(l: *const PgList, idx: i32) -> Result<i32, SiftError> {
     Ok(p_list_nth_int(ptr_u64(l), idx as usize))
 }
 
 #[inline]
-pub fn list_nth_oid(l: *const c_void, idx: i32) -> Result<u32, SiftError> {
+pub fn list_nth_oid(l: *const PgList, idx: i32) -> Result<u32, SiftError> {
     Ok(p_list_nth_oid(ptr_u64(l), idx as usize))
 }
 
 #[inline]
-pub fn list_append(l: *mut c_void, item: *mut c_void) -> Result<*mut c_void, SiftError> {
-    native::append_ptr(l as *mut _, item as *mut _)
+pub fn list_append(l: *mut PgList, item: *mut c_void) -> Result<*mut PgList, SiftError> {
+    Ok(native::append_ptr(l as *mut _, item as *mut _)?.cast())
 }
 
 #[inline]
-pub fn list_append_int(l: *mut c_void, v: i32) -> Result<*mut c_void, SiftError> {
-    native::append_int_ptr(l as *mut _, v as i64 as u64)
+pub fn list_append_int(l: *mut PgList, v: i32) -> Result<*mut PgList, SiftError> {
+    Ok(native::append_int_ptr(l as *mut _, v as i64 as u64)?.cast())
 }
 
 #[inline]
-pub fn list_concat(a: *mut c_void, b: *const c_void) -> Result<*mut c_void, SiftError> {
-    native::concat_ptr(a as *mut _, b as *mut _)
+pub fn list_concat(a: *mut PgList, b: *const PgList) -> Result<*mut PgList, SiftError> {
+    Ok(native::concat_ptr(a as *mut _, b as *mut _)?.cast())
 }
 
 #[inline]
-pub fn list_copy(l: *const c_void) -> Result<*mut c_void, SiftError> {
-    native::copy_list_ptr(l as *mut _)
+pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
+    Ok(native::copy_list_ptr(l as *mut _)?.cast())
 }
 
 #[inline]
@@ -183,7 +183,7 @@ pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
 }
 
 #[inline]
-pub fn pg_alloc_in(cx: *mut c_void, sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub fn pg_alloc_in(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
 }
 
@@ -196,8 +196,8 @@ pub fn pg_free(p: *mut c_void) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    native::switch_ptr(cx as *mut _)
+pub fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
+    Ok(native::switch_ptr(cx as *mut _)?.cast())
 }
 
 #[inline]

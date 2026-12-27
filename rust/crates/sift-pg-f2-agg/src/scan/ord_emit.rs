@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostF2Scan, HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::OrdWin;
 
 use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
@@ -41,7 +41,7 @@ use crate::scan::ord_exec::ord_end_slabs_impl;
 
 /// Rust-migrated `ord_emit_row` (including lazy byref materialization).
 pub(crate) unsafe fn ord_emit_row_impl(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     os: *mut c_void,
     c: *mut c_void,
     o_raw: *const c_void,
@@ -182,14 +182,15 @@ pub(crate) unsafe fn ord_emit_row_impl(
         let nrows = c_int::from(unsafe { (*mat_lg).gd.nrows });
         for &lf in unsafe { sift_pg_base::guard::opt_slice(byref, nbyref) } {
             let col = unsafe { schema.cols.add(lf as usize) };
-            let v = unsafe { sift_f2_decode_view(col.cast(), mat_v, lf, nrows, false, &r16, 1) };
+            let v =
+                unsafe { sift_f2_decode_view(col.cast(), mat_v.cast(), lf, nrows, false, &r16, 1) };
             unsafe { *views.add(lf as usize) = v };
             let path = unsafe { (*col).path };
             if !path.is_null()
                 && unsafe { *path != 0 }
                 && unsafe { (*views.add(lf as usize)).xpay.is_null() }
             {
-                unsafe { sift_f2_decode_payloads(mat_v, lf, views.add(lf as usize)) };
+                unsafe { sift_f2_decode_payloads(mat_v.cast(), lf, views.add(lf as usize)) };
             }
         }
         let cd_map = unsafe { rd_off::<*const c_void>(c.byte_add(OFF_C_PCX_PP), OFF_PP_CD_MAP) };
@@ -222,7 +223,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                     views.add(lf),
                     o.row_idx as c_int,
                     &mut vals[att],
-                    itupdesc,
+                    itupdesc.cast(),
                     att as c_int,
                     err,
                 )
@@ -290,7 +291,7 @@ pub(crate) unsafe fn scan_sort_put_impl(
 
 /// Rust-migrated `ord_sorted_gettuple`.
 pub(crate) unsafe fn ord_sorted_gettuple_impl(
-    scan: *mut c_void,
+    scan: *mut HostF2Scan,
     dir: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {

@@ -5,7 +5,7 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
 
 use crate::abi::pg_types::{
     CBufferUsageHead, CMallinfo2, CRelFileLocator, CRusage, CWalUsageHead, PgExitCb, PgSubXactCb,
@@ -16,21 +16,25 @@ pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_ho
 
 unsafe extern "C" {
     // ---- Direct PG-exported functions ----
-    pub fn MemoryContextReset(cx: *mut c_void);
-    pub fn MemoryContextSetParent(cx: *mut c_void, new_parent: *mut c_void);
-    pub fn MemoryContextRegisterResetCallback(cx: *mut c_void, cb: *mut c_void);
-    pub fn MemoryContextAllocExtended(cx: *mut c_void, size: usize, flags: c_int) -> *mut c_void;
-    pub fn MemoryContextMemAllocated(cx: *mut c_void, recurse: bool) -> usize;
-    pub fn MemoryContextStrdup(cx: *mut c_void, s: *const c_char) -> *mut c_char;
+    pub fn MemoryContextReset(cx: *mut HostMemCtx);
+    pub fn MemoryContextSetParent(cx: *mut HostMemCtx, new_parent: *mut HostMemCtx);
+    pub fn MemoryContextRegisterResetCallback(cx: *mut HostMemCtx, cb: *mut c_void);
+    pub fn MemoryContextAllocExtended(
+        cx: *mut HostMemCtx,
+        size: usize,
+        flags: c_int,
+    ) -> *mut c_void;
+    pub fn MemoryContextMemAllocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
+    pub fn MemoryContextStrdup(cx: *mut HostMemCtx, s: *const c_char) -> *mut c_char;
     pub fn pfree(ptr: *mut c_void);
-    pub fn FreeErrorData(edata: *mut c_void);
-    pub fn FreeExecutorState(estate: *mut c_void);
+    pub fn FreeErrorData(edata: *mut sift_abi::PgErrorData);
+    pub fn FreeExecutorState(estate: *mut sift_abi::PgExecutorState);
 
     pub fn hash_destroy(hashp: *mut c_void);
-    pub fn bms_is_subset(a: *const c_void, b: *const c_void) -> bool;
-    pub fn bms_next_member(a: *const c_void, prevbit: c_int) -> c_int;
-    pub fn bms_is_member(x: c_int, a: *const c_void) -> bool;
-    pub fn bms_free(a: *mut c_void);
+    pub fn bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool;
+    pub fn bms_next_member(a: *const PgBitmapset, prevbit: c_int) -> c_int;
+    pub fn bms_is_member(x: c_int, a: *const PgBitmapset) -> bool;
+    pub fn bms_free(a: *mut PgBitmapset);
     pub fn GetCurrentTransactionId() -> u32;
     pub fn GetTopTransactionIdIfAny() -> u32;
     pub fn heap_free_minimal_tuple(mtup: *mut c_void);
@@ -81,11 +85,11 @@ unsafe extern "C" {
     fn pg_usleep_raw(microsec: c_long);
     pub fn UnlockRelation(rel: *mut HostRel, lockmode: c_int);
     pub fn UnlockRelationOid(relid: u32, lockmode: c_int);
-    pub fn UnregisterSnapshot(snap: *mut c_void);
+    pub fn UnregisterSnapshot(snap: *mut HostSnap);
     pub fn ReadNextFullTransactionId() -> u64;
     pub fn hash_bytes(k: *const u8, keylen: c_int) -> u32;
     pub fn hash_bytes_extended(k: *const u8, keylen: c_int, seed: u64) -> u64;
-    pub fn list_free(list: *mut c_void);
+    pub fn list_free(list: *mut sift_abi::PgList);
     pub fn qsort(
         base: *mut c_void,
         nmemb: usize,
@@ -127,8 +131,8 @@ unsafe extern "C" {
     pub fn get_hash_memory_limit() -> usize;
     pub fn CacheRegisterSyscacheCallback(cacheid: c_int, func: PgSyscacheCb, arg: usize);
     pub fn pg_prng_uint64_range(state: *mut c_void, rmin: u64, rmax: u64) -> u64;
-    pub fn dsa_detach(area: *mut c_void);
-    pub fn dsa_get_total_size(area: *mut c_void) -> usize;
+    pub fn dsa_detach(area: *mut PgDsaArea);
+    pub fn dsa_get_total_size(area: *mut PgDsaArea) -> usize;
     pub fn initStringInfo(str: *mut c_void);
     pub fn appendBinaryStringInfo(str: *mut c_void, data: *const c_char, datalen: c_int);
 
@@ -184,7 +188,7 @@ unsafe extern "C" {
     pub fn standard_ExecutorStart(qd: *mut c_void, eflags: c_int);
     pub fn standard_ExecutorFinish(qd: *mut c_void);
 
-    pub fn XidInMVCCSnapshot(xid: u32, snapshot: *mut c_void) -> bool;
+    pub fn XidInMVCCSnapshot(xid: u32, snapshot: *mut HostSnap) -> bool;
     pub fn TransactionIdDidCommit(xid: u32) -> bool;
     pub fn TransactionIdDidAbort(xid: u32) -> bool;
     pub fn TransactionIdIsInProgress(xid: u32) -> bool;
@@ -225,19 +229,19 @@ unsafe extern "C" {
     pub fn sift_r3_host_now_us() -> i64;
     pub fn sift_r3_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_host_alloc_exact_cx(
-        parent: *mut c_void,
+        parent: *mut HostMemCtx,
         name: *const c_char,
-        out: *mut *mut c_void,
+        out: *mut *mut HostMemCtx,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_host_cache_create_child(
-        parent: *mut c_void,
+        parent: *mut HostMemCtx,
         name: *const c_char,
-        out: *mut *mut c_void,
+        out: *mut *mut HostMemCtx,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize;
-    pub fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut c_void;
+    pub fn sift_r3_host_mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize;
+    pub fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut HostMemCtx;
     pub fn sift_r3_host_read_next_fxid() -> u64;
     pub fn sift_r3_host_recovery_in_progress() -> bool;
 
@@ -245,10 +249,10 @@ unsafe extern "C" {
     pub fn sift_shm_host_lwlock_rel(lock: *mut c_void);
     pub fn sift_shm_host_spin_lock(lock: *mut c_void);
     pub fn sift_shm_host_spin_unlock(lock: *mut c_void);
-    pub fn sift_shm_host_dsa_addr(area: *mut c_void, dp: u64) -> *mut c_void;
-    pub fn sift_shm_host_dsa_alloc_nooom(area: *mut c_void, bytes: usize) -> u64;
-    pub fn sift_shm_host_dsa_alloc_zero_nooom(area: *mut c_void, bytes: usize) -> u64;
-    pub fn sift_shm_host_dsa_free(area: *mut c_void, dp: u64);
+    pub fn sift_shm_host_dsa_addr(area: *mut PgDsaArea, dp: u64) -> *mut c_void;
+    pub fn sift_shm_host_dsa_alloc_nooom(area: *mut PgDsaArea, bytes: usize) -> u64;
+    pub fn sift_shm_host_dsa_alloc_zero_nooom(area: *mut PgDsaArea, bytes: usize) -> u64;
+    pub fn sift_shm_host_dsa_free(area: *mut PgDsaArea, dp: u64);
     pub fn sift_shm_host_backoff_no_cfi(spins: *mut u32);
     pub fn sift_par_host_pfree(p: *mut c_void);
     pub fn sift_pg_tbl_rel_name(rel: *mut HostRel) -> *const c_char;
@@ -326,11 +330,11 @@ unsafe extern "C" {
     pub static mut max_parallel_workers_per_gather: c_int;
     pub static mut parallel_leader_participation: bool;
     pub static mut CurrentResourceOwner: *mut c_void;
-    pub static mut CurrentMemoryContext: *mut c_void;
-    pub static mut TopMemoryContext: *mut c_void;
+    pub static mut CurrentMemoryContext: *mut HostMemCtx;
+    pub static mut TopMemoryContext: *mut HostMemCtx;
     pub static mut MessageContext: *mut c_void;
-    pub static mut TopTransactionContext: *mut c_void;
-    pub static mut CacheMemoryContext: *mut c_void;
+    pub static mut TopTransactionContext: *mut HostMemCtx;
+    pub static mut CacheMemoryContext: *mut HostMemCtx;
     pub static mut InterruptPending: c_int;
     pub static mut InterruptHoldoffCount: u32;
     pub static mut QueryCancelPending: c_int;

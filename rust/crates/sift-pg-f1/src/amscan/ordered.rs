@@ -77,7 +77,7 @@ struct OrdMark {
 #[repr(C)]
 struct ColOrd {
     cxt: *mut HostMemCtx,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     g: *mut SiftOrdMergeC,
     desc: bool,
     pairs: *mut GOrdPairC,
@@ -319,7 +319,7 @@ unsafe fn ord_add(
 }
 
 unsafe fn ord_sort(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     o: *mut ColOrd,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -434,7 +434,7 @@ unsafe fn ord_next_group(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<bool, S
 }
 
 unsafe fn ord_pair_open(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -498,7 +498,7 @@ unsafe fn ord_pair_open(
 }
 
 unsafe fn ord_open(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     desc: bool,
     err: *mut SiftErrBuf,
@@ -544,7 +544,7 @@ unsafe fn ord_open(
                 SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS,
                 ptr::null(),
                 ptr::null(),
-                &mut (*o).src,
+                (&raw mut (*o).src).cast(),
                 err,
             ))?;
             (*so).ord = o as *mut c_void;
@@ -651,7 +651,7 @@ unsafe fn ord_remember(
 }
 
 unsafe fn ord_give(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     o: *mut ColOrd,
     key: i64,
     isnull: bool,
@@ -683,7 +683,7 @@ unsafe fn ord_give(
 }
 
 pub(crate) unsafe fn ordered_next_impl(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     dir: c_int,
     err: *mut SiftErrBuf,
@@ -882,8 +882,8 @@ pub(crate) unsafe fn ordered_end_impl(
             sift_host_buffile_close((*o).mfile.cast());
         }
         if !(*o).src.is_null() {
-            (*so).dirty_rows += (*sift_col_counters((*o).src)).dirty_rows as i64;
-            check_status(sift_rs_col_close((*o).src, err))?;
+            (*so).dirty_rows += (*sift_col_counters((*o).src.cast())).dirty_rows as i64;
+            check_status(sift_rs_col_close((*o).src.cast(), err))?;
         }
         sift_r3_mcxt_delete((*o).cxt);
         (*so).ord = ptr::null_mut();

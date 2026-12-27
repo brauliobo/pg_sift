@@ -65,7 +65,7 @@ pub(crate) type ObjectAccessHook = unsafe extern "C" fn(c_int, u32, u32, c_int, 
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CR3Hooks {
-    pub planner: *mut c_void,
+    pub planner: *mut sift_abi::HostPlannerInfo,
     pub rel_info: *mut c_void,
     pub rel_paths: *mut c_void,
     pub join_paths: *mut c_void,
@@ -125,7 +125,7 @@ pub(crate) struct CSiftParWorker {
     pub heap: *mut sift_abi::HostRel,
     pub index: *mut sift_abi::HostRel,
     pub info: *mut c_void,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub heaplock: c_int,
     pub indexlock: c_int,
     pub restored: bool,
@@ -137,7 +137,7 @@ pub(crate) struct CSiftCheck {
     pub rows: *mut c_void,
     pub desc: *mut c_void,
     pub max_problems: c_int,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
 }
 
 #[repr(C)]
@@ -276,8 +276,8 @@ unsafe extern "C" {
 
     // ---- PG-version-guarded C leaves for Explain (PG 18+) and rel_info/simple_rel (PG 19) ----
     pub(crate) fn sift_r3_pg_explain_init(
-        per_plan: unsafe extern "C" fn(*mut c_void),
-        per_node: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        per_plan: unsafe extern "C" fn(*mut sift_abi::PgExplainState),
+        per_node: unsafe extern "C" fn(*mut c_void, *mut sift_abi::PgExplainState),
     );
     pub(crate) fn sift_r3_pg_rel_info_hook_sync(end: bool);
 

@@ -502,12 +502,12 @@ pub(super) fn visit_derived_deps(
     };
     let il = sift_pdl_pg_relation_get_index_list(heap)?;
     let indexes = il;
-    let nidx = list_len(indexes);
+    let nidx = list_len(indexes.cast());
     let mut overflow = false;
     ndeps = 0;
     let mut res: Result<(), SiftError> = Ok(());
     for i in 0..nidx {
-        let oid = list_nth_oid(indexes, i);
+        let oid = list_nth_oid(indexes.cast(), i);
 
         let am_a = match sift_pdl_pg_relid_relam(u64::from(oid)) {
             Ok(am) => am,
@@ -540,7 +540,7 @@ pub(super) fn visit_derived_deps(
             }
         }
     }
-    let _ = list_free_pg(indexes);
+    let _ = list_free_pg(indexes.cast());
     if is_idx {
         let _ = sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK);
     }

@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_part_ok(
         return false;
     }
     // SAFETY: reads part header dimensions directly.
-    let (_ncols, ng) = unsafe { crate::abi_readers::part_hdr_dims(or.part) };
+    let (_ncols, ng) = unsafe { crate::abi_readers::part_hdr_dims(or.part.cast()) };
     if ng == 0 {
         return false;
     }

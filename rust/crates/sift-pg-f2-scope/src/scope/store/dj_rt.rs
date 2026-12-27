@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator) {
 /* ---- delta_journal pure-Rust hooks ---- */
 
 pub(crate) unsafe fn sift_f2b_hook_dj_sec_info(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec_len_out: &mut u64,
     has_sec_out: &mut bool,
 ) {
@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_sec_info(
 
 pub(crate) unsafe fn sift_f2b_hook_dj_read_sec(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_f2b_hook_meta_route_secs(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_rmask_member_one(
-    m_ptr: *const c_void,
+    m_ptr: *const crate::cube::abi::SiftScopeMetaC,
     key: i64,
     mask_out: *mut CSiftScopeReadMask,
     err: *mut SiftErrBuf,

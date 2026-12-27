@@ -17,7 +17,10 @@ use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_use_range_out`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_use_range_out(bs: *mut c_void, out: *mut CBuildRangeOut) {
+pub unsafe extern "C" fn sift_f2_build_use_range_out(
+    bs: *mut sift_abi::HostF2Build,
+    out: *mut CBuildRangeOut,
+) {
     // SAFETY: forwards to `sift_r3_f2_build_use_range_out`.
     unsafe { sift_r3_f2_build_use_range_out(bs, out) };
 }
@@ -25,7 +28,9 @@ pub unsafe extern "C" fn sift_f2_build_use_range_out(bs: *mut c_void, out: *mut 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_stage_p1_summary`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_stage_p1_summary(bs: *const c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_f2_build_stage_p1_summary(
+    bs: *const sift_abi::HostF2Build,
+) -> *mut c_void {
     // SAFETY: forwards to `sift_r3_f2_build_stage_p1_summary`.
     unsafe { sift_r3_f2_build_stage_p1_summary(bs) }
 }
@@ -33,7 +38,10 @@ pub unsafe extern "C" fn sift_f2_build_stage_p1_summary(bs: *const c_void) -> *m
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_stage_set_shared_codecs`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_stage_set_shared_codecs(bs: *mut c_void, sc: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_build_stage_set_shared_codecs(
+    bs: *mut sift_abi::HostF2Build,
+    sc: *mut c_void,
+) {
     // SAFETY: forwards to `sift_r3_f2_build_stage_set_shared_codecs`.
     unsafe { sift_r3_f2_build_stage_set_shared_codecs(bs, sc) };
 }
@@ -41,7 +49,10 @@ pub unsafe extern "C" fn sift_f2_build_stage_set_shared_codecs(bs: *mut c_void, 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_stage_plan_claims`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_stage_plan_claims(bs: *const c_void, claims: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_build_stage_plan_claims(
+    bs: *const sift_abi::HostF2Build,
+    claims: *mut c_void,
+) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -53,7 +64,10 @@ pub unsafe extern "C" fn sift_f2_build_stage_plan_claims(bs: *const c_void, clai
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_stage_merge`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_stage_merge(bs: *mut c_void, claims: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_build_stage_merge(
+    bs: *mut sift_abi::HostF2Build,
+    claims: *mut c_void,
+) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -65,7 +79,7 @@ pub unsafe extern "C" fn sift_f2_build_stage_merge(bs: *mut c_void, claims: *mut
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_rel`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_rel(bs: *const c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_f2_build_rel(bs: *const sift_abi::HostF2Build) -> *const c_void {
     // SAFETY: forwards to `sift_r3_f2_build_rel`.
     unsafe { sift_r3_f2_build_rel(bs) }
 }
@@ -74,7 +88,7 @@ pub unsafe extern "C" fn sift_f2_build_rel(bs: *const c_void) -> *const c_void {
 /// Caller upholds C-ABI invariants for `sift_f2_build_fuse_decide`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_fuse_decide(
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     sc: *const c_void,
     nparticipants: c_int,
 ) -> *mut c_void {
@@ -89,7 +103,7 @@ pub unsafe extern "C" fn sift_f2_build_fuse_decide(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_drop`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_drop(bs: *mut c_void, unwind: bool) {
+pub unsafe extern "C" fn sift_f2_build_drop(bs: *mut sift_abi::HostF2Build, unwind: bool) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_f2_build_drop(bs, unwind, eb)) };
 }
@@ -97,7 +111,7 @@ pub unsafe extern "C" fn sift_f2_build_drop(bs: *mut c_void, unwind: bool) {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_abort_ranged`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_abort_ranged(bs: *mut c_void) {
+pub unsafe extern "C" fn sift_f2_build_abort_ranged(bs: *mut sift_abi::HostF2Build) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_f2_build_abort_ranged(bs, eb)) };
 }
@@ -105,7 +119,7 @@ pub unsafe extern "C" fn sift_f2_build_abort_ranged(bs: *mut c_void) {
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_build_commit_ranged`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_commit_ranged(bs: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_f2_build_commit_ranged(bs: *mut sift_abi::HostF2Build) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |any, eb| {

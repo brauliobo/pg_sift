@@ -77,7 +77,7 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
     ngroups_out: &mut c_int,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
+    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
     let mut spec = ptr::null_mut();
     let st = unsafe { sift_rs_shred_spec_parse(cleaned, true, &mut spec, eb) };
     unsafe { sift_cpg_mcxt_switch(old) };
@@ -161,7 +161,7 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure(
     spec: *mut c_void,
     keep_payloads: bool,
 ) -> *mut c_void {
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
+    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
     let mut sh = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
@@ -206,7 +206,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
     rc: *mut c_void,
     text_out: &mut *const c_char,
 ) -> bool {
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt.cast()) };
+    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
     let sh = unsafe { &mut *sh_p.cast::<CSiftShred>() };
     let saved_limits = sh.limits;
     let saved_pay = sh.pay_fn;
@@ -581,7 +581,7 @@ unsafe extern "C" {
         err_cx: *mut HostMemCtx,
         code_tag: c_int,
         msg: *const c_char,
-        edata_out: *mut *mut c_void,
+        edata_out: *mut *mut sift_abi::PgErrorData,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_recheck_input_call_safe(
@@ -593,7 +593,7 @@ unsafe extern "C" {
         ok_out: *mut bool,
         ival_out: *mut i64,
         fval_out: *mut f64,
-        edata_out: *mut *mut c_void,
+        edata_out: *mut *mut sift_abi::PgErrorData,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_recheck_format_type(

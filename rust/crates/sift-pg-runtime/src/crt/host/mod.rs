@@ -36,7 +36,7 @@ pub mod worker_par;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use super::set_err;
 
@@ -142,10 +142,16 @@ pub(crate) unsafe fn palloc_copy_bytes(
     Ok(dst.cast())
 }
 
-pub(crate) unsafe fn crt_create_mcxt_mcxt_create_cache_in(
-    parent: *mut c_void,
+unsafe fn create_context(
+    parent: *mut HostMemCtx,
     name: *const c_char,
-) -> *mut c_void {
+    create: unsafe extern "C" fn(
+        *mut HostMemCtx,
+        *mut c_void,
+        *mut u64,
+        *mut SiftErrBuf,
+    ) -> SiftStatus,
+) -> *mut HostMemCtx {
     // SAFETY: creates PG MemoryContext under `pg_rs_call_out`.
     unsafe {
         sift_pg_f2_storage::storage::common::pg_rs_call_out(
@@ -153,41 +159,7 @@ pub(crate) unsafe fn crt_create_mcxt_mcxt_create_cache_in(
             ptr::null_mut(),
             |out, eb| {
                 return_value(out, |result| {
-                    pg::sift_crt_pg_create_cache_child(parent, name.cast_mut().cast(), result, eb)
-                })
-            },
-        )
-    }
-}
-pub(crate) unsafe fn crt_create_mcxt_mcxt_create_allocset(
-    parent: *mut c_void,
-    name: *const c_char,
-) -> *mut c_void {
-    // SAFETY: creates PG MemoryContext under `pg_rs_call_out`.
-    unsafe {
-        sift_pg_f2_storage::storage::common::pg_rs_call_out(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            |out, eb| {
-                return_value(out, |result| {
-                    pg::sift_crt_pg_create_allocset(parent, name.cast_mut().cast(), result, eb)
-                })
-            },
-        )
-    }
-}
-pub(crate) unsafe fn crt_create_mcxt_mcxt_create_gen(
-    parent: *mut c_void,
-    name: *const c_char,
-) -> *mut c_void {
-    // SAFETY: creates PG MemoryContext under `pg_rs_call_out`.
-    unsafe {
-        sift_pg_f2_storage::storage::common::pg_rs_call_out(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            |out, eb| {
-                return_value(out, |result| {
-                    pg::sift_crt_pg_create_generation(parent, name.cast_mut().cast(), result, eb)
+                    create(parent, name.cast_mut().cast(), result, eb)
                 })
             },
         )
@@ -222,7 +194,7 @@ pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(
     }
 }
 pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
-    p0: *mut c_void,
+    p0: *mut sift_abi::PgExplainState,
     p1: *const c_char,
     p2: *const c_char,
 ) {

@@ -418,7 +418,7 @@ fn cube_granule_coverage(
     let mut dir = vec![0u32; pp.ngranules as usize + 1];
     let op_exists = super::op_dispatch_meta::read_preagg(
         rel,
-        part.cast_mut().cast(),
+        part.cast_mut(),
         dir.as_mut_ptr().cast(),
         u64::from(cd.gran_dir_off),
         (u64::from(pp.ngranules) + 1) * size_of::<u32>() as u64,
@@ -441,12 +441,12 @@ fn part_preagg_cov(
     elem_dims: u64,
     fonly: u64,
     quals: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<f64, SiftError> {
     let (get_found, get_count, get_descs, get_physical, get_coverage, get_loaded) =
         super::op_dispatch_meta::cached_preagg(
             plan.cast_mut().cast(),
-            core::ptr::from_ref(st).cast_mut().cast(),
+            core::ptr::from_ref(st).cast_mut(),
             d.cast_mut().cast(),
         )?;
     let mut cov = 0.0f64;
@@ -454,12 +454,8 @@ fn part_preagg_cov(
         let part = pg_part_open_desc(rel, d, part_id as u32)?;
         let pp = preagg_part_open(rel, part)?;
         let phys = if !part.is_null() && is_table {
-            let cm_map = super::op_dispatch::build_map(
-                core::ptr::from_ref(st).cast_mut().cast(),
-                rel,
-                part.cast(),
-                cx,
-            )?;
+            let cm_map =
+                super::op_dispatch::build_map(core::ptr::from_ref(st).cast_mut(), rel, part, cx)?;
             store_part_phys_impl(st, cm_map.cast(), cx)?
         } else {
             ptr::null()
@@ -493,7 +489,7 @@ fn part_preagg_cov(
             };
             super::op_dispatch_meta::cache_preagg(
                 plan.cast_mut().cast(),
-                core::ptr::from_ref(st).cast_mut().cast(),
+                core::ptr::from_ref(st).cast_mut(),
                 d.cast_mut().cast(),
                 ncubes as c_int,
                 cubes_p,
@@ -528,7 +524,7 @@ fn part_preagg_cov(
                     };
                     super::op_dispatch_meta::set_coverage(
                         plan.cast_mut().cast(),
-                        core::ptr::from_ref(st).cast_mut().cast(),
+                        core::ptr::from_ref(st).cast_mut(),
                         d.cast_mut().cast(),
                         k as c_int,
                         cv,
@@ -551,7 +547,7 @@ fn preagg_part_open(
     if part.is_null() {
         return Ok(ptr::null());
     }
-    let po_preagg = super::op_dispatch_meta::open_preagg(rel, part.cast_mut().cast())?;
+    let po_preagg = super::op_dispatch_meta::open_preagg(rel, part.cast_mut())?;
     Ok(po_preagg.cast())
 }
 

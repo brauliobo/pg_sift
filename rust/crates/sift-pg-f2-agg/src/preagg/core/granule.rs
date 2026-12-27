@@ -64,7 +64,7 @@ pub(crate) unsafe fn preagg_matches_inner(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
     base: *mut c_void,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     def: *const CSiftPreaggIndexSpec,
     cube_stats: *const CSiftPreaggCubeStats,
     family_meta: *const SiftPreaggFamilyMeta,
@@ -265,7 +265,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         } {
             return false;
         }
-        sift_host_pg_mcxt_reset(par.pcx.cast(), err);
+        sift_host_pg_mcxt_reset(par.pcx, err);
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.pcx);
         let pb = &mut par.pb;
@@ -309,7 +309,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         pb.part = if !record.is_null() {
             open_derived_part(par.stored.index, &(*record).part, err)
         } else {
-            or.part
+            or.part.cast()
         };
         if !has_err(err) && !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0
         {
@@ -421,7 +421,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
             let mut dict = *or;
             if !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 {
                 dict.rel = (*pa).stored.index;
-                dict.part = (*pb_ptr).part;
+                dict.part = (*pb_ptr).part.cast();
                 dict.desc = ptr::addr_of!((*record).part).cast();
             }
             (*pb_ptr).cube = best;
@@ -533,7 +533,7 @@ unsafe fn correct_cells(
         let pbr = &*pb;
         let or = &*o;
         let cd = &(*pbr.pp).cube[pbr.cube as usize];
-        let (ncols, _) = part_hdr_dims(or.part);
+        let (ncols, _) = part_hdr_dims(or.part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
         sift_pg_base::guard::run_ffi(err, || {
             sift_rs_preagg_v2_subtract_cols(
@@ -616,7 +616,7 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
         let conflict = sift_pg_pp_call_c(
             1,
             or.rel.cast(),
-            or.snap,
+            or.snap.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             0,
@@ -638,7 +638,7 @@ unsafe fn read_and_fold_inner(
     unsafe {
         let par = &mut *pa;
         let or = &*o;
-        sift_host_pg_mcxt_reset(par.gcx.cast(), err);
+        sift_host_pg_mcxt_reset(par.gcx, err);
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let pb_ptr: *const CPartBind = &par.pb;

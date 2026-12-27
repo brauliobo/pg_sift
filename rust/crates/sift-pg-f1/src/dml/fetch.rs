@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_analyze_blk(
 pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
     rs: *mut c_void,
     scan: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     liverows: *mut f64,
     deadrows: *mut f64,
     found_out: *mut bool,

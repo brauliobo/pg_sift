@@ -3,11 +3,10 @@
 //! Live summary cube reads under deletion vectors, surgical granule replacement,
 //! L1 node fallback, live months merge, pair-edit patching, and member dedupe.
 
-use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SIFT_L1_REL_OFF, SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_SCOPE_DELTA_GRAN_MAX,
@@ -171,11 +170,7 @@ fn meta_slot_cut(m: &SiftScopeMetaC) -> *const [f64; 2] {
     let mut sc: *const [f64; 2] = ptr::null();
     // SAFETY: reads `m->map_meas.slot_cut`.
     unsafe {
-        crate::f2::cube::abi::sift_f2a_meta_overlay_info(
-            ptr::from_ref(m).cast::<c_void>(),
-            &mut flags,
-            &mut sc,
-        );
+        crate::f2::cube::abi::sift_f2a_meta_overlay_info(ptr::from_ref(m), &mut flags, &mut sc);
     }
     sc
 }
@@ -203,7 +198,7 @@ unsafe fn rows_cube(
     r: &SiftScopeL2RootC,
     gref: &SiftScopeGranRefC,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     mode: RowMode,
     shape: SiftScopeShapeC,
     out: *mut SiftScopeCubeAccC,
@@ -331,7 +326,7 @@ unsafe fn granule_gross(
     r: &SiftScopeL2RootC,
     gref: &SiftScopeGranRefC,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     shape: SiftScopeShapeC,
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
@@ -415,7 +410,7 @@ unsafe fn replace_granule(
     r: &SiftScopeL2RootC,
     gref: &SiftScopeGranRefC,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -504,7 +499,7 @@ unsafe fn apply_dead(
     ndead: u32,
     nrows: u32,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -564,7 +559,7 @@ unsafe fn granule_contribution(
     gref: &SiftScopeGranRefC,
     ndead: u32,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     shape: SiftScopeShapeC,
     acc: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,

@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
 use crate::host::sift_pin_cache_unpin;
@@ -21,7 +21,7 @@ use super::probe_ops::*;
 
 pub(super) unsafe fn ixscan_key_code(
     typid: u32,
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     datum: u64,
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
@@ -75,7 +75,7 @@ pub(super) unsafe fn ixscan_next_row(
 }
 
 pub(super) unsafe fn keymap_hold_opt(
-    km: *mut c_void,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     hold: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -85,9 +85,9 @@ pub(super) unsafe fn keymap_hold_opt(
     unsafe {
         host_try_copy(err, || {
             if hold {
-                crate::host::sift_keymap_hold(km.cast());
+                crate::host::sift_keymap_hold(km);
             } else {
-                crate::host::sift_keymap_release(km.cast());
+                crate::host::sift_keymap_release(km);
             }
         })
     }
@@ -99,9 +99,9 @@ impl ProberState {
         ix: *mut c_void,
         a_att: i16,
         b_att: i16,
-        ma: *mut c_void,
-        mb: *mut c_void,
-        snap: *mut c_void,
+        ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+        mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+        snap: *mut HostSnap,
         err: *mut SiftErrBuf,
     ) -> Result<Self, SiftStatus> {
         let a = unsafe { rel_attr_meta(rel, a_att) };
@@ -364,10 +364,10 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     btree: u32,
     rel: *mut HostRel,
     a_att: i16,
-    ma: *mut c_void,
+    ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     b_att: i16,
-    mb: *mut c_void,
-    snap: *mut c_void,
+    mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut HostSnap,
     mut out: *mut ScopeSpool,
     read: *mut CMemberRead,
     out_io: &mut *mut ScopeSpool,
@@ -520,9 +520,9 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
     ix: *mut c_void,
     a_att: i16,
     b_att: i16,
-    ma: *mut c_void,
-    mb: *mut c_void,
-    snap: *mut c_void,
+    ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut HostSnap,
     keys: *const i64,
     nkeys: u32,
     pairs: *mut ScopeSpool,

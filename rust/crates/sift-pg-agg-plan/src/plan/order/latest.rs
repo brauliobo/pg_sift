@@ -121,7 +121,7 @@ fn field_count_res(expr: u64) -> Result<i32, SiftError> {
         ..Default::default()
     }
     .run()?;
-    Ok(pg_list_len(a.arg3)? as i32)
+    Ok(pg_list_len(a.arg3.cast())? as i32)
 }
 
 fn make_var_or_te(
@@ -338,13 +338,13 @@ impl LatestHost for RsLatestHost {
                         ..Default::default()
                     }
                     .run()?;
-                    rargs = pg_list_concat(rargs, pg_list_copy(ra.arg3)?)?;
+                    rargs = pg_list_concat(rargs, pg_list_copy(ra.arg3.cast())?)?;
                 } else {
-                    rargs = pg_lappend(rargs, c as usize as *mut c_void)?;
+                    rargs = (pg_lappend(rargs, c as usize as *mut c_void)?).cast();
                 }
             }
             let re = ca::Row {
-                arg1: rargs,
+                arg1: rargs.cast(),
                 ..Default::default()
             }
             .run()?;
@@ -358,16 +358,16 @@ impl LatestHost for RsLatestHost {
 
         let mut gtlist = ptr::null_mut();
         let mut gnames = ptr::null_mut();
-        for i in 0..pg_list_len(part)? {
+        for i in 0..pg_list_len(part.cast())? {
             let mut ta = ca::GroupTarget::default();
 
             ta.flag1 = true;
             ta.arg0 = sub_ptr;
-            ta.arg1 = pg_list_nth(part, i)?;
+            ta.arg1 = pg_list_nth(part.cast(), i)?;
             ta.index1 = (i + 1) as i32;
             ta.execute()?;
-            gtlist = pg_lappend(gtlist, ta.arg3)?;
-            gnames = pg_lappend(gnames, ta.arg4)?;
+            gtlist = pg_lappend(gtlist, ta.arg3)?.cast();
+            gnames = pg_lappend(gnames, ta.arg4)?.cast();
         }
         let mut arg_l = ca::GroupTarget::default();
 
@@ -377,8 +377,8 @@ impl LatestHost for RsLatestHost {
         let mut agg_args = arg_l.arg3;
         let mut agg_order = ptr::null_mut();
         let mut ridx = 0u32;
-        for i in 0..pg_list_len(ord)? {
-            let o = pg_list_nth(ord, i)?;
+        for i in 0..pg_list_len(ord.cast())? {
+            let o = pg_list_nth(ord.cast(), i)?;
             let sc = pg_op(4, o as usize as u64, 0, 0)? as usize as *mut c_void;
             ridx += 1;
             let mut ta = ca::GroupTarget::default();
@@ -388,11 +388,11 @@ impl LatestHost for RsLatestHost {
             ta.arg0 = sub_ptr;
             ta.arg1 = o;
             ta.arg2 = sc;
-            ta.index1 = (pg_list_len(agg_args)? + 1) as i32;
+            ta.index1 = (pg_list_len(agg_args.cast())? + 1) as i32;
             ta.oid1 = ridx;
             ta.execute()?;
-            agg_args = pg_lappend(agg_args, ta.arg3)?;
-            agg_order = pg_lappend(agg_order, sc)?;
+            agg_args = pg_lappend(agg_args.cast(), ta.arg3)?;
+            agg_order = pg_lappend(agg_order, sc)?.cast();
         }
         let mut ag = ca::Aggref::default();
         ag.oid1 = F_ARRAY_AGG_ANYNONARRAY;
@@ -401,7 +401,7 @@ impl LatestHost for RsLatestHost {
         ag.oid4 = ec;
         ag.arg1 = agg_args;
         ag.arg2 = pg_lappend_oid(ptr::null_mut(), et)?;
-        ag.arg3 = agg_order;
+        ag.arg3 = agg_order.cast();
         ag.index0 = -1;
         ag.execute()?;
         let aggref = ag.arg4;
@@ -428,7 +428,7 @@ impl LatestHost for RsLatestHost {
         let mut gq = ca::BuildGroupSubquery::default();
 
         gq.arg0 = sub_ptr;
-        gq.arg1 = gtlist;
+        gq.arg1 = gtlist.cast();
         gq.arg2 = arr_col;
         gq.arg3 = part;
         gq.execute()?;
@@ -436,8 +436,8 @@ impl LatestHost for RsLatestHost {
 
         let sub_tlist = pg_op(21, sub, 0, 1)? as usize as *const c_void;
         let mut top_tlist = ptr::null_mut();
-        for i in 0..pg_list_len(sub_tlist)? {
-            let te = pg_list_nth(sub_tlist, i)?;
+        for i in 0..pg_list_len(sub_tlist.cast())? {
+            let te = pg_list_nth(sub_tlist.cast(), i)?;
             let (e_u64, resjunk, _) = self.te_info(te as usize as u64)?;
             if resjunk && cut_kind == SIFT_CUT_ROWS {
                 continue;
@@ -501,8 +501,8 @@ impl LatestHost for RsLatestHost {
                         .run()?;
                         let orig_args = ra.arg3;
                         let mut nargs = ptr::null_mut();
-                        for j in 0..pg_list_len(orig_args)? {
-                            let arg = pg_list_nth(orig_args, j)? as usize as u64;
+                        for j in 0..pg_list_len(orig_args.cast())? {
+                            let arg = pg_list_nth(orig_args.cast(), j)? as usize as u64;
                             let t = pg_op(6, arg, 0, 0)? as u32;
                             let m = pg_i64(6, arg, 0, 1)? as i32;
                             let co = pg_op(6, arg, 0, 2)? as u32;
@@ -518,10 +518,10 @@ impl LatestHost for RsLatestHost {
                                 false,
                             )?;
                             field += 1;
-                            nargs = pg_lappend(nargs, v)?;
+                            nargs = pg_lappend(nargs, v)?.cast();
                         }
                         let re = ca::Row {
-                            arg1: nargs,
+                            arg1: nargs.cast(),
                             ..Default::default()
                         }
                         .run()?;
@@ -560,14 +560,14 @@ impl LatestHost for RsLatestHost {
             };
             let new_te =
                 make_var_or_te(0, 0, 0, 0, 0, None, te, new_expr, cut_kind == SIFT_CUT_ROWS)?;
-            top_tlist = pg_lappend(top_tlist, new_te)?;
+            top_tlist = pg_lappend(top_tlist, new_te)?.cast();
         }
         let mut tq = ca::BuildUnnestProjection::default();
 
         tq.arg0 = g_query;
-        tq.arg1 = gnames;
+        tq.arg1 = gnames.cast();
         tq.arg2 = elem;
-        tq.arg3 = top_tlist;
+        tq.arg3 = top_tlist.cast();
         tq.arg4 = wc as usize as *mut c_void;
         tq.index1 = keys.len() as i32;
         tq.flag0 = cut_kind == SIFT_CUT_ROWS;
@@ -585,14 +585,14 @@ impl LatestHost for RsLatestHost {
         let mut keep = ptr::null_mut();
         if drop_bounds {
             for &kq in keep_quals {
-                keep = pg_lappend(keep, kq as usize as *mut c_void)?;
+                keep = (pg_lappend(keep, kq as usize as *mut c_void)?).cast();
             }
         }
         let mut a = ca::Subquery::default();
         a.arg0 = q as usize as *mut c_void;
         a.arg1 = rte as usize as *mut c_void;
         a.arg2 = new_sub as usize as *mut c_void;
-        a.arg3 = keep;
+        a.arg3 = keep.cast();
         a.flag0 = drop_bounds;
         a.execute()
     }
@@ -654,13 +654,13 @@ impl LatestHost for RsLatestHost {
         let part = pg_op(24, wc, 0, 0)? as usize as *mut c_void;
         let ord = pg_op(24, wc, 0, 1)? as usize as *mut c_void;
         let mut sort = pg_op(21, q, 0, 6)? as usize as *mut c_void;
-        let npart = pg_list_len(part)?;
+        let npart = pg_list_len(part.cast())?;
         for list in [part, ord] {
-            for i in 0..pg_list_len(list)? {
-                let key = pg_list_nth(list, i)?;
+            for i in 0..pg_list_len(list.cast())? {
+                let key = pg_list_nth(list.cast(), i)?;
                 let sref = self.sgc_ref(key as usize as u64)?;
                 if !self.has_sgref(sref, sort as usize as u64)? {
-                    sort = pg_lappend(sort, key)?;
+                    sort = pg_lappend(sort.cast(), key)?;
                 }
             }
         }
@@ -698,10 +698,10 @@ impl LatestHost for RsLatestHost {
         tlist: u64,
     ) -> Result<Option<bool>, SiftError> {
         let sc_list = sort_clause as usize as *const c_void;
-        let nsc = pg_list_len(sc_list)?;
+        let nsc = pg_list_len(sc_list.cast())?;
         let mut keys = Vec::with_capacity(nsc);
         for i in 0..nsc {
-            let sc = pg_list_nth(sc_list, i)?;
+            let sc = pg_list_nth(sc_list.cast(), i)?;
             let (_, eqop, _, _) = sgc_meta(sc)?;
             let v = pg_op(24, sc as usize as u64, tlist, 3)?;
             let vt = pg_op(6, v, 0, 0)? as u32;
@@ -741,8 +741,8 @@ impl LatestHost for RsLatestHost {
         let mut order = pg_op(21, sub, 0, 6)? as usize as *mut c_void;
         if !unique {
             let tlist = pg_op(21, sub, 0, 1)? as usize as *const c_void;
-            for i in 0..pg_list_len(tlist)? {
-                let te = pg_list_nth(tlist, i)?;
+            for i in 0..pg_list_len(tlist.cast())? {
+                let te = pg_list_nth(tlist.cast(), i)?;
                 let (expr, resjunk, sref) = self.te_info(te as usize as u64)?;
                 if resjunk || self.has_sgref(sref, part as usize as u64)? {
                     continue;
@@ -768,7 +768,7 @@ impl LatestHost for RsLatestHost {
                 aa.arg0 = sub_ptr;
                 aa.arg1 = te;
                 aa.execute()?;
-                order = pg_lappend(order, aa.arg2)?;
+                order = pg_lappend(order.cast(), aa.arg2)?;
             }
         }
         let wa = ca::WindowClause {

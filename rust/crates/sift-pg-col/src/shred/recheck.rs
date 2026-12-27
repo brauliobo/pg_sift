@@ -78,9 +78,9 @@ fn leaf_type(t: c_int) -> u32 {
     }
 }
 
-unsafe fn keep_error(rc: &mut CSiftShredRecheck, edata: *mut c_void) {
+unsafe fn keep_error(rc: &mut CSiftShredRecheck, edata: *mut sift_abi::PgErrorData) {
     if rc.err.is_null() {
-        rc.err = edata;
+        rc.err = edata.cast();
     }
 }
 

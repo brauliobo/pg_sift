@@ -2,7 +2,7 @@ use super::*;
 use sift_abi::ffi::CRelFileLocator;
 
 unsafe fn gkept_current(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
@@ -39,7 +39,7 @@ unsafe fn gkept_keep(k: *mut GOrdKept, err: *mut SiftErrBuf) -> Result<(), SiftS
     // SAFETY: `k` is valid.
     unsafe {
         let parent = gkept_context(err)?;
-        crate::leaf::write_buffer_hooks::MemoryContextSetParent((*k).cx.cast(), parent.cast());
+        crate::leaf::write_buffer_hooks::MemoryContextSetParent((*k).cx, parent);
         for slot in &GKEPT {
             let e = slot.load(Ordering::Relaxed);
             if !e.is_null()
@@ -77,7 +77,7 @@ unsafe fn gkept_keep(k: *mut GOrdKept, err: *mut SiftErrBuf) -> Result<(), SiftS
 }
 
 unsafe fn gkept_new(
-    src: *const c_void,
+    src: *const crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
     g: *mut ColGOrdMemC,
     leaf: c_int,
@@ -107,7 +107,7 @@ unsafe fn gkept_new(
 }
 
 unsafe fn gkept_store(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
     leaf: c_int,
     gleaf: c_int,
@@ -136,7 +136,7 @@ unsafe fn gkept_store(
 }
 
 pub(crate) unsafe fn gkept_find_free_impl(
-    src: *const c_void,
+    src: *const crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
@@ -171,7 +171,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gkept_store_free_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
     g: *mut ColGOrdMemC,
     leaf: c_int,
@@ -209,7 +209,7 @@ pub(crate) unsafe fn gkept_store_free_impl(
 }
 
 #[inline]
-unsafe fn gdirect_tok(src: *const c_void) -> u64 {
+unsafe fn gdirect_tok(src: *const crate::abi::src::SiftColSourceC) -> u64 {
     // SAFETY: `src` is valid.
     unsafe {
         let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
@@ -222,7 +222,11 @@ unsafe fn gdirect_tok(src: *const c_void) -> u64 {
     }
 }
 
-unsafe fn gdirect_same(src: *const c_void, leaf: c_int, gleaf: c_int) -> bool {
+unsafe fn gdirect_same(
+    src: *const crate::abi::src::SiftColSourceC,
+    leaf: c_int,
+    gleaf: c_int,
+) -> bool {
     let mut loc = CRelFileLocator::default();
     // SAFETY: `src` and `loc` are valid pointers.
     let tok = unsafe {
@@ -237,7 +241,7 @@ unsafe fn gdirect_same(src: *const c_void, leaf: c_int, gleaf: c_int) -> bool {
         && gd.tok == tok
 }
 
-unsafe fn gdirect_count(src: *const c_void, leaf: c_int, gleaf: c_int) {
+unsafe fn gdirect_count(src: *const crate::abi::src::SiftColSourceC, leaf: c_int, gleaf: c_int) {
     // SAFETY: `src` is a valid `SiftColSource` pointer.
     if !unsafe { gdirect_same(src, leaf, gleaf) } {
         let mut loc = CRelFileLocator::default();
@@ -284,7 +288,7 @@ unsafe fn gpart_isnull(v: *const SiftCValsC, r: u32) -> bool {
 }
 
 unsafe fn gpart_build(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     err: *mut SiftErrBuf,
@@ -425,11 +429,11 @@ unsafe fn gpart_build(
         match body {
             Ok(p) if !p.is_null() => Ok(p),
             Ok(_) => {
-                sift_cache_delete_context((cx).cast());
+                sift_cache_delete_context(cx);
                 Ok(ptr::null_mut())
             }
             Err(s) => {
-                sift_cache_delete_context((cx).cast());
+                sift_cache_delete_context(cx);
                 Err(s)
             }
         }
@@ -437,7 +441,7 @@ unsafe fn gpart_build(
 }
 
 unsafe fn gpart_get(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     err: *mut SiftErrBuf,
@@ -486,7 +490,7 @@ unsafe fn gpart_get(
 }
 
 unsafe fn gord_mem_part(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     p: *const GOrdPart,
     leaf: c_int,
     gleaf: c_int,
@@ -522,7 +526,7 @@ unsafe fn gord_mem_part(
 }
 
 pub(crate) unsafe fn gord_mem_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     rows: u64,
     gleaf: c_int,

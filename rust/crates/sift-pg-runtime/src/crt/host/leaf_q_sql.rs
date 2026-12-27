@@ -147,7 +147,7 @@ pub(super) unsafe fn qual_col_info(p0: *const c_void, p1: *const c_void, i0: i64
     }
 }
 
-pub(super) unsafe fn qual_const_info(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(super) unsafe fn qual_const_info(p0: *const sift_abi::PgNode, p1: *const c_void) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_const_fields(p0, raw.as_mut_ptr().cast());
@@ -175,7 +175,7 @@ pub(super) fn qual_f8_nan(i0: i64) -> u64 {
     u64::from(f64::from_bits(i0 as u64).is_nan())
 }
 
-pub(super) unsafe fn qual_strip_var(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(super) unsafe fn qual_strip_var(p0: *const sift_abi::PgNode, p1: *const c_void) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_var_fields(p0, raw.as_mut_ptr().cast());
@@ -195,7 +195,7 @@ pub(super) unsafe fn qual_op_strat(i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn qual_saop_inspect(p0: *const c_void, p1: *const c_void) -> u64 {
+pub(super) unsafe fn qual_saop_inspect(p0: *const sift_abi::PgNode, p1: *const c_void) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_array_fields(p0, raw.as_mut_ptr().cast());

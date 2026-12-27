@@ -166,7 +166,10 @@ unsafe extern "C" {
         i_1: i64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_plan_list_free(p_0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn sift_pg_plan_list_free(
+        p_0: *mut sift_abi::PgList,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub(super) fn sift_pg_plan_agg_unnest_array_rte(
         p_0: *mut c_void,
         p_1: *mut c_void,

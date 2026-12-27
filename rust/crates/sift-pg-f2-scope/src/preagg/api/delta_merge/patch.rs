@@ -5,7 +5,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_rows(
     cd: *const SiftPreaggCubeDesc,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     rows: *const u16,
     nrows: u16,
     erows: *const u32,
@@ -62,7 +62,7 @@ pub(super) unsafe fn read_rows(
                     if !rr.cell_dict.is_null() && !(*rr.cell_dict.add(d)).is_null() {
                         (*rr.cell_dict.add(d)).cast()
                     } else {
-                        sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32).cast()
+                        sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast()
                     };
                 (*rv).dict[d] = dptr.cast();
                 if dptr.is_null() {
@@ -128,7 +128,7 @@ pub(super) unsafe fn read_rows(
                 continue;
             }
             let leaf = c_int::from(cdr.dist_leaf[d]);
-            if !sift_granule_part_dict(v.cast(), leaf, SIFT_DICT_KIND_STR as i32).is_null() {
+            if !sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).is_null() {
                 return false;
             }
             let cap = (if edist[d] { nerows } else { u32::from(nrows) }).max(1) as usize;
@@ -177,7 +177,7 @@ pub(super) unsafe fn read_rows(
 
 unsafe fn load_patch_inputs_arr(
     index: *mut sift_abi::HostRel,
-    parts: *const *const c_void,
+    parts: *const *const sift_pg_col::host::types::CSiftPart,
     n: c_int,
     ncols: c_int,
     out_arr: &mut *mut SiftContribPatchInputC,
@@ -202,7 +202,7 @@ unsafe fn load_patch_inputs_arr(
 
 unsafe fn load_patch_input(
     index: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     ncols: c_int,
     out: *mut SiftContribPatchInputC,
 ) -> bool {
@@ -230,7 +230,7 @@ unsafe fn load_patch_input(
         *out = SiftContribPatchInputC {
             sec_data: sec.cast(),
             sec_len: len,
-            dicts: dicts,
+            dicts,
             ndicts: ncols,
         };
         true
@@ -243,10 +243,10 @@ unsafe fn load_patch_input(
 /// All pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
     index: *mut sift_abi::HostRel,
-    prior_part: *const c_void,
-    retired_parts: *const *const c_void,
+    prior_part: *const sift_pg_col::host::types::CSiftPart,
+    retired_parts: *const *const sift_pg_col::host::types::CSiftPart,
     nretired: c_int,
-    added_parts: *const *const c_void,
+    added_parts: *const *const sift_pg_col::host::types::CSiftPart,
     nadded: c_int,
     out_len: *mut u64,
 ) -> *mut c_void {
@@ -262,9 +262,9 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
         } else {
             0
         };
-        let cx = sift_mem_allocset_create(outer, c"sift preagg contrib patch".as_ptr());
+        let cx = sift_mem_allocset_create(outer.cast(), c"sift preagg contrib patch".as_ptr());
         let mut result = ptr::null_mut();
-        MemoryContextSwitchTo(cx);
+        MemoryContextSwitchTo(cx.cast());
         'done: {
             let mut prior_in = MaybeUninit::<SiftContribPatchInputC>::zeroed().assume_init();
             if !load_patch_input(index, prior_part, ncols, &mut prior_in) {
@@ -277,7 +277,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
             {
                 break 'done;
             }
-            MemoryContextSwitchTo(outer);
+            MemoryContextSwitchTo(outer.cast());
             crate::pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_contrib_patch_sections(
                     &prior_in,
@@ -290,8 +290,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_contrib_patch_parts(
                 )
             });
         }
-        MemoryContextSwitchTo(outer);
-        MemoryContextDelete(cx);
+        MemoryContextSwitchTo(outer.cast());
+        MemoryContextDelete(cx.cast());
         result
     }
 }

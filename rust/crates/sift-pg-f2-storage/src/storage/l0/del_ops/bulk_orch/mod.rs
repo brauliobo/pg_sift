@@ -183,7 +183,7 @@ pub(super) unsafe fn locate_part_if_candidate(
     done: &mut [bool],
     remapped: &HashSet<u64>,
     rm_ptr: *const CSiftCdRemapMap,
-    part_cx: *mut c_void,
+    part_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<Option<PartLocateHit>, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     check_st(unsafe { sift_f2_pg_check_interrupts_try(&mut eb) }, &eb)?;
@@ -604,7 +604,7 @@ pub(super) struct PartScanArgs<'a> {
 pub(super) unsafe fn try_prepare_dv_delta(
     d: *const CPartDesc,
     hit: &PartLocateHit,
-    dst_cx: *mut c_void,
+    dst_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut CDvAppend, SiftError> {
     if hit.nm <= 0 || hit.unaborted || !unsafe { dvd_part_takes(d) } {
         return Ok(ptr::null_mut());
@@ -659,7 +659,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
     recs_in: *const CPendDelRec,
     n_in: c_int,
     fold: bool,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> Result<c_int, SiftError> {
     let nested = unsafe { sift_r3_del_part_lock_held(rel, part_id) };
     let max_retries = unsafe {

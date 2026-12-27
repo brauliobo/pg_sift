@@ -2,7 +2,7 @@
 
 use crate::common::host_out;
 use crate::guard::host_try;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
@@ -102,7 +102,7 @@ unsafe fn sel_copy_impl(
         as *mut SiftColSelC;
     crate::guard::host_try(|eb| {
         // SAFETY: `unit`, `s` are valid.
-        unsafe { sift_rs_col_sel_alloc((*unit).src, base.n, s, eb) }
+        unsafe { sift_rs_col_sel_alloc((*unit).src.cast(), base.n, s, eb) }
     })?;
     // SAFETY: `s.bits` and `base.bits` hold `base.nwords` words.
     unsafe {
@@ -257,8 +257,12 @@ unsafe fn colw_apply(
 ) -> Result<bool, SiftError> {
     let col = t.pred.col;
     // SAFETY: `unit` and `unit.src` are valid.
-    let numw =
-        unsafe { is_numeric_wide(&*crate::scan::source::ops::sift_col_def((*unit).src, col)) };
+    let numw = unsafe {
+        is_numeric_wide(&*crate::scan::source::ops::sift_col_def(
+            (*unit).src.cast(),
+            col,
+        ))
+    };
     let mut nanp = t.nan_passes;
     // SAFETY: `sel` is valid.
     let nw = unsafe { (*sel).nwords as usize };
@@ -424,7 +428,7 @@ pub unsafe fn sift_rs_colw_filter(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_prune(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     p: *const SiftColPredC,
     keep: *mut u64,
 ) -> Result<(), SiftError> {
@@ -433,7 +437,7 @@ pub unsafe fn sift_rs_colw_prune(
 }
 
 unsafe fn colw_prune_impl(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     p: &SiftColPredC,
     keep: *mut u64,
 ) -> Result<(), SiftError> {
@@ -572,7 +576,7 @@ pub unsafe fn sift_rs_col_read_lanes(
     vecs: *mut SiftColVecC,
 ) -> Result<(), SiftError> {
     // SAFETY: `unit` and `unit.src` are valid.
-    let d = unsafe { &*crate::scan::source::ops::sift_col_def((*unit).src, col) };
+    let d = unsafe { &*crate::scan::source::ops::sift_col_def((*unit).src.cast(), col) };
     let nlanes = usize::from(d.lanes).max(1);
     for k in 0..nlanes {
         // SAFETY: `vecs` holds `nlanes` entries.

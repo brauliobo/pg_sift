@@ -13,7 +13,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         }
         2 => {
             unsafe {
-                slot_unpack_tid(io.p1, io.u0);
+                slot_unpack_tid(io.p1.cast(), io.u0);
                 *io.p1.byte_add(pg_layout().slot_table_oid).cast::<u32>() = io.a;
             }
             Ok(())
@@ -59,7 +59,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 io.b1 = io.cp0.is_null();
             } else {
                 io.i0 = i64::from(unsafe {
-                    sift_pg_base::pg::externs::bms_next_member(io.cp0, io.i0 as c_int)
+                    sift_pg_base::pg::externs::bms_next_member(io.cp0.cast(), io.i0 as c_int)
                 });
             }
             Ok(())
@@ -75,7 +75,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         12 => {
-            io.b0 = unsafe { sift_r3_host_snap_is_mvcc(io.p1) };
+            io.b0 = unsafe { sift_r3_host_snap_is_mvcc(io.p1.cast()) };
             Ok(())
         }
         13 => {
@@ -215,7 +215,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     pg_call(118, &mut mio)?;
                     if mio.b0 {
                         let mut isn = false;
-                        let _ = unsafe { sift_f2_slot_getattr_single(io.p1, a, &mut isn) };
+                        let _ = unsafe { sift_f2_slot_getattr_single(io.p1.cast(), a, &mut isn) };
                         let mut gio = CSiftF2PgIo {
                             p1: io.p1,
                             a: 2,
@@ -230,9 +230,9 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         }
         19 => {
             let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_r3_host_alloc_exact_cx(io.p2, io.cp0.cast(), output, eb)
+                sift_r3_host_alloc_exact_cx(io.p2.cast(), io.cp0.cast(), output, eb)
             })?;
-            io.p1 = out;
+            io.p1 = out.cast();
             Ok(())
         }
         21 => {
@@ -257,9 +257,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
         }
         23 if io.a == 1 => {
             let view = unsafe { &(*io.cp0.cast::<crate::types::CSiftF2GranuleBuf>()).view };
-            let _ = unsafe {
-                sift_granule_tags(ptr::from_ref(view).cast(), io.b as c_int, io.p1.cast())
-            };
+            let _ = unsafe { sift_granule_tags(ptr::from_ref(view), io.b as c_int, io.p1.cast()) };
             Ok(())
         }
         23 if io.a == 4 => {
@@ -300,7 +298,11 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 io.b = u32::from(*s.add(pg_layout().slot_nvalid).cast::<u16>());
                 io.c = *s.add(pg_layout().slot_table_oid).cast::<u32>();
                 io.b1 = pos != 0;
-                io.u0 = if pos != 0 { slot_pack_tid(io.p1) } else { 0 };
+                io.u0 = if pos != 0 {
+                    slot_pack_tid(io.p1.cast())
+                } else {
+                    0
+                };
             }
             Ok(())
         }
@@ -399,7 +401,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             io.u0 = u64::from(l);
             if io.b0 {
                 let d = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-                    sift_r3_rs_num64_exc_datum(pay, l, io.p3, output, eb)
+                    sift_r3_rs_num64_exc_datum(pay, l, io.p3.cast(), output, eb)
                 })?;
                 io.u1 = d;
             }

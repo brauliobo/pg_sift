@@ -310,7 +310,7 @@ unsafe extern "C" fn dict_remap_thunk(raw: *mut c_void) {
         let spec = c.spec.cast::<CPreaggIndexSpec>();
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member((*spec).dict_leaves, leaf);
+            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
             if leaf < 0 {
                 break;
             }

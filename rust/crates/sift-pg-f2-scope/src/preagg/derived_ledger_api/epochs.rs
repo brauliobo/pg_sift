@@ -342,7 +342,7 @@ pub unsafe fn sift_rs_derived_retire_records(
     // SAFETY: zero live `Drop` locals across PG allocations / FSM releases.
     unsafe {
         let part_cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx().cast(),
+            sift_f2c_current_mem_ctx(),
             c"sift derived retirement".as_ptr(),
         );
         let mut batch = [SiftExtentC {
@@ -382,16 +382,16 @@ pub unsafe fn sift_rs_derived_retire_records(
                 derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, &one, 1, horizon);
                 continue;
             }
-            let outer = MemoryContextSwitchTo(part_cx);
+            let outer = MemoryContextSwitchTo(part_cx.cast());
             #[cfg(feature = "testing")]
-            sift_host_derived_test_track_retired(part_cx, live);
+            sift_host_derived_test_track_retired(part_cx.cast(), live);
             let mut n: c_int = 0;
             let ext = sift_host_derived_part_blocks(index, &desc, &mut n);
             derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, ext, n, horizon);
             MemoryContextSwitchTo(outer);
-            MemoryContextReset(part_cx);
+            MemoryContextReset(part_cx.cast());
         }
-        MemoryContextDelete(part_cx);
+        MemoryContextDelete(part_cx.cast());
         if !sort.is_null() {
             sift_bsort_end(sort.cast());
         }
@@ -453,7 +453,7 @@ pub(crate) unsafe extern "C" fn sift_derived_ledger_write_below(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
-    parts: *mut c_void,
+    parts: *mut sift_abi::HostBuildGuard,
     below: u32,
 ) {
     // SAFETY: computes `reuse_syn` in Rust and delegates atomic WAL/metapage publish to PG shim.
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn sift_derived_ledger_write(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
-    parts: *mut c_void,
+    parts: *mut sift_abi::HostBuildGuard,
 ) {
     // SAFETY: delegates with `INVALID_BLOCK_NUMBER`.
     unsafe {

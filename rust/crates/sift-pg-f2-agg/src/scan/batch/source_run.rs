@@ -196,7 +196,7 @@ unsafe fn cursor_start(s: *mut JoinSrc, part: *mut c_void, err: *mut SiftErrBuf)
 unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
     // SAFETY: `s` is valid.
     unsafe {
-        let cur_len = pg_list_len((*s).run) as c_int;
+        let cur_len = pg_list_len((*s).run.cast()) as c_int;
         if (*s).next_part == cur_len {
             let _ = sift_host_pg_mcxt_reset((*s).run_cx, err);
             return_on_error!(err, false);
@@ -213,7 +213,7 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
             );
             return_on_error!(err, false);
             (*s).next_part = 0;
-            let nlen = pg_list_len((*s).run);
+            let nlen = pg_list_len((*s).run.cast());
             (*s).heap_of = host_alloc_in(
                 (*s).run_cx,
                 nlen.max(1) * size_of::<*mut Cursor>(),
@@ -225,11 +225,11 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
                 return false;
             }
         }
-        let rlen = pg_list_len((*s).run) as c_int;
+        let rlen = pg_list_len((*s).run.cast()) as c_int;
         loop {
             let idx = (*s).next_part;
             (*s).next_part += 1;
-            let part = pg_list_nth((*s).run, idx as usize);
+            let part = pg_list_nth((*s).run.cast(), idx as usize);
             cursor_start(s, part, err);
             return_on_error!(err, false);
             if !((*s).sorted && (*s).next_part < rlen) {

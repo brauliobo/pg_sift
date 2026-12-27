@@ -98,7 +98,7 @@ struct VerifyCtx {
     sum_dl: u64,
     nelems: u64,
     shared: Vec<[u32; 2]>,
-    walk_cx: *mut c_void,
+    walk_cx: *mut sift_abi::HostMemCtx,
     seg_idx: usize,
 }
 
@@ -214,9 +214,9 @@ fn verify_disjoint_pair(
 
 pub(crate) fn verify_step_segment(
     index: *mut sift_abi::HostRel,
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     entry_ptr: *const SiftSegEntry,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     vctx_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
     let (entry, vctx) = unsafe { (*entry_ptr, &mut *vctx_ptr.cast::<VerifyCtx>()) };
@@ -336,7 +336,7 @@ pub(crate) fn verify_step_segment(
 
 pub(crate) fn verify_step_totals(
     _index: *mut c_void,
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     vctx_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
     let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };
@@ -472,9 +472,9 @@ pub(crate) unsafe fn bm25_heap_check_doc_cb(
 
 pub(crate) fn verify_step_heap(
     index: *mut sift_abi::HostRel,
-    snap: *const c_void,
-    snapshot: *mut c_void,
-    cxt: *mut c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
+    snapshot: *mut sift_abi::HostSnap,
+    cxt: *mut sift_abi::HostMemCtx,
     vctx_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
     let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };

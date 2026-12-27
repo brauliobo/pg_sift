@@ -290,8 +290,8 @@ pub unsafe fn lrow_xact_wait_try(
 pub unsafe fn lrow_fetch_and_ack_try(
     rel: *mut sift_abi::HostRel,
     cur: CItemPointer,
-    snap: *mut c_void,
-    slot: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    slot: *mut sift_abi::HostSlot,
     cid: u32,
     at_latest: bool,
     flags: u8,
@@ -303,28 +303,30 @@ pub unsafe fn lrow_fetch_and_ack_try(
     };
     d2_op(7, &mut snap_any)?;
     let mut found = false;
-    unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any.p1, slot, &mut found) }?;
+    unsafe {
+        sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any.p1.cast(), slot, &mut found)
+    }?;
     if !found {
         return Err(SiftError::invariant("a locked row of table is gone"));
     }
-    unsafe { crate::pg_leaf::serializable_check(rel, snap, pk, 3) }?;
+    unsafe { crate::pg_leaf::serializable_check(rel, snap.cast(), pk, 3) }?;
     if at_latest
         && (flags & TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS) == 0
         && unsafe { row_delta_ack_inner(rel, pk, cid)? }
         && sift_epq_ack_scope_id() == 0
     {
         let loc = unsafe { t1_rel_loc(rel) };
-        unsafe { sift_f2_slot_note_epq_ack(slot, ptr::from_ref(&loc), pk, cid) };
+        unsafe { sift_f2_slot_note_epq_ack(slot.cast(), ptr::from_ref(&loc), pk, cid) };
     }
     let mut info = CSiftF2PgIo {
-        p1: slot,
+        p1: slot.cast(),
         ..Default::default()
     };
     d2_op(1, &mut info)?;
     d_op(
         2,
         &mut CSiftF2PgIo {
-            p1: slot,
+            p1: slot.cast(),
             u0: pk,
             a: info.c,
             ..Default::default()
@@ -405,7 +407,7 @@ pub unsafe fn ovf_chunks_out_add(t: *mut c_void, d: c_int) {
     }
 }
 pub unsafe fn ovf_dsa_alloc_chunk(a: *mut c_void) -> u64 {
-    unsafe { sift_shm_host_dsa_alloc_nooom(a, SIFT_ROWLOCK_CHUNK_BYTES) }
+    unsafe { sift_shm_host_dsa_alloc_nooom(a.cast(), SIFT_ROWLOCK_CHUNK_BYTES) }
 }
 pub unsafe fn ovf_handle_of(t: *mut c_void) -> u32 {
     unsafe {
@@ -598,7 +600,7 @@ pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut c_void {
 pub fn esc_reset_txn_cx() {
     let cx = ESC_TXN_CX.replace(ptr::null_mut());
     if !cx.is_null() {
-        unsafe { sift_shm_host_mcxt_delete(cx) };
+        unsafe { sift_shm_host_mcxt_delete(cx.cast()) };
     }
 }
 pub unsafe fn esc_dir_lock(s: *mut c_void, si: u32, acq: bool) {

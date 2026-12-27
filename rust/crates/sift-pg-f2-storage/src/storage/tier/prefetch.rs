@@ -775,7 +775,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     g: u32,
-    owner_cx: *mut c_void,
+    owner_cx: *mut sift_abi::HostMemCtx,
     pf_slot: *mut *mut RustTierPrefetch,
     next_g: *mut u32,
     cb_armed: *mut bool,
@@ -789,7 +789,9 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     let (part, gdir) = unsafe {
         let p = pin.cast::<u8>();
         (
-            p.add(OFF_PIN_PART).cast::<*const c_void>().read(),
+            p.add(OFF_PIN_PART)
+                .cast::<*const sift_pg_col::host::types::CSiftPart>()
+                .read(),
             p.add(OFF_PIN_GDIR).cast::<*const CGranuleDesc>().read(),
         )
     };

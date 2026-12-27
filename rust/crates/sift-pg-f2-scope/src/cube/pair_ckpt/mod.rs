@@ -88,7 +88,7 @@ pub(super) unsafe fn pck2_read_hdr_opt(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pck2_stage_flush_pool(
     stage: &mut SiftPck2StageC,
-    pool: *mut c_void,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,
@@ -155,7 +155,7 @@ pub(crate) fn pck2_decode_key_mult(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pck2_finish_and_cleanup(
     mut status: SiftStatus,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     total_members: u64,
     total_pairs: u64,
     any_mult: bool,
@@ -163,7 +163,7 @@ pub(crate) unsafe fn pck2_finish_and_cleanup(
     nblocks: u64,
     stage_keys: *mut i64,
     stage_mults: *mut u64,
-    pool: *mut c_void,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if status.is_ok() {
@@ -222,9 +222,7 @@ pub unsafe fn sift_rs_f2a_pck2_read_hdr(
         return SiftStatus::Ok;
     }
     // SAFETY: reads header bytes.
-    crate::try_status!(unsafe {
-        sift_f2a_bytes_read(s.cast::<c_void>(), 0, hsz, h.cast::<c_void>(), err)
-    });
+    crate::try_status!(unsafe { sift_f2a_bytes_read(s, 0, hsz, h.cast::<c_void>(), err) });
     if hr.magic != SIFT_PAIR_CKPT_V2_MAGIC
         || hr.version != SIFT_PAIR_CKPT_V2_VER
         || (hr.flags & !(SIFT_PCK2_EXACT | SIFT_PCK2_MULT)) != 0
@@ -263,7 +261,7 @@ pub(crate) unsafe fn pck2_read_block(
     // SAFETY: reads block descriptor `idx`.
     unsafe {
         sift_f2a_bytes_read(
-            s.cast::<c_void>(),
+            s,
             h.blocks_off + idx * bsz,
             bsz,
             ptr::from_mut(blk).cast::<c_void>(),
@@ -345,7 +343,7 @@ pub unsafe fn sift_rs_f2a_pck2_exact(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
     st: *mut SiftPck2StageC,
-    pool: *mut c_void,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     buf: *mut StringInfoDataC,
     blocks: *mut *mut SiftPairBlockV2C,
     nblocks: *mut u64,
@@ -416,7 +414,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
     }
 
     // SAFETY: reads `pool->len`.
-    let data_off = unsafe { sift_f2a_scpool_len(pool.cast()) };
+    let data_off = unsafe { sift_f2a_scpool_len(pool) };
     let blk = SiftPairBlockV2C {
         first_member: str_m.members[0],
         data_off,
@@ -462,13 +460,13 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
 /// `out`, `blocks` (for `nblocks`), and `pool` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     nmembers: u64,
     npairs: u64,
     any_mult: bool,
     blocks: *const SiftPairBlockV2C,
     nblocks: u64,
-    pool: *mut c_void,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
@@ -494,20 +492,14 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
         });
     }
     // SAFETY: streams pool payload if non-empty.
-    let plen = unsafe { sift_f2a_scpool_len(pool.cast()) };
+    let plen = unsafe { sift_f2a_scpool_len(pool) };
     if plen > 0 {
         let mut dsec = crate::f2::cube::empty_section();
         // SAFETY: gets pool section and streams it.
         unsafe { sift_f2a_scpool_section(pool, &mut dsec) };
         // SAFETY: streams data payload.
         crate::try_status!(unsafe {
-            sift_f2a_scope_stream_range(
-                out,
-                ptr::from_ref(&dsec).cast::<c_void>(),
-                0,
-                dsec.len,
-                err,
-            )
+            sift_f2a_scope_stream_range(out, ptr::from_ref(&dsec), 0, dsec.len, err)
         });
     }
     // SAFETY: pads output to 8-byte alignment.
@@ -519,7 +511,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
 /// # Safety
 /// `out`, `it`, and `mcxt` must be valid.
 pub unsafe fn sift_rs_f2a_pck2_write_iter(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     it: *mut SiftPairIterC,
     mcxt: *mut HostMemCtx,
     pool_limit: u64,
@@ -580,7 +572,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
                 status = unsafe {
                     pck2_stage_flush_pool(
                         &mut stage,
-                        pool.as_mut_ptr().cast::<c_void>(),
+                        pool.as_mut_ptr().cast(),
                         &mut blocks,
                         &mut nblocks,
                         &mut bcap,
@@ -644,7 +636,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
             status = unsafe {
                 sift_rs_f2a_pck2_stage_flush(
                     &mut stage,
-                    pool.as_mut_ptr().cast::<c_void>(),
+                    pool.as_mut_ptr().cast(),
                     ptr::null_mut(),
                     &mut blocks,
                     &mut nblocks,
@@ -668,7 +660,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
             nblocks,
             stage.keys,
             stage.mults,
-            pool.as_mut_ptr().cast::<c_void>(),
+            pool.as_mut_ptr().cast(),
             err,
         )
     }
@@ -679,7 +671,7 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
 /// # Safety
 /// `out` and `pm` must be valid.
 pub unsafe fn sift_rs_f2a_pck2_write_pairs(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     pm: *const SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

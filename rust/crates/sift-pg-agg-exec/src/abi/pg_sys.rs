@@ -1,7 +1,9 @@
 //! PostgreSQL server & `agg_exec_pg_pwt.c` `extern "C"` declarations.
 
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{
+    HostCallInfo, HostPlannerInfo, HostSlot, HostSnap, PgList, PgNode, SiftErrBuf, SiftStatus,
+};
 
 pub use crate::pg::externs::{
     BufFileClose, MemoryContextAllocExtended, MemoryContextMemAllocated, MemoryContextReset,
@@ -38,13 +40,13 @@ unsafe extern "C" {
     pub fn sift_fast_barrier() -> u64;
     pub fn sift_fast_phase(index: u64) -> u64;
     pub fn sift_fast_clear(slot: *mut c_void) -> u64;
-    pub fn sift_fast_store(slot: *mut c_void) -> u64;
+    pub fn sift_fast_store(slot: *mut HostSlot) -> u64;
     pub fn sift_fast_length(list: *mut c_void) -> u64;
     pub fn sift_fast_item(list: *mut c_void, index: u64) -> u64;
     pub fn sift_fast_integer(list: *mut c_void, index: u64) -> u64;
     pub fn sift_fast_window_tag(window: u64) -> u64;
     pub fn sift_fast_tag(node: *mut c_void) -> u64;
-    pub fn sift_fast_mvcc(snap: *mut c_void) -> u64;
+    pub fn sift_fast_mvcc(snap: *mut HostSnap) -> u64;
     pub fn sift_fast_disabled(path: *mut c_void) -> u64;
     pub fn sift_fast_size(datum: *mut c_void) -> u64;
     pub fn sift_fast_string(node: *mut c_void) -> u64;
@@ -96,22 +98,22 @@ unsafe extern "C" {
     pub fn sift_pwt_deform(slot: *mut c_void);
     pub fn sift_pwt_fetch(
         heap: *mut c_void,
-        slot: *mut c_void,
+        slot: *mut HostSlot,
         address: u64,
-        snap: *mut c_void,
+        snap: *mut HostSnap,
     ) -> bool;
     pub fn sift_pwt_index_fetch(
         scan: *mut c_void,
-        slot: *mut c_void,
+        slot: *mut HostSlot,
         address: u64,
-        snap: *mut c_void,
+        snap: *mut HostSnap,
     ) -> bool;
     pub fn sift_pwt_release(slot: *mut c_void, buffer: *mut c_void);
     pub fn sift_pwt_buffer_fetch(
         heap: *mut c_void,
-        slot: *mut c_void,
+        slot: *mut HostSlot,
         address: u64,
-        snap: *mut c_void,
+        snap: *mut HostSnap,
         buffer: *mut c_void,
         current: *mut c_void,
     ) -> bool;
@@ -149,14 +151,14 @@ unsafe extern "C" {
     pub fn sift_plan_read_unwrap(p: *const c_void, r: *mut u64);
     pub fn sift_plan_param(params: *mut c_void, id: c_int, r: *mut u64);
     pub fn sift_plan_rte(
-        root: *mut c_void,
-        estate: *mut c_void,
+        root: *mut HostPlannerInfo,
+        estate: *mut sift_abi::PgExecutorState,
         index: u32,
         att: c_int,
         r: *mut u64,
     );
-    pub fn sift_plan_distinct(root: *mut c_void, expr: *mut c_void, r: *mut u64);
-    pub fn sift_plan_qual_cost(expr: *mut c_void, root: *mut c_void) -> f64;
+    pub fn sift_plan_distinct(root: *mut HostPlannerInfo, expr: *mut c_void, r: *mut u64);
+    pub fn sift_plan_qual_cost(expr: *mut c_void, root: *mut HostPlannerInfo) -> f64;
     pub fn sift_plan_price(path: *mut c_void, startup: f64, total: f64);
     pub fn sift_plan_copy(path: *const c_void) -> *mut c_void;
     pub fn sift_plan_parallel(
@@ -174,9 +176,9 @@ unsafe extern "C" {
         private_data: *mut c_void,
         offset: *mut c_void,
     );
-    pub fn sift_plan_width(root: *const c_void, relid: u32, att: i16, width: i32) -> i32;
-    pub fn sift_plan_index_cost(root: *mut c_void, path: *mut c_void) -> f64;
-    pub fn sift_plan_init(node: *mut c_void, root: *mut c_void) -> *mut c_void;
+    pub fn sift_plan_width(root: *const HostPlannerInfo, relid: u32, att: i16, width: i32) -> i32;
+    pub fn sift_plan_index_cost(root: *mut HostPlannerInfo, path: *mut c_void) -> f64;
+    pub fn sift_plan_init(node: *mut c_void, root: *mut HostPlannerInfo) -> *mut c_void;
     pub fn sift_plan_nulltest(expr: *mut c_void, var: *mut c_void) -> *mut c_void;
     pub fn sift_plan_operator(
         expr: *mut c_void,
@@ -187,17 +189,17 @@ unsafe extern "C" {
     pub fn sift_plan_array(expr: *mut c_void, var: *mut c_void, rhs: *mut c_void) -> *mut c_void;
     pub fn sift_plan_eval(state: *mut c_void, ctx: *mut c_void, r: *mut u64);
     pub fn sift_plan_reset(ctx: *mut c_void);
-    pub fn sift_plan_slot(ctx: *mut c_void, slot: *mut c_void);
+    pub fn sift_plan_slot(ctx: *mut c_void, slot: *mut HostSlot);
     pub fn sift_plan_row(node: *mut c_void, place: *mut c_void, arg: *mut c_void) -> *mut c_void;
     pub fn sift_plan_source_cost(
-        root: *mut c_void,
+        root: *mut HostPlannerInfo,
         rel: *const c_void,
         exprs: *mut c_void,
         source: *const c_void,
         r: *mut u64,
     );
     pub fn sift_plan_sort_cost(
-        root: *mut c_void,
+        root: *mut HostPlannerInfo,
         cost: f64,
         rows: f64,
         width: c_int,
@@ -257,10 +259,10 @@ unsafe extern "C" {
     pub fn shm_toc_allocate(toc: *mut c_void, sz: usize) -> *mut c_void;
     pub fn shm_toc_insert(toc: *mut c_void, key: u64, addr: *mut c_void);
     pub fn shm_toc_lookup(toc: *mut c_void, key: u64, no_err: bool) -> *mut c_void;
-    pub fn EstimateSnapshotSpace(snap: *mut c_void) -> usize;
-    pub fn SerializeSnapshot(snap: *mut c_void, dst: *mut c_char);
+    pub fn EstimateSnapshotSpace(snap: *mut HostSnap) -> usize;
+    pub fn SerializeSnapshot(snap: *mut HostSnap, dst: *mut c_char);
     pub fn RestoreSnapshot(src: *mut c_char) -> *mut c_void;
-    pub fn RegisterSnapshot(snap: *mut c_void) -> *mut c_void;
+    pub fn RegisterSnapshot(snap: *mut HostSnap) -> *mut HostSnap;
     pub fn InstrStartParallelQuery();
     pub fn nodeToString(n: *const c_void) -> *mut c_char;
     pub fn stringToNode(s: *const c_char) -> *mut c_void;
@@ -276,26 +278,26 @@ unsafe extern "C" {
     pub fn FunctionCall1Coll(finfo: *mut c_void, coll: u32, a: u64) -> u64;
     pub fn FunctionCall2Coll(finfo: *mut c_void, coll: u32, a: u64, b: u64) -> u64;
     pub fn DirectFunctionCall1Coll(
-        func: unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64,
+        func: unsafe extern "C" fn(*mut HostCallInfo) -> u64,
         coll: u32,
         a: u64,
     ) -> u64;
     pub fn DirectFunctionCall2Coll(
-        func: unsafe extern "C" fn(*mut sift_abi::HostCallInfo) -> u64,
+        func: unsafe extern "C" fn(*mut HostCallInfo) -> u64,
         coll: u32,
         a: u64,
         b: u64,
     ) -> u64;
     pub fn int64_to_numeric(v: i64) -> *mut c_void;
-    pub fn int8_numeric(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
-    pub fn numeric_scale(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
-    pub fn numeric_mul(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
-    pub fn numeric_lt(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
-    pub fn numeric_abs(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
-    pub fn numeric_int8(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
-    pub fn numeric_div(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
-    pub fn numeric_round(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
-    pub fn numeric_sqrt(fcinfo: *mut sift_abi::HostCallInfo) -> u64;
+    pub fn int8_numeric(fcinfo: *mut HostCallInfo) -> u64;
+    pub fn numeric_scale(fcinfo: *mut HostCallInfo) -> u64;
+    pub fn numeric_mul(fcinfo: *mut HostCallInfo) -> u64;
+    pub fn numeric_lt(fcinfo: *mut HostCallInfo) -> u64;
+    pub fn numeric_abs(fcinfo: *mut HostCallInfo) -> u64;
+    pub fn numeric_int8(fcinfo: *mut HostCallInfo) -> u64;
+    pub fn numeric_div(fcinfo: *mut HostCallInfo) -> u64;
+    pub fn numeric_round(fcinfo: *mut HostCallInfo) -> u64;
+    pub fn numeric_sqrt(fcinfo: *mut HostCallInfo) -> u64;
     pub fn numeric_is_nan(num: *mut c_void) -> bool;
     pub fn numeric_is_inf(num: *mut c_void) -> bool;
     pub fn varstr_cmp(
@@ -305,35 +307,35 @@ unsafe extern "C" {
         blen: c_int,
         coll: u32,
     ) -> c_int;
-    pub fn TupleDescInitEntryCollation(td: *mut c_void, attno: i16, coll: u32);
-    pub fn ExecStoreMinimalTuple(mt: *mut c_void, sl: *mut c_void, free: bool) -> *mut c_void;
+    pub fn TupleDescInitEntryCollation(td: *mut sift_abi::PgTupleDesc, attno: i16, coll: u32);
+    pub fn ExecStoreMinimalTuple(mt: *mut c_void, sl: *mut HostSlot, free: bool) -> *mut c_void;
     pub fn get_opcode(opno: u32) -> u32;
     pub fn get_opname(opno: u32) -> *mut c_char;
     pub fn get_equality_op_for_ordering_op(opno: u32, rev: *mut bool) -> u32;
     fn get_ordering_op_properties(opno: u32, of: *mut u32, oi: *mut u32, strat: *mut c_int)
     -> bool;
-    pub fn lcons(datum: *mut c_void, list: *mut c_void) -> *mut c_void;
-    pub fn list_copy_tail(l: *const c_void, nskip: c_int) -> *mut c_void;
-    pub fn exprTypmod(expr: *const c_void) -> i32;
-    pub fn makeBoolConst(val: bool, isnull: bool) -> *mut c_void;
+    pub fn lcons(datum: *mut c_void, list: *mut PgList) -> *mut PgList;
+    pub fn list_copy_tail(l: *const PgList, nskip: c_int) -> *mut PgList;
+    pub fn exprTypmod(expr: *const PgNode) -> i32;
+    pub fn makeBoolConst(val: bool, isnull: bool) -> *mut PgNode;
     pub fn makeString(s: *mut c_char) -> *mut c_void;
-    pub fn is_parallel_safe(root: *mut c_void, node: *mut c_void) -> bool;
+    pub fn is_parallel_safe(root: *mut HostPlannerInfo, node: *mut c_void) -> bool;
     pub fn get_sortgroupclause_tle(sgc: *mut c_void, tlist: *mut c_void) -> *mut c_void;
     pub fn get_sortgroupref_clause_noerr(sref: u32, clauses: *mut c_void) -> *mut c_void;
     pub fn get_sortgrouplist_exprs(clauses: *mut c_void, tlist: *mut c_void) -> *mut c_void;
     pub fn make_pathkeys_for_sortclauses(
-        root: *mut c_void,
-        clauses: *mut c_void,
+        root: *mut HostPlannerInfo,
+        clauses: *mut PgList,
         tlist: *mut c_void,
     ) -> *mut c_void;
     pub fn create_projection_path(
-        root: *mut c_void,
+        root: *mut HostPlannerInfo,
         rel: *mut c_void,
         subpath: *mut c_void,
         target: *mut c_void,
     ) -> *mut c_void;
     pub fn create_gather_path(
-        root: *mut c_void,
+        root: *mut HostPlannerInfo,
         rel: *mut c_void,
         subpath: *mut c_void,
         target: *mut c_void,
@@ -341,7 +343,7 @@ unsafe extern "C" {
         rows: *mut f64,
     ) -> *mut c_void;
     pub fn create_gather_merge_path(
-        root: *mut c_void,
+        root: *mut HostPlannerInfo,
         rel: *mut c_void,
         subpath: *mut c_void,
         target: *mut c_void,
@@ -355,7 +357,7 @@ unsafe extern "C" {
         qlabel: *const c_char,
         unit: *const c_char,
         value: u64,
-        es: *mut c_void,
+        es: *mut sift_abi::PgExplainState,
     );
 
 }

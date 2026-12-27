@@ -124,7 +124,7 @@ use sift_pg_base::abi::consts_shared::SIFT_JOB_VACUUM;
 use sift_pg_base::pg::externs::sift_fsm_scanned_here;
 
 struct VacCtx {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     rel: *mut HostRel,
     indexes: *mut *mut c_void,
     nindexes: c_int,
@@ -148,7 +148,7 @@ struct VacStageCtx {
     entry: CSiftPartitionEntry,
     ver: u64,
     ds: f64,
-    old_cx: *mut c_void,
+    old_cx: *mut sift_abi::HostMemCtx,
     keep: *mut c_void,
     ord: *mut c_void,
     grp: *mut c_void,
@@ -204,7 +204,7 @@ struct VacRunCtx {
     gbef: u64,
     rb: u64,
     seen: CSiftVmOrphanSeen,
-    pcx: *mut c_void,
+    pcx: *mut sift_abi::HostMemCtx,
     win_buf: Option<Box<CSiftMaintWindow>>,
 }
 
@@ -631,7 +631,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                     vr.rel,
                     cand.part_id,
                     cand.key_lo.as_ptr(),
-                    ptr::from_ref(&(*vr.store).spec).cast(),
+                    ptr::from_ref(&(*vr.store).spec),
                 )
             };
         }
@@ -654,7 +654,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                     ptr::null(),
                     0,
                     true,
-                    ptr::from_ref(&(*vr.store).spec).cast(),
+                    ptr::from_ref(&(*vr.store).spec),
                 );
             }
         }
@@ -701,7 +701,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                         unsafe {
                             sift_r3_pin_open(
                                 vr.rel,
-                                vr.store.cast(),
+                                vr.store,
                                 ptr::from_ref(d).cast(),
                                 e.part_id as u32,
                                 true,

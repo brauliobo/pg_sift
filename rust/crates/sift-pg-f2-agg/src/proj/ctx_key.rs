@@ -452,7 +452,7 @@ pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: boo
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     td: *mut c_void,
     sk: *const c_void,
     out: *mut CSiftProjPred,
@@ -589,7 +589,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_pred_of_key(
 /// # Safety
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_proj_preds_of_keys(
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     td: *mut c_void,
     keys: *const c_void,
     nkeys: c_int,

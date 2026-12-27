@@ -57,7 +57,7 @@ pub struct CErrCtx {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CExplainLine {
-    pub es: *mut c_void,
+    pub es: *mut sift_abi::PgExplainState,
     pub label: *const c_char,
     pub buf: CStringInfoData,
     pub open: bool,
@@ -171,7 +171,7 @@ pub struct CSiftMaintInputs {
 #[derive(Copy, Clone, Debug)]
 pub struct CMemTracker {
     pub name: *const c_char,
-    pub root_cx: *mut c_void,
+    pub root_cx: *mut HostMemCtx,
     pub cls: i32,
     pub budget: usize,
     pub soft_limit: usize,
@@ -245,7 +245,7 @@ pub type CSrAheadFn = Option<unsafe extern "C" fn(*mut c_void, *mut u64, *mut u6
 #[derive(Debug)]
 pub struct CStreamReader {
     pub index: *mut HostRel,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
     pub extents: *const CExtent,
     pub nextents: i32,
     pub gen_id: u64,
@@ -426,7 +426,7 @@ pub type SiftVisNextFn = unsafe extern "C" fn(*mut c_void) -> u32;
 #[derive(Debug)]
 pub struct CSiftVis {
     pub heap: *mut HostRel,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub use_vm: bool,
     pub index: *mut HostRel,
     pub dir_version: u32,
@@ -436,7 +436,7 @@ pub struct CSiftVis {
     pub vm_nblocks: u32,
     pub heap_nblocks: u32,
     pub fetch: *mut c_void,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
     pub pagevis: *mut c_void,
     pub stream_offered: u64,
     pub stream_consumed: u64,
@@ -627,7 +627,7 @@ pub struct CSiftKeyMap {
     pub _pad0: [u8; 3],
     pub pending: *mut CSiftCDictHead,
     pub extra: *mut CSiftCDictHead,
-    pub extra_cx: *mut c_void,
+    pub extra_cx: *mut HostMemCtx,
     pub held: *mut c_void,
     pub holds: c_int,
     pub _pad1: c_int,
@@ -638,7 +638,7 @@ pub struct CSiftKeyMap {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCDictHead {
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
     pub n: u32,
     pub cap: u32,
 }

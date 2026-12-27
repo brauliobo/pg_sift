@@ -165,7 +165,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 ba.n0 = 1;
                 ba.p0 = orph;
                 let st = unsafe { ba.call(err) };
-                unsafe { bms_free(ba.p2) };
+                unsafe { bms_free(ba.p2.cast()) };
                 if !st.is_ok() {
                     return Err(st);
                 }

@@ -66,7 +66,11 @@ fn entry_from_slot(slot: usize) -> *mut c_void {
 }
 
 #[inline]
-unsafe fn pin_key_of(rel: *mut HostRel, store: *const c_void, d: *const CPartDesc) -> PinCacheKey {
+unsafe fn pin_key_of(
+    rel: *mut HostRel,
+    store: *const sift_pg_table::types::CSiftF2Store,
+    d: *const CPartDesc,
+) -> PinCacheKey {
     let (mut spc, mut db, mut rnum, mut _rid, mut shash) = (0u32, 0u32, 0u32, 0u32, 0u32);
     // SAFETY: `rel` and `store` are valid non-null PG pointers.
     unsafe {
@@ -89,7 +93,7 @@ unsafe fn make_pin_uncached(pin_p: *mut c_void) -> *mut c_void {
     let pin = CPinPtr(pin_p.cast());
     // SAFETY: adopts pin context into `TopTransactionContext` and tracks xact cleanup.
     unsafe {
-        sift_cache_adopt_in_raw(pin.cx(), sift_r3_uniq_top_xact_cx());
+        sift_cache_adopt_in_raw(pin.cx().cast(), sift_r3_uniq_top_xact_cx());
         *pin.uncached_mut() = true;
         *pin.refcnt_mut() = 1;
         *pin.lru_tick_mut() = sift_cache_tick();
@@ -102,7 +106,7 @@ unsafe fn make_pin_uncached(pin_p: *mut c_void) -> *mut c_void {
 unsafe fn delete_pin_cx(pin_addr: usize) {
     let pin = CPinPtr(pin_addr as *mut u8);
     // SAFETY: `pin` is idle and removed from `PIN_CACHE`; deleting its context frees it.
-    unsafe { sift_cache_delete_cx_raw(pin.cx()) };
+    unsafe { sift_cache_delete_cx_raw(pin.cx().cast()) };
 }
 
 /// # Safety
@@ -200,7 +204,7 @@ pub unsafe fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
 /// Replaces `sift_f2_pin_is_cached`.
 pub unsafe fn sift_f2_pin_is_cached(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,
 ) -> bool {
     // SAFETY: `d` is valid; checks slab flag.
@@ -239,13 +243,13 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut c_void) {
     }
     if is_idle {
         // SAFETY: `pin` is idle and removed from cache.
-        unsafe { sift_cache_delete_cx_raw(cx) };
+        unsafe { sift_cache_delete_cx_raw(cx.cast()) };
     } else {
         // SAFETY: detaches active pin from cache and retires its context from budget.
         unsafe {
             *pin.entry_mut() = ptr::null_mut();
             *pin.uncached_mut() = true;
-            sift_cache_retire_context(cx);
+            sift_cache_retire_context(cx.cast());
         }
     }
 }
@@ -303,11 +307,11 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
         if rc > 0 {
             return;
         }
-        sift_cache_delete_cx_raw(*pin.dv_old());
+        sift_cache_delete_cx_raw((*pin.dv_old()).cast());
         *pin.dv_old() = ptr::null_mut();
         if pin.uncached() {
             sift_f2_pin_untrack_xact(pin_p);
-            sift_cache_delete_cx_raw(pin.cx());
+            sift_cache_delete_cx_raw(pin.cx().cast());
             return;
         }
     }
@@ -327,13 +331,13 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
     if stale || limit == 0 {
         let _ = PIN_CACHE.with(|c| c.borrow_mut().remove_slot(id));
         // SAFETY: idle pin removed from cache.
-        unsafe { sift_cache_delete_cx_raw(cx) };
+        unsafe { sift_cache_delete_cx_raw(cx.cast()) };
         return;
     }
     // SAFETY: queries allocated bytes, resyncs context, and advances tick.
     let (bytes, tick, scan_limit) = unsafe {
-        let b = sift_r3_p1_ctx_mem_allocated(cx);
-        sift_cache_resync_context(cx);
+        let b = sift_r3_p1_ctx_mem_allocated(cx.cast());
+        sift_cache_resync_context(cx.cast());
         let t = sift_cache_tick();
         *pin.lru_tick_mut() = t;
         (b, t, sift_cache_scan_bytes())
@@ -362,7 +366,7 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
             if let Some(rcx) = removed
                 && pin.refcnt() == 0
             {
-                sift_cache_delete_cx_raw(rcx);
+                sift_cache_delete_cx_raw(rcx.cast());
             }
         }
     }
@@ -376,7 +380,7 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_open(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,
     part_id: u32,
 ) -> *mut c_void {
@@ -392,7 +396,7 @@ pub unsafe extern "C" fn sift_f2_pin_open(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_pin_open(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,
     part_id: u32,
     force_uncached: bool,
@@ -446,7 +450,7 @@ pub unsafe extern "C" fn sift_r3_pin_open(
             // SAFETY: stores 1-based slot ID in `pin->entry` and adopts `pin->cx` in `pins_cx`.
             unsafe {
                 *pin.entry_mut() = entry_from_slot(id);
-                sift_cache_adopt_in_raw(pin.cx(), pins_cx);
+                sift_cache_adopt_in_raw(pin.cx().cast(), pins_cx);
             }
             (id, pin_p, true)
         };

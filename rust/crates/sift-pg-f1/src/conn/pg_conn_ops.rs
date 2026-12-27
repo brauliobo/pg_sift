@@ -498,9 +498,9 @@ pub(super) unsafe fn conn_relation_oid_impl(
             pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, u32s_0: index_table, b1: true);
         unsafe { ranc.try_call()? };
         let ancs = ranc.p1;
-        let nanc = unsafe { list_len(ancs) };
+        let nanc = unsafe { list_len(ancs.cast()) };
         for i in 0..nanc {
-            let anc = unsafe { list_nth_oid(ancs, i) };
+            let anc = unsafe { list_nth_oid(ancs.cast(), i) };
             let mut rns = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 3, u32s_0: anc);
             unsafe { rns.try_call()? };
             let ns = unsafe { namespace_name(rns.u32s_1)? };
@@ -515,7 +515,7 @@ pub(super) unsafe fn conn_relation_oid_impl(
                 break;
             }
         }
-        unsafe { list_free(ancs) };
+        unsafe { list_free(ancs.cast()) };
         if relid == 0 && !missing_ok {
             let mut rrv3 = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: home, p1: name.cast_mut(), i32s_2: lock, b0: false);
             let res3 = unsafe { rrv3.try_call() };
@@ -558,10 +558,10 @@ pub(super) unsafe fn has_sift_index(table: *mut c_void) -> Result<bool, SiftErro
     let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: table);
     unsafe { ril.try_call()? };
     let ilist = ril.p1;
-    let n = unsafe { list_len(ilist) };
+    let n = unsafe { list_len(ilist.cast()) };
     let mut found = false;
     for i in 0..n {
-        let oid = unsafe { list_nth_oid(ilist, i) };
+        let oid = unsafe { list_nth_oid(ilist.cast(), i) };
         let idx = unsafe { index_open(oid, ACCESS_SHARE_LOCK)? };
         let is_col = unsafe { rel_meta_info(idx) }.map(|m| m.is_col_index);
         let _ = unsafe { index_close(idx, ACCESS_SHARE_LOCK) };

@@ -26,7 +26,6 @@ use crate::f2::storage::abi::base::{
     sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
     sift_f2d_pred_i64_set_try, sift_f2d_undecided,
 };
-use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 
 const SKIP_SPAN_SLOTS: usize = 4;
@@ -382,7 +381,7 @@ unsafe fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> 
 /// Called via `SIFT_RS_CALL` trampoline for `sift_skip_open`.
 pub unsafe fn sift_rs_skip_open(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out_reader: *mut *mut CSkipReader,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -428,7 +427,7 @@ pub unsafe fn sift_rs_skip_open(
         return Err(err_from_buf(st, &eb));
     }
     // SAFETY: `part` points to a valid `SiftPart`.
-    let phdr = unsafe { (*part.cast::<CSiftPart>()).hdr };
+    let phdr = unsafe { (*part).hdr };
     let ng = phdr.ngranules;
     let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
     let hdr_end = hdr_sz + u64::from(rr.h.nentries) * desc_sz;
@@ -503,7 +502,7 @@ pub unsafe fn sift_rs_skip_open(
 /// Caller upholds the pointer contract of `sift_skip_check`.
 pub unsafe fn sift_rs_skip_check(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = ptr::null_mut();
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.

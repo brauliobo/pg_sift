@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
                 let mut mcx = ptr::null_mut();
                 pg_rs_call(w.index, |eb| {
                     sift_pg_w6b_mcxt_exact_create(
-                        old.cast(),
+                        old,
                         c"sift scope parallel merge worker".as_ptr(),
                         &mut mcx,
                         eb,
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
                     src: ptr::null_mut(),
                 };
                 let wcp = &raw mut wc;
-                (*wcp).parent = old.cast();
+                (*wcp).parent = old;
                 (*wcp).cx = mcx;
                 (*wcp).mr = &mut mr;
                 let _ = sift_pg_mcxt_switch(mcx);
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(seg: *mut c_void, toc: *mu
                 close_merge_readers(&mut mr);
                 (*wcp).cx = ptr::null_mut();
                 sift_pg_w6b_mem_end(&mut mem);
-                let _ = sift_pg_mcxt_switch(old.cast());
+                let _ = sift_pg_mcxt_switch(old);
                 sift_pg_w6b_mem_delete_release(mcx);
             }
         }
@@ -257,7 +257,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
     let mut eb = SiftErrBuf::zeroed();
     let pool = unsafe {
         sift_host_alloc(
-            sift_pg_w6b_top_xact_mcxt().cast(),
+            sift_pg_w6b_top_xact_mcxt(),
             ptr::null_mut(),
             size_of::<ParPool>(),
             8,
@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             let mut mcx = ptr::null_mut();
             pg_rs_call(par.storage.summaries.cast(), |eb| {
                 sift_pg_w6b_mcxt_exact_create(
-                    cur.cast(),
+                    cur,
                     c"sift scope parallel merge".as_ptr(),
                     &mut mcx,
                     eb,

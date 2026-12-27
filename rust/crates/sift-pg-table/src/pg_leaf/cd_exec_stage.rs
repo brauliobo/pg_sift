@@ -319,7 +319,7 @@ unsafe extern "C" fn cdi_settled_vis_cb(ctx: *mut c_void, x: u32, cid: u32) -> b
     let mut snap_ty = 0i32;
     unsafe {
         sift_f2_pg_snap_info(
-            (*s.vis).snap,
+            (*s.vis).snap.cast(),
             &mut snap_ty,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -494,7 +494,7 @@ pub unsafe fn cdi_part_att_bloom_try(
 
 pub unsafe fn cdi_plan_try(
     rel: *mut sift_abi::HostRel,
-    store_p: *mut c_void,
+    store_p: *mut crate::types::CSiftF2Store,
     loc_p: *const c_void,
     old_sl: *mut c_void,
     nw_sl: *mut c_void,
@@ -502,7 +502,7 @@ pub unsafe fn cdi_plan_try(
 ) -> Result<(), sift_host::SiftError> {
     let (store, loc, plan) = unsafe {
         (
-            &*store_p.cast::<CSiftF2Store>(),
+            &*store_p,
             &*loc_p.cast::<CSiftF2Loc>(),
             &mut *plan_p.cast::<CSiftColDeltaPlan>(),
         )
@@ -580,7 +580,7 @@ pub unsafe fn cdi_plan_try(
                 p0: rel.cast(),
                 p1: nw_sl,
                 p2: ptr::from_mut(&mut cell).cast(),
-                cp0: store_p,
+                cp0: store_p.cast(),
                 b: a as u32,
                 b0: (nc as usize) < SIFT_COL_DELTA_MAX_COLS_PER_REC && !ov,
                 ..Default::default()
@@ -638,7 +638,7 @@ pub unsafe fn cdi_plan_try(
     }
     let mut cd_io = CSiftF2PgIo {
         a: 15,
-        p1: ts,
+        p1: ts.cast(),
         ..Default::default()
     };
     let _ = cd_op(7, &mut cd_io);
@@ -669,7 +669,7 @@ pub unsafe fn cdi_plan_try(
             part_gen: unsafe { (*(*gb_p).pin).part_gen },
             granule_id: unsafe { (*gb_p).granule_id },
             row_ordinal: loc.row,
-            tid: unsafe { crate::pg_leaf::sift_f2_pg_slot_tid(old_sl) },
+            tid: unsafe { crate::pg_leaf::sift_f2_pg_slot_tid(old_sl.cast()) },
         };
     }
     Ok(())
@@ -712,7 +712,7 @@ pub unsafe fn cdi_stage_plan_try(
     }
     let mut stg_io = CSiftF2PgIo {
         a: 15,
-        p1: ts,
+        p1: ts.cast(),
         ..Default::default()
     };
     cd_op(7, &mut stg_io)?;

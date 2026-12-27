@@ -35,7 +35,7 @@ pub mod ts;
 pub(crate) mod unique;
 
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
@@ -132,16 +132,16 @@ pub(crate) fn check_stack_depth() -> Result<(), SiftError> {
 pub(crate) fn create_sub_mcxt(
     name: &core::ffi::CStr,
     tracked: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut HostMemCtx, SiftError> {
     let parent = unsafe { host_system::bm25a_mcxt_current() };
     create_child_mcxt(parent, name, tracked)
 }
 
 fn create_child_mcxt(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: &core::ffi::CStr,
     tracked: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut HostMemCtx, SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
         host_system::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked, output, eb)
     })
@@ -151,7 +151,7 @@ fn create_child_mcxt(
 /// success and error so no error path leaves `CurrentMemoryContext` switched.
 #[inline]
 pub(crate) fn with_mcxt<T>(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     f: impl FnOnce() -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     // SAFETY: `bm25a_mcxt_switch` is a non-throwing PG pointer swap.
@@ -167,7 +167,7 @@ pub(crate) fn with_mcxt<T>(
 /// # Safety
 /// `mcxt` must be a valid PG `MemoryContext`.
 pub(crate) unsafe fn register_box_drop<T>(
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     val: Box<T>,
 ) -> Result<*mut T, SiftError> {
     unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {

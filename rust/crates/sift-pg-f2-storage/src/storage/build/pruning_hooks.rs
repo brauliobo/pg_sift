@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CColPred, CExtent};
 use crate::f2::storage::abi::granule::CZone;
@@ -112,7 +112,7 @@ pub unsafe fn sift_f2d_pin_zones_try(
 #[inline]
 pub unsafe fn sift_f2d_skip_open_try(
     index: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -155,7 +155,7 @@ pub unsafe fn sift_f2d_skip_query_try(
 #[inline]
 pub unsafe fn sift_f2d_skip_probe_kind_try(
     index: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     skip: *mut c_void,
     sq: *mut c_void,
     g: u32,
@@ -253,7 +253,7 @@ pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
 pub use crate::f2::storage::abi::base::sift_f2d_current_mcxt as sift_f2d_current_memctx;
 #[inline]
 pub unsafe fn sift_f2d_compact_release_part_try(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
     err: *mut SiftErrBuf,
@@ -375,12 +375,12 @@ pub unsafe fn sift_f2d_part_pd_head_try(
 }
 
 struct TempCxGuard {
-    old: *mut c_void,
-    cx: *mut c_void,
+    old: *mut HostMemCtx,
+    cx: *mut HostMemCtx,
 }
 impl TempCxGuard {
     unsafe fn new(
-        parent: *mut c_void,
+        parent: *mut HostMemCtx,
         name: *const core::ffi::c_char,
         err: *mut SiftErrBuf,
     ) -> Result<Self, SiftStatus> {
@@ -409,7 +409,7 @@ impl Drop for TempCxGuard {
 
 pub unsafe fn sift_f2d_check_l0_try(
     rel: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -556,7 +556,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
             return st;
         }
         unsafe {
-            (*part.cast::<crate::f2::storage::abi::structs::CSiftPart>()).read_uncached = true;
+            (*part).read_uncached = true;
         }
         let st = unsafe {
             sift_pg_base::guard::run_ffi(err, || {
@@ -569,10 +569,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
         let st = if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
             unsafe {
                 sift_pg_base::guard::run_ffi(err, || {
-                    crate::f2::storage::compact::xform_gc::sift_rs_xform_verify_full(
-                        rel,
-                        part.cast(),
-                    )
+                    crate::f2::storage::compact::xform_gc::sift_rs_xform_verify_full(rel, part)
                 })
             }
         } else {

@@ -156,7 +156,7 @@ struct Regroup {
 
 pub unsafe fn sift_win_regroup_fits(
     input: *const CSiftAggInput,
-    vars: *const c_void,
+    vars: *const sift_abi::PgList,
     n_part: c_int,
     rows: f64,
     groups: f64,
@@ -362,7 +362,7 @@ unsafe fn start_spill(g: *mut Regroup) -> Result<(), SiftError> {
         })?;
         free_genkeys(g)?;
         if !(*g).data_cx.is_null() {
-            c_try(|| MemoryContextReset(((*g).data_cx).cast()))?;
+            c_try(|| MemoryContextReset((*g).data_cx))?;
         }
     }
     Ok(())
@@ -456,7 +456,7 @@ unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
                     append_row(g, &b, r)?;
                 }
             }
-            c_try(|| MemoryContextReset(((*g).tmp_cx).cast()))?;
+            c_try(|| MemoryContextReset((*g).tmp_cx))?;
         }
         if !(*g).sp.is_null() {
             let sp = (*g).sp;
@@ -471,7 +471,7 @@ unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
 unsafe fn spill_batch(g: *mut Regroup) -> Result<u32, SiftError> {
     // SAFETY: reads next batch from spill and computes partition peer numbers.
     unsafe {
-        c_try(|| MemoryContextReset(((*g).spill_cx).cast()))?;
+        c_try(|| MemoryContextReset((*g).spill_cx))?;
         let mut o = CSiftWinSpillOut {
             cx: (*g).spill_cx,
             col: (*g).obuf,
@@ -588,9 +588,9 @@ unsafe extern "C" fn rg_close_cb(s: *mut CSiftAggSource) {
             free_genkeys(g)?;
             c_try(|| {
                 sift_rs_owned_drop((*g).own);
-                MemoryContextDelete(((*g).spill_cx).cast());
-                MemoryContextDelete(((*g).tmp_cx).cast());
-                MemoryContextDelete(((*g).data_cx).cast());
+                MemoryContextDelete((*g).spill_cx);
+                MemoryContextDelete((*g).tmp_cx);
+                MemoryContextDelete((*g).data_cx);
             })
         });
     }
@@ -649,8 +649,7 @@ pub unsafe fn sift_win_regroup_over(
             (*g).inp = src;
             (*g).cx = cx;
             (*g).data_cx =
-                c_try(|| sift_mem_allocset_create(cx.cast(), c"sift win regroup data".as_ptr()))?
-                    .cast();
+                c_try(|| sift_mem_allocset_create(cx, c"sift win regroup data".as_ptr()))?.cast();
             (*g).tmp_cx = mcxt_create_small(cx, c"sift win regroup tmp")?;
             (*g).spill_cx = mcxt_create_small(cx, c"sift win regroup spill")?;
             (*g).spec = rg;
@@ -693,7 +692,7 @@ pub unsafe fn sift_win_regroup_over(
                     let gt = genkey_type(vt, rg.typid[slot])?;
                     let dcx = (*g).data_cx;
                     let coll = *rg.part_collid.add(k);
-                    *(*g).genkeys.add(k) = c_try(|| sift_genkey_new(dcx.cast(), gt, coll))?;
+                    *(*g).genkeys.add(k) = c_try(|| sift_genkey_new(dcx, gt, coll))?;
                 }
             }
             let mut ords = Vec::with_capacity(no.max(0) as usize);

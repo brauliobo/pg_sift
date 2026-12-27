@@ -2,7 +2,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggScanSrc, CSiftAggState};
 use crate::host::call_c;
@@ -109,14 +109,14 @@ pub(crate) unsafe fn t_pg_same_expr(
     if x.flag1 || y.flag1 || !unsafe { t_pg_node_pred(x.arg0, y.arg0, 0) } {
         return false;
     }
-    let nx = unsafe { pg_list_len(x.arg1) };
-    let ny = unsafe { pg_list_len(y.arg1) };
+    let nx = unsafe { pg_list_len(x.arg1.cast()) };
+    let ny = unsafe { pg_list_len(y.arg1.cast()) };
     if nx != ny {
         return false;
     }
     for i in 0..nx {
-        let pa = unsafe { pg_list_nth_int(x.arg1, i) };
-        let pb = unsafe { pg_list_nth_int(y.arg1, i) };
+        let pa = unsafe { pg_list_nth_int(x.arg1.cast(), i) };
+        let pb = unsafe { pg_list_nth_int(y.arg1.cast(), i) };
         if !unsafe { t_same_lookup(ast, pa, pb) } {
             return false;
         }
@@ -127,7 +127,7 @@ pub(crate) unsafe fn t_pg_same_expr(
 pub(crate) unsafe fn t_pg_same_resid(
     ast: *const CSiftAggState,
     bx: *const CSiftAggExt,
-    l: *mut c_void,
+    l: *mut sift_abi::PgList,
     r: *mut c_void,
     sc_cb: unsafe extern "C" fn(*mut c_void, *const CSiftAggCol, *const CSiftAggCol) -> bool,
     arg: *mut c_void,
@@ -136,7 +136,7 @@ pub(crate) unsafe fn t_pg_same_resid(
     let m = unsafe {
         leaf::custom_scan_pg::LeafCExprMut {
             index0: 2,
-            arg0: l,
+            arg0: l.cast(),
             arg1: ax.cast(),
             arg2: bx.cast_mut().cast(),
             arg3: sc_cb as usize as *mut c_void,
@@ -250,7 +250,7 @@ pub(crate) unsafe fn t_pg_ast_meta(
     qcx_out: *mut *mut c_void,
     started_out: *mut bool,
     in_keys_max_out: *mut c_int,
-) -> *mut c_void {
+) -> *mut sift_abi::HostSnap {
     let a = unsafe { leaf::custom_scan_pg::Css::new(ast.cast_mut().cast()).query() };
     unsafe {
         if !qcx_out.is_null() {
@@ -263,7 +263,7 @@ pub(crate) unsafe fn t_pg_ast_meta(
             *in_keys_max_out = a.index0;
         }
     }
-    a.arg0
+    a.arg0.cast()
 }
 
 pub(crate) unsafe fn t_pg_detoast_str(
@@ -301,13 +301,18 @@ pub(crate) unsafe fn t_pg_fold_new(
     spec: *const CSiftAggSpec,
     inputs: *mut c_void,
     fcx: *mut c_void,
-    pcx: *mut c_void,
+    pcx: *mut HostMemCtx,
     desc: *mut c_void,
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a =
-        leaf::custom_scan_pg::TwoFoldNew::new(spec.cast_mut().cast(), inputs, fcx, pcx, desc);
+    let mut a = leaf::custom_scan_pg::TwoFoldNew::new(
+        spec.cast_mut().cast(),
+        inputs,
+        fcx,
+        pcx.cast(),
+        desc,
+    );
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         *out = a.arg0;
@@ -373,12 +378,12 @@ pub(crate) unsafe fn t_pg_spine_rescan(spine: *mut c_void, err: *mut SiftErrBuf)
 }
 
 pub(crate) unsafe fn t_pg_genkeys_new(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = leaf::custom_scan_pg::AggGenkeysNew::new(cx, spec.cast_mut().cast());
+    let mut a = leaf::custom_scan_pg::AggGenkeysNew::new(cx.cast(), spec.cast_mut().cast());
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
         *out = a.arg0;
@@ -445,12 +450,12 @@ pub(crate) unsafe fn t_pg_star_open_route(
     st
 }
 
-pub(crate) unsafe fn t_pg_explain(arms: i32, batches: u64, es: *mut c_void) {
+pub(crate) unsafe fn t_pg_explain(arms: i32, batches: u64, es: *mut sift_abi::PgExplainState) {
     if arms > 0 {
         let _a = unsafe {
             leaf::custom_scan_pg::ExplainPropertyInteger::new(
                 i64::from(arms),
-                es,
+                es.cast(),
                 (c"Streamed Arms".as_ptr().cast_mut()).cast(),
             )
             .query()
@@ -460,7 +465,7 @@ pub(crate) unsafe fn t_pg_explain(arms: i32, batches: u64, es: *mut c_void) {
         let _a = unsafe {
             leaf::custom_scan_pg::ExplainPropertyUinteger::new(
                 batches,
-                es,
+                es.cast(),
                 (c"Parallel Stream Batches".as_ptr().cast_mut()).cast(),
             )
             .query()

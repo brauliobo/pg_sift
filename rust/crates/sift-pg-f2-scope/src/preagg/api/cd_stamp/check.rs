@@ -5,7 +5,7 @@ use super::*;
 unsafe fn cd_check_record_granules(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     record: *const SiftDerivedRecord,
     cd_map: *const c_void,
     start: u32,
@@ -15,17 +15,17 @@ unsafe fn cd_check_record_granules(
 ) -> u32 {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let cspec = spec.cast::<super::super::abi::CPreaggIndexSpec>();
+        let cspec = spec;
         let att_bloom = (*cspec).att_bloom;
-        let inputs = (*cspec).input_leaves as *const c_void;
+        let inputs = (*cspec).input_leaves as *const sift_abi::PgBitmapset;
         let store = (*base.cast::<super::super::abi::CDerivedBase>())
             .store
             .cast::<c_void>();
         let old_cx = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let mut cx: *mut c_void = ptr::null_mut();
+        let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut sec: *mut c_void = ptr::null_mut();
         if (*record).link.derived_gen != 0 && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0 {
-            cx = sift_mem_allocset_create(old_cx, c"sift preagg cd check".as_ptr());
+            cx = sift_mem_allocset_create(old_cx.cast(), c"sift preagg cd check".as_ptr()).cast();
             MemoryContextSwitchTo(cx);
             let part = sift_part_open_desc(index, &(*record).part, SIFT_DERIVED_PART_ID);
             sec = sift_preagg_cd_read(index, record, part);
@@ -57,7 +57,7 @@ unsafe fn cd_check_record_granules(
             }
         }
         if !cx.is_null() {
-            MemoryContextSwitchTo(old_cx);
+            MemoryContextSwitchTo(old_cx.cast());
             MemoryContextDelete(cx);
         }
         dirty
@@ -71,7 +71,7 @@ unsafe fn cd_check_record_granules(
 pub(crate) unsafe fn sift_preagg_cd_record_current(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     record: &SiftDerivedRecord,
     cd_map: *const c_void,
     start: u32,
@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
 unsafe fn cd_walk_source(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     plan: *const c_void,
     ledger: *const SiftDerivedLedger,
     source: *const SiftDerivedSourcePart,
@@ -107,7 +107,7 @@ unsafe fn cd_walk_source(
 ) -> u32 {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let att_bloom = (*spec.cast::<super::super::abi::CPreaggIndexSpec>()).att_bloom;
+        let att_bloom = (*spec).att_bloom;
         let base_rel = (*base.cast::<super::super::abi::CDerivedBase>()).rel;
         let pgen = (*source).part.part_gen;
         let by_granule = (*ledger).header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
@@ -164,7 +164,7 @@ unsafe fn cd_walk_source(
 pub(crate) unsafe fn sift_preagg_cd_source_current(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     plan: *const c_void,
     ledger: *const SiftDerivedLedger,
     source: *const SiftDerivedSourcePart,
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
 pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     plan: *const c_void,
     ledger: *const SiftDerivedLedger,
     source: *const SiftDerivedSourcePart,
@@ -330,8 +330,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_part_dv(
 pub(crate) unsafe fn sift_preagg_dicts_match(
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
-    part: *const c_void,
-    spec: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     local: *const c_void,
     dicts: *const *const SiftDictEnc,
 ) -> bool {
@@ -344,15 +344,15 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
         if ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             return true;
         }
-        let dict_leaves = (*spec.cast::<super::super::abi::CPreaggIndexSpec>()).dict_leaves;
+        let dict_leaves = (*spec).dict_leaves;
         let mut all_same = true;
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member(dict_leaves, leaf);
+            leaf = bms_next_member(dict_leaves.cast(), leaf);
             if leaf < 0 {
                 break;
             }
-            if bms_is_member(leaf, local) {
+            if bms_is_member(leaf, local.cast()) {
                 continue;
             }
             let stored = sift_part_dict_load(index, part, leaf, SIFT_DICT_KIND_STR as i32);
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
 pub(crate) unsafe extern "C" fn sift_preagg_image_deletes_preserved(
     index: *mut sift_abi::HostRel,
     old_rec: *const SiftDerivedRecord,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     old: *const c_void,
     base_g: u32,
     dv: *const c_void,
@@ -433,7 +433,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_image_deletes_preserved(
             if watch != 0 {
                 let cspec = spec.cast::<super::super::abi::CPreaggIndexSpec>();
                 let att_bloom = (*cspec).att_bloom;
-                let inputs = (*cspec).input_leaves as *const c_void;
+                let inputs = (*cspec).input_leaves as *const sift_abi::PgBitmapset;
                 let old_cd = sift_preagg_cd_read(index, old_rec, part);
                 let base_slot = (*old_rec).granule - record_slice_offset(&*old_rec);
                 for g in start..stop {

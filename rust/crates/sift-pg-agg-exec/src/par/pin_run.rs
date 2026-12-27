@@ -236,7 +236,7 @@ pub unsafe fn pinrun_new_inner(
     spec: *const CSiftAggSpec,
     st: *mut CSiftAggScanStats,
     idx: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     ok: *const c_void,
     parg: *mut c_void,
 ) -> Result<*mut CSiftAggPinRun, SiftError> {
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                     pin_replay_from(r, 0)?;
                 } else {
                     let cx = c_try(|| {
-                        sift_mem_allocset_create(mcxt_cur().cast(), c"sift agg pin run".as_ptr())
+                        sift_mem_allocset_create(mcxt_cur(), c"sift agg pin run".as_ptr())
                     })?;
                     let old = mcxt_switch(cx.cast());
                     let setup_res = (|| -> Result<(*mut CSiftParArenas, bool), SiftError> {
@@ -393,11 +393,11 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                     mcxt_switch(old);
                     match setup_res {
                         Err(e) => {
-                            let _ = c_try(|| MemoryContextDelete(cx));
+                            let _ = c_try(|| MemoryContextDelete(cx.cast()));
                             return Err(e);
                         }
                         Ok((_, _)) if (*r).grp.is_null() => {
-                            c_try(|| MemoryContextDelete(cx))?;
+                            c_try(|| MemoryContextDelete(cx.cast()))?;
                             pin_replay_from(r, 0)?;
                         }
                         Ok((_, done)) => {
@@ -447,7 +447,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                     name, items, nt, msg, left
                                 ),
                             )?;
-                            c_try(|| MemoryContextDelete(cx))?;
+                            c_try(|| MemoryContextDelete(cx.cast()))?;
                         }
                     }
                 }
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
     st: *mut CSiftAggScanStats,
     first: *const c_int,
     idx: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     ok: *const c_void,
     parg: *mut c_void,
     pipe: *const c_void,
@@ -560,7 +560,7 @@ pub unsafe fn par_quals_of(
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
-            let nq = list_len((*sp).vqual);
+            let nq = list_len((*sp).vqual.cast());
             if nq == 0 {
                 return Ok(true);
             }
@@ -569,7 +569,7 @@ pub unsafe fn par_quals_of(
             }
             let mut tmp: CParQual = core::mem::zeroed();
             for idx in 0..nq {
-                let cl = list_nth_ptr((*sp).vqual, idx);
+                let cl = list_nth_ptr((*sp).vqual.cast(), idx);
                 let q = if !quals.is_null() {
                     quals.add(idx as usize)
                 } else {
@@ -600,12 +600,12 @@ pub unsafe fn par_quals_of(
                         return Ok(false);
                     }
                 } else {
-                    if node_tag(cl) != PWT_TAG_OPEXPR {
+                    if node_tag(cl.cast()) != PWT_TAG_OPEXPR {
                         return Ok(false);
                     }
                     let of = node_fields(3, cl)?;
                     let opno = of[0] as u32;
-                    let args: *mut c_void = u64_p(of[1]);
+                    let args: *mut sift_abi::PgList = u64_p(of[1]);
                     if list_len(args) != 2 {
                         return Ok(false);
                     }
@@ -618,22 +618,22 @@ pub unsafe fn par_quals_of(
                         return Ok(false);
                     }
                     let mut l = list_nth_ptr(args, 0);
-                    while !l.is_null() && node_tag(l) == PWT_TAG_RELABEL {
+                    while !l.is_null() && node_tag(l.cast()) == PWT_TAG_RELABEL {
                         l = u64_p(node_fields(22, l)?[0]);
                     }
                     let mut r = list_nth_ptr(args, 1);
-                    while !r.is_null() && node_tag(r) == PWT_TAG_RELABEL {
+                    while !r.is_null() && node_tag(r.cast()) == PWT_TAG_RELABEL {
                         r = u64_p(node_fields(22, r)?[0]);
                     }
                     let mut sw = false;
-                    if !l.is_null() && node_tag(l) == PWT_TAG_CONST {
+                    if !l.is_null() && node_tag(l.cast()) == PWT_TAG_CONST {
                         core::mem::swap(&mut l, &mut r);
                         sw = true;
                     }
                     if l.is_null()
                         || r.is_null()
-                        || node_tag(l) != PWT_TAG_VAR
-                        || node_tag(r) != PWT_TAG_CONST
+                        || node_tag(l.cast()) != PWT_TAG_VAR
+                        || node_tag(r.cast()) != PWT_TAG_CONST
                     {
                         return Ok(false);
                     }

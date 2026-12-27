@@ -8,7 +8,7 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostMemCtx, HostRel, PgIndexInfo};
 use sift_host::SiftError;
 
 use crate::build::choose::{
@@ -43,7 +43,7 @@ struct ChosenPlan {
 fn choose_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut PgIndexInfo,
     heap_only: bool,
 ) -> Result<ChosenPlan, SiftError> {
     #[cfg(feature = "testing")]
@@ -249,7 +249,7 @@ fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
 pub(crate) fn ambuild_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut PgIndexInfo,
 ) -> Result<*mut c_void, SiftError> {
     let mut build = pg_build_entry::F1IndexBuild::default();
     unsafe { build.prepare(heap, index, info) }?;

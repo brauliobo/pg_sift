@@ -64,7 +64,7 @@ pub use sift_pg_agg_abi::sys_crt_host_hybrid_driver::CSiftHybridBatch;
 pub struct CSiftHybridScan {
     pub heap: *mut sift_abi::HostRel,
     pub index: *mut sift_abi::HostRel,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub keys: *mut c_void,
     pub nkeys: c_int,
     pub ext_preds: *const SiftColPred,

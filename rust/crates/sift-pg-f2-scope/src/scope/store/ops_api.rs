@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_f2s_part_shape(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_diff_parts_with_mode(
     rel: *mut sift_abi::HostRel,
-    old: *const c_void,
+    old: *const crate::cube::abi::SiftScopeMetaC,
     mr: *const c_void,
     allow_v3_skip: bool,
     d: *mut CSiftF2PartDiff,
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut sift_abi::HostR
 pub(crate) unsafe fn sift_f2s_mem_open(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     sc: *const c_void,
     write: bool,
 ) -> *mut CSiftF2Mem {
@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_f2s_mem_slab(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_absorb(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     rel: *mut sift_abi::HostRel,
     diff: *const CSiftF2PartDiff,
     hits: *mut CSiftScopeRowHits,
@@ -327,7 +327,10 @@ pub(crate) unsafe extern "C" fn sift_f2s_absorb(
 ///
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
-pub(crate) unsafe extern "C" fn sift_f2s_parts_meta(p: *mut c_void, meta: *const c_void) {
+pub(crate) unsafe extern "C" fn sift_f2s_parts_meta(
+    p: *mut crate::scope::store::structs::CScopeParts,
+    meta: *const c_void,
+) {
     // SAFETY: invokes `sift_rs_f2b_parts_meta` under `pg_rs_call`.
     unsafe {
         let rel = super::parts_rel(p.cast());
@@ -340,7 +343,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_parts_meta(p: *mut c_void, meta: *const
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_exclude_absorbed(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     s: *const c_void,
     g: u32,
     at: *const u16,
@@ -399,7 +402,7 @@ pub(crate) unsafe fn sift_f2s_gran_counted(
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_diff_deltas(
     rel: *mut sift_abi::HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     sc: *const c_void,
     old: *const c_void,
     mr: *const c_void,
@@ -420,7 +423,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_diff_deltas(
 pub(crate) unsafe fn sift_f2s_plan_deltas_unread(
     base: *mut c_void,
     index: *mut sift_abi::HostRel,
-    meta: *const c_void,
+    meta: *const crate::cube::abi::SiftScopeMetaC,
     plan: *const c_void,
     min_absorb: u64,
 ) -> bool {
@@ -447,7 +450,7 @@ pub(crate) unsafe fn sift_f2s_plan_deltas_unread(
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe fn sift_f2s_maps_decode(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     v: *const c_void,
     at: *const u16,
@@ -470,7 +473,7 @@ pub(crate) unsafe fn sift_f2s_maps_decode(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2s_list_cube_attach(
     scan: *mut c_void,
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     legacy_f2: bool,
     excl_leaf: i32,
     first: u32,
@@ -516,7 +519,7 @@ pub(crate) unsafe fn sift_f2s_list_cube_layout(meta: *const c_void, out: *mut c_
 /// # Safety
 /// All pointer arguments must satisfy the C signature contract.
 pub(crate) unsafe extern "C" fn sift_f2s_member_mask(
-    arg: *mut c_void,
+    arg: *mut crate::scope::store::structs::CScopeParts,
     members: *const i64,
     n: u32,
     first: u32,

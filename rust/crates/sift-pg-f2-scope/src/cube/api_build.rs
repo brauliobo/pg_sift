@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostScopeBuildStats};
 
 use super::abi::*;
 use super::route_api::{rs_out, rs_void};
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_scope_merge(job: *const SiftScopeMergeJobC, out: *mut 
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_seed_strs(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     strs: *const *const c_char,
     lens: *const u32,
     n: u32,
@@ -69,8 +69,8 @@ pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_set_list_cube as 
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_build_try_preagg_part(
-    b: *mut c_void,
-    src: *const c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     base_gidx: u32,
     ngranules: u32,
 ) -> bool {
@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_scope_cube_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
 ) -> bool {
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_scope_par_merge_plan(
 pub(crate) unsafe fn sift_scope_par_merge_worker(
     job: *const SiftScopeMergeJobC,
     plan: *mut SiftScopeParMergePlanC,
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
     shm: *mut c_char,
 ) {
@@ -253,14 +253,14 @@ pub(crate) unsafe fn sift_scope_par_merge_worker(
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_refresh_combined(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
-    stats: *mut c_void,
+    stats: *mut HostScopeBuildStats,
 ) {
     // SAFETY: delegates via `rs_void` to `refresh::combined::sift_rs_f2a_scope_refresh_combined`.
     unsafe {
@@ -278,13 +278,13 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_refresh_dirty(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
-    stats: *mut c_void,
+    stats: *mut HostScopeBuildStats,
 ) {
     // SAFETY: delegates via `rs_void` to `refresh::dirty::sift_rs_f2a_scope_refresh_dirty`.
     unsafe {
@@ -302,12 +302,12 @@ pub(crate) unsafe fn sift_scope_refresh_dirty(
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_refresh_parts(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     swap: *const SiftScopePartSwapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut StringInfoDataC,
-    stats: *mut c_void,
+    stats: *mut HostScopeBuildStats,
 ) {
     // SAFETY: delegates via `rs_void` to `refresh::combined::sift_rs_f2a_scope_refresh_parts`.
     unsafe {
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_ring_excl_mask(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const c_void,
     ring: u32,
 ) -> u64 {
@@ -342,12 +342,12 @@ pub(crate) unsafe fn sift_scope_ring_excl_mask(
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_scope_rmask_build(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
     changed: *const i64,
     nchanged: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: *const SiftScopeSpanC,
     out: *mut SiftScopeReadMaskC,
 ) {
@@ -366,12 +366,12 @@ pub(crate) unsafe fn sift_scope_rmask_build(
 /// # Safety
 /// Pointers must be valid per C contract.
 pub unsafe fn sift_scope_rmask_members(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
     members: *const i64,
     nmembers: u32,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut SiftScopeReadMaskC,
 ) {
     // SAFETY: delegates via `rs_void` to `mask::sift_rs_f2a_scope_rmask_members`.

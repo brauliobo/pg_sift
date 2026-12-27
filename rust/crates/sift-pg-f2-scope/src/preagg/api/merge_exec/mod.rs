@@ -147,7 +147,7 @@ unsafe fn has_dict_distinct(pp: *const CPreaggPart, dict_leaves: *const c_void) 
         for k in 0..((*pp).hdr.ncubes as usize) {
             let cd = &(*pp).cube[k];
             for d in 0..(cd.ndistinct as usize) {
-                if bms_is_member(c_int::from(cd.dist_leaf[d]), dict_leaves) {
+                if bms_is_member(c_int::from(cd.dist_leaf[d]), dict_leaves.cast()) {
                     return true;
                 }
             }
@@ -169,17 +169,17 @@ unsafe fn corr_intern_thunk(call: &mut CorrInternCall) {
                 sift_preagg_images_begin((*c.spec).dict_leaves, (*c.spec).plan.ncols, c.new_dicts)
                     .cast();
         }
-        if !bms_is_member(call.leaf, c.grown) {
+        if !bms_is_member(call.leaf, c.grown.cast()) {
             if sift_preagg_image_add_dict(
                 c.images.cast(),
                 call.leaf,
                 *c.dicts.add(call.leaf as usize),
                 ptr::null_mut(),
             ) {
-                c.grown = bms_add_member(c.grown, call.leaf);
+                c.grown = bms_add_member(c.grown.cast(), call.leaf).cast();
             }
         }
-        if bms_is_member(call.leaf, c.grown) {
+        if bms_is_member(call.leaf, c.grown.cast()) {
             call.ok =
                 sift_preagg_image_intern(c.images.cast(), call.leaf, call.s, call.len, &mut code);
         }
@@ -256,8 +256,8 @@ unsafe fn union_dictionary(
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let parts =
-            host_alloc_bytes(n.max(1) * size_of::<*const c_void>(), false).cast::<*const c_void>();
+        let parts = host_alloc_bytes(n.max(1) * size_of::<*const c_void>(), false)
+            .cast::<*const sift_pg_col::host::types::CSiftPart>();
         let codes = host_alloc_bytes(n.max(1) * size_of::<*const u32>(), true).cast::<*const u32>();
         for p in 0..n {
             *parts.add(p) = (*inputs.add(p)).part.cast();
@@ -298,7 +298,7 @@ unsafe fn extend_dicts_with_corrs(
         let is_dict = host_alloc_bytes(ncols.max(1), true).cast::<bool>();
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member((*spec).dict_leaves, leaf);
+            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
             if leaf < 0 {
                 break;
             }
@@ -333,7 +333,7 @@ unsafe fn extend_dicts_with_corrs(
         }
         let mut g_leaf = -1;
         loop {
-            g_leaf = bms_next_member(ctx.grown, g_leaf);
+            g_leaf = bms_next_member(ctx.grown.cast(), g_leaf);
             if g_leaf < 0 {
                 break;
             }
@@ -392,7 +392,7 @@ pub(super) unsafe fn merge_opened_parts(
     lin: *const CSiftCompactLineageView,
     base_dict_ref: bool,
     spec: *const CPreaggIndexSpec,
-    src_parts: *const *const c_void,
+    src_parts: *const *const sift_pg_col::host::types::CSiftPart,
     src_nrows: *const u64,
     n: c_int,
     corrs: *const CTransformPreaggCorrs,
@@ -463,7 +463,7 @@ pub(super) unsafe fn merge_opened_parts(
         }
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member((*spec).dict_leaves, leaf);
+            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
             if leaf < 0 {
                 break;
             }
@@ -472,7 +472,7 @@ pub(super) unsafe fn merge_opened_parts(
                 if base.is_null()
                     || base_part.is_null()
                     || lin.is_null()
-                    || bms_is_member(leaf, (*spec).image_leaves)
+                    || bms_is_member(leaf, (*spec).image_leaves.cast())
                 {
                     return false;
                 }
@@ -492,7 +492,7 @@ pub(super) unsafe fn merge_opened_parts(
                 leaf,
                 inputs,
                 nu,
-                bms_is_member(leaf, (*spec).image_leaves),
+                bms_is_member(leaf, (*spec).image_leaves.cast()),
                 dicts.add(ul),
             ) {
                 return false;

@@ -293,17 +293,17 @@ pub(crate) unsafe fn tid_dyn_on_exit() {
         let c = DYN_CTRL.with(Cell::get);
         if !c.is_null() {
             sift_shm_host_lwlock_acq((&raw mut (*c).dsa.lock).cast(), true);
-            dsa_detach(area);
+            dsa_detach(area.cast());
             if (*c).dsa.users > 0 {
                 (*c).dsa.users -= 1;
             }
             sift_shm_host_lwlock_rel((&raw mut (*c).dsa.lock).cast());
         } else {
-            dsa_detach(area);
+            dsa_detach(area.cast());
         }
         sift_dsm_note_mapped_bytes(c"sift_shm_tid_dyn_1".as_ptr(), 0);
         if !cx.is_null() {
-            MemoryContextDelete(cx);
+            MemoryContextDelete(cx.cast());
         }
     }
 }
@@ -360,7 +360,7 @@ pub(super) unsafe fn shm_lwlock_try(p0: *const c_void) -> u64 {
 
 pub(super) unsafe fn shm_dsa_detach(p0: *const c_void) -> u64 {
     unsafe {
-        dsa_detach(p0.cast_mut());
+        dsa_detach(p0.cast_mut().cast());
         0
     }
 }
@@ -544,7 +544,7 @@ pub(super) unsafe fn shm_dhash_attach(p0: *const c_void, p1: *const c_void, i0: 
             shared: ptr::null_mut(),
             tranche: 0,
             local: &raw mut loc.area,
-            cx: &raw mut loc.area_cx,
+            cx: (&raw mut loc.area_cx).cast(),
             registered: &raw mut loc.exit_registered,
             create: i0 != 0,
             keep: true,
@@ -895,7 +895,7 @@ pub(super) unsafe fn shm_tid_dyn_note(p0: *const c_void) -> u64 {
     unsafe {
         sift_dsm_note_mapped_bytes(
             c"sift_shm_tid_dyn_1".as_ptr(),
-            dsa_get_total_size(p0.cast_mut()) as u64,
+            dsa_get_total_size(p0.cast_mut().cast()) as u64,
         );
         0
     }

@@ -77,12 +77,12 @@ use sift_pg_agg_abi::externs::check_enable_rls;
 use sift_pg_agg_abi::externs::fmgr_info_cxt;
 
 unsafe extern "C" {
-    pub fn CreateTupleDescCopy(td: *mut c_void) -> *mut c_void;
+    pub fn CreateTupleDescCopy(td: *mut sift_abi::PgTupleDesc) -> *mut sift_abi::PgTupleDesc;
     pub fn ExecTypeFromTL(tl: *mut c_void) -> *mut c_void;
     pub fn ExecBuildProjectionInfo(
         tl: *mut c_void,
         ec: *mut c_void,
-        sl: *mut c_void,
+        sl: *mut sift_abi::HostSlot,
         ps: *mut c_void,
         td: *mut c_void,
     ) -> *mut c_void;

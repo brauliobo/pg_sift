@@ -229,7 +229,7 @@ unsafe fn pg_datum_copy(val: usize, byval: bool, attlen: i32) -> Result<usize, S
 pub(crate) unsafe fn colb_btree_best(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
     cands: &[u32],
     tuples: u64,
     participants: c_int,
@@ -485,7 +485,7 @@ pub(crate) unsafe fn colb_btree_best(
 pub(crate) unsafe fn colb_btree_candidates(
     index: *mut HostRel,
     heap: *mut HostRel,
-    info: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
 ) -> Result<Vec<u32>, SiftError> {
     let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
     let leaf = unsafe { sift_rs_colb_key_leaf(cr.schema, cr.cut, cr.ncut) };
@@ -520,10 +520,10 @@ pub(crate) unsafe fn colb_btree_candidates(
     let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap);
     unsafe { ril.try_call()? };
     let ilist = ril.p1;
-    let nidx = unsafe { list_len(ilist) };
+    let nidx = unsafe { list_len(ilist.cast()) };
     let mut found = Vec::new();
     for i in 0..nidx {
-        let oid = unsafe { list_nth_oid(ilist, i) };
+        let oid = unsafe { list_nth_oid(ilist.cast(), i) };
         let bt = unsafe { index_open(oid, ACCESS_SHARE_LOCK)? };
         let rbt = unsafe { pg::scan_get_base_type(bt.cast(), 0, false) }?;
         #[cfg(feature = "testing")]
@@ -602,8 +602,8 @@ pub(super) unsafe fn btree_feed_next_cb(
 pub(super) unsafe fn colb_btree_scan(
     b: &mut ColBuild,
     heap: *mut HostRel,
-    info: *mut c_void,
-    snap: *mut c_void,
+    info: *mut sift_abi::PgIndexInfo,
+    snap: *mut sift_abi::HostSnap,
     btree: u32,
     rg: Option<&BtRange>,
 ) -> Result<f64, SiftError> {
@@ -705,7 +705,7 @@ pub(super) unsafe fn colb_btree_scan(
                             snap,
                             slot,
                             info,
-                            estate,
+                            estate.cast(),
                             vals.as_mut_ptr().cast(),
                             isnull.as_mut_ptr().cast(),
                         )
@@ -811,7 +811,7 @@ pub(super) unsafe fn colb_btree_scan(
             let _ = rend_sc.try_call();
             let _ = rdrp_sl.try_call();
             {
-                let _ = pg::scan_free_executor_state(estate);
+                let _ = pg::scan_free_executor_state(estate.cast());
             };
         }
         loop_res?;

@@ -89,7 +89,6 @@ pub(super) use super::storage_api::{
 pub(super) use super::store_abi::*;
 pub(super) use super::store_host::*;
 pub(super) use super::store_structs::CManifestRead;
-pub(super) use super::structs::CScopeParts;
 pub(super) use super::twohop_rt::{CConnKeysFull, sift_f2s_merge_pairs};
 pub(super) use super::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SECTIONS_CAP};
 
@@ -129,7 +128,7 @@ pub(super) unsafe fn refresh_object(
     pm: *mut SiftScopePairMapC,
     diff: &CF2PartDiff,
     changed: &CConnKeysFull,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
 ) -> *mut bool {
     let (_cx, caller) = unsafe {
         crate::f2::scope::store::common::mcxt_create_switch(
@@ -261,7 +260,7 @@ pub(super) unsafe fn refresh_object(
         let mut eb = SiftErrBuf::zeroed();
         chunk_dirty = unsafe {
             sift_host_alloc(
-                caller.cast(),
+                caller,
                 ptr::null_mut(),
                 usize::from(ocr.hdr.nchunks).max(1),
                 1,
@@ -353,7 +352,7 @@ pub(super) unsafe fn refresh_write_budgeted(
     unsafe {
         sift_f2s_cfg_rings_of(&mut cfg, store, old);
         sift_f2s_dims_of(&mut cfg, store, old);
-        sift_f2s_spec_init(owner.cast(), store, &cfg, snap, 0, &mut spec);
+        sift_f2s_spec_init(owner.cast(), store, &cfg, snap.cast(), 0, &mut spec);
     }
     if ranged {
         let xmin = unsafe { *(snap.byte_add(4).cast::<u32>()) };
@@ -404,7 +403,8 @@ pub(super) unsafe fn refresh_write_budgeted(
             )
             .cast();
             let km = sift_f2s_key_map(heap, owner.cast(), cfg.spec.cast(), true);
-            pm = sift_f2s_build_pairs(heap, owner.cast(), (&raw const cfg).cast(), snap, km).cast();
+            pm = sift_f2s_build_pairs(heap, owner.cast(), (&raw const cfg).cast(), snap.cast(), km)
+                .cast();
         }
     }
     unsafe {
@@ -441,14 +441,14 @@ pub(super) unsafe fn refresh_write_budgeted(
             rel.cast(),
             store.cast(),
             (&raw const cfg).cast(),
-            snap,
+            snap.cast(),
             pm.cast(),
             mr.cast(),
-            core::ptr::from_ref(old).cast(),
+            core::ptr::from_ref(old),
             core::ptr::from_ref(diff).cast(),
         )
     };
-    let p = unsafe { &mut *p_raw.cast::<CScopeParts>() };
+    let p = unsafe { &mut *p_raw };
     unsafe {
         ptr::copy_nonoverlapping(
             mr.cast::<u8>(),
@@ -701,7 +701,7 @@ pub(super) unsafe fn refresh_write_budgeted(
                         cfg.ord,
                         g,
                         *changed.keys.add(changed.n as usize - 1),
-                        snap,
+                        snap.cast(),
                     );
                 } else {
                     sift_f2s_range_resume_clear(owner, cfg.ord);
@@ -727,7 +727,7 @@ pub(crate) unsafe fn sift_f2s_refresh_write(
     store: *mut CF2Store,
     of_old: *const CScopeCfgFull,
     mr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     old: *mut SiftScopeMetaC,
     diff: *const CF2PartDiff,
     changed: *mut CConnKeysFull,
@@ -742,7 +742,7 @@ pub(crate) unsafe fn sift_f2s_refresh_write(
             store,
             of_old,
             mr,
-            snap,
+            snap.cast(),
             &mut *old,
             &*diff,
             &mut *changed,
@@ -771,7 +771,7 @@ pub(super) unsafe fn rebuild_full(
     store: *mut CF2Store,
     base: *const CScopeCfgFull,
     mr: *const CManifestRead,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> CSiftManifestScopeRef {
     let storage = CScopeStorageFull {
         base: rel.cast(),

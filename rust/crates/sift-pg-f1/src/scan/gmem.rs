@@ -109,7 +109,10 @@ thread_local! {
 }
 
 #[inline]
-pub(crate) unsafe fn gord_mem_batch(src: *const c_void, i: c_int) -> *const SiftColBatchC {
+pub(crate) unsafe fn gord_mem_batch(
+    src: *const crate::abi::src::SiftColSourceC,
+    i: c_int,
+) -> *const SiftColBatchC {
     // SAFETY: `src` is valid and `i < nmem + ngb`.
     unsafe {
         let nmem: c_int = src_field(src, CS_OFF_NMEM);
@@ -121,7 +124,7 @@ pub(crate) unsafe fn gord_mem_batch(src: *const c_void, i: c_int) -> *const Sift
     }
 }
 
-pub(crate) unsafe fn gord_mem_rows_impl(src: *const c_void) -> u64 {
+pub(crate) unsafe fn gord_mem_rows_impl(src: *const crate::abi::src::SiftColSourceC) -> u64 {
     // SAFETY: `src` is valid.
     unsafe {
         let total = src_field::<c_int>(src, CS_OFF_NMEM) + src_field::<c_int>(src, CS_OFF_NGB);
@@ -134,7 +137,7 @@ pub(crate) unsafe fn gord_mem_rows_impl(src: *const c_void) -> u64 {
 }
 
 unsafe fn gord_collect(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
@@ -237,7 +240,7 @@ pub(crate) unsafe fn alloc_pair_scratch(
 }
 
 pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
-    src: *const c_void,
+    src: *const crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<
@@ -273,7 +276,7 @@ pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
 }
 
 unsafe fn gord_mem_num(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
@@ -347,7 +350,7 @@ unsafe fn gkept_drop(k: *mut GOrdKept, _err: *mut SiftErrBuf) -> Result<(), Sift
         (*k).kept = false;
         gkept_stat_bump(3);
         if (*k).refs == 0 {
-            sift_cache_delete_context((*k).cx.cast());
+            sift_cache_delete_context((*k).cx);
         }
         Ok(())
     }
@@ -358,7 +361,7 @@ unsafe fn gpart_free(_err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let p = GPART.swap(ptr::null_mut(), Ordering::Relaxed);
         if !p.is_null() {
-            sift_cache_delete_context((*p).cx.cast());
+            sift_cache_delete_context((*p).cx);
         }
         Ok(())
     }
@@ -441,7 +444,7 @@ unsafe extern "C" fn gkept_cb_release(arg: *mut c_void) {
 }
 
 pub(crate) unsafe fn gkept_use_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     k: *mut GOrdKept,
     err: *mut SiftErrBuf,
 ) -> Result<*mut ColGOrdMemC, SiftStatus> {
@@ -460,7 +463,7 @@ pub(crate) unsafe fn gkept_use_impl(
     }
 }
 
-unsafe fn gkept_named(src: *const c_void) -> bool {
+unsafe fn gkept_named(src: *const crate::abi::src::SiftColSourceC) -> bool {
     // SAFETY: `src` is valid.
     unsafe {
         !src_field::<*const SiftCWbufTokenC>(src, CS_OFF_WTOK).is_null()
@@ -471,7 +474,7 @@ unsafe fn gkept_named(src: *const c_void) -> bool {
 }
 
 unsafe fn gkept_find(
-    src: *const c_void,
+    src: *const crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
@@ -516,7 +519,7 @@ unsafe fn gkept_find(
 }
 
 unsafe fn gkept_extend_in(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     k: *mut GOrdKept,
     ncx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -646,7 +649,7 @@ unsafe fn gkept_extend_in(
         (*k).tok = ntok;
         sift_cache_adopt_in(ncx, (*k).cx);
         if !(*k).ext_cx.is_null() {
-            sift_cache_delete_context((*k).ext_cx.cast());
+            sift_cache_delete_context((*k).ext_cx);
         }
         (*k).ext_cx = ncx;
         gkept_stat_bump(1);
@@ -655,7 +658,7 @@ unsafe fn gkept_extend_in(
 }
 
 unsafe fn gkept_extend(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     k: *mut GOrdKept,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -681,7 +684,7 @@ unsafe fn gkept_extend(
         sift_r3_mcxt_switch(old);
         sift_r3_mcxt_delete(tmp);
         if mcxt_parent(ncx) != (*k).cx {
-            sift_cache_delete_context((ncx).cast());
+            sift_cache_delete_context(ncx);
         }
         res
     }

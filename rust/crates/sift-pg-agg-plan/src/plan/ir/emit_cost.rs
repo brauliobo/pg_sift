@@ -31,8 +31,12 @@ use crate::plan::star::run_exports::sift_agg_star_budget;
 use crate::plan::ir::emit::*;
 /* ---- 2. Partitioned Scan Pricing ---- */
 
-fn leaves_alike(p: *const c_void, part_leaves: *const c_void, n: c_int) -> Result<bool, SiftError> {
-    let lead = list_nth(part_leaves, 0);
+fn leaves_alike(
+    p: *const c_void,
+    part_leaves: *const sift_abi::PgList,
+    n: c_int,
+) -> Result<bool, SiftError> {
+    let lead = list_nth(part_leaves.cast(), 0);
     let m0 = leaf_q(7, p, lead, 0);
     let oid0 = (m0 >> 32) as u32;
     let tbl0 = (m0 & 1) != 0;
@@ -41,7 +45,7 @@ fn leaves_alike(p: *const c_void, part_leaves: *const c_void, n: c_int) -> Resul
     // SAFETY: pure lookup.
     let ops0 = unsafe { sift_store_ops_for_oid(oid0, tbl0) };
     for k in 0..n {
-        let leaf = list_nth(part_leaves, k);
+        let leaf = list_nth(part_leaves.cast(), k);
         let mk = leaf_q(7, p, leaf, i64::from(k));
         let oid = (mk >> 32) as u32;
         let tbl = (mk & 1) != 0;
@@ -104,8 +108,8 @@ fn sum_leaves_rs(
 ) -> Result<f64, SiftError> {
     let mut pi = [0u64; 16];
     let _ = leaf_q(6, p, pi.as_mut_ptr().cast(), 0);
-    let part_leaves = pi[3] as usize as *const c_void;
-    let n = list_len(part_leaves);
+    let part_leaves = pi[3] as usize as *const sift_abi::PgList;
+    let n = list_len(part_leaves.cast());
     let alike = n > 8 && leaves_alike(p, part_leaves, n)?;
     // SAFETY: `p` has `spec` embedded — check `sift_agg_part_prune_at_start` via leaf or query?
     // Use op 21 sub 2 only when start_prune is true; read start_prune via `sift_agg_part_prune_at_start`!
@@ -125,7 +129,7 @@ fn sum_leaves_rs(
         let (mut min_i, mut max_i, med_i) = (0, 0, n / 2);
         let (mut min_t, mut max_t) = (-1.0f64, -1.0f64);
         for k in 0..n {
-            let leaf = list_nth(part_leaves, k);
+            let leaf = list_nth(part_leaves.cast(), k);
             let t = f64::from_bits(leaf_q(1, leaf, ptr::null(), 6)).max(0.0);
             leaves[k as usize].tuples = t;
             if k == 0 || t < min_t {
@@ -139,7 +143,7 @@ fn sum_leaves_rs(
         }
         price_leaf_one(
             p,
-            list_nth(part_leaves, min_i),
+            list_nth(part_leaves.cast(), min_i),
             min_i,
             kind,
             groups,
@@ -148,7 +152,7 @@ fn sum_leaves_rs(
         if med_i != min_i && med_i != max_i {
             price_leaf_one(
                 p,
-                list_nth(part_leaves, med_i),
+                list_nth(part_leaves.cast(), med_i),
                 med_i,
                 kind,
                 groups,
@@ -158,7 +162,7 @@ fn sum_leaves_rs(
         if max_i != min_i {
             price_leaf_one(
                 p,
-                list_nth(part_leaves, max_i),
+                list_nth(part_leaves.cast(), max_i),
                 max_i,
                 kind,
                 groups,
@@ -177,7 +181,7 @@ fn sum_leaves_rs(
         for k in 0..n {
             price_leaf_one(
                 p,
-                list_nth(part_leaves, k),
+                list_nth(part_leaves.cast(), k),
                 k,
                 kind,
                 groups,
@@ -474,13 +478,13 @@ pub unsafe extern "C" fn sift_agg_star_reads(
 
 pub unsafe extern "C" fn sift_agg_star_pass_cost(
     x: *const CSiftAggExt,
-    children: *mut c_void,
+    children: *mut sift_abi::PgList,
     scan: f64,
     passes: *mut f64,
 ) -> f64 {
     let mut out_cost = -1.0f64;
     crate::plan::bridge::pg_common::pg_call(|| {
-        let n = list_len(children) as usize;
+        let n = list_len(children.cast()) as usize;
         let mut dims = [SiftRsStarDimPassIn {
             reads: 0.0,
             parts: 0.0,
@@ -488,7 +492,7 @@ pub unsafe extern "C" fn sift_agg_star_pass_cost(
             reread_cost: 0.0,
         }; SIFT_STAR_MAX_DIMS];
         for (d, slot) in dims.iter_mut().enumerate().take(n) {
-            let child = list_nth(children, d as c_int);
+            let child = list_nth(children.cast(), d as c_int);
             let mut pi = [0u64; 6];
             let _ = leaf_q(4, child, pi.as_mut_ptr().cast(), 8);
             let (reads, parts, bytes) = star_dim_bytes_and_reads(
@@ -579,12 +583,12 @@ fn rank_sort_ok(
     ))
 }
 
-fn rank_walk_list(plans: *mut c_void, parallel: bool) -> Result<(), SiftError> {
-    let n = list_len(plans);
+fn rank_walk_list(plans: *mut sift_abi::PgList, parallel: bool) -> Result<(), SiftError> {
+    let n = list_len(plans.cast());
     for i in 0..n {
-        let p = list_nth(plans, i);
+        let p = list_nth(plans.cast(), i);
         let np = rank_walk(p, false, parallel)?;
-        let _ = leaf_q(5, plans, np, 10 + i64::from(i));
+        let _ = leaf_q(5, plans.cast(), np, 10 + i64::from(i));
     }
     Ok(())
 }
@@ -607,7 +611,7 @@ fn rank_walk(p: *mut c_void, bound: bool, parallel: bool) -> Result<*mut c_void,
             let sub = rank_walk(pi[6] as usize as *mut c_void, below, par)?;
             let _ = leaf_q(5, p, sub, 3);
         }
-        6..=8 => rank_walk_list(pi[6] as usize as *mut c_void, par)?,
+        6..=8 => rank_walk_list(pi[6] as usize as *mut sift_abi::PgList, par)?,
         9 => {
             if !lt.is_null() && rank_sort_ok(p, lt, &pi, bound, par)? {
                 let mut a = planner_pg::MakeNode::default();
@@ -629,11 +633,11 @@ pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
         let _ = leaf_q(5, stmt, si.as_mut_ptr().cast(), 4);
         let top = rank_walk(si[0] as usize as *mut c_void, false, false)?;
         let _ = leaf_q(5, stmt, top, 5);
-        let subs = si[1] as usize as *mut c_void;
+        let subs = si[1] as usize as *mut sift_abi::PgList;
         let par_needed = si[2] != 0;
-        let n = list_len(subs);
+        let n = list_len(subs.cast());
         for i in 0..n {
-            let sp = list_nth(subs, i);
+            let sp = list_nth(subs.cast(), i);
             let par = if par_needed && !sp.is_null() {
                 let mut pi = [0u64; 10];
                 let _ = leaf_q(5, sp, pi.as_mut_ptr().cast(), 0);
@@ -642,7 +646,7 @@ pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
                 false
             };
             let nsp = rank_walk(sp, false, par)?;
-            let _ = leaf_q(5, subs, nsp, 10 + i64::from(i));
+            let _ = leaf_q(5, subs.cast(), nsp, 10 + i64::from(i));
         }
         Ok(())
     });

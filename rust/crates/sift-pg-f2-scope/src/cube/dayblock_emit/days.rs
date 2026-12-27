@@ -4,7 +4,7 @@ use super::*;
 pub(super) unsafe fn pack_day_table(
     key_ord: u32,
     dt: *const SiftScopeDayTableC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     entries: *mut *mut SiftScopeDayBlockEntryC,
     ne: *mut u32,
@@ -84,7 +84,7 @@ pub(super) unsafe fn pack_day_table(
                 + pm_buf.len() as u64;
             let st = if kp_cost < pm_cost {
                 // SAFETY: reads write offset.
-                kp_entry.off = unsafe { sift_f2a_write_len(out.cast()) } - base;
+                kp_entry.off = unsafe { sift_f2a_write_len(out) } - base;
                 // SAFETY: writes key-packed bytes.
                 let mut wst = unsafe {
                     sift_f2a_scope_write(out, kp_si.data.cast::<c_void>(), kp_si.len as u64, err)
@@ -96,7 +96,7 @@ pub(super) unsafe fn pack_day_table(
                 wst
             } else {
                 // SAFETY: reads write offset.
-                let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
+                let at = unsafe { sift_f2a_write_len(out) } - base;
                 let mut wst = if !pm_buf.is_empty() {
                     // SAFETY: writes per-month buffer.
                     unsafe { crate::f2::cube::write_bytes_st(out, &pm_buf, err) }
@@ -127,7 +127,7 @@ pub(super) unsafe fn pack_day_table(
         // SAFETY: finds contiguous day range for one month.
         let (mid, j) = unsafe { month_run_end(dtr, i) };
         // SAFETY: reads write offset.
-        let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
+        let at = unsafe { sift_f2a_write_len(out) } - base;
         let mut buf = Vec::new();
         let mut e = SiftScopeDayBlockEntryC::default();
         crate::try_status!(dayblock_pack_month_vec(
@@ -177,7 +177,7 @@ unsafe fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
 pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     key_ord: u32,
     r: *const SiftKeyRecC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     entries: *mut *mut SiftScopeDayBlockEntryC,
     ne: *mut u32,
@@ -201,15 +201,10 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
         let mut excl = ptr::null();
         // SAFETY: queries sections from `rr.from`.
         unsafe {
-            sift_f2a_meta_dayblock_emit_secs(
-                rr.from.cast(),
-                &mut l2_year,
-                &mut dayblocks,
-                &mut excl,
-            )
+            sift_f2a_meta_dayblock_emit_secs(rr.from, &mut l2_year, &mut dayblocks, &mut excl)
         };
         // SAFETY: `dayblocks` is valid.
-        if unsafe { sift_f2a_section_len(dayblocks.cast()) } == 0 {
+        if unsafe { sift_f2a_section_len(dayblocks) } == 0 {
             return SiftStatus::Ok;
         }
         let mut cnt = 0u32;
@@ -257,7 +252,7 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
 /// # Safety
 /// `out` and `recs` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_emit_dayblocks(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     recs: *mut SiftKeyRecC,
     nrecs: u32,
     err: *mut SiftErrBuf,

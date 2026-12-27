@@ -53,9 +53,9 @@ use crate::storage::preagg::v2_wire::CPreaggPart;
 
 #[repr(C)]
 struct CDerivedListPartPrefix {
-    _cx: *mut c_void,
+    _cx: *mut sift_abi::HostMemCtx,
     _source: *mut c_void,
-    _part: *const c_void,
+    _part: *const sift_pg_col::host::types::CSiftPart,
     hdr: [u8; 168],
     dict: [CPartDict; 2],
     preagg: *mut CPreaggPart,

@@ -120,12 +120,12 @@ pub unsafe fn sift_agg_exists_test_dim_expr(
 }
 
 pub unsafe extern "C" fn sift_agg_exists_test_dim_of(
-    test_dims: *const c_void,
+    test_dims: *const sift_abi::PgList,
     r#where: *const c_void,
 ) -> *const CSiftAggExistsTestDim {
     ile_pg_entry!(ptr::null(), {
-        for i in 0..list_len(test_dims)? {
-            let td = list_nth(test_dims, i)?.cast::<CSiftAggExistsTestDim>();
+        for i in 0..list_len(test_dims.cast())? {
+            let td = list_nth(test_dims.cast(), i)?.cast::<CSiftAggExistsTestDim>();
             // SAFETY: element is `CSiftAggExistsTestDim`.
             if unsafe { !(*td).ri.is_null() && (*td).ri == r#where } {
                 return Ok(td.cast_const());
@@ -136,11 +136,11 @@ pub unsafe extern "C" fn sift_agg_exists_test_dim_of(
 }
 
 fn test_dim_of_sp_impl(
-    test_dims: *const c_void,
+    test_dims: *const sift_abi::PgList,
     sp: *const c_void,
 ) -> Result<*const CSiftAggExistsTestDim, SiftError> {
-    for i in 0..list_len(test_dims)? {
-        let td = list_nth(test_dims, i)?.cast::<CSiftAggExistsTestDim>();
+    for i in 0..list_len(test_dims.cast())? {
+        let td = list_nth(test_dims.cast(), i)?.cast::<CSiftAggExistsTestDim>();
         // SAFETY: element is `CSiftAggExistsTestDim`.
         if unsafe { (*td).sp == sp } {
             return Ok(td.cast_const());
@@ -150,7 +150,7 @@ fn test_dim_of_sp_impl(
 }
 
 pub unsafe extern "C" fn sift_agg_exists_test_dim_of_sp(
-    test_dims: *const c_void,
+    test_dims: *const sift_abi::PgList,
     sp: *const c_void,
 ) -> *const CSiftAggExistsTestDim {
     ile_pg_entry!(ptr::null(), { test_dim_of_sp_impl(test_dims, sp) })
@@ -569,11 +569,11 @@ fn case_late(n: *const c_void) -> Result<bool, SiftError> {
 
 pub unsafe extern "C" fn sift_agg_exists_filters_late(
     filters: *const c_void,
-    exprs: *mut c_void,
+    exprs: *mut sift_abi::PgList,
 ) -> bool {
     ile_pg_entry!(true, {
         Ok(pg_op(8, ptr_u64(filters), 0, 2)? != 0
-            && (raises_beside_exists(exprs)? || case_late(exprs)?))
+            && (raises_beside_exists(exprs.cast())? || case_late(exprs.cast())?))
     })
 }
 

@@ -263,8 +263,15 @@ pub unsafe fn sift_flip7_types_numeric_image(
     let max_len = tlen + 16;
     let mut img = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
-    let ok = unsafe { sift_cpg_palloc(sift_cpg_mcxt_current(), max_len, false, &mut img, &mut eb) }
-        == SiftStatus::Ok;
+    let ok = unsafe {
+        sift_cpg_palloc(
+            sift_cpg_mcxt_current().cast(),
+            max_len,
+            false,
+            &mut img,
+            &mut eb,
+        )
+    } == SiftStatus::Ok;
     if !ok {
         unsafe { sift_cpg_pfree(txt.cast()) };
         return ptr::null_mut();

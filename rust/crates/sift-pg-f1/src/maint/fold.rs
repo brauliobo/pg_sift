@@ -7,7 +7,7 @@ use core::ptr::null_mut;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF1Log, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::fold_marks::{
     FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, fold_pays, newest_record_xid,
 };
@@ -175,7 +175,7 @@ fn fold_due(index: *mut HostRel) -> Result<bool, SiftError> {
 }
 
 /// Clears the rows of the committed deletion records older than `horizon`; returns how many.
-fn dv_fold(index: *mut HostRel, log: *mut c_void, horizon: u32) -> Result<u64, SiftError> {
+fn dv_fold(index: *mut HostRel, log: *mut HostF1Log, horizon: u32) -> Result<u64, SiftError> {
     let mut marks = null_mut();
     // SAFETY: `log` is the index's tombstone log.
     host(|eb| unsafe { sift_r3_dv_fold_marks(log, &mut marks, eb) })?;
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_col_fold_due(
 /// `index`, `log`, `out_cleared` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dv_fold(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     horizon: u32,
     out_cleared: *mut u64,
 ) -> Result<(), SiftError> {

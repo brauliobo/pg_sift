@@ -15,7 +15,7 @@ use crate::host::table::sift_rs_col_ops_of_major;
 use crate::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnSpec, CSiftConnSpecs};
 
 use crate::scope::journal::SiftConnStampC;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 pub unsafe fn cm_in_service_major(
     idx: *mut HostRel,
@@ -125,8 +125,8 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_conn_snap_xmin(snap: *mut c_void) -> u32 {
-    let c_snapshot = unsafe { access::sift_cm_snapshot(snap) };
+pub unsafe fn sift_r3_conn_snap_xmin(snap: *mut HostSnap) -> u32 {
+    let c_snapshot = unsafe { access::sift_cm_snapshot(snap.cast()) };
     c_snapshot.xmin as u32
 }
 
@@ -155,7 +155,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cap: u32,
     heap_rows: bool,
     out_keys: *mut c_void,
@@ -168,7 +168,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
             index.cast(),
             heap.cast(),
             stamp as *mut c_void,
-            snap,
+            snap.cast(),
             cap as u64,
             heap_rows,
             out_keys,
@@ -186,7 +186,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     out_ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -197,7 +197,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
             index.cast(),
             heap.cast(),
             stamp as *mut c_void,
-            snap,
+            snap.cast(),
             &mut c_b1,
             &mut c_b0,
             err,
@@ -262,7 +262,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     unsafe {
         sift_cpg_mcxt_switch(old);
         let mut deb = SiftErrBuf::default();
-        let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx.cast(), &mut deb);
+        let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
     }
     if st == SiftStatus::Ok {
         *out_ok = ok;
@@ -612,43 +612,43 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
 
 unsafe extern "C" {
     pub fn sift_r3_conn_jrnl_on_try(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_conn_jrnl_inserted_rows_try(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         from: *const SiftConnStampC,
         out_rows: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_conn_journal_alter_try(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
 
 unsafe extern "C" {
     pub fn sift_r3_conn_jrnl_take_try(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
-        snap: *mut c_void,
+        heap: *mut HostRel,
+        index: *mut HostRel,
+        snap: *mut HostSnap,
         stamp: *mut SiftConnStampC,
         out_why: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_conn_jrnl_vouches_try(
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
+        index: *mut HostRel,
         stamp: *const SiftConnStampC,
-        snap: *mut c_void,
+        snap: *mut HostSnap,
         out_why: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_r3_conn_specs_try(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         out_specs: *mut *mut CSiftConnSpecs,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;

@@ -34,7 +34,7 @@ use super::{
 };
 
 pub(super) unsafe fn work_new_rs(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CStreamWork, SiftStatus> {
     // SAFETY: allocates `CStreamWork` in its own child context.
@@ -78,7 +78,7 @@ pub(super) unsafe fn work_new_rs(
 }
 
 unsafe fn regrow_in<T>(
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     ptr_ref: &mut *mut T,
     bytes: usize,
     huge: bool,

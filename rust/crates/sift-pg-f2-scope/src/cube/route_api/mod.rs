@@ -3,10 +3,9 @@
 
 pub mod object;
 
-use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
 
 use sift_pg_base::pg::frame::pg_rs_call;
 
@@ -78,7 +77,7 @@ pub(crate) unsafe fn sift_scope_overlay_classify(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     key: i64,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     changed: *const i64,
     kept: *const bool,
     n: u32,
@@ -86,9 +85,7 @@ pub(crate) unsafe fn sift_scope_overlay_classify(
 ) {
     // SAFETY: delegates via `rs_void`.
     unsafe {
-        rs_void(|eb| {
-            sift_rs_f2a_scope_overlay_classify(m.cast(), r, key, e, changed, kept, n, out, eb)
-        });
+        rs_void(|eb| sift_rs_f2a_scope_overlay_classify(m, r, key, e, changed, kept, n, out, eb));
     }
 }
 
@@ -106,7 +103,7 @@ pub(crate) unsafe fn sift_scope_topk_get_ring(
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            sift_rs_f2a_scope_topk_get_ring(m.cast(), r, ring, out, o, eb)
+            sift_rs_f2a_scope_topk_get_ring(m, r, ring, out, o, eb)
         })
     }
 }
@@ -137,7 +134,7 @@ pub(crate) unsafe fn sift_scope_monthmap_nmonths(
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            sift_rs_f2a_scope_monthmap_nmonths(m.cast(), r, o, eb)
+            sift_rs_f2a_scope_monthmap_nmonths(m, r, o, eb)
         })
     }
 }
@@ -154,7 +151,7 @@ pub(crate) unsafe fn sift_scope_monthmap_ngranules(
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            sift_rs_f2a_scope_monthmap_ngranules(m.cast(), r, o, eb)
+            sift_rs_f2a_scope_monthmap_ngranules(m, r, o, eb)
         })
     }
 }
@@ -173,7 +170,7 @@ pub(crate) unsafe fn sift_scope_monthmap_buckets(
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            sift_rs_f2a_scope_monthmap_buckets(m.cast(), r, out, max, o, eb)
+            sift_rs_f2a_scope_monthmap_buckets(m, r, out, max, o, eb)
         })
     }
 }
@@ -193,7 +190,7 @@ pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            sift_rs_f2a_scope_monthmap_bucket_granules(m.cast(), r, b, out, max, o, eb)
+            sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, out, max, o, eb)
         })
     }
 }
@@ -209,14 +206,14 @@ pub(crate) unsafe fn sift_scope_latest(
     r: *const SiftScopeL2RootC,
     n: u32,
     filtered: bool,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
 ) -> u32 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(0u32, |o, eb| {
-            sift_rs_f2a_scope_latest(m.cast(), r, n, filtered, e, out, from_ring, o, eb)
+            sift_rs_f2a_scope_latest(m, r, n, filtered, e, out, from_ring, o, eb)
         })
     }
 }
@@ -233,7 +230,7 @@ pub(crate) unsafe fn sift_scope_latest_ring(
     ring: u32,
     n: u32,
     filtered: bool,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
     tie_at_cut: *mut bool,
@@ -242,17 +239,7 @@ pub(crate) unsafe fn sift_scope_latest_ring(
     unsafe {
         rs_out(0u32, |o, eb| {
             sift_rs_f2a_scope_latest_ring(
-                m.cast(),
-                r,
-                ring,
-                n,
-                filtered,
-                e,
-                out,
-                from_ring,
-                tie_at_cut,
-                o,
-                eb,
+                m, r, ring, n, filtered, e, out, from_ring, tie_at_cut, o, eb,
             )
         })
     }

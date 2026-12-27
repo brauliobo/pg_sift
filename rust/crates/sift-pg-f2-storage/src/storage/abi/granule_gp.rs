@@ -495,18 +495,18 @@ pub unsafe fn sift_fsst_decode(t: *const c_void, coded: *const u8, len: u32, out
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
-pub unsafe fn sift_r3_mcxt_current() -> *mut c_void {
+pub unsafe fn sift_r3_mcxt_current() -> *mut sift_abi::HostMemCtx {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { crate::host::sift_cpg_mcxt_current().cast() }
+    unsafe { crate::host::sift_cpg_mcxt_current() }
 }
 
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[inline]
-pub unsafe fn sift_r3_mcxt_switch(cx: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_r3_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { crate::host::sift_cpg_mcxt_switch(cx.cast()).cast() }
+    unsafe { crate::host::sift_cpg_mcxt_switch(cx) }
 }
 
 /// Constructs an inline/pointer `SiftStrView` matching `sift_vstr_make`.

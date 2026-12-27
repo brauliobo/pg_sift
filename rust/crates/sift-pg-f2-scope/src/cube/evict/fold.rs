@@ -32,7 +32,7 @@ unsafe fn merge_gran_tables(
 /// # Safety
 /// `b`, `k`, and `gc` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     gc: *const SiftScopeGranCubeC,
     all_excl: bool,
@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
 /// # Safety
 /// `b`, `k`, and `gc` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     gc: *const SiftScopeGranCubeC,
     all_excl: bool,
@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
 /// # Safety
 /// `b`, `rows`, `runs`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_fold_members(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     rows: *const SiftScopeRowsC,
     map: *const SiftScopeDictMapC,
     runs: *const SiftMemberRunC,
@@ -382,7 +382,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: *mut c_void) {
+pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: *mut crate::cube::abi::RustScopeBuild) {
     // SAFETY: resets `b.fold_cx` if allocated.
     unsafe {
         let v = bld_view(b);
@@ -398,7 +398,7 @@ pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: *mut c_void) {
 /// # Safety
 /// `b`, `k`, and `rows` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     rows: *const SiftScopeRowsC,
     map: *const SiftScopeDictMapC,
@@ -489,7 +489,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
 /// # Safety
 /// `b`, `k`, `rows`, and `sel` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     rows: *const SiftScopeRowsC,
     sel: *const u32,
@@ -594,7 +594,7 @@ fn meas_mask_from_ne_bytes(b: [u8; size_of::<SiftMeasMaskC>()]) -> SiftMeasMaskC
 /// # Safety
 /// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

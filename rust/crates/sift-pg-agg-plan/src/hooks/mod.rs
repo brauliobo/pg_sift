@@ -150,7 +150,7 @@ pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, sift_host::SiftErro
     Ok(match (op, c) {
         (1, _) => list_length(p),
         (2, _) => list_ptr(p, c),
-        (5, _) => node_tags(p, true).4 as u64,
+        (5, _) => node_tags(p.cast(), true).4 as u64,
         (9, _) if a == 0 => 0,
         (9, _) => sift_pg_sys::pg_tag_code(read::node_tag(a) as usize),
         (10, 0) => {

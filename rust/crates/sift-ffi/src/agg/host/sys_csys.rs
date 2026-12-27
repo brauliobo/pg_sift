@@ -27,7 +27,7 @@ pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
         unsafe extern "C" fn sift_vis_begin(
             a0: *mut core::ffi::c_void,
             a1: *mut sift_abi::HostRel,
-            a2: *mut core::ffi::c_void,
+            a2: *mut sift_abi::HostSnap,
             a3: *mut sift_abi::HostRel,
             a4: u32,
         ) {
@@ -57,7 +57,7 @@ pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
             a2: *mut core::ffi::c_void,
         ) -> bool {
             // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-            unsafe { crate::sys::csys::vis_entry::sift_vis_fetch(a0.cast(), a1, a2) }
+            unsafe { crate::sys::csys::vis_entry::sift_vis_fetch(a0.cast(), a1, a2.cast()) }
         }
         sift_vis_fetch
     },

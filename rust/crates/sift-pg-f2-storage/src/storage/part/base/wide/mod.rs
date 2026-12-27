@@ -10,7 +10,7 @@ pub use self::read::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_colz_available};
@@ -42,7 +42,7 @@ struct WideStreamDir {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CWidePart {
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     meta: CWideMeta,
     streams: *mut CWideStreamLoc,
     dirs: *mut WideStreamDir,
@@ -65,7 +65,7 @@ fn stream_slot_of(stream_id: u32) -> usize {
     }
 }
 
-fn alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false, &mut eb) };
@@ -77,7 +77,7 @@ fn alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, Si
 
 fn wide_load_stream_dir(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     wp: &mut CWidePart,
     stream_id: u32,
 ) -> Result<*const WideStreamDir, SiftError> {
@@ -152,7 +152,7 @@ fn wide_load_stream_dir(
 
 struct WideBlockLoadCtx {
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     loc: CWideStreamLoc,
     sd: *const WideStreamDir,
     block_idx: u32,
@@ -280,7 +280,7 @@ fn first_chunk(cs: *const CWideChunkLoc, n: u32, rel_lo: u32) -> u32 {
 
 fn read_stream_span(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     stream_id: u32,
     mut raw_off: u64,
     mut len: u64,
@@ -354,7 +354,7 @@ fn read_stream_span(
 
 fn wide_read_one(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_char,
@@ -468,7 +468,7 @@ fn wide_read_one(
 
 pub(crate) fn wide_read_bytes_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_void,

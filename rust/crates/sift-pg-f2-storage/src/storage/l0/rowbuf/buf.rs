@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -30,7 +30,7 @@ fn value_slot_bytes(kind: c_int) -> u32 {
 
 #[inline]
 fn rb_alloc(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     bytes: usize,
     zero: bool,
     huge: bool,
@@ -56,7 +56,7 @@ fn rb_repalloc_huge(p: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftErr
 }
 
 fn grow_zero(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     arr: &mut *mut c_void,
     esz: usize,
     oldn: usize,
@@ -77,7 +77,7 @@ fn grow_zero(
 }
 
 fn grow_huge_ptr<T>(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     arr: &mut *mut T,
     oldn: usize,
     newn: usize,
@@ -100,9 +100,9 @@ fn grow_huge_ptr<T>(
 fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
     let nc = rb.ncols as usize;
     let mut group_of = vec![-1i16; nc];
-    rb.groups = rb_alloc(rb.cx, nc * 2, false, false)?.cast::<i16>();
-    rb.child_off = rb_alloc(rb.cx, (nc + 1) * 2, true, false)?.cast::<i16>();
-    rb.children = rb_alloc(rb.cx, nc * 2, false, false)?.cast::<i16>();
+    rb.groups = rb_alloc(rb.cx.cast(), nc * 2, false, false)?.cast::<i16>();
+    rb.child_off = rb_alloc(rb.cx.cast(), (nc + 1) * 2, true, false)?.cast::<i16>();
+    rb.children = rb_alloc(rb.cx.cast(), nc * 2, false, false)?.cast::<i16>();
     for (g, slot) in group_of.iter_mut().enumerate().take(nc) {
         if rowbuf_is_group(rb, g) {
             *slot = rb.ngroups;
@@ -155,7 +155,7 @@ pub(super) fn rowbuf_new_named_impl(
         // SAFETY: `rb_ptr` is newly zero-allocated.
         let rb = unsafe { &mut *rb_ptr };
         let ncols = spec.ncols;
-        rb.cx = cx;
+        rb.cx = cx.cast();
         // SAFETY: initializes `rb.strs` in `cx`.
         unsafe { sift_r3_rb_str_arena_init(rb.strs.as_mut_ptr().cast(), cx) };
         rb.ncols = ncols;
@@ -221,25 +221,25 @@ fn grow_column(rb: &mut CRowBuf, c: usize, oldn: usize, newn: usize) -> Result<(
     let cx = rb.cx;
     // SAFETY: `c < rb.ncols`.
     unsafe {
-        grow_huge_ptr(cx, &mut *rb.isnull.add(c), oldn, newn)?;
-        grow_huge_ptr(cx, &mut *rb.tag.add(c), oldn, newn)?;
+        grow_huge_ptr(cx.cast(), &mut *rb.isnull.add(c), oldn, newn)?;
+        grow_huge_ptr(cx.cast(), &mut *rb.tag.add(c), oldn, newn)?;
         let k = *rb.kinds.add(c);
         if k == SIFT_CELL_INT as c_int {
-            grow_huge_ptr(cx, &mut *rb.i.add(c), oldn, newn)?;
+            grow_huge_ptr(cx.cast(), &mut *rb.i.add(c), oldn, newn)?;
         } else if k == SIFT_CELL_F8 as c_int {
-            grow_huge_ptr(cx, &mut *rb.f.add(c), oldn, newn)?;
+            grow_huge_ptr(cx.cast(), &mut *rb.f.add(c), oldn, newn)?;
         }
         let is_str = k != SIFT_CELL_INT as c_int && k != SIFT_CELL_F8 as c_int;
         if is_str || !(*rb.s.add(c)).is_null() {
-            grow_huge_ptr(cx, &mut *rb.s.add(c), oldn, newn)?;
+            grow_huge_ptr(cx.cast(), &mut *rb.s.add(c), oldn, newn)?;
         }
         if is_str || !(*rb.slen.add(c)).is_null() {
-            grow_huge_ptr(cx, &mut *rb.slen.add(c), oldn, newn)?;
+            grow_huge_ptr(cx.cast(), &mut *rb.slen.add(c), oldn, newn)?;
         }
         if !(*rb.xpay.add(c)).is_null() {
             let mut xp: *mut c_void = (*rb.xpay.add(c)).cast();
             grow_zero(
-                cx,
+                cx.cast(),
                 &mut xp,
                 core::mem::size_of::<*const c_char>(),
                 oldn,
@@ -247,7 +247,7 @@ fn grow_column(rb: &mut CRowBuf, c: usize, oldn: usize, newn: usize) -> Result<(
             )?;
             *rb.xpay.add(c) = xp.cast();
             let mut xl: *mut c_void = (*rb.xplen.add(c)).cast();
-            grow_zero(cx, &mut xl, 4, oldn, newn)?;
+            grow_zero(cx.cast(), &mut xl, 4, oldn, newn)?;
             *rb.xplen.add(c) = xl.cast();
         }
     }
@@ -276,11 +276,11 @@ pub(super) fn reserve(rb: &mut CRowBuf, extra: c_int) -> Result<(), SiftError> {
         .max(need)
         .min(max_rows) as usize;
     let cx = rb.cx;
-    grow_huge_ptr(cx, &mut rb.tid, oldmax, grown)?;
-    grow_huge_ptr(cx, &mut rb.xmin, oldmax, grown)?;
-    grow_huge_ptr(cx, &mut rb.cmin, oldmax, grown)?;
-    grow_huge_ptr(cx, &mut rb.subxid, oldmax, grown)?;
-    grow_huge_ptr(cx, &mut rb.keys, oldmax, grown)?;
+    grow_huge_ptr(cx.cast(), &mut rb.tid, oldmax, grown)?;
+    grow_huge_ptr(cx.cast(), &mut rb.xmin, oldmax, grown)?;
+    grow_huge_ptr(cx.cast(), &mut rb.cmin, oldmax, grown)?;
+    grow_huge_ptr(cx.cast(), &mut rb.subxid, oldmax, grown)?;
+    grow_huge_ptr(cx.cast(), &mut rb.keys, oldmax, grown)?;
     for c in 0..rb.ncols as usize {
         if rowbuf_is_child(rb, c) {
             continue;
@@ -330,13 +330,13 @@ fn column_cap(rb: &CRowBuf, c: usize) -> usize {
 
 fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(), SiftError> {
     if cell.xplen > 0 {
-        let copy = rb_alloc(rb.cx, cell.xplen as usize, false, false)?.cast::<u8>();
+        let copy = rb_alloc(rb.cx.cast(), cell.xplen as usize, false, false)?.cast::<u8>();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if unsafe { (*rb.xpay.add(c)).is_null() } {
             let cap = column_cap(rb, c);
             let mut xp = ptr::null_mut();
             grow_zero(
-                rb.cx,
+                rb.cx.cast(),
                 &mut xp,
                 core::mem::size_of::<*const c_char>(),
                 0,
@@ -345,7 +345,7 @@ fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *rb.xpay.add(c) = xp.cast() };
             let mut xl = ptr::null_mut();
-            grow_zero(rb.cx, &mut xl, 4, 0, cap)?;
+            grow_zero(rb.cx.cast(), &mut xl, 4, 0, cap)?;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *rb.xplen.add(c) = xl.cast() };
         }

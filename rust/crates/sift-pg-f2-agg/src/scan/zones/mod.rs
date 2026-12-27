@@ -72,7 +72,7 @@ unsafe fn sift_f2_exc_blocks_pred(
         sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_blocks_pred(
             rel,
             pin,
-            part,
+            part.cast(),
             def.cast(),
             p.cast(),
             exc.cast(),
@@ -530,7 +530,7 @@ pub unsafe extern "C" fn sift_f2_prune_leaves(
 ///
 /// # Safety
 /// `s` and `leaves` must be valid.
-pub unsafe extern "C" fn sift_f2_zones_leaves(s: *const c_void, leaves: *mut bool) {
+pub unsafe extern "C" fn sift_f2_zones_leaves(s: *const sift_abi::HostF2Scan, leaves: *mut bool) {
     if s.is_null() {
         return;
     }
@@ -580,7 +580,7 @@ unsafe fn any_zone_excludes(
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f2_zones_exclude(
     rel: *mut HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
     pin: *mut c_void,
     g: u32,

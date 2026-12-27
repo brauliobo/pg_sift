@@ -188,7 +188,7 @@ pub extern "C" fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators
 pub unsafe extern "C" fn sift_mem_init_slice(
     t: *mut CMemTracker,
     name: *const c_char,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     owns_cx: bool,
     cls: i32,
     budget: usize,
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_mem_init_slice(
 pub unsafe extern "C" fn sift_rs_r3_mem_init(
     t: *mut CMemTracker,
     name: *const c_char,
-    parent_cx: *mut c_void,
+    parent_cx: *mut sift_abi::HostMemCtx,
     create_child: bool,
     cls: i32,
     nparticipants: i32,
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_rs_r3_mem_init(
 pub unsafe extern "C" fn sift_mem_init_sub(
     t: *mut CMemTracker,
     name: *const c_char,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     owns_cx: bool,
     slice_bytes: usize,
 ) {
@@ -305,7 +305,7 @@ unsafe extern "C" fn release_grant_cb(arg: *mut c_void) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_mem_commit(
     grant: *mut CMemGrant,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -551,7 +551,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_mem_alloc(
     }
 
     // SAFETY: `MemoryContextAllocExtended(..., MCXT_ALLOC_NO_OOM)` returns null on OOM.
-    let ptr = unsafe { sift_r3_host_mcxt_alloc_nooom(cx, bytes) };
+    let ptr = unsafe { sift_r3_host_mcxt_alloc_nooom(cx.cast(), bytes) };
     if ptr.is_null() {
         // SAFETY: releases credit on OOM.
         unsafe { sift_shm_mem_release(credit) };
@@ -652,7 +652,7 @@ pub extern "C" fn sift_mem_trim_if_free(min_free_bytes: usize) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mem_reset_release(cx: *mut c_void) {
+pub unsafe extern "C" fn sift_mem_reset_release(cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: `cx` is a valid `MemoryContext`.
     let freed = unsafe {
         let f = sift_r3_host_mcxt_allocated(cx, true);
@@ -667,7 +667,7 @@ pub unsafe extern "C" fn sift_mem_reset_release(cx: *mut c_void) {
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_mem_delete_release(cx: *mut c_void) {
+pub unsafe extern "C" fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: `cx` is a valid `MemoryContext`.
     let freed = unsafe {
         let f = sift_r3_host_mcxt_allocated(cx, true);

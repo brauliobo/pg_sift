@@ -64,13 +64,7 @@ pub unsafe fn sift_rs_f2a_scpool_append_section(
         let take = (buf.len() as u64).min(len - at);
         // SAFETY: reads chunk from `s`.
         crate::try_status!(unsafe {
-            sift_f2a_bytes_read(
-                s.cast::<c_void>(),
-                off + at,
-                take,
-                buf.as_mut_ptr().cast::<c_void>(),
-                err,
-            )
+            sift_f2a_bytes_read(s, off + at, take, buf.as_mut_ptr().cast::<c_void>(), err)
         });
         // SAFETY: appends chunk to `p`.
         crate::try_status!(unsafe {
@@ -321,15 +315,14 @@ pub unsafe fn sift_rs_f2a_scope_sections_equal(
         return SiftStatus::Ok;
     }
     // SAFETY: views section bytes.
-    let (oa, pa) = match unsafe { crate::f2::cube::bytes_view(a.cast::<c_void>(), 0, ar.len, err) }
-    {
+    let (oa, pa) = match unsafe { crate::f2::cube::bytes_view(a, 0, ar.len, err) } {
         Ok(v) => v,
         Err(st) => return st,
     };
     let mut ob = ptr::null_mut();
     let mut pb = ptr::null();
     // SAFETY: views `b`.
-    let st = unsafe { sift_f2a_bytes_view(b.cast::<c_void>(), 0, br.len, &mut ob, &mut pb, err) };
+    let st = unsafe { sift_f2a_bytes_view(b, 0, br.len, &mut ob, &mut pb, err) };
     if !st.is_ok() {
         // SAFETY: frees `oa`.
         unsafe { pfree(oa) };

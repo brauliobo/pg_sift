@@ -565,7 +565,7 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         let o = &mut (*t).o;
         o.rel = rel.cast();
         o.store = store;
-        o.snap = snap;
+        o.snap = snap.cast();
         o.leaves = lbuf;
         o.nleaves = nleaves as c_int;
         o.gran_sink = spec.gran_sink.map_or(ptr::null_mut(), |f| f as *mut c_void);

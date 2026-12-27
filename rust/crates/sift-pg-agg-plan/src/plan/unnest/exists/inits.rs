@@ -609,15 +609,15 @@ pub unsafe fn exists_collect_inits_inner(
         }
         Ok(true)
     }
-    walk(clause, root.cast(), sub.cast_mut(), par_param, inits)
+    walk(clause, root, sub.cast_mut(), par_param, inits)
 }
 
 pub fn exists_inits_cost_inner(
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     inits: *const c_void,
 ) -> Result<f64, SiftError> {
     let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = root.cast_mut();
+    pr.arg0 = root.cast_mut().cast();
     let subplans = pr.execute()?.arg2;
     let nsp = list_len(subplans)?;
     let mut cost = 0.0f64;

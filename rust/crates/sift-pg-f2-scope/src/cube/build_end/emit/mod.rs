@@ -5,7 +5,7 @@ use super::*;
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn build_end_emit(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     output: *mut SiftScopeWriteC,
     stp: &mut *mut SiftEmitStreamState,
@@ -206,14 +206,8 @@ unsafe fn build_end_emit(
         let mut em_wr = crate::f2::cube::pool_append_writer(em_pool);
         let mut em_ok = false;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let st_fin = unsafe {
-            sift_rs_f2a_em_finish(
-                em_acc,
-                ptr::from_mut(&mut em_wr).cast::<c_void>(),
-                &mut em_ok,
-                err,
-            )
-        };
+        let st_fin =
+            unsafe { sift_rs_f2a_em_finish(em_acc, ptr::from_mut(&mut em_wr), &mut em_ok, err) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *v.em_ptr = ptr::null_mut() };
         if !st_fin.is_ok() {
@@ -745,7 +739,7 @@ unsafe fn build_end_emit(
                 pfree(l2.data);
             } else {
                 sift_scpool_close(v.end_time_block);
-                sift_f2a_bld_zero_time_runs(b.cast());
+                sift_f2a_bld_zero_time_runs(b);
             }
             if has_time {
                 sift_syear_free(l2_years);
@@ -873,7 +867,7 @@ unsafe fn build_end_emit(
                     *v.parts_ptr,
                     pids,
                     *v.nparts,
-                    mp_pool.as_mut_ptr().cast::<c_void>(),
+                    mp_pool.as_mut_ptr(),
                     &mut em.member_postings,
                     err,
                 )

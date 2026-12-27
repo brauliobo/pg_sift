@@ -1,4 +1,4 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::HostMemCtx;
@@ -22,7 +22,7 @@ use super::*;
 /// # Safety
 /// `dim`, `rpay` (`nkeys`), and `rows` (`nmatch`) must be valid pointers.
 pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
-    dim: *const c_void,
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     rpay: *const c_int,
     nkeys: c_int,
     rows: *const u32,
@@ -55,8 +55,8 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
                     let mut sb = CSiftStrView::empty();
                     // SAFETY: gathers 1 string each.
                     unsafe {
-                        sift_star_gather_str(dim.cast(), pay, &ra, 1, &mut sa, nna.as_mut_ptr());
-                        sift_star_gather_str(dim.cast(), pay, &rb, 1, &mut sb, nnb.as_mut_ptr());
+                        sift_star_gather_str(dim, pay, &ra, 1, &mut sa, nna.as_mut_ptr());
+                        sift_star_gather_str(dim, pay, &rb, 1, &mut sb, nnb.as_mut_ptr());
                     }
                     let va_ok = (nna[0] & 1) != 0;
                     let vb_ok = (nnb[0] & 1) != 0;
@@ -73,8 +73,8 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
                     let mut vb = 0u64;
                     // SAFETY: gathers 1 scalar each.
                     unsafe {
-                        sift_star_gather_bits(dim.cast(), pay, &ra, 1, &mut va, nna.as_mut_ptr());
-                        sift_star_gather_bits(dim.cast(), pay, &rb, 1, &mut vb, nnb.as_mut_ptr());
+                        sift_star_gather_bits(dim, pay, &ra, 1, &mut va, nna.as_mut_ptr());
+                        sift_star_gather_bits(dim, pay, &rb, 1, &mut vb, nnb.as_mut_ptr());
                     }
                     let va_ok = (nna[0] & 1) != 0;
                     let vb_ok = (nnb[0] & 1) != 0;
@@ -97,7 +97,7 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
 }
 
 unsafe fn match_range_span(
-    dim: *const c_void,
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     span_lo: i64,
     span_hi: i64,
     no_nulls: bool,
@@ -112,9 +112,7 @@ unsafe fn match_range_span(
         let mut lo = 0i64;
         let mut hi = 0i64;
         // SAFETY: `r < nrng`.
-        if !unsafe { sift_star_dim_range(dim.cast(), r, &mut lo, &mut hi) }
-            || span_hi < lo
-            || span_lo > hi
+        if !unsafe { sift_star_dim_range(dim, r, &mut lo, &mut hi) } || span_hi < lo || span_lo > hi
         {
             continue;
         }
@@ -133,7 +131,7 @@ unsafe fn match_range_span(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn span_cell_matches(
-    dim: *const c_void,
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     m_lo: i64,
     m_hi: i64,
     distinct_pay: bool,
@@ -165,7 +163,7 @@ unsafe fn span_cell_matches(
 /// # Safety
 /// `dim`, `rpay`, `match_rows`, and `nmatch` must be valid.
 pub unsafe fn sift_agg_preagg_month_cell_matches(
-    dim: *const c_void,
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     month_id: i32,
     distinct_pay: bool,
     rpay: *const c_int,
@@ -196,7 +194,7 @@ pub unsafe fn sift_agg_preagg_month_cell_matches(
 /// `dim`, `cd`, `grp`, `rpay`, `match_rows`, and `nmatch` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
-    dim: *const c_void,
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     range_dim: c_int,
@@ -245,7 +243,9 @@ pub unsafe extern "C" fn sift_agg_preagg_cell_range_matches(
 /// # Safety
 /// `dim` may be null or a valid `SiftStarDim`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+) -> bool {
     if dim.is_null() {
         return true;
     }
@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const c_void)
         let mut lo = 0i64;
         let mut hi = 0i64;
         // SAFETY: `r < nrng`.
-        if !unsafe { sift_star_dim_range(dim.cast(), r, &mut lo, &mut hi) } {
+        if !unsafe { sift_star_dim_range(dim, r, &mut lo, &mut hi) } {
             return false;
         }
         if !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_GE, lo)
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_agg_preagg_load_range_zone(
 }
 
 unsafe fn range_day_pairs_distinct_ok(
-    dim: *const c_void,
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     zmin: i64,
     zmax: i64,
     rpay: *const c_int,
@@ -369,7 +369,7 @@ unsafe fn range_day_pairs_distinct_ok(
         let mut lo_a = 0i64;
         let mut hi_a = 0i64;
         // SAFETY: `a < nrng`.
-        if !unsafe { sift_star_dim_range(dim.cast(), a, &mut lo_a, &mut hi_a) }
+        if !unsafe { sift_star_dim_range(dim, a, &mut lo_a, &mut hi_a) }
             || zmax < lo_a
             || zmin > hi_a
         {
@@ -379,7 +379,7 @@ unsafe fn range_day_pairs_distinct_ok(
             let mut lo_b = 0i64;
             let mut hi_b = 0i64;
             // SAFETY: `b < nrng`.
-            if !unsafe { sift_star_dim_range(dim.cast(), b, &mut lo_b, &mut hi_b) }
+            if !unsafe { sift_star_dim_range(dim, b, &mut lo_b, &mut hi_b) }
                 || zmax < lo_b
                 || zmin > hi_b
             {
@@ -415,7 +415,7 @@ unsafe fn range_day_pairs_distinct_ok(
 pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
     o: *const CSiftF2GranOffer,
     pcx: *mut HostMemCtx,
-    dim: *const c_void,
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     range_leaf: c_int,
     cd: *const CSiftPreaggCubeDesc,
     month_dim: c_int,
@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
             let mut lo = 0i64;
             let mut hi = 0i64;
             // SAFETY: `r < nrng`.
-            if !unsafe { sift_star_dim_range(dim.cast(), r, &mut lo, &mut hi) }
+            if !unsafe { sift_star_dim_range(dim, r, &mut lo, &mut hi) }
                 || max_day < lo
                 || min_day > hi
             {

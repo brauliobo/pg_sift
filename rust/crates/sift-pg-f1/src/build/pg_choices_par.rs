@@ -16,7 +16,7 @@ use core::sync::atomic::Ordering;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostCallInfo, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::build::choices::{sift_rs_col_choices_say, sift_rs_col_index_choices, sift_rs_help};
@@ -163,7 +163,7 @@ unsafe fn same_opt(a: *const c_char, b: *const c_char) -> bool {
     unsafe { CStr::from_ptr(a).to_bytes() == CStr::from_ptr(b).to_bytes() }
 }
 
-unsafe fn is_rebuilding(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+unsafe fn is_rebuilding(index: *mut HostRel) -> Result<bool, SiftError> {
     let r1 =
         unsafe { pg::reindex_is_processing_index(index.cast(), false, core::ptr::null_mut()) }?;
     if r1.0 {
@@ -189,9 +189,9 @@ unsafe fn say_same_layout(heap: *mut HostRel, index: *mut HostRel) -> Result<(),
     let mut ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap);
     unsafe { ril.try_call()? };
     let ilist = ril.p1;
-    let nidx = unsafe { list_len(ilist) };
+    let nidx = unsafe { list_len(ilist.cast()) };
     for idx_i in 0..nidx {
-        let oid = unsafe { list_nth_oid(ilist, idx_i) };
+        let oid = unsafe { list_nth_oid(ilist.cast(), idx_i) };
         if oid == im.oid {
             continue;
         }
@@ -707,9 +707,7 @@ pub unsafe extern "C" fn sift_col_choices_say(
 
 /// Public PG SQL entrypoint `sift_col_index_choices`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> usize {
+pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         pg_result(ptr::null_mut(), || sift_rs_col_index_choices(fcinfo));
     }
@@ -719,7 +717,7 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(
 
 /// Public PG SQL entrypoint `sift_help`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1a2_help(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_rs_f1a2_help(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_help(fcinfo));
     }

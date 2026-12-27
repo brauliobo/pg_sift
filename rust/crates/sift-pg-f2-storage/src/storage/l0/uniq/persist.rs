@@ -104,7 +104,7 @@ fn slot_matches(s: &UniqBloomSlot, loc: &CRelFileLocator, id: &CUniqPartId) -> b
 pub(crate) fn uniq_persist_load_impl(
     loc: &CRelFileLocator,
     id: &CUniqPartId,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bloom_out: &mut *mut u64,
     nblocks_out: &mut u32,
     ntags_out: &mut u32,

@@ -41,7 +41,7 @@ fn cohort_keep(
     let mut keep = ptr::null_mut();
     for (i, &f) in flags.iter().enumerate() {
         if f != invert {
-            keep = pg_bms_add(keep, i as i32)?;
+            keep = pg_bms_add(keep, i as i32)?.cast();
         }
     }
     let mut fk = ca::Retain::default();
@@ -49,7 +49,7 @@ fn cohort_keep(
     fk.flag1 = true;
     fk.state = st;
     fk.estate = cohort;
-    fk.arg2 = keep;
+    fk.arg2 = keep.cast();
     fk.execute()?;
     pg_bms_free(keep)?;
     Ok(fk.valid)
@@ -158,7 +158,7 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
             let m = crate::plan::node::snapshot::runtime_keys(owner)?;
             let rm = crate::plan::node::snapshot::fetch_state(owner)?;
             let gcx = if rm.context.is_null() {
-                pg_mcxt_create(0, m.query_context, c"sift agg groups")?
+                pg_mcxt_create(0, m.query_context.cast(), c"sift agg groups")?
             } else {
                 ptr::null_mut()
             };
@@ -166,7 +166,7 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                 oid0: 10,
                 index0: 2,
                 arg0: owner,
-                arg2: gcx,
+                arg2: gcx.cast(),
                 ..Default::default()
             }
             .execute()?;
@@ -192,16 +192,17 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                 let m = crate::plan::node::snapshot::runtime_keys(owner)?;
                 let rm = crate::plan::node::snapshot::fetch_state(owner)?;
                 let gcx = if rm.context.is_null() {
-                    pg_mcxt_create(0, m.query_context, c"sift agg groups")?
+                    pg_mcxt_create(0, m.query_context.cast(), c"sift agg groups")?
                 } else {
-                    rm.context
+                    rm.context.cast()
                 };
                 let os = crate::plan::node::snapshot::aggregate(owner)?;
                 if !os.star.is_null() {
                     crate::plan::node::snapshot::star_budget(owner, shared_budget)?;
                 }
                 let n0 = crate::plan::node::snapshot::scan_node(owner)?;
-                let (_, desc, _) = exec_slot_meta(owner, a.ptr_b, n0.slot, n0.context)?;
+                let (_, desc, _) =
+                    exec_slot_meta(owner, a.ptr_b.cast(), n0.slot.cast(), n0.context)?;
                 let grp = unsafe { sift_agg_group_new_within(os.spec.cast(), gcx, desc, a.u64_b) };
                 unsafe {
                     crate::hooks::sift_agg_group_set_budget(grp.cast(), shared_budget.cast());
@@ -210,7 +211,7 @@ pub fn exec_host_fuse(op: u32, a: &mut CExecArgs) -> Result<(), SiftError> {
                 su.oid0 = 10;
                 su.index0 = 2;
                 su.arg0 = owner;
-                su.arg2 = gcx;
+                su.arg2 = gcx.cast();
                 su.arg3 = shared_budget;
                 su.arg4 = grp.cast();
                 su.execute()?;

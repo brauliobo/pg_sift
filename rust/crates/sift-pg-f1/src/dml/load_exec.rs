@@ -56,8 +56,8 @@ static LOAD_CBS_REG: AtomicBool = AtomicBool::new(false);
 
 struct LoadState {
     relid: u32,
-    cxt: *mut c_void,
-    rowcx: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
+    rowcx: *mut sift_abi::HostMemCtx,
     desc: *mut c_void,
     natts: usize,
     refused: bool,
@@ -112,7 +112,9 @@ impl LoadState {
 }
 
 #[inline]
-fn st_opts(st: *const c_void) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
+fn st_opts(
+    st: *const sift_abi::HostTableState,
+) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -129,7 +131,7 @@ fn drop_load_rs(ld: *mut c_void) -> Result<(), SiftError> {
     mcxt_delete(cxt)
 }
 
-fn load_groups_rs(rel: *mut sift_abi::HostRel, st: *mut c_void) -> c_int {
+fn load_groups_rs(rel: *mut sift_abi::HostRel, st: *mut sift_abi::HostTableState) -> c_int {
     let info = tbl_q(Q_F1_LOAD_FIELDS, rel.cast(), ptr::null(), 3);
     let can = (info & 1) != 0;
     let max_workers = ((info >> 1) & 0x7FFF) as c_int;
@@ -140,7 +142,7 @@ fn load_groups_rs(rel: *mut sift_abi::HostRel, st: *mut c_void) -> c_int {
 
 fn load_publish_all_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     segs: &[CSiftSegEntry],
 ) -> Result<(), SiftError> {
     let n = segs.len() as c_int;
@@ -207,7 +209,7 @@ fn load_publish_all_rs(
 fn load_ring_hand_over_rs(
     ld: &mut LoadState,
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     last: bool,
 ) -> Result<Option<(Vec<CSiftSegEntry>, bool)>, SiftError> {
     let rl = ld.rl.as_mut().unwrap();
@@ -262,7 +264,7 @@ fn load_ring_hand_over_rs(
 fn load_ring_stop_rs(
     ld: &mut LoadState,
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
 ) -> Result<(Vec<CSiftSegEntry>, bool), SiftError> {
     if ld.open && (ld.n > 0 || ld.run.units > 0) {
         if ld.n > 0 {
@@ -285,7 +287,7 @@ fn load_ring_stop_rs(
 fn load_end_run_rs(
     ld: &mut LoadState,
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     par: bool,
     more: bool,
     lg: c_int,
@@ -327,7 +329,7 @@ fn load_end_run_rs(
 fn load_reserve_run_rs(
     ld: &mut LoadState,
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     lg: c_int,
 ) -> Result<(), SiftError> {
     ld.maxunits = if ld.rl.is_some() || (ld.ring_ok && !ld.noring && lg > 1 && ring_room_rs(st, 0))
@@ -472,7 +474,7 @@ fn finish_stream_writer(ld: &mut LoadState) -> Result<(), SiftError> {
 
 fn finish_pub_batch(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     pub_batch: Option<(Vec<CSiftSegEntry>, bool)>,
 ) -> Result<(), SiftError> {
     if let Some((segs, need_unlock)) = pub_batch {
@@ -514,17 +516,17 @@ fn flush_load_rs(
         ld.open = false;
         Some((core::mem::take(&mut ld.segs), true))
     } else if ld.rl.is_some() {
-        Some(load_ring_stop_rs(ld, rel, st)?)
+        Some(load_ring_stop_rs(ld, rel, st.cast())?)
     } else if !ld.open {
         None
     } else {
         if ld.n > 0 {
             ld.end_unit();
         }
-        let lg = load_groups_rs(rel, st);
-        load_end_run_rs(ld, rel, st, parallel, false, lg)?
+        let lg = load_groups_rs(rel, st.cast());
+        load_end_run_rs(ld, rel, st.cast(), parallel, false, lg)?
     };
-    finish_pub_batch(rel, st, pub_out)
+    finish_pub_batch(rel, st.cast(), pub_out)
 }
 
 pub(crate) fn load_publish_c_rs(ld: *mut c_void) -> Result<(), SiftError> {
@@ -610,7 +612,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(
 
 pub(crate) fn load_wanted_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     frozen: bool,
 ) -> Result<bool, SiftError> {
     let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
@@ -649,7 +651,7 @@ pub(crate) fn load_wanted_rs(
     let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
     let (mut stream, mut rowcx, mut sw) = (false, ptr::null_mut(), None);
-    let old = unsafe { MemoryContextSwitchTo(cxt) };
+    let old = unsafe { MemoryContextSwitchTo(cxt.cast()) };
     let init_res = (|| -> Result<(), SiftError> {
         if !refused
             && lg <= 1
@@ -660,13 +662,13 @@ pub(crate) fn load_wanted_rs(
             let pol = layout_policy_rs(rel, l.cast())?;
             let batch = unsafe { sift_cbatch_create(cx.cast(), schema.cast()) };
             let budget = crate::dml::load_ring::load_budget();
-            rowcx = mcxt_create_small(cx, c"sift_table load row")?;
+            rowcx = mcxt_create_small(cx.cast(), c"sift_table load row")?;
             stream = true;
             sw = Some(CSealWriter {
                 rel,
                 l: l,
                 policy: pol,
-                cxt: cx,
+                cxt: cx.cast(),
                 batch: batch.cast(),
                 wt: ptr::null_mut(),
                 w: ptr::null_mut(),
@@ -685,7 +687,7 @@ pub(crate) fn load_wanted_rs(
     run.vers = !frozen;
     let state = LoadState {
         relid,
-        cxt,
+        cxt: cxt.cast(),
         rowcx,
         desc,
         natts,
@@ -709,14 +711,14 @@ pub(crate) fn load_wanted_rs(
         segs: Vec::new(),
         rl: None,
     };
-    let ld = box_in_mcxt(cxt, state)?;
+    let ld = box_in_mcxt(cxt.cast(), state)?;
     sift_rs_f1_load_reg_put(relid, ld.cast(), subid);
     Ok(!refused)
 }
 
 pub(crate) fn load_row_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     values: *mut c_void,
     isnull: *mut c_void,
     cid: u32,

@@ -561,7 +561,7 @@ pub(crate) unsafe fn sift_extlist_write_guarded(
     part_id: u32,
     ext: *const CSiftExtent,
     n: c_int,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
 ) -> u32 {
     let mut head = INVALID_BLOCK_NUMBER;
     // SAFETY: delegates through `pg_rs_call`.

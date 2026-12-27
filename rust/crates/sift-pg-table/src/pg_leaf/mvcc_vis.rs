@@ -163,19 +163,19 @@ pub unsafe fn gbuf_tid_at(gb: *mut c_void, row: u16) -> u64 {
 
 pub unsafe fn predicate_scan_try(
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_f2_pg_ser_op_try(rel, snap, 0, 2, ptr::null_mut(), err) }
+    unsafe { sift_f2_pg_ser_op_try(rel, snap.cast(), 0, 2, ptr::null_mut(), err) }
 }
 
 pub unsafe fn predicate_point_try(
     rel: *mut sift_abi::HostRel,
     tid: u64,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_f2_pg_ser_op_try(rel, snap, tid, 3, ptr::null_mut(), err) }
+    unsafe { sift_f2_pg_ser_op_try(rel, snap.cast(), tid, 3, ptr::null_mut(), err) }
 }
 
 pub unsafe fn conflict_in_try(
@@ -190,7 +190,7 @@ pub unsafe fn pdel_build_in_try(
     vis: *mut c_void,
     part_id: u64,
     pd_head: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     idx_out: &mut *mut c_void,
     bytes_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
@@ -216,7 +216,7 @@ struct PageFiltCtx {
     seen: *mut u64,
     vis: *mut CSiftTblVis,
     pdel: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: Option<SiftError>,
 }
 
@@ -288,7 +288,7 @@ pub unsafe fn filter_page_visit_try(
     vb: u32,
     offmask: *mut u64,
     pdel: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
     let mut visible = [0u64; SIFT_TBL_OFFMASK_WORDS];
@@ -302,12 +302,12 @@ pub unsafe fn filter_page_visit_try(
         err: None,
     };
     let lo = u64::from(vb) << 16;
-    unsafe { crate::pg_leaf::serializable_check(vr.rel, vr.snap, lo, 3) }?;
+    unsafe { crate::pg_leaf::serializable_check(vr.rel, vr.snap.cast(), lo, 3) }?;
     let store = store_open_impl(vr.rel)?;
     unsafe {
         visit_granules_res(
             vr.rel,
-            store.cast(),
+            store,
             lo,
             lo | 0xFFFF,
             filt_gran_cb as *const c_void,
@@ -394,7 +394,7 @@ pub unsafe fn locate_visible_res(
     let mut found = unsafe {
         locate_checked_packed_res(
             rel,
-            store,
+            store.cast(),
             tid,
             chk_vis_cb as *const c_void,
             (&raw mut p).cast(),
@@ -415,7 +415,7 @@ pub unsafe fn locate_visible_res(
             found = unsafe {
                 locate_checked_packed_res(
                     rel,
-                    store,
+                    store.cast(),
                     tid,
                     chk_vis_cb as *const c_void,
                     (&raw mut p).cast(),
@@ -470,8 +470,8 @@ pub unsafe fn locate_visible_try(
 
 pub unsafe fn tuple_satisfies_try(
     rel: *mut sift_abi::HostRel,
-    slot: *mut c_void,
-    snap: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
+    snap: *mut sift_abi::HostSnap,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut store = store_open_impl(rel)?.cast::<c_void>();
@@ -480,7 +480,7 @@ pub unsafe fn tuple_satisfies_try(
     let mut loc: CSiftF2Loc = unsafe { zeroed() };
     let mut wait = false;
     unsafe { sift_r3_stage_flush(rel) }?;
-    unsafe { crate::pg_leaf::serializable_check(rel, snap, tid, 3) }?;
+    unsafe { crate::pg_leaf::serializable_check(rel, snap.cast(), tid, 3) }?;
     unsafe { sift_rs_tbl_f2_vis_begin((&raw mut v).cast(), rel, snap) };
     let ok = unsafe {
         locate_visible_res(

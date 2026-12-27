@@ -158,7 +158,7 @@ impl RoutePartCur {
             // SAFETY: reads batch of entity ids.
             crate::check_status(unsafe {
                 sift_f2a_bytes_read(
-                    self.v.s.cast::<c_void>(),
+                    self.v.s,
                     self.v.ids + u64::from(idx) * 8,
                     u64::from(self.id_buf_n) * 8,
                     self.id_buf.as_mut_ptr().cast::<c_void>(),
@@ -179,7 +179,7 @@ impl RoutePartCur {
                 // SAFETY: reads next raw record.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(
-                        self.raw.cast::<c_void>(),
+                        self.raw,
                         self.raw_pos,
                         rsz,
                         ptr::from_mut(&mut self.cur).cast::<c_void>(),
@@ -203,7 +203,7 @@ impl RoutePartCur {
                     // SAFETY: reads batch of triples.
                     crate::try_status!(unsafe {
                         sift_f2a_bytes_read(
-                            self.v.s.cast::<c_void>(),
+                            self.v.s,
                             self.tr_off + u64::from(self.tr_buf_lo) * tsz,
                             u64::from(self.tr_buf_n) * tsz,
                             self.tr_buf.as_mut_ptr().cast::<c_void>(),
@@ -316,7 +316,7 @@ impl RoutePartCur {
             // SAFETY: reads parts header.
             crate::try_status!(unsafe {
                 sift_f2a_bytes_read(
-                    sec.cast::<c_void>(),
+                    sec,
                     tail_off,
                     ph_sz,
                     ptr::from_mut(&mut ph).cast::<c_void>(),
@@ -331,7 +331,7 @@ impl RoutePartCur {
                 // SAFETY: reads part generations.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(
-                        sec.cast::<c_void>(),
+                        sec,
                         tail_off + ph_sz,
                         u64::from(ph.nparts) * 8,
                         self.pgens.as_mut_ptr().cast::<c_void>(),
@@ -343,7 +343,7 @@ impl RoutePartCur {
                 // SAFETY: reads home keys.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(
-                        sec.cast::<c_void>(),
+                        sec,
                         self.v.keys,
                         u64::from(self.v.h.nhome_keys) * 8,
                         self.keys.as_mut_ptr().cast::<c_void>(),
@@ -427,7 +427,7 @@ unsafe fn kway_next(
 }
 
 unsafe fn write_empty_route_parts(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     max_part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

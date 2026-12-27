@@ -81,7 +81,7 @@ impl From<SiftRsLazySpecPrefix> for LazySpecIr {
 pub struct CLazyShared {
     pub next: *mut CLazyShared,
     pub cx: *mut c_void,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub spec: SiftRsLazySpecPrefix,
     pub npay: c_int,
     pub pay_attnum: [i16; STAR_MAX_PAY],

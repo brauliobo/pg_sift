@@ -7,7 +7,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::count::{
     sift_rs_r3_eval_count_grouped, sift_rs_r3_eval_count_ranges, sift_rs_r3_eval_pages,
@@ -248,7 +248,7 @@ pub unsafe fn sift_eval_count_grouped(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_state_open_dir(
     index: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     dir: *const c_void,
 ) -> *mut CSiftIndexState {
     let mut s = ptr::null_mut();
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn sift_state_open_dir(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_state_open(
     index: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftIndexState {
     // SAFETY: delegates to `sift_state_open_dir`.
     unsafe { sift_state_open_dir(index, mcxt, ptr::null()) }
@@ -415,7 +415,7 @@ pub unsafe extern "C" fn sift_index_dir_export(
 /// Caller must pass valid C-ABI pointers.
 pub unsafe extern "C" fn sift_state_open_shared(
     index: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     shared: *const c_void,
 ) -> *mut CSiftIndexState {
     let mut s = ptr::null_mut();
@@ -648,8 +648,13 @@ pub unsafe fn sift_eval_estimate_src(
     // SAFETY: runs estimate bind & probability walk inside a temporary memory context.
     unsafe {
         host_in_temp_mcxt(c"sift estimate", false, |cx, _eb| {
-            let st = sift_state_open(index, cx);
-            let q = host_alloc_arr_checked::<*mut CSiftQuery>(cx, nqueries as usize, false, false);
+            let st = sift_state_open(index, cx.cast());
+            let q = host_alloc_arr_checked::<*mut CSiftQuery>(
+                cx.cast(),
+                nqueries as usize,
+                false,
+                false,
+            );
             for (i, src) in sift_pg_base::guard::opt_slice(srcs, nqueries as usize)
                 .iter()
                 .enumerate()

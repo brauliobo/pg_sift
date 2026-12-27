@@ -115,7 +115,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
         }
         76 => out[0] = pg_leaf::append(p1, p2)? as usize as u64,
         77 => out[0] = pg_leaf::unique_ptr(p1, p2)? as usize as u64,
-        78 => out[0] = crate::plan::host::client::contains_ptr(p1, p2),
+        78 => out[0] = crate::plan::host::client::contains_ptr(p1.cast(), p2),
         79 => out[0] = pg_leaf::copy_list(p1)? as usize as u64,
         80 => out[0] = pg_leaf::copy_tail(p1, a[2] as i64)? as usize as u64,
         81 => out[0] = pg_leaf::prepend(p2, p1)? as usize as u64,
@@ -125,26 +125,28 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
         85 => out[0] = pg_leaf::concat(p1, p2)? as usize as u64,
         86 => out[0] = pg_leaf::unique_oid(p1, a[2])? as usize as u64,
         87 => {
-            out[0] = u64::from(crate::plan::host::client::bitmap(p1).member((a[2] as i64) as i32))
+            out[0] =
+                u64::from(crate::plan::host::client::bitmap(p1.cast()).member((a[2] as i64) as i32))
         }
         88 => out[0] = u64::from(p1.is_null()),
         89 => {
-            out[0] =
-                crate::plan::host::client::bitmap(p1).next((i64::from(a[2] as i32)) as i32) as u64
+            out[0] = crate::plan::host::client::bitmap(p1.cast())
+                .next((i64::from(a[2] as i32)) as i32) as u64
         }
         90 => out[0] = pg_leaf::bms_add_member(p1, a[2] as i64)? as usize as u64,
         91 => {
             out[0] = u64::from(
-                crate::plan::host::client::bitmap(p1)
-                    .overlaps(crate::plan::host::client::bitmap(p2)),
+                crate::plan::host::client::bitmap(p1.cast())
+                    .overlaps(crate::plan::host::client::bitmap(p2.cast())),
             )
         }
         92 => {
             out[0] = u64::from(
-                crate::plan::host::client::bitmap(p1).subset(crate::plan::host::client::bitmap(p2)),
+                crate::plan::host::client::bitmap(p1.cast())
+                    .subset(crate::plan::host::client::bitmap(p2.cast())),
             )
         }
-        93 => out[0] = crate::plan::host::client::bitmap(p1).count(),
+        93 => out[0] = crate::plan::host::client::bitmap(p1.cast()).count(),
         94 => out[0] = pg_leaf::bms_copy(p1)? as usize as u64,
         95 => out[0] = pg_leaf::bms_del_member(p1, a[2] as i64)? as usize as u64,
         96 => out[0] = pg_leaf::bms_del_members(p1, p2)? as usize as u64,
@@ -170,7 +172,7 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
             host_op!(ap, unnest_plan, u = [12, 35], p = [p1])?;
             out[0] = ap.p[0] as usize as u64;
         }
-        118 => out[0] = crate::plan::host::client::list_slot(p1, a[2] as i64),
+        118 => out[0] = crate::plan::host::client::list_slot(p1.cast(), a[2] as i64),
         119..=125 => {
             let kind = match sub {
                 119 => 1,

@@ -665,12 +665,12 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                 sift_f2pg_two_slot_op(ctx, 2, att, d, isnull, ptr::null(), 0, &mut old, err);
                 continue;
             }
-            let typid = sift_f2pg_two_tupdesc_atttypid((*ctx.ext).arm_desc, att);
+            let typid = sift_f2pg_two_tupdesc_atttypid((*ctx.ext).arm_desc.cast(), att);
             let vt = match kp.kind {
                 TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => sift_agg_vec_type_of(typid),
                 TWO_KEY_ELEM => ctx.ev[kp.idx as usize].r#type,
                 TWO_KEY_RDIM_PAY => sift_agg_preagg_star_vec_type(
-                    (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast::<c_void>(),
+                    (*(*ctx.u).pipe).dim[ctx.range_dim as usize],
                     kp.idx,
                 ),
                 _ => sift_agg_vec_type_of(typid),
@@ -720,7 +720,11 @@ pub(crate) unsafe fn two_preagg_probe_spine(
         }
         sift_f2pg_two_slot_op(ctx, 4, 0, 0, false, ptr::null(), 0, &mut old, err);
         if !err_failed(err) {
-            let _ = sift_rs_two_hash_probe(ctx.sp.hash.cast::<CTwoHash>(), ctx.sp.probe_slot, err);
+            let _ = sift_rs_two_hash_probe(
+                ctx.sp.hash.cast::<CTwoHash>(),
+                ctx.sp.probe_slot.cast(),
+                err,
+            );
         }
         sift_f2pg_two_slot_op(ctx, 5, 0, 0, false, ptr::null(), 0, &mut old, err);
     }

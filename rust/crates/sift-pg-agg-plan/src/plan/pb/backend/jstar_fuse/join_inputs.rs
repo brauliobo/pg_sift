@@ -8,7 +8,7 @@ use crate::plan::host::pg_leaf;
 pub(crate) struct BlockingPath {
     pub(crate) root: *mut c_void,
     pub(crate) path: *mut c_void,
-    pub(crate) dimensions: *mut c_void,
+    pub(crate) dimensions: *mut sift_abi::PgBitmapset,
     pub(crate) kind: u64,
     pub(crate) blocking: u64,
 }
@@ -16,7 +16,7 @@ impl BlockingPath {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let [rt, p, dr] = [a.root, a.path, a.dimensions];
+        let [rt, p, dr] = [a.root, a.path, a.dimensions.cast()];
         let nb = a.blocking != 0;
         let pt = node_tags(p, false).3;
         let wi = u2p(invoke::call!(sift_agg_join_whole_input, ptr_ptr, p2u(p))?);
@@ -39,7 +39,8 @@ impl BlockingPath {
         } else if invoke::call!(sift_agg_join_scan_path, bool_ptr, p2u(p))? != 0 {
             let pr = crate::plan::host::inlines::sift_agg_join_rels_of(p);
             a.kind = u64::from(
-                crate::plan::host::client::bitmap(pr).equals(crate::plan::host::client::bitmap(dr))
+                crate::plan::host::client::bitmap(pr.cast())
+                    .equals(crate::plan::host::client::bitmap(dr.cast()))
                     && (!nb
                         || invoke::call!(
                             sift_agg_join_subquery_blocking,
@@ -280,13 +281,13 @@ impl JoinPasses {
         let dc = u2p(invoke::call!(sift_agg_unnest_path_doc, ptr_ptr, p2u(c))?);
         let rel_nn = fd_get(u2p(fd_get(p, FD_AGGPLAN_REL)), FD_RELOPTINFO_NOTNULLATTNUMS);
         let nb = node_tags(dc, false).1 != 6
-            || !crate::plan::host::client::bitmap(u2p(rel_nn))
+            || !crate::plan::host::client::bitmap(u2p(rel_nn).cast())
                 .member((read::var_attno(dc as u64) as i64) as i32);
         let mut ar = ptr::null_mut();
-        for i in 0..list_length(fl) as i64 {
-            let f = u2p(list_ptr(fl, i));
+        for i in 0..list_length(fl.cast()) as i64 {
+            let f = u2p(list_ptr(fl.cast(), i));
             let [opno, fargs] = fd_batch(f, [FD_OPEXPR_OPNO, FD_OPEXPR_ARGS]);
-            let fa0 = u2p(list_ptr(u2p(fargs), 0));
+            let fa0 = u2p(list_ptr(u2p(fargs).cast(), 0));
             let bf = pg_leaf::bool_const(0, 0)?;
             let eqf = pg_leaf::make_op(opno, 16, 0, fa0, bf, 0, 0, 0)?;
             let nt = make_null_test(pg_leaf::ast_copy(fa0)?, 0)?;
@@ -367,13 +368,13 @@ impl Residuals {
             p2u(c),
             p2u((&mut rs as *mut *mut c_void).cast())
         )?);
-        let op0 = u2p(list_ptr(pt, 0));
+        let op0 = u2p(list_ptr(pt.cast(), 0));
         let op1 = u2p(crate::plan::host::client::list_ptr(
-            u2p(read::op_args(op0 as u64)),
+            u2p(read::op_args(op0 as u64)).cast(),
             0,
         ));
         let dc = u2p(crate::plan::host::client::list_ptr(
-            u2p(read::op_args(op1 as u64)),
+            u2p(read::op_args(op1 as u64)).cast(),
             0,
         ));
         let lst = if !rs.is_null() {
@@ -391,7 +392,7 @@ impl Residuals {
         )?;
         let rel_nn = fd_get(u2p(fd_get(p, FD_AGGPLAN_REL)), FD_RELOPTINFO_NOTNULLATTNUMS);
         let res = if node_tags(dc, false).1 == 6
-            && crate::plan::host::client::bitmap(u2p(rel_nn))
+            && crate::plan::host::client::bitmap(u2p(rel_nn).cast())
                 .member((read::var_attno(dc as u64) as i64) as i32)
         {
             hd
@@ -619,7 +620,7 @@ pub(crate) struct JoinTests {
     pub(crate) shape: *mut c_void,
     pub(crate) tests: *mut c_void,
     pub(crate) residuals: *mut c_void,
-    pub(crate) clauses: *mut c_void,
+    pub(crate) clauses: *mut sift_abi::PgList,
 }
 impl JoinTests {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -639,7 +640,7 @@ impl JoinTests {
             shape: u2p(rs),
             tests: u2p(ji),
             residuals: u2p(sa),
-            clauses: u2p(el),
+            clauses: u2p(el).cast(),
             count: nd as i64,
         };
 

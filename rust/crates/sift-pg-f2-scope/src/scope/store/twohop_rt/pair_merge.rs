@@ -8,7 +8,6 @@ use super::super::pg_host::{
     sift_pg_w5b_probe_keys, sift_pg_w5b_scan_pairs,
 };
 use crate::scope::store::Phase;
-use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::{HostRel, SiftErrBuf};
@@ -39,8 +38,8 @@ pub unsafe extern "C" fn sift_f2s_read_members(
     heap: *mut HostRel,
     index: *mut HostRel,
     spec: *const CScopeKeyDecl,
-    snap: *mut c_void,
-    km: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) {
     Phase::ReadMembers.visit();
     let (r, spec_r) = unsafe { (&mut *r_ptr, &*spec) };

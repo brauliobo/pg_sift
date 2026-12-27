@@ -188,7 +188,7 @@ pub unsafe extern "C" fn agg_index_complete(ii: *const c_void) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_index_col(ii: *const c_void, a: i16) -> c_int {
+pub unsafe extern "C" fn agg_index_col(ii: *const sift_abi::HostIndexOptInfo, a: i16) -> c_int {
     ile_pg_entry!(-1, {
         if a <= 0 {
             return Ok(-1);
@@ -442,11 +442,11 @@ fn node_trivially_safe(n: *const c_void) -> Result<bool, SiftError> {
     }
 }
 
-pub fn list_to_u64s(l: *const c_void) -> Result<Vec<u64>, SiftError> {
-    let n = list_len(l)?.max(0) as usize;
+pub fn list_to_u64s(l: *const sift_abi::PgList) -> Result<Vec<u64>, SiftError> {
+    let n = list_len(l.cast())?.max(0) as usize;
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
-        out.push(ptr_u64(list_nth(l, i as i32)?));
+        out.push(ptr_u64(list_nth(l.cast(), i as i32)?));
     }
     Ok(out)
 }
@@ -526,10 +526,10 @@ pub unsafe fn agg_query_qual_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
 }
 
 pub unsafe fn agg_cte_body_expr_may_raise_stack(
-    ptf: *const c_void,
+    ptf: *const sift_abi::PgList,
     body: *mut c_void,
     n: *mut c_void,
-    qc: *const c_void,
+    qc: *const sift_abi::PgList,
     uq: bool,
 ) -> bool {
     ile_pg_entry!(true, {
@@ -538,10 +538,10 @@ pub unsafe fn agg_cte_body_expr_may_raise_stack(
 }
 
 pub(crate) fn cte_body_expr_may_raise_stack_impl(
-    ptf: *const c_void,
+    ptf: *const sift_abi::PgList,
     body: *mut c_void,
     n: *mut c_void,
-    qc: *const c_void,
+    qc: *const sift_abi::PgList,
     uq: bool,
 ) -> Result<bool, SiftError> {
     let iq = !n.is_null() && node_tag(n)? == 17;
@@ -811,7 +811,10 @@ pub unsafe extern "C" fn agg_node_quiet(n: *mut c_void) -> bool {
     })
 }
 
-pub unsafe extern "C" fn agg_cte_query_may_raise_except(n: *mut c_void, qc: *const c_void) -> bool {
+pub unsafe extern "C" fn agg_cte_query_may_raise_except(
+    n: *mut c_void,
+    qc: *const sift_abi::PgList,
+) -> bool {
     ile_pg_entry!(true, {
         run_raises(
             ptr::null_mut(),

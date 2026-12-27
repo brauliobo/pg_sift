@@ -48,7 +48,7 @@ pub unsafe fn tomb_journal_dir_init_page(p: *mut u8, v2: bool) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_init(
     t: *mut CSiftTombLog,
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     dir: *mut *mut c_void,
 ) {
     unsafe {

@@ -39,20 +39,27 @@ pub struct F2sMergePgCtx {
     pub get: *mut c_void,
 }
 
-pub(crate) unsafe fn f2s_pg_state_tail(st: *mut c_void) -> *mut CScopeStateTail {
-    let a = unsafe { leaf::custom_scan_pg::Spec::new(st).query() };
+pub(crate) unsafe fn f2s_pg_state_tail(
+    st: *mut sift_abi::PgCustomScanState,
+) -> *mut CScopeStateTail {
+    let a = unsafe { leaf::custom_scan_pg::Spec::new(st.cast()).query() };
     a.arg0.cast()
 }
 
 pub(crate) unsafe fn f2s_pg_scope_view(
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     ptrs: *mut *const c_void,
     shape: *mut SiftScopeShapeC,
     ints: *mut i32,
 ) {
     let _a = unsafe {
-        leaf::custom_scan_pg::Entity::new(sc.cast_mut(), ptrs.cast(), shape.cast(), ints.cast())
-            .query()
+        leaf::custom_scan_pg::Entity::new(
+            sc.cast_mut().cast(),
+            ptrs.cast(),
+            shape.cast(),
+            ints.cast(),
+        )
+        .query()
     };
 }
 
@@ -64,7 +71,7 @@ pub(crate) unsafe fn f2s_pg_phase_visit(id: u32) {
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_state_op(
-    st: *mut c_void,
+    st: *mut sift_abi::PgCustomScanState,
     op: i32,
     v: *mut Datum,
     n: *mut bool,
@@ -75,7 +82,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
     oid_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut m = leaf::custom_scan_pg::Spec::new(st);
+    let mut m = leaf::custom_scan_pg::Spec::new(st.cast());
     unsafe { m.call(err) };
     let tail: *mut CScopeStateTail = m.arg0.cast();
     let scan_slot = m.arg8;
@@ -95,7 +102,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
     }
     let tr = unsafe { &mut *tail };
     if op == 0 {
-        let old = unsafe { pg_mcxt_switch(tr.rcx.cast()) };
+        let old = unsafe { pg_mcxt_switch(tr.rcx) };
         let mut sl = leaf::custom_scan_pg::TtsValues::new(21, scan_slot);
         unsafe { sl.call(err) };
         let td = sl.arg2;
@@ -134,7 +141,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
         let mut mi = leaf::primitives_pg::MemInit {
             arg0: (&raw mut tr.mt).cast(),
             arg1: (c"agg_scope_summary".as_ptr().cast_mut()).cast(),
-            arg2: tr.rcx,
+            arg2: tr.rcx.cast(),
             index0: SIFT_BUDGET_WORK_MEM,
             index1: 1,
             index2: 1,
@@ -369,7 +376,7 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
         let mut c = 0i32;
         if has_key {
             c += 1;
-            let (st, val, _) = unsafe { crate::host::pg_slot_getattr(mc.get, c, err) };
+            let (st, val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -378,13 +385,13 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
             unsafe { *key_io = 0 };
         }
         c += 1;
-        let (st, mo_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get, c, err) };
+        let (st, mo_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
         if st != SiftStatus::Ok {
             return st;
         }
         unsafe { *mo_io = mo_val as i32 };
         c += 1;
-        let (st, pay_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get, c, err) };
+        let (st, pay_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
         if st != SiftStatus::Ok {
             return st;
         }

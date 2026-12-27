@@ -41,8 +41,8 @@ pub fn tbl_q_bool(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> boo
 }
 
 #[inline]
-pub fn tbl_q_ptr(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> *mut c_void {
-    tbl_q(op, p0, p1, i0) as usize as *mut c_void
+pub fn tbl_q_ptr(op: u32, p0: *const sift_abi::PgList, p1: *const c_void, i0: i64) -> *mut c_void {
+    tbl_q(op, p0.cast(), p1, i0) as usize as *mut c_void
 }
 
 #[inline]

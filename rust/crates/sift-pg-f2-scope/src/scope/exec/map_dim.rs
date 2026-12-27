@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SCOPE_FCLAUSE_DIST_NOTNULL, fmix64, mix_hash_component,
@@ -44,7 +44,7 @@ struct MapDimBucket {
 }
 
 pub(super) fn hash_group_datums(
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ngroup_key_dims: usize,
     vals: &[Datum],
     nulls: &[bool],
@@ -58,8 +58,7 @@ pub(super) fn hash_group_datums(
         } else {
             let mut hv = 0u32;
             // SAFETY: hashes datum under `SIFT_HOST_TRY`.
-            let st =
-                unsafe { pg_scope_ext_group_hash(ext.cast(), i as i32, vals[i], &mut hv, err) };
+            let st = unsafe { pg_scope_ext_group_hash(ext, i as i32, vals[i], &mut hv, err) };
             if st != SiftStatus::Ok {
                 return Err(st);
             }
@@ -75,7 +74,7 @@ pub(super) fn hash_group_datums(
 }
 
 pub(super) fn group_datums_eq(
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ngroup_key_dims: usize,
     a_vals: &[Datum],
     a_nulls: &[bool],
@@ -91,7 +90,7 @@ pub(super) fn group_datums_eq(
             let mut eq = false;
             // SAFETY: compares datums under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
-                pg_scope_ext_group_eq(ext.cast(), i as i32, a_vals[i], b_vals[i], &mut eq, err)
+                pg_scope_ext_group_eq(ext, i as i32, a_vals[i], b_vals[i], &mut eq, err)
             })?;
             if !eq {
                 return Ok(false);
@@ -114,7 +113,7 @@ pub(super) fn read_aggs_desc(sp: *const c_void, naggs: usize) -> Vec<ScopeAggDes
 
 pub(super) fn setup_dim_view(
     sp: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
 ) -> Option<(*const SiftScopeDimC, u32, [i32; SIFT_SCOPE_DIMS_CAP], bool)> {
     let mut sd_ptr = ptr::null();
@@ -151,7 +150,7 @@ pub(super) struct EntMonthDistPrep {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn query_ent_month_dist(
     sp: *const c_void,
-    sc: *mut c_void,
+    sc: *mut HostScope,
     w: *const ScopeMonthWindowC,
     grain: u32,
     bucket: i32,
@@ -203,7 +202,7 @@ pub(super) fn query_ent_month_dist(
 }
 
 pub(super) fn prepare_gone_checked(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     span: ScopeSpanC,
     inexact: &mut bool,
     err: *mut SiftErrBuf,
@@ -219,7 +218,7 @@ pub(super) fn prepare_gone_checked(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn for_each_ent_month_cube(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     sp: *const c_void,
     prep: &EntMonthDistPrep,
     cube: *const SiftScopeCubeAccC,
@@ -285,7 +284,7 @@ pub(super) fn for_each_ent_month_cube(
         }
     }
     // SAFETY: switches back and deletes scratch context.
-    unsafe { pg_scope_scratch_leave(scratch_cx, old_cx) };
+    unsafe { pg_scope_scratch_leave(scratch_cx, old_cx.cast()) };
     if ret_st != SiftStatus::Ok {
         return Err(ret_st);
     }
@@ -295,9 +294,9 @@ pub(super) fn for_each_ent_month_cube(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn match_and_resolve_dim_cell(
     sp: *const c_void,
-    sc: *mut c_void,
+    sc: *mut HostScope,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     keys: *const i64,
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     resolve_out: bool,
@@ -337,9 +336,9 @@ pub(super) fn match_and_resolve_dim_cell(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bump_filtered_dist_agg(
     sp: *const c_void,
-    sc: *const c_void,
+    sc: *const HostScope,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     agg_idx: usize,
     fclause: i32,
     keys: *const i64,
@@ -429,7 +428,7 @@ pub(super) fn leaf_is_skipped(ec: &SiftScopeCubeAccC, attno: usize) -> bool {
 }
 
 fn map_dim_vals_hash(
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ngroup_key_dims: usize,
     vals: &[Datum],
     nulls: &[bool],
@@ -440,7 +439,7 @@ fn map_dim_vals_hash(
 
 #[allow(clippy::too_many_arguments)]
 fn find_map_dim_bucket(
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ngroup_key_dims: usize,
     buckets: &mut Vec<MapDimBucket>,
     ht: &mut [u32],
@@ -493,9 +492,9 @@ fn count_dim_distinct(
     sp: *const c_void,
     info: &ScopeSpecInfo,
     aggs_desc: &[ScopeAggDesc],
-    sc: *mut c_void,
+    sc: *mut HostScope,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
     bucket: i32,
     grain: u32,
@@ -507,7 +506,7 @@ fn count_dim_distinct(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `ext` is valid.
-    let w_cur = unsafe { pg_scope_ext_w_cur(ext.cast()) };
+    let w_cur = unsafe { pg_scope_ext_w_cur(ext) };
     let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube, err)? else {
         *inexact = true;
         return Ok(false);
@@ -638,15 +637,15 @@ fn count_dim_distinct(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_map_dim_emit(
     sp: *const c_void,
-    sc: *mut c_void,
+    sc: *mut HostScope,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
     key: Datum,
     bucket: i32,
     grain: u32,
     emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::PgCustomScanState,
     inexact: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -882,7 +881,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         crate::try_status!(unsafe {
             pg_scope_emit_map_dim_bucket(
                 sp.cast(),
-                ext.cast(),
+                ext,
                 c.shape,
                 key,
                 bucket,

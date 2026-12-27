@@ -7,40 +7,40 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, PgExplainState, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_alloc, sift_host_free};
 
 unsafe extern "C" {
     pub fn sift_crt_pg_explain_text(
-        es: *mut c_void,
+        es: *mut PgExplainState,
         label: *const c_char,
         val: *const c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_crt_pg_explain_int(
-        es: *mut c_void,
+        es: *mut PgExplainState,
         label: *const c_char,
         unit: *const c_char,
         val: i64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_crt_pg_explain_uint(
-        es: *mut c_void,
+        es: *mut PgExplainState,
         label: *const c_char,
         unit: *const c_char,
         val: u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_explain_open_group(
-        es: *mut c_void,
+        es: *mut PgExplainState,
         grp: *const c_char,
         label: *const c_char,
         labeled: bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_explain_close_group(
-        es: *mut c_void,
+        es: *mut PgExplainState,
         grp: *const c_char,
         label: *const c_char,
         labeled: bool,
@@ -54,23 +54,14 @@ pub use sift_crt_pg_explain_uint as explain_uint;
 
 #[inline]
 pub unsafe fn mcxt_alloc(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     zero: bool,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` and populates `err` on failure.
-    let p = unsafe {
-        sift_host_alloc(
-            cx.cast::<HostMemCtx>(),
-            ptr::null_mut(),
-            bytes,
-            0,
-            zero,
-            err,
-        )
-    };
+    let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, err) };
     if p.is_null() {
         return SiftStatus::ErrOom;
     }
@@ -112,7 +103,7 @@ pub use sift_ord_work_mem_bytes as ord_work_mem_bytes;
 #[inline]
 pub unsafe fn explain_group(
     open: bool,
-    es: *mut c_void,
+    es: *mut PgExplainState,
     grp: *const c_char,
     label: *const c_char,
     labeled: bool,

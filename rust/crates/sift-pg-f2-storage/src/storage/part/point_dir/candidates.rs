@@ -7,7 +7,7 @@ use sift_pg_base::pg::frame::pg_result_out;
 /// Caller upholds C-ABI invariants for `sift_point_dir_open`.
 pub unsafe fn sift_point_dir_open(
     p_0: *mut sift_abi::HostRel,
-    p_1: *const c_void,
+    p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *mut HostMemCtx,
 ) -> *mut CPointDir {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -20,7 +20,7 @@ pub unsafe fn sift_point_dir_open(
 
 pub unsafe fn sift_rs_point_dir_open(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut CPointDir,
 ) -> Result<(), sift_host::SiftError> {
@@ -208,7 +208,7 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_point_dir_cands(
     p_0: *mut sift_abi::HostRel,
-    p_1: *const c_void,
+    p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const CPointDir,
     p_3: *const c_void,
     p_4: *const CColPred,
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_point_dir_cands(
 
 pub unsafe fn sift_rs_point_dir_cands(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     pd: *const CPointDir,
     schema: *const c_void,
     preds: *const CColPred,

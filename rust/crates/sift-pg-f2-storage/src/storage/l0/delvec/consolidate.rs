@@ -69,17 +69,27 @@ impl Drop for PinReleaseGuard {
 }
 
 struct ScratchCxGuard {
-    old: *mut c_void,
-    scx: *mut c_void,
+    old: *mut sift_abi::HostMemCtx,
+    scx: *mut sift_abi::HostMemCtx,
+}
+impl ScratchCxGuard {
+    unsafe fn enter(name: &core::ffi::CStr, eb: &mut SiftErrBuf) -> Result<Self, SiftError> {
+        let old = unsafe { sift_r3_mcxt_current() };
+        let scx: *mut sift_abi::HostMemCtx =
+            unsafe { sift_r3_dv_alloc_scratch_cx(old, name.as_ptr(), eb) }.cast();
+        if scx.is_null() {
+            return Err(err_from_buf(SiftStatus::ErrOom, eb));
+        }
+        unsafe { sift_r3_mcxt_switch(scx) };
+        Ok(Self { old, scx })
+    }
 }
 impl Drop for ScratchCxGuard {
     fn drop(&mut self) {
         // SAFETY: always restores `old` context and deletes `scx`.
         unsafe {
             let _ = sift_r3_mcxt_switch(self.old);
-            if !self.scx.is_null() {
-                sift_r3_dv_delete_release_cx(self.scx);
-            }
+            sift_r3_dv_delete_release_cx(self.scx);
         }
     }
 }
@@ -109,19 +119,8 @@ pub(crate) unsafe fn dv_settle_part_impl(
     }
     let _pin_guard = PinReleaseGuard(pin);
 
-    // SAFETY: captures caller context and creates small scratch context.
-    let old = unsafe { sift_r3_mcxt_current() };
-    // SAFETY: creates scratch context under `old`.
-    let scx = unsafe { sift_r3_dv_alloc_scratch_cx(old, c"sift dv settle".as_ptr(), &mut eb) };
-    if scx.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    let _cx_guard = ScratchCxGuard { old, scx };
+    let scratch = unsafe { ScratchCxGuard::enter(c"sift dv settle", &mut eb)? };
 
-    // SAFETY: switches into `scx` to decode and settle DV.
-    unsafe {
-        let _ = sift_r3_mcxt_switch(scx);
-    }
     let mut dv = ptr::null();
     // SAFETY: reads DV via Rust `sift_r3_pin_dv`.
     unsafe { sift_r3_pin_dv(rel, pin, &mut dv) }?;
@@ -131,7 +130,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
     unsafe { sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled) }?;
     // SAFETY: switches back to `old` before pushing release extents.
     unsafe {
-        let _ = sift_r3_mcxt_switch(old);
+        let _ = sift_r3_mcxt_switch(scratch.old);
     }
     if stripped != 0 {
         // SAFETY: `op = 1` emits `sift_wal_snapshot_conflict(rel, d->dv_blk, stripped)`.
@@ -159,7 +158,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
     } else {
         // SAFETY: switches to `scx` to allocate gen and write settled DV.
         unsafe {
-            let _ = sift_r3_mcxt_switch(scx);
+            let _ = sift_r3_mcxt_switch(scratch.scx);
         }
         let mut new_gen = 0u64;
         // SAFETY: allocates 1 manifest generation.
@@ -240,19 +239,8 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
             && ngranules != 0
             && tcol >= 0
         {
-            // SAFETY: creates small scratch context to read `SEC_ZONES`.
-            let old = unsafe { sift_r3_mcxt_current() };
-            // SAFETY: allocates scratch context.
-            let cx = unsafe { sift_r3_dv_alloc_scratch_cx(old, c"sift dv meta".as_ptr(), &mut eb) };
-            if cx.is_null() {
-                return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-            }
-            let _guard = ScratchCxGuard { old, scx: cx };
-            // SAFETY: switches into `cx`, opens part, and reads `SEC_ZONES`.
-            unsafe {
-                let _ = sift_r3_mcxt_switch(cx);
-            }
-            let mut part: *mut c_void = ptr::null_mut();
+            let _scratch = unsafe { ScratchCxGuard::enter(c"sift dv meta", &mut eb)? };
+            let mut part: *mut sift_pg_col::host::types::CSiftPart = ptr::null_mut();
             // SAFETY: opens part descriptor via Rust `sift_r3_part_open_desc`.
             let st1 = unsafe { sift_r3_part_open_desc(rel, d, part_id, &mut part, &mut eb) };
             if st1 != SiftStatus::Ok {

@@ -636,7 +636,7 @@ pub unsafe fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
         if r.sort.is_null() {
             return;
         }
-        sift_r3_rows_sort_end(r.sort, r.in_slot, r.out_slot);
+        sift_r3_rows_sort_end(r.sort, r.in_slot, r.out_slot.cast());
         r.sort = ptr::null_mut();
     }
 }
@@ -666,7 +666,7 @@ pub unsafe fn sift_rs_agg_rows_next(
         } else {
             sift_r3_rows_sort_next(
                 r.sort,
-                r.out_slot,
+                r.out_slot.cast(),
                 (nkeys + 1) as i32,
                 r.values.as_mut_ptr(),
                 r.isnull.as_mut_ptr(),

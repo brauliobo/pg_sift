@@ -69,10 +69,10 @@ unsafe extern "C" {
     fn sift_cohort_distinct(lead: *const c_void, state: *const c_void, plan: *const c_void)
     -> bool;
     fn sift_cohort_append(
-        st: *mut c_void,
+        st: *mut sift_abi::PgCustomScanState,
         arm: c_int,
-        arms: *mut *mut c_void,
-        ids: *mut *mut c_void,
+        arms: *mut *mut sift_abi::PgList,
+        ids: *mut *mut sift_abi::PgList,
     ) -> bool;
     fn sift_cohort_prepare(
         req: *mut CohortPrepReq,
@@ -80,7 +80,7 @@ unsafe extern "C" {
         grans: *mut u64,
     ) -> *mut c_void;
     fn sift_cohort_stream(
-        st: *mut c_void,
+        st: *mut sift_abi::PgCustomScanState,
         arms: *mut c_void,
         ids: *mut c_void,
         hash: *mut c_void,
@@ -89,7 +89,10 @@ unsafe extern "C" {
     ) -> *mut c_void;
 }
 
-unsafe fn commit_arm_fold(st: *mut c_void, afold: *mut c_void) -> Result<(), SiftError> {
+unsafe fn commit_arm_fold(
+    st: *mut sift_abi::PgCustomScanState,
+    afold: *mut c_void,
+) -> Result<(), SiftError> {
     unsafe {
         let tail = state_tail(st);
         let cells = crate::two::fold::sift_two_fold_cells(afold.cast());
@@ -103,7 +106,7 @@ unsafe fn commit_arm_fold(st: *mut c_void, afold: *mut c_void) -> Result<(), Sif
 
 unsafe fn run_multi(
     ist: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     arms: *mut c_void,
     count: c_int,
 ) -> Result<bool, SiftError> {
@@ -172,10 +175,11 @@ unsafe fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), S
             counts = (dg, i64::from(sp_used));
 
             if stream && r.needs_stream {
-                let arm = list_nth_ptr(r.cohort_arms, r.idx);
+                let arm = list_nth_ptr(r.cohort_arms.cast(), r.idx);
                 let id = crate::abi::pg_leaves::list_nth_i32(r.cohort_ids, r.idx);
-                r.stream_arms = c_try(|| lappend(r.stream_arms, arm))?;
-                r.stream_ids = c_try(|| crate::abi::pg_sys::lappend_int(r.stream_ids, id))?;
+                r.stream_arms = c_try(|| lappend(r.stream_arms.cast(), arm))?.cast();
+                r.stream_ids =
+                    c_try(|| crate::abi::pg_sys::lappend_int(r.stream_ids.cast(), id))?.cast();
             } else {
                 if r.has_l0 || (!stream && r.used_fallback) {
                     c_try(|| {
@@ -208,7 +212,7 @@ unsafe fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), S
         c_try(|| {
             crate::two::exec::sift_two_note_inner_group(r.st, sarm.inner_group);
             crate::host::sift_agg_group_free(sarm.inner_group.cast());
-            MemoryContextDelete(r.icx);
+            MemoryContextDelete(r.icx.cast());
         })?;
     }
     Ok(counts)
@@ -349,19 +353,22 @@ unsafe fn cohort_star_shareable(lead: *mut c_void, cand: *mut c_void) -> Result<
     }
 }
 
-fn set_fallback_reason(st: *mut c_void, reason: &'static core::ffi::CStr) {
+fn set_fallback_reason(st: *mut sift_abi::PgCustomScanState, reason: &'static core::ffi::CStr) {
     let tail = unsafe { state_tail(st) };
     if tail.fallback_reason.is_null() {
         tail.fallback_reason = reason.as_ptr().cast_mut();
     }
 }
 
-fn bms_add(bms: *mut c_void, member: c_int) -> Result<*mut c_void, SiftError> {
+fn bms_add(
+    bms: *mut sift_abi::PgBitmapset,
+    member: c_int,
+) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     pg_bms_add(bms, member)
 }
 
 fn list_free_ptr(list: *mut c_void) -> Result<(), SiftError> {
-    pg_list_free(list)
+    pg_list_free(list.cast())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -402,8 +409,8 @@ unsafe fn make_fin_req(
 }
 
 struct CohortCtx {
-    st: *mut c_void,
-    estate: *mut c_void,
+    st: *mut sift_abi::PgCustomScanState,
+    estate: *mut sift_abi::PgExecutorState,
     subs: *mut *mut c_void,
     csss: *mut *mut c_void,
     ists: *mut *mut c_void,
@@ -419,10 +426,10 @@ unsafe fn run_cohorts_inner(
     ctx: &CohortCtx,
     order: &[c_int],
     narms: c_int,
-    eligible: *const c_void,
+    eligible: *const sift_abi::PgBitmapset,
     fold: &mut *mut c_void,
-    shared_done: &mut *mut c_void,
-    shared_bailed: &mut *mut c_void,
+    shared_done: &mut *mut sift_abi::PgBitmapset,
+    shared_bailed: &mut *mut sift_abi::PgBitmapset,
 ) -> Result<(), SiftError> {
     let narms_u = narms.max(0) as usize;
     let mut cohort_of = vec![-1i32; narms_u];
@@ -486,8 +493,8 @@ unsafe fn run_one_cohort(
     ctx: &CohortCtx,
     cohort: &[c_int],
     fold: &mut *mut c_void,
-    shared_done: &mut *mut c_void,
-    shared_bailed: &mut *mut c_void,
+    shared_done: &mut *mut sift_abi::PgBitmapset,
+    shared_bailed: &mut *mut sift_abi::PgBitmapset,
 ) -> Result<(), SiftError> {
     let ncohort = cohort.len();
     let fold_was_null = (*fold).is_null();
@@ -595,8 +602,8 @@ unsafe fn run_one_cohort(
             }
         }
         if !cohort_stream_ok {
-            list_free_ptr(cohort_arms)?;
-            list_free_ptr(cohort_ids)?;
+            list_free_ptr(cohort_arms.cast())?;
+            list_free_ptr(cohort_ids.cast())?;
             cohort_arms = ptr::null_mut();
             cohort_ids = ptr::null_mut();
         }
@@ -615,7 +622,7 @@ unsafe fn run_one_cohort(
         let (ist_a, css_a) = unsafe { (*ctx.ists.add(arm as usize), *ctx.csss.add(arm as usize)) };
         let tail = unsafe { state_tail(ctx.st) };
         let disj = !cohort_stream_ok && unsafe { bms_is_member(arm, tail.disjoint_arms) };
-        any_stored |= unsafe { bms_is_member(arm, tail.stored_arms) };
+        any_stored |= unsafe { bms_is_member(arm, tail.stored_arms.cast()) };
         let mut req = CohortPrepReq {
             st: ctx.st,
             sarms: sarms_void,
@@ -719,7 +726,7 @@ unsafe fn run_one_cohort(
                     used_fb_arr[i],
                 )
             };
-            f_req.cohort_arms = cohort_arms;
+            f_req.cohort_arms = cohort_arms.cast();
             f_req.cohort_ids = cohort_ids;
             f_req.stream_arms = stream_arms;
             f_req.stream_ids = stream_ids;
@@ -833,8 +840,8 @@ unsafe fn run_one_cohort(
         }
     }
 
-    list_free_ptr(cohort_arms)?;
-    list_free_ptr(cohort_ids)?;
+    list_free_ptr(cohort_arms.cast())?;
+    list_free_ptr(cohort_ids.cast())?;
     // SAFETY: `sarms` was allocated by `pg_alloc_in`.
     unsafe { crate::c_host::sift_host_free(sarms_void) };
     Ok(())
@@ -843,7 +850,7 @@ unsafe fn run_one_cohort(
 #[repr(C)]
 #[derive(Debug)]
 pub struct CohortPrepReq {
-    pub st: *mut c_void,
+    pub st: *mut sift_abi::PgCustomScanState,
     pub sarms: *mut c_void,
     pub fold: *mut c_void,
     pub hash: *mut c_void,
@@ -866,7 +873,7 @@ pub struct CohortPrepReq {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CohortFinReq {
-    pub st: *mut c_void,
+    pub st: *mut sift_abi::PgCustomScanState,
     pub sarms: *mut c_void,
     pub sub_a: *mut c_void,
     pub css_a: *mut c_void,
@@ -875,7 +882,7 @@ pub struct CohortFinReq {
     pub afold: *mut c_void,
     pub icx: *mut c_void,
     pub cohort_arms: *mut c_void,
-    pub cohort_ids: *mut c_void,
+    pub cohort_ids: *mut sift_abi::PgList,
     pub stream_arms: *mut c_void,
     pub stream_ids: *mut c_void,
     pub idx: c_int,
@@ -893,12 +900,12 @@ pub struct CohortFinReq {
 /// All pointers and slice lengths must satisfy `agg/two/exec_int.h`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_two_run_preagg_cohorts(
-    st: *mut c_void,
-    estate: *mut c_void,
+    st: *mut sift_abi::PgCustomScanState,
+    estate: *mut sift_abi::PgExecutorState,
     order: *const c_int,
     nord: c_int,
     narms: c_int,
-    eligible: *const c_void,
+    eligible: *const sift_abi::PgBitmapset,
     subs: *mut *mut c_void,
     csss: *mut *mut c_void,
     ists: *mut *mut c_void,
@@ -908,8 +915,8 @@ pub unsafe fn sift_two_run_preagg_cohorts(
     pair_a1: c_int,
     hash: *mut c_void,
     fold_io: *mut *mut c_void,
-    shared_done_io: *mut *mut c_void,
-    shared_bailed_io: *mut *mut c_void,
+    shared_done_io: *mut *mut sift_abi::PgBitmapset,
+    shared_bailed_io: *mut *mut sift_abi::PgBitmapset,
 ) {
     // SAFETY: runs under `pg_rs_call`; all PG calls execute inside `SIFT_HOST_TRY`.
     pg_run_void(|| unsafe {

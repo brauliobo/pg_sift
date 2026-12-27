@@ -115,9 +115,9 @@ sift_pg_base::pg_leaf!(Cf2PlanCache, sift_cf2_pg_plan_cache, call(err: *mut Sift
 
 sift_pg_base::pg_leaf!(Cf2ManifestMatch, sift_cf2_pg_manifest_match, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p2: *mut c_void, in p0: *mut c_void, in p1: *mut c_void, in p3: *mut c_void);
 
-sift_pg_base::pg_leaf!(Cf2PartMatch, sift_cf2_pg_part_match, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p1: *mut c_void, in p0: *mut c_void, in p2: *mut c_void);
+sift_pg_base::pg_leaf!(Cf2PartMatch, sift_cf2_pg_part_match, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p1: *mut c_void, in p0: *mut c_void, in p2: *mut sift_abi::HostF2Scan);
 
-sift_pg_base::pg_leaf!(Cf2VisitPart, sift_cf2_pg_visit_part, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p3: *mut c_void, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void, in u0: u64, in p4: *mut c_void);
+sift_pg_base::pg_leaf!(Cf2VisitPart, sift_cf2_pg_visit_part, call(err: *mut SiftErrBuf) -> SiftStatus, out b0: bool, in p3: *mut c_void, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void, in u0: u64, in p4: *mut sift_abi::HostF2Scan);
 
 sift_pg_base::pg_leaf!(Cf2VisitBlock, sift_cf2_pg_visit_block, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in p1: *mut c_void, in n0: u32);
 
@@ -163,7 +163,7 @@ sift_pg_base::pg_leaf!(Cf2Prepare, sift_cf2_pg_prepare, call(err: *mut SiftErrBu
 
 sift_pg_base::pg_leaf!(Cf2FillPages, sift_cf2_pg_fill_pages, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in p1: *mut c_void, in i0: i64, in p2: *mut c_void, in i1: i64, in p3: *mut c_void);
 
-sift_pg_base::pg_leaf!(Cf2AllocateBlock, sift_cf2_pg_allocate_block, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void);
+sift_pg_base::pg_leaf!(Cf2AllocateBlock, sift_cf2_pg_allocate_block, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut sift_abi::HostBuildGuard);
 
 sift_pg_base::pg_leaf!(Cf2FillChain, sift_cf2_pg_fill_chain, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in p1: *mut c_void, in i0: i64, in i1: i64, in n0: u32, in p2: *mut c_void);
 
@@ -322,7 +322,7 @@ pub use crate::pg::externs::{
 #[inline]
 pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
-    unsafe { crate::host::sift_cache_adopt_in(cx.cast(), parent.cast()) }
+    unsafe { crate::host::sift_cache_adopt_in(cx, parent) }
 }
 
 #[inline]

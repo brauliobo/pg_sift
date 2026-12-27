@@ -73,7 +73,11 @@ pub(crate) fn unclaim(index: *mut sift_abi::HostRel, seg_gen: u64) -> Result<(),
     Ok(())
 }
 
-fn has_segment(snap: *const c_void, seg_gen: u64, kind: u8) -> bool {
+fn has_segment(
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
+    seg_gen: u64,
+    kind: u8,
+) -> bool {
     let mut n: c_int = 0;
     let ptr = unsafe { pg_dir_segs(snap, &mut n) };
     let segs = unsafe { opt_slice(ptr, n.max(0) as usize) };
@@ -145,7 +149,7 @@ fn sort_docs(
 
 pub(crate) fn promote_one_cb(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     sealed: &SiftSegEntry,
 ) -> Result<(), SiftError> {
     let beg =
@@ -185,7 +189,7 @@ pub(crate) fn promote_one_cb(
         Ok(())
     })();
     unsafe {
-        pg_mcxt_switch(old);
+        pg_mcxt_switch(old.cast());
         pg_mcxt_delete(cx);
     }
     inner
@@ -247,11 +251,11 @@ pub(crate) fn promote_next(
 /* ---- Tiered merge selection & execution ---- */
 
 struct MergeSel {
-    selection: *mut c_void,
+    selection: *mut sift_abi::HostMemCtx,
     n: usize,
     cut: bool,
     seg: Vec<SiftSegEntry>,
-    snap: *mut c_void,
+    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     queue: *mut c_void,
     busy: u64,
 }
@@ -303,7 +307,7 @@ pub(crate) fn report_exhaustion(index: *mut sift_abi::HostRel) -> Result<(), Sif
 
 fn pick_merge(
     index: *mut sift_abi::HostRel,
-    snap: *const c_void,
+    snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     force: bool,
     goal: i32,
     sel: &mut MergeSel,
@@ -359,8 +363,8 @@ fn pick_merge(
             .resize(segs_slice.len().max(1), SiftSegEntry::default());
         let dead_only = counted && (vacuum || excess <= 0);
         let picked = maintenance_ops::pick_merge(
-            index.cast(),
-            snap.cast_mut(),
+            index,
+            snap,
             sel.queue,
             sel.seg.as_mut_ptr().cast(),
             wb_limit * 1024,
@@ -399,7 +403,7 @@ fn pick_merge(
 
 pub(crate) fn merge_segments_cb(
     index: *mut sift_abi::HostRel,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     sel_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
     let sel = unsafe { &mut *sel_ptr.cast::<MergeSel>() };
@@ -463,7 +467,7 @@ pub(crate) fn merge_segments_cb(
             unsafe {
                 crate::caches_api::sift_merge_replace(
                     sel.queue.cast(),
-                    sel.snap,
+                    sel.snap.cast(),
                     ins.len() as c_int,
                     if written { &raw const neu } else { ptr::null() },
                 );
@@ -473,7 +477,7 @@ pub(crate) fn merge_segments_cb(
         Ok(())
     })();
     unsafe {
-        pg_mcxt_switch(old);
+        pg_mcxt_switch(old.cast());
         pg_mcxt_delete(cx);
     }
     inner
@@ -502,8 +506,8 @@ fn all_there(index: *mut sift_abi::HostRel, sel: &MergeSel) -> Result<bool, Sift
     let snap = r.snap;
     let mut all = sel.selection.is_null()
         || unsafe {
-            crate::host_ops::io_ops::pg_dir_version(snap)
-                == crate::host_ops::io_ops::pg_dir_version(sel.snap)
+            crate::host_ops::io_ops::pg_dir_version(snap.cast())
+                == crate::host_ops::io_ops::pg_dir_version(sel.snap.cast())
         };
     for i in 0..sel.n {
         all &= has_segment(snap, sel.seg[i].seg_gen, SIFT_SEG_IMMUTABLE);
@@ -529,7 +533,7 @@ fn merge_once(
         }
         if !sel.snap.is_null() {
             let cur_ver = maintenance_ops::version(index)? as u32;
-            let snap_ver = unsafe { crate::host_ops::io_ops::pg_dir_version(sel.snap) };
+            let snap_ver = unsafe { crate::host_ops::io_ops::pg_dir_version(sel.snap.cast()) };
             if cur_ver != snap_ver {
                 forget_selection(sel)?;
             }

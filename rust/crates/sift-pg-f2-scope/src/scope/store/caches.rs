@@ -80,7 +80,7 @@ pub struct CGonePartsKey {
     pub leaf: i32,
     pub path_meas: [u64; 2],
     pub need: CSiftScopeNeedMask,
-    pub snap: *const c_void,
+    pub snap: *const sift_abi::HostSnap,
 }
 
 #[repr(C)]
@@ -134,18 +134,14 @@ pub fn sift_cache_tick() -> u64 {
 pub(crate) unsafe fn sift_cache_adopt(cx: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
-    let _ = unsafe {
-        crate::host::sift_rs_r3_cache_adopt_in(cx.cast(), ptr::null_mut(), eb.as_mut_ptr())
-    };
+    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(cx, ptr::null_mut(), eb.as_mut_ptr()) };
 }
 
 #[inline]
 pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
     let mut eb = SiftErrBuf::uninit_header();
     // SAFETY: calls canonical Rust cachebudget entrypoint directly without C bounce.
-    let _ = unsafe {
-        crate::host::sift_rs_r3_cache_adopt_in(cx.cast(), parent.cast(), eb.as_mut_ptr())
-    };
+    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(cx, parent, eb.as_mut_ptr()) };
 }
 
 pub use crate::host::sift_r3_cache_delete_context as sift_cache_delete_context;
@@ -153,7 +149,7 @@ pub use crate::host::sift_r3_cache_delete_context as sift_cache_delete_context;
 #[inline]
 pub unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
     // SAFETY: `cx` is a valid PG `MemoryContext`.
-    unsafe { crate::host::sift_cache_cx_bytes(cx.cast()) }
+    unsafe { crate::host::sift_cache_cx_bytes(cx) }
 }
 
 pub use crate::host::sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes;
@@ -337,7 +333,7 @@ fn memo_ensure_registered() {
 /// # Safety
 /// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_tid_granules(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     tids_ptr: *mut u64,
     n_in: u32,
@@ -349,9 +345,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     let mut part_gen = 0u64;
     let mut ng = 0u32;
     // SAFETY: reads slot fields cleanly.
-    unsafe {
-        sift_f2b_hook_tid_slot_info(p.cast(), s.cast(), &mut locator, &mut part_gen, &mut ng)
-    };
+    unsafe { sift_f2b_hook_tid_slot_info(p, s.cast(), &mut locator, &mut part_gen, &mut ng) };
 
     let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
         Vec::new()

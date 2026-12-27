@@ -101,10 +101,10 @@ pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool
             {
                 return Ok(false);
             }
-            let npg = list_len(s.pgexpr);
+            let npg = list_len(s.pgexpr.cast());
             for i in 0..npg {
-                let it = list_nth_ptr(s.pgexpr, i);
-                let first = list_nth_ptr(it, 0);
+                let it = list_nth_ptr(s.pgexpr.cast(), i);
+                let first = list_nth_ptr(it.cast(), 0);
                 if c_try(|| sift_agg_pgexpr_exec(first))? {
                     return Ok(false);
                 }
@@ -219,9 +219,10 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             let hdr_raw = c_try(|| shm_toc_lookup(toc, 1, false))?;
             let hdr = sift_agg_par_dsm_block(hdr_raw).cast::<CSiftAggParDsmHdr>();
             let snap_raw = c_try(|| shm_toc_lookup(toc, 4, false))?;
-            let snap = c_try(|| RegisterSnapshot(RestoreSnapshot(snap_raw.cast())))?;
+            let snap = c_try(|| RegisterSnapshot(RestoreSnapshot(snap_raw.cast()).cast()))?;
             let spec_str = inp.cast::<c_char>().add(offset_of!(ScopeInHdr, spec));
-            let sp = c_try(|| sift_agg_spec_unpack(stringToNode(spec_str), ptr::null_mut()))?;
+            let sp =
+                c_try(|| sift_agg_spec_unpack(stringToNode(spec_str).cast(), ptr::null_mut()))?;
             if !wt.is_null() {
                 let n = ((*wt).mask as usize) + 1;
                 let w = palloc(size_of::<CSiftScopeWeights>())?.cast::<CSiftScopeWeights>();
@@ -291,7 +292,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                     ptr::null_mut(),
                     (*sp).jsonqual,
                     idx,
-                    (*sp).indexqual,
+                    (*sp).indexqual.cast(),
                     1,
                     &raw mut src.keys,
                     &raw mut src.nkeys,
@@ -363,7 +364,7 @@ pub unsafe fn sift_agg_par_run(
     group: *mut CSiftAggGroup,
     members: *mut c_void,
     mcol: i16,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
     why: *mut *const c_char,
 ) -> c_int {
@@ -396,7 +397,7 @@ pub unsafe fn sift_agg_par_run(
                 return Ok(0);
             }
             let cx = c_try(|| {
-                sift_mem_allocset_create(mcxt_cur().cast(), c"sift parallel scope scan".as_ptr())
+                sift_mem_allocset_create(mcxt_cur(), c"sift parallel scope scan".as_ptr())
             })?;
             let old = mcxt_switch(cx.cast());
             let mut launched = 0i32;
@@ -600,7 +601,7 @@ pub unsafe fn sift_agg_par_run(
                 inner
             })();
             mcxt_switch(old);
-            c_try(|| MemoryContextDelete(cx))?;
+            c_try(|| MemoryContextDelete(cx.cast()))?;
             run_res?;
             Ok(launched)
         })

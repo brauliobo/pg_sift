@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut c_void, toc: *mut c
             #[cfg(feature = "testing")]
             unsafe {
                 let cx = AllocSetContextCreateInternal(
-                    pg_mcxt_current(),
+                    pg_mcxt_current().cast(),
                     c"sift merge worker".as_ptr(),
                     ALLOCSET_SMALL_MIN,
                     ALLOCSET_SMALL_INIT,
@@ -174,7 +174,7 @@ pub(super) struct BeginStep {
     pub start: i64,
     pub context: *mut c_void,
     pub previous: *mut c_void,
-    pub tracker: *mut c_void,
+    pub tracker: *mut sift_abi::HostMemTracker,
     pub index: *mut sift_abi::HostRel,
 }
 pub(super) fn begin_step(oid: u64, block: u64) -> Result<BeginStep, SiftError> {
@@ -183,7 +183,7 @@ pub(super) fn begin_step(oid: u64, block: u64) -> Result<BeginStep, SiftError> {
         let blk = block as u32;
         bm25_pg_start_xact_cmd();
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift maintenance step".as_ptr());
-        let old = pg_mcxt_switch(cx);
+        let old = pg_mcxt_switch(cx.cast());
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let mt = host::worker_tracker(cx, bud as u64);
         let idx = sift_try_open_index(oid, ROW_EXCLUSIVE_LOCK);
@@ -199,7 +199,7 @@ pub(super) fn begin_step(oid: u64, block: u64) -> Result<BeginStep, SiftError> {
             && maint_lock_mode(idx, false, ROW_EXCLUSIVE_LOCK);
         BeginStep {
             context: cx,
-            previous: old,
+            previous: old.cast(),
             tracker: mt,
             index: idx,
             start: GetCurrentTimestamp(),
@@ -230,7 +230,7 @@ pub(super) fn open_step(oid: u64) -> Result<OpenStep, SiftError> {
     })
 }
 
-pub(super) fn report_failure(error: *mut c_void, oid: u64) -> Result<(), SiftError> {
+pub(super) fn report_failure(error: *mut sift_abi::PgErrorData, oid: u64) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let oid = oid as u32;
         bm25_pg_start_xact_cmd();
@@ -246,24 +246,24 @@ pub(super) fn report_failure(error: *mut c_void, oid: u64) -> Result<(), SiftErr
 }
 
 pub(super) fn finish_context(
-    context: *mut c_void,
+    context: *mut sift_abi::HostMemCtx,
     previous: *mut c_void,
-    _tracker: *mut c_void,
+    _tracker: *mut sift_abi::HostMemTracker,
     budget: u64,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         #[cfg(feature = "testing")]
         crate::bm25_host::sift_mem_assert_within(_tracker);
-        let _ = pg_mcxt_switch(previous);
+        let _ = pg_mcxt_switch(previous.cast());
         MemoryContextDelete(context);
         sift_mem_trim_if_free(budget as usize);
     })
 }
 
 pub(super) struct MergeContext {
-    pub context: *mut c_void,
+    pub context: *mut sift_abi::HostMemCtx,
     pub previous: *mut c_void,
-    pub tracker: *mut c_void,
+    pub tracker: *mut sift_abi::HostMemTracker,
     pub strategy: *mut c_void,
     pub budget: u64,
 }
@@ -271,7 +271,7 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
     pg_try(|| unsafe {
         let cx = if bulk {
             AllocSetContextCreateInternal(
-                pg_mcxt_current(),
+                pg_mcxt_current().cast(),
                 c"sift segment merge".as_ptr(),
                 ALLOCSET_SMALL_MIN,
                 ALLOCSET_SMALL_INIT,
@@ -279,10 +279,11 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
             )
         } else {
             sift_mem_allocset_create(pg_mcxt_current(), c"sift segment stream merge".as_ptr())
+                .cast()
         };
         let old = pg_mcxt_switch(cx);
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
-        let mt = host::inner_tracker(cx, bud as u64);
+        let mt = host::inner_tracker(cx.cast(), bud as u64);
         let strat = if bulk {
             GetAccessStrategy(BAS_BULKREAD)
         } else {
@@ -290,7 +291,7 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
         };
         MergeContext {
             context: cx,
-            previous: old,
+            previous: old.cast(),
             tracker: mt,
             strategy: strat,
             budget: bud as u64,
@@ -300,14 +301,14 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
 
 #[derive(Default)]
 pub(super) struct SegmentContext {
-    pub context: *mut c_void,
+    pub context: *mut sift_abi::HostMemCtx,
     pub strategy: *mut c_void,
 }
 pub(super) fn segment_context() -> Result<SegmentContext, SiftError> {
     let mut result: SegmentContext = Default::default();
     pg_try(|| unsafe {
         let cx = AllocSetContextCreateInternal(
-            pg_mcxt_current(),
+            pg_mcxt_current().cast(),
             c"sift segment merge".as_ptr(),
             ALLOCSET_SMALL_MIN,
             ALLOCSET_SMALL_INIT,
@@ -328,21 +329,21 @@ pub(super) struct BeginPromotion {
     pub count: i64,
     pub start: i64,
     pub temp_limit: i64,
-    pub context: *mut c_void,
+    pub context: *mut sift_abi::HostMemCtx,
     pub previous: *mut c_void,
-    pub tracker: *mut c_void,
+    pub tracker: *mut sift_abi::HostMemTracker,
     pub pages: *mut c_void,
     pub bytes: u64,
     pub budget: u64,
 }
 pub(super) fn begin_promotion(
     index: *mut sift_abi::HostRel,
-    writer: *mut c_void,
+    writer: *mut sift_abi::HostWriteTarget,
     entry: *mut c_void,
 ) -> Result<BeginPromotion, SiftError> {
     pg_try(|| unsafe {
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift promote".as_ptr());
-        let old = pg_mcxt_switch(cx);
+        let old = pg_mcxt_switch(cx.cast());
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let aux = host::promote_tracker(cx, bud as u64);
         sift_vacuum_delay_point();
@@ -355,8 +356,8 @@ pub(super) fn begin_promotion(
         }
         sift_wt_expect(writer, bytes);
         BeginPromotion {
-            context: cx,
-            previous: old,
+            context: cx.cast(),
+            previous: old.cast(),
             tracker: aux.tracker,
             pages: pages.cast(),
             count: i64::from(npages),
@@ -373,15 +374,15 @@ pub(super) struct BeginMerge {
     pub k1: f64,
     pub b: f64,
     pub start: i64,
-    pub context: *mut c_void,
+    pub context: *mut sift_abi::HostMemCtx,
     pub previous: *mut c_void,
-    pub tracker: *mut c_void,
+    pub tracker: *mut sift_abi::HostMemTracker,
     pub inputs: *mut c_void,
     pub docs: *mut c_void,
 }
 pub(super) fn begin_merge(
     index: *mut sift_abi::HostRel,
-    writer: *mut c_void,
+    writer: *mut sift_abi::HostWriteTarget,
     entries: *mut c_void,
     count: i64,
     need_docs: bool,
@@ -389,7 +390,7 @@ pub(super) fn begin_merge(
     pg_try(|| unsafe {
         let (idx, wt, in_segs, n, need_dt) = (index, writer, entries, count as c_int, need_docs);
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift merge".as_ptr());
-        let old = pg_mcxt_switch(cx);
+        let old = pg_mcxt_switch(cx.cast());
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let aux = host::merge_tracker(idx, cx, bud as u64);
         let mi_ptr = aux.inputs.cast::<CSiftMaintInputs>();
@@ -407,8 +408,8 @@ pub(super) fn begin_merge(
             ptr::null_mut()
         };
         BeginMerge {
-            context: cx,
-            previous: old,
+            context: cx.cast(),
+            previous: old.cast(),
             tracker: aux.tracker,
             inputs: mi_ptr.cast(),
             docs: dt,
@@ -423,8 +424,8 @@ pub(super) struct SqlOpen {
     pub recovery: bool,
 
     pub index: *mut sift_abi::HostRel,
-    pub snap: *mut c_void,
-    pub context: *mut c_void,
+    pub snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
+    pub context: *mut sift_abi::HostMemCtx,
     pub minor: u64,
     pub blocks: u64,
     pub high_water: u64,
@@ -453,7 +454,7 @@ pub(super) fn sql_open(
         } else {
             core::mem::zeroed()
         };
-        let meta = host::metadata(snap.cast());
+        let meta = host::metadata(snap);
         let nblks = if want_free {
             u64::from(RelationGetNumberOfBlocksInFork(idx, 0))
         } else {
@@ -462,8 +463,8 @@ pub(super) fn sql_open(
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift sql".as_ptr());
         SqlOpen {
             index: idx,
-            snap: snap.cast(),
-            context: cx,
+            snap,
+            context: cx.cast(),
             minor: meta.minor,
             blocks: nblks,
             high_water: meta.high_water,
@@ -515,7 +516,7 @@ pub(super) fn worker_dir_sql(
         }
         pg_try(|| unsafe {
             let snap = sift_dir_read(idx);
-            let m = host::worker_history(snap.cast(), true);
+            let m = host::worker_history(snap, true);
             let jname = sift_job_name(m.retry as i32);
             relation_close(idx, ACCESS_SHARE_LOCK);
 
@@ -533,14 +534,14 @@ pub(super) fn worker_dir_sql(
         let busy = !in_rec && sift_maintenance_busy(idx);
         let snap = sift_dir_read(idx);
         let mut nsegs: c_int = 0;
-        let segs = pg_dir_segs(snap.cast(), &mut nsegs);
+        let segs = pg_dir_segs(snap, &mut nsegs);
         let mut sealed = 0u64;
         for i in 0..(nsegs.max(0) as usize) {
             if (*segs.add(i)).kind == SIFT_SEG_WBUF_SEALED {
                 sealed += 1;
             }
         }
-        let m = host::worker_history(snap.cast(), false);
+        let m = host::worker_history(snap, false);
         let sqlst = unpack_sql_state(m.code as c_int);
         let msg_p = m.message.cast::<c_char>();
         let ok_utf8 = !msg_p.is_null()
@@ -587,8 +588,8 @@ pub(super) fn verify_run(
 
 pub(super) fn verify_heap(
     index: *mut sift_abi::HostRel,
-    snapshot: *mut c_void,
-    row_context: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
+    row_context: *mut sift_abi::HostMemCtx,
     state: *mut c_void,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
@@ -598,7 +599,7 @@ pub(super) fn verify_heap(
         let ii = BuildIndexInfo(index);
         let rowcx = sift_mem_allocset_create(row_context, c"sift verify heap row".as_ptr());
         host::heap_check(index, heap, ii, snapshot, rowcx, state, row_context);
-        MemoryContextDelete(rowcx);
+        MemoryContextDelete(rowcx.cast());
         table_close(heap, ACCESS_SHARE_LOCK);
     })
 }

@@ -5,7 +5,7 @@ use super::*;
 #[inline]
 pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) {
     // SAFETY: forwarded to `sys::crt::host::cache_prog::sift_cache_adopt_in`.
-    unsafe { crate::host::sift_cache_adopt_in(cx.cast(), parent.cast()) };
+    unsafe { crate::host::sift_cache_adopt_in(cx, parent) };
 }
 
 pub(crate) use crate::leaf::scan_visibility::{

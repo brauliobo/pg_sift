@@ -228,7 +228,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         unsafe {
             build_mem_tracker_rs(
                 0,
-                bs.cxt,
+                bs.cxt.cast(),
                 c"bm25_build_worker".as_ptr(),
                 sinfo.scan_budget,
                 0,
@@ -237,7 +237,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         }?;
         let reltuples = build_scan(&mut bs, heap, info, true, false)?;
         let mut _dummy = ptr::null_mut();
-        unsafe { build_mem_tracker_rs(1, tracker, ptr::null(), 0, 0, &mut _dummy) }?;
+        unsafe { build_mem_tracker_rs(1, tracker.cast(), ptr::null(), 0, 0, &mut _dummy) }?;
         hand_over_runs(&mut bs, part)?;
         export_keys(&mut bs)?;
         unsafe { bm25a_build_par_add_counts(shared, reltuples, bs.indexed) };
@@ -247,7 +247,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         unsafe { bm25a_mcxt_delete(bcxt) };
         if unsafe { bm25a_testing_knob(KNOB_TESTING_ENABLED) } != 0 {
             let mut _t = ptr::null_mut();
-            unsafe { build_mem_tracker_rs(0, root, ptr::null(), 0, 0, &mut _t) }?;
+            unsafe { build_mem_tracker_rs(0, root.cast(), ptr::null(), 0, 0, &mut _t) }?;
             unsafe { bm25a_mem_sample() };
         }
         unsafe { build_worker_signal_scanned_rs(shared) };

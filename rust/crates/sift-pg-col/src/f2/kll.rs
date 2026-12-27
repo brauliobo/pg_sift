@@ -132,7 +132,7 @@ unsafe fn sift_r3_kll_part_add_section(
 unsafe fn sift_r3_kll_part_has_section(part: *const c_void) -> bool {
     // `SEC_KLL = 0x020C`.
     // SAFETY: direct Rust call to `sift_part_section`.
-    unsafe { !crate::host::f2_part::sift_part_section(part, 0x020C).is_null() }
+    unsafe { !crate::host::f2_part::sift_part_section(part.cast(), 0x020C).is_null() }
 }
 
 unsafe fn sift_r3_kll_part_read_section(
@@ -151,7 +151,7 @@ unsafe fn sift_r3_kll_part_read_section(
         let mut out_ptr = ptr::null_mut();
         let st = crate::host::f2_part::sift_r3_part_read_section(
             rel,
-            part,
+            part.cast(),
             0x020C,
             len_out,
             &mut out_ptr,

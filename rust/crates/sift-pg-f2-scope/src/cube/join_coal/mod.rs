@@ -531,15 +531,11 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     }
     let mut prev = SiftScopeL1NodeC::default();
     // SAFETY: reads first L1 node.
-    crate::try_status!(unsafe {
-        sift_f2a_scope_node_at(m.cast::<c_void>(), rr.l1_first, &mut prev, err)
-    });
+    crate::try_status!(unsafe { sift_f2a_scope_node_at(m, rr.l1_first, &mut prev, err) });
     for i in 1..rr.l1_count {
         let mut cur = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node `i`.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_node_at(m.cast::<c_void>(), rr.l1_first + i, &mut cur, err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_node_at(m, rr.l1_first + i, &mut cur, err) });
         // SAFETY: checks coalescibility.
         if unsafe { sift_join_coalescible_pair(&prev, &cur) } {
             let mut p0 = 0u64;

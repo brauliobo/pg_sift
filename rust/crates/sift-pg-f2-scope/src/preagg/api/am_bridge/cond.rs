@@ -76,7 +76,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         let cols = host_alloc_bytes((ncols.max(1) as usize) * size_of::<SiftColIn>(), true)
             .cast::<SiftColIn>();
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let gran_cx = sift_mem_allocset_create(outer, c"sift preagg cond build".as_ptr());
+        let gran_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cond build".as_ptr());
         for slot in 0..ng {
             let g = first_gran + slot;
             let tgt_g = if by_granule { slot } else { 0 };
@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             let mut gran_ncells = [0u32; SIFT_PREAGG_MAX_CUBES];
             let mut selected = ptr::null();
             let mut nrows: c_int = 0;
-            MemoryContextSwitchTo(gran_cx);
+            MemoryContextSwitchTo(gran_cx.cast());
             for k in 0..ncubes {
                 let mut kcells = SiftPartBuf {
                     data: ptr::null_mut(),
@@ -139,10 +139,10 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                     gran_ncells.as_ptr(),
                 );
             }
-            MemoryContextSwitchTo(outer);
-            MemoryContextReset(gran_cx);
+            MemoryContextSwitchTo(outer.cast());
+            MemoryContextReset(gran_cx.cast());
         }
-        MemoryContextDelete(gran_cx);
+        MemoryContextDelete(gran_cx.cast());
         let out_buf = sift_preagg_cond_build_finish(cb, len_out);
         sift_host_free(cols);
         sift_host_free(phys_want);

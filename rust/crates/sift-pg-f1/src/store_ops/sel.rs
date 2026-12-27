@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_rs_srcsel_live(
 
 unsafe fn srcsel_stored<F>(
     a: &SiftSrcSelC,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
     mut op: F,
@@ -357,7 +357,7 @@ pub unsafe fn sift_rs_srcsel_vet_needed(
 
 pub(crate) unsafe fn srcsel_vet_impl(
     a: &SiftSrcSelC,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
@@ -377,7 +377,7 @@ pub(crate) unsafe fn srcsel_vet_impl(
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_vet(
     a: *mut SiftSrcSelC,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
 ) -> Result<(), SiftError> {
@@ -649,7 +649,7 @@ const fn stored_tag(typid: u32) -> u8 {
 
 pub(crate) unsafe fn srcsel_filter_types_impl(
     a: &SiftSrcSelC,
-    cs: *mut c_void,
+    cs: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     col: c_int,
     typid: u32,
@@ -673,7 +673,7 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_srcsel_filter_types(
     a: *mut SiftSrcSelC,
-    cs: *mut c_void,
+    cs: *mut crate::abi::src::SiftColSourceC,
     cu: *const SiftColUnitC,
     col: c_int,
     typid: u32,

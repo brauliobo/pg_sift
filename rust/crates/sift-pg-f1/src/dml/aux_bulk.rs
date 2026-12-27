@@ -69,7 +69,9 @@ pub(crate) fn pls_cache_drop(st: *mut c_void) {
 }
 
 #[inline]
-fn st_opts(st: *const c_void) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
+fn st_opts(
+    st: *const sift_abi::HostTableState,
+) -> *const crate::table::am::opts_leaf::SiftTblOptsRs {
     unsafe { rd_at(st, rel_off::OPTS) }
 }
 
@@ -88,7 +90,7 @@ unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
     unsafe {
         tbl_pg_void(rel, || {
             let st = tbl_rel_impl(rel)?;
-            refresh_rs(rel, st)?;
+            refresh_rs(rel, st.cast())?;
             let dir: *const c_void = rd_at(st, rel_off::DIR);
             let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
             let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
@@ -298,7 +300,7 @@ pub unsafe fn sift_tbl_key_order_check(
 
 pub(crate) fn key_order_rs(
     rel: *mut sift_abi::HostRel,
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     att_out: &mut [i16; SIFT_TBL_KEY_MAX],
 ) -> Result<usize, SiftError> {
     let spec = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
@@ -321,7 +323,7 @@ pub(crate) fn key_order_rs(
 
 pub(crate) fn key_state_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     ks: &mut CSiftTblKeyState,
 ) -> Result<(), SiftError> {
     *ks = CSiftTblKeyState::default();
@@ -344,7 +346,7 @@ pub(crate) fn key_state_rs(
     let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };
     let cx = mcxt_create_default(ptr::null_mut())?;
     let old = unsafe { MemoryContextSwitchTo(cx) };
-    let mut segs: Vec<*mut c_void> = Vec::with_capacity(nsegs);
+    let mut segs: Vec<*mut sift_pg_col::host::types::SiftColSegmentC> = Vec::with_capacity(nsegs);
     let mut pt = 0.0f64;
     let res: Result<(), SiftError> = (|| {
         let dir_segs: *const CSiftSegEntry =
@@ -407,7 +409,7 @@ pub fn key_order_notice_rs(
 ) -> Result<(), SiftError> {
     let st = tbl_rel_impl(rel)?;
     let mut ks = CSiftTblKeyState::default();
-    key_state_rs(rel, st, &mut ks)?;
+    key_state_rs(rel, st.cast(), &mut ks)?;
     let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
     let sp = unsafe { cstr_str(spec) };
     let first = sp.split(',').next().unwrap_or(sp);
@@ -435,7 +437,7 @@ pub unsafe fn sift_tbl_key_order_notice(rel: *mut sift_abi::HostRel, spec: *cons
 
 pub(crate) fn key_order_vacuum_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
 ) -> Result<(), SiftError> {
     let spec = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
     if spec.is_null() || unsafe { *spec == 0 } {
@@ -488,7 +490,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                 let sn = crate::table::f2::pg::register_snapshot(ts.cast())?;
                 let inner: Result<(), SiftError> = (|| {
                     crate::table::f2::pg::init_srf(fcinfo)?;
-                    refresh_rs(rel, st)?;
+                    refresh_rs(rel, st.cast())?;
                     let dir: *const c_void = rd_at(st, rel_off::DIR);
                     let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
                     let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
@@ -588,10 +590,10 @@ pub unsafe extern "C" fn sift_table_layouts_rs(fcinfo: *mut sift_abi::HostCallIn
                 crate::table::f2::pg::init_srf(fcinfo)?;
                 let st = tbl_rel_impl(rel)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
-                let kd = key_order_rs(rel, st, &mut att)? > 0;
-                let ord = f1_opt_str_rs(st_opts(st), SIFT_TBL_OPT_KEY_ORDER);
+                let kd = key_order_rs(rel, st.cast(), &mut att)? > 0;
+                let ord = f1_opt_str_rs(st_opts(st.cast()), SIFT_TBL_OPT_KEY_ORDER);
                 let mut ks = CSiftTblKeyState::default();
-                key_state_rs(rel, st, &mut ks)?;
+                key_state_rs(rel, st.cast(), &mut ks)?;
                 let nblks = crate::table::f2::pg::blocks(rel)? as u64;
                 let mut v = [0usize; 8];
                 let mut nl = [false, false, false, false, true, true, true, true];
@@ -640,7 +642,7 @@ pub unsafe extern "C" fn sift_table_space_rs(
             let res: Result<usize, SiftError> = (|| {
                 crate::table::f2::pg::check_inspect(oid as u32)?;
                 let st = tbl_rel_impl(rel)?;
-                refresh_full_rs(rel, st)?;
+                refresh_full_rs(rel, st.cast())?;
                 let nblks = crate::table::f2::pg::blocks(rel)? as u64;
                 let mut fs = [0u64; 5]; // SiftFreeStats (40 bytes): records@8, blocks@16, reusable@24
                 if nblks > 0 {
@@ -728,7 +730,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(
 
 pub(crate) fn path_stats_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     ls: *mut c_void,
     wovf: *mut bool,
     wjnull: *mut bool,
@@ -941,7 +943,7 @@ pub(crate) fn path_stats_rs(
     let _ = mcxt_delete(rcx);
     let _ = (
         size_of::<CSiftSegEntry>(),
-        list_free as unsafe extern "C" fn(*mut c_void),
+        list_free as unsafe extern "C" fn(*mut sift_abi::PgList),
     );
     res
 }

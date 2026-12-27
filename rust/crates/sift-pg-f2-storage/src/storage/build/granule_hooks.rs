@@ -19,7 +19,7 @@ use crate::f2::storage::abi::base::{
     pg_alloc, sift_f2d_part_read_sec_try, sift_f2d_part_section,
 };
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, CGranuleView, CStringInfoData};
-use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::l0::ops::shard_dir::{CL0PageIO, CL0ScanVisitor};
 use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
 use crate::f2::storage::meta::stats::{
@@ -89,7 +89,7 @@ struct CUniqFilterPgInfo {
 
 struct UniqFilterBuild {
     info: CUniqFilterPgInfo,
-    scratch: *mut c_void,
+    scratch: *mut HostMemCtx,
     aborted: bool,
     nblocks: u32,
     nkeys: u32,
@@ -139,13 +139,13 @@ fn set_err_msg(err: *mut SiftErrBuf, status: SiftStatus, msg: &str) -> SiftStatu
 
 pub unsafe fn sift_f2d_part_key_marks_load_try(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     spec: *const CKeySpec,
     km_out: *mut *const c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *km_out = ptr::null() };
-    let p = unsafe { &mut *part.cast::<CSiftPart>() };
+    let p = unsafe { &mut *part };
     if p.key_marks_read {
         if !p.key_marks.is_null() {
             unsafe {
@@ -158,17 +158,11 @@ pub unsafe fn sift_f2d_part_key_marks_load_try(
     if unsafe { sift_f2d_part_section(part, SEC_KEY_MARKS) }.is_null() {
         return SiftStatus::Ok;
     }
-    let part_cx = unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part) };
+    let part_cx = unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast()) };
     let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
     unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(part_cx) };
-    let cache = unsafe {
-        pg_alloc(
-            part_cx.cast(),
-            core::mem::size_of::<W5KeyMarksCache>(),
-            true,
-        )
-    }
-    .cast::<W5KeyMarksCache>();
+    let cache = unsafe { pg_alloc(part_cx, core::mem::size_of::<W5KeyMarksCache>(), true) }
+        .cast::<W5KeyMarksCache>();
     let mut len = 0u64;
     let mut blob = ptr::null_mut();
     let st =
@@ -256,7 +250,7 @@ fn pred_prior_shape(op: i32) -> c_int {
 
 pub unsafe fn sift_f2d_seed_filter_apply_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     d: *const c_void,
     preds: *const CColPred,
     npreds: c_int,
@@ -284,7 +278,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
     if st != SiftStatus::Ok || !ok {
         return st;
     }
-    let part_nrows = unsafe { (*part.cast::<CSiftPart>()).hdr.nrows };
+    let part_nrows = unsafe { (*part).hdr.nrows };
     let mut init = Vec::with_capacity(npreds as usize);
     for (k, pk) in unsafe { sift_pg_base::guard::opt_slice(preds, npreds as usize) }
         .iter()
@@ -314,7 +308,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
 /* ---- Batch codec hooks ---- */
 
 pub unsafe fn sift_f2d_encode_granule_batch_try(
-    rb: *const c_void,
+    rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     from: c_int,
     to_in: c_int,
     to_out: &mut c_int,
@@ -466,8 +460,8 @@ unsafe fn open_l0_granule_batch(
 
 pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     rel: *mut HostRel,
-    rb: *mut c_void,
-    spec: *const c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     b: *const u8,
     tid: u64,
     want_cols: *const bool,
@@ -744,9 +738,8 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
     }
     let mut info: CUniqFilterPgInfo = unsafe { zeroed() };
     let mut ok = false;
-    let st = unsafe {
-        sift_f2d_uniq_filter_pg_init_try(rel, cx.cast(), (&raw mut info).cast(), &mut ok, err)
-    };
+    let st =
+        unsafe { sift_f2d_uniq_filter_pg_init_try(rel, cx, (&raw mut info).cast(), &mut ok, err) };
     if st != SiftStatus::Ok || !ok {
         return st;
     }
@@ -763,7 +756,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
     let scratch = if info.need_scratch {
         let s = unsafe {
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create(
-                cx.cast(),
+                cx,
                 c"sift uniq filter scratch".as_ptr(),
                 err,
             )

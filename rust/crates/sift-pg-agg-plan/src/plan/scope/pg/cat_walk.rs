@@ -151,10 +151,10 @@ pub unsafe extern "C" fn var_mut_cb(
                     return Ok(pg_leaf::ast_copy(m.repl)?);
                 }
                 if m.mode == 3 || (m.mode == 4 && !m.row.is_null()) {
-                    let len = list_length(m.row) as i32;
+                    let len = list_length(m.row.cast()) as i32;
                     let att_i = att as i16 as i32;
                     let k = if att_i > 0 && att_i <= len {
-                        u2p(list_ptr(m.row, i64::from(att_i - 1)))
+                        u2p(list_ptr(m.row.cast(), i64::from(att_i - 1)))
                     } else {
                         ptr::null_mut()
                     };

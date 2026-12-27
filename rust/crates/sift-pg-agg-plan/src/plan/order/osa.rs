@@ -31,7 +31,7 @@ const OSA_RECORD_BYTES: usize = 64 * 1024;
 
 #[derive(Debug)]
 pub struct RsAggMode {
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     typid: u32,
     typlen: i16,
     typbyval: bool,
@@ -98,7 +98,7 @@ unsafe extern "C" fn mode_cb(
                     res = ca.value0;
                 }
                 3 => {
-                    let old = sift_r3_mcxt_switch(m.cx.cast::<HostMemCtx>());
+                    let old = sift_r3_mcxt_switch(m.cx);
                     let mut ca = ca::DatumStorage::default();
                     ca.oid0 = 0;
                     ca.value0 = a;
@@ -110,7 +110,7 @@ unsafe extern "C" fn mode_cb(
                     res = ca.value0;
                 }
                 4 => {
-                    res = sift_cache_cx_bytes(m.cx.cast::<HostMemCtx>()) as u64;
+                    res = sift_cache_cx_bytes(m.cx) as u64;
                 }
                 5 => {
                     let mut ca = ca::Compare::default();
@@ -162,7 +162,7 @@ fn ga_mode_info(ga: *mut c_void) -> Result<ca::GenInfo, SiftError> {
 
 pub unsafe extern "C" fn agg_mode_new(
     ga: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     mem_kb: c_int,
 ) -> *mut RsAggMode {
     rs_out(|| {
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn agg_mode_new(
             .cast::<RsAggMode>();
         let mcx = pg_mcxt_create(0, cx, c"sift agg mode")?;
         let mut ss = ca::SortSupport::default();
-        ss.arg0 = cx;
+        ss.arg0 = cx.cast();
         ss.oid1 = collid;
         ss.oid2 = sortop;
         ss.execute()?;
@@ -219,7 +219,7 @@ fn mode_free_res(m: *mut RsAggMode) {
     let (own, cx) = unsafe { ((*m).own, (*m).cx) };
     unsafe {
         owned_drop(own);
-        sift_r3_mcxt_delete(cx.cast::<HostMemCtx>());
+        sift_r3_mcxt_delete(cx);
     }
     pg_free(m.cast());
 }
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn agg_mode_finish(
 /* ---- OSA ship ---- */
 
 struct RsOsaHeld {
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     pairs: *mut HostBufFile,
     typlen: i16,
     typbyval: bool,
@@ -389,8 +389,8 @@ pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
             ..Default::default()
         }
         .run()?;
-        let cx = pg_mcxt_create(0, ginfo.arg1, c"sift agg ordered-set inputs held")?;
-        let old = unsafe { sift_r3_mcxt_switch(cx.cast::<HostMemCtx>()) };
+        let cx = pg_mcxt_create(0, ginfo.arg1.cast(), c"sift agg ordered-set inputs held")?;
+        let old = unsafe { sift_r3_mcxt_switch(cx) };
         let res: Result<(), SiftError> = (|| {
             let h = pg_alloc_cx(cx, size_of::<RsOsaHeld>(), align_of::<RsOsaHeld>(), true)?
                 .cast::<RsOsaHeld>();
@@ -590,7 +590,7 @@ pub unsafe extern "C" fn agg_osa_release(ga: *mut c_void) {
         unsafe {
             owned_drop(own);
             sift_host_buffile_close(pairs);
-            sift_r3_mcxt_delete(cx.cast::<HostMemCtx>());
+            sift_r3_mcxt_delete(cx);
         }
         let mut sh = ca::GenInfo::default();
         sh.oid0 = 8;

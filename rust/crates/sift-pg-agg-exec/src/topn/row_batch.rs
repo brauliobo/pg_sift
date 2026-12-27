@@ -39,8 +39,7 @@ pub unsafe fn sift_topn_win_batch_init(b: *mut CSiftTopNWinBatch, parent: *mut H
         pwt_pg_entry(|| {
             ptr::write_bytes(b, 0, 1);
             (*b).mcx =
-                c_try(|| sift_mem_allocset_create(parent.cast(), c"sift topn win batch".as_ptr()))?
-                    .cast();
+                c_try(|| sift_mem_allocset_create(parent, c"sift topn win batch".as_ptr()))?.cast();
             Ok(())
         });
     }
@@ -52,7 +51,7 @@ pub unsafe fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
         pwt_pg_entry(|| {
             if !(*b).mcx.is_null() {
                 let cx = (*b).mcx;
-                c_try(|| MemoryContextReset(cx.cast()))?;
+                c_try(|| MemoryContextReset(cx))?;
             }
             (*b).count = 0;
             (*b).at = 0;
@@ -68,11 +67,11 @@ pub unsafe fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
         pwt_pg_entry(|| {
             if !(*b).min_slot.is_null() {
                 let ms = (*b).min_slot;
-                c_try(|| ExecDropSingleTupleTableSlot(ms))?;
+                c_try(|| ExecDropSingleTupleTableSlot(ms.cast()))?;
             }
             if !(*b).mcx.is_null() {
                 let cx = (*b).mcx;
-                c_try(|| MemoryContextDelete(cx.cast()))?;
+                c_try(|| MemoryContextDelete(cx))?;
             }
             ptr::write_bytes(b, 0, 1);
             Ok(())
@@ -96,7 +95,7 @@ pub unsafe fn sift_topn_win_batch_next(
                 if (*b).eof {
                     return Ok(false);
                 }
-                c_try(|| MemoryContextReset(((*b).mcx).cast()))?;
+                c_try(|| MemoryContextReset((*b).mcx))?;
                 (*b).count = 0;
                 (*b).at = 0;
                 let mut wins = [CSiftTopNWinRow::default(); SIFT_WIN_BATCH_CAP];
@@ -141,9 +140,11 @@ pub unsafe fn sift_topn_win_batch_next(
                 if (*b).min_slot.is_null() {
                     let parent = mcxt_parent((*b).mcx);
                     let oldp = mcxt_switch(parent);
-                    let ms = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsMinimalTuple));
+                    let ms = c_try(|| {
+                        MakeSingleTupleTableSlot(td.cast(), &raw const TTSOpsMinimalTuple)
+                    });
                     mcxt_switch(oldp);
-                    (*b).min_slot = ms?;
+                    (*b).min_slot = ms?.cast();
                 }
                 let _ = sift_rs_topn_sort_win_ord(ord.as_mut_ptr(), n as i32);
                 let old = mcxt_switch((*b).mcx);
@@ -175,7 +176,7 @@ pub unsafe fn sift_topn_win_batch_next(
             let tup = (*b).tups[at];
             let ms = (*b).min_slot;
             c_try(|| {
-                let _ = ExecStoreMinimalTuple(tup, ms, false);
+                let _ = ExecStoreMinimalTuple(tup, ms.cast(), false);
             })?;
             let _ = pg_op(6, &[0, p_u64(slot), p_u64(ms)])?;
             Ok(true)
@@ -188,7 +189,7 @@ pub unsafe fn sift_topn_win_batch_next(
 #[derive(Copy, Clone)]
 struct DimFetchState {
     heap: *mut HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     key_idx: i32,
     is_heap: bool,
 }
@@ -226,17 +227,16 @@ pub struct CSiftAggRowBatch {
 pub unsafe extern "C" fn sift_agg_row_batch_new(
     parent: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
-    tlist: *const c_void,
-    estate: *mut c_void,
+    tlist: *const sift_abi::PgList,
+    estate: *mut sift_abi::PgExecutorState,
 ) -> *mut CSiftAggRowBatch {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
             let old = mcxt_switch(parent);
             let res = (|| -> Result<*mut CSiftAggRowBatch, SiftError> {
-                let mcx = c_try(|| {
-                    sift_mem_allocset_create(parent.cast(), c"sift agg row batch".as_ptr())
-                })?;
+                let mcx =
+                    c_try(|| sift_mem_allocset_create(parent, c"sift agg row batch".as_ptr()))?;
                 let nout = (*spec).nout.max(0) as usize;
                 let ndims = if !(*spec).ext.is_null() {
                     (*(*spec).ext).ndims.max(0) as usize
@@ -254,7 +254,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                 for i in 0..ntl {
                     let te = list_nth_ptr(tlist, i as i32);
                     let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
-                    let et = c_try(|| exprType(expr))?;
+                    let et = c_try(|| exprType(expr.cast()))?;
                     let (tl, bv) = pg_type_len_byval(et)?;
                     typlen[i] = tl;
                     typbyval[i] = bv;
@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
                 }
             }
             if !bx.mcx.is_null() {
-                c_try(|| MemoryContextDelete(bx.mcx.cast()))?;
+                c_try(|| MemoryContextDelete(bx.mcx))?;
             }
             Ok(())
         });
@@ -342,7 +342,7 @@ unsafe fn fill_dim_batch(
     n: usize,
     tids: &[u64; SIFT_WIN_BATCH_CAP],
     nulls: &[bool; SIFT_WIN_BATCH_CAP],
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     let mut dord = [WinOrdItem::default(); SIFT_WIN_BATCH_CAP];
     let mut dn = 0usize;
@@ -415,12 +415,12 @@ unsafe fn fill_row_batch(
     sources: *mut CSiftAggScanSrc,
     totals: *const u64,
     totals_null: *const bool,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
     // SAFETY: drains up to 256 winners from `rows`, sorts fact/dim TIDs, and fetches columns.
     unsafe {
-        c_try(|| MemoryContextReset(b.mcx.cast()))?;
+        c_try(|| MemoryContextReset(b.mcx))?;
         b.count = 0;
         b.at = 0;
         let old = mcxt_switch(b.mcx);
@@ -542,9 +542,9 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
     totals: *const u64,
     totals_null: *const bool,
     _tlist: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut CSiftAggScanStats,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {

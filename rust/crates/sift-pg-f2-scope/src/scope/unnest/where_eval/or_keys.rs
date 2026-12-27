@@ -44,7 +44,7 @@ pub(super) unsafe fn eval_rhs_node(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn where_key(
     host: *mut c_void,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     es: *mut c_void,
     q: *const c_void,
     bq: bool,
@@ -91,7 +91,12 @@ pub(super) unsafe fn where_key(
     }
     let mut opno = qi.oid;
     let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
-    let (a0, a1) = unsafe { (sift_r3_pg_list_nth(qi.p1, 0), sift_r3_pg_list_nth(qi.p1, 1)) };
+    let (a0, a1) = unsafe {
+        (
+            sift_r3_pg_list_nth(qi.p1.cast(), 0),
+            sift_r3_pg_list_nth(qi.p1.cast(), 1),
+        )
+    };
     let arg: *const c_void = a0;
     let mut rhs: *const c_void = a1;
     let mut att = {
@@ -204,7 +209,7 @@ unsafe fn flatten_bool(
     unsafe { u_pg_node_unpack(n, true, &mut ni) };
     if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == want_op {
         for i in 0..ni.i2 {
-            let a = unsafe { sift_r3_pg_list_nth(ni.p1, i) };
+            let a = unsafe { sift_r3_pg_list_nth(ni.p1.cast(), i) };
             if !unsafe { flatten_bool(a, want_op, out, lim) } {
                 return false;
             }
@@ -227,7 +232,7 @@ struct OrAttr {
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn where_or_keys(
     host: *mut c_void,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     es: *mut c_void,
     or_expr: *const c_void,
     bq: bool,

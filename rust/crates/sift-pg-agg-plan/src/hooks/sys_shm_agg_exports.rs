@@ -54,7 +54,7 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool;
     [extern "C" ] safe fn sift_agg_pair_expr(p: *mut core::ffi::c_void, e: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     [extern "C" ] safe fn sift_agg_placeholder_is_expr(r: *mut core::ffi::c_void, v: *mut core::ffi::c_void) -> bool;
-    [extern "C" ] safe fn sift_agg_rels_have_index(root: *mut sift_abi::HostPlannerInfo, relids: *mut core::ffi::c_void) -> bool;
+    [extern "C" ] safe fn sift_agg_rels_have_index(root: *mut sift_abi::HostPlannerInfo, relids: *mut sift_abi::PgBitmapset) -> bool;
     [extern "C" ] safe fn sift_agg_spec_ext(p: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
     [extern "C" ] safe fn sift_agg_std_ec_ops(ec: *const core::ffi::c_void) -> bool;
     [extern "C" ] safe fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool;

@@ -11,7 +11,7 @@ pub(crate) use crate::leaf::ops::{
 };
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgList, SiftErrBuf, SiftStatus};
 
 use crate::stats::colstat::CRelFileLocator;
 use sift_pg_table::col::api::SiftColSchema;
@@ -22,7 +22,7 @@ use sift_pg_table::col::api::SiftColSchema;
 pub(crate) struct CF2ScanRelMeta {
     pub schema: *const SiftColSchema,
     pub first: *const c_int,
-    pub store: *mut c_void,
+    pub store: *mut sift_pg_table::types::CSiftF2Store,
     pub f2rel: *const c_void,
     pub desc: *mut c_void,
     pub relid: u32,
@@ -120,11 +120,11 @@ pub(crate) unsafe fn get_typlenbyval_pg(
     }
 }
 
-pub(crate) unsafe fn pg_list_len(list: *const c_void) -> usize {
+pub(crate) unsafe fn pg_list_len(list: *const PgList) -> usize {
     unsafe { leaf_bridge::pg_list_len(list) as usize }
 }
 
-pub(crate) unsafe fn pg_list_nth(list: *const c_void, idx: usize) -> *mut c_void {
+pub(crate) unsafe fn pg_list_nth(list: *const PgList, idx: usize) -> *mut c_void {
     unsafe { leaf_bridge::pg_list_nth(list, idx as c_int) }
 }
 
@@ -151,16 +151,16 @@ impl ScanRelation {
 
 #[inline]
 pub(crate) unsafe fn pg_estate_info(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     err: *mut SiftErrBuf,
-) -> (*mut HostMemCtx, *mut c_void) {
+) -> (*mut HostMemCtx, *mut HostSnap) {
     let mut qcx: *mut HostMemCtx = core::ptr::null_mut();
-    let mut snap: *mut c_void = core::ptr::null_mut();
+    let mut snap: *mut HostSnap = core::ptr::null_mut();
     // SAFETY: op 11 reads `estate->es_query_cxt` and `estate->es_snapshot`.
     unsafe {
         let _ = sift_pg_src_store_op(
             11,
-            estate,
+            estate.cast(),
             false,
             core::ptr::addr_of_mut!(qcx).cast(),
             0,

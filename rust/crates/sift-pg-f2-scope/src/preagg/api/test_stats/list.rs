@@ -16,7 +16,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
     rel: *mut sift_abi::HostRel,
     part: *const CPart,
     rsi: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     paired: bool,
 ) {
     // SAFETY: zero live `Drop` locals across PG calls.

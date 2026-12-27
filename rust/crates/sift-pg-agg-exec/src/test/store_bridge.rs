@@ -809,7 +809,7 @@ fn filter_ids(
             c_try(|| {
                 crate::host::sift_agg_vexpr_filter(
                     ctx.cast(),
-                    prog,
+                    prog.cast(),
                     (&raw const batch).cast(),
                     selected.as_mut_ptr(),
                 )

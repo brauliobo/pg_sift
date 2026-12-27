@@ -36,7 +36,7 @@ const VET_PREFETCH_DIST: i32 = 16;
 #[derive(Debug)]
 pub struct CSiftAggVet {
     pub heap: *mut HostRel,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub fetch: *mut c_void,
     pub slot: *mut c_void,
     pub vmbuf: i32,

@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             for (si, row) in SECTIONS.iter().enumerate() {
                                 let mut found = false;
                                 for &tag in row.tags {
-                                    let sec = sift_part_section(part_ptr.cast(), tag);
+                                    let sec = sift_part_section(part_ptr, tag);
                                     if !sec.is_null() {
                                         found = true;
                                         t.sec_bytes[si] +=

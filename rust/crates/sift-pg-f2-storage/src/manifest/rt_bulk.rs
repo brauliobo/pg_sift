@@ -67,7 +67,7 @@ pub struct CSiftChainSpec {
     pub n: c_int,
     pub cap: c_int,
     pub alloc: SiftBlkAllocFn,
-    pub alloc_arg: *mut c_void,
+    pub alloc_arg: *mut sift_abi::HostBuildGuard,
     pub fill: SiftChainFillFn,
     pub arg: *mut c_void,
 }

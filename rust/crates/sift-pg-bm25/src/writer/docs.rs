@@ -1,7 +1,7 @@
 //! Document-ingestion C-ABI entrypoints for `CSiftSegmentWriter`.
 
 use crate::status::status_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -25,10 +25,10 @@ use super::{CSiftSegmentWriter, OFFMASK_BYTES};
 /// # Safety
 /// Caller provides valid `wt`, `rf`, `mcxt`, `out_w`.
 pub unsafe extern "C" fn sift_rs_r3_segw_begin(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     rf: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     positions: bool,
     budget: usize,
     out_w: *mut *mut CSiftSegmentWriter,

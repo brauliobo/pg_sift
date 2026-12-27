@@ -17,14 +17,7 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
     if is_native_v3(mr) {
         // SAFETY: delegates to v3 reader.
         return unsafe {
-            sift_rs_f2a_v3_gidx_part(
-                m.cast::<c_void>(),
-                u64::from(gidx),
-                part_gen,
-                granule_id,
-                found_out,
-                err,
-            )
+            sift_rs_f2a_v3_gidx_part(m, u64::from(gidx), part_gen, granule_id, found_out, err)
         };
     }
     let mut lo = 0u32;
@@ -91,12 +84,7 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
     crate::try_status!(unsafe { sift_rs_f2a_scope_l1_base(m, n, &mut ref_off, err) });
     // SAFETY: views varint-encoded refs.
     let (owned, view) = match unsafe {
-        crate::f2::cube::bytes_view(
-            ptr::from_ref(&mr.l1).cast::<c_void>(),
-            ref_off,
-            u64::from(nr.ref_len),
-            err,
-        )
+        crate::f2::cube::bytes_view(ptr::from_ref(&mr.l1), ref_off, u64::from(nr.ref_len), err)
     } {
         Ok(v) => v,
         Err(st) => return st,
@@ -183,8 +171,8 @@ unsafe fn read_month_cube_from(
             // SAFETY: reads month cube.
             unsafe {
                 sift_rs_f2a_scube_read_ext(
-                    m.cast::<c_void>(),
-                    ptr::from_ref(sec).cast::<c_void>(),
+                    m,
+                    ptr::from_ref(sec),
                     cbase + u64::from(c.cube_off),
                     c.cube_len,
                     need,
@@ -313,7 +301,7 @@ unsafe fn sorted_list_has(
         // SAFETY: reads sorted int64 entry.
         crate::check_status(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(s).cast::<c_void>(),
+                ptr::from_ref(s),
                 off + u64::from(mid) * 8,
                 8,
                 ptr::from_mut(&mut v).cast::<c_void>(),
@@ -378,7 +366,7 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
         // SAFETY: reads 32-byte bloom block.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&mr.l1).cast::<c_void>(),
+                ptr::from_ref(&mr.l1),
                 boff + blk_idx * 32,
                 32,
                 bits.as_mut_ptr().cast::<c_void>(),
@@ -481,7 +469,7 @@ unsafe fn month_cell(
         // SAFETY: reads month cell.
         crate::check_status(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(s).cast::<c_void>(),
+                ptr::from_ref(s),
                 off + u64::from(mid) * (size_of::<SiftScopeMonthCellC>() as u64),
                 size_of::<SiftScopeMonthCellC>() as u64,
                 ptr::from_mut(cell).cast::<c_void>(),
@@ -572,8 +560,8 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
         // SAFETY: reads all-time L2 cube.
         return unsafe {
             sift_rs_f2a_scube_read_ext(
-                m.cast::<c_void>(),
-                ptr::from_ref(&mr.l2).cast::<c_void>(),
+                m,
+                ptr::from_ref(&mr.l2),
                 off,
                 rr.all_cube_len,
                 need,
@@ -651,8 +639,8 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
         // SAFETY: reads L1 all-time cube.
         return unsafe {
             sift_rs_f2a_scube_read_ext(
-                m.cast::<c_void>(),
-                ptr::from_ref(&mr.l1).cast::<c_void>(),
+                m,
+                ptr::from_ref(&mr.l1),
                 base + u64::from(nr.all_cube_off),
                 nr.all_cube_len,
                 legacy_need(distinct, dim_bins),
@@ -680,7 +668,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
         // SAFETY: views L1 day block.
         let st = unsafe {
             sift_f2a_bytes_view(
-                ptr::from_ref(&mr.l1).cast::<c_void>(),
+                ptr::from_ref(&mr.l1),
                 base + u64::from(nr.day_off),
                 u64::from(nr.day_len),
                 &mut owned,

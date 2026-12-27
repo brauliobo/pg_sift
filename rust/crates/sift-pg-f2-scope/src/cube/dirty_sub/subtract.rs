@@ -87,8 +87,7 @@ unsafe fn repair_l2_from_slices(
         };
         let mut node = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node.
-        let st =
-            unsafe { sift_f2a_scope_node_at(old.cast::<c_void>(), l1_first + i, &mut node, err) };
+        let st = unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut node, err) };
         if !st.is_ok() {
             // SAFETY: frees `repair`.
             unsafe { sift_scube_free(repair) };
@@ -176,10 +175,10 @@ unsafe extern "C" fn never_gone_cb(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,
@@ -220,7 +219,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         // SAFETY: reads spec fields.
         unsafe {
             sift_f2a_spec_sub_info(
-                spec.cast(),
+                spec,
                 &mut spec_shape,
                 &mut old_src,
                 &mut bin_cut,
@@ -297,8 +296,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         }
         let mut node = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node.
-        status =
-            unsafe { sift_f2a_scope_node_at(old.cast::<c_void>(), l1_first + i, &mut node, err) };
+        status = unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut node, err) };
         if !status.is_ok() {
             break;
         }
@@ -351,9 +349,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             if status.is_ok() && exact && !psub.is_null() {
                 let mut pid = 0u64;
                 // SAFETY: gets node partition id.
-                status = unsafe {
-                    sift_f2a_scope_node_part_id(old.cast::<c_void>(), &node, &mut pid, err)
-                };
+                status = unsafe { sift_f2a_scope_node_part_id(old, &node, &mut pid, err) };
                 if status.is_ok() {
                     let mut pok = false;
                     // SAFETY: subtracts node from partition state.
@@ -485,8 +481,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         if status.is_ok() && exact && !psub.is_null() && !grans.is_empty() {
             let mut pid = 0u64;
             // SAFETY: reads node partition id.
-            status =
-                unsafe { sift_f2a_scope_node_part_id(old.cast::<c_void>(), &node, &mut pid, err) };
+            status = unsafe { sift_f2a_scope_node_part_id(old, &node, &mut pid, err) };
             if status.is_ok() {
                 let mut pok = false;
                 // SAFETY: subtracts `grans` from partition state.
@@ -530,9 +525,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             }
             let mut node = SiftScopeL1NodeC::default();
             // SAFETY: reads L1 node.
-            status = unsafe {
-                sift_f2a_scope_node_at(old.cast::<c_void>(), l1_first + i, &mut node, err)
-            };
+            status = unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut node, err) };
             if !status.is_ok() {
                 break;
             }
@@ -554,9 +547,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             let mut node_pid = 0u64;
             if !psub.is_null() {
                 // SAFETY: reads node partition id.
-                status = unsafe {
-                    sift_f2a_scope_node_part_id(old.cast::<c_void>(), &node, &mut node_pid, err)
-                };
+                status = unsafe { sift_f2a_scope_node_part_id(old, &node, &mut node_pid, err) };
                 if !status.is_ok() {
                     break;
                 }

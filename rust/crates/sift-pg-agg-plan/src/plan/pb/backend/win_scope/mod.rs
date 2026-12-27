@@ -11,7 +11,7 @@ use crate::plan::host::pg_leaf;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostIndexOptInfo, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use super::{bridge, p2u, pb_cb, u2p};
@@ -54,7 +54,7 @@ pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let [args, fid] = fd_batch(n, [FD_FUNCEXPR_ARGS, FD_FUNCEXPR_FUNCID]);
-    if list_length(u2p(args)) != 4 {
+    if list_length(u2p(args).cast()) != 4 {
         return Ok(false);
     }
     let fa = pg_leaf::function_info(fid)?;
@@ -318,7 +318,7 @@ pub(crate) struct SetBands {
     pub(crate) count: i64,
     pub(crate) measure: i64,
     pub(crate) plan: *mut c_void,
-    pub(crate) values: *mut c_void,
+    pub(crate) values: *mut PgList,
     pub(crate) group: *mut c_void,
     pub(crate) masks: *mut c_void,
 }
@@ -333,7 +333,7 @@ impl SetBands {
             [
                 (FD_SCOPEPLAN_SPEC_NBIN_BANDS, a.count as u64),
                 (FD_SCOPEPLAN_SPEC_BIN_BAND_MEAS, a.measure as u64),
-                (FD_SCOPEPLAN_SPEC_BIN_BAND_VALS, p2u(a.values)),
+                (FD_SCOPEPLAN_SPEC_BIN_BAND_VALS, p2u(a.values.cast())),
                 (FD_SCOPEPLAN_BIN_BAND_EXPR, p2u(a.group)),
             ],
         );
@@ -353,7 +353,7 @@ pub(crate) struct BandDetails {
     pub(crate) band: i64,
     pub(crate) limit: i64,
     pub(crate) plan: *mut c_void,
-    pub(crate) values: *mut c_void,
+    pub(crate) values: *mut PgList,
     pub(crate) group: *mut c_void,
     pub(crate) filters: *mut c_void,
     pub(crate) flags: u64,
@@ -395,7 +395,7 @@ impl BandDetails {
         }
         *a = Self {
             plan: ks,
-            values: fs,
+            values: fs.cast(),
             group: as_,
             filters: fd_addr(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_MASKS),
             flags: nbb,
@@ -530,7 +530,7 @@ impl TableOps {
 #[derive(Default)]
 pub(crate) struct ScopeIndex {
     pub(crate) plan: *mut c_void,
-    pub(crate) index: *mut c_void,
+    pub(crate) index: *mut HostIndexOptInfo,
     pub(crate) valid: u64,
 }
 impl ScopeIndex {
@@ -541,7 +541,7 @@ impl ScopeIndex {
 
         let ix = a.index;
         read_fields!(
-            ix,
+            ix.cast(),
             pred = FD_INDEXOPTINFO_INDPRED,
             pok = FD_INDEXOPTINFO_PREDOK,
             hyp = FD_INDEXOPTINFO_HYPOTHETICAL,
@@ -559,8 +559,8 @@ impl ScopeIndex {
             a.valid = 0;
             return Ok(());
         }
-        for i in 0..list_length(u2p(pred)) as i64 {
-            let pr = u2p(list_ptr(u2p(pred), i));
+        for i in 0..list_length(u2p(pred).cast()) as i64 {
+            let pr = u2p(list_ptr(u2p(pred).cast(), i));
             if node_tags(pr, false).1 != 11
                 || fd_get(pr, FD_NULLTEST_NULLTESTTYPE) != 0
                 || fd_get(pr, FD_NULLTEST_ARGISROW) != 0
@@ -582,7 +582,7 @@ impl ScopeIndex {
 pub(crate) struct BindIndex {
     pub(crate) plan: *mut c_void,
     pub(crate) relation: *mut c_void,
-    pub(crate) index: *mut c_void,
+    pub(crate) index: *mut HostIndexOptInfo,
     pub(crate) status: u64,
     pub(crate) flags: u64,
 }
@@ -592,7 +592,7 @@ impl BindIndex {
 
         let sp = a.plan;
 
-        let [rl, ix] = [a.relation, a.index];
+        let [rl, ix] = [a.relation, a.index.cast()];
         let to = scope_tbl_oid(sp)?;
         fd_set(sp, FD_SCOPEPLAN_SUMMARY_INDEX, 0);
         let sc_fl = bridge::tail::scope_flags(sp)?;
@@ -621,8 +621,8 @@ impl BindIndex {
         let mut bs = ptr::null_mut();
         if oid != to {
             let il = u2p(fd_get(rl, FD_RELOPTINFO_INDEXLIST));
-            for i in 0..list_length(il) as i64 {
-                let cd = u2p(list_ptr(il, i));
+            for i in 0..list_length(il.cast()) as i64 {
+                let cd = u2p(list_ptr(il.cast(), i));
                 read_fields!(
                     cd,
                     coid = FD_INDEXOPTINFO_INDEXOID,
@@ -669,7 +669,7 @@ impl BindIndex {
 #[derive(Default)]
 pub(crate) struct FinishScope {
     pub(crate) plan: *mut c_void,
-    pub(crate) index: *mut c_void,
+    pub(crate) index: *mut HostIndexOptInfo,
     pub(crate) context: *mut c_void,
     pub(crate) valid: u64,
 }
@@ -714,15 +714,15 @@ impl FinishScope {
                 rt,
                 lf,
                 fid,
-                p2u(a.index)
+                p2u(a.index.cast())
             )?
         } else {
-            p2u(a.index)
+            p2u(a.index.cast())
         };
         fd_set_batch(
             sp,
             [
-                (FD_SCOPEPLAN_LEAF_INDEX, p2u(a.index)),
+                (FD_SCOPEPLAN_LEAF_INDEX, p2u(a.index.cast())),
                 (FD_SCOPEPLAN_INDEX, ix),
             ],
         );
@@ -748,18 +748,18 @@ impl UnionColumn {
             FD_RANGETBLREF_RTINDEX,
         );
         let aq = u2p(fd_get(
-            u2p(list_ptr(u2p(rtb), rti as i64 - 1)),
+            u2p(list_ptr(u2p(rtb).cast(), rti as i64 - 1)),
             FD_RANGETBLENTRY_SUBQUERY,
         ));
         let [tl, art] = fd_batch(aq, [FD_QUERY_TARGETLIST, FD_QUERY_RTABLE]);
         let [lrel, lkey] = fd_batch(a.group, [FD_SIFTSCOPELEG_REL, FD_SIFTSCOPELEG_KEY]);
         a.column = 0;
-        for i in 0..list_length(u2p(tl)) as i64 {
-            let te = u2p(list_ptr(u2p(tl), i));
+        for i in 0..list_length(u2p(tl).cast()) as i64 {
+            let te = u2p(list_ptr(u2p(tl).cast(), i));
             let ex = u2p(read::tle_expr(te as u64));
             if node_tags(ex, false).1 == 6 && read::var_attno(ex as u64) == lkey {
                 let vr = u2p(crate::plan::host::client::list_ptr(
-                    u2p(art),
+                    u2p(art).cast(),
                     read::var_no(ex as u64) as i64 - 1,
                 ));
                 if read::rte_relid(vr as u64) == lrel {

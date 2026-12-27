@@ -81,13 +81,17 @@ pub(crate) unsafe fn sift_pg_vis_part_inserts_settled(d: *const c_void, xmin: u6
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_over_snap_cacheable(p: *const c_void) -> bool {
-    unsafe { super::over_delta_rt::sift_f2s_snap_cacheable(p.cast()) }
+pub(crate) unsafe fn sift_pg_over_snap_cacheable(
+    p: *const crate::scope::store::structs::CScopeParts,
+) -> bool {
+    unsafe { super::over_delta_rt::sift_f2s_snap_cacheable(p) }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_over_overlay_cap(p: *mut c_void) -> u64 {
-    unsafe { super::over_rt::sift_f2s_overlay_cap(p.cast()) }
+pub(crate) unsafe fn sift_pg_over_overlay_cap(
+    p: *mut crate::scope::store::structs::CScopeParts,
+) -> u64 {
+    unsafe { super::over_rt::sift_f2s_overlay_cap(p) }
 }
 
 #[inline]
@@ -143,14 +147,14 @@ pub(crate) unsafe fn sift_f2b_hook_sink_day_invariant(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mcxt_alloc_of(
-    owner: *const c_void,
+    owner: *const crate::scope::store::structs::CScopeParts,
     bytes: usize,
     zero: bool,
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = unsafe { sift_pg_mcxt_of(owner) };
-    let p = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), bytes.max(1), 0, zero, err) };
+    let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 0, zero, err) };
     if p.is_null() {
         return SiftStatus::ErrOom;
     }
@@ -166,7 +170,7 @@ pub(crate) unsafe fn sift_f2b_hook_allocset_create(
 ) -> SiftStatus {
     let c = sift_host_current_mcxt();
     *cur = c;
-    unsafe { sift_pg_mcxt_create(c.cast(), name, false, cx.cast(), err) }
+    unsafe { sift_pg_mcxt_create(c, name, false, cx, err) }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spm_owners(
@@ -206,7 +210,9 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_set_index(
     a.key_run = kr;
 }
 
-pub(crate) unsafe fn sift_f2b_hook_sc_parts(sc: *const CScopeHandle) -> *mut c_void {
+pub(crate) unsafe fn sift_f2b_hook_sc_parts(
+    sc: *const CScopeHandle,
+) -> *mut crate::scope::store::structs::CScopeParts {
     unsafe { (*sc).entity.arg }
 }
 
@@ -225,8 +231,10 @@ pub(crate) unsafe fn sift_f2b_hook_string_bucket(key: *const c_char, len: u32) -
     unsafe { sift_host_hash_bytes(key.cast(), len as usize) % (2 * (SIFT_SCOPE_MEAS_CAP as u32)) }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(p_ptr: *const c_void) -> bool {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(
+    p_ptr: *const crate::scope::store::structs::CScopeParts,
+) -> bool {
+    let p = unsafe { &*p_ptr };
     p.pair_gen != 0 && p.nchanged == 0 && unsafe { sift_pg_over_snap_cacheable(p_ptr) }
 }
 
@@ -294,7 +302,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_mark_clean(p_ptr: *mut CScopeParts) {
 
 pub(crate) unsafe fn sift_f2b_hook_delta_mode_dirty(sc_ptr: *const CScopeHandle) -> bool {
     let sc = unsafe { &*sc_ptr };
-    let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
+    let p = unsafe { &*sc.entity.arg };
     sc.nchanged > 0 || !p.added.is_null() || p.any_dirty
 }
 
@@ -303,7 +311,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_shape(
     sh: *mut CSiftScopeShape,
 ) {
     let sc = unsafe { &*sc_ptr };
-    let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
+    let p = unsafe { &*sc.entity.arg };
     unsafe { ptr::write(sh, (*p.sc).shape) };
 }
 
@@ -312,7 +320,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_added_rank_info(
     has: &mut bool,
 ) {
     let sc = unsafe { &*sc_ptr };
-    let p = unsafe { &*sc.entity.arg.cast::<CScopeParts>() };
+    let p = unsafe { &*sc.entity.arg };
     *has = !p.added.is_null();
 }
 
@@ -424,7 +432,7 @@ pub(crate) unsafe fn sift_f2b_hook_px_slot_state(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_px_build_granules(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     tids: *mut u64,
     n: u32,
@@ -499,13 +507,13 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_lookup_or_slot(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     slot: i32,
     sp: *const CSiftScopeSpan,
     out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &mut *p_ptr };
     let k = &mut p.keys_mask[slot as usize];
     if !k.mask.want.is_null() {
         unsafe { sift_host_free(k.mask.want) };
@@ -518,7 +526,7 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
     k.span = unsafe { *sp };
     let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
     let old = unsafe { sift_pg_mcxt_switch(pcx) };
-    let st = unsafe { sift_pg_over_read_mask(p_ptr.cast(), sp, &mut k.mask, err) };
+    let st = unsafe { sift_pg_over_read_mask(p_ptr, sp, &mut k.mask, err) };
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     if st == SiftStatus::Ok {
         unsafe { *out = (&raw const k.mask).cast() };
@@ -527,14 +535,14 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     ex: &mut *const CMapDispatch,
     n: &mut i32,
     ent: &mut *const CSiftScopeMapMeasure,
     al: &mut *mut CMapDispatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &mut *p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &mut *p_ptr };
     *ex = p.map_strings.cast();
     *al = ptr::null_mut();
     if !p.map_strings.is_null() {
@@ -565,7 +573,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_code_get(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     m_ptr: *const CSiftScopeMapMeasure,
     key_leaf: i32,
@@ -574,7 +582,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
 ) -> SiftStatus {
     let mut part = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) });
-    let (rel, m) = unsafe { ((*p_ptr.cast::<CScopeParts>()).rel, &*m_ptr) };
+    let (rel, m) = unsafe { ((*p_ptr).rel, &*m_ptr) };
     let mut code = -1i32;
     let st = unsafe {
         sift_pg_part_dict_code(rel, part, key_leaf, m.key.as_ptr().cast(), &mut code, err)
@@ -601,7 +609,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_granule_open_for_cells(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     g: u32,
     leaves: *const i32,
@@ -612,7 +620,7 @@ pub(crate) unsafe fn sift_f2b_hook_granule_open_for_cells(
 ) -> SiftStatus {
     let mut part = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err) });
-    let rel = unsafe { (*p_ptr.cast::<CScopeParts>()).rel };
+    let rel = unsafe { (*p_ptr).rel };
     unsafe { sift_pg_granule_open_cols(rel, part, g, leaves, nleaves, nrows_out, v_buf, err) }
 }
 
@@ -685,7 +693,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
         sift_pg_over_slot_of(p_ptr, (**ord).gidx, &mut slot, &mut g, err)
     });
     crate::try_status!(unsafe { sift_host_pg_mcxt_reset(cx, err) });
-    let old = unsafe { sift_pg_mcxt_switch(cx.cast()) };
+    let old = unsafe { sift_pg_mcxt_switch(cx) };
     let st = unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             sift_rs_f2b_granule_cells(p_ptr, slot, g, ord, cnt, rows, leaves, nl, cells, out_cx)
@@ -698,13 +706,12 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
 pub(crate) use super::dv_rt::*;
 
 unsafe fn alloc_map_dispatch(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: allocates zeroed `CMapDispatch` inside `p_ptr`'s owning memory context.
     let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
-    let md =
-        unsafe { super::common::host_alloc_in(pcx.cast(), size_of::<CMapDispatch>(), true, err) };
+    let md = unsafe { super::common::host_alloc_in(pcx, size_of::<CMapDispatch>(), true, err) };
     if md.is_null() {
         Err(SiftStatus::ErrOom)
     } else {

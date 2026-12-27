@@ -16,7 +16,7 @@ use super::super::pairs_probe::CSiftScopePartMapEntry;
 use super::super::prebuilt_lineage::sift_rs_f2b_crc32c_shift_zeros;
 use super::super::store_abi::{CF2ScopeFuse, CFuseScope};
 use super::super::store_structs::CSiftPart;
-use super::super::structs::{CScopeParts, CScopeSlot};
+use super::super::structs::CScopeSlot;
 use super::host_try_copy;
 use super::part_manifest::sift_pg_part_open_desc;
 use super::phase_stats::{sift_pg_dsa_get_addr, sift_pg_mcxt_switch, sift_pg_seg_corrupt};
@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let r = unsafe { &*r_raw };
-    let pt = r.part.cast::<CSiftPart>();
+    let pt = r.part;
     let sec = unsafe { &*r.sec.cast::<CSiftSecDirEntry>() };
     let x = unsafe { crate::f2::scope::store::common::host_alloc_cur(80, true, err) };
     if x.is_null() {
@@ -415,7 +415,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
 
 pub(crate) unsafe fn sift_pg_fuse_scope_check(
     fz_raw: *mut CF2ScopeFuse,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     s_idx: i32,
     ranges_raw: *const BuildRange,
     rout_raw: *const BuildRangeOut,
@@ -502,7 +502,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         }
         let np = if ro.nparts > 0 { ro.nparts } else { 1 };
         let ds = if np > 1 && ro.parts_dp != 0 {
-            unsafe { sift_pg_dsa_get_addr(fz.dsa, ro.parts_dp).cast::<CSiftPartDesc>() }
+            unsafe { sift_pg_dsa_get_addr(fz.dsa.cast(), ro.parts_dp).cast::<CSiftPartDesc>() }
         } else {
             &raw const ro.desc
         };
@@ -548,7 +548,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                     fz_raw,
                     store.cast(),
                     s_idx,
-                    p_ptr.cast(),
+                    p_ptr,
                     &mut pm,
                 );
                 if !pm.probe.is_null() {
@@ -574,7 +574,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
         };
     }
     if st_loop == SiftStatus::Ok && (*held_out && (*pl_io).is_null()) {
-        let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+        let p = unsafe { &*p_ptr };
         if p.n > 0 {
             let _ = unsafe { sift_pg_mcxt_switch(plcx) };
             let n = p.n as usize;
@@ -664,8 +664,8 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
 }
 
 pub(crate) unsafe fn sift_pg_fileset_init_files(
-    cx: *mut c_void,
-    fs: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    fs: *mut sift_abi::PgSharedFileSet,
     cb: *mut c_void,
     mem_out: *mut i32,
     keys_out: *mut i32,

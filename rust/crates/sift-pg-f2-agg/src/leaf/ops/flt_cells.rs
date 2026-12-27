@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     }
     for k in 0..nflt {
         let mut ba = leaf::preaggregate_pg::AggClauseBind::new(
-            unsafe { pg_list_nth(filter_list, k as c_int) },
+            unsafe { pg_list_nth(filter_list.cast(), k as c_int) },
             spec.cast_mut(),
             (unsafe { cl_p.cast::<u8>().add(k * clause_sz) }).cast(),
         );
@@ -197,11 +197,12 @@ pub(crate) unsafe fn sift_f2e_pg_col_def_flags(
 
 pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
     pa: *const c_void,
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     j: c_int,
     out: &mut CFilterAggBindInfo,
 ) {
-    let a0 = unsafe { leaf::preaggregate_pg::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
+    let a0 =
+        unsafe { leaf::preaggregate_pg::Spec::new(pa.cast_mut(), pb.cast_mut().cast()).query() };
     let a2 = unsafe { leaf::preaggregate_pg::Vec::new(pa.cast_mut()).query() };
     let mut info = CFilterAggBindInfo {
         fc: a0.arg2.cast(),
@@ -210,14 +211,14 @@ pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
     };
     if !pb.is_null() {
         let a1 = unsafe {
-            leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query()
+            leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut(), pb.cast_mut().cast()).query()
         };
         info.has_cond_streams = a1.flag0;
         info.fcol_dim = a1.arg7.cast();
     }
     if j >= 0 && j < a0.index0 {
         let aj = unsafe {
-            leaf::preaggregate_pg::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query()
+            leaf::preaggregate_pg::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut().cast()).query()
         };
         info.agg_kind = aj.oid0;
         info.fclause = aj.index0;
@@ -233,7 +234,7 @@ pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
 pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     pa: *const c_void,
     o: *const CSiftF2GranOffer,
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     fclause: c_int,
     leaf: c_int,
     is_count_star: bool,
@@ -246,7 +247,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
         is_count_star,
         pa.cast_mut(),
         o.cast_mut().cast(),
-        pb.cast_mut(),
+        pb.cast_mut().cast(),
         out_agg_bind,
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
@@ -254,7 +255,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_pb_set_agg_filter_state(
-    pb: *mut c_void,
+    pb: *mut sift_abi::HostPreaggBlock,
     j: c_int,
     set_has_cond: bool,
     set_res_bind: bool,
@@ -276,7 +277,7 @@ pub(crate) unsafe fn sift_f2e_pg_pb_set_agg_filter_state(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     cd: &mut *const CSiftPreaggCubeDesc,
     fcol_dim: &mut *const c_int,
     dict: &mut *const CSiftKeyDict,
@@ -284,8 +285,9 @@ pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
     res_mask: &mut u64,
     agg_mode: &mut *const u8,
 ) {
-    let a1 =
-        unsafe { leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
+    let a1 = unsafe {
+        leaf::preaggregate_pg::KeyDim::new(1, ptr::null_mut(), pb.cast_mut().cast()).query()
+    };
     *cd = a1.value2 as usize as *const CSiftPreaggCubeDesc;
     *fcol_dim = a1.arg7.cast();
     *dict = a1.arg2.cast();
@@ -346,7 +348,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     first: *const c_int,
     heap: *mut HostRel,
     base: *mut c_void,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     res_mask: u64,
     check_fn: F2eClauseEmptyCb,
     err: *mut SiftErrBuf,
@@ -414,7 +416,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                 let mut po = leaf::preaggregate_pg::F2ViewPartOpen::new(
                     part_id as i32,
                     base,
-                    store.cast_mut(),
+                    store.cast_mut().cast(),
                     desc as *const _ as *mut c_void,
                 );
                 if unsafe { po.call(err) } != SiftStatus::Ok {

@@ -6,7 +6,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgIndexInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
@@ -116,7 +116,7 @@ unsafe fn replaced_locator(index: *mut HostRel) -> Result<Option<(u32, u32, u32)
 unsafe fn colb_old_open(
     heap: *mut HostRel,
     index: *mut HostRel,
-    info: *mut c_void,
+    info: *mut PgIndexInfo,
 ) -> Result<Option<Box<ColOld>>, SiftError> {
     #[cfg(feature = "testing")]
     {
@@ -267,7 +267,7 @@ unsafe extern "C" fn rs_ob_fill_begin(
 }
 
 unsafe extern "C" fn rs_colk_run_rows(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     in_b: *const *mut SiftColBatchC,
     n: c_int,
 ) -> u32 {
@@ -391,7 +391,7 @@ unsafe fn colb_old_build(
 
 crate::col::build_request!(BeginRebuild {
     flag0: bool, flag1: bool, flag2: bool, number0: i64,
-    number1: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
+    number1: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgIndexInfo,
     arg3: *mut c_void, arg4: *mut c_void, value0: u64, value1: u64
 } |c| {
     let (heap, index, info) = (c.arg0, c.arg1, c.arg2);
@@ -429,7 +429,7 @@ crate::col::build_request!(BeginRebuild {
 });
 
 crate::col::build_request!(OldIndex {
-    metric0: f64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
+    metric0: f64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgIndexInfo,
     arg3: *mut c_void, arg4: *mut c_void, value0: u64, value1: u64
 } |c| {
     let (heap, index, info) = (c.arg0, c.arg1, c.arg2);
@@ -461,7 +461,7 @@ crate::col::build_request!(OldIndex {
 
 crate::col::build_request!(ReusePlan {
     flag0: bool, flag1: bool, metric0: f64, metric1: f64,
-    number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
+    number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgIndexInfo,
     arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void, value0: u64,
     value1: u64, value2: u64, value3: u64
 } |c| {
@@ -637,7 +637,7 @@ crate::col::build_request!(BuildOld {
 });
 
 crate::col::build_request!(BuildBtree {
-    number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
+    number0: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut PgIndexInfo,
     arg3: *mut c_void, arg4: *mut c_void
 } |c| {
     let bt = unsafe { &*c.arg3.cast::<BtPlan>() };

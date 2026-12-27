@@ -199,7 +199,7 @@ unsafe fn get_payload(
     len: u32,
     h: &SiftScopeCubeHeaderC,
     a: *mut SiftScopeCubeAccC,
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     want_dsets: u8,
     want_dim_bins: bool,
 ) -> bool {
@@ -249,7 +249,7 @@ unsafe fn get_payload(
         let mut nrollups_meta = 0u8;
         let mut rdefs = [SiftScopeRollupDefC::default(); SIFT_SCOPE_ROLLUPS_CAP];
         // SAFETY: queries rollup definitions from `SiftScopeMeta`.
-        unsafe { sift_f2a_meta_rollups_info(m.cast(), &mut nrollups_meta, rdefs.as_mut_ptr()) };
+        unsafe { sift_f2a_meta_rollups_info(m, &mut nrollups_meta, rdefs.as_mut_ptr()) };
         if nrollups_meta == s.nrollups {
             for (r, def) in rdefs.iter().enumerate().take(usize::from(s.nrollups)) {
                 ar.shape.rollup[r] = *def;
@@ -322,7 +322,7 @@ unsafe fn get_payload(
 }
 
 pub(crate) unsafe fn scube_read_header_inner(
-    s: *const c_void,
+    s: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u32,
     h: &mut SiftScopeCubeHeaderC,
@@ -330,7 +330,7 @@ pub(crate) unsafe fn scube_read_header_inner(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `s` is valid.
-    let slen = unsafe { sift_f2a_section_len(s.cast()) };
+    let slen = unsafe { sift_f2a_section_len(s) };
     if (len as usize) < size_of::<u16>() || off > slen || u64::from(len) > slen - off {
         return Ok(false);
     }
@@ -438,7 +438,7 @@ pub(crate) unsafe fn scube_read_header_inner(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn read_ext_kind(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     magic: u32,
     ord: u32,
     is_dset: bool,
@@ -486,7 +486,7 @@ unsafe fn read_ext_kind(
 }
 
 unsafe fn load_ext_streams(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     h: &SiftScopeCubeHeaderC,
     tail: *const c_char,
     tail_len: u32,
@@ -546,8 +546,8 @@ unsafe fn load_ext_streams(
 }
 
 pub(crate) unsafe fn scube_read_ext_inner(
-    m: *const c_void,
-    s: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    s: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     mut len: u32,
     need: SiftScopeNeedMaskC,
@@ -659,8 +659,8 @@ pub(crate) unsafe fn scube_read_ext_inner(
 /// `s`, `a`, and `ok_out` must be valid; `m` may be null.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scube_read_ext(
-    m: *const c_void,
-    s: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    s: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u32,
     need: SiftScopeNeedMaskC,

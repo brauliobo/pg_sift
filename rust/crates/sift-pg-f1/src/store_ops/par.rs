@@ -4,7 +4,7 @@ use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{
@@ -28,7 +28,7 @@ pub struct F1ParScanC {
     pub keys: *mut c_void,
     pub nkeys: c_int,
     pub quals: *const c_void,
-    pub snap: *mut c_void,
+    pub snap: *mut HostSnap,
     pub stats: *mut c_void,
     pub star: *mut c_void,
     pub emit: *const c_void,
@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stats: *mut c_void,
     star: *mut c_void,
     emit: *const c_void,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
 pub(crate) unsafe fn f1_par_plan_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cx: *mut HostMemCtx,
     out: &mut SiftParPlanC,
 ) -> Result<(), SiftError> {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
 pub(crate) unsafe fn sift_rs_f1_par_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cx: *mut HostMemCtx,
     out: *mut SiftParPlanC,
 ) -> Result<(), SiftError> {

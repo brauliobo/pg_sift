@@ -48,7 +48,7 @@ struct SpoolArenaTail {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftSpool {
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     file: *mut HostBufFile,
     buf: *mut u8,
     cap: usize,
@@ -558,14 +558,7 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut c_void, data: *const c_void, 
                     if !sp.buf.is_null() {
                         sift_host_realloc(sp.buf.cast(), ptr::null_mut(), plan.grow_cap, &mut eb)
                     } else {
-                        sift_host_alloc(
-                            sp.mcxt.cast(),
-                            ptr::null_mut(),
-                            plan.grow_cap,
-                            0,
-                            false,
-                            &mut eb,
-                        )
+                        sift_host_alloc(sp.mcxt, ptr::null_mut(), plan.grow_cap, 0, false, &mut eb)
                     }
                 };
                 if grown.is_null() {

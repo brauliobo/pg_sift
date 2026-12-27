@@ -80,7 +80,7 @@ sift_pg_base::pg_leaf!(StoreLock, sift_store_pg_lock, call(err: *mut SiftErrBuf)
 
 sift_pg_base::pg_leaf!(StoreTomb, sift_store_pg_tomb, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out p0: *mut c_void, out p1: *mut c_void, out u0: u64, in u1: u64, out n1: u32);
 
-sift_pg_base::pg_leaf!(StoreTransaction, sift_store_pg_transaction, call(err: *mut SiftErrBuf) -> SiftStatus, in n1: u32, in n0: u32, out b0: bool, out b1: bool, in p0: *mut c_void);
+sift_pg_base::pg_leaf!(StoreTransaction, sift_store_pg_transaction, call(err: *mut SiftErrBuf) -> SiftStatus, in n1: u32, in n0: u32, out b0: bool, out b1: bool, in p0: *mut sift_abi::HostSnap);
 
 sift_pg_base::pg_leaf!(StoreCallback, sift_store_pg_callback, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out b0: bool, in p0: *mut c_void, in p1: *mut c_void, in p2: *mut c_void, in n1: u32, out i0: i64, in p3: *mut c_void, in p4: *mut c_void, in u0: u64);
 
@@ -104,7 +104,7 @@ sift_pg_base::pg_leaf!(InspectPageInit, sift_inspect_pg_page_init, read() -> (),
 
 sift_pg_base::pg_leaf!(InspectCache, sift_inspect_pg_cache, read() -> (), in n0: u32);
 
-sift_pg_base::pg_leaf!(InspectSnapshot, sift_inspect_pg_snapshot, read() -> (), in p0: *mut c_void, in b0: bool, out n0: u32, out i0: i64);
+sift_pg_base::pg_leaf!(InspectSnapshot, sift_inspect_pg_snapshot, read() -> (), in p0: *mut sift_abi::HostSnap, in b0: bool, out n0: u32, out i0: i64);
 
 sift_pg_base::pg_leaf!(InspectRuntime, sift_inspect_pg_runtime, read() -> (), in n0: u32, out p0: *mut c_void, out p1: *mut c_void, out i0: i64, out b0: bool, out n1: u32, out u0: u64, out u1: u64, out i1: i64, out b1: bool, out b2: bool, out p2: *mut c_void, out n2: u32, out n3: u32);
 pub use sift_pg_table::types::CSiftF1Xlog as CSiftXlog;
@@ -373,16 +373,16 @@ pub fn unlock_page(rel: *mut HostRel, blk: u32, excl: bool) {
     unsafe { UnlockPage(rel, blk, if excl { 7 } else { 5 }) };
 }
 
-pub fn current_mcxt() -> *mut c_void {
+pub fn current_mcxt() -> *mut sift_abi::HostMemCtx {
     let mut a = pg_leaf!(InspectRuntime; n0: 3);
     unsafe { a.read() };
-    a.p0
+    a.p0.cast()
 }
 
-pub fn switch_mcxt(cx: *mut c_void) -> *mut c_void {
+pub fn switch_mcxt(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     let mut a = pg_leaf!(InspectRuntime; n0: 4, p1: cx);
     unsafe { a.read() };
-    a.p0
+    a.p0.cast()
 }
 
 pub fn visit_phase(which: u32) {
@@ -627,7 +627,7 @@ pub(crate) fn col_rel_key_info(index: *mut HostRel) -> (*mut c_void, c_int) {
 pub(crate) fn cseg_open_op(
     rel: *mut HostRel,
     entry: *const c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut oa = pg_leaf!(StoreCatalog; n0: 4, p0: rel, p1: entry.cast_mut(), p3: mcxt);

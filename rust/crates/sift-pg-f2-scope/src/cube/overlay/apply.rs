@@ -1,9 +1,9 @@
 use super::*;
 
 unsafe fn parts_clean(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut prev = 0u64;
@@ -40,11 +40,11 @@ unsafe fn parts_clean(
 /// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     shape: SiftScopeShapeC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     ed: &SiftScopeEditC,
     out: *mut SiftScopeCubeAccC,
     exact: *mut bool,
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
 }
 
 unsafe fn strides_overlap(
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     gidx: u32,
     span: &SiftScopeSpanC,
     err: *mut SiftErrBuf,
@@ -186,7 +186,7 @@ unsafe fn strides_overlap(
 }
 
 unsafe fn span_granules(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     span: &SiftScopeSpanC,
     nrefs: u32,
@@ -223,12 +223,12 @@ unsafe fn span_granules(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn key_granules_slice(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: *const [f64; 2],
     r: &SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     span: &SiftScopeSpanC,
     skip: &[i64],
     acc: *mut SiftScopeCubeAccC,
@@ -327,11 +327,11 @@ unsafe fn key_granules_slice(
 /// Pointers must be valid for their roles.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_overlay_slice(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     key: i64,
     q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     changed: *const i64,
     nchanged: u32,
     span: SiftScopeSpanC,

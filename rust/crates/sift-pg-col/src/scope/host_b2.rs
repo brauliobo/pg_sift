@@ -164,7 +164,7 @@ pub(super) unsafe fn stale_open(
     arg_index: *mut c_void,
     out_count: &mut i64,
     out_heap: &mut *mut c_void,
-    out_snapshot: &mut *mut c_void,
+    out_snapshot: &mut *mut sift_abi::HostSnap,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
@@ -203,7 +203,7 @@ pub(super) unsafe fn stale_open(
 
 pub(super) unsafe fn stale_close(arg_heap: *mut c_void, arg_snap: *mut c_void) {
     unsafe { sift_cpg_table_close(arg_heap.cast(), NO_LOCK) };
-    unsafe { ffi::sift_sc_release_snapshot(arg_snap) };
+    unsafe { ffi::sift_sc_release_snapshot(arg_snap.cast()) };
 }
 
 pub(super) unsafe fn dir_summary(

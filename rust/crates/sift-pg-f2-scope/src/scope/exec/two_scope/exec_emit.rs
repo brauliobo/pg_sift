@@ -110,9 +110,9 @@ impl TwoSpoolBuf {
         }
         if self.file.is_null() {
             let mut f = ptr::null_mut();
-            let old = unsafe { switch_cx(self.owner) };
+            let old = unsafe { switch_cx(self.owner.cast()) };
             let st = unsafe { crate::c_host::sift_host_buffile_create_temp(false, &mut f, err) };
-            unsafe { switch_cx(old) };
+            unsafe { switch_cx(old.cast()) };
             if st != SiftStatus::Ok || f.is_null() {
                 return Err(if st != SiftStatus::Ok {
                     st
@@ -262,7 +262,7 @@ unsafe fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
 }
 
 unsafe fn put_dim_val(
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     dim: i32,
     gkey: i64,
     v: &mut CSiftVec,
@@ -340,11 +340,11 @@ unsafe fn put_rdim_payload_vec(rdim: *const CSiftStarDim, dr: u32, pay_idx: i32,
 
 unsafe fn build_probe_slot(
     tp: &TwoScopePlan,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     g: &TwoEmitGroupC,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     arm_desc: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let old = unsafe { switch_cx(cx) };
@@ -394,14 +394,14 @@ unsafe fn build_probe_slot(
         }
         unsafe { two_slot_op(slot, 0, 1, 0, err) }
     })();
-    unsafe { switch_cx(old) };
+    unsafe { switch_cx(old.cast()) };
     res
 }
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn emit_one_target(
     tp: &TwoScopePlan,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     outer_group: *mut c_void,
     g: &TwoEmitGroupC,
     ids: &[i64],
@@ -409,11 +409,11 @@ unsafe fn emit_one_target(
     keyvec: &mut [*mut CSiftVec],
     spine_expr: &[*mut c_void],
     sp: *mut c_void,
-    spine_cx: *mut c_void,
+    spine_cx: *mut sift_abi::HostMemCtx,
     dv: &mut CSiftVec,
     argvec: &mut [*mut CSiftVec],
     acc: &[AggAccC],
-    batch_cx: *mut c_void,
+    batch_cx: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe { f2s_pg_phase_visit(PV_TWO_TARGET) };
@@ -430,7 +430,7 @@ unsafe fn emit_one_target(
                 crate::check_status(unsafe {
                     f2s_pg_two_op(
                         19,
-                        spine_cx,
+                        spine_cx.cast(),
                         sp,
                         spine_expr[i],
                         (&raw mut kv_buf[i]).cast(),
@@ -463,7 +463,7 @@ unsafe fn emit_one_target(
         }
         Ok(())
     })();
-    unsafe { switch_cx(old) };
+    unsafe { switch_cx(old.cast()) };
     fill_res?;
 
     let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
@@ -557,14 +557,14 @@ unsafe fn emit_one_target(
     };
     unsafe { pg_mcxt_reset(batch_cx) };
     if !spine_cx.is_null() {
-        let _ = unsafe { two_ecxt_op(spine_cx, 4, err) };
+        let _ = unsafe { two_ecxt_op(spine_cx.cast(), 4, err) };
     }
     upd_res
 }
 
 pub unsafe fn two_scope_emit_groups(
     tp: &mut TwoScopePlan,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     outer_group: *mut c_void,
     spine_hash: *mut c_void,
     arm_desc: *mut c_void,
@@ -594,7 +594,7 @@ pub unsafe fn two_scope_emit_groups(
         let vt = if ext.keys[i].kind == STWO_KEY_MONTH {
             SVEC_I32
         } else if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
-            unsafe { crate::host::sift_agg_preagg_star_vec_type(tp.rdim.cast(), ext.keys[i].idx) }
+            unsafe { crate::host::sift_agg_preagg_star_vec_type(tp.rdim, ext.keys[i].idx) }
         } else {
             vec_type_of(typid)
         };
@@ -730,7 +730,7 @@ pub unsafe fn two_scope_emit_groups(
         }
         if !spine_hash.is_null() {
             if let Err(s) =
-                unsafe { build_probe_slot(tp, sc, &g, probe_slot, arm_desc, batch_cx, err) }
+                unsafe { build_probe_slot(tp, sc, &g, probe_slot.cast(), arm_desc, batch_cx, err) }
             {
                 ret_st = s;
                 break;
@@ -777,7 +777,7 @@ pub unsafe fn two_scope_emit_groups(
                         &mut keyvec,
                         &spine_expr,
                         sp,
-                        spine_cx,
+                        spine_cx.cast(),
                         &mut dv,
                         &mut argvec,
                         &acc,

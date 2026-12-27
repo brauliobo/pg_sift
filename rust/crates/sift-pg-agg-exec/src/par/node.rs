@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
 
 use crate::abi::agg::CAggAcc;
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
     srcs: *const CSiftAggScanSrc,
     ns: c_int,
     star: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     mcx: *mut HostMemCtx,
     tcx: *mut HostMemCtx,
 ) -> *mut CSiftAggParNode {
@@ -350,7 +350,7 @@ pub unsafe fn sift_agg_par_leader_bytes(pn: *mut CSiftAggParNode) -> usize {
 pub unsafe fn par_src_begin(
     ops: *const CSiftStoreParOps,
     src: *const CSiftAggScanSrc,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     st: *mut CSiftAggScanStats,
     star: *mut c_void,
     rows: *mut c_void,
@@ -390,7 +390,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
         let bgt = raw.max(ldr.saturating_add((*pn).plan_window));
         let grant = (*pn).owner.grant.as_mut_ptr().cast::<c_void>();
         let mcx = (*pn).mcx;
-        c_try(|| sift_mem_commit(grant, mcx.cast(), bgt))?;
+        c_try(|| sift_mem_commit(grant, mcx, bgt))?;
         if !(*pn).staged_start.is_null() {
             if let Some(clean_fn) = (*pn).cleanup.func {
                 c_try(|| clean_fn(pn.cast()))?;

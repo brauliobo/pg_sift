@@ -16,7 +16,7 @@ pub unsafe fn cds_map_key_now_try(
     let (mut curcid, mut xmin, mut xmax) = (0u32, 0u32, 0u32);
     unsafe {
         sift_f2_pg_snap_info(
-            v.snap,
+            v.snap.cast(),
             &mut snap_ty,
             &mut curcid,
             &mut xmin,
@@ -28,7 +28,7 @@ pub unsafe fn cds_map_key_now_try(
     let snap_xcc = {
         let mut sio = CSiftF2PgIo {
             a: 0,
-            p1: v.snap,
+            p1: v.snap.cast(),
             ..Default::default()
         };
         cd_op(8, &mut sio)?;
@@ -138,7 +138,7 @@ pub unsafe fn cds_map_key_now_try(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cds_load_map_try(
     rel: *mut sift_abi::HostRel,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     vis: *mut c_void,
     e: *const c_void,
     tv: *const c_void,
@@ -182,8 +182,8 @@ pub unsafe fn cds_load_map_try(
             granule_hi: g,
             attnum_bloom: bloom,
         };
-        let mcx = unsafe { sift_col_delta_part_map_context(cx.cast()) };
-        let old = unsafe { sift_r3_mcxt_switch(mcx.cast()) };
+        let mcx = unsafe { sift_col_delta_part_map_context(cx) };
+        let old = unsafe { sift_r3_mcxt_switch(mcx) };
         loaded = unsafe {
             sift_col_delta_load_map_pruned(rel.cast(), e, tv, &pr, ng, vis, ver, &mut settled)
         };
@@ -322,7 +322,7 @@ pub unsafe fn cds_point_read_try(
     let mut snap_ty = 0i32;
     unsafe {
         sift_f2_pg_snap_info(
-            v.snap,
+            v.snap.cast(),
             &mut snap_ty,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -495,9 +495,9 @@ use crate::host::sift_f2s_kept;
 
 pub unsafe fn sift_col_delta_protected_attrs(
     rel: *mut sift_abi::HostRel,
-    store_p: *const c_void,
+    store_p: *const crate::types::CSiftF2Store,
 ) -> *mut c_void {
-    let s = unsafe { &*store_p.cast::<CSiftF2Store>() };
+    let s = unsafe { &*store_p };
     let mut atts: Vec<i16> = Vec::new();
     let has_connect = !s.opts.connect.is_null() && unsafe { *s.opts.connect } != 0;
     if has_connect {
@@ -529,7 +529,7 @@ pub unsafe fn sift_col_delta_protected_attrs(
     }
     let mut io = CSiftF2PgIo {
         p0: rel.cast(),
-        cp0: store_p,
+        cp0: store_p.cast(),
         cp1: atts.as_ptr().cast(),
         a: atts.len() as u32,
         b0: !has_connect,
@@ -654,7 +654,7 @@ pub unsafe fn cd_modify_verdict_into(
     let mut o_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
     let mut rloc = CRelFileLocator::default();
     unsafe {
-        sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut v).cast(), r.cast(), s);
+        sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut v).cast(), r.cast(), s.cast());
         sift_col_delta_ops_init(o_uninit.as_mut_ptr(), ptr::from_mut(&mut v).cast());
         let o = o_uninit.assume_init();
         sift_f2_pg_rel_info(

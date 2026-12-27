@@ -5,7 +5,7 @@ use super::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use super::{
     ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_OBJECT_NOT_IN_PREREQ, ERRCODE_UNDEFINED_TABLE,
@@ -459,7 +459,7 @@ pub(crate) unsafe fn sift_crt_require_select(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_check_catalog_trigger(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     fn_name: *const c_char,
     catalog: *const c_char,
 ) {
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn sift_check_catalog_trigger(
 // ---- json_build_object ----
 
 pub(crate) unsafe fn sift_crt_json_build_object(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
@@ -515,7 +515,7 @@ struct CSiftArgState {
 }
 
 pub(crate) unsafe fn sift_crt_argext_trans(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     dir: c_int,
     out_datum: *mut usize,
     out_isnull: *mut bool,
@@ -599,7 +599,7 @@ pub(crate) unsafe fn sift_crt_argext_trans(
 }
 
 pub(crate) unsafe fn sift_crt_argext_combine(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     dir: c_int,
     out_datum: *mut usize,
     out_isnull: *mut bool,
@@ -662,7 +662,7 @@ pub(crate) unsafe fn sift_crt_argext_combine(
 }
 
 unsafe fn argext_alloc_state(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     meta: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSiftArgState, SiftStatus> {
@@ -704,7 +704,7 @@ unsafe fn argext_is_better(
 }
 
 pub(crate) unsafe fn sift_crt_argext_serial(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -719,7 +719,7 @@ pub(crate) unsafe fn sift_crt_argext_serial(
 }
 
 pub(crate) unsafe fn sift_crt_argext_deserial(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -734,7 +734,7 @@ pub(crate) unsafe fn sift_crt_argext_deserial(
 }
 
 pub(crate) unsafe fn sift_crt_argext_final(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
@@ -790,7 +790,7 @@ pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void)
 }
 
 pub(crate) unsafe fn sift_crt_tokenize(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::leaf_actions::tokenize_exec(fcinfo.cast(), err) }
@@ -801,7 +801,7 @@ pub unsafe extern "C" fn sift_facet_recheck_begin(
     r: *mut c_void,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     dir_version: u32,
 ) {
     unsafe {
@@ -810,7 +810,7 @@ pub unsafe extern "C" fn sift_facet_recheck_begin(
                 r,
                 heap.cast(),
                 index.cast(),
-                snapshot,
+                snapshot.cast(),
                 u64::from(dir_version),
                 eb,
             )
@@ -878,10 +878,10 @@ pub unsafe extern "C" fn sift_span_fail(what: *const c_char, need: usize, have: 
 pub unsafe extern "C" fn sift_filter_build(
     tbm: *mut c_void,
     maxbytes: usize,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut c_void {
     unsafe {
-        let f = sift_filter_create(mcxt.cast());
+        let f = sift_filter_create(mcxt);
         pg_rs_call(ptr::null_mut(), |eb| {
             super::leaf_actions::filter_build(f.cast(), tbm, maxbytes as u64, eb)
         });

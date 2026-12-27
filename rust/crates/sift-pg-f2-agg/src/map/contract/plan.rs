@@ -358,10 +358,10 @@ unsafe fn rcol_expr_req_dims_ok(
         if !sift_pg_map_pgexpr_vars(e, &mut vars, err) || err_failed(err) {
             return !err_failed(err);
         }
-        let nvars = sift_pg_map_list_len(vars);
+        let nvars = sift_pg_map_list_len(vars.cast());
         let x = &*spec.ext;
         for i in 0..nvars {
-            let v = sift_pg_map_list_nth(vars, i);
+            let v = sift_pg_map_list_nth(vars.cast(), i);
             let ridx = sift_pg_map_var_attno(v) - 1;
             if ridx >= 0 && ridx < x.nrcol {
                 let rc = &x.rcol[ridx as usize];
@@ -369,13 +369,13 @@ unsafe fn rcol_expr_req_dims_ok(
                     let leaf = spec_col_leaf(spec, schema, first, rc);
                     let is_str = agg_class_for_oid(rc.typid) == SAGG_C_TEXT;
                     if !cube_req_leaf_ok(cd, schema, leaf, is_str, false, direct) {
-                        sift_pg_map_list_free(vars);
+                        sift_pg_map_list_free(vars.cast());
                         return false;
                     }
                 }
             }
         }
-        sift_pg_map_list_free(vars);
+        sift_pg_map_list_free(vars.cast());
         true
     }
 }
@@ -493,21 +493,21 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
         }
         if !sr.ext.is_null() {
             let x = &*sr.ext;
-            let nj = sift_pg_map_list_len(x.jexpr);
+            let nj = sift_pg_map_list_len(x.jexpr.cast());
             for ji in 0..nj {
                 if ji == shift_jexpr {
                     continue;
                 }
-                let je = sift_pg_map_list_nth(x.jexpr, ji);
+                let je = sift_pg_map_list_nth(x.jexpr.cast(), ji);
                 if !rcol_expr_req_dims_ok(sr, sch, first, cd, je, &mut direct, err)
                     || err_failed(err)
                 {
                     return false;
                 }
             }
-            let nr = sift_pg_map_list_len(x.resid);
+            let nr = sift_pg_map_list_len(x.resid.cast());
             for ri in 0..nr {
-                let re = sift_pg_map_list_nth(x.resid, ri);
+                let re = sift_pg_map_list_nth(x.resid.cast(), ri);
                 if !rcol_expr_req_dims_ok(sr, sch, first, cd, re, &mut direct, err)
                     || err_failed(err)
                 {

@@ -265,7 +265,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     part_id: u64,
     gidx: u32,
     h: *const SiftScopeGranHeadC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     homes: *const SiftHomeSetC,
     caller: *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -521,10 +521,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
     if !budget.is_null() {
         // SAFETY: attaches pool budget.
         unsafe {
-            sift_f2a_scpool_attach_budget(
-                wr.data.as_mut_ptr().cast::<c_void>(),
-                budget.cast::<c_void>(),
-            )
+            sift_f2a_scpool_attach_budget(wr.data.as_mut_ptr().cast(), budget.cast::<c_void>())
         };
     }
     SiftStatus::Ok
@@ -546,7 +543,7 @@ pub(crate) unsafe fn mw_push_block_inner(
         // SAFETY: appends encoded block bytes to `w.data`.
         crate::try_status!(unsafe {
             sift_f2a_scpool_append(
-                w.data.as_mut_ptr().cast::<c_void>(),
+                w.data.as_mut_ptr().cast(),
                 bytes.cast::<c_void>(),
                 u64::from(len),
                 err,

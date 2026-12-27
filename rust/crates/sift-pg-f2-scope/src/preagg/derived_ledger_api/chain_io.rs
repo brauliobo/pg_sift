@@ -572,7 +572,7 @@ struct LedgerWriteCtx {
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
-    parts: *mut c_void,
+    parts: *mut sift_abi::HostBuildGuard,
     below: u32,
     reuse_syn: bool,
     guard: *mut c_void,
@@ -771,7 +771,7 @@ unsafe extern "C" fn ledger_write_catch_pre(arg: *mut c_void) {
         sift_manifest_publish_unlock(c.publish);
         let _ = sift_f2_track_metadata(c.old_track.cast());
         let guard_cx = *c.guard.byte_add(GUARD_CX_OFF).cast::<*mut c_void>();
-        let _ = MemoryContextSwitchTo(guard_cx);
+        let _ = MemoryContextSwitchTo(guard_cx.cast());
     }
 }
 
@@ -793,7 +793,7 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
-    parts: *mut c_void,
+    parts: *mut sift_abi::HostBuildGuard,
     below: u32,
     reuse_syn: bool,
 ) {

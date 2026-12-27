@@ -487,13 +487,13 @@ pub(super) unsafe fn stream_topk_append_raw(
             return SiftStatus::Ok;
         }
         // SAFETY: `rec.from` is valid `SiftScopeMetaC`.
-        let fm = unsafe { &*rec.from.cast::<SiftScopeMetaC>() };
+        let fm = unsafe { &*rec.from };
         let off = scope_ring_offset(&rec.root);
         let mut tmp = vec![0u8; bytes as usize];
         // SAFETY: reads ring bytes from `fm.topk`.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&fm.topk).cast::<c_void>(),
+                ptr::from_ref(&fm.topk),
                 off,
                 u64::from(bytes),
                 tmp.as_mut_ptr().cast::<c_void>(),

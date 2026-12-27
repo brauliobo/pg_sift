@@ -137,13 +137,13 @@ pub(crate) unsafe fn sift_r3_tier_src_read_try(
 }
 
 pub(crate) unsafe fn sift_r3_tier_pf_register_cb(
-    owner_cx: *mut c_void,
+    owner_cx: *mut sift_abi::HostMemCtx,
     pf_slot: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
-            owner_cx.cast(),
+            owner_cx,
             pf_slot_cb_cleanup,
             pf_slot.cast(),
             err,
@@ -440,8 +440,9 @@ pub(crate) fn dispatch_tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftE
             let parent = a.p1;
             a.p0 = unsafe {
                 pg_try(move || {
-                    sift_cache_create_context_in(parent, c"sift cache tier policy".as_ptr())
+                    sift_cache_create_context_in(parent.cast(), c"sift cache tier policy".as_ptr())
                 })?
+                .cast()
             };
             Ok(())
         }
@@ -615,12 +616,12 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                         a.rel,
                         a.d.cast(),
                         (*a.e).part_id as u32,
-                    );
+                    )
+                    .cast();
                 }
                 18 => {
                     a.b0 = crate::f2::storage::root::trampolines::sift_f2_exc_has_wide_blob(
-                        a.rel,
-                        a.part.cast(),
+                        a.rel, a.part,
                     );
                 }
                 19 => {

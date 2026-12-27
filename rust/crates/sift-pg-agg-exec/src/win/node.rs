@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::run_ffi;
@@ -51,8 +51,8 @@ use crate::win::plan_node::*;
 
 struct WindowState {
     node: *mut c_void,
-    priv_: *mut c_void,
-    quals: *mut c_void,
+    priv_: *mut PgList,
+    quals: *mut PgList,
     spec: *mut CSiftAggWindowSpec,
     cx: *mut HostMemCtx,
     src: *mut CSiftAggSource,
@@ -268,21 +268,24 @@ unsafe fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
     }
 }
 
-unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), SiftError> {
+unsafe fn window_start(
+    st: &mut WindowState,
+    estate: *mut sift_abi::PgExecutorState,
+) -> Result<(), SiftError> {
     // SAFETY: opens source, compiles spec/quals/filters, and initializes execution engine.
     unsafe {
         let mut csf = [0u64; 9];
         fast(18, p_u64(st.node), p_u64(csf.as_mut_ptr()), 0);
         let qcx: *mut HostMemCtx = u64_p(csf[5]);
-        let snap: *mut c_void = u64_p(csf[6]);
+        let snap: *mut sift_abi::HostSnap = u64_p(csf[6]);
         let params: *mut c_void = u64_p(csf[7]);
         let ints = list_nth_ptr(st.priv_, 0);
-        let is_table = list_nth_i32(ints, 6) != 0;
-        let oid = list_nth_i32(ints, 0) as u32;
+        let is_table = list_nth_i32(ints.cast(), 6) != 0;
+        let oid = list_nth_i32(ints.cast(), 0) as u32;
         let mut inp: CSiftAggInput = core::mem::zeroed();
         let source = c_try(|| sift_agg_source_open(oid, is_table, 1, (&raw mut inp).cast()))?;
         c_try(|| sift_agg_source_enter(source, is_table, snap))?;
-        st.cx = c_try(|| sift_mem_allocset_create(qcx.cast(), c"sift agg run".as_ptr()))?.cast();
+        st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg run".as_ptr()))?.cast();
         st.started = true;
         sift_agg_input_bind(&raw mut inp, estate);
         c_try(|| sift_agg_source_close(source, is_table, 0))?;
@@ -312,7 +315,7 @@ unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), 
                 st.filters = palloc0(nf.max(1) * 41616)?;
                 if !sift_agg_winx_filters(
                     cx,
-                    list_nth_ptr(st.priv_, PRIV_FUNCS),
+                    list_nth_ptr(st.priv_, PRIV_FUNCS).cast(),
                     rti,
                     params,
                     &raw mut inp,
@@ -343,7 +346,9 @@ unsafe fn window_start(st: &mut WindowState, estate: *mut c_void) -> Result<(), 
             let bgt = sift_work_budget() / 4;
             let av = st.attvar.as_ptr();
             let na = st.attvar.len() as i32;
-            c_try(|| sift_win_carry_open(cx, (&raw const inp).cast_mut().cast(), av, na, bgt))?
+            c_try(|| {
+                sift_win_carry_open(cx, (&raw const inp).cast_mut().cast(), av.cast(), na, bgt)
+            })?
         };
         let mut open_in = inp;
         c_try(|| {
@@ -436,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
         run_ffi(err, || {
             let mut csf = [0u64; 9];
             fast(18, p_u64(node), p_u64(csf.as_mut_ptr()), 0);
-            let priv_: *mut c_void = u64_p(csf[0]);
+            let priv_: *mut PgList = u64_p(csf[0]);
             let qcx: *mut HostMemCtx = u64_p(csf[5]);
             let tlist = list_nth_ptr(priv_, 1);
             let funcs = list_nth_ptr(priv_, PRIV_FUNCS);
@@ -453,23 +458,23 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
             )?
             .cast::<CSiftAggWindowSpec>();
             let row_cx = mcxt_create_small(qcx, c"sift window row")?;
-            let nt = list_len(tlist) as usize;
-            let nf = list_len(funcs) as usize;
+            let nt = list_len(tlist.cast()) as usize;
+            let nf = list_len(funcs.cast()) as usize;
             let mut attnos = Vec::with_capacity(nt);
             let mut attvar = Vec::with_capacity(nt);
             let mut entry = vec![-1i32; nt];
             for (i, ent) in entry.iter_mut().enumerate() {
-                let te = list_nth_ptr(tlist, i as i32);
+                let te = list_nth_ptr(tlist.cast(), i as i32);
                 let expr: *mut c_void = u64_p(node_fields(8, te)?[0]);
-                if node_tag(expr) == PWT_TAG_VAR {
+                if node_tag(expr.cast()) == PWT_TAG_VAR {
                     let vatt = node_fields(0, expr)?[1] as i64 as i16;
                     *ent = attnos.len() as i32;
                     attvar.push(expr as *const c_void);
                     attnos.push(vatt);
                 } else {
                     for f in 0..nf {
-                        let wf = list_nth_ptr(funcs, f as i32);
-                        if c_try(|| equal(wf, expr))? {
+                        let wf = list_nth_ptr(funcs.cast(), f as i32);
+                        if c_try(|| equal(wf.cast(), expr.cast()))? {
                             *ent = -1 - (f as i32);
                             break;
                         }
@@ -479,7 +484,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
             let st = Box::new(WindowState {
                 node,
                 priv_,
-                quals,
+                quals: quals.cast(),
                 spec,
                 cx: ptr::null_mut(),
                 src: ptr::null_mut(),
@@ -524,7 +529,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
             }
             let slot: *mut c_void = u64_p(csf[1]);
             fast(6, p_u64(slot), 0, 0);
-            c_try(|| MemoryContextReset(st.row_cx.cast()))?;
+            c_try(|| MemoryContextReset(st.row_cx))?;
             if st.done {
                 *slot_out = ptr::null_mut();
                 return Ok(());
@@ -563,7 +568,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_end(
             let mut st = Box::from_raw(p);
             let r = window_release(&mut st);
             let rcx = st.row_cx;
-            let _ = c_try(|| MemoryContextDelete(rcx.cast()));
+            let _ = c_try(|| MemoryContextDelete(rcx));
             r
         })
     }
@@ -579,7 +584,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_rescan(
         run_ffi(err, || {
             let st = &mut *u64_p::<WindowState>(fast(16, p_u64(node), 0, 0));
             window_release(st)?;
-            c_try(|| MemoryContextReset(st.row_cx.cast()))?;
+            c_try(|| MemoryContextReset(st.row_cx))?;
             let _ = pg_op(11, &[p_u64(node)])?;
             Ok(())
         })
@@ -590,7 +595,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_rescan(
 pub unsafe extern "C" fn sift_rs_pwt_win_explain(
     node: *mut c_void,
     _anc: *mut c_void,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: runs inside `run_ffi`.
@@ -605,8 +610,8 @@ pub unsafe extern "C" fn sift_rs_pwt_win_explain(
                 &st.stats
             };
             let ints = list_nth_ptr(st.priv_, 0);
-            let oid = list_nth_i32(ints, 0) as u32;
-            let is_tbl = list_nth_i32(ints, 6) != 0;
+            let oid = list_nth_i32(ints.cast(), 0) as u32;
+            let is_tbl = list_nth_i32(ints.cast(), 6) != 0;
             c_try(|| sift_agg_explain_index(es, oid, is_tbl))?;
             if st.started {
                 let flags = fast(19, p_u64(es), 0, 0);

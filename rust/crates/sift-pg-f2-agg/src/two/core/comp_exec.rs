@@ -197,7 +197,7 @@ unsafe fn cell_shift_safe(
                 return true;
             }
             if !sift_agg_preagg_cell_range_matches(
-                rdim.cast::<c_void>(),
+                rdim,
                 cd,
                 grp,
                 rm_dim,

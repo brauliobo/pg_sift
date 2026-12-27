@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostBufFile, SiftErrBuf};
+use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf};
 use sift_host::SiftError;
 
 use super::status_to_err;
@@ -32,7 +32,7 @@ pub struct CSiftScopePoolBudget {
     pub used: u64,
     pub peak: u64,
     pub limit: u64,
-    pub live_cx: *mut c_void,
+    pub live_cx: *mut HostMemCtx,
 }
 
 /// Exact C ABI layout of `SiftHandoffWriter` (1456 bytes).
@@ -43,9 +43,9 @@ pub struct CSiftHandoffWriter {
     pub cap: u64,
     pub shm_len: u64,
     pub raw_len: u64,
-    pub fs: *mut c_void,
+    pub fs: *mut PgSharedFileSet,
     pub name: *const c_char,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
     pub file: *mut HostBufFile,
     pub lz4: [u8; 1376],
     pub budget: *mut CSiftScopePoolBudget,
@@ -97,7 +97,7 @@ use super::pg_leaf::{
 pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
     w: *mut c_void,
     f: *mut HostBufFile,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: guarded `sift_scope_spill_init`.
@@ -131,9 +131,9 @@ pub(crate) unsafe fn sift_handoff_writer_init(
     w: *mut CSiftHandoffWriter,
     shm: *mut u8,
     cap: u64,
-    fs: *mut c_void,
+    fs: *mut PgSharedFileSet,
     name: *const c_char,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) {
     // SAFETY: zero-initializes `w` and populates fields.
     unsafe {
@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
     r_ptr: *mut CSiftHandoffReader,
     shm: *const u8,
     len: CSiftHandoffLen,
-    fs: *mut c_void,
+    fs: *mut PgSharedFileSet,
     name: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: zero-initializes `r_ptr`.

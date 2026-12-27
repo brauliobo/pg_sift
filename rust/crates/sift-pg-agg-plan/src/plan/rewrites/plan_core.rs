@@ -347,9 +347,9 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
     root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
     best: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
     _clauses: *mut c_void,
-    custom_plans: *mut c_void,
+    custom_plans: *mut sift_abi::PgList,
     out_plan: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -528,7 +528,7 @@ pub unsafe extern "C" fn sift_agg_outputs_as_written(
 pub unsafe extern "C" fn sift_agg_compile_head(
     p: *mut CAggPlan,
     extra: *mut c_void,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
 ) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || compile_head_impl(p, p2u(extra), p2u(group_exprs))) }
@@ -538,7 +538,7 @@ pub unsafe extern "C" fn sift_agg_compile_head(
 pub unsafe extern "C" fn sift_agg_compile_on(
     p: *mut CAggPlan,
     extra: *mut c_void,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
 ) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe { run_pg(false, || compile_on_impl(p, p2u(extra), p2u(group_exprs))) }
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn sift_agg_compile_on(
 
 pub unsafe extern "C" fn sift_agg_add_join_path(
     p: *mut CAggPlan,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
     having: *mut c_void,
     child_paths: *mut c_void,
     extra_startup: f64,
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_agg_add_join_path(
 pub unsafe extern "C" fn sift_agg_add_group_path(
     p: *mut CAggPlan,
     output_rel: *mut sift_abi::HostRelOptInfo,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
     having: *mut c_void,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
@@ -594,7 +594,7 @@ pub unsafe extern "C" fn sift_agg_scan_paths(
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {

@@ -180,20 +180,21 @@ pub unsafe fn sift_tbl_f2_locks_init() {
     }
 }
 
-pub unsafe fn sift_rowlock_txn_cx() -> *mut c_void {
+pub unsafe fn sift_rowlock_txn_cx() -> *mut sift_abi::HostMemCtx {
     let mut cx = ESC_TXN_CX.get();
     if cx.is_null() {
         let top = unsafe { sift_f2_pg_top_xact_cx() };
-        if let Ok(new_cx) = crate::pg_leaf::alloc_mcxt(top, c"sift f2 row locks of the transaction")
+        if let Ok(new_cx) =
+            crate::pg_leaf::alloc_mcxt(top.cast(), c"sift f2 row locks of the transaction")
         {
             cx = new_cx;
         }
         if !cx.is_null() {
-            unsafe { sift_cache_charge(cx) };
+            unsafe { sift_cache_charge(cx.cast()) };
             ESC_TXN_CX.set(cx);
         }
     }
-    cx
+    cx.cast()
 }
 
 pub unsafe fn sift_rowlock_table_init(t_raw: *mut c_void, tranche: c_int) {
@@ -505,7 +506,7 @@ pub unsafe fn lock_2pc_probe(
     Ok(if io.u1 != 0 { TM_BEING_MODIFIED } else { TM_OK })
 }
 
-pub unsafe fn wait_staged(rel: *mut HostRel, tid: u64, snap: *mut c_void) -> bool {
+pub unsafe fn wait_staged(rel: *mut HostRel, tid: u64, snap: *mut sift_abi::HostSnap) -> bool {
     let mut xmin = 0u32;
     let mut token = 0u32;
     unsafe { sift_f2_pg_point(c"sift-staged-unwritten".as_ptr()) };
@@ -513,20 +514,20 @@ pub unsafe fn wait_staged(rel: *mut HostRel, tid: u64, snap: *mut c_void) -> boo
     {
         return false;
     }
-    unsafe { sift_f2_pg_snap_set_dirty(snap, xmin, 0, token) };
+    unsafe { sift_f2_pg_snap_set_dirty(snap.cast(), xmin, 0, token) };
     true
 }
 
-pub unsafe fn staged_stub(slot: *mut c_void, tid: u64) {
+pub unsafe fn staged_stub(slot: *mut sift_abi::HostSlot, tid: u64) {
     let mut info = CSiftF2PgIo {
-        p1: slot,
+        p1: slot.cast(),
         ..Default::default()
     };
     let _ = d2_op(1, &mut info);
     let _ = d2_op(
         2,
         &mut CSiftF2PgIo {
-            p1: slot,
+            p1: slot.cast(),
             a: 1,
             ..Default::default()
         },
@@ -538,7 +539,7 @@ pub unsafe fn staged_stub(slot: *mut c_void, tid: u64) {
     let _ = d_op(
         2,
         &mut CSiftF2PgIo {
-            p1: slot,
+            p1: slot.cast(),
             u0: tid,
             a: info.c,
             ..Default::default()
@@ -547,7 +548,7 @@ pub unsafe fn staged_stub(slot: *mut c_void, tid: u64) {
     let _ = d2_op(
         2,
         &mut CSiftF2PgIo {
-            p1: slot,
+            p1: slot.cast(),
             a: 5,
             ..Default::default()
         },

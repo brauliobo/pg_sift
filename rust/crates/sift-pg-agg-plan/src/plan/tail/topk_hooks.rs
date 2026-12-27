@@ -533,7 +533,7 @@ pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
 
 pub unsafe extern "C" fn sift_agg_topk_items(
     q: *const c_void,
-    scan_tlist: *const c_void,
+    scan_tlist: *const sift_abi::PgList,
     s: *mut CSiftAggSpec,
 ) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.

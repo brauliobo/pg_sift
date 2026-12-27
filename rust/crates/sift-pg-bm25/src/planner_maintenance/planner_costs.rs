@@ -6,7 +6,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::sys::pg_layout;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::SiftAnalyzerConfig;
@@ -44,14 +44,14 @@ unsafe extern "C" {
         tuples_fetched: f64,
         pages: u32,
         index_pages: f64,
-        root: *mut sift_abi::HostPlannerInfo,
+        root: *mut HostPlannerInfo,
     ) -> f64;
 }
 
 pub(super) fn opclause_sel(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     relation: *mut c_void,
-    index: *mut sift_abi::HostIndexOptInfo,
+    index: *mut HostIndexOptInfo,
     datatype: u64,
     datum: u64,
     strategy: i64,
@@ -83,14 +83,14 @@ pub(super) fn opclause_sel(
         get_typlenbyval(val_type, &mut tl, &mut bv);
         let var = makeVar(rel_relid, attno, typid, typmod, coll, 0);
         let cst = makeConst(val_type, -1, coll, c_int::from(tl), val_datum, false, bv);
-        let cl = make_opclause(opno, BOOLOID, false, var, cst, 0, coll);
+        let cl = make_opclause(opno, BOOLOID, false, var.cast(), cst, 0, coll);
         set_opfuncid(cl);
         clause_selectivity(rt, cl, rel_relid, pg_layout().join_inner, ptr::null_mut())
     })?;
     Ok(output_value)
 }
 
-pub(super) fn sections_elems(args: *mut c_void, func: u64) -> Result<*mut c_void, SiftError> {
+pub(super) fn sections_elems(args: *mut PgList, func: u64) -> Result<*mut PgList, SiftError> {
     let fid = func as u32;
 
     let mut output_value = ptr::null_mut();
@@ -110,7 +110,7 @@ pub(super) fn sections_elems(args: *mut c_void, func: u64) -> Result<*mut c_void
                 output_value = a0.child;
             }
         }
-        return Ok(output_value);
+        return Ok(output_value.cast());
     }
     if fid == F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT && list_len(args) >= 3 {
         let a0 = node_inspect(list_nth(args, 0));
@@ -136,13 +136,13 @@ pub(super) fn sections_elems(args: *mut c_void, func: u64) -> Result<*mut c_void
             }
         }
     }
-    Ok(output_value)
+    Ok(output_value.cast())
 }
 
 pub(super) fn build_text_array(
-    queries: *mut c_void,
+    queries: *mut PgList,
     constant: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut PgNode, SiftError> {
     if !constant {
         let first = list_nth(queries, 0);
         let coll = pg_try(|| unsafe { exprCollation(first) })?;
@@ -175,9 +175,9 @@ pub(super) struct AmcostEst {
     pub pages: u64,
 }
 pub(super) fn amcost_est(
-    root: *mut sift_abi::HostPlannerInfo,
-    path: *mut c_void,
-    index: *mut sift_abi::HostIndexOptInfo,
+    root: *mut HostPlannerInfo,
+    path: *mut PgNode,
+    index: *mut HostIndexOptInfo,
     loops: f64,
 ) -> Result<AmcostEst, SiftError> {
     pg_try(|| unsafe {
@@ -237,9 +237,9 @@ pub(super) struct FetchPagesCost {
     pub fetch_cost: u64,
 }
 pub(super) fn fetch_pages_cost(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     relation: *mut c_void,
-    index: *mut sift_abi::HostIndexOptInfo,
+    index: *mut HostIndexOptInfo,
     estimate: f64,
 ) -> Result<FetchPagesCost, SiftError> {
     pg_try(|| unsafe {
@@ -270,9 +270,9 @@ pub(super) fn fetch_pages_cost(
 }
 
 pub(super) fn gather_agg_path(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     relation: *mut c_void,
-    path: *mut c_void,
+    path: *mut PgNode,
     workers: i64,
 ) -> Result<(), SiftError> {
     const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
@@ -284,7 +284,7 @@ pub(super) fn gather_agg_path(
         let agg = list_nth(exprs, i);
         pg_try(|| unsafe {
             let p = copyObjectImpl(agg);
-            mark_partial_aggref(p, AGGSPLIT_INITIAL_SERIAL);
+            mark_partial_aggref(p.cast(), AGGSPLIT_INITIAL_SERIAL);
             add_column_to_pathtarget(pt, p, 0);
         })?;
     }
@@ -297,19 +297,19 @@ pub(super) fn gather_agg_path(
 
 pub(super) fn build_scan_tlist(
     relation: *mut c_void,
-    residual: *mut c_void,
+    residual: *mut PgNode,
     keys: *mut c_void,
-    cuts: *mut c_void,
-    scores: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
+    cuts: *mut PgNode,
+    scores: *mut PgList,
+) -> Result<*mut PgList, SiftError> {
     let rel_inf = host::rel_target(relation.cast());
     let reltarget_exprs = rel_inf.exprs;
     let rel_id = rel_inf.relid as i64;
     let vars = pg_try(|| unsafe {
-        let l1 = list_concat_copy(reltarget_exprs, residual);
-        let l2 = list_concat(l1, list_copy(keys));
-        let l3 = list_concat(l2, list_copy(cuts));
-        pull_var_clause(l3, pg_layout().pvc_recurse_placeholders)
+        let l1 = list_concat_copy(reltarget_exprs, residual.cast());
+        let l2 = list_concat(l1, list_copy(keys.cast()));
+        let l3 = list_concat(l2, list_copy(cuts.cast()));
+        pull_var_clause(l3.cast(), pg_layout().pvc_recurse_placeholders)
     })?;
     let nvars = list_len(vars);
     let mut exprs = ptr::null_mut();
@@ -317,7 +317,7 @@ pub(super) fn build_scan_tlist(
         let v = list_nth(vars, i);
         let ni = node_inspect(v);
         if ni.tag == NT_VAR && ni.kind == rel_id {
-            exprs = pg_try(|| unsafe { list_append_unique(exprs, v) })?;
+            exprs = pg_try(|| unsafe { list_append_unique(exprs, v.cast()) })?;
         }
     }
     exprs = pg_try(|| unsafe { list_concat(exprs, scores) })?;
@@ -328,7 +328,7 @@ pub(super) fn build_scan_tlist(
         tl = pg_try(|| unsafe {
             lappend(
                 tl,
-                makeTargetEntry(e, (i + 1) as i16, ptr::null_mut(), false),
+                makeTargetEntry(e, (i + 1) as i16, ptr::null_mut(), false).cast(),
             )
         })?;
     }
@@ -336,10 +336,10 @@ pub(super) fn build_scan_tlist(
 }
 
 pub(super) fn join_agg_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     join: *mut c_void,
-    outer: *mut c_void,
-    inner: *mut c_void,
+    outer: *mut HostRelOptInfo,
+    inner: *mut HostRelOptInfo,
     extra: *mut c_void,
     rels: *mut c_void,
     kind: i64,
@@ -374,13 +374,13 @@ pub(super) fn join_agg_paths(
                     && !ire_lat.is_null()
                     && ore_lat.is_null()
                 {
-                    sift_agg_asof_paths(rt, jr, ore, ire, jt, ex);
+                    sift_agg_asof_paths(rt, jr.cast(), ore, ire, jt, ex);
                 }
             }
             if jt == pg_layout().join_unique_inner || jt == pg_layout().join_unique_outer {
                 sift_agg_semi_paths(rt.cast(), jr, ore, ire, jt as u32, ex);
             }
-        } else if bms_overlap(jr_relids, op_rels)
+        } else if bms_overlap(jr_relids, op_rels.cast())
             && b0
             && (sift_agg_path_has_sift_op(rt, ore_cheap)
                 || sift_agg_path_has_sift_op(rt, ire_cheap))
@@ -391,9 +391,9 @@ pub(super) fn join_agg_paths(
 }
 
 pub(super) fn rel_agg_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     relation: *mut c_void,
-    entry: *mut c_void,
+    entry: *mut PgNode,
     pos: u64,
 ) -> Result<host::RelQuery, SiftError> {
     let (rt, rel, rte, rti) = (root, relation, entry, pos as u32);
@@ -405,11 +405,11 @@ pub(super) fn rel_agg_paths(
         if rtekind == i64::from(pg_layout().rte_relation)
             && sift_agg_rels_have_index(rt, rel_relids)
         {
-            sift_agg_rel_paths(rt.cast(), rel, rti, rte);
+            sift_agg_rel_paths(rt.cast(), rel.cast(), rti, rte.cast());
         } else if rtekind == i64::from(pg_layout().rte_subquery) {
             sift_agg_subquery_ordered(rt, rel.cast(), rti);
         } else if rtekind == i64::from(pg_layout().rte_function) && lateral {
-            sift_agg_unnest_apply_rel(rt, rel.cast(), rte);
+            sift_agg_unnest_apply_rel(rt, rel.cast(), rte.cast());
         }
         inf
     })

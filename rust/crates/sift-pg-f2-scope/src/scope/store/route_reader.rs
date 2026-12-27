@@ -22,7 +22,7 @@ const _: () = assert!(core::mem::size_of::<CSiftScopeRoutePart>() == 24);
 /// Host I/O callbacks supplied by `route.c` (all wrapped in `SIFT_HOST_TRY`).
 pub type RouteReadSecFn = unsafe extern "C" fn(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     off: u64,
     len: u64,
@@ -45,7 +45,7 @@ pub type RouteCrc32cFn = unsafe extern "C" fn(data: *const u8, len: usize) -> u3
 #[derive(Debug)]
 struct RouteReaderHandle {
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     read_sec: RouteReadSecFn,
     zstd_decomp: RouteZstdDecompFn,
@@ -76,7 +76,7 @@ thread_local! {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     sec_len: u64,
     read_sec: RouteReadSecFn,

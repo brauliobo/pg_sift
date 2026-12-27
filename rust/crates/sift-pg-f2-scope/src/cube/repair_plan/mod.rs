@@ -84,8 +84,7 @@ unsafe fn count_dirty_granules(
             continue;
         }
         // SAFETY: reads L1 node.
-        let nd =
-            unsafe { crate::f2::cube::scope_node_at_val(old.cast::<c_void>(), l1_first + i, err)? };
+        let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i, err)? };
         total += if dn {
             u64::from(nd.nrefs)
         } else {
@@ -127,13 +126,10 @@ unsafe fn estimate_part_local(
     let mut dparts: Vec<u64> = Vec::new();
     for i in 0..n {
         // SAFETY: reads L1 node.
-        let nd =
-            unsafe { crate::f2::cube::scope_node_at_val(old.cast::<c_void>(), l1_first + i, err)? };
+        let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i, err)? };
         let mut pid = 0u64;
         // SAFETY: gets partition id.
-        crate::check_status(unsafe {
-            sift_f2a_scope_node_part_id(old.cast::<c_void>(), &nd, &mut pid, err)
-        })?;
+        crate::check_status(unsafe { sift_f2a_scope_node_part_id(old, &nd, &mut pid, err) })?;
         if pid == 0 {
             return Ok(false);
         }
@@ -161,8 +157,7 @@ unsafe fn estimate_part_local(
             continue;
         }
         // SAFETY: reads L1 node.
-        let nd =
-            unsafe { crate::f2::cube::scope_node_at_val(old.cast::<c_void>(), l1_first + i, err)? };
+        let nd = unsafe { crate::f2::cube::scope_node_at_val(old, l1_first + i, err)? };
         if retired.is_empty() {
             part_live += u64::from(nd.nrefs);
         } else {
@@ -189,10 +184,10 @@ unsafe fn estimate_part_local(
 #[allow(clippy::too_many_arguments)]
 unsafe fn plan_meas_only_repair(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,
@@ -307,10 +302,10 @@ unsafe fn plan_meas_only_repair(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *const SiftScopePairMapC,
     dirty: *const SiftScopeDirtyC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,
@@ -356,9 +351,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
         }
         let mut nd = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_node_at(old.cast::<c_void>(), l1_first + i, &mut nd, err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) });
         let g = if dn {
             u64::from(nd.nrefs)
         } else {

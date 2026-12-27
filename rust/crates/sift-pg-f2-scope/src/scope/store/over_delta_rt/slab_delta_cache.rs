@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
     leaves: *const i32,
     nleaves: i32,
     cells: *mut u8,
-    out: *mut c_void,
+    out: *mut sift_abi::HostMemCtx,
 ) {
     let p = unsafe { &*p_ptr };
     let (a, sref) = unsafe { (&*p.added.cast::<CScopeRowSetFull>(), &*sref_ptr) };
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
         if s.part_gen == 0
             || !unsafe { sift_rmask_want_span(&mask, s.base, s.ng) }
-            || !unsafe { sift_f2s_slot_dirty(p_ptr.cast(), s_ptr.cast()) }
+            || !unsafe { sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) }
         {
             continue;
         }
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         };
         if s.part_gen == 0
             || !unsafe { sift_rmask_want_span(&mask, s.base, s.ng) }
-            || !unsafe { sift_f2s_slot_dirty(p_ptr.cast(), s_ptr.cast()) }
+            || !unsafe { sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) }
             || !seen_gens.insert(s.part_gen)
             || meta_excl
         {
@@ -336,13 +336,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         unsafe {
             let parent = sift_host_current_mcxt();
             pg_rs_call(p.rel, |eb| {
-                sift_pg_mcxt_create(
-                    parent.cast(),
-                    c"sift scope DV rows".as_ptr(),
-                    false,
-                    &mut cx,
-                    eb,
-                )
+                sift_pg_mcxt_create(parent, c"sift scope DV rows".as_ptr(), false, &mut cx, eb)
             });
         }
         let old_cx = unsafe { sift_pg_mcxt_switch(cx) };
@@ -381,7 +375,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     sift_pg_w5a_part_set_read_page(part, true, &mut saved_rp, &mut saved_mask, eb)
                 });
                 sift_f2s_decode_dv_granules(
-                    p_ptr.cast(),
+                    p_ptr,
                     s_ptr.cast(),
                     core::ptr::from_ref(dv).cast(),
                     *(&raw const decode_need).cast(),
@@ -400,7 +394,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         }
         if !built_ok {
             let mut eb = SiftErrBuf::zeroed();
-            let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), &mut eb) };
+            let _ = unsafe { sift_host_pg_mcxt_delete(cx, &mut eb) };
             free_mask(&mask);
             return false;
         }
@@ -418,7 +412,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
         unsafe {
             fold_dv_entry(p_ptr, &built, scope_key, span, k);
             let mut eb = SiftErrBuf::zeroed();
-            let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb);
+            let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
         }
     }
     free_mask(&mask);
@@ -455,7 +449,7 @@ pub(super) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
     for i in 0..p.n.max(0) as usize {
         let s_ptr = unsafe { p.s.add(i) };
         let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
-        if s.part_gen == 0 || !unsafe { sift_f2s_slot_dirty(p_ptr.cast(), s_ptr.cast()) } {
+        if s.part_gen == 0 || !unsafe { sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) } {
             continue;
         }
         if s.unseen || s.d.dv_blk == INVALID_BLOCK_NUMBER {

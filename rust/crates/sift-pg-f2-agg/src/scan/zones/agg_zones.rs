@@ -176,9 +176,9 @@ unsafe fn net_ways(
             return false;
         }
         if is_or {
-            let len = pg_list_len(args_or_vals);
+            let len = pg_list_len(args_or_vals.cast());
             for idx in 0..len {
-                let arm = pg_list_nth(args_or_vals, idx);
+                let arm = pg_list_nth(args_or_vals.cast(), idx);
                 if !net_ways(index, cr, in_r, arm, ways, err) {
                     return false;
                 }
@@ -224,7 +224,7 @@ unsafe fn net_ways(
                 vartype,
                 shop,
                 *vals.add(i) as usize,
-                sift_host_current_mcxt().cast(),
+                sift_host_current_mcxt(),
                 t,
             );
             let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];
@@ -407,7 +407,7 @@ pub(crate) unsafe fn zone_tests_impl(
             return ptr::null();
         }
         let mut in_b: Box<CSiftAggInput> = Box::new(core::mem::zeroed());
-        let mut estate: *mut c_void = ptr::null_mut();
+        let mut estate: *mut sift_abi::PgExecutorState = ptr::null_mut();
         let mut params: *mut c_void = ptr::null_mut();
         let table = sift_pg_zones_eval_op(
             6,
@@ -458,7 +458,7 @@ pub(crate) unsafe fn zone_tests_impl(
             if (*n as usize) >= SIFT_AGG_MAX_SETS {
                 break;
             }
-            let clause = pg_list_nth((*spec).vqual, i);
+            let clause = pg_list_nth((*spec).vqual.cast(), i);
             let mut rt_ok = false;
             let _ = sift_r3_rs_agg_range_test(
                 in_b.as_ref() as *const CSiftAggInput as *const c_void,

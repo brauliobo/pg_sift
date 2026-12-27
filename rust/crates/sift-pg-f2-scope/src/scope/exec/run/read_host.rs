@@ -1,6 +1,6 @@
 use core::ffi::c_void;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
@@ -24,7 +24,7 @@ use super::time_member::read_ent_cube;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_window_month_cube(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
     w: *const ScopeMonthWindowC,
@@ -48,7 +48,7 @@ pub(crate) unsafe fn pg_scope_window_month_cube(
 
 pub(crate) unsafe fn pg_scope_add_row_cb(
     _fn_p: *const c_void,
-    arg: *mut c_void,
+    arg: *mut PgCustomScanState,
     cube: *const SiftScopeCubeAccC,
     key: i64,
     mo: i32,
@@ -61,7 +61,7 @@ pub(crate) unsafe fn pg_scope_add_row_cb(
 }
 
 pub(crate) unsafe fn pg_scope_key_cube_all(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
     out: &mut SiftScopeCubeAccC,
@@ -85,7 +85,7 @@ pub(crate) unsafe fn pg_scope_key_cube_all(
 pub(crate) use crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys;
 
 pub(crate) unsafe fn pg_scope_root_at_or_find(
-    sc: *const c_void,
+    sc: *const HostScope,
     by_idx: bool,
     arg: i64,
     scratch: *mut u8,
@@ -112,7 +112,7 @@ pub(crate) unsafe fn pg_scope_root_at_or_find(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_cube_cb(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     root: *const c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
@@ -139,7 +139,7 @@ pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: *const CScopeSpec, i: i32
     unsafe { const_lists_equal(msv, i, j) }
 }
 
-pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const c_void, out: &mut EntMonthInfo) {
+pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const HostScope, out: &mut EntMonthInfo) {
     if sc.is_null() {
         *out = EntMonthInfo::default();
         return;
@@ -172,7 +172,7 @@ pub(crate) unsafe fn pg_scope_dset_ids(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_em_day_presence(
-    sc: *const c_void,
+    sc: *const HostScope,
     id: i64,
     d_lo: i32,
     d_hi: i32,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_em_month_presence(
-    sc: *const c_void,
+    sc: *const HostScope,
     id: i64,
     mo_lo: i32,
     mo_hi: i32,
@@ -248,7 +248,7 @@ pub(crate) unsafe fn emit_empty_map(
     sp: *const CScopeSpec,
     key: Datum,
     emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut PgCustomScanState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     if unsafe { super::abi::spec_is_scalar(sp) } {
@@ -262,7 +262,7 @@ pub(crate) unsafe fn pg_scope_emit_zero_map(
     sp: *const CScopeSpec,
     key: Datum,
     _emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut PgCustomScanState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { emit_zero_row(arg, &*sp, key, true, err) } {
@@ -273,7 +273,7 @@ pub(crate) unsafe fn pg_scope_emit_zero_map(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_emit_map_each_group(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     sp: *const CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -292,7 +292,7 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
     merged_keys: i64,
     member_key_datum: Datum,
     _emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut PgCustomScanState,
     inexact: *mut bool,
     emitted_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -348,7 +348,7 @@ pub(crate) unsafe fn pg_scope_dim_filter_and_group_dims(
 }
 
 pub(crate) unsafe fn pg_scope_prepare_gone(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     span: ScopeSpanC,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -367,7 +367,7 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
-    sc: *mut c_void,
+    sc: *mut HostScope,
     sp: *const CScopeSpec,
     id: i64,
     mo_lo: i32,
@@ -396,7 +396,7 @@ pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
     on: *const bool,
     aggs: *const ScopeAggAccC,
     _emit_fn: *const c_void,
-    arg: *mut c_void,
+    arg: *mut PgCustomScanState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sp = unsafe { &*sp_p };

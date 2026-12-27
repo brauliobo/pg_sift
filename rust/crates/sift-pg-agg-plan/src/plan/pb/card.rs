@@ -179,7 +179,11 @@ pub fn int_order_kept(e: *const c_void) -> Result<*const c_void, SiftError> {
     Ok(strip_relabel(e)?)
 }
 
-pub fn leaf_of(ix: *const c_void, relid: u32, e: *const c_void) -> Result<i32, SiftError> {
+pub fn leaf_of(
+    ix: *const sift_abi::HostIndexOptInfo,
+    relid: u32,
+    e: *const c_void,
+) -> Result<i32, SiftError> {
     if e.is_null() || node_tag(e) != TAG_VAR {
         return Ok(-1);
     }
@@ -239,7 +243,7 @@ fn op_pred(
     o: &mut CardQueryBuf,
     op: *const c_void,
     relid: u32,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
     let oi = query::tail::op_func_info(op.cast_mut());
     if list_len(oi.args) != 2 {
@@ -325,7 +329,7 @@ fn in_pred(
     o: &mut CardQueryBuf,
     sa: *const c_void,
     relid: u32,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
     let oi = query::tail::op_func_info(sa.cast_mut());
     if oi.use_or == 0 || list_len(oi.args) != 2 {
@@ -375,7 +379,7 @@ fn null_pred(
     o: &mut CardQueryBuf,
     nt: *const c_void,
     relid: u32,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
     let mi = query::node_fields::null_test(nt.cast_mut());
     if mi.row != 0 {
@@ -397,7 +401,7 @@ fn key_pred(
     o: &mut CardQueryBuf,
     e: *const c_void,
     relid: u32,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
     let ka = backend::sift_range::json_column(e.cast_mut(), ix.cast_mut(), relid as u64)?;
     if ka.matched == 0 {
@@ -433,7 +437,7 @@ pub fn card_expr_pred(
     out: &mut CardQueryBuf,
     e: *const c_void,
     relid: u32,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
     let ep = backend::sift_range::external_param(e.cast_mut())?;
     if ep != 0 && !is_param_list(e)? {
@@ -455,14 +459,14 @@ pub fn card_expr_pred(
 }
 
 pub fn build_card_query(
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
     relid: u32,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<CardQueryBuf, SiftError> {
-    let n = list_len(clauses);
+    let n = list_len(clauses.cast());
     let mut out = CardQueryBuf::new(n.max(1) as usize);
     for i in 0..n {
-        let ri = list_nth(clauses, i);
+        let ri = list_nth(clauses.cast(), i);
         let rii = query::restrict_info(ri);
         if !card_expr_pred(&mut out, rii.clause, relid, ix)? {
             out.rest = pg_lappend(out.rest, ri)?;
@@ -485,13 +489,16 @@ pub fn fill_c_card_query(buf: &CardQueryBuf, out_c: *mut c_void) -> Result<(), S
     Ok(())
 }
 
-pub fn may_leak(root: *mut sift_abi::HostPlannerInfo, rel: *mut c_void) -> Result<bool, SiftError> {
+pub fn may_leak(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
     if (qi.flags & (1 << 5)) != 0 {
         return Ok(true);
     }
-    let ri = query::rel_info(rel);
+    let ri = query::rel_info(rel.cast());
     let rta = query::planner_rt(root, ri.relid);
     let ca = backend::sift_range::rte_has_rls(root, rta)?;
     Ok(ca != 0)

@@ -108,32 +108,35 @@ const SIFT_GEN_STATE_OPS: f64 = 3.5;
 use crate::plan::consts::INDEX_VAR_WORD as INDEX_VAR;
 use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 
-fn bms_add_att(bms: *mut c_void, attno: i32) -> Result<*mut c_void, SiftError> {
+fn bms_add_att(bms: *mut sift_abi::PgBitmapset, attno: i32) -> Result<*mut c_void, SiftError> {
     if attno <= 0 {
-        return Ok(bms);
+        return Ok(bms.cast());
     }
-    let a = pg_leaf::bms_add_member(bms, (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)?;
+    let a = pg_leaf::bms_add_member(bms.cast(), (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)?;
     Ok(a)
 }
 
-fn bms_add_member_raw(bms: *mut c_void, member: i32) -> Result<*mut c_void, SiftError> {
-    let a = pg_leaf::bms_add_member(bms, member as i64)?;
+fn bms_add_member_raw(
+    bms: *mut sift_abi::PgBitmapset,
+    member: i32,
+) -> Result<*mut c_void, SiftError> {
+    let a = pg_leaf::bms_add_member(bms.cast(), member as i64)?;
     Ok(a)
 }
 
 fn pull_attnos_into(
     node: *mut c_void,
     varno: u64,
-    cols: *mut c_void,
+    cols: *mut sift_abi::PgBitmapset,
 ) -> Result<*mut c_void, SiftError> {
     if node.is_null() {
-        return Ok(cols);
+        return Ok(cols.cast());
     }
     let a = pg_leaf::ast_varattnos(node, varno)?;
     if a.is_null() {
-        return Ok(cols);
+        return Ok(cols.cast());
     }
-    let u = pg_leaf::bms_union(cols, a)?;
+    let u = pg_leaf::bms_union(cols.cast(), a)?;
     Ok(u)
 }
 
@@ -143,47 +146,47 @@ pub(super) fn spec_ncols_read_rs(spec: *const c_void) -> Result<i32, SiftError> 
     }
     // SAFETY: caller provides a valid `SiftAggSpec *`.
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
-    let mut cols: *mut c_void = ptr::null_mut();
+    let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for &k in unsafe { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) } {
-        cols = bms_add_att(cols, k.attno)?;
+        cols = bms_add_att(cols, k.attno)?.cast();
     }
     for &ag in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         if ag.kind != SAGG_COUNT_STAR && ag.kind != SAGG_GROUPING {
-            cols = bms_add_att(cols, ag.arg.attno)?;
-            cols = bms_add_att(cols, ag.arg2.attno)?;
+            cols = bms_add_att(cols, ag.arg.attno)?.cast();
+            cols = bms_add_att(cols, ag.arg2.attno)?.cast();
             for c in 0..(ag.nxcols.max(0) as usize) {
-                cols = bms_add_att(cols, ag.xcol[c].attno)?;
+                cols = bms_add_att(cols, ag.xcol[c].attno)?.cast();
             }
         }
     }
-    cols = pull_attnos_into(sp.indexqual, INDEX_VAR, cols)?;
-    cols = pull_attnos_into(sp.filter, INDEX_VAR, cols)?;
+    cols = pull_attnos_into(sp.indexqual, INDEX_VAR, cols)?.cast();
+    cols = pull_attnos_into(sp.filter, INDEX_VAR, cols)?.cast();
     let n = crate::plan::host::client::bitmap(cols).count() as i32;
-    let _ = pg_leaf::bms_free(cols);
+    let _ = pg_leaf::bms_free(cols.cast());
     Ok(n)
 }
 
 pub fn spec_cols_keys_derive_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    ix: *const c_void,
+    ix: *const sift_abi::HostIndexOptInfo,
     spec: *const c_void,
 ) -> Result<
     (
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
-        *mut c_void,
+        *mut sift_abi::PgBitmapset,
+        *mut sift_abi::PgBitmapset,
+        *mut sift_abi::PgBitmapset,
+        *mut sift_abi::PgBitmapset,
+        *mut sift_abi::PgBitmapset,
         f64,
     ),
     SiftError,
 > {
     // SAFETY: caller provides valid `SiftAggSpec *`.
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
-    let mut filter: *mut c_void = ptr::null_mut();
-    let mut filter_leaves: *mut c_void = ptr::null_mut();
-    filter = pull_attnos_into(sp.indexqual, INDEX_VAR, filter)?;
-    filter = pull_attnos_into(sp.filter, INDEX_VAR, filter)?;
+    let mut filter: *mut sift_abi::PgBitmapset = ptr::null_mut();
+    let mut filter_leaves: *mut sift_abi::PgBitmapset = ptr::null_mut();
+    filter = pull_attnos_into(sp.indexqual, INDEX_VAR, filter)?.cast();
+    filter = pull_attnos_into(sp.filter, INDEX_VAR, filter)?.cast();
     let virt = pull_attnos_into(sp.vqual, SIFT_AGG_BQ_RELID, ptr::null_mut())?;
     let vatt_json_leaf = |att: i32| -> Result<Option<i32>, SiftError> {
         let vj = backend::sift_range::index_paths::json_leaf(spec.cast_mut(), i64::from(att))?;
@@ -196,35 +199,35 @@ pub fn spec_cols_keys_derive_rs(
         a >= 0
     } {
         if let Some(leaf) = vatt_json_leaf(a + FIRST_LOW_INVALID_HEAP_ATT)? {
-            filter_leaves = bms_add_member_raw(filter_leaves, leaf)?;
+            filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
             to_del.push(a);
         }
     }
     if !to_del.is_empty() {
-        let mut del_bms: *mut c_void = ptr::null_mut();
+        let mut del_bms: *mut sift_abi::PgBitmapset = ptr::null_mut();
         for m in to_del {
-            del_bms = bms_add_member_raw(del_bms, m)?;
+            del_bms = bms_add_member_raw(del_bms, m)?.cast();
         }
-        let dm = pg_leaf::bms_del_members(filter, del_bms)?;
-        filter = dm;
+        let dm = pg_leaf::bms_del_members(filter.cast(), del_bms.cast())?;
+        filter = dm.cast();
     }
     a = -1;
     while {
-        a = super::bms_next_member(virt, a);
+        a = super::bms_next_member(virt.cast(), a);
         a >= 0
     } {
         let att = a + FIRST_LOW_INVALID_HEAP_ATT;
         if let Some(leaf) = vatt_json_leaf(att)? {
-            filter_leaves = bms_add_member_raw(filter_leaves, leaf)?;
+            filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
         } else if att > 0 {
             let ca = backend::sift_range::index_column(ix.cast_mut(), att as i64, 0)?;
             if ca.column >= 0 {
-                filter = bms_add_att(filter, (ca.column + 1) as i32)?;
+                filter = bms_add_att(filter, (ca.column + 1) as i32)?.cast();
             }
         }
     }
-    let mut read: *mut c_void = ptr::null_mut();
-    let mut measure_leaves: *mut c_void = ptr::null_mut();
+    let mut read: *mut sift_abi::PgBitmapset = ptr::null_mut();
+    let mut measure_leaves: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let nk = sp.nkeys.max(0) as usize;
     let na = sp.naggs.max(0) as usize;
     for i in 0..(nk + na) {
@@ -234,15 +237,15 @@ pub fn spec_cols_keys_derive_rs(
             unsafe { (*sp.agg.add(i - nk)).arg }
         };
         if c.jleaf > 0 {
-            measure_leaves = bms_add_member_raw(measure_leaves, c.jleaf - 1)?;
+            measure_leaves = bms_add_member_raw(measure_leaves, c.jleaf - 1)?.cast();
         } else if c.attno > 0 {
-            read = bms_add_att(read, c.attno)?;
+            read = bms_add_att(read, c.attno)?.cast();
         }
     }
-    let mut keys: *mut c_void = ptr::null_mut();
+    let mut keys: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for &k in unsafe { sift_pg_base::guard::opt_slice(sp.key, nk) } {
         if k.jleaf == 0 && k.attno > 0 {
-            keys = bms_add_att(keys, k.attno)?;
+            keys = bms_add_att(keys, k.attno)?.cast();
         }
     }
     let gc = query::guc_costs();
@@ -272,7 +275,7 @@ pub fn spec_cols_keys_derive_rs(
                 if idx >= 1 && idx <= ext.nrcol {
                     let rc = ext.rcol[(idx - 1) as usize];
                     if rc.src == SAGG_SRC_ATTR && rc.jleaf == 0 && rc.attno > 0 {
-                        read = bms_add_att(read, rc.attno)?;
+                        read = bms_add_att(read, rc.attno)?.cast();
                     }
                 }
             }
@@ -292,12 +295,12 @@ pub fn spec_cols_keys_derive_rs(
 
 pub(super) fn quals_sel_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    quals: *mut c_void,
+    quals: *mut sift_abi::PgList,
     var_relid: i32,
 ) -> Result<f64, SiftError> {
     let mut unest = 0u64;
-    for i in 0..list_len(quals) {
-        let q = list_nth(quals, i);
+    for i in 0..list_len(quals.cast()) {
+        let q = list_nth(quals.cast(), i);
         if node_tag(q) != TAG_RINFO {
             unest += 1;
         } else {
@@ -312,7 +315,7 @@ pub(super) fn quals_sel_rs(
     }
     let sa = pg_leaf::clauselist_selectivity(
         root.cast(),
-        quals,
+        quals.cast(),
         var_relid as i64,
         0,
         core::ptr::null_mut(),
@@ -400,7 +403,7 @@ pub(super) fn distinct_sort_cost_rs(
 }
 
 fn cheap_native_path(
-    rel: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
     mut path: *const c_void,
     is_table: bool,
 ) -> Result<bool, SiftError> {
@@ -411,7 +414,7 @@ fn cheap_native_path(
     if path.is_null() {
         return Ok(false);
     }
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let allvis = ri.all_visible;
     let tag = node_tag(path);
     if tag == TAG_BITMAP_HEAP_PATH {
@@ -481,13 +484,13 @@ fn row_search_walk(
 
 pub fn open_cost_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
+    rel: *const sift_abi::HostRelOptInfo,
     spec: *const c_void,
     relid: u32,
     is_table: bool,
 ) -> Result<f64, SiftError> {
-    let ri = query::rel_info(rel.cast_mut());
-    let rli = query::rel_lists(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
+    let rli = query::rel_lists(rel.cast_mut().cast());
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
 
@@ -526,14 +529,14 @@ pub fn open_cost_rs(
     Ok(open_cost_exact(cached, is_map, gc.operator_cost))
 }
 
-pub(super) fn two_shared_savings_rs(arm_paths: *const c_void) -> f64 {
-    let cap = list_len(arm_paths);
+pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
+    let cap = list_len(arm_paths.cast());
     if cap <= 1 {
         return 0.0;
     }
     let mut owns = Vec::with_capacity(cap as usize);
     for i in 0..cap {
-        let mut p: *const c_void = list_nth(arm_paths, i);
+        let mut p: *const c_void = list_nth(arm_paths.cast(), i);
         while !p.is_null() && matches!(node_tag(p), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
             let pe = query::tail::path_extra(p.cast_mut());
             p = pe.outer;
@@ -577,11 +580,11 @@ fn unwrap_dim_scan(mut p: *const c_void) -> *const c_void {
     p
 }
 
-pub(super) fn two_dim_cost_rs(arm_paths: *const c_void) -> Result<f64, SiftError> {
+pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64, SiftError> {
     let params = PgCostParams::from(snapshot_cost_params());
     let mut extra = 0.0f64;
-    for i in 0..list_len(arm_paths) {
-        let mut p: *const c_void = list_nth(arm_paths, i);
+    for i in 0..list_len(arm_paths.cast()) {
+        let mut p: *const c_void = list_nth(arm_paths.cast(), i);
         while !p.is_null() && matches!(node_tag(p), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
             let pe = query::tail::path_extra(p.cast_mut());
             p = pe.outer;
@@ -609,7 +612,7 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const c_void) -> Result<f64, SiftError
             if spi.tag == TAG_RESULT || spi.parent.is_null() {
                 continue;
             }
-            let ri = query::rel_info(spi.parent);
+            let ri = query::rel_info(spi.parent.cast());
             if ri.tuples <= 1000.0 {
                 continue;
             }
@@ -628,7 +631,7 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const c_void) -> Result<f64, SiftError
     Ok(extra)
 }
 
-fn dim_has_lazy_btree_rs(rel: *const c_void, xd: *const CSiftAggXDim) -> bool {
+fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: *const CSiftAggXDim) -> bool {
     if rel.is_null() || xd.is_null() {
         return false;
     }
@@ -642,7 +645,7 @@ fn dim_has_lazy_btree_rs(rel: *const c_void, xd: *const CSiftAggXDim) -> bool {
             return false;
         }
     }
-    let ri = query::rel_info(rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let ixlist = ri.indexes;
     for i in 0..list_len(ixlist) {
         let ix = list_nth(ixlist, i);
@@ -653,7 +656,7 @@ fn dim_has_lazy_btree_rs(rel: *const c_void, xd: *const CSiftAggXDim) -> bool {
         {
             continue;
         }
-        let ik = query::node_fields::index_keys(ix);
+        let ik = query::node_fields::index_keys(ix.cast());
         let keys = ik.cast::<i16>();
         if keys.is_null() {
             continue;

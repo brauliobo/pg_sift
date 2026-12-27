@@ -189,7 +189,7 @@ pub(super) fn star_fit_push_rs(
 
 fn series_bound_ok(
     root: *mut sift_abi::HostPlannerInfo,
-    fact_relids: *const c_void,
+    fact_relids: *const sift_abi::PgBitmapset,
     e: *const c_void,
 ) -> Result<bool, SiftError> {
     let ex = backend::core_ops::vars_within(root.cast(), e.cast_mut(), fact_relids.cast_mut())?;
@@ -222,12 +222,12 @@ fn series_step_of(fn_expr: *const c_void) -> Option<i64> {
 
 pub(super) fn series_rte_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *const c_void,
-    rel: *const c_void,
+    fact: *const sift_abi::HostRelOptInfo,
+    rel: *const sift_abi::HostRelOptInfo,
     fn_out: *mut *const c_void,
 ) -> Result<bool, SiftError> {
-    let fri = query::rel_info(fact.cast_mut());
-    let ri = query::rel_info(rel.cast_mut());
+    let fri = query::rel_info(fact.cast_mut().cast());
+    let ri = query::rel_info(rel.cast_mut().cast());
     let rta = query::planner_rt(root, ri.relid);
     let rti = query::rte_info(rta);
     if ri.kind != RELOPT_BASEREL
@@ -269,9 +269,9 @@ pub(super) fn series_rte_rs(
 
 pub(super) fn semi_paths_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    joinrel: *mut c_void,
-    outerrel: *mut c_void,
-    innerrel: *mut c_void,
+    joinrel: *mut sift_abi::HostRelOptInfo,
+    outerrel: *mut sift_abi::HostRelOptInfo,
+    innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: u64,
     extra: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -304,7 +304,7 @@ pub(super) fn semi_paths_rs(
         return Ok(());
     }
     let rel = chk.root;
-    if !plan_fact_ok_rs(root, rel)? {
+    if !plan_fact_ok_rs(root, rel.cast())? {
         return Ok(());
     }
     let ri = query::rel_info(rel);
@@ -313,8 +313,8 @@ pub(super) fn semi_paths_rs(
     }
     let mut em = backend::jstar_fuse::SemiJoin {
         root: root.cast(),
-        join: joinrel,
-        other,
+        join: joinrel.cast(),
+        other: other.cast(),
         relation: rel,
         extra,
         join_type: jointype,
@@ -328,15 +328,15 @@ pub(super) fn semi_paths_rs(
 
 pub(super) fn join_rel_raises_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *const c_void,
-    rels: *mut c_void,
+    rel: *const sift_abi::HostRelOptInfo,
+    rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
     super::join_safety::join_rel_raises_impl(root, rel, rels)
 }
 
 pub fn join_eclasses_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut c_void,
+    rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
     let mut a = backend::jstar_fuse::Equivalences {
         root: root.cast(),
@@ -349,7 +349,7 @@ pub fn join_eclasses_raise_rs(
 
 pub(super) fn join_dim_quals_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut c_void,
+    rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
     if join_eclasses_raise_rs(root, rels)? {
         return Ok(true);
@@ -371,7 +371,7 @@ pub(super) fn join_dim_quals_raise_rs(
 pub(super) fn join_path_always_read_first_rs(
     root: *mut sift_abi::HostPlannerInfo,
     p: *mut c_void,
-    dim_rels: *mut c_void,
+    dim_rels: *mut sift_abi::PgBitmapset,
     need_block: bool,
 ) -> Result<bool, SiftError> {
     if p.is_null() {
@@ -399,7 +399,7 @@ pub(super) fn join_path_always_read_first_rs(
 pub(super) fn join_dim_always_read_rs(
     root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,
-    dim_rels: *mut c_void,
+    dim_rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
     if bms_membership(dim_rels) != BMS_SINGLETON {
         return Ok(false);

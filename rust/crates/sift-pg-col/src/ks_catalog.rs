@@ -454,7 +454,7 @@ pub unsafe fn sift_ks_collect_all_drop_heaps_try(
     let mut arr = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_cpg_palloc(
-            sift_cpg_mcxt_current(),
+            sift_cpg_mcxt_current().cast(),
             heaps.len() * core::mem::size_of::<u32>(),
             false,
             &mut arr,
@@ -590,7 +590,7 @@ pub unsafe extern "C" fn sift_keystore_need(
         pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
             let mut p = ptr::null_mut();
             crate::try_status!(sift_cpg_palloc(
-                sift_cpg_mcxt_current(),
+                sift_cpg_mcxt_current().cast(),
                 core::mem::size_of::<CKeystoreNeed>(),
                 false,
                 &mut p,

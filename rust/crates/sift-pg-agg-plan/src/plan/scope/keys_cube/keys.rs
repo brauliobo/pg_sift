@@ -447,7 +447,7 @@ pub fn bin_filter(
 pub fn scan_by_key_ok(
     p: *const CScopePlan,
     out: *const c_void,
-    extra: *const c_void,
+    extra: *const sift_abi::PgGroupPathExtra,
     by_key: *mut bool,
     key_var_out: *mut *mut c_void,
 ) -> Result<bool, SiftError> {

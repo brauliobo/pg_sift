@@ -5,7 +5,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::pg_prim::sift_cpg_rel_oid;
@@ -152,9 +152,9 @@ impl ScopeJournals {
         }
         Ok(())
     }
-    fn add(&mut self, rel: *mut sift_abi::HostRel, joid: u32, lock: i64) -> Result<(), SiftError> {
+    fn add(&mut self, rel: *mut HostRel, joid: u32, lock: i64) -> Result<(), SiftError> {
         journal_step()?;
-        let c_index: *mut sift_abi::HostRel =
+        let c_index: *mut HostRel =
             sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
                 crate::pg_prim::sift_cpg_index_open(joid, lock as i32, output, eb)
             })?;
@@ -231,7 +231,7 @@ pub(super) fn journals_open(
         for j in 0..m.n {
             journal_step()?;
             j_out.skey[j] = m.skey[j];
-            let tc_relation: *mut sift_abi::HostRel =
+            let tc_relation: *mut HostRel =
                 sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
                     crate::pg_prim::sift_cpg_table_open(m.rel[j], ACCESS_SHARE_LOCK, output, eb)
                 })?;
@@ -239,7 +239,7 @@ pub(super) fn journals_open(
         }
         return Ok(true);
     }
-    let hc_relation: *mut sift_abi::HostRel =
+    let hc_relation: *mut HostRel =
         sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
             crate::pg_prim::sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, output, eb)
         })?;
@@ -370,7 +370,7 @@ pub extern "C" fn sift_rs_sj_groups_evict_all() {
 
 struct GroupTagsCtx<'a> {
     j: &'a ScopeJournals,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     keys: *const i64,
     nkeys: u32,
     km: *mut c_void,
@@ -521,7 +521,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
 pub(super) fn journals_changed(
     j: &ScopeJournals,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cap: u32,
     keys: *const i64,
     nkeys: u32,
@@ -741,7 +741,7 @@ pub unsafe extern "C" fn sift_rs_scope_probe_open_close(
 pub unsafe fn sift_rs_scope_take(
     index: *mut HostRel,
     scope: c_int,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stamp: *mut SiftConnStampC,
     why_out: *mut c_int,
 ) -> Result<(), SiftError> {
@@ -770,7 +770,7 @@ pub unsafe fn sift_rs_scope_vouch(
     index: *mut HostRel,
     scope: c_int,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     why_out: *mut c_int,
 ) -> Result<(), SiftError> {
     let mut j = ScopeJournals::empty(index, scope);
@@ -814,7 +814,7 @@ pub unsafe fn sift_rs_scope_changed(
     index: *mut HostRel,
     scope: c_int,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cap: u32,
     keys: *const i64,
     nkeys: u32,
@@ -916,7 +916,7 @@ pub unsafe fn sift_rs_scope_start(index: *mut HostRel, read_after: bool) -> Resu
 
 pub(super) fn take_journals_loop(
     j: &ScopeJournals,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stamp: *mut SiftConnStampC,
 ) -> Result<c_int, SiftError> {
     let mut why = SIFT_CONN_OK;

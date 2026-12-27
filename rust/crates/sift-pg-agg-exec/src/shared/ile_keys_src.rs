@@ -1,7 +1,6 @@
 //! C-ABI data shared by aggregate execution and `sift-ffi` (ile keys src).
 
 use crate::shared::f1_abi_src::SiftAggInputC;
-use core::ffi::c_void;
 
 /// C-ABI mirror of `SiftAggRelSource` (`src/agg/ffi.h`).
 #[repr(C)]
@@ -12,6 +11,6 @@ pub struct CSiftAggRelSource {
     pub is_table: bool,
     pub scan_relid: u32,
     pub input: SiftAggInputC,
-    pub ix: *mut c_void,
+    pub ix: *mut sift_abi::HostIndexOptInfo,
     pub part_att: *const i16,
 }

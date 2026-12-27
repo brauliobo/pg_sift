@@ -387,7 +387,7 @@ pub unsafe fn members_column_inner(
                 && leaf >= 0
                 && !is_table
                 && typ == TEXTOID
-                && reads_nulls_only((*pv.root).cast(), e)?
+                && reads_nulls_only(*pv.root, e)?
             {
                 sift_agg_leaf_oid((*schema).cols.add(leaf as usize))
             } else {
@@ -435,7 +435,7 @@ pub unsafe extern "C" fn sift_agg_elem_col_vec(
     data: *const c_void,
     valid: *const u64,
     n: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> CSiftVec {
     let empty = CSiftVec {
         data: data.cast_mut(),

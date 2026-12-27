@@ -4,7 +4,7 @@ use super::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostParallelLeader, SiftErrBuf, SiftStatus};
 
 use super::cb_sql::{
     PREV_GUARD_START, PREV_OA_HOOK, cache_assign_cb, cache_reclaim_cb, cache_xact_cb, entry_finish,
@@ -135,7 +135,7 @@ pub(super) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBu
             &mut sn_ret,
             err
         ));
-        rl.pub_ldr.snapshot = sn_ret as usize as *mut c_void;
+        rl.pub_ldr.snapshot = sn_ret as usize as *mut sift_abi::HostSnap;
         st_try!(pg::sift_crt_pg_enter_parallel(&mut 0, err));
         *out_ret = (&raw mut rl.pub_ldr) as usize as u64;
         SiftStatus::Ok
@@ -143,7 +143,7 @@ pub(super) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBu
 }
 
 pub(super) unsafe fn par_setup(
-    a_p0: *mut c_void,
+    a_p0: *mut HostParallelLeader,
     a_p1: *mut c_void,
     a_p2: *mut c_void,
     a_u0: u64,
@@ -274,7 +274,7 @@ pub(super) unsafe fn par_setup(
 }
 
 pub(super) unsafe fn par_launch_wrk(
-    a_p0: *mut c_void,
+    a_p0: *mut HostParallelLeader,
     out_ret: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -299,7 +299,7 @@ pub(super) unsafe fn par_launch_wrk(
 }
 
 pub(super) unsafe fn par_launch_core(
-    a_p0: *mut c_void,
+    a_p0: *mut HostParallelLeader,
     what: *const core::ffi::c_char,
     index: *mut c_void,
     out_ret: &mut u64,
@@ -318,7 +318,7 @@ pub(super) unsafe fn par_launch_core(
     }
 }
 
-pub(super) unsafe fn par_wait(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
         if !ldr.pcxt.is_null() {
@@ -353,7 +353,7 @@ pub(super) unsafe fn par_wait(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftSt
     }
 }
 
-pub(super) unsafe fn par_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn par_end(a_p0: *mut HostParallelLeader, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rl = &mut *a_p0.cast::<CR3ParLeader>();
         let s = rl.pub_ldr.snapshot;
@@ -372,7 +372,7 @@ pub(super) unsafe fn par_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftSta
         if !s.is_null() {
             // if (IsMVCCSnapshot(s)) UnregisterSnapshot(s)
 
-            let _ = pg::sift_crt_pg_drop_snapshot(s, &mut 0, err);
+            let _ = pg::sift_crt_pg_drop_snapshot(s.cast(), &mut 0, err);
         }
         if pushed {
             let _ = pg::sift_crt_pg_pop_snapshot(&mut 0, err);
@@ -482,12 +482,12 @@ pub(super) unsafe fn par_wrk_begin(
                 &mut rs_ret,
                 err
             ));
-            w.snapshot = rs_ret as usize as *mut c_void;
+            w.snapshot = rs_ret as usize as *mut sift_abi::HostSnap;
         } else {
             let mut sn_ret: u64 = 0;
 
             st_try!(pg::sift_crt_pg_worker_snapshot(0, &mut sn_ret, err));
-            w.snapshot = sn_ret as usize as *mut c_void;
+            w.snapshot = sn_ret as usize as *mut sift_abi::HostSnap;
         }
         st_try!(pg::sift_crt_pg_instr_start(err));
         super::pg_syms::sift_f2_pace_attach_parallel(c.pace.as_ptr().cast());
@@ -524,7 +524,7 @@ pub(super) unsafe fn par_wrk_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> Sif
             }
         }
         if w.restored && !w.snapshot.is_null() {
-            let _ = pg::sift_crt_pg_unregister_snapshot(w.snapshot, &mut 0, err);
+            let _ = pg::sift_crt_pg_unregister_snapshot(w.snapshot.cast(), &mut 0, err);
             w.snapshot = ptr::null_mut();
         }
         if !w.index.is_null() && w.index != w.heap {
@@ -677,7 +677,7 @@ pub(super) unsafe fn init_workers() {
 pub(super) unsafe fn init_begin_dispatch() {
     unsafe {
         // `sift_dispatch_begin`
-        sift_r3_before_hooks.planner = planner_hook;
+        sift_r3_before_hooks.planner = planner_hook.cast();
         sift_r3_pg_rel_info_hook_sync(false);
         sift_r3_before_hooks.rel_paths = set_rel_pathlist_hook;
         sift_r3_before_hooks.join_paths = set_join_pathlist_hook;
@@ -706,8 +706,8 @@ pub(super) unsafe fn init_end_dispatch() {
         let plan_q = pg::sift_crt_pg_planner();
         take_ptr(
             &raw mut planner_hook,
-            sift_r3_before_hooks.planner,
-            &raw mut sift_r3_sift_hooks.planner,
+            sift_r3_before_hooks.planner.cast(),
+            (&raw mut sift_r3_sift_hooks.planner).cast(),
             plan_q,
         );
         macro_rules! swap_hook {

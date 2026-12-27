@@ -63,7 +63,7 @@ fn encode_member_grans(
 /// `w`, `out_pool`, and `out_sec` must be valid.
 pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
     w: *mut SiftMpostWriterC,
-    out_pool: *mut c_void,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -71,7 +71,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
     let wr = unsafe { &mut *w };
     let mut dsec = crate::f2::cube::empty_section();
     // SAFETY: gets section view of `wr.data`.
-    unsafe { sift_f2a_scpool_section(wr.data.as_ptr().cast::<c_void>(), &mut dsec) };
+    unsafe { sift_f2a_scpool_section(wr.data.as_ptr().cast(), &mut dsec) };
 
     let mut rdep_buf = ptr::null_mut();
     let mut rdep_len = 0u64;
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         }
     }
     // SAFETY: reads `out_pool->len`.
-    let cur_len = unsafe { sift_f2a_scpool_len(out_pool.cast()) };
+    let cur_len = unsafe { sift_f2a_scpool_len(out_pool) };
     if (cur_len & 7) != 0 {
         let zeros = [0u8; 8];
         // SAFETY: aligns to 8 bytes.
@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_close(
     // SAFETY: `w` is valid.
     let wr = unsafe { &mut *w };
     // SAFETY: closes embedded data pool.
-    let st = unsafe { sift_f2a_scpool_close(wr.data.as_mut_ptr().cast::<c_void>(), false, err) };
+    let st = unsafe { sift_f2a_scpool_close(wr.data.as_mut_ptr().cast(), false, err) };
     // SAFETY: frees parts and blocks arrays.
     unsafe {
         pfree(wr.parts);
@@ -399,7 +399,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     part_ids: *const u64,
     nparts: u32,
     use_v2: bool,
-    out_pool: *mut c_void,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -429,7 +429,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     let mut out_limit = 0u64;
     let mut out_shared = ptr::null_mut();
     // SAFETY: reads `out_pool->limit` and `out_pool->shared`.
-    unsafe { sift_f2a_scpool_meta(out_pool.cast(), &mut out_limit, &mut out_shared) };
+    unsafe { sift_f2a_scpool_meta(out_pool, &mut out_limit, &mut out_shared) };
     let budget = if !ar.budget.is_null() {
         ar.budget
     } else {
@@ -466,14 +466,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
 
         let read_rec = |idx: u64, dst: &mut SiftMpostRecC| -> SiftStatus {
             // SAFETY: reads sorted posting record `idx`.
-            unsafe {
-                crate::f2::cube::read_pod_into(
-                    ptr::from_ref(&sorted).cast::<c_void>(),
-                    idx * rsz,
-                    dst,
-                    err,
-                )
-            }
+            unsafe { crate::f2::cube::read_pod_into(ptr::from_ref(&sorted), idx * rsz, dst, err) }
         };
         while ri < nrecs {
             let mut rec = SiftMpostRecC::default();
@@ -574,7 +567,7 @@ pub unsafe fn sift_rs_f2a_mpost_finish(
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
-    out_pool: *mut c_void,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -595,7 +588,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
-    out_pool: *mut c_void,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

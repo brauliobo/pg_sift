@@ -100,7 +100,7 @@ unsafe fn path_below(
             String::from_utf8_lossy(att)
         )));
     }
-    let mut keys: *mut c_void = ptr::null_mut();
+    let mut keys: *mut sift_abi::PgList = ptr::null_mut();
     let mut cur = Vec::<u8>::new();
     let mut p = att.len();
     while p < path.len() {
@@ -130,7 +130,7 @@ unsafe fn path_below(
         // SAFETY: `cur` bytes are valid; appends a PG String node.
         keys = unsafe { list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
     }
-    Ok(keys)
+    Ok(keys.cast())
 }
 
 fn copy_cstr_buf(src: &[u8], dst: &mut [c_char; NAMEDATALEN]) {
@@ -174,7 +174,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
     // SAFETY: `cols` has at least `i + 1` elements.
     let def = unsafe { &*cols.add(i as usize) };
     // SAFETY: `desc` is a valid TupleDesc and `def.attno >= 1`.
-    let att_ptr = unsafe { tupdesc_attname(desc, c_int::from(def.attno)) };
+    let att_ptr = unsafe { tupdesc_attname(desc.cast(), c_int::from(def.attno)) };
     // SAFETY: `def.path` is NUL-terminated.
     let path_bytes = unsafe { CStr::from_ptr(def.path).to_bytes() };
     let is_map = if def.parent >= 0 {
@@ -256,7 +256,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
                     path_bytes.len(),
                 )
             }?;
-            l.path = list;
+            l.path = list.cast();
         }
         if is_map {
             let nm: &[u8] = if contains_bytes(path_bytes, b"#key") {
@@ -300,7 +300,7 @@ unsafe fn idx_layout_build(
     let (mut heapoid, mut natts, mut ncols): (u32, c_int, c_int) = (0, 0, 0);
     let mut cols = ptr::null();
     // SAFETY: `index` is a valid PG Relation.
-    let tupdesc: *const c_void = host_out(ptr::null(), |output, err| unsafe {
+    let tupdesc: *const sift_abi::PgTupleDesc = host_out(ptr::null(), |output, err| unsafe {
         index_meta_copy_try(
             index,
             &mut heapoid,
@@ -323,7 +323,7 @@ unsafe fn idx_layout_build(
         let mut attexprs: *mut c_void = ptr::null_mut();
         for a in 1..=natts {
             let expr = col_att_expr_try(index, a)?;
-            attexprs = list_append_ptr_try(attexprs, expr)?;
+            attexprs = list_append_ptr_try(attexprs.cast(), expr)?.cast();
         }
         (*lay).attexprs = attexprs;
         (*lay).nleaves = ncols;
@@ -335,7 +335,7 @@ unsafe fn idx_layout_build(
         )? as *mut SiftSrcLeafC;
         (*lay).leaf = leaf_arr;
         for i in 0..ncols {
-            src_def_leaf_impl(cols, i, tupdesc, &mut *leaf_arr.add(i as usize))?;
+            src_def_leaf_impl(cols, i, tupdesc.cast(), &mut *leaf_arr.add(i as usize))?;
         }
     }
     Ok(lay)

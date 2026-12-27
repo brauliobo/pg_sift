@@ -343,7 +343,7 @@ fn emit_cache_structured(
 /// `x`, `es` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_xs_explain(
     x: *const CSiftScopeExecStats,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `x` is valid.
     let xs = unsafe { &*x };
@@ -359,44 +359,48 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
     if !details && is_text && delta_partitions == 0 {
         return Ok(());
     }
-    emit_u64(es, c"Column Delta Partitions Read", delta_partitions)?;
-    emit_u64(es, c"Column Delta Pages Read", delta_pages)?;
-    emit_u64(es, c"Column Delta Rows Corrected", delta_updates)?;
-    emit_u64(es, c"Overlay Peak Bytes", delta_peak)?;
+    emit_u64(es.cast(), c"Column Delta Partitions Read", delta_partitions)?;
+    emit_u64(es.cast(), c"Column Delta Pages Read", delta_pages)?;
+    emit_u64(es.cast(), c"Column Delta Rows Corrected", delta_updates)?;
+    emit_u64(es.cast(), c"Overlay Peak Bytes", delta_peak)?;
     if !details {
         return Ok(());
     }
     if !is_text {
-        emit_group(es, c"Scope Summary Work", true)?;
-        emit_u64(es, c"Years", xs.years)?;
-        emit_u64(es, c"Months", xs.months)?;
-        emit_u64(es, c"Day Blocks", xs.dayblocks)?;
-        emit_u64(es, c"Slice Fallbacks", xs.slice_fallbacks)?;
+        emit_group(es.cast(), c"Scope Summary Work", true)?;
+        emit_u64(es.cast(), c"Years", xs.years)?;
+        emit_u64(es.cast(), c"Months", xs.months)?;
+        emit_u64(es.cast(), c"Day Blocks", xs.dayblocks)?;
+        emit_u64(es.cast(), c"Slice Fallbacks", xs.slice_fallbacks)?;
         if !xs.slice_why.is_null() {
-            emit_text(es, c"Slice Fallback Reason", xs.slice_why)?;
+            emit_text(es.cast(), c"Slice Fallback Reason", xs.slice_why)?;
         }
-        emit_u64(es, c"L1 Mask Scans", xs.l1_mask_scans)?;
-        emit_u64(es, c"L1 Mask Granules", xs.l1_mask_granules)?;
-        emit_u64(es, c"Pending Delete TIDs From Memo", xs.pd_memo)?;
-        emit_u64(es, c"Pending Delete TIDs From Hash", xs.pd_hash)?;
-        emit_u64(es, c"Pending Delete TIDs From Granules", xs.pd_granule)?;
-        emit_u64(es, c"Overlay Added Rows", xs.added_rows)?;
-        emit_u64(es, c"Overlay Added Parts", xs.added_parts)?;
-        emit_u64(es, c"Overlay Added Slabs", xs.added_slabs)?;
-        emit_u64(es, c"Overlay Gone Rows", xs.gone_rows)?;
-        emit_u64(es, c"Overlay Gone Granules", xs.gone_grans)?;
-        emit_u64(es, c"DV Rows Decoded", xs.dv_rows_decoded)?;
-        emit_group(es, c"Scope Summary Work", false)?;
-        emit_group(es, c"Scope Caches", true)?;
-        emit_cache_structured(es, c"DV Delta", &xs.dv_delta)?;
-        emit_cache_structured(es, c"Slab", &xs.slab)?;
-        emit_cache_structured(es, c"Gone", &xs.gone)?;
-        emit_cache_structured(es, c"Hot Sub", &xs.hot_sub)?;
-        emit_cache_structured(es, c"Live Cube", &xs.live_cube)?;
+        emit_u64(es.cast(), c"L1 Mask Scans", xs.l1_mask_scans)?;
+        emit_u64(es.cast(), c"L1 Mask Granules", xs.l1_mask_granules)?;
+        emit_u64(es.cast(), c"Pending Delete TIDs From Memo", xs.pd_memo)?;
+        emit_u64(es.cast(), c"Pending Delete TIDs From Hash", xs.pd_hash)?;
+        emit_u64(
+            es.cast(),
+            c"Pending Delete TIDs From Granules",
+            xs.pd_granule,
+        )?;
+        emit_u64(es.cast(), c"Overlay Added Rows", xs.added_rows)?;
+        emit_u64(es.cast(), c"Overlay Added Parts", xs.added_parts)?;
+        emit_u64(es.cast(), c"Overlay Added Slabs", xs.added_slabs)?;
+        emit_u64(es.cast(), c"Overlay Gone Rows", xs.gone_rows)?;
+        emit_u64(es.cast(), c"Overlay Gone Granules", xs.gone_grans)?;
+        emit_u64(es.cast(), c"DV Rows Decoded", xs.dv_rows_decoded)?;
+        emit_group(es.cast(), c"Scope Summary Work", false)?;
+        emit_group(es.cast(), c"Scope Caches", true)?;
+        emit_cache_structured(es.cast(), c"DV Delta", &xs.dv_delta)?;
+        emit_cache_structured(es.cast(), c"Slab", &xs.slab)?;
+        emit_cache_structured(es.cast(), c"Gone", &xs.gone)?;
+        emit_cache_structured(es.cast(), c"Hot Sub", &xs.hot_sub)?;
+        emit_cache_structured(es.cast(), c"Live Cube", &xs.live_cube)?;
         if !xs.bypass.is_null() {
-            emit_text(es, c"Bypass", xs.bypass)?;
+            emit_text(es.cast(), c"Bypass", xs.bypass)?;
         }
-        emit_group(es, c"Scope Caches", false)?;
+        emit_group(es.cast(), c"Scope Caches", false)?;
         return Ok(());
     }
 
@@ -425,7 +429,11 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
         xs.gone_rows,
         xs.gone_grans
     );
-    emit_text(es, c"Scope Summary Work", work.as_ptr().cast::<c_char>())?;
+    emit_text(
+        es.cast(),
+        c"Scope Summary Work",
+        work.as_ptr().cast::<c_char>(),
+    )?;
 
     let mut caches = String::with_capacity(160);
     let _ = write!(
@@ -448,7 +456,7 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
         let _ = write!(caches, ", bypass: {s}");
     }
     caches.push('\0');
-    emit_text(es, c"Scope Caches", caches.as_ptr().cast::<c_char>())
+    emit_text(es.cast(), c"Scope Caches", caches.as_ptr().cast::<c_char>())
 }
 
 /* ---- par_build.c ---- */

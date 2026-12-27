@@ -313,7 +313,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
                 ptr::from_mut(&mut e).cast(),
             )
         };
-        let spec = ptr::from_ref(unsafe { &(*r.bulk.store).spec }).cast();
+        let spec = ptr::from_ref(unsafe { &(*r.bulk.store).spec });
         let bsl = unsafe {
             sift_del_route(
                 rel,
@@ -337,7 +337,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
 
 fn rw_put_ver(
     r: &mut RewriteState,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     ins_xmin: u32,
     ins_cmin: u32,
     xmax: u32,
@@ -380,10 +380,13 @@ fn rw_put_ver(
     Ok(())
 }
 
-pub(super) fn scan_next_slot(sc: *mut c_void, sl: *mut c_void) -> Result<bool, SiftError> {
+pub(super) fn scan_next_slot(
+    sc: *mut sift_abi::HostScan,
+    sl: *mut sift_abi::HostSlot,
+) -> Result<bool, SiftError> {
     let mut nxt = CSiftF2PgIo {
-        p1: sc,
-        p2: sl,
+        p1: sc.cast(),
+        p2: sl.cast(),
         ..Default::default()
     };
     c_op(13, &mut nxt)?;
@@ -442,10 +445,10 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
     let sc = sc_io.p2;
     let owned_sd = sc_io.p3;
     let scan_res = (|| -> Result<(), SiftError> {
-        while scan_next_slot(sc, sl)? {
+        while scan_next_slot(sc.cast(), sl.cast())? {
             if v2 {
-                let loc = unsafe { sift_tbl_f2_scan_location(sc) };
-                let tid = unsafe { sift_f2_pg_slot_tid(sl) };
+                let loc = unsafe { sift_tbl_f2_scan_location(sc.cast()) };
+                let tid = unsafe { sift_f2_pg_slot_tid(sl.cast()) };
                 let rs = unsafe { sift_row_state_at(ot.cast(), tid, ptr::from_ref(&loc).cast()) };
                 let xm_fl = if rs.xmax != 0 {
                     unsafe { sift_f2_pg_xid_flags(rs.xmax) }
@@ -470,9 +473,15 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
                 };
                 crate::pg_leaf::d2_op(7, &mut sa_io)?;
                 let mut ins = unsafe {
-                    sift_row_version_at(ot.cast(), tid, sa_io.p1, ptr::from_ref(&loc).cast(), rs)
+                    sift_row_version_at(
+                        ot.cast(),
+                        tid,
+                        sa_io.p1.cast(),
+                        ptr::from_ref(&loc).cast(),
+                        rs,
+                    )
                 };
-                rw_put_ver(&mut r, sl, ins.xmin, ins.cmin, xm, rs.cmax)?;
+                rw_put_ver(&mut r, sl.cast(), ins.xmin, ins.cmin, xm, rs.cmax)?;
                 r.hide.clear();
                 if xm != 0 {
                     r.hide.push(xm);
@@ -508,9 +517,22 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
                     c_op(15, &mut f_io)?;
                     let sn = f_io.p2;
                     ins = unsafe {
-                        sift_row_version_at(ot.cast(), tid, sn, ptr::from_ref(&loc).cast(), rs)
+                        sift_row_version_at(
+                            ot.cast(),
+                            tid,
+                            sn.cast(),
+                            ptr::from_ref(&loc).cast(),
+                            rs,
+                        )
                     };
-                    rw_put_ver(&mut r, before, ins.xmin, ins.cmin, rep.xmin, rep.cmin)?;
+                    rw_put_ver(
+                        &mut r,
+                        before.cast(),
+                        ins.xmin,
+                        ins.cmin,
+                        rep.xmin,
+                        rep.cmin,
+                    )?;
                     if !sn.is_null() {
                         unsafe { sift_host_free(sn) };
                     }
@@ -523,7 +545,7 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
                 };
                 c_op(16, &mut sa)?;
                 let (xm, cm) = if sa.b0 { (sa.c, sa.u0 as u32) } else { (0, 0) };
-                rw_put_ver(&mut r, sl, sa.a, sa.b, xm, cm)?;
+                rw_put_ver(&mut r, sl.cast(), sa.a, sa.b, xm, cm)?;
             }
         }
         Ok(())

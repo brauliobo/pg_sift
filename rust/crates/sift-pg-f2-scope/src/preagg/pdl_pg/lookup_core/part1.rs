@@ -4,7 +4,7 @@ use super::*;
 
 pub(crate) fn derived_cache_prepare_view_rs(
     r: &CPdlListLookupResolved,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<CDerivedListBuildView, SiftError> {
     let mut view = unsafe { core::mem::zeroed::<CDerivedListBuildView>() };
     view.status = PDL_LOOKUP_SNAPSHOT;
@@ -56,7 +56,7 @@ pub(crate) fn derived_cache_prepare_view_rs(
         }
         view.status = PDL_LOOKUP_OK;
         let rs = sift_pdl_pg_register_snapshot(snap)?;
-        view.snapshot = rs;
+        view.snapshot = rs.cast();
         view.owns_snapshot = true;
         view.header = unsafe { crate::f2::preagg::common::pod_cast(derived_header(r, &view)) };
         view.probe = derived_lookup_plan_rs(r, snap, cx, &mut view.probe_bytes, &mut view.status)?;
@@ -80,8 +80,8 @@ pub(crate) fn derived_cache_open_rs(
     source: &CListLookupSource,
     ncols: c_int,
     view_in: *const CDerivedListBuildView,
-    snap: *mut c_void,
-    parent_cx: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    parent_cx: *mut sift_abi::HostMemCtx,
     validation: *mut c_void,
 ) -> Result<*mut CDerivedListCache, SiftError> {
     let mut local = unsafe { core::mem::zeroed::<CDerivedListBuildView>() };
@@ -90,7 +90,7 @@ pub(crate) fn derived_cache_open_rs(
     let cache_sz = sift_pdl_cache_size();
     let c = palloc_pg(cache_sz, true)?.cast::<CDerivedListCache>();
     let res = (|| -> Result<bool, SiftError> {
-        unsafe { (*c).cx = cx };
+        unsafe { (*c).cx = cx.cast() };
         let mut rs_cache = ptr::null_mut();
         unsafe { crate::host::sift_rs_lookup_cache_new(&mut rs_cache) }?;
         unsafe { (*c).rs_cache = rs_cache };
@@ -112,7 +112,7 @@ pub(crate) fn derived_cache_open_rs(
                 cx,
                 c"sift derived list lookup".as_ptr().cast_mut().cast(),
             )?;
-            (*c).lookup_cx = gx;
+            (*c).lookup_cx = gx.cast();
             (*c).scan_cx = mcxt_create(cx, c"sift derived list scan", false)?;
             (*c).scratch_cx = mcxt_create(cx, c"sift derived list scratch", false)?;
             (*c).entity_wide_cx = mcxt_create(cx, c"sift derived list wide entity", false)?;
@@ -142,14 +142,14 @@ pub(crate) fn derived_cache_open_rs(
                 return Ok(false);
             }
             let rs = sift_pdl_pg_register_snapshot(snap)?;
-            local.snapshot = rs;
+            local.snapshot = rs.cast();
             unsafe { (*c).snap = local.snapshot };
             local.probe =
                 derived_lookup_plan_rs(r, snap, cx, &mut local.probe_bytes, &mut local.status)?;
             &local
         } else if !view_in.is_null() {
             let rs = sift_pdl_pg_register_snapshot(unsafe { (*view_in).snapshot })?;
-            unsafe { (*c).snap = rs };
+            unsafe { (*c).snap = rs.cast() };
             unsafe { &*view_in }
         } else {
             local = derived_cache_prepare_view_rs(r, cx)?;
@@ -215,13 +215,13 @@ pub(crate) fn derived_cache_open_rs(
         let es = sift_pdl_pg_create_executor_state()?;
         let estate = es;
         // ptrs[9] = &c->estate; layout: estate(*mut), qual(*mut), slot(*mut), qual_direct(bool)
-        unsafe { (*ptrs[9].cast::<ExecFields>()).estate = estate };
+        unsafe { (*ptrs[9].cast::<ExecFields>()).estate = estate.cast() };
         let ttbl = sift_pdl_tuple_table(c.cast());
         let sl = sift_pdl_pg_table_slot_create(r.heap[1], ttbl)?;
         let iq = sift_pdl_pg_exec_init_qual(r.qual)?;
         unsafe {
             let ef = &mut *ptrs[9].cast::<ExecFields>();
-            ef.slot = sl;
+            ef.slot = sl.cast();
             ef.qual = iq;
             ef.qual_direct = derived_qual_direct_rs(r.qual);
         }
@@ -322,17 +322,17 @@ pub(super) fn depend_on_lookup(
         unique = au;
     }
     let idx_oid = rel_oid(index.cast());
-    for i in 0..list_len(unique) {
+    for i in 0..list_len(unique.cast()) {
         sift_pdl_pg_object_address_set(
             0,
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             u64::from(idx_oid),
-            u64::from(list_nth_oid(unique, i)),
+            u64::from(list_nth_oid(unique.cast(), i)),
             0,
         )?;
     }
-    list_free_pg(unique)?;
+    list_free_pg(unique.cast())?;
     for att in [r.entity_pk, r.entity_attr] {
         sift_pdl_pg_object_address_set(
             i64::from(att),
@@ -456,7 +456,7 @@ pub(crate) unsafe fn sift_host_lookup_locators_match(
 
 pub(crate) unsafe fn sift_host_lookup_mvcc_lock(
     dlp: *const SiftDerivedListPart,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     dependent: bool,
 ) -> bool {
     pg_call_val(|| {

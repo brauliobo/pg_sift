@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
 /// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_state_open_shared(
     index: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     shared: *const c_void,
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,

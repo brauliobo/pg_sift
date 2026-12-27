@@ -26,7 +26,11 @@ unsafe fn sift_derived_predicate_pass(
     }
 }
 #[inline]
-unsafe fn sift_dv_mask64(g: *const CDvGran, snap: *mut c_void, words128: *mut u64) -> u16 {
+unsafe fn sift_dv_mask64(
+    g: *const CDvGran,
+    snap: *mut sift_abi::HostSnap,
+    words128: *mut u64,
+) -> u16 {
     unsafe { crate::host::sift_dv_mask64(g, snap, words128) }
 }
 #[inline]
@@ -195,12 +199,12 @@ unsafe fn sift_granule_str_codes(
     isnull: *mut bool,
     gdict: *mut CGranuleDict,
 ) -> bool {
-    unsafe { crate::host::sift_granule_str_codes(v.cast(), phys, codes, isnull, gdict.cast()) }
+    unsafe { crate::host::sift_granule_str_codes(v, phys, codes, isnull, gdict.cast()) }
 }
 
 #[inline]
 unsafe fn sift_granule_tags(v: *const CGranuleView, phys: c_int, tags: *mut u8) -> c_int {
-    unsafe { crate::host::sift_granule_tags(v.cast(), phys, tags) }
+    unsafe { crate::host::sift_granule_tags(v, phys, tags) }
 }
 
 #[inline]
@@ -253,7 +257,7 @@ unsafe fn sift_part_read_granule_into(
 #[inline]
 unsafe fn sift_granule_chunk_len(v: *const CGranuleView, phys: c_int) -> c_int {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
-    unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v.cast(), phys) }
+    unsafe { crate::f2::preagg::common::sift_granule_chunk_len(v, phys) }
 }
 
 use crate::host::granule_cd_att_bit as cd_att_bit;
@@ -272,7 +276,7 @@ unsafe fn f2_delta_attnum(store: *const CF2Store, leaf: c_int) -> i16 {
 
 #[inline]
 unsafe fn preagg_input_has_att(
-    inputs: *const c_void,
+    inputs: *const sift_abi::PgBitmapset,
     store: *const CF2Store,
     attno: c_int,
 ) -> bool {
@@ -316,7 +320,7 @@ unsafe fn patch_leaf(store: *const CF2Store, attnum: i16) -> c_int {
 unsafe fn patch_relevant(
     p: *const CColDeltaPatch,
     att_bloom: u64,
-    inputs: *const c_void,
+    inputs: *const sift_abi::PgBitmapset,
     store: *const CF2Store,
 ) -> bool {
     // SAFETY: `p` is valid.
@@ -346,7 +350,7 @@ unsafe fn patch_relevant(
 pub(super) unsafe fn cd_granule_digest_exec(
     gm: *const CColDeltaGranMap,
     att_bloom: u64,
-    inputs: *const c_void,
+    inputs: *const sift_abi::PgBitmapset,
     store: *const CF2Store,
 ) -> SiftPreaggCdDigestC {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -430,7 +434,7 @@ unsafe fn rowbuf_write_cell_val(
             if isnull {
                 *(*(*rb).s.add(li)).add(iu) = ptr::null();
             } else {
-                let prev = MemoryContextSwitchTo((*rb).cx);
+                let prev = MemoryContextSwitchTo((*rb).cx.cast());
                 *(*(*rb).s.add(li)).add(iu) = pnstrdup(s, slen as usize);
                 MemoryContextSwitchTo(prev);
             }
@@ -844,7 +848,7 @@ unsafe fn encode_dictionaries(
         let passthrough = opt_slice(passthrough, ncols);
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member((*spec).dict_leaves, leaf);
+            leaf = bms_next_member((*spec).dict_leaves.cast(), leaf);
             if leaf < 0 {
                 break;
             }
@@ -862,7 +866,7 @@ unsafe fn encode_dictionaries(
             } else {
                 nrows
             };
-            if bms_is_member(leaf, (*input).local_dicts) {
+            if bms_is_member(leaf, (*input).local_dicts.cast()) {
                 let strip = !(*store).headerless
                     && (*(*(*store).schema).cols.add(ul)).r#type == SIFT_COLT_BYTEA;
                 if !sift_preagg_image_codes(

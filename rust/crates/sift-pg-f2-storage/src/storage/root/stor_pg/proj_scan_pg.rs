@@ -78,7 +78,7 @@ use crate::f2::storage::abi::consts::{
 #[derive(Debug)]
 pub struct SiftProjRead {
     pub rel: *mut HostRel,
-    pub part: *mut c_void,
+    pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub dir: *mut CGranuleDesc,
     pub dv: *mut c_void,
     pub marks: SiftKeyMarksC,
@@ -93,7 +93,7 @@ struct ProjIo {
 }
 
 unsafe fn rowbuf_new_in_cx(
-    gcx: *mut c_void,
+    gcx: *mut sift_abi::HostMemCtx,
     spec: *const CPartSpec,
 ) -> Result<*mut CRowBuf, SiftError> {
     let old = unsafe { sift_r3_mcxt_current() };
@@ -194,7 +194,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
     index: *mut HostRel,
     base_ptr: *const c_void,
     layout_ptr: *const c_void,
-    part_ptr: *const c_void,
+    part_ptr: *const sift_pg_col::host::types::CSiftPart,
     part_id: u32,
     build_ptr: *mut c_void,
     cursor_out: &mut *mut c_void,
@@ -370,7 +370,7 @@ pub unsafe fn sift_r3_pa_eval_row_try(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_pa_write_finish_try(
     build_ptr: *mut c_void,
-    part_ptr: *const c_void,
+    part_ptr: *const sift_pg_col::host::types::CSiftPart,
     source_ptr: *const c_void,
     part_writer: *mut c_void,
     part_gen: u64,
@@ -497,8 +497,8 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
     part_id: u32,
     read_in: *mut c_void,
     read_out: &mut *mut c_void,
-    owned_out: &mut *mut c_void,
-    gcx_out: &mut *mut c_void,
+    owned_out: &mut *mut sift_abi::HostMemCtx,
+    gcx_out: &mut *mut sift_abi::HostMemCtx,
     io_out: &mut *mut c_void,
     ng_out: &mut u32,
 ) -> Result<(), SiftError> {
@@ -559,7 +559,7 @@ pub unsafe fn sift_r3_proj_seek_try(
             let mut cr = SiftF2StorReq::default().with_i32s([2, 4]).p(0, read_ptr);
             unsafe { st_op_res(1, &mut cr)? };
             let old = unsafe { sift_r3_mcxt_current() };
-            unsafe { sift_r3_mcxt_switch(cr.p[2]) };
+            unsafe { sift_r3_mcxt_switch(cr.p[2].cast()) };
             let mut len: u64 = 0;
             let mut blob = ptr::null_mut();
             let sres = host_try(|eb| unsafe {
@@ -593,7 +593,7 @@ pub unsafe fn sift_r3_proj_seek_try(
 
 pub unsafe fn sift_r3_proj_open_granule_try(
     read_ptr: *mut c_void,
-    gcx: *mut c_void,
+    gcx: *mut sift_abi::HostMemCtx,
     io_ptr: *mut c_void,
     want: *const bool,
     g: u32,
@@ -608,8 +608,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
         unsafe { sift_r3_mcxt_switch(gcx) };
         let r = (|| -> Result<(), SiftError> {
             let mut eb = SiftErrBuf::zeroed();
-            let rec =
-                unsafe { sift_f2d_alloc_huge(gcx.cast(), gd.data_len as usize, false, &mut eb) };
+            let rec = unsafe { sift_f2d_alloc_huge(gcx, gd.data_len as usize, false, &mut eb) };
             if rec.is_null() {
                 return Err(crate::f2::storage::common::err_from_buf(
                     SiftStatus::ErrOom,
@@ -773,7 +772,7 @@ unsafe fn proj_add_window(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_proj_load_whole_try(
-    gcx: *mut c_void,
+    gcx: *mut sift_abi::HostMemCtx,
     io_ptr: *mut c_void,
     spec_ptr: *const c_void,
     remap: *const c_void,
@@ -841,7 +840,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_r3_proj_load_window_try(
-    gcx: *mut c_void,
+    gcx: *mut sift_abi::HostMemCtx,
     io_ptr: *mut c_void,
     spec_ptr: *const c_void,
     remap: *const c_void,

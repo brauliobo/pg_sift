@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY,
     SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
@@ -29,7 +29,7 @@ fn probe_lookup_table(
     ls: &LookupState,
     k: usize,
     lk: &LookupJoinSpec,
-    sc: *const c_void,
+    sc: *const HostScope,
     dim_keys: *const i64,
     dim_slot: *const i32,
     member_id: i64,
@@ -92,7 +92,7 @@ fn probe_lookup_table(
 pub(crate) fn resolve_all_lookups(
     ls: &LookupState,
     lookup_specs: &[LookupJoinSpec],
-    sc: *const c_void,
+    sc: *const HostScope,
     dim_keys: *const i64,
     dim_slot: *const i32,
     member_id: i64,
@@ -144,7 +144,7 @@ pub(crate) fn resolve_all_lookups(
 #[allow(clippy::too_many_arguments)]
 fn lookup_bucket_hash(
     info: &ScopeSpecInfo,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ls: &LookupState,
     map_grp: i32,
     bucket: i32,
@@ -196,7 +196,7 @@ fn lookup_bucket_hash(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn find_or_add_bucket(
     info: &ScopeSpecInfo,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ls: &LookupState,
     acc: &mut LookupAccum,
     map_grp: i32,
@@ -403,9 +403,9 @@ pub(crate) fn accumulate_cube_slot(
 pub(crate) fn accumulate_dim_member_dist(
     sp: *const c_void,
     aggs_desc: &[ScopeAggDesc],
-    sc: *const c_void,
+    sc: *const HostScope,
     dx: *const c_void,
-    ext: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     keys: *const i64,
     dim_slot: *const i32,
     gm: *const SiftScopeGroupMC,
@@ -455,9 +455,9 @@ impl LookupAccum {
         &mut self,
         sp: *const c_void,
         info: &ScopeSpecInfo,
-        sc: *mut c_void,
+        sc: *mut HostScope,
         dx: *const c_void,
-        ext: *const c_void,
+        ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
         cube: *const SiftScopeCubeAccC,
         bucket: i32,
         grain: u32,
@@ -465,9 +465,9 @@ impl LookupAccum {
         err: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
         // SAFETY: `ext` is valid.
-        let ls = unsafe { &*pg_scope_ext_lookup_ptr(ext.cast()).cast::<LookupState>() };
+        let ls = unsafe { &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>() };
         // SAFETY: `ext` is valid.
-        let w_cur = unsafe { pg_scope_ext_w_cur(ext.cast()) };
+        let w_cur = unsafe { pg_scope_ext_w_cur(ext) };
         let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
             sp, sc, w_cur, grain, bucket, cube, err,
         )?

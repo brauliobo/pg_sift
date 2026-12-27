@@ -67,7 +67,7 @@ fn scope_time_span(
     let mut his = vec![0i64; cap];
     let (op_valid, op_windows) = super::op_dispatch_meta::windows(
         rel,
-        s.cast(),
+        s,
         quals.cast_mut(),
         attno,
         nquals,
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
     heap: *mut sift_abi::HostRel,
     rel: *mut sift_abi::HostRel,
     ord: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     key_type: u32,
     keys: *const u64,
     nkeys: c_int,
@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
                         (&raw const span).cast_mut().cast(),
                         ord,
                         if by_key { 1 } else { u64::from(n) },
-                        cx,
+                        cx.cast(),
                     )?;
                     // SAFETY: `router` covers `i`.
                     unsafe { router.add(i).write(br_router.cast_const()) };
@@ -332,10 +332,10 @@ pub unsafe extern "C" fn sift_rs_scope_upper_paths(
     root: *mut c_void,
     input_rel: *mut c_void,
     output_rel: *mut c_void,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
 ) {
     run_store(ptr::null_mut(), (), || {
-        super::op_dispatch_meta::upper_paths(root, input_rel, output_rel, extra)
+        super::op_dispatch_meta::upper_paths(root.cast(), input_rel, output_rel, extra)
     });
 }
 
@@ -348,7 +348,7 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
     output_rel: *mut c_void,
 ) {
     run_store(ptr::null_mut(), (), || {
-        super::op_dispatch_meta::topk_paths(root, input_rel, output_rel)
+        super::op_dispatch_meta::topk_paths(root.cast(), input_rel, output_rel)
     });
 }
 
@@ -690,7 +690,7 @@ fn build_router_common(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     cx: *mut c_void,
@@ -705,7 +705,7 @@ fn build_router_common(
         keys.cast_mut().cast(),
         ord,
         nkeys,
-        cx,
+        cx.cast(),
         member,
     );
     pg_errctx_pop(&mut errctx);
@@ -720,7 +720,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_router(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     cx: *mut c_void,
@@ -737,7 +737,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_member_router(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     members: *const i64,
     nmembers: c_int,
     cx: *mut c_void,
@@ -755,7 +755,7 @@ pub unsafe extern "C" fn sift_rs_scope_probe_members(
     index: *mut sift_abi::HostRel,
     summary: *mut c_void,
     ord: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
     members: *const i64,

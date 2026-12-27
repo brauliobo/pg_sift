@@ -157,7 +157,7 @@ unsafe fn plan_one_part(
     base: *const c_void,
     ops: *const c_void,
     skip_check_src: bool,
-    preagg: *const c_void,
+    preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     sm: &CPlanSpecMeta,
     previous: *const SiftDerivedLedger,
     plan: *const c_void,
@@ -220,7 +220,7 @@ unsafe fn plan_one_part(
                     || sift_lookup_plan_part(
                         index,
                         base,
-                        preagg,
+                        preagg.cast(),
                         source,
                         previous,
                         lookup_view,
@@ -323,7 +323,7 @@ unsafe fn plan_one_part(
                 || (!by_granule && !sm.has_lookup && !sr.patched && has_dv && !unsettled))
         {
             let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
-            let tmp = sift_mem_allocset_create(outer, c"sift derived part plan".as_ptr());
+            let tmp = sift_mem_allocset_create(outer.cast(), c"sift derived part plan".as_ptr());
             let g_start = if !for_health
                 && cursor.src_gen == pgen
                 && cursor.granule > 0
@@ -338,7 +338,7 @@ unsafe fn plan_one_part(
                     host_alloc_bytes((nwords as usize) * size_of::<u64>(), true).cast::<u64>();
             }
             let has_bcd = part_has_batch_cd(previous, pgen);
-            MemoryContextSwitchTo(tmp);
+            MemoryContextSwitchTo(tmp.cast());
             let mut dg = 0u32;
             let mut cand_rows = 0u64;
             let mut cand_bytes = 0u64;
@@ -362,8 +362,8 @@ unsafe fn plan_one_part(
                 &mut cand_bytes,
                 budget,
             );
-            MemoryContextSwitchTo(outer);
-            MemoryContextDelete(tmp);
+            MemoryContextSwitchTo(outer.cast());
+            MemoryContextDelete(tmp.cast());
             if dg == 0 && g_start == 0 {
                 if !base_current && lookup_current && (*pp).rebuild_reasons == 0 {
                     (*pp).reuse = true;
@@ -491,7 +491,7 @@ unsafe fn plan_defer_budget_part(
     base: *const c_void,
     ops: *const c_void,
     skip_check_src: bool,
-    preagg: *const c_void,
+    preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
     plan: *const c_void,
     lookup_view: *mut CDerivedListBuildView,
@@ -542,7 +542,7 @@ unsafe fn plan_defer_budget_part(
                 || sift_lookup_plan_part(
                     index,
                     base,
-                    preagg,
+                    preagg.cast(),
                     source,
                     previous,
                     lookup_view,
@@ -572,7 +572,7 @@ pub(super) unsafe fn plan_step_part(
     base: *const c_void,
     ops: *const c_void,
     skip_check_src: bool,
-    preagg: *const c_void,
+    preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     sm: &CPlanSpecMeta,
     previous: *const SiftDerivedLedger,
     plan: *const c_void,

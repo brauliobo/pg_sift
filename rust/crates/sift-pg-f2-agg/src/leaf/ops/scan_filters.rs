@@ -37,7 +37,11 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(
     *out = CF2ScanRelMeta {
         schema: sm.arg1.cast(),
         first: sm.arg2.cast(),
-        store: if is_table { sm.arg3 } else { ptr::null_mut() },
+        store: if is_table {
+            sm.arg3.cast()
+        } else {
+            ptr::null_mut()
+        },
         f2rel: if is_table { ptr::null() } else { sm.arg3 },
         desc: rm.arg1,
         relid: rm.oid0,
@@ -86,7 +90,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     sr.gate_clause = arr.cast();
     for f in 0..nflt {
         let mut ba = leaf::preaggregate_pg::AggClauseBind::new(
-            unsafe { pg_list_nth(flt_list, f as c_int) },
+            unsafe { pg_list_nth(flt_list.cast(), f as c_int) },
             sr.spec.cast_mut().cast(),
             (unsafe { arr.cast::<u8>().add(f * cl_sz) }).cast(),
         );
@@ -264,8 +268,9 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
         ik.index1 as i16
     };
     if !mr.length {
-        let plen = unsafe { pg_list_len(path) };
-        let mut sv = leaf::primitives_pg::StrVal::new(unsafe { pg_list_nth(path, plen - 1) });
+        let plen = unsafe { pg_list_len(path.cast()) };
+        let mut sv =
+            leaf::primitives_pg::StrVal::new(unsafe { pg_list_nth(path.cast(), plen - 1) });
         unsafe { sv.call(err) };
         let name: *const c_char = sv.arg0.cast();
         mr.name = name;
@@ -362,7 +367,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
             let mem = unsafe { &*cr.member };
             if cr.jsonb_cast
                 || (cr.typid != INT2OID && cr.typid != INT4OID && cr.typid != INT8OID)
-                || unsafe { pg_list_len(mem.path) } != 1
+                || unsafe { pg_list_len(mem.path.cast()) } != 1
             {
                 return false;
             }
@@ -507,17 +512,17 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                 &*p.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe>()
             };
             let jexpr = unsafe { (*(*pp.spec).ext).jexpr };
-            let nj = unsafe { pg_list_len(jexpr) };
+            let nj = unsafe { pg_list_len(jexpr.cast()) };
             for i in 0..nj {
-                let je = unsafe { pg_list_nth(jexpr, i) };
+                let je = unsafe { pg_list_nth(jexpr.cast(), i) };
                 let mut vc = leaf::primitives_pg::PullVarClause::new(je);
                 if unsafe { vc.call(err) } != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
-                let nv = unsafe { pg_list_len(vc.arg0) };
+                let nv = unsafe { pg_list_len(vc.arg0.cast()) };
                 let mut hit = false;
                 for vi in 0..nv {
-                    let nu = unsafe { node_view(pg_list_nth(vc.arg0, vi), false) };
+                    let nu = unsafe { node_view(pg_list_nth(vc.arg0.cast(), vi), false) };
                     let att = nu.attno;
                     if att > 0 {
                         let mut chk = leaf::preaggregate_pg::LeafBLateJexprMut::new(
@@ -572,13 +577,13 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
             let vars = vc.arg0;
             let cap = p as usize as c_int;
             let out = c0.cast_mut().cast::<c_int>();
-            let len = unsafe { pg_list_len(vars) };
+            let len = unsafe { pg_list_len(vars.cast()) };
             let mut n = 0i32;
             for i in 0..len {
                 if n >= cap {
                     break;
                 }
-                let nu = unsafe { node_view(pg_list_nth(vars, i), false) };
+                let nu = unsafe { node_view(pg_list_nth(vars.cast(), i), false) };
                 unsafe { *out.add(n as usize) = nu.attno };
                 n += 1;
             }

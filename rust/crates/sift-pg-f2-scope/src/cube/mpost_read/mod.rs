@@ -59,7 +59,7 @@ unsafe fn mpost_read_hdr(
     // SAFETY: reads header bytes.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(s).cast::<c_void>(),
+            ptr::from_ref(s),
             0,
             hsz,
             ptr::from_mut(h).cast::<c_void>(),
@@ -236,13 +236,7 @@ pub(super) unsafe fn mpost_read_block_desc(
 ) -> Result<SiftMemberPostBlockC, SiftStatus> {
     let bsz = size_of::<SiftMemberPostBlockC>() as u64;
     // SAFETY: reads block descriptor `idx`.
-    unsafe {
-        crate::f2::cube::read_pod(
-            ptr::from_ref(s).cast::<c_void>(),
-            h.blocks_off + idx * bsz,
-            err,
-        )
-    }
+    unsafe { crate::f2::cube::read_pod(ptr::from_ref(s), h.blocks_off + idx * bsz, err) }
 }
 
 pub(super) unsafe fn mpost_with_block_view<R>(
@@ -255,7 +249,7 @@ pub(super) unsafe fn mpost_with_block_view<R>(
     // SAFETY: views block bytes.
     let (owned, raw) = unsafe {
         crate::f2::cube::bytes_view(
-            ptr::from_ref(s).cast::<c_void>(),
+            ptr::from_ref(s),
             h.data_off + blk.data_off,
             u64::from(blk.data_len),
             err,
@@ -395,7 +389,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         // SAFETY: views section bytes.
         let (owned, raw) = match unsafe {
             crate::f2::cube::bytes_view(
-                s.cast::<c_void>(),
+                s,
                 sr.len - u64::from(h.reserved),
                 u64::from(h.reserved),
                 err,
@@ -416,12 +410,11 @@ pub unsafe fn sift_rs_f2a_mpost_check(
     let mut prev_pid = 0u64;
     for i in 0..h.nparts {
         // SAFETY: reads `SiftMemberPostPartC` from section.
-        let p: SiftMemberPostPartC = match unsafe {
-            crate::f2::cube::read_pod(s.cast::<c_void>(), h.parts_off + u64::from(i) * psz, err)
-        } {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let p: SiftMemberPostPartC =
+            match unsafe { crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz, err) } {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
         if i > 0 && p.part_id <= prev_pid {
             return SiftStatus::Ok;
         }
@@ -494,46 +487,45 @@ unsafe fn mpost_lookup_in_part(
     {
         return Ok(LookupStatus::Corrupt);
     }
-    // SAFETY: views section bytes.
-    let (owned, raw) = unsafe {
-        crate::f2::cube::bytes_view(
-            ptr::from_ref(s).cast::<c_void>(),
-            h.data_off + blk.data_off,
-            u64::from(blk.data_len),
-            err,
-        )?
-    };
-    let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
-    let mut cur_mem = blk.first_member;
-    let is_v2 = h.version == SIFT_MPOST_V2_VER;
-    let mut status = LookupStatus::Absent;
-    for i in 0..blk.nmembers {
-        if i > 0 && !mpost_step_member(&mut cur, &mut cur_mem, p.member_hi) {
-            status = LookupStatus::Corrupt;
-            break;
-        }
-        if cur_mem == member {
-            let mut ng = 0u32;
-            let ok = decode_member_grans(&mut cur, is_v2, p.ngranules, Some(grans), Some(&mut ng));
-            status = if ok && ng > 0 {
-                LookupStatus::Found
-            } else {
-                LookupStatus::Corrupt
-            };
-            break;
-        }
-        if cur_mem > member {
-            break;
-        }
-        if !decode_member_grans(&mut cur, is_v2, p.ngranules, None, None) {
-            status = LookupStatus::Corrupt;
-            break;
-        }
+    unsafe {
+        mpost_with_block_view(s, h, &blk, err, |raw| {
+            let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
+            let mut cur_mem = blk.first_member;
+            let is_v2 = h.version == SIFT_MPOST_V2_VER;
+            let mut status = LookupStatus::Absent;
+            for i in 0..blk.nmembers {
+                if i > 0 && !mpost_step_member(&mut cur, &mut cur_mem, p.member_hi) {
+                    status = LookupStatus::Corrupt;
+                    break;
+                }
+                if cur_mem == member {
+                    let mut ng = 0u32;
+                    let ok = decode_member_grans(
+                        &mut cur,
+                        is_v2,
+                        p.ngranules,
+                        Some(grans),
+                        Some(&mut ng),
+                    );
+                    status = if ok && ng > 0 {
+                        LookupStatus::Found
+                    } else {
+                        LookupStatus::Corrupt
+                    };
+                    break;
+                }
+                if cur_mem > member {
+                    break;
+                }
+                if !decode_member_grans(&mut cur, is_v2, p.ngranules, None, None) {
+                    status = LookupStatus::Corrupt;
+                    break;
+                }
+            }
+            if status == LookupStatus::Absent && cur.bad {
+                status = LookupStatus::Corrupt;
+            }
+            Ok(status)
+        })
     }
-    if status == LookupStatus::Absent && cur.bad {
-        status = LookupStatus::Corrupt;
-    }
-    // SAFETY: frees view copy if allocated.
-    unsafe { pfree(owned) };
-    Ok(status)
 }

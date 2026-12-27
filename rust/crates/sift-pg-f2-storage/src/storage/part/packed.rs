@@ -12,7 +12,6 @@ use crate::f2::storage::abi::base::{
     sift_f2d_page_init_packed, sift_f2d_page_seal_used, sift_f2d_part_open_desc_try,
     sift_f2d_pglz_compress, sift_f2d_pglz_decompress, sift_f2d_xlog_write_packed_try,
 };
-use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps;
 
@@ -48,7 +47,7 @@ pub unsafe fn sift_rs_pack_item(
     })?;
     // SAFETY: `d` and `part_ptr` are valid.
     // SAFETY: `part_ptr` points to a valid `SiftPart`.
-    let (part_gen, part) = unsafe { ((*d).part_gen, &*part_ptr.cast::<CSiftPart>()) };
+    let (part_gen, part) = unsafe { ((*d).part_gen, &*part_ptr) };
     let hdr = part.hdr;
     let inline_payload = part.inline_payload.cast_const();
     let inline_len = part.inline_len;

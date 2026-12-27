@@ -50,8 +50,8 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_finish(g: *mut crate::group::abi::CSiftAggGroup);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_free(g: *mut crate::group::abi::CSiftAggGroup);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_may_overflow(g: *const crate::group::abi::CSiftAggGroup) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_new(spec: *const crate::abi::spec::CSiftAggSpec, cx: *mut core::ffi::c_void, desc: *mut core::ffi::c_void) -> *mut crate::group::abi::CSiftAggGroup;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_new_within(spec: *const crate::abi::spec::CSiftAggSpec, cx: *mut core::ffi::c_void, desc: *mut core::ffi::c_void, budget: u64) -> *mut crate::group::abi::CSiftAggGroup;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_new(spec: *const crate::abi::spec::CSiftAggSpec, cx: *mut sift_abi::HostMemCtx, desc: *mut core::ffi::c_void) -> *mut crate::group::abi::CSiftAggGroup;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_new_within(spec: *const crate::abi::spec::CSiftAggSpec, cx: *mut sift_abi::HostMemCtx, desc: *mut core::ffi::c_void, budget: u64) -> *mut crate::group::abi::CSiftAggGroup;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_next(g: *mut crate::group::abi::CSiftAggGroup, values: *mut usize, isnull: *mut bool) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_scan_sink(g: *mut crate::group::abi::CSiftAggGroup, put: crate::group::abi::SiftAggDistPutFn, arg: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_update(g: *mut crate::group::abi::CSiftAggGroup, bs: *const crate::abi::vec::CSiftBatchSel, keyvec: *const *const crate::shared::exec_abi_vec::CSiftVec, argvec: *const *const crate::shared::exec_abi_vec::CSiftVec);

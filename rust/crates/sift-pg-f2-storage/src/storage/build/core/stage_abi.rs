@@ -60,7 +60,7 @@ pub struct CStageHead {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStageReduce {
-    pub files: [*mut c_void; 2],
+    pub files: [*mut sift_abi::HostBufFile; 2],
     pub end_fileno: [c_int; 2],
     pub end_offset: [i64; 2],
 }
@@ -160,7 +160,7 @@ pub struct CStageSliceIter {
     pub part: c_int,
     pub worker: c_int,
     pub head: CStageHead,
-    pub file: *mut c_void,
+    pub file: *mut sift_abi::HostBufFile,
     pub slice: CStageSlice,
 }
 
@@ -248,14 +248,14 @@ pub struct CF2Stage {
     pub key_order: [u16; INDEX_MAX_KEYS],
     pub worker_id: c_int,
     pub nparticipants: c_int,
-    pub dsa: *mut c_void,
+    pub dsa: *mut sift_abi::PgDsaArea,
     pub fileset: *mut c_void,
     pub slots: *mut CStageWorkerSlot,
-    pub cx: *mut c_void,
-    pub pool_cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub pool_cx: *mut sift_abi::HostMemCtx,
     pub nbuckets: c_int,
     pub _pad3: u32,
-    pub spill_buckets: *mut *mut c_void,
+    pub spill_buckets: *mut *mut sift_abi::HostBufFile,
     pub perm: *mut c_int,
     pub perm_cap: c_int,
     pub _pad4: u32,
@@ -332,7 +332,7 @@ pub fn sift_r3_st_mem_maint_kb() -> usize {
     crate::host::sift_mem_maint_kb() as usize
 }
 #[inline]
-pub unsafe fn sift_r3_st_chunk_cx(ptr: *const c_void) -> *mut c_void {
+pub unsafe fn sift_r3_st_chunk_cx(ptr: *const c_void) -> *mut sift_abi::HostMemCtx {
     unsafe { sift_r3_host_mcxt_chunk_ctx(ptr.cast_mut()) }
 }
 pub use crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts as sift_r3_st_index_nkeys;
@@ -436,7 +436,7 @@ pub fn sift_r3_st_progress_build_unit() {
 }
 #[inline]
 pub unsafe fn sift_r3_st_loser_create_try(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     cursors: *mut *mut CStageSliceCursor,
     k: c_int,
     keys_cover_order: bool,
@@ -445,7 +445,7 @@ pub unsafe fn sift_r3_st_loser_create_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = crate::f2::storage::tier::build_anchor::sift_loser_tree_create(
-            cx.cast(),
+            cx,
             cursors.cast(),
             k,
             keys_cover_order,
@@ -493,7 +493,7 @@ pub use crate::f2::storage::build::core::pg_par_val::{
 };
 
 #[inline]
-unsafe fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut c_void {
+unsafe fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut c_void) -> *mut sift_abi::HostMemCtx {
     unsafe { crate::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr) }
 }
 

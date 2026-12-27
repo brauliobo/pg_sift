@@ -220,7 +220,7 @@ unsafe fn cube_extract_body(
             }
             dst.linear = unsafe { sift_agg_agg_linear(a.spec.cast(), ac, lin_p.cast()) };
             if ac.fclause > 0 {
-                let clause = unsafe { list_nth_ptr(spec.filter, ac.fclause - 1) };
+                let clause = unsafe { list_nth_ptr(spec.filter.cast(), ac.fclause - 1) };
                 let mut rce = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 2, p0: clause, p1: a.host);
                 unsafe { rce.try_call()? };
                 if ac.kind == SAGG_COUNT_DISTINCT || rce.b0 {
@@ -229,11 +229,11 @@ unsafe fn cube_extract_body(
                 let mut rhq = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: a.host, p1: clause, b1: true);
                 unsafe { rhq.try_call()? };
                 let quals = rhq.p2;
-                let nq = unsafe { list_len(quals) } as usize;
+                let nq = unsafe { list_len(quals.cast()) } as usize;
                 let fp = unsafe { palloc_cur(nq.max(1) * size_of::<SiftF1PredC>(), true)? }
                     .cast::<SiftF1PredC>();
                 for qi in 0..nq {
-                    let q = unsafe { list_nth_ptr(quals, qi as i32) };
+                    let q = unsafe { list_nth_ptr(quals.cast(), qi as i32) };
                     if !unsafe { pred_of_impl(a.host, lay, q, &mut *fp.add(qi))? } {
                         return Ok(false);
                     }
@@ -287,7 +287,7 @@ unsafe fn cube_extract_body(
             }
         }
         let n1 = unsafe { list_len(a.quals) } as usize;
-        let n2 = unsafe { list_len(spec.vqual) } as usize;
+        let n2 = unsafe { list_len(spec.vqual.cast()) } as usize;
         let preds = unsafe { palloc_cur((n1 + n2).max(1) * size_of::<SiftF1PredC>(), true)? }
             .cast::<SiftF1PredC>();
         out.nprune = n1 as c_int + spec.vqual_prune_n;
@@ -295,7 +295,7 @@ unsafe fn cube_extract_body(
             let q = if idx < n1 {
                 unsafe { list_nth_ptr(a.quals, idx as i32) }
             } else {
-                unsafe { list_nth_ptr(spec.vqual, (idx - n1) as i32) }
+                unsafe { list_nth_ptr(spec.vqual.cast(), (idx - n1) as i32) }
             };
             let p = unsafe { &mut *preds.add(out.npred as usize) };
             out.npred += 1;
@@ -338,10 +338,10 @@ unsafe fn dc_bind_one(
     vl: &mut u32,
 ) -> Result<bool, SiftError> {
     let ni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
-    if ni.0 != TAG_OP_EXPR || unsafe { list_len(ni.3) } != 2 {
+    if ni.0 != TAG_OP_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
         return Ok(false);
     }
-    let (a0, a1) = unsafe { (list_nth_ptr(ni.3, 0), list_nth_ptr(ni.3, 1)) };
+    let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };
     let mut vi = unsafe { pg::inspect_node(a0) }.unwrap_or_default();
     if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
         vi = unsafe { pg::inspect_node(vi.3) }.unwrap_or_default();
@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
         return Ok(());
     }
     let spec = unsafe { &*a.spec.cast::<CSiftAggSpec>() };
-    let n1 = unsafe { list_len(spec.vqual) } as usize;
+    let n1 = unsafe { list_len(spec.vqual.cast()) } as usize;
     let n2 = unsafe { list_len(a.quals) } as usize;
     if n1 + n2 == 0 {
         *ok_out = false;
@@ -438,7 +438,7 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
                 break;
             }
             let t = if idx < n1 {
-                unsafe { list_nth_ptr(spec.vqual, idx as i32) }
+                unsafe { list_nth_ptr(spec.vqual.cast(), idx as i32) }
             } else {
                 unsafe { list_nth_ptr(a.quals, (idx - n1) as i32) }
             };
@@ -585,7 +585,7 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     relid: u32,
     is_table: bool,
     spec: *const c_void,
-    quals: *mut c_void,
+    quals: *mut sift_abi::PgList,
 ) -> f64 {
     if is_table {
         return 0.0;

@@ -28,14 +28,14 @@ use sift_pg_f2_storage::storage::store::sift_f2_path_key_leaves;
 unsafe extern "C" {
     static mut sift_active_cache_stats: *mut c_void;
     pub(crate) fn MemoryContextGetParent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
-    fn bms_equal(a: *const c_void, b: *const c_void) -> bool;
+    fn bms_equal(a: *const sift_abi::PgBitmapset, b: *const sift_abi::PgBitmapset) -> bool;
 }
 pub(crate) use sift_pg_base::pg::externs::bms_free;
 
 #[inline]
 #[allow(non_snake_case)]
 unsafe fn MemoryContextMemAllocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
-    unsafe { sift_pg_base::pg::externs::MemoryContextMemAllocated(cx.cast(), recurse) }
+    unsafe { sift_pg_base::pg::externs::MemoryContextMemAllocated(cx, recurse) }
 }
 
 /* ---- Shared PG mcxt / bms / list / cache primitives ---- */
@@ -44,13 +44,13 @@ pub unsafe fn sift_r3_pg_mcxt_bytes(cx: *mut HostMemCtx) -> usize {
     unsafe { MemoryContextMemAllocated(cx, true) }
 }
 pub unsafe fn sift_r3_pg_mcxt_alloc_bytes(recursive: bool) -> usize {
-    unsafe { MemoryContextMemAllocated(f2_cur_mcxt().cast(), recursive) }
+    unsafe { MemoryContextMemAllocated(f2_cur_mcxt(), recursive) }
 }
 pub unsafe fn sift_r3_pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { MemoryContextGetParent(cx) }
 }
 pub(crate) unsafe extern "C" fn sift_r3_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { f2_mcxt_switch(cx.cast()).cast() }
+    unsafe { f2_mcxt_switch(cx) }
 }
 pub unsafe fn sift_r3_pg_mcxt_child_delta(last_child: *mut *mut c_void) -> usize {
     let mut r = SiftF2AsPgReq::default();
@@ -79,7 +79,7 @@ pub unsafe fn sift_r3_pg_cache_delete_context(cx: *mut HostMemCtx, err: *mut Sif
     let _ = unsafe { f2_op_err(0, &mut r, err) };
 }
 pub unsafe fn sift_r3_pg_cache_adopt_in(child: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    unsafe { (crate::host().sift_cache_adopt_in)(child.cast(), parent.cast()) };
+    unsafe { (crate::host().sift_cache_adopt_in)(child, parent) };
 }
 pub(crate) unsafe extern "C" fn sift_r3_pg_count_index_scan(rel: *mut HostRel) {
     let mut eb = SiftErrBuf::zeroed();
@@ -97,48 +97,51 @@ struct PgListPrefix {
     elements: *mut usize,
 }
 
-pub unsafe extern "C" fn sift_r3_pg_list_len(list: *const c_void) -> c_int {
+pub unsafe extern "C" fn sift_r3_pg_list_len(list: *const sift_abi::PgList) -> c_int {
     if list.is_null() {
         0
     } else {
         unsafe { (*list.cast::<PgListPrefix>()).length }
     }
 }
-pub unsafe extern "C" fn sift_r3_pg_list_nth(list: *const c_void, i: c_int) -> *mut c_void {
+pub unsafe extern "C" fn sift_r3_pg_list_nth(
+    list: *const sift_abi::PgList,
+    i: c_int,
+) -> *mut c_void {
     unsafe { *(*list.cast::<PgListPrefix>()).elements.add(i as usize) as *mut c_void }
 }
 pub unsafe extern "C" fn sift_r3_pg_list_append_in(
     cx: *mut HostMemCtx,
-    list: *mut c_void,
+    list: *mut sift_abi::PgList,
     elem: *mut c_void,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::PgList {
     let mut r = SiftF2AsPgReq::sub(0).ptrs((list, elem)).p(3, cx);
     let _ = unsafe { f2_op_err(1, &mut r, err) };
-    r.p[0]
+    r.p[0].cast()
 }
-pub unsafe fn sift_r3_pg_bms_free(b: *mut c_void) {
+pub unsafe fn sift_r3_pg_bms_free(b: *mut sift_abi::PgBitmapset) {
     unsafe { bms_free(b) };
 }
-pub unsafe fn sift_r3_pg_bms_next(b: *const c_void, prev: c_int) -> c_int {
+pub unsafe fn sift_r3_pg_bms_next(b: *const sift_abi::PgBitmapset, prev: c_int) -> c_int {
     unsafe { bms_next_member(b, prev) }
 }
-pub unsafe fn sift_r3_pg_bms_equal(a: *const c_void, b: *const c_void) -> bool {
-    unsafe { bms_equal(a, b) }
+pub unsafe fn sift_r3_pg_bms_equal(a: *const c_void, b: *const sift_abi::PgBitmapset) -> bool {
+    unsafe { bms_equal(a.cast(), b) }
 }
 pub unsafe fn sift_r3_pg_bms_add(
     cx: *mut HostMemCtx,
-    b: *mut c_void,
+    b: *mut sift_abi::PgBitmapset,
     member: c_int,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::PgBitmapset {
     let mut r = SiftF2AsPgReq::sub(2).i(1, member).p(0, b).p(3, cx);
     let _ = unsafe { f2_op_err(1, &mut r, err) };
-    r.p[0]
+    r.p[0].cast()
 }
 pub unsafe fn sift_r3_pg_bms_copy(
     cx: *mut HostMemCtx,
-    src: *const c_void,
+    src: *const sift_abi::PgBitmapset,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let mut r = SiftF2AsPgReq::sub(3).p(0, src.cast_mut()).p(3, cx);
@@ -186,7 +189,7 @@ pub unsafe fn sift_f2as_pg_store_open(
     let _ = unsafe { f2_op_err(3, &mut r, err) };
     r.p[1].cast()
 }
-pub unsafe fn sift_f2as_pg_xid_cache_init(xc: *mut c_void, snap: *mut c_void) {
+pub unsafe fn sift_f2as_pg_xid_cache_init(xc: *mut c_void, snap: *mut sift_abi::HostSnap) {
     unsafe { (crate::host().sift_xid_cache_init)(xc.cast(), snap) };
 }
 pub unsafe fn sift_f2as_pg_err_raise(
@@ -218,7 +221,7 @@ pub unsafe fn sift_f2as_pg_err_raise(
 }
 pub unsafe fn sift_f2as_pg_stage_plan_init(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cx: *mut HostMemCtx,
     staged_out: &mut *const c_void,
     plan_out: *mut *const c_void,
@@ -248,10 +251,10 @@ pub unsafe fn sift_f2as_pg_pending_head(
     rel: *mut HostRel,
     pid: u64,
     pd: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     staged: *const c_void,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::HostPendingIndex {
     let mut r = SiftF2AsPgReq::sub(0)
         .b(0, false)
         .p(0, rel)
@@ -260,7 +263,7 @@ pub unsafe fn sift_f2as_pg_pending_head(
         .p(1, snap)
         .p(2, staged.cast_mut());
     let _ = unsafe { f2_op_err(5, &mut r, err) };
-    r.p[3]
+    r.p[3].cast()
 }
 pub unsafe fn sift_f2as_pg_pin_open(
     rel: *mut HostRel,
@@ -465,7 +468,7 @@ pub unsafe fn sift_f2as_pg_gran_exc_payload(
 }
 pub unsafe fn sift_f2as_pg_dv_mask64(
     dg: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     dead: *mut u64,
     err: *mut SiftErrBuf,
 ) -> c_int {
@@ -551,7 +554,7 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
     mut l0_head: u32,
     rb_io: *mut *mut CSiftRowBuf,
     spec: *const CSiftPartSpec,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     want: *const bool,
     sort_rb: bool,
     err: *mut SiftErrBuf,
@@ -731,9 +734,9 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
         }
         let run = *run_io;
         let at = *at_io;
-        if at < unsafe { sift_r3_pg_list_len(run) } {
+        if at < unsafe { sift_r3_pg_list_len(run.cast()) } {
             unsafe {
-                *part_io = sift_r3_pg_list_nth(run, at);
+                *part_io = sift_r3_pg_list_nth(run.cast(), at);
                 *at_io = at + 1;
             }
             continue;

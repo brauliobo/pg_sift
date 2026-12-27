@@ -9,7 +9,7 @@ unsafe extern "C" {
 }
 #[derive(Debug, Default)]
 pub struct DropIndex {
-    pub objects: *mut c_void,
+    pub objects: *mut sift_abi::PgList,
     pub eligible: u64,
     pub concurrent: u64,
 }
@@ -17,7 +17,7 @@ pub fn drop_index(node: *mut c_void) -> Result<DropIndex, SiftError> {
     unsafe {
         let mut output: DropIndex = Default::default();
         let n = node;
-        let objects: *mut c_void = rd_at(n, pg_layout().drop_objects);
+        let objects: *mut sift_abi::PgList = rd_at(n, pg_layout().drop_objects);
         let rtype: c_int = rd_at(n, pg_layout().drop_type);
         let behav: c_int = rd_at(n, pg_layout().drop_behavior);
         let conc: bool = rd_at(n, pg_layout().drop_concurrent);
@@ -43,7 +43,7 @@ pub fn alter_commands(node: *mut c_void) -> Result<u64, SiftError> {
 
 #[derive(Debug, Default)]
 pub struct AlterCommand {
-    pub definition: *mut c_void,
+    pub definition: *mut sift_abi::PgList,
     pub name: *mut c_void,
     pub partition: *mut c_void,
     pub kind: u64,
@@ -55,7 +55,7 @@ pub fn alter_command(node: *mut c_void) -> Result<AlterCommand, SiftError> {
         let n = node;
         let st: c_int = rd_at(n, pg_layout().cmd_type);
         let nm: *const c_char = rd_at(n, pg_layout().cmd_name);
-        let def: *mut c_void = rd_at(n, pg_layout().cmd_def);
+        let def: *mut sift_abi::PgList = rd_at(n, pg_layout().cmd_def);
         let eff = if !nm.is_null() {
             nm
         } else {
@@ -127,7 +127,7 @@ pub struct AlterStmt {
     pub lock: i64,
     pub relation: *mut c_void,
     pub name: *mut c_void,
-    pub commands: *mut c_void,
+    pub commands: *mut sift_abi::PgList,
     pub is_table: u64,
     pub inherit: u64,
 }
@@ -136,7 +136,7 @@ pub fn alter_stmt(node: *mut c_void) -> Result<AlterStmt, SiftError> {
         let mut output: AlterStmt = Default::default();
         let n = node;
         let rel: *mut sift_abi::HostRel = rd_at(n, pg_layout().alter_relation);
-        let cmds: *mut c_void = rd_at(n, pg_layout().alter_cmds);
+        let cmds: *mut sift_abi::PgList = rd_at(n, pg_layout().alter_cmds);
         let is_tbl = rd_at::<c_int>(n, pg_layout().alter_type) == pg_layout().object_table;
         let lock = if is_tbl {
             match crate::f2::pg::alter_lock(n) {
@@ -179,7 +179,7 @@ pub fn schema_stmt(node: *mut c_void) -> Result<SchemaStmt, SiftError> {
 
 #[derive(Debug, Default)]
 pub struct ReindexStmt {
-    pub params: *mut c_void,
+    pub params: *mut sift_abi::PgList,
     pub other: u64,
 }
 pub fn reindex_stmt(node: *mut c_void) -> Result<ReindexStmt, SiftError> {

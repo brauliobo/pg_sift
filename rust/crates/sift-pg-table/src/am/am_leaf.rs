@@ -89,8 +89,11 @@ pub unsafe extern "C" fn sift_tbl_read_rows(
 }
 
 /// Rust implementation of `sift_tbl_slot_values` (detoasting external varlena attrs).
-pub fn slot_values_rs(desc: *mut c_void, slot: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let a = crate::f2::pg::slot_attrs(slot)?;
+pub fn slot_values_rs(
+    desc: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
+) -> Result<*mut c_void, SiftError> {
+    let a = crate::f2::pg::slot_attrs(slot.cast())?;
     let base_vals = a.values.cast::<u64>();
     let isnull = a.nulls.cast::<bool>();
     let eff_desc = if desc.is_null() { a.desc } else { desc };
@@ -117,10 +120,10 @@ pub fn slot_values_rs(desc: *mut c_void, slot: *mut c_void) -> Result<*mut c_voi
 }
 
 /// Rust implementation of `sift_tbl_slot_values_free`.
-pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut c_void, values: *mut c_void) {
+pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut sift_abi::HostSlot, values: *mut c_void) {
     // SAFETY: frees only detoasted copies differing from `slot->tts_values`.
     unsafe {
-        let Ok(a) = crate::f2::pg::slot_attrs(slot) else {
+        let Ok(a) = crate::f2::pg::slot_attrs(slot.cast()) else {
             return;
         };
         let base_vals = a.values.cast::<u64>();
@@ -141,7 +144,7 @@ pub fn slot_values_free_rs(_desc: *mut c_void, slot: *mut c_void, values: *mut c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tbl_slot_values(
     desc: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> *mut c_void {
     // SAFETY: detoasts slot values inside `SiftFfiFrame`.
     unsafe { tbl_pg_ptr(ptr::null_mut(), || slot_values_rs(desc, slot)) }
@@ -150,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_tbl_slot_values(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_tbl_slot_values_free(
     desc: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     values: *mut c_void,
 ) {
     slot_values_free_rs(desc, slot, values);
@@ -249,9 +252,9 @@ pub unsafe extern "C" fn sift_tbl_slot_old_key(
 /// Rust helper for `sift_tbl_detoast_slot_tuple`.
 pub fn detoast_slot_tuple_rs(
     rel: *mut sift_abi::HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> Result<(*mut c_void, bool), SiftError> {
-    let base_a = crate::f2::pg::slot_attrs(slot)?;
+    let base_a = crate::f2::pg::slot_attrs(slot.cast())?;
     let base_vals = base_a.values;
     let vals = slot_values_rs(ptr::null_mut(), slot)?;
     let extra = if vals == base_vals {
@@ -259,7 +262,7 @@ pub fn detoast_slot_tuple_rs(
     } else {
         vals
     };
-    let res = crate::f2::pg::minimal_tuple(rel, slot, extra);
+    let res = crate::f2::pg::minimal_tuple(rel, slot.cast(), extra);
     if !extra.is_null() {
         slot_values_free_rs(ptr::null_mut(), slot, vals);
     }
@@ -271,7 +274,7 @@ pub fn detoast_slot_tuple_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_detoast_slot_tuple(
     rel: *mut sift_abi::HostRel,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     should_free: *mut bool,
 ) -> *mut c_void {
     // SAFETY: detoasts slot tuple inside `SiftFfiFrame`.

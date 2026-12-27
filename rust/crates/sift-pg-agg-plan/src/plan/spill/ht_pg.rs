@@ -47,7 +47,7 @@ struct RsGenKey {
     by_image: bool,
     finfos: *mut c_void,
     finfo_sz: usize,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     vcx: *mut c_void,
 }
 
@@ -71,7 +71,11 @@ pub(crate) fn genkey_supported(typid: u32) -> Result<bool, SiftError> {
     Ok(tc.flag0 && (tc.flag1 || matches!(typid, CASHOID | BITOID | VARBITOID)))
 }
 
-pub fn genkey_new_res(cx: *mut c_void, typid: u32, collid: u32) -> Result<*mut c_void, SiftError> {
+pub fn genkey_new_res(
+    cx: *mut HostMemCtx,
+    typid: u32,
+    collid: u32,
+) -> Result<*mut c_void, SiftError> {
     let probe = ca::Type {
         oid0: typid,
         ..Default::default()
@@ -82,7 +86,7 @@ pub fn genkey_new_res(cx: *mut c_void, typid: u32, collid: u32) -> Result<*mut c
     let tc = ca::Type {
         oid0: typid,
         arg0: finfos,
-        arg1: cx,
+        arg1: cx.cast(),
         ..Default::default()
     }
     .run()?;
@@ -104,13 +108,17 @@ pub fn genkey_new_res(cx: *mut c_void, typid: u32, collid: u32) -> Result<*mut c
             finfos,
             finfo_sz: fsz,
             cx,
-            vcx,
+            vcx: vcx.cast(),
         };
     }
     Ok(k.cast())
 }
 
-pub unsafe extern "C" fn sift_genkey_new(cx: *mut c_void, typid: u32, collid: u32) -> *mut c_void {
+pub unsafe extern "C" fn sift_genkey_new(
+    cx: *mut HostMemCtx,
+    typid: u32,
+    collid: u32,
+) -> *mut c_void {
     rs_out(|| genkey_new_res(cx, typid, collid))
 }
 
@@ -153,7 +161,7 @@ pub fn genkey_equal_res(k_ptr: *mut c_void, a_val: usize, b_val: usize) -> Resul
     let mut ca = ca::CollationCall::default();
     ca.oid0 = 1;
     // SAFETY: `finfos` has 3 `FmgrInfo` slots; slot 1 is `eq_fn`.
-    ca.arg0 = unsafe { k.finfos.byte_add(k.finfo_sz).cast() };
+    ca.arg0 = unsafe { k.finfos.byte_add(k.finfo_sz) };
     ca.oid1 = k.collid;
     ca.value0 = a_val as u64;
     ca.value1 = b_val as u64;
@@ -496,8 +504,8 @@ pub unsafe extern "C" fn sift_gspill_new(
 ) -> *mut c_void {
     rs_out(|| {
         let cur = unsafe { sift_r3_mcxt_current() };
-        let cxt = pg_mcxt_create(3, cur.cast(), c"group spill")?;
-        let sp = unsafe { gspill_new_inner(shape, cxt.cast::<HostMemCtx>(), buffer_budget) };
+        let cxt = pg_mcxt_create(3, cur, c"group spill")?;
+        let sp = unsafe { gspill_new_inner(shape, cxt, buffer_budget) };
         let slot = own_in_cx(cxt, sp, drop_gspill_cb)?;
         unsafe { gspill_set_owned_inner(sp, slot.cast()) };
         Ok(sp)
@@ -549,7 +557,7 @@ pub fn gspill_iter_begin_res(
         gspill_iter_begin_inner(sp, budget, consume, &mut it, eb)
     });
     if res.is_ok() {
-        if let Ok(slot) = own_in_cx(cxt.cast(), it, drop_gspill_iter_cb) {
+        if let Ok(slot) = own_in_cx(cxt, it, drop_gspill_iter_cb) {
             unsafe { gspill_iter_set_owned_inner(it, slot.cast()) };
         }
     }

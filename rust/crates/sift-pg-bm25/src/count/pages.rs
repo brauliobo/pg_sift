@@ -47,7 +47,7 @@ pub(super) struct CountCtx {
     pub(super) vis: *mut c_void,
     pub(super) verify: VerifyFn,
     pub(super) arg: *mut c_void,
-    pub(super) tmpcx: *mut c_void,
+    pub(super) tmpcx: *mut sift_abi::HostMemCtx,
     pub(super) sb: u32,
     pub(super) allvis: [u64; SIFT_PAGEMASK_WORDS],
 }
@@ -158,7 +158,7 @@ unsafe fn recheck_page(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn verify_candidate_in_tmpcx(
-    tmpcx: *mut c_void,
+    tmpcx: *mut sift_abi::HostMemCtx,
     verify: VerifyFn,
     arg: *mut c_void,
     tid: &mut CItemPointerData,

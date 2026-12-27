@@ -70,9 +70,9 @@ unsafe fn pipe_level_of_direct(p: *mut CSiftAggPipe, l: c_int) -> *mut CSiftAggP
         }
         let mut out = ptr::null_mut();
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
-            crate::hooks::sift_rs_agg_pipe_level_of(p.cast(), l, &raw mut out, eb)
+            crate::hooks::sift_rs_agg_pipe_level_of(p, l, &raw mut out, eb)
         });
-        out.cast()
+        out
     }
 }
 

@@ -189,7 +189,7 @@ pub unsafe fn sift_r3_bld_read_ended_try(
 pub unsafe fn sift_r3_bld_f2_row_try(
     index: *mut HostRel,
     f: *const CF2Rel,
-    rowcxt: *mut c_void,
+    rowcxt: *mut sift_abi::HostMemCtx,
     tid: *const c_void,
     values: *const c_void,
     isnull: *const bool,
@@ -241,7 +241,7 @@ pub unsafe fn sift_r3_bld_table_index_scan_try(
     index: *mut HostRel,
     info: *mut c_void,
     progress: bool,
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     scan: *mut c_void,
     out: &mut f64,
     err: &mut SiftErrBuf,
@@ -249,7 +249,7 @@ pub unsafe fn sift_r3_bld_table_index_scan_try(
     let mut r = crate::f2::storage::build::bl_pg::bl_req(2, 0, heap.cast(), index.cast());
     r.i32s[2] = i32::from(progress);
     r.p[2] = info;
-    r.p[3] = bs;
+    r.p[3] = bs.cast();
     r.p[4] = scan;
     let st = unsafe { bl_op(1, &mut r, err) };
     if st == SiftStatus::Ok {
@@ -277,7 +277,7 @@ pub unsafe fn sift_r3_bld_sample_visit_try(
     info: *mut c_void,
     plan: *const CColSample,
     sample: *mut CBuildSample,
-    sample_cx: *mut c_void,
+    sample_cx: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([2, 2]).ptrs((
@@ -406,11 +406,11 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
     index: *mut HostRel,
     info: *mut c_void,
     choices: &[u8; 3],
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     budget: usize,
     plan: *mut CColSample,
-    bs_out: &mut *mut c_void,
-    sample_cx_out: &mut *mut c_void,
+    bs_out: &mut *mut sift_abi::HostF2Build,
+    sample_cx_out: &mut *mut sift_abi::HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
@@ -511,7 +511,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
 
 pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
     index: *mut HostRel,
-    sample_cx: *mut c_void,
+    sample_cx: *mut sift_abi::HostMemCtx,
     heap: *mut HostRel,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {

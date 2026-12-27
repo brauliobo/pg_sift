@@ -18,8 +18,8 @@ pub unsafe fn sift_compact_open_input(
     p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: u32,
-    p_3: &mut *mut c_void,
-) -> *mut c_void {
+    p_3: &mut *mut sift_abi::HostMemCtx,
+) -> *mut sift_pg_col::host::types::CSiftPart {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, core::ptr::null_mut(), |out| {
@@ -32,8 +32,8 @@ pub unsafe fn sift_rs_compact_open_input(
     rel: *mut sift_abi::HostRel,
     d: *const c_void,
     part_id: u32,
-    cx: *mut *mut c_void,
-    part_out: *mut *mut c_void,
+    cx: *mut *mut sift_abi::HostMemCtx,
+    part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: opens input part in dedicated context under SIFT_HOST_TRY.
@@ -52,8 +52,8 @@ pub unsafe fn sift_compact_adopt_part_dicts(
     p_0: *mut sift_abi::HostRel,
     p_1: *const c_void,
     p_2: u32,
-    p_3: *mut c_void,
-    p_4: &mut *mut c_void,
+    p_3: *mut sift_abi::HostMemCtx,
+    p_4: &mut *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
@@ -67,8 +67,8 @@ pub unsafe fn sift_rs_compact_adopt_part_dicts(
     rel: *mut sift_abi::HostRel,
     d: *const c_void,
     part_id: u32,
-    parent: *mut c_void,
-    cx: *mut *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
+    cx: *mut *mut sift_abi::HostMemCtx,
     out_ds: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -85,7 +85,7 @@ pub unsafe fn sift_rs_compact_adopt_part_dicts(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_compact_release_part`.
 pub unsafe fn sift_compact_release_part(
-    p_0: *const c_void,
+    p_0: *const sift_pg_col::host::types::CSiftPart,
     p_1: *mut *mut CExtent,
     p_2: *mut c_int,
 ) {
@@ -98,7 +98,7 @@ pub unsafe fn sift_compact_release_part(
 }
 
 pub unsafe fn sift_rs_compact_release_part(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
     err: *mut SiftErrBuf,
@@ -222,7 +222,7 @@ pub unsafe fn sift_compact_join_outputs(
     out: *mut u8,
     slots: *const c_int,
     n: c_int,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     cut: *const c_void,
     bounds_hold: bool,
     horizon: u64,
@@ -254,7 +254,7 @@ pub unsafe fn sift_rs_compact_join_outputs(
     out: *mut u8,
     slots: *const c_int,
     n: c_int,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     cut: *const c_void,
     bounds_hold: bool,
     horizon: u64,
@@ -486,7 +486,7 @@ pub unsafe fn sift_compact_part_follows(a: *const u8, b: *const u8) -> bool {
 /// Caller upholds C-ABI invariants for `sift_compact_parts_joinable`.
 pub unsafe fn sift_compact_parts_joinable(
     p_0: *mut sift_abi::HostRel,
-    p_1: *const *mut c_void,
+    p_1: *const *mut sift_pg_col::host::types::CSiftPart,
     p_2: *const *const c_void,
     p_3: c_int,
     p_4: bool,
@@ -501,7 +501,7 @@ pub unsafe fn sift_compact_parts_joinable(
 
 pub(crate) unsafe fn sift_rs_compact_parts_joinable(
     rel: *mut sift_abi::HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     at: *const *const c_void,
     n: c_int,
     freeze: bool,
@@ -561,7 +561,7 @@ pub unsafe fn sift_compact_join_parts_at_level(
     part_id: u64,
     at: *const *const c_void,
     n: c_int,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     cut: *const c_void,
     bounds_hold: bool,
     horizon: u64,
@@ -601,7 +601,7 @@ pub unsafe fn sift_rs_compact_join_parts(
     part_id: u64,
     at: *const *const c_void,
     n: c_int,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     cut: *const c_void,
     bounds_hold: bool,
     horizon: u64,

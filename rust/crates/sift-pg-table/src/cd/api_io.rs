@@ -79,7 +79,7 @@ pub unsafe fn sift_col_delta_point(
 pub unsafe fn sift_col_delta_scan_begin(
     r: *mut c_void,
     v: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     pl: bool,
 ) -> *mut SiftColDeltaScanRs {
     // SAFETY: delegates via `rs_out`.
@@ -282,7 +282,7 @@ pub unsafe fn sift_col_delta_mapcache_get(
 /// `r` and `st` must be valid.
 pub unsafe extern "C" fn sift_col_delta_stage_event(
     r: *mut c_void,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     ev: c_int,
     sub: u32,
     par: u32,

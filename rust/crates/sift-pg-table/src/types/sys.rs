@@ -14,7 +14,7 @@ pub type PgOnExitCb = unsafe extern "C" fn(c_int, usize);
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CXidCache {
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub is_mvcc: bool,
     pub has_own_xid: bool,
     pub last_xid: u32,
@@ -48,7 +48,7 @@ pub const RELPERSISTENCE_TEMP: u8 = b't';
 pub struct CDHashLocal {
     pub ctrl: *mut c_void,
     pub area: *mut c_void,
-    pub area_cx: *mut c_void,
+    pub area_cx: *mut sift_abi::HostMemCtx,
     pub exit_registered: bool,
 }
 

@@ -193,7 +193,7 @@ pub(super) fn gran_read_stored(
             // SAFETY: `pp.read` is a valid PG chunk.
             let read_cx = unsafe { sift_r3_chunk_ctx(pp.read.cast()) };
             let raw = pg_alloc_in(
-                read_cx,
+                read_cx.cast(),
                 size_of::<CPreaggSpan>() + (PREAGG_SPAN_BYTES as usize),
                 false,
             )?
@@ -310,7 +310,7 @@ pub(super) fn gran_read_filled(
                 &mut *pp.read.add(cube as usize),
             )
         };
-        borrow_cell_span(rcube, read_cx, total_bytes, &mut out.span)?
+        borrow_cell_span(rcube, read_cx.cast(), total_bytes, &mut out.span)?
     } else {
         pg_alloc_cur(total_bytes, false)?
     };

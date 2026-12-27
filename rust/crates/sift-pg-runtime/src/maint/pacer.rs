@@ -660,7 +660,7 @@ pub fn sift_pacer_throttled(db: u32) -> bool {
     current_for_db(t, db, false).mode >= SIFT_PACE_THROTTLED
 }
 
-pub unsafe fn sift_pacer_wal_bucket(m: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_pacer_wal_bucket(m: *mut sift_abi::HostMaintTable) -> *mut c_void {
     let wb = PACER_LOC.with(|l| l.borrow().worker_bucket);
     if !wb.is_null() {
         return wb.cast();
@@ -668,7 +668,7 @@ pub unsafe fn sift_pacer_wal_bucket(m: *mut c_void) -> *mut c_void {
     fetch_shmem_ptrs(m)[74]
 }
 
-pub unsafe fn sift_pacer_rel_wal_bucket(m: *mut c_void, rel: u32) -> *mut c_void {
+pub unsafe fn sift_pacer_rel_wal_bucket(m: *mut sift_abi::HostMaintTable, rel: u32) -> *mut c_void {
     if rel != 0 {
         let t = telemetry();
         let rw = &t.rel_wal[sift_rs_pacer_wal_rel_slot(my_db_id(), rel) as usize];

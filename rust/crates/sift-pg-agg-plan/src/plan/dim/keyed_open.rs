@@ -4,7 +4,7 @@ use crate::plan::node::ca::{self, Request};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::HostRel;
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
 
@@ -195,9 +195,9 @@ fn keyed_shape(
         return Ok(None);
     }
     let mut params_bms = ptr::null_mut();
-    let np = pg_list_len(nlp.secondary)?;
+    let np = pg_list_len(nlp.secondary.cast())?;
     for i in 0..np {
-        let p = pg_list_nth(nlp.secondary, i)?;
+        let p = pg_list_nth(nlp.secondary.cast(), i)?;
         let (paramno, var) = crate::plan::node::nlp_param(p)?;
         let vpacked = pg_op(10, var as usize as u64, 0, 0)?;
         let varno = (vpacked & 0xffff) as i32;
@@ -206,7 +206,7 @@ fn keyed_shape(
             pg_bms_free(params_bms)?;
             return Ok(None);
         }
-        params_bms = pg_bms_add(params_bms, paramno)?;
+        params_bms = pg_bms_add(params_bms, paramno)?.cast();
     }
     let ip0 = crate::plan::node::snapshot::plan_tree(ia.plan, ptr::null_mut())?;
     let subset = pg_bms_subset(ip0.pruning_or_params, params_bms)?;
@@ -229,7 +229,7 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
     let Some((heap, btree)) = keyed_shape(ps, k)? else {
         return Ok(false);
     };
-    if !dimcache_journal_try(&mut k.t, heap.cast(), snap)? {
+    if !dimcache_journal_try(&mut k.t, heap.cast(), snap.cast())? {
         return Ok(false);
     }
     let params = nestloop_params(k.loop_ps)?;
@@ -354,7 +354,7 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
 /// `ps` and `parent` must be valid pointers.
 pub unsafe extern "C" fn sift_dimcache_keyed_open(
     ps: *mut c_void,
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
 ) -> *mut RsKeyedDim {
     rs_out(|| {
         let gucs = pg_gucs()?;
@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
             return Ok(ptr::null_mut());
         }
         let cx = pg_mcxt_create(5, parent, c"sift keyed dimension read")?;
-        let old = unsafe { sift_r3_mcxt_switch(cx.cast::<HostMemCtx>()) };
+        let old = unsafe { sift_r3_mcxt_switch(cx) };
         let k = Box::into_raw(Box::new(RsKeyedDim {
             t: SiftDimTry {
                 mcx: cx,
@@ -408,11 +408,11 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
         match open_res {
             Ok(true) => Ok(k),
             Ok(false) => {
-                unsafe { sift_cache_delete_context(cx.cast::<HostMemCtx>()) };
+                unsafe { sift_cache_delete_context(cx) };
                 Ok(ptr::null_mut())
             }
             Err(e) => {
-                unsafe { sift_cache_delete_context(cx.cast::<HostMemCtx>()) };
+                unsafe { sift_cache_delete_context(cx) };
                 Err(e)
             }
         }
@@ -447,11 +447,11 @@ pub unsafe extern "C" fn sift_dimcache_keyed_close(k_ptr: *mut RsKeyedDim) {
                 k.local_cache,
             )
         };
-        drop_slot(hit)?;
-        drop_slot(key)?;
+        drop_slot(hit.cast())?;
+        drop_slot(key.cast())?;
         keyed_close_run(k_ptr.cast(), shm_active, shm_gen, se, st, le, lt, ts, lc)?;
         // SAFETY: `mcx` owns `RsKeyedDim` via `owned` callback, so deleting `mcx` drops `RsKeyedDim`.
-        unsafe { sift_cache_delete_context(mcx.cast::<HostMemCtx>()) };
+        unsafe { sift_cache_delete_context(mcx) };
         Ok(())
     });
 }

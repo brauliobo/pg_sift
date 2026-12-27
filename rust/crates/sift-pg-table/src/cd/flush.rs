@@ -5,7 +5,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
 
 use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, err_from_buf, raise_pg_err};
 
@@ -61,8 +61,8 @@ unsafe fn regroup_stage_blocks(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_flush_stage_loop(
     rel: *mut HostRel,
-    store: *mut c_void,
-    st_ptr: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
+    st_ptr: *mut HostTransactionStage,
     cd: *mut c_void,
     pressure: bool,
     next: u64,
@@ -151,7 +151,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_col_delta_stage_event(
     rel: *mut HostRel,
-    st_ptr: *mut c_void,
+    st_ptr: *mut HostTransactionStage,
     ev: c_int,
     sub: u32,
     parent: u32,

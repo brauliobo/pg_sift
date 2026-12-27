@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cur_cx = unsafe { crate::col::pg_prim::sift_cpg_mcxt_current() };
-    unsafe { pg::worker_context(cur_cx.cast()) };
+    unsafe { pg::worker_context(cur_cx) };
     unsafe {
         *out_run = false;
         *out_funcoid = INVALID_OID;

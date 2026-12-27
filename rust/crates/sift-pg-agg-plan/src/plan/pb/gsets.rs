@@ -571,7 +571,7 @@ fn bounded_numeric(n: *mut c_void) -> Result<bool, SiftError> {
         let mi = query::node_fields::sublink(n);
         if mi.kind == EXPR_SUBLINK {
             let ql = query::query_lists(mi.query);
-            let ti = query::tail::tle_info(list_nth(ql.targets, 0));
+            let ti = query::tail::tle_info(list_nth(ql.targets.cast(), 0));
             return bounded_numeric(ti.expr);
         }
     }
@@ -636,7 +636,7 @@ pub fn factor_constants_rs(q: *mut c_void) -> Result<bool, SiftError> {
     }
     let ql = query::query_lists(q);
     let mut changed = false;
-    let new_tl = factor_mut(ql.targets, &mut changed)?;
+    let new_tl = factor_mut(ql.targets.cast(), &mut changed)?;
     let new_hq = factor_mut(ql.having, &mut changed)?;
     query::node_fields::set_targets(q, new_tl, new_hq);
     Ok(changed)
@@ -681,7 +681,7 @@ pub(super) fn source_group_path_rs(
     output_rel: *mut sift_abi::HostRelOptInfo,
     source: *const c_void,
     extra: *mut c_void,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
 ) -> Result<(), SiftError> {
     let source = source.cast_mut();
     let rel = group::open_source(source)?;
@@ -690,7 +690,7 @@ pub(super) fn source_group_path_rs(
         input: input_rel,
         output: output_rel,
         extra,
-        expressions: group_exprs,
+        expressions: group_exprs.cast(),
     };
     let gf = query::guc_flags();
     let max_par = gf.max_workers as i32;
@@ -732,29 +732,30 @@ pub(super) fn source_group_path_rs(
 }
 
 pub(super) fn compile_aggregate_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     input: *mut c_void,
     output: *mut c_void,
     index: *mut c_void,
-    input_rel: *mut c_void,
+    input_rel: *mut sift_abi::HostRelOptInfo,
     table: *mut c_void,
     extra: *mut c_void,
     spec: *mut c_void,
     target_list: *mut c_void,
     expressions: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let group_exprs = group_exprs_of_rs(root.cast())?;
+    let group_exprs = group_exprs_of_rs(root)?;
     // SAFETY: `expressions` is `List **group_exprs`.
-    unsafe { *expressions.cast::<*mut c_void>() = group_exprs };
+    unsafe { *expressions.cast::<*mut sift_abi::PgList>() = group_exprs.cast() };
     for attempt in 0..2 {
         let group = group::GroupPlan {
-            root: root.cast(),
+            root,
             input: input.cast(),
             output: output.cast(),
-            extra: extra,
+            extra,
             expressions: group_exprs,
         };
-        let (plan, flags) = group::compile_head(&group, attempt == 0, index, input_rel, table)?;
+        let (plan, flags) =
+            group::compile_head(&group, attempt == 0, index, input_rel.cast(), table)?;
         if (flags & 1) == 0 {
             return Ok(false);
         }

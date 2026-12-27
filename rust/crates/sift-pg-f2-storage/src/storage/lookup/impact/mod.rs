@@ -9,7 +9,7 @@ use crate::host::sift_host_derived_corrupt as sift_host_lookup_corrupt;
 pub unsafe fn sift_derived_list_stamps_current(
     verdict: *mut c_void,
     lookup: *const SiftDerivedListPart,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     unsafe { crate::host::sift_derived_list_stamps_current(verdict.cast(), lookup, snap) }
 }
@@ -288,10 +288,10 @@ unsafe fn verify_first_payload_identity(
                 continue;
             }
             let cx = sift_mem_allocset_create(
-                sift_f2c_current_mem_ctx().cast(),
+                sift_f2c_current_mem_ctx(),
                 c"sift lookup cert check".as_ptr(),
             );
-            let saved = MemoryContextSwitchTo(cx);
+            let saved = MemoryContextSwitchTo(cx.cast());
             let part = sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
             let dlp = sift_derived_list_open_plan(index, part);
             let _ = sift_plan_budget_charge(budget, BLCKSZ as u64);
@@ -307,7 +307,7 @@ unsafe fn verify_first_payload_identity(
                 false
             };
             MemoryContextSwitchTo(saved);
-            MemoryContextDelete(cx);
+            MemoryContextDelete(cx.cast());
             return ok;
         }
     }
@@ -326,7 +326,7 @@ pub unsafe fn sift_lookup_plan_ctx_init(
     ledger: *const SiftDerivedLedger,
     view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     budget: &mut SiftPlanBudget,
 ) {
     // SAFETY: zero live `Drop` locals; initializes `lctx`.
@@ -414,10 +414,10 @@ unsafe fn base_part_pruned(
             return false;
         }
         let pcx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx().cast(),
+            sift_f2c_current_mem_ctx(),
             c"sift lookup impact base prune".as_ptr(),
         );
-        let saved = MemoryContextSwitchTo(pcx);
+        let saved = MemoryContextSwitchTo(pcx.cast());
         let mut fk: c_int = -1;
         let dirty = if !lctx.is_null() && !(*lctx).cert_dirty.is_null() && (*lctx).cert_fk >= 0 {
             fk = (*lctx).cert_fk;
@@ -430,7 +430,7 @@ unsafe fn base_part_pruned(
             hdr.lookup_stamp_lineage = (*ledger).certified_lookup[1].lineage;
             hdr.lookup_stamp_xmin = (*ledger).certified_lookup[1].xmin;
             hdr.lookup_stamp_reserved = (*ledger).certified_lookup[1].reserved;
-            sift_host_lookup_spec_dirty_view(spec, view, &hdr, &mut fk, pcx)
+            sift_host_lookup_spec_dirty_view(spec, view, &hdr, &mut fk, pcx.cast())
         };
         let mut pruned = false;
         if !dirty.is_null() {
@@ -451,7 +451,7 @@ unsafe fn base_part_pruned(
             }
         }
         MemoryContextSwitchTo(saved);
-        MemoryContextDelete(pcx);
+        MemoryContextDelete(pcx.cast());
         pruned
     }
 }
@@ -505,7 +505,7 @@ unsafe fn route_range_pruned(
                 view,
                 hdr_of_part(&synth),
                 ptr::null_mut(),
-                sift_f2c_current_mem_ctx().cast(),
+                sift_f2c_current_mem_ctx(),
             );
             if !dirty.is_null() {
                 let mut exact = false;
@@ -609,8 +609,8 @@ pub unsafe fn sift_lookup_plan_part(
         }
 
         let mut covered: u32 = 0;
-        let mut plan_cx: *mut c_void = ptr::null_mut();
-        let mut payload_cx: *mut c_void = ptr::null_mut();
+        let mut plan_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
+        let mut payload_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut pcache_slot: *mut *mut PlanPayloadCache = ptr::null_mut();
         let mut all_stamps_current = true;
         let mut bail = false;
@@ -690,11 +690,13 @@ pub unsafe fn sift_lookup_plan_part(
             }
             if plan_cx.is_null() {
                 plan_cx = sift_mem_allocset_create(
-                    sift_f2c_current_mem_ctx().cast(),
+                    sift_f2c_current_mem_ctx(),
                     c"sift lookup impact plan".as_ptr(),
-                );
+                )
+                .cast();
                 payload_cx =
-                    sift_mem_allocset_create(plan_cx, c"sift lookup impact payload".as_ptr());
+                    sift_mem_allocset_create(plan_cx, c"sift lookup impact payload".as_ptr())
+                        .cast();
                 let saved = MemoryContextSwitchTo(plan_cx);
                 pcache_slot = crate::f2::storage::common::host_alloc_bytes(
                     size_of::<*mut PlanPayloadCache>(),

@@ -54,7 +54,7 @@ unsafe fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBu
         src.rows = (r.rows_fn as usize) as *const c_void;
         let mut b = ptr::null_mut();
         crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
-            (&raw const spec).cast(),
+            (&raw const spec),
             r.pm,
             &mut b,
             err,
@@ -77,7 +77,7 @@ unsafe fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBu
             crate::try_status!(
                 crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(
                     b,
-                    (&raw const src).cast(),
+                    (&raw const src),
                     g,
                     err,
                 )
@@ -511,7 +511,7 @@ pub(super) unsafe fn run_world_scenario(scenario: &str, t: &mut TCheck) {
                 let mut wrote = false;
                 let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(
                     em_acc,
-                    (&raw mut wr).cast(),
+                    (&raw mut wr),
                     &mut wrote,
                     &mut eb,
                 );

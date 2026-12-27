@@ -368,7 +368,7 @@ pub struct CMaintHost {
     pub should_yield: Option<unsafe extern "C" fn(u32, i64) -> bool>,
     pub pace: Option<unsafe extern "C" fn(u32)>,
     pub bgworkers_in_use: Option<unsafe extern "C" fn() -> i32>,
-    pub effective_max: Option<unsafe extern "C" fn(*mut c_void) -> i32>,
+    pub effective_max: Option<unsafe extern "C" fn(*mut sift_abi::HostMaintTable) -> i32>,
     pub other_workers: Option<unsafe extern "C" fn() -> i32>,
 }
 
@@ -567,7 +567,7 @@ pub fn defer_add(d: &mut CMaintDeferDbs, db: u32) {
 /// # Safety
 /// `m` must point to a valid `SiftMaintShmem`.
 #[inline]
-pub unsafe fn fetch_full_view(m: *mut c_void) -> CMaintFullView {
+pub unsafe fn fetch_full_view(m: *mut sift_abi::HostMaintTable) -> CMaintFullView {
     let mut v = core::mem::MaybeUninit::<CMaintFullView>::zeroed();
     // SAFETY: `sift_maint_host_view` initializes all pointer fields of `CMaintFullView`.
     unsafe {

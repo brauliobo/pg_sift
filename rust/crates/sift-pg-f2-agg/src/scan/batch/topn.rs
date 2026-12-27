@@ -222,7 +222,11 @@ unsafe fn patched(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> bool {
     }
 }
 
-pub(super) unsafe fn pending(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> *const c_void {
+pub(super) unsafe fn pending(
+    s: &TopSrc,
+    pi: usize,
+    err: *mut SiftErrBuf,
+) -> *const sift_abi::HostPendingIndex {
     // SAFETY: `s.c.plan` covers `pi`.
     unsafe {
         let plan = &*(*s.c).plan;
@@ -735,7 +739,7 @@ pub(super) unsafe fn expand_partition(
 /// All pointers must match `sift_f2_agg_topn_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_topn_open(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     spec: *const CSiftAggTopNSpec,
     in_p: *const CSiftAggInput,
     quals: *const F2ScanQuals,

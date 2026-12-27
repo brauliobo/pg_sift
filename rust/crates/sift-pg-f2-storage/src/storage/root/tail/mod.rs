@@ -44,17 +44,21 @@ use crate::f2::storage::root::pg_prims::sift_f2_pg_horizon_vac_begin_try;
 
 struct RelocateHost {
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     horizon: u64,
-    outer: *mut c_void,
-    pass: *mut c_void,
-    run_outer: *mut c_void,
-    move_cx: *mut c_void,
+    outer: *mut sift_abi::HostMemCtx,
+    pass: *mut sift_abi::HostMemCtx,
+    run_outer: *mut sift_abi::HostMemCtx,
+    move_cx: *mut sift_abi::HostMemCtx,
     tail: CTail,
 }
 
 impl RelocateHost {
-    unsafe fn new(rel: *mut HostRel, store: *const c_void, horizon: u64) -> Self {
+    unsafe fn new(
+        rel: *mut HostRel,
+        store: *const sift_pg_table::types::CSiftF2Store,
+        horizon: u64,
+    ) -> Self {
         Self {
             rel,
             store,
@@ -344,7 +348,7 @@ impl<'t> Host<'t> for RelocateHost {
 /// `rel` and `store` must be valid; `lock_skipped` may be null.
 pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     horizon: u64,
     _hot_cut: i64,
     skip_scope: bool,
@@ -397,7 +401,7 @@ pub unsafe extern "C" fn sift_f2_tail_relocate_ex(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_tail_relocate(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     horizon: u64,
     hot_cut: i64,
 ) {

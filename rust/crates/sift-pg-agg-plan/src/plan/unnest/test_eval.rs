@@ -58,7 +58,7 @@ struct ElemStep {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggElemEval {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     nsteps: c_int,
     step: *mut ElemStep,
     has_pg: bool,
@@ -71,7 +71,7 @@ pub struct SiftAggElemEval {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftAggRowTests {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     x: *const CSiftAggExt,
     star: *const c_void,
     rcol_slot: [c_int; SIFT_AGG_RESID_COLS],
@@ -94,10 +94,10 @@ pub fn unnest_or_arms_inner(arms: *mut c_void) -> Result<*mut c_void, SiftError>
 }
 
 unsafe fn elem_eval_open_exec(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
     params: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
 ) -> Result<*mut SiftAggElemEval, SiftError> {
     // SAFETY: allocates `SiftAggElemEval` and `ElemStep` array in `cx`.
     unsafe {
@@ -156,7 +156,7 @@ unsafe fn elem_eval_open_exec(
 /// `cx` and `quals` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_elem_eval_open(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     quals: *const c_void,
 ) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_agg_elem_eval(
 /// `cx` and `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     spec: *const CSiftAggSpec,
 ) -> *mut c_void {
     pg_call_ret(ptr::null_mut(), || {
@@ -495,7 +495,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
                     let idx = (*t).nparts[k] as usize;
                     (*t).nparts[k] += 1;
                     (*t).ee[k][idx] = if !quals.is_null() {
-                        elem_eval_open_exec(cx, quals, params, estate)?
+                        elem_eval_open_exec(cx, quals, params, estate.cast())?
                     } else {
                         ptr::null_mut()
                     };
@@ -508,7 +508,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
                             cx,
                             list_make1(unnest_or_arms_inner(arms)?)?,
                             params,
-                            estate,
+                            estate.cast(),
                         )?
                         .cast::<c_void>()
                     } else {

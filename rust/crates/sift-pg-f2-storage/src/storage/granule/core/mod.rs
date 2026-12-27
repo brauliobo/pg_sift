@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_granule_open(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_granule_open_part(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     rec: *const c_char,
     len: u32,
     desc: *const CGranuleDesc,
@@ -308,7 +308,7 @@ pub unsafe fn sift_rs_granule_open_part(
     // SAFETY: attaches lazy part dictionary loader to `out_view`.
     unsafe {
         (*out_view).dict_rel = rel.cast();
-        (*out_view).dict_part = part;
+        (*out_view).dict_part = part.cast();
         (*out_view).load_dict = sift_f2d_gran_part_dict_load_fn();
     }
     Ok(())

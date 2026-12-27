@@ -111,7 +111,7 @@ c_unsafe fn sift_manifest_walk_open(read: *const CSiftStructRead) -> CSiftManife
 c_unsafe fn sift_manifest_walk_partitions(
     walk: *const CSiftManifestWalk,
     visit_cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostF2Scan,
 ) -> bool;
 rs_try fn sift_mf_pg_page_expect_snap_try(
     rel: *mut HostRel,

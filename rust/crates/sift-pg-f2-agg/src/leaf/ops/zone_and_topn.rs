@@ -212,10 +212,10 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     host: *mut c_void,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     schema: *const c_void,
     first: *const c_int,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     params: *mut c_void,
     in_p: *mut c_void,
     clause: *const c_void,

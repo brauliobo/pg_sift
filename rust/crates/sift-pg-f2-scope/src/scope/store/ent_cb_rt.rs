@@ -149,7 +149,7 @@ unsafe fn sift_sday_add_rows(
 }
 
 pub(super) unsafe fn with_reset_gcx<R>(p_ptr: *mut CScopeParts, f: impl FnOnce() -> R) -> R {
-    let mut gcx: *mut c_void = ptr::null_mut();
+    let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     unsafe {
         pg_rs_call((*p_ptr).rel, |eb| {
             gcx = match reset_parts_gcx(p_ptr, eb) {
@@ -171,14 +171,14 @@ pub(super) unsafe fn with_reset_child_cx(
     name: &'static core::ffi::CStr,
     f: impl FnOnce(),
 ) {
-    let mut cx: *mut c_void = ptr::null_mut();
+    let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     unsafe {
         pg_rs_call((*p_ptr).rel, |eb| {
             cx = match ensure_parts_cx(p_ptr, off, name, eb) {
                 Ok(c) => c,
                 Err(st) => return st,
             };
-            sift_host_pg_mcxt_reset(cx.cast(), eb)
+            sift_host_pg_mcxt_reset(cx, eb)
         });
         let old = sift_pg_mcxt_switch(cx);
         f();
@@ -208,7 +208,7 @@ unsafe extern "C" fn src_head(arg: *mut c_void, gidx: u32, h_ptr: *mut CScopeGra
     let h = unsafe { &mut *h_ptr };
     h.nrows = u32::from(unsafe { (*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows });
     h.member = zone_of(&mz, 1);
-    h.nabsorbed = unsafe { sift_f2s_absorbed_count(p_ptr.cast(), s.cast(), g) };
+    h.nabsorbed = unsafe { sift_f2s_absorbed_count(p_ptr, s.cast(), g) };
     if sc.time_leaf >= 0 {
         let tz = unsafe { sift_f2s_slot_zone(p_ptr, s, sc.time_leaf, g) };
         h.time = zone_of(&tz, sc.time_unit);
@@ -230,7 +230,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
     let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
     let mut g = 0u32;
     let s = unsafe { sift_f2s_slot_of(p_ptr, gidx, &mut g) };
-    let p_cx = unsafe { sift_pg_mcxt_of(p_ptr.cast()) };
+    let p_cx = unsafe { sift_pg_mcxt_of(p_ptr) };
     let old_cx = unsafe { sift_pg_mcxt_switch(p_cx) };
     #[cfg(feature = "testing")]
     if !p.build.is_null()
@@ -273,7 +273,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
         }
     }
     let used_preagg = unsafe {
-        sift_f2s_absorbed_count(p_ptr.cast(), s.cast(), g) == 0
+        sift_f2s_absorbed_count(p_ptr, s.cast(), g) == 0
             && !sift_f2s_view_counts_cells(p_ptr.cast(), s.cast())
             && sift_f2s_preagg_single_day(p_ptr, s, g, all_p, months_p, days_p)
     };

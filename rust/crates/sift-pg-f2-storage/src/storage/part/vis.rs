@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{
     CGranuleDesc, CPartDesc, CPendDelRec, CVisStats, INVALID_BLOCK_NUMBER, SEC_TID_INDEX,
@@ -18,7 +18,6 @@ use crate::f2::storage::abi::base::{
     sift_f2d_xid_horizon_status, sift_f2d_xid_horizon_value, sift_f2d_xid_snapshot_sees,
     sift_f2d_xid_visible_cached,
 };
-use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
 
 use crate::abi::consts::SNAPSHOT_MVCC;
@@ -66,7 +65,7 @@ fn granule_dv_settled(d: &CPartDesc, dv_xid_max: u64, snap_xmin: u64) -> bool {
 /// # Safety
 /// `snap` is null or a valid PostgreSQL `Snapshot`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vis_snap_xmin(snap: *const c_void) -> u64 {
+pub unsafe extern "C" fn sift_vis_snap_xmin(snap: *const HostSnap) -> u64 {
     if snap.is_null() {
         return 0;
     }
@@ -163,7 +162,7 @@ pub unsafe extern "C" fn sift_vis_granule_class(
 /// # Safety
 /// `snap` is a valid PostgreSQL `Snapshot`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vis_inserted(xmin: u32, cmin: u32, snap: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_vis_inserted(xmin: u32, cmin: u32, snap: *const HostSnap) -> bool {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     !xid_is_normal(xmin) || unsafe { sift_f2d_xid_snapshot_sees(snap, xmin, cmin, true) }
 }
@@ -171,7 +170,7 @@ pub unsafe extern "C" fn sift_vis_inserted(xmin: u32, cmin: u32, snap: *const c_
 /// # Safety
 /// `snap` is a valid PostgreSQL `Snapshot`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const HostSnap) -> bool {
     let mut snap_type: c_int = -1;
     let mut xmin: u32 = 0;
     // SAFETY: reads `snap->snapshot_type`.
@@ -220,8 +219,8 @@ pub unsafe fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_inserts_visible`.
 pub unsafe fn sift_rs_part_inserts_visible(
     rel: *mut HostRel,
-    part: *const c_void,
-    snap: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    snap: *const HostSnap,
     out_vis: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let dir_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -229,7 +228,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
         unsafe { sift_f2d_part_granule_dir_try(rel, part, output, eb) }
     })?;
     // SAFETY: `part` points to a valid `SiftPart`.
-    let ng = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
+    let ng = unsafe { (*part).hdr.ngranules };
     let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
     // SAFETY: initializes `SiftXidCache`.
     unsafe { sift_f2d_xid_cache_init(xc.as_mut_ptr().cast::<c_void>(), snap) };
@@ -316,7 +315,7 @@ pub unsafe fn sift_rs_part_try_seal(
             let mut veb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let vst = unsafe {
-                sift_f2d_part_read_vers_try(rel, part_ptr, dir_ptr, g, &mut vers, &mut veb)
+                sift_f2d_part_read_vers_try(rel, part_ptr.cast(), dir_ptr, g, &mut vers, &mut veb)
             };
             if vst != SiftStatus::Ok {
                 return Err(err_from_buf(vst, &veb));
@@ -376,8 +375,8 @@ unsafe fn open_part_and_gdir(
         unsafe { sift_f2d_part_granule_dir_try(rel, part_ptr, output, eb) }
     })?;
     // SAFETY: `part_ptr` points to a valid `SiftPart`.
-    let ng = unsafe { (*part_ptr.cast::<CSiftPart>()).hdr.ngranules };
-    Ok((part_ptr, dir_ptr, ng))
+    let ng = unsafe { (*part_ptr).hdr.ngranules };
+    Ok((part_ptr.cast(), dir_ptr, ng))
 }
 
 /// # Safety
@@ -389,7 +388,7 @@ pub unsafe fn sift_rs_part_count_visible(
     part_id: u32,
     pend: *const CPendDelRec,
     npend: c_int,
-    snap: *const c_void,
+    snap: *const HostSnap,
     st: &mut CVisStats,
     out_count: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -445,7 +444,14 @@ pub unsafe fn sift_rs_part_count_visible(
         let mut teb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let tst = unsafe {
-            sift_f2d_part_read_sec_try(rel, part_ptr, SEC_TID_INDEX, &mut tlen, &mut tix, &mut teb)
+            sift_f2d_part_read_sec_try(
+                rel,
+                part_ptr.cast(),
+                SEC_TID_INDEX,
+                &mut tlen,
+                &mut tix,
+                &mut teb,
+            )
         };
         if tst != SiftStatus::Ok {
             return Err(err_from_buf(tst, &teb));
@@ -524,7 +530,7 @@ tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE),
             let mut veb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let vst = unsafe {
-                sift_f2d_part_read_vers_try(rel, part_ptr, dir_ptr, g, &mut vers, &mut veb)
+                sift_f2d_part_read_vers_try(rel, part_ptr.cast(), dir_ptr, g, &mut vers, &mut veb)
             };
             if vst != SiftStatus::Ok {
                 return Err(err_from_buf(vst, &veb));
@@ -535,7 +541,7 @@ tix.byte_add((g as usize) * TID_INDEX_ENTRY_SIZE),
             let mut teb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let tst = unsafe {
-                sift_f2d_part_read_tids_try(rel, part_ptr, dir_ptr, g, &mut tids, &mut teb)
+                sift_f2d_part_read_tids_try(rel, part_ptr.cast(), dir_ptr, g, &mut tids, &mut teb)
             };
             if tst != SiftStatus::Ok {
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.

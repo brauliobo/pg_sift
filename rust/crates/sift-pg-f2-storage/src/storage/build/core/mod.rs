@@ -208,7 +208,7 @@ impl CBuildPtr {
     /// # Safety
     /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
     #[inline]
-    pub unsafe fn cx(self) -> *mut c_void {
+    pub unsafe fn cx(self) -> *mut sift_abi::HostMemCtx {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(328) }
     }
@@ -319,8 +319,8 @@ impl CStreamPtr {
         tier: *mut c_int => 44,
         budget: *mut usize => 48,
         shared: *mut *const CBuildSharedCodecs => 56,
-        cx: *mut *mut c_void => 64,
-        granule_cx: *mut *mut c_void => 72,
+        cx: *mut *mut sift_abi::HostMemCtx => 64,
+        granule_cx: *mut *mut sift_abi::HostMemCtx => 72,
         gbuf: *mut *mut CRowBuf => 80,
         gbuf_str_bytes: *mut u64 => 88,
         granule_enc: *mut CPartBuf => 96,

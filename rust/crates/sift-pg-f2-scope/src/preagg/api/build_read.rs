@@ -37,7 +37,7 @@ use crate::f2::preagg::common::{
 #[inline]
 pub(crate) unsafe fn sift_part_dict_load(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     leaf: c_int,
     kind: c_int,
 ) -> *const SiftPartDictC {
@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_preagg_want_predicate(input: *const c_void, want: *mut
         let store = (*(*inp).base).store;
         let mut bit = -1;
         loop {
-            bit = bms_next_member((*(*inp).predicate).attrs, bit);
+            bit = bms_next_member((*(*inp).predicate).attrs.cast(), bit);
             if bit < 0 {
                 break;
             }
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
     cur_dv: *const c_void,
     pred_want: *const bool,
     pred_phys: *const bool,
-    gran_cx: *mut c_void,
+    gran_cx: *mut sift_abi::HostMemCtx,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_preagg_read_granule(
 /// `rel` and `part` must be valid.
 pub(crate) unsafe fn sift_preagg_index_dictionary(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     leaf: c_int,
 ) -> *mut SiftDictEnc {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -352,19 +352,19 @@ pub(crate) unsafe fn sift_preagg_index_dictionary(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_preagg_part_dicts(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     remap: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     dicts: *mut *const SiftDictEnc,
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
-        let cspec = spec.cast::<super::abi::CPreaggIndexSpec>();
+        let cspec = spec;
         let cremap = remap.cast::<super::abi::CColRemap>();
-        let mut local = bms_copy((*cspec).image_leaves);
+        let mut local = bms_copy((*cspec).image_leaves.cast());
         let mut leaf = -1;
         loop {
-            leaf = bms_next_member((*cspec).dict_leaves, leaf);
+            leaf = bms_next_member((*cspec).dict_leaves.cast(), leaf);
             if leaf < 0 {
                 break;
             }
@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_preagg_part_dicts(
                 }
             }
         }
-        local
+        local.cast()
     }
 }
 
@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_granule_pred_sel(
-    gran_cx: *mut c_void,
+    gran_cx: *mut sift_abi::HostMemCtx,
     input: *const c_void,
     store_ncols: c_int,
     g: u32,

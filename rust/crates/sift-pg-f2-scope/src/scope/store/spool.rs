@@ -38,7 +38,7 @@ use super::twohop_rt::sift_f2s_join_via_step;
 #[derive(Debug)]
 pub struct ScopeSpool {
     mem: *mut c_void,
-    root_cx: *mut c_void,
+    root_cx: *mut HostMemCtx,
     keys: Option<Box<ScopeSpool>>,
     file: *mut HostBufFile,
     total: u64,
@@ -261,16 +261,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
     }
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates row buffer inside `root_cx` via `sift_host_alloc`.
-    let rows_ptr = unsafe {
-        sift_host_alloc(
-            root_cx.cast::<HostMemCtx>(),
-            ptr::null_mut(),
-            bytes,
-            8,
-            false,
-            &mut eb,
-        )
-    };
+    let rows_ptr = unsafe { sift_host_alloc(root_cx, ptr::null_mut(), bytes, 8, false, &mut eb) };
     if rows_ptr.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
     }

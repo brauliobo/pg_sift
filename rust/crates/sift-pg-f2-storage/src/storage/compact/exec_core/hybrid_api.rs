@@ -119,9 +119,9 @@ unsafe fn decode_rewrites(
                 let rec =
                     sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false, &mut eb)
                         .cast::<c_char>();
-                sift_part_read_granule_into(h.rel, inp.part.cast(), it.g, ptr::null(), gd, rec);
-                let v = sift_granule_open_part(h.rel, inp.part.cast(), rec, gd.data_len, gd);
-                let vers = sift_part_read_vers(h.rel, inp.part.cast(), inp.dir, it.g);
+                sift_part_read_granule_into(h.rel, inp.part, it.g, ptr::null(), gd, rec);
+                let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
+                let vers = sift_part_read_vers(h.rel, inp.part, inp.dir, it.g);
                 let one = sift_rowbuf_new(h.spec.cast()).cast::<CSiftRowBuf>();
                 sift_rowbuf_add_granule(
                     one.cast(),
@@ -528,7 +528,7 @@ pub unsafe fn sift_compact_hybrid_write(
                     }
                 }
                 sift_f2d_mcxt_switch(old);
-                sift_mem_delete_release(hcx.cast());
+                sift_mem_delete_release(hcx);
             };
 
             let init_ok = match init_inputs(hx_ptr, at, parts_in, deads) {
@@ -648,7 +648,7 @@ pub unsafe fn sift_compact_hybrid_write(
                 cleanup_hcx(Some(&he));
                 return Ok(false);
             }
-            (*hx_ptr).out_cx = old.cast();
+            (*hx_ptr).out_cx = old;
             (*hx_ptr).single_out = he.nbuckets == 1;
             (*hx_ptr).out_cap = he.nbuckets.max(1) * 4;
             let mut made_parts = pg_alloc(
@@ -699,7 +699,7 @@ pub unsafe fn sift_compact_hybrid_write(
                 sift_f2c_interrupts_hold(true);
                 sift_compact_release_outputs_quiet(rel, part_id, made_parts.cast(), made_n);
                 sift_f2c_interrupts_hold(false);
-                sift_mem_delete_release(hcx.cast());
+                sift_mem_delete_release(hcx);
                 return Err(err);
             }
             for i in 0..ngens as usize {

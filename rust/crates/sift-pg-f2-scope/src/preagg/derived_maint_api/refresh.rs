@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
     info: *const c_void,
     parts: *const SiftDerivedSourcePart,
     n: c_int,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     build: *mut c_void,
 ) -> bool {
     unsafe {
@@ -207,7 +207,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
         let mut lstatus: c_int = 0;
         if sift_host_derived_spec_prepare_lookup(
             ops.cast(),
-            spec.cast(),
+            spec,
             info.is_null(),
             build,
             &mut lstatus,
@@ -398,7 +398,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                 host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedEpoch>(), false)
                     .cast::<SiftDerivedEpoch>();
             let part_cx = sift_mem_allocset_create(
-                sift_f2c_current_mem_ctx().cast(),
+                sift_f2c_current_mem_ctx(),
                 c"sift derived base part".as_ptr(),
             );
             let mut pending: *mut c_void = ptr::null_mut();
@@ -457,7 +457,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                     if !old.is_null() && ((*old).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
                         (*build).global_member_invalidated = true;
                     }
-                    let cx = MemoryContextSwitchTo(part_cx);
+                    let cx = MemoryContextSwitchTo(part_cx.cast());
                     let mut prefix_stale = false;
                     if cursor.src_gen == (*s).part.part_gen
                         && cursor.granule > 0
@@ -497,7 +497,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                         building,
                     );
                     MemoryContextSwitchTo(cx);
-                    MemoryContextReset(part_cx);
+                    MemoryContextReset(part_cx.cast());
                     sift_host_derived_trim_part_scratch();
                     busy = sift_maint_step_lock_waiter();
                     if busy {
@@ -554,7 +554,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                     sift_host_derived_progress_part_done(index, (*s).part.nrows);
                 }
             }
-            MemoryContextDelete(part_cx);
+            MemoryContextDelete(part_cx.cast());
             if !pending.is_null() {
                 if !busy {
                     derived_retain_superseded(
@@ -606,7 +606,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
             sift_host_derived_ops_has_finish(ops.cast()),
             run.more,
             building,
-            sift_host_derived_spec_is_global(ops.cast(), spec.cast()),
+            sift_host_derived_spec_is_global(ops.cast(), spec),
         ) {
             sift_host_derived_ops_finish(ops.cast(), index, spec, previous, build.cast());
         }

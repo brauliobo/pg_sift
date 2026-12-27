@@ -410,7 +410,7 @@ pub fn check_numeric_cast(type_id: u64, value: f64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn make_clause(
-    context: *mut c_void,
+    context: *mut sift_abi::HostMemCtx,
     clause: *mut c_void,
     spec: *mut c_void,
 ) -> Result<u64, SiftError> {
@@ -421,7 +421,7 @@ pub fn make_clause(
     let result = invoke::call!(
         sift_agg_clause_make,
         bool_ptr_ptr_ptr_ptr_ptr,
-        p2u(context),
+        p2u(context.cast()),
         p2u(clause),
         p2u(sp),
         p2u(gt),
@@ -433,7 +433,7 @@ pub fn scan_keys(
     state: *mut c_void,
     context: *mut c_void,
     source: *mut c_void,
-    quals: *mut c_void,
+    quals: *mut sift_abi::PgList,
     count: *mut c_void,
     reuse: u64,
 ) -> Result<*mut c_void, SiftError> {
@@ -479,7 +479,7 @@ pub fn scan_keys(
             p2u(ps),
             jq,
             ix,
-            p2u(quals),
+            p2u(quals.cast()),
             0,
             p2u((&mut ks as *mut *mut c_void).cast()),
             p2u(count),
@@ -505,7 +505,7 @@ pub fn scan_keys(
             let sq = invoke::ptr_ptr_ptr_ptr_ptr(
                 u2p(fd_get(zn, FD_SIFTZONEOPS_COMPILE_QUALS)),
                 hp,
-                p2u(quals),
+                p2u(quals.cast()),
                 jq,
                 p2u(context),
             )?;

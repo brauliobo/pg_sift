@@ -814,7 +814,7 @@ unsafe fn agg_ext_preds(
         let mut n: c_int = 0;
         let sch = &*schema;
         for i in 0..(prune_n as usize) {
-            let clause = pg_list_nth((*spec).vqual, i);
+            let clause = pg_list_nth((*spec).vqual.cast(), i);
             let mut ci = CF2ZoneClauseInfo::default();
             sift_pg_zones_unpack_clause(clause, &mut ci, err);
             return_on_error!(err);

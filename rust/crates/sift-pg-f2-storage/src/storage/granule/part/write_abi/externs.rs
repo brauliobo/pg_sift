@@ -100,17 +100,17 @@ pub fn pdesc_time_max_mut(d: *mut CPartDesc) -> *mut i64 {
 
 // Verified SiftPart extra header accessors.
 #[inline]
-pub fn part_granule_rows(p: *const c_void) -> u32 {
+pub fn part_granule_rows(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(52).cast() }
 }
 #[inline]
-pub fn part_min_xid(p: *const c_void) -> u64 {
+pub fn part_min_xid(p: *const sift_pg_col::host::types::CSiftPart) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(56).cast() }
 }
 #[inline]
-pub fn part_max_xid(p: *const c_void) -> u64 {
+pub fn part_max_xid(p: *const sift_pg_col::host::types::CSiftPart) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(64).cast() }
 }
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_r3_gpw_codecs_free(pc: *mut CPartCodecs) {
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_agg_totals_join_try(
     rel: *mut sift_abi::HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     ng: u32,
     len_out: *mut u64,
@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_r3_gpw_range_zone_build_try(
 pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
     buf: *mut CPartBuf,
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     goff: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
     rel: *mut sift_abi::HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     dir: *const CGranuleDesc,
     decl: *const c_void,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_marks_join_try(
     rel: *mut sift_abi::HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     secs: *mut CSecInput,
     nsec: *mut c_int,
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(
     rel: *mut sift_abi::HostRel,
     pin: &CPartIn,
     desc_out: &mut CPartDesc,
-    out: &mut *mut c_void,
+    out: &mut *mut sift_pg_col::host::types::CSiftPart,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_in_memory`.
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_section_try(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len_out: *mut u64,
     out: &mut *mut c_void,
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_section_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_granule_dir_try(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out: &mut *mut CGranuleDesc,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_granule_dir_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_tids_try(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     g: u32,
     out: &mut *mut u64,
@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_tids_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     g: u32,
     gd_out: *mut CGranuleDesc,
     out: *mut *mut c_char,

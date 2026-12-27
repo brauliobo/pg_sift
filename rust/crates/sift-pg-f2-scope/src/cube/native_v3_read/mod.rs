@@ -65,10 +65,19 @@ pub(crate) fn for_each_month_blob_entry(
 /// # Safety
 /// `m` and `err` must be valid.
 pub(crate) unsafe fn v3_contrib_span_info(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     ord: u32,
     err: *mut SiftErrBuf,
-) -> Result<(*const c_void, u64, bool, u32, u32), SiftStatus> {
+) -> Result<
+    (
+        *const crate::cube::abi::SiftScopeSectionC,
+        u64,
+        bool,
+        u32,
+        u32,
+    ),
+    SiftStatus,
+> {
     let mut blob_sec = ptr::null();
     let mut dir_off = 0u64;
     let mut is_v3 = false;
@@ -95,7 +104,7 @@ pub(crate) unsafe fn v3_contrib_span_info(
 }
 
 pub(super) unsafe fn with_v3_months_slice<T>(
-    part_cubes: *const c_void,
+    part_cubes: *const crate::cube::abi::SiftScopeSectionC,
     bh: &SiftScopePartContribBlobHdrC,
     payload_off: u64,
     err: *mut SiftErrBuf,
@@ -142,7 +151,7 @@ unsafe fn v3_merge_cube_acc(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn v3_foreach_key_blob_bounds<F>(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     filter_months: bool,
     lo_month: i32,
@@ -175,7 +184,7 @@ where
     // SAFETY: queries v3 sections.
     let info = unsafe { query_v3_info(m) };
     // SAFETY: `info.part_cubes` is valid.
-    let cubes_len = unsafe { sift_f2a_section_len(info.part_cubes.cast()) };
+    let cubes_len = unsafe { sift_f2a_section_len(info.part_cubes) };
     let e_sz = size_of::<ScopeKeyPartEntryC>() as u64;
     let bh_sz = size_of::<SiftScopePartContribBlobHdrC>() as u64;
     let _b_sz = size_of::<SiftScopePartContribBoundsC>() as u64;
@@ -222,7 +231,13 @@ where
                 continue;
             }
         }
-        if !cb(info.part_cubes, &e, &bh, e.cube_off + u64::from(hsize), err)? {
+        if !cb(
+            info.part_cubes.cast(),
+            &e,
+            &bh,
+            e.cube_off + u64::from(hsize),
+            err,
+        )? {
             return Ok(false);
         }
     }
@@ -272,7 +287,7 @@ unsafe fn v3_blob_month_cube(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn v3_key_cube_common(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     want: i32,
     by_year: bool,
@@ -300,7 +315,7 @@ unsafe fn v3_key_cube_common(
                     let mut ok = false;
                     // SAFETY: decodes all-time cube directly from `part_cubes`.
                     crate::check_status(sift_rs_f2a_scube_read_needs(
-                        part_cubes,
+                        part_cubes.cast(),
                         payload_off,
                         bh.all_len,
                         distinct,
@@ -327,7 +342,7 @@ unsafe fn v3_key_cube_common(
                     return Ok(true);
                 }
                 // SAFETY: views month blob bytes and decodes matching months.
-                with_v3_months_slice(part_cubes, bh, payload_off, err, |msl| {
+                with_v3_months_slice(part_cubes.cast(), bh, payload_off, err, |msl| {
                     // SAFETY: decodes matching months.
                     v3_blob_month_cube(
                         msl, bh.nmonths, want, by_year, distinct, dim_bins, out, &mut have, err,
@@ -361,7 +376,7 @@ unsafe fn v3_key_cube_common(
 /// `m`, `out`, and `ok_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     month: i32,
     distinct: bool,
@@ -393,7 +408,7 @@ pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
 /// # Safety
 /// `m`, `out`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_key_year_cube(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     year: i32,
     distinct: bool,
@@ -419,7 +434,7 @@ pub unsafe fn sift_rs_f2a_v3_key_year_cube(
 }
 
 unsafe fn v3_fold_excl_blobs(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     all_out: *mut SiftScopeCubeAccC,
     have_all: *mut bool,
@@ -448,7 +463,7 @@ unsafe fn v3_fold_excl_blobs(
                 let mut eb = ptr::null();
                 // SAFETY: views excl blob bytes.
                 let st = sift_f2a_bytes_view(
-                    part_cubes,
+                    part_cubes.cast(),
                     off,
                     u64::from(bh.excl_len),
                     &mut owned,
@@ -513,7 +528,7 @@ unsafe fn v3_fold_excl_blobs(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn v3_days_scan(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     excl_mode: bool,
     lo_day: i32,

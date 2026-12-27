@@ -175,94 +175,96 @@ const _: () = assert!(core::mem::size_of::<CWideGranIdx>() == 32);
 const _: () = assert!(core::mem::size_of::<CWideChunkLoc>() == 24);
 
 #[inline]
-pub(crate) fn part_nsec(p: *const c_void) -> u16 {
+pub(crate) fn part_nsec(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(6).cast::<u16>() }
 }
 pub use crate::f2::storage::granule::part::part_flags;
 #[inline]
-pub(crate) fn part_part_gen(p: *const c_void) -> u64 {
+pub(crate) fn part_part_gen(p: *const sift_pg_col::host::types::CSiftPart) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(16).cast::<u64>() }
 }
 #[inline]
-pub(crate) fn part_part_id(p: *const c_void) -> u32 {
+pub(crate) fn part_part_id(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(24).cast::<u32>() }
 }
 pub(crate) use crate::f2::storage::granule::part::part_ncols;
 #[inline]
-pub(crate) fn part_stream_bytes(p: *const c_void) -> u64 {
+pub(crate) fn part_stream_bytes(p: *const sift_pg_col::host::types::CSiftPart) -> u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(40).cast::<u64>() }
 }
 #[inline]
-pub(crate) fn part_total_extents(p: *const c_void) -> u32 {
+pub(crate) fn part_total_extents(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(72).cast::<u32>() }
 }
 #[inline]
-pub(crate) fn part_secdir(p: *const c_void) -> *const CSecDirEntry {
+pub(crate) fn part_secdir(p: *const sift_pg_col::host::types::CSiftPart) -> *const CSecDirEntry {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(112).cast() }
 }
 #[inline]
-pub(crate) fn part_extents(p: *const c_void) -> *const CExtent {
+pub(crate) fn part_extents(p: *const sift_pg_col::host::types::CSiftPart) -> *const CExtent {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(120).cast() }
 }
 #[inline]
-pub(crate) fn part_pagestart(p: *const c_void) -> *const u64 {
+pub(crate) fn part_pagestart(p: *const sift_pg_col::host::types::CSiftPart) -> *const u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(128).cast() }
 }
 #[inline]
-pub(crate) fn part_header_blk(p: *const c_void) -> u32 {
+pub(crate) fn part_header_blk(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(136).cast::<u32>() }
 }
 #[inline]
-pub(crate) fn part_extlist_pages(p: *const c_void) -> *const u32 {
+pub(crate) fn part_extlist_pages(p: *const sift_pg_col::host::types::CSiftPart) -> *const u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(144).cast() }
 }
 #[inline]
-pub(crate) fn part_nextlist_pages(p: *const c_void) -> c_int {
+pub(crate) fn part_nextlist_pages(p: *const sift_pg_col::host::types::CSiftPart) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(152).cast::<c_int>() }
 }
 #[inline]
-pub(crate) fn part_inline_payload(p: *const c_void) -> *const c_char {
+pub(crate) fn part_inline_payload(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_char {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(160).cast() }
 }
 #[inline]
-pub(crate) fn part_inline_len(p: *const c_void) -> u32 {
+pub(crate) fn part_inline_len(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(168).cast::<u32>() }
 }
 #[inline]
-pub(crate) fn part_is_packed(p: *const c_void) -> bool {
+pub(crate) fn part_is_packed(p: *const sift_pg_col::host::types::CSiftPart) -> bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(172).cast::<bool>() }
 }
 #[inline]
-pub fn part_remote(p: *const c_void) -> *mut c_void {
+pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(176).cast() }
 }
 #[inline]
-pub(crate) fn part_wide(p: *const c_void) -> *mut c_void {
+pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(184).cast() }
 }
 #[inline]
-pub(crate) fn part_decoded_slot(p: *const c_void) -> *mut *mut CSecDecoded {
+pub(crate) fn part_decoded_slot(
+    p: *const sift_pg_col::host::types::CSiftPart,
+) -> *mut *mut CSecDecoded {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { p.cast_mut().byte_add(240).cast() }
 }
 #[inline]
-pub(crate) fn part_io_mode(p: *const c_void) -> c_int {
+pub(crate) fn part_io_mode(p: *const sift_pg_col::host::types::CSiftPart) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *p.byte_add(256).cast::<c_int>() }
 }
@@ -317,7 +319,7 @@ pub(crate) unsafe fn sift_r3_part_tier_read_ranges_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     cx: *mut c_void,
     out: *mut *mut c_void,
@@ -338,7 +340,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_dir_raw_len(dir: *const c_void) -> u64
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     dir: *mut c_void,
     cx: *mut c_void,
@@ -364,7 +366,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_decomp_all_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_read_slice_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     dir: *mut c_void,
     off: u64,
@@ -376,7 +378,7 @@ pub(crate) unsafe fn sift_r3_part_blocked_read_slice_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_part_decomp_section_try(
     _rel: *mut c_void,
-    _part: *const c_void,
+    _part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     stored: *const c_char,
     cx: *mut c_void,
@@ -400,7 +402,7 @@ pub(crate) unsafe fn sift_r3_part_decomp_section_try(
 #[inline]
 pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
     _rel: *mut c_void,
-    _part: *const c_void,
+    _part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     stored: *const c_char,
     dst: *mut c_void,

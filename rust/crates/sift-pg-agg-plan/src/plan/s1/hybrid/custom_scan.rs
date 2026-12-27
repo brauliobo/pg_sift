@@ -125,7 +125,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     ],
                 );
                 let ls = u2p(a4);
-                let l = |i| u2p(list_ptr(ls, i));
+                let l = |i| u2p(list_ptr(ls.cast(), i));
                 let ni = pg_leaf::make_integer((a5 >> 32) as i32 as i64)?;
                 let l5 = pg_leaf::list2(l(3), ni)?;
                 let pk = crate::ile::host_spec::spec_pack_impl(ps_buf.cast())?;
@@ -174,7 +174,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         },
         15 => {
             let ls = u2p(a2);
-            let ints = u2p(list_ptr(ls, 0));
+            let ints = u2p(list_ptr(ls.cast(), 0));
             let cs = pg_leaf::make_or_copy(22, core::ptr::null_mut())?;
             read_fields!(
                 u2p(a1),
@@ -187,16 +187,16 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             fd_set_batch(
                 cs,
                 [
-                    (FD_PLAN_TARGETLIST, list_ptr(ls, 1)),
-                    (FD_PLAN_QUAL, list_ptr(ls, 2)),
-                    (FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, list_ptr(ls, 3)),
-                    (FD_CUSTOMSCAN_CUSTOM_EXPRS, list_ptr(ls, 4)),
+                    (FD_PLAN_TARGETLIST, list_ptr(ls.cast(), 1)),
+                    (FD_PLAN_QUAL, list_ptr(ls.cast(), 2)),
+                    (FD_CUSTOMSCAN_CUSTOM_SCAN_TLIST, list_ptr(ls.cast(), 3)),
+                    (FD_CUSTOMSCAN_CUSTOM_EXPRS, list_ptr(ls.cast(), 4)),
                 ],
             );
             fd_set_batch(
                 cs,
                 [
-                    (FD_CUSTOMSCAN_CUSTOM_PRIVATE, list_ptr(ls, 5)),
+                    (FD_CUSTOMSCAN_CUSTOM_PRIVATE, list_ptr(ls.cast(), 5)),
                     (FD_CUSTOMSCAN_FLAGS, fl),
                     (FD_PLAN_PARALLEL_AWARE, if sub != 0 { pa } else { 0 }),
                     (FD_PLAN_PARALLEL_SAFE, if sub != 0 { ps } else { 0 }),
@@ -211,8 +211,9 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
             );
             let glob = u2p(fd_get(u2p(a0), FD_PLANNERINFO_GLOB));
             let roids = u2p(fd_get(glob, FD_PLANNERGLOBAL_RELATIONOIDS));
-            let r1 = pg_leaf::append_oid(roids, crate::plan::host::client::list_int(ints, 0))?;
-            let r2 = pg_leaf::append_oid(r1, crate::plan::host::client::list_int(ints, 1))?;
+            let r1 =
+                pg_leaf::append_oid(roids, crate::plan::host::client::list_int(ints.cast(), 0))?;
+            let r2 = pg_leaf::append_oid(r1, crate::plan::host::client::list_int(ints.cast(), 1))?;
             fd_set(glob, FD_PLANNERGLOBAL_RELATIONOIDS, p2u(r2));
             Ok(p2u(cs))
         }
@@ -354,7 +355,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     Ok(2)
                 } else if t == 28 {
                     io.out[1] = crate::plan::host::client::list_ptr(
-                        u2p(fd_get(u2p(a0), FD_ALTERNATIVESUBPLAN_SUBPLANS)),
+                        u2p(fd_get(u2p(a0), FD_ALTERNATIVESUBPLAN_SUBPLANS)).cast(),
                         0,
                     );
                     Ok(1)
@@ -374,10 +375,10 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         _ => {
             let [_, sp, _, st_ptr, _] = hyb_scratch_ptrs(a1)?;
             let stl = unsafe { *st_ptr.cast::<*mut c_void>() };
-            let st_len = list_length(stl);
+            let st_len = list_length(stl.cast());
             if sub != 0 {
                 let ls = u2p(a2);
-                let l = |i| u2p(list_ptr(ls, i));
+                let l = |i| u2p(list_ptr(ls.cast(), i));
                 let ni = pg_leaf::make_integer(st_len as i64)?;
                 let l5 = pg_leaf::list2(l(3), ni)?;
                 let pk = crate::ile::host_spec::spec_pack_impl(sp.cast())?;

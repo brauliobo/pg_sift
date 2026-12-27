@@ -52,14 +52,14 @@ pub struct CR3ShmNote {
 pub struct CSiftIxScan {
     pub rel: *mut HostRel,
     pub ix: *mut c_void,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub nkeys: c_int,
     pub natts: c_int,
     pub att: [i16; SIFT_IXSCAN_ATTS],
     pub pos: [c_int; SIFT_IXSCAN_ATTS],
     pub ios: bool,
     pub scan: *mut c_void,
-    pub slot: *mut c_void,
+    pub slot: *mut sift_abi::HostSlot,
     pub islot: *mut c_void,
     pub vmbuf: c_int,
 }
@@ -400,7 +400,7 @@ pub unsafe fn sift_rs_ixscan_init(
     s: *mut CSiftIxScan,
     rel: *mut HostRel,
     ix: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nkeys: c_int,
     atts: *const i16,
     natts: c_int,
@@ -454,7 +454,7 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
         let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
             sift_r3_ixscan_next_non_ios(s, output, eb)
         })?;
-        return Ok(slot);
+        return Ok(slot.cast());
     }
     loop {
         let mut has_tid = false;
@@ -476,7 +476,7 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
             let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
                 sift_r3_ixscan_index_row(s, blk, output, eb)
             })?;
-            return Ok(slot);
+            return Ok(slot.cast());
         }
         // SAFETY: fetches visible heap tuple via `index_fetch_heap`.
         let found = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
@@ -484,7 +484,7 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
         })?;
         if found {
             // SAFETY: `s.slot` holds the fetched heap tuple.
-            return Ok(unsafe { (*s).slot });
+            return Ok(unsafe { (*s).slot.cast() });
         }
     }
 }
@@ -493,12 +493,12 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
 /// `s` initialized; `slot_out` writable.
 pub unsafe fn sift_rs_ixscan_next_slot(
     s: *mut CSiftIxScan,
-    slot_out: *mut *mut c_void,
+    slot_out: *mut *mut sift_abi::HostSlot,
 ) -> Result<(), SiftError> {
     // SAFETY: `s` is initialized.
     let slot = unsafe { ixscan_next_slot_impl(s)? };
     // SAFETY: `slot_out` is writable.
-    unsafe { *slot_out = slot };
+    unsafe { *slot_out = slot.cast() };
     Ok(())
 }
 
@@ -521,7 +521,7 @@ pub unsafe fn sift_rs_ixscan_next(
     }
     // SAFETY: extracts `att[0]` and `att[1]` from `slot`.
     host_try(|eb| unsafe {
-        sift_r3_ixscan_slot_pair(slot, (*s).att[0], (*s).att[1], a, na, b, nb, eb)
+        sift_r3_ixscan_slot_pair(slot.cast(), (*s).att[0], (*s).att[1], a, na, b, nb, eb)
     })?;
     // SAFETY: `found_out` is writable.
     unsafe { *found_out = true };

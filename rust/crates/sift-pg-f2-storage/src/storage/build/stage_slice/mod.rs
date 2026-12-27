@@ -4,7 +4,7 @@
 pub mod exports;
 pub use exports::*;
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_f2_l0::stage_slice::{

@@ -2,7 +2,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_pass::rehome::{self, Collected, Counters, Host, Lock, Meta, Space, Stats};
 use sift_host::SiftError;
 
@@ -37,8 +37,8 @@ use crate::f2::consts::SIFT_BLCKSZ;
 struct RehomeHost {
     rel: *mut HostRel,
     locator: CRelFileLocator,
-    pass: *mut c_void,
-    window: *mut c_void,
+    pass: *mut HostMemCtx,
+    window: *mut HostMemCtx,
     high_water: u32,
     nscopes: c_int,
     tail: CTail,
@@ -47,7 +47,7 @@ struct RehomeHost {
 }
 
 impl RehomeHost {
-    unsafe fn new(rel: *mut HostRel, pass: *mut c_void) -> Self {
+    unsafe fn new(rel: *mut HostRel, pass: *mut HostMemCtx) -> Self {
         Self {
             rel,
             // SAFETY: all POD structs.

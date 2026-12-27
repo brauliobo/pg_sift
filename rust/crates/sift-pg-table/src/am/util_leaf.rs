@@ -5,7 +5,7 @@ use crate::host::sift_derived_restore_bases;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostRel, PgList, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::am::utility_ddl::{CAlterIdxScan, CEvTrigInfo};
@@ -51,26 +51,26 @@ const AT_RESET_RELOPTS: u64 = 7;
 const AT_SET_AM: u64 = 8;
 
 #[inline]
-fn list_len(lst: *mut c_void) -> i64 {
+fn list_len(lst: *mut PgList) -> i64 {
     if lst.is_null() {
         0
     } else {
-        tbl_q(Q_UTIL_LIST_LEN, lst, ptr::null(), 0) as i64
+        tbl_q(Q_UTIL_LIST_LEN, lst.cast(), ptr::null(), 0) as i64
     }
 }
 
 #[inline]
-fn list_nth_oid(lst: *mut c_void, idx: i64) -> u32 {
-    tbl_q(Q_UTIL_LIST_NTH_OID, lst, ptr::null(), idx) as u32
+fn list_nth_oid(lst: *mut PgList, idx: i64) -> u32 {
+    tbl_q(Q_UTIL_LIST_NTH_OID, lst.cast(), ptr::null(), idx) as u32
 }
 
 #[inline]
-fn list_nth_ptr(lst: *mut c_void, idx: i64) -> *mut c_void {
+fn list_nth_ptr(lst: *mut PgList, idx: i64) -> *mut c_void {
     tbl_q_ptr(Q_UTIL_LIST_NTH_PTR, lst, ptr::null(), idx)
 }
 
 #[inline]
-fn pg_list_free(lst: *mut c_void) {
+fn pg_list_free(lst: *mut PgList) {
     if !lst.is_null() {
         // SAFETY: `lst` is a non-null PG `List *`.
         unsafe { list_free(lst) };
@@ -89,7 +89,7 @@ fn owns_idx(oid: u32) -> Result<bool, SiftError> {
     )?)
 }
 
-pub fn has_brin_idx(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+pub fn has_brin_idx(rel: *mut HostRel) -> Result<bool, SiftError> {
     let ix = crate::f2::pg::index_list(rel)?;
     let n = list_len(ix);
     let mut found = false;
@@ -108,7 +108,7 @@ pub fn make_inh_alter(parse: *mut c_void) -> Result<*mut c_void, SiftError> {
     if parse.is_null() || tbl_q(Q_UTIL_NODE_TAG, parse, ptr::null(), 0) != AST_ALTER_TABLE {
         return Ok(ptr::null_mut());
     }
-    let cmds = crate::f2::ast::alter_commands(parse)? as usize as *mut c_void;
+    let cmds = crate::f2::ast::alter_commands(parse)? as usize as *mut PgList;
     let mut out = ptr::null_mut();
     for i in 0..list_len(cmds) {
         let c = list_nth_ptr(cmds, i);
@@ -240,7 +240,7 @@ pub fn val_alloc_leaf(scan: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(b)
 }
 
-pub fn val_arm_leaf(heap: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+pub fn val_arm_leaf(heap: *mut HostRel) -> Result<(), SiftError> {
     crate::f2::pg::validation_begin(heap)?;
     Ok(())
 }
@@ -249,7 +249,7 @@ pub fn val_run_scan_leaf(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut c_void,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     state: *mut c_void,
     handle: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -387,7 +387,7 @@ pub fn alter_idx_scan_leaf(stmt: *mut c_void) -> Result<CAlterIdxScan, SiftError
         tuning: true,
         ..Default::default()
     };
-    let cmds = crate::f2::ast::alter_commands(stmt)? as usize as *mut c_void;
+    let cmds = crate::f2::ast::alter_commands(stmt)? as usize as *mut PgList;
     let mut opts_list = ptr::null_mut();
     let mut rem_list = ptr::null_mut();
     for i in 0..list_len(cmds) {
@@ -643,7 +643,7 @@ pub fn oid_action_leaf(
     }
 }
 
-fn any_sift_tbl_in_list(lst: *mut c_void) -> Result<bool, SiftError> {
+fn any_sift_tbl_in_list(lst: *mut PgList) -> Result<bool, SiftError> {
     for i in 0..list_len(lst) {
         if crate::f2::pg::is_sift_table(list_nth_oid(lst, i))? {
             return Ok(true);
@@ -652,7 +652,7 @@ fn any_sift_tbl_in_list(lst: *mut c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-fn ours_of_list(lst: *mut c_void) -> Result<*mut c_void, SiftError> {
+fn ours_of_list(lst: *mut PgList) -> Result<*mut PgList, SiftError> {
     let mut out = ptr::null_mut();
     for i in 0..list_len(lst) {
         let id = list_nth_oid(lst, i);
@@ -863,7 +863,7 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
         formats = crate::f2::pg::append(formats, ops)?;
     }
     out.lock = lock as c_int;
-    out.relids = relids;
+    out.relids = relids.cast();
     out.formats = formats;
     out.rewrites_tables = matches!(tag, AST_ALTER_TABLE | AST_VACUUM | AST_CLUSTER_OR_REPACK);
     out.is_table_rebuild = matches!(tag, AST_TRUNCATE | AST_CLUSTER_OR_REPACK);
@@ -885,7 +885,7 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
         out.is_nonconcurrent_drop = da.immediate != 0;
         out.drop_ptr = parse;
     } else if tag == AST_VACUUM {
-        let opts = crate::f2::ast::vacuum_options(parse)? as usize as *mut c_void;
+        let opts = crate::f2::ast::vacuum_options(parse)? as usize as *mut PgList;
         for i in 0..list_len(opts) {
             let de = list_nth_ptr(opts, i);
             let nm = crate::f2::ast::def_name(de)? as usize as *const c_char;

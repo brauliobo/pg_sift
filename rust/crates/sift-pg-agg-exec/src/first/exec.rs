@@ -343,7 +343,7 @@ unsafe fn pass_park_partitions(
 /// `tupdesc`, `keys`, `out`, `err` must be valid pointers.
 pub unsafe fn sift_rs_agg_first_new(
     cx: *mut HostMemCtx,
-    tupdesc: *mut c_void,
+    tupdesc: *mut sift_abi::PgTupleDesc,
     keys: *const CSiftAggFirstKeys,
     budget: u64,
     out: *mut *mut CSiftAggFirst,
@@ -358,12 +358,12 @@ pub unsafe fn sift_rs_agg_first_new(
         }
         let f = &mut *f_ptr;
         f.cx = cx;
-        f.desc = tupdesc;
+        f.desc = tupdesc.cast();
         f.k = *keys;
         f.budget = budget;
         crate::try_status!(sift_r3_first_init_pg(
             cx,
-            tupdesc,
+            tupdesc.cast(),
             keys,
             &mut f.pg_state,
             err
@@ -450,7 +450,7 @@ pub unsafe fn sift_rs_agg_first_next(
                     p.emit_at += 1;
                     let tup = (*p.tab.add(idx)).tup;
                     if !tup.is_null() {
-                        sift_r3_first_store_tup(tup, slot);
+                        sift_r3_first_store_tup(tup, slot.cast());
                         f.st.groups += 1;
                         *got_out = true;
                         return SiftStatus::Ok;
@@ -487,7 +487,7 @@ pub unsafe fn sift_rs_agg_first_next(
                         pass_free(next_p);
                         return st;
                     }
-                    let st = pass_offer(f, &mut *next_p, sp_slot, err);
+                    let st = pass_offer(f, &mut *next_p, sp_slot.cast(), err);
                     if !st.is_ok() {
                         sift_r3_first_tstore_end(sp.rows);
                         pass_free(next_p);

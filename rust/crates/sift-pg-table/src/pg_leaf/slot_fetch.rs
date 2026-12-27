@@ -106,7 +106,7 @@ struct SlotStateRs {
     row: u16,
     gm: *const c_void,
     part_map: *mut c_void,
-    rowcx: *mut c_void,
+    rowcx: *mut HostMemCtx,
     rp: *const c_void,
     pin: *mut CSiftF2PartPin,
     granule_id: u32,
@@ -175,7 +175,7 @@ struct CellSource<'a> {
     row: u16,
     rp: *const c_void,
     frames: *mut *mut c_void,
-    frames_cx: *mut c_void,
+    frames_cx: *mut HostMemCtx,
 }
 
 fn slot_info(s: *mut c_void) -> Result<CSiftF2PgIo, SiftError> {
@@ -193,14 +193,14 @@ pub unsafe fn fetch_rel(d: *mut c_void) -> *mut c_void {
 
 fn fill_att(
     rel: *mut HostRel,
-    store_p: *mut c_void,
+    store_p: *mut crate::types::CSiftF2Store,
     src: &mut CellSource<'_>,
     mut gm: *const c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     a: c_int,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
-    let si = slot_info(slot)?;
+    let si = slot_info(slot.cast())?;
     let copy_all = !si.b0;
     let vals = si.p4.cast::<usize>();
     let nulls = si.cp0.cast_mut().cast::<bool>();
@@ -209,7 +209,7 @@ fn fill_att(
         *nulls.add(au) = true;
         *vals.add(au) = 0;
     }
-    let store = unsafe { &*store_p.cast::<CSiftF2Store>() };
+    let store = unsafe { &*store_p };
     if a > store.natts {
         return Ok(false);
     }
@@ -247,14 +247,16 @@ fn fill_att(
                 };
                 let mut dv = 0usize;
                 let mut at_io = CSiftF2PgIo {
-                    p2: slot,
+                    p2: slot.cast(),
                     a: a as u32,
                     ..Default::default()
                 };
                 // Pass slot + attnum via patch_datum helper.
                 let mut _unused = &mut at_io;
                 let k = c_int::from((pr.flags & 0x06) >> 1);
-                unsafe { sl_patch_datum_slot_try(store_p, slot, a, k, sc, p.cast(), cx, &mut dv) }?;
+                unsafe {
+                    sl_patch_datum_slot_try(store_p.cast(), slot, a, k, sc, p.cast(), cx, &mut dv)
+                }?;
                 unsafe { *vals.add(au) = dv };
             }
             return Ok(false);
@@ -266,7 +268,7 @@ fn fill_att(
         unsafe { *nulls.add(au) = mnull };
         if copy_all && !mnull {
             let mut cio = CSiftF2PgIo {
-                p2: slot,
+                p2: slot.cast(),
                 a: a as u32,
                 b: 4,
                 u0: mval as u64,
@@ -365,7 +367,7 @@ fn fill_att(
     let datum = if k == SIFT_CELL_INT && cell.isnull {
         let mut pio = CSiftF2PgIo {
             cp0: (*src.gb).cast(),
-            p3: cx,
+            p3: cx.cast(),
             a: ph as u32,
             b: 3,
             c: u32::from(src.row),
@@ -381,7 +383,7 @@ fn fill_att(
             unsafe { *store.scales.add(lfu) }
         };
         let mut dio = CSiftF2PgIo {
-            p2: slot,
+            p2: slot.cast(),
             a: a as u32,
             b: 0,
             c: u32::from(sc),
@@ -392,7 +394,7 @@ fn fill_att(
         dio.u0 as usize
     } else if k == SIFT_CELL_F8 {
         let mut dio = CSiftF2PgIo {
-            p2: slot,
+            p2: slot.cast(),
             a: a as u32,
             b: 1,
             u0: cell.f.to_bits(),
@@ -421,9 +423,9 @@ fn fill_att(
         };
         let stable = !copy_all && ((*src.gb).is_null() || lazy_ptr.is_null());
         let mut dio = CSiftF2PgIo {
-            p2: slot,
-            p3: cx,
-            cp0: store_p,
+            p2: slot.cast(),
+            p3: cx.cast(),
+            cp0: store_p.cast(),
             cp1: cell.s_p.cast(),
             a: a as u32,
             b: 2,
@@ -441,18 +443,18 @@ fn fill_att(
 #[allow(clippy::too_many_arguments)]
 unsafe fn sl_patch_datum_slot_try(
     st: *const c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     attnum: c_int,
     k: c_int,
     sc: u8,
     p_raw: *const c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     o: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let p = unsafe { &*p_raw.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>() };
     let mut io = if k == SIFT_CELL_INT as c_int {
         CSiftF2PgIo {
-            p2: slot,
+            p2: slot.cast(),
             a: attnum as u32,
             b: 0,
             c: u32::from(sc),
@@ -461,7 +463,7 @@ unsafe fn sl_patch_datum_slot_try(
         }
     } else if k == SIFT_CELL_F8 as c_int {
         CSiftF2PgIo {
-            p2: slot,
+            p2: slot.cast(),
             a: attnum as u32,
             b: 1,
             u0: p.val_bits,
@@ -469,8 +471,8 @@ unsafe fn sl_patch_datum_slot_try(
         }
     } else {
         CSiftF2PgIo {
-            p2: slot,
-            p3: cx,
+            p2: slot.cast(),
+            p3: cx.cast(),
             cp0: st,
             cp1: p.val_bits as usize as *const c_void,
             a: attnum as u32,
@@ -529,7 +531,7 @@ pub unsafe fn sl_patch_datum_try(
 }
 
 fn fill_atts(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     ss: &mut SlotStateRs,
     from: c_int,
     to: c_int,
@@ -537,7 +539,7 @@ fn fill_atts(
     if from > to {
         return Ok(());
     }
-    let si = slot_info(slot)?;
+    let si = slot_info(slot.cast())?;
     let natts = (si.a as usize).max(1);
     if ss.frames.len() < natts {
         ss.frames.resize(natts, ptr::null_mut());
@@ -561,7 +563,7 @@ fn fill_atts(
             row: ss.row,
             rp: ss.rp,
             frames: frames_ptr,
-            frames_cx: si.p3,
+            frames_cx: si.p3.cast(),
         };
         let vals = si.p4.cast::<usize>();
         let nulls = si.cp0.cast_mut().cast::<bool>();
@@ -575,7 +577,7 @@ fn fill_atts(
                 continue;
             }
             if (ss.decoded_ahead[au / 64] & (1u64 << (au % 64))) == 0 {
-                dec |= fill_att(ss.rel, ss.store.cast(), &mut src, ss.gm, slot, a, ss.rowcx)?;
+                dec |= fill_att(ss.rel, ss.store, &mut src, ss.gm, slot, a, ss.rowcx)?;
             }
         }
         Ok(())

@@ -76,10 +76,10 @@ struct HeapCheckRs {
 
 struct ShellInfo {
     cv: *mut ColVerifyRs,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     seg: *const SiftSegEntry,
     cxt: *mut HostMemCtx,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     owner: *mut c_void,
 }
 
@@ -89,16 +89,16 @@ unsafe fn read_shell(sh: *mut c_void) -> Result<ShellInfo, SiftError> {
     unsafe { r.try_call()? };
     Ok(ShellInfo {
         cv: r.p1.cast(),
-        snap: r.p2,
+        snap: r.p2.cast(),
         seg: r.p3.cast(),
         cxt: r.p4.cast(),
-        snapshot: r.p5,
+        snapshot: r.p5.cast(),
         owner: r.p6,
     })
 }
 
 unsafe fn snap_details(
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<(*const SiftSegEntry, c_int, u32, u32, u64, c_int, u32), SiftError> {
     let mut r = pg_leaf!(RootDirectory; i32s_0: 5, p0: snap);
     // SAFETY: `snap` is a valid `SiftDirSnapshot *`.

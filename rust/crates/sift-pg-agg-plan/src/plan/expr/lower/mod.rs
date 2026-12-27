@@ -302,7 +302,10 @@ pub unsafe extern "C" fn sift_agg_vec_type(
 /// # Safety
 /// `input` must be a valid writable `SiftAggInput` pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_input_bind(input: *mut CSiftAggInput, estate: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_input_bind(
+    input: *mut CSiftAggInput,
+    estate: *mut sift_abi::PgExecutorState,
+) {
     // SAFETY: `input` is null-checked before writing.
     if let Some(inp) = unsafe { input.as_mut() } {
         inp.estate = estate;
@@ -478,7 +481,7 @@ pub unsafe fn sift_rs_vexpr_compile(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_vexpr_quals(
     keep: *mut HostMemCtx,
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
     nclauses: c_int,
     relid: u32,
     params: *mut c_void,
@@ -636,7 +639,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_compile(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_quals(
     cxt: *mut HostMemCtx,
-    clauses: *const c_void,
+    clauses: *const sift_abi::PgList,
     relid: u32,
     params: *mut c_void,
     inp: *mut CSiftAggInput,
@@ -647,7 +650,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut li = CTgvIo::default();
-            li.p[0] = clauses.cast_mut();
+            li.p[0] = clauses.cast_mut().cast();
             let st = vector_leaf(VX_OP_LIST_LEN, &mut li, eb);
             if st != SiftStatus::Ok {
                 return st;
@@ -689,7 +692,7 @@ pub struct CSiftAggBatchFull {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_vexpr_filter(
     ctx: *mut c_void,
-    quals: *const c_void,
+    quals: *const sift_abi::PgList,
     b: *const CSiftAggBatchFull,
     out: *mut u64,
 ) -> u16 {
@@ -708,7 +711,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
                     io.p[0] = ctx;
                     io.p[1] = (&raw const q.prog).cast_mut().cast();
                     io.p[2] = br.col.cast_mut().cast();
-                    io.p[3] = br.masks.cast_mut().cast();
+                    io.p[3] = br.masks.cast_mut();
                     io.p[4] = out.cast();
                     io.u[0] = u64::from(br.n);
                     let st = vector_leaf(VX_OP_VEXPR_FILTER, &mut io, eb);

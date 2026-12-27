@@ -15,7 +15,7 @@ const F2C_PV_PATCH_CLOSE: i32 = 56;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDeltaReader {
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub source: *mut c_void,
     pub position: u32,
     pub _pad0: u32,
@@ -30,7 +30,7 @@ struct CSiftDeltaPart {
     entry: *const c_void,
     tail: *const c_void,
     version: u64,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     xc: *mut c_void,
     observer: *const c_void,
 }
@@ -80,7 +80,7 @@ unsafe fn sift_cdi_part_map(
     e: *const c_void,
     tv: *const c_void,
     snap_manifest_ver: u64,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     xc: *mut c_void,
     observer: *const c_void,
 ) -> *mut c_void {
@@ -90,7 +90,7 @@ unsafe fn sift_cdi_part_map(
             e.cast(),
             tv.cast(),
             snap_manifest_ver,
-            part.cast(),
+            part,
             xc,
             observer,
         )

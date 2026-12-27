@@ -59,7 +59,7 @@ unsafe fn rows_of(
         )?;
         let rs = rs_void.cast::<AggRows>();
         (*g).rows = rs.cast();
-        (*rs).cx = cx;
+        (*rs).cx = cx.cast();
         let budget = (*g).budget;
         let stage_bytes = (budget / (4 * ROW_PARTS as u64)).clamp(ROW_STAGE_MIN, ROW_STAGE) as u32;
         (*rs).stage_bytes = stage_bytes;
@@ -75,13 +75,16 @@ unsafe fn rows_of(
         (*rs).input = input_p.cast();
         (*rs).keyvec = keyvec_p.cast();
         (*rs).argvec = argvec_p.cast();
-        crate::leaf::spill_stream::sift_r3_rw_hbytes_init(cx, (&raw mut (*rs).rec).cast())?;
-        crate::leaf::spill_stream::sift_r3_rw_hbytes_init(cx, (&raw mut (*rs).in_buf).cast())?;
+        crate::leaf::spill_stream::sift_r3_rw_hbytes_init(cx.cast(), (&raw mut (*rs).rec).cast())?;
+        crate::leaf::spill_stream::sift_r3_rw_hbytes_init(
+            cx.cast(),
+            (&raw mut (*rs).in_buf).cast(),
+        )?;
         for i in 0..nslots {
             let sl = &mut *(*rs).slot.add(i as usize);
             let mut data_p = ptr::null_mut();
             crate::leaf::spill_stream::sift_r3_rw_init_slot(
-                cx,
+                cx.cast(),
                 VEC_BYTES,
                 (&raw mut sl.bytes).cast(),
                 &mut data_p,

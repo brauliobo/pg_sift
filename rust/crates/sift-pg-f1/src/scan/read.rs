@@ -17,13 +17,12 @@ use crate::scan::unit::{
     unit_dict_impl, unit_inline_impl,
 };
 use crate::scan::{
-    CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_SCHEMA, ColGroupC, ColUnitC, SIFT_COLENC_ISTR,
-    SiftColCountersC, alloc_in_try, alloc_zero_in_try, bit_set, bit_test, bits_to_flags,
-    bits_to_idx, cchunk_decode_lane_try, cchunk_decode_try, ccodes_below_try, cdict_match_try,
-    check_status, cseg_dict_get_try, cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try,
-    cseg_dict_view_lazy_try, cunit_find_rows_try, cunit_keys_try, cunit_row_keys_try,
-    filter_inline_text_pg_try, palloc_try, pfree_try, read_fail_hook_try, set_ones,
-    unit_group_pg_try,
+    CS_OFF_ARENA, CS_OFF_SCHEMA, ColGroupC, ColUnitC, SIFT_COLENC_ISTR, alloc_in_try,
+    alloc_zero_in_try, bit_set, bit_test, bits_to_flags, bits_to_idx, cchunk_decode_lane_try,
+    cchunk_decode_try, ccodes_below_try, cdict_match_try, check_status, cseg_dict_get_try,
+    cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try, cseg_dict_view_lazy_try,
+    cunit_find_rows_try, cunit_keys_try, cunit_row_keys_try, filter_inline_text_pg_try, palloc_try,
+    pfree_try, read_fail_hook_try, set_ones, unit_group_pg_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
@@ -37,12 +36,6 @@ use sift_abi::col::SIFT_COLOP_EQ;
 static EMPTY_CSTR: [u8; 1] = [0];
 
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try, sb_append_try};
-
-#[inline]
-unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersC {
-    // SAFETY: Caller guarantees `src` is valid.
-    unsafe { (src as *mut u8).add(CS_OFF_CNT) as *mut SiftColCountersC }
-}
 
 #[inline]
 fn key_to_tid(k: u64, tid: &mut CItemPointerData) {
@@ -192,7 +185,7 @@ unsafe fn read_positions(
                 ));
             }
             check_status(cchunk_decode_try(&c, idx, m, keys, err))?;
-            (*src_cnt((*cu).src)).bytes_decoded += c.paylen as u64;
+            (*(*cu).src).cnt.bytes_decoded += c.paylen as u64;
             (*vec).nulls = if c.nulls.is_null() {
                 ptr::null()
             } else if !idx.is_null() {

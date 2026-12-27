@@ -7,7 +7,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_r3_stage_add_batch(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     n: c_int,
     keys: *const [u8; SIFT_BOUND_BYTES],
     tids: *const u64,
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_r3_stage_add_batch(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stage_delete(
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     tid: u64,
     by: CStageBy,
@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_r3_stage_delete(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_stage_delete_update(
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     old_tid: u64,
     new_tid: u64,
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_r3_stage_delete_update(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_delete_spec_abort(
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     tid: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -97,7 +97,7 @@ pub unsafe fn sift_r3_stage_delete_spec_abort(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_cancel_tid(
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     tid: u64,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -340,7 +340,7 @@ pub unsafe fn sift_r3_stage_rows_among(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_stream_dead(
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     emit: unsafe extern "C" fn(*mut c_void, *mut u64, c_int),
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -357,7 +357,7 @@ pub unsafe fn sift_r3_stage_stream_dead(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_dead(
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     n_out: *mut c_int,
     out: *mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -434,7 +434,7 @@ pub unsafe fn sift_r3_stage_flush_with_deletes(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_flush_all() -> Result<(), sift_host::SiftError> {
-    let list: Vec<*mut c_void> = STAGES.with(|c| c.borrow().clone());
+    let list: Vec<*mut sift_abi::HostTransactionStage> = STAGES.with(|c| c.borrow().clone());
     let mut eb = SiftErrBuf::zeroed();
     for st in list {
         let mut rel = ptr::null_mut();

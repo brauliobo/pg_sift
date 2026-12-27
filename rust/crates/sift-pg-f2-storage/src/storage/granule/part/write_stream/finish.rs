@@ -21,7 +21,7 @@ pub(crate) fn part_rows_writer_finish_impl(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let w = unsafe { &mut *w_ptr };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_switch(w.cx) };
+    let old = unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
     // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
     let mut desc: CPartDesc = unsafe { core::mem::zeroed() };
     let res = (|| -> Result<(), SiftError> {
@@ -35,7 +35,7 @@ pub(crate) fn part_rows_writer_finish_impl(
         let memory = w.single_memory;
         let zbytes = (w.nc.max(1) as usize) * (w.ng as usize) * core::mem::size_of::<CZone>();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let zraw = unsafe { sift_r3_rb_alloc(w.cx, zbytes.max(1), true, true, &mut eb) };
+        let zraw = unsafe { sift_r3_rb_alloc(w.cx.cast(), zbytes.max(1), true, true, &mut eb) };
         if zraw.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
         }
@@ -729,12 +729,12 @@ pub(crate) fn part_rows_writer_finish_impl(
                 sift_r3_gpw_part_in_memory_try(w.rel, &pin, &mut desc, &mut mpart, &mut eb)
             };
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_mcxt_switch(w.cx) };
+            unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *memory = mpart };
+            unsafe { *memory = mpart.cast() };
         } else {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             let rc = unsafe { sift_r3_gpw_part_write_try(w.rel, &pin, &mut desc, &mut eb) };
@@ -820,7 +820,7 @@ pub(crate) fn part_rows_writer_finish_impl(
     unsafe { sift_r3_mcxt_switch(old) };
     if res.is_ok() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx) };
+        unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx.cast()) };
     }
     res.map(|()| desc)
 }

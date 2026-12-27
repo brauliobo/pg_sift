@@ -6,7 +6,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -568,7 +568,7 @@ pub(crate) fn choices_say_impl(
     Ok(())
 }
 
-pub(crate) fn index_choices_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
+pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
     let mut op = pg_choices_par::OpenChoices {
         arg0: fcinfo.cast(),
         ..Default::default()
@@ -604,7 +604,7 @@ pub(crate) fn index_choices_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
     cl_res
 }
 
-pub(crate) fn help_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
+pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
     let mut h = pg_choices_par::ExplainOptions {
         arg0: fcinfo.cast(),
         ..Default::default()

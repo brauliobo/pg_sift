@@ -7,7 +7,7 @@ use core::mem::{MaybeUninit, offset_of};
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::postw_logic::{CGroupScore, CTfCkpt, CWinDirEnt};
 use sift_bm25::posting::tf_ops::{CGroupBounds, CTfPos};
 
@@ -86,7 +86,7 @@ pub struct CSiftPostingCursor {
     pub next: CTfPos,
     pub bounds: *mut CGroupBounds,
     pub nbounds: c_int,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut HostMemCtx,
 }
 
 pub(super) use crate::host_ops::io_ops::{
@@ -202,7 +202,7 @@ pub(crate) unsafe extern "C" fn sift_post_blob_cached(
     }
 }
 
-unsafe fn cursor_buf_alloc(mcxt: *mut c_void, info: *const SiftTermInfo) -> *mut u8 {
+unsafe fn cursor_buf_alloc(mcxt: *mut HostMemCtx, info: *const SiftTermInfo) -> *mut u8 {
     // SAFETY: computes buffer size and allocates SIMD-aligned buffer in `mcxt`.
     let size = unsafe { sift_rs_post_cursor_buf_size((*info).flags, (*info).df) };
     pg_post_stat(0, 1);
@@ -334,7 +334,7 @@ unsafe extern "C" fn ps_drop_void(p: *mut c_void) {
 
 unsafe fn post_attach(
     info: *const SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     blob: *const u8,
     sr: *mut CSiftStreamReader,
     verify: bool,
@@ -433,7 +433,7 @@ enum PostOpenMode {
 unsafe fn post_open_mode(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     mode: PostOpenMode,
 ) -> *mut CSiftPostingCursor {
     let mut blob: *mut u8 = ptr::null_mut();
@@ -499,7 +499,7 @@ unsafe fn post_open_mode(
 pub unsafe extern "C" fn sift_post_open(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
     // SAFETY: checks stream preference and opens accordingly.
     unsafe {
@@ -519,7 +519,7 @@ pub unsafe extern "C" fn sift_post_open(
 pub unsafe fn sift_post_open_uncached(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
     // SAFETY: delegates to `post_open_mode`.
     unsafe { post_open_mode(sr, info, mcxt, PostOpenMode::Uncached) }
@@ -532,7 +532,7 @@ pub unsafe fn sift_post_open_uncached(
 pub unsafe fn sift_post_open_blob(
     info: *const SiftTermInfo,
     blob: *const u8,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
     // SAFETY: delegates to `post_attach`.
     unsafe { post_attach(info, mcxt, blob, ptr::null_mut(), false) }
@@ -546,7 +546,7 @@ pub unsafe fn sift_post_open_blob(
 pub unsafe extern "C" fn sift_post_open_verified(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
     // SAFETY: delegates to `post_open_mode`.
     unsafe { post_open_mode(sr, info, mcxt, PostOpenMode::Verified) }
@@ -677,7 +677,7 @@ pub(super) unsafe extern "C" fn post_group_read(
 pub unsafe fn sift_post_open_stream(
     sr: *mut CSiftStreamReader,
     info: *const SiftTermInfo,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
     // SAFETY: validates eligibility for streaming and opens `RsPostStream`.
     unsafe {
@@ -745,7 +745,7 @@ pub unsafe fn sift_post_open_stream(
 /// `src` and `mcxt` must be valid.
 pub(crate) unsafe extern "C" fn sift_post_clone(
     src: *const CSiftPostingCursor,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftPostingCursor {
     let mut raw = ptr::null_mut();
     // SAFETY: allocates clone struct in `mcxt`.

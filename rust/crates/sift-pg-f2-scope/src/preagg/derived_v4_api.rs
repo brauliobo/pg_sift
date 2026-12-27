@@ -13,7 +13,7 @@ use crate::f2::preagg::pdl_pg::derived_ops::{
 unsafe fn sift_derived_guard_run_direct(
     fn_cb: SiftSubxactFn,
     arg: *mut c_void,
-    run_cx: *mut c_void,
+    run_cx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
         crate::f2::preagg::pdl_pg::derived_ops::sift_derived_guard_run_direct(fn_cb, arg, run_cx)
@@ -23,8 +23,8 @@ unsafe fn sift_derived_guard_run_direct(
 unsafe fn sift_derived_guard_run_subxact(
     fn_cb: SiftSubxactFn,
     arg: *mut c_void,
-    run_cx: *mut c_void,
-) -> *mut c_void {
+    run_cx: *mut sift_abi::HostMemCtx,
+) -> *mut sift_abi::PgErrorData {
     unsafe {
         crate::f2::preagg::pdl_pg::derived_ops::sift_derived_guard_run_subxact(fn_cb, arg, run_cx)
     }
@@ -60,7 +60,7 @@ pub use sift_pg_f2_storage::host::DerivedOutputPrefix;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDerivedPredicateC {
-    pub estate: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
     pub context: *mut c_void,
     pub qual: *mut c_void,
     pub slot: *mut c_void,
@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_derived_quarantine_guard(
     index: *mut sift_abi::HostRel,
     fn_cb: SiftSubxactFn,
     arg: *mut c_void,
-    run_cx: *mut c_void,
+    run_cx: *mut sift_abi::HostMemCtx,
     what: *const c_char,
 ) -> bool {
     // SAFETY: zero live `Drop` locals; delegates to PG quarantine/subxact helpers.
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_derived_predicate_end(p: *mut SiftDerivedPredicate
     // SAFETY: `p` is valid; zero live `Drop` locals.
     unsafe {
         if !(*p).estate.is_null() {
-            ExecDropSingleTupleTableSlot((*p).slot);
+            ExecDropSingleTupleTableSlot((*p).slot.cast());
             FreeExecutorState((*p).estate);
         }
     }

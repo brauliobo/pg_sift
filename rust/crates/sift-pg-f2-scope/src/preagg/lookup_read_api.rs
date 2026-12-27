@@ -6,14 +6,14 @@ use sift_pg_base::pg::frame::pg_result;
 
 #[inline]
 unsafe fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
-    (crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()).cast()
+    crate::f2::preagg::pdl_pg::preagg_core::sift_f2c_current_mem_ctx()
 }
 #[inline]
 unsafe fn sift_derived_cache_prefetch_fks(
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     fks: *mut i64,
     nfks: c_int,
-    scratch_cx: *mut c_void,
+    scratch_cx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
         crate::f2::preagg::pdl_pg::lookup_core::sift_derived_cache_prefetch_fks(
@@ -26,7 +26,7 @@ unsafe fn sift_derived_cache_prefetch_fks(
 }
 #[inline]
 unsafe fn sift_derived_cache_probe(
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     key: *const CDerivedLookupKey,
     scratch: *mut CDerivedLookupEntry,
 ) -> *mut CDerivedLookupEntry {
@@ -45,7 +45,7 @@ unsafe fn sift_part_section_length(
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
 ) -> u64 {
-    unsafe { crate::host::sift_part_section_length(rel, part.cast(), sec) }
+    unsafe { crate::host::sift_part_section_length(rel, part, sec) }
 }
 #[inline]
 unsafe fn sift_part_view_section(
@@ -53,7 +53,7 @@ unsafe fn sift_part_view_section(
     part: *const CSiftPart,
     sec: *const CSecDirEntry,
 ) -> *const c_void {
-    unsafe { crate::host::sift_part_view_section(rel, part.cast(), sec) }
+    unsafe { crate::host::sift_part_view_section(rel, part, sec) }
 }
 #[inline]
 unsafe fn sift_part_read_section_bytes(
@@ -64,7 +64,7 @@ unsafe fn sift_part_read_section_bytes(
     len: u64,
     dst: *mut c_void,
 ) {
-    unsafe { crate::host::sift_part_read_section_bytes(rel, part.cast(), sec, off, len, dst) }
+    unsafe { crate::host::sift_part_read_section_bytes(rel, part, sec, off, len, dst) }
 }
 use crate::f2::preagg::lookup_cache_rs::sift_derived_cache_entity;
 use crate::f2::preagg::lookup_host_rs::{
@@ -160,7 +160,7 @@ fn span_ok(off: u32, len: u32, limit: u64) -> bool {
 unsafe fn seg_corrupt_ref_trunc(dlp: *const SiftDerivedListPart) -> ! {
     // SAFETY: `dlp` and `dlp.part` are valid.
     unsafe {
-        let part = (*dlp).part.cast::<CSiftPart>();
+        let part = (*dlp).part;
         sift_host_lookup_seg_corrupt(
             (*dlp).source.cast(),
             (*part).hdr.part_gen,
@@ -219,15 +219,15 @@ unsafe fn alloc_dlp_in_cx(
 ) -> (*mut SiftDerivedListPart, *mut c_void) {
     // SAFETY: allocates a child MemoryContext and zeroed `SiftDerivedListPart` inside it.
     unsafe {
-        let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx().cast(), cx_name);
-        let old = MemoryContextSwitchTo(cx);
+        let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name);
+        let old = MemoryContextSwitchTo(cx.cast());
         let dlp =
             host_alloc_bytes(size_of::<SiftDerivedListPart>(), true).cast::<SiftDerivedListPart>();
         (*dlp).cx = cx;
         (*dlp).source = rel.cast();
-        (*dlp).part = part.cast();
-        (*dlp).has_raw_cube = !sift_part_section(part.cast(), SEC_LOOKUP_RAW_CUBE).is_null();
-        (dlp, old)
+        (*dlp).part = part;
+        (*dlp).has_raw_cube = !sift_part_section(part, SEC_LOOKUP_RAW_CUBE).is_null();
+        (dlp, old.cast())
     }
 }
 
@@ -321,7 +321,7 @@ unsafe fn load_deps_v2(
 ) {
     // SAFETY: zero live `Drop` locals; opens and validates `SEC_LOOKUP_DEPS`.
     unsafe {
-        let deps_sec = sift_part_section(part.cast(), SEC_LOOKUP_DEPS);
+        let deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
         if deps_sec.is_null() {
             return;
         }
@@ -397,7 +397,7 @@ unsafe fn derived_list_open_impl(
 ) -> *mut SiftDerivedListPart {
     // SAFETY: zero live `Drop` locals across PG allocations / section reads.
     unsafe {
-        let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST);
+        let sec = sift_part_section(part, SEC_DERIVED_LIST);
         if sec.is_null() {
             return ptr::null_mut();
         }
@@ -455,7 +455,7 @@ unsafe fn derived_list_open_impl(
         if load_deps {
             load_deps_v2(rel, part, dlp, true);
             (*dlp).deps_loaded = true;
-        } else if sift_part_section(part.cast(), SEC_LOOKUP_DEPS).is_null() {
+        } else if sift_part_section(part, SEC_LOOKUP_DEPS).is_null() {
             (*dlp).deps_loaded = true;
         }
         let mut pa_out = ptr::null_mut();
@@ -465,7 +465,7 @@ unsafe fn derived_list_open_impl(
         sift_pg_base::pg::frame::pg_result(rel, || {
             sift_rs_preagg_part_open_embedded(
                 rel,
-                part.cast(),
+                part,
                 SEC_DERIVED_LIST,
                 pa_off,
                 pa_len,
@@ -474,7 +474,7 @@ unsafe fn derived_list_open_impl(
             )
         });
         (*dlp).preagg = pa_out.cast();
-        MemoryContextSwitchTo(old);
+        MemoryContextSwitchTo(old.cast());
         dlp
     }
 }
@@ -515,7 +515,7 @@ pub unsafe fn sift_derived_list_open_plan(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIST_OPEN_PLAN);
     // SAFETY: zero live `Drop` locals across PG allocations / section reads.
     unsafe {
-        let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST);
+        let sec = sift_part_section(part, SEC_DERIVED_LIST);
         if sec.is_null() {
             return ptr::null_mut();
         }
@@ -578,7 +578,7 @@ pub unsafe fn sift_derived_list_open_plan(
             wbuf.add(wlen).write(0);
             (*dlp).where_str = wbuf.cast();
         }
-        MemoryContextSwitchTo(old);
+        MemoryContextSwitchTo(old.cast());
         dlp
     }
 }
@@ -599,12 +599,12 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
             return;
         }
         (*dlp).deps_loaded = true;
-        let old = MemoryContextSwitchTo((*dlp).cx);
-        let part = (*dlp).part.cast::<CSiftPart>();
-        if !sift_part_section(part.cast(), SEC_LOOKUP_DEPS).is_null() {
+        let old = MemoryContextSwitchTo((*dlp).cx.cast());
+        let part = (*dlp).part;
+        if !sift_part_section(part, SEC_LOOKUP_DEPS).is_null() {
             load_deps_v2((*dlp).source.cast(), part, dlp, false);
         } else {
-            let sec = sift_part_section(part.cast(), SEC_DERIVED_LIST);
+            let sec = sift_part_section(part, SEC_DERIVED_LIST);
             let dh = &*(&raw const (*dlp).hdr).cast::<CDerivedListHdr>();
             let last = (dh.n_out as usize) - 1;
             let off = align8(u64::from(dh.dict_off[last]) + u64::from(dh.dict_len[last]));
@@ -658,7 +658,7 @@ pub unsafe fn sift_derived_list_raw_cube(
         }
         if !(*mdlp).raw_cube_loaded {
             (*mdlp).raw_cube =
-                sift_lookup_raw_open((*mdlp).source.cast(), (*mdlp).part.cast(), (*mdlp).cx).cast();
+                sift_lookup_raw_open((*mdlp).source.cast(), (*mdlp).part, (*mdlp).cx.cast()).cast();
             (*mdlp).raw_cube_loaded = true;
         }
         (*mdlp).raw_cube.cast()
@@ -672,7 +672,7 @@ pub unsafe fn sift_derived_list_raw_cube(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_derived_list_close(dlp: *mut SiftDerivedListPart) {
     // SAFETY: deletes PG context owning `dlp`.
-    unsafe { MemoryContextDelete((*dlp).cx) };
+    unsafe { MemoryContextDelete((*dlp).cx.cast()) };
 }
 
 /// Returns whether granule `g` of `dlp` depends on lookup tables (`sift_derived_list_granule_dependent`).
@@ -739,7 +739,7 @@ pub unsafe extern "C" fn sift_derived_list_matches_view(
 pub unsafe fn sift_derived_list_refs_match(
     dlp: *const SiftDerivedListPart,
     g: u32,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     route_changed: *mut bool,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LIST_REFS_MATCH);
@@ -843,12 +843,7 @@ pub unsafe fn sift_derived_list_refs_match(
                 seg_corrupt_ref_trunc(dlp);
             }
             if nfks > 0 && !fks_pg.is_null() {
-                sift_derived_cache_prefetch_fks(
-                    cache,
-                    fks_pg,
-                    nfks,
-                    sift_f2c_current_mem_ctx().cast(),
-                );
+                sift_derived_cache_prefetch_fks(cache, fks_pg, nfks, sift_f2c_current_mem_ctx());
             }
             if !fks_pg.is_null() {
                 sift_host_free(fks_pg);

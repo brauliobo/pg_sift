@@ -15,7 +15,7 @@ use crate::guard::opt_slice;
 #[derive(Debug)]
 pub struct CScoreRefs {
     pub relid: u32,
-    pub found: *mut c_void,
+    pub found: *mut sift_abi::PgList,
 }
 
 /// C-ABI mirror of `SiftIndexStats` (`src/core/ffi.h`).
@@ -34,7 +34,7 @@ pub struct CSiftIndexStats {
 #[derive(Debug)]
 pub struct CSiftMemTrackerHead {
     pub name: *const core::ffi::c_char,
-    pub root_cx: *mut c_void,
+    pub root_cx: *mut sift_abi::HostMemCtx,
 }
 
 /// C-ABI mirror of `Bm25VerifyWrap` prefix in `src/host_pg/bm25_pg_runtime.c`.
@@ -42,10 +42,10 @@ pub struct CSiftMemTrackerHead {
 #[derive(Debug)]
 pub struct CBm25VerifyWrap {
     pub index: *mut sift_abi::HostRel,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     pub seg: *const SiftSegEntry,
-    pub cxt: *mut c_void,
-    pub snapshot: *mut c_void,
+    pub cxt: *mut sift_abi::HostMemCtx,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub rs_vctx: *mut c_void,
 }
 
@@ -56,9 +56,9 @@ pub struct CBm25VerifyWrap {
 pub unsafe fn sift_key_is_whole(
     nkey: c_int,
     keys: *const c_int,
-    exprs: *const c_void,
+    exprs: *const sift_abi::PgList,
     relid: u32,
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
 ) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
@@ -73,7 +73,7 @@ pub unsafe fn sift_key_is_whole(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_index_matches_key(
     index: *mut sift_abi::HostIndexOptInfo,
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
 ) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
@@ -86,9 +86,9 @@ pub unsafe extern "C" fn sift_index_matches_key(
 /// `clause`, `index`, and `query` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_match_clause(
-    clause: *mut c_void,
+    clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
-    query: *mut *mut c_void,
+    query: *mut *mut sift_abi::PgNode,
 ) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_match_clause(
 /// `expr` must be a valid PG `Node*`; `is_max` is optional.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_is_score_expr(
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
     relid: u32,
     is_max: *mut bool,
 ) -> bool {
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn rel_secured(
 pub unsafe extern "C" fn score_exprs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-) -> *mut c_void {
+) -> *mut sift_abi::PgList {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
             plan_match::score_exprs(root, rel)
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn score_exprs(
 /// # Safety
 /// `node` and `refs` must be valid pointers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn score_walker(node: *mut c_void, refs: *mut CScoreRefs) -> bool {
+pub unsafe extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CScoreRefs) -> bool {
     unsafe {
         call_void(ptr::null_mut(), || {
             let r = &mut *refs;
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn score_walker(node: *mut c_void, refs: *mut CScoreRefs) 
 /// # Safety
 /// `node` must be a valid PG `Node*`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn reads_score_of(node: *mut c_void, relid: u32) -> bool {
+pub unsafe extern "C" fn reads_score_of(node: *mut sift_abi::PgNode, relid: u32) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
             plan_match::reads_score_of(node, relid)
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn is_partition(rel: *mut sift_abi::HostRelOptInfo) -> boo
 pub unsafe extern "C" fn sorted_by_score(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    pk: *mut *mut c_void,
+    pk: *mut *mut sift_abi::PgNode,
 ) -> bool {
     unsafe {
         call_val(ptr::null_mut(), false, || {
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn scan_limit(root: *mut sift_abi::HostPlannerInfo, ranked
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_amcostestimate(
     root: *mut sift_abi::HostPlannerInfo,
-    path: *mut c_void,
+    path: *mut sift_abi::PgNode,
     loop_count: f64,
     st: *mut f64,
     tot: *mut f64,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_amcostestimate(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dict_cost(
     index: *mut sift_abi::HostIndexOptInfo,
-    queries: *mut c_void,
+    queries: *mut sift_abi::PgList,
 ) -> f64 {
     unsafe {
         call_val(ptr::null_mut(), 0.0, || {
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_dict_cost(
 /// `index`, `queries`, and output pointers must be valid.
 pub unsafe extern "C" fn sift_query_estimate(
     index: *mut sift_abi::HostIndexOptInfo,
-    queries: *mut c_void,
+    queries: *mut sift_abi::PgList,
     docs: *mut f64,
     postings: *mut f64,
     dict: *mut f64,
@@ -272,8 +272,8 @@ pub unsafe extern "C" fn sift_query_estimate(
 pub unsafe extern "C" fn score_outputs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    tlist: *mut c_void,
-) -> *mut c_void {
+    tlist: *mut sift_abi::PgList,
+) -> *mut sift_abi::PgList {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
             plan_build::score_outputs(root, rel, tlist)
@@ -287,11 +287,11 @@ pub unsafe extern "C" fn score_outputs(
 pub unsafe extern "C" fn bm25_plan_scan_cb(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    best_path: *mut c_void,
-    tlist: *mut c_void,
-    clauses: *mut c_void,
-    custom_plans: *mut c_void,
-) -> *mut c_void {
+    best_path: *mut sift_abi::PgNode,
+    tlist: *mut sift_abi::PgList,
+    clauses: *mut sift_abi::PgList,
+    custom_plans: *mut sift_abi::PgList,
+) -> *mut sift_abi::PgNode {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
             plan_build::plan_scan(root, rel, best_path, tlist, clauses, custom_plans)
@@ -305,11 +305,11 @@ pub unsafe extern "C" fn bm25_plan_scan_cb(
 pub unsafe extern "C" fn bm25_plan_count_cb(
     root: *mut sift_abi::HostPlannerInfo,
     _rel: *mut c_void,
-    best_path: *mut c_void,
-    tlist: *mut c_void,
+    best_path: *mut sift_abi::PgNode,
+    tlist: *mut sift_abi::PgList,
     _clauses: *mut c_void,
     _custom_plans: *mut c_void,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     unsafe {
         call_val(ptr::null_mut(), ptr::null_mut(), || {
             plan_build::plan_count(root, best_path, tlist)
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn bm25_plan_count_cb(
 /// # Safety
 /// `path` must be a valid PG `Path*`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bm25_scans_only(path: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_bm25_scans_only(path: *mut sift_abi::PgNode) -> bool {
     unsafe { call_val(ptr::null_mut(), false, || plan::bm25_scans_only(path)) }
 }
 
@@ -445,7 +445,7 @@ pub unsafe extern "C" fn mem_watch_tracker(tracker: *mut CSiftMemTrackerHead) {
     unsafe {
         let cx = (*tracker).root_cx;
         call_void(ptr::null_mut(), || {
-            seg_test::mem_watch_rs(cx, tracker.cast())
+            seg_test::mem_watch_rs(cx.cast(), tracker.cast())
         });
     }
 }

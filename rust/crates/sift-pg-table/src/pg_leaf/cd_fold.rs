@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_shm::RelFileLocator;
@@ -97,7 +97,7 @@ use crate::types::CSiftF2GranuleBuf;
 use crate::types::CXidHorizonCache;
 use crate::types::sift_f2_pg_vac_delay_point_try;
 use crate::types::{CSiftColDeltaCollector, CSiftColDeltaPatchIter};
-use crate::types::{CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
+use crate::types::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::host_try;
@@ -238,7 +238,7 @@ pub unsafe fn cd_fo_env_open(
     hz_u64: u64,
     out_store: *mut *mut c_void,
     out_ncols: *mut c_int,
-    out_cx: *mut *mut c_void,
+    out_cx: *mut *mut sift_abi::HostMemCtx,
     out_hc: *mut *mut c_void,
     out_hz: *mut CSiftColDeltaHorizon,
     out_parts: *mut *mut c_void,
@@ -298,11 +298,11 @@ pub unsafe fn cd_fo_env_open(
     }
 }
 
-fn cd_fo_leaf(store_p: *const c_void, a: i16) -> c_int {
+fn cd_fo_leaf(store_p: *const crate::types::CSiftF2Store, a: i16) -> c_int {
     if a == SIFT_CD_ATT_TID_REMAP {
         return -1;
     }
-    let s = unsafe { &*store_p.cast::<CSiftF2Store>() };
+    let s = unsafe { &*store_p };
     let host_kind = unsafe { *s.host.cast::<c_int>() };
     if host_kind == SIFT_F2_HOST_INDEX {
         c_int::from(a) - 1
@@ -333,7 +333,7 @@ unsafe extern "C" fn cd_fo_grp_cb(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_fo_open_hook_try(
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     fl: *mut bool,
     ncols: c_int,
     is_pace: bool,
@@ -366,8 +366,8 @@ pub unsafe fn cd_fo_open_hook_try(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn cd_fo_apply_gran(
     rel: *mut HostRel,
-    store_p: *const c_void,
-    cx: *mut c_void,
+    store_p: *const crate::types::CSiftF2Store,
+    cx: *mut sift_abi::HostMemCtx,
     parts_p: *const c_void,
     nparts: c_int,
     part_id: u64,
@@ -413,9 +413,9 @@ pub unsafe fn cd_fo_apply_gran(
                     let mut rio = CSiftF2PgIo {
                         a: 9,
                         p0: rel.cast(),
-                        p1: part,
-                        p3: cx,
-                        cp0: store_p,
+                        p1: part.cast(),
+                        p3: cx.cast(),
+                        cp0: store_p.cast(),
                         ..Default::default()
                     };
                     let _ = cd_op(3, &mut rio);
@@ -478,7 +478,7 @@ unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
 pub unsafe fn sift_col_delta_fold_place_hashed(
     rel: *mut HostRel,
     d_p: *const CSiftPartDesc,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
     want: *const u64,
     nwant: c_int,
@@ -546,7 +546,7 @@ pub unsafe fn cd_fo_place_leaf(
     .cast::<CPlaced>();
     let mut pl = CPlacement { v, n: 0 };
     let outer = unsafe { sift_r3_mcxt_current() };
-    let (mut pcx, mut gcx) = (ptr::null_mut::<c_void>(), ptr::null_mut::<c_void>());
+    let (mut pcx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
     let _ = unsafe {
         sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx, &mut eb)
     };
@@ -572,17 +572,16 @@ pub unsafe fn cd_fo_place_leaf(
         unsafe { sift_r3_mcxt_switch(pcx) };
         let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }
             .cast::<crate::types::CSiftPart>();
-        let dir = unsafe { sift_part_granule_dir(rel.cast(), pt.cast()) }.cast::<CGranuleDesc>();
+        let dir = unsafe { sift_part_granule_dir(rel.cast(), pt) }.cast::<CGranuleDesc>();
         let ngrans = unsafe { (*pt).hdr.ngranules };
-        if !unsafe { sift_part_section(pt.cast(), SEC_TID_HASH) }.is_null()
+        if !unsafe { sift_part_section(pt, SEC_TID_HASH) }.is_null()
             && nwant <= (ngrans as c_int * 4).max(16)
         {
-            twice = unsafe {
-                sift_col_delta_fold_place_hashed(rel, d, pt.cast(), dir, want, nwant, &mut pl)
-            };
+            twice =
+                unsafe { sift_col_delta_fold_place_hashed(rel, d, pt, dir, want, nwant, &mut pl) };
         } else {
             let mut len = 0u64;
-            let tix = unsafe { sift_part_read_section(rel, pt.cast(), SEC_TID_INDEX, &mut len) }
+            let tix = unsafe { sift_part_read_section(rel, pt, SEC_TID_INDEX, &mut len) }
                 .cast::<CSiftTidIndexEntry>();
             for g in 0..ngrans {
                 if twice {

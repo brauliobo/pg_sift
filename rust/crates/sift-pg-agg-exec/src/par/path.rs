@@ -124,7 +124,7 @@ unsafe fn is_key_col(sp: *const CSiftAggSpec, ha: i16) -> Result<bool, SiftError
 }
 
 pub unsafe fn read_rows(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
@@ -176,7 +176,7 @@ pub unsafe fn read_rows(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_granule_rows(
-    r: *mut c_void,
+    r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_agg_granule_rows(
 }
 
 pub unsafe fn gran_wb(
-    r: *mut c_void,
+    r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
@@ -216,7 +216,7 @@ pub unsafe fn gran_wb(
 }
 
 pub unsafe fn key_dist(
-    r: *mut c_void,
+    r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
     c: *const CSiftAggCol,
@@ -240,7 +240,7 @@ pub unsafe fn key_dist(
 }
 
 pub unsafe fn cold_ns(
-    r: *mut c_void,
+    r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     sp: *const CSiftAggSpec,
 ) -> Result<f64, SiftError> {
@@ -315,8 +315,8 @@ pub unsafe fn scan_ms_of(
         let mut ens = 0.0f64;
         let mut rr = 0.0f64;
         let mut cols: *mut c_void = ptr::null_mut();
-        let combined = c_try(|| list_concat_copy((*sp).indexqual, (*sp).vqual))?;
-        let vars = c_try(|| pull_var_clause(combined, 0))?;
+        let combined = c_try(|| list_concat_copy((*sp).indexqual.cast(), (*sp).vqual.cast()))?;
+        let vars = c_try(|| pull_var_clause(combined.cast(), 0))?;
         let nv = list_len(vars);
         let (_, _, index_var) = crate::host::pg_special_vars();
         for i in 0..nv {
@@ -331,10 +331,10 @@ pub unsafe fn scan_ms_of(
                 varattno
             };
             if crate::common::agg_class_of_oid(vartype) == SAGG_C_TEXT
-                && !c_try(|| bms_is_member(i32::from(a), cols))?
+                && !c_try(|| bms_is_member(i32::from(a), cols.cast()))?
             {
                 if a > 0 {
-                    cols = c_try(|| bms_add_member(cols, i32::from(a)))?;
+                    cols = c_try(|| bms_add_member(cols.cast(), i32::from(a)))?.cast();
                 }
                 tq += if groups <= DICT_MAX && is_key_col(sp, a)? {
                     5.0
@@ -369,7 +369,7 @@ pub unsafe fn scan_ms_of(
             if x.unnest && !x.elem.semi {
                 ens += 80.0;
             }
-            ens += f64::from(list_len(x.jexpr)) * 60.0;
+            ens += f64::from(list_len(x.jexpr.cast())) * 60.0;
             for d in 0..(x.ndims as usize) {
                 ens += 25.0 + f64::from((x.dim[d].nkeys - 1).max(0)) * 40.0;
             }
@@ -540,7 +540,7 @@ pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
 }
 
 pub unsafe extern "C" fn sift_agg_threads_price(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     sp: *const CSiftAggSpec,
     sc: *const CSiftAggAggPrice,

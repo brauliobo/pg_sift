@@ -31,7 +31,7 @@ use crate::f2::storage::part::base::{
 };
 
 #[inline]
-fn is_inline(part: *const c_void) -> bool {
+fn is_inline(part: *const sift_pg_col::host::types::CSiftPart) -> bool {
     (part_flags(part) & SIFT_PART_FLAG_INLINE_STREAM) != 0
 }
 
@@ -40,7 +40,11 @@ fn range_within(off: u64, len: u64, limit: u64) -> bool {
     off <= limit && len <= limit - off
 }
 
-fn check_range(part: *const c_void, off: u64, len: u64) -> Result<(), SiftError> {
+fn check_range(
+    part: *const sift_pg_col::host::types::CSiftPart,
+    off: u64,
+    len: u64,
+) -> Result<(), SiftError> {
     let limit = if is_inline(part) {
         part_inline_len(part) as u64
     } else {
@@ -56,7 +60,7 @@ fn check_range(part: *const c_void, off: u64, len: u64) -> Result<(), SiftError>
 
 pub(crate) fn part_read_phys_bytes_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     phys_off: u64,
     len: u64,
     dst: *mut c_void,
@@ -94,7 +98,7 @@ pub(crate) fn part_read_phys_bytes_impl(
 
 pub(crate) fn part_read_bytes_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -132,7 +136,7 @@ pub(crate) fn part_read_bytes_impl(
 
 fn read_stored_section(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     s: &CSecDirEntry,
 ) -> Result<*mut c_char, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -170,7 +174,7 @@ fn read_stored_section(
 }
 
 fn decoded_slot(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> Result<(*mut CSecDecoded, *mut c_void), SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -182,7 +186,7 @@ fn decoded_slot(
         let mut eb = SiftErrBuf::zeroed();
         let bytes = (part_nsec(part) as usize).max(1) * core::mem::size_of::<CSecDecoded>();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let p = unsafe { sift_r3_rb_alloc(cx, bytes, true, false, &mut eb) };
+        let p = unsafe { sift_r3_rb_alloc(cx.cast(), bytes, true, false, &mut eb) };
         if p.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
         }
@@ -198,7 +202,7 @@ fn decoded_slot(
 
 fn blocked_dir(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> Result<*mut c_void, SiftError> {
     let (entry, cx) = decoded_slot(part, sec)?;
@@ -221,7 +225,7 @@ fn blocked_dir(
 
 fn decoded_section(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
 ) -> Result<*const CSecDecoded, SiftError> {
     let (entry, cx) = decoded_slot(part, sec)?;
@@ -280,7 +284,7 @@ fn decoded_section(
 
 pub(crate) unsafe fn part_read_section_bytes_impl(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     off: u64,
     len: u64,
@@ -369,7 +373,10 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_section(part: *const c_void, tag: u16) -> *const CSecDirEntry {
+pub unsafe extern "C" fn sift_part_section(
+    part: *const sift_pg_col::host::types::CSiftPart,
+    tag: u16,
+) -> *const CSecDirEntry {
     let secdir = part_secdir(part);
     let mut lo: c_int = 0;
     let mut hi: c_int = part_nsec(part) as c_int - 1;
@@ -394,7 +401,10 @@ pub unsafe extern "C" fn sift_part_section(part: *const c_void, tag: u16) -> *co
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_page_block(part: *const c_void, page: u64) -> u32 {
+pub unsafe extern "C" fn sift_part_page_block(
+    part: *const sift_pg_col::host::types::CSiftPart,
+    page: u64,
+) -> u32 {
     let total = part_total_extents(part);
     debug_assert!(total > 0);
     let ps = part_pagestart(part);
@@ -419,7 +429,7 @@ pub unsafe extern "C" fn sift_part_page_block(part: *const c_void, page: u64) ->
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_part_slice_ranges(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sorted: *const CByteRange,
     n: c_int,
     reqs: *mut CBlockReq,
@@ -473,7 +483,7 @@ pub unsafe extern "C" fn sift_part_slice_ranges(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_bytes(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -485,7 +495,7 @@ pub unsafe fn sift_r3_part_read_bytes(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_read_ranges(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     n: c_int,
     dst_base: *mut c_char,
@@ -585,7 +595,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_section_length(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     out: *mut u64,
 ) -> Result<(), SiftError> {
@@ -610,7 +620,7 @@ pub unsafe fn sift_r3_part_section_length(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_read_section(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len_out: *mut u64,
     out: *mut *mut c_void,
@@ -661,7 +671,7 @@ pub unsafe extern "C" fn sift_r3_part_read_section(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_view_section(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     out: *mut *const c_void,
 ) -> Result<(), SiftError> {
@@ -682,7 +692,7 @@ pub unsafe fn sift_r3_part_view_section(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_section_prefix(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     len: u64,
     dst: *mut c_void,
@@ -726,7 +736,7 @@ pub unsafe fn sift_r3_part_read_section_prefix(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_part_read_section_bytes(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     off: u64,
     len: u64,
@@ -742,11 +752,11 @@ pub unsafe extern "C" fn sift_r3_part_read_section_bytes(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_read_section_kept(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
     off: u64,
     len: u64,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -768,7 +778,7 @@ pub unsafe fn sift_r3_part_read_section_kept(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_blocks(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     n_out: *mut c_int,
     out: *mut *mut CExtent,
 ) -> Result<(), SiftError> {

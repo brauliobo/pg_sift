@@ -46,10 +46,10 @@ pub(super) struct CSiftAttrInput {
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftSegmentWriter {
-    pub(super) wt: *mut c_void,
+    pub(super) wt: *mut sift_abi::HostWriteTarget,
     pub(super) seg_gen: u64,
-    pub(super) mcxt: *mut c_void,
-    pub(super) sw: *mut c_void,
+    pub(super) mcxt: *mut sift_abi::HostMemCtx,
+    pub(super) sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     pub(super) rf: CSiftScoreRef,
     pub(super) progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     pub(super) progress_arg: *mut c_void,

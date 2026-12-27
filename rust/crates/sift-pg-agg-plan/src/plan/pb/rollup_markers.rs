@@ -22,7 +22,7 @@ use crate::plan::consts::{
 
 pub fn scope_compile_member_rollup_rs(
     p: *mut c_void,
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let mut info = backend::win_scope::SimpleScope {
         plan: p,
@@ -37,16 +37,16 @@ pub fn scope_compile_member_rollup_rs(
     let pi = query::planner_info(root.cast());
     let ql = query::query_lists(pi.parse);
     let gsets = ql.grouping_sets;
-    if list_len(gsets) != 2 {
+    if list_len(gsets.cast()) != 2 {
         return Ok(false);
     }
     let proc_gc = pi.group_clause;
     let mut member_ref = 0u32;
     let mut period_refs: Vec<i32> = Vec::new();
-    for i in 0..list_len(proc_gc) {
-        let sgc = list_nth(proc_gc, i);
+    for i in 0..list_len(proc_gc.cast()) {
+        let sgc = list_nth(proc_gc.cast(), i);
         let si = query::tail::sgc_info(sgc);
-        let ge = pg_leaf::sort_expression(sgc, tlist)?;
+        let ge = pg_leaf::sort_expression(sgc, tlist.cast())?;
         let g = ge;
         let mut chk = backend::win_scope::scope_summary::MemberColumn {
             plan: p,
@@ -71,8 +71,10 @@ pub fn scope_compile_member_rollup_rs(
     period_refs.sort_unstable();
     let (mut has_member, mut has_total) = (false, false);
     for i in 0..2 {
-        let set = list_nth(gsets, i);
-        let mut refs: Vec<i32> = (0..list_len(set)).map(|j| list_nth_int(set, j)).collect();
+        let set = list_nth(gsets.cast(), i);
+        let mut refs: Vec<i32> = (0..list_len(set))
+            .map(|j| list_nth_int(set.cast(), j))
+            .collect();
         refs.sort_unstable();
         refs.dedup();
         if refs == period_refs {
@@ -94,12 +96,12 @@ pub fn scope_compile_member_rollup_rs(
 fn read_through_view(root: *mut sift_abi::HostPlannerInfo, relid: u32) -> bool {
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
-    for i in 0..list_len(qi.rtable) {
-        let rti = query::rte_info(list_nth(qi.rtable, i));
+    for i in 0..list_len(qi.rtable.cast()) {
+        let rti = query::rte_info(list_nth(qi.rtable.cast(), i));
         if rti.kind == RTE_SUBQUERY && rti.relkind == RELKIND_VIEW && !rti.subquery.is_null() {
             let sqi = query::query_info(rti.subquery);
-            for j in 0..list_len(sqi.rtable) {
-                let irti = query::rte_info(list_nth(sqi.rtable, j));
+            for j in 0..list_len(sqi.rtable.cast()) {
+                let irti = query::rte_info(list_nth(sqi.rtable.cast(), j));
                 if irti.kind == RTE_RELATION && irti.relid as u32 == relid {
                     return true;
                 }
@@ -111,7 +113,7 @@ fn read_through_view(root: *mut sift_abi::HostPlannerInfo, relid: u32) -> bool {
 
 pub fn scope_shape_why_rs(
     root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut c_void,
+    rels: *mut sift_abi::PgBitmapset,
 ) -> Result<*const c_char, SiftError> {
     let cat = query::catalog_oids();
     let (col_am, scope_am) = (cat.col_am as u32, cat.scope_am as u32);
@@ -129,7 +131,7 @@ pub fn scope_shape_why_rs(
         if pr.is_null() {
             continue;
         }
-        let ri = query::rel_info(pr);
+        let ri = query::rel_info(pr.cast());
         for i in 0..list_len(ri.indexes) {
             let ix = list_nth(ri.indexes, i);
             let ii = query::index_info(ix);
@@ -186,9 +188,9 @@ pub fn scope_shape_why_rs(
         }
         let pr = query::planner_rel(root, r as i64);
         if !pr.is_null() {
-            let rli = query::rel_lists(pr);
-            for i in 0..list_len(rli.restrictions) {
-                let rii = query::restrict_info(list_nth(rli.restrictions, i));
+            let rli = query::rel_lists(pr.cast());
+            for i in 0..list_len(rli.restrictions.cast()) {
+                let rii = query::restrict_info(list_nth(rli.restrictions.cast(), i));
                 if pg_leaf::ast_volatile(rii.clause)? != 0 {
                     return Ok(ptr::null());
                 }
@@ -227,9 +229,9 @@ pub fn scope_shape_why_rs(
             return Ok(sift_rs_f6_scope_shape_reason(4));
         }
         let pr = query::planner_rel(root, k as i64);
-        let rli = query::rel_lists(pr);
-        for i in 0..list_len(rli.restrictions) {
-            let rii = query::restrict_info(list_nth(rli.restrictions, i));
+        let rli = query::rel_lists(pr.cast());
+        for i in 0..list_len(rli.restrictions.cast()) {
+            let rii = query::restrict_info(list_nth(rli.restrictions.cast(), i));
             if pg_leaf::ast_subplans(rii.clause)? != 0 {
                 return Ok(sift_rs_f6_scope_shape_reason(5));
             }
@@ -276,7 +278,7 @@ pub fn scope_shape_why_rs(
     let all_base = sj_a.aliases;
     for i in 0..list_len(jlist) {
         let mut sji = backend::win_scope::scope_summary::JoinKind {
-            relation: list_nth(jlist, i),
+            relation: list_nth(jlist, i).cast(),
             ..Default::default()
         };
         sji.execute()?;
@@ -398,11 +400,11 @@ pub fn marker_pack_rs(m: *const c_void) -> Result<*mut c_void, SiftError> {
     Ok(pa.marker)
 }
 
-pub fn marker_unpack_rs(l: *const c_void) -> Result<*mut c_void, SiftError> {
+pub fn marker_unpack_rs(l: *const sift_abi::PgList) -> Result<*mut c_void, SiftError> {
     if l.is_null() {
         return Ok(ptr::null_mut());
     }
     let mut ua = backend::win_scope::scope_summary::NewMarker { list: l.cast_mut() };
     ua.execute()?;
-    Ok(ua.list)
+    Ok(ua.list.cast())
 }

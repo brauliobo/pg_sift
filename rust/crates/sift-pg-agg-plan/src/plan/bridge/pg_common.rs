@@ -151,7 +151,7 @@ pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCard
 
 #[inline]
 pub unsafe fn sift_store_ops_for_oid(relid: u32, is_table: bool) -> *const c_void {
-    unsafe { crate::hooks::sift_store_ops_for_oid(relid, is_table) }.cast()
+    unsafe { crate::hooks::sift_store_ops_for_oid(relid, is_table) }
 }
 
 #[inline]
@@ -277,8 +277,8 @@ pub fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
 }
 
 #[inline]
-pub fn cur_mcxt() -> *mut c_void {
-    leaf_q(1, ptr::null(), ptr::null(), 0) as usize as *mut c_void
+pub fn cur_mcxt() -> *mut HostMemCtx {
+    leaf_q(1, ptr::null(), ptr::null(), 0) as usize as *mut HostMemCtx
 }
 
 #[inline]
@@ -310,12 +310,12 @@ pub fn list_nth(l: *const c_void, idx: c_int) -> *mut c_void {
 }
 
 #[inline]
-pub fn list_nth_oid(l: *const c_void, idx: c_int) -> u32 {
+pub fn list_nth_oid(l: *const sift_abi::PgList, idx: c_int) -> u32 {
     crate::plan::cte::leaf::p_list_nth_oid(l as usize as u64, idx.max(0) as usize)
 }
 
 #[inline]
-pub fn bms_member(bms: *const c_void, x: c_int) -> bool {
+pub fn bms_member(bms: *const sift_abi::PgBitmapset, x: c_int) -> bool {
     crate::plan::cte::leaf::p_bms_member(bms as usize as u64, x)
 }
 

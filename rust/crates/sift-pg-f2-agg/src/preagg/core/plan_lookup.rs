@@ -235,7 +235,7 @@ pub(super) unsafe fn lookup_rels_match(
         let mut glob = 0usize;
         let mut glob_cx = ptr::null_mut();
         while !cur.is_null() {
-            let ri = pg_plan_rel_info(cur.cast_mut(), ptr::null_mut(), err);
+            let ri = pg_plan_rel_info(cur.cast_mut().cast(), ptr::null_mut(), err);
             return_on_error!(err, false);
             if glob == 0 {
                 glob = ri.glob as usize;
@@ -247,7 +247,7 @@ pub(super) unsafe fn lookup_rels_match(
         let Some(&(top, top_parse, top_rtlen)) = chain.last() else {
             return false;
         };
-        let slot_idx = ensure_glob_slot(glob, glob_cx, err);
+        let slot_idx = ensure_glob_slot(glob, glob_cx.cast(), err);
         return_on_error!(err, false);
         lookup_level_ensure(slot_idx, top, top_parse, top_rtlen, true, err);
         return_on_error!(err, false);
@@ -501,11 +501,11 @@ unsafe fn lookup_expr_match(
     // SAFETY: `spec.ext` and `vars` are valid.
     unsafe {
         let x = &*spec.ext;
-        let nv = pg_list_len(vars);
+        let nv = pg_list_len(vars.cast());
         let mut res = want_all;
         for i in 0..nv {
             let mut v = core::mem::zeroed();
-            sift_pg_pp_node_view(pg_list_nth(vars, i), false, &mut v);
+            sift_pg_pp_node_view(pg_list_nth(vars.cast(), i), false, &mut v);
             let ridx = v.subkind - 1;
             if ridx >= 0 && ridx < x.nrcol {
                 let rc = &x.rcol[ridx as usize];
@@ -518,7 +518,7 @@ unsafe fn lookup_expr_match(
                 }
             }
         }
-        pg_list_free(vars);
+        pg_list_free(vars.cast());
         res
     }
 }
@@ -543,13 +543,13 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
             }
         }
         let resid = (*spec.ext).resid;
-        let nr = pg_list_len(resid);
+        let nr = pg_list_len(resid.cast());
         for i in 0..nr {
             if lookup_expr_match(
                 spec,
                 pc,
                 ptr::null(),
-                pg_list_nth(resid, i),
+                pg_list_nth(resid.cast(), i),
                 cand_leaf_is_key,
                 false,
                 false,
@@ -575,7 +575,7 @@ pub(super) unsafe fn lookup_dims_cover(
     // SAFETY: `spec.key` and `spec.ext` are valid.
     unsafe {
         let x = &*spec.ext;
-        let jlen = pg_list_len(x.jexpr);
+        let jlen = pg_list_len(x.jexpr.cast());
         for i in 0..(spec.nkeys.max(0) as usize) {
             let k = &*spec.key.add(i);
             if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
@@ -585,7 +585,7 @@ pub(super) unsafe fn lookup_dims_cover(
                         spec,
                         pc,
                         schema,
-                        pg_list_nth(x.jexpr, k.slot),
+                        pg_list_nth(x.jexpr.cast(), k.slot),
                         cand_leaf_covered,
                         true,
                         true,
@@ -598,13 +598,13 @@ pub(super) unsafe fn lookup_dims_cover(
                 return false;
             }
         }
-        let nr = pg_list_len(x.resid);
+        let nr = pg_list_len(x.resid.cast());
         for i in 0..nr {
             if !lookup_expr_match(
                 spec,
                 pc,
                 schema,
-                pg_list_nth(x.resid, i),
+                pg_list_nth(x.resid.cast(), i),
                 cand_leaf_covered,
                 true,
                 true,
@@ -689,7 +689,7 @@ pub(super) unsafe fn load_cand_lookup(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_cand_get(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     heap: *mut HostRel,
     base: *mut c_void,
     ix_oid: u32,
@@ -706,13 +706,13 @@ pub(super) unsafe fn plan_cand_get(
         let mut plan_epoch = 0u64;
         let mut memo_cx_h = ptr::null_mut();
         sift_rs_col_plan_memo(&mut plan_epoch, &mut memo_cx_h, err);
-        let memo_cx: *mut c_void = memo_cx_h.cast();
+        let memo_cx: *mut sift_abi::HostMemCtx = memo_cx_h;
         let (use_memo, slot_opt, cx) = if !memo_cx.is_null() {
             (true, None, memo_cx)
         } else {
             let ri = pg_plan_rel_info(root, ptr::null_mut(), err);
             return_on_error!(err, (PreaggPlanCand::default(), None, key, true, 0));
-            let si = ensure_glob_slot(ri.glob as usize, ri.glob_cx, err);
+            let si = ensure_glob_slot(ri.glob as usize, ri.glob_cx.cast(), err);
             (false, Some(si), ri.glob_cx)
         };
         let existing = with_caches(|pc| {

@@ -546,7 +546,7 @@ pub(crate) unsafe fn pull_read_slab_impl(
             l0_head,
             rb_ptr,
             &(*f).spec,
-            snap,
+            snap.cast(),
             want.as_ptr(),
             false,
             err,

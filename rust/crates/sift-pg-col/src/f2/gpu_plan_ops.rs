@@ -2,7 +2,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
 
@@ -122,17 +122,17 @@ pub unsafe extern "C" fn sift_gpu_f2_covers(p: *const CSiftGpuPlan, part_gen: u6
     pv.gens.binary_search(&part_gen).is_ok()
 }
 
-pub unsafe fn sift_r3_gpu_plan_cx_delete(cx: *mut sift_abi::HostMemCtx) {
+pub unsafe fn sift_r3_gpu_plan_cx_delete(cx: *mut HostMemCtx) {
     // SAFETY: delegates to canonical `pg_mcxt_delete`.
-    unsafe { crate::host::f2_store::pg_mcxt_delete(cx.cast()) };
+    unsafe { crate::host::f2_store::pg_mcxt_delete(cx) };
 }
 
-pub unsafe fn sift_r3_gpu_load_cx_reset(cx: *mut sift_abi::HostMemCtx) {
+pub unsafe fn sift_r3_gpu_load_cx_reset(cx: *mut HostMemCtx) {
     // SAFETY: delegates to canonical `pg_mcxt_reset`.
-    unsafe { crate::host::f2_store::pg_mcxt_reset(cx.cast()) };
+    unsafe { crate::host::f2_store::pg_mcxt_reset(cx) };
 }
 
-pub unsafe fn sift_r3_gpu_switch_cx(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
+pub unsafe fn sift_r3_gpu_switch_cx(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     // SAFETY: delegates to canonical `sift_f2d_mcxt_switch`.
     unsafe { crate::host::f2_store::sift_f2d_mcxt_switch(cx) }
 }
@@ -146,7 +146,7 @@ pub unsafe fn sift_r3_gpu_dv_mask(
     rel: *mut HostRel,
     pin: *mut c_void,
     gl: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     mask_out: *mut u64,
     has_dg_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -172,10 +172,7 @@ pub unsafe fn sift_r3_gpu_dv_mask(
 ///
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_gpu_f2_plan`.
-pub unsafe fn sift_gpu_f2_plan(
-    q: *const c_void,
-    mcxt: *mut sift_abi::HostMemCtx,
-) -> *mut CSiftGpuPlan {
+pub unsafe fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut CSiftGpuPlan {
     // SAFETY: `SiftGpuQuery::rel` is at offset 0.
     let rel = unsafe { *q.cast::<*mut c_void>() };
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -272,7 +269,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                 unsafe {
                     sift_r3_gpu_load_granule_view(
                         pv.rel,
-                        pp.part,
+                        pp.part.cast(),
                         gl,
                         expected_nrows,
                         chunks.as_ptr(),

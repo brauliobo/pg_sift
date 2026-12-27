@@ -3,11 +3,11 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn collect_granule_contrib(
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     nd: &SiftScopeL1NodeC,
     d: *const SiftScopeDirtyC,
     pm: *const SiftScopePairMapC,
-    mut src: *const c_void,
+    mut src: *const crate::cube::abi::SiftScopeGranSourceC,
     retired: &[SiftScopeGranRangeC],
     gref: SiftScopeGranRefC,
     key: i64,
@@ -31,7 +31,7 @@ pub(super) unsafe fn collect_granule_contrib(
         // SAFETY: reads spec fields.
         unsafe {
             sift_f2a_spec_sub_info(
-                spec.cast(),
+                spec,
                 &mut spec_shape,
                 &mut old_src,
                 &mut bin_cut,
@@ -123,11 +123,7 @@ pub(super) unsafe fn collect_granule_contrib(
     let mut has_cube_cb = false;
     // SAFETY: checks source callbacks.
     unsafe {
-        crate::f2::cube::abi::sift_f2a_gran_source_caps(
-            src.cast(),
-            &mut has_rows_cb,
-            &mut has_cube_cb,
-        );
+        crate::f2::cube::abi::sift_f2a_gran_source_caps(src, &mut has_rows_cb, &mut has_cube_cb);
     }
 
     if gref.slice_id == SIFT_SCOPE_PURE_GRANULE

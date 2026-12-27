@@ -42,7 +42,7 @@ pub use sift_pg_agg_exec::compat::agg_core_b_ffi::stream_plan::stream_host_rs;
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
 pub unsafe extern "C" fn sift_ht_presize(a0: *mut sift_pg_agg_abi::vector::CSiftSaltedHT, a1: u32) {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-    unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_presize(a0.cast(), a1) }
+    unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_presize(a0, a1) }
 }
 /// # Safety
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
@@ -56,11 +56,11 @@ pub unsafe extern "C" fn sift_ht_upsert_batch(
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
     unsafe {
         sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_upsert_batch(
-            a0.cast(),
-            a1.cast(),
+            a0,
+            a1,
             a2.cast(),
             a3,
-            a4.cast(),
+            a4,
         )
     }
 }
@@ -76,11 +76,11 @@ pub unsafe extern "C" fn sift_rec_flush_ht(
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
     unsafe {
         sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_rec_flush_ht(
-            a0.cast(),
-            a1.cast(),
+            a0,
+            a1,
             a2.cast(),
             a3 as *const core::ffi::c_void,
-            a4.cast(),
+            a4,
         )
     }
 }

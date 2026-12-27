@@ -326,7 +326,7 @@ struct LegacyFields {
     seg: *mut CSiftSegment,
     nf: c_int,
     dl: *mut u16,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     tids: *mut u64,
     tf: *mut u8,
 }
@@ -409,7 +409,7 @@ unsafe extern "C" fn legacy_term_cb(
 pub(crate) unsafe fn sift_seg_legacy_field_dl(
     seg: *mut CSiftSegment,
     nf: c_int,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut u16 {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: checks budget, allocates matrix in `mcxt`, scans field terms `[SIFT_FIELD_BASE, +nf)`.

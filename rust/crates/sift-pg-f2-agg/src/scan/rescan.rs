@@ -95,7 +95,7 @@ pub struct SiftRescanScan {
     none: *mut bool,
     tid: *mut u64,
     vals: *mut *mut i64,
-    leaves: *mut c_void,
+    leaves: *mut sift_abi::PgBitmapset,
     nleaf: c_int,
     leaf: *mut c_int,
     key0: c_int,
@@ -539,7 +539,11 @@ pub(crate) unsafe fn rescan_part_ok_impl(
     !err_failed(err) && nexc == 0
 }
 
-unsafe fn slot_for(rp: &mut SiftRescanPart, g: u32, leaves: *const c_void) -> (usize, bool) {
+unsafe fn slot_for(
+    rp: &mut SiftRescanPart,
+    g: u32,
+    leaves: *const sift_abi::PgBitmapset,
+) -> (usize, bool) {
     let mut victim = 0usize;
     for i in 0..RC_SLOTS {
         let gr = &rp.slot[i];
@@ -730,15 +734,15 @@ unsafe fn fill_granule(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rescan_granule_impl(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     sc_ptr: *mut SiftRescanScan,
     schema: *const SiftColSchema,
     pin: *mut c_void,
     tv: *const c_void,
     snap_manifest_ver: u64,
     g: u32,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) {
     'body: {

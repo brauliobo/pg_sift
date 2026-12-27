@@ -5,7 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostMemCtx, HostRel, PgList};
 
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
@@ -87,11 +87,11 @@ pub struct CSiftOrderOps {
     pub walk_rows: Option<unsafe extern "C" fn(*const CSiftAggSpec, f64) -> f64>,
     pub topn_open: Option<
         unsafe extern "C" fn(
-            *mut c_void,
+            *mut sift_abi::PgExecutorState,
             *const CSiftAggTopNSpec,
             *const CSiftAggInput,
             *const c_void,
-            *mut c_void,
+            *mut PgList,
             *mut CSiftAggTopNSource,
         ) -> bool,
     >,
@@ -134,12 +134,12 @@ pub struct CSiftStoreParOps {
     pub begin: Option<
         unsafe extern "C" fn(
             *const CSiftAggSpec,
-            *mut sift_abi::HostRel,
-            *mut sift_abi::HostRel,
+            *mut HostRel,
+            *mut HostRel,
             *mut c_void,
             c_int,
             *const c_void,
-            *mut c_void,
+            *mut sift_abi::HostSnap,
             *mut CSiftAggScanStats,
             *mut c_void,
             *mut c_void,
@@ -544,7 +544,7 @@ pub struct CSiftWinShape {
 pub struct CTwoArm {
     pub rel: *mut HostRel,
     pub sub: *mut c_void,
-    pub cols: *mut c_void,
+    pub cols: *mut PgList,
     pub id: *mut c_void,
     pub path: *mut c_void,
 }

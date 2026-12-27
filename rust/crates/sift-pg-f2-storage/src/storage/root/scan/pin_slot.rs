@@ -65,7 +65,7 @@ pub unsafe fn sift_pin_win_replay(w: *mut PinWin, jobno: u32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_json(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     leaves: *const c_int,
     nleaves: c_int,
     defs: *const c_void,
@@ -219,7 +219,9 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
     let mut npreds: c_int = 0;
     let mut cf_base = ptr::null();
     let mut cf_stride = 0usize;
-    unsafe { sift_f2s3_pin_slot_part_preds(s.part, &mut npreds, &mut cf_base, &mut cf_stride) };
+    unsafe {
+        sift_f2s3_pin_slot_part_preds(s.part.cast(), &mut npreds, &mut cf_base, &mut cf_stride)
+    };
     for k in 0..usize::try_from(npreds).unwrap_or(0) {
         if count == 0 {
             break;
@@ -280,7 +282,7 @@ pub unsafe extern "C" fn sift_pin_slot_view_a(
     let s = unsafe { &*sl.cast::<CPinSlot>() };
     unsafe {
         sift_f2s3_pin_slot_decode_view_a(
-            s.part,
+            s.part.cast(),
             &s.view,
             u32::from(s.nrows),
             a,

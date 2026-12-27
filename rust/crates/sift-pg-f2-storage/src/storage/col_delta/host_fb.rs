@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 
@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(
     unsafe { ((*meta).compat_flags & CD_COMPAT_NATIVE_MVCC) == 0 }
 }
 
-fn copy_in_cx(cx: *mut c_void, src: *const u8, len: usize) -> Result<*mut u8, SiftError> {
+fn copy_in_cx(cx: *mut HostMemCtx, src: *const u8, len: usize) -> Result<*mut u8, SiftError> {
     if src.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -61,7 +61,7 @@ fn copy_in_cx(cx: *mut c_void, src: *const u8, len: usize) -> Result<*mut u8, Si
     Ok(dst)
 }
 
-fn dup_cstr_in_cx(cx: *mut c_void, src: *const c_char) -> Result<*mut c_char, SiftError> {
+fn dup_cstr_in_cx(cx: *mut HostMemCtx, src: *const c_char) -> Result<*mut c_char, SiftError> {
     let bytes = if src.is_null() {
         b"".as_slice()
     } else {
@@ -76,7 +76,7 @@ fn dup_cstr_in_cx(cx: *mut c_void, src: *const c_char) -> Result<*mut c_char, Si
 unsafe fn host_load_options_impl(
     rel: *mut HostRel,
     s: *mut CSiftF2Store,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut r_raw = ptr::null();
     let mut f_raw = ptr::null();
@@ -226,7 +226,7 @@ unsafe fn host_load_options_impl(
 pub unsafe extern "C" fn sift_rs_cd_host_load_options(
     rel: *mut HostRel,
     s: *mut CSiftF2Store,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
 ) {
     run_pg(rel, || {
         // SAFETY: caller upholds valid `rel`, `s`, `cx`.
@@ -332,7 +332,7 @@ impl Drop for RestoreGuard {
 
 unsafe fn restore_rows_impl(
     index: *mut HostRel,
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     mut lo: c_int,
@@ -403,7 +403,10 @@ unsafe fn restore_rows_impl(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_cdi_restore_updates`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut HostRel, st: *mut c_void) {
+pub unsafe extern "C" fn sift_cdi_restore_updates(
+    index: *mut HostRel,
+    st: *mut HostTransactionStage,
+) {
     run_pg(index, || {
         // SAFETY: caller guarantees valid `index` and `st`.
         unsafe { restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0) }

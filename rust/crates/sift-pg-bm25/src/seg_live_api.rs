@@ -66,7 +66,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
 
 pub(crate) unsafe fn seg_live_cursor_new_rs(
     seg: *mut CSiftSegment,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

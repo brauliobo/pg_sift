@@ -264,22 +264,22 @@ pub unsafe fn part_buf_free(buf: &mut SiftPartBuf) {
 /// Resets a PostgreSQL `MemoryContext` via `host_pg/primitives.c`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn pg_mcxt_reset(cx: *mut c_void) {
+pub unsafe fn pg_mcxt_reset(cx: *mut sift_abi::HostMemCtx) {
     if !cx.is_null() {
         let mut eb = sift_abi::SiftErrBufUninit::new();
         // SAFETY: `cx` is a valid PG `MemoryContext`; `sift_host_pg_mcxt_reset` uses `SIFT_HOST_TRY`.
-        let _ = unsafe { sift_host_pg_mcxt_reset(cx.cast(), eb.as_mut_ptr()) };
+        let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
     }
 }
 
 /// Deletes a PostgreSQL `MemoryContext` via `host_pg/primitives.c`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn pg_mcxt_delete(cx: *mut c_void) {
+pub unsafe fn pg_mcxt_delete(cx: *mut sift_abi::HostMemCtx) {
     if !cx.is_null() {
         let mut eb = sift_abi::SiftErrBufUninit::new();
         // SAFETY: `cx` is a valid PG `MemoryContext`; `sift_host_pg_mcxt_delete` uses `SIFT_HOST_TRY`.
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), eb.as_mut_ptr()) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
     }
 }
 
@@ -294,7 +294,7 @@ pub use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out};
 #[cfg(feature = "host-pg")]
 pub unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     f: F,
 ) {
     let corrupt = |st, eb: &SiftErrBuf| {
@@ -312,11 +312,15 @@ pub unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
 
 /// Allocates `bytes` (at least 1) in `cx` (or `CurrentMemoryContext` when null).
 #[cfg(feature = "host-pg")]
-pub fn pg_alloc_in(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
+pub fn pg_alloc_in(
+    cx: *mut sift_abi::HostMemCtx,
+    bytes: usize,
+    zero: bool,
+) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let sz = bytes.max(1);
     // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` and never longjmps.
-    let ptr = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), sz, 0, zero, &mut eb) };
+    let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, 0, zero, &mut eb) };
     if ptr.is_null() {
         return Err(err_from_buf(SiftStatus::ErrOom, &eb));
     }
@@ -376,7 +380,7 @@ pub fn check_interrupts() -> Result<(), SiftError> {
 #[inline]
 pub unsafe fn sift_f2c_current_mem_ctx() -> *mut HostMemCtx {
     // SAFETY: delegates to `preagg_core::sift_f2c_current_mem_ctx`.
-    unsafe { crate::host::sift_f2c_current_mem_ctx().cast() }
+    unsafe { crate::host::sift_f2c_current_mem_ctx() }
 }
 
 /// Direct Rust call to `sift_part_open_desc` avoiding self-FFI.
@@ -398,7 +402,7 @@ pub(crate) unsafe fn part_open_desc<P>(
 #[inline]
 pub(crate) unsafe fn part_read_section<T>(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len_out: *mut u64,
 ) -> *mut T {
@@ -413,7 +417,7 @@ pub(crate) unsafe fn part_read_section<T>(
 #[inline]
 pub(crate) unsafe fn part_section_length(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
     // SAFETY: forwards to `crate::storage::part::base::api::sift_part_section_length`.
@@ -425,7 +429,7 @@ pub(crate) unsafe fn part_section_length(
 #[inline]
 pub(crate) unsafe fn part_view_section(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> *const c_void {
     // SAFETY: forwards to `crate::storage::part::base::api::sift_part_view_section`.
@@ -437,7 +441,7 @@ pub(crate) unsafe fn part_view_section(
 #[inline]
 pub(crate) unsafe fn part_read_section_bytes(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
     off: u64,
     len: u64,
@@ -469,14 +473,14 @@ pub(crate) unsafe fn part_write(
 #[inline]
 pub(crate) unsafe fn compact_lineage_read_for_ledger(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     previous: *const c_void,
     lin_out: *mut c_void,
 ) -> bool {
     unsafe {
         crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_read_for_ledger(
             rel,
-            part.cast(),
+            part,
             previous,
             lin_out.cast(),
         )
@@ -624,12 +628,14 @@ pub(crate) fn scope_alloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftE
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub fn mcxt_alloc(cx: *mut c_void, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub fn mcxt_alloc(
+    cx: *mut sift_abi::HostMemCtx,
+    bytes: usize,
+    zero: bool,
+) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY` and populates `eb` on failure.
-    let p = unsafe {
-        crate::c_host::sift_host_alloc(cx.cast(), ptr::null_mut(), bytes, 0, zero, &mut eb)
-    };
+    let p = unsafe { crate::c_host::sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, &mut eb) };
     if p.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }

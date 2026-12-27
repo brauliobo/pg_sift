@@ -43,19 +43,19 @@ pub struct CSiftAggElemRte {
     pub key: *const c_char,
     pub elem: u32,
     pub ord_attno: c_int,
-    pub names: *mut c_void,
-    pub types: *mut c_void,
-    pub kinds: *mut c_void,
+    pub names: *mut sift_abi::PgList,
+    pub types: *mut sift_abi::PgList,
+    pub kinds: *mut sift_abi::PgList,
 }
 
 /// C-ABI mirror of `SiftAggJoinDim` (`src/agg/join/shape.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggJoinDim {
-    pub rels: *mut c_void,
+    pub rels: *mut sift_abi::PgBitmapset,
     pub rel: *mut c_void,
     pub path: *mut c_void,
-    pub on: *mut c_void,
+    pub on: *mut sift_abi::PgList,
     pub closing: bool,
     pub ojrelid: u32,
     pub under: *mut c_void,
@@ -97,11 +97,11 @@ pub struct CSiftAggJoinShape {
     pub nd: c_int,
     pub nmain: c_int,
     pub dim: [CSiftAggJoinDim; SIFT_STAR_MAX_DIMS],
-    pub resid: *mut c_void,
+    pub resid: *mut sift_abi::PgList,
     pub elem_resid: *mut c_void,
     pub sub_qual: *const c_void,
-    pub splits: *mut c_void,
-    pub test_dims: *mut c_void,
+    pub splits: *mut sift_abi::PgList,
+    pub test_dims: *mut sift_abi::PgList,
 }
 
 /// C-ABI mirror of `SiftAggLateralDim` (`src/agg/ffi.h`).
@@ -115,7 +115,7 @@ pub struct CSiftAggLateralDim {
     pub coll: [u32; SIFT_STAR_MAX_KEYS],
     pub op: [u32; SIFT_STAR_MAX_KEYS],
     pub null_safe: [bool; SIFT_STAR_MAX_KEYS],
-    pub gates: *mut c_void,
+    pub gates: *mut sift_abi::PgList,
     pub ranked: bool,
 }
 
@@ -134,5 +134,5 @@ pub struct CSiftAggExistsTestDim {
     pub stage: c_int,
     pub outer_covered: bool,
     pub elem_quals: *mut c_void,
-    pub resid: *mut c_void,
+    pub resid: *mut sift_abi::PgList,
 }

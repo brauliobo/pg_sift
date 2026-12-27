@@ -6,7 +6,7 @@ use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::bm::SiftMemTrackerC;
 use crate::bm25::SiftSegEntry;
@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_r3_trk_catmemo_slot(_ring: *mut c_void, _n: c_int) -> 
 pub(crate) unsafe fn sift_r3_trk_snap_check(
     indexoid: u32,
     heapoid: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     base_xid: u32,
     own: bool,
     out_ok: *mut bool,
@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_r3_dv_init(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_dv_slot_cut_val(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     upto: i16,
     cut_att: i16,
     cut_def: *const c_void,
@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_r3_dv_slot_cut_val(
 ) -> SiftStatus {
     let (st, c) = unsafe {
         pg::raw::slot_getsomeattrs(
-            slot,
+            slot.cast(),
             i64::from(upto),
             i64::from(cut_att),
             cut_def.cast_mut(),
@@ -500,7 +500,7 @@ pub(crate) unsafe fn sift_r3_dv_dir_free(snap: *mut c_void, segs: *mut TrackSegI
 
 pub(crate) unsafe fn sift_r3_dv_append_many(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     ents: *const SiftTombC,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -522,7 +522,7 @@ pub(crate) unsafe fn sift_r3_dv_lock_tomb(
 
 pub(crate) unsafe fn sift_r3_dv_stamp_format(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     fmt: u8,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -537,7 +537,7 @@ pub(crate) unsafe fn sift_r3_dv_stamp_format(
         })
     });
     let cur_dir = unsafe { *dir_slot.cast::<*const c_void>() };
-    let e = unsafe { sift_cpg_tomb_find_seg(cur_dir) };
+    let e = unsafe { sift_cpg_tomb_find_seg(cur_dir.cast()) };
     if !e.is_null() && unsafe { (*e).format } < fmt {
         return unsafe { pg::raw::tomb_set_format(index.cast(), u64::from(fmt), eb).0 };
     }
@@ -581,9 +581,8 @@ pub(crate) unsafe fn sift_r3_dv_addr_idx_make(
     n: u32,
     mcxt: *mut HostMemCtx,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe {
-        pg::maint_memory_context_switch_to(mcxt.cast(), keys.cast_mut().cast(), u64::from(n))
-    }?;
+    let c =
+        unsafe { pg::maint_memory_context_switch_to(mcxt, keys.cast_mut().cast(), u64::from(n)) }?;
     Ok(c)
 }
 
@@ -655,7 +654,7 @@ pub(crate) unsafe fn sift_r3_rows_index_live(indexoid: u32) -> Result<bool, sift
     Ok(c != 0)
 }
 
-pub(crate) unsafe fn sift_r3_rows_quarantine_skips(index: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_r3_rows_quarantine_skips(index: *mut HostRel) -> bool {
     unsafe { pg::quarantine_skips(index.cast()) != 0 }
 }
 

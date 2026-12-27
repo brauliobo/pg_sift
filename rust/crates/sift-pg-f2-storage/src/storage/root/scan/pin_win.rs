@@ -29,7 +29,7 @@ pub(super) use crate::f2::storage::abi::consts::{
 #[derive(Copy, Clone, Debug)]
 pub struct CPinSlot {
     pub view: CGranuleView,
-    pub part: *const c_void,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
     pub granule: u32,
     pub job: u32,
     pub nrows: u16,
@@ -62,9 +62,9 @@ pub(super) struct PinPartEntry {
 
 #[derive(Debug)]
 pub struct PinWin {
-    pub(super) cx: *mut c_void,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
     pub(super) rel: *mut HostRel,
-    pub(super) snap: *mut c_void,
+    pub(super) snap: *mut sift_abi::HostSnap,
     pub(super) scan: *mut c_void,
     pub(super) replay: *const c_void,
     pub(super) replay_arg: *mut c_void,
@@ -116,7 +116,7 @@ unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pin_win_new(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     leaves: *const c_int,
     nleaves: c_int,
     nslots: u32,

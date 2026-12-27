@@ -6,7 +6,7 @@ use super::*;
 
 struct StitchTarget {
     pay: (u64, u64),
-    dst_wr: *mut c_void,
+    dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
     desc: (u64, u32, usize),
     dst_pool: *mut c_void,
     dst_count: *mut u32,
@@ -16,7 +16,7 @@ struct StitchTarget {
 impl StitchTarget {
     fn new(
         pay: (u64, u64),
-        dst_wr: *mut c_void,
+        dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
         desc: (u64, u32, usize),
         dst_pool: *mut c_void,
         dst_count: *mut u32,
@@ -107,7 +107,7 @@ unsafe fn stitch_opt_shard(
     let make_cur = |desc_off: u64,
                     data_off: u64,
                     total: u32,
-                    dst_wr: *mut c_void,
+                    dst_wr: *mut crate::cube::abi::SiftScopeWriteC,
                     dst_pool: *mut c_void,
                     dst_cnt: *mut u32| OptCellCursor {
         hr,
@@ -225,19 +225,15 @@ unsafe fn stitch_opt_shard(
             if ek.key_ord == k {
                 let old_y_end = ek.year_dir_off + u32::from(ek.nyears);
                 let old_m_end = ek.month_dir_off + u32::from(ek.nmonths);
-                let orig_all_off = ek.all_off;
                 ek.key_ord += key_ord_base;
-                // SAFETY: reads destination write offset.
-                ek.all_off = unsafe { (*info.excl_wr.cast::<SiftScopeWriteC>()).len };
-                // SAFETY: rebinds excl all-time cube.
                 crate::try_status!(unsafe {
-                    rebind_one_cube(
+                    rebind_exclusion(
                         &hr_sec,
-                        ft.excl_off + orig_all_off,
-                        ek.all_len,
+                        ft.excl_off,
+                        &mut ek.all_off,
+                        &mut ek.all_len,
                         info.excl_wr,
                         opt,
-                        &mut ek.all_len,
                         err,
                     )
                 });
@@ -262,30 +258,26 @@ unsafe fn stitch_opt_shard(
                         Ok(v) => v,
                         Err(st) => return st,
                     };
-                    let orig_em_off = em.cube_off;
-                    // SAFETY: reads destination offset.
-                    em.cube_off = unsafe { (*info.excl_wr.cast::<SiftScopeWriteC>()).len };
-                    // SAFETY: rebinds excl month cube.
                     crate::try_status!(unsafe {
-                        rebind_one_cube(
+                        rebind_exclusion(
                             &hr_sec,
-                            ft.excl_off + orig_em_off,
-                            em.cube_len,
+                            ft.excl_off,
+                            &mut em.cube_off,
+                            &mut em.cube_len,
                             info.excl_wr,
                             opt,
-                            &mut em.cube_len,
                             err,
                         )
                     });
                     // SAFETY: appends patched excl month cell.
                     crate::try_status!(unsafe {
-                        append_pod_and_inc(info.excl_month_pool.cast(), &em, info.nexcl_months, err)
+                        append_pod_and_inc(info.excl_month_pool, &em, info.nexcl_months, err)
                     });
                     em_pos += 1;
                 }
                 // SAFETY: appends patched excl key.
                 crate::try_status!(unsafe {
-                    append_pod_and_inc(info.excl_key_pool.cast(), &ek, info.nexcl_keys, err)
+                    append_pod_and_inc(info.excl_key_pool, &ek, info.nexcl_keys, err)
                 });
                 ek_pos += 1;
             }
@@ -300,7 +292,7 @@ unsafe fn stitch_opt_shard(
     }
     if info.has_time && ft.ndays > 0 {
         // SAFETY: reads destination day write offset.
-        let day_base = unsafe { (*info.day_wr.cast::<SiftScopeWriteC>()).len };
+        let day_base = unsafe { (*info.day_wr).len };
         let day_tgt = StitchTarget::new(
             (ft.day_off, ft.day_len),
             info.day_wr,
@@ -329,7 +321,7 @@ unsafe fn stitch_opt_shard(
                 Err(st) => return st,
             };
             // SAFETY: reads destination offset.
-            let new_off = unsafe { (*info.excl_wr.cast::<SiftScopeWriteC>()).len };
+            let new_off = unsafe { (*info.excl_wr).len };
             // SAFETY: copies dayblock payload.
             crate::try_status!(unsafe {
                 shard_copy_to_write(
@@ -489,7 +481,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             let mut mm_byte_base = 0u64;
             if sres.is_ok() {
                 // SAFETY: reads `info.mm_wr->len` and copies monthmap bytes.
-                mm_byte_base = unsafe { (*info.mm_wr.cast::<SiftScopeWriteC>()).len };
+                mm_byte_base = unsafe { (*info.mm_wr).len };
                 // SAFETY: copies monthmap bytes.
                 sres = unsafe {
                     shard_copy_to_write(
@@ -528,7 +520,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         // SAFETY: pads `info.l2_wr`.
                         sres = unsafe { sift_f2a_scope_write_pad(info.l2_wr, err) };
                         // SAFETY: reads `info.l2_wr->len`.
-                        let base = unsafe { (*info.l2_wr.cast::<SiftScopeWriteC>()).len };
+                        let base = unsafe { (*info.l2_wr).len };
                         if sres.is_ok() {
                             // SAFETY: copies L2 bytes.
                             sres = unsafe {
@@ -545,7 +537,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         base
                     } else {
                         // SAFETY: reads `info.l2_wr->len`.
-                        unsafe { (*info.l2_wr.cast::<SiftScopeWriteC>()).len }
+                        unsafe { (*info.l2_wr).len }
                     };
                     if sres.is_ok() {
                         // SAFETY: stitches roots & topk.
@@ -565,12 +557,8 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                     }
                     if sres.is_ok() && info.has_time {
                         // SAFETY: reads year & day byte bases.
-                        let (year_base, day_base) = unsafe {
-                            (
-                                (*info.year_wr.cast::<SiftScopeWriteC>()).len,
-                                (*info.day_wr.cast::<SiftScopeWriteC>()).len,
-                            )
-                        };
+                        let (year_base, day_base) =
+                            unsafe { ((*info.year_wr).len, (*info.day_wr).len) };
                         let hr_p = hr.as_mut_ptr().cast::<c_void>();
                         let y_off = offset_of!(SiftScopeYearCellC, cube_off);
                         let d_off = offset_of!(SiftScopeDayBlockEntryC, off);
@@ -678,9 +666,7 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
     };
     let mut eo = MaybeUninit::<EmOutC>::zeroed();
     // SAFETY: initializes `EmOutC`.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_em_out_init(eo.as_mut_ptr(), out.cast::<c_void>(), err)
-    });
+    crate::try_status!(unsafe { sift_rs_f2a_em_out_init(eo.as_mut_ptr(), out, err) });
     // SAFETY: `eo` was initialized.
     let eo = unsafe { eo.assume_init_mut() };
     // SAFETY: gets handoff read callback.
@@ -793,4 +779,18 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
             err,
         )
     }
+}
+
+unsafe fn rebind_exclusion(
+    section: &SiftScopeSectionC,
+    base: u64,
+    offset: &mut u64,
+    len: &mut u32,
+    writer: *mut crate::cube::abi::SiftScopeWriteC,
+    opt: *mut SiftOptWritersC,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let source = base + *offset;
+    *offset = unsafe { (*writer).len };
+    unsafe { rebind_one_cube(section, source, *len, writer, opt, len, err) }
 }

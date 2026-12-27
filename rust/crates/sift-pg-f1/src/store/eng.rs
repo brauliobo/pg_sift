@@ -355,12 +355,12 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
                 let mut da = pg_leaf!(StoreCatalog; n0: 2, p0: seg, p1: want.as_ptr().cast_mut(), p2: b, n1: u);
                 let st = da.call(eb);
                 if !st.is_ok() {
-                    MemoryContextDelete(cx);
+                    MemoryContextDelete(cx.cast());
                     return st;
                 }
                 found = sift_colk_batch_bound(&mut ctx, b, last, out.cast());
             }
-            MemoryContextDelete(cx);
+            MemoryContextDelete(cx.cast());
             SiftStatus::Ok
         });
     }

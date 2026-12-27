@@ -142,7 +142,7 @@ unsafe fn slab_batch_chain_wanted(
 
 pub(crate) unsafe fn slab_wanted_impl(
     rel: *mut HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
 ) -> Result<bool, SiftError> {
@@ -185,7 +185,7 @@ pub(crate) unsafe fn slab_wanted_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_wanted(
     rel: *mut HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
 ) -> bool {
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             let gm = unsafe { sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g) };
             if !gm.is_null() {
                 let mut parent = ptr::null_mut();
-                unsafe { sift_rs_cdi_schema_parent(d.schema, d.gcx.cast(), &mut parent) }?;
+                unsafe { sift_rs_cdi_schema_parent(d.schema, d.gcx, &mut parent) }?;
                 let mut extra = vec![0i32; nc_sch];
                 let nextra = unsafe {
                     sift_cdi_gran_group_leaves(
@@ -418,7 +418,7 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn load_decode_payload(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     info: &CScanPgInfo,
     schema: *const CSiftColSchema,
     lg: *mut CSiftLazyGranule,
@@ -431,9 +431,9 @@ pub(crate) unsafe fn load_decode_payload(
     payload_tids: bool,
     tids_out: &mut *mut u64,
     gm: *const c_void,
-    px: *const c_void,
-    gcx: *mut c_void,
-    outer_cx: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    gcx: *mut sift_abi::HostMemCtx,
+    outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     let defer = info.flag(FLG_HAS_SINK) && info.flag(FLG_SINK_DEFERRED);
     let nrows = if defer {
@@ -539,7 +539,7 @@ pub(crate) unsafe fn load_decode_payload(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn emit_deferred_batch(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     part: *const CSiftPart,
     pp: *const CPartPreds,
     schema: *const CSiftColSchema,
@@ -552,8 +552,8 @@ pub(crate) unsafe fn emit_deferred_batch(
     sink_maybe: *mut u64,
     n: c_int,
     has_cdi: bool,
-    gcx: *mut c_void,
-    outer_cx: *mut c_void,
+    gcx: *mut sift_abi::HostMemCtx,
+    outer_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut dctx = F2DeferredLoadCtx {
         rel,
@@ -587,7 +587,7 @@ pub(crate) unsafe fn emit_deferred_batch(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn emit_rows_mask(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     views: *const CColView,
     tids: *const u64,
@@ -595,7 +595,7 @@ pub(crate) unsafe fn emit_rows_mask(
     live_mask: Option<&[u64]>,
     n: c_int,
     check_pdel: bool,
-    px: *const c_void,
+    px: *const sift_abi::HostPendingIndex,
 ) -> Result<(), SiftError> {
     let nr = n.max(0) as usize;
     let ts = unsafe { crate::guard::opt_slice(tids, nr) };

@@ -161,7 +161,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_dicts(
         let pd = unsafe {
             sift_f2e_pg_part_dict_load(
                 or.rel,
-                or.part,
+                or.part.cast(),
                 c_int::from(leaf),
                 SIFT_DICT_KIND_STR as u32,
                 SiftErrBuf::uninit_header().as_mut_ptr(),
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
     let pd = unsafe {
         sift_f2e_pg_part_dict_load(
             or.rel,
-            or.part,
+            or.part.cast(),
             leaf,
             SIFT_DICT_KIND_STR as u32,
             SiftErrBuf::uninit_header().as_mut_ptr(),

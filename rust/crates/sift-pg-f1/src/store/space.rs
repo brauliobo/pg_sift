@@ -363,7 +363,7 @@ pub(crate) fn shrink_fit(l: *const RsShrinkLayout, hwm: u32) -> u32 {
 
 pub(crate) fn shrink_keep(
     rel: *mut HostRel,
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     hwm: u32,
 ) -> Result<u32, SiftError> {
     let mut l = ptr::null_mut();

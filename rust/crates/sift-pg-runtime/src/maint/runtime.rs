@@ -50,7 +50,7 @@ pub(super) struct RuntimeState {
     pub(super) async_on: bool,
     pub(super) max_workers: c_int,
     pub(super) naptime_ms: c_int,
-    pub(super) table: *mut c_void,
+    pub(super) table: *mut sift_abi::HostMaintTable,
     pub(super) table_tried: bool,
     pub(super) table_made_here: bool,
     pub(super) stepper: *const c_void,
@@ -87,7 +87,7 @@ fn async_guc_source() -> u64 {
     leaf_q(3, ptr::null(), ptr::null(), 2)
 }
 
-fn note_dynamic_async(m: *mut c_void, async_on: bool, src: u64) {
+fn note_dynamic_async(m: *mut sift_abi::HostMaintTable, async_on: bool, src: u64) {
     if !RT.with(|r| r.borrow().launcher_registered) && src < PGC_S_USER {
         let p = fetch_shmem_ptrs(m);
         // SAFETY: `p[72]` is `&m->launcher_async`.
@@ -96,7 +96,7 @@ fn note_dynamic_async(m: *mut c_void, async_on: bool, src: u64) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut c_void) {
+pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostMaintTable) {
     let (async_on, maxw, nap) = RT.with(|r| {
         let s = r.borrow();
         (s.async_on, s.max_workers, s.naptime_ms)
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_maint_table() -> *mut c_void {
+pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
     let (cur, tried) = RT.with(|r| {
         let s = r.borrow();
         (s.table, s.table_tried)
@@ -134,9 +134,9 @@ pub extern "C" fn sift_maint_table() -> *mut c_void {
         tbl = a.value0 as usize as *mut c_void;
         Ok(())
     });
-    RT.with(|r| r.borrow_mut().table = tbl);
+    RT.with(|r| r.borrow_mut().table = tbl.cast());
     if !tbl.is_null() {
-        let p = fetch_shmem_ptrs(tbl);
+        let p = fetch_shmem_ptrs(tbl.cast());
         // SAFETY: reads `max_workers`, `launcher_async`, `tranche`, `horizon`.
         let (prev, prev_async, tranche) = unsafe {
             (
@@ -161,15 +161,15 @@ pub extern "C" fn sift_maint_table() -> *mut c_void {
                 c"SiftMaintShmem".as_ptr().cast(),
                 16,
             );
-            sift_maint_set_limits(tbl, maxw as u32, nap as u32);
-            note_dynamic_async(tbl, async_on, async_guc_source());
+            sift_maint_set_limits(tbl.cast(), maxw as u32, nap as u32);
+            note_dynamic_async(tbl.cast(), async_on, async_guc_source());
             sift_standby_horizon_attach(p[75].cast());
             if made_here {
-                sift_maint_crash_reap_leftovers(tbl, server_host_ptr());
+                sift_maint_crash_reap_leftovers(tbl.cast(), server_host_ptr());
             }
             let db = my_db_id();
             if made_here && async_on && !lreg && db != 0 {
-                sift_maint_rescan_database(tbl, db);
+                sift_maint_rescan_database(tbl.cast(), db);
             }
             if (prev == 0 || (prev_async == 0 && async_on && async_guc_source() < PGC_S_USER))
                 && maxw > 0
@@ -178,13 +178,13 @@ pub extern "C" fn sift_maint_table() -> *mut c_void {
                 && leaf_q(1, ptr::null(), ptr::null(), 6) != 0
                 && leaf_q(1, ptr::null(), ptr::null(), 20) != 0
                 && leaf_q(1, ptr::null(), ptr::null(), 4) as i64 == i64::from(B_BACKEND)
-                && !sift_maint_idle(tbl)
+                && !sift_maint_idle(tbl.cast())
             {
-                sift_maint_dispatch(tbl, server_host_ptr(), SIFT_MAINT_MODE_DYNAMIC, 0);
+                sift_maint_dispatch(tbl.cast(), server_host_ptr(), SIFT_MAINT_MODE_DYNAMIC, 0);
             }
         }
     }
-    tbl
+    tbl.cast()
 }
 
 fn configure(async_on: bool, max_workers: c_int, naptime_ms: c_int, async_src: u64) {
@@ -388,7 +388,9 @@ fn count_other_bgworkers() -> c_int {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_maint_server_effective_max(m: *mut c_void) -> c_int {
+pub unsafe extern "C" fn sift_rs_maint_server_effective_max(
+    m: *mut sift_abi::HostMaintTable,
+) -> c_int {
     let p = fetch_shmem_ptrs(m);
     // SAFETY: `p[4]` is `&m->max_workers`.
     let cfg_max = unsafe { (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) } as c_int;
@@ -401,7 +403,7 @@ pub unsafe extern "C" fn sift_rs_maint_server_effective_max(m: *mut c_void) -> c
     )
 }
 
-pub(super) fn cached_other_bgworkers(m: *mut c_void) -> c_int {
+pub(super) fn cached_other_bgworkers(m: *mut sift_abi::HostMaintTable) -> c_int {
     let p = fetch_shmem_ptrs(m);
     let now = now_ts();
     // SAFETY: `p[79]` is `&m->bgw_sample_ts_us`, `p[80]` is `&m->bgw_other_cached`.
@@ -419,7 +421,7 @@ pub(super) fn cached_other_bgworkers(m: *mut c_void) -> c_int {
     }
 }
 
-pub(super) fn maint_mode_of(m: *mut c_void) -> u32 {
+pub(super) fn maint_mode_of(m: *mut sift_abi::HostMaintTable) -> u32 {
     let (async_on, cfg_max, lreg) = RT.with(|r| {
         let s = r.borrow();
         (s.async_on, s.max_workers, s.launcher_registered)
@@ -582,7 +584,7 @@ pub extern "C" fn sift_maint_record_build(rel: u32) {
     }
 }
 
-fn note_launcher_session(m: *mut c_void) -> bool {
+fn note_launcher_session(m: *mut sift_abi::HostMaintTable) -> bool {
     let (lreg, async_on) = RT.with(|r| {
         let s = r.borrow();
         (s.launcher_registered, s.async_on)

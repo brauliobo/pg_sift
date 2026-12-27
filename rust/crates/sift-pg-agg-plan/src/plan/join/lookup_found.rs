@@ -835,7 +835,10 @@ pub extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_agg_found_explain(s: *const CSiftAggFoundStats, es: *mut c_void) {
+pub extern "C" fn sift_agg_found_explain(
+    s: *const CSiftAggFoundStats,
+    es: *mut sift_abi::PgExplainState,
+) {
     pg_call(|| {
         // SAFETY: caller passes valid `s`.
         let st = unsafe { &*s };

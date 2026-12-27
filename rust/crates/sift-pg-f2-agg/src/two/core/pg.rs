@@ -89,9 +89,7 @@ pub(crate) unsafe fn sift_preagg_part_open(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_f2_storage::storage::abi::structs::CSiftPart,
 ) -> *const c_void {
-    unsafe {
-        sift_pg_f2_scope::preagg::api::engine_v2::sift_preagg_part_open(rel, part.cast()).cast()
-    }
+    unsafe { sift_pg_f2_scope::preagg::api::engine_v2::sift_preagg_part_open(rel, part).cast() }
 }
 
 #[inline]

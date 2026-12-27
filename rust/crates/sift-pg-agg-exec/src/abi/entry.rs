@@ -73,7 +73,7 @@ pub unsafe fn sift_agg_first_new(
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_agg_first_new(cx, td, keys, budget, &raw mut out, eb)
+            sift_rs_agg_first_new(cx, td.cast(), keys, budget, &raw mut out, eb)
         });
     }
     out
@@ -502,7 +502,7 @@ pub unsafe fn sift_two_run_raw(
     g: *mut c_void,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

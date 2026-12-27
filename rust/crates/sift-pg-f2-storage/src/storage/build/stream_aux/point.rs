@@ -315,7 +315,7 @@ fn stream_point_add_impl(
                     break;
                 }
                 unsafe fn grow_point_buf<T>(
-                    cx: *mut c_void,
+                    cx: *mut sift_abi::HostMemCtx,
                     slot: &mut *mut T,
                     nc: usize,
                 ) -> Result<(), SiftError> {

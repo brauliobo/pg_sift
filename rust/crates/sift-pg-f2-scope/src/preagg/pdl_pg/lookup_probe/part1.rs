@@ -97,7 +97,7 @@ pub(super) fn eval_lookup_btree(
                 let re = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, idx.cast())?;
                 indexprs = re;
             }
-            expr = list_nth_ptr(indexprs, expr_idx);
+            expr = list_nth_ptr(indexprs.cast(), expr_idx);
             expr_idx += 1;
             let ec = sift_pdl_pg_eval_const_expressions(expr)?;
             expr = ec;
@@ -186,7 +186,7 @@ pub(crate) fn subxact_eval_btree(arg: *mut BtreeEvalSub) {
 
 pub(super) fn lookup_btree_candidate(
     r: &CPdlListLookupResolved,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     idx: *mut sift_abi::HostRel,
     cand: &mut BtreeCand,
 ) -> Result<bool, SiftError> {
@@ -225,7 +225,7 @@ pub(super) fn lookup_btree_candidate(
 
 pub(super) fn pack_lookup_probe(
     cand: &BtreeCand,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     size_out: &mut usize,
 ) -> Result<*mut c_void, SiftError> {
     let mut bytes = size_of::<LookupProbeHdr>();
@@ -283,8 +283,8 @@ pub(super) fn pack_lookup_probe(
 
 pub(crate) fn derived_lookup_plan_rs(
     r: &CPdlListLookupResolved,
-    snap: *mut c_void,
-    cx: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    cx: *mut sift_abi::HostMemCtx,
     size: &mut usize,
     status: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
@@ -292,8 +292,8 @@ pub(crate) fn derived_lookup_plan_rs(
     let oids = il;
     let mut best = BtreeCand::default();
     let mut blocked = false;
-    for i in 0..list_len(oids) {
-        let oid = list_nth_oid(oids, i);
+    for i in 0..list_len(oids.cast()) {
+        let oid = list_nth_oid(oids.cast(), i);
         let (ok, idx) = list_lookup_open_index_rs(oid, false)?;
         if !ok {
             blocked = true;
@@ -315,7 +315,7 @@ pub(crate) fn derived_lookup_plan_rs(
             sift_pdl_pg_index_close(idx, PDL_ACCESS_SHARE_LOCK)?;
         }
     }
-    list_free_pg(oids)?;
+    list_free_pg(oids.cast())?;
     if best.idx.is_null() && (blocked || rel_nblocks(r.heap[1]) > DERIVED_LOOKUP_HEAP_PAGES) {
         *status = if blocked {
             PDL_LOOKUP_BUSY
@@ -401,7 +401,7 @@ pub(crate) fn owner_probe_scan_cb(raw: *mut c_void) {
         let atts = [r.lk_attr, r.key[0], r.key[1]];
         let (key, out_e) = unsafe { (&*arg.key, &mut *arg.e) };
         loop {
-            let nx = sift_pdl_pg_index_getnext_slot(unsafe { *lscan_p }, ef.slot)?;
+            let nx = sift_pdl_pg_index_getnext_slot(unsafe { *lscan_p }, ef.slot.cast())?;
             if nx == 0 {
                 break;
             }
@@ -418,18 +418,18 @@ pub(crate) fn owner_probe_scan_cb(raw: *mut c_void) {
             if !km {
                 continue;
             }
-            if !lookup_qual_fits(c, ef.slot)? {
+            if !lookup_qual_fits(c, ef.slot.cast())? {
                 out_e.invalid = true;
                 break;
             }
             if lookup_qual_exec(ef)? {
-                lookup_add(c, ef.slot, out_e)?;
+                lookup_add(c, ef.slot.cast(), out_e)?;
                 if out_e.invalid {
                     break;
                 }
             }
         }
-        sift_pdl_pg_exec_clear_tuple(ef.slot)?;
+        sift_pdl_pg_exec_clear_tuple(ef.slot.cast())?;
         if out_e.invalid {
             sift_pdl_pg_index_endscan(unsafe { *lscan_p })?;
             unsafe { *lscan_p = ptr::null_mut() };
@@ -480,7 +480,7 @@ pub unsafe fn sift_derived_cache_probe(
             let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
             let bs =
                 sift_pdl_pg_index_beginscan(i64::from(bf.nprobe), r.heap[1], bf.btree, unsafe {
-                    (*c).snap
+                    (*c).snap.cast()
                 })?;
             unsafe { *lscan_p = bs };
             mcxt_switch(old2)?;

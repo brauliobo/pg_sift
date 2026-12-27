@@ -18,7 +18,7 @@ use super::CastPtrExt;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 
 unsafe fn wt_push_extent(
-    owner: *mut c_void,
+    owner: *mut sift_abi::HostWriteTarget,
     arr: &mut *mut CSiftExtent,
     n: &mut c_int,
     cap: &mut c_int,
@@ -190,7 +190,7 @@ pub(super) unsafe fn wt_begin(
 }
 
 pub(super) unsafe fn wt_init_meta(
-    target: *mut c_void,
+    target: *mut sift_abi::HostWriteTarget,
     k1: f32,
     b: f32,
     hash: u32,
@@ -225,7 +225,7 @@ pub(super) unsafe fn wt_init_meta(
 }
 
 pub(super) unsafe fn wt_shared_take(
-    a_p0: *mut c_void,
+    a_p0: *mut sift_abi::HostWriteTarget,
     a_u0: u64,
     a_u1: u64,
     out_u2: &mut u64,
@@ -267,7 +267,7 @@ pub(super) unsafe fn wt_shared_take(
 }
 
 pub(super) unsafe fn wt_reserve_below(
-    a_p0: *mut c_void,
+    a_p0: *mut sift_abi::HostWriteTarget,
     a_u0: u64,
     a_u1: u64,
     a_u2: u64,
@@ -320,7 +320,7 @@ pub(super) unsafe fn wt_spare_push(
 }
 
 pub(super) unsafe fn wt_log_batch(
-    a_p0: *mut c_void,
+    a_p0: *mut sift_abi::HostWriteTarget,
     a_p1: *mut c_void,
     a_p2: *mut c_void,
     a_i0: i64,
@@ -412,7 +412,7 @@ pub(super) unsafe fn wt_get_page(
 }
 
 pub(super) unsafe fn wt_put_page(
-    a_p0: *mut c_void,
+    a_p0: *mut sift_abi::HostWriteTarget,
     a_p1: *mut c_void,
     a_u0: u64,
     err: *mut SiftErrBuf,
@@ -433,7 +433,10 @@ pub(super) unsafe fn wt_put_page(
     }
 }
 
-pub(super) unsafe fn wt_finish_layout(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn wt_finish_layout(
+    a_p0: *mut sift_abi::HostWriteTarget,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         *wt.meta.as_mut_ptr().add(52).cast::<u32>() = wt.next;
@@ -450,7 +453,10 @@ pub(super) unsafe fn wt_finish_layout(a_p0: *mut c_void, err: *mut SiftErrBuf) -
     }
 }
 
-pub(super) unsafe fn wt_finish_bulk(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn wt_finish_bulk(
+    a_p0: *mut sift_abi::HostWriteTarget,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         if !wt.bulk.is_null() {
@@ -511,7 +517,7 @@ pub(super) unsafe fn wt_finish_bulk(a_p0: *mut c_void, err: *mut SiftErrBuf) -> 
 }
 
 pub(super) unsafe fn wt_store_update_rel(
-    a_p0: *mut c_void,
+    a_p0: *mut sift_abi::HostWriteTarget,
     a_p1: *mut c_void,
     a_i0: i64,
     err: *mut SiftErrBuf,
@@ -551,8 +557,8 @@ pub(super) unsafe fn sr_init_env(
         let mcxt = super::pg_syms::CurrentMemoryContext;
         let mut pa_ret: u64 = 0;
         let pa_u0: u64 = ((nextents + 1) * 4) as u64;
-        st_try!(pg::sift_crt_pg_alloc(mcxt, pa_u0, &mut pa_ret, err));
-        *out_p0 = mcxt;
+        st_try!(pg::sift_crt_pg_alloc(mcxt.cast(), pa_u0, &mut pa_ret, err));
+        *out_p0 = mcxt.cast();
         *out_p1 = sift_maint_ring;
         *out_p2 = pa_ret as usize as *mut c_void;
         SiftStatus::Ok
@@ -575,7 +581,8 @@ pub(super) unsafe fn sr_stream_begin(
         sr.pf_page = a_u0 as u32;
         sr.pf_end = a_u1 as u32;
         let full = a_u2 != 0;
-        let old_cx = pg::sift_crt_pg_switch_context(sr.mcxt) as usize as *mut c_void;
+        let old_cx =
+            pg::sift_crt_pg_switch_context(sr.mcxt.cast()) as usize as *mut sift_abi::HostMemCtx;
 
         let mut ba_ret: u64 = 0;
         let ba_p0: *mut c_void = sr.index.cast();
@@ -594,7 +601,7 @@ pub(super) unsafe fn sr_stream_begin(
             &mut ba_ret,
             err,
         );
-        let _ = pg::sift_crt_pg_switch_context(old_cx);
+        let _ = pg::sift_crt_pg_switch_context(old_cx.cast());
         st_try!(st);
         sr.stream = ba_ret as usize as *mut c_void;
         SiftStatus::Ok

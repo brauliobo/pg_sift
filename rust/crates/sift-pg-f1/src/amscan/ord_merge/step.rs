@@ -352,7 +352,7 @@ pub(crate) unsafe fn ordm_state_impl(
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_ordm_open_from(
     prev: *mut SiftOrdMergeC,
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     rows: c_int,
     desc: bool,

@@ -4,7 +4,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
@@ -31,17 +31,17 @@ use super::maintenance_hooks::*;
 #[repr(C)]
 struct HeapDeadRs {
     scan: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     nblocks: u32,
     _pad: u32,
-    snap: *mut c_void,
+    snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     ord: *mut c_int,
     scx: *mut HostMemCtx,
 }
 
 unsafe fn open_dv_walk_state(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     hz: u32,
     eb: *mut SiftErrBuf,
 ) -> Result<(*mut DvWalkState, *mut c_void), SiftStatus> {
@@ -75,7 +75,7 @@ crate::col::maintenance_request!(AdoptPrep { flag0: bool, number0: i64, arg0: *m
     let cur = unsafe { sift_cpg_mcxt_current() };
     let cx = match unsafe {
         crate::leaf::helpers::cpg_mcxt_create_child(
-            cur.cast(),
+            cur,
             c"sift_col adopt partitions",
             true,
             eb,
@@ -98,13 +98,13 @@ crate::col::maintenance_request!(AdoptPrep { flag0: bool, number0: i64, arg0: *m
         if st != SiftStatus::Ok {
             return st;
         }
-        crate::try_status!(unsafe { maint_use_partitions_rs(snap, eb) });
+        crate::try_status!(unsafe { maint_use_partitions_rs(snap.cast(), eb) });
         let ver = unsafe { (*snap.cast::<crate::store::store_ops::CSiftDirSnapshot>()).version };
         let myoid = unsafe { sift_cpg_rel_oid(index.cast()) };
         if maint_part_kb.load(core::sync::atomic::Ordering::Relaxed) != 0
             && !(cr.value0 as u32 == myoid && cr.value1 == u64::from(ver))
         {
-            let pc = crate::pg_value!(unsafe { pg::raw::dir_parts_read(index, snap, eb) });
+            let pc = crate::pg_value!(unsafe { pg::raw::dir_parts_read(index, snap.cast(), eb) });
             if pc.0 == 0 {
                 let cxc = crate::pg_value!(unsafe { pg::raw::maint_segment_cx(eb) });
                 let mut nsegs = 0;
@@ -156,7 +156,7 @@ crate::col::maintenance_request!(AdoptCommit { number0: i64, arg0: *mut c_void, 
     };
     unsafe { ma.apply(index.cast(), eb) }
 });
-crate::col::maintenance_request!(DvFoldBegin { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, value0: u64, value1: u64 } |cr, eb| {
+crate::col::maintenance_request!(DvFoldBegin { arg0: *mut c_void, arg1: *mut HostF1Log, arg2: *mut c_void, arg3: *mut c_void, value0: u64, value1: u64 } |cr, eb| {
     let index = cr.arg0;
     let log = cr.arg1;
     let _wc = crate::pg_value!(unsafe { pg::raw::wal_snapshot_conflict(index, cr.value1, eb) });
@@ -373,10 +373,10 @@ crate::col::maintenance_request!(ReapBegin { flag0: bool, number0: i64, arg0: *m
         let scx = cxc as *mut HostMemCtx;
         let h = Box::into_raw(Box::new(HeapDeadRs {
             scan,
-            slot,
+            slot: slot.cast(),
             nblocks,
             _pad: 0,
-            snap,
+            snap: snap.cast(),
             ord: ord_p.cast(),
             scx,
         }));
@@ -400,7 +400,7 @@ crate::col::maintenance_request!(ReapEnd { arg0: *mut c_void } |cr, _err| {
     unsafe { pg::raw::table_index_fetch_end(h.scan, &mut eb2) };
     unsafe {
         sift_cpg_pfree(h.ord.cast());
-        sift_cpg_dir_free(h.snap);
+        sift_cpg_dir_free(h.snap.cast());
     }
     SiftStatus::Ok
 });

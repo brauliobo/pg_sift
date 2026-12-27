@@ -122,7 +122,10 @@ pub const fn dvd_part_takes(d: &CSiftPartDesc) -> bool {
 /// # Safety
 /// `px` and `ix` must be valid pointers.
 #[inline]
-pub unsafe fn pdel_may_hit(px: *const c_void, ix: *const CSiftTidIndexEntry) -> bool {
+pub unsafe fn pdel_may_hit(
+    px: *const sift_abi::HostPendingIndex,
+    ix: *const CSiftTidIndexEntry,
+) -> bool {
     // SAFETY: caller guarantees valid `px` and `ix`.
     // SAFETY: caller guarantees valid `ix`.
     let (p, e) = unsafe { (&*px.cast::<CSiftPendDelIndexPrefix>(), &*ix) };

@@ -53,7 +53,6 @@ use super::slot_rt::{
     sift_f2s_view_project_all, sift_f2s_view_project_member,
 };
 use super::storage_api::sift_f2s_object_pairs;
-use super::store_structs::CSiftPart;
 use super::structs::{CScopeParts, CScopeSlot};
 use super::v3_rt::sift_pg_v3_load_pairs;
 
@@ -71,10 +70,10 @@ use crate::f2::scope::common::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_CMAP_DIRECT};
 /// Replaces `sift_f2s_parts_new` (`src/col/f2/scope/ent.c`).
 pub(crate) unsafe fn sift_f2s_parts_new(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     heap: *mut HostRel,
     sc: *const CScopeCfgFull,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     pm: *mut c_void,
     nparts: i32,
 ) -> *mut CScopeParts {
@@ -133,10 +132,10 @@ pub(crate) unsafe fn sift_f2s_parts_new(
 pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairMapC {
     let p = unsafe { &mut *p_ptr };
     if p.pm.is_null() && p.pair_gen != 0 {
-        p.pm = unsafe { sift_f2s_object_pairs(p_ptr.cast()) };
+        p.pm = unsafe { sift_f2s_object_pairs(p_ptr) };
     }
     if p.pm.is_null() {
-        let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr.cast())) };
+        let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr)) };
         let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
         let owner = if !sc.owner.is_null() {
             sc.owner
@@ -306,7 +305,7 @@ pub(crate) unsafe fn sift_f2s_project_want(
     Phase::ProjectWant.visit();
     let sc = unsafe { &*sc_ptr };
     let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-    let ncols = u32::from(unsafe { (*part.cast::<CSiftPart>()).hdr.ncols });
+    let ncols = u32::from(unsafe { (*part).hdr.ncols });
     unsafe {
         sift_rs_f2b_project_want_base(
             want,
@@ -329,7 +328,7 @@ pub(crate) unsafe fn sift_f2s_project_want(
         }
         if (need & SIFT_F2S_NEED_MEAS) != 0 {
             let mm = CSiftMeasMask { w: mask.map_mask.w };
-            sift_f2s_maps_want(p_ptr.cast(), s_ptr.cast(), mm, want);
+            sift_f2s_maps_want(p_ptr, s_ptr.cast(), mm, want);
             sift_f2s_lists_want(p_ptr, s_ptr, mm, want);
         }
     }
@@ -397,7 +396,7 @@ pub(crate) unsafe fn decode_sel(
     let (p, s) = unsafe { (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>()) };
     let ph = unsafe { phys_cfg(p_ptr, s_ptr) };
     let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-    let ncols = unsafe { (*part.cast::<CSiftPart>()).hdr.ncols } as usize;
+    let ncols = unsafe { (*part).hdr.ncols } as usize;
     let mut want = vec![false; ncols.max(1)];
     let want_extra = unsafe { (*r_ptr).want_extra };
     let mask = if unsafe { (*r_ptr).has_need } {
@@ -515,13 +514,11 @@ pub(crate) unsafe fn decode_sel(
             unsafe { mark_all_excluded(p.rel, sel.n.max(1) as usize, r) };
         }
     }
-    unsafe {
-        sift_f2s_exclude_absorbed(p_ptr.cast(), s_ptr.cast(), g, sel.at, sel.n, r_ptr.cast())
-    };
+    unsafe { sift_f2s_exclude_absorbed(p_ptr, s_ptr.cast(), g, sel.at, sel.n, r_ptr.cast()) };
     if !p.predicate.is_null()
         && !unsafe {
             sift_f2s_predicate_filter(
-                p_ptr.cast(),
+                p_ptr,
                 s_ptr.cast(),
                 (&raw const gv.v).cast(),
                 at,
@@ -654,7 +651,7 @@ pub(crate) unsafe fn decode_sel(
         if map_mm.any() {
             unsafe {
                 sift_f2s_maps_decode(
-                    p_ptr.cast(),
+                    p_ptr,
                     s_ptr.cast(),
                     (&raw const gv.v).cast(),
                     at,

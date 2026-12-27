@@ -5,7 +5,7 @@ pub unsafe fn cc_cd_create_try(
     rel: *mut sift_abi::HostRel,
     entry: *const c_void,
     tv: *const c_void,
-    cx_out: &mut *mut c_void,
+    cx_out: &mut *mut sift_abi::HostMemCtx,
     log_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -175,13 +175,13 @@ pub unsafe fn cc_cd_fits_read_try(
 pub unsafe fn gc_g_init() {
     let cx = unsafe { init_cache_kind(c"sift cache f2 table granules", &GC_G_KIND.0, true) };
     let mut s = CACHE_CX.get();
-    s.gc_g_cx = cx;
+    s.gc_g_cx = cx.cast();
     CACHE_CX.set(s);
 }
 
 pub unsafe fn gc_g_key(
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     pin: *mut c_void,
     g: u32,
     uc: &mut bool,
@@ -189,7 +189,7 @@ pub unsafe fn gc_g_key(
     k: &mut GKey,
 ) {
     let (locator, part_gen, header_blk) = unsafe { pin_key_base(rel, pin, uc, rh) };
-    let s = unsafe { &*store.cast::<CSiftF2Store>() };
+    let s = unsafe { &*store };
     *k = GKey {
         locator,
         part_gen,
@@ -366,7 +366,7 @@ pub unsafe fn gc_g_load_lazy_try(
 pub unsafe fn gc_g_track_uncached_try(gb: *mut c_void) -> Result<(), sift_host::SiftError> {
     let gcx = unsafe { *gb.byte_add(16).cast::<*mut c_void>() };
     unsafe {
-        sift_cache_adopt_in_raw(gcx, sift_f2_pg_top_xact_cx());
+        sift_cache_adopt_in_raw(gcx.cast(), sift_f2_pg_top_xact_cx().cast());
         sift_f2_gbuf_track_xact(gb);
     }
     Ok(())
@@ -381,7 +381,7 @@ pub unsafe fn gc_g_adopt_and_attach_try(
     let mut eb = SiftErrBuf::zeroed();
     let raw = unsafe {
         sift_host_alloc(
-            gcx.cast(),
+            gcx,
             ptr::null_mut(),
             size_of::<CF2GcEntry>(),
             8,
@@ -396,7 +396,7 @@ pub unsafe fn gc_g_adopt_and_attach_try(
     e.key = unsafe { *k };
     let buf_cx = unsafe { *gb.byte_add(16).cast::<*mut c_void>() };
     unsafe {
-        sift_cache_adopt_in_raw(buf_cx, gcx);
+        sift_cache_adopt_in_raw(buf_cx.cast(), gcx);
         sift_f2_gbuf_untrack_xact(gb);
         *gb.byte_add(364).cast::<bool>() = true;
         let _ = sift_f2_gbuf_ref(gb);
@@ -446,7 +446,7 @@ pub unsafe fn gc_g_refcnt(gb: *const c_void) -> i64 {
 pub unsafe fn gc_f_init() {
     let cx = unsafe { init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true) };
     let mut s = CACHE_CX.get();
-    s.gc_f_cx = cx;
+    s.gc_f_cx = cx.cast();
     CACHE_CX.set(s);
 }
 
@@ -524,14 +524,7 @@ pub unsafe fn gc_f_inflate_try(
         if kind == SIFT_CELL_F8 as c_int {
             let mut eb = SiftErrBuf::zeroed();
             let ptr_f = unsafe {
-                sift_host_alloc(
-                    fcx.cast(),
-                    ptr::null_mut(),
-                    SIFT_FRAME_ROWS * 8,
-                    8,
-                    false,
-                    &mut eb,
-                )
+                sift_host_alloc(fcx, ptr::null_mut(), SIFT_FRAME_ROWS * 8, 8, false, &mut eb)
             };
             if ptr_f.is_null() {
                 return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
@@ -579,9 +572,13 @@ pub unsafe fn gc_f_drop_unkept() {
     }
 }
 
-unsafe fn alloc_copy_in(cx: *mut c_void, src: *const u8, len: usize) -> Result<*mut u8, SiftError> {
+unsafe fn alloc_copy_in(
+    cx: *mut sift_abi::HostMemCtx,
+    src: *const u8,
+    len: usize,
+) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let dst = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), len.max(1), 8, false, &mut eb) };
+    let dst = unsafe { sift_host_alloc(cx, ptr::null_mut(), len.max(1), 8, false, &mut eb) };
     if dst.is_null() {
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
@@ -604,7 +601,7 @@ pub unsafe fn gc_f_install_unkept_try(
     unsafe { gc_f_drop_unkept() };
     let cx = unsafe { make_unkept_cx(c"sift f2 unkept frame", gc_fu_gone)? };
     let mut s = CACHE_CX.get();
-    s.gc_fu_cx = cx;
+    s.gc_fu_cx = cx.cast();
     CACHE_CX.set(s);
     unsafe {
         *oo = ptr::null_mut();
@@ -612,13 +609,13 @@ pub unsafe fn gc_f_install_unkept_try(
         *fo = ptr::null_mut();
     }
     if !f8.is_null() {
-        let p = unsafe { alloc_copy_in(cx, f8.cast(), SIFT_FRAME_ROWS * 8)? };
+        let p = unsafe { alloc_copy_in(cx.cast(), f8.cast(), SIFT_FRAME_ROWS * 8)? };
         unsafe { *fo = p.cast() };
     } else if !off.is_null() {
-        let po = unsafe { alloc_copy_in(cx, off.cast(), (ns as usize + 1) * 4)? };
+        let po = unsafe { alloc_copy_in(cx.cast(), off.cast(), (ns as usize + 1) * 4)? };
         let blen = unsafe { *off.add(ns as usize) } as usize;
         let pb = if blen > 0 {
-            unsafe { alloc_copy_in(cx, bb.cast(), blen)? }
+            unsafe { alloc_copy_in(cx.cast(), bb.cast(), blen)? }
         } else {
             ptr::null_mut()
         };
@@ -632,7 +629,7 @@ pub unsafe fn gc_f_install_unkept_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn gc_f_copy_keep_try(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     so: *const u32,
     sb: *const c_char,
     ns: u32,
@@ -659,7 +656,7 @@ pub unsafe fn gc_f_copy_keep_try(
 pub unsafe fn gc_b_init() {
     let cx = unsafe { init_cache_kind(c"sift cache f2 table row pack blocks", &GC_B_KIND.0, true) };
     let mut s = CACHE_CX.get();
-    s.gc_b_cx = cx;
+    s.gc_b_cx = cx.cast();
     CACHE_CX.set(s);
 }
 
@@ -708,10 +705,10 @@ pub unsafe fn gc_b_read_unkept_try(
     unsafe { gc_b_drop_unkept() };
     let cx = unsafe { make_unkept_cx(c"sift f2 unkept block", gc_bu_gone)? };
     let mut s = CACHE_CX.get();
-    s.gc_bu_cx = cx;
+    s.gc_bu_cx = cx.cast();
     CACHE_CX.set(s);
     let part = unsafe { (*pin.cast::<CSiftF2PartPin>()).part };
-    let old = unsafe { sift_r3_mcxt_switch(cx) };
+    let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
     let res = row_pack_read_block_rs(rel, part.cast(), blk);
     unsafe { sift_r3_mcxt_switch(old) };
     let blk_ptr = res?.cast::<c_void>();
@@ -747,7 +744,7 @@ pub unsafe fn gc_locate_checked_try(
     let found = unsafe {
         locate_checked_packed_res(
             rel,
-            s,
+            s.cast(),
             tid,
             ptr::null(),
             ptr::null_mut(),

@@ -93,7 +93,7 @@ pub struct CSiftAggFoundFact {
     pub ops: *const c_void,
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
 }
 
 /// C-ABI mirror of `SiftAggFoundStats` (`src/agg/join/ffi.h`).
@@ -109,14 +109,14 @@ pub struct CSiftAggFoundStats {
 pub use crate::abi::sift_types::CSiftAggKey;
 
 pub fn mcxt_create_small(parent: u64, name: &CStr) -> Result<u64, SiftError> {
-    let out: *mut c_void =
-        sift_pg_base::guard::host_out(ptr::null_mut::<c_void>(), |output, eb| {
+    let out: *mut sift_abi::HostMemCtx =
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: `sift_host_pg_mcxt_create_small` is `SIFT_HOST_TRY`-guarded.
             unsafe {
                 sift_host_pg_mcxt_create_small(
                     p_u64(parent),
                     name.as_ptr(),
-                    core::ptr::from_mut(output).cast(),
+                    core::ptr::from_mut(output),
                     eb,
                 )
             }
@@ -539,7 +539,7 @@ pub fn pg_own_box<T>(cx: u64, val: T) -> Result<(*mut T, *mut c_void), SiftError
 }
 
 /// Drops a `pg_own_box` slot immediately (e.g. in `EndCustomScan`), disarming the context callback.
-pub fn pg_drop_owned_slot(slot: *mut c_void) -> Result<(), SiftError> {
+pub fn pg_drop_owned_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     if !slot.is_null() {
         join_host::ext::tail::own(u64_pm(slot), 0, 1, &[])?[0];
     }
@@ -556,7 +556,7 @@ where
     if cs[2] != 0 {
         let slot = cleanup(cs[0], p_u64::<T>(cs[2]))?;
         join_host::structs::tail::update_state(node, 0, 2)?[0];
-        pg_drop_owned_slot(slot)?;
+        pg_drop_owned_slot(slot.cast())?;
     }
     Ok(0)
 }
@@ -572,9 +572,9 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     best: *mut c_void,
-    tlist: *mut c_void,
-    clauses: *mut c_void,
-    custom_plans: *mut c_void,
+    tlist: *mut sift_abi::PgList,
+    clauses: *mut sift_abi::PgList,
+    custom_plans: *mut sift_abi::PgList,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -688,7 +688,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     0
                 }
                 13 => {
-                    crate::plan::join::batch_pipe::batch_reg_forget(ctx);
+                    crate::plan::join::batch_pipe::batch_reg_forget(ctx.cast());
                     0
                 }
                 14 => {

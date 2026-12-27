@@ -403,7 +403,9 @@ unsafe fn alloc_copy<T: Copy>(
 ) -> Result<*mut T, SiftStatus> {
     let mut raw = ptr::null_mut();
     // SAFETY: allocates in PG `MemoryContext cx` inside `SIFT_HOST_TRY`.
-    status_ok(unsafe { sift_store_host_mcxt_alloc(cx, core::mem::size_of::<T>(), &mut raw, err) })?;
+    status_ok(unsafe {
+        sift_store_host_mcxt_alloc(cx.cast(), core::mem::size_of::<T>(), &mut raw, err)
+    })?;
     let typed = raw as *mut T;
     // SAFETY: `typed` points to newly allocated `size_of::<T>()` bytes.
     unsafe { ptr::write(typed, val) };

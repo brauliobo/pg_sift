@@ -71,7 +71,7 @@ pub(crate) struct CScopeSlotFull {
     pub ng: u32,
     pub phys_first: u32,
     pub _pad0: u32,
-    pub part: *mut c_void,
+    pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub map: *mut c_void,
     pub map_read: bool,
     pub _pad1: [u8; 7],
@@ -113,7 +113,7 @@ pub(crate) struct CScopeSlotFull {
     pub preagg_read: bool,
     pub _pad6b: [u8; 7],
     pub scan: *mut c_void,
-    pub window: *mut c_void,
+    pub window: *mut sift_abi::HostMemCtx,
     pub first: u32,
     pub count: u32,
     pub end: u32,
@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
     rel: *mut HostRel,
     d: *const CSiftPartDesc,
     part_id: u32,
-    out: &mut *mut c_void,
+    out: &mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_part_open_desc(rel, d.cast(), part_id, out, err) }
@@ -433,7 +433,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_read_section(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     tag: u16,
     out: *mut *mut c_void,
     len_out: &mut u64,
@@ -446,7 +446,7 @@ pub(crate) use crate::f2::scope::store::pg_leaf::sift_pg_part_section as sift_pg
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_granule_fits(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gs: *const CSiftSecDirEntry,
     gd: *const CSiftGranuleDesc,
 ) -> bool {
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_granule_fits(
 
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_granule_head_ok(
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     rec: *const c_char,
     gd: *const CSiftGranuleDesc,
 ) -> bool {
@@ -463,7 +463,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_granule_head_ok(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_xid_cache_init(xc: *mut c_void, snap: *mut c_void) {
+pub(crate) unsafe fn sift_pg_w5a_xid_cache_init(xc: *mut c_void, snap: *mut sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
 }
 
@@ -517,7 +517,9 @@ pub(crate) unsafe fn sift_pg_w5a_bridge_unnamed(
 pub(crate) use crate::f2::scope::common::sift_f2_rel_hash;
 
 #[inline]
-pub(crate) unsafe fn sift_scope_build_em_live(build: *const c_void) -> bool {
+pub(crate) unsafe fn sift_scope_build_em_live(
+    build: *const crate::cube::abi::RustScopeBuild,
+) -> bool {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
     unsafe { crate::f2::cube::api_core::sift_scope_build_em_live(build) }
 }
@@ -533,26 +535,27 @@ pub(crate) unsafe fn ensure_parts_cx(
     slot_off: usize,
     name: &'static core::ffi::CStr,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let slot = unsafe { parts_field::<*mut c_void>(p, slot_off) };
     if unsafe { *slot }.is_null() {
-        let parent = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
-        let rs =
-            unsafe { super::pg_leaf::sift_pg_mcxt_create(parent, name.as_ptr(), false, slot, err) };
+        let parent = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
+        let rs = unsafe {
+            super::pg_leaf::sift_pg_mcxt_create(parent, name.as_ptr(), false, slot.cast(), err)
+        };
         if rs != SiftStatus::Ok {
             return Err(rs);
         }
     }
-    Ok(unsafe { *slot })
+    Ok(unsafe { (*slot).cast() })
 }
 
 pub(crate) unsafe fn reset_parts_gcx(
     p: *mut CScopeParts,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let gcx_slot = unsafe { &mut (*p).gcx };
     if gcx_slot.is_null() {
-        let parent = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
+        let parent = unsafe { super::delta_rt::sift_pg_mcxt_of(p) };
         crate::check_status(unsafe {
             super::pg_leaf::sift_pg_mcxt_create(
                 parent,
@@ -563,9 +566,7 @@ pub(crate) unsafe fn reset_parts_gcx(
             )
         })?;
     } else {
-        crate::check_status(unsafe {
-            super::delta_rt::sift_host_pg_mcxt_reset((*gcx_slot).cast(), err)
-        })?;
+        crate::check_status(unsafe { super::delta_rt::sift_host_pg_mcxt_reset(*gcx_slot, err) })?;
     }
     Ok(*gcx_slot)
 }
@@ -573,12 +574,11 @@ pub(crate) unsafe fn reset_parts_gcx(
 pub(crate) unsafe fn slot_part_open(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
-) -> *mut c_void {
+) -> *mut sift_pg_col::host::types::CSiftPart {
     let s = unsafe { &mut *s_ptr };
     if s.part.is_null() {
-        let old = unsafe {
-            super::pg_leaf::sift_pg_mcxt_switch(super::delta_rt::sift_pg_mcxt_of(p_ptr.cast()))
-        };
+        let old =
+            unsafe { super::pg_leaf::sift_pg_mcxt_switch(super::delta_rt::sift_pg_mcxt_of(p_ptr)) };
         let mut part = core::ptr::null_mut();
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call((*p_ptr).rel, |eb| {

@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                 if !sr.derived_quals_implied && !sr.vqual.is_null() {
                     let res = stored_residual_inner(&par.stored, par.spec, err);
                     return_on_error!(err);
-                    let nq = pg_list_len((*res).vqual);
+                    let nq = pg_list_len((*res).vqual.cast());
                     par.stored_quals = ptr::null_mut();
                     par.stored_nquals = 0;
                     par.stored_nqual_leaves = 0;
@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                         let mut ok = true;
                         for i in 0..nq {
                             if !compile_qual_inner(
-                                pg_list_nth((*res).vqual, i),
+                                pg_list_nth((*res).vqual.cast(), i),
                                 sq.add(i as usize),
                                 &mut nleaves,
                                 err,
@@ -197,7 +197,7 @@ unsafe fn tracked_part_visible(
         if (*par.vet).heard_xmin == 0 {
             return false;
         }
-        sift_host_pg_mcxt_reset(par.gcx.cast(), err);
+        sift_host_pg_mcxt_reset(par.gcx, err);
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let mut part = ptr::null_mut();
@@ -357,9 +357,9 @@ unsafe fn row_open_month_partner(
         let indexes = sift_pg_pp_rel_op(4, 0, heap, 0, ptr::null(), ptr::null(), err);
         let mut found = false;
         if !has_err(err) {
-            let n = pg_list_len(indexes);
+            let n = pg_list_len(indexes.cast());
             for i in 0..n {
-                let ixoid = pg_list_nth_oid(indexes, i);
+                let ixoid = pg_list_nth_oid(indexes.cast(), i);
                 if ixoid == day_oid {
                     continue;
                 }
@@ -401,7 +401,7 @@ unsafe fn row_open_month_partner(
                 }
             }
         }
-        pg_list_free(indexes);
+        pg_list_free(indexes.cast());
         if heap != (*o).rel {
             let mut ce = SiftErrBuf::zeroed();
             sift_pg_pp_rel_op(3, 0, heap, 0, ptr::null(), ptr::null(), &mut ce);
@@ -634,7 +634,7 @@ pub(crate) unsafe fn try_stored_inner(
         return_on_error!(err, false);
         if !record.is_null()
             && !is_gran
-            && part_hdr_ngranules(or.part) != 1
+            && part_hdr_ngranules(or.part.cast()) != 1
             && preagg_record_unit(&par.stored, record, or.desc.cast())
                 != SIFT_PREAGG_UNIT_PER_GRANULE
             && !preagg_offer_reads_partials(&par.stored, record, o)
@@ -718,7 +718,7 @@ pub(crate) unsafe fn preagg_cover_inner(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     preds: *const SiftColPred,
     npreds: c_int,
@@ -769,7 +769,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         filter.npreds = npreds;
         filter.snap = snap;
         if npreds > 0 {
-            filter.psets = sift_f2_pred_sets_new(sift_host_current_mcxt().cast(), npreds).cast();
+            filter.psets = sift_f2_pred_sets_new(sift_host_current_mcxt(), npreds).cast();
         }
         let mut total = 0;
         let mut n = 0;
@@ -840,7 +840,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cover(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     preds: *const SiftColPred,
     npreds: c_int,
@@ -860,7 +860,7 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     keys: *const c_void,
     nkeys: c_int,

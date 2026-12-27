@@ -9,7 +9,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
     has_out: *mut bool,
@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
 pub unsafe fn sift_rs_f2a_scope_months_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     months: *mut *mut i32,
     n_out: *mut u32,
     err: *mut SiftErrBuf,
@@ -90,9 +90,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     let (mr, rr) = unsafe { (&*m, &*r) };
     let mut nm = 0u32;
     // SAFETY: gets monthmap bucket count.
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scope_monthmap_nmonths(m.cast::<c_void>(), r, &mut nm, err)
-    });
+    crate::try_status!(unsafe { sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nm, err) });
     let mut more = ptr::null();
     let mut nmore = 0u32;
     // SAFETY: queries `e->added_months`.
@@ -108,7 +106,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         if ord != u32::MAX {
             // SAFETY: reads excl months.
             crate::try_status!(unsafe {
-                sift_rs_f2a_scope_excl_months(m.cast::<c_void>(), ord, &mut excl_m, &mut nexcl, err)
+                sift_rs_f2a_scope_excl_months(m, ord, &mut excl_m, &mut nexcl, err)
             });
         }
     }
@@ -116,16 +114,8 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     if nm > 0 {
         let mut got = 0u32;
         // SAFETY: reads monthmap buckets.
-        let st = unsafe {
-            sift_rs_f2a_scope_monthmap_buckets(
-                m.cast::<c_void>(),
-                r,
-                bk.as_mut_ptr(),
-                nm,
-                &mut got,
-                err,
-            )
-        };
+        let st =
+            unsafe { sift_rs_f2a_scope_monthmap_buckets(m, r, bk.as_mut_ptr(), nm, &mut got, err) };
         if !st.is_ok() {
             // SAFETY: frees `excl_m`.
             unsafe { pfree(excl_m) };
@@ -168,7 +158,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
     acc: *mut SiftScopeCubeAccC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     added: *const i64,
     nadded: u32,
     removed: *const i64,
@@ -251,7 +241,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
 }
 
 pub(crate) unsafe fn fetch_member_cubes(
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     ids: &[i64],
     month: SiftScopeSpanC,
     err: *mut SiftErrBuf,
@@ -310,7 +300,7 @@ pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(
         let mut root = SiftScopeL2RootC::default();
         // SAFETY: reads root `k`.
         crate::try_status!(unsafe {
-            crate::f2::cube::abi::sift_f2a_scope_root_at(m.cast::<c_void>(), k, &mut root, err)
+            crate::f2::cube::abi::sift_f2a_scope_root_at(m, k, &mut root, err)
         });
         if root.topk_count > 0 {
             n += 1;

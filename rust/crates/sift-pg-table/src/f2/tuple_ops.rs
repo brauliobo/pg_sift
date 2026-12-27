@@ -23,11 +23,11 @@ unsafe extern "C" {
 
 #[repr(C)]
 struct BuildSnapshotRs {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     _cleanup: [u8; 24],
     blocks: u64,
     scans: u64,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
 }
 
 pub fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
@@ -134,7 +134,7 @@ pub fn put_option(
 pub fn set_snapshot(build: *mut c_void, input_snapshot: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let b = &mut *build.cast::<BuildSnapshotRs>();
-        b.snapshot = input_snapshot;
+        b.snapshot = input_snapshot.cast();
 
         Ok(())
     }
@@ -228,7 +228,7 @@ pub fn hot_unchanged(
         let mut attr = -1i32;
         let mut hot = true;
         while hot {
-            attr = bms_next_member(bms, attr);
+            attr = bms_next_member(bms.cast(), attr);
             if attr < 0 {
                 break;
             }
@@ -248,10 +248,10 @@ pub fn hot_unchanged(
 
 #[derive(Debug, Default)]
 pub struct IndexBuild {
-    pub estate: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
     pub context: *mut c_void,
     pub slot: *mut c_void,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub attrs: *mut c_void,
     pub temporary: u64,
     pub mvcc: u64,
@@ -271,8 +271,8 @@ pub fn index_build(
             let res: Result<(), SiftError> = (|| {
                 let base = crate::f2::pg::prepare_executor(tbl.cast(), ii)?;
                 let mut attrs = crate::f2::pg::index_attrs(ii)?;
-                if !attrs.is_null() && bms_is_member(7, attrs) {
-                    bms_free(attrs);
+                if !attrs.is_null() && bms_is_member(7, attrs.cast()) {
+                    bms_free(attrs.cast());
                     attrs = ptr::null_mut();
                 }
                 let conc = rd_at::<bool>(ii, pg_layout().index_concurrent);
@@ -293,8 +293,8 @@ pub fn index_build(
                 };
                 output.estate = base.estate;
                 output.context = base.context;
-                output.slot = base.slot;
-                output.snapshot = sn;
+                output.slot = base.slot.cast();
+                output.snapshot = sn.cast();
                 output.attrs = attrs;
                 output.temporary = u64::from(temp);
                 output.mvcc = u64::from(mvcc);
@@ -376,7 +376,7 @@ pub fn sort_keys(
                     nk as i32,
                 )?;
                 output.sort = r.sort;
-                output.slot = r.slot;
+                output.slot = r.slot.cast();
                 Ok(())
             })();
 
@@ -400,7 +400,7 @@ pub fn sort_finish(
                 crate::f2::pg::finish_scan(scan, sort)?;
                 crate::f2::pg::drop_slot(slot)?;
                 let sl = crate::f2::pg::minimal_slot(desc)?;
-                output = sl;
+                output = sl.cast();
                 Ok(())
             })();
 
@@ -415,12 +415,12 @@ pub struct NextRow {
     pub found: u64,
     pub key: u64,
 }
-pub fn next_row(scan: *mut c_void, slot: *mut c_void) -> Result<NextRow, SiftError> {
+pub fn next_row(scan: *mut c_void, slot: *mut sift_abi::HostSlot) -> Result<NextRow, SiftError> {
     unsafe {
         let mut output: NextRow = Default::default();
         {
             let sl = slot;
-            crate::f2::pg::next_slot(scan, sl).map(|r| {
+            crate::f2::pg::next_slot(scan, sl.cast()).map(|r| {
                 output.found = r as u64;
                 output.key = if (r as u64) != 0 {
                     sift_key_from_tid(sl.cast::<u8>().add(pg_layout().slot_tid).cast())
@@ -612,11 +612,12 @@ pub fn load_restrictions(relation: *mut c_void, parallel: bool) -> Result<u64, S
             }
         }
         let ixs = crate::f2::pg::index_list(rel.cast())?;
-        let len = crate::f2::leaf::tbl_q(crate::f2::leaf::Q_UTIL_LIST_LEN, ixs, ptr::null(), 0);
+        let len =
+            crate::f2::leaf::tbl_q(crate::f2::leaf::Q_UTIL_LIST_LEN, ixs.cast(), ptr::null(), 0);
         for i in 0..len {
             let oid = crate::f2::leaf::tbl_q(
                 crate::f2::leaf::Q_UTIL_LIST_NTH_OID,
-                ixs,
+                ixs.cast(),
                 ptr::null(),
                 i as i64,
             );

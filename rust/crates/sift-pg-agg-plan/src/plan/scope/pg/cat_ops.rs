@@ -385,7 +385,7 @@ pub fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
         4 => {
             let mut n: c_int = 0;
             let p = p2u(crate::plan::host::inlines::sift_scope_pack_sjs(
-                u2p(g(0)),
+                u2p(g(0)).cast(),
                 u2p(a),
                 &mut n,
             )?);

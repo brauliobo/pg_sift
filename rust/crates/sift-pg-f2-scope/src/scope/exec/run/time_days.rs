@@ -1,7 +1,6 @@
 //! Day/week grain execution (`read_days_or_weeks`) and COUNT(DISTINCT)
 //! member-level fallback (`dist_check`), split from `time_member.rs`.
 
-use core::ffi::c_void;
 use core::ptr;
 
 use sift_abi::pg::{DATEOID, INT8OID, TEXTOID, VARCHAROID};
@@ -59,7 +58,7 @@ impl Drop for SinkGuard {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_days_or_weeks<F>(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     root: *const SiftScopeL2RootC,
     key: i64,
@@ -168,7 +167,7 @@ where
         hi: scope_day_end(d_hi),
     };
     let ndays = (d_hi - d_lo + 1) as u32;
-    let cfg = unsafe { (*sv.parts.cast::<crate::scope::store::structs::CScopeParts>()).sc };
+    let cfg = unsafe { (*sv.parts).sc };
     let collect = || -> Result<_, sift_host::SiftError> {
         let mut gone = SinkGuard(unsafe { CSiftF2sSink::days(cfg, d_lo, ndays) }?);
         let mut added = SinkGuard(unsafe { CSiftF2sSink::days(cfg, d_lo, ndays) }?);
@@ -240,7 +239,7 @@ where
                 let mut e_ok = false;
                 let st = unsafe {
                     crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_days_cubes_stored(
-                        sv.meta.cast(),
+                        sv.meta,
                         key_ord,
                         lo,
                         hi,
@@ -455,7 +454,7 @@ where
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn dist_check(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,

@@ -43,7 +43,7 @@ pub(super) struct MemberReadFull {
     pub(super) last: [u64; 2],
     pub(super) total: u32,
     pub(super) limit: u32,
-    pub(super) map: *mut c_void,
+    pub(super) map: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     pub(super) by_key: bool,
     pub(super) _pad1: [u8; 7],
     pub(super) key: i64,
@@ -70,7 +70,8 @@ pub(super) struct HandoffPlanPrefix {
 pub(super) struct LinVisitCtx {
     pub(super) base: *mut c_void,
     pub(super) oid: u32,
-    pub(super) func: Option<unsafe extern "C" fn(*const c_void, *mut c_void)>,
+    pub(super) func:
+        Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
     pub(super) arg: *mut c_void,
     pub(super) ok: bool,
 }
@@ -127,7 +128,7 @@ pub(super) struct TransformEventView {
 /* ---- Dim Plan FileSet I/O ---- */
 
 pub(crate) unsafe fn sift_pg_dim_plan_write_fs(
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     plan: *const CSiftScopeDimPlan,
     err: *mut SiftErrBuf,
@@ -165,7 +166,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_write_fs(
 }
 
 pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
-    fs: *mut c_void,
+    fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     n: u32,
     dbytes: usize,
@@ -217,8 +218,8 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
 
 pub(crate) unsafe fn sift_pg_transform_part_blocks(
     rel: *mut HostRel,
-    part: *const c_void,
-    keep: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    keep: *const sift_pg_col::host::types::CSiftPart,
     ext_out: *mut *mut CSiftExtent,
     n_out: *mut i32,
     handled_out: &mut bool,
@@ -229,13 +230,7 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
         *n_out = 0;
         *handled_out = false;
         host_try_copy(err, || {
-            *handled_out = crate::host::sift_transform_part_blocks(
-                rel,
-                part.cast(),
-                keep.cast(),
-                ext_out,
-                n_out,
-            )
+            *handled_out = crate::host::sift_transform_part_blocks(rel, part, keep, ext_out, n_out)
         })
     }
 }
@@ -442,7 +437,7 @@ pub(crate) unsafe fn sift_pg_transform_root_exists(
 
 pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     rel: *mut HostRel,
-    pt: *mut c_void,
+    pt: *mut sift_pg_col::host::types::CSiftPart,
     flags_out: &mut u32,
     srcs_out: *mut *mut u64,
     nsrc_out: &mut u32,
@@ -455,8 +450,7 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     }
     let st = unsafe {
         host_try_copy(err, || {
-            found =
-                crate::host::sift_transform_read_part_event(rel, pt.cast(), (&raw mut ev).cast());
+            found = crate::host::sift_transform_read_part_event(rel, pt, (&raw mut ev).cast());
         })
     };
     if st != SiftStatus::Ok || !found {

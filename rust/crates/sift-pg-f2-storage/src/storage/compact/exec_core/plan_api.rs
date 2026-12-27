@@ -27,7 +27,7 @@ use crate::f2::consts::SEC_DERIVED_LIST;
 #[repr(C)]
 struct CDerivedView {
     _head: [u8; 8],
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     _mid: [u8; 64],
     header: [u8; 168],
     where_str: *const c_char,
@@ -50,9 +50,9 @@ const _: () = assert!(core::mem::size_of::<CDerivedPart>() == 408);
 #[inline]
 unsafe fn sift_derived_list_open(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut CDerivedPart {
-    (unsafe { crate::host::sift_derived_list_open(rel, part.cast()) }).cast()
+    (unsafe { crate::host::sift_derived_list_open(rel, part) }).cast()
 }
 
 #[inline]
@@ -61,7 +61,10 @@ unsafe fn sift_derived_list_matches_view(part: *const CDerivedPart, view: *const
 }
 
 #[inline]
-unsafe fn sift_derived_list_mvcc_ok(part: *const CDerivedPart, snap: *mut c_void) -> bool {
+unsafe fn sift_derived_list_mvcc_ok(
+    part: *const CDerivedPart,
+    snap: *mut sift_abi::HostSnap,
+) -> bool {
     unsafe { crate::host::sift_derived_list_mvcc_ok(part.cast(), snap) }
 }
 

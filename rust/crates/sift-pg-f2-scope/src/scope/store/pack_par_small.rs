@@ -121,7 +121,7 @@ unsafe extern "C" fn small_pack_loop_cb(thread: i32, arg: *mut c_void) {
 /// All non-optional pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
     raw_obj: *const CSiftScopeSection,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     plan_ptr: *mut CScopeStreamChunkPlan,
     nplan: u16,
     cold_end: u64,
@@ -360,10 +360,10 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 }
                 let has_mark;
                 (chunk_off, has_mark, _, _) = super::scope_write_meta(out);
-                unsafe { super::write_scope_data(out.cast(), (&raw const nsub).cast(), 4) }?;
+                unsafe { super::write_scope_data(out, (&raw const nsub).cast(), 4) }?;
                 unsafe {
                     super::write_scope_data(
-                        out.cast(),
+                        out,
                         (&raw const sub).cast(),
                         size_of::<CScopeSubChunk>() as u64,
                     )
@@ -373,13 +373,13 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 } else {
                     jb.raw
                 };
-                unsafe { super::write_scope_data(out.cast(), psrc.cast(), u64::from(take)) }?;
+                unsafe { super::write_scope_data(out, psrc.cast(), u64::from(take)) }?;
                 chunk_len = blen;
                 chunk_crc = jb.crc;
                 if has_mark {
                     unsafe {
                         sift_f2b_hook_write_mark(
-                            out.cast(),
+                            out,
                             chunk_off,
                             u64::from(chunk_len),
                             SEC_SCOPE_COW_CHUNK,

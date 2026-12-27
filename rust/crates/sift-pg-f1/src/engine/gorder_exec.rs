@@ -7,7 +7,7 @@ use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
 use sift_host::SiftError;
 
 use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
@@ -21,7 +21,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     sh: *const c_void,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     keep: *mut c_void,
     w_out: *mut GWalkWinnersOut,
     out_ok: *mut bool,
@@ -74,7 +74,7 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
     keys: *mut c_void,
     nkeys: c_int,
     quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     stats: *mut c_void,
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,

@@ -74,7 +74,7 @@ pub struct CSiftIndexState {
     pub dir: *mut c_void,
     pub analyzer: *mut c_void,
     pub nfields: c_int,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub priv_segs: *mut *mut CSiftSegment,
 }
 
@@ -205,7 +205,7 @@ pub struct CSiftFilter {
     pub exact_pages: i64,
     pub lossy_pages: i64,
     pub tuples: i64,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub capsb: i64,
     pub caprow: i64,
 }
@@ -234,7 +234,7 @@ pub struct CSiftTidBridgeMap {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTidBridge {
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub flags: u32,
     pub mem_budget: usize,
     pub finalized: bool,
@@ -271,7 +271,7 @@ pub struct CSiftTidBridge {
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPlan {
     pub st: *mut CSiftIndexState,
-    pub mcxt: *mut c_void,
+    pub mcxt: *mut sift_abi::HostMemCtx,
     pub nsegs: c_int,
     pub segno: *mut c_int,
     pub seg: *mut *mut CSiftSegment,

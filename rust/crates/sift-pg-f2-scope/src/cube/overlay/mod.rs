@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
 
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PATCH_MEMBERS,
@@ -108,9 +108,9 @@ fn span_last_month(s: &SiftScopeSpanC) -> i32 {
 }
 
 unsafe fn old_member(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     key: i64,
     member: i64,
     err: *mut SiftErrBuf,
@@ -158,10 +158,10 @@ unsafe fn old_member(
 /// Pointers must be valid for their counts.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_overlay_classify(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     key: i64,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     changed: *const i64,
     kept: *const bool,
     n: u32,
@@ -263,7 +263,7 @@ fn has_member(v: *const i64, n: u32, x: i64) -> bool {
 }
 
 pub(crate) unsafe fn for_each_node_part_gen(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     err: *mut SiftErrBuf,
     mut on_gen: impl FnMut(u32, u64) -> Result<bool, SiftStatus>,
@@ -297,9 +297,9 @@ pub(crate) unsafe fn for_each_node_part_gen(
 }
 
 unsafe fn node_has_dead(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: inspects every partition generation referenced by `nd`.
@@ -359,13 +359,13 @@ unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i3
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn scan_node(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: *const [f64; 2],
     r: &SiftScopeL2RootC,
     nd: &SiftScopeL1NodeC,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     ed: &SiftScopeEditC,
     sum: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
@@ -415,20 +415,20 @@ unsafe fn scan_node(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn nodes_cube(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: *const [f64; 2],
     r: *const SiftScopeL2RootC,
     shape: SiftScopeShapeC,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const HostScopeEntity,
     ed: &SiftScopeEditC,
     out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
     // SAFETY: checks L1 eligibility.
-    let l1_ok = unsafe { sift_f2a_scope_l1_can_serve(m.cast(), q) };
+    let l1_ok = unsafe { sift_f2a_scope_l1_can_serve(m, q) };
     // SAFETY: initializes `out`.
     crate::check_status(unsafe { scube_init_inner(out, shape, err) })?;
     if !r.is_null() {

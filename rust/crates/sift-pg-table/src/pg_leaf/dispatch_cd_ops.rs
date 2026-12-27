@@ -27,17 +27,21 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
         3 => {
             let st = unsafe { &*io.cp0.cast::<CSiftF2Store>() };
             let host = unsafe { &*st.host.cast::<CSiftF2HostOps>() };
-            io.p2 =
-                unsafe { (host.build_col_remap)(io.cp0, io.p0.cast(), io.p1, io.p3) }.cast_mut();
+            io.p2 = unsafe {
+                (host.build_col_remap)(io.cp0.cast(), io.p0.cast(), io.p1.cast(), io.p3.cast())
+            }
+            .cast_mut();
             Ok(())
         }
         4 if io.a == 1 && io.b > 0 => {
             let x = unsafe { &*io.p1.cast::<CSiftTblF2ExtraPrefix>() };
             let m = (io.b as c_int) + 7;
-            io.b1 = unsafe { sift_pg_base::pg::externs::bms_is_member(m, x.hot_blocking_attrs) };
-            io.b2 = unsafe { sift_pg_base::pg::externs::bms_is_member(m, x.summarized_attrs) };
+            io.b1 =
+                unsafe { sift_pg_base::pg::externs::bms_is_member(m, x.hot_blocking_attrs.cast()) };
+            io.b2 =
+                unsafe { sift_pg_base::pg::externs::bms_is_member(m, x.summarized_attrs.cast()) };
             io.u0 = u64::from(unsafe {
-                sift_pg_base::pg::externs::bms_is_member(m, x.protected_attrs)
+                sift_pg_base::pg::externs::bms_is_member(m, x.protected_attrs.cast())
             });
             Ok(())
         }
@@ -60,7 +64,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             let mut out = 0usize;
             unsafe {
                 sift_rs_f2_slot_patch_datum(
-                    io.cp0,
+                    io.cp0.cast(),
                     a_io.p1,
                     (io.c >> 8) as c_int,
                     (io.c & 0xFF) as u8,
@@ -382,11 +386,11 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             }
             1 | 2 => pg_call(220, io),
             4 => {
-                io.u0 = unsafe { sift_r3_host_mcxt_allocated(io.p1, true) } as u64;
+                io.u0 = unsafe { sift_r3_host_mcxt_allocated(io.p1.cast(), true) } as u64;
                 Ok(())
             }
             5 => {
-                unsafe { sift_mem_delete_release(io.p1) };
+                unsafe { sift_mem_delete_release(io.p1.cast()) };
                 Ok(())
             }
             6 => {

@@ -25,14 +25,14 @@ const OFF_S_SURVEY_GRANULES: usize = 4040;
 /// Pointers must be valid.
 pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     rel: *mut HostRel,
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
     pin: *mut c_void,
     pp: *const c_void,
     spans: *const c_void,
     nspans: c_int,
-    px: *const c_void,
-    snap: *mut c_void,
+    px: *const sift_abi::HostPendingIndex,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {
@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         for fg in &grans {
             let cur_b = unsafe { *b_ptr }.to_frontier();
             if fg.known && cur_b.excludes_val(fg.best_val) {
-                unsafe { frontier_note_pruned(s, 1) };
+                unsafe { frontier_note_pruned(s.cast(), 1) };
                 continue;
             }
             if survey {

@@ -29,7 +29,7 @@ pub use crate::f2::scope::store::common::CSiftScopePartMapEntry;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeMergeSrc {
-    pub meta: *const c_void,
+    pub meta: *const crate::cube::abi::SiftScopeMetaC,
     pub gidx_shift: u32,
     pub pad0: u32,
     pub part_gidx_map: *const CSiftPartGidxMap,
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_parts_gen_map(
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     parts: *const CSiftScopePartMapEntry,
     nparts: u32,
     gm: *const c_void,
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
         }
         let mut np = 0u32;
         // SAFETY: reads `m->hdr.nparts`.
-        unsafe { sift_f2b_hook_meta_nparts_part_at(m.cast(), &mut np) };
+        unsafe { sift_f2b_hook_meta_nparts_part_at(m, &mut np) };
         if np == 0 {
             return Ok(());
         }

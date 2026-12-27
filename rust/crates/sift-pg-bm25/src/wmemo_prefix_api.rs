@@ -414,7 +414,7 @@ pub(crate) unsafe fn prefix_union_status(
     min_bound: c_int,
     mut sb_lo: u32,
     mut sb_hi: u32,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     info: *mut SiftTermInfo,
     left_out: *mut u8,
     pinned: *mut bool,

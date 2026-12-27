@@ -43,13 +43,15 @@ use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
 use crate::leaf::scan_visibility::cgord_str_order_try;
 
 #[inline]
-unsafe fn seg_entry(seg: *const c_void) -> *const SiftSegEntryC {
+unsafe fn seg_entry(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftSegEntryC {
     // SAFETY: `seg` is valid.
     unsafe { (seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC }
 }
 
 #[inline]
-unsafe fn seg_schema(seg: *const c_void) -> *const SiftColSchema {
+unsafe fn seg_schema(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+) -> *const SiftColSchema {
     // SAFETY: `seg` is valid.
     unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SCHEMA) as *const *const SiftColSchema) }
 }
@@ -268,7 +270,7 @@ pub(crate) unsafe fn gmem_ranges_impl(
 }
 
 pub(crate) unsafe fn gord_mem_text_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     collid: u32,
     v_idx: usize,
@@ -396,7 +398,7 @@ pub(crate) unsafe fn gord_mem_text_impl(
 }
 
 #[inline]
-unsafe fn gorder_src(src: *const c_void, i: c_int) -> (c_int, c_int) {
+unsafe fn gorder_src(src: *const crate::abi::src::SiftColSourceC, i: c_int) -> (c_int, c_int) {
     // SAFETY: `src` is valid and `gper > 0`.
     unsafe {
         let gper: c_int = src_field(src, CS_OFF_GPER);
@@ -405,7 +407,11 @@ unsafe fn gorder_src(src: *const c_void, i: c_int) -> (c_int, c_int) {
 }
 
 #[inline]
-unsafe fn gorder_mem(src: *const c_void, j: c_int, v: c_int) -> *mut ColGOrdMemC {
+unsafe fn gorder_mem(
+    src: *const crate::abi::src::SiftColSourceC,
+    j: c_int,
+    v: c_int,
+) -> *mut ColGOrdMemC {
     // SAFETY: `src` is valid.
     unsafe {
         let nseg: c_int = src_field(src, CS_OFF_NSEG);
@@ -420,7 +426,7 @@ unsafe fn gorder_mem(src: *const c_void, j: c_int, v: c_int) -> *mut ColGOrdMemC
 }
 
 #[inline]
-unsafe fn gorder_slot(src: *mut c_void, j: c_int, col: c_int) -> c_int {
+unsafe fn gorder_slot(src: *mut crate::abi::src::SiftColSourceC, j: c_int, col: c_int) -> c_int {
     // SAFETY: `src` is valid.
     unsafe {
         let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
@@ -437,7 +443,7 @@ unsafe fn gorder_slot(src: *mut c_void, j: c_int, col: c_int) -> c_int {
 }
 
 unsafe fn ensure_src_cx(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     off: usize,
     name: &'static core::ffi::CStr,
     err: *mut SiftErrBuf,
@@ -458,7 +464,7 @@ unsafe fn ensure_src_cx(
 }
 
 pub(crate) unsafe fn gorder_cx_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     // SAFETY: `src` is valid.
@@ -466,7 +472,7 @@ pub(crate) unsafe fn gorder_cx_impl(
 }
 
 unsafe fn gexact_cx_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     err: *mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     // SAFETY: `src` is valid.
@@ -567,7 +573,7 @@ unsafe fn gorder_view(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn gorder_all(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
     grouped: bool,
     npin: c_int,
@@ -657,7 +663,7 @@ unsafe fn gorder_all(
 }
 
 unsafe fn gorder_by_group(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
@@ -697,7 +703,7 @@ unsafe fn gorder_by_group(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_open(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
     rows: c_int,
     npin: c_int,

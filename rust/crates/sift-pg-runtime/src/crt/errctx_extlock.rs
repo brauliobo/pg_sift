@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_rs_r3_check_step(
     let mut sqlerrcode: i32 = 0;
     // SAFETY: runs step inside internal subtransaction.
     st_try!(unsafe {
-        sift_r3_host_check_run_subxact(step, arg, c.cx, &mut edata, &mut sqlerrcode, err)
+        sift_r3_host_check_run_subxact(step, arg, c.cx.cast(), &mut edata, &mut sqlerrcode, err)
     });
     if edata.is_null() {
         // SAFETY: `out_ok` is writable.

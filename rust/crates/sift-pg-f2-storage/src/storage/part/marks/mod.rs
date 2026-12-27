@@ -15,7 +15,7 @@ use crate::f2::storage::abi::base::{
     SIFT_CELL_STR, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, pg_alloc, pg_free,
     sift_f2d_part_read_sec_try, sift_f2d_part_section, sift_f2d_undecided,
 };
-use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartSpec};
+use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan};
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
 use crate::f2::storage::compact::dict::CDictEnc;
 use crate::f2::storage::part::prune::{CF2KeySet, sift_f2_nan_passes};
@@ -164,9 +164,12 @@ pub unsafe fn sift_f2_key_spec(
 
 /// # Safety
 /// `ps` points to `SiftPartSpec`; `spec` is writable.
-pub unsafe fn sift_f2_part_key_spec(ps: *const c_void, spec: *mut CKeySpec) -> bool {
+pub unsafe fn sift_f2_part_key_spec(
+    ps: *const sift_pg_base::abi::CSiftPartSpec,
+    spec: *mut CKeySpec,
+) -> bool {
     // SAFETY: `ps` points to a valid `SiftPartSpec`.
-    let psr = unsafe { &*ps.cast::<CSiftPartSpec>() };
+    let psr = unsafe { &*ps };
     let nsort = psr.nsort.max(0) as usize;
     let kinds_p = psr.kinds;
     let scols = psr.sort_cols;
@@ -197,7 +200,7 @@ pub unsafe fn sift_f2_part_key_spec(ps: *const c_void, spec: *mut CKeySpec) -> b
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel_key_spec(f: *const c_void, spec: *mut CKeySpec) -> bool {
     // SAFETY: `f` points to a valid `SiftF2Rel`.
-    unsafe { sift_f2_part_key_spec(ptr::from_ref(&(*f.cast::<CSiftF2Rel>()).spec).cast(), spec) }
+    unsafe { sift_f2_part_key_spec(ptr::from_ref(&(*f.cast::<CSiftF2Rel>()).spec), spec) }
 }
 
 /// # Safety
@@ -608,8 +611,8 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(
 /// Caller upholds C-ABI invariants for `sift_part_key_marks`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_key_marks(
-    p_0: *mut sift_abi::HostRel,
-    p_1: *const c_void,
+    p_0: *mut HostRel,
+    p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const c_void,
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -622,7 +625,7 @@ pub unsafe extern "C" fn sift_part_key_marks(
 
 pub unsafe fn sift_rs_part_key_marks(
     rel: *mut HostRel,
-    cpart: *const c_void,
+    cpart: *const sift_pg_col::host::types::CSiftPart,
     f: *const c_void,
     km_out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {

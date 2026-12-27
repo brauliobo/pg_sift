@@ -407,8 +407,8 @@ pub fn sift_r3_uniq_cache_used_in_xact(used: u64) -> bool {
 #[inline]
 pub unsafe fn sift_r3_uniq_cache_create_cx_try(
     name: *const c_char,
-    parent: *mut c_void,
-    out: &mut *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
+    out: &mut *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -428,7 +428,7 @@ pub unsafe fn sift_r3_uniq_cache_create_cx_try(
 /// # Safety
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
-pub unsafe fn sift_r3_uniq_cache_delete_cx(cx: *mut c_void) {
+pub unsafe fn sift_r3_uniq_cache_delete_cx(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::host::sift_cache_delete_context(cx) };
 }
 
@@ -469,8 +469,8 @@ pub unsafe fn sift_r3_uniq_varlena_inline(
 /// # Safety
 /// Safe in PostgreSQL backend context.
 #[inline]
-pub unsafe fn sift_r3_uniq_top_xact_cx() -> *mut c_void {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt().cast() }
+pub unsafe fn sift_r3_uniq_top_xact_cx() -> *mut sift_abi::HostMemCtx {
+    unsafe { crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt() }
 }
 
 /// Reads `rel->rd_locator` via canonical `sift_f2d_rel_locator`.

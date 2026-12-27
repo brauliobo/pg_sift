@@ -231,9 +231,9 @@ pub struct CSiftAggPreagg {
     pub first: *const c_int,
     pub bin_out: [*mut i64; SIFT_AGG_MAX_KEYS],
     pub agg_leaf: *mut c_int,
-    pub pcx: *mut c_void,
-    pub pcx_alt: *mut c_void,
-    pub gcx: *mut c_void,
+    pub pcx: *mut sift_abi::HostMemCtx,
+    pub pcx_alt: *mut sift_abi::HostMemCtx,
+    pub gcx: *mut sift_abi::HostMemCtx,
     pub pb: CPartBind,
     pub pb_alt: CPartBind,
     pub base: *mut c_void,
@@ -400,9 +400,9 @@ pub struct CSiftAggProjHost {
     pub live: bool,
     pub _pad0: [u8; 7],
     pub rel: *mut sift_abi::HostRel,
-    pub store: *mut c_void,
+    pub store: *mut sift_pg_table::types::CSiftF2Store,
     pub heap: *mut sift_abi::HostRel,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub keys: *mut c_void,
     pub nkeys: c_int,
     pub _pad1: u32,
@@ -415,8 +415,8 @@ impl CSiftAggProjHost {
     pub fn for_base(
         heap: *mut sift_abi::HostRel,
         rel: *mut sift_abi::HostRel,
-        snap: *mut c_void,
-        store: *mut c_void,
+        snap: *mut sift_abi::HostSnap,
+        store: *mut sift_pg_table::types::CSiftF2Store,
         preagg_inputs: u64,
         filter: *const c_void,
         live: bool,
@@ -503,7 +503,7 @@ pub struct CSiftDerivedPredicate {
     pub context: *mut c_void,
     pub qual: *mut c_void,
     pub slot: *mut c_void,
-    pub attrs: *mut c_void,
+    pub attrs: *mut sift_abi::PgBitmapset,
 }
 
 #[repr(C)]
@@ -563,7 +563,7 @@ pub struct CPgNodeView {
 #[derive(Copy, Clone, Debug)]
 pub struct CPgPlanRelInfo {
     pub glob: *const c_void,
-    pub glob_cx: *mut c_void,
+    pub glob_cx: *mut sift_abi::HostMemCtx,
     pub parent_root: *const c_void,
     pub parse: *const c_void,
     pub rtable_len: c_int,

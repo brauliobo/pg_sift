@@ -98,8 +98,12 @@ use crate::dml::leaf::{
 use crate::tomb::entry::{sift_tomb_deletes as sift_t1_tomb_deletes, sift_tomb_find};
 
 #[inline]
-unsafe fn sift_t1_tomb_find(st: *const c_void, key: u64, n_out: &mut i32) -> *const CSiftTomb {
-    let tomb_ptr = crate::table::f2::leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st, ptr::null(), 4);
+unsafe fn sift_t1_tomb_find(
+    st: *const sift_abi::HostTableState,
+    key: u64,
+    n_out: &mut i32,
+) -> *const CSiftTomb {
+    let tomb_ptr = crate::table::f2::leaf::tbl_q_ptr(Q_F1_REL_FIELDS, st.cast(), ptr::null(), 4);
     // SAFETY: `tomb_ptr` is `&st->tomb`.
     unsafe { sift_tomb_find(tomb_ptr.cast(), key, n_out) }
 }
@@ -124,7 +128,11 @@ pub unsafe fn sift_tbl_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> b
 ///
 /// # Safety
 /// `st` and `del_out` must be valid pointers.
-pub unsafe fn sift_tbl_del_state(st: *const c_void, key: u64, del_out: *mut CSiftTblDel) {
+pub unsafe fn sift_tbl_del_state(
+    st: *const sift_abi::HostTableState,
+    key: u64,
+    del_out: *mut CSiftTblDel,
+) {
     let mut del = CSiftTblDel {
         state: DelState::None as i32,
         ..CSiftTblDel::default()
@@ -171,7 +179,11 @@ pub unsafe fn sift_tbl_del_state(st: *const c_void, key: u64, del_out: *mut CSif
 ///
 /// # Safety
 /// `st` and `succ_out` must be valid pointers.
-pub unsafe fn sift_tbl_hot_next(st: *const c_void, key: u64, succ_out: &mut u64) -> bool {
+pub unsafe fn sift_tbl_hot_next(
+    st: *const sift_abi::HostTableState,
+    key: u64,
+    succ_out: &mut u64,
+) -> bool {
     let mut del = CSiftTblDel::default();
     // SAFETY: `st` is valid.
     unsafe { sift_tbl_del_state(st, key, &mut del) };
@@ -184,7 +196,7 @@ pub unsafe fn sift_tbl_hot_next(st: *const c_void, key: u64, succ_out: &mut u64)
 /// # Safety
 /// `snapshot`, `rv`, and `dead_out` must be valid pointers.
 pub unsafe fn sift_tbl_inserted_visible(
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     rv_ptr: *const CSiftTblRowVer,
     dead_out: &mut bool,
 ) -> bool {
@@ -196,7 +208,7 @@ pub unsafe fn sift_tbl_inserted_visible(
     // SAFETY: reads `snapshot->snapshot_type` and `curcid`.
     unsafe { sift_t1_snap_info(snapshot, &mut stype, &mut curcid) };
     if stype == SNAPSHOT_DIRTY {
-        sift_t1_snap_set_dirty(snapshot, 0, 0, 0);
+        sift_t1_snap_set_dirty(snapshot.cast(), 0, 0, 0);
     }
     if rv.xmin == 0 {
         return true;
@@ -227,7 +239,7 @@ pub unsafe fn sift_tbl_inserted_visible(
                 } else {
                     0
                 };
-                sift_t1_snap_set_dirty(snapshot, rv.xmin, 0, tok);
+                sift_t1_snap_set_dirty(snapshot.cast(), rv.xmin, 0, tok);
             }
             let aborted = status == DIRTY_XID_ABORTED;
             *dead_out = aborted;
@@ -243,7 +255,7 @@ pub unsafe fn sift_tbl_inserted_visible(
 /// `rel`, `snapshot` (nullable), and `sum_ptr` must be valid.
 pub unsafe fn sift_tbl_ver_state(
     rel: *mut sift_abi::HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     sum_ptr: *const CSiftColVerSum,
 ) -> i32 {
     // SAFETY: `sum_ptr` is valid.
@@ -293,8 +305,8 @@ pub unsafe fn sift_tbl_ver_state(
 
 unsafe fn ended_by(
     rel: *mut sift_abi::HostRel,
-    st: *const c_void,
-    snapshot: *mut c_void,
+    st: *const sift_abi::HostTableState,
+    snapshot: *mut sift_abi::HostSnap,
     key: u64,
 ) -> Option<CSiftTomb> {
     let mut n = 0i32;
@@ -330,8 +342,8 @@ unsafe fn ended_by(
 /// `rel`, `st`, `snapshot`, and `rv_ptr` must be valid pointers.
 pub unsafe fn sift_tbl_visible(
     rel: *mut sift_abi::HostRel,
-    st: *const c_void,
-    snapshot: *mut c_void,
+    st: *const sift_abi::HostTableState,
+    snapshot: *mut sift_abi::HostSnap,
     rv_ptr: *const CSiftTblRowVer,
 ) -> bool {
     let mut dead = false;
@@ -356,7 +368,11 @@ pub unsafe fn sift_tbl_visible(
 ///
 /// # Safety
 /// `st` and `snapshot` must be valid pointers.
-pub unsafe fn sift_tbl_deleted_by_self(st: *const c_void, snapshot: *mut c_void, key: u64) -> bool {
+pub unsafe fn sift_tbl_deleted_by_self(
+    st: *const sift_abi::HostTableState,
+    snapshot: *mut sift_abi::HostSnap,
+    key: u64,
+) -> bool {
     let mut n = 0i32;
     // SAFETY: queries tombstone log for `key`.
     let e_ptr = unsafe { sift_t1_tomb_find(st, key, &mut n) };
@@ -383,8 +399,8 @@ pub unsafe fn sift_tbl_deleted_by_self(st: *const c_void, snapshot: *mut c_void,
 /// `rel`, `st`, `snapshot`, and `dead` (nullable) must be valid pointers.
 pub unsafe fn sift_tbl_chain_skip(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
-    snapshot: *mut c_void,
+    st: *mut sift_abi::HostTableState,
+    snapshot: *mut sift_abi::HostSnap,
     mut key: u64,
     dead: *mut bool,
 ) -> u64 {

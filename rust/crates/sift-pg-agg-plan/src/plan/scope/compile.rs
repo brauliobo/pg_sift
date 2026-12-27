@@ -1,7 +1,7 @@
 //! Scope target, scan, group, aggregate, and fact-qual compilation drivers,
 //! backed by `#![forbid(unsafe_code)]` `sift_scope_plan::{plan_core, scan_core}`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
@@ -429,7 +429,11 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
     ok
 }
 
-pub unsafe fn compile_target_rs(p: *mut CScopePlan, extra: *mut c_void, out: *mut c_void) -> bool {
+pub unsafe fn compile_target_rs(
+    p: *mut CScopePlan,
+    extra: *mut sift_abi::PgGroupPathExtra,
+    out: *mut c_void,
+) -> bool {
     let mut ok = false;
     let _ = ffi_guard!(ptr::null_mut(), {
         let Some(plan) = (unsafe { p.as_mut() }) else {
@@ -461,14 +465,18 @@ pub unsafe fn compile_target_rs(p: *mut CScopePlan, extra: *mut c_void, out: *mu
         if !step_ok {
             return Ok(());
         }
-        unsafe { sift_rs_scope_plan_order_target_plan(p, out_exprs) };
+        unsafe { sift_rs_scope_plan_order_target_plan(p, out_exprs.cast()) };
         ok = true;
         Ok(())
     });
     ok
 }
 
-pub unsafe fn compile_scan_rs(p: *mut CScopePlan, extra: *mut c_void, out: *mut c_void) -> bool {
+pub unsafe fn compile_scan_rs(
+    p: *mut CScopePlan,
+    extra: *mut sift_abi::PgGroupPathExtra,
+    out: *mut c_void,
+) -> bool {
     let mut ok = false;
     let _ = ffi_guard!(ptr::null_mut(), {
         let Some(plan) = (unsafe { p.as_mut() }) else {
@@ -508,7 +516,7 @@ pub unsafe fn compile_scan_rs(p: *mut CScopePlan, extra: *mut c_void, out: *mut 
             return Ok(());
         }
         if plan.why.is_null() {
-            plan.why = SCAN_FACT_FALLBACK_WHY.as_ptr().cast::<c_char>();
+            plan.why = SCAN_FACT_FALLBACK_WHY.as_ptr();
         }
         Ok(())
     });

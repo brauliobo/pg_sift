@@ -119,7 +119,7 @@ pub fn nulled_placeholder(
 
 pub fn unsafe_relation(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     relid: u64,
 ) -> Result<u64, SiftError> {
     let hit = crate::ile::safety::query_has_rls_root_impl(root)?
@@ -135,7 +135,7 @@ pub fn unsafe_relation(
 
 pub fn stored_source(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     rte: *mut c_void,
 ) -> Result<u64, SiftError> {
     Ok(u64::from(
@@ -146,7 +146,7 @@ pub fn stored_source(
 
 pub fn relation_flags(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     rte: *mut c_void,
 ) -> Result<u64, SiftError> {
     Ok(
@@ -213,12 +213,12 @@ pub fn derived_sources(scan: *mut c_void) -> Result<DerivedSourcesResult, SiftEr
     let flags = inspect::scan_flags(cs);
     let cp = u2p(fd_get(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE));
     if (flags & 8) != 0 && !cp.is_null() {
-        let scopes = u2p(list_ptr(cp, 0));
-        for i in 0..list_length(scopes) as i64 {
+        let scopes = u2p(list_ptr(cp.cast(), 0));
+        for i in 0..list_length(scopes.cast()) as i64 {
             let sc = u2p(invoke::call!(
                 sift_agg_scope_spec_unpack,
                 ptr_ptr,
-                list_ptr(scopes, i)
+                list_ptr(scopes.cast(), i)
             )?);
             if !sc.is_null() {
                 let soid = fd_get(sc, FD_SCOPESPEC_SUMMARY_OID);
@@ -229,8 +229,8 @@ pub fn derived_sources(scan: *mut c_void) -> Result<DerivedSourcesResult, SiftEr
         }
     }
     if (flags & 4) != 0 && !cp.is_null() {
-        let sp =
-            crate::ile::host_spec::spec_unpack_impl(cp, core::ptr::null_mut())?.cast::<c_void>();
+        let sp = crate::ile::host_spec::spec_unpack_impl(cp.cast(), core::ptr::null_mut())?
+            .cast::<c_void>();
         if !sp.is_null() {
             read_fields!(
                 sp,
@@ -528,7 +528,7 @@ pub struct IndexColumnResult {
 }
 
 pub fn index_column(
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     attno: i64,
     type_id: u64,
 ) -> Result<IndexColumnResult, SiftError> {
@@ -537,7 +537,7 @@ pub fn index_column(
     } else {
         0
     };
-    let column = invoke::call!(agg_index_col, int_ptr_i16, p2u(index), attno as u64)? as i64;
+    let column = invoke::call!(agg_index_col, int_ptr_i16, p2u(index.cast()), attno as u64)? as i64;
     Ok(IndexColumnResult { class, column })
 }
 
@@ -549,18 +549,21 @@ pub struct HashedColumnResult {
 }
 
 pub fn hashed_column(
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     expr: *mut c_void,
     attno: i64,
 ) -> Result<HashedColumnResult, SiftError> {
     let ix = index;
-    let ic = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), attno as u64)? as i64;
+    let ic = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix.cast()), attno as u64)? as i64;
     let lf = if ic >= 0 {
-        invoke::call!(sift_agg_card_leaf, int_ptr_int, p2u(ix), ic as u64)? as i64
+        invoke::call!(sift_agg_card_leaf, int_ptr_int, p2u(ix.cast()), ic as u64)? as i64
     } else {
         -1
     };
-    let [hyp, ioid] = fd_batch(ix, [FD_INDEXOPTINFO_HYPOTHETICAL, FD_INDEXOPTINFO_INDEXOID]);
+    let [hyp, ioid] = fd_batch(
+        ix.cast(),
+        [FD_INDEXOPTINFO_HYPOTHETICAL, FD_INDEXOPTINFO_INDEXOID],
+    );
     let vw = if hyp == 0 && lf >= 0 {
         u2p(invoke::call!(
             sift_agg_rel_card_view,
@@ -610,7 +613,7 @@ pub struct JsonColumnResult {
 
 pub fn json_column(
     expr: *mut c_void,
-    index: *mut c_void,
+    index: *mut sift_abi::HostIndexOptInfo,
     relid: u64,
 ) -> Result<JsonColumnResult, SiftError> {
     let e = expr;
@@ -627,15 +630,15 @@ pub fn json_column(
     let (mut dc, mut ky) = (ptr::null_mut(), ptr::null_mut());
     if itag == 9 {
         let [args, opno] = fd_batch(inn, [FD_OPEXPR_ARGS, FD_OPEXPR_OPNO]);
-        if list_length(u2p(args)) == 2 {
+        if list_length(u2p(args).cast()) == 2 {
             let oa = pg_leaf::operator_info(opno)?;
-            let a2 = u2p(list_ptr(u2p(args), 1));
+            let a2 = u2p(list_ptr(u2p(args).cast(), 1));
             // F_JSONB_EXISTS == 4047
             if oa.function == 4047
                 && node_tags(a2, false).1 == 7
                 && read::const_isnull(a2 as u64) == 0
             {
-                dc = pg_leaf::ast_strip_relabel(u2p(list_ptr(u2p(args), 0)));
+                dc = pg_leaf::ast_strip_relabel(u2p(list_ptr(u2p(args).cast(), 0)));
                 let ta = pg_leaf::text_cstring(read::const_value(a2 as u64))?;
                 ky = ta;
             }
@@ -673,9 +676,9 @@ pub fn json_column(
             va = FD_VAR_VARATTNO
         );
         if vn == relid && vl == 0 && vt == 3802 {
-            let cl = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), va)? as i64;
+            let cl = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix.cast()), va)? as i64;
             if cl >= 0 {
-                let ioid = fd_get(ix, FD_INDEXOPTINFO_INDEXOID);
+                let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
                 let ops = u2p(invoke::call!(
                     sift_store_ops_for_oid,
                     ptr_u32_bool,
@@ -735,7 +738,7 @@ pub struct UniqueRowsResult {
     pub rows: u64,
 }
 
-pub fn unique_rows(rel: *mut c_void) -> Result<UniqueRowsResult, SiftError> {
+pub fn unique_rows(rel: *mut sift_abi::HostRelOptInfo) -> Result<UniqueRowsResult, SiftError> {
     let mut mr = 0u32;
     let bounded = unique_bound(rel, &mut mr)?;
     let rows = u64::from(mr);
@@ -744,7 +747,7 @@ pub fn unique_rows(rel: *mut c_void) -> Result<UniqueRowsResult, SiftError> {
 
 pub fn unique_relation(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     rows: f64,
 ) -> Result<u64, SiftError> {
     let mut mr = 0u32;
@@ -763,11 +766,11 @@ pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut c_void, Si
     )?))
 }
 
-fn unique_bound(rel: *mut c_void, rows: &mut u32) -> Result<u64, SiftError> {
+fn unique_bound(rel: *mut sift_abi::HostRelOptInfo, rows: &mut u32) -> Result<u64, SiftError> {
     invoke::call!(
         sift_agg_rel_unique_in_bound,
         bool_ptr_ptr,
-        p2u(rel),
+        p2u(rel.cast()),
         p2u(core::ptr::from_mut(rows).cast())
     )
 }

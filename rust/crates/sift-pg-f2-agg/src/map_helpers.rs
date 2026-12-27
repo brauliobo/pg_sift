@@ -204,7 +204,7 @@ pub(crate) unsafe fn map_offer_int_zone_at(
         if or.part.is_null() || or.gd.is_null() {
             return false;
         }
-        let (_ncols, ng) = part_hdr_dims(or.part);
+        let (_ncols, ng) = part_hdr_dims(or.part.cast());
         if g >= ng {
             return false;
         }
@@ -231,7 +231,7 @@ pub(crate) unsafe fn map_offer_int_zone_at(
         let zsz =
             core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
         if ((*zs).flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            if !read_zone_at(or.rel, or.part, zs.cast(), phys, g, out) {
+            if !read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, g, out) {
                 return false;
             }
             let zv = *out;
@@ -278,7 +278,7 @@ pub(crate) unsafe fn map_offer_dim_overlap(
         if or.part.is_null() {
             return false;
         }
-        let (_nc, ng) = part_hdr_dims(or.part);
+        let (_nc, ng) = part_hdr_dims(or.part.cast());
         if ng < 2 {
             return false;
         }
@@ -543,7 +543,7 @@ pub(crate) unsafe fn map_ensure_part_exc(
         let mut len = 0u64;
         let exc = sift_f2e_pg_read_sec_in_cx(
             (*o).rel,
-            (*o).part,
+            (*o).part.cast(),
             SEC_VARIANT_EXC,
             mr.pcx.cast(),
             &mut len,

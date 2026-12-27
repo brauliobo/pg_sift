@@ -34,7 +34,7 @@ use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
 #[derive(Copy, Clone, Debug)]
 pub struct GWalkRunSpec {
     pub cx: *mut HostMemCtx,
-    pub colsource: *mut c_void,
+    pub colsource: *mut crate::abi::src::SiftColSourceC,
     pub leaf: c_int,
     pub rows: u32,
     pub skip: u64,
@@ -99,7 +99,7 @@ pub struct GWalkHostCbs {
         host: *mut c_void,
         tid: *const CItemPointerData,
         fetched_out: *mut bool,
-        slot_out: *mut *mut c_void,
+        slot_out: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
     pub eval_cur_slot_qual: unsafe extern "C" fn(
@@ -118,7 +118,7 @@ pub struct GWalkHostCbs {
         ust: *const u8,
         m: u32,
         kk: u32,
-        slot_out: *mut *mut c_void,
+        slot_out: *mut *mut sift_abi::HostSlot,
     ),
     pub extract_keys: unsafe extern "C" fn(
         host: *mut c_void,
@@ -515,7 +515,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             }
             if need_row && has_quals {
                 let pass = host_out(false, |output, eb| unsafe {
-                    (cb.eval_cur_slot_qual)(host, slot, output, eb)
+                    (cb.eval_cur_slot_qual)(host, slot.cast(), output, eb)
                 })?;
                 if !pass {
                     continue;
@@ -527,7 +527,13 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             }
             if !slot.is_null() {
                 host_try(|eb| unsafe {
-                    (cb.extract_keys)(host, slot, tmp_val.as_mut_ptr(), tmp_nul.as_mut_ptr(), eb)
+                    (cb.extract_keys)(
+                        host,
+                        slot.cast(),
+                        tmp_val.as_mut_ptr(),
+                        tmp_nul.as_mut_ptr(),
+                        eb,
+                    )
                 })?;
                 win_val.extend_from_slice(&tmp_val[..nk]);
                 win_nul.extend_from_slice(&tmp_nul[..nk]);

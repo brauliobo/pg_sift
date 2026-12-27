@@ -83,10 +83,10 @@ pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
         let ch = sift_pdl_pg_find_inheritance_children(u64::from(oid), PDL_NO_LOCK)?;
         let children = ch;
         unsafe { sift_derived_sync_parent_depend(parent.cast()) };
-        for i in 0..list_len(children) {
-            sync_attached(parent, list_nth_oid(children, i), false)?;
+        for i in 0..list_len(children.cast()) {
+            sync_attached(parent, list_nth_oid(children.cast(), i), false)?;
         }
-        list_free_pg(children)?;
+        list_free_pg(children.cast())?;
         sift_pdl_pg_index_close(parent, PDL_NO_LOCK)
     });
 }
@@ -102,8 +102,8 @@ pub unsafe extern "C" fn sift_derived_partition_ddl(stmt: *mut c_void) {
             let cmds = out[0] as *mut c_void;
             let rel_rv = out[1] as *mut c_void;
             let is_idx = out[2] != 0;
-            for i in 0..list_len(cmds) {
-                let cmd = list_nth_ptr(cmds, i);
+            for i in 0..list_len(cmds.cast()) {
+                let cmd = list_nth_ptr(cmds.cast(), i);
                 let mut rv_p = 0u64;
                 let ck = sift_pdl_partition_cmd(cmd, (&raw mut rv_p).cast());
                 if ck == 1 {

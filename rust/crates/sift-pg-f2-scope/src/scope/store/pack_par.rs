@@ -252,7 +252,7 @@ pub(crate) fn run_pack_window(w: &mut PackWindow, nthreads: i32) -> Result<(), S
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_sub(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base_off: u64,
     old_ctree: *mut CScopeChunkReader,
     old_off: u64,
@@ -266,7 +266,7 @@ pub(crate) fn emit_sub(
     // SAFETY: reads `out` metadata.
     unsafe {
         sift_f2b_hook_write_meta(
-            out.cast(),
+            out,
             &mut sub_abs_off,
             &mut has_mark,
             &mut has_mark_reused,
@@ -297,15 +297,10 @@ pub(crate) fn emit_sub(
         write_src = fallback_buf.cast_const();
     }
     if take > 0 {
-        unsafe { super::write_scope_data(out.cast(), write_src.cast(), u64::from(take)) }?;
+        unsafe { super::write_scope_data(out, write_src.cast(), u64::from(take)) }?;
         if has_mark {
             unsafe {
-                sift_f2b_hook_write_mark(
-                    out.cast(),
-                    sub_abs_off,
-                    u64::from(take),
-                    SEC_SCOPE_COW_CHUNK,
-                )
+                sift_f2b_hook_write_mark(out, sub_abs_off, u64::from(take), SEC_SCOPE_COW_CHUNK)
             }?;
         }
     }
@@ -325,7 +320,7 @@ pub(crate) fn pack_subs_core(
     nspans: u32,
     level: i32,
     mut vec_out: Option<&mut Vec<u8>>,
-    wr_out: *mut c_void,
+    wr_out: *mut crate::cube::abi::SiftScopeWriteC,
     raw_crc_out: *mut u32,
     patch: *mut CScopeSubIndexPatch,
 ) -> Result<u64, SiftError> {
@@ -374,12 +369,12 @@ pub(crate) fn pack_subs_core(
     if !wr_out.is_null() {
         let (cur, _, _, _) = super::scope_write_meta(wr_out);
         base_off = cur;
-        unsafe { super::write_scope_data(wr_out.cast(), (&raw const nsub).cast(), 4) }?;
+        unsafe { super::write_scope_data(wr_out, (&raw const nsub).cast(), 4) }?;
         idx_off = base_off + 4;
         if nsub > 0 {
             unsafe {
                 super::write_scope_data(
-                    wr_out.cast(),
+                    wr_out,
                     index_ptr.cast(),
                     u64::from(nsub) * (size_of::<CScopeSubChunk>() as u64),
                 )
@@ -532,7 +527,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
     spans: *const CScopePlaneSpan,
     nspans: u32,
     level: i32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     raw_crc_out: *mut u32,
     patch: &mut CScopeSubIndexPatch,
     plen_out: &mut u64,

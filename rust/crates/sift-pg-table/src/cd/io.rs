@@ -186,7 +186,7 @@ pub unsafe fn sift_rs_col_delta_part_att_bloom(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_plan(
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     loc: *const c_void,
     old: *mut c_void,
     new: *mut c_void,

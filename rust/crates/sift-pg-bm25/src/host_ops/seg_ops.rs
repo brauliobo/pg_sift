@@ -16,17 +16,30 @@ use crate::bm25_host::{sift_sw_write_spool, sift_wt_write_seghdr};
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     #[link_name = "sift_wt_bm25_f21"]
-    fn embed_wt_bm25_f21(wt: *const c_void) -> bool;
+    fn embed_wt_bm25_f21(wt: *const sift_abi::HostWriteTarget) -> bool;
     #[link_name = "sift_sw_begin"]
-    fn embed_sw_begin(wt: *mut c_void, seg_gen: u64) -> *mut c_void;
+    fn embed_sw_begin(
+        wt: *mut sift_abi::HostWriteTarget,
+        seg_gen: u64,
+    ) -> *mut sift_pg_base::abi::engine::CStreamWriter;
     #[link_name = "sift_sw_tell"]
-    fn embed_sw_tell(sw: *const c_void) -> u64;
+    fn embed_sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64;
     #[link_name = "sift_sw_write"]
-    fn embed_sw_write(sw: *mut c_void, src: *const c_void, len: usize);
+    fn embed_sw_write(
+        sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+        src: *const c_void,
+        len: usize,
+    );
     #[link_name = "sift_sw_finish"]
-    fn embed_sw_finish(sw: *mut c_void, n: *mut c_int) -> *mut CSiftExtent;
+    fn embed_sw_finish(
+        sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+        n: *mut c_int,
+    ) -> *mut CSiftExtent;
     #[link_name = "sift_attr_src"]
-    fn embed_attr_src(wt: *mut c_void, mcxt: *mut c_void) -> *mut c_void;
+    fn embed_attr_src(
+        wt: *mut sift_abi::HostWriteTarget,
+        mcxt: *mut sift_abi::HostMemCtx,
+    ) -> *mut c_void;
     #[link_name = "sift_seg_read_header"]
     fn embed_seg_read_header(
         index: *mut HostRel,
@@ -105,7 +118,7 @@ pub(crate) unsafe fn seg_bad_format_err(
 /* ---- Stream writer & reader (direct under pg_try) ---- */
 
 #[inline]
-pub(crate) unsafe fn seg_wt_bm25_f21(wt: *mut c_void) -> bool {
+pub(crate) unsafe fn seg_wt_bm25_f21(wt: *mut sift_abi::HostWriteTarget) -> bool {
     #[cfg(feature = "host-pg")]
     {
         unsafe { crate::bm25_host::sift_wt_bm25_f21(wt) }
@@ -118,16 +131,16 @@ pub(crate) unsafe fn seg_wt_bm25_f21(wt: *mut c_void) -> bool {
 
 #[inline]
 pub(crate) unsafe fn seg_sw_begin(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_pg_base::abi::engine::CStreamWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(out, err, || {
             #[cfg(feature = "host-pg")]
             {
-                crate::bm25_host::sift_sw_begin(wt, seg_gen).cast()
+                crate::bm25_host::sift_sw_begin(wt, seg_gen)
             }
             #[cfg(not(feature = "host-pg"))]
             {
@@ -138,10 +151,10 @@ pub(crate) unsafe fn seg_sw_begin(
 }
 
 #[inline]
-pub(crate) unsafe fn seg_sw_tell(sw: *const c_void) -> u64 {
+pub(crate) unsafe fn seg_sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64 {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { (*sw.cast::<sift_pg_base::abi::engine::CStreamWriter>()).pos }
+        unsafe { (*sw).pos }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -151,7 +164,7 @@ pub(crate) unsafe fn seg_sw_tell(sw: *const c_void) -> u64 {
 
 #[inline]
 pub(crate) unsafe fn seg_sw_write(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     src: *const c_void,
     len: usize,
     err: *mut SiftErrBuf,
@@ -159,7 +172,7 @@ pub(crate) unsafe fn seg_sw_write(
     unsafe {
         host_try_void(err, || {
             #[cfg(feature = "host-pg")]
-            crate::bm25_host::sift_sw_write(sw.cast(), src, len);
+            crate::bm25_host::sift_sw_write(sw, src, len);
             #[cfg(not(feature = "host-pg"))]
             embed_sw_write(sw, src, len);
         })
@@ -168,7 +181,7 @@ pub(crate) unsafe fn seg_sw_write(
 
 #[inline]
 pub(crate) unsafe fn seg_sw_write_spool(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     sp: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -177,7 +190,7 @@ pub(crate) unsafe fn seg_sw_write_spool(
 
 #[inline]
 pub(crate) unsafe fn seg_sw_finish(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     out_ext: *mut *mut CSiftExtent,
     out_n: *mut c_int,
     err: *mut SiftErrBuf,
@@ -186,7 +199,7 @@ pub(crate) unsafe fn seg_sw_finish(
         host_try_void(err, || {
             let mut n: c_int = 0;
             #[cfg(feature = "host-pg")]
-            let ext = crate::bm25_host::sift_sw_finish(sw.cast(), &mut n);
+            let ext = crate::bm25_host::sift_sw_finish(sw, &mut n);
             #[cfg(not(feature = "host-pg"))]
             let ext = embed_sw_finish(sw, &mut n);
             *out_ext = ext;
@@ -197,7 +210,7 @@ pub(crate) unsafe fn seg_sw_finish(
 
 #[inline]
 pub(crate) unsafe fn seg_wt_write_seghdr(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     hdr: *const CSiftSegHeaderData,
     ext: *const CSiftExtent,
     n: c_int,
@@ -213,8 +226,8 @@ pub(crate) unsafe fn seg_wt_write_seghdr(
 
 #[inline]
 pub(crate) unsafe fn pg_attr_src_try(
-    wt: *mut c_void,
-    mcxt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
+    mcxt: *mut sift_abi::HostMemCtx,
     out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

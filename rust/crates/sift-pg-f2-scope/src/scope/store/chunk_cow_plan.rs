@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
 /// All non-optional pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_write(
     rel: *mut HostRel,
-    build: *mut c_void,
+    build: *mut sift_abi::HostBuildGuard,
     packed: *const c_void,
     dir: *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
@@ -377,7 +377,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write(
     }
     let mut write = vec![false; spans.len()];
     let _ = cow_dir_select_slice(spans, Some(&mut write));
-    let mut parts_cache: Vec<*mut c_void> = vec![ptr::null_mut(); spans.len()];
+    let mut parts_cache: Vec<*mut sift_pg_col::host::types::CSiftPart> =
+        vec![ptr::null_mut(); spans.len()];
     cow_dir_batches_exec(spans, &write, |tag, idxs, blen| {
         crate::guard::host_try(|eb| {
             // SAFETY: guarded `flush_batch` inside `SIFT_HOST_TRY`.
@@ -424,7 +425,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     };
     // SAFETY: switches back to `prev` and deletes scratch `cx`.
     unsafe {
-        sift_f2b_hook_cow_root_close_cx(cx.cast(), prev);
+        sift_f2b_hook_cow_root_close_cx(cx, prev);
         *need_out = need;
     }
     Ok(())
@@ -454,7 +455,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
     };
     // SAFETY: restores context and writes outputs.
     unsafe {
-        sift_f2b_hook_cow_root_close_cx(cx.cast(), prev);
+        sift_f2b_hook_cow_root_close_cx(cx, prev);
         *dead_out = dead;
         *total_out = total;
     }
@@ -467,7 +468,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_cow_repack(
     rel: *mut HostRel,
-    build: *mut c_void,
+    build: *mut sift_abi::HostBuildGuard,
     root: *mut c_void,
     publication_cost: u64,
     started: u64,

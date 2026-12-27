@@ -63,12 +63,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     if nkeydir > 0 {
         // SAFETY: writes keydir entries.
         crate::try_status!(unsafe {
-            sift_f2a_scope_write(
-                out.cast::<c_void>(),
-                keydir.cast::<c_void>(),
-                u64::from(nkeydir) * 8,
-                err,
-            )
+            sift_f2a_scope_write(out, keydir.cast::<c_void>(), u64::from(nkeydir) * 8, err)
         });
     }
     // SAFETY: ends KEYDIR section.
@@ -90,13 +85,11 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             sift_rs_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_DIMS_META, &mut s, err)
         });
         // SAFETY: writes DIMS_META header.
-        crate::try_status!(unsafe {
-            crate::f2::cube::write_pod_st(out.cast::<c_void>(), &dmh, err)
-        });
+        crate::try_status!(unsafe { crate::f2::cube::write_pod_st(out, &dmh, err) });
         // SAFETY: writes dim descriptors.
         crate::try_status!(unsafe {
             sift_f2a_scope_write(
-                out.cast::<c_void>(),
+                out,
                 emr.dim_desc.cast::<c_void>(),
                 u64::from(dmh.ndims) * (size_of::<SiftScopeDimDescC>() as u64),
                 err,
@@ -106,7 +99,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             // SAFETY: writes rollup descriptors.
             crate::try_status!(unsafe {
                 sift_f2a_scope_write(
-                    out.cast::<c_void>(),
+                    out,
                     emr.rollup_def.cast::<c_void>(),
                     u64::from(dmh.nrollups) * (size_of::<SiftScopeRollupDefC>() as u64),
                     err,
@@ -134,12 +127,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             // SAFETY: emits buffered metadata section.
             let st = unsafe {
                 emit_sec_with(out, dir, nsec, tag, err, || {
-                    sift_f2a_scope_write(
-                        out.cast::<c_void>(),
-                        buf.data.cast::<c_void>(),
-                        buf.len as u64,
-                        err,
-                    )
+                    sift_f2a_scope_write(out, buf.data.cast::<c_void>(), buf.len as u64, err)
                 })
             };
             buf.len = 0;
@@ -218,7 +206,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     // SAFETY: writes metadata header.
     crate::try_status!(unsafe {
         sift_f2a_scope_write(
-            out.cast::<c_void>(),
+            out,
             hdr.cast::<c_void>(),
             size_of::<SiftScopeMetaHeaderC>() as u64,
             err,
@@ -232,7 +220,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             // SAFETY: writes legacy part array.
             unsafe {
                 sift_f2a_scope_write(
-                    out.cast::<c_void>(),
+                    out,
                     emr.parts.cast::<c_void>(),
                     u64::from(hr.nparts) * (size_of::<SiftScopePartMapEntryC>() as u64),
                     err,
@@ -249,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         // SAFETY: emits V3 PART_DIR + PART_OWNER.
         crate::try_status!(unsafe {
             sift_rs_f2a_v3_emit_part_dir(
-                out.cast::<c_void>(),
+                out,
                 dir.cast::<c_void>(),
                 nsec,
                 em.cast::<c_void>(),
@@ -306,12 +294,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         // SAFETY: encodes route_parts into ENT_ROUTE section.
         unsafe {
             emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, err, || {
-                sift_rs_f2a_ent_route_write_parts(
-                    out.cast::<c_void>(),
-                    &emr.route_parts,
-                    hr.max_part_gen,
-                    err,
-                )
+                sift_rs_f2a_ent_route_write_parts(out, &emr.route_parts, hr.max_part_gen, err)
             })
         }
     } else if emr.route_nunion > 0 {
@@ -319,7 +302,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         unsafe {
             emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, err, || {
                 sift_rs_f2a_ent_route_union(
-                    out.cast::<c_void>(),
+                    out,
                     emr.route_union,
                     emr.route_nunion,
                     hr.max_part_gen,
@@ -332,7 +315,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         unsafe {
             emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, err, || {
                 sift_rs_f2a_ent_route_delta_merge(
-                    out.cast::<c_void>(),
+                    out,
                     &emr.route_a,
                     &emr.route_b,
                     emr.retired_gens,
@@ -346,12 +329,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         // SAFETY: writes raw route bytes into ENT_ROUTE section.
         unsafe {
             emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, err, || {
-                sift_f2a_scope_write(
-                    out.cast::<c_void>(),
-                    emr.route.cast::<c_void>(),
-                    emr.route_len,
-                    err,
-                )
+                sift_f2a_scope_write(out, emr.route.cast::<c_void>(), emr.route_len, err)
             })
         }
     } else {
@@ -375,7 +353,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         // SAFETY: writes pair checkpoint from pairmap.
         crate::try_status!(unsafe {
             emit_sec_with(out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2, err, || {
-                sift_rs_f2a_pck2_write_pairs(out.cast::<c_void>(), emr.pairs, err)
+                sift_rs_f2a_pck2_write_pairs(out, emr.pairs, err)
             })
         });
     }
@@ -401,10 +379,10 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             // SAFETY: emits V3 PART_CUBES + KEY_PART_ROUTE.
             unsafe {
                 sift_rs_f2a_v3_emit_part_cubes(
-                    out.cast::<c_void>(),
+                    out,
                     dir.cast::<c_void>(),
                     nsec,
-                    ptr::from_ref(&emr.part_contrib).cast::<c_void>(),
+                    ptr::from_ref(&emr.part_contrib),
                     err,
                 )
             }
@@ -431,7 +409,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             // SAFETY: writes absorbed rows/deltas into ABSORBED section.
             crate::try_status!(unsafe {
                 emit_sec_with(out, dir, nsec, SEC_SCOPE_ABSORBED, err, || {
-                    sift_rs_f2a_scope_absorbed_write(out.cast::<c_void>(), emr.absorbed, err)
+                    sift_rs_f2a_scope_absorbed_write(out, emr.absorbed, err)
                 })
             });
         }
@@ -465,7 +443,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 crate::try_status!(unsafe {
                     sift_rs_f2a_opt_stream_emit(
                         stream_ptr,
-                        out.cast::<c_void>(),
+                        out,
                         dir.cast::<c_void>(),
                         nsec,
                         tag,
@@ -478,7 +456,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
 
     // 15. Directory + Trailer
     // SAFETY: pads before directory.
-    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out.cast::<c_void>(), err) });
+    crate::try_status!(unsafe { sift_f2a_scope_write_pad(out, err) });
     // SAFETY: builds and writes section directory + trailer.
     let (nsc, dir_off) = unsafe { (*nsec, (*out).len) };
     let tr = SiftScopeTrailerC {
@@ -489,12 +467,12 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     // SAFETY: writes section directory.
     crate::try_status!(unsafe {
         sift_f2a_scope_write(
-            out.cast::<c_void>(),
+            out,
             dir.cast::<c_void>(),
             u64::from(nsc) * (size_of::<SiftScopeSecEntryC>() as u64),
             err,
         )
     });
     // SAFETY: writes trailer.
-    unsafe { crate::f2::cube::write_pod_st(out.cast::<c_void>(), &tr, err) }
+    unsafe { crate::f2::cube::write_pod_st(out, &tr, err) }
 }

@@ -40,7 +40,7 @@ unsafe fn col_scan_end_impl(
         ordered_end_impl(so, err)?;
         fetch_end_pg(so);
         if !(*so).src.is_null() && !keep {
-            check_status(sift_rs_col_close((*so).src, err))?;
+            check_status(sift_rs_col_close((*so).src.cast(), err))?;
             (*so).src = ptr::null_mut();
             sift_r3_mcxt_reset((*so).scx);
         }
@@ -74,7 +74,7 @@ unsafe fn col_scan_end_impl(
 
 unsafe fn col_tomb_keep(
     so: *mut ColScanOpaqueC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     tids: *mut CItemPointerData,
     n: u32,
     unit: *const SiftColUnitC,
@@ -122,7 +122,7 @@ unsafe fn col_tomb_keep(
 
 unsafe fn col_scan_unit(
     so: *mut ColScanOpaqueC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     unit: &mut SiftColUnitC,
     sel: &mut SiftColSelC,
     vet: bool,
@@ -135,7 +135,7 @@ unsafe fn col_scan_unit(
         }
         loop {
             let mut has = false;
-            check_status(sift_rs_col_next((*so).src, unit, &mut has, err))?;
+            check_status(sift_rs_col_next((*so).src.cast(), unit, &mut has, err))?;
             if !has {
                 return Ok(false);
             }
@@ -175,7 +175,10 @@ unsafe fn col_scan_unit(
     }
 }
 
-unsafe fn col_fill_batch(scan: *mut c_void, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn col_fill_batch(
+    scan: *mut sift_abi::HostIndexScan,
+    err: *mut SiftErrBuf,
+) -> Result<bool, SiftStatus> {
     // SAFETY: `scan` is valid.
     unsafe {
         let so = scan_opaque(scan);
@@ -217,7 +220,7 @@ unsafe fn col_fill_batch(scan: *mut c_void, err: *mut SiftErrBuf) -> Result<bool
 }
 
 pub(crate) unsafe fn unordered_batch_impl(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     n: &mut u32,
     tids: &mut *const CItemPointerData,
     vals: &mut *const i64,
@@ -255,7 +258,10 @@ pub(crate) unsafe fn unordered_batch_impl(
     }
 }
 
-unsafe fn col_unordered_next(scan: *mut c_void, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn col_unordered_next(
+    scan: *mut sift_abi::HostIndexScan,
+    err: *mut SiftErrBuf,
+) -> Result<bool, SiftStatus> {
     // SAFETY: `scan` is valid.
     unsafe {
         let so = scan_opaque(scan);
@@ -314,7 +320,7 @@ unsafe fn col_unordered_next(scan: *mut c_void, err: *mut SiftErrBuf) -> Result<
 /// # Safety
 /// Called by the `sift_errctx_push` C wrapper for `amgetbitmap`.
 pub unsafe fn sift_rs_col_getbitmap_inner(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     tbm: *mut c_void,
     out: *mut i64,
     err: *mut SiftErrBuf,
@@ -401,7 +407,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
 /// # Safety
 /// Called by the `sift_errctx_push` C wrapper for `amgettuple`.
 pub unsafe fn sift_rs_col_gettuple_inner(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     dir: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -440,7 +446,7 @@ pub unsafe fn sift_rs_col_ambeginscan(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_amrescan(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     keys: *const c_void,
     _nkeys: c_int,
     _orderbys: *const c_void,
@@ -460,7 +466,10 @@ pub unsafe fn sift_rs_col_amrescan(
 
 /// # Safety
 /// Pointers must be valid for the call.
-pub unsafe fn sift_rs_col_amendscan(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_amendscan(
+    scan: *mut sift_abi::HostIndexScan,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let so = scan_opaque(scan);
@@ -469,13 +478,13 @@ pub unsafe fn sift_rs_col_amendscan(scan: *mut c_void, err: *mut SiftErrBuf) -> 
         }
         let dirty = (*so).dirty_rows
             + if !(*so).src.is_null() {
-                (*sift_col_counters((*so).src)).dirty_rows as i64
+                (*sift_col_counters((*so).src.cast())).dirty_rows as i64
             } else {
                 0
             };
         fetch_end_pg(so);
         if !(*so).src.is_null() {
-            crate::try_status!(sift_rs_col_close((*so).src, err));
+            crate::try_status!(sift_rs_col_close((*so).src.cast(), err));
         }
         amendscan_finish_pg_try(scan, so, dirty, err)
     }
@@ -507,7 +516,10 @@ pub unsafe fn sift_rs_col_amcanreturn(
 
 /// # Safety
 /// Pointers must be valid for the call.
-pub unsafe fn sift_rs_col_ammarkpos(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_ammarkpos(
+    scan: *mut sift_abi::HostIndexScan,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let so = scan_opaque(scan);
@@ -521,7 +533,10 @@ pub unsafe fn sift_rs_col_ammarkpos(scan: *mut c_void, err: *mut SiftErrBuf) -> 
 
 /// # Safety
 /// Pointers must be valid for the call.
-pub unsafe fn sift_rs_col_amrestrpos(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_amrestrpos(
+    scan: *mut sift_abi::HostIndexScan,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let so = scan_opaque(scan);
@@ -536,7 +551,7 @@ pub unsafe fn sift_rs_col_amrestrpos(scan: *mut c_void, err: *mut SiftErrBuf) ->
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_amgetbitmap(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     tbm: *mut c_void,
     out: *mut i64,
     err: *mut SiftErrBuf,
@@ -548,7 +563,7 @@ pub unsafe fn sift_rs_col_amgetbitmap(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_amgettuple(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
     dir: c_int,
     out: *mut bool,
     err: *mut SiftErrBuf,

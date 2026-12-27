@@ -8,7 +8,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut c_void) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             let mut state = SlotStateRs::default();
-            state.rowcx = crate::pg_leaf::alloc_mcxt(si.p3, c"sift f2 slot row")?;
+            state.rowcx = crate::pg_leaf::alloc_mcxt(si.p3.cast(), c"sift f2 slot row")?.cast();
             let (st, owner) = pg_own_box(si.p3 as u64, state)?;
             (*st).owner = owner;
             d2_op(
@@ -45,7 +45,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_release(s: *mut c_void) {
         unsafe { pg_mcxt_delete(ss.rowcx) };
     }
     let owner = ss.owner;
-    let _ = pg_drop_owned_slot(owner);
+    let _ = pg_drop_owned_slot(owner.cast());
 }
 
 #[unsafe(no_mangle)]
@@ -78,7 +78,9 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsome(s: *mut c_void, n: c_int) {
     let Ok(si) = slot_info(s) else { return };
     let lim = n.min(si.a as c_int);
     let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
-    unsafe { crate::common::tbl_pg_void(ss.rel, || fill_atts(s, ss, si.b as c_int + 1, lim)) };
+    unsafe {
+        crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, si.b as c_int + 1, lim))
+    };
     let _ = d2_op(
         2,
         &mut CSiftF2PgIo {
@@ -118,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_getsys(s: *mut c_void, a: c_int, isn: *mu
             ..Default::default()
         };
         if d2_op(7, &mut rio).is_ok() {
-            let rs = unsafe { sift_row_sysattr_read(rio.p1.cast(), si.u0, act.p1) };
+            let rs = unsafe { sift_row_sysattr_read(rio.p1.cast(), si.u0, act.p1.cast()) };
             ss.sys_found = rs.found;
             ss.sys_xmin = rs.xmin;
             ss.sys_cmin = rs.cmin;
@@ -168,7 +170,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut c_void) {
         for a in 1..=prev {
             let au = (a - 1) as usize;
             if (ss.want_mask[au / 64] & (1u64 << (au % 64))) == 0 {
-                unsafe { crate::common::tbl_pg_void(ss.rel, || fill_atts(s, ss, a, a)) };
+                unsafe { crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, a, a)) };
             }
         }
         if prev < natts {
@@ -286,7 +288,7 @@ pub unsafe fn sl_getattr_single_try(
     let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
     let au = (a - 1) as usize;
     if a > si.b as c_int && (ss.decoded_ahead[au / 64] & (1u64 << (au % 64))) == 0 {
-        fill_atts(s, ss, a, a)?;
+        fill_atts(s.cast(), ss, a, a)?;
         ss.decoded_ahead[au / 64] |= 1u64 << (au % 64);
         ss.decoded_any = true;
     }
@@ -323,7 +325,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
 pub unsafe fn sl_store_source_try(
     s: *mut c_void,
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     pin: *mut c_void,
     gid: u32,
     rw: u16,
@@ -333,7 +335,7 @@ pub unsafe fn sl_store_source_try(
     gb: *mut c_void,
     map: *mut c_void,
     gm: *const c_void,
-    rcx: *mut c_void,
+    rcx: *mut sift_abi::HostMemCtx,
     fr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     c_op(
@@ -371,10 +373,10 @@ pub unsafe fn sl_store_source_try(
                 row: rw,
                 rp,
                 frames: fr,
-                frames_cx: fr_cx,
+                frames_cx: fr_cx.cast(),
             };
             for a in 1..=si.a as c_int {
-                let _ = fill_att(rel, store, &mut src, gm, s, a, rcx)?;
+                let _ = fill_att(rel, store, &mut src, gm, s.cast(), a, rcx)?;
             }
             Ok(())
         })();
@@ -394,7 +396,7 @@ pub unsafe fn sl_store_source_try(
     } else {
         let ss = unsafe { &mut *si.p2.cast::<SlotStateRs>() };
         ss.rel = rel;
-        ss.store = store.cast();
+        ss.store = store;
         ss.rp = if !blk.is_null() {
             let o = unsafe { sift_r3_mcxt_switch(ss.rowcx) };
             let r = unsafe { sift_row_pack_row(blk.cast(), br) }.cast();
@@ -445,11 +447,13 @@ pub unsafe fn sl_store_source_try(
     )
 }
 
-pub unsafe fn ft_materialize_slot_try(sl: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn ft_materialize_slot_try(
+    sl: *mut sift_abi::HostSlot,
+) -> Result<(), sift_host::SiftError> {
     d2_op(
         2,
         &mut CSiftF2PgIo {
-            p1: sl,
+            p1: sl.cast(),
             a: 6,
             ..Default::default()
         },
@@ -459,10 +463,10 @@ pub unsafe fn ft_materialize_slot_try(sl: *mut c_void) -> Result<(), sift_host::
 fn try_store_delta_point(
     f: &mut FetchStateRs,
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     loc: &CSiftF2Loc,
-    sl: *mut c_void,
-    cur_cx: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
+    cur_cx: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     let mut gm = ptr::null();
     let mut ok = false;
@@ -499,9 +503,9 @@ fn try_store_delta_point(
 pub unsafe fn ft_store_locked_step_try(
     f_sh: *mut c_void,
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     loc_p: *mut c_void,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
     locked: bool,
     so: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {

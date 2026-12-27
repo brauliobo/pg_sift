@@ -102,7 +102,7 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let store = store_open_impl(rel)?;
-        let si = unsafe { stor_store_info(store.cast(), 0) };
+        let si = unsafe { stor_store_info(store, 0) };
         if si.i32s[3] == 0 {
             return Ok(());
         }
@@ -163,7 +163,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let store = store_open_impl(rel)?;
-        let si = unsafe { stor_store_info(store.cast(), 0) };
+        let si = unsafe { stor_store_info(store, 0) };
         let mut icx = ptr::null_mut();
         let part = unsafe { sift_compact_open_input(rel, found, part_id as u32, &mut icx) };
         let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
@@ -349,17 +349,20 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
 
 pub unsafe fn sift_f2d_store_open_try(
     rel: *mut HostRel,
-    store_out: &mut *const c_void,
+    store_out: &mut *const sift_pg_table::types::CSiftF2Store,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(store_open_impl(rel), err) };
     if let Some(s) = v {
-        *store_out = s.cast();
+        *store_out = s;
     }
     st
 }
 
-pub unsafe fn sift_f2d_store_delta_attnum(store: *const c_void, c: c_int) -> i16 {
+pub unsafe fn sift_f2d_store_delta_attnum(
+    store: *const sift_pg_table::types::CSiftF2Store,
+    c: c_int,
+) -> i16 {
     let si = unsafe { stor_store_info(store, 0) };
     if c < si.i32s[1] {
         let mut r = SiftF2StorReq::default()
@@ -417,7 +420,7 @@ pub unsafe fn sift_f2d_mf_read_col_delta_flags_try(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2d_part_cfilt_try(
     index: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     schema: *const c_void,
     exc: *const CVariantExcSummary,
     nexc: c_int,
@@ -431,7 +434,7 @@ pub unsafe fn sift_f2d_part_cfilt_try(
     let res = unsafe {
         crate::f2::storage::build::scan::part_cfilt_impl(
             index,
-            part.cast(),
+            part,
             schema.cast(),
             exc,
             nexc,
@@ -454,7 +457,7 @@ pub unsafe fn sift_f2d_prune_exclude_part_try(
     tests: *const c_void,
     ntests: c_int,
     schema: *const CSiftColSchema,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     zs: *const CSecDirEntry,
     zbl: *const *const CZone,
     g: u32,
@@ -471,7 +474,7 @@ pub unsafe fn sift_f2d_prune_exclude_part_try(
             tests.cast(),
             ntests,
             schema.cast(),
-            part,
+            part.cast(),
             zs.cast(),
             zbl.cast(),
             g,
@@ -500,7 +503,7 @@ pub unsafe fn sift_f2d_mask_and_gran(
 
 pub unsafe fn sift_f2d_stage_check_unique_try(
     st_p: *mut c_void,
-    bs_p: *mut c_void,
+    bs_p: *mut sift_abi::HostF2Build,
     next: *mut c_void,
     ran_out: *mut bool,
     err: &mut SiftErrBuf,
@@ -547,7 +550,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                 if !f.is_null() {
                     let mut cr = SiftF2StorReq::default()
                         .with_i32s([14, 4])
-                        .p(0, f as *mut *mut c_void);
+                        .p(0, core::ptr::from_mut(f));
                     unsafe { st_op_res(4, &mut cr)? };
                 }
             }

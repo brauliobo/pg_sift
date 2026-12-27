@@ -86,13 +86,13 @@ unsafe extern "C" fn dummy_read(_: *mut c_void, _: u32, _: *mut c_char) -> *cons
 #[derive(Debug)]
 pub struct FoldState {
     pub rel: *mut HostRel,
-    pub store: *mut c_void,
+    pub store: *mut crate::types::CSiftF2Store,
     pub hc: *mut c_void,
     pub hz: CSiftColDeltaHorizon,
     pub gens: Vec<u64>,
     pub parts: *mut c_void,
     pub nparts: c_int,
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub trail: Trail,
     pub nrecords: u32,
     pub delta_cut: u64,
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
         gvec.sort_unstable();
         let mut f = Box::new(FoldState {
             rel,
-            store,
+            store: store.cast(),
             hc,
             hz: c_hz,
             gens: gvec,

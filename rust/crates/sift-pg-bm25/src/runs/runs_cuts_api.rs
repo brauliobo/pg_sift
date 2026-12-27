@@ -97,7 +97,7 @@ pub unsafe fn sift_runs_cuts(
             let mut comparisons: u64 = 0;
             let res = (|| -> SiftStatus {
                 crate::try_status!(pg_alloc(
-                    cxt,
+                    cxt.cast(),
                     (nruns as usize) * size_of::<CRunIO>(),
                     true,
                     false,
@@ -105,7 +105,7 @@ pub unsafe fn sift_runs_cuts(
                     &mut eb,
                 ));
                 crate::try_status!(pg_alloc(
-                    cxt,
+                    cxt.cast(),
                     (nruns as usize) * 2048,
                     false,
                     false,
@@ -154,7 +154,7 @@ pub unsafe fn sift_runs_cuts(
                     (*plan).comparisons = comparisons;
                     (*plan).live = live;
                     (*plan).copied = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
-                    let mp = pg_mcxt_allocated(cxt) + size_of::<CSiftTermCut>();
+                    let mp = pg_mcxt_allocated(cxt.cast()) + size_of::<CSiftTermCut>();
                     pg_mem_sample();
                     mp
                 };
@@ -213,10 +213,10 @@ pub unsafe fn sift_runs_write_docs(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     budget: usize,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) -> *mut CSiftSegmentWriter {

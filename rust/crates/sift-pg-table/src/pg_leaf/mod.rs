@@ -104,8 +104,8 @@ const _: () = assert!(offset_of!(CSiftPendDelIndex, htab) == 32);
 
 /// Returns `*mut CSiftTblF2ExtraPrefix` from a `*const CSiftF2Store`.
 #[inline]
-pub unsafe fn tbl_extra(store: *const c_void) -> *mut CSiftTblF2ExtraPrefix {
-    unsafe { (*store.cast::<CSiftF2Store>()).host_data.cast() }
+pub unsafe fn tbl_extra(store: *const crate::types::CSiftF2Store) -> *mut CSiftTblF2ExtraPrefix {
+    unsafe { (*store).host_data.cast() }
 }
 
 /// Pure Rust equivalent of `sift_pdel_idx_may_hit_granule`.
@@ -175,10 +175,13 @@ fn read_col_meta(
     Ok(meta)
 }
 
-pub fn alloc_mcxt(parent: *mut c_void, name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
+pub fn alloc_mcxt(
+    parent: *mut sift_abi::HostMemCtx,
+    name: &core::ffi::CStr,
+) -> Result<*mut c_void, SiftError> {
     let mut io = CSiftF2PgIo {
         a: 11,
-        p1: parent,
+        p1: parent.cast(),
         p2: name.as_ptr().cast_mut().cast(),
         ..Default::default()
     };
@@ -243,7 +246,7 @@ pub fn vm_call_u64_b(
 
 pub fn stage_add_packed(
     rel: *mut HostRel,
-    ts: *mut c_void,
+    ts: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     tid: u64,
     by: crate::types::CStageBy,
@@ -373,10 +376,10 @@ pub struct CSiftF2HostOps {
     pub on_stage_written: *const c_void,
     pub load_options: *const c_void,
     pub build_col_remap: unsafe extern "C" fn(
-        *const c_void,
+        *const crate::types::CSiftF2Store,
         *mut HostRel,
-        *const c_void,
-        *mut c_void,
+        *const sift_pg_col::host::types::CSiftPart,
+        *mut sift_abi::HostMemCtx,
     ) -> *const c_void,
     pub reset_shred_keys: *const c_void,
     pub key_leaf: *const c_void,
@@ -424,7 +427,7 @@ pub unsafe fn sift_f2_pg_cd_op_try(
 }
 
 #[inline]
-pub unsafe fn sift_f2_pg_slot_tid(slot: *const c_void) -> u64 {
+pub unsafe fn sift_f2_pg_slot_tid(slot: *const sift_abi::HostSlot) -> u64 {
     unsafe { dispatch::slot_pack_tid(slot) }
 }
 

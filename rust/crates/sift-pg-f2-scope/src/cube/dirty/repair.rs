@@ -334,8 +334,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         } else {
             let mut nd = SiftScopeL1NodeC::default();
             // SAFETY: reads L1 node.
-            status =
-                unsafe { sift_f2a_scope_node_at(old.cast::<c_void>(), l1_first + i, &mut nd, err) };
+            status = unsafe { sift_f2a_scope_node_at(old, l1_first + i, &mut nd, err) };
             if status.is_ok() {
                 // SAFETY: loads L1 node state.
                 status = unsafe {
@@ -622,14 +621,10 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_fold_cold_l1(
     for i in 0..rr.l1_count {
         let mut nd = SiftScopeL1NodeC::default();
         // SAFETY: reads L1 node.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_node_at(old.cast::<c_void>(), rr.l1_first + i, &mut nd, err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_node_at(old, rr.l1_first + i, &mut nd, err) });
         let mut pid = 0u64;
         // SAFETY: gets partition id of node.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_node_part_id(old.cast::<c_void>(), &nd, &mut pid, err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_node_part_id(old, &nd, &mut pid, err) });
         if pid == 0 || dparts.binary_search(&pid).is_ok() {
             continue;
         }

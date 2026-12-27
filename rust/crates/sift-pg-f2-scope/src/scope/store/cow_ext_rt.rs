@@ -35,7 +35,7 @@ use super::pg_leaf::{
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
 use super::store_structs::{
-    CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, CSiftPart, CSiftPartMove,
+    CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, CSiftPartMove,
     sift_pg_fsm_release, sift_pg_horizon_vac_end, sift_pg_maint_step_active,
     sift_pg_maint_step_can_reserve_since, sift_pg_maint_step_lock_waiter,
     sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_mem_budget_maint,
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
 
 pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
     rel: *mut HostRel,
-    pt: *const c_void,
+    pt: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     out: *mut *mut CScopeChunkExtent,
     cnt: *mut u32,
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
 pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
     rel: *mut HostRel,
     ex_ptr: *const CScopeChunkExtent,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ex = unsafe { &*ex_ptr };
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
         sift_pg_part_open(rel, ex.header_blk, ex.chunk_gen, 0, &mut p_ptr, err)
     });
     let s = unsafe { sift_pg_part_section(p_ptr, SEC_SCOPE_CHUNK) };
-    let p = unsafe { &*p_ptr.cast::<CSiftPart>() };
+    let p = unsafe { &*p_ptr };
     if s.is_null() || unsafe { (*s).len } != ex.len || p.hdr.total_extents != ex.extent_count {
         return unsafe {
             sift_pg_seg_corrupt(
@@ -238,7 +238,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
     let r = unsafe { &mut *r_ptr };
     let sl = ((off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
     let lc = off as u32;
-    let part_gen = unsafe { (*r.part.cast::<CSiftPart>()).hdr.part_gen };
+    let part_gen = unsafe { (*r.part).hdr.part_gen };
     if sl >= r.nextents {
         return unsafe {
             sift_pg_seg_corrupt(
@@ -274,7 +274,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
             });
         } else {
             rd.part = ptr::null_mut();
-            crate::try_status!(unsafe { sift_host_pg_mcxt_reset(rd.cx.cast(), err) });
+            crate::try_status!(unsafe { sift_host_pg_mcxt_reset(rd.cx, err) });
         }
         let old = unsafe { sift_pg_mcxt_switch(rd.cx) };
         let ex_c = CScopeChunkExtent {
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
         }
         rd.slot = sl;
     }
-    unsafe { (*rd.part.cast::<CSiftPart>()).read_uncached = r.verify };
+    unsafe { (*rd.part).read_uncached = r.verify };
     let sec = unsafe { sift_pg_part_section(rd.part, SEC_SCOPE_CHUNK) };
     unsafe { sift_pg_part_read_sec_bytes(r.rel, rd.part, sec, u64::from(lc), len, dst, err) }
 }
@@ -467,7 +467,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
             if sl >= r.nextents {
                 break;
             }
-            let pt = unsafe { &*pt_ptr.cast::<CSiftPart>() };
+            let pt = unsafe { &*pt_ptr };
             let rb: u64 = (0..(pt.hdr.total_extents as usize))
                 .map(|j| u64::from(unsafe { (*pt.extents.add(j)).nblocks }))
                 .sum();
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
             if status != SiftStatus::Ok {
                 break;
             }
-            ex.extent_count = unsafe { (*np_ptr.cast::<CSiftPart>()).hdr.total_extents };
+            ex.extent_count = unsafe { (*np_ptr).hdr.total_extents };
             let mut hot = vec![0u8; r.hdr.hot_hdr_len as usize];
             status = unsafe {
                 sift_f2b_hook_ctree_packed_read(
@@ -589,7 +589,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
     if op {
         let _ = unsafe { sift_rs_f2a_scope_meta_close(&mut m, err) };
     }
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
+    let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
     unsafe { sift_pg_horizon_vac_end(rel) };
     if status != SiftStatus::Ok {
         return status;
@@ -608,8 +608,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
 
 pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     rel: *mut HostRel,
-    part_ptr: *const c_void,
-    keep: *const c_void,
+    part_ptr: *const sift_pg_col::host::types::CSiftPart,
+    keep: *const sift_pg_col::host::types::CSiftPart,
     oo: bool,
     n_out: *mut i32,
     ext_out: *mut *mut c_void,
@@ -666,7 +666,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             return st;
         }
     }
-    let part_gen = unsafe { (*part_ptr.cast::<CSiftPart>()).hdr.part_gen };
+    let part_gen = unsafe { (*part_ptr).hdr.part_gen };
     let mut drop_idx = ptr::null_mut();
     let mut ndrop = 0u32;
     let st = unsafe {
@@ -702,7 +702,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     let mut cx = ptr::null_mut();
     let mut status = unsafe {
         sift_pg_mcxt_create(
-            parent_cx.cast(),
+            parent_cx,
             c"sift scope extent blocks".as_ptr(),
             false,
             &mut cx,
@@ -727,12 +727,12 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             if dnb > 0 {
                 all.extend_from_slice(unsafe { slice::from_raw_parts(dt, dnb as usize) });
             }
-            status = unsafe { sift_host_pg_mcxt_reset(cx.cast(), err) };
+            status = unsafe { sift_host_pg_mcxt_reset(cx, err) };
             if status != SiftStatus::Ok {
                 break;
             }
         }
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
     }
     unsafe {
         if !drop_idx.is_null() {

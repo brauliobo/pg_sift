@@ -34,12 +34,12 @@ unsafe fn f2as_dyn_typeof_num(
     if unsafe { sift_f2as_node_info(&mut cr, err) } != SiftStatus::Ok
         || cr.i32s[1] != 1
         || cr.u32s[0] != TEXT_EQ_OP
-        || unsafe { sift_r3_pg_list_len(cr.p[1]) } != 2
+        || unsafe { sift_r3_pg_list_len(cr.p[1].cast()) } != 2
     {
         return false;
     }
-    let a0 = unsafe { sift_r3_pg_list_nth(cr.p[1], 0) };
-    let a1 = unsafe { sift_r3_pg_list_nth(cr.p[1], 1) };
+    let a0 = unsafe { sift_r3_pg_list_nth(cr.p[1].cast(), 0) };
+    let a1 = unsafe { sift_r3_pg_list_nth(cr.p[1].cast(), 1) };
     let mut fn_n = unsafe { sift_f2_agg_strip_relabel_node(a0) };
     let mut other = a1;
     let (_, mut fr) = unsafe { f2_ext1(sift_f2as_node_info, fn_n.cast_mut(), err) };
@@ -53,7 +53,7 @@ unsafe fn f2as_dyn_typeof_num(
         }
     }
     let c_n = unsafe { sift_f2_agg_strip_relabel_node(other) };
-    if unsafe { sift_r3_pg_list_len(fr.p[1]) } != 1 || c_n.is_null() {
+    if unsafe { sift_r3_pg_list_len(fr.p[1].cast()) } != 1 || c_n.is_null() {
         return false;
     }
     let mut ccr = SiftF2AsPgReq::default().p(0, c_n.cast_mut());
@@ -73,7 +73,7 @@ unsafe fn f2as_dyn_typeof_num(
     }
     let mut jr = SiftF2AsPgReq::default()
         .b(1, false)
-        .p(0, unsafe { sift_r3_pg_list_nth(fr.p[1], 0) });
+        .p(0, unsafe { sift_r3_pg_list_nth(fr.p[1].cast(), 0) });
     if unsafe { sift_f2as_json_member(&mut jr, err) } != SiftStatus::Ok || !jr.b[0] {
         return false;
     }
@@ -156,7 +156,7 @@ unsafe fn f2as_dyn_member_var(
         .i(1, vr.i32s[2])
         .p(0, spec.cast_mut());
     if unsafe { sift_f2as_member_col(&mut mr, err) } != SiftStatus::Ok
-        || unsafe { sift_r3_pg_list_len(mr.p[1]) } != 1
+        || unsafe { sift_r3_pg_list_len(mr.p[1].cast()) } != 1
         || mr.i32s[2] <= 0
     {
         return false;
@@ -177,7 +177,7 @@ unsafe fn f2as_dyn_member_var(
     } else if !matches!(typid, INT8OID | INT4OID | INT2OID) {
         return false;
     }
-    let mut sv = SiftF2AsPgReq::default().p(0, unsafe { sift_r3_pg_list_nth(mr.p[1], 0) });
+    let mut sv = SiftF2AsPgReq::default().p(0, unsafe { sift_r3_pg_list_nth(mr.p[1].cast(), 0) });
     let _ = unsafe { sift_f2as_string_value(&mut sv, err) };
     unsafe {
         *aout = mr.i32s[2] as i16;
@@ -207,7 +207,7 @@ unsafe fn f2as_dyn_extract_int(
     if !e.is_null() {
         let mut er = SiftF2AsPgReq::default().p(0, e.cast_mut());
         if unsafe { sift_f2as_node_info(&mut er, err) } == SiftStatus::Ok && er.i32s[1] == 9 {
-            if !er.p[1].is_null() || unsafe { sift_r3_pg_list_len(er.p[2]) } != 1 {
+            if !er.p[1].is_null() || unsafe { sift_r3_pg_list_len(er.p[2].cast()) } != 1 {
                 return false;
             }
             if !er.p[3].is_null() {
@@ -245,14 +245,14 @@ unsafe fn f2as_dyn_extract_int(
         }
         (er.u32s[0], jr.p[1], jr.p[2].cast())
     } else if er.i32s[1] == 2 {
-        if unsafe { sift_r3_pg_list_len(er.p[1]) } != 1
+        if unsafe { sift_r3_pg_list_len(er.p[1].cast()) } != 1
             || !matches!(er.u32s[1], INT8OID | INT4OID | INT2OID)
         {
             return false;
         }
         let mut jr = SiftF2AsPgReq::default()
             .b(1, false)
-            .p(0, unsafe { sift_r3_pg_list_nth(er.p[1], 0) });
+            .p(0, unsafe { sift_r3_pg_list_nth(er.p[1].cast(), 0) });
         if unsafe { sift_f2as_json_member(&mut jr, err) } != SiftStatus::Ok || !jr.b[0] {
             return false;
         }
@@ -333,7 +333,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
     if !has_jb {
         return ptr::null();
     }
-    let nq = unsafe { sift_r3_pg_list_len(vqual) };
+    let nq = unsafe { sift_r3_pg_list_len(vqual.cast()) };
     let prune_n: c_int = unsafe { rd_off(spec, 6896) };
     let out =
         unsafe { f2_palloc_in(ptr::null_mut(), nq.max(1) as usize * 56, false, err) }.cast::<u8>();
@@ -345,18 +345,18 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
         if idx > prune_n {
             break;
         }
-        let cl = unsafe { sift_r3_pg_list_nth(vqual, idx) };
+        let cl = unsafe { sift_r3_pg_list_nth(vqual.cast(), idx) };
         let mut or = SiftF2AsPgReq::default().p(0, cl);
         if unsafe { sift_f2as_node_info(&mut or, err) } != SiftStatus::Ok
             || or.i32s[1] != 1
-            || unsafe { sift_r3_pg_list_len(or.p[1]) } != 2
+            || unsafe { sift_r3_pg_list_len(or.p[1].cast()) } != 2
         {
             continue;
         }
         let mut opno = or.u32s[0];
         let collid = or.u32s[1];
-        let lhs = unsafe { sift_r3_pg_list_nth(or.p[1], 0) };
-        let mut rhs = unsafe { sift_r3_pg_list_nth(or.p[1], 1) };
+        let lhs = unsafe { sift_r3_pg_list_nth(or.p[1].cast(), 0) };
+        let mut rhs = unsafe { sift_r3_pg_list_nth(or.p[1].cast(), 1) };
         let mut attno = 0i16;
         let mut key = ptr::null();
         let mut ltype = 0u32;
@@ -468,7 +468,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             let mut guarded = cg;
             if !guarded {
                 for j in 0..nq {
-                    let gc = unsafe { sift_r3_pg_list_nth(vqual, j) };
+                    let gc = unsafe { sift_r3_pg_list_nth(vqual.cast(), j) };
                     let mut gk = ptr::null();
                     if unsafe { f2as_dyn_typeof_num(gc, attno, &mut gk, err) }
                         && unsafe {

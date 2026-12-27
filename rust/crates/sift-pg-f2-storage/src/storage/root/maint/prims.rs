@@ -31,7 +31,7 @@ pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
         crate::guard::run_ffi(err, || {
             let ng = (*part).hdr.ngranules;
             let gs = crate::f2::storage::part::base::sift_part_section(
-                part.cast(),
+                part,
                 sift_f2_wire::tags::SiftSectionTag::SecGranules as u16,
             );
             *ng_out = ng;
@@ -43,10 +43,7 @@ pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
             if ng > 0 {
                 let dir = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
                     crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
-                        rel,
-                        part.cast(),
-                        output,
-                        eb,
+                        rel, part, output, eb,
                     )
                 })?;
                 *gdir_out = dir.cast();
@@ -69,7 +66,7 @@ pub(super) unsafe fn sift_f2s3_maint_read_ranges_try(
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
             rel,
-            part.cast(),
+            part,
             ranges,
             n,
             buf.cast(),
@@ -119,10 +116,7 @@ pub(super) unsafe fn sift_f2s3_maint_check_open_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_maint_check_close(
-    index: *mut sift_abi::HostRel,
-    errctx_buf: *mut c_void,
-) {
+pub(super) unsafe fn sift_f2s3_maint_check_close(index: *mut HostRel, errctx_buf: *mut c_void) {
     unsafe { f2e_close(index, true, errctx_buf) };
 }
 
@@ -369,7 +363,7 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_insp_end_census(rel: *mut sift_abi::HostRel, guarded: bool) {
+pub(super) unsafe fn sift_f2s3_insp_end_census(rel: *mut HostRel, guarded: bool) {
     unsafe { f2e_unguard(rel, guarded) };
 }
 
@@ -416,7 +410,7 @@ pub(super) unsafe fn sift_f2s3_insp_part_open_raw_try(
             rel, header_blk, part_gen, 0, &mut p, err,
         )
     };
-    *out = p.cast();
+    *out = p;
     st
 }
 
@@ -553,7 +547,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_pack_visit(tag: c_int);
     fn f2e_scope_lens(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         part: *mut c_void,
         lens: *mut CInspScopeLens,
         opened: *mut bool,

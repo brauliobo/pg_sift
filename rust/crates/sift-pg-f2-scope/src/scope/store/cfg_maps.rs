@@ -61,7 +61,11 @@ pub(crate) use super::cfg_rt::sift_f2b_hook_cfg_supported as sift_f2s_supported;
 ///
 /// # Safety
 /// `store` must be valid (`sp` may be null).
-pub unsafe extern "C" fn sift_f2s_kept(store: *const c_void, sp: *const c_void, leaf: i32) -> bool {
+pub unsafe extern "C" fn sift_f2s_kept(
+    store: *const sift_pg_table::types::CSiftF2Store,
+    sp: *const c_void,
+    leaf: i32,
+) -> bool {
     // SAFETY: checks whether column is kept by scope spec (infallible).
     unsafe { sift_f2b_hook_cfg_kept(store, sp.cast(), leaf) }
 }
@@ -127,7 +131,7 @@ pub(crate) unsafe fn sift_f2s_map_cuts_match(cfg: *const c_void, maps: *const c_
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_f2s_maps_of(
     cfg: *mut c_void,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     meta: *const c_void,
 ) -> bool {
     // SAFETY: binds `meta->map_meas` onto `cfg` (infallible).

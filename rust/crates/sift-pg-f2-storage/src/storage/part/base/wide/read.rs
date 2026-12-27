@@ -4,7 +4,7 @@ use super::*;
 
 pub(crate) fn wide_read_ranges_impl(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     n: c_int,
     dst_base: *mut c_char,
@@ -155,7 +155,7 @@ pub unsafe fn sift_wide_disk_bytes(wp: *const CWidePart) -> u64 {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_wide_open(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut *mut CWidePart,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -280,7 +280,7 @@ pub unsafe fn sift_r3_wide_open(
         body: &[u8],
         at: &mut usize,
         sz: usize,
-        cx: Option<*mut c_void>,
+        cx: Option<*mut sift_abi::HostMemCtx>,
     ) -> Result<*mut T, SiftError> {
         if sz == 0 {
             return Ok(ptr::null_mut());
@@ -327,7 +327,7 @@ pub unsafe fn sift_r3_wide_open(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_wide_read_bytes(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -339,7 +339,7 @@ pub unsafe fn sift_r3_wide_read_bytes(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_wide_read_ranges(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CByteRange,
     n: c_int,
     dst_base: *mut c_char,
@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_r3_wide_read_ranges(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     spans: *const [u32; 2],
     nspans: c_int,
     want: *const bool,
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_wide_check(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     let wp_p = part_wide(part).cast::<CWidePart>();
     if wp_p.is_null() {

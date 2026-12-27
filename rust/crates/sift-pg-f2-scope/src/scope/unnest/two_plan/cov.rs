@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two_outer::SIFT_AGG_MAX_KEYS;
@@ -24,14 +24,19 @@ use crate::host::sift_two_hash_spilled;
 use crate::host::sift_two_hash_unmatched;
 
 unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_void) -> bool {
-    let (keys, ops) = unsafe { (sift_r3_pg_list_nth(dim, 1), sift_r3_pg_list_nth(dim, 3)) };
+    let (keys, ops) = unsafe {
+        (
+            sift_r3_pg_list_nth(dim.cast(), 1),
+            sift_r3_pg_list_nth(dim.cast(), 3),
+        )
+    };
     *keys_out = keys;
-    if !unsafe { sift_r3_pg_list_nth(ops, 3) }.is_null() {
+    if !unsafe { sift_r3_pg_list_nth(ops.cast(), 3) }.is_null() {
         return false;
     }
-    let nk = unsafe { sift_r3_pg_list_len(keys) };
+    let nk = unsafe { sift_r3_pg_list_len(keys.cast()) };
     for i in 0..nk {
-        let n = unsafe { sift_r3_pg_list_nth(keys, i) };
+        let n = unsafe { sift_r3_pg_list_nth(keys.cast(), i) };
         let mut ni = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(n, false, &mut ni) };
         if ni.kind != UN_NODE_VAR || ni.i2 <= 0 || ni.i2 > nout {
@@ -48,11 +53,11 @@ unsafe fn close_stars(opened: &mut [*mut c_void; 32]) {
 }
 
 pub(crate) unsafe fn ts_can_add_inner(
-    arms: *mut c_void,
-    id_attnos: *mut c_void,
+    arms: *mut PgList,
+    id_attnos: *mut PgList,
     cand: *mut c_void,
     cand_id: i32,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -141,13 +146,13 @@ pub(crate) unsafe fn ts_can_add_inner(
 pub(crate) unsafe fn ts_cov_inner(
     spec: *const c_void,
     inputs: *mut c_void,
-    arms: *mut c_void,
-    id_attnos: *mut c_void,
+    arms: *mut PgList,
+    id_attnos: *mut PgList,
     dim: *mut c_void,
     spine: *mut c_void,
-    fold_cx: *mut c_void,
-    hash_cx: *mut c_void,
-    cx: *mut c_void,
+    fold_cx: *mut PgExprContext,
+    hash_cx: *mut PgExprContext,
+    cx: *mut HostMemCtx,
     desc: *mut c_void,
     shared_hash: *mut c_void,
     existing_fold: *mut c_void,
@@ -159,10 +164,10 @@ pub(crate) unsafe fn ts_cov_inner(
         *const c_void,
         *mut c_void,
         *mut c_void,
-        *const c_void,
+        *const PgList,
         *const c_void,
         bool,
-        *mut c_void,
+        *mut HostMemCtx,
         *mut bool,
         *mut SiftErrBuf,
     ) -> SiftStatus,
@@ -275,7 +280,7 @@ pub(crate) unsafe fn ts_cov_inner(
                 if hash.is_null() && !spine.is_null() {
                     let mut h_out = ptr::null_mut();
                     st = unsafe {
-                        sift_rs_two_hash_new(dim, spine, hash_cx, pcx.cast(), true, &mut h_out, err)
+                        sift_rs_two_hash_new(dim, spine, hash_cx, pcx, true, &mut h_out, err)
                     };
                     hash = h_out.cast();
                 }
@@ -297,7 +302,15 @@ pub(crate) unsafe fn ts_cov_inner(
                 {
                     if fold.is_null() {
                         st = unsafe {
-                            t_pg_fold_new(spec.cast(), inputs, fold_cx, pcx, desc, &mut fold, err)
+                            t_pg_fold_new(
+                                spec.cast(),
+                                inputs,
+                                fold_cx.cast(),
+                                pcx,
+                                desc,
+                                &mut fold,
+                                err,
+                            )
                         };
                     }
                     if st == SiftStatus::Ok {
@@ -310,7 +323,7 @@ pub(crate) unsafe fn ts_cov_inner(
                                 d_inputs,
                                 hash,
                                 probe,
-                                spine_keys,
+                                spine_keys.cast(),
                                 cov,
                                 complete,
                                 pcx,

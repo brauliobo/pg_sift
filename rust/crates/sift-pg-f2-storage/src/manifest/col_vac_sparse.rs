@@ -109,13 +109,13 @@ unsafe fn sift_r3_vac_open_part_masks_try(
     rel: *mut HostRel,
     e: *const c_void,
     d: *const c_void,
-    part_p: *mut *mut c_void,
+    part_p: *mut *mut sift_pg_col::host::types::CSiftPart,
     dir_p: *mut *mut CSiftGranuleDesc,
     masks_p: *mut *const c_void,
     out_ngranules: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartitionEntry};
+    use crate::f2::storage::abi::structs::CSiftPartitionEntry;
     use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
     use crate::f2::storage::l0::delvec::sift_r3_dv_read_masks;
     use crate::f2::storage::part::base::sift_r3_part_open_desc;
@@ -133,7 +133,7 @@ unsafe fn sift_r3_vac_open_part_masks_try(
             }
             *dir_p = gdir.cast();
         }
-        let ng = (*(*part_p).cast::<CSiftPart>()).hdr.ngranules;
+        let ng = (*(*part_p)).hdr.ngranules;
         let mut masks = ptr::null_mut();
         let st = sift_pg_base::guard::run_ffi(err, || {
             sift_r3_dv_read_masks(rel, d.cast(), (*dir_p).cast(), ng, &mut masks)
@@ -146,12 +146,8 @@ unsafe fn sift_r3_vac_open_part_masks_try(
     SiftStatus::Ok
 }
 
-unsafe fn sift_r3_vac_part_ngranules(part: *const c_void) -> u32 {
-    unsafe {
-        (*part.cast::<crate::f2::storage::abi::structs::CSiftPart>())
-            .hdr
-            .ngranules
-    }
+unsafe fn sift_r3_vac_part_ngranules(part: *const sift_pg_col::host::types::CSiftPart) -> u32 {
+    unsafe { (*part).hdr.ngranules }
 }
 
 unsafe fn sift_r3_vac_dv_mask_has(masks: *const c_void, granule_id: u32, row: u16) -> bool {
@@ -174,7 +170,7 @@ unsafe fn sift_r3_vac_part_desc_info(d: *const c_void, pg: &mut u64, dv: &mut u3
 #[allow(clippy::too_many_arguments)]
 unsafe fn sift_r3_vac_tid_hash_setup_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     nrows: u64,
     out_se_off: &mut u64,
     out_se_flags: &mut u32,
@@ -184,7 +180,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
 ) -> SiftStatus {
     unsafe {
         let se = crate::f2::storage::part::base::read::sift_part_section(part, 0x0103);
-        let p = &*part.cast::<crate::f2::storage::abi::structs::CSiftPart>();
+        let p = &*part;
         (*out_se_off, *out_se_flags, *out_inline_payload) =
             ((*se).off, u32::from((*se).flags), p.inline_payload.cast());
         sift_pg_base::guard::run_ffi(err, || {
@@ -201,7 +197,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
 
 unsafe fn sift_r3_vac_part_read_ranges_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     ranges: *const CSiftByteRange,
     n: c_int,
     dst: *mut u8,
@@ -222,7 +218,7 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
 
 unsafe fn sift_r3_vac_part_read_tids_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CSiftGranuleDesc,
     g: u32,
     out_tids: &mut *mut u64,
@@ -504,7 +500,7 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
     rm: *const CSiftCdRemapMap,
     sparse_tids: *const u64,
     sparse_ntids: c_int,
-    part_p: *mut *mut c_void,
+    part_p: *mut *mut sift_pg_col::host::types::CSiftPart,
     dir_p: *mut *mut CSiftGranuleDesc,
     masks_p: *mut *const c_void,
     record: *const c_void,
@@ -538,7 +534,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
     rm: *const CSiftCdRemapMap,
     sparse_tids: *const u64,
     sparse_ntids: c_int,
-    part_p: *mut *mut c_void,
+    part_p: *mut *mut sift_pg_col::host::types::CSiftPart,
     dir_p: *mut *mut CSiftGranuleDesc,
     masks_p: *mut *const c_void,
     record: *const c_void,
@@ -618,7 +614,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     d: *const c_void,
     dir: *const CSiftGranuleDesc,
     masks: *const c_void,
@@ -652,7 +648,7 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     d: *const c_void,
     dir: *const CSiftGranuleDesc,
     masks: *const c_void,

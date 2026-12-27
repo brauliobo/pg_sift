@@ -68,7 +68,7 @@ pub(crate) fn sift_agg_sort_ios_type(typid: u32) -> bool {
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
     slot: *mut c_void,
     cols: *const CSortIosCols,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     row: *const CSiftCell,
     cx: *mut HostMemCtx,
     out: *mut bool,
@@ -89,7 +89,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
             }
         }
         // SAFETY: guarded PG slot fill hook.
-        unsafe { sift_r3_pg_sort_ios_fill_slot(slot, cols, store, row, cx, err) }
+        unsafe { sift_r3_pg_sort_ios_fill_slot(slot.cast(), cols, store, row, cx, err) }
     })();
     // SAFETY: caller provides a valid writable `out` pointer (or null).
     unsafe { finish_out(out, err, _res) }
@@ -101,7 +101,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_fill(
 /// Pointers must be valid for the call duration.
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_ios_answers(
     guard: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     rel: *mut HostRel,
     addr: u64,
     vmbuf: *mut c_int,
@@ -225,7 +225,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_end(
         let cache = unsafe { &mut *c };
         if !cache.slot.is_null() {
             // SAFETY: guarded PG slot drop hook.
-            unsafe { sift_r3_pg_drop_slot(cache.slot, err) };
+            unsafe { sift_r3_pg_drop_slot(cache.slot.cast(), err) };
         }
         cache.slot = ptr::null_mut();
         cache.ents = ptr::null_mut();
@@ -258,7 +258,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_bound_fixed(
 /// # Safety
 /// `root` and `q` must be valid PG pointers.
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_plan_limit(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     q: *const c_void,
     guess: i64,
     out: *mut c_int,
@@ -283,7 +283,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_plan_limit(
 pub(crate) unsafe extern "C" fn sift_r3_rs_sort_exec_limit(
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

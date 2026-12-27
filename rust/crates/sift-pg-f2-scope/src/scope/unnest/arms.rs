@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
     arms: *const c_void,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     alone: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

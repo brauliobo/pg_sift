@@ -4,8 +4,8 @@ use super::*;
 
 pub(crate) unsafe fn sift_host_with_stage_guard(
     index: *mut sift_abi::HostRel,
-    target: *mut c_void,
-    fn_cb: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
+    target: *mut sift_abi::HostBuildGuard,
+    fn_cb: unsafe extern "C" fn(*mut sift_abi::HostBuildGuard, *mut c_void) -> bool,
     arg: *mut c_void,
 ) -> bool {
     pg_call_val(|| {
@@ -13,7 +13,8 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
         let sg = stage_guard.as_mut_ptr().cast::<c_void>();
         sift_pdl_pg_uncommitted_guard_init(sg, index.cast())?;
         let mut eb = sift_abi::SiftErrBuf::zeroed();
-        let res = unsafe { crate::f2::preagg::host_try::host_try(&mut eb, || fn_cb(sg, arg)) };
+        let res =
+            unsafe { crate::f2::preagg::host_try::host_try(&mut eb, || fn_cb(sg.cast(), arg)) };
         match res {
             Ok(ok) => {
                 if ok {
@@ -33,7 +34,7 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
     })
 }
 
-pub fn sift_f2c_current_mem_ctx() -> *mut c_void {
+pub fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
     sift_pdl_current_context()
 }
 
@@ -103,11 +104,11 @@ pub unsafe fn sift_r3_chunk_ctx(p: *const c_void) -> *mut c_void {
     sift_pdl_chunk_context(p)
 }
 
-pub unsafe fn sift_r3_memctx_switch(cx: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_r3_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     pg_call_val(|| mcxt_switch(cx))
 }
 
-pub unsafe fn sift_r3_memctx_delete(cx: *mut c_void) {
+pub unsafe fn sift_r3_memctx_delete(cx: *mut sift_abi::HostMemCtx) {
     pg_call(|| mcxt_delete(cx));
 }
 
@@ -205,7 +206,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
     part_gen: u64,
     ngranules: u32,
     g: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     att_bloom: u64,
     inputs: *const c_void,
     store: *const c_void,
@@ -230,7 +231,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
             base,
             entry.cast_mut(),
             tail.cast_mut(),
-            snap,
+            snap.cast(),
             inputs.cast_mut(),
             store.cast_mut(),
             (&raw const applied).cast_mut().cast(),

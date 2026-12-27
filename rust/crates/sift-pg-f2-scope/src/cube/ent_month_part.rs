@@ -774,7 +774,7 @@ pub unsafe fn sift_em_part_local_sparse(a: *const SiftEntityMonthAccC) -> bool {
 /// `a`, `src`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_em_fold_rows(
     a: *mut SiftEntityMonthAccC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     want_filter: bool,
     dual: bool,
@@ -789,7 +789,7 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
     let mut has_rows = false;
     let mut has_cube = false;
     // SAFETY: checks `src->rows`.
-    unsafe { sift_f2a_gran_source_caps(src.cast(), &mut has_rows, &mut has_cube) };
+    unsafe { sift_f2a_gran_source_caps(src, &mut has_rows, &mut has_cube) };
     if !has_rows {
         // SAFETY: drops accumulator when source cannot supply rows.
         return unsafe { sift_f2a_em_drop(a, err) };

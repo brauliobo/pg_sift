@@ -113,8 +113,8 @@ pub use crate::pg_leaf::lock::{
 };
 
 unsafe extern "C" {
-    pub fn dsa_get_address(area: *mut c_void, dp: u64) -> *mut c_void;
-    pub fn dsa_free(area: *mut c_void, dp: u64);
+    pub fn dsa_get_address(area: *mut sift_abi::PgDsaArea, dp: u64) -> *mut c_void;
+    pub fn dsa_free(area: *mut sift_abi::PgDsaArea, dp: u64);
     pub fn sift_pg_xid_precedes_or_equals(a: u32, b: u32) -> bool;
 }
 
@@ -151,7 +151,7 @@ pub unsafe fn read_stripe_view(t: *mut c_void, si: c_int) -> CStripeView {
 }
 
 #[inline]
-pub unsafe fn dsa_addr<T>(area: *mut c_void, dp: u64) -> *mut T {
+pub unsafe fn dsa_addr<T>(area: *mut sift_abi::PgDsaArea, dp: u64) -> *mut T {
     // SAFETY: caller ensures `area` is mapped and `dp` is a valid DSA pointer.
     unsafe { dsa_get_address(area, dp) }.cast::<T>()
 }
@@ -162,7 +162,9 @@ pub unsafe fn root_chunk_dp(area: *mut c_void, r: &COvfRoot, cid: u32) -> u64 {
         None => r.chunks[cid as usize],
         Some((dir_idx, slot)) => {
             // SAFETY: `chunk_dirs[dir_idx]` is a valid `COvfChunkDirPage` DSA pointer.
-            unsafe { (*dsa_addr::<COvfChunkDirPage>(area, r.chunk_dirs[dir_idx])).chunks[slot] }
+            unsafe {
+                (*dsa_addr::<COvfChunkDirPage>(area.cast(), r.chunk_dirs[dir_idx])).chunks[slot]
+            }
         }
     }
 }
@@ -174,7 +176,8 @@ pub unsafe fn root_chunk_set(area: *mut c_void, r: &mut COvfRoot, cid: u32, val:
         Some((dir_idx, slot)) => {
             // SAFETY: `chunk_dirs[dir_idx]` is a valid `COvfChunkDirPage` DSA pointer.
             unsafe {
-                (*dsa_addr::<COvfChunkDirPage>(area, r.chunk_dirs[dir_idx])).chunks[slot] = val;
+                (*dsa_addr::<COvfChunkDirPage>(area.cast(), r.chunk_dirs[dir_idx])).chunks[slot] =
+                    val;
             }
         }
     }
@@ -183,7 +186,7 @@ pub unsafe fn root_chunk_set(area: *mut c_void, r: &mut COvfRoot, cid: u32, val:
 #[inline]
 pub unsafe fn root_chunk(area: *mut c_void, r: &COvfRoot, cid: u32) -> *mut CSiftRowLockChunk {
     // SAFETY: `root_chunk_dp` yields a valid `CSiftRowLockChunk` DSA pointer.
-    unsafe { dsa_addr::<CSiftRowLockChunk>(area, root_chunk_dp(area, r, cid)) }
+    unsafe { dsa_addr::<CSiftRowLockChunk>(area.cast(), root_chunk_dp(area, r, cid)) }
 }
 
 pub unsafe fn find_tagged_slice(
@@ -242,7 +245,7 @@ pub unsafe fn ovf_hash_insert(
             let mut pg = p >> OVF_HPAGE_SHIFT;
             if pg != cur_pg {
                 cur_pg = pg;
-                hp = dsa_addr::<COvfHashPage>(area, r.hash_pages[pg as usize]);
+                hp = dsa_addr::<COvfHashPage>(area.cast(), r.hash_pages[pg as usize]);
             }
             let slot = (*hp).slots[(p & OVF_HPAGE_MASK) as usize];
             if slot == OVF_SLOT_EMPTY {
@@ -250,7 +253,7 @@ pub unsafe fn ovf_hash_insert(
                     p = first_tomb;
                     pg = p >> OVF_HPAGE_SHIFT;
                     if pg != cur_pg {
-                        hp = dsa_addr::<COvfHashPage>(area, r.hash_pages[pg as usize]);
+                        hp = dsa_addr::<COvfHashPage>(area.cast(), r.hash_pages[pg as usize]);
                     }
                     r.ntomb -= 1;
                 }
@@ -264,7 +267,7 @@ pub unsafe fn ovf_hash_insert(
         }
         if first_tomb != u32::MAX {
             hp = dsa_addr::<COvfHashPage>(
-                area,
+                area.cast(),
                 r.hash_pages[(first_tomb >> OVF_HPAGE_SHIFT) as usize],
             );
             (*hp).slots[(first_tomb & OVF_HPAGE_MASK) as usize] = packed;
@@ -283,7 +286,7 @@ pub unsafe fn ovf_hash_rebuild(area: *mut c_void, r: &mut COvfRoot, new_pages: u
     unsafe {
         for p in 0..new_pages {
             ptr::write_bytes(
-                dsa_addr::<COvfHashPage>(area, r.hash_pages[p as usize]),
+                dsa_addr::<COvfHashPage>(area.cast(), r.hash_pages[p as usize]),
                 0,
                 1,
             );
@@ -323,7 +326,7 @@ pub unsafe fn ovf_hash_find(
             let pg = p >> OVF_HPAGE_SHIFT;
             if pg != cur_pg {
                 cur_pg = pg;
-                hp = dsa_addr::<COvfHashPage>(area, r.hash_pages[pg as usize]);
+                hp = dsa_addr::<COvfHashPage>(area.cast(), r.hash_pages[pg as usize]);
             }
             let slot = (*hp).slots[(p & OVF_HPAGE_MASK) as usize];
             if slot == OVF_SLOT_EMPTY {
@@ -380,7 +383,8 @@ pub unsafe fn ovf_hash_delete_key(
         {
             return false;
         }
-        let hp = dsa_addr::<COvfHashPage>(area, r.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize]);
+        let hp =
+            dsa_addr::<COvfHashPage>(area.cast(), r.hash_pages[(pos >> OVF_HPAGE_SHIFT) as usize]);
         (*hp).slots[(pos & OVF_HPAGE_MASK) as usize] = OVF_SLOT_TOMB;
     }
     r.nused -= 1;
@@ -392,7 +396,7 @@ pub unsafe fn ovf_hash_delete_key(
 pub unsafe fn push_emptied(area: *mut c_void, dp: u64) {
     let prev = OVF_EMPTIED.get();
     // SAFETY: links freed block at offset 0.
-    unsafe { *dsa_addr::<u64>(area, dp) = prev };
+    unsafe { *dsa_addr::<u64>(area.cast(), dp) = prev };
     OVF_EMPTIED.set(dp);
 }
 

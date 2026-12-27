@@ -154,11 +154,11 @@ pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
     let jb_fl = bridge::tail::json_flags(u2p(ops))?;
     let (pc, ic, ev) = ((jb_fl & 1) != 0, (jb_fl & 2) != 0, (jb_fl & 4) != 0);
     let (mut mp, mut rz) = (false, false);
-    for i in 0..list_length(u2p(jm)) as i64 {
-        let m = u2p(list_ptr(u2p(jm), i));
-        let ty = inspect::integer_value(u2p(list_ptr(m, 2)));
-        let len = list_length(m) as i64;
-        let last = u2p(list_ptr(m, len - 1));
+    for i in 0..list_length(u2p(jm).cast()) as i64 {
+        let m = u2p(list_ptr(u2p(jm).cast(), i));
+        let ty = inspect::integer_value(u2p(list_ptr(m.cast(), 2)));
+        let len = list_length(m.cast()) as i64;
+        let last = u2p(list_ptr(m.cast(), len - 1));
         let bc = ty == 16 && node_tags(last, false).1 == 7;
         mp |= !pc && !bc;
         rz |= ty != 25 && !bc;
@@ -263,7 +263,7 @@ impl MoveReaders {
 
 #[derive(Default)]
 pub(crate) struct NamedContext {
-    pub(crate) parent: *mut c_void,
+    pub(crate) parent: *mut sift_abi::HostMemCtx,
     pub(crate) name: *mut c_void,
     pub(crate) length: u64,
 }
@@ -272,7 +272,7 @@ impl NamedContext {
         let a = self;
 
         let nm = pg_leaf::duplicate_n(a.name, a.length)?;
-        a.parent = pg_leaf::create_context(a.parent, nm)?;
+        a.parent = pg_leaf::create_context(a.parent.cast(), nm)?.cast();
 
         Ok(())
     }
@@ -332,7 +332,7 @@ impl ReadCte {
 
         let [cte, rd, wk] = [a.cte, a.reader, a.walk];
         if crate::plan::host::client::contains_ptr(
-            u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)),
+            u2p(fd_get(wk, FD_CTEWALK_KEEP_MATERIALIZED)).cast(),
             cte,
         ) != 0
         {
@@ -353,11 +353,11 @@ impl ReadCte {
             return Ok(());
         }
         let [bcs, copies] = fd_batch(rd, [FD_CTEREAD_BODY_COPIES, FD_CTEREAD_COPIES]);
-        let n = list_length(u2p(bcs)) as usize;
+        let n = list_length(u2p(bcs).cast()) as usize;
         let bc = pg_leaf::alloc((n.max(1) * 4) as u64)?;
         let be = pg_leaf::alloc((n.max(1) * 4) as u64)?;
         for i in 0..n {
-            let e = u2p(list_ptr(u2p(bcs), i as i64));
+            let e = u2p(list_ptr(u2p(bcs).cast(), i as i64));
             let [ec, er] = fd_batch(e, [FD_CTECOPIES_COPIES, FD_CTECOPIES_READ]);
             let ex = fd_get(u2p(er), FD_CTEREAD_EXPANDED_COPIES);
             arr_rw(bc, 4, i as u64, true, ec);
@@ -606,8 +606,8 @@ impl InlineCte {
         if sh && inl != 0 {
             fd_set(rd, FD_CTEREAD_EXPANDED_COPIES, copies as i64 as u64);
             if copies > 1 {
-                for i in 0..list_length(u2p(r_bc)) as i64 {
-                    let e = u2p(list_ptr(u2p(r_bc), i));
+                for i in 0..list_length(u2p(r_bc).cast()) as i64 {
+                    let e = u2p(list_ptr(u2p(r_bc).cast(), i));
                     let [ec, er_] = fd_batch(e, [FD_CTECOPIES_COPIES, FD_CTECOPIES_READ]);
                     let cur = fd_get(u2p(er_), FD_CTEREAD_EXPANDED_COPIES) as i64;
                     fd_set(

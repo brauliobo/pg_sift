@@ -1,11 +1,11 @@
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 #[derive(Default)]
 #[repr(C)]
 pub(super) struct PreparedScan {
     pub(super) irel: *mut c_void,
-    pub(super) snap: *mut c_void,
+    pub(super) snap: *mut HostSnap,
     pub(super) scan_s: *mut c_void,
     pub(super) f: *mut c_void,
     pub(super) router: *mut c_void,
@@ -21,7 +21,7 @@ pub(super) struct PreparedScan {
 
 unsafe extern "C" {
     pub(super) fn f2e_parallel_wanted(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         scan: *mut c_void,
         entry: *mut c_void,
         tail: *mut c_void,
@@ -41,9 +41,9 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2e_parallel_units(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         scan: *mut c_void,
-        snapshot: *mut c_void,
+        snapshot: *mut HostSnap,
         staged: *const u64,
         n: i32,
         collect: unsafe extern "C" fn(
@@ -58,7 +58,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2e_parallel_spans(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         scan: *mut c_void,
         metadata: *mut c_void,
         desc: *mut c_void,
@@ -91,7 +91,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn f2e_stream_delta(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         tail: *mut c_void,
         part_id: u32,
         version: u64,
@@ -101,8 +101,8 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn f2e_stream_note(tail: *mut c_void, matched: bool);
     pub(super) fn f2e_stream_begin(
-        caller: *mut c_void,
-        stream: *mut *mut c_void,
+        caller: *mut HostMemCtx,
+        stream: *mut *mut HostMemCtx,
         part: *mut *mut c_void,
         recovery: *mut bool,
         err: *mut SiftErrBuf,

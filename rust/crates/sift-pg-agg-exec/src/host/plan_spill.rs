@@ -4,7 +4,7 @@ crate::agg_exec_hooks! {
     plan_spill: PlanSpillHooks;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_genkey_free(k: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_genkey_intern(k: *mut core::ffi::c_void, value: usize) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_genkey_new(cx: *mut core::ffi::c_void, typid: u32, collid: u32) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_genkey_new(cx: *mut sift_abi::HostMemCtx, typid: u32, collid: u32) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_genkey_supported(typid: u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_gspill_flush(sp: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_gspill_iter_begin(sp: *mut core::ffi::c_void, budget: u64, consume: bool) -> *mut core::ffi::c_void;

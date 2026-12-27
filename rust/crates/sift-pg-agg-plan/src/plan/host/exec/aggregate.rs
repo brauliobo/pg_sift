@@ -302,8 +302,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 p2u(ref_p),
                 p2u(in_t.as_mut_ptr().cast())
             )? as i64;
-            let nargs = list_length(u2p(args)) as i64;
-            let ndirect = list_length(u2p(adir)) as i64;
+            let nargs = list_length(u2p(args).cast()) as i64;
+            let ndirect = list_length(u2p(adir).cast()) as i64;
             let spec_j =
                 fd_get(u2p(gspec), FD_SIFTAGGSPEC_AGG) + (j as u64) * struct_size(SZ_SIFTAGGCALL);
             let arg_arr = pg_leaf::alloc_zero((nargs.max(1) as u64) * struct_size(SZ_AGGGENARG))?;

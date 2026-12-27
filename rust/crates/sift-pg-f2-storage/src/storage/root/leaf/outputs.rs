@@ -8,7 +8,7 @@ pub struct RootCacheEnv {
     pub rel_number: u32,
     pub inval: u64,
     pub cid: u32,
-    pub memo_cx: *mut c_void,
+    pub memo_cx: *mut sift_abi::HostMemCtx,
     pub plan_id: u64,
     pub is_unique: bool,
     pub stress: bool,
@@ -44,7 +44,7 @@ pub struct RootTestInitHash {
 pub struct RootTestTrackXid {
     pub idx: *mut c_void,
     pub heap: *mut sift_abi::HostRel,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
 }
 
 #[cfg(feature = "testing")]
@@ -205,8 +205,8 @@ pub struct RootTimeValue {
 #[derive(Default)]
 pub struct RootStageRow {
     pub r: *mut c_void,
-    pub rowcxt: *mut c_void,
-    pub stage: *mut c_void,
+    pub rowcxt: *mut sift_abi::HostMemCtx,
+    pub stage: *mut sift_abi::HostTransactionStage,
     pub source: i32,
     pub tid: u64,
 }
@@ -255,8 +255,8 @@ pub struct RootDefFields {
 #[repr(C)]
 #[derive(Default)]
 pub struct RootScanOpen {
-    pub snap: *mut c_void,
-    pub slot: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
+    pub slot: *mut sift_abi::HostSlot,
 }
 
 #[repr(C)]
@@ -415,7 +415,7 @@ pub struct RootTrigger {
     pub tg_rel: *mut c_void,
     pub trig_tup: *mut c_void,
     pub new_tup: *mut c_void,
-    pub entry_cx: *mut c_void,
+    pub entry_cx: *mut sift_abi::HostMemCtx,
     pub old_state: *mut c_void,
     pub is_row: bool,
     pub is_update: bool,
@@ -443,7 +443,7 @@ pub struct RootTrackTarget {
 #[derive(Default)]
 pub struct RootPrepareTrack {
     pub info: *mut c_void,
-    pub estate: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
     pub slot: *mut c_void,
     pub pred: *mut c_void,
 }

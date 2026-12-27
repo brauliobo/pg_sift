@@ -118,7 +118,11 @@ pub unsafe fn sift_f2d_rel_nblocks(rel: *mut HostRel) -> u32 {
     unsafe { stor_rel_info(rel, ptr::null_mut()).u32s[0] }
 }
 
-pub unsafe fn sift_f2d_snap_info(snap: *const c_void, snap_type: &mut c_int, xmin: &mut u32) {
+pub unsafe fn sift_f2d_snap_info(
+    snap: *const sift_abi::HostSnap,
+    snap_type: &mut c_int,
+    xmin: &mut u32,
+) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([4])
         .p(0, snap.cast_mut());
@@ -228,7 +232,7 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
 ) -> Result<(), SiftError> {
     *out_ptr = ptr::null_mut();
     let old = unsafe { sift_r3_mcxt_current() };
-    unsafe { sift_r3_mcxt_switch(cx.cast()) };
+    unsafe { sift_r3_mcxt_switch(cx) };
     let mut r = SiftF2StorReq::default()
         .with_i32s([12, 1])
         .p(0, buf.cast_mut());
@@ -243,7 +247,7 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
 }
 
 pub unsafe fn sift_f2d_xid_snapshot_sees(
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
     xid: u32,
     cid: u32,
     is_ins: bool,
@@ -440,7 +444,7 @@ struct CDiffEnv {
     f: *mut CSiftF2Rel,
     direct: bool,
     info: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     slot: *mut c_void,
     pred: *mut c_void,
     cx: *mut c_void,
@@ -448,7 +452,7 @@ struct CDiffEnv {
 
 unsafe fn diff_shred(
     env: &CDiffEnv,
-    rowcxt: *mut c_void,
+    rowcxt: *mut HostMemCtx,
     t: *const c_void,
     v: *const usize,
     isnull: *const bool,
@@ -571,19 +575,39 @@ pub unsafe fn sift_r3_diff_update_try(
             let f = unsafe { &*env.f };
             let nc_n = f.ncols as usize;
             let cell_sz = size_of::<crate::f2::manifest::col_delta_types::CSiftCell>();
-            let oc = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * cell_sz)? }.cast();
-            let nc = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * cell_sz)? }.cast();
+            let oc = unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * cell_sz)? }.cast();
+            let nc = unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * cell_sz)? }.cast();
             let oe =
-                unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * size_of::<*mut c_void>())? }.cast();
+                unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<*mut c_void>())? }
+                    .cast();
             let ne =
-                unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * size_of::<*mut c_void>())? }.cast();
-            let want = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n)? }.cast::<bool>();
+                unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n * size_of::<*mut c_void>())? }
+                    .cast();
+            let want = unsafe { stor_mcxt_alloc_zero(rowcxt.cast(), nc_n)? }.cast::<bool>();
             let schema = unsafe {
                 crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_col_rel_schema(env.index)
             };
             unsafe {
-                diff_shred(env, rowcxt, oldt, ov.as_ptr(), on.as_ptr(), changed, oc, oe)?;
-                diff_shred(env, rowcxt, newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
+                diff_shred(
+                    env,
+                    rowcxt.cast(),
+                    oldt,
+                    ov.as_ptr(),
+                    on.as_ptr(),
+                    changed,
+                    oc,
+                    oe,
+                )?;
+                diff_shred(
+                    env,
+                    rowcxt.cast(),
+                    newt,
+                    nv.as_ptr(),
+                    nn.as_ptr(),
+                    changed,
+                    nc,
+                    ne,
+                )?;
             }
             let sc = unsafe { &*schema };
             let (cols, want) = unsafe {
@@ -613,7 +637,7 @@ pub unsafe fn sift_r3_diff_update_try(
                     &mut *res,
                 )
             };
-            unsafe { reset_mcxt(rowcxt) };
+            unsafe { reset_mcxt(rowcxt.cast()) };
             fin_res?;
         }
     }

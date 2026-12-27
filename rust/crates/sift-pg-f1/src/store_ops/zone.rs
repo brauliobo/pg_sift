@@ -71,9 +71,9 @@ pub extern "C" fn sift_rs_f1_dict_has_dict32(_relid: u32, _is_table: bool, _att:
 /// # Safety
 /// `q` and `econtext` must be valid pointers.
 pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     q: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
 ) {
     // SAFETY: copies `econtext->ecxt_estate` into `q->estate`.
     unsafe { zone_bind_quals(q, econtext) };
@@ -252,7 +252,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
         let vqual = unsafe { (*(spec as *const SiftAggSpecC)).vqual as *const c_void };
         for i in 0..nprune {
             // SAFETY: `vqual` has at least `nprune` elements.
-            let q = unsafe { list_nth(vqual, i) };
+            let q = unsafe { list_nth(vqual.cast(), i) };
             // SAFETY: `scan.prunes[scan.nprunes]` is within `cap`.
             let ok = host_out(false, |output, err| unsafe {
                 shape_qual_try(
@@ -383,7 +383,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
     g: *mut c_void,
     rel: *mut HostRel,
     quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nskip: c_int,
     stats: *mut c_void,
     star: *mut c_void,
@@ -433,7 +433,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
     index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nskip: c_int,
     router: *const c_void,
     stats: *mut c_void,
@@ -487,7 +487,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
     index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     // SAFETY: zero-init or compute key scan.
     let scan: SiftF1ScanC = if !index.is_null() {

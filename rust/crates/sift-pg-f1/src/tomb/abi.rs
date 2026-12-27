@@ -65,7 +65,7 @@ const _: () = assert!(size_of::<CTombSortRunCur>() == 40);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTombLog {
-    pub cxt: *mut c_void,
+    pub cxt: *mut sift_abi::HostMemCtx,
     pub dir: *mut *mut c_void,
     pub spill: bool,
     pub _pad0: [u8; 7],

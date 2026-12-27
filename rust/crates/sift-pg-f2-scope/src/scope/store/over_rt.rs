@@ -57,7 +57,6 @@ use super::slot_abi::{
 };
 use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_gran_map, sift_f2s_slot_phys};
 use super::slot_rt::sift_f2s_slot_leaf_exact;
-use super::store_structs::CSiftPart;
 use super::structs::{CScopeParts, CScopeSlot};
 
 mod overlay_ingest;
@@ -81,7 +80,7 @@ pub(super) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
     let s = unsafe { &mut *s_ptr.cast::<CScopeSlotFull>() };
     if s.tix.is_null() {
         let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-        let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr.cast())) };
+        let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr)) };
         let (mut raw, mut len) = (ptr::null_mut::<c_void>(), 0u64);
         unsafe {
             pg_rs_call((*p_ptr).rel, |eb| {
@@ -97,7 +96,7 @@ pub(super) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
                 if rs != SiftStatus::Ok {
                     return rs;
                 }
-                let phdr = &(*part.cast::<CSiftPart>()).hdr;
+                let phdr = &(*part).hdr;
                 if raw.is_null() || len != u64::from(phdr.ngranules) * 24 {
                     return sift_pg_w5a_seg_corrupt(
                         (*p_ptr).rel,
@@ -141,7 +140,7 @@ pub(super) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
                         &mut ndead,
                         eb,
                     ));
-                    let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr.cast()));
+                    let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
                     let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx, eb);
                     let _ = sift_pg_mcxt_switch(old);
                     if !dead.is_null() {
@@ -153,9 +152,8 @@ pub(super) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
                 *px_built.add(k) = true;
             }
         }
-        s.px = unsafe {
-            sift_f2s_slot_pending(p_ptr.cast(), s_ptr.cast(), (*px_part.add(k)).cast()).cast()
-        };
+        s.px =
+            unsafe { sift_f2s_slot_pending(p_ptr, s_ptr.cast(), (*px_part.add(k)).cast()).cast() };
     }
     s.px_lazy = false;
     s.px
@@ -187,7 +185,7 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
                 let gm = sift_f2s_slot_gran_map(p_ptr, s_ptr, g);
                 let hit = sift_pg_w5a_cdi_gran_remaps(gm)
                     || sift_f2s_px_may_hit(
-                        p_ptr.cast(),
+                        p_ptr,
                         s_ptr.cast(),
                         g,
                         slot_tix(p_ptr, s_ptr).add(g as usize).cast(),
@@ -581,12 +579,12 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
 
 /// Replaces `sift_f2s_added_cube` (`src/col/f2/scope/over.c`).
 pub(crate) unsafe extern "C" fn sift_f2s_added_cube(
-    arg: *mut c_void,
+    arg: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
     out: *mut SiftScopeCubeAccC,
 ) -> bool {
-    let p = unsafe { &*arg.cast::<CScopeParts>() };
+    let p = unsafe { &*arg };
     let mut k = unsafe { sift_f2s_sink_one(out.cast(), p.sc.cast()) };
     unsafe { sift_f2s_rowset_sink(arg, p.added.cast(), scope_key, span, &mut k) };
     if unsafe { (*out).row_count } > 0 {
@@ -712,9 +710,7 @@ pub(super) unsafe fn slot_paths_exact(p_ptr: *mut CScopeParts, s_ptr: *mut CScop
         let mm = unsafe { &*sc.map_meas };
         for j in 0..usize::from(mm.n).min(128) {
             if p.map_meas.test(u32::from(mm.entry[j].slot))
-                && !unsafe {
-                    sift_f2s_map_part_exact(p_ptr.cast(), s_ptr.cast(), &raw const mm.entry[j])
-                }
+                && !unsafe { sift_f2s_map_part_exact(p_ptr, s_ptr.cast(), &raw const mm.entry[j]) }
             {
                 return false;
             }
@@ -724,7 +720,7 @@ pub(super) unsafe fn slot_paths_exact(p_ptr: *mut CScopeParts, s_ptr: *mut CScop
         return false;
     }
     if unsafe { *parts_field::<bool>(p_ptr, OFF_PARTS_NEED_COMPLETE_MAPS) }
-        && !unsafe { sift_f2s_maps_slot_complete(p_ptr.cast(), s_ptr.cast()) }
+        && !unsafe { sift_f2s_maps_slot_complete(p_ptr, s_ptr.cast()) }
     {
         return false;
     }

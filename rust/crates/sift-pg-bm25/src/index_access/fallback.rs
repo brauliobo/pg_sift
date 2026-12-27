@@ -7,7 +7,7 @@ use crate::index_access::scan_recheck::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::score_fallback::{fb_classify_clauses, fb_path_costs, fb_select_key_index};
 use sift_host::SiftError;
@@ -172,7 +172,7 @@ impl FbScanState {
         Ok(ptr::null_mut())
     }
 
-    fn epq_next(&mut self) -> Result<*mut c_void, SiftError> {
+    fn epq_next(&mut self) -> Result<*mut sift_abi::HostSlot, SiftError> {
         let fetched = unsafe { bm25a_cscan_epq_fetch_try(self.pg_handles) }?;
         if !fetched {
             return Ok(ptr::null_mut());
@@ -205,7 +205,11 @@ fn run_fb_slot(arg: *mut c_void, epq: bool) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
     let mut out = ptr::null_mut();
     let st = status_from_err(&mut eb, || {
-        out = if epq { fb.epq_next()? } else { fb.next_slot()? };
+        out = if epq {
+            fb.epq_next()?.cast()
+        } else {
+            fb.next_slot()?
+        };
         Ok(())
     });
     if st != SiftStatus::Ok {
@@ -227,7 +231,7 @@ unsafe extern "C" fn fb_epq_trampoline(arg: *mut c_void) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
     node: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
     rs_slot: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -262,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
 pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     node: *mut c_void,
     rs_ptr: *mut c_void,
-    slot_out: *mut *mut c_void,
+    slot_out: *mut *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {
@@ -319,8 +323,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
     best: *mut c_void,
     tlist: *mut c_void,
     clauses: *mut c_void,
@@ -378,8 +382,8 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
                 root,
                 rel,
                 best,
-                tlist,
-                clauses,
+                tlist.cast(),
+                clauses.cast(),
                 order.as_ptr(),
                 bucket.as_ptr(),
                 nu as c_int,
@@ -407,10 +411,7 @@ pub(crate) unsafe fn sift_rs_bm25a_fb_select_key_index(
     fb_select_key_index(&cands)
 }
 
-pub unsafe fn sift_fallback_publish(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) {
+pub unsafe fn sift_fallback_publish(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) {
     pg_call(ptr::null_mut(), || {
         let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) = sift_pg_base::guard::host_out(
             (0.0, 0.0, 0.0, 0.0, 0.0),

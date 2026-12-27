@@ -97,7 +97,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
             let mut bc_res: u64 = 0;
             let mut eb = SiftErrBuf::default();
             let _ = unsafe { access::sift_cm_base_type(typid as u64, &mut bc_res, &mut eb) };
-            let old = unsafe { sift_cpg_mcxt_switch(cx.cast()) };
+            let old = unsafe { sift_cpg_mcxt_switch(cx) };
             let mut res = 0usize;
             if bc_res as u32 != NAMEOID {
                 let _ =
@@ -284,7 +284,7 @@ pub unsafe fn sift_flip7_dc_alloc_lens(
     let sz = core::mem::size_of::<SiftCLensC>() + (n as usize) * core::mem::size_of::<u16>();
     let (cx, p) = unsafe {
         dc_alloc_subcx(
-            sift_cpg_mcxt_current().cast(),
+            sift_cpg_mcxt_current(),
             c"sift cache segment lengths",
             sz,
             false,
@@ -544,11 +544,14 @@ unsafe extern "C" {
     );
     pub fn sift_flip7_dc_head_matches(hd: *const c_void, h: *const c_void) -> bool;
     pub fn sift_flip7_dc_snap_info(
-        snap: *const c_void,
+        snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
         version_out: *mut u32,
         nsegs_out: *mut c_int,
     );
-    pub fn sift_flip7_dc_snap_gen(snap: *const c_void, idx: c_int) -> u64;
+    pub fn sift_flip7_dc_snap_gen(
+        snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
+        idx: c_int,
+    ) -> u64;
     pub fn sift_flip7_dc_dict_meta(d: *mut c_void, n_out: *mut u32, needs_built_cb: *mut bool);
     pub fn sift_flip7_col_unit_def_shape(unit: *const c_void, col: c_int) -> c_int;
 }

@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_live_clear(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_live2_write(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     generation: u64,
     nsb: u32,
     nslots: u32,
@@ -515,7 +515,7 @@ pub unsafe extern "C" fn sift_live2_bounds_read(
     l_ptr: *const CSiftLiveBridge,
     h: *const SiftLive2HeaderDataC,
     out: *mut *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> u32 {
     let (l, hr) = unsafe { (*l_ptr, *h) };
     let off = live2_bounds_off(&hr);
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn sift_live2_bounds_read(
                 }
                 let n = bh1.nentries;
                 let bytes = n as usize * SIFT_LIVE2_BOUND_ENTRY_SIZE;
-                let entries = sift_host_alloc(mcxt.cast(), ptr::null_mut(), bytes, 8, false, eb);
+                let entries = sift_host_alloc(mcxt, ptr::null_mut(), bytes, 8, false, eb);
                 if entries.is_null() {
                     return SiftStatus::ErrOom;
                 }

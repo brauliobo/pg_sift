@@ -13,7 +13,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Scan, HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartitionEntry};
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_enter_try(
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_reset(cx: *mut HostMemCtx) {
-    unsafe { MemoryContextReset(cx.cast()) };
+    unsafe { MemoryContextReset(cx) };
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_mcxt_leave(old: *mut HostMemCtx, cx: *mut HostMemCtx) {
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_leave(old: *mut HostMemCtx, cx: *mut HostMe
             sift_mf_pg_mcxt_switch(old);
         }
         if !cx.is_null() {
-            MemoryContextDelete(cx.cast());
+            MemoryContextDelete(cx);
         }
     }
 }
@@ -718,7 +718,7 @@ pub(crate) unsafe fn sift_mf_pg_match_cb_try(
 pub(crate) unsafe fn sift_mf_pg_plan_match_cb_try(
     e: *const SiftPartitionEntry,
     cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut HostF2Scan,
     out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2PartMatch; p2: arg, p1: cb.cast_mut(), p0: e.cast_mut());
@@ -735,7 +735,7 @@ pub(crate) unsafe fn sift_mf_pg_visit_part_cb_try(
     tv: *const CSiftPartTailView,
     ver: u64,
     cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut HostF2Scan,
     out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2VisitPart; p4: arg, p3: cb.cast_mut(), p2: tv.cast_mut(), p1: e.cast_mut(), p0: rel, u0: ver);

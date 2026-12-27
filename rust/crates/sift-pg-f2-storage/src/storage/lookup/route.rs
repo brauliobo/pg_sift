@@ -48,7 +48,7 @@ use crate::f2::consts::SEC_LOOKUP_ROUTE;
 pub struct CDerivedListBuildView {
     pub status: c_int,
     pub _pad0: u32,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub stamps_raw: [u8; 48],
     pub probe: *const c_void,
     pub probe_bytes: usize,
@@ -80,7 +80,7 @@ use crate::host::DerivedOutputPrefix;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftLookupRouteView {
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     cb: PgMcxtCallback,
     rs: *mut RouteViewEngine,
 }
@@ -93,7 +93,7 @@ unsafe fn sift_part_section_length(
     part: *const CSiftPart,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> u64 {
-    unsafe { part_section_length(rel, part.cast(), sec) }
+    unsafe { part_section_length(rel, part, sec) }
 }
 
 #[inline]
@@ -102,7 +102,7 @@ unsafe fn sift_part_view_section(
     part: *const CSiftPart,
     sec: *const crate::f2::storage::part::base::CSecDirEntry,
 ) -> *const c_void {
-    unsafe { part_view_section(rel, part.cast(), sec) }
+    unsafe { part_view_section(rel, part, sec) }
 }
 
 #[inline]
@@ -190,7 +190,7 @@ unsafe fn open_route_sec(
     // SAFETY: zero live `Drop` locals; opens route section in PG context.
     unsafe {
         let part = sift_part_open_desc(index, &rr.part, SIFT_DERIVED_PART_ID);
-        let sec = sift_part_section(part.cast(), SEC_LOOKUP_ROUTE);
+        let sec = sift_part_section(part, SEC_LOOKUP_ROUTE);
         if sec.is_null() {
             return None;
         }
@@ -211,7 +211,7 @@ pub(crate) unsafe fn lookup_route_open(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     view: *const CDerivedListBuildView,
-    parent_cx: *mut c_void,
+    parent_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut SiftLookupRouteView {
     if ledger.is_null() || view.is_null() {
         return ptr::null_mut();
@@ -231,24 +231,24 @@ pub(crate) unsafe fn lookup_route_open(
     // SAFETY: zero live `Drop` locals while setting up PG context and reading sections.
     unsafe {
         let cx = sift_mem_allocset_create(parent_cx, c"sift lookup route view".as_ptr());
-        let saved = pg_memctx_switch(cx);
+        let saved = pg_memctx_switch(cx.cast());
         let rv =
             crate::f2::storage::common::host_alloc_bytes(size_of::<SiftLookupRouteView>(), true)
                 .cast::<SiftLookupRouteView>();
-        (*rv).cx = cx;
+        (*rv).cx = cx.cast();
         (*rv).rs = Box::into_raw(Box::new(RouteViewEngine::default()));
         (*rv).cb = PgMcxtCallback {
             func: Some(route_view_reset_cb),
             arg: rv.cast(),
             next: ptr::null_mut(),
         };
-        MemoryContextRegisterResetCallback(cx, &raw mut (*rv).cb);
+        MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*rv).cb);
         let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed();
         for i in 0..n {
             let rec = sift_derived_get(ledger, first + i, item.as_mut_ptr());
             let Some((data, len)) = open_route_sec(index, rec) else {
                 pg_memctx_switch(saved);
-                MemoryContextDelete(cx);
+                MemoryContextDelete(cx.cast());
                 return ptr::null_mut();
             };
             let ok = {
@@ -264,7 +264,7 @@ pub(crate) unsafe fn lookup_route_open(
             };
             if !ok {
                 pg_memctx_switch(saved);
-                MemoryContextDelete(cx);
+                MemoryContextDelete(cx.cast());
                 return ptr::null_mut();
             }
         }
@@ -421,7 +421,7 @@ unsafe fn load_fresh_rdep(
     // SAFETY: zero live `Drop` locals; opens part and validates `SEC_LOOKUP_DEPS` header.
     unsafe {
         let part = sift_part_open_desc(index, part_desc, SIFT_DERIVED_PART_ID);
-        let deps_sec = sift_part_section(part.cast(), SEC_LOOKUP_DEPS);
+        let deps_sec = sift_part_section(part, SEC_LOOKUP_DEPS);
         if deps_sec.is_null() {
             return out;
         }
@@ -537,10 +537,10 @@ pub unsafe fn lookup_route_finish(
             (*out_p).records
         };
         let cx = sift_mem_allocset_create(
-            sift_f2c_current_mem_ctx().cast(),
+            sift_f2c_current_mem_ctx(),
             c"sift lookup route build".as_ptr(),
         );
-        let saved = pg_memctx_switch(cx);
+        let saved = pg_memctx_switch(cx.cast());
         if !sp.is_null() {
             sift_spool_rewind(sp);
         }
@@ -565,7 +565,7 @@ pub unsafe fn lookup_route_finish(
         }
         if npairs == 0 {
             pg_memctx_switch(saved);
-            MemoryContextDelete(cx);
+            MemoryContextDelete(cx.cast());
             return;
         }
         let (pfirst, pn) = if !previous.is_null() {
@@ -743,7 +743,11 @@ pub unsafe fn lookup_route_finish(
                 let guard_ptr = build
                     .byte_add(size_of::<SiftDerivedBuildPrefix>())
                     .cast::<c_void>();
-                sift_uncommitted_guard_track_part(guard_ptr, &fresh.part, SIFT_DERIVED_PART_ID);
+                sift_uncommitted_guard_track_part(
+                    guard_ptr.cast(),
+                    &fresh.part,
+                    SIFT_DERIVED_PART_ID,
+                );
                 sift_lookup_deps_note_written(index, true);
                 publish_leaves(build, prior_recs, prior_valid, prior_fold, pn, &fresh);
             } else {
@@ -756,13 +760,13 @@ pub unsafe fn lookup_route_finish(
             publish_leaves(build, prior_recs, prior_valid, prior_fold, pn, ptr::null());
         }
         pg_memctx_switch(saved);
-        MemoryContextDelete(cx);
+        MemoryContextDelete(cx.cast());
     }
 }
 
 #[inline]
 unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     part: *const SiftPartDesc,
     pid: u32,
 ) {

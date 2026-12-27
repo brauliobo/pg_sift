@@ -767,7 +767,7 @@ pub(crate) unsafe fn sift_manifest_walk_matching_partitions(
     walk: *const CSiftManifestWalk,
     match_cb: *const c_void,
     visit_cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostF2Scan,
 ) -> bool {
     let w = unsafe { &*walk };
     pg_call_res(w.rel, || {
@@ -795,7 +795,7 @@ pub(crate) unsafe fn sift_manifest_walk_matching_partitions(
 pub unsafe extern "C" fn sift_manifest_walk_partitions(
     walk: *const CSiftManifestWalk,
     visit_cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostF2Scan,
 ) -> bool {
     unsafe { sift_manifest_walk_matching_partitions(walk, ptr::null(), visit_cb, arg) }
 }

@@ -41,7 +41,12 @@ pub struct CCell {
 const _: () = assert!(core::mem::size_of::<CCell>() == 56);
 
 #[inline]
-unsafe fn sift_f2d_row_key(spec: *const c_void, cells: *const CCell, tid: u64, key_out: *mut u8) {
+unsafe fn sift_f2d_row_key(
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    cells: *const CCell,
+    tid: u64,
+    key_out: *mut u8,
+) {
     unsafe { crate::f2::storage::build::hooks::sift_f2d_row_key(spec, cells.cast(), tid, key_out) };
 }
 use crate::f2::storage::build::granule_hooks::{
@@ -406,7 +411,7 @@ unsafe fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_l0_encode_batches`.
 pub(crate) unsafe fn sift_l0_encode_batches(
-    p_0: *const c_void,
+    p_0: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     p_1: *mut *mut c_void,
     p_2: &mut c_int,
 ) -> bool {
@@ -419,7 +424,7 @@ pub(crate) unsafe fn sift_l0_encode_batches(
 }
 
 pub unsafe fn sift_rs_l0_encode_batches(
-    rb: *const c_void,
+    rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     recs: *mut *mut c_void,
     nrecs: *mut c_int,
     ok_out: *mut bool,
@@ -548,8 +553,8 @@ fn read_compact_tid(
 
 pub unsafe fn sift_rs_l0_decode_batch_cols(
     rel: *mut HostRel,
-    rb: *mut c_void,
-    spec: *const c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     b: *const u8,
     want: u64,
     want_cols: *const bool,

@@ -756,7 +756,7 @@ pub unsafe extern "C" fn sift_agg_partition_paths(
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
-    group_exprs: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {

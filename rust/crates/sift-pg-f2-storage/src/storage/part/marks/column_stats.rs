@@ -388,7 +388,7 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
 
 pub unsafe fn sift_rs_part_col_stats(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     cs: *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_part_col_stats(
 
 pub unsafe fn sift_rs_f2_marks_join(
     rel: *mut sift_abi::HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     secs: *mut CCrcSecInput,
     nsec: *mut c_int,
@@ -542,7 +542,7 @@ pub unsafe fn sift_rs_f2_marks_join(
 /// Caller upholds C-ABI invariants for `sift_f2_seed_filter`.
 pub unsafe fn sift_f2_seed_filter(
     p_0: *mut sift_abi::HostRel,
-    p_1: *const c_void,
+    p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const c_void,
     p_3: *const CColPred,
     p_4: c_int,
@@ -554,7 +554,7 @@ pub unsafe fn sift_f2_seed_filter(
 
 pub unsafe fn sift_rs_f2_seed_filter(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     d: *const c_void,
     preds: *const CColPred,
     npreds: c_int,

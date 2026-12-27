@@ -291,7 +291,7 @@ pub struct CSiftRecMerge {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn sift_host_current_mcxt() -> *mut HostMemCtx {
-    crate::abi::handles::sift_host_current_mcxt().cast()
+    crate::abi::handles::sift_host_current_mcxt()
 }
 
 #[cfg(feature = "host-pg")]

@@ -11,7 +11,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgExplainState, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::inline::{sift_agg_spec_part_is_table, sift_agg_spec_part_oid};
@@ -87,7 +87,11 @@ unsafe extern "C" {
     fn sift_ordered_eligible(agg: *const c_void) -> bool;
     fn sift_ordered_hypothetical(agg: *const c_void) -> bool;
     fn sift_active_simd() -> c_int;
-    fn sift_explain_snapshot(node: *mut c_void, es: *mut c_void, snap: *mut ExplainStateSnap);
+    fn sift_explain_snapshot(
+        node: *mut c_void,
+        es: *mut PgExplainState,
+        snap: *mut ExplainStateSnap,
+    );
     fn sift_explain_member(
         sp: *const CSiftAggSpec,
         desc: *mut c_void,
@@ -98,10 +102,10 @@ unsafe extern "C" {
     );
     fn sift_explain_string(elem: *const c_void) -> *const c_char;
     fn sift_explain_attribute(desc: *mut c_void, index: c_int) -> *const c_char;
-    fn sift_explain_sources(node: *mut c_void, es: *mut c_void);
-    fn sift_explain_aggregates(node: *mut c_void, ancestors: *mut c_void, es: *mut c_void);
-    fn sift_explain_group_stats(node: *mut c_void, es: *mut c_void, spills: u64);
-    fn sift_explain_devices(node: *mut c_void, es: *mut c_void, found: *const c_void);
+    fn sift_explain_sources(node: *mut c_void, es: *mut PgExplainState);
+    fn sift_explain_aggregates(node: *mut c_void, ancestors: *mut c_void, es: *mut PgExplainState);
+    fn sift_explain_group_stats(node: *mut c_void, es: *mut PgExplainState, spills: u64);
+    fn sift_explain_devices(node: *mut c_void, es: *mut PgExplainState, found: *const c_void);
 }
 
 /// Snapshot of `SiftAggState` + `ExplainState` fields read by `exec_agg_explain`.
@@ -134,22 +138,26 @@ pub struct ExplainStateSnap {
     pub par_topk_dropped: u64,
 }
 
-fn explain_text(es: *mut c_void, label: &CStr, val: *const c_char) -> Result<(), SiftError> {
+fn explain_text(
+    es: *mut PgExplainState,
+    label: &CStr,
+    val: *const c_char,
+) -> Result<(), SiftError> {
     unsafe { c_try(|| ExplainPropertyText(label.as_ptr(), val, es)) }
 }
 
-fn explain_int(es: *mut c_void, label: &CStr, val: i64) -> Result<(), SiftError> {
+fn explain_int(es: *mut PgExplainState, label: &CStr, val: i64) -> Result<(), SiftError> {
     unsafe { c_try(|| ExplainPropertyInteger(label.as_ptr(), ptr::null(), val, es)) }
 }
 
-fn explain_uint(es: *mut c_void, label: &CStr, val: u64) -> Result<(), SiftError> {
+fn explain_uint(es: *mut PgExplainState, label: &CStr, val: u64) -> Result<(), SiftError> {
     unsafe { c_try(|| ExplainPropertyUInteger(label.as_ptr(), ptr::null(), val, es)) }
 }
 
 unsafe fn explain_doc_reads_inner(
     spec: *const CSiftAggSpec,
     desc: *mut c_void,
-    es: *mut c_void,
+    es: *mut PgExplainState,
 ) -> Result<(), SiftError> {
     // SAFETY: `spec` is valid.
     let sp = unsafe { &*spec };
@@ -193,10 +201,10 @@ unsafe fn explain_doc_reads_inner(
             let cstr = std::ffi::CString::new(item.as_str()).unwrap_or_default();
             list = unsafe { c_try(|| lappend(list, pstrdup(cstr.as_ptr()).cast()))? };
         }
-        unsafe { c_try(|| ExplainPropertyList(c"Expansion".as_ptr(), list, es))? };
+        unsafe { c_try(|| ExplainPropertyList(c"Expansion".as_ptr(), list.cast(), es))? };
     }
     if !sp.jmembers.is_null() {
-        let nm = pg_list_len(sp.jmembers)?;
+        let nm = pg_list_len(sp.jmembers.cast())?;
         if nm > 0 {
             let mut buf = String::new();
             for m in 1..=nm {
@@ -213,9 +221,9 @@ unsafe fn explain_doc_reads_inner(
                 }
                 let att = unsafe { sift_pg_base::guard::cstr_or_empty(name) };
                 buf.push_str(att);
-                let plen = pg_list_len(path)?;
+                let plen = pg_list_len(path.cast())?;
                 for pi in 0..plen {
-                    let elem = pg_list_nth(path, pi)?;
+                    let elem = pg_list_nth(path.cast(), pi)?;
                     let ks =
                         unsafe { sift_pg_base::guard::cstr_or_empty(sift_explain_string(elem)) };
                     buf.push_str("['");
@@ -247,7 +255,10 @@ unsafe fn explain_doc_reads_inner(
     Ok(())
 }
 
-unsafe fn explain_parts_inner(spec: *const CSiftAggSpec, es: *mut c_void) -> Result<(), SiftError> {
+unsafe fn explain_parts_inner(
+    spec: *const CSiftAggSpec,
+    es: *mut PgExplainState,
+) -> Result<(), SiftError> {
     // SAFETY: `spec` is valid.
     let sp = unsafe { &*spec };
     if sp.nparts == 0 {
@@ -272,7 +283,7 @@ unsafe fn explain_parts_inner(spec: *const CSiftAggSpec, es: *mut c_void) -> Res
 unsafe fn explain_preagg_inner(
     spec: *const CSiftAggSpec,
     stats: *const CSiftAggScanStats,
-    es: *mut c_void,
+    es: *mut PgExplainState,
     analyze: bool,
 ) -> Result<(), SiftError> {
     // SAFETY: `spec` and `stats` are valid.
@@ -297,7 +308,7 @@ unsafe fn explain_preagg_inner(
 pub unsafe extern "C" fn exec_agg_explain(
     node: *mut c_void,
     ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut PgExplainState,
 ) {
     use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
     // SAFETY: runs under `pg_rs_call`; PG EXPLAIN calls run in `SIFT_HOST_TRY`.
@@ -493,14 +504,14 @@ pub unsafe fn open_scan_run_inner(
     spec: *const CSiftAggSpec,
     group: *mut c_void,
     ops: *const c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     heap: *mut HostRel,
     index: *mut HostRel,
     stats: *mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
     // Allocate PG-backed SiftAggInput + OpenScanRunCtx via `SCAN_OP_OPEN_SCAN_INIT`.
     let mut init_a = SiftCoreBArgs {
-        p0: estate,
+        p0: estate.cast(),
         p1: heap.cast(),
         p2: index.cast(),
         ..SiftCoreBArgs::default()
@@ -589,7 +600,7 @@ pub unsafe fn open_scan_run_inner(
     // Sync os.ncols back into `in.ncols` and open source.
     let mut oa = SiftCoreBArgs {
         p0: ops.cast_mut(),
-        p1: estate,
+        p1: estate.cast(),
         p2: inp,
         i0: i64::from(os.ncols),
         ..SiftCoreBArgs::default()

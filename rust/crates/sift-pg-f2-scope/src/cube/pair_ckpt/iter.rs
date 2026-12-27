@@ -35,12 +35,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
     }
     // SAFETY: views section bytes.
     let (owned, raw) = match unsafe {
-        crate::f2::cube::bytes_view(
-            s.cast::<c_void>(),
-            h.data_off + blk.data_off,
-            u64::from(blk.data_len),
-            err,
-        )
+        crate::f2::cube::bytes_view(s, h.data_off + blk.data_off, u64::from(blk.data_len), err)
     } {
         Ok(v) => v,
         Err(st) => return st,
@@ -132,7 +127,7 @@ impl Pck2IterState {
             // SAFETY: reads block bytes.
             crate::try_status!(unsafe {
                 sift_f2a_bytes_read(
-                    self.s.cast::<c_void>(),
+                    self.s,
                     self.h.data_off + self.blk.data_off,
                     dlen as u64,
                     self.buf.as_mut_ptr().cast::<c_void>(),

@@ -20,11 +20,10 @@ use crate::scan::source::{seg_test_status, sel_alloc_impl};
 use crate::scan::unit::col_nwords;
 use crate::scan::unit::{unit_chunk_impl, unit_chunk_raw_impl, unit_dict_impl, unit_inline_impl};
 use crate::scan::{
-    COL_TEST_IS_NULL, COL_TEST_RANGE, CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_SCHEMA, CSEG_OFF_ENTRY,
-    ColUnitC, SiftColCountersC, SiftColGroupPredC, alloc_in_try, alloc_zero_in_try, bit_clear,
-    bit_test, bits_count, check_status, filter_run_window_try, filter_tids_pg_try, palloc_try,
-    palloc0_try, pfree_try, pred_is_bound, set_ones, tidbridge_probe_sb, unit_group_pg_try,
-    vet_pg_try,
+    COL_TEST_IS_NULL, COL_TEST_RANGE, CS_OFF_ARENA, CS_OFF_SCHEMA, CSEG_OFF_ENTRY, ColUnitC,
+    SiftColGroupPredC, alloc_in_try, alloc_zero_in_try, bit_clear, bit_test, bits_count,
+    check_status, filter_run_window_try, filter_tids_pg_try, palloc_try, palloc0_try, pfree_try,
+    pred_is_bound, set_ones, tidbridge_probe_sb, unit_group_pg_try, vet_pg_try,
 };
 use crate::store_ops::widescan::{sift_colw_is_wide_pred, sift_rs_colw_filter};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
@@ -37,12 +36,6 @@ const TYPES_VALS: u32 =
     (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
 
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
-
-#[inline]
-unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersC {
-    // SAFETY: Caller guarantees `src` is valid.
-    unsafe { (src as *mut u8).add(CS_OFF_CNT) as *mut SiftColCountersC }
-}
 
 #[inline]
 unsafe fn range_any(bits: *const u64, lo: u32, hi: u32) -> bool {
@@ -58,7 +51,7 @@ unsafe fn range_any(bits: *const u64, lo: u32, hi: u32) -> bool {
 }
 
 pub(crate) unsafe fn make_test_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     def: *const SiftColDef,
     dict: *mut SiftCDictC,
     p: *const SiftColPredC,
@@ -67,7 +60,7 @@ pub(crate) unsafe fn make_test_impl(
 ) -> Result<(), SiftStatus> {
     // SAFETY: Pointers are valid.
     unsafe {
-        (*src_cnt(src)).tests_made += 1;
+        (*src).cnt.tests_made += 1;
         check_status(ctest_make_try(def, dict as *mut c_void, p, t, err))
     }
 }
@@ -170,7 +163,7 @@ unsafe fn chunk_filter_impl(
                         }
                     }
                 }
-                (*src_cnt(src)).bytes_decoded += c.paylen as u64;
+                (*src).cnt.bytes_decoded += c.paylen as u64;
             }
             (*sel).count = bits_count((*sel).bits, (*sel).nwords);
             Ok((*sel).count > 0)
@@ -356,7 +349,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_points(
         }
         let mut rp = ptr::null_mut();
         crate::try_status!(alloc_in_try(
-            src_field((*unit).src, CS_OFF_ARENA),
+            src_field((*unit).src.cast(), CS_OFF_ARENA),
             npreds.max(1) as usize * size_of::<SiftColPredC>(),
             &mut rp,
             err,

@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_granule_visit_wide(
 pub unsafe fn sift_part_read_gdesc(r: *mut c_void, p: *const c_void, g: u32) -> PartGranuleDesc {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(r.cast(), PartGranuleDesc::default(), |go| {
-            sift_r3_part_read_gdesc(r.cast(), p, g, go)
+            sift_r3_part_read_gdesc(r.cast(), p.cast(), g, go)
         })
     }
 }
@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_lazy_granule_open_desc(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(r.cast(), || {
-            sift_r3_lazy_granule_open_desc(r.cast(), p, g, gd, lg.cast())
+            sift_r3_lazy_granule_open_desc(r.cast(), p.cast(), g, gd, lg.cast())
         })
     };
 }
@@ -634,7 +634,7 @@ pub unsafe extern "C" fn sift_lazy_granule_open_batch(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(r.cast(), || {
-            sift_r3_lazy_granule_open_batch(r.cast(), p, d, g, n, b.cast())
+            sift_r3_lazy_granule_open_batch(r.cast(), p.cast(), d, g, n, b.cast())
         })
     };
 }

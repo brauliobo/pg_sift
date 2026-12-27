@@ -4,7 +4,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_agg_exec::group::argext::{SIFT_ARG_MAX, SIFT_ARG_MIN};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 
 use super::pg_syms::{
     ExecStartHook, ObjectAccessHook, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
@@ -467,7 +467,7 @@ pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut c_void, ef: c_int) {
     }
 }
 
-pub(crate) unsafe extern "C" fn per_plan(es: *mut c_void) {
+pub(crate) unsafe extern "C" fn per_plan(es: *mut PgExplainState) {
     // SAFETY: called by `per_plan_hook` in C after chaining prior hook.
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {
@@ -478,7 +478,7 @@ pub(crate) unsafe extern "C" fn per_plan(es: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut c_void) {
+pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut PgExplainState) {
     // SAFETY: called by `per_node_hook` in C after chaining prior hook.
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {

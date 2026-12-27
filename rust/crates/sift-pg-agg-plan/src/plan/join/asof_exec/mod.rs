@@ -208,9 +208,9 @@ fn sorted_input(
 /// Planner entrypoint for ASOF Join (`sift_agg_asof_paths`, called by `bm25/planner/planner.c`).
 pub extern "C" fn sift_agg_asof_paths(
     root: *mut sift_abi::HostPlannerInfo,
-    joinrel: *mut c_void,
-    outerrel: *mut c_void,
-    innerrel: *mut c_void,
+    joinrel: *mut sift_abi::HostRelOptInfo,
+    outerrel: *mut sift_abi::HostRelOptInfo,
+    innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
     extra: *mut c_void,
 ) {

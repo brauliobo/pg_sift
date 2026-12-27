@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_plan_est_postings(a0: *const core::ffi::c_void) ->
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
 pub unsafe extern "C" fn sift_state_open(
     a0: *mut core::ffi::c_void,
-    a1: *mut core::ffi::c_void,
+    a1: *mut sift_abi::HostMemCtx,
 ) -> *mut core::ffi::c_void {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
     unsafe { sift_pg_bm25::eval_api::sift_state_open(a0.cast(), a1).cast() }
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_state_open(
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
 pub unsafe extern "C" fn sift_state_open_dir(
     a0: *mut core::ffi::c_void,
-    a1: *mut core::ffi::c_void,
+    a1: *mut sift_abi::HostMemCtx,
     a2: *const core::ffi::c_void,
 ) -> *mut core::ffi::c_void {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_state_open_dir(
 /// The caller must satisfy the underlying function’s pointer and lifetime requirements.
 pub unsafe extern "C" fn sift_state_open_shared(
     a0: *mut core::ffi::c_void,
-    a1: *mut core::ffi::c_void,
+    a1: *mut sift_abi::HostMemCtx,
     a2: *const core::ffi::c_void,
 ) -> *mut core::ffi::c_void {
     // SAFETY: the caller upholds the target's contract; only the pointee type is erased.

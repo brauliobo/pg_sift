@@ -2,7 +2,7 @@
 
 use crate::index_access::guarded_call;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_host::SiftError;
 
@@ -194,7 +194,7 @@ pub(crate) unsafe fn bm25a_ranges_exec_write_try(
     shared: *mut c_void,
     pcxt: *mut c_void,
     index: *mut HostRel,
-    wt: *mut c_void,
+    wt: *mut HostWriteTarget,
     runs: *mut *mut c_void,
     nruns: c_int,
     spool: bool,
@@ -260,7 +260,7 @@ pub(crate) unsafe fn bm25a_build_inv_create_try(
     budget: usize,
     scan_budget: usize,
     fill: usize,
-    cxt: *mut c_void,
+    cxt: *mut HostMemCtx,
     positions: bool,
     f21: bool,
     attr_layout: u16,
@@ -326,7 +326,7 @@ pub(crate) unsafe fn bm25a_build_inv_spill_try(
     guarded_call(|| unsafe { crate::inv_api::sift_inv_spill_fileset(inv, home).cast() })
 }
 pub(crate) unsafe fn bm25a_build_analyzer_setup_try(
-    anctx: *mut c_void,
+    anctx: *mut HostMemCtx,
     cfg: &SiftAnalyzerConfig,
     positions: bool,
     budget: usize,
@@ -342,7 +342,7 @@ pub(crate) unsafe fn bm25a_build_analyzer_setup_try(
 }
 pub(crate) unsafe fn bm25a_build_inv_write_tracked_try(
     inv: *mut crate::inv_api::CSiftInvBuf,
-    wt: *mut c_void,
+    wt: *mut HostWriteTarget,
     seg_gen: u64,
     sref: *const CSiftScoreRef,
     entry_out: &mut SiftSegEntry,
@@ -357,7 +357,7 @@ pub(crate) unsafe fn bm25a_build_runs_write_tracked_try(
     runs: *mut *mut c_void,
     n: c_int,
     budget: usize,
-    wt: *mut c_void,
+    wt: *mut HostWriteTarget,
     seg_gen: u64,
     sref: *const CSiftScoreRef,
     entry_out: *mut SiftSegEntry,
@@ -413,7 +413,7 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
     *convert_out = a.b[0];
     Ok(())
 }
-pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut HostWriteTarget) -> Result<(), SiftError> {
     guarded_call(|| unsafe { crate::bm25_host::sift_wt_finish(wt) })
 }
 pub(crate) unsafe fn bm25a_build_publish_dir_try(
@@ -513,7 +513,7 @@ pub(crate) fn bm25a_build_par_divisor(nworkers: c_int) -> f64 {
 }
 pub(crate) unsafe fn bm25a_build_shared_info(
     shared: *const c_void,
-    ldr: *const c_void,
+    ldr: *const sift_abi::HostParallelLeader,
     out: *mut Bm25aSharedInfo,
 ) {
     let a = Bm25aCall::new((shared.cast_mut(), ldr.cast_mut(), out));

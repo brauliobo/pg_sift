@@ -57,11 +57,11 @@ struct DirtySnap {
 }
 
 #[inline]
-unsafe fn snap_type_of(snap: *mut c_void) -> c_int {
+unsafe fn snap_type_of(snap: *mut sift_abi::HostSnap) -> c_int {
     let mut ty = 0;
     unsafe {
         sift_f2_pg_snap_info(
-            snap,
+            snap.cast(),
             &mut ty,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -73,11 +73,11 @@ unsafe fn snap_type_of(snap: *mut c_void) -> c_int {
 }
 
 #[inline]
-unsafe fn snap_curcid_of(snap: *mut c_void) -> u32 {
+unsafe fn snap_curcid_of(snap: *mut sift_abi::HostSnap) -> u32 {
     let mut cid = 0;
     unsafe {
         sift_f2_pg_snap_info(
-            snap,
+            snap.cast(),
             ptr::null_mut(),
             &mut cid,
             ptr::null_mut(),
@@ -89,11 +89,11 @@ unsafe fn snap_curcid_of(snap: *mut c_void) -> u32 {
 }
 
 #[inline]
-unsafe fn dsave(snap: *mut c_void) -> DirtySnap {
+unsafe fn dsave(snap: *mut sift_abi::HostSnap) -> DirtySnap {
     let mut d = DirtySnap::default();
     unsafe {
         sift_f2_pg_snap_info(
-            snap,
+            snap.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             &mut d.xmin,
@@ -105,8 +105,8 @@ unsafe fn dsave(snap: *mut c_void) -> DirtySnap {
 }
 
 #[inline]
-unsafe fn drest(snap: *mut c_void, d: DirtySnap) {
-    unsafe { sift_f2_pg_snap_set_dirty(snap, d.xmin, d.xmax, d.tok) };
+unsafe fn drest(snap: *mut sift_abi::HostSnap, d: DirtySnap) {
+    unsafe { sift_f2_pg_snap_set_dirty(snap.cast(), d.xmin, d.xmax, d.tok) };
 }
 
 #[inline]
@@ -122,20 +122,20 @@ unsafe fn chg_vis(v: *mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<
         return Ok(ins || stype != SNAPSHOT_ANY);
     }
     if stype != SNAPSHOT_MVCC {
-        return Ok(unsafe { sift_f2_pg_xid_nonmvcc_sees(vr.snap, xid, ins) });
+        return Ok(unsafe { sift_f2_pg_xid_nonmvcc_sees(vr.snap.cast(), xid, ins) });
     }
     let vis = if vr.xc.is_mvcc {
         let status = unsafe { sift_xid_cache_status(&mut vr.xc, xid) };
         status == SIFT_XSTAT_COMMITTED
             || (status == SIFT_XSTAT_SELF && cid < unsafe { snap_curcid_of(vr.snap) })
     } else {
-        unsafe { sift_f2_pg_xid_nonmvcc_sees(vr.xc.snap, xid, ins) }
+        unsafe { sift_f2_pg_xid_nonmvcc_sees(vr.xc.snap.cast(), xid, ins) }
     };
     if vis {
         return Ok(true);
     }
     if vr.serializable && (unsafe { sift_f2_pg_xid_flags(xid) } & 1) == 0 {
-        unsafe { crate::pg_leaf::serializable_check(vr.rel, vr.snap, u64::from(xid), 1) }?;
+        unsafe { crate::pg_leaf::serializable_check(vr.rel, vr.snap.cast(), u64::from(xid), 1) }?;
     }
     Ok(false)
 }
@@ -302,11 +302,11 @@ unsafe fn dirty_ins_res(
     tid: u64,
 ) -> Result<bool, SiftError> {
     let vr = unsafe { &*v };
-    unsafe { sift_f2_pg_snap_set_dirty(vr.snap, 0, 0, 0) };
+    unsafe { sift_f2_pg_snap_set_dirty(vr.snap.cast(), 0, 0, 0) };
     if !unsafe { row_ins_res(v, gb, r)? } {
         return Ok(false);
     }
-    unsafe { sift_tbl_rowlock_dirty_probe(vr.rel, tid, e.cast(), vr.snap) };
+    unsafe { sift_tbl_rowlock_dirty_probe(vr.rel, tid, e.cast(), vr.snap.cast()) };
     Ok(true)
 }
 
@@ -343,7 +343,12 @@ pub unsafe fn vis_rel(v: *mut c_void) -> *mut c_void {
     unsafe { (*v.cast::<CSiftTblVis>()).rel.cast() }
 }
 
-pub unsafe fn vis_begin_init(v: *mut c_void, rel: *mut HostRel, snap: *mut c_void, ep: u64) {
+pub unsafe fn vis_begin_init(
+    v: *mut c_void,
+    rel: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    ep: u64,
+) {
     let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
     vr.rel = rel;
     vr.snap = snap;
@@ -351,7 +356,7 @@ pub unsafe fn vis_begin_init(v: *mut c_void, rel: *mut HostRel, snap: *mut c_voi
     vr.snap_xmin = unsafe { sift_vis_snap_xmin(snap) };
     let mut ser = false;
     let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_f2_pg_ser_op_try(rel, snap, 0, 0, &mut ser, &mut eb) };
+    let _ = unsafe { sift_f2_pg_ser_op_try(rel, snap.cast(), 0, 0, &mut ser, &mut eb) };
     vr.serializable = ser;
     let stype = unsafe { snap_type_of(snap) };
     vr.pd_epoch = if stype == SNAPSHOT_MVCC && !ser {
@@ -379,7 +384,7 @@ pub unsafe fn pending_index_head_res(
     rel: *mut HostRel,
     pid: u64,
     head: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut c_void, SiftError> {
     let ts = unsafe { sift_stage_peek(rel) };
     let nst = if ts.is_null() {

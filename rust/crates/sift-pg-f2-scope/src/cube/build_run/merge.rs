@@ -34,7 +34,7 @@ unsafe fn run_start(v: &SiftBuildViewC, i: u32) -> u64 {
 }
 
 unsafe fn run_write(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     err: *mut SiftErrBuf,
@@ -227,7 +227,10 @@ unsafe fn run_write(
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_run_cut(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_run_cut(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: updates cut stats and writes run.
     let (v, sp) = unsafe {
         let v = bld_view(b);
@@ -235,7 +238,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_cut(b: *mut c_void, err: *mut SiftErrBuf) -> 
         let ig = *v.in_granule;
         *v.stats_core.add(ST_SPLIT_GRANULES) += u64::from(ig);
         *v.stats_core.add(ST_BETWEEN_GRANULES) += u64::from(!ig);
-        let _ = sift_rs_f2a_sbld_room(b, sift_f2a_bld_mem_used(b.cast()));
+        let _ = sift_rs_f2a_sbld_room(b, sift_f2a_bld_mem_used(b));
         (v, sp)
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -255,12 +258,7 @@ unsafe fn cursor_head(c: &mut RawCursors, i: usize, err: *mut SiftErrBuf) -> Sif
     if c.off[i] < c.end[i] {
         // SAFETY: reads `RawHead` at `c.off[i]`.
         unsafe {
-            crate::f2::cube::read_pod_into(
-                ptr::from_ref(&c.sec).cast::<c_void>(),
-                c.off[i],
-                &mut c.head[i],
-                err,
-            )
+            crate::f2::cube::read_pod_into(ptr::from_ref(&c.sec), c.off[i], &mut c.head[i], err)
         }
     } else {
         c.head[i].ord = u32::MAX;
@@ -322,7 +320,7 @@ unsafe fn cursor_take(
     // SAFETY: views record body bytes.
     let st = unsafe {
         sift_f2a_bytes_view(
-            ptr::from_ref(&c.sec).cast::<c_void>(),
+            ptr::from_ref(&c.sec),
             c.off[i] + hsz,
             len,
             owned,
@@ -337,7 +335,7 @@ unsafe fn cursor_take(
 }
 
 unsafe fn fold_raw_for_merge(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
@@ -416,7 +414,7 @@ unsafe fn emit_merged_key(
 }
 
 unsafe fn runs_merge_level(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     fan: u32,
@@ -597,7 +595,7 @@ unsafe fn runs_merge_level(
 /// # Safety
 /// `b` must be valid; `out` may be null.
 pub unsafe fn sift_rs_f2a_sbld_runs_end(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -654,7 +652,7 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
 /// # Safety
 /// `b` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_raw_open(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     out: &mut *mut SiftSbldRawIterState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -681,7 +679,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
 /// # Safety
 /// `b`, `it`, `l1_sec`, `nodes`, `nnodes`, and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_raw_next(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     it: *mut SiftSbldRawIterState,
     l1_sec: *const SiftScopeSectionC,
     nodes: *mut SiftScopeSectionC,

@@ -171,7 +171,7 @@ impl ExprEvalHost for CExprHost<'_> {
     }
     fn eval_rows_mask(&mut self, mask: &[u64], nw: usize) -> Result<(), SiftError> {
         let result = self.x.result_cx;
-        unsafe { eval_mask(self.x, self.inputs.as_ptr(), result, &mask[..nw], 0) }
+        unsafe { eval_mask(self.x, self.inputs.as_ptr(), result.cast(), &mask[..nw], 0) }
     }
     fn set_eval_row(&mut self, r: u16, val: u64, isnull: bool) {
         let i = usize::from(r);

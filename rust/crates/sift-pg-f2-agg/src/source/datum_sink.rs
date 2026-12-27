@@ -115,7 +115,7 @@ pub struct CSiftHybridOps {
             *mut c_void,
             *mut c_void,
             *mut sift_abi::HostRel,
-            *mut c_void,
+            *mut sift_abi::HostSnap,
             *mut c_void,
             *const c_void,
             *mut c_void,

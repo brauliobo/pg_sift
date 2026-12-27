@@ -303,7 +303,7 @@ pub(super) fn vec_cursor_open_key_present_impl(
     // SAFETY: Destination buffer is valid and writable for the byte length.
     unsafe { ptr::write_bytes(cur as *mut CGranVecCursor, 0, 1) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-    cur.cx = unsafe { sift_r3_mcxt_current() };
+    cur.cx = unsafe { sift_r3_mcxt_current().cast() };
     // SAFETY: `v.hdr` is valid and properly aligned per caller contract.
     let hdr = unsafe { &*v.hdr };
     if col < 0 || col + 1 >= hdr.nchunks as c_int {

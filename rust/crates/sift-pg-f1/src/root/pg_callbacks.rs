@@ -9,7 +9,7 @@ use core::ptr;
 use sift_pg_base::pg_leaf;
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 pub use crate::abi::pg_req::{
@@ -186,7 +186,7 @@ pub(crate) unsafe fn dir_version(index: *mut HostRel) -> Result<u32, SiftError> 
     Ok(r.u32s_0)
 }
 
-pub(crate) unsafe fn snap_version(snap: *const c_void) -> u32 {
+pub(crate) unsafe fn snap_version(snap: *const sift_abi::HostSnap) -> u32 {
     let mut r = pg_leaf!(RootDirectory; i32s_0: 4, p0: snap.cast_mut(), b0: true);
     // SAFETY: `snap` is a valid `SiftDirSnapshot`.
     unsafe {
@@ -300,7 +300,7 @@ pub(crate) unsafe fn xid_is_current(xid: u32) -> bool {
     r.b0
 }
 
-pub unsafe fn list_len(lst: *mut c_void) -> i32 {
+pub unsafe fn list_len(lst: *mut PgList) -> i32 {
     let mut r = pg_leaf!(RootFormat; i32s_0: 11, p0: lst);
     // SAFETY: `lst` is a PG `List *` or NULL.
     unsafe {
@@ -309,7 +309,7 @@ pub unsafe fn list_len(lst: *mut c_void) -> i32 {
     r.i32s_2
 }
 
-pub(crate) unsafe fn list_nth_oid(lst: *mut c_void, idx: i32) -> u32 {
+pub(crate) unsafe fn list_nth_oid(lst: *mut PgList, idx: i32) -> u32 {
     let mut r = pg_leaf!(RootFormat; i32s_0: 15, p0: lst, i32s_2: idx);
     // SAFETY: `idx < list_len(lst)`.
     unsafe {
@@ -318,7 +318,7 @@ pub(crate) unsafe fn list_nth_oid(lst: *mut c_void, idx: i32) -> u32 {
     r.u32s_1
 }
 
-pub unsafe fn list_nth_ptr(lst: *mut c_void, idx: i32) -> *mut c_void {
+pub unsafe fn list_nth_ptr(lst: *mut PgList, idx: i32) -> *mut c_void {
     let mut r = pg_leaf!(RootFormat; i32s_0: 8, p0: lst, i32s_2: idx);
     // SAFETY: `idx < list_len(lst)`.
     unsafe {
@@ -327,7 +327,7 @@ pub unsafe fn list_nth_ptr(lst: *mut c_void, idx: i32) -> *mut c_void {
     r.p1
 }
 
-pub(crate) unsafe fn list_member_oid(lst: *mut c_void, oid: u32) -> bool {
+pub(crate) unsafe fn list_member_oid(lst: *mut PgList, oid: u32) -> bool {
     let mut r = pg_leaf!(RootPredicate; i32s_0: 8, p0: lst, u32s_0: oid);
     // SAFETY: `lst` is a PG `List *` or NULL.
     unsafe {
@@ -336,7 +336,7 @@ pub(crate) unsafe fn list_member_oid(lst: *mut c_void, oid: u32) -> bool {
     r.b0
 }
 
-pub(crate) unsafe fn list_free(lst: *mut c_void) {
+pub(crate) unsafe fn list_free(lst: *mut PgList) {
     if !lst.is_null() {
         let mut r = pg_leaf!(RootFormat; i32s_0: 18, p0: lst);
         // SAFETY: `lst` is a valid PG `List *`.

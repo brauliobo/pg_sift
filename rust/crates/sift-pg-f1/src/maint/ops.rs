@@ -169,7 +169,7 @@ fn dv_rekey_impl(
 
 pub(crate) fn dv_fold_exec_impl(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut sift_abi::HostF1Log,
     hz: u32,
     newest: u32,
 ) -> Result<u64, SiftError> {

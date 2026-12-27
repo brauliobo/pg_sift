@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/core/maint/jobs.c` (deleted).
 
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_char};
 
 use super::maint_types::{
     CMaintReq, SIFT_MAINT_AGE_QUANTUM_US, SIFT_MAINT_AGE_STEP, SIFT_MAINT_AGED_MAX,
@@ -157,7 +157,7 @@ pub extern "C" fn sift_maint_score(tier: u32, urgency: u32) -> u32 {
 /// # Safety
 /// `m` and `r` must point to valid `SiftMaintShmem` and `SiftMaintReq`.
 pub(crate) unsafe fn sift_maint_request_score(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     r: *const CMaintReq,
     tier: u32,
 ) -> u32 {
@@ -250,7 +250,7 @@ pub extern "C" fn sift_maint_aged_score(score: u32, tier: u32, enqueued_at: i64,
 /// `m` must point to a valid `SiftMaintShmem`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_kind_backoff_us(
-    m: *const c_void,
+    m: *const sift_abi::HostMaintTable,
     kind: u32,
     failures: u32,
 ) -> i64 {

@@ -5,7 +5,7 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_dir_read;
@@ -74,7 +74,7 @@ pub(crate) unsafe fn cpg_out<T, U>(
 /// # Safety
 /// `heap` must be a valid open relation handle.
 #[inline]
-pub(crate) unsafe fn b1_close_heap(heap: *mut sift_abi::HostRel) {
+pub(crate) unsafe fn b1_close_heap(heap: *mut HostRel) {
     unsafe { pg::raw::table_close(heap, &mut SiftErrBuf::zeroed()) };
 }
 
@@ -96,7 +96,7 @@ pub(crate) unsafe fn b1_open_rel(
 /// `cx` must be null or a valid PG `MemoryContext`; `err` must be valid.
 #[inline]
 pub(crate) unsafe fn cpg_palloc_typed<T>(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: *mut HostMemCtx,
     count: usize,
     zero: bool,
     err: *mut SiftErrBuf,
@@ -124,14 +124,14 @@ pub(crate) unsafe fn cpg_palloc_typed<T>(
 /// `parent` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn cpg_mcxt_create_child(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
     small: bool,
     err: *mut SiftErrBuf,
-) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
+) -> Result<*mut HostMemCtx, SiftStatus> {
     let mut cx = ptr::null_mut();
     let st = unsafe {
-        crate::col::pg_prim::sift_cpg_mcxt_create(parent.cast(), name.as_ptr(), small, &mut cx, err)
+        crate::col::pg_prim::sift_cpg_mcxt_create(parent, name.as_ptr(), small, &mut cx, err)
     };
     if st == SiftStatus::Ok {
         Ok(cx)
@@ -203,7 +203,7 @@ pub(crate) unsafe fn b2_start_xact_open_index(
 }
 
 pub(crate) unsafe fn index_attribute(
-    index: *mut sift_abi::HostRel,
+    index: *mut HostRel,
     position: i64,
 ) -> (u32, pg::AttributeInfo) {
     let (typid, call) = {
@@ -213,17 +213,15 @@ pub(crate) unsafe fn index_attribute(
     (typid as u32, call)
 }
 
-pub(crate) unsafe fn maintenance_index_info(
-    index: *mut sift_abi::HostRel,
-) -> pg::MaintenanceSettings {
+pub(crate) unsafe fn maintenance_index_info(index: *mut HostRel) -> pg::MaintenanceSettings {
     unsafe { pg::maintenance_settings(index.cast(), 0, 0) }
 }
 
 pub(crate) unsafe fn create_context(
-    parent: *mut sift_abi::HostMemCtx,
+    parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
     small: bool,
-) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     // SAFETY: the name outlives the context and the caller supplies its parent.
     host_out(ptr::null_mut(), |output, err| unsafe {
         crate::col::pg_prim::sift_cpg_mcxt_create(parent, name.as_ptr(), small, output, err)

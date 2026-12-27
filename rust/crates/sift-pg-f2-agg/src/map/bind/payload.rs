@@ -71,7 +71,7 @@ unsafe fn bind_cubes_rs(
     stored: *mut c_void,
     dict: *const CSiftF2GranOffer,
     n_nf_preds: c_int,
-    bind_cx: *mut c_void,
+    bind_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> bool {
     if cubes.is_null() {
@@ -114,7 +114,7 @@ unsafe fn bind_cubes_rs(
             mr.range_leaf,
             u.ps.npred,
             u.vqual_exact,
-            bind_cx,
+            bind_cx.cast(),
             err,
         ) || err_failed(err)
         {
@@ -122,7 +122,7 @@ unsafe fn bind_cubes_rs(
         }
         let gran_rows = f64::from(sift_pg_map_granule_rows());
         let part_rows = f64::from((*cubes).ngranules.max(1)) * gran_rows;
-        let range_day_only = mr.range_dim >= 0 && !sift_agg_preagg_range_month_aligned(rdim);
+        let range_day_only = mr.range_dim >= 0 && !sift_agg_preagg_range_month_aligned(rdim.cast());
         let mut best_miss = i32::MAX;
         let mut best = f64::MAX;
         let mut schema_ok = false;
@@ -146,7 +146,7 @@ unsafe fn bind_cubes_rs(
             try_pb.stored_idx = mr.pb.stored_idx;
             try_pb.dist_zones = mr.pb.dist_zones;
             try_pb.dist_zones_done = mr.pb.dist_zones_done;
-            try_pb.pbind.implied = implied;
+            try_pb.pbind.implied = implied.cast();
             try_pb.pbind.nf_dim = -1;
             try_pb.pbind.nf_want = 2;
             try_pb.pbind.pred_zones = mr.pb.pbind.pred_zones;
@@ -254,7 +254,7 @@ unsafe fn bind_cubes_rs(
                         u.eev,
                         u.pipe.cast(),
                         ptr::addr_of!(try_pb.dict[try_pb.key_dim as usize].d).cast(),
-                        bind_cx,
+                        bind_cx.cast(),
                         mr.keep.as_mut_ptr(),
                         err,
                     );
@@ -321,9 +321,13 @@ pub(crate) unsafe fn map_bind_payload_rs(
         let pay_cx = if !ce.is_null() {
             (*ce).cx
         } else {
-            mr.payload_cx
+            mr.payload_cx.cast()
         };
-        let bind_cx = if !ce.is_null() { (*ce).cx } else { mr.bcx };
+        let bind_cx = if !ce.is_null() {
+            (*ce).cx
+        } else {
+            mr.bcx.cast()
+        };
 
         if !schema_incompat.is_null() {
             *schema_incompat = false;
@@ -376,7 +380,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             } else {
                 sift_pg_map_derived_list_release(&mut mr.cur_derived);
             }
-            sift_pg_map_mcxt_reset(pay_cx, false);
+            sift_pg_map_mcxt_reset(pay_cx.cast(), false);
             if !ce.is_null() {
                 (*ce).part = ptr::null();
                 (*ce).counts = ptr::null_mut();
@@ -391,7 +395,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 }
                 p
             } else {
-                or.part
+                or.part.cast()
             };
         }
         let mut derived: *mut CMapDerivedListPart = ptr::null_mut();
@@ -422,7 +426,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
         }
         if dict_gen != 0 {
             dict.rel = rel;
-            dict.part = part;
+            dict.part = part.cast();
             dict.desc = ptr::addr_of!((*record).part).cast();
         }
         sift_r3_pg_mcxt_switch(old);
@@ -464,8 +468,17 @@ pub(crate) unsafe fn map_bind_payload_rs(
                     n_nf_preds += 1;
                 }
             }
-            let schema_ok =
-                bind_cubes_rs(m, o, pp, derived, stored, &dict, n_nf_preds, bind_cx, err);
+            let schema_ok = bind_cubes_rs(
+                m,
+                o,
+                pp,
+                derived,
+                stored,
+                &dict,
+                n_nf_preds,
+                bind_cx.cast(),
+                err,
+            );
             if err_failed(err) {
                 sift_r3_pg_mcxt_switch(bind_old);
                 return false;

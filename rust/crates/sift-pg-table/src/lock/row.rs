@@ -262,7 +262,7 @@ fn lock_row_impl(
     tid: u64,
     mode: c_int,
     wait_policy: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cid: u32,
     tmfd: *mut c_void,
     judge_delta: bool,
@@ -313,7 +313,16 @@ fn lock_row_impl(
         if res == TM_OK && (raised || !delta_snap.is_null() || !locked.is_null()) {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
             unsafe {
-                lrow_locked_result_try(rel, tid, cid, raised, delta_snap, tmfd, locked, &mut res)
+                lrow_locked_result_try(
+                    rel,
+                    tid,
+                    cid,
+                    raised,
+                    delta_snap.cast(),
+                    tmfd,
+                    locked,
+                    &mut res,
+                )
             }?;
         }
         if res != TM_OK && raised {
@@ -340,7 +349,7 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
     tid: u64,
     mode: c_int,
     wait: bool,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cid: u32,
     tmfd: *mut c_void,
     initial: *const c_void,
@@ -355,7 +364,7 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
             } else {
                 let mut latest = ptr::null_mut();
                 lrow_latest_snap_try(&mut latest)?;
-                latest
+                latest.cast()
             };
             let mut w = false;
             let wp = if wait {
@@ -420,8 +429,8 @@ pub unsafe fn sift_tbl_f2_record_delete(
 pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
     rel: *mut sift_abi::HostRel,
     tid: *mut CItemPointer,
-    snapshot: *mut c_void,
-    slot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
+    slot: *mut sift_abi::HostSlot,
     cid: u32,
     mode: c_int,
     wait_policy: c_int,

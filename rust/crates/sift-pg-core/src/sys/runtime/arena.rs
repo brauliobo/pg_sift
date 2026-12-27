@@ -9,7 +9,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
 
-use sift_abi::{HostBufFile, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 pub use crate::abi::consts::SIFT_ERR_ARENA_FULL;
 use crate::c_host::{sift_host_alloc, sift_host_free};
@@ -38,7 +38,7 @@ pub(crate) type McxtResetCb = unsafe extern "C" fn(*mut c_void);
 unsafe extern "C" {
     pub fn sift_util_scope_get() -> *mut CSiftScope;
     pub fn sift_util_scope_longjmp(sc: *mut CSiftScope) -> !;
-    pub fn sift_util_current_mcxt() -> *mut c_void;
+    pub fn sift_util_current_mcxt() -> *mut HostMemCtx;
     pub(crate) fn sift_util_alloc_huge_aligned(
         cx: *mut c_void,
         bytes: usize,
@@ -46,7 +46,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> *mut c_void;
     pub fn sift_util_mcxt_register_cb(
-        cx: *mut c_void,
+        cx: *mut HostMemCtx,
         func: McxtResetCb,
         arg: *mut c_void,
         err: *mut SiftErrBuf,
@@ -57,7 +57,7 @@ unsafe extern "C" {
     pub(crate) fn sift_util_spool_spin_acquire(lock: *mut c_void);
     pub(crate) fn sift_util_spool_spin_release(lock: *mut c_void);
     pub(crate) fn sift_util_buffile_create(
-        context: *mut c_void,
+        context: *mut HostMemCtx,
         fs: *mut c_void,
         name: *const c_char,
         out: *mut *mut HostBufFile,

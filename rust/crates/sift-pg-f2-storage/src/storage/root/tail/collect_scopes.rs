@@ -85,7 +85,7 @@ pub(super) unsafe fn add_scopes(
                         unsafe { part_blocks_try(part)? }
                     };
                     // SAFETY: `sift_part_section` is non-throwing Rust.
-                    let root = unsafe { sift_part_section(part.cast(), SEC_SCOPE_ROOT) };
+                    let root = unsafe { sift_part_section(part, SEC_SCOPE_ROOT) };
                     Ok((part, ext, n, root.cast()))
                 })();
             // SAFETY: restores caller context.
@@ -117,9 +117,7 @@ pub(super) unsafe fn add_scopes(
                 unsafe { tail_add(rel, t, TAIL_SCOPE, item, ext, n, mv)? };
             }
             if (sref.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
-                if !resuming
-                    && unsafe { !sift_part_section(part.cast(), SEC_TRANSFORM_EVENT).is_null() }
-                {
+                if !resuming && unsafe { !sift_part_section(part, SEC_TRANSFORM_EVENT).is_null() } {
                     // SAFETY: switches into `t.scan`.
                     let old2 = unsafe { sift_f2s3_chk_mcxt_switch(t.scan) };
                     let xres = (|| -> Result<(), SiftError> {

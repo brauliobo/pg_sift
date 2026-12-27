@@ -358,7 +358,7 @@ pub(crate) unsafe fn derived_track_payload_gen(
         let cx = if !gcx.is_null() {
             gcx
         } else {
-            sift_f2c_current_mem_ctx().cast()
+            sift_f2c_current_mem_ctx()
         };
         sift_host_derived_u64set_add_seen(&raw mut (*build).seen_payloads, cx, derived_gen)
     }

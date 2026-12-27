@@ -198,7 +198,7 @@ unsafe fn digest_one_col(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_col_lineage_write_allowed`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_lineage_write_allowed`.
-pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut sift_abi::HostRel) -> bool {
+pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut HostRel) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_result_out(p_0, false, |out| {
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_col_lineage_write_allowed(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_digest_cols`.
 pub unsafe fn sift_col_digest_cols(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *const u8,
     p_2: c_int,
     p_3: c_int,
@@ -300,7 +300,7 @@ pub unsafe fn sift_rs_col_digest_cols(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_col_digest_rowbuf`.
 pub unsafe fn sift_col_digest_rowbuf(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: *const c_void,
 ) -> *mut CTransformColDigest {

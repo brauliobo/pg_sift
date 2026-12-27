@@ -172,7 +172,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_pack_context(
-        out_value: *mut *mut c_void,
+        out_value: *mut *mut sift_abi::HostMemCtx,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_index_delete_info(
@@ -332,7 +332,7 @@ pg_call!(option_name(
 ) -> OptionName { datum: usize, name: *mut c_void } => sift_table_pg_option_name);
 pg_call!(option_text(in_str: *mut c_void) -> *mut c_void => sift_table_pg_option_text);
 pg_call!(removable(globalvisstate: *mut c_void, in_xid: u32) -> bool => sift_table_pg_removable);
-pg_call!(pack_context() -> *mut c_void => sift_table_pg_pack_context);
+pg_call!(pack_context() -> *mut sift_abi::HostMemCtx => sift_table_pg_pack_context);
 #[derive(Debug, Default)]
 pub struct IndexDeleteInfo {
     pub visibility: *mut c_void,

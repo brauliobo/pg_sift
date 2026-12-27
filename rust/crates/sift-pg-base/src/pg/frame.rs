@@ -12,7 +12,7 @@ use super::externs::sift_pg_raise_status;
 #[derive(Debug)]
 pub struct CSiftFfiFrame {
     pub prev: *mut CSiftFfiFrame,
-    pub caller_cx: *mut c_void,
+    pub caller_cx: *mut sift_abi::HostMemCtx,
     pub saved_err: *mut c_void,
     pub rel: *mut HostRel,
 }

@@ -100,7 +100,7 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     },
     sift_hybrid_begin: {
         unsafe extern "C" fn sift_hybrid_begin(
-            a0: *mut core::ffi::c_void,
+            a0: *mut sift_abi::HostMemCtx,
             a1: core::ffi::c_int,
             a2: *const core::ffi::c_void,
             a3: usize,
@@ -159,7 +159,7 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     sift_mem_commit: {
         unsafe extern "C" fn sift_mem_commit(
             a0: *mut core::ffi::c_void,
-            a1: *mut core::ffi::c_void,
+            a1: *mut sift_abi::HostMemCtx,
             a2: usize,
         ) {
             // SAFETY: the caller upholds the target's contract; only the pointee type is erased.

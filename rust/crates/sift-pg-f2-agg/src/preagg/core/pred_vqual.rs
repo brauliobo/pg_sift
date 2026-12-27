@@ -208,7 +208,7 @@ pub unsafe fn vqual_compile_inner(
     // SAFETY: `spec` and `o` are valid.
     unsafe {
         let sr = &*spec;
-        let vq_len = pg_list_len(sr.vqual);
+        let vq_len = pg_list_len(sr.vqual.cast());
         if sr.vqual_prune_n != vq_len {
             return ptr::null_mut();
         }
@@ -222,7 +222,16 @@ pub unsafe fn vqual_compile_inner(
         }
         let mut absent = -1;
         if sr.naggs == 0 && vq_len == 1 {
-            sift_pg_pp_expr_leaf(7, 0, 0, 0, 0, pg_list_nth(sr.vqual, 0), &mut absent, err);
+            sift_pg_pp_expr_leaf(
+                7,
+                0,
+                0,
+                0,
+                0,
+                pg_list_nth(sr.vqual.cast(), 0),
+                &mut absent,
+                err,
+            );
             return_on_error!(err, ptr::null_mut());
         }
         if absent >= 0 {
@@ -233,7 +242,7 @@ pub unsafe fn vqual_compile_inner(
         }
         let mut span_clauses = 0;
         for i in 0..vq_len {
-            let clause = pg_list_nth(sr.vqual, i);
+            let clause = pg_list_nth(sr.vqual.cast(), i);
             let nv = pg_node_view(clause, false);
             if nv.kind == 2 && !nv.flag {
                 let mut pq: CSiftPreaggQual = core::mem::zeroed();
@@ -377,7 +386,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             if sr.vqual.is_null() {
                 return sift_agg_preagg_elem_bind_init(eb, spec.cast(), o, rdim, range_leaf, npred);
             }
-            let len = pg_list_len(sr.vqual);
+            let len = pg_list_len(sr.vqual.cast());
             if sr.vqual_prune_n != len {
                 return false;
             }
@@ -385,16 +394,16 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             let mut ranges: *mut c_void = ptr::null_mut();
             let mut skipped = false;
             for i in 0..len {
-                let clause = pg_list_nth(sr.vqual, i);
+                let clause = pg_list_nth(sr.vqual.cast(), i);
                 let mut logical = -1;
                 if sr.naggs == 0 {
                     sift_pg_pp_expr_leaf(7, 0, 0, 0, 0, clause, &mut logical, err);
                     return_on_error!(err, false);
                 }
-                if pg_list_member_ptr(vqual_exact, clause) {
+                if pg_list_member_ptr(vqual_exact.cast(), clause) {
                     skipped = true;
                 } else if logical < 0 {
-                    ranges = pg_list_append_ptr(ranges, clause, err);
+                    ranges = pg_list_append_ptr(ranges.cast(), clause, err).cast();
                     return_on_error!(err, false);
                 } else {
                     let leaf = offer_leaf_of(&*o, logical);
@@ -402,7 +411,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                         return false;
                     }
                     let zones = sift_agg_preagg_read_zones(o, pcx.cast(), leaf);
-                    absent = pg_list_append_ptr(absent, zones.cast_mut().cast(), err);
+                    absent = pg_list_append_ptr(absent.cast(), zones.cast_mut().cast(), err).cast();
                     return_on_error!(err, false);
                 }
             }
@@ -412,7 +421,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             let rspec = pg_alloc_cur(size_of::<CSiftAggSpec>(), false).cast::<CSiftAggSpec>();
             *rspec = *sr;
             (*rspec).vqual = ranges;
-            (*rspec).vqual_prune_n = pg_list_len(ranges);
+            (*rspec).vqual_prune_n = pg_list_len(ranges.cast());
             let ok = sift_agg_preagg_elem_bind_init(eb, rspec.cast(), o, rdim, range_leaf, npred);
             host_free_ptr(rspec);
             if ok && !absent.is_null() && !(*eb).vq.is_null() {
@@ -453,9 +462,9 @@ pub unsafe extern "C" fn sift_agg_preagg_vqual_absence(
             };
         }
         let mut verdict = ZoneVerdict::ZAll;
-        let n = pg_list_len(vqr.absent_zones);
+        let n = pg_list_len(vqr.absent_zones.cast());
         for i in 0..n {
-            let zones = pg_list_nth(vqr.absent_zones, i).cast::<SiftZone>();
+            let zones = pg_list_nth(vqr.absent_zones.cast(), i).cast::<SiftZone>();
             let (has, flags) = if !zones.is_null() {
                 (true, (*zones.add(or.g as usize)).flags)
             } else {

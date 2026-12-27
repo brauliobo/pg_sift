@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{
     del_htab_cap, del_htab_find, del_htab_insert, del_htab_rebuild, del_htab_remove,
 };
@@ -19,7 +19,7 @@ use crate::f2::storage::l0::ops::{
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 
-fn index_deletes(st: *mut c_void) {
+fn index_deletes(st: *mut HostTransactionStage) {
     // SAFETY: valid `st` holds `del_htab` of `cap` slots and `dels` of `ndels` records.
     unsafe {
         sift_r3_l0_phase_visit(0);
@@ -31,7 +31,7 @@ fn index_deletes(st: *mut c_void) {
     }
 }
 
-fn del_row(st: *const c_void, tid: u64) -> c_int {
+fn del_row(st: *const HostTransactionStage, tid: u64) -> c_int {
     if st.is_null() {
         return -1;
     }
@@ -48,7 +48,7 @@ fn del_row(st: *const c_void, tid: u64) -> c_int {
     }
 }
 
-fn del_index_remove(st: *mut c_void, row: c_int) -> Result<(), SiftError> {
+fn del_index_remove(st: *mut HostTransactionStage, row: c_int) -> Result<(), SiftError> {
     // SAFETY: valid `st` holds `del_htab` and `dels` covering `row`.
     let removed = unsafe {
         let cap = *st_del_htab_cap_mut(st) as usize;
@@ -65,7 +65,7 @@ fn del_index_remove(st: *mut c_void, row: c_int) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) fn stage_del_index_reset_impl(st: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn stage_del_index_reset_impl(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     // SAFETY: reads `ndels` and reallocates `del_htab` in `st_cx(st)` when capacity changes.
     unsafe {
         sift_r3_l0_phase_visit(1);
@@ -96,7 +96,7 @@ pub(crate) fn stage_del_index_reset_impl(st: *mut c_void) -> Result<(), SiftErro
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_stage_del_index_add(st: *mut c_void, i: c_int) {
+pub unsafe fn sift_stage_del_index_add(st: *mut HostTransactionStage, i: c_int) {
     // SAFETY: `st` has valid `del_htab` and `dels` containing index `i`.
     unsafe {
         let cap = *st_del_htab_cap_mut(st) as usize;
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_stage_find_delete(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_stage_delete_sub(st: *const c_void, tid: u64) -> u32 {
+pub unsafe extern "C" fn sift_stage_delete_sub(st: *const HostTransactionStage, tid: u64) -> u32 {
     let i = del_row(st, tid);
     if i < 0 {
         0
@@ -148,14 +148,16 @@ pub unsafe extern "C" fn sift_stage_delete_sub(st: *const c_void, tid: u64) -> u
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_stage_del_index_reset(st: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_del_index_reset(
+    st: *mut HostTransactionStage,
+) -> Result<(), sift_host::SiftError> {
     stage_del_index_reset_impl(st)
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_del_end_sub(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     sub: u32,
     parent: u32,
 ) -> Result<(), SiftError> {
@@ -214,8 +216,8 @@ pub unsafe fn sift_r3_stage_del_end_sub(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_del_stream(
-    st: *mut c_void,
-    snap: *mut c_void,
+    st: *mut HostTransactionStage,
+    snap: *mut sift_abi::HostSnap,
     emit: unsafe extern "C" fn(*mut c_void, *mut u64, c_int),
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {

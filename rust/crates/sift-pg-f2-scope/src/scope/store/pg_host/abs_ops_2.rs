@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                     let idx = (sift_pg_f2_delta_attnum((*p).store, c) - 1) as usize;
                     let cv = crate::host::sift_f2_decode_view(
                         cols.add(c as usize).cast(),
-                        (&raw const v).cast(),
+                        (&raw const v),
                         c,
                         rb_n,
                         false,
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             }
             let cur_p0 = super::pg_reads::sift_f2s_pg_current_memory_context();
             let mcxt = cur_p0;
-            let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt.cast());
+            let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt);
             crate::host::sift_cdi_patch_granule(
                 gm.cast(),
                 ncols,
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                 views,
                 tid,
                 rb_n,
-                mcxt.cast(),
+                mcxt,
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
 
 pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     nrows: u64,
     miss: *const u64,
     nmiss: u32,
@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
     leaves: *const i32,
     nleaves: i32,
     cells: *mut c_void,
-    out: *mut c_void,
+    out: *mut sift_abi::HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let old = unsafe { sift_pg_mcxt_switch(out) };
@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
 
 pub(crate) unsafe fn sift_pg_granule_read_open(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     g: u32,
     want: *const bool,
     gd_out: *mut CSiftGranuleDesc,
@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_pg_granule_read_open(
 
 pub(crate) unsafe fn sift_pg_granule_open_cols(
     rel: *mut HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
     g: u32,
     leaves: *const i32,
     nleaves: i32,
@@ -466,7 +466,7 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
 
 pub(crate) unsafe fn sift_pg_w5a_href_rows(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     want_tids: *const u64,
     count: u32,
     rb: *mut CRowBuf,

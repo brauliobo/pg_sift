@@ -157,10 +157,10 @@ pub unsafe fn sift_f1_att_expr(lay: *const SiftSrcLayoutC, att: c_int) -> *mut c
     // SAFETY: `lay` is valid.
     let exprs = unsafe { (*lay).attexprs };
     // SAFETY: `exprs` is a valid PG List or NIL.
-    let len = unsafe { list_length(exprs) };
+    let len = unsafe { list_length(exprs.cast()) };
     if att >= 1 && att <= len {
         // SAFETY: `att - 1` is in `0..len`.
-        unsafe { list_nth(exprs, att - 1) }
+        unsafe { list_nth(exprs.cast(), att - 1) }
     } else {
         ptr::null_mut()
     }

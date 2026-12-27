@@ -155,7 +155,7 @@ unsafe fn agg_gpu_agg_inner(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     est_groups: f64,
     having: bool,
     gcx: *mut HostMemCtx,
@@ -214,7 +214,7 @@ unsafe fn agg_gpu_agg_inner(
     let mut has = false;
     let w_ptr = &raw mut g.r#where;
     if !unsafe { gpu_format(&mut g.q, index.is_null(), eb) }?
-        || !unsafe { g.compile_conj(sp.indexqual, w_ptr, true, &mut has, eb) }?
+        || !unsafe { g.compile_conj(sp.indexqual.cast(), w_ptr, true, &mut has, eb) }?
     {
         return Ok(ptr::null_mut());
     }
@@ -238,7 +238,7 @@ unsafe fn agg_gpu_agg_inner(
         let f_ptr = &raw mut g.filter[j];
         if !unsafe {
             let [_, qual_node, ..] = ni.p;
-            g.compile_conj(qual_node, f_ptr, false, &mut has, eb)
+            g.compile_conj(qual_node.cast(), f_ptr, false, &mut has, eb)
         }? {
             return Ok(ptr::null_mut());
         }
@@ -370,7 +370,7 @@ pub unsafe fn sift_agg_gpu_agg(
     spec: *const CSiftAggSpec,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     est_groups: f64,
     having: bool,
     gcx: *mut HostMemCtx,
@@ -441,10 +441,10 @@ pub unsafe fn sift_agg_gpu_topn_forced(spec: *const c_void) -> bool {
 unsafe fn agg_gpu_topn_inner(
     spec: *const c_void,
     inp: *mut CSiftAggInput,
-    quals: *const c_void,
+    quals: *const sift_abi::PgList,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     prunable: bool,
     cx: *mut HostMemCtx,
     gpu: *mut CSiftAggGpu,
@@ -545,10 +545,10 @@ unsafe fn agg_gpu_topn_inner(
 pub unsafe fn sift_agg_gpu_topn(
     spec: *const c_void,
     inp: *mut CSiftAggInput,
-    quals: *const c_void,
+    quals: *const sift_abi::PgList,
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     prunable: bool,
     cx: *mut HostMemCtx,
     gpu: *mut CSiftAggGpu,
@@ -573,7 +573,7 @@ pub unsafe fn sift_agg_gpu_topn(
 }
 
 unsafe extern "C" fn gpu_explain_emit_cb(
-    a: *mut c_void,
+    a: *mut sift_abi::PgExplainState,
     label: *const c_char,
     val: *const c_char,
     err: *mut SiftErrBuf,
@@ -587,7 +587,10 @@ unsafe extern "C" fn gpu_explain_emit_cb(
 /// # Safety
 /// `gpu` and `es` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_gpu_explain(gpu: *const CSiftAggGpu, es: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_gpu_explain(
+    gpu: *const CSiftAggGpu,
+    es: *mut sift_abi::PgExplainState,
+) {
     if gpu.is_null() {
         return;
     }
@@ -604,7 +607,7 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(gpu: *const CSiftAggGpu, es: *mut 
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut em = CTgvIo::default();
-            em.p[0] = es;
+            em.p[0] = es.cast();
             try_status!(vector_leaf(VX_OP_EXPLAIN_META, &mut em, eb));
             let analyze = em.b[0];
             try_status!(sift_rs_gpu_explain(

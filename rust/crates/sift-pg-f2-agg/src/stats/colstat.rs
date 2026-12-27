@@ -108,7 +108,7 @@ pub struct AggColStat {
 }
 
 static STAT_SLOTS_PTR: AtomicPtr<StatEnt> = AtomicPtr::new(ptr::null_mut());
-static STAT_CX: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+static STAT_CX: AtomicPtr<sift_abi::HostMemCtx> = AtomicPtr::new(ptr::null_mut());
 static STAT_TICK: AtomicU64 = AtomicU64::new(0);
 static STAT_REGISTERED: AtomicBool = AtomicBool::new(false);
 
@@ -117,7 +117,7 @@ static STAT_REGISTERED: AtomicBool = AtomicBool::new(false);
 /// # Safety
 /// `m` must be a valid writable pointer; `cx` must be a valid `MemoryContext`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_vis_init(m: *mut c_void, cx: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_vis_init(m: *mut c_void, cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: delegated to PG hook.
     unsafe { sift_f2e_pg_vis_init(m, cx) };
 }
@@ -130,7 +130,7 @@ pub unsafe extern "C" fn sift_agg_vis_init(m: *mut c_void, cx: *mut c_void) {
 pub unsafe extern "C" fn sift_agg_vis_fence(
     m: *mut c_void,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     manifest_ver: u64,
 ) {
     // SAFETY: delegated to PG hook.

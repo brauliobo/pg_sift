@@ -267,7 +267,7 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             }
             let (kdata, klen) = unsafe {
                 let kb = &(*g_ptr).kbuf;
-                (kb.buf.cast::<u8>(), kb.len as u32)
+                (kb.buf, kb.len as u32)
             };
             let kslice = if klen == 0 {
                 &[]
@@ -395,7 +395,7 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             let spec = a.ptr_a.cast::<CSiftAggSpec>();
             let cx = a.ptr_b;
             let ng = pg_alloc_cx(
-                cx,
+                cx.cast(),
                 size_of::<CSiftAggGroup>(),
                 align_of::<CSiftAggGroup>(),
                 true,
@@ -403,7 +403,7 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             .cast::<CSiftAggGroup>();
             let old = unsafe { sift_r3_mcxt_switch(cx.cast::<HostMemCtx>()) };
             a.ptr_d = old.cast();
-            let gk = genkeys_new_res(cx, spec, false)?;
+            let gk = genkeys_new_res(cx.cast(), spec, false)?;
             // SAFETY: `ng` and `spec` are valid.
             unsafe {
                 let g = &mut *ng;
@@ -695,7 +695,7 @@ pub unsafe extern "C" fn sift_agg_group_scan_sink(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_new(
     spec: *const CSiftAggSpec,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     desc: *mut c_void,
 ) -> *mut CSiftAggGroup {
     rs_out(|| unsafe { group_new_run(spec, cx, desc, 0, true) })
@@ -703,7 +703,7 @@ pub unsafe extern "C" fn sift_agg_group_new(
 
 pub unsafe extern "C" fn sift_agg_group_new_within(
     spec: *const CSiftAggSpec,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     desc: *mut c_void,
     budget: u64,
 ) -> *mut CSiftAggGroup {

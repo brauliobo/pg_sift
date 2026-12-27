@@ -504,7 +504,7 @@ unsafe fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPrea
                 }
                 let mut decided = false;
                 if !sift_agg_preagg_date_bounds_month_viable(
-                    rdim,
+                    rdim.cast(),
                     ctx.range_leaf,
                     (*ctx.u).ps.pred,
                     (*ctx.u).ps.npred,
@@ -561,9 +561,7 @@ pub(crate) unsafe fn two_preagg_ctx_needs_hybrid_month(ctx: &CTwoPreaggCtx) -> b
         let aligned = ctx.range_dim >= 0
             && !(*ctx.u).pipe.is_null()
             && !(*(*ctx.u).pipe).dim[ctx.range_dim as usize].is_null()
-            && sift_agg_preagg_range_month_aligned(
-                (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast::<c_void>(),
-            );
+            && sift_agg_preagg_range_month_aligned((*(*ctx.u).pipe).dim[ctx.range_dim as usize]);
         if aligned {
             return false;
         }

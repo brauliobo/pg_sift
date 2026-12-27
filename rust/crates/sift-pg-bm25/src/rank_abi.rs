@@ -287,7 +287,7 @@ pub struct Ranker {
     pub plan: *mut CSiftPlan,
     pub verify: VerifyFn,
     pub arg: *mut c_void,
-    pub tmpcx: *mut c_void,
+    pub tmpcx: *mut sift_abi::HostMemCtx,
     pub(crate) seg: Vec<RankSeg>,
     pub unit_own: Vec<CUnit>,
     pub unit_ptr: *mut CUnit,

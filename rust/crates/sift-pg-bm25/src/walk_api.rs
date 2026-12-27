@@ -169,7 +169,7 @@ pub(super) struct Walk {
     pub(super) arg: *mut c_void,
     pub(super) ndocs: u64,
     pub(super) dc: CDocCache,
-    pub(super) tcxt: *mut c_void,
+    pub(super) tcxt: *mut sift_abi::HostMemCtx,
     pub(super) tids: *mut u64,
     pub(super) gtf: *mut u8,
     pub(super) gdl: *mut u16,

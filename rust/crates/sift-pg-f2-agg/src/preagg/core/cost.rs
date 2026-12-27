@@ -457,8 +457,8 @@ unsafe fn prepare_and_match(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn derived_preagg_list_cost_inner(
-    root: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut HostRel,
     heap: *mut HostRel,
     index: *mut HostRel,
     base: *mut c_void,
@@ -483,7 +483,8 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
         let mut cal_uncov = 0.0;
         let is_mo = sift_preagg_plan_is_month_only(ptr::from_ref(def).cast());
         if is_mo {
-            let (ok_d, days) = spec_range_days_inner(root, rel, heap, base, spec.cast(), err);
+            let (ok_d, days) =
+                spec_range_days_inner(root.cast(), rel, heap, base, spec.cast(), err);
             return_on_error!(err, w.cost);
             if ok_d && days[1] > 0.0 {
                 if days[0] <= 0.0 {
@@ -581,11 +582,15 @@ unsafe fn qual_node_constrains_leaf(
     unsafe {
         let qv = pg_node_view(q, false);
         if qv.kind == 4 {
-            let n = pg_list_len(qv.args);
+            let n = pg_list_len(qv.args.cast());
             if qv.subkind == 0 {
                 for i in 0..n {
-                    if qual_node_constrains_leaf(pg_list_nth(qv.args, i), first, natt, target_leaf)
-                    {
+                    if qual_node_constrains_leaf(
+                        pg_list_nth(qv.args.cast(), i),
+                        first,
+                        natt,
+                        target_leaf,
+                    ) {
                         return true;
                     }
                 }
@@ -593,8 +598,12 @@ unsafe fn qual_node_constrains_leaf(
             }
             if qv.subkind == 1 && n > 0 {
                 for i in 0..n {
-                    if !qual_node_constrains_leaf(pg_list_nth(qv.args, i), first, natt, target_leaf)
-                    {
+                    if !qual_node_constrains_leaf(
+                        pg_list_nth(qv.args.cast(), i),
+                        first,
+                        natt,
+                        target_leaf,
+                    ) {
                         return false;
                     }
                 }
@@ -604,11 +613,11 @@ unsafe fn qual_node_constrains_leaf(
         }
         let mut a: *const c_void = ptr::null();
         let mut b: *const c_void = ptr::null();
-        if qv.kind == 1 && pg_list_len(qv.args) == 2 {
-            a = pg_list_nth(qv.args, 0);
-            b = pg_list_nth(qv.args, 1);
-        } else if qv.kind == 2 && pg_list_len(qv.args) == 2 {
-            a = pg_list_nth(qv.args, 0);
+        if qv.kind == 1 && pg_list_len(qv.args.cast()) == 2 {
+            a = pg_list_nth(qv.args.cast(), 0);
+            b = pg_list_nth(qv.args.cast(), 1);
+        } else if qv.kind == 2 && pg_list_len(qv.args.cast()) == 2 {
+            a = pg_list_nth(qv.args.cast(), 0);
         }
         let av = pg_node_view(a, true);
         let bv = pg_node_view(b, true);
@@ -681,9 +690,10 @@ unsafe fn map_qual_constrains_leaf(
             return false;
         }
         for quals in [(*ext).r#where.cast_const(), (*spec).vqual.cast_const()] {
-            let n = pg_list_len(quals);
+            let n = pg_list_len(quals.cast());
             for i in 0..n {
-                if qual_node_constrains_leaf(pg_list_nth(quals, i), first, natt, target_leaf) {
+                if qual_node_constrains_leaf(pg_list_nth(quals.cast(), i), first, natt, target_leaf)
+                {
                     return true;
                 }
             }

@@ -19,7 +19,7 @@ use crate::f2::storage::l0::ops::stage_flush::sift_r3_stage_conflict_in;
 pub unsafe extern "C" fn sift_stage_get(
     rel: *mut sift_abi::HostRel,
     spec: *const c_void,
-) -> *mut c_void {
+) -> *mut sift_abi::HostTransactionStage {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         pg_rs_call_out(rel, ptr::null_mut(), |st, eb| {
@@ -30,7 +30,10 @@ pub unsafe extern "C" fn sift_stage_get(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_stage_host_staged`.
-pub unsafe extern "C" fn sift_stage_host_staged(st: *mut c_void, bytes: u64) {
+pub unsafe extern "C" fn sift_stage_host_staged(
+    st: *mut sift_abi::HostTransactionStage,
+    bytes: u64,
+) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         pg_result(ptr::null_mut(), || sift_r3_stage_host_staged(st, bytes));
@@ -41,7 +44,7 @@ pub unsafe extern "C" fn sift_stage_host_staged(st: *mut c_void, bytes: u64) {
 /// Caller upholds C-ABI invariants for `sift_stage_delete`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_delete(
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
     key: *const u8,
     tid: u64,
     by: CStageBy,
@@ -73,7 +76,7 @@ pub unsafe fn sift_stage_rows_among(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_dead(
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     n: *mut c_int,
 ) -> *mut u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.

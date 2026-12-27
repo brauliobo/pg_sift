@@ -274,21 +274,21 @@ pub(crate) const S3_PART_MIN: u64 = 16 << 20;
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn mcxt_reset_raw(cx: *mut c_void) {
+pub(crate) unsafe fn mcxt_reset_raw(cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: forwards to PostgreSQL `MemoryContextReset`.
     unsafe { crate::pg::externs::MemoryContextReset(cx) };
 }
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn mcxt_delete_raw(cx: *mut c_void) {
+pub(crate) unsafe fn mcxt_delete_raw(cx: *mut sift_abi::HostMemCtx) {
     // SAFETY: forwards to PostgreSQL `MemoryContextDelete`.
     unsafe { crate::pg::externs::MemoryContextDelete(cx) };
 }
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn mcxt_register_cb(cx: *mut c_void, cb: *mut PgMcxtCallback) {
+pub(crate) unsafe fn mcxt_register_cb(cx: *mut sift_abi::HostMemCtx, cb: *mut PgMcxtCallback) {
     // SAFETY: forwards to PostgreSQL `MemoryContextRegisterResetCallback`.
     unsafe { crate::pg::externs::MemoryContextRegisterResetCallback(cx, cb.cast()) };
 }
@@ -324,13 +324,14 @@ pub unsafe fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf)
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     rec: *const c_char,
     len: u32,
     desc: *const CGranuleDesc,
 ) -> CSiftGranuleView {
     {
-        let _r = unsafe { crate::host::sift_granule_open_part(rel, part, rec, len, desc.cast()) };
+        let _r =
+            unsafe { crate::host::sift_granule_open_part(rel, part.cast(), rec, len, desc.cast()) };
         unsafe { core::ptr::read((&raw const _r)) }
     }
 }
@@ -339,7 +340,7 @@ pub(crate) unsafe fn sift_granule_open_part(
 #[inline]
 pub unsafe fn sift_part_granule_dir(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut CGranuleDesc {
     (unsafe { crate::host::sift_part_granule_dir(rel.cast(), part) }).cast()
 }

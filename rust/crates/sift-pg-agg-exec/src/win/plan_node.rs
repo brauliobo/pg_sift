@@ -81,7 +81,7 @@ unsafe fn key_slot(
 
 unsafe fn add_keys(
     inp: *mut CSiftAggInput,
-    vars: *const c_void,
+    vars: *const sift_abi::PgList,
     slots: *mut c_int,
     n: *mut c_int,
     collids: *mut u32,
@@ -131,7 +131,7 @@ unsafe fn cond_value(
     params: *mut c_void,
 ) -> Result<i64, SiftError> {
     let mut k = 1i64;
-    if node_tag(n) == PWT_TAG_CONST {
+    if node_tag(n.cast()) == PWT_TAG_CONST {
         let cf = node_fields(1, n)?;
         k = if (cf[0] as u32) == INT4OID {
             i64::from(cf[2] as i32)
@@ -154,11 +154,11 @@ unsafe fn cond_value(
 
 unsafe fn bound_value(bound: *const c_void, params: *mut c_void) -> Result<i64, SiftError> {
     let mut k = i64::MAX;
-    let len = list_len(bound);
+    let len = list_len(bound.cast());
     let mut i = 0;
     while i < len {
-        let cnode = list_nth_ptr(bound, i);
-        let snode = list_nth_ptr(bound, i + 1);
+        let cnode = list_nth_ptr(bound.cast(), i);
+        let snode = list_nth_ptr(bound.cast(), i + 1);
         let sf = node_fields(1, snode)?;
         // SAFETY: evaluates bound node under `cond_value`.
         k = k.min(unsafe { cond_value(cnode, (sf[2] as i64) != 0, params)? });
@@ -167,7 +167,7 @@ unsafe fn bound_value(bound: *const c_void, params: *mut c_void) -> Result<i64, 
     Ok(k)
 }
 
-unsafe fn ps_order(ints: *const c_void, out: *mut CSiftAggWindowSpec) {
+unsafe fn ps_order(ints: *const sift_abi::PgList, out: *mut CSiftAggWindowSpec) {
     // SAFETY: populates `out->ps.ord` from `ints[8 + j]`.
     unsafe {
         if !(*out).partsort {
@@ -188,7 +188,7 @@ unsafe fn ps_order(ints: *const c_void, out: *mut CSiftAggWindowSpec) {
 }
 
 pub unsafe fn build_window_spec(
-    priv_: *const c_void,
+    priv_: *const sift_abi::PgList,
     inp: *mut CSiftAggInput,
     params: *mut c_void,
     out: *mut CSiftAggWindowSpec,
@@ -202,37 +202,37 @@ pub unsafe fn build_window_spec(
         let bound = list_nth_ptr(priv_, PRIV_BOUND);
         let flist = list_nth_ptr(priv_, PRIV_FRAME);
         let frames = list_nth_ptr(priv_, PRIV_ROLLING);
-        let topk_func = list_nth_i32(ints, 3);
-        let mode = list_nth_i32(ints, 5);
-        let fbits = list_nth_i32(ints, 7);
+        let topk_func = list_nth_i32(ints.cast(), 3);
+        let mode = list_nth_i32(ints.cast(), 5);
+        let fbits = list_nth_i32(ints.cast(), 7);
         let ps = mode != WIN_EXACT;
         let rg = mode == WIN_REGROUP;
         *out = core::mem::zeroed();
-        (*out).indexoid = list_nth_i32(ints, 0) as u32;
-        (*out).rti = list_nth_i32(ints, 1) as u32;
+        (*out).indexoid = list_nth_i32(ints.cast(), 0) as u32;
+        (*out).rti = list_nth_i32(ints.cast(), 1) as u32;
         (*out).partsort = ps;
         (*out).regroup = rg;
-        (*out).win.mode = list_nth_i32(ints, 2) as u32;
+        (*out).win.mode = list_nth_i32(ints.cast(), 2) as u32;
         (*out).win.limit = SIFT_WIN_NO_LIMIT;
         let (so, eo) = if !flist.is_null() {
-            let f0 = node_fields(1, list_nth_ptr(flist, 0))?;
-            let f1 = node_fields(1, list_nth_ptr(flist, 1))?;
+            let f0 = node_fields(1, list_nth_ptr(flist.cast(), 0))?;
+            let f1 = node_fields(1, list_nth_ptr(flist.cast(), 1))?;
             (f0[2] as i64, f1[2] as i64)
         } else {
             (0, 0)
         };
         (*out).win.has_frame =
             sift_rs_win_decode_frame_bits(fbits, so, eo, &raw mut (*out).win.frame);
-        if sift_agg_winx_wanted(funcs, (*out).win.has_frame || !frames.is_null()) {
+        if sift_agg_winx_wanted(funcs.cast(), (*out).win.has_frame || !frames.is_null()) {
             (*out).winx = palloc0(size_of::<CSiftAggWinx>())?.cast();
         }
-        let npart = list_len(part);
-        let nord = list_len(ord);
-        let nfuncs = list_len(funcs);
+        let npart = list_len(part.cast());
+        let nord = list_len(ord.cast());
+        let nfuncs = list_len(funcs.cast());
         c_try(|| sift_agg_window_alloc(out.cast(), npart, nord, nfuncs))?;
         if !add_keys(
             inp,
-            part,
+            part.cast(),
             (*out).part_slot,
             &raw mut (*out).win.n_part,
             (*out).part_collid,
@@ -240,7 +240,7 @@ pub unsafe fn build_window_spec(
             rg,
         )? || !add_keys(
             inp,
-            ord,
+            ord.cast(),
             (*out).ord_slot,
             &raw mut (*out).win.n_ord,
             (*out).ord_collid,
@@ -252,7 +252,12 @@ pub unsafe fn build_window_spec(
         if !(*out).winx.is_null() {
             if (*out).win.mode != SWIN_MODE_WINDOW
                 || topk_func >= 0
-                || !sift_agg_winx_spec(funcs, list_nth_i32(ints, 4) != 0, inp, (*out).winx)
+                || !sift_agg_winx_spec(
+                    funcs.cast(),
+                    list_nth_i32(ints.cast(), 4) != 0,
+                    inp,
+                    (*out).winx,
+                )
             {
                 return Ok(false);
             }
@@ -260,22 +265,22 @@ pub unsafe fn build_window_spec(
             (*out).win.n_funcs = wx.spec.nfuncs;
             wx.spec.n_part = (*out).win.n_part;
             wx.spec.n_ord = (*out).win.n_ord;
-            ps_order(ints, out);
+            ps_order(ints.cast(), out);
             return Ok(true);
         }
-        ps_order(ints, out);
-        let nfr = list_len(frames);
+        ps_order(ints.cast(), out);
+        let nfr = list_len(frames.cast());
         for f in 0..nfuncs {
-            let wf = list_nth_ptr(funcs, f);
+            let wf = list_nth_ptr(funcs.cast(), f);
             let mut fr = CSiftWinFrameSpec {
-                range: list_nth_i32(ints, 4) != 0,
+                range: list_nth_i32(ints.cast(), 4) != 0,
                 ..Default::default()
             };
             if 4 * f + 3 < nfr {
-                fr.range = list_nth_i32(frames, 4 * f) != 0;
-                fr.rows_frame = list_nth_i32(frames, 4 * f + 1) != 0;
-                fr.frame_start = list_nth_i32(frames, 4 * f + 2);
-                fr.frame_end = list_nth_i32(frames, 4 * f + 3);
+                fr.range = list_nth_i32(frames.cast(), 4 * f) != 0;
+                fr.rows_frame = list_nth_i32(frames.cast(), 4 * f + 1) != 0;
+                fr.frame_start = list_nth_i32(frames.cast(), 4 * f + 2);
+                fr.frame_end = list_nth_i32(frames.cast(), 4 * f + 3);
             }
             if !sift_agg_win_func_spec(inp, wf, &raw const fr, out, f) {
                 return Ok(false);

@@ -40,7 +40,7 @@ const SOA_PM_HAS_NINF: u32 = 1 << 2;
 const SOA_PM_IS_NUM64: u32 = 1 << 3;
 
 unsafe fn soa_cell_acc_rs(
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     cd: &CSiftPreaggCubeDesc,
     soa: &CSiftPreaggSoaGran,
     aggs: &[CCellsAggInfo],
@@ -546,7 +546,7 @@ unsafe fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, ro
 /// `pa`, `pb`, `o`, and `soa` must be valid pointers.
 pub unsafe fn sift_agg_preagg_fold_soa(
     pa: *mut c_void,
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     o: *const CSiftF2GranOffer,
     soa: *const CSiftPreaggSoaGran,
 ) -> bool {

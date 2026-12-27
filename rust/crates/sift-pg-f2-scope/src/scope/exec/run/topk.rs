@@ -1,7 +1,7 @@
 //! Complete Rust migration of Top-N multi-key merge, heap fetch, dimension
 //! enrichment, and time-nullability checks (`pg_dim_fetch_ext.c` + `pg_exec_bridge.c`).
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64};
@@ -146,7 +146,7 @@ pub(super) fn convert_int_fk(from_type: Oid, d: Datum, to_type: Oid) -> Option<D
 // ---- 1. Time-never-null & known_timed ----
 
 unsafe fn excl_time_never_null(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -190,11 +190,7 @@ unsafe fn excl_time_never_null(
         let mut nem = 0u32;
         let st = unsafe {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_months(
-                sv.meta.cast(),
-                key_ord,
-                &mut em,
-                &mut nem,
-                err,
+                sv.meta, key_ord, &mut em, &mut nem, err,
             )
         };
         if st != SiftStatus::Ok {
@@ -228,7 +224,7 @@ unsafe fn excl_time_never_null(
 }
 
 pub unsafe fn known_timed(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     key: i64,
     excl: bool,
@@ -259,7 +255,7 @@ pub unsafe fn known_timed(
 }
 
 unsafe fn time_never_null(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
     key: i64,
     stored: bool,
@@ -351,7 +347,7 @@ unsafe fn time_never_null(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn topn_collect_key(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     w: &ScopeMonthWindowC,
     ring: i32,
@@ -385,7 +381,7 @@ unsafe fn topn_collect_key(
             && unsafe { time_never_null(sc, root, key, sp.excl_col > 0, err)? });
     if !unsafe {
         crate::f2::cube::topk::sift_scope_ring_serves(
-            sv.meta.cast(),
+            sv.meta,
             ring as u32,
             sp.nulls_first,
             not_null,
@@ -443,7 +439,7 @@ unsafe fn topn_collect_key(
             };
             crate::check_status(unsafe {
                 crate::f2::cube::topk::sift_rs_f2a_scope_latest_ring(
-                    sv.meta.cast(),
+                    sv.meta,
                     root,
                     ring as u32,
                     req,
@@ -490,7 +486,7 @@ unsafe fn topn_collect_key(
         let mut nties = 0u32;
         crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_ring_ties(
-                sv.meta.cast(),
+                sv.meta,
                 root,
                 ring as u32,
                 cut_time,
@@ -684,7 +680,7 @@ unsafe fn topn_collect_key(
         let mut ed: SiftScopeEditC = unsafe { core::mem::zeroed() };
         crate::check_status(unsafe {
             crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-                sv.meta.cast(),
+                sv.meta,
                 root,
                 key,
                 sv.entity,
@@ -750,7 +746,7 @@ unsafe fn topn_collect_key(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn topn_multi(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
     w: &ScopeMonthWindowC,
     keys: &[i64],

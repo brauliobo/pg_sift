@@ -436,7 +436,7 @@ unsafe extern "C" fn clause_zone_empty_sample_cb(
 /// `pa`, `pb`, and `o` must be valid pointers.
 pub(crate) unsafe fn sift_agg_preagg_residual_empty(
     pa: *const c_void,
-    pb: *const c_void,
+    pb: *const sift_abi::HostPreaggBlock,
     o: *const CSiftF2GranOffer,
 ) -> bool {
     let mut info = CFilterAggBindInfo::default();
@@ -492,7 +492,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_frac(
     pa: *const c_void,
     heap: *mut HostRel,
     base: *mut c_void,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     residual_fclause_mask: u64,
 ) -> f64 {
     if residual_fclause_mask == 0 {

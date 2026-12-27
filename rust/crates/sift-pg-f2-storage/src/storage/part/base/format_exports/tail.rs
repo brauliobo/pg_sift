@@ -8,7 +8,7 @@ pub unsafe fn sift_r3_part_in_memory(
     rel: *mut sift_abi::HostRel,
     pin_ptr: *const CPartIn,
     d_out: *mut CPartDesc,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let pin = unsafe { &*pin_ptr };
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_part_open(
     p_1: u32,
     p_2: u64,
     p_3: u32,
-) -> *mut c_void {
+) -> *mut sift_pg_col::host::types::CSiftPart {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_r3_part_open(
     header_blk: u32,
     part_gen: u64,
     _part_id: u32,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
     _part_id: u32,
-    out: *mut *mut c_void,
+    out: *mut *mut sift_pg_col::host::types::CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
@@ -188,11 +188,11 @@ pub unsafe extern "C" fn sift_r3_part_open_desc(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_move_tail_guarded(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     cut: u32,
     to: *const CExtent,
     nto: c_int,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     out: *mut CPartMove,
 ) -> Result<(), sift_host::SiftError> {
     let n = part_total_extents(part) as c_int;

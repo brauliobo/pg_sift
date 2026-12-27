@@ -704,22 +704,22 @@ pub const PL_FIRST_NORMAL_OID: u32 = 16384;
 
 #[inline]
 pub fn p_list_len(l: u64) -> usize {
-    ap_host::list_length(u2p(l)) as usize
+    ap_host::list_length(u2p(l).cast()) as usize
 }
 
 #[inline]
 pub fn p_list_nth(l: u64, i: usize) -> u64 {
-    ap_host::list_ptr(u2p(l), i as i64)
+    ap_host::list_ptr(u2p(l).cast(), i as i64)
 }
 
 #[inline]
 pub fn p_list_nth_int(l: u64, i: usize) -> i32 {
-    crate::plan::host::client::list_int(u2p(l), i as i64) as i32
+    crate::plan::host::client::list_int(u2p(l).cast(), i as i64) as i32
 }
 
 #[inline]
 pub fn p_list_nth_oid(l: u64, i: usize) -> u32 {
-    crate::plan::host::client::list_oid(u2p(l), i as i64) as u32
+    crate::plan::host::client::list_oid(u2p(l).cast(), i as i64) as u32
 }
 
 #[inline]
@@ -784,7 +784,7 @@ pub fn p_bms_members(b: u64) -> Vec<u32> {
 }
 
 pub fn p_list_vec(l: u64) -> Vec<u64> {
-    ap_host::ptr_list_vec(u2p(l))
+    ap_host::ptr_list_vec(u2p(l).cast())
 }
 
 pub fn p_ptrs_to_list(ptrs: &[u64]) -> Result<u64, SiftError> {

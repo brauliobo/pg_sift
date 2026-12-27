@@ -144,7 +144,7 @@ pub(crate) fn rescan(
         sc = p2u(crate::plan::host::inlines::sift_index_beginscan(
             u2p(hp),
             u2p(ix),
-            u2p(snap),
+            u2p(snap).cast(),
             count as i64,
         )?);
         fd_set(lz, fd_sp, sc);
@@ -310,8 +310,12 @@ pub(crate) fn first_row(
     let s1 = u2p(invoke::call!(table_slot_create, ptr_ptr_ptr, hp, 0)?);
 
     let s2a = pg_leaf::single_slot(inspect::relation_desc(u2p(hp)), 0)?;
-    let sc =
-        crate::plan::host::inlines::sift_table_beginscan(u2p(hp), u2p(snap), 0, ptr::null_mut())?;
+    let sc = crate::plan::host::inlines::sift_table_beginscan(
+        u2p(hp),
+        u2p(snap).cast(),
+        0,
+        ptr::null_mut(),
+    )?;
     let _ = pg_leaf::switch(old);
     Ok([ec, s1, s2a, sc])
 }

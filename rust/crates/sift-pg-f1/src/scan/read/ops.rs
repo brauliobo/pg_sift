@@ -404,7 +404,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                     ));
                 }
                 check_status(cchunk_decode_lane_try(&c, lane, (*info).dict.n, dst, err))?;
-                (*src_cnt((*cu).src)).bytes_decoded += c.paylen as u64;
+                (*(*cu).src).cnt.bytes_decoded += c.paylen as u64;
                 nulls = c.nulls;
                 (*info).ovf = !c.ovf.is_null();
             }
@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_rs_col_group_offsets(
 /// Pointers must be valid for the call.
 pub unsafe fn sift_col_unit_ref(
     unit: *const SiftColUnitC,
-    seg: *mut *mut c_void,
+    seg: *mut *mut sift_pg_col::host::types::SiftColSegmentC,
     u: &mut u32,
 ) -> bool {
     // SAFETY: Caller supplies valid pointers.

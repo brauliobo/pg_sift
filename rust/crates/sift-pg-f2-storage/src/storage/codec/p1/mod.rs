@@ -14,7 +14,7 @@ pub use wire::*;
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf};
 use crate::f2::storage::abi::granule::CStringInfoData;
@@ -116,7 +116,7 @@ pub struct CP1ColSummary {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CP1WorkerSummary {
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
     pub f: *const CF2Rel,
     pub budget: usize,
     pub ncols: c_int,
@@ -165,7 +165,7 @@ pub struct CP1ScopeCol {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CBuildSharedCodecs {
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
     pub ncols: c_int,
     pub _pad0: c_int,
     pub dicts: *mut *mut CR3DictEnc,
@@ -214,7 +214,7 @@ const _: () = assert!(core::mem::size_of::<CF2Rel>() == 312);
 pub use crate::f2::storage::build::core::pg_build::{sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in};
 
 #[inline]
-unsafe fn sift_r3_host_mcxt_allocated(cx: *mut c_void, recurse: bool) -> usize {
+unsafe fn sift_r3_host_mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
     unsafe { crate::pg::externs::sift_r3_host_mcxt_allocated(cx, recurse) }
 }
 
@@ -241,7 +241,7 @@ pub unsafe fn sift_r3_p1_zstd_compress_zdict(
 }
 
 #[inline]
-pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut c_void) -> usize {
+pub unsafe fn sift_r3_p1_ctx_mem_allocated(cx: *mut HostMemCtx) -> usize {
     unsafe { sift_r3_host_mcxt_allocated(cx, true) }
 }
 
@@ -251,7 +251,7 @@ pub fn sift_r3_p1_mem_release_os(bytes: usize) {
 }
 
 #[inline]
-pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut c_void) {
+pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut HostMemCtx) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
 

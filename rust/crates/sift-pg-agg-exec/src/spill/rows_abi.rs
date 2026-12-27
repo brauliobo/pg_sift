@@ -119,7 +119,7 @@ impl Default for RowFile {
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct SiftAggFifo {
-    pub row_cx: *mut c_void,
+    pub row_cx: *mut sift_abi::HostMemCtx,
     pub store: *mut c_void,
 }
 

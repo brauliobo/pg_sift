@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_jrnl_covers_rows(
 pub unsafe fn sift_rs_jrnl_take(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stamp: *mut CSiftConnStamp,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_jrnl_vouches(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_jrnl_vouches(
 pub unsafe fn sift_rs_scope_journal_read_stamp(
     rel: *mut HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out: *mut CSiftConnStamp,
 ) -> Result<(), sift_host::SiftError> {
     let is_f1_index = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out_rows: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `stamp` and `snap` are valid non-null pointers.
@@ -233,7 +233,7 @@ pub unsafe fn sift_rs_jrnl_changed(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cap: u32,
     heap_rows: bool,
     out_keys: *mut c_void,
@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_jrnl_unchanged(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CSiftConnStamp,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out_ok: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     if stamp.is_null() {

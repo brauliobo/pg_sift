@@ -152,7 +152,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_vars(
     e: *const c_void,
     relid: u32,
     elem_relid: u32,
-    vars: *mut *mut c_void,
+    vars: *mut *mut sift_abi::PgList,
 ) -> bool {
     // SAFETY: forwards to guarded Rust dispatcher; writes `*vars`.
     let out = unsafe {
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_vars(
     };
     if !vars.is_null() {
         // SAFETY: caller provides writable `vars`.
-        unsafe { *vars = out[1] as usize as *mut c_void };
+        unsafe { *vars = out[1] as usize as *mut sift_abi::PgList };
     }
     out[0] != 0
 }
@@ -175,12 +175,17 @@ pub unsafe extern "C" fn sift_agg_pgexpr_renumber(
     e: *const c_void,
     relid: u32,
     elem_relid: u32,
-    vars: *const c_void,
+    vars: *const sift_abi::PgList,
 ) -> *mut c_void {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe {
         s1_pg_ptr(|| {
-            s1_expr::pgexpr_renumber(p2u(e), u64::from(relid), u64::from(elem_relid), p2u(vars))
+            s1_expr::pgexpr_renumber(
+                p2u(e),
+                u64::from(relid),
+                u64::from(elem_relid),
+                p2u(vars.cast()),
+            )
         })
     }
 }
@@ -494,12 +499,17 @@ pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(
 }
 
 pub unsafe extern "C" fn sift_vn_rewrite_tlist_opts(
-    tlist: *mut c_void,
+    tlist: *mut sift_abi::PgList,
     rewrite: bool,
 ) -> *mut c_void {
     // SAFETY: forwards to guarded Rust dispatcher.
     unsafe {
-        call_expr(51, [p2u(tlist), 0, 0, 0, 0, 0], i64::from(rewrite), 0)[0] as usize as *mut c_void
+        call_expr(
+            51,
+            [p2u(tlist.cast()), 0, 0, 0, 0, 0],
+            i64::from(rewrite),
+            0,
+        )[0] as usize as *mut c_void
     }
 }
 

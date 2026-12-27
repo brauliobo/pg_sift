@@ -7,7 +7,7 @@ use core::ptr;
 use std::collections::HashMap;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::CRelFileLocator;
@@ -74,7 +74,7 @@ unsafe fn keep_rows(
     head: u32,
     nrows: u64,
     rb: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe { sift_f2s3_slab_visit_keep() };
     let mut loc: CRelFileLocator = unsafe { zeroed() };
@@ -89,9 +89,7 @@ unsafe fn keep_rows(
     };
     let raw = Box::into_raw(Box::new((key, rb))).cast::<c_void>();
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_host_mcxt_register_cb(mcxt.cast::<HostMemCtx>(), forget_slab_rows_cb, raw, &mut eb)
-    };
+    let st = unsafe { sift_host_mcxt_register_cb(mcxt, forget_slab_rows_cb, raw, &mut eb) };
     if st != SiftStatus::Ok {
         unsafe { drop(Box::from_raw(raw.cast::<(SlabKey, *mut c_void)>())) };
         return Err(err_from_buf(st, &eb));
@@ -124,7 +122,7 @@ unsafe fn kept_rows(rel: *mut HostRel, d: &CSiftPartDesc, part_id: u64) -> *mut 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_part(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     d: *const CSiftPartDesc,
     part_id: u32,
 ) -> *mut CSiftPart {
@@ -188,11 +186,11 @@ pub unsafe extern "C" fn sift_f2_slab_part(
 
 unsafe fn slab_desc_read_impl(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     e: &CSiftPartitionEntry,
     l0_head: u32,
     d: &mut CSiftPartDesc,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     let caller = unsafe { sift_f2s3_chk_mcxt_switch(mcxt) };
     let mut rb = ptr::null_mut();
@@ -243,11 +241,11 @@ unsafe fn slab_desc_read_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_desc_read(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
     d: *mut CSiftPartDesc,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
@@ -261,7 +259,7 @@ pub unsafe extern "C" fn sift_f2_slab_desc_read(
 
 pub unsafe fn sift_f2_slab_locate_tid(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     e: *const CSiftPartitionEntry,
     l0_head: u32,
     tid: u64,
@@ -279,9 +277,9 @@ pub unsafe fn sift_f2_slab_locate_tid(
 
 unsafe fn slab_view_impl(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     mut snap: *const CSiftPlanSnapshot,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     if unsafe { (*snap).tails.is_null() } {
@@ -368,9 +366,9 @@ unsafe fn slab_view_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_slab_view(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     snap: *const CSiftPlanSnapshot,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         pg_rs_call_out(rel, snap, |out, eb| {
@@ -384,10 +382,10 @@ pub unsafe extern "C" fn sift_f2_slab_view(
 
 pub unsafe fn view_matching_res(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     match_fn: *const c_void,
     arg: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
     let mut ceb = SiftErrBuf::zeroed();
     let mut snap = ptr::null();
@@ -404,10 +402,10 @@ pub unsafe fn view_matching_res(
 
 pub unsafe fn sift_f2_view_matching(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     match_fn: *const c_void,
     arg: *mut c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         pg_rs_call_out(rel, ptr::null(), |out, eb| {
@@ -421,8 +419,8 @@ pub unsafe fn sift_f2_view_matching(
 
 pub unsafe fn sift_f2_view(
     rel: *mut HostRel,
-    store: *const c_void,
-    mcxt: *mut c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
     unsafe { sift_f2_view_matching(rel, store, ptr::null(), ptr::null_mut(), mcxt) }
 }
@@ -430,8 +428,8 @@ pub unsafe fn sift_f2_view(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_parallel_view(
     rel: *mut HostRel,
-    store: *const c_void,
-    mcxt: *mut c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
     if unsafe { sift_r3_host_recovery_in_progress() } {
         return unsafe { sift_f2_view(rel, store, mcxt) };

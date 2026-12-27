@@ -84,7 +84,7 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_define_leaves(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: defines leaves from catalog or rewrite source inside `SIFT_HOST_TRY`.
@@ -96,17 +96,17 @@ pub unsafe fn sift_rs_tbl_f2_define_leaves(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_build_col_map(
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     rel: *mut HostRel,
-    part: *const c_void,
-    cx: *mut c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: builds `SiftF2ColMap` inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_ffi(err, || {
-            sift_r3_ddl_build_col_map_try(store, rel, part, cx, out)
+            sift_r3_ddl_build_col_map_try(store.cast(), rel, part, cx, out)
         })
     }
 }

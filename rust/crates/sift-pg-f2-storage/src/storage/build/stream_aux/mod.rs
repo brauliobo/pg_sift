@@ -193,7 +193,7 @@ impl CStreamWriterPtr {
         unsafe { *self.field(56) }
     }
     #[inline]
-    unsafe fn cx(&self) -> *mut c_void {
+    unsafe fn cx(&self) -> *mut sift_abi::HostMemCtx {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *self.field(64) }
     }

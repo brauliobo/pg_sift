@@ -314,7 +314,7 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
 /// Caller upholds C-ABI invariants for `sift_f2_key_set`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_set(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *const c_void,
     p_2: *const CColPred,
     p_3: c_int,
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_f2_key_set(
         // SAFETY: `SiftF2Rel.spec` is at offset 136.
         let spec = unsafe { f.cast::<u8>().add(136) }.cast::<c_void>();
         // SAFETY: computes key signature.
-        let sig = unsafe { sift_f2_spec_key_sig(spec) };
+        let sig = unsafe { sift_f2_spec_key_sig(spec.cast()) };
         let mut tgen = 0u64;
         // SAFETY: reads trusted gen under SIFT_HOST_TRY.
         unsafe { sift_f2d_key_trusted_gen_try(rel, sig, &mut tgen) }?;

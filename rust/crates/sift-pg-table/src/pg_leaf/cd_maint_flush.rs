@@ -62,7 +62,7 @@ pub unsafe fn cdf_compact_stage_try(
 fn cdf_relocate_stale(
     rel: *mut sift_abi::HostRel,
     st: *mut c_void,
-    ts: *mut c_void,
+    ts: *mut sift_abi::HostTransactionStage,
     cd_p: *mut CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
@@ -93,7 +93,7 @@ fn cdf_relocate_stale(
                     sift_cdi_locate_published(
                         rel,
                         st.cast(),
-                        ts,
+                        ts.cast(),
                         it.anchor_tid,
                         ptr::from_mut(&mut loc),
                         ptr::null_mut(),
@@ -104,7 +104,7 @@ fn cdf_relocate_stale(
                 unsafe {
                     locate_checked_packed_res(
                         rel,
-                        st,
+                        st.cast(),
                         h.tid(),
                         ptr::null(),
                         ptr::null_mut(),
@@ -195,13 +195,13 @@ fn cdf_append_locked(
 
 fn cdf_table_fallback(
     rel: *mut sift_abi::HostRel,
-    store_p: *mut c_void,
+    store_p: *mut crate::types::CSiftF2Store,
     cd_p: *const CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
     hi: c_int,
 ) -> Result<(), SiftError> {
-    let store = unsafe { &*store_p.cast::<CSiftF2Store>() };
+    let store = unsafe { &*store_p };
     let mut ts = ptr::null_mut();
     unsafe { sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts) }?;
     let mut fb_io = CSiftF2PgIo {
@@ -264,10 +264,15 @@ fn cdf_table_fallback(
                 unsafe { sift_f2_gbuf_unhold(loc.gb) };
                 continue;
             }
-            let old = unsafe { sift_r3_mcxt_switch(rcx) };
+            let old = unsafe { sift_r3_mcxt_switch(rcx.cast()) };
             let row_res = (|| -> Result<(), SiftError> {
                 if !unsafe {
-                    sift_tbl_f2_store_locked_row(rel, store_p, ptr::from_mut(&mut loc).cast(), fs)
+                    sift_tbl_f2_store_locked_row(
+                        rel,
+                        store_p,
+                        ptr::from_mut(&mut loc).cast(),
+                        fs.cast(),
+                    )
                 } {
                     unsafe { sift_f2_gbuf_unhold(loc.gb) };
                     return Ok(());
@@ -320,7 +325,7 @@ fn cdf_table_fallback(
                                 &mut CSiftF2PgIo {
                                     p1: vs,
                                     p2: ptr::from_mut(&mut kc[l]).cast(),
-                                    cp0: store_p,
+                                    cp0: store_p.cast(),
                                     a: a as u32,
                                     u0: unsafe { *vals.add(au) } as u64,
                                     ..Default::default()
@@ -369,7 +374,7 @@ fn cdf_table_fallback(
                                 p1: vs,
                                 p2: ptr::from_mut(&mut pt).cast(),
                                 p3: rcx,
-                                cp0: store_p,
+                                cp0: store_p.cast(),
                                 b: a as u32,
                                 c: (u32::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) << 8)
                                     | u32::from(sc),
@@ -389,8 +394,8 @@ fn cdf_table_fallback(
                 unsafe {
                     sift_f2_store_pack_row(
                         rel,
-                        store_p.cast(),
-                        rcx,
+                        store_p,
+                        rcx.cast(),
                         ptr::from_ref(&nip).cast(),
                         vals.cast(),
                         nulls,
@@ -451,7 +456,7 @@ fn cdf_table_fallback(
             })();
             unsafe {
                 sift_r3_mcxt_switch(old);
-                pg_mcxt_reset(rcx);
+                pg_mcxt_reset(rcx.cast());
             }
             let _ = cd_op(
                 6,
@@ -482,7 +487,7 @@ fn cdf_table_fallback(
             ..Default::default()
         },
     );
-    unsafe { pg_mcxt_delete(rcx) };
+    unsafe { pg_mcxt_delete(rcx.cast()) };
     let _ = (
         sift_stage_delete_sub,
         sift_stage_has_pending,
@@ -557,8 +562,8 @@ fn cdf_release_and_gate(
 
 pub unsafe fn cdf_flush_part_try(
     rel: *mut sift_abi::HostRel,
-    store_p: *mut c_void,
-    ts: *mut c_void,
+    store_p: *mut crate::types::CSiftF2Store,
+    ts: *mut sift_abi::HostTransactionStage,
     cd_p: *mut c_void,
     ord: *const c_int,
     mut lo: c_int,
@@ -644,7 +649,7 @@ pub unsafe fn cdf_flush_part_try(
                     .collect();
                 moved = cdf_relocate_stale(
                     rel,
-                    store_p,
+                    store_p.cast(),
                     ts,
                     cd,
                     ord,

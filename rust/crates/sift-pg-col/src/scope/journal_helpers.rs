@@ -98,7 +98,7 @@ pub(super) unsafe fn resolve_tagatt_rs(
     unsafe { sift_cpg_mcxt_switch(cx) };
     let att = unsafe { journal_tagatt(owner, heap, index, eb) };
     unsafe { sift_cpg_mcxt_switch(outer) };
-    let st = unsafe { sift_host_pg_mcxt_delete(cx.cast(), eb) };
+    let st = unsafe { sift_host_pg_mcxt_delete(cx, eb) };
     if st != SiftStatus::Ok {
         return Err(st);
     }

@@ -314,7 +314,7 @@ unsafe fn qset_map(q: &mut CSiftQSet, create: bool) {
         }
         unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
         if h.is_some() {
-            unsafe { sift_shm_host_dsa_detach(mine) };
+            unsafe { sift_shm_host_dsa_detach(mine.cast()) };
         }
     }
     let mut pr = EntryQuarantineArea::default();
@@ -429,7 +429,7 @@ pub fn quar_host_has_top_xid() -> bool {
 }
 
 pub unsafe fn quar_host_worker_subject(index: *mut HostRel) -> *const c_char {
-    unsafe { sift_worker_subject(index.cast()) }
+    unsafe { sift_worker_subject(index) }
 }
 
 pub unsafe fn rel_fields(index: *mut HostRel) -> EntryLocator {

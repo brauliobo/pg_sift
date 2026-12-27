@@ -62,7 +62,7 @@ pub(crate) unsafe fn derived_plan_from_sorted(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
     plan: *const c_void,
     lookup_view: *mut CDerivedListBuildView,
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_free(plan: *mut CDerivedDirtyPlan) 
     // SAFETY: deletes PG context and zeroes `plan`.
     unsafe {
         if !(*plan).cx.is_null() {
-            MemoryContextDelete((*plan).cx);
+            MemoryContextDelete((*plan).cx.cast());
             ptr::write_bytes(plan, 0, 1);
         }
     }
@@ -209,7 +209,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
     previous: *const SiftDerivedLedger,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     dplan: &CDerivedDirtyPlan,
     cap: u64,
     building: bool,
@@ -227,7 +227,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
         let preagg = if is_preagg { spec } else { ptr::null() };
         let mut sm = CPlanSpecMeta::default();
         if !preagg.is_null() {
-            sift_host_derived_preagg_spec_meta(preagg.cast(), &mut sm);
+            sift_host_derived_preagg_spec_meta(preagg, &mut sm);
         }
         let by_granule =
             !preagg.is_null() && (sm.granularity == SIFT_PREAGG_GRANULE as i32 || sm.has_lookup);

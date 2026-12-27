@@ -446,7 +446,7 @@ pub unsafe fn sift_rs_quar_orch_reason(
         sift_rs_quar_local_reason(
             ptr::addr_of!(sift_quar_local).cast(),
             &key,
-            buf.as_mut_ptr().cast(),
+            buf.as_mut_ptr(),
             buf.len(),
         )
     };
@@ -532,15 +532,7 @@ unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::Sif
     // SAFETY: updates persisted state under exclusive LWLock.
     unsafe {
         with_shm_lock(q, true, |v| {
-            sift_rs_quar_mark_persisted(
-                v,
-                &key,
-                oid,
-                now_us,
-                has_info,
-                code,
-                reason.as_ptr().cast(),
-            );
+            sift_rs_quar_mark_persisted(v, &key, oid, now_us, has_info, code, reason.as_ptr());
         });
     }
     Ok(())

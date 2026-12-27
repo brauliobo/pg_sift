@@ -751,7 +751,7 @@ pub use sift_pg_base::abi::sift_types::CSiftF2Spans;
 pub struct CSiftTblF2Bulk {
     pub rel: *mut sift_abi::HostRel,
     pub store: *mut crate::types::CSiftF2Store,
-    pub stage: *mut c_void,
+    pub stage: *mut sift_abi::HostTransactionStage,
     pub nrows: u64,
 }
 

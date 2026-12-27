@@ -98,7 +98,7 @@ unsafe fn em_collect_section_ents(
     }
     // SAFETY: reads section footer header.
     let hdr: SiftScopeEntityMonthHeaderC =
-        match unsafe { crate::f2::cube::read_pod(sec.cast::<c_void>(), slen - hsz, err) } {
+        match unsafe { crate::f2::cube::read_pod(sec, slen - hsz, err) } {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -115,7 +115,7 @@ unsafe fn em_collect_section_ents(
         // SAFETY: reads entry batch.
         if let Err(st) = unsafe {
             crate::f2::cube::read_bytes(
-                sec.cast::<c_void>(),
+                sec,
                 hdr.entries_off + u64::from(pos) * esz,
                 u64::from(take) * esz,
                 buf.as_mut_ptr().cast::<c_void>(),
@@ -141,7 +141,7 @@ unsafe fn em_collect_section_ents(
 /// # Safety
 /// `job` and `dirty` (for `ndirty`) must be valid.
 pub unsafe fn sift_rs_f2a_refresh_job_changed(
-    job: *mut c_void,
+    job: *mut crate::cube::abi::RustRefreshJob,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
     _err: *mut SiftErrBuf,
@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
         p
     };
     // SAFETY: stores `changed` and `nchanged` on `job`.
-    unsafe { sift_f2a_rjob_set_changed(job.cast(), ptr, v.len() as u32) };
+    unsafe { sift_f2a_rjob_set_changed(job, ptr, v.len() as u32) };
     SiftStatus::Ok
 }
 
@@ -337,7 +337,7 @@ unsafe fn em_collect_affected_ents(
             let mut nd = SiftScopeL1NodeC::default();
             // SAFETY: reads L1 node `l1_first + i`.
             crate::try_status!(unsafe {
-                sift_f2a_scope_node_at(snap.old.cast::<c_void>(), l1_first + i, &mut nd, err)
+                sift_f2a_scope_node_at(snap.old, l1_first + i, &mut nd, err)
             });
             if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
                 let boff = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
@@ -356,7 +356,7 @@ unsafe fn em_collect_affected_ents(
                     // SAFETY: reads exact member list.
                     crate::try_status!(unsafe {
                         sift_f2a_bytes_read(
-                            ptr::from_ref(&oldr.l1).cast::<c_void>(),
+                            ptr::from_ref(&oldr.l1),
                             boff,
                             (nm * 8) as u64,
                             buf.as_mut_ptr().cast::<c_void>(),
@@ -405,7 +405,7 @@ unsafe fn em_collect_affected_ents(
 
 unsafe fn em_mark_affected_granules(
     snap: &SiftRefreshJobSnapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     affected: &[i64],
     live_old_grans: u64,
     scan_bits: &mut [u64],
@@ -451,7 +451,7 @@ unsafe fn em_mark_affected_granules(
             let mut nd = SiftScopeL1NodeC::default();
             // SAFETY: reads L1 node.
             crate::try_status!(unsafe {
-                sift_f2a_scope_node_at(snap.old.cast::<c_void>(), rbuf.l1_first + i, &mut nd, err)
+                sift_f2a_scope_node_at(snap.old, rbuf.l1_first + i, &mut nd, err)
             });
             let mut hits = false;
             // SAFETY: tests if node hits any affected member.
@@ -533,7 +533,7 @@ unsafe fn em_mark_affected_granules(
 
 unsafe fn em_fold_whole(
     acc: *mut crate::f2::cube::abi::SiftEntityMonthAccC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     g: u32,
     h: &SiftScopeGranHeadC,
     has_time: bool,

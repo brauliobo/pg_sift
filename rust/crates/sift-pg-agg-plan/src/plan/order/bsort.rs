@@ -489,7 +489,7 @@ pub unsafe fn sift_rs_bsort_put_bytes(
 /// `s`, `slot`, and `err` must be valid.
 pub unsafe fn sift_rs_bsort_put_slot(
     s: *mut CSiftBlockSort,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `s` is valid.

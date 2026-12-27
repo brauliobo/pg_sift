@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_pred_key_value_try(
                 let mut buf = ptr::null_mut();
                 crate::try_status!(unsafe {
                     sift_cpg_palloc(
-                        sift_cpg_mcxt_current(),
+                        sift_cpg_mcxt_current().cast(),
                         (len + pad) as usize,
                         false,
                         &mut buf,
@@ -153,7 +153,7 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     let mut buf = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_cpg_palloc(
-            sift_cpg_mcxt_current(),
+            sift_cpg_mcxt_current().cast(),
             core::mem::size_of::<SiftColWTest>(),
             false,
             &mut buf,
@@ -170,7 +170,7 @@ pub unsafe fn sift_r3_pred_shape_test_try(
                 1,
                 &arg,
                 &nul,
-                sift_cpg_mcxt_current().cast(),
+                sift_cpg_mcxt_current(),
                 buf.cast(),
             )
         })
@@ -233,7 +233,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
         let mut p = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_cpg_palloc(
-                sift_cpg_mcxt_current(),
+                sift_cpg_mcxt_current().cast(),
                 core::mem::size_of::<usize>(),
                 false,
                 &mut p,
@@ -334,7 +334,7 @@ pub(super) unsafe fn alloc_arr<T>(
 
 pub unsafe fn build_rel_with_rs(
     index: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     present: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSiftColRel, SiftStatus> {

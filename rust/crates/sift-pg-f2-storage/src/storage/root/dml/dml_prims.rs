@@ -56,7 +56,7 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
 
 pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
     rel: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     action: c_int,
     changed_out: &mut bool,
@@ -109,7 +109,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
 
 pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
     rel: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     stats: *mut c_void,
     e: *const CSiftPartitionEntry,
     recs: *const PendDelRecC,
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_f2s3_test_stats_sql_rs(
 
 unsafe extern "C" {
     pub(super) fn sift_f2s3_hp_begin_try(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         skip_visible: bool,
         sift_table_out: *mut bool,
         oldest_out: *mut u32,
@@ -250,7 +250,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_hp_vm_check_try(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         blk: u32,
         vm_buf_inout: *mut c_int,
         visible_out: *mut bool,
@@ -258,7 +258,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_hp_release_buf(buf: c_int);
     pub(super) fn sift_f2s3_hp_ended_try(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         tid: u64,
         xmin_out: *mut u32,
         cmin_out: *mut u32,
@@ -267,7 +267,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_hp_row_gone_try(
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         oldest: u32,
         tid: u64,
         rec_out: *mut PendDelRecC,
@@ -283,11 +283,11 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub(super) fn sift_f2s3_wr_aminsert_try(
-        index: *mut sift_abi::HostRel,
+        index: *mut HostRel,
         values: *mut c_void,
         isnull: *mut bool,
         heap_tid: *mut c_void,
-        heap: *mut sift_abi::HostRel,
+        heap: *mut HostRel,
         check_unique: c_int,
         index_unchanged: bool,
         index_info: *mut c_void,

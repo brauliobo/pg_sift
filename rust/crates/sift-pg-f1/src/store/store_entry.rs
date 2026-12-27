@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_f1_verify_run(
     snap_p: *mut *mut c_void,
     seg_p: *mut *const CSiftSegEntry,
     cxt_out: *mut *mut c_void,
-    snap_out: *mut *mut c_void,
+    snap_out: *mut *mut sift_abi::HostSnap,
     errctx: *mut c_void,
 ) {
     unsafe {

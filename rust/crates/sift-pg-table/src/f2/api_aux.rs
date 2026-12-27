@@ -86,10 +86,10 @@ pub extern "C" fn sift_tbl_f2_upgrade_run(relid: u32) -> bool {
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_tbl_f2_build_col_remap(
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
-    cx: *mut c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_tbl_f2_paths_changed(rel: *mut sift_abi::HostRel) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_paths_ready(
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_tbl_blob_read(
     ref_len: u32,
     _typid: u32,
     _typlen: i16,
-    dst_cx: *mut c_void,
+    dst_cx: *mut sift_abi::HostMemCtx,
 ) -> usize {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -251,7 +251,7 @@ pub unsafe extern "C" fn sift_tbl_f2_nvblocks(rel: *mut sift_abi::HostRel) -> u6
 /// `scan` and `scanstate` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_block(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     scanstate: *mut c_void,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
@@ -269,9 +269,9 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_block(
 /// `scan`, `scanstate`, and `slot` must be valid pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     scanstate: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
@@ -290,8 +290,8 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_sample_next_tuple(
 /// All pointers must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
-    scan: *mut c_void,
-    slot: *mut c_void,
+    scan: *mut sift_abi::HostScan,
+    slot: *mut sift_abi::HostSlot,
     recheck: *mut bool,
     lossy_pages: *mut u64,
     exact_pages: *mut u64,
@@ -337,10 +337,10 @@ pub unsafe extern "C" fn sift_tbl_f2_schema_identities(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_tbl_f2_build_col_map(
-    store: *const c_void,
+    store: *const crate::types::CSiftF2Store,
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
-    cx: *mut c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {

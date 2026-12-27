@@ -72,7 +72,7 @@ use sift_pg_table::types::CStageBy;
 #[derive(Copy, Clone, Default, Debug)]
 pub(super) struct CRelBuildCtx {
     pub(super) cached: *mut CSiftF2Rel,
-    pub(super) indexcxt: *mut c_void,
+    pub(super) indexcxt: *mut sift_abi::HostMemCtx,
     pub(super) ncols: c_int,
     pub(super) schema_ncols: c_int,
     pub(super) nscope: c_int,
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_f2_def_map_key(d: *const c_void) -> bool {
 }
 
 pub(crate) unsafe fn alloc_in(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
@@ -420,7 +420,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
 }
 
 unsafe fn copy_opt(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     src: *const c_void,
     len: usize,
 ) -> Result<*mut c_void, SiftError> {
@@ -435,7 +435,7 @@ unsafe fn copy_opt(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_spec_clone_options(
     src: *const CSiftPartSpec,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> CSiftPartSpec {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), *src, |out, eb| {
@@ -550,7 +550,7 @@ pub unsafe extern "C" fn sift_f2_overflow_large_groups(
 pub unsafe extern "C" fn sift_f2_row(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
-    rowcxt: *mut c_void,
+    rowcxt: *mut sift_abi::HostMemCtx,
     tid: *const c_void,
     values: *const c_void,
     isnull: *const bool,
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_f2_row(
 pub unsafe extern "C" fn sift_f2_write_row(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
-    rowcxt: *mut c_void,
+    rowcxt: *mut sift_abi::HostMemCtx,
     tid: *const c_void,
     values: *const c_void,
     isnull: *const bool,

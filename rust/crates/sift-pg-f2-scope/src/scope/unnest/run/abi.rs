@@ -319,9 +319,9 @@ pub struct CUnRun {
     pub nmaps: c_int,
     pub maps_cap: c_int,
     pub map: *mut CUnMap,
-    pub estate: *mut c_void,
-    pub econtext: *mut c_void,
-    pub hrow: *mut c_void,
+    pub estate: *mut sift_abi::PgExecutorState,
+    pub econtext: *mut sift_abi::PgExprContext,
+    pub hrow: *mut sift_abi::HostSlot,
     pub hqual: *mut c_void,
     pub probe: *mut c_void,
     pub r#where: CSiftClause,
@@ -368,18 +368,18 @@ pub struct CUnRun {
     pub reread_gran: i64,
     pub ps: CSiftF2PullSpec,
     pub pcol: *mut c_int,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub pairs: *mut c_void,
     pub pulled: u32,
     pub seen: u32,
     pub pidx: *mut u32,
     pub eidx: *mut u32,
-    pub bcx: *mut c_void,
+    pub bcx: *mut sift_abi::HostMemCtx,
     pub rmt: [u8; 112],
-    pub ccx: *mut c_void,
+    pub ccx: *mut sift_abi::HostMemCtx,
     pub hb: [u8; 56],
     pub elem_kdict: [[CPreaggKeyDict; UN_XELEM_COLS]; UN_XSTREAMS],
-    pub mat_cx: *mut c_void,
+    pub mat_cx: *mut sift_abi::HostMemCtx,
     pub mat_gen: u64,
     pub mat_reserved: u64,
     pub budget: *mut c_void,
@@ -557,8 +557,8 @@ pub struct CSiftAggPgExprHdr {
     pub _pad0: [u8; 16],
     pub restype: u32,
     pub _pad1: [u8; 28],
-    pub econtext: *mut c_void,
-    pub slot: *mut c_void,
+    pub econtext: *mut sift_abi::PgExprContext,
+    pub slot: *mut sift_abi::HostSlot,
 }
 
 #[inline]
@@ -729,7 +729,7 @@ impl fmt::Debug for CSiftAggState {
 pub fn make_col_keys(
     sch: &CSiftColSchema,
     first: *const c_int,
-    idesc: *mut c_void,
+    idesc: *mut sift_pg_table::types::CSiftF2Store,
     bare_bytea: bool,
     whole_jsonb: bool,
 ) -> crate::shared::CColKeys {
@@ -737,7 +737,7 @@ pub fn make_col_keys(
         defs: sch.cols.cast(),
         ndefs: sch.ncols,
         first,
-        idesc,
+        idesc: idesc.cast(),
         bare_bytea,
         whole_jsonb,
         infix: false,
@@ -753,7 +753,7 @@ pub fn make_col_keys(
 /// `cx` (if non-null) and `err` must be valid.
 #[inline]
 pub unsafe fn pg_alloc_slice<T>(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     count: usize,
     zero: bool,
     err: *mut SiftErrBuf,
@@ -782,10 +782,18 @@ pub unsafe fn pg_alloc_slice<T>(
 #[inline]
 pub unsafe fn pg_rel_meta_query(
     host: *mut c_void,
-    mut store: *const c_void,
+    mut store: *const sift_pg_table::types::CSiftF2Store,
     open_store: bool,
     err: *mut SiftErrBuf,
-) -> Result<(*const c_void, *mut c_void, bool, c_int), SiftStatus> {
+) -> Result<
+    (
+        *const sift_pg_table::types::CSiftF2Store,
+        *mut sift_pg_table::types::CSiftF2Store,
+        bool,
+        c_int,
+    ),
+    SiftStatus,
+> {
     let mut td = core::ptr::null_mut();
     let mut hdrless = false;
     let mut natts = 0i32;
@@ -826,6 +834,6 @@ pub fn opt_mut_ptr<T>(s: &mut [T]) -> *mut T {
 /// # Safety
 /// `u.rmt` must have been initialized by `sift_rs_r3_mem_init`.
 #[inline]
-pub unsafe fn un_rmt_root_cx(u: &CUnRun) -> *mut c_void {
-    unsafe { *u.rmt.as_ptr().cast::<*mut c_void>().add(1) }
+pub unsafe fn un_rmt_root_cx(u: &CUnRun) -> *mut sift_abi::HostMemCtx {
+    unsafe { (*u.rmt.as_ptr().cast::<*mut c_void>().add(1)).cast() }
 }

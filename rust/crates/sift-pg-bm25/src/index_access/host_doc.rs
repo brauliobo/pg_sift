@@ -4,7 +4,7 @@ use crate::index_access::build_progress::extract_tsort_begin_rs;
 use crate::index_access::guarded_call;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSlot, PgExecutorState, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::SiftSegEntry;
@@ -42,7 +42,7 @@ unsafe extern "C" {
 pub(crate) unsafe fn bm25a_doc_keys_init_try(
     index: *mut HostRel,
     keys: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     with_hash: bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -59,8 +59,8 @@ pub(crate) unsafe fn bm25a_doc_keys_index(keys: *const c_void) -> *mut HostRel {
 pub(crate) unsafe fn bm25a_doc_slot_values_try(
     heap: *mut HostRel,
     info: *mut c_void,
-    slot: *mut c_void,
-    estate: *mut c_void,
+    slot: *mut HostSlot,
+    estate: *mut PgExecutorState,
     values: *mut u64,
     isnull: *mut bool,
 ) -> Result<(), SiftError> {
@@ -126,7 +126,7 @@ pub(crate) unsafe fn bm25a_attr_fetch_heap_try(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_attr_fetch_table_try(
     heap: *mut HostRel,
-    slot: *mut c_void,
+    slot: *mut HostSlot,
     blk: u32,
     offs: *const u16,
     n: c_int,
@@ -272,12 +272,12 @@ pub(crate) unsafe fn bm25a_doctext_form_datum_try(
     dt: *mut c_void,
     values: *mut u64,
     isnull: *mut bool,
-    pertuple_cx_out: &mut *mut c_void,
+    pertuple_cx_out: &mut *mut HostMemCtx,
     keys_out: &mut *mut c_void,
     an_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     let a = unsafe { Bm25aCall::new((dt, values, isnull)).invoke(bm25a_leaf_doc, 26) }?;
-    *pertuple_cx_out = a.p[3];
+    *pertuple_cx_out = a.p[3].cast();
     *keys_out = a.p[4];
     *an_out = a.p[5];
     Ok(())
@@ -364,7 +364,7 @@ pub(crate) unsafe fn bm25a_unique_prober_open_try(
     has_segcx: bool,
     info_out: &mut *mut c_void,
     estate_out: &mut *mut c_void,
-    slot_out: &mut *mut c_void,
+    slot_out: &mut *mut HostSlot,
     fetch_out: &mut *mut c_void,
     pred_out: &mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -382,7 +382,7 @@ pub(crate) unsafe fn bm25a_unique_prober_open_try(
             |a| {
                 *info_out = a.p[2];
                 *estate_out = a.p[3];
-                *slot_out = a.p[4];
+                *slot_out = a.p[4].cast();
                 *fetch_out = a.p[5];
                 *pred_out = a.p[6];
             },
@@ -395,7 +395,7 @@ pub(crate) unsafe fn bm25a_unique_fetch_begin_try(
     let a = unsafe { Bm25aCall::new((heap,)).invoke(bm25a_leaf_uniq, 2) }?;
     Ok(a.p[1])
 }
-pub(crate) unsafe fn bm25a_unique_fetch_end(slot: *mut c_void, fetch: *mut c_void) {
+pub(crate) unsafe fn bm25a_unique_fetch_end(slot: *mut HostSlot, fetch: *mut c_void) {
     let a = Bm25aCall::new((slot, fetch));
     unsafe { a.invoke_infallible(bm25a_leaf_uniq, 3) };
 }
@@ -403,8 +403,8 @@ pub(crate) unsafe fn bm25a_unique_fetch_end(slot: *mut c_void, fetch: *mut c_voi
 pub(crate) unsafe fn bm25a_unique_probe_row_try(
     index: *mut HostRel,
     info: *mut c_void,
-    estate: *mut c_void,
-    slot: *mut c_void,
+    estate: *mut PgExecutorState,
+    slot: *mut HostSlot,
     fetch: *mut c_void,
     pred: *mut c_void,
     blk: u32,
@@ -454,7 +454,7 @@ pub(crate) unsafe fn bm25a_unique_dir_entry(
     entry_out: &mut SiftSegEntry,
 ) {
     let mut n: c_int = 0;
-    let segs = unsafe { crate::host_ops::live_ops::pg_dir_segs(dir, &mut n) };
+    let segs = unsafe { crate::host_ops::live_ops::pg_dir_segs(dir.cast(), &mut n) };
     if idx >= 0 && idx < n && !segs.is_null() {
         unsafe { *entry_out = *segs.add(idx as usize) };
     }
@@ -463,9 +463,9 @@ pub(crate) unsafe fn bm25a_unique_seg_open_try(
     index: *mut HostRel,
     entry: &SiftSegEntry,
     once: bool,
-    parent_cx: *mut c_void,
+    parent_cx: *mut HostMemCtx,
     seg_out: &mut *mut c_void,
-    seg_mcxt_out: &mut *mut c_void,
+    seg_mcxt_out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = if once {
@@ -581,8 +581,8 @@ pub(crate) unsafe fn bm25a_unique_tsort_end(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
     info: *mut c_void,
-    estate: *mut c_void,
-    slot: *mut c_void,
+    estate: *mut PgExecutorState,
+    slot: *mut HostSlot,
     fetch: *mut c_void,
     blk: u32,
     off: u16,

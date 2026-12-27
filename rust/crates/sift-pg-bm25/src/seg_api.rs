@@ -5,7 +5,7 @@ use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 
 use crate::query_api::check_r3;
 use crate::seg_abi::{
@@ -31,10 +31,10 @@ use crate::{SiftSegEntry, SiftTermInfo};
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segw_begin(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     positions: bool,
     budget: usize,
 ) -> *mut CSiftSegmentWriter {
@@ -134,10 +134,10 @@ pub unsafe extern "C" fn sift_segw_end_term(w: *mut CSiftSegmentWriter) {
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_segw_begin_range(
-    post: *mut c_void,
+    post: *mut sift_pg_base::abi::engine::CStreamWriter,
     ent: *mut c_void,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
     let mut w = ptr::null_mut();
@@ -163,11 +163,11 @@ pub unsafe fn sift_segw_begin_range(
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_segw_begin_emit(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     emit: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
     arg: *mut c_void,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
     let mut w = ptr::null_mut();
@@ -261,7 +261,7 @@ pub unsafe extern "C" fn sift_segw_finish(w: *mut CSiftSegmentWriter, entry: *mu
 pub unsafe extern "C" fn sift_seg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftSegment {
     let mut seg = ptr::null_mut();
     // SAFETY: delegates to Rust segment opener.
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_seg_open(
 pub unsafe fn sift_seg_open_once(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
 ) -> *mut CSiftSegment {
     let mut seg = ptr::null_mut();
     // SAFETY: delegates to Rust segment opener.

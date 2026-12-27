@@ -151,7 +151,7 @@ impl MarkerKeys {
             return Ok(());
         }
         let fargs = u2p(read::func_args(f as u64));
-        let nth_s = |i| pg_leaf::ast_strip_relabel(u2p(list_ptr(fargs, i)));
+        let nth_s = |i| pg_leaf::ast_strip_relabel(u2p(list_ptr(fargs.cast(), i)));
         let (a0, a1, v, a3) = (nth_s(0), nth_s(1), nth_s(2), nth_s(3));
         let is_c = |n: *mut c_void| {
             !n.is_null() && node_tags(n, false).1 == 7 && read::const_isnull(n as u64) == 0
@@ -302,7 +302,7 @@ impl MarkerOrder {
 
 #[derive(Default)]
 pub(crate) struct NewMarker {
-    pub(crate) list: *mut c_void,
+    pub(crate) list: *mut sift_abi::PgList,
 }
 impl NewMarker {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -316,25 +316,25 @@ impl NewMarker {
             if sub.is_null() {
                 return 0;
             }
-            inspect::string_value(u2p(list_ptr(sub, 0)))
+            inspect::string_value(u2p(list_ptr(sub.cast(), 0)))
         };
         fd_set_batch(
             m,
             [
                 (
                     FD_SIFTAGGMARKER_ORD,
-                    crate::plan::host::client::list_int(l0, 0),
+                    crate::plan::host::client::list_int(l0.cast(), 0),
                 ),
                 (
                     FD_SIFTAGGMARKER_MEMBER_COL,
-                    crate::plan::host::client::list_int(l0, 1),
+                    crate::plan::host::client::list_int(l0.cast(), 1),
                 ),
                 (FD_SIFTAGGMARKER_KEYS, list_ptr(l, 1)),
                 (FD_SIFTAGGMARKER_WHY, s_of(2)),
             ],
         );
         fd_set(m, FD_SIFTAGGMARKER_LEFT, s_of(3));
-        a.list = m;
+        a.list = m.cast();
 
         Ok(())
     }
@@ -344,7 +344,7 @@ impl NewMarker {
 pub(crate) struct BindMarker {
     pub(crate) flags: i64,
     pub(crate) state: *mut c_void,
-    pub(crate) estate: *mut c_void,
+    pub(crate) estate: *mut sift_abi::PgExecutorState,
 }
 impl BindMarker {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -359,14 +359,14 @@ impl BindMarker {
 #[derive(Default)]
 pub(crate) struct ExplainScopeMarker {
     pub(crate) marker: *mut c_void,
-    pub(crate) explain: *mut c_void,
+    pub(crate) explain: *mut sift_abi::PgExplainState,
     pub(crate) index: u64,
 }
 impl ExplainScopeMarker {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
 
-        let [m, es] = [a.marker, a.explain];
+        let [m, es] = [a.marker, a.explain.cast()];
         if m.is_null() {
             return Ok(());
         }
@@ -540,14 +540,14 @@ impl JoinEquivalence {
         a.root = ptr::null_mut();
         let ecs = u2p(fd_get(rt, FD_PLANNERINFO_EQ_CLASSES));
         let s2 = pg_leaf::bms_singleton(a.count)?;
-        for i in 0..list_length(ecs) as i64 {
+        for i in 0..list_length(ecs.cast()) as i64 {
             let ms = u2p(fd_get(
-                u2p(list_ptr(ecs, i)),
+                u2p(list_ptr(ecs.cast(), i)),
                 FD_EQUIVALENCECLASS_EC_MEMBERS,
             ));
             let (mut ky, mut ot) = (ptr::null_mut(), ptr::null_mut());
-            for j in 0..list_length(ms) as i64 {
-                let em = u2p(list_ptr(ms, j));
+            for j in 0..list_length(ms.cast()) as i64 {
+                let em = u2p(list_ptr(ms.cast(), j));
                 let [ex, er] = fd_batch(
                     em,
                     [FD_EQUIVALENCEMEMBER_EM_EXPR, FD_EQUIVALENCEMEMBER_EM_RELIDS],
@@ -558,8 +558,8 @@ impl JoinEquivalence {
                     && read::var_attno(v as u64) as i64 == a.first
                 {
                     ky = u2p(ex);
-                } else if crate::plan::host::client::bitmap(u2p(er))
-                    .equals(crate::plan::host::client::bitmap(s2))
+                } else if crate::plan::host::client::bitmap(u2p(er).cast())
+                    .equals(crate::plan::host::client::bitmap(s2.cast()))
                     && node_tags(v, false).1 != 6
                 {
                     ot = u2p(ex);
@@ -595,7 +595,7 @@ impl JoinEquivalence {
 #[derive(Default)]
 pub(crate) struct JoinList {
     pub(crate) root: *mut c_void,
-    pub(crate) aliases: *mut c_void,
+    pub(crate) aliases: *mut sift_abi::PgBitmapset,
 }
 impl JoinList {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
@@ -607,7 +607,7 @@ impl JoinList {
         );
         *a = Self {
             root: u2p(ji),
-            aliases: u2p(ab),
+            aliases: u2p(ab).cast(),
         };
 
         Ok(())
@@ -616,7 +616,7 @@ impl JoinList {
 
 #[derive(Default)]
 pub(crate) struct JoinKind {
-    pub(crate) relation: *mut c_void,
+    pub(crate) relation: *mut sift_abi::PgBitmapset,
     pub(crate) kind: u64,
 }
 impl JoinKind {
@@ -624,14 +624,14 @@ impl JoinKind {
         let a = self;
 
         let [sr, jt] = fd_batch(
-            a.relation,
+            a.relation.cast(),
             [
                 FD_SPECIALJOININFO_SYN_RIGHTHAND,
                 FD_SPECIALJOININFO_JOINTYPE,
             ],
         );
         *a = Self {
-            relation: u2p(sr),
+            relation: u2p(sr).cast(),
             kind: jt,
         };
 
@@ -651,8 +651,8 @@ impl JoinKeys {
         let a = self;
 
         let ecs = u2p(fd_get(a.root, FD_PLANNERINFO_EQ_CLASSES));
-        for i in 0..list_length(ecs) as i64 {
-            let ec = u2p(list_ptr(ecs, i));
+        for i in 0..list_length(ecs.cast()) as i64 {
+            let ec = u2p(list_ptr(ecs.cast(), i));
             read_fields!(
                 ec,
                 hc = FD_EQUIVALENCECLASS_EC_HAS_CONST,
@@ -663,9 +663,9 @@ impl JoinKeys {
                 continue;
             }
             let (mut ky, mut ot) = (false, false);
-            for j in 0..list_length(u2p(ms)) as i64 {
+            for j in 0..list_length(u2p(ms).cast()) as i64 {
                 let v = pg_leaf::ast_strip_relabel(u2p(fd_get(
-                    u2p(list_ptr(u2p(ms), j)),
+                    u2p(list_ptr(u2p(ms).cast(), j)),
                     FD_EQUIVALENCEMEMBER_EM_EXPR,
                 )));
                 if node_tags(v, false).1 == 6 && read::var_levelsup(v as u64) == 0 {

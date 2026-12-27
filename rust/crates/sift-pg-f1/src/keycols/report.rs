@@ -2,7 +2,7 @@
 
 use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_reset;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::{HostMemCtx, HostRel};
@@ -239,12 +239,13 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
             sift_r3_mcxt_create(cur, c"sift_col auto keys".as_ptr(), false, output, err)
         })?;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_col_dir_read`, `null`.
-        let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        let snap: *mut sift_abi::HostSnap = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err)
-        })?;
+        })?
+        .cast();
         let mut nsegs: c_int = 0;
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_segs`.
-        let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
+        let segs = unsafe { sift_r3_dir_segs(snap.cast(), &mut nsegs) };
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         let mut units = 0u32;
         let mut have = [0u32; SIFT_COL_MAX_COLS];
@@ -298,7 +299,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_delete`.
         let _ = unsafe { sift_r3_mcxt_delete(cx, ptr::null_mut()) };
         // SAFETY: `snap` is a valid directory snapshot.
-        unsafe { crate::execution_kernels::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };
         scan_res?;
         // SAFETY: `rel.schema` is valid and non-null per caller contract.
         let ncols = unsafe { (*rel.schema).ncols as usize };

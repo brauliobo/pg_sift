@@ -22,11 +22,11 @@ use crate::f2::cube::abi::{
     SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftEmitStreamStitchC, SiftKeyExclC, SiftKeyNodeRecC,
     SiftKeyRecC, SiftOptWritersC, SiftParShardFooterC, SiftScopeDayBlockEntryC,
     SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNewestC, SiftScopePoolBudgetC, SiftScopePoolC,
-    SiftScopeSecEntryC, SiftScopeSectionC, SiftScopeTopKBlock64C, SiftScopeTopKBlockC,
-    SiftScopeWriteC, SiftScopeYearCellC, SiftTopKHeapC, StringInfoDataC,
-    sift_f2a_allocset_exact_create, sift_f2a_bytes_read, sift_f2a_emit_stream_register_reset,
-    sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch, sift_f2a_scope_write,
+    SiftScopeL2RootC, SiftScopeNewestC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSecEntryC,
+    SiftScopeSectionC, SiftScopeTopKBlock64C, SiftScopeTopKBlockC, SiftScopeWriteC,
+    SiftScopeYearCellC, SiftTopKHeapC, StringInfoDataC, sift_f2a_allocset_exact_create,
+    sift_f2a_bytes_read, sift_f2a_emit_stream_register_reset, sift_f2a_mcxt_delete,
+    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch, sift_f2a_scope_write,
     sift_f2a_scope_write_flat_fn, sift_f2a_scope_write_pad, sift_f2a_scpool_borrow_fn,
     sift_f2a_scpool_read_fn, sift_f2a_scpool_write_cb_fn, sift_f2a_spill_stream_to_write,
     sift_f2a_temp_file_limit,
@@ -312,14 +312,7 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     } else if pr.spill.file.is_null() {
         if pr.len > 0 {
             // SAFETY: writes inline bytes directly.
-            unsafe {
-                sift_f2a_scope_write(
-                    out.cast::<c_void>(),
-                    pr.bytes.data.cast::<c_void>(),
-                    pr.len,
-                    err,
-                )
-            }
+            unsafe { sift_f2a_scope_write(out, pr.bytes.data.cast::<c_void>(), pr.len, err) }
         } else {
             SiftStatus::Ok
         }

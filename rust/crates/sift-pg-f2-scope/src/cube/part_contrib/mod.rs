@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_f2a_scope_part_owner_at(
     unsafe { *out = 0 };
     if is_native_v3(m) {
         // SAFETY: delegates to v3 reader.
-        return unsafe { sift_rs_f2a_v3_part_owner_at(m.cast::<c_void>(), i, out, err) };
+        return unsafe { sift_rs_f2a_v3_part_owner_at(m, i, out, err) };
     }
     if !is_part_aligned(m) {
         return SiftStatus::Ok;
@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_f2a_scope_part_owner_at(
     // SAFETY: reads owner uint64.
     crate::try_status!(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(&mr.part_owner).cast::<c_void>(),
+            ptr::from_ref(&mr.part_owner),
             u64::from(i) * 8,
             8,
             ptr::from_mut(&mut pid).cast::<c_void>(),
@@ -227,9 +227,7 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
     }
     if is_native_v3(m) {
         // SAFETY: delegates to v3 reader.
-        return unsafe {
-            sift_rs_f2a_v3_granule_part_id(m.cast::<c_void>(), u64::from(gidx), out, err)
-        };
+        return unsafe { sift_rs_f2a_v3_granule_part_id(m, u64::from(gidx), out, err) };
     }
     if !is_part_aligned(m) {
         return SiftStatus::Ok;
@@ -246,9 +244,7 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
         let mid = lo + half;
         let mut pe = SiftScopePartMapEntryC::default();
         // SAFETY: reads part entry.
-        crate::try_status!(unsafe {
-            sift_f2a_scope_part_at(m.cast::<c_void>(), mid, &mut pe, err)
-        });
+        crate::try_status!(unsafe { sift_f2a_scope_part_at(m, mid, &mut pe, err) });
         if pe.base_granule_idx + pe.ngranules <= gidx {
             lo = mid + 1;
             span -= half + 1;
@@ -467,6 +463,14 @@ unsafe fn pcw_push_entry(
     SiftStatus::Ok
 }
 
+unsafe fn blob_position(
+    wr: &SiftPartContribWriterC,
+) -> (*mut crate::cube::abi::SiftScopePoolC, u64) {
+    let (raw, _, _, _) = unsafe { flush::pcw_pools_fields(wr.p) };
+    let pool = raw.cast();
+    (pool, unsafe { sift_f2a_scpool_len(pool) })
+}
+
 /// FFI entrypoint for `sift_pcw_add_bytes`.
 ///
 /// # Safety
@@ -484,10 +488,7 @@ pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     }
     // SAFETY: `w` is valid.
     let wr = unsafe { &mut *w };
-    // SAFETY: gets blob pool pointer.
-    let (blob_pool, _, _, _) = unsafe { flush::pcw_pools_fields(wr.p) };
-    // SAFETY: reads blob pool length and appends bytes.
-    let off = unsafe { sift_f2a_scpool_len(blob_pool.cast()) };
+    let (blob_pool, off) = unsafe { blob_position(wr) };
     // SAFETY: appends bytes to blob pool.
     crate::try_status!(unsafe {
         sift_f2a_scpool_append(blob_pool, bytes.cast::<c_void>(), u64::from(len), err)
@@ -514,10 +515,7 @@ pub unsafe fn sift_rs_f2a_pcw_copy_section(
     }
     // SAFETY: `w` is valid.
     let wr = unsafe { &mut *w };
-    // SAFETY: gets blob pool pointer.
-    let (blob_pool, _, _, _) = unsafe { flush::pcw_pools_fields(wr.p) };
-    // SAFETY: reads blob pool length.
-    let dst_off = unsafe { sift_f2a_scpool_len(blob_pool.cast()) };
+    let (blob_pool, dst_off) = unsafe { blob_position(wr) };
     // SAFETY: streams section range into blob pool.
     crate::try_status!(unsafe {
         sift_f2a_scpool_append_section(blob_pool, sec.cast::<c_void>(), off, u64::from(len), err)
@@ -536,7 +534,7 @@ unsafe fn pcontrib_cursor_key_at(
         // SAFETY: reads v3 route entry.
         let e: ScopeKeyPartEntryC = unsafe {
             crate::f2::cube::read_pod(
-                sec,
+                sec.cast(),
                 cur.dir_off + u64::from(idx) * (size_of::<ScopeKeyPartEntryC>() as u64),
                 err,
             )?
@@ -546,7 +544,7 @@ unsafe fn pcontrib_cursor_key_at(
         // SAFETY: reads legacy part_contrib entry.
         let e: SiftScopePartContribEntryC = unsafe {
             crate::f2::cube::read_pod(
-                sec,
+                sec.cast(),
                 cur.dir_off + u64::from(idx) * (size_of::<SiftScopePartContribEntryC>() as u64),
                 err,
             )?
@@ -581,9 +579,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
         let mut rhdr = ScopeKeyPartRouteHdrC::default();
         let mut ok = false;
         // SAFETY: reads v3 route header.
-        crate::try_status!(unsafe {
-            sift_rs_f2a_v3_route_read_hdr(m.cast::<c_void>(), &mut rhdr, &mut ok, err)
-        });
+        crate::try_status!(unsafe { sift_rs_f2a_v3_route_read_hdr(m, &mut rhdr, &mut ok, err) });
         if ok {
             cr.dir_off = rhdr.entries_off;
             cr.nentries = rhdr.nentries;
@@ -595,12 +591,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_cursor_init(
         let mut ok = false;
         // SAFETY: reads legacy pcontrib header.
         crate::try_status!(unsafe {
-            sift_rs_f2a_pcontrib_read_hdr(
-                ptr::from_ref(&mr.part_contrib).cast::<c_void>(),
-                &mut hdr,
-                &mut ok,
-                err,
-            )
+            sift_rs_f2a_pcontrib_read_hdr(ptr::from_ref(&mr.part_contrib), &mut hdr, &mut ok, err)
         });
         if ok {
             cr.dir_off = hdr.dir_off;

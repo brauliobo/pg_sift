@@ -46,13 +46,13 @@ use crate::host::sift_f2_entry_meets_keys;
 use crate::host::sift_f2_undecided;
 use crate::host::{sift_f2_scan_bridge_part_skip, sift_f2_scan_tid_part_skip};
 
-pub(crate) fn cur_mcxt() -> *mut c_void {
+pub(crate) fn cur_mcxt() -> *mut sift_abi::HostMemCtx {
     // SAFETY: reads `CurrentMemoryContext`.
     unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) }
 }
 
 pub(crate) unsafe fn scan_emit_impl(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     tid: u64,
     v: c_int,
@@ -130,7 +130,7 @@ pub unsafe fn sift_f2_scan_active_rows(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_scan_bitmap_answers`.
 pub unsafe fn sift_f2_scan_bitmap_answers(
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     decided: *const bool,
     pend_hit: bool,
     few: bool,
@@ -151,10 +151,10 @@ pub unsafe fn sift_f2_scan_bitmap_answers(
 }
 
 pub(crate) unsafe fn scan_sink_bitmap_impl(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     dg: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     active: *const u64,
     n: c_int,
 ) -> Result<(), SiftError> {
@@ -193,7 +193,10 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `compile_preds`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn compile_preds(s: *mut c_void, schema: *const CSiftColSchema) {
+pub unsafe extern "C" fn compile_preds(
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const CSiftColSchema,
+) {
     run_pg(ptr::null_mut(), || {
         let mut op = CScanOp {
             s,
@@ -320,7 +323,7 @@ pub unsafe extern "C" fn sift_f2_part_cfilt(
 
 pub(crate) unsafe fn scan_part_preds_impl(
     rel: *mut sift_abi::HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     part: *const CSiftPart,
     exc: *const CVariantExcSummary,
@@ -385,7 +388,7 @@ pub(crate) unsafe fn scan_part_preds_impl(
 
 pub(crate) unsafe fn load_pred_chunks_impl(
     rel: *mut sift_abi::HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     lg: *mut CSiftLazyGranule,
     decided: *const bool,
@@ -419,7 +422,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
 
 pub(crate) unsafe fn load_payload_chunks_impl(
     rel: *mut sift_abi::HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     lg: *mut CSiftLazyGranule,
     need_tids: bool,
 ) -> Result<(), SiftError> {
@@ -442,7 +445,7 @@ pub(crate) unsafe fn load_payload_chunks_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn load_rest(
     rel: *mut sift_abi::HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     lg: *mut CSiftLazyGranule,
     decided: *const bool,
@@ -509,7 +512,7 @@ pub unsafe extern "C" fn sift_f2_last_overlapping(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_part_wanted`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_part_wanted(
-    s: *mut c_void,
+    s: *mut sift_abi::HostF2Scan,
     tv: *const CSiftPartTailView,
     d: *const CSiftPartDesc,
 ) -> bool {
@@ -567,7 +570,7 @@ pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scan_plan_get(
     rel: *mut sift_abi::HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
 ) -> *const CPlanSnapshotPrefix {
     run_pg_out(rel, ptr::null(), || {
         let mut op = CScanOp {

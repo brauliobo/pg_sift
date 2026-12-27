@@ -18,7 +18,7 @@ pub(super) unsafe fn del_bulk_locked(
     recs_in: *const CPendDelRec,
     n_in: c_int,
     mut fold: bool,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     mem: *mut c_void,
     flush_out: Option<&mut u32>,
 ) -> Result<c_int, SiftError> {

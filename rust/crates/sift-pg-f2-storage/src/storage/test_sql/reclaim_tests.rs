@@ -157,7 +157,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 e.part_id,
                 l0_head,
                 rb.cast(),
-                (&raw const spec).cast(),
+                (&raw const spec),
                 snap,
                 0,
                 ptr::null(),
@@ -213,7 +213,7 @@ pub fn sql_f2_delete(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
             lo.as_ptr(),
             recs.as_ptr(),
             count,
-            (&raw const spec).cast(),
+            (&raw const spec),
             &mut out_blk,
         )
     }?;

@@ -70,7 +70,7 @@ fn delete_slot_cx(slot: Option<HostSlot>) {
         && !s.cx.is_null()
     {
         // SAFETY: deletes PG cache memory context owned by this evicted/dropped slot.
-        unsafe { sift_cache_delete_context(s.cx) };
+        unsafe { sift_cache_delete_context(s.cx.cast()) };
     }
 }
 
@@ -79,7 +79,7 @@ fn install_uncached(is_cd: bool, slot: HostSlot) -> *const c_void {
     delete_slot_cx(prev);
     let log_ptr = slot.log;
     // SAFETY: adopts `slot.cx` into `TopTransactionContext` with reset callback.
-    unsafe { cc_adopt_uncached(slot.cx, is_cd) };
+    unsafe { cc_adopt_uncached(slot.cx.cast(), is_cd) };
     let old = CC.with(|c| c.borrow_mut().replace_uncached(is_cd, slot));
     delete_slot_cx(old);
     log_ptr
@@ -306,7 +306,7 @@ pub unsafe fn sift_rs_pend_del_log(
     }?;
     let slot = HostSlot {
         key,
-        cx,
+        cx: cx.cast(),
         log: log_ptr,
         is_probe,
         ready: stable,
@@ -442,7 +442,7 @@ pub unsafe fn sift_rs_col_delta_log(
         }
         let mut extended = false;
         // SAFETY: attempts incremental watch follow in `found.cx` inside `SIFT_HOST_TRY`.
-        unsafe { cc_cd_follow_try(rel, entry, tv, found.cx, found.log, &mut extended) }?;
+        unsafe { cc_cd_follow_try(rel, entry, tv, found.cx.cast(), found.log, &mut extended) }?;
         if extended {
             if is_uncached {
                 CC.with(|c| {
@@ -496,7 +496,7 @@ pub unsafe fn sift_rs_col_delta_log(
     unsafe { cc_cd_create_try(rel, entry, tv, &mut cx, &mut log_ptr) }?;
     let slot = HostSlot {
         key,
-        cx,
+        cx: cx.cast(),
         log: log_ptr,
         is_probe: false,
         ready: true,
@@ -520,7 +520,7 @@ fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const c_void {
     // SAFETY: reads slot bytes and checks cache room with `CC` unborrowed.
     let fits_budget = unsafe {
         let limit = sift_cache_limit_bytes();
-        let bytes = sift_r3_host_mcxt_allocated(s.cx, true);
+        let bytes = sift_r3_host_mcxt_allocated(s.cx.cast(), true);
         limit > 0 && bytes <= limit && sift_cache_room(bytes)
     };
     if fits_budget {
@@ -530,7 +530,7 @@ fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const c_void {
             if need_init {
                 cc_init_host();
             }
-            cc_adopt_cached(s.cx);
+            cc_adopt_cached(s.cx.cast());
             sift_cache_tick()
         };
         let key = s.key;

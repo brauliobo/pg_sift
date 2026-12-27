@@ -191,7 +191,7 @@ unsafe fn frontier_part_ngranules(plan: *const c_void, pi: c_int, pj: c_int) -> 
 /// # Safety
 /// `scan` must be a valid `IndexScanDesc`.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_survey(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostF2Scan,
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -209,7 +209,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_survey(
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
     rel: *mut HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     pin: *mut c_void,
     pp: *mut c_void,
     err: *mut SiftErrBuf,
@@ -271,7 +271,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
                 }
             }
         }
-        if !unsafe { sift_part_section(part.cast(), SEC_GRANULE_TSTRIDE) }.is_null() {
+        if !unsafe { sift_part_section(part, SEC_GRANULE_TSTRIDE) }.is_null() {
             let sl = c_int::from(unsafe { (*f).spec.time_col }) - 1;
             unsafe { wr_off(pp, OFF_PP_STRIDE_LEAF, sl) };
             if sl >= 0 {
@@ -451,7 +451,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
 /// Pointers must be valid.
 pub(crate) unsafe extern "C" fn sift_r3_rs_scan_point(
     rel: *mut HostRel,
-    s: *const c_void,
+    s: *const sift_abi::HostF2Scan,
     schema: *const SiftColSchema,
     pin: *mut c_void,
     patched: bool,
@@ -547,7 +547,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
     rel: *mut HostRel,
     s: *mut c_void,
     plan: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     staged: *const u64,
     nstaged: c_int,
     fn_cb: *const c_void,

@@ -22,7 +22,7 @@ use crate::consts::ERR_FEATURE_NOT_SUPPORTED;
 const SIFT_STRATEGY_MATCH: u16 = 1;
 
 struct AmScanState {
-    cxt: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
     own_slot: *mut c_void,
     twins: Vec<u64>,
     next: usize,
@@ -66,12 +66,12 @@ fn am_beginscan_impl(
         return Err(e);
     }
     // SAFETY: `raw` is live and uniquely owned here.
-    unsafe { (*raw).own_slot = slot };
+    unsafe { (*raw).own_slot = slot.cast() };
     let mut scan = core::ptr::null_mut();
     if let Err(e) =
         unsafe { bm25a_am_scan_alloc_try(index, nkeys, norderbys, raw.cast::<c_void>(), &mut scan) }
     {
-        unsafe { bm25a_rs_owned_drop(slot) };
+        unsafe { bm25a_rs_owned_drop(slot.cast()) };
         unsafe { bm25a_mcxt_delete(cxt) };
         return Err(e);
     }
@@ -228,7 +228,7 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
     });
 
     let elapsed = unsafe { bm25a_now_us() - began };
-    unsafe { scan_close_state_rs(st, errctx, elapsed) };
+    unsafe { scan_close_state_rs(st, errctx.cast(), elapsed) };
     unsafe { bm25a_mcxt_reset(so.cxt) };
     res
 }

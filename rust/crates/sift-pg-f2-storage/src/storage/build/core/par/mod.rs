@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Build, HostRel, HostSnap, PgDsaArea, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -72,7 +72,7 @@ pub struct CParWorker {
     pub heap: *mut HostRel,
     pub index: *mut HostRel,
     pub info: *mut c_void,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut HostSnap,
     pub _f56: u64,
     pub restored: bool,
     pub _pad: [u8; 7],
@@ -255,9 +255,9 @@ unsafe fn add_counts(sh: &mut CF2BuildShared, reltuples: f64, indexed: u64, part
 
 unsafe fn leader_publish_codecs(
     sh: &mut CF2BuildShared,
-    leader: *mut c_void,
+    leader: *mut HostF2Build,
     slots: *mut CStageWorkerSlot,
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
     pcxt: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `sh`, `leader`, `slots`, `dsa`, `pcxt` are valid.
@@ -343,8 +343,8 @@ unsafe fn leader_publish_codecs(
 
 unsafe fn worker_take_codecs(
     sh: &CF2BuildShared,
-    bs: *mut c_void,
-    dsa: *mut c_void,
+    bs: *mut HostF2Build,
+    dsa: *mut PgDsaArea,
 ) -> Result<(), SiftError> {
     // SAFETY: `sh`, `bs`, `dsa` are valid.
     unsafe {
@@ -376,8 +376,8 @@ unsafe fn worker_take_codecs(
 
 unsafe fn compute_layout(
     staged: bool,
-    leader: *const c_void,
-    snapshot: *mut c_void,
+    leader: *const HostF2Build,
+    snapshot: *mut HostSnap,
     nworkers: c_int,
 ) -> Result<ParLayout, SiftError> {
     // SAFETY: `leader` is a valid `SiftF2Build`.
@@ -438,7 +438,7 @@ unsafe fn init_shared(
     heap: *mut HostRel,
     index: *mut HostRel,
     concurrent: bool,
-    leader: *mut c_void,
+    leader: *mut HostF2Build,
     nworkers: c_int,
     sort: &mut CSortCoordinateData,
 ) -> Result<*mut CF2BuildShared, SiftError> {

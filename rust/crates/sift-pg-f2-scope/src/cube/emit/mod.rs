@@ -242,36 +242,17 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
     unsafe { *wide = is_wide };
     // SAFETY: writes dictionary count.
     crate::try_status!(unsafe {
-        sift_f2a_scope_write(
-            out.cast::<c_void>(),
-            ptr::from_ref(&dr.n).cast::<c_void>(),
-            4,
-            err,
-        )
+        sift_f2a_scope_write(out, ptr::from_ref(&dr.n).cast::<c_void>(), 4, err)
     });
     let mut off = 0u64;
     for i in 0..=dr.n {
         let st = if is_wide {
             // SAFETY: writes 64-bit offset.
-            unsafe {
-                sift_f2a_scope_write(
-                    out.cast::<c_void>(),
-                    ptr::from_ref(&off).cast::<c_void>(),
-                    8,
-                    err,
-                )
-            }
+            unsafe { sift_f2a_scope_write(out, ptr::from_ref(&off).cast::<c_void>(), 8, err) }
         } else {
             let o32 = off as u32;
             // SAFETY: writes 32-bit offset.
-            unsafe {
-                sift_f2a_scope_write(
-                    out.cast::<c_void>(),
-                    ptr::from_ref(&o32).cast::<c_void>(),
-                    4,
-                    err,
-                )
-            }
+            unsafe { sift_f2a_scope_write(out, ptr::from_ref(&o32).cast::<c_void>(), 4, err) }
         };
         crate::try_status!(st);
         if i < dr.n {
@@ -289,9 +270,7 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
         };
         if sl > 0 {
             // SAFETY: writes string payload.
-            crate::try_status!(unsafe {
-                sift_f2a_scope_write(out.cast::<c_void>(), sp.cast::<c_void>(), sl, err)
-            });
+            crate::try_status!(unsafe { sift_f2a_scope_write(out, sp.cast::<c_void>(), sl, err) });
         }
     }
     SiftStatus::Ok

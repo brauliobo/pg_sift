@@ -345,7 +345,7 @@ pub(super) unsafe fn init_scope_leaf(
     let mut pbuf = ptr::null_mut();
     crate::try_status!(unsafe {
         sift_cpg_palloc(
-            sift_cpg_mcxt_current(),
+            sift_cpg_mcxt_current().cast(),
             pstr.len() + 1,
             false,
             &mut pbuf,
@@ -391,7 +391,13 @@ pub(super) unsafe fn scope_kept_data(
         let nc = count as usize;
         let mut arr_p = ptr::null_mut();
         let st = unsafe {
-            sift_cpg_palloc(sift_cpg_mcxt_current(), (nc + 1) * 2, false, &mut arr_p, eb)
+            sift_cpg_palloc(
+                sift_cpg_mcxt_current().cast(),
+                (nc + 1) * 2,
+                false,
+                &mut arr_p,
+                eb,
+            )
         };
         if st != SiftStatus::Ok {
             if !names.is_null() {

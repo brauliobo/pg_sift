@@ -11,7 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_buffile_create_temp, sift_host_limit_get, sift_host_realloc};
@@ -72,16 +72,16 @@ use crate::f2::storage::build::core::build::check_host;
 struct BatchSpillHandle {
     worker_id: u32,
     bucket_id: u16,
-    file: *mut c_void,
+    file: *mut HostBufFile,
 }
 
 struct StagePartSink {
-    bs: *mut c_void,
+    bs: *mut sift_abi::HostF2Build,
     st: *mut CF2Stage,
     part_idx: c_int,
     est_rows: u64,
     est_bytes: u64,
-    merge_cx: *mut c_void,
+    merge_cx: *mut HostMemCtx,
     epoch: i64,
     writer: *mut c_void,
     desc: CPartDesc,
@@ -98,13 +98,13 @@ pub(crate) fn stage_own_fds_impl(budget: usize, k: c_int) -> c_int {
 #[allow(clippy::too_many_arguments)]
 unsafe fn open_batch_cursors(
     st: &CF2Stage,
-    batch_cx: *mut c_void,
+    batch_cx: *mut HostMemCtx,
     batch: *const CStageSlice,
     k: c_int,
     spec: *const CPartSpec,
     is_group_parent: *const bool,
-    reduce: &[*mut c_void; 2],
-    reduce_out: *mut c_void,
+    reduce: &[*mut HostBufFile; 2],
+    reduce_out: *mut HostBufFile,
     io_cap: u32,
     shared_comp: &mut CStringInfoData,
     cursors: &mut [*mut CStageSliceCursor],
@@ -288,7 +288,7 @@ unsafe fn part_sink_abort(es: &mut StagePartSink) {
 #[allow(clippy::too_many_arguments)]
 unsafe fn stage_merge_batch(
     st: &mut CF2Stage,
-    merge_cx: *mut c_void,
+    merge_cx: *mut HostMemCtx,
     batch: *mut CStageSlice,
     k: c_int,
     is_group_parent: *const bool,
@@ -512,7 +512,7 @@ unsafe fn stage_merge_batch(
 
 unsafe fn reduce_into(
     st: &mut CF2Stage,
-    merge_cx: *mut c_void,
+    merge_cx: *mut HostMemCtx,
     inp: *mut CStageSlice,
     n: c_int,
     is_group_parent: *const bool,
@@ -555,7 +555,7 @@ unsafe fn reduce_append(
             let rc = sift_host_buffile_create_temp(false, (&raw mut bf).cast(), &mut eb);
             sift_r3_mcxt_switch(old);
             check_host(rc, &eb)?;
-            rd.files[rslot] = bf;
+            rd.files[rslot] = bf.cast();
             sift_r3_st_stats_add_spill(st, 0, 1, 0, true);
         }
         sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);

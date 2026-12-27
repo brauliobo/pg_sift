@@ -74,7 +74,7 @@ pub unsafe fn two_phvs(
 unsafe fn add_arm(
     t: &mut CTwoPlan,
     rel: *mut c_void,
-    vars: *mut c_void,
+    vars: *mut sift_abi::PgList,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[19]).ptrs((rel,));
@@ -156,7 +156,7 @@ unsafe fn add_arm(
     }
     let id = unsafe { two_row_id(sub, eb) }?;
     let nv = list_len(vars);
-    let mut cols: *mut c_void = ptr::null_mut();
+    let mut cols: *mut sift_abi::PgList = ptr::null_mut();
     for i in 0..nv {
         let mut cio = CTgvIo::default()
             .integers(&[20])
@@ -179,7 +179,7 @@ unsafe fn add_arm(
         }?;
     }
     let scan_path = unsafe {
-        super::ops::subquery_path(t.root.cast(), rel, path, sub, vars, i64::from(t.ncols))
+        super::ops::subquery_path(t.root, rel, path, sub, vars, i64::from(t.ncols))
             .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     if t.narms == t.arm_capacity {
@@ -213,7 +213,7 @@ unsafe fn collect_arms(
     t: &mut CTwoPlan,
     parent_rti: u32,
     parent_vars: *mut c_void,
-    visited: &mut *mut c_void,
+    visited: &mut *mut sift_abi::PgBitmapset,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if unsafe { pg_bms_is_member(parent_rti as c_int, *visited) } {
@@ -231,10 +231,10 @@ unsafe fn collect_arms(
     unsafe { two_call(TWO_OP_PLAN, &mut aio, eb) }?;
     let [_, append_relations, ..] = aio.p;
     let arl = append_relations;
-    let n = list_len(arl);
+    let n = list_len(arl.cast());
     let mut found = false;
     for i in 0..n {
-        let ai = list_nth_ptr(arl, i);
+        let ai = list_nth_ptr(arl.cast(), i);
         let mut cio = CTgvIo::default()
             .integers(&[23, i64::from(t.ncols)])
             .ptrs((t.root, ai, parent_vars))
@@ -265,7 +265,7 @@ unsafe fn collect_arms(
             if !unsafe { collect_arms(t, child_rti, child_vars, visited, eb) }? {
                 return Ok(false);
             }
-        } else if !unsafe { add_arm(t, child, child_vars, eb) }? {
+        } else if !unsafe { add_arm(t, child, child_vars.cast(), eb) }? {
             return Ok(false);
         }
     }
@@ -284,7 +284,7 @@ pub unsafe fn arms_of(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, Sif
     if !inherited {
         return Ok(unsafe {
             let [_, _, arm_vars, ..] = io.p;
-            add_arm(t, t.rel, arm_vars, eb)
+            add_arm(t, t.rel, arm_vars.cast(), eb)
         }? && t.candidate);
     }
     let mut visited = ptr::null_mut();
@@ -373,7 +373,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
     // SAFETY: `t.spec` is valid.
     unsafe { (*t.spec).key = key_raw.cast::<CSiftAggCol>() };
     t.sorted = !sets && has_sort;
-    let npgc = list_len(pgc);
+    let npgc = list_len(pgc.cast());
     for idx in 0..nge {
         let e = list_nth_ptr(t.group_exprs, idx);
         let mut cio = CTgvIo::default().integers(&[10]).ptrs((e,));
@@ -415,7 +415,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
                 .map_err(|e| crate::guard::write_error(eb, &e))
         }?;
         if idx < npgc {
-            let sgc = list_nth_ptr(pgc, idx);
+            let sgc = list_nth_ptr(pgc.cast(), idx);
             let mut sio = CTgvIo::default().integers(&[26]).ptrs((sgc,));
             unsafe { two_call(TWO_OP_PLAN, &mut sio, eb) }?;
             let [sort_operator, ..] = sio.u;
@@ -428,7 +428,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
             item = unsafe { pg_lappend_int(item, sortop as c_int, eb) }?;
             item = unsafe { pg_lappend_int(item, coll as c_int, eb) }?;
             item = unsafe { pg_lappend_int(item, c_int::from(nf), eb) }?;
-            t.sort = unsafe { pg_lappend(t.sort, item, eb) }?;
+            t.sort = (unsafe { pg_lappend(t.sort.cast(), item.cast(), eb) }?).cast();
         }
     }
     unsafe { (*t.spec).constant_groups = (*t.spec).nkeys == 0 && has_group && !sets };
@@ -448,7 +448,7 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
     unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
     let [_, grouping_sets, ..] = io.p;
     let sets = grouping_sets;
-    let nsets = list_len(sets);
+    let nsets = list_len(sets.cast());
     let raw = unsafe {
         sift_host_alloc(
             ptr::null_mut(),
@@ -464,11 +464,11 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
     }
     unsafe { (*t.spec).set_mask = raw.cast::<u32>() };
     for i in 0..nsets {
-        let set = list_nth_ptr(sets, i);
-        let n = list_len(set);
+        let set = list_nth_ptr(sets.cast(), i);
+        let n = list_len(set.cast());
         let mut idxs = Vec::with_capacity(n.max(0) as usize);
         for j in 0..n {
-            let sref = list_nth_i32(set, j) as u32;
+            let sref = list_nth_i32(set.cast(), j) as u32;
             idxs.push(unsafe { key_index_of(t, sref, eb) }?);
         }
         let mut mask = 0u32;
@@ -602,20 +602,20 @@ unsafe fn compile_agg(
 
 pub unsafe fn compile_aggs(
     t: &mut CTwoPlan,
-    exprs: *mut c_void,
+    exprs: *mut sift_abi::PgList,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let all = unsafe { pg_pull_vars(exprs, true, eb) }?;
+    let all = unsafe { pg_pull_vars(exprs.cast(), true, eb) }?;
     let nall = list_len(all);
     let mut aggs: *mut c_void = ptr::null_mut();
     for i in 0..nall {
         let n = list_nth_ptr(all, i);
         let [_, tag, ..] = unsafe { pg_node_op(12, n, eb) }?.i;
-        if (tag == 1 || tag == 2) && !unsafe { pg_list_member(aggs, n, eb) }? {
-            aggs = unsafe { pg_lappend(aggs, n, eb) }?;
+        if (tag == 1 || tag == 2) && !unsafe { pg_list_member(aggs.cast(), n, eb) }? {
+            aggs = (unsafe { pg_lappend(aggs.cast(), n, eb) }?).cast();
         }
     }
-    let na = list_len(aggs);
+    let na = list_len(aggs.cast());
     let agg_raw = unsafe {
         sift_host_alloc(
             ptr::null_mut(),
@@ -645,7 +645,7 @@ pub unsafe fn compile_aggs(
         (*t.spec).func = func_raw;
     }
     for idx in 0..na {
-        let n = list_nth_ptr(aggs, idx);
+        let n = list_nth_ptr(aggs.cast(), idx);
         let mut in_tl = false;
         let ntl = list_len(t.scan_tlist);
         for k in 0..ntl {

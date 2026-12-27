@@ -239,9 +239,9 @@ pub unsafe fn sift_r3_l0_manifest_route_try(
 }
 
 pub unsafe fn sift_r3_l0_rowbuf_new_try(
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     empty_spec: bool,
-    out: &mut *mut c_void,
+    out: &mut *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let z = unsafe { core::mem::zeroed::<CPartSpec>() };
@@ -342,7 +342,7 @@ pub unsafe fn sift_r3_l0_spool_close(sp: *mut c_void) {
 
 pub unsafe fn sift_r3_l0_cdi_restore_updates_try(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTransactionStage,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2BlReq::default().with_i32s([1, 3]).ptrs((rel, st));
     unsafe { bl_op_res(4, &mut r) }

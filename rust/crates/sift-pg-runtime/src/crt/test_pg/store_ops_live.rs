@@ -54,7 +54,7 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
         crate::crt::test_pg::checked(unsafe { s2.call(err) })?;
         unsafe {
             sift_live2_write(
-                wt,
+                wt.cast(),
                 l.generation,
                 nsb,
                 4200,
@@ -66,7 +66,16 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
             )
         };
     } else {
-        unsafe { sift_live_write(wt, l.generation, nsb, l.nbits, &mut l.first, &mut l.npages) };
+        unsafe {
+            sift_live_write(
+                wt.cast(),
+                l.generation,
+                nsb,
+                l.nbits,
+                &mut l.first,
+                &mut l.npages,
+            )
+        };
     }
     let mut fa = StoreLock::default();
     fa.n0 = 9;

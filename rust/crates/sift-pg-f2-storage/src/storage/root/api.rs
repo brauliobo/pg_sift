@@ -85,7 +85,7 @@ pub(crate) unsafe fn handle_rs(h: *const c_void) -> *mut c_void {
 pub(crate) unsafe fn wrap_mcxt_handle(
     rs: *mut c_void,
     drop_cb: unsafe extern "C" fn(*mut c_void),
-) -> *mut c_void {
+) -> *mut sift_abi::HostMemCtx {
     if rs.is_null() {
         return ptr::null_mut();
     }
@@ -93,7 +93,7 @@ pub(crate) unsafe fn wrap_mcxt_handle(
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { f2e_wrap(rs, drop_cb, &mut handle, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
-    handle
+    handle.cast()
 }
 
 pub(crate) unsafe fn append_and_free(
@@ -200,7 +200,7 @@ unsafe extern "C" fn dyn_part_mcxt_cb(arg: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_create(cfg: *const CSiftDynConfig) -> *mut c_void {
     let rs = unsafe { sift_rs_dyn_builder_create(cfg) };
-    unsafe { wrap_mcxt_handle(rs, dyn_builder_mcxt_cb) }
+    unsafe { wrap_mcxt_handle(rs, dyn_builder_mcxt_cb).cast() }
 }
 
 #[unsafe(no_mangle)]
@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_dyn_builder_finish(b: *mut c_void) -> *mut c_void 
         return ptr::null_mut();
     }
     let rs = unsafe { sift_rs_dyn_builder_finish(handle_rs(b)) };
-    unsafe { wrap_mcxt_handle(rs, dyn_part_mcxt_cb) }
+    unsafe { wrap_mcxt_handle(rs, dyn_part_mcxt_cb).cast() }
 }
 
 #[unsafe(no_mangle)]
@@ -453,7 +453,7 @@ pub unsafe extern "C" fn sift_dyn_serialize_zones(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_deserialize(buf: *const c_void, len: u64) -> *mut c_void {
     let rs = unsafe { sift_rs_dyn_deserialize(buf.cast(), len) };
-    unsafe { wrap_mcxt_handle(rs, dyn_part_mcxt_cb) }
+    unsafe { wrap_mcxt_handle(rs, dyn_part_mcxt_cb).cast() }
 }
 
 // ---- 3. Granule ALP / ALP-RD Float Bridge ----

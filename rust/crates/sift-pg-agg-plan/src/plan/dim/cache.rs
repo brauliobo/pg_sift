@@ -98,7 +98,7 @@ pub struct DimEnt {
     pub probes: *mut c_void,
     pub expr_epoch: u64,
     pub type_epoch: u64,
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
     pub used: u64,
     pub pins: i32,
     pub dead: bool,
@@ -114,9 +114,9 @@ pub unsafe extern "C" fn drop_dim_ent(p: *mut c_void) {
 }
 
 pub struct SiftDimTry {
-    pub mcx: *mut c_void,
-    pub rcx: *mut c_void,
-    pub snap: *mut c_void,
+    pub mcx: *mut HostMemCtx,
+    pub rcx: *mut HostMemCtx,
+    pub snap: *mut sift_abi::HostSnap,
     pub heap: *mut HostRel,
     pub index: u32,
     pub index_loc: CRelFileLocator,
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn dimcache_pin_release_cb(arg: *mut c_void) {
     pin.ent = ptr::null_mut();
 }
 
-pub fn dimcache_ent_pin(e: *mut DimEnt, mcx: *mut c_void) -> Result<*mut DimPin, SiftError> {
+pub fn dimcache_ent_pin(e: *mut DimEnt, mcx: *mut HostMemCtx) -> Result<*mut DimPin, SiftError> {
     let pin = pg_alloc_cx(mcx, size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
     // SAFETY: `sift_cache_tick` is infallible.
     let tick = unsafe { sift_cache_tick() };
@@ -259,7 +259,7 @@ pub fn dimcache_init() -> Result<(), SiftError> {
         return Ok(());
     }
     let cx = pg_mcxt_create(4, ptr::null_mut(), c"sift cache dimensions")?;
-    CACHE_CX.with(|c| c.set(cx));
+    CACHE_CX.with(|c| c.set(cx.cast()));
     let kind = Box::into_raw(Box::new(CCacheKind {
         name: c"agg_dimensions".as_ptr(),
         oldest: Some(dimcache_oldest_cb),
@@ -405,10 +405,10 @@ pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
     }
     .run()?;
     let oids = a.arg1;
-    let n = pg_list_len(oids)?;
+    let n = pg_list_len(oids.cast())?;
     let mut found = 0u32;
     for i in 0..n {
-        let ioid = pg_list_nth_oid(oids, i)?;
+        let ioid = pg_list_nth_oid(oids.cast(), i)?;
         let mut c = ca::Covers::default();
         c.oid1 = ioid;
         c.arg0 = heap.cast();
@@ -418,7 +418,7 @@ pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
             break;
         }
     }
-    pg_list_free(oids)?;
+    pg_list_free(oids.cast())?;
     Ok(found)
 }
 
@@ -438,7 +438,7 @@ pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool,
     a.oid1 = t.index;
     a.arg0 = t.heap.cast();
     a.arg1 = core::ptr::from_ref(stamp).cast_mut().cast();
-    a.arg2 = t.snap;
+    a.arg2 = t.snap.cast();
     a.execute()?;
     Ok(a.flag0)
 }
@@ -446,7 +446,7 @@ pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool,
 pub fn dimcache_journal_try(
     t: &mut SiftDimTry,
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     let (_, _, _, _, has_rls) = rel_meta(heap, ptr::null_mut(), ptr::null_mut())?;
     if has_rls {
@@ -477,7 +477,7 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
     a.oid1 = t.index;
     a.arg0 = t.heap.cast();
     a.arg1 = (&raw mut t.stamp).cast();
-    a.arg2 = t.snap;
+    a.arg2 = t.snap.cast();
     a.execute()?;
     t.stamped = a.flag0;
     Ok(t.stamped)
@@ -520,7 +520,7 @@ pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
     let plan = a.plan;
     let outer = a.outer;
     let p0 = crate::plan::node::snapshot::plan_tree(plan, ptr::null_mut())?;
-    let tle = pg_list_nth(p0.targets, (col - 1) as usize)?;
+    let tle = pg_list_nth(p0.targets.cast(), (col - 1) as usize)?;
     let expr = pg_op(18, tle as usize as u64, 0, 0)? as usize as *mut c_void;
     // Check Gather + OUTER_VAR (-2 / 65534 on PG17+, 65001 on PG16) or IndexOnlyScan + INDEX_VAR (-3 / 65533 on PG17+, 65002 on PG16).
     if node_tag_code(expr)? == 1 {
@@ -533,7 +533,7 @@ pub fn scan_expr(ps: *mut c_void, col: i16) -> Result<*mut c_void, SiftError> {
         let p1 = crate::plan::node::snapshot::plan_details(plan)?;
         if !p1.ordering.is_null() && (varno == 65533 || varno == 65002) {
             // IndexOnlyScan indextlist
-            let itle = pg_list_nth(p1.ordering, (varattno - 1) as usize)?;
+            let itle = pg_list_nth(p1.ordering.cast(), (varattno - 1) as usize)?;
             return Ok(pg_op(18, itle as usize as u64, 0, 0)? as usize as *mut c_void);
         }
     }

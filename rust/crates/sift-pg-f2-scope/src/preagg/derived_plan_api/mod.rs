@@ -16,7 +16,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
     parts: *const SiftDerivedSourcePart,
     n: c_int,
@@ -30,7 +30,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
             heap,
             index,
             base.cast(),
-            spec.cast(),
+            spec,
             previous,
             parts,
             n,
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_derived_source_current(
     old: *const SiftDerivedRecord,
     cd_base: *const c_void,
     plan: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_SOURCE_CURRENT);
     // SAFETY: zero live `Drop` locals across PG/ops calls.
@@ -353,7 +353,7 @@ pub(crate) unsafe fn derived_source_checked(
     old: *const SiftDerivedRecord,
     cd_base: *const c_void,
     plan: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
 ) -> bool {
     // SAFETY: `source` is valid.
     unsafe {
@@ -438,7 +438,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
     ops: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     previous: *const SiftDerivedLedger,
     mut plan: *const c_void,
     lookup_view: *mut CDerivedListBuildView,
@@ -455,12 +455,12 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
     // SAFETY: zero live `Drop` locals across PG allocations / ops calls.
     unsafe {
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let cx = sift_mem_allocset_create(outer, c"sift derived dirty plan".as_ptr());
+        let cx = sift_mem_allocset_create(outer.cast(), c"sift derived dirty plan".as_ptr());
         let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
         let preagg = if is_preagg { spec } else { ptr::null() };
         let mut sm = CPlanSpecMeta::default();
         if !preagg.is_null() {
-            sift_host_derived_preagg_spec_meta(preagg.cast(), &mut sm);
+            sift_host_derived_preagg_spec_meta(preagg, &mut sm);
         }
         let by_granule = !preagg.is_null()
             && (sm.granularity == SIFT_PREAGG_GRANULE as i32
@@ -484,15 +484,15 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
         }
         (*out).cx = cx;
         (*out).cursor = cursor;
-        MemoryContextSwitchTo(cx);
+        MemoryContextSwitchTo(cx.cast());
         let mut n = nsources;
         if sources.is_null() {
             sources = sift_host_derived_plan_collect_sources(
                 base.cast(),
                 ops,
-                preagg.cast(),
+                preagg,
                 &mut plan,
-                cx,
+                cx.cast(),
                 &mut n,
             );
         }
@@ -516,11 +516,11 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             sift_lookup_plan_ctx_init(
                 &mut lctx,
                 index,
-                preagg,
+                preagg.cast(),
                 previous,
                 lookup_view,
                 verdict,
-                cx,
+                cx.cast(),
                 &mut budget,
             );
         }
@@ -643,6 +643,6 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                 (*out).candidate_granules = diff;
             }
         }
-        MemoryContextSwitchTo(outer);
+        MemoryContextSwitchTo(outer.cast());
     }
 }

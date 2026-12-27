@@ -3,7 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 pub use sift_pg_core::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 /// Allocates `n` elements of `T` in `CurrentMemoryContext` via `sift_cpg_palloc`.
 #[inline]
@@ -175,7 +175,7 @@ unsafe extern "C" {
     pub fn sift_cpg_unlock_page(rel: *mut HostRel, blk: u32, mode: c_int);
 
     pub fn sift_cpg_srf_init(
-        fcinfo: *mut sift_abi::HostCallInfo,
+        fcinfo: *mut HostCallInfo,
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
@@ -192,7 +192,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_tuple_form_datum(
-        fcinfo: *mut sift_abi::HostCallInfo,
+        fcinfo: *mut HostCallInfo,
         vals: *const usize,
         nulls: *const bool,
         out: *mut usize,
@@ -212,20 +212,20 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_f8_datum(v: f64) -> usize;
-    pub fn sift_cpg_arg_isnull(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> bool;
-    pub fn sift_cpg_arg_oid(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> u32;
-    pub fn sift_cpg_arg_i32(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> i32;
-    pub fn sift_cpg_arg_i64(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> i64;
-    pub fn sift_cpg_arg_bool(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> bool;
-    pub fn sift_cpg_arg_f64(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> f64;
+    pub fn sift_cpg_arg_isnull(fcinfo: *mut HostCallInfo, i: c_int) -> bool;
+    pub fn sift_cpg_arg_oid(fcinfo: *mut HostCallInfo, i: c_int) -> u32;
+    pub fn sift_cpg_arg_i32(fcinfo: *mut HostCallInfo, i: c_int) -> i32;
+    pub fn sift_cpg_arg_i64(fcinfo: *mut HostCallInfo, i: c_int) -> i64;
+    pub fn sift_cpg_arg_bool(fcinfo: *mut HostCallInfo, i: c_int) -> bool;
+    pub fn sift_cpg_arg_f64(fcinfo: *mut HostCallInfo, i: c_int) -> f64;
     pub fn sift_cpg_arg_cstr(
-        fcinfo: *mut sift_abi::HostCallInfo,
+        fcinfo: *mut HostCallInfo,
         i: c_int,
         out: *mut *mut c_char,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_cpg_arg_text(
-        fcinfo: *mut sift_abi::HostCallInfo,
+        fcinfo: *mut HostCallInfo,
         i: c_int,
         ptr_out: *mut *const c_char,
         len_out: *mut u32,
@@ -290,26 +290,21 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_dir_free(snap: *mut c_void);
     pub fn sift_cpg_result_row(
-        fcinfo: *mut sift_abi::HostCallInfo,
+        fcinfo: *mut HostCallInfo,
         vals: *const usize,
         nulls: *const bool,
         out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_arg_xid(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> u32;
-    pub fn sift_cpg_arg_tid(
-        fcinfo: *mut sift_abi::HostCallInfo,
-        i: c_int,
-        blk: *mut u32,
-        off: *mut u16,
-    );
-    pub fn sift_cpg_arg_type(fcinfo: *mut sift_abi::HostCallInfo, i: c_int) -> u32;
-    pub fn sift_cpg_nargs(fcinfo: *mut sift_abi::HostCallInfo) -> c_int;
-    pub fn sift_cpg_fn_extra(fcinfo: *mut sift_abi::HostCallInfo) -> *mut c_void;
-    pub fn sift_cpg_set_fn_extra(fcinfo: *mut sift_abi::HostCallInfo, p: *mut c_void);
-    pub fn sift_cpg_fn_mcxt(fcinfo: *mut sift_abi::HostCallInfo) -> *mut HostMemCtx;
+    pub fn sift_cpg_arg_xid(fcinfo: *mut HostCallInfo, i: c_int) -> u32;
+    pub fn sift_cpg_arg_tid(fcinfo: *mut HostCallInfo, i: c_int, blk: *mut u32, off: *mut u16);
+    pub fn sift_cpg_arg_type(fcinfo: *mut HostCallInfo, i: c_int) -> u32;
+    pub fn sift_cpg_nargs(fcinfo: *mut HostCallInfo) -> c_int;
+    pub fn sift_cpg_fn_extra(fcinfo: *mut HostCallInfo) -> *mut c_void;
+    pub fn sift_cpg_set_fn_extra(fcinfo: *mut HostCallInfo, p: *mut c_void);
+    pub fn sift_cpg_fn_mcxt(fcinfo: *mut HostCallInfo) -> *mut HostMemCtx;
     pub fn sift_cpg_arg_i64_array(
-        fcinfo: *mut sift_abi::HostCallInfo,
+        fcinfo: *mut HostCallInfo,
         i: c_int,
         vals_out: *mut *mut usize,
         nulls_out: *mut *mut bool,
@@ -329,7 +324,7 @@ unsafe extern "C" {
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_slot_drop(slot: *mut c_void);
+    pub fn sift_cpg_slot_drop(slot: *mut sift_abi::HostSlot);
     pub fn sift_cpg_mem_budget(kind: c_int, npart: c_int, div: c_int) -> usize;
     pub fn sift_cpg_wt_begin(
         index: *mut HostRel,
@@ -349,7 +344,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_cpg_xid_state(xid: u32) -> c_int;
     pub fn sift_cpg_tomb_find_seg(
-        snap: *const c_void,
+        snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     ) -> *const crate::host::types::agg::SiftSegEntry;
     pub fn sift_cpg_tomb_append(
         rel: *mut HostRel,
@@ -396,7 +391,7 @@ pub unsafe fn register_box_drop<T>(
 }
 
 pub(crate) unsafe fn init_srf(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: *mut HostCallInfo,
 ) -> Result<*mut c_void, sift_host::SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
         sift_cpg_srf_init(fcinfo, output, eb)

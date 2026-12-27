@@ -221,7 +221,7 @@ fn dyn_slot_handle(sh: u32, chunk: u32, idx: u32) -> i32 {
 #[inline]
 unsafe fn dyn_chunk_ptr(a: *mut c_void, dp: u64) -> *mut CShmTidLease {
     // SAFETY: DSA chunk allocation is sized with `+ 128` bytes for 128-byte alignment.
-    let addr = unsafe { sift_shm_host_dsa_addr(a, dp) } as usize;
+    let addr = unsafe { sift_shm_host_dsa_addr(a.cast(), dp) } as usize;
     ((addr + 127) & !127) as *mut CShmTidLease
 }
 
@@ -304,7 +304,7 @@ pub(crate) unsafe fn sift_tid_dyn_acquire(
         }
         if (nc2 as usize) < SIFT_TID_DYN_MAX_CHUNKS {
             let bytes = SIFT_TID_DYN_CHUNK_SLOTS * size_of::<CShmTidLease>() + 128;
-            let dp = sift_shm_host_dsa_alloc_zero_nooom(a, bytes);
+            let dp = sift_shm_host_dsa_alloc_zero_nooom(a.cast(), bytes);
             if dp != INVALID_DSA_POINTER {
                 let chunk = dyn_chunk_ptr(a, dp);
                 for i in 0..SIFT_TID_DYN_CHUNK_SLOTS {

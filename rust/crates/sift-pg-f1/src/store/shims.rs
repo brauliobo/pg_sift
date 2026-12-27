@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_f1c_dir_reload_try(
     cxt: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    dir_reload_rs(index, slot, cxt.cast(), err)
+    dir_reload_rs(index, slot, cxt, err)
 }
 
 pub(crate) use crate::store::shims::prelude::f1c_meta_peek_rs as sift_f1c_meta_peek_try;

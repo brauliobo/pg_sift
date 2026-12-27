@@ -5,7 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::derived_bind::{derived_list_elem_leaf, derived_outputs_match};
 
 use crate::common::{err_failed, err_status, finish_out};
@@ -198,7 +198,7 @@ pub(crate) unsafe fn derived_list_matches_lctx(
                 lctx,
                 source.cast(),
                 dlp,
-                ext.dead_lookup.plan.static_quals,
+                ext.dead_lookup.plan.static_quals.cast(),
                 err,
             )
     }
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(
     err_status(err)
 }
 
-unsafe fn close_validations_rs(validations: *mut c_void, err: *mut SiftErrBuf) {
+unsafe fn close_validations_rs(validations: *mut PgList, err: *mut SiftErrBuf) {
     if validations.is_null() {
         return;
     }
@@ -393,7 +393,7 @@ unsafe fn close_validations_rs(validations: *mut c_void, err: *mut SiftErrBuf) {
 /// `validations` must be null or a valid PG `List *`; `err` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_derived_list_close_validations(
-    validations: *mut c_void,
+    validations: *mut PgList,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = crate::ffi_guard!(err, {

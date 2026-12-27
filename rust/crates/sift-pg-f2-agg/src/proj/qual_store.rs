@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let old = f2_mcxt_switch(cx.cast());
+            let old = f2_mcxt_switch(cx);
             let mut nr = SiftF2AsPgReq::default().u64v(0, d as u64);
             if sift_f2as_numeric_datum(&mut nr, eb) != SiftStatus::Ok {
                 let _ = f2_mcxt_switch(old);
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn sift_f2_num64_datum(k: i64, sc: u8) -> usize {
 pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
     p: *const c_char,
     len: u32,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     out: *mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_f2_num64_exception_datum(
     let mut out = 0u64;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_num64_exc_datum_inner(p, len, cx.cast(), &mut out, eb)
+            sift_r3_rs_num64_exc_datum_inner(p, len, cx, &mut out, eb)
         });
     }
     out as usize
@@ -165,7 +165,7 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
             return sift_f2as_raise_error(&mut er, eb);
         }
         let n: c_int = rd_off(all, 0);
-        let cx: *mut c_void = rd_off(s, 24);
+        let cx: *mut HostMemCtx = rd_off(s, 24);
         let scopes = f2_palloc_in(cx, n.max(1) as usize * 16, true, eb);
         if crate::common::err_failed(eb) {
             return crate::common::err_status(eb);
@@ -225,7 +225,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
         let rname = CStr::from_ptr(rfr.p[3].cast::<c_char>()).to_string_lossy();
         let ncols: c_int = rd_off(s, 180);
         let natts: c_int = rd_off(s, 184);
-        let cx: *mut c_void = rd_off(s, 24);
+        let cx: *mut HostMemCtx = rd_off(s, 24);
         let defs = f2_palloc_in(
             ptr::null_mut(),
             ncols.max(1) as usize * size_of::<CColDef>(),
@@ -681,7 +681,11 @@ pub unsafe extern "C" fn sift_r3_rs_f2_stats(relid: u32, is_table: bool, out: *m
                     let mut tr = SiftF2AsPgReq::sub(8).ptrs((
                         rel,
                         &raw mut pl,
-                        if !cx.is_null() { cx } else { f2_cur_mcxt() },
+                        if !cx.is_null() {
+                            cx
+                        } else {
+                            f2_cur_mcxt().cast()
+                        },
                     ));
                     let _ = f2_op_err(4, &mut tr, eb);
                     af = tr.f64s[0];

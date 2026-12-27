@@ -32,7 +32,7 @@ unsafe fn sift_host_preagg_cd_prior_granule(
     part_gen: u64,
     ngranules: u32,
     g: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     att_bloom: u64,
     inputs: *const c_void,
     store: *const c_void,
@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,
     desc: *const crate::shared::SiftPartDesc,
     part_id: u32,
-) -> *mut c_void {
+) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe { crate::host::sift_part_open_desc(rel, desc.cast(), part_id) }
 }
 #[inline]
@@ -181,7 +181,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_cd_begin(
 pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
     gm: *const c_void,
     att_bloom: u64,
-    inputs: *const c_void,
+    inputs: *const sift_abi::PgBitmapset,
     store: *const c_void,
 ) -> SiftPreaggCdDigestC {
     // SAFETY: delegates to Rust `exec_read::cd_granule_digest_exec`.
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
 pub unsafe extern "C" fn sift_preagg_cd_read(
     index: *mut sift_abi::HostRel,
     record: *const SiftDerivedRecord,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_READ);
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -565,7 +565,7 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
     part_gen: u64,
     ngranules: u32,
     g: u32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     att_bloom: u64,
     inputs: *const c_void,
     store: *const c_void,
@@ -586,7 +586,7 @@ pub(crate) unsafe fn read_derived_part_section(
     rec: *const SiftDerivedRecord,
     tag: u16,
     len_out: &mut u64,
-) -> (*mut c_void, *mut c_void) {
+) -> (*mut sift_pg_col::host::types::CSiftPart, *mut c_void) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let part = sift_part_open_desc(index, &(*rec).part, SIFT_DERIVED_PART_ID);

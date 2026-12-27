@@ -26,7 +26,7 @@ unsafe extern "C" {
 #[cfg(feature = "host-pg")]
 pub(crate) fn active_lock_reload_dir(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
 ) -> Result<*const c_void, sift_host::SiftError> {
     use crate::abi::consts::EXCLUSIVE_LOCK;
     use crate::dml::c_prims::{ptr_at, rd_at, rel_off};
@@ -36,9 +36,9 @@ pub(crate) fn active_lock_reload_dir(
     let _ = crate::table::f2::pg::lock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
     // SAFETY: `st` is a valid `SiftTblRel` whose `cxt` and `dir` fields are readable/writable.
     unsafe {
-        let st_cxt: *mut c_void = rd_at(st, rel_off::CXT);
-        let dir_slot = ptr_at(st, rel_off::DIR);
-        sift_dir_reload(rel, dir_slot.cast(), st_cxt.cast());
+        let st_cxt: *mut sift_abi::HostMemCtx = rd_at(st, rel_off::CXT);
+        let dir_slot = ptr_at(st.cast(), rel_off::DIR);
+        sift_dir_reload(rel, dir_slot.cast(), st_cxt);
         Ok(rd_at(st, rel_off::DIR))
     }
 }

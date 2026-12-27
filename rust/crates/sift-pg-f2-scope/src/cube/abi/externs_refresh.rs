@@ -14,7 +14,10 @@ use crate::host::sift_progress_build_rows;
 use crate::host::sift_progress_build_unit;
 
 #[inline]
-pub unsafe fn sift_f2a_rjob_alloc(out: &mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_f2a_rjob_alloc(
+    out: &mut *mut crate::cube::abi::RustRefreshJob,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     let p = unsafe { palloc(core::mem::size_of::<RustRefreshJob>(), true) };
     if p.is_null() {
         return set_err(err, SiftStatus::ErrOom, "rjob palloc failed");
@@ -95,13 +98,16 @@ pub unsafe fn sift_f2a_rjob_add_stats(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_rjob_flush_stats(job: *const RustRefreshJob, stats: *mut c_void) {
+pub unsafe fn sift_f2a_rjob_flush_stats(
+    job: *const RustRefreshJob,
+    stats: *mut sift_abi::HostScopeBuildStats,
+) {
     if stats.is_null() {
         return;
     }
     unsafe {
         let j = &*job;
-        let mut a = SiftF2aPgArgs::new(&[10], &[stats]).unsigned(&[
+        let mut a = SiftF2aPgArgs::new(&[10], &[stats.cast()]).unsigned(&[
             j.exact_posting_hit_granules,
             j.granules_after_part_expand,
             j.granules_after_key_expand,
@@ -114,7 +120,7 @@ pub unsafe fn sift_f2a_rjob_flush_stats(job: *const RustRefreshJob, stats: *mut 
 pub unsafe fn sift_f2a_rjob_init_fields(
     job: *mut RustRefreshJob,
     old: *const SiftScopeMetaC,
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     sub: *mut SiftScopePairMapC,
     pairs: *const SiftScopePairMapC,
     plans: *mut SiftCubeKeyPlanC,
@@ -137,7 +143,7 @@ pub unsafe fn sift_f2a_rjob_init_fields(
     unsafe {
         let j = &mut *job;
         j.old = old;
-        j.spec = *spec.cast::<SiftScopeBuildSpecC>();
+        j.spec = *spec;
         j.sub = sub;
         j.pairs = pairs;
         j.plans = plans;
@@ -161,7 +167,7 @@ pub unsafe fn sift_f2a_rjob_init_fields(
 
 #[inline]
 pub unsafe fn sift_f2a_refresh_rebuild_cost(
-    spec: *const c_void,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     keys: *const i64,
     nkeys: u32,
     cost_granules: u64,
@@ -169,8 +175,11 @@ pub unsafe fn sift_f2a_refresh_rebuild_cost(
     rebuild_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let a = SiftF2aPgArgs::new(&[15, nkeys], &[spec.cast_mut(), keys.cast_mut().cast()])
-        .unsigned(&[cost_granules, live]);
+    let a = SiftF2aPgArgs::new(
+        &[15, nkeys],
+        &[spec.cast_mut().cast(), keys.cast_mut().cast()],
+    )
+    .unsigned(&[cost_granules, live]);
     unsafe { f2a_op_bool(15, a, rebuild_out, err) }
 }
 
@@ -190,20 +199,23 @@ pub unsafe fn sift_f2a_refresh_set_dirty_out(
 #[inline]
 pub unsafe fn sift_f2a_refresh_walk_touched(
     pm: *const SiftScopePairMapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     lo: u32,
     hi: u32,
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[10, lo, hi], &[pm.cast_mut().cast(), src.cast_mut(), ctx])
-        .flags(&[true]);
+    let mut a = SiftF2aPgArgs::new(
+        &[10, lo, hi],
+        &[pm.cast_mut().cast(), src.cast_mut().cast(), ctx],
+    )
+    .flags(&[true]);
     unsafe { f2a_op(16, &mut a, err) }
 }
 
 #[inline]
 pub unsafe fn sift_f2a_gran_source_member_mask(
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     members: *const i64,
     nmembers: u32,
     base: u32,
@@ -215,7 +227,7 @@ pub unsafe fn sift_f2a_gran_source_member_mask(
     let a = SiftF2aPgArgs::new(
         &[5, nmembers, base, ng],
         &[
-            src.cast_mut(),
+            src.cast_mut().cast(),
             members.cast_mut().cast(),
             core::ptr::null_mut(),
             keep.cast(),
@@ -241,7 +253,7 @@ pub unsafe fn sift_f2a_bld_alloc_build(
     vspec: *const SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     budget: u64,
-    out_b: *mut *mut c_void,
+    out_b: *mut *mut crate::cube::abi::RustScopeBuild,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -271,7 +283,7 @@ pub unsafe fn sift_f2a_bld_alloc_build(
         sift_mem_init_sub(
             &raw mut br.mem,
             c"scope_build".as_ptr(),
-            cx.cast(),
+            cx,
             false,
             br.budget,
         );
@@ -294,33 +306,36 @@ pub unsafe fn sift_f2a_bld_alloc_build(
                 err
             ));
         }
-        *out_b = b.cast();
+        *out_b = b;
         SiftStatus::Ok
     }
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_register_run_cb(vb: *mut c_void) {
+pub unsafe fn sift_f2a_bld_register_run_cb(vb: *mut crate::cube::abi::RustScopeBuild) {
     unsafe {
-        let b = &mut *vb.cast::<RustScopeBuild>();
+        let b = &mut *vb;
         let mut eb = SiftErrBuf::zeroed();
         let _ = crate::host::sift_host_mcxt_register_cb(
             b.run_cx,
             crate::f2::cube::build_time::sift_scope_build_run_reset_cb,
-            vb,
+            vb.cast(),
             &mut eb,
         );
     }
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_register_key_cb(vb: *mut c_void, key_cx: *mut HostMemCtx) {
+pub unsafe fn sift_f2a_bld_register_key_cb(
+    vb: *mut crate::cube::abi::RustScopeBuild,
+    key_cx: *mut HostMemCtx,
+) {
     let mut eb = SiftErrBuf::zeroed();
     unsafe {
         let _ = crate::host::sift_host_mcxt_register_cb(
             key_cx,
             crate::f2::cube::build_time::sift_sbld_key_reset_cb,
-            vb,
+            vb.cast(),
             &mut eb,
         );
     }
@@ -465,14 +480,18 @@ pub unsafe fn sift_f2a_bld_base_bins_of(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_stats_copy(vb: *const RustScopeBuild, stats: *mut c_void) {
+pub unsafe fn sift_f2a_bld_stats_copy(
+    vb: *const RustScopeBuild,
+    stats: *mut sift_abi::HostScopeBuildStats,
+) {
     if stats.is_null() {
         return;
     }
     unsafe {
         let b = &*vb;
         (*stats.cast::<SiftScopeBuildStatsBaseC>()).core = b.stats_core;
-        let mut a = SiftF2aPgArgs::new(&[11], &[stats]).unsigned(&[b.testing_before_evict as u64]);
+        let mut a =
+            SiftF2aPgArgs::new(&[11], &[stats.cast()]).unsigned(&[b.testing_before_evict as u64]);
         f2a_q(6, &mut a);
     }
 }
@@ -509,10 +528,13 @@ pub unsafe fn sift_f2a_bld_testing_memberships(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_testing_dir_hash(vb: *mut c_void, e: *const SiftScopeL0SliceEntryC) {
+pub unsafe fn sift_f2a_bld_testing_dir_hash(
+    vb: *mut crate::cube::abi::RustScopeBuild,
+    e: *const SiftScopeL0SliceEntryC,
+) {
     #[cfg(feature = "testing")]
     unsafe {
-        let b = &mut *vb.cast::<RustScopeBuild>();
+        let b = &mut *vb;
         b.directory_hash = hash_bytes_extended(
             e.cast(),
             core::mem::size_of::<SiftScopeL0SliceEntryC>() as core::ffi::c_int,
@@ -524,14 +546,17 @@ pub unsafe fn sift_f2a_bld_testing_dir_hash(vb: *mut c_void, e: *const SiftScope
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_testing_log_fanout(vb: *const c_void, l0_nentries: u32) {
+pub unsafe fn sift_f2a_bld_testing_log_fanout(
+    vb: *const crate::cube::abi::RustScopeBuild,
+    l0_nentries: u32,
+) {
     #[cfg(feature = "testing")]
     {
         if l0_nentries == 0 {
             return;
         }
         unsafe {
-            let b = &*vb.cast::<RustScopeBuild>();
+            let b = &*vb;
             let msg = format!(
                 "scope fanout pid={} granules={} decodes={} runs={} slices={} memberships={} spills={} scratch={} hash={}\0",
                 MyProcPid,
@@ -575,7 +600,7 @@ pub unsafe fn sift_f2a_bld_source_active(
 
 #[inline]
 pub unsafe fn sift_f2a_bld_src_tail_ring(
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     ring: u32,
     max: u32,
@@ -583,7 +608,10 @@ pub unsafe fn sift_f2a_bld_src_tail_ring(
     nt_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let a = SiftF2aPgArgs::new(&[4, gidx, 0, ring, max], &[src.cast_mut(), out.cast()]);
+    let a = SiftF2aPgArgs::new(
+        &[4, gidx, 0, ring, max],
+        &[src.cast_mut().cast(), out.cast()],
+    );
     unsafe { f2a_op_u32(12, a, 2, nt_out, err) }
 }
 

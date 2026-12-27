@@ -233,7 +233,7 @@ fn plan_list_append(
 ) -> Result<(), SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: appends `item` to PG `List`.
-        unsafe { sift_r3_th_list_append_ptr(*list, item, unique, list, eb) }
+        unsafe { sift_r3_th_list_append_ptr((*list).cast(), item, unique, list, eb) }
     })
 }
 
@@ -420,7 +420,7 @@ pub fn heard_whole(heap: *mut HostRel, orig: *mut c_void) -> Result<bool, SiftEr
     let trigs = extract_trigs(tlist)?;
     let res = hear_read_impl(heap_oid, orig.cast(), &trigs);
     // SAFETY: frees `tlist` and its `CHearTrig` items.
-    unsafe { sift_r3_th_list_free_deep(tlist) };
+    unsafe { sift_r3_th_list_free_deep(tlist.cast()) };
     let h = res?;
     Ok(h[0].whole && h[1].whole)
 }

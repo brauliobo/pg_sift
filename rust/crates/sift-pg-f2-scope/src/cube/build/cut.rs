@@ -89,7 +89,7 @@ unsafe fn offer_run_topk(
 }
 
 unsafe fn fold_member_cube(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     mf: *mut SiftMemberFoldC,
     excl: bool,
@@ -134,7 +134,7 @@ unsafe fn fold_member_cube(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn cut_apply_excl_run(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
@@ -193,10 +193,10 @@ unsafe fn cut_apply_excl_run(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn granule_cut(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     skip_ord: u32,
@@ -444,7 +444,7 @@ pub(super) unsafe fn granule_cut(
         return status;
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_f2a_bld_testing_memberships(b.cast(), mset.row_total, !mset.file.is_null()) };
+    unsafe { sift_f2a_bld_testing_memberships(b, mset.row_total, !mset.file.is_null()) };
 
     let sel = if !mset.items.is_null() {
         mset.items.cast::<u32>()

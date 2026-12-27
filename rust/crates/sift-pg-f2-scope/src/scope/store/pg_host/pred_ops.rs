@@ -360,7 +360,9 @@ pub(crate) unsafe fn sift_pg_pred_init(
             })
         });
         if !unsafe { sift_pg_list_has_int((*pr).atts, att) } {
-            crate::try_status!(unsafe { sift_pg_list_append_int(&raw mut (*pr).atts, att, err) });
+            crate::try_status!(unsafe {
+                sift_pg_list_append_int((&raw mut (*pr).atts).cast(), att, err)
+            });
         }
         unsafe { *leaves.add(att as usize) = lf };
     }
@@ -662,7 +664,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                 host_try_copy(err, || {
                     let cv = crate::host::sift_f2_decode_view(
                         cols.add((lf + k) as usize).cast(),
-                        v.cast(),
+                        v,
                         ph,
                         vnrows,
                         false,

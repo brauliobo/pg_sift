@@ -1,7 +1,7 @@
 macro_rules! leaf {
     (@result $one:ty) => { $one };
     (@result $($ty:ty),*) => { ($($ty,)*) };
-    ($name:ident($($arg:ident: $ty:ty),*) -> ($($out:ident: $ret:ty),*)) => {
+    ($name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($($out:ident: $ret:ty),*)) => {
         #[inline]
         pub(super) fn $name($($arg:$ty),*) -> Result<leaf!(@result $( $ret ),*), SiftError> {
             unsafe extern "C" {
@@ -40,7 +40,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::guard::host_try;
@@ -192,10 +192,10 @@ pub(crate) fn raw_col_name_node(node: *const c_void) -> *const c_char {
         return ptr::null();
     }
     let fields = sift_pdl_column_fields(node);
-    if list_len(fields) != 1 {
+    if list_len(fields.cast()) != 1 {
         return ptr::null();
     }
-    let f0 = list_nth_ptr(fields, 0);
+    let f0 = list_nth_ptr(fields.cast(), 0);
     if sift_pdl_node_tag(f0) == 19 {
         sift_pdl_string(f0)
     } else {
@@ -236,22 +236,22 @@ pub(crate) fn opt_str_at(base: *const c_void, off: c_int) -> *const c_char {
 }
 
 #[inline]
-pub(crate) fn list_len(list: *const c_void) -> i32 {
-    sift_pdl_list_len(list)
+pub(crate) fn list_len(list: *const PgList) -> i32 {
+    sift_pdl_list_len(list.cast())
 }
 
 #[inline]
-pub(crate) fn list_nth_oid(list: *const c_void, idx: i32) -> u32 {
-    sift_pdl_list_oid(list, idx as usize)
+pub(crate) fn list_nth_oid(list: *const PgList, idx: i32) -> u32 {
+    sift_pdl_list_oid(list.cast(), idx as usize)
 }
 
 #[inline]
-pub(crate) fn list_nth_ptr(list: *const c_void, idx: i32) -> *mut c_void {
-    sift_pdl_list_ptr(list, idx as usize)
+pub(crate) fn list_nth_ptr(list: *const PgList, idx: i32) -> *mut c_void {
+    sift_pdl_list_ptr(list.cast(), idx as usize)
 }
 
 #[inline]
-pub(crate) fn bms_next(bms: *const c_void, prev: i32) -> i32 {
+pub(crate) fn bms_next(bms: *const PgBitmapset, prev: i32) -> i32 {
     sift_pdl_bms_next(bms, prev as isize as usize)
 }
 
@@ -279,16 +279,16 @@ pub(crate) fn pstrdup_str(s: &str) -> Result<*mut c_char, SiftError> {
 }
 
 #[inline]
-pub(crate) fn list_free_pg(l: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn list_free_pg(l: *mut PgList) -> Result<(), SiftError> {
     if l.is_null() {
         return Ok(());
     }
 
-    sift_pdl_pg_list_free(l)
+    sift_pdl_pg_list_free(l.cast())
 }
 
 #[inline]
-pub(crate) fn bms_free_pg(b: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn bms_free_pg(b: *mut PgBitmapset) -> Result<(), SiftError> {
     if b.is_null() {
         return Ok(());
     }
@@ -297,33 +297,33 @@ pub(crate) fn bms_free_pg(b: *mut c_void) -> Result<(), SiftError> {
 }
 
 #[inline]
-pub(crate) fn bms_add_pg(b: *mut c_void, m: i32) -> Result<*mut c_void, SiftError> {
+pub(crate) fn bms_add_pg(b: *mut PgBitmapset, m: i32) -> Result<*mut PgBitmapset, SiftError> {
     let a = sift_pdl_pg_bms_add_member(i64::from(m), b)?;
     Ok(a)
 }
 
 #[inline]
-pub(crate) fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(crate) fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
     let a = sift_pdl_pg_memory_context_switch_to(cx);
-    Ok(a as *mut c_void)
+    Ok(a as *mut HostMemCtx)
 }
 
 #[inline]
-pub(crate) fn mcxt_reset(cx: *mut c_void) -> Result<(), SiftError> {
-    sift_pdl_pg_memory_context_reset(cx)
+pub(crate) fn mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    sift_pdl_pg_memory_context_reset(cx.cast())
 }
 
 #[inline]
-pub(crate) fn mcxt_delete(cx: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     sift_pdl_pg_memory_context_delete(cx)
 }
 
 #[inline]
 pub(crate) fn mcxt_create(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     name: &CStr,
     exact: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut HostMemCtx, SiftError> {
     let a = sift_pdl_pg_mem_allocset_exact_create(
         parent,
         name.as_ptr().cast_mut().cast(),
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
     }
 }
 
-fn run_subxact<T>(ctx: &mut T) -> Result<*mut c_void, SiftError> {
+fn run_subxact<T>(ctx: &mut T) -> Result<*mut sift_abi::PgErrorData, SiftError> {
     sift_pdl_pg_run_in_subxact(
         (ctx as *mut T).cast(),
         ptr::null_mut(),

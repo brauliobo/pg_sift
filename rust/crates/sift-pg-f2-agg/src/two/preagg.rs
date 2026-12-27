@@ -54,7 +54,7 @@ unsafe extern "C" {
 pub unsafe fn sift_r3_pg_preagg_cover_parts(
     heap: *mut HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     stored: *mut c_void,
     skip_out: *mut *const u64,
@@ -74,10 +74,10 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     if unsafe { sift_f2as_snapshot(&mut snr, err) } != SiftStatus::Ok || snr.b[1] || !snr.b[0] {
         return ptr::null();
     }
-    let nstored = unsafe { sift_r3_pg_list_len(stored) };
+    let nstored = unsafe { sift_r3_pg_list_len(stored.cast()) };
     let mut has_part_stored = false;
     for i in 0..nstored {
-        let s = unsafe { sift_r3_pg_list_nth(stored, i) };
+        let s = unsafe { sift_r3_pg_list_nth(stored.cast(), i) };
         let rej: bool = unsafe { rd_off(s, 7714) };
         let gran: c_int = unsafe { rd_off(s, 376) };
         if !rej && gran == SIFT_PREAGG_PART as i32 {
@@ -163,7 +163,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         let part_cd = unsafe { *bloom_arr.add(i) };
         let mut has_rec = false;
         for j in 0..nstored {
-            let s = unsafe { sift_r3_pg_list_nth(stored, j) };
+            let s = unsafe { sift_r3_pg_list_nth(stored.cast(), j) };
             let rej: bool = unsafe { rd_off(s, 7714) };
             let gran: c_int = unsafe { rd_off(s, 376) };
             let abloom: u64 = unsafe { rd_off(s, 320) };
@@ -172,7 +172,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             }
             let mut ur = SiftF2AsPgReq::sub(21).ptrs((s, desc.cast_mut()));
             if unsafe { f2_op_err(11, &mut ur, err) } != SiftStatus::Ok {
-                unsafe { sift_f2as_pg_mcxt_delete(scratch.cast(), err) };
+                unsafe { sift_f2as_pg_mcxt_delete(scratch, err) };
                 return ptr::null();
             }
             if ur.i32s[1] == SIFT_PREAGG_UNIT_WHOLE_PART
@@ -185,7 +185,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         if !has_rec {
             continue;
         }
-        unsafe { MemoryContextReset(scratch.cast()) };
+        unsafe { MemoryContextReset(scratch) };
         let old = unsafe { f2_mcxt_switch(scratch) };
         let mut por = SiftF2AsPgReq::sub(8)
             .b(0, true)
@@ -202,7 +202,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
         let st = unsafe { f2_op_err(5, &mut por, err) };
         let _ = unsafe { f2_mcxt_switch(old) };
         if st != SiftStatus::Ok {
-            unsafe { sift_f2as_pg_mcxt_delete(scratch.cast(), err) };
+            unsafe { sift_f2as_pg_mcxt_delete(scratch, err) };
             return ptr::null();
         }
         let mut cd_filter = [0u8; 40];
@@ -232,7 +232,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             .p(1, arg)
             .p(2, op);
         if unsafe { sift_f2as_filter_action(&mut fr, err) } != SiftStatus::Ok {
-            unsafe { sift_f2as_pg_mcxt_delete(scratch.cast(), err) };
+            unsafe { sift_f2as_pg_mcxt_delete(scratch, err) };
             return ptr::null();
         }
         if fr.b[0] {
@@ -240,7 +240,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             nskip += 1;
         }
     }
-    unsafe { sift_f2as_pg_mcxt_delete(scratch.cast(), err) };
+    unsafe { sift_f2as_pg_mcxt_delete(scratch, err) };
     if nskip <= 0 {
         return ptr::null();
     }
@@ -256,7 +256,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
 pub unsafe extern "C" fn sift_preagg_cover_parts(
     heap: *mut HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     stored: *mut c_void,
     skip_out: *mut *const u64,
@@ -289,9 +289,9 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
                 return crate::common::err_status(eb);
             }
             let idxlist = rr.p[1];
-            let n = sift_r3_pg_list_len(idxlist);
+            let n = sift_r3_pg_list_len(idxlist.cast());
             for i in 0..n {
-                let ix = sift_r3_pg_list_nth(idxlist, i);
+                let ix = sift_r3_pg_list_nth(idxlist.cast(), i);
                 let mut ir = SiftF2AsPgReq::default().p(0, ix);
                 if sift_f2as_index_info(&mut ir, eb) != SiftStatus::Ok {
                     return crate::common::err_status(eb);
@@ -352,7 +352,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     index: *mut HostRel,
     keys: *mut c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     stats: *mut c_void,
     star: *mut c_void,
@@ -523,7 +523,8 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             unsafe { two_preagg_alloc_key_vec(ctx, i as c_int, ktypid) };
         } else if c < 0 {
             let pay = -1 - c;
-            let dim: *const c_void = unsafe { rd_off(upipe, 56 + (rdim as usize) * 8) };
+            let dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim =
+                unsafe { rd_off(upipe, 56 + (rdim as usize) * 8) };
             let vt = unsafe { sift_agg_preagg_star_vec_type(dim, pay) };
             let rval = unsafe { f2_palloc_in(ptr::null_mut(), SIFT_VEC_WORDS * 8, true, err) };
             let w = sift_gather_width(vt);
@@ -629,18 +630,18 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     if !shared.is_null() || !shared_stored.is_null() {
         let mut noted = false;
         let veto: *const c_void = unsafe { rd_off(inner_spec, 25_968) };
-        let ns = unsafe { sift_r3_pg_list_len(shared_stored) };
+        let ns = unsafe { sift_r3_pg_list_len(shared_stored.cast()) };
         let mut out_list: *mut c_void = ptr::null_mut();
         let mut sgran = false;
         for i in 0..ns {
-            let s = unsafe { sift_r3_pg_list_nth(shared_stored, i) };
+            let s = unsafe { sift_r3_pg_list_nth(shared_stored.cast(), i) };
             let sidx: *mut c_void = unsafe { rd_off(s, 0) };
             let (_, rfr) = unsafe { f2_rel_fields(sidx.cast(), false, err) };
             let mut vetoed = false;
-            let nv = unsafe { sift_r3_pg_list_len(veto) };
+            let nv = unsafe { sift_r3_pg_list_len(veto.cast()) };
             for vi in 0..nv {
-                let ent = unsafe { sift_r3_pg_list_nth(veto, vi) };
-                let oid_node = unsafe { sift_r3_pg_list_nth(ent, 0) };
+                let ent = unsafe { sift_r3_pg_list_nth(veto.cast(), vi) };
+                let oid_node = unsafe { sift_r3_pg_list_nth(ent.cast(), 0) };
                 let e_oid: i32 = unsafe { rd_off(oid_node, 4) }; // Integer.ival
                 if e_oid as u32 == rfr.u32s[0] {
                     vetoed = true;

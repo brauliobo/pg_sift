@@ -131,9 +131,9 @@ unsafe fn two_quals_pk(
     val_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let n = unsafe { pg_list_len(quals) };
+    let n = unsafe { pg_list_len(quals.cast()) };
     for i in 0..n {
-        let qu = unsafe { node_view(pg_list_nth(quals, i), false) };
+        let qu = unsafe { node_view(pg_list_nth(quals.cast(), i), false) };
         if qu.kind == 3
             && qu.count == 2
             && (unsafe {
@@ -232,10 +232,11 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ov.kind = 3;
             ov.child = inner_ps;
             ov.next_p = p.attno;
-            let nn = unsafe { pg_list_len(extra_list) };
+            let nn = unsafe { pg_list_len(extra_list.cast()) };
             for i in 0..nn {
-                let mut nl =
-                    leaf::custom_scan_pg::Paramno::new(2, unsafe { pg_list_nth(extra_list, i) });
+                let mut nl = leaf::custom_scan_pg::Paramno::new(2, unsafe {
+                    pg_list_nth(extra_list.cast(), i)
+                });
                 unsafe { nl.call(err) };
                 if nl.flag0
                     && nl.index1 == outer_var
@@ -255,9 +256,9 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
                 inner_ps
             };
             if !pc.is_null() && pl_kind == 2 {
-                let nc = unsafe { pg_list_len(extra_list) };
+                let nc = unsafe { pg_list_len(extra_list.cast()) };
                 for i in 0..nc {
-                    let qu = unsafe { node_view(pg_list_nth(extra_list, i), false) };
+                    let qu = unsafe { node_view(pg_list_nth(extra_list.cast(), i), false) };
                     if qu.kind != 3 || qu.count != 2 {
                         continue;
                     }

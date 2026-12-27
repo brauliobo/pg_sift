@@ -4,7 +4,7 @@ use crate::guard::host_try;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_group_tids_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -34,7 +34,7 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
 }
 
 pub(crate) unsafe fn scan_prune_set_tids_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -64,8 +64,8 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
 }
 
 unsafe fn prune_keys(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -151,7 +151,7 @@ unsafe fn prune_keys(
 }
 
 pub(crate) unsafe fn scan_prune_places_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -234,8 +234,8 @@ unsafe fn kept_units(nsb: u32, keep: *const u64) -> u32 {
 }
 
 pub(crate) unsafe fn scan_prune_point_impl(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -293,8 +293,8 @@ pub(crate) unsafe fn scan_prune_point_impl(
 }
 
 pub(crate) unsafe fn scan_point_count_impl(
-    src: *mut c_void,
-    seg: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     p: &SiftColPredC,
     rows: *mut u64,
 ) -> Result<bool, SiftError> {

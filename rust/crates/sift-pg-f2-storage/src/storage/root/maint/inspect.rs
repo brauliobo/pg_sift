@@ -317,7 +317,7 @@ unsafe fn stream_bytes(
             if s.tag == SEC_SCOPE_ROOT {
                 let mut exts = ptr::null_mut();
                 let mut ne = 0u32;
-                let sec_ptr = unsafe { sift_part_section(part.cast(), SEC_SCOPE_ROOT) };
+                let sec_ptr = unsafe { sift_part_section(part, SEC_SCOPE_ROOT) };
                 let st = unsafe {
                     sift_f2s3_tail_scope_root_read_try(
                         rel,
@@ -371,7 +371,7 @@ struct DerivedCensusCtx<'a> {
 }
 
 unsafe extern "C" fn census_derived_cb(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     part_id: u64,
     d: *const CSiftPartDesc,
     arg: *mut c_void,

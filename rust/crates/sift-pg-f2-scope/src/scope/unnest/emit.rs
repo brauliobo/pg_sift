@@ -239,7 +239,7 @@ unsafe fn heap_chunks(
         if !u.stream_rejected.is_null() {
             unsafe {
                 *u.stream_rejected = true;
-                FreeErrorData(ferr);
+                FreeErrorData(ferr.cast());
             }
             *ok_out = false;
             return SiftStatus::Ok;
@@ -571,7 +571,7 @@ unsafe fn heap_flags(
             crate::try_status!(unsafe {
                 u_pg_heap_val(
                     u.heap_test[k],
-                    u.econtext,
+                    u.econtext.cast(),
                     ptr::null_mut(),
                     0,
                     0,
@@ -597,7 +597,7 @@ unsafe fn heap_flags(
                 u_pg_heap_val(
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    vet_slot,
+                    vet_slot.cast(),
                     u.outer_att[k * UN_XCMPS + c],
                     t,
                     &mut ok_v,

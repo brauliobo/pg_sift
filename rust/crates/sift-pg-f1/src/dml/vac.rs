@@ -43,7 +43,7 @@ pub struct CF1VacSummary {
 #[derive(Copy, Clone, Debug)]
 pub struct CF1TombCtx {
     pub batch: *mut c_void,
-    pub st: *const c_void,
+    pub st: *const sift_abi::HostTableState,
     pub tomb: *const c_void,
 }
 
@@ -51,7 +51,7 @@ pub struct CF1TombCtx {
 #[derive(Copy, Clone, Debug)]
 pub struct CF1CopyCtx {
     pub counter: F1CopyCounter,
-    pub st: *const c_void,
+    pub st: *const sift_abi::HostTableState,
 }
 
 use crate::dml::leaf::{
@@ -77,7 +77,7 @@ thread_local! {
 }
 
 struct PgVacOracle {
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     tomb: *const c_void,
 }
 
@@ -272,7 +272,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_vac_index_dead_has(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f1_vac_eval_wbuf_rec(
     batch: *mut c_void,
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     vblock: u32,
     off: u16,
     rec_flags: *mut u16,
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_eval_wbuf_rec(
 /// `batch`, `st`, `e` must be valid; `wbufs` has `nwbuf` readable spans.
 pub(crate) unsafe fn sift_rs_f1_vac_group_dead_step(
     batch: *mut c_void,
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     e: *const CSiftTomb,
     wbufs: *const CF1WbufSpan,
     nwbuf: c_int,
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_group_dead_step(
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f1_vac_note_passed_step(
     batch: *mut c_void,
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     tomb: *const c_void,
     e: *const CSiftTomb,
 ) {
@@ -520,7 +520,7 @@ pub(crate) fn sift_rs_f1_tomb_is_older(xid: u32, horizon: u32) -> bool {
 }
 
 /// Allocates a `F1CopyCounter` handle for `VACUUM FULL` / `CLUSTER`.
-pub(crate) fn sift_rs_f1_copy_new(st: *const c_void, oldest: u32) -> *mut c_void {
+pub(crate) fn sift_rs_f1_copy_new(st: *const sift_abi::HostTableState, oldest: u32) -> *mut c_void {
     Box::into_raw(Box::new(CF1CopyCtx {
         counter: F1CopyCounter::new(oldest),
         st,

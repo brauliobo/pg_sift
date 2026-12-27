@@ -86,7 +86,7 @@ pub unsafe fn sift_agg_par_node_initialize(
                         (*h).seg_handle,
                         i32::from(parallel_leader_participation),
                         (*pn).shape.leader_bytes,
-                        MemoryContextMemAllocated(((*pn).mcx).cast(), true)
+                        MemoryContextMemAllocated((*pn).mcx, true)
                     ),
                 )?;
             }
@@ -196,7 +196,7 @@ unsafe fn par_launched_inner(
         invariant_check(ok, "the launch covers every claimed slot")?;
         let grant = (*o).grant.as_mut_ptr().cast::<c_void>();
         let total = fx + (c as usize) * ((*b).slot_bytes as usize);
-        c_try(|| sift_mem_commit(grant, cx.cast(), total))?;
+        c_try(|| sift_mem_commit(grant, cx, total))?;
         (*o).launch = ptr::null_mut();
     }
     Ok(())
@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
             if (*pn).run.is_null() {
                 let mcx = (*pn).mcx;
                 (*pn).run_cx = c_try(|| {
-                    sift_mem_allocset_exact_create(mcx.cast(), c"sift agg participant".as_ptr())
+                    sift_mem_allocset_exact_create(mcx, c"sift agg participant".as_ptr())
                 })?
                 .cast();
             }
@@ -391,7 +391,7 @@ unsafe fn par_node_end_inner(pn: *mut CSiftAggParNode) -> Result<(), SiftError> 
         if !(*pn).run_cx.is_null() {
             let rcx = (*pn).run_cx;
             (*pn).run_cx = ptr::null_mut();
-            c_try(|| MemoryContextDelete(rcx.cast()))?;
+            c_try(|| MemoryContextDelete(rcx))?;
         }
     }
     Ok(())

@@ -202,12 +202,12 @@ pub(crate) fn p1_build_shared_codecs_impl(
             c"sift f2 p1 merge",
             c"sift f2 shared codecs",
             false,
-            |cx| sift_r3_p1_mem_delete_release(cx),
+            |cx| sift_r3_p1_mem_delete_release(cx.cast()),
         )?
     };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        let _ = sift_r3_mcxt_switch(tmp);
+        let _ = sift_r3_mcxt_switch(tmp.cast());
     }
     let res: Result<*mut CBuildSharedCodecs, SiftError> = (|| {
         let nc = (f.ncols as usize).max(1);
@@ -304,13 +304,13 @@ pub(crate) fn p1_build_shared_codecs_impl(
 
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            let _ = sift_r3_mcxt_switch(sc_cx);
+            let _ = sift_r3_mcxt_switch(sc_cx.cast());
         }
         let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?
             .cast::<CBuildSharedCodecs>();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let sc = unsafe { &mut *sc_ptr };
-        sc.cx = sc_cx;
+        sc.cx = sc_cx.cast();
         sc.ncols = f.ncols;
         sc.dicts = scope_alloc(nc * core::mem::size_of::<*mut CR3DictEnc>(), true)?.cast();
         sc.dict_hash = scope_alloc(nc * core::mem::size_of::<CDictLookup>(), true)?.cast();
@@ -510,12 +510,12 @@ pub(crate) fn p1_build_shared_codecs_impl(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let _ = sift_r3_mcxt_switch(old);
-        sift_r3_p1_mem_delete_release(tmp);
+        sift_r3_p1_mem_delete_release(tmp.cast());
         sift_r3_p1_mem_trim_if_free(1024 * 1024);
     }
     if res.is_err() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_p1_mem_delete_release(sc_cx) };
+        unsafe { sift_r3_p1_mem_delete_release(sc_cx.cast()) };
     }
     res
 }

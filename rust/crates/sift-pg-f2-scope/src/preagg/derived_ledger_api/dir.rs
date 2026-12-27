@@ -757,10 +757,10 @@ pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedB
             && sift_host_derived_output_guard_armed(build.cast(), &mut guard_rel)
         {
             let cleanup = sift_mem_allocset_create(
-                sift_f2c_current_mem_ctx().cast(),
+                sift_f2c_current_mem_ctx(),
                 c"sift unpublished granule".as_ptr(),
             );
-            let old = MemoryContextSwitchTo(cleanup);
+            let old = MemoryContextSwitchTo(cleanup.cast());
             sift_spool_rewind(out.pending);
             for _ in 0..out.written {
                 let mut part = MaybeUninit::<PendingPart>::zeroed();
@@ -771,10 +771,10 @@ pub(crate) unsafe extern "C" fn sift_derived_output_end(build: *mut SiftDerivedB
                 );
                 let p = part.assume_init();
                 sift_fsm_release_part_quiet(guard_rel, p.block, p.pgen, 1);
-                MemoryContextReset(cleanup);
+                MemoryContextReset(cleanup.cast());
             }
             MemoryContextSwitchTo(old);
-            MemoryContextDelete(cleanup);
+            MemoryContextDelete(cleanup.cast());
         }
         if !out.pending.is_null() {
             sift_spool_close(out.pending);

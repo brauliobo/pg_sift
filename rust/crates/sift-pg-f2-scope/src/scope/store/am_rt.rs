@@ -96,8 +96,8 @@ pub(super) unsafe fn read_col_meta(rel: *mut sift_abi::HostRel) -> SiftColMetaPa
 }
 
 #[inline]
-pub(super) unsafe fn delete_mcxt(rel: *mut sift_abi::HostRel, cx: *mut c_void) {
-    unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb)) };
+pub(super) unsafe fn delete_mcxt(rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) {
+    unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx, eb)) };
 }
 
 #[inline]
@@ -663,7 +663,7 @@ pub unsafe fn sift_scope_am_stored_share(base: *mut c_void, summary: *mut c_void
 pub(super) unsafe fn checkpoint_pairs_changed(
     index: *mut sift_abi::HostRel,
     old: &SiftScopeMetaC,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     for_refresh: bool,
 ) -> bool {
     let sp = unsafe { sift_pg_scope_spec_at(index, 0) };
@@ -726,7 +726,7 @@ pub(super) unsafe fn deltas_unread(
         let unread = sift_f2s_plan_deltas_unread(
             base,
             index,
-            (&raw const meta).cast(),
+            (&raw const meta),
             plan.cast(),
             min_absorb.into(),
         );

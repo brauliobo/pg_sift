@@ -134,7 +134,7 @@ pub(super) fn refresh(
 pub(super) fn shallow_snapshot(
     plan: *const c_void,
     partlists: *mut CPlanPartList,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -160,7 +160,7 @@ pub(super) fn narrowed(
     f: &PartsFilter,
     plan: *const c_void,
     tag: u32,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut CPlanPartList, SiftError> {
     // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
     let cov = unsafe { core::slice::from_raw_parts(f.covered, f.ncovered as usize) };
@@ -231,14 +231,14 @@ pub(crate) unsafe fn uniq_cache_alloc_ctx<T>(
     })?;
     // SAFETY: allocates zeroed `T` inside `cx`.
     let val: *mut T = unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)? };
-    Ok((cx, val))
+    Ok((cx.cast(), val))
 }
 
 pub(super) fn filter_make() -> Result<*mut PartsFilter, SiftError> {
     // SAFETY: creates unique part keys cache context and allocates `PartsFilter`.
     let (cx, f) = unsafe { uniq_cache_alloc_ctx::<PartsFilter>(c"sift cache unique part keys")? };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { (*f).cx = cx };
+    unsafe { (*f).cx = cx.cast() };
     Ok(f)
 }
 
@@ -246,7 +246,7 @@ pub(super) fn candidate_parts(
     plan: *const c_void,
     parts: *mut CPlanPartList,
     probe: &ProbeRange,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*const c_void, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_uniq_phase_visit(1) };
@@ -321,7 +321,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
     key_fp: CUniqSlabKeyFn,
     arg: *mut c_void,
     allow_cover: bool,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: &mut *const c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

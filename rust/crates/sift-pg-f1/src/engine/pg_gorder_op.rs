@@ -8,7 +8,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::ws::{SiftCHeadEntC, SiftF1ScanC, SiftSrcUnitC};
@@ -36,9 +36,9 @@ use crate::store_ops::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
 
 unsafe fn keep_reader(
     k: &mut SiftF1GOrdKeepC,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut c_void, SiftError> {
     let im = unsafe { rel_meta_info(index)? };
     if !k.reader.is_null() && k.index == im.oid && k.snapshot == snap {
@@ -116,7 +116,7 @@ unsafe extern "C" fn rows_emit_tramp(
 
 struct RowsOpenCtx {
     cx: *mut HostMemCtx,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     scan: SiftF1ScanC,
 }
 
@@ -182,7 +182,7 @@ unsafe extern "C" fn head_offer_tramp(
 
 crate::col::build_request!(BeginWalk {
     flag0: bool, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void,
-    arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void
+    arg3: *mut sift_abi::HostSnap, arg4: *mut c_void, arg5: *mut c_void
 } |c| {
     let sh = unsafe { &*c.arg0.cast::<SiftF1GWalkShapeC>() };
     let (heap, index, snap, keep) = (c.arg1, c.arg2, c.arg3, c.arg4);
@@ -346,7 +346,7 @@ crate::col::build_request!(BeginWalk {
     let raw = Box::into_raw(p);
     *rs = GWalkRunSpec {
         cx: unsafe { cur_mcxt() },
-        colsource: rcs.p3,
+        colsource: rcs.p3.cast(),
         leaf,
         rows: sh.rows as u32,
         skip: sh.skip,
@@ -438,7 +438,7 @@ crate::col::build_request!(PrepareRows {
         let mut rsq = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: c.arg2, p1: c.arg3, i32s_3: c.number0 as i32, b0: true);
         unsafe { rsq.try_call()? };
         let rcat = unsafe { pg::list_concat(rsq.p2, spec.vqual) }?;
-        val.clauses = rcat;
+        val.clauses = rcat.cast();
         unsafe { *sh = val };
         Ok(sh)
     })();
@@ -552,7 +552,7 @@ crate::col::build_request!(FinishOrder {
         },
         host,
         is_table,
-        quals: q_list,
+        quals: q_list.cast(),
         estate: if is_table {
             unsafe { (*quals).estate }
         } else {
@@ -612,7 +612,7 @@ crate::col::build_request!(FinishOrder {
         scan.bound = unsafe { sift_agg_rows_bound(rows.cast()).cast() };
         scan.bound_att = unsafe { (*spec.key.add(spec.topk_item[0].pos as usize)).attno };
     }
-    let mut ropen = RowsOpenCtx { cx, snap, scan };
+    let mut ropen = RowsOpenCtx { cx, snap: snap.cast(), scan };
     if next_chunk == 0 {
         let mut rr = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 1, p0: fold, p1: ptr::from_mut(&mut ropen), p2: rows_open_tramp as *mut c_void);
         unsafe { rr.try_call()? };

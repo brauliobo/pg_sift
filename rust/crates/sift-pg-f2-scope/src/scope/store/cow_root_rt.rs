@@ -105,9 +105,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
         .max(sift_rs_f2a_scope_inline_pool_cap(sift_pg_mem_budget_maint(
             2, 1,
         )));
-    let mut pk = Box::new(PackedOut::new(pk_lim, cx, prior));
+    let mut pk = Box::new(PackedOut::new(pk_lim, cx.cast(), prior));
     let mut loc = if !bld.is_null() {
-        Some(Box::new(PackedOut::new(pk_lim, cx, ptr::null())))
+        Some(Box::new(PackedOut::new(pk_lim, cx.cast(), ptr::null())))
     } else {
         None
     };
@@ -413,7 +413,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     op_st
 }
 
-fn hdr_sec_input(file: *mut c_void, bytes: *const u8, len: u64) -> CSecInput {
+fn hdr_sec_input(file: *mut sift_abi::HostBufFile, bytes: *const u8, len: u64) -> CSecInput {
     CSecInput {
         tag: SEC_SCOPE_HDR,
         flags: SIFT_SEC_FLAG_REQUIRED,
@@ -431,7 +431,7 @@ fn hdr_sec_input(file: *mut c_void, bytes: *const u8, len: u64) -> CSecInput {
         } else {
             Some(file_read_fill_cb)
         },
-        fill_arg: file,
+        fill_arg: file.cast(),
     }
 }
 

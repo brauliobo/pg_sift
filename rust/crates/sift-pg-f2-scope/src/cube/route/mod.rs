@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
 /// `s`, `src`, `h`, and `caller` must be valid.
 pub unsafe fn sift_rs_f2a_homes_runs(
     s: *mut SiftHomeSetC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     caller: *mut HostMemCtx,
@@ -216,13 +216,7 @@ pub(crate) unsafe fn ent_route_view_open_inner(
     }
     // SAFETY: reads route header.
     crate::check_status(unsafe {
-        sift_f2a_bytes_read(
-            s.cast::<c_void>(),
-            0,
-            hsz,
-            ptr::from_mut(&mut v.h).cast::<c_void>(),
-            err,
-        )
+        sift_f2a_bytes_read(s, 0, hsz, ptr::from_mut(&mut v.h).cast::<c_void>(), err)
     })?;
     let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
     let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
@@ -240,8 +234,7 @@ pub(crate) unsafe fn ent_route_view_open_inner(
             return Ok(false);
         }
         // SAFETY: reads `SiftEntRoutePartsHdrC` from section.
-        let ph: SiftEntRoutePartsHdrC =
-            unsafe { crate::f2::cube::read_pod(s.cast::<c_void>(), len, err)? };
+        let ph: SiftEntRoutePartsHdrC = unsafe { crate::f2::cube::read_pod(s, len, err)? };
         let tail = ph_sz
             + u64::from(ph.nparts) * 8
             + u64::from(ph.nentries) * (size_of::<SiftEntRoutePartTripleC>() as u64);
@@ -289,7 +282,7 @@ unsafe fn get_i64(
     err: *mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     // SAFETY: reads 8-byte i64.
-    unsafe { crate::f2::cube::read_pod(s.cast::<c_void>(), base + u64::from(i) * 8, err) }
+    unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 8, err) }
 }
 
 #[inline]
@@ -300,7 +293,7 @@ unsafe fn get_u32(
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     // SAFETY: reads 4-byte u32.
-    unsafe { crate::f2::cube::read_pod(s.cast::<c_void>(), base + u64::from(i) * 4, err) }
+    unsafe { crate::f2::cube::read_pod(s, base + u64::from(i) * 4, err) }
 }
 
 pub(crate) unsafe fn route_member_inner(

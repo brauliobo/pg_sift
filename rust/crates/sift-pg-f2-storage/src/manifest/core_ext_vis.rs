@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     part_id: u32,
     ext: *const CSiftExtent,
     n: c_int,
-    guard: *mut c_void,
+    guard: *mut sift_abi::HostBuildGuard,
     out_head: *mut u32,
 ) -> Result<(), SiftError> {
     let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {

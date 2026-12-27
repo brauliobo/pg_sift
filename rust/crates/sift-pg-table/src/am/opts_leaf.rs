@@ -164,7 +164,7 @@ pub fn opt_rel_open(
     relid: u32,
     write_fn: Option<*const c_char>,
     lock: i64,
-) -> Result<(*mut sift_abi::HostRel, bool, bool), SiftError> {
+) -> Result<(*mut HostRel, bool, bool), SiftError> {
     if let Some(fn_name) = write_fn {
         crate::f2::pg::require_writable(fn_name.cast_mut().cast())?;
         let id = u64::from(crate::f2::pg::require_relation(relid)?);
@@ -186,7 +186,7 @@ pub fn opt_rel_open(
     Ok((rel, (fl & 1) != 0, (fl & 2) != 0))
 }
 
-pub fn opt_require_any_priv(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+pub fn opt_require_any_priv(rel: *mut HostRel) -> Result<(), SiftError> {
     let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
     if u64::from(crate::f2::pg::acl_mask(
         relid as u32,
@@ -607,14 +607,14 @@ pub extern "C" fn sift_tbl_f1_option_names() -> usize {
 /// `rel`, `store`, and `cx` must be valid pointers.
 pub unsafe extern "C" fn sift_tbl_f2_load_options(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     cx: *mut HostMemCtx,
 ) {
     // SAFETY: loads option catalog rows and populates `CSiftF2StoreOpts` directly in Rust.
     unsafe {
         tbl_pg_void(rel, || {
             let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
-            let st = &mut *store.cast::<CSiftF2Store>();
+            let st = &mut *store;
             let empty = pg_strdup_in(cx, b"")?;
             st.opts.key_order = empty;
             st.opts.paths = empty;

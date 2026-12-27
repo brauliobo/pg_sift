@@ -447,7 +447,7 @@ unsafe fn kll_parts_sketch(
         .ptrs((idx, heap, snap));
     unsafe { st_op_res(7, &mut hr)? };
     let heard_xmin = if hr.i32s[2] != 0 {
-        unsafe { crate::f2::storage::part::vis::sift_vis_snap_xmin(snap) }
+        unsafe { crate::f2::storage::part::vis::sift_vis_snap_xmin(snap.cast()) }
     } else {
         0u64
     };
@@ -486,7 +486,7 @@ unsafe fn kll_parts_sketch(
         }
         let _vf = VisFree(vis.as_mut_ptr());
         let mut xc = unsafe { core::mem::zeroed::<CXidCache>() };
-        unsafe { sift_xid_cache_init(&mut xc, snap) };
+        unsafe { sift_xid_cache_init(&mut xc, snap.cast()) };
         let read = StructReadGuard::begin(idx)?;
         let mut walk = open_walk_from_read(idx, read.as_ref())?;
         let ver = walk.version;
@@ -524,7 +524,7 @@ unsafe fn kll_parts_sketch(
                         tv.l0_head,
                         rb.cast(),
                         spec_ptr.cast(),
-                        snap,
+                        snap.cast(),
                         ptr::null_mut(),
                         ptr::null_mut(),
                     );
@@ -649,7 +649,7 @@ unsafe fn kll_parts_sketch(
                     }
                     let mut sec = unsafe { core::mem::zeroed::<CSiftF2KllSec>() };
                     if !patched
-                        && unsafe { sift_f2_kll_load(idx, part_p, &mut sec) }
+                        && unsafe { sift_f2_kll_load(idx, part_p.cast(), &mut sec) }
                         && unsafe { sift_f2_kll_merge_col(&sec, leaf as u16, out) }
                     {
                         merged_ok = true;

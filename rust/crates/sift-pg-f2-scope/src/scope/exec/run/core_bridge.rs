@@ -143,7 +143,7 @@ unsafe fn prepare_set(
     ps: *mut c_void,
     expr: *mut c_void,
     ec: *mut c_void,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     funcid: Oid,
     collid: Oid,
     set: &mut SiftScopeDimSetC,
@@ -242,9 +242,9 @@ unsafe fn prepare_set(
 }
 
 pub unsafe fn dim_sets_prepare(
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     dx: &mut CSiftScopeDimExec,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -257,7 +257,7 @@ pub unsafe fn dim_sets_prepare(
     {
         if flt.op == SDFLT_IN_SET {
             let idx = flt.ival as i32;
-            let expr = unsafe { list_nth(cm.expr_list, layout.expr_dim_sets.0 + idx) };
+            let expr = unsafe { list_nth(cm.expr_list.cast(), layout.expr_dim_sets.0 + idx) };
             let fe = unsafe { &mut *dx.filters.add(f) };
             unsafe {
                 prepare_set(
@@ -278,7 +278,7 @@ pub unsafe fn dim_sets_prepare(
 
 pub unsafe fn dim_set_init_preds(
     pr: &crate::shared::SiftColPred,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     is_str: bool,
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeDimSetC, SiftStatus> {
@@ -343,7 +343,7 @@ pub unsafe fn meta_topk_in_reach_impl(
         let mut rk = 0u32;
         crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(
-                meta.cast(),
+                meta,
                 r,
                 0,
                 ring.as_mut_ptr(),
@@ -359,7 +359,7 @@ pub unsafe fn meta_topk_in_reach_impl(
         }
         let mut nb = 0u32;
         crate::check_status(unsafe {
-            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(meta.cast(), r, &mut nb, err)
+            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(meta, r, &mut nb, err)
         })?;
         if nb == 0 {
             continue;
@@ -368,7 +368,7 @@ pub unsafe fn meta_topk_in_reach_impl(
         let mut got_nb = 0u32;
         crate::check_status(unsafe {
             crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(
-                meta.cast(),
+                meta,
                 r,
                 bk.as_mut_ptr(),
                 nb,
@@ -533,12 +533,12 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn verify_member_cover(
-    css: *mut c_void,
+    css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     base: *mut c_void,
-    sc: *const c_void,
+    sc: *const sift_abi::HostScope,
     km: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     member_cover: *mut c_void,
     member_cover_type: Oid,
     keys: &[i64],
@@ -636,7 +636,7 @@ pub unsafe fn verify_member_cover(
             }
             let mv = unsafe { *live.add(i) };
             if !unsafe {
-                crate::host::sift_agg_scope_union_probe_has_member(&mut pr, mv, cm.ec, snap)
+                crate::host::sift_agg_scope_union_probe_has_member(&mut pr, mv, cm.ec.cast(), snap)
             } {
                 ok = false;
                 break;
@@ -718,7 +718,7 @@ pub unsafe fn verify_member_cover(
             ok = true;
         } else {
             let layout = unsafe { super::abi::scope_input_layout(sp, cm.nps, -1) };
-            let ps = unsafe { list_nth(cm.ps_list, layout.ps_member_rel) };
+            let ps = unsafe { list_nth(cm.ps_list.cast(), layout.ps_member_rel) };
             let mut seen = vec![0u8; (nlive as usize).div_ceil(8)];
             let mut nseen = 0usize;
             let mut bad = false;
@@ -737,7 +737,7 @@ pub unsafe fn verify_member_cover(
                 if sl.is_null() {
                     break;
                 }
-                let (d, isnull, typid, _, _) = match unsafe { slot_col(sl, 1, err) } {
+                let (d, isnull, typid, _, _) = match unsafe { slot_col(sl.cast(), 1, err) } {
                     Ok(v) => v,
                     Err(st) => {
                         unsafe { pg_pfree(live) };
@@ -801,7 +801,7 @@ unsafe fn fetch_live_key_members(
     base: *mut c_void,
     owner: *mut c_void,
     sp: &CScopeSpec,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     km: *mut c_void,
     key: i64,
     err: *mut SiftErrBuf,

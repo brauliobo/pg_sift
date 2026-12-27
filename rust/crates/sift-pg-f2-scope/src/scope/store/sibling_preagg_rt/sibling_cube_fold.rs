@@ -41,13 +41,13 @@ pub(super) unsafe fn leaf_direct_exact(
 ) -> Result<bool, SiftStatus> {
     let mut ph = -1i32;
     crate::check_status(unsafe {
-        sift_pg_slot_phys_direct(p.cast(), s.cast(), leaf, false, &mut ph, err)
+        sift_pg_slot_phys_direct(p, s.cast(), leaf, false, &mut ph, err)
     })?;
     if ph != leaf {
         return Ok(false);
     }
     let mut ex = false;
-    let rs = unsafe { sift_pg_slot_leaf_exact(p.cast(), s.cast(), leaf, &mut ex, err) };
+    let rs = unsafe { sift_pg_slot_leaf_exact(p, s.cast(), leaf, &mut ex, err) };
     if rs != SiftStatus::Ok {
         Err(rs)
     } else {
@@ -98,7 +98,7 @@ pub(super) unsafe fn load_dim_maps(
     s: *mut CScopeSlot,
     sp: &CSiblingPreagg,
     index: *mut HostRel,
-    ppart: *mut c_void,
+    ppart: *mut sift_pg_col::host::types::CSiftPart,
     cd: &CPreaggCubeFull,
     cand: &SiblingPreaggCand,
     err: *mut SiftErrBuf,
@@ -110,16 +110,14 @@ pub(super) unsafe fn load_dim_maps(
     };
     let mut base_part = ptr::null_mut();
     let load_dict = |leaf: i32,
-                     base_part: &mut *mut c_void|
+                     base_part: &mut *mut sift_pg_col::host::types::CSiftPart|
      -> Result<*const CPartDict, SiftStatus> {
         let mut dict = ptr::null();
         // SAFETY: loads dictionary from `ppart` with fallback to `base_part`.
         crate::check_status(unsafe { sift_pg_part_dict_load(index, ppart, leaf, &mut dict, err) })?;
         if dict.is_null() {
             if base_part.is_null() {
-                crate::check_status(unsafe {
-                    sift_pg_over_slot_part(p.cast(), s, base_part, err)
-                })?;
+                crate::check_status(unsafe { sift_pg_over_slot_part(p, s, base_part, err) })?;
             }
             crate::check_status(unsafe {
                 sift_pg_part_dict_load((*p).rel, *base_part, leaf, &mut dict, err)
@@ -294,7 +292,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
     unsafe {
         pg_rs_call(p.rel, |eb| {
             let (mut s_raw, mut g0) = (ptr::null_mut::<c_void>(), 0u32);
-            let rs = sift_pg_over_slot_of(p_ptr.cast(), base_gidx, &mut s_raw, &mut g0, eb);
+            let rs = sift_pg_over_slot_of(p_ptr, base_gidx, &mut s_raw, &mut g0, eb);
             if rs != SiftStatus::Ok || s_raw.is_null() {
                 return rs;
             }
@@ -351,7 +349,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                 if !got || (base_bytes > 0 && preagg_bytes >= base_bytes) {
                     continue;
                 }
-                crate::try_status!(sift_host_pg_mcxt_reset(sp.read_cx.cast(), eb));
+                crate::try_status!(sift_host_pg_mcxt_reset(sp.read_cx, eb));
                 let old = sift_pg_mcxt_switch(sp.read_cx);
                 let mut all_grans: Vec<(*mut SiftScopePreaggCellC, u32)> = Vec::new();
                 let mut total_cells = 0u64;
@@ -522,7 +520,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                         emit(ctx, cells_p.add(c));
                     }
                 }
-                let _ = sift_host_pg_mcxt_reset(sp.read_cx.cast(), eb);
+                let _ = sift_host_pg_mcxt_reset(sp.read_cx, eb);
                 handled = true;
                 return SiftStatus::Ok;
             }

@@ -8,7 +8,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF1Log, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
     sift_cpg_cur_cid, sift_cpg_cur_xid, sift_cpg_now_ts, sift_cpg_rel_close, sift_cpg_rel_indrelid,
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_r3_trk_recovery_in_progress() -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_is_heap_am(rel: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_r3_trk_is_heap_am(rel: *mut HostRel) -> bool {
     unsafe { pg::relam(rel) != 0 }
 }
 
@@ -169,12 +169,12 @@ pub(crate) unsafe fn sift_r3_trk_rel_nblocks(
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_index_is_valid(index: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_r3_trk_index_is_valid(index: *mut HostRel) -> bool {
     unsafe { pg::indisvalid(index.cast()) != 0 }
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_r3_trk_index_ready(index: *mut HostRel) -> bool {
     unsafe { pg::index_ready(index.cast()) != 0 }
 }
 
@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_r3_trk_naptime_ms() -> i32 {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_async_maint_ok(index: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_r3_trk_async_maint_ok(index: *mut HostRel) -> bool {
     unsafe { pg::is_parallel_worker(index.cast()) != 0 }
 }
 
@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_r3_trk_check_rowkey_valid(
 pub(crate) unsafe fn sift_r3_trk_log_get(
     index: *mut HostRel,
     header_only: bool,
-    out_log: &mut *mut c_void,
+    out_log: &mut *mut HostF1Log,
     out_chan: *mut SiftTombChanC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -250,14 +250,17 @@ pub(crate) unsafe fn sift_r3_trk_log_create(
 #[inline]
 pub(crate) unsafe fn sift_r3_trk_log_set_chan(
     index: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     chan: *const SiftTombChanC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_cpg_tomb_set_chan(index, log, chan.cast(), eb) }
+    unsafe { sift_cpg_tomb_set_chan(index, log.cast(), chan.cast(), eb) }
 }
 
-pub(crate) unsafe fn sift_r3_trk_log_read_chan(log: *const c_void, out_chan: *mut SiftTombChanC) {
+pub(crate) unsafe fn sift_r3_trk_log_read_chan(
+    log: *const HostF1Log,
+    out_chan: *mut SiftTombChanC,
+) {
     unsafe { pg::dvecs(log.cast_mut(), out_chan.cast()) };
 }
 
@@ -277,7 +280,7 @@ pub(crate) unsafe fn sift_r3_trk_hear_channel(
 pub(crate) unsafe fn sift_r3_trk_baseline(
     index: *mut HostRel,
     heap: *mut HostRel,
-    log: *mut c_void,
+    log: *mut HostF1Log,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::pg_value!(unsafe { pg::raw::track_wait(eb) });
@@ -312,7 +315,17 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
         for &off in &offs[..n] {
             let key = (u64::from(blk) << 16) | u64::from(off);
             let st = unsafe {
-                sift_cpg_tomb_append(index, log, key, xid, cid, SIFT_TOMB_DELETE as u8, 0, 0, eb)
+                sift_cpg_tomb_append(
+                    index,
+                    log.cast(),
+                    key,
+                    xid,
+                    cid,
+                    SIFT_TOMB_DELETE as u8,
+                    0,
+                    0,
+                    eb,
+                )
             };
             if st != SiftStatus::Ok {
                 out_st = st;

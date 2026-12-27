@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_f2_scan_pin(
 pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
     rel: *mut HostRel,
     pin: *mut c_void,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     def: *const CColDef,
     pred: *const CColPred,
     ex: *const CVariantExcSummary,
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_f2_exc_blocks_pred(
 pub unsafe fn sift_rs_f2_exc_blocks_pred(
     rel: *mut HostRel,
     pin: *mut c_void,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     def: *const CColDef,
     pred: *const CColPred,
     ex: *const CVariantExcSummary,
@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
         return Ok(());
     }
     // SAFETY: `part` points to a valid `SiftPart`.
-    let hdr = unsafe { (*part.cast::<CSiftPart>()).hdr };
+    let hdr = unsafe { (*part).hdr };
     if hdr.version < SIFT_PARTHDR_VERSION_2_1 {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         unsafe { *out_blocks = true };
@@ -335,7 +335,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     def: *const CColDef,
     pred: *const CColPred,
     ex: *const CVariantExcSummary,
@@ -360,7 +360,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
         }
         if part.is_null()
                 // SAFETY: `part` points to a valid `SiftPart` when non-null.
-                || unsafe { (*part.cast::<CSiftPart>()).hdr.version } < SIFT_PARTHDR_VERSION_2_1
+                || unsafe { (*part).hdr.version } < SIFT_PARTHDR_VERSION_2_1
         {
             blocked = true;
             break;
@@ -402,7 +402,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
 
 unsafe fn classify_exc_lazy(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gdir: &mut *mut CGranuleDesc,
     granule: u32,
     col: c_int,
@@ -433,13 +433,13 @@ unsafe fn pin_read_optional_sec(
     // SAFETY: `pin` points to a valid `SiftF2PartPin`.
     let part = unsafe { (*pin).part.cast_const() };
     // SAFETY: checks whether section `tag` is present in `part`.
-    if unsafe { sift_f2d_part_section(part.cast::<c_void>(), tag) }.is_null() {
+    if unsafe { sift_f2d_part_section(part, tag) }.is_null() {
         return Ok(None);
     }
 
     let (buf, len) = sift_pg_base::guard::host_out((ptr::null_mut(), 0u64), |(buf, len), eb| {
         // SAFETY: reads section `tag` under `SIFT_HOST_TRY`.
-        unsafe { sift_f2d_part_read_sec_try(rel, part.cast::<c_void>(), tag, len, buf, eb) }
+        unsafe { sift_f2d_part_read_sec_try(rel, part, tag, len, buf, eb) }
     })?;
     if buf.is_null() || len == 0 {
         return Ok(None);
@@ -451,7 +451,7 @@ unsafe fn pin_read_optional_sec(
 /// Caller upholds the pointer contract of `sift_f2_exc_has_wide_blob`.
 pub unsafe fn sift_rs_f2_exc_has_wide_blob(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out_has: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -579,7 +579,7 @@ pub unsafe fn sift_rs_f2_pin_zones(
     // SAFETY: `part` points to a valid `SiftPart`.
     let hdr = unsafe { (*part).hdr };
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-    let zs = unsafe { sift_f2d_part_section(part.cast::<c_void>(), SEC_ZONES) };
+    let zs = unsafe { sift_f2d_part_section(part, SEC_ZONES) };
     let ng = hdr.ngranules;
     let ncols = hdr.ncols;
     if zs.is_null()
@@ -613,7 +613,7 @@ pub unsafe fn sift_rs_f2_pin_zones(
     unsafe {
         sift_f2d_part_read_sec_kept_try(
             rel,
-            part.cast::<c_void>(),
+            part,
             zs,
             (leaf as u64) * u64::from(ng) * ZONE_SIZE,
             u64::from(ng) * ZONE_SIZE,
@@ -656,7 +656,7 @@ pub unsafe fn sift_rs_f2_pin_point(
         // SAFETY: `pin_p` is valid.
         let (part, cx) = unsafe { ((*pin_p).part.cast::<c_void>(), (*pin_p).cx) };
         let p = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_f2d_point_dir_open_try(rel, part, cx, output, eb)
+            sift_f2d_point_dir_open_try(rel, part.cast(), cx, output, eb)
         })?;
         // SAFETY: updates `pin` fields and notifies pin cache.
         unsafe {

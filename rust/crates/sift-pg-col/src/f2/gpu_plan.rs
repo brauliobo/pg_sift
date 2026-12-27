@@ -101,7 +101,7 @@ pub struct CR3GpuQueryView {
     pub rel: *mut HostRel,
     pub heap: *mut HostRel,
     pub store: *mut c_void,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub loc: CRelFileLocator,
     pub ncols: c_int,
     pub leaf: [c_int; SIFT_VK_MAXCOLS],
@@ -717,7 +717,15 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             let mut sp_ptr: *mut [u32; 2] = ptr::null_mut();
             // SAFETY: computes granule spans from part marks/zones.
             let nsp = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-                sift_r3_gpu_part_spans(q, pv.parts[pi].part, kp, plan_cx, &mut sp_ptr, output, eb)
+                sift_r3_gpu_part_spans(
+                    q,
+                    pv.parts[pi].part.cast(),
+                    kp,
+                    plan_cx,
+                    &mut sp_ptr,
+                    output,
+                    eb,
+                )
             })?;
             if nsp > 0 && !sp_ptr.is_null() {
                 // SAFETY: `sp_ptr` holds `nsp` pairs.

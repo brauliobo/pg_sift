@@ -59,7 +59,7 @@ pub(super) unsafe fn sift_col_meta_read_tail(
 #[inline]
 pub(super) unsafe fn sift_plan_cache_get(
     rel: *mut sift_abi::HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     unsafe { (crate::host::sift_plan_cache_get(rel, mcxt)).cast() }
 }
@@ -68,25 +68,25 @@ pub(super) unsafe fn sift_plan_cache_get(
 pub(super) unsafe fn sift_plan_ensure_hydrated(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) {
-    unsafe { crate::host::sift_plan_ensure_hydrated(rel, plan_p, mcxt.cast()) }
+    unsafe { crate::host::sift_plan_ensure_hydrated(rel, plan_p, mcxt) }
 }
 
 #[inline]
 pub(super) unsafe fn sift_plan_has_l0(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const c_void,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> bool {
-    unsafe { crate::host::sift_plan_has_l0(rel, plan_p, mcxt.cast()) }
+    unsafe { crate::host::sift_plan_has_l0(rel, plan_p, mcxt) }
 }
 
 #[inline]
 pub(super) unsafe fn sift_agg_preagg_visible_parts(
     heap: *mut sift_abi::HostRel,
     base: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     plan_p: *mut *const c_void,
     att_bloom: u64,
 ) -> CPreaggVisibleParts {

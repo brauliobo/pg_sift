@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_tbl_blob_read(
     rel: *mut HostRel,
     ref_bytes: *const c_char,
     ref_len: u32,
-    dst_cx: *mut c_void,
+    dst_cx: *mut sift_abi::HostMemCtx,
     datum_out: *mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let (hdr, exts, inline_bytes) = decode_checked_ref(rel, ref_bytes, ref_len)?;

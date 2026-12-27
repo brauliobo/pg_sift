@@ -266,7 +266,7 @@ pub(crate) unsafe fn ring_slot_rows(rg: *mut CLoadRing, idx: usize) -> *mut u8 {
     unsafe { rg.cast::<u8>().add((*rg).data_off + idx * (*rg).cap) }
 }
 
-pub(crate) fn ring_room_rs(st: *mut c_void, pending: c_int) -> bool {
+pub(crate) fn ring_room_rs(st: *mut sift_abi::HostTableState, pending: c_int) -> bool {
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let nsegs: c_int = unsafe { rd_at(dir, crate::dml::c_prims::dir_off::NSEGS) };
     let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
@@ -281,12 +281,12 @@ pub(crate) fn load_write_group_rs(
     seg_out: &mut CSiftSegEntry,
 ) -> Result<(), SiftError> {
     let st = tbl_rel_impl(rel)?;
-    let l = layout_of_rs(rel, st)?;
+    let l = layout_of_rs(rel, st.cast())?;
     let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
     let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-    let rowcx = mcxt_create_small(cx, c"sift_table load row")?;
-    let old = unsafe { MemoryContextSwitchTo(cx) };
+    let rowcx = mcxt_create_small(cx.cast(), c"sift_table load row")?;
+    let old = unsafe { MemoryContextSwitchTo(cx.cast()) };
     let res = (|| -> Result<(), SiftError> {
         let schema: *const c_void = unsafe { rd_at(l, 0) };
         let pol = layout_policy_rs(rel, l.cast())?;
@@ -296,7 +296,7 @@ pub(crate) fn load_write_group_rs(
             rel,
             l: l,
             policy: pol,
-            cxt: cx,
+            cxt: cx.cast(),
             batch: batch.cast(),
             wt: ptr::null_mut(),
             w: ptr::null_mut(),
@@ -371,7 +371,7 @@ pub(crate) fn load_write_group_rs(
                     }
                     Ok(())
                 })();
-                unsafe { MemoryContextSwitchTo(cx) };
+                unsafe { MemoryContextSwitchTo(cx.cast()) };
                 let _ = mcxt_reset(rowcx);
                 step?;
                 p = unsafe { p.add(maxalign(rec.len as usize)) };
@@ -383,7 +383,7 @@ pub(crate) fn load_write_group_rs(
         Ok(())
     })();
     unsafe { MemoryContextSwitchTo(old) };
-    let _ = mcxt_delete(cx);
+    let _ = mcxt_delete(cx.cast());
     res
 }
 
@@ -468,7 +468,7 @@ pub(crate) fn ring_reap_rs(
 pub(crate) fn ring_publish_inline_rs(
     rl: &mut LoadRingLeader,
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
 ) -> Result<bool, SiftError> {
     #[cfg(feature = "testing")]
     if unsafe { sift_test_load_reap_late } {
@@ -488,15 +488,15 @@ pub(crate) fn ring_publish_inline_rs(
         }
     }
     while ring_reap_rs(rl, rel, false)? {}
-    let st_cxt: *mut c_void = unsafe { rd_at(st, rel_off::CXT) };
-    let dir_slot = unsafe { ptr_at(st, rel_off::DIR) };
-    unsafe { sift_dir_reload(rel, dir_slot.cast(), st_cxt.cast()) };
+    let st_cxt: *mut sift_abi::HostMemCtx = unsafe { rd_at(st, rel_off::CXT) };
+    let dir_slot = unsafe { ptr_at(st.cast(), rel_off::DIR) };
+    unsafe { sift_dir_reload(rel, dir_slot.cast(), st_cxt) };
     let mut pub_ok = true;
     if rl.segs.len() >= load_publish_threshold() {
         #[cfg(feature = "testing")]
         crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_PUBLISH as i32)?;
         crate::table::f2::pg::lock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
-        unsafe { sift_dir_reload(rel, dir_slot.cast(), st_cxt.cast()) };
+        unsafe { sift_dir_reload(rel, dir_slot.cast(), st_cxt) };
         let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
         let nsegs: c_int = unsafe { rd_at(dir, crate::dml::c_prims::dir_off::NSEGS) };
         let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
@@ -528,8 +528,8 @@ pub(crate) fn ring_publish_inline_rs(
 
 pub(crate) fn ring_start_rs(
     rel: *mut sift_abi::HostRel,
-    st: *mut c_void,
-    cxt: *mut c_void,
+    st: *mut sift_abi::HostTableState,
+    cxt: *mut sift_abi::HostMemCtx,
     unit_kb: c_int,
     rows_buf: &[u8],
 ) -> Result<Option<(LoadRingLeader, *mut u8, usize)>, SiftError> {
@@ -538,9 +538,9 @@ pub(crate) fn ring_start_rs(
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
     let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
     let head = maxalign(size_of::<CLoadRing>() + (ns as usize) * size_of::<CLoadSlot>());
-    let st_cxt: *mut c_void = unsafe { rd_at(st, rel_off::CXT) };
-    let dir_slot = unsafe { ptr_at(st, rel_off::DIR) };
-    unsafe { sift_dir_reload(rel, dir_slot.cast(), st_cxt.cast()) };
+    let st_cxt: *mut sift_abi::HostMemCtx = unsafe { rd_at(st, rel_off::CXT) };
+    let dir_slot = unsafe { ptr_at(st.cast(), rel_off::DIR) };
+    unsafe { sift_dir_reload(rel, dir_slot.cast(), st_cxt) };
     if !ring_room_rs(st, 0)
         || !crate::table::f2::pg::try_lock_page(rel, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?
     {

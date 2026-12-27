@@ -267,7 +267,7 @@ pub unsafe fn sift_segs_cuts(
                     let bytes = (cap as usize) * size_of::<CRunSample>();
                     let mut nb = ptr::null_mut();
                     let st = if all.is_null() {
-                        pg_alloc(cxt, bytes, false, false, &mut nb, &mut eb)
+                        pg_alloc(cxt.cast(), bytes, false, false, &mut nb, &mut eb)
                     } else {
                         pg_repalloc(all.cast(), bytes, false, &mut nb, &mut eb)
                     };
@@ -292,10 +292,10 @@ pub unsafe fn sift_segs_write_docs(
     segs: *mut *mut CSiftSegment,
     nsegs: c_int,
     budget: usize,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftSegmentWriter {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: merges doc headers from segments inside a temporary context.
@@ -377,7 +377,7 @@ pub unsafe fn sift_segs_write(
     segs: *mut *mut CSiftSegment,
     nsegs: c_int,
     budget: usize,
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     ref_p: *const CSiftScoreRef,
     entry: *mut SiftSegEntry,
@@ -489,7 +489,7 @@ unsafe extern "C" fn dump_postings_cb(
 pub unsafe extern "C" fn sift_run_from_segment(
     seg: *mut CSiftSegment,
     _ref_p: *const CSiftScoreRef,
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftRun {
     // SAFETY: streams live part of `seg` into a new `CSiftRun` allocated in `mcxt`.
     unsafe {

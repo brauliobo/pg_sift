@@ -173,14 +173,17 @@ pub(crate) unsafe fn pod_cast<A, B>(v: A) -> B {
 
 pub use crate::pg::server::{MemoryContextAlloc, MemoryContextAllocZero, bms_add_member};
 unsafe extern "C" {
-    pub fn MemoryContextAllocHuge(a0: *mut core::ffi::c_void, a1: usize) -> *mut core::ffi::c_void;
+    pub fn MemoryContextAllocHuge(
+        a0: *mut sift_abi::HostMemCtx,
+        a1: usize,
+    ) -> *mut core::ffi::c_void;
     pub fn sift_manifest_read_parts(
         a0: *mut core::ffi::c_void,
         a1: *const core::ffi::c_void,
         a2: *mut core::ffi::c_int,
     ) -> *mut core::ffi::c_void;
     pub fn sift_uncommitted_guard_track_part(
-        a0: *mut core::ffi::c_void,
+        a0: *mut sift_abi::HostBuildGuard,
         a1: *const core::ffi::c_void,
         a2: u32,
     );
@@ -203,7 +206,7 @@ pub use crate::host::sift_part_read_granule;
 #[inline]
 pub unsafe fn sift_part_granule_dir(
     a0: *mut core::ffi::c_void,
-    a1: *mut core::ffi::c_void,
+    a1: *mut sift_pg_col::host::types::CSiftPart,
 ) -> *const core::ffi::c_void {
     unsafe { crate::host::sift_part_granule_dir(a0, a1.cast_const()).cast_const() }
 }

@@ -36,7 +36,7 @@ use crate::plan::host::pg_leaf;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
@@ -114,44 +114,44 @@ use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::client;
 pub use backend::query::map_pb_tag as node_tag;
 pub fn list_len(list: *const c_void) -> i32 {
-    client::list_length(list) as i32
+    client::list_length(list.cast()) as i32
 }
 pub fn list_nth(list: *const c_void, idx: i32) -> *mut c_void {
-    backend::u2p(client::list_ptr(list, idx as i64))
+    backend::u2p(client::list_ptr(list.cast(), idx as i64))
 }
-pub fn list_nth_int(list: *const c_void, idx: i32) -> i32 {
+pub fn list_nth_int(list: *const PgList, idx: i32) -> i32 {
     client::list_int(list, idx as i64) as i32
 }
-pub fn list_nth_oid(list: *const c_void, idx: i32) -> u32 {
+pub fn list_nth_oid(list: *const PgList, idx: i32) -> u32 {
     client::list_oid(list, idx as i64) as u32
 }
-pub fn list_member_ptr(list: *const c_void, ptr: *const c_void) -> bool {
+pub fn list_member_ptr(list: *const PgList, ptr: *const c_void) -> bool {
     client::contains_ptr(list, ptr.cast_mut()) != 0
 }
-pub fn list_member_int(list: *const c_void, v: i32) -> bool {
+pub fn list_member_int(list: *const PgList, v: i32) -> bool {
     client::contains_int(list, v as i64) != 0
 }
-pub fn bms_next_member(bms: *const c_void, prev: i32) -> i32 {
+pub fn bms_next_member(bms: *const PgBitmapset, prev: i32) -> i32 {
     if bms.is_null() {
         return -2;
     }
     client::bitmap(bms).next(prev)
 }
-pub fn bms_is_empty(bms: *const c_void) -> bool {
+pub fn bms_is_empty(bms: *const PgBitmapset) -> bool {
     bms.is_null()
 }
-pub fn bms_membership(bms: *const c_void) -> u64 {
+pub fn bms_membership(bms: *const PgBitmapset) -> u64 {
     client::bitmap(bms).membership()
 }
-pub fn bms_is_member(x: i32, bms: *const c_void) -> bool {
+pub fn bms_is_member(x: i32, bms: *const PgBitmapset) -> bool {
     client::bitmap(bms).member(x)
 }
 pub(crate) use crate::plan::host::pg_leaf::{
     append as pg_lappend, list1 as pg_list_make1, list2 as pg_list_make2, list3 as pg_list_make3,
 };
-pub fn pg_list_free(list: *mut c_void) -> Result<(), SiftError> {
+pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     if !list.is_null() {
-        pg_leaf::free_list(list)?;
+        pg_leaf::free_list(list.cast())?;
     }
     Ok(())
 }
@@ -175,18 +175,18 @@ pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
 }
 
 #[inline]
-pub fn pg_mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg_leaf::switch(cx))
+pub fn pg_mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
+    Ok(pg_leaf::switch(cx.cast()).cast())
 }
 
 #[inline]
-pub fn pg_mcxt_reset(cx: *mut c_void) -> Result<(), SiftError> {
-    pg_leaf::reset_context(cx).map(|_| ())
+pub fn pg_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    pg_leaf::reset_context(cx.cast()).map(|_| ())
 }
 
 #[inline]
-pub fn pg_mcxt_delete(cx: *mut c_void) -> Result<(), SiftError> {
-    pg_leaf::delete_context(cx).map(|_| ())
+pub fn pg_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    pg_leaf::delete_context(cx.cast()).map(|_| ())
 }
 
 #[inline]

@@ -21,13 +21,13 @@ use crate::scan::{
     CS_OFF_GB, CS_OFF_GB_GLEAF, CS_OFF_GB_LEAF, CS_OFF_GF_GLEAF, CS_OFF_GF_LEAF, CS_OFF_GF_N,
     CS_OFF_GF_VALS, CS_OFF_GFMEM, CS_OFF_GFSRC, CS_OFF_GPIN_N, CS_OFF_GPIN_VALS, CS_OFF_MEM,
     CS_OFF_MEM_LOADED, CS_OFF_MEM_PARTIAL, CS_OFF_NGB, CS_OFF_NMEM, CS_OFF_NSEG, CS_OFF_SCHEMA,
-    CS_OFF_SEG, CSEG_OFF_ENTRY, CSEG_OFF_SBDIR, CSEG_OFF_SCHEMA, ColCursorC, ColGOrdMemC, ColMemC,
-    GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, SiftColSBRefC, alloc_in_try,
-    bit_test, cbatch_dead, cchunk_decode_try, cgord_free_cap, cgord_mem_cap, check_status,
-    collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_group, cseg_gorder_group_at_try,
-    cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_slot,
-    cseg_live_rows_try, cseg_live_try, cseg_unit_fill_try, cseg_unit_view_try, cunit_keys_try,
-    gkept_stat_bump, palloc_try, pfree_try, repalloc_try,
+    CS_OFF_SEG, CSEG_OFF_ENTRY, CSEG_OFF_SCHEMA, ColCursorC, ColGOrdMemC, ColMemC, GFreeTokC,
+    GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, alloc_in_try, bit_test, cbatch_dead,
+    cchunk_decode_try, cgord_free_cap, cgord_mem_cap, check_status, collate_is_c,
+    cseg_decode_unit_leaves_try, cseg_gorder_group, cseg_gorder_group_at_try, cseg_gorder_has,
+    cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_slot, cseg_live_rows_try, cseg_live_try,
+    cseg_unit_fill_try, cseg_unit_view_try, cunit_keys_try, gkept_stat_bump, palloc_try, pfree_try,
+    repalloc_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::{SiftSegEntryC, cbatch_create_try};
@@ -52,7 +52,7 @@ struct GroupSegC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColGroupsC {
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     desc: bool,
     single: bool,
     only: i64,
@@ -81,19 +81,15 @@ struct GOrdFree {
 }
 
 #[inline]
-unsafe fn seg_entry(seg: *const c_void) -> *const SiftSegEntryC {
+unsafe fn seg_entry(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftSegEntryC {
     // SAFETY: `seg` is valid.
     unsafe { (seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC }
 }
 
 #[inline]
-unsafe fn seg_sbdir(seg: *const c_void) -> *const SiftColSBRefC {
-    // SAFETY: `seg` is valid.
-    unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SBDIR) as *const *const SiftColSBRefC) }
-}
-
-#[inline]
-unsafe fn seg_schema(seg: *const c_void) -> *const SiftColSchema {
+unsafe fn seg_schema(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+) -> *const SiftColSchema {
     // SAFETY: `seg` is valid.
     unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SCHEMA) as *const *const SiftColSchema) }
 }
@@ -171,7 +167,7 @@ fn gfree_slot(f: &GOrdFree, g: i64) -> c_int {
 }
 
 pub(crate) unsafe fn open_unit_view(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     err: *mut SiftErrBuf,
 ) -> Result<SiftCUnitViewC, SiftStatus> {
@@ -191,7 +187,7 @@ pub(crate) unsafe fn open_unit_view(
 }
 
 pub(crate) unsafe fn fill_unit_chunk_if_present(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     view: &SiftCUnitViewC,
     col: c_int,
@@ -214,7 +210,7 @@ pub(crate) unsafe fn fill_unit_chunk_if_present(
 }
 
 pub(crate) unsafe fn seg_gorder_covers_all(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     check_group: impl FnOnce(c_int) -> bool,
     err: *mut SiftErrBuf,
@@ -239,14 +235,14 @@ pub(crate) unsafe fn seg_gorder_covers_all(
 }
 
 unsafe fn gord_load_unit(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     f: &mut GOrdFree,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `seg` is valid.
     unsafe {
-        let ref_u = &*seg_sbdir(seg).add(u as usize);
+        let ref_u = &*(*seg).sbdir.add(u as usize);
         let view = open_unit_view(seg, u, err)?;
         let ncols = (*seg_schema(seg)).ncols;
         for col in 0..ncols {
@@ -340,7 +336,7 @@ unsafe fn gord_load_unit(
 }
 
 pub(crate) unsafe fn gord_free_group_values_impl(
-    seg: *mut c_void,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     gcol: c_int,
     vals: *mut i64,
     n: &mut u64,
@@ -350,7 +346,7 @@ pub(crate) unsafe fn gord_free_group_values_impl(
     unsafe {
         let nsb = seg_nsb(seg);
         for u in 0..nsb {
-            let ref_u = &*seg_sbdir(seg).add(u as usize);
+            let ref_u = &*(*seg).sbdir.add(u as usize);
             let view = open_unit_view(seg, u, err)?;
             fill_unit_chunk_if_present(seg, u, &view, gcol, err)?;
             let mut c = core::mem::zeroed::<SiftCChunkC>();
@@ -388,7 +384,11 @@ pub(crate) unsafe fn gord_free_group_values_impl(
     }
 }
 
-unsafe fn gfree_loaded(src: *const c_void, leaf: c_int, gleaf: c_int) -> bool {
+unsafe fn gfree_loaded(
+    src: *const crate::abi::src::SiftColSourceC,
+    leaf: c_int,
+    gleaf: c_int,
+) -> bool {
     // SAFETY: `src` is valid.
     unsafe {
         if !src_field::<bool>(src, CS_OFF_GFSRC)
@@ -417,7 +417,7 @@ unsafe fn gfree_loaded(src: *const c_void, leaf: c_int, gleaf: c_int) -> bool {
 }
 
 unsafe fn gfree_open(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     err: *mut SiftErrBuf,
@@ -546,7 +546,7 @@ unsafe fn gfree_open(
 }
 
 pub(crate) unsafe fn gord_mem_load_impl(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     rows: u64,
@@ -668,7 +668,7 @@ unsafe fn seg_head(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_gorder_groups_open(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     gcol: c_int,
     kcol: c_int,
     only: *const i64,

@@ -118,7 +118,7 @@ pub unsafe fn sift_compact_batch_begin(b: *mut CSiftCompactBatch, version: u64) 
         sift_host_pin_heap();
         sift_fsm_meta_pool_drain(br.rel);
         sift_col_meta_maybe_upgrade_24(br.rel);
-        let ksig = sift_f2_spec_key_sig(br.spec.cast());
+        let ksig = sift_f2_spec_key_sig(br.spec);
         br.list = sift_manifest_batch_begin(br.rel, br.entry, version, ksig);
         br.outputs = sift_spool_budget(batch_output_budget(br.entry));
         br.xform_cx =
@@ -295,7 +295,7 @@ pub unsafe fn sift_compact_batch_stage(
                 sift_mem_init_sub(
                     mem_ptr,
                     c"f2_compact".as_ptr(),
-                    cx.cast(),
+                    cx,
                     true,
                     sift_maint_worker_budget_bytes(2, 1),
                 );
@@ -488,5 +488,5 @@ pub(crate) unsafe fn sift_mem_allocset_exact_create(
     name: *const core::ffi::c_char,
 ) -> *mut HostMemCtx {
     // SAFETY: forwards opaque PG MemoryContext pointer across `HostMemCtx` alias.
-    unsafe { crate::host::sift_mem_allocset_exact_create(parent.cast(), name).cast() }
+    unsafe { crate::host::sift_mem_allocset_exact_create(parent, name) }
 }

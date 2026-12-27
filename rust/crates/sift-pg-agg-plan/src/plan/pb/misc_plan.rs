@@ -167,7 +167,7 @@ fn collect_derived_scan(
         push_unique_u32(ams, proj_am);
     }
     for i in 0..list_len(scope_oids_list) {
-        let oid = list_nth_oid(scope_oids_list, i);
+        let oid = list_nth_oid(scope_oids_list.cast(), i);
         if oid != 0 {
             push_unique_u32(oids, oid);
             push_unique_u32(ams, scope_am);
@@ -190,8 +190,8 @@ fn collect_derived_scan(
 
 fn collect_derived_node(
     plan: *const c_void,
-    subplans: *const c_void,
-    scratch: *mut c_void,
+    subplans: *const sift_abi::PgList,
+    scratch: *mut sift_abi::HostMemCtx,
     oids: &mut Vec<u32>,
     ams: &mut Vec<u32>,
 ) -> Result<(), SiftError> {
@@ -232,7 +232,7 @@ fn collect_derived_node(
         let plan_id = query::node_fields::subplan_id(sp) as i32;
         if plan_id > 0 {
             collect_derived_node(
-                list_nth(subplans, plan_id - 1),
+                list_nth(subplans.cast(), plan_id - 1),
                 subplans,
                 scratch,
                 oids,
@@ -257,19 +257,19 @@ pub fn stmt_collect_derived_rs(ps: *const c_void) -> Result<(Vec<u32>, Vec<u32>)
     let subplans = psi.subplans;
 
     let res = (|| -> Result<(), SiftError> {
-        collect_derived_node(plan_tree, subplans, scratch, &mut oids, &mut ams)?;
-        for i in 0..list_len(subplans) {
+        collect_derived_node(plan_tree, subplans, scratch.cast(), &mut oids, &mut ams)?;
+        for i in 0..list_len(subplans.cast()) {
             collect_derived_node(
-                list_nth(subplans, i),
+                list_nth(subplans.cast(), i),
                 subplans,
-                scratch,
+                scratch.cast(),
                 &mut oids,
                 &mut ams,
             )?;
         }
         Ok(())
     })();
-    let _ = pg_mcxt_delete(scratch);
+    let _ = pg_mcxt_delete(scratch.cast());
     res?;
     Ok((oids, ams))
 }
@@ -287,7 +287,7 @@ pub(super) fn make_date_pli_rs(
 }
 
 pub(super) fn union_day_shifts_rs(
-    exprs: *mut *mut c_void,
+    exprs: *mut *mut sift_abi::PgList,
     narms: i32,
     shifts: *mut *mut c_void,
     base_out: *mut *mut c_void,
@@ -315,7 +315,7 @@ pub(super) fn union_day_shifts_rs(
 pub(super) fn place_date_shift_key_rs(
     p: *mut c_void,
     out_e: *mut c_void,
-    group_exprs: *const c_void,
+    group_exprs: *const sift_abi::PgList,
     has_var: *mut c_void,
     add_var: *mut c_void,
 ) -> Result<bool, SiftError> {
@@ -394,7 +394,7 @@ pub(super) fn cte_window_subq_props_rs(
 }
 
 pub(super) fn export_slice_cuts(e: *mut c_void, h: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(slice_cuts_rs(e, h)?)
+    Ok(slice_cuts_rs(e.cast(), h)?)
 }
 
 pub(super) fn export_cut_find(c: *mut c_void, a: *mut c_void) -> Result<*mut c_void, SiftError> {
@@ -407,7 +407,7 @@ pub(super) fn export_cut_desc(b: *mut c_void, a: *mut c_void) -> Result<(), Sift
 
 pub(super) fn export_hybrid_par_shape_ok(
     r: *mut c_void,
-    l: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
     t: *mut c_void,
     fa: bool,
 ) -> Result<u64, SiftError> {
@@ -416,7 +416,7 @@ pub(super) fn export_hybrid_par_shape_ok(
 
 pub(super) fn export_hybrid_par_can_par(
     r: *mut c_void,
-    l: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
     ks: *mut c_void,
     qs: *mut c_void,
     ql: *mut c_void,
@@ -425,12 +425,12 @@ pub(super) fn export_hybrid_par_can_par(
     rk: bool,
     k: i64,
 ) -> Result<u64, SiftError> {
-    hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs, ql, cl).map(u64::from)
+    hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql, cl.cast()).map(u64::from)
 }
 
 pub(super) fn export_hybrid_par_add_partial(
     r: *mut c_void,
-    l: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
     t: *mut c_void,
     s: *mut c_void,
     c: f64,

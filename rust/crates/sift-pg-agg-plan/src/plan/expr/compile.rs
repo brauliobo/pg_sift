@@ -182,7 +182,7 @@ fn pgexpr_open_pg(cx: u64, ps: u64, e: u64, xr: &mut CSiftAggPgExpr) -> Result<(
     let ety = pg_op(6, e, 0, 0)?;
     let tb = s1_ast_q(21, ety, 0, 0, 0, 1)?[0];
     xr.slot = slot as usize as *mut core::ffi::c_void;
-    xr.econtext = ec as usize as *mut core::ffi::c_void;
+    xr.econtext = ec as usize as *mut sift_abi::PgExprContext;
     xr.state = state as usize as *mut core::ffi::c_void;
     xr.eval_typlen = (tb & 0xffff) as u16 as i16;
     xr.eval_byval = ((tb >> 16) & 1) != 0;
@@ -195,7 +195,7 @@ fn pgexpr_open_pg(cx: u64, ps: u64, e: u64, xr: &mut CSiftAggPgExpr) -> Result<(
             0,
             4,
         )?[0];
-        xr.result_cx = rcx as usize as *mut core::ffi::c_void;
+        xr.result_cx = rcx as usize as *mut sift_abi::HostMemCtx;
     }
     let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
     Ok(())

@@ -3,7 +3,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sc_begin_try(
     rel: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     nk: c_int,
     k: *mut c_void,
     pscan: *mut c_void,
@@ -13,21 +13,21 @@ pub unsafe fn sc_begin_try(
     let store = store_open_impl(rel)?;
     let cur = unsafe { crate::host::sift_r3_mcxt_current() };
     let mut cx_io = CSiftF2PgIo {
-        p2: cur,
+        p2: cur.cast(),
         cp0: c"sift f2 scan".as_ptr().cast(),
         ..Default::default()
     };
     d_op(19, &mut cx_io)?;
     let cx = cx_io.p1;
-    let rowcx = crate::pg_leaf::alloc_mcxt(cx, c"sift f2 scan row")?;
+    let rowcx = crate::pg_leaf::alloc_mcxt(cx.cast(), c"sift f2 scan row")?;
     let s = Box::new(ScanStateRs {
         rel,
         snap,
         flags: fl,
         par: pscan,
         store,
-        cx,
-        rowcx,
+        cx: cx.cast(),
+        rowcx: rowcx.cast(),
         slabs: ptr::null_mut(),
         work: CSiftScanWork::default(),
         parallel_read: false,
@@ -80,7 +80,7 @@ pub unsafe fn sc_begin_try(
     let raw_rs = Box::into_raw(s);
     let mut sh_io = CSiftF2PgIo {
         p0: rel.cast(),
-        p1: snap,
+        p1: snap.cast(),
         p2: k,
         p3: pscan,
         p4: raw_rs.cast(),
@@ -90,19 +90,19 @@ pub unsafe fn sc_begin_try(
     };
     d_op(13, &mut sh_io)?;
     let rs = unsafe { &mut *raw_rs };
-    rs.snap = sh_io.p2;
+    rs.snap = sh_io.p2.cast();
     unsafe { sift_r3_stage_flush(rel) }?;
     unsafe { sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut rs.vis).cast(), rel, rs.snap) };
     unsafe {
         sift_rs_col_delta_scan_begin(
             rel,
             ptr::from_mut(&mut rs.vis).cast(),
-            cx,
+            cx.cast(),
             false,
             ptr::from_mut(&mut rs.delta).cast(),
         )
     }?;
-    unsafe { crate::pg_leaf::serializable_check(rel, rs.snap, 0, 2) }?;
+    unsafe { crate::pg_leaf::serializable_check(rel, rs.snap.cast(), 0, 2) }?;
     if (fl & SO_TYPE_ANALYZE) == 0 {
         let mut fg = CSiftF2PgIo {
             p1: ptr::from_mut(&mut rs.fg_t0).cast(),
@@ -121,9 +121,9 @@ pub unsafe fn sc_begin_try(
     Ok(sh_io.p1)
 }
 
-pub unsafe fn sc_end_try(sc: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
-        p1: sc,
+        p1: sc.cast(),
         a: 0,
         ..Default::default()
     };
@@ -148,7 +148,7 @@ pub unsafe fn sc_end_try(sc: *mut c_void) -> Result<(), sift_host::SiftError> {
     d_op(
         14,
         &mut CSiftF2PgIo {
-            p1: sc,
+            p1: sc.cast(),
             a: 2,
             ..Default::default()
         },
@@ -157,7 +157,7 @@ pub unsafe fn sc_end_try(sc: *mut c_void) -> Result<(), sift_host::SiftError> {
     Ok(())
 }
 
-pub unsafe fn sc_rescan_try(sc: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sc_rescan_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     sc_release(s);
     s.work.rescans += 1;
@@ -183,20 +183,24 @@ pub unsafe fn sc_rescan_try(sc: *mut c_void) -> Result<(), sift_host::SiftError>
     d_op(
         14,
         &mut CSiftF2PgIo {
-            p1: sc,
+            p1: sc.cast(),
             a: 3,
             ..Default::default()
         },
     )
 }
 
-pub unsafe fn sc_next_try(sc: *mut c_void, dir: c_int, sl: *mut c_void) -> Result<bool, SiftError> {
+pub unsafe fn sc_next_try(
+    sc: *mut sift_abi::HostScan,
+    dir: c_int,
+    sl: *mut sift_abi::HostSlot,
+) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     let step = if dir < 0 { -1 } else { 1 };
     c_op(
         28,
         &mut CSiftF2PgIo {
-            p1: sl,
+            p1: sl.cast(),
             ..Default::default()
         },
     )?;
@@ -217,7 +221,7 @@ pub unsafe fn sc_next_try(sc: *mut c_void, dir: c_int, sl: *mut c_void) -> Resul
     let mut stype = 0;
     unsafe {
         sift_f2_pg_snap_info(
-            s.snap,
+            s.snap.cast(),
             &mut stype,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -319,7 +323,7 @@ pub unsafe fn sc_next_try(sc: *mut c_void, dir: c_int, sl: *mut c_void) -> Resul
             sift_rs_f2_slot_store(
                 sl,
                 s.rel,
-                s.store.cast(),
+                s.store,
                 gb.cast(),
                 row,
                 pm,
@@ -339,7 +343,7 @@ pub unsafe fn sc_next_try(sc: *mut c_void, dir: c_int, sl: *mut c_void) -> Resul
             18,
             &mut CSiftF2PgIo {
                 p0: s.rel.cast(),
-                p1: sl,
+                p1: sl.cast(),
                 p2: gm_eff.cast_mut(),
                 cp0: s.store.cast(),
                 cp1: map,
@@ -357,7 +361,7 @@ pub unsafe fn sc_next_try(sc: *mut c_void, dir: c_int, sl: *mut c_void) -> Resul
 }
 
 pub unsafe fn sc_set_tidrange_try(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScan,
     mn: u64,
     mx: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -376,7 +380,7 @@ pub unsafe fn sc_set_tidrange_try(
 }
 
 pub unsafe fn sc_analyze_next_block_try(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScan,
     rs: *mut c_void,
 ) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
@@ -404,10 +408,10 @@ pub unsafe fn sc_analyze_next_block_try(
 }
 
 pub unsafe fn sc_analyze_next_tuple_try(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScan,
     lv: *mut f64,
     dd: *mut f64,
-    sl: *mut c_void,
+    sl: *mut sift_abi::HostSlot,
 ) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     loop {
@@ -422,7 +426,7 @@ pub unsafe fn sc_analyze_next_tuple_try(
                     sift_rs_f2_slot_store(
                         sl,
                         s.rel,
-                        s.store.cast(),
+                        s.store,
                         s.gb.cast(),
                         r as u16,
                         ptr::null_mut(),

@@ -40,7 +40,7 @@ pub(super) const STAMPS_PREFIX_LEN: usize = offset_of!(CPdlDerivedListHdr, fk_le
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct JournalKey {
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     completions: u64,
     cid: u32,
     stamps: [u8; STAMPS_PREFIX_LEN],
@@ -192,8 +192,8 @@ pub(super) fn parse_cond_binop(
         let mut ao = [0u64; 4];
         sift_pdl_raw_expr(node, ao.as_mut_ptr().cast());
         let nl = ao[1] as *const c_void;
-        let opn = if ao[0] != 0 && list_len(nl) == 1 {
-            let n0 = list_nth_ptr(nl, 0);
+        let opn = if ao[0] != 0 && list_len(nl.cast()) == 1 {
+            let n0 = list_nth_ptr(nl.cast(), 0);
             if sift_pdl_node_tag(n0) == 19 {
                 sift_pdl_string(n0)
             } else {
@@ -207,11 +207,15 @@ pub(super) fn parse_cond_binop(
         let mut oo = [0u64; 4];
         sift_pdl_operator(node, oo.as_mut_ptr().cast());
         let args = oo[3] as *const c_void;
-        if list_len(args) != 2 {
+        if list_len(args.cast()) != 2 {
             return Ok(false);
         }
         let on = sift_pdl_pg_get_opname(oo[0])?;
-        (on, list_nth_ptr(args, 0), list_nth_ptr(args, 1))
+        (
+            on,
+            list_nth_ptr(args.cast(), 0),
+            list_nth_ptr(args.cast(), 1),
+        )
     };
     if unsafe { sift_preagg_cond_op(opname, false) } == 0 || lhs.is_null() || rhs.is_null() {
         return Ok(false);
@@ -277,8 +281,8 @@ pub(super) fn parse_cond_node(
             return Ok(false);
         }
         let args = bo[1] as *const c_void;
-        for i in 0..list_len(args) {
-            if !parse_cond_node(list_nth_ptr(args, i), ctx, out)? {
+        for i in 0..list_len(args.cast()) {
+            if !parse_cond_node(list_nth_ptr(args.cast(), i), ctx, out)? {
                 return Ok(false);
             }
         }
@@ -424,7 +428,7 @@ pub unsafe extern "C" fn sift_preagg_index_granularity(index: *mut sift_abi::Hos
 
 pub(crate) unsafe fn sift_host_preagg_verdict_cert_get(
     verdict: *const SiftJournalVerdict,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     current_out: *mut bool,
 ) -> bool {
     if verdict.is_null() {
@@ -434,7 +438,7 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_get(
     let mut so = [0u64; 4];
     sift_pdl_snapshot(snap, so.as_mut_ptr().cast());
     if !v.certified_checked
-        || v.certified_snap != snap
+        || v.certified_snap != snap.cast()
         || v.certified_completions != so[1]
         || v.certified_cid != (so[2] as u32)
     {
@@ -446,7 +450,7 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_get(
 
 pub(crate) unsafe fn sift_host_preagg_verdict_cert_set(
     verdict: *mut SiftJournalVerdict,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     current: bool,
 ) {
     if verdict.is_null() {
@@ -457,7 +461,7 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_set(
     let v = unsafe { &mut *verdict };
     v.certified_checked = true;
     v.certified_current = current;
-    v.certified_snap = snap;
+    v.certified_snap = snap.cast();
     v.certified_completions = so[1];
     v.certified_cid = so[2] as u32;
 }
@@ -515,7 +519,7 @@ pub(crate) unsafe fn sift_preagg_verdict_certify(
 pub unsafe fn sift_derived_list_stamps_current(
     verdict: *mut SiftJournalVerdict,
     lookup: *const SiftDerivedListPart,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> bool {
     pg_call_val(|| {
         let mut so = [0u64; 4];
@@ -570,8 +574,8 @@ pub unsafe extern "C" fn sift_preagg_cond_parse_expr(
             first,
             phys_map,
         };
-        for i in 0..list_len(quals) {
-            if !parse_cond_node(list_nth_ptr(quals, i), &ctx, ov)? {
+        for i in 0..list_len(quals.cast()) {
+            if !parse_cond_node(list_nth_ptr(quals.cast(), i), &ctx, ov)? {
                 return Ok(false);
             }
         }

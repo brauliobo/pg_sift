@@ -111,7 +111,7 @@ pub use crate::f2::storage::abi::CTierReadReq;
 #[derive(Debug)]
 pub struct CTierObj {
     pub hdr: SiftRemotePartHeaderC,
-    pub part: *const c_void,
+    pub part: *const sift_pg_col::host::types::CSiftPart,
     pub tail: *mut u8,
     pub tail_len: u64,
     pub src_len: u64,
@@ -441,7 +441,7 @@ fn verify_object(
 pub unsafe fn sift_rs_tier_upload_opts(
     be: *mut CTierBackend,
     key: *const c_char,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     policy_id: u32,
     now: i64,
     v2: bool,

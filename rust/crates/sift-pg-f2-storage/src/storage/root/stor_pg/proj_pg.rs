@@ -346,7 +346,7 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_proj_merge_part_cb(
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     index: *mut HostRel,
     base: *const c_void,
     opaque: *const c_void,
@@ -399,13 +399,15 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(index: *mut HostRel, spec_
     let _ = unsafe { st_op_res(2, &mut r) };
 }
 
-pub unsafe fn sift_proj_host_store_ncols(store: *const c_void) -> c_int {
+pub unsafe fn sift_proj_host_store_ncols(
+    store: *const sift_pg_table::types::CSiftF2Store,
+) -> c_int {
     unsafe { stor_store_info(store, 0).i32s[1] }
 }
 
 pub unsafe fn sift_proj_host_fill_col(
     rel: *mut HostRel,
-    store: *const c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
     l: c_int,
     out: *mut SiftProjColumnC,
 ) {
@@ -547,9 +549,8 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
         })?;
         let mut lin = unsafe { core::mem::zeroed::<CSiftCompactLineageView>() };
         let mut lin_ok = false;
-        if unsafe {
-            sift_compact_lineage_read_for_ledger(base.rel, part.cast(), prev_ptr, (&raw mut lin))
-        } {
+        if unsafe { sift_compact_lineage_read_for_ledger(base.rel, part, prev_ptr, (&raw mut lin)) }
+        {
             let pbs = unsafe { &*opaque.cast::<ProjBuildSpec>() };
             let _ = unsafe {
                 sift_pg_base::guard::run_ffi(ptr::null_mut(), || {

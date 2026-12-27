@@ -119,7 +119,7 @@ pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
     }
     if !slot.cx.is_null() {
         // SAFETY: deletes slot's owned memory context.
-        unsafe { crate::crt::cachebudget_ops::sift_cache_delete_context(slot.cx.cast()) };
+        unsafe { crate::crt::cachebudget_ops::sift_cache_delete_context(slot.cx) };
     }
     // SAFETY: zeroes the entire slot entry of `cache.stride` bytes.
     unsafe { ptr::write_bytes(s.cast::<u8>(), 0, cache.stride) };
@@ -243,8 +243,8 @@ pub unsafe fn sift_pin_cache_bytes(ctx: *mut c_void) -> usize {
         // SAFETY: `i < cache.n`.
         let cx = unsafe { (*slot_at(cache, i)).cx };
         // SAFETY: `sift_cache_cx_bytes` handles null safely.
-        bytes = bytes
-            .wrapping_add(unsafe { crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx.cast()) });
+        bytes =
+            bytes.wrapping_add(unsafe { crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx) });
     }
     bytes
 }

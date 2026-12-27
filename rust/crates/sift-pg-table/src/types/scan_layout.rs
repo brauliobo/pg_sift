@@ -362,7 +362,7 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, ext
 pub struct CSiftStoreScanOpts {
     pub rel: *mut sift_abi::HostRel,
     pub store: *mut CSiftF2Store,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub scan: *mut c_void,
     pub preds: *const CColPred,
     pub npreds: c_int,
@@ -418,7 +418,7 @@ const _: () =
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblVis {
     pub rel: *mut sift_abi::HostRel,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub xc: CXidCache,
     pub snap_xmin: u64,
     pub serializable: bool,

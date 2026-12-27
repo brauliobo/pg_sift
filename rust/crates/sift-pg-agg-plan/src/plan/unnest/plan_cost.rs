@@ -232,7 +232,7 @@ pub unsafe fn unnest_read_share_inner(p: *mut c_void, join_rows: f64) -> Result<
 
 pub unsafe fn unnest_pairs_cost_inner(
     p: *mut c_void,
-    input_rel: *const c_void,
+    input_rel: *const sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
     let pv = agg_plan_view(p)?;
     // SAFETY: `pv` points to valid `AggPlan` fields.
@@ -241,7 +241,7 @@ pub unsafe fn unnest_pairs_cost_inner(
         rr.arg0 = *pv.rel;
         let rel_i = rr.execute()?;
         let mut ir = requests::RelationPaths::default();
-        ir.arg0 = input_rel.cast_mut();
+        ir.arg0 = input_rel.cast_mut().cast();
         let in_rows = ir.execute()?.f64s[0];
         let mut selr = requests::Selectivity::default();
         selr.arg0 = *pv.root;
@@ -348,7 +348,7 @@ pub unsafe fn unnest_pairs_cost_inner(
 /// `p` and `input_rel` must be valid.
 pub unsafe extern "C" fn sift_agg_unnest_pairs_cost(
     p: *mut c_void,
-    input_rel: *const c_void,
+    input_rel: *const sift_abi::HostRelOptInfo,
 ) -> f64 {
     pg_call_ret(0.0, || {
         // SAFETY: valid pointers.
@@ -374,7 +374,7 @@ pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_c
                 return Ok(false);
             }
             let mut pr = requests::PlannerInfo::default();
-            pr.arg0 = *pv.root;
+            pr.arg0 = (*pv.root).cast();
             let all_base = pr.execute()?.arg3;
             if bms_num_members(all_base)? != 2 {
                 return Ok(false);
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_c
             let spc_random = tr.execute()?.f64s[0];
             let mut nrr = requests::PlanOutput::default();
             nrr.i32s[0] = 7;
-            nrr.arg0 = *pv.root;
+            nrr.arg0 = (*pv.root).cast();
             nrr.arg1 = *pv.rel;
             let native_read = nrr.execute()?.f64s[0];
             let mut er = requests::RelationPaths::default();
@@ -483,7 +483,7 @@ unsafe fn try_fact(
                     && unsafe { unnest_ready_inner(p)? }
                 {
                     // SAFETY: `p` is valid.
-                    let pc = unsafe { unnest_pairs_cost_inner(p, input_rel.cast())? };
+                    let pc = unsafe { unnest_pairs_cost_inner(p, input_rel)? };
                     plan_add_path(p, group_exprs, having, 0.0, pc, in_rows)?;
                 }
             }

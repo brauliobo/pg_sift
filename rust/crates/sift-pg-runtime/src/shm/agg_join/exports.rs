@@ -568,7 +568,7 @@ pub extern "C" fn sift_agg_join_add_result(
 
 pub extern "C" fn sift_agg_rels_have_index(
     root: *mut sift_abi::HostPlannerInfo,
-    relids: *mut c_void,
+    relids: *mut sift_abi::PgBitmapset,
 ) -> bool {
     pg_call_ret(false, || {
         Ok(call_join(23, &[u64_pm(root), u64_pm(relids)])? != 0)
@@ -621,8 +621,8 @@ fn run_joinrel_entry(
     op: u32,
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
-    outerrel: *mut c_void,
-    innerrel: *mut c_void,
+    outerrel: *mut sift_abi::HostRelOptInfo,
+    innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
     extra: *mut c_void,
 ) {
@@ -647,8 +647,8 @@ fn run_joinrel_entry(
 pub fn sift_agg_materialize_inner(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
-    outerrel: *mut c_void,
-    innerrel: *mut c_void,
+    outerrel: *mut sift_abi::HostRelOptInfo,
+    innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
     extra: *mut c_void,
 ) {
@@ -682,8 +682,8 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
 pub fn sift_agg_join_paths(
     root: *mut sift_abi::HostPlannerInfo,
     joinrel: *mut c_void,
-    outerrel: *mut c_void,
-    innerrel: *mut c_void,
+    outerrel: *mut sift_abi::HostRelOptInfo,
+    innerrel: *mut sift_abi::HostRelOptInfo,
     jointype: c_int,
     extra: *mut c_void,
 ) {

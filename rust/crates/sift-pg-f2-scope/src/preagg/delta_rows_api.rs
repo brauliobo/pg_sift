@@ -8,7 +8,7 @@ use crate::f2::preagg::pdl_pg::preagg_core::{
 #[inline]
 unsafe fn sift_dv_visible_rows(
     g: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     out: *mut u16,
     max: u16,
 ) -> u16 {
@@ -36,7 +36,7 @@ struct CF2GranOffer {
     _pad1: u32,
     gd: *const CSiftGranuleDesc,
     dead: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     _pad2: [u8; 48],
     pend_hit: bool,
     _pad3: [u8; 7],

@@ -3,7 +3,7 @@ use core::ptr;
 use sift_pg_f2_storage::storage::leaf_bridge as leaf;
 use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use sift_pg_agg_exec::CSiftVec;
@@ -29,24 +29,24 @@ pub(crate) unsafe fn sift_pg_map_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
     unsafe { pg_chunk_cx(p) }
 }
 
-pub(crate) unsafe fn sift_pg_map_list_len(l: *const c_void) -> c_int {
+pub(crate) unsafe fn sift_pg_map_list_len(l: *const PgList) -> c_int {
     unsafe { pg_list_len(l) }
 }
 
-pub(crate) unsafe fn sift_pg_map_list_nth(l: *const c_void, idx: c_int) -> *mut c_void {
+pub(crate) unsafe fn sift_pg_map_list_nth(l: *const PgList, idx: c_int) -> *mut c_void {
     unsafe { pg_list_nth(l, idx) }
 }
 
 pub(crate) unsafe fn sift_pg_map_list_append(
-    l: *mut c_void,
+    l: *mut PgList,
     item: *mut c_void,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
-    let mut a = leaf::primitives_pg::Lappend::new(l, item);
+) -> *mut PgList {
+    let mut a = leaf::primitives_pg::Lappend::new(l.cast(), item);
     if unsafe { a.call(err) } != SiftStatus::Ok {
         return l;
     }
-    a.arg0
+    a.arg0.cast()
 }
 
 pub(crate) unsafe fn sift_pg_map_var_attno(v: *const c_void) -> c_int {
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_pg_map_gran_live_dirty(
     rec: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
     bloom: u64,
-    inputs: *const c_void,
+    inputs: *const PgBitmapset,
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut a = leaf::preaggregate_pg::PreaggGranLiveDirty::new(
@@ -303,7 +303,7 @@ pub(crate) unsafe fn sift_pg_map_gran_live_dirty(
         st.cast_mut(),
         rec.cast_mut().cast(),
         o.cast_mut().cast(),
-        inputs.cast_mut(),
+        inputs.cast_mut().cast(),
     );
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_pg_map_stored_implied_preds(
     preds: *const c_void,
     npred: c_int,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut PgBitmapset {
     let mut a = leaf::preaggregate_pg::PreaggStoredImpliedPreds::new(
         npred,
         st.cast_mut(),
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_pg_map_stored_implied_preds(
     if unsafe { a.call(err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
-    a.arg0
+    a.arg0.cast()
 }
 
 pub(crate) unsafe fn sift_pg_map_stored_sort<Q>(

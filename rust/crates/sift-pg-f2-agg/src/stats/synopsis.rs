@@ -139,7 +139,7 @@ pub struct CSynBuiltView {
     pub cols: *const F2ColCardStats,
     pub joints: *const CSiftCardJoint,
     pub scratch: *mut c_void,
-    pub old_cx: *mut c_void,
+    pub old_cx: *mut sift_abi::HostMemCtx,
 }
 
 impl Default for CSynBuiltView {
@@ -265,7 +265,7 @@ unsafe fn materialize_synopsis_view(
     timed: bool,
     has_l0: bool,
     is_table: bool,
-    card_cx: *mut c_void,
+    card_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     let (mut cols_ptr, mut col_loaded_ptr, mut parts_ptr, mut joints_dst) = (
         ptr::null_mut::<F2ColCardStats>(),
@@ -452,7 +452,7 @@ pub(crate) unsafe fn synopsis_load_meta_view_impl(
     ncols: u32,
     timed: bool,
     is_table: bool,
-    card_cx: *mut c_void,
+    card_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     let mut syn = Box::new(CSiftColPlanSynopsis::default());
     let mut ents = ptr::null_mut();
@@ -545,7 +545,7 @@ pub(crate) unsafe fn synopsis_load_view_impl(
     timed: bool,
     has_l0: bool,
     is_table: bool,
-    card_cx: *mut c_void,
+    card_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     // SAFETY: reads and decodes metapage synopsis tail.
     let Some((syn, mi, pi, live)) = (unsafe { load_synopsis_tail(rel, plan, schema_hash, ncols) })

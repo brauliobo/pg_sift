@@ -6,7 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use super::sift_shm_host_lwlock_rel;
 use crate::crt::horizon::{
@@ -37,8 +37,8 @@ pub(crate) fn sift_r3_host_xact_touch() {
 }
 
 #[inline]
-pub unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut c_void) -> bool {
-    unsafe { pg::sift_crt_pg_mvcc(snap) != 0 }
+pub unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut HostSnap) -> bool {
+    unsafe { pg::sift_crt_pg_mvcc(snap.cast()) != 0 }
 }
 
 #[inline]
@@ -49,11 +49,11 @@ pub unsafe fn sift_r3_host_has_own_xid() -> bool {
 #[inline]
 pub(crate) unsafe fn sift_r3_host_xid_mvcc_status(
     xid: u32,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     has_own_xid: bool,
 ) -> i32 {
     let packed = i64::from(xid) | (i64::from(has_own_xid) << 32);
-    unsafe { super::leaf_q_rt::xid_mvcc_stat(snap, packed) as i32 }
+    unsafe { super::leaf_q_rt::xid_mvcc_stat(snap.cast(), packed) as i32 }
 }
 
 #[inline]
@@ -477,9 +477,7 @@ pub(crate) unsafe fn sift_r3_host_vac_unlock_share_lr(lr: CLockRelId) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_host_vac_cond_lock_excl_and_unlock(
-    index: *mut sift_abi::HostRel,
-) -> bool {
+pub(crate) unsafe fn sift_r3_host_vac_cond_lock_excl_and_unlock(index: *mut HostRel) -> bool {
     unsafe { super::leaf_q_rt::vac_cond_excl(index.cast()) != 0 }
 }
 
@@ -521,10 +519,7 @@ pub(crate) fn sift_crt_horizon_subxact(is_abort: bool, my_subid: u32, parent_sub
     sift_rs_r3_horizon_subxact(is_abort, my_subid, parent_subid);
 }
 
-pub unsafe fn sift_horizon_removable(
-    index: *mut sift_abi::HostRel,
-    xid: CFullTransactionId,
-) -> bool {
+pub unsafe fn sift_horizon_removable(index: *mut HostRel, xid: CFullTransactionId) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             sift_rs_r3_horizon_removable(index, xid.value, out, eb)

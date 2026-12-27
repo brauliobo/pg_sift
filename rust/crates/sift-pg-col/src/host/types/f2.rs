@@ -276,7 +276,7 @@ pub struct CPartRowsWriter {
     pub level: u16,
     pub tier: c_int,
     pub cx: *mut c_void,
-    pub granule_cx: *mut c_void,
+    pub granule_cx: *mut sift_abi::HostMemCtx,
     pub inited: bool,
     pub nc: c_int,
     pub nrows: c_int,

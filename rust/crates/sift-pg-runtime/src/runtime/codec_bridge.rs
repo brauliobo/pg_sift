@@ -332,7 +332,7 @@ pub(crate) unsafe fn cc_call_a(
 }
 
 unsafe fn cc_open_common(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
     len: usize,
     verify: bool,
@@ -349,11 +349,12 @@ unsafe fn cc_open_common(
         } else {
             unsafe { sift_util_current_mcxt() }
         };
-        let raw = unsafe { alloc_in_cx_or_raise(cx, core::mem::size_of::<CSiftCc>(), true) };
+        let raw = unsafe { alloc_in_cx_or_raise(cx.cast(), core::mem::size_of::<CSiftCc>(), true) };
         (raw.cast::<CSiftCc>(), cx)
     } else if !mcxt.is_null() {
         // SAFETY: allocates in explicit `mcxt`.
-        let raw = unsafe { alloc_in_cx_or_raise(mcxt, core::mem::size_of::<CSiftCc>(), true) };
+        let raw =
+            unsafe { alloc_in_cx_or_raise(mcxt.cast(), core::mem::size_of::<CSiftCc>(), true) };
         (raw.cast::<CSiftCc>(), ptr::null_mut())
     } else {
         // SAFETY: allocates in active scope arena.
@@ -418,7 +419,7 @@ pub unsafe fn sift_cc_rs_handle(c: *const c_void) -> *mut c_void {
 /// `blob` must outlive the returned handle.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_open(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
     len: usize,
     verify: bool,
@@ -431,7 +432,7 @@ pub unsafe extern "C" fn sift_cc_open(
 /// `blob` must outlive the returned handle.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_open_rows(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
     len: usize,
     verify: bool,
@@ -794,7 +795,7 @@ pub unsafe extern "C" fn sift_cc_strs_bytes(blob: *const u8, len: usize, n: u32)
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_strs_dict(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
     len: usize,
     n: u32,
@@ -813,8 +814,8 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
         // SAFETY: allocates both arrays in explicit `mcxt`.
         unsafe {
             (
-                alloc_in_cx_or_raise(mcxt, obytes, false).cast::<u32>(),
-                alloc_in_cx_or_raise(mcxt, bcap, false).cast::<c_char>(),
+                alloc_in_cx_or_raise(mcxt.cast(), obytes, false).cast::<u32>(),
+                alloc_in_cx_or_raise(mcxt.cast(), bcap, false).cast::<c_char>(),
             )
         }
     } else {
@@ -849,7 +850,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
 #[allow(clippy::too_many_arguments)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_strs(
-    mcxt: *mut c_void,
+    mcxt: *mut sift_abi::HostMemCtx,
     blob: *const u8,
     len: usize,
     n: u32,

@@ -132,8 +132,8 @@ pub(crate) fn unlock_op(rel: *mut sift_abi::HostRel, kind: c_int, part_id: u64) 
 
 pub(crate) struct TierManifestWalk {
     pub(crate) all: CSiftManifestRead,
-    cx: *mut c_void,
-    old: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    old: *mut sift_abi::HostMemCtx,
 }
 
 impl TierManifestWalk {
@@ -586,7 +586,7 @@ fn move_part(
     if part.is_packed || (part.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
         return Ok(TierMove::Skipped);
     }
-    if !unsafe { sift_part_section(pop.p0, SEC_VARIANT_EXC) }.is_null() {
+    if !unsafe { sift_part_section(pop.p0.cast(), SEC_VARIANT_EXC) }.is_null() {
         if part.hdr.version < SIFT_PARTHDR_VERSION_2_1 {
             return Ok(TierMove::Skipped);
         }

@@ -9,7 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
 
 use super::ops_exec;
 use crate::abi::pg_leaves::{mcxt_alloc, mcxt_cur};
@@ -41,16 +41,16 @@ const TWOL_AGGS: c_int = 2;
 /// # Safety
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_two_input_states(node: *const c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_two_input_states(node: *const PgCustomScanState) -> *mut c_void {
     // SAFETY: reads `st->arms` directly from `TwoState` tail.
-    unsafe { state_tail(node.cast_mut()).arms }
+    unsafe { state_tail(node.cast_mut()).arms.cast() }
 }
 
 /// Direct C-ABI export of `sift_two_note_inner_group` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `st_ptr` must be valid; `g` may be null.
-pub unsafe fn sift_two_note_inner_group(st_ptr: *mut c_void, g: *const c_void) {
+pub unsafe fn sift_two_note_inner_group(st_ptr: *mut PgCustomScanState, g: *const c_void) {
     if g.is_null() {
         return;
     }
@@ -72,7 +72,7 @@ pub unsafe fn sift_two_note_inner_group(st_ptr: *mut c_void, g: *const c_void) {
 ///
 /// # Safety
 /// `st_ptr` must be a valid `TwoState *`.
-pub unsafe fn sift_two_drop_fold(st_ptr: *mut c_void) -> *mut TwoFold {
+pub unsafe fn sift_two_drop_fold(st_ptr: *mut PgCustomScanState) -> *mut TwoFold {
     let st = unsafe { state_tail(st_ptr) };
     if !st.group.is_null() {
         let _ = unsafe {
@@ -85,7 +85,7 @@ pub unsafe fn sift_two_drop_fold(st_ptr: *mut c_void) -> *mut TwoFold {
 }
 
 pub unsafe fn two_open_fold_inner(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     eb: *mut SiftErrBuf,
 ) -> Result<*mut TwoFold, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
@@ -106,12 +106,12 @@ pub unsafe fn two_open_fold_inner(
 /// # Safety
 /// `st_ptr` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_two_open_fold(st_ptr: *mut c_void) -> *mut TwoFold {
+pub unsafe extern "C" fn sift_two_open_fold(st_ptr: *mut PgCustomScanState) -> *mut TwoFold {
     unsafe { two_pg_ptr_call(|eb| two_open_fold_inner(st_ptr, eb).map(|f| f.cast())) }.cast()
 }
 
 unsafe fn drain_inner_group_inner(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     sub: *mut c_void,
     css: *mut c_void,
     igroup: *mut c_void,
@@ -154,7 +154,7 @@ unsafe fn drain_inner_group_inner(
 /// # Safety
 /// All PostgreSQL pointers must be valid.
 pub unsafe fn sift_two_drain_inner_group(
-    st_ptr: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
     sub: *mut c_void,
     css: *mut c_void,
     igroup: *mut c_void,
@@ -172,19 +172,22 @@ pub unsafe fn sift_two_drain_inner_group(
     }
 }
 
-unsafe fn sort_groups(st_ptr: *mut c_void, eb: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn sort_groups(
+    st_ptr: *mut PgCustomScanState,
+    eb: *mut SiftErrBuf,
+) -> Result<(), SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
-    let n = list_len(st.sort);
+    let n = list_len(st.sort.cast());
     let mut att = Vec::with_capacity(n.max(1) as usize);
     let mut op = Vec::with_capacity(n.max(1) as usize);
     let mut coll = Vec::with_capacity(n.max(1) as usize);
     let mut nf = Vec::with_capacity(n.max(1) as usize);
     for i in 0..n {
-        let k = list_nth_ptr(st.sort, i);
-        att.push(list_nth_i32(k, 0) as i16);
-        op.push(list_nth_i32(k, 1) as u32);
-        coll.push(list_nth_i32(k, 2) as u32);
-        nf.push(list_nth_i32(k, 3) != 0);
+        let k = list_nth_ptr(st.sort.cast(), i);
+        att.push(list_nth_i32(k.cast(), 0) as i16);
+        op.push(list_nth_i32(k.cast(), 1) as u32);
+        coll.push(list_nth_i32(k.cast(), 2) as u32);
+        nf.push(list_nth_i32(k.cast(), 3) != 0);
     }
     unsafe {
         super::ops_exec::sort_groups(
@@ -200,8 +203,8 @@ unsafe fn sort_groups(st_ptr: *mut c_void, eb: *mut SiftErrBuf) -> Result<(), Si
 }
 
 unsafe fn two_run(
-    st_ptr: *mut c_void,
-    estate: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
+    estate: *mut PgExecutorState,
     eb: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
@@ -251,7 +254,7 @@ unsafe fn two_run(
     res
 }
 
-unsafe fn two_reset(st_ptr: *mut c_void) {
+unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {
     let st = unsafe { state_tail(st_ptr) };
     if !st.sorted.is_null() {
         let _ = unsafe {
@@ -307,7 +310,11 @@ unsafe fn two_reset(st_ptr: *mut c_void) {
 /// # Safety
 /// All PostgreSQL executor pointers must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tgv_two_begin(node: *mut c_void, estate: *mut c_void, eflags: c_int) {
+pub unsafe extern "C" fn sift_tgv_two_begin(
+    node: *mut PgCustomScanState,
+    estate: *mut PgExecutorState,
+    eflags: c_int,
+) {
     // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run_void(|| unsafe {
         let mut io = CTgvIo::default()
@@ -335,7 +342,7 @@ pub unsafe extern "C" fn sift_tgv_two_begin(node: *mut c_void, estate: *mut c_vo
 /// # Safety
 /// `ss` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut c_void {
     unsafe {
         two_pg_ptr_call(|eb| {
             let st = state_tail(ss);
@@ -343,7 +350,7 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut c_void) -> *mut c_void {
                 let mut eio = CTgvIo::default().integers(&[4]).ptrs((ss,));
                 two_call(TWO_OP_STATE_CSS, &mut eio, eb)?;
                 let [_, estate, ..] = eio.p;
-                two_run(ss, estate, eb)?;
+                two_run(ss, estate.cast(), eb)?;
             }
             let next_slot =
                 super::ops_exec::next_row(ss).map_err(|e| crate::guard::write_error(eb, &e))?;
@@ -372,7 +379,7 @@ pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
 /// # Safety
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tgv_two_end(node: *mut c_void) {
+pub unsafe extern "C" fn sift_tgv_two_end(node: *mut PgCustomScanState) {
     // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run_void(|| unsafe {
         ops_exec::end_arms(node)?;
@@ -386,7 +393,7 @@ pub unsafe extern "C" fn sift_tgv_two_end(node: *mut c_void) {
 /// # Safety
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tgv_two_shutdown(node: *mut c_void) {
+pub unsafe extern "C" fn sift_tgv_two_shutdown(node: *mut PgCustomScanState) {
     // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run_void(|| unsafe { ops_exec::shutdown_arms(node) });
 }
@@ -396,7 +403,7 @@ pub unsafe extern "C" fn sift_tgv_two_shutdown(node: *mut c_void) {
 /// # Safety
 /// `node` must be a valid `TwoState *`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tgv_two_rescan(node: *mut c_void) {
+pub unsafe extern "C" fn sift_tgv_two_rescan(node: *mut PgCustomScanState) {
     // SAFETY: PostgreSQL passes a live TwoState to this executor callback.
     pg_run_void(|| unsafe {
         two_reset(node);
@@ -410,9 +417,9 @@ pub unsafe extern "C" fn sift_tgv_two_rescan(node: *mut c_void) {
 /// `node`, `ancestors`, and `es` must be valid PG pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_explain(
-    node: *mut c_void,
+    node: *mut PgCustomScanState,
     _ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
 ) {
     // SAFETY: runs inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {

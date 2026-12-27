@@ -7,7 +7,7 @@ use super::*;
 /// `job`, `out_pool`, `out_sec`, and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     job: *const c_void,
-    out_pool: *mut c_void,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             // SAFETY: reads part descriptor.
             status = unsafe {
                 sift_f2a_bytes_read(
-                    ptr::from_ref(&mr.member_postings).cast::<c_void>(),
+                    ptr::from_ref(&mr.member_postings),
                     sh.parts_off + u64::from(pi) * psz,
                     psz,
                     ptr::from_mut(&mut sp).cast::<c_void>(),
@@ -258,8 +258,8 @@ unsafe fn decode_meta_part(
 pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     old: *const SiftScopeMetaC,
     fresh: *const SiftScopeMetaC,
-    job: *const c_void,
-    out_pool: *mut c_void,
+    job: *const crate::cube::abi::RustRefreshJob,
+    out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -304,7 +304,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     let mut part_ids = ptr::null();
     let mut nparts = 0u32;
     // SAFETY: reads refresh job parts.
-    unsafe { sift_f2a_refresh_job_mpost_info(job.cast(), &mut parts, &mut part_ids, &mut nparts) };
+    unsafe { sift_f2a_refresh_job_mpost_info(job, &mut parts, &mut part_ids, &mut nparts) };
     if (!has_old && !has_fresh) || nparts == 0 {
         // SAFETY: `ok_out` is valid.
         unsafe { *ok_out = true };
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     let mut out_limit = 0u64;
     let mut out_shared = ptr::null_mut();
     // SAFETY: reads `out_pool` metadata.
-    unsafe { sift_f2a_scpool_meta(out_pool.cast(), &mut out_limit, &mut out_shared) };
+    unsafe { sift_f2a_scpool_meta(out_pool, &mut out_limit, &mut out_shared) };
     let mut w = MaybeUninit::<SiftMpostWriterC>::zeroed();
     let mcxt = sift_host_current_mcxt();
     // SAFETY: initializes `w`.
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             // SAFETY: reads part descriptor.
             *out = unsafe {
                 crate::f2::cube::read_pod(
-                    ptr::from_ref(sec).cast::<c_void>(),
+                    ptr::from_ref(sec),
                     h.parts_off + u64::from(m) * psz,
                     err,
                 )?
@@ -473,7 +473,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                 parts,
                                 part_ids,
                                 nparts,
-                                tmp_pool.as_mut_ptr().cast::<c_void>(),
+                                tmp_pool.as_mut_ptr().cast(),
                                 &mut tmp_sec,
                                 err,
                             )
@@ -488,7 +488,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                         // SAFETY: reads temp part descriptor.
                                         status = unsafe {
                                             sift_f2a_bytes_read(
-                                                ptr::from_ref(&tmp_sec).cast::<c_void>(),
+                                                ptr::from_ref(&tmp_sec),
                                                 th.parts_off + u64::from(ti) * psz,
                                                 psz,
                                                 ptr::from_mut(&mut tp).cast::<c_void>(),
@@ -522,11 +522,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                         let mut eb_tp = SiftErrBuf::zeroed();
                         // SAFETY: closes temporary pool.
                         let _ = unsafe {
-                            sift_f2a_scpool_close(
-                                tmp_pool.as_mut_ptr().cast::<c_void>(),
-                                false,
-                                &mut eb_tp,
-                            )
+                            sift_f2a_scpool_close(tmp_pool.as_mut_ptr().cast(), false, &mut eb_tp)
                         };
                     }
                 }

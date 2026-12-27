@@ -728,7 +728,7 @@ pub unsafe extern "C" fn sift_star_take_row(
     x: *const CSiftAggExt,
     d: c_int,
     rd: *const CStarRead,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     preserve_nulls: bool,
     row: *mut CSiftStarRow,
 ) -> bool {
@@ -740,7 +740,7 @@ pub unsafe extern "C" fn sift_star_take_row(
         for k in 0..(xd.nkeys as usize) {
             let mut ga = planner_pg::SlotGetattr::default();
 
-            ga.arg0 = slot;
+            ga.arg0 = slot.cast();
             ga.number1 = i64::from(xd.kcol[k]);
             ga.execute()?;
             let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
@@ -799,7 +799,7 @@ pub unsafe extern "C" fn sift_star_take_row(
         for c in 0..(xd.npay as usize) {
             let mut ga = planner_pg::SlotGetattr::default();
 
-            ga.arg0 = slot;
+            ga.arg0 = slot.cast();
             ga.number1 = i64::from(xd.pcol[c]);
             ga.execute()?;
             let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);

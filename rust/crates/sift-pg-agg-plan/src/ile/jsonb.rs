@@ -48,7 +48,7 @@ pub struct CExactQueryCx {
     pub ir: *mut c_void,
     pub ops: *const c_void,
     pub cs: *const c_void,
-    pub stack: *mut c_void,
+    pub stack: *mut sift_abi::PgList,
     pub allow_float_arith: bool,
     pub bad: bool,
 }
@@ -214,7 +214,10 @@ fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError>
     }
 }
 
-pub fn jp_const_numeric_impl(n: *const c_void, path: *const c_void) -> Result<bool, SiftError> {
+pub fn jp_const_numeric_impl(
+    n: *const c_void,
+    path: *const sift_abi::PgList,
+) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n)? != super::pg_leaf::TAG_CONST {
         return Ok(false);
     }
@@ -231,7 +234,7 @@ pub fn jp_const_numeric_impl(n: *const c_void, path: *const c_void) -> Result<bo
     )? {
         return Ok(false);
     }
-    let plen = list_len(path)?;
+    let plen = list_len(path.cast())?;
     let mut matched = 0i32;
     let mut next = [0u64; 8];
     let mut more = false;
@@ -252,7 +255,7 @@ pub fn jp_const_numeric_impl(n: *const c_void, path: *const c_void) -> Result<bo
             break;
         }
         let want_p =
-            native::string_value_ptr((ptr_u64(list_nth(path, matched)?)) as *mut _)?.cast();
+            native::string_value_ptr((ptr_u64(list_nth(path.cast(), matched)?)) as *mut _)?.cast();
         let Some(want) = cstr_ref(want_p) else {
             return Ok(false);
         };
@@ -352,7 +355,7 @@ fn numeric_cast_path(
 fn walk_fact_numeric_paths(
     p: *mut c_void,
     n: *mut c_void,
-    leaves: &mut *mut c_void,
+    leaves: &mut *mut sift_abi::PgBitmapset,
     found: &mut bool,
 ) -> Result<(), SiftError> {
     if n.is_null() {
@@ -361,7 +364,7 @@ fn walk_fact_numeric_paths(
     // SAFETY: zeroed `CSiftAggCol`.
     let mut col: CSiftAggCol = unsafe { core::mem::zeroed() };
     if numeric_cast_path(p, n, &mut col)? {
-        *leaves = native::change_ptr(ptr_u64(*leaves), 2, (col.jleaf - 1) as i64 as u64, 0)?;
+        *leaves = native::change_ptr(ptr_u64(*leaves), 2, (col.jleaf - 1) as i64 as u64, 0)?.cast();
         *found = true;
     }
     for ch in pg_children(ptr_u64(n), 0, 0, false)? {
@@ -407,7 +410,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
             let indpred = u64_ptr::<c_void>(ixw[1]);
             if !indpred.is_null() {
                 if ixw[2] == 0 {
-                    bms_free(leaves_bms)?;
+                    bms_free(leaves_bms.cast())?;
                     return Ok(ptr::null_mut());
                 }
                 for j in 0..list_len(indpred)? {
@@ -434,7 +437,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                         }
                     }
                     if !matched {
-                        bms_free(leaves_bms)?;
+                        bms_free(leaves_bms.cast())?;
                         return Ok(ptr::null_mut());
                     }
                 }
@@ -453,12 +456,12 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
         )? {
             let mut leaf = bitmap(leaves_bms).next(-1);
             while leaf >= 0 {
-                out_l = list_append_int(out_l, leaf)?;
+                out_l = list_append_int(out_l.cast(), leaf)?.cast();
                 leaf = bitmap(leaves_bms).next(leaf);
             }
         }
         leaf::unlock_relation(host, NO_LOCK as u64)?;
-        bms_free(leaves_bms)?;
+        bms_free(leaves_bms.cast())?;
         Ok(out_l)
     })
 }
@@ -496,14 +499,14 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
     let ix = u64_ptr::<c_void>(pw[4]);
     let mut heap_att: i16 = 0;
     let mut leaf: i32 = -1;
-    let mut path: *mut c_void = ptr::null_mut();
+    let mut path: *mut sift_abi::PgList = ptr::null_mut();
     let ncols = native::json_raw(8, schema, 0, 0, 0, 0, 0)?[0] as i32;
     if col.jmember > 0 {
         if col.jleaf <= 0 || col.jleaf > ncols {
             return Ok(false);
         }
         leaf = col.jleaf - 1;
-        path = native::json_ptr(4, p1[0], i64::from(col.jmember) as u64, 0, 0, 0, 0)?;
+        path = native::json_ptr(4, p1[0], i64::from(col.jmember) as u64, 0, 0, 0, 0)?.cast();
         heap_att = if is_table {
             col.attno as i16
         } else {

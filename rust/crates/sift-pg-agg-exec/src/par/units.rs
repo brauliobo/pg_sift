@@ -366,7 +366,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
                 };
                 let mcx = (*pn).mcx;
                 let cb = (&raw mut (*pn).cleanup).cast::<c_void>();
-                c_try(|| MemoryContextRegisterResetCallback(mcx.cast(), cb))?;
+                c_try(|| MemoryContextRegisterResetCallback(mcx, cb))?;
             }
             c_try(|| sift_spool_arena_init(ar, acap))?;
             w.refs = c_try(|| sift_spool_shared(ar, fs, c"refs".as_ptr()))?;

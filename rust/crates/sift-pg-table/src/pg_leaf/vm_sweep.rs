@@ -441,7 +441,7 @@ pub unsafe fn vm_io_try(
                                 cur.part_id,
                                 tv.l0_head,
                                 rb.cast(),
-                                spec.cast(),
+                                spec,
                                 ptr::null_mut(),
                                 0,
                                 ptr::null(),
@@ -594,16 +594,7 @@ pub unsafe fn vm_io_try(
         11 => {
             let c = unsafe { &mut *vp.cast::<VmHostCtx>() };
             let mut pin_raw = ptr::null_mut();
-            unsafe {
-                sift_r3_pin_open(
-                    c.rel,
-                    c.store.cast(),
-                    io.cp0.cast(),
-                    io.u0,
-                    false,
-                    &mut pin_raw,
-                )
-            }?;
+            unsafe { sift_r3_pin_open(c.rel, c.store, io.cp0.cast(), io.u0, false, &mut pin_raw) }?;
             let pin_held = hold_pin_try(pin_raw)?;
             let res = (|| -> Result<(), SiftError> {
                 let pin = unsafe { &*pin_held.cast::<CSiftF2PartPin>() };

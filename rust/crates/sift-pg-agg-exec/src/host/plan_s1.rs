@@ -10,10 +10,10 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_derive_row(x: *mut core::ffi::c_void, inp: *const *const core::ffi::c_void, r: u16, out: *mut core::ffi::c_void, all_valid: *mut bool);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_exec(e: *const core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_open(cx: *mut core::ffi::c_void, ps: *mut core::ffi::c_void, e: *mut core::ffi::c_void, nin: core::ffi::c_int, inp: *const core::ffi::c_void) -> *mut core::ffi::c_void;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_renumber(e: *const core::ffi::c_void, relid: u32, elem_relid: u32, vars: *const core::ffi::c_void) -> *mut core::ffi::c_void;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_renumber(e: *const core::ffi::c_void, relid: u32, elem_relid: u32, vars: *const sift_abi::PgList) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_reset_cache(x: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_sourceless(s: *const core::ffi::c_void, d: *const core::ffi::c_void) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_vars(e: *const core::ffi::c_void, relid: u32, elem_relid: u32, vars: *mut *mut core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_pgexpr_vars(e: *const core::ffi::c_void, relid: u32, elem_relid: u32, vars: *mut *mut sift_abi::PgList) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_spec_expr_serial_why(root: *mut sift_abi::HostPlannerInfo, s: *const core::ffi::c_void) -> *const core::ffi::c_char;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_spec_serial_why(root: *mut sift_abi::HostPlannerInfo, s: *const core::ffi::c_void) -> *const core::ffi::c_char;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_vn_derive(d: *const core::ffi::c_void, cond: *const *mut core::ffi::c_void, prefix: *const core::ffi::c_void, nprefix: core::ffi::c_int, bs: *const core::ffi::c_void, o: *mut core::ffi::c_void);

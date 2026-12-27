@@ -1,6 +1,6 @@
 //! C-ABI layout mirrors for Format 2 Top-N tournament sources (`topn.rs`).
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
 use sift_abi::HostMemCtx;
 
@@ -78,7 +78,7 @@ pub(super) struct TopSrc {
     pub(super) lead_flags: u32,
     pub pcx: *mut HostMemCtx,
     pub metadata: usize,
-    pub px: *const c_void,
+    pub px: *const sift_abi::HostPendingIndex,
     pub current: TopPart,
     pub part_page: u32,
     pub partition_page: u32,

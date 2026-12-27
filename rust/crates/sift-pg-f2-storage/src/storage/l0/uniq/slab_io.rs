@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
     index: *mut HostRel,
-    _heap: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
     part_id: u64,
     tail: u32,
     rev: bool,

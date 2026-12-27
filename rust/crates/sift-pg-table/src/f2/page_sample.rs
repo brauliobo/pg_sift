@@ -26,13 +26,13 @@ pub struct CSamplePartInfo {
 pub struct SiftTblF2PageRs {
     pub rows: PageRowBuffer<PageRowEntry>,
     pub rel: *mut sift_abi::HostRel,
-    pub store: *mut c_void,
+    pub store: *mut crate::types::CSiftF2Store,
     pub vis: *mut c_void,
     pub delta: *mut c_void,
     pub tid_scan: *mut c_void,
     pub owner: *mut c_void,
-    pub rowcx: *mut c_void,
-    pub patch_cx: *mut c_void,
+    pub rowcx: *mut sift_abi::HostMemCtx,
+    pub patch_cx: *mut sift_abi::HostMemCtx,
     pub pdel: *mut c_void,
     pub pdel_part: u64,
     pub sample: Option<Box<SiftTblF2SampleRs>>,
@@ -105,12 +105,12 @@ pub unsafe extern "C" fn sift_rs_pg_push_row(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_page_open(
-    scan: *mut c_void,
-    store: *mut c_void,
+    scan: *mut sift_abi::HostScan,
+    store: *mut crate::types::CSiftF2Store,
     vis: *mut c_void,
     delta: *mut c_void,
-    parent: *mut c_void,
-    rowcx: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
+    rowcx: *mut sift_abi::HostMemCtx,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut rel = ptr::null_mut();
@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_tbl_f2_page_open(
             scan,
             store,
             delta,
-            parent,
+            parent.cast(),
             &mut rel,
             &mut owner,
             &mut tid_scan,
@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_tbl_f2_page_end(pg_ptr: *mut c_void) {
     let owner = pg.owner;
     drop(pg);
     // SAFETY: deletes owner memory context (which also owns `patch_cx` and `tid_scan`).
-    unsafe { sift_r3_rb_ctx_delete(owner) };
+    unsafe { sift_r3_rb_ctx_delete(owner.cast()) };
 }
 
 fn page_load_impl(
@@ -197,7 +197,7 @@ fn page_load_impl(
 
 fn page_emit_impl(
     pg: Option<&mut SiftTblF2PageRs>,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
 ) -> Result<bool, sift_host::SiftError> {
     // SAFETY: clears PG tuple slot.
     unsafe { pg_clear_slot(slot) };
@@ -217,7 +217,7 @@ fn page_emit_impl(
 }
 
 fn get_scan_page<'a>(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     create: bool,
 ) -> Result<Option<&'a mut SiftTblF2PageRs>, sift_host::SiftError> {
     let page = unsafe { crate::pg_leaf::scan::sc_page_try(scan, create) }?;
@@ -225,7 +225,7 @@ fn get_scan_page<'a>(
 }
 
 fn get_scan_page_or_create<'a>(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
 ) -> Result<&'a mut SiftTblF2PageRs, sift_host::SiftError> {
     get_scan_page(scan, true)?.ok_or_else(|| sift_host::SiftError::InvalidParam {
         msg: "scan page missing after create".to_owned(),
@@ -237,7 +237,7 @@ fn get_scan_page_or_create<'a>(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_scan_page_view(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     owner_out: &mut *mut c_void,
     view_out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -255,8 +255,8 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_view(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_scan_page_store(
-    scan: *mut c_void,
-    store_out: &mut *mut c_void,
+    scan: *mut sift_abi::HostScan,
+    store_out: &mut *mut crate::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
     let pg = get_scan_page_or_create(scan)?;
     *store_out = pg.store;
@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_store(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_scan_page_load(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     vblock: u32,
     offsets: *const u16,
     noffsets: c_int,
@@ -282,8 +282,8 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_load(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_scan_page_emit(
-    scan: *mut c_void,
-    slot: *mut c_void,
+    scan: *mut sift_abi::HostScan,
+    slot: *mut sift_abi::HostSlot,
     emitted_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let pg = get_scan_page(scan, false)?;
@@ -304,7 +304,7 @@ unsafe extern "C" fn sample_span_push_cb(ctx: *mut c_void, lo: u32, hi: u32) -> 
 }
 
 fn sample_init_rs(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     sm: &mut SiftTblF2SampleRs,
 ) -> Result<(), sift_host::SiftError> {
     sm.blk = SAMPLE_INVALID_BLOCK;
@@ -373,7 +373,7 @@ fn sample_init_rs(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_scan_sample_next_block(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     scanstate: *mut c_void,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -426,9 +426,9 @@ pub unsafe fn sift_rs_tbl_f2_scan_sample_next_block(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_scan_sample_next_tuple(
-    scan: *mut c_void,
+    scan: *mut sift_abi::HostScan,
     scanstate: *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let pg = get_scan_page_or_create(scan)?;

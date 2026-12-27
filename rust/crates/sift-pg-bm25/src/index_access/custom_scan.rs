@@ -381,7 +381,7 @@ pub(crate) fn next_row(ss: &mut CScanState) -> Result<Option<(u64, *mut c_void)>
             cscan_unordered_fetch_rs(ss.pg_handles, blk, off, need_recheck, &mut pass, &mut slot)
         }?;
         if pass {
-            return Ok(Some((pack_tid(blk, off), slot)));
+            return Ok(Some((pack_tid(blk, off), slot.cast())));
         }
     }
     Ok(None)
@@ -423,7 +423,7 @@ fn ranked_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
         }?;
         if kept {
             ss.nkept += 1;
-            return Ok(slot);
+            return Ok(slot.cast());
         }
         unsafe { cscan_rank_reopen_rs(ss.pg_handles) };
     }
@@ -485,7 +485,7 @@ fn scan_next_impl(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
     Ok(slot)
 }
 
-fn epq_next_impl(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
+fn epq_next_impl(ss: &mut CScanState) -> Result<*mut sift_abi::HostSlot, SiftError> {
     let fetched = unsafe { bm25a_cscan_epq_fetch_try(ss.pg_handles) }?;
     if !fetched {
         return Ok(ptr::null_mut());
@@ -555,7 +555,7 @@ unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
     let mut eb = SiftErrBuf::zeroed();
     let mut out = ptr::null_mut();
     let st = status_from_err(&mut eb, || {
-        out = epq_next_impl(ss)?;
+        out = epq_next_impl(ss)?.cast();
         Ok(())
     });
     if st != SiftStatus::Ok {
@@ -569,7 +569,7 @@ unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
     node: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
     rs_slot: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -642,7 +642,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_exec(
     node: *mut c_void,
     rs_ptr: *mut c_void,
-    slot_out: *mut *mut c_void,
+    slot_out: *mut *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {
@@ -701,7 +701,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_explain(
     node: *mut c_void,
     rs_ptr: *mut c_void,
     ancestors: *mut c_void,
-    es: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {

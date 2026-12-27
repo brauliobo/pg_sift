@@ -35,7 +35,7 @@ pub unsafe fn sift_r3_l0c_note_direct_l1() {
 }
 
 pub unsafe fn sift_r3_l0c_encode_batches_try(
-    rows: *const c_void,
+    rows: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     recs_out: *mut *mut *const c_char,
     lens_out: *mut *mut u32,
     sbufs_out: *mut *mut c_void,
@@ -135,7 +135,7 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     rb: *mut c_void,
     pages: *const u32,
     npages: c_int,

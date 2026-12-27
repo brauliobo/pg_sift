@@ -6,7 +6,7 @@ use crate::scope::store::Phase;
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 
 use crate::c_host::{sift_host_check_interrupts, sift_host_free};
 use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
@@ -24,8 +24,8 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
     ix: *mut c_void,
     group_att: i16,
     member_att: i16,
-    mm: *mut c_void,
-    snap: *mut c_void,
+    mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut HostSnap,
     groups: *mut ScopeSpool,
     pairs: *mut ScopeSpool,
     filter: *const i64,
@@ -140,14 +140,17 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
 
 /// Callback invoked from `sift_conn_probe_keys` (`f2_scope_pg_reads.c`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(
+    arg: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
+) -> bool {
     let j = unsafe { &mut *arg.cast::<JournalCtx>() };
     let mut ta_u1: u64 = 0;
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             super::pg_storage::sift_f2s_pg_conn_pred_test(
                 (&raw mut j.pred).cast(),
-                slot,
+                slot.cast(),
                 &raw mut ta_u1,
                 eb,
             )
@@ -166,7 +169,7 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_row_cb(arg: *mut c_void, slot: *mut
             super::pg_storage::sift_f2s_pg_slot_getattr(
                 i64::from(j.att_a),
                 i64::from(j.att_b),
-                slot,
+                slot.cast(),
                 &raw mut ga_u1,
                 &raw mut ga_u2,
                 &raw mut ga_u3,
@@ -217,9 +220,9 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     att_a: i16,
     att_b: i16,
     probe_att: i16,
-    ma: *mut c_void,
-    mb: *mut c_void,
-    snap: *mut c_void,
+    ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut HostSnap,
     keys: *const i64,
     n: u32,
     filter: *const i64,
@@ -260,7 +263,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
             i64::from(probe_att),
             rel.cast(),
             snap,
-            codec,
+            codec.cast(),
             (&raw mut ctx.pred).cast(),
             keys.cast_mut().cast(),
             (&raw mut ctx).cast(),
@@ -367,7 +370,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     };
     let set_skey_id = |sk_ptr: *mut c_void,
                        typid: u32,
-                       km: *mut c_void,
+                       km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
                        id: i64,
                        err: *mut SiftErrBuf|
      -> Result<u64, SiftStatus> {

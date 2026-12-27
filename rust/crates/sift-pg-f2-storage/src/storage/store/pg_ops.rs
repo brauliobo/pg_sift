@@ -37,7 +37,7 @@ pub(crate) fn pg_close_index(rel: *mut sift_abi::HostRel) {
         let _ = unsafe { pg_try(move || super::types::sift_store_close_index(rel)) };
     }
 }
-pub(crate) fn pg_snap_is_mvcc(snap: *mut c_void) -> bool {
+pub(crate) fn pg_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
     unsafe { super::types::sift_store_mvcc(snap) }
 }
 
@@ -48,7 +48,7 @@ pub(crate) fn pg_part_open_desc(
 ) -> Result<*mut CSiftPart, SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id).cast()
+            crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id)
         })
     }
 }
@@ -61,13 +61,8 @@ pub(crate) fn pg_pin_open(
 ) -> Result<*mut CSiftF2PartPin, SiftError> {
     unsafe {
         pg_try(move || {
-            crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(
-                rel,
-                store.cast(),
-                d.cast(),
-                part_id,
-            )
-            .cast()
+            crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(rel, store, d.cast(), part_id)
+                .cast()
         })
     }
 }
@@ -99,9 +94,7 @@ pub(crate) fn pg_pin_open_and_attach(
 pub(crate) fn pg_pin_ensure_read_page(pin: *mut CSiftF2PartPin) -> Result<(), SiftError> {
     // SAFETY: `pin` and `pin.part` are valid.
     if unsafe { (*(*pin).part).read_page.is_null() } {
-        super::op_dispatch_scan::init_read_page(unsafe { (*pin).part.cast() }, unsafe {
-            (*pin).cx.cast()
-        })?;
+        super::op_dispatch_scan::init_read_page(unsafe { (*pin).part }, unsafe { (*pin).cx })?;
     }
     Ok(())
 }
@@ -197,7 +190,7 @@ pub(crate) fn pg_exc_blocks_pred(
     super::filter_pg::blocks_pred(
         rel,
         pin.cast(),
-        unsafe { (*pin).part.cast() },
+        unsafe { (*pin).part },
         cdef.cast_mut(),
         pred.cast_mut().cast(),
         exc.cast_mut().cast(),
@@ -213,7 +206,7 @@ pub(crate) fn pg_part_dict_load(
     col: c_int,
     kind: c_int,
 ) -> Result<*const c_void, SiftError> {
-    let op_dict = super::filter_pg::load_dict(rel, part.cast_mut().cast(), col, kind)?;
+    let op_dict = super::filter_pg::load_dict(rel, part.cast_mut(), col, kind)?;
     Ok(op_dict.cast_const())
 }
 
@@ -222,12 +215,12 @@ pub(crate) fn pg_dyn_subcol_zone(
     subcol: i32,
     g: u32,
 ) -> Result<*const CSiftDynZone, SiftError> {
-    let op_zone = super::filter_pg::subcol_zone(dp.cast_mut(), subcol, u64::from(g))?;
+    let op_zone = super::filter_pg::subcol_zone(dp.cast_mut().cast(), subcol, u64::from(g))?;
     Ok(op_zone.cast())
 }
 
 pub(crate) fn pg_decode_payloads(
-    gview: *const c_void,
+    gview: *const sift_pg_col::host::types::CGranuleView,
     phys: c_int,
     v: &mut CColView,
 ) -> Result<(), SiftError> {
@@ -242,7 +235,7 @@ pub(crate) fn pg_invoke_sink(
     super::op_dispatch_scan::invoke_sink(sink, arg, b.cast_mut().cast())
 }
 
-pub fn pg_list_ptrs<T>(list: *mut c_void) -> Result<Vec<*mut T>, SiftError> {
+pub fn pg_list_ptrs<T>(list: *mut sift_abi::PgList) -> Result<Vec<*mut T>, SiftError> {
     let lc_length = unsafe { super::types::sift_store_items(list, core::ptr::null_mut()) };
     let n = lc_length.max(0) as usize;
     let mut out = vec![ptr::null_mut::<T>(); n];
@@ -281,11 +274,11 @@ pub(crate) fn pg_scope_l2_find(meta: *const c_void, key: i64) -> Result<Option<u
     }
 }
 
-pub(crate) fn pg_fresh_snap() -> Result<*mut c_void, SiftError> {
+pub(crate) fn pg_fresh_snap() -> Result<*mut sift_abi::HostSnap, SiftError> {
     super::op_dispatch_meta::fresh_snapshot()
 }
 
-pub(crate) fn pg_unreg_snap(snap: *mut c_void) {
+pub(crate) fn pg_unreg_snap(snap: *mut sift_abi::HostSnap) {
     if !snap.is_null() {
         let _ = super::op_dispatch_meta::unregister(snap);
     }

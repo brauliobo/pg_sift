@@ -51,7 +51,7 @@ pub(crate) struct TopKBlocks {
     disk: SiftScopeSectionC,
     cx: *mut HostMemCtx,
     parent_cx: *mut HostMemCtx,
-    meta: *mut c_void,
+    meta: *mut crate::cube::abi::SiftScopeMetaC,
     count: u32,
     cap: u32,
     wide: bool,
@@ -213,7 +213,7 @@ unsafe fn write_block_vec(
                 // SAFETY: reads bytes from `from->topk`.
                 crate::try_status!(unsafe {
                     sift_f2a_bytes_read(
-                        ptr::from_ref(&from_topk).cast::<c_void>(),
+                        ptr::from_ref(&from_topk),
                         roff,
                         u64::from(bytes),
                         out.as_mut_ptr().add(old_len).cast::<c_void>(),
@@ -238,7 +238,7 @@ unsafe fn write_block_vec(
 /// # Safety
 /// `out`, `recs`, and `flags_out` must be valid.
 pub unsafe fn sift_rs_f2a_scope_topk_write(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     recs: *mut SiftKeyRecC,
     nrecs: u32,
     nrings: u32,
@@ -248,7 +248,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
 ) -> SiftStatus {
     let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
     // SAFETY: reads starting write offset.
-    let start = unsafe { sift_f2a_write_len(out.cast()) };
+    let start = unsafe { sift_f2a_write_len(out) };
     let rec_sl = if nrecs == 0 {
         &mut [][..]
     } else {
@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         let first = (i * SIFT_SCOPE_KEY_BLOCK) as usize;
         let cnt = (nrecs as usize - first).min(SIFT_SCOPE_KEY_BLOCK as usize);
         // SAFETY: reads current write offset.
-        let stored_off = unsafe { sift_f2a_write_len(out.cast()) } - start;
+        let stored_off = unsafe { sift_f2a_write_len(out) } - start;
         dir[i as usize] = SiftScopeTopKBlock64C {
             raw_off: raw,
             stored_off,
@@ -301,7 +301,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         crate::try_status!(unsafe { crate::f2::cube::write_bytes_st(out, &block, err) });
     }
     // SAFETY: reads final write offset.
-    let end_stored = unsafe { sift_f2a_write_len(out.cast()) } - start;
+    let end_stored = unsafe { sift_f2a_write_len(out) } - start;
     dir[n as usize] = SiftScopeTopKBlock64C {
         raw_off: raw,
         stored_off: end_stored,
@@ -338,7 +338,7 @@ unsafe fn unpack_block(
     // SAFETY: views compressed block bytes.
     crate::check_status(unsafe {
         sift_f2a_bytes_view(
-            ptr::from_ref(&b.disk).cast::<c_void>(),
+            ptr::from_ref(&b.disk),
             stored_off,
             u64::from(stored),
             &mut owned,
@@ -411,7 +411,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
         // SAFETY: reads 64-bit fences.
         crate::check_status(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&b.disk).cast::<c_void>(),
+                ptr::from_ref(&b.disk),
                 dir,
                 bytes as u64,
                 b.fences.cast::<c_void>(),
@@ -423,7 +423,7 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<b
         // SAFETY: reads 32-bit fences.
         crate::check_status(unsafe {
             sift_f2a_bytes_read(
-                ptr::from_ref(&b.disk).cast::<c_void>(),
+                ptr::from_ref(&b.disk),
                 dir,
                 bytes as u64,
                 small.as_mut_ptr().cast::<c_void>(),

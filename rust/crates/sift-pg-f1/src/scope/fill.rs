@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::collections::HashMap;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SiftConnStampC};
@@ -30,15 +30,15 @@ pub struct ScopeSrcC {
     pub btree: u32,
     pub a: i16,
     pub b: i16,
-    pub km: *mut c_void,
-    pub kma: *mut c_void,
+    pub km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    pub kma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 }
 
 #[derive(Debug)]
 pub(super) struct ScopeProbe {
     pub(super) probe: *mut c_void,
     out_att: i16,
-    pub(super) km: *mut c_void,
+    pub(super) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     seen: HashMap<i64, (usize, usize)>,
     pub(super) pool: Vec<SiftScopePairC>,
 }
@@ -48,7 +48,7 @@ pub(super) struct ScopeMap {
     njournals: usize,
     stamp: [SiftConnStampC; SIFT_SCOPE_JOURNALS],
     fk_leaf: c_int,
-    kma: *mut c_void,
+    kma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     ids: Vec<i64>,
     pub(super) pairs: Option<Vec<SiftScopePairC>>,
     pub(super) hops: bool,
@@ -60,7 +60,7 @@ pub(super) struct ScopeMap {
 #[derive(Debug)]
 pub struct ScopeFillState {
     _cx: *mut HostMemCtx,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     pub(super) maps: Vec<ScopeMap>,
 }
 
@@ -106,7 +106,7 @@ unsafe extern "C" fn add_key_cb(arg: *mut c_void, key: i64) {
 
 unsafe fn list_load(
     src: &ScopeSrcC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     budget: &mut usize,
 ) -> Result<Option<Vec<SiftScopePairC>>, SiftError> {
     let mut n = 0u64;
@@ -189,7 +189,7 @@ fn join_via_append(v: &[SiftScopePairC], g: &[SiftScopePairC], out: &mut Vec<Sif
 
 unsafe fn pairs_load(
     srcs: &[ScopeSrcC],
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     limit: usize,
 ) -> Result<Option<Vec<SiftScopePairC>>, SiftError> {
     let mut budget = limit;
@@ -224,7 +224,7 @@ unsafe fn probe_begin(
     src: &ScopeSrcC,
     by: i16,
     out_att: i16,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> Result<ScopeProbe, SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_probe_begin`.
     let probe: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
@@ -249,7 +249,7 @@ unsafe fn probe_begin(
 unsafe fn map_begin(
     cx: *mut HostMemCtx,
     srcs: &[ScopeSrcC],
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     rows: u64,
     stamps: &[SiftConnStampC],
     fk_leaf: c_int,

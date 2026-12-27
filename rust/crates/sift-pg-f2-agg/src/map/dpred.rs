@@ -297,8 +297,8 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
         let pg = if !existing.is_null() && !unsafe { *existing.add(idx as usize) }.is_null() {
             unsafe { *existing.add(idx as usize) }
         } else {
-            let estate: *const c_void = unsafe { rd_off(ps, 16) };
-            let ex: *mut c_void = unsafe { rd_off(estate, 192) };
+            let estate: *const sift_abi::PgExecutorState = unsafe { rd_off(ps, 16) };
+            let ex: *mut sift_abi::HostMemCtx = unsafe { rd_off(estate, 192) };
             let old = unsafe { f2_mcxt_switch(ex) };
             if unsafe { (*cache_slot).is_null() } {
                 let arr = unsafe { f2_palloc_in(ex, ncache.max(1) as usize * 8, true, err) };
@@ -338,7 +338,7 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
     let list_ext: *const c_void = unsafe { rd_off(m, 64) };
     let resid: *const c_void = unsafe { rd_off(x, 9648) };
     if list_ext.is_null() && !resid.is_null() {
-        let nr = unsafe { sift_r3_pg_list_len(resid) };
+        let nr = unsafe { sift_r3_pg_list_len(resid.cast()) };
         let exec: *mut c_void = unsafe { rd_off(spec, 26_544) };
         let cache_slot = if !exec.is_null() {
             unsafe { ptr_off_mut(exec, 56) }
@@ -346,7 +346,7 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
             ptr::null_mut()
         };
         for ri in 0..nr {
-            let re = unsafe { sift_r3_pg_list_nth(resid, ri) };
+            let re = unsafe { sift_r3_pg_list_nth(resid.cast(), ri) };
             let nres: c_int = unsafe { rd_off(dc, 64_152) };
             if nres >= SIFT_AGG_MAX_KEYS as i32 {
                 return false;
@@ -441,7 +441,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     pred: *const c_void,
     npred: c_int,
     err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> *mut sift_abi::PgBitmapset {
     let sidx: *mut c_void = unsafe { rd_off(stored, 0) };
     let mut srf = SiftF2AsPgReq::sub(3).p(0, sidx);
     let mut brf = SiftF2AsPgReq::sub(3).p(0, base);
@@ -454,7 +454,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     if predicate.is_null() {
         return ptr::null_mut();
     }
-    let mut implied: *mut c_void = ptr::null_mut();
+    let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
     const ST_TBL: [c_int; 6] = [3, 0, 1, 2, 5, 4];
     for k in 0..npred.max(0) as usize {
         let p = unsafe { pred.cast::<u8>().add(k * 32) };
@@ -625,7 +625,7 @@ pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
     schema: *const c_void,
     pred: *const c_void,
     npred: c_int,
-) -> *mut c_void {
+) -> *mut sift_abi::PgBitmapset {
     let mut r = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -640,7 +640,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
     dp: &crate::preagg::dist::CSiftPreaggDictPred,
     dict: *const sift_pg_agg_exec::CSiftGranuleDict,
     mask: *mut crate::preagg::dist::CSiftPreaggDictMask,
-    pcx: *mut c_void,
+    pcx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -710,7 +710,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             let mut fr = SiftF2AsPgReq::default().b(0, true).p(0, ec);
             let _ = sift_f2as_reset_context(&mut fr, eb);
             let _ = f2_mcxt_switch(old);
-            sift_f2as_pg_mcxt_delete(sc.cast(), eb);
+            sift_f2as_pg_mcxt_delete(sc, eb);
             crate::common::err_status(eb)
         });
     }

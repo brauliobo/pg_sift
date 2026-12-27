@@ -452,7 +452,7 @@ fn plan_view(plan: *const c_void) -> PlanView {
 fn plan_needs_hydration(
     pv: &PlanView,
     match_cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostF2Scan,
 ) -> Result<bool, SiftError> {
     let slice = if pv.nparts > 0 && !pv.parts.is_null() {
         unsafe { core::slice::from_raw_parts(pv.parts, pv.nparts as usize) }
@@ -512,7 +512,7 @@ fn read_plan_tails(
     mcxt: *mut sift_abi::HostMemCtx,
     mode: TailLoad,
     match_cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostF2Scan,
     tails: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
     let n = pv.nparts.max(0) as usize;
@@ -564,7 +564,7 @@ fn plan_tails_inner(
     mcxt: *mut sift_abi::HostMemCtx,
     mode: TailLoad,
     match_cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostF2Scan,
 ) -> Result<*mut CSiftPartTailView, SiftError> {
     if !(*plan_p).is_null() && mode != TailLoad::Stats {
         let pv = plan_view(*plan_p);
@@ -619,7 +619,7 @@ pub(crate) unsafe fn sift_plan_hydrate_tails_matching(
     plan_p: *mut *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
     match_cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostF2Scan,
 ) -> *mut CSiftPartTailView {
     pg_call_res(rel, || {
         plan_tails_inner(
@@ -745,7 +745,7 @@ pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
     rel: *mut sift_abi::HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
     match_cb: *const c_void,
-    arg: *mut c_void,
+    arg: *mut sift_abi::HostF2Scan,
 ) -> *const c_void {
     pg_call_res(rel, || {
         let mut plan = ptr::null();

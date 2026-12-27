@@ -39,7 +39,7 @@ pub unsafe fn sift_l0_slab_flush_at(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     expect_head: u32,
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_l0_slab_flush(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> bool {
     // SAFETY: forwards to `sift_l0_slab_flush_at`.
     unsafe { sift_l0_slab_flush_at(rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
@@ -117,11 +117,11 @@ pub unsafe extern "C" fn sift_l0_lock_range(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_href_rows`.
 pub unsafe fn sift_href_rows(
     index: *mut sift_abi::HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     px: *const c_void,
     refs: *mut CL0HeapRef,
     n: u32,
-    rb: *mut c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     want_cols: *const bool,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.

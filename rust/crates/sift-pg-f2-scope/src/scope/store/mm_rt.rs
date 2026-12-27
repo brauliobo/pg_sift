@@ -39,7 +39,7 @@ use super::structs::{CScopeParts, CScopeSlot};
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 
 pub(crate) unsafe fn phys_direct_triple(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     a: i32,
     b: i32,
@@ -56,12 +56,12 @@ pub(crate) unsafe fn phys_direct_triple(
 }
 
 pub(crate) unsafe fn map_phys_of(
-    p_ptr: *mut c_void,
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     m: &CSiftScopeMapMeasure,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(i32, i32, i32)>, SiftStatus> {
-    let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
+    let p = unsafe { &*p_ptr };
     let st = unsafe { &*p.store.cast::<CF2Store>() };
     let par_leaf = i32::from(unsafe { (*(*st.schema).cols.add(usize::from(m.val_leaf))).parent });
     let (pr, k, v) = unsafe {
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_key_leaf(st_ptr: *const CF2Store, v: i32) 
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_possible(
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     c_ptr: *const c_void,
 ) -> bool {
     let (st, c) = unsafe { (&*st_ptr.cast::<CF2Store>(), &*c_ptr.cast::<CScopeCfgFull>()) };
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_possible(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_mm_reads(
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     c_ptr: *const c_void,
     lf: i32,
 ) -> bool {
@@ -168,7 +168,11 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind_from(
     }
 }
 
-unsafe fn bind_maps_inner(c_ptr: *mut c_void, st_ptr: *const c_void, ms_ptr: *const c_void) {
+unsafe fn bind_maps_inner(
+    c_ptr: *mut c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
+    ms_ptr: *const c_void,
+) {
     let c = unsafe { &mut *c_ptr.cast::<CScopeCfgFull>() };
     c.map_meas = ms_ptr.cast();
     unsafe { sift_f2b_hook_mm_bind_from(c_ptr.cast(), st_ptr.cast(), 0) };
@@ -180,7 +184,7 @@ unsafe fn bind_maps_inner(c_ptr: *mut c_void, st_ptr: *const c_void, ms_ptr: *co
 
 pub(crate) unsafe fn sift_f2b_hook_mm_bind(
     c_ptr: *mut c_void,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     ms_ptr: *const c_void,
 ) -> bool {
     let (c, st, ms) = unsafe {
@@ -232,7 +236,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_cuts_match(
 
 pub(crate) unsafe fn sift_f2b_hook_mm_of(
     c_ptr: *mut c_void,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     m_ptr: *const SiftScopeMetaC,
 ) -> bool {
     let meta = unsafe { &*m_ptr };
@@ -265,7 +269,7 @@ pub(crate) unsafe fn finalize_pick(
     nitems: u32,
     pre_inex: *const u16,
     npre: u32,
-    st_ptr: *const c_void,
+    st_ptr: *const sift_pg_table::types::CSiftF2Store,
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
 ) {
@@ -346,9 +350,7 @@ pub(crate) unsafe fn for_each_map_granule(
     want[k as usize] = true;
     let parent_cx = sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    crate::check_status(unsafe {
-        sift_pg_mcxt_create(parent_cx.cast(), cx_name, false, &mut cx, err)
-    })?;
+    crate::check_status(unsafe { sift_pg_mcxt_create(parent_cx, cx_name, false, &mut cx, err) })?;
     let mut ok = true;
     let mut status = SiftStatus::Ok;
     for off in 0..s.ng {
@@ -365,12 +367,12 @@ pub(crate) unsafe fn for_each_map_granule(
             Err(st) => status = st,
         }
         let _ = unsafe { sift_pg_mcxt_switch(old) };
-        let _ = unsafe { sift_host_pg_mcxt_reset(cx.cast(), err) };
+        let _ = unsafe { sift_host_pg_mcxt_reset(cx, err) };
         if status != SiftStatus::Ok {
             break;
         }
     }
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
+    let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
     if status != SiftStatus::Ok {
         return Err(status);
     }
@@ -380,7 +382,7 @@ pub(crate) unsafe fn for_each_map_granule(
 pub(crate) unsafe fn scan_map_granules(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut c_void,
-    part_ptr: *mut c_void,
+    part_ptr: *mut sift_pg_col::host::types::CSiftPart,
     pr: i32,
     k: i32,
     err: *mut SiftErrBuf,
@@ -390,7 +392,7 @@ pub(crate) unsafe fn scan_map_granules(
     unsafe {
         for_each_map_granule(
             s_ptr.cast(),
-            part_ptr.cast(),
+            part_ptr,
             pr,
             k,
             c"sift map complete granule".as_ptr(),

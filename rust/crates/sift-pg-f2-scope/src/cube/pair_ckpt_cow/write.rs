@@ -6,7 +6,7 @@ use super::*;
 /// `arg` and `out` must be valid.
 pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     arg: *mut CowOverlayState,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `arg` is valid.
@@ -14,13 +14,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     if p.changed.is_empty() {
         // SAFETY: copies untouched checkpoint verbatim.
         return unsafe {
-            sift_f2a_scope_stream_range(
-                out,
-                ptr::from_ref(&p.sec).cast::<c_void>(),
-                0,
-                p.sec.len,
-                err,
-            )
+            sift_f2a_scope_stream_range(out, ptr::from_ref(&p.sec), 0, p.sec.len, err)
         };
     }
     if p.h.nblocks == 0 {
@@ -110,7 +104,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 // SAFETY: streams raw block bytes into `pool`.
                 status = unsafe {
                     sift_f2a_scpool_append_section(
-                        pool.as_mut_ptr().cast::<c_void>(),
+                        pool.as_mut_ptr().cast(),
                         ptr::from_ref(&p.sec).cast::<c_void>(),
                         p.h.data_off + blk.data_off,
                         u64::from(blk.data_len),
@@ -160,7 +154,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                         dec.members[oi],
                         &dec.keys[r0..r1],
                         &dec.mults[r0..r1],
-                        pool.as_mut_ptr().cast::<c_void>(),
+                        pool.as_mut_ptr().cast(),
                         &mut blocks,
                         &mut nblocks,
                         &mut bcap,
@@ -179,7 +173,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                         p,
                         p.changed[cj],
                         &mut stage,
-                        pool.as_mut_ptr().cast::<c_void>(),
+                        pool.as_mut_ptr().cast(),
                         &mut blocks,
                         &mut nblocks,
                         &mut bcap,
@@ -207,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
         status = unsafe {
             crate::f2::cube::pair_ckpt::pck2_stage_flush_pool(
                 &mut stage,
-                pool.as_mut_ptr().cast::<c_void>(),
+                pool.as_mut_ptr().cast(),
                 &mut blocks,
                 &mut nblocks,
                 &mut bcap,
@@ -237,7 +231,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             nblocks,
             stage.keys,
             stage.mults,
-            pool.as_mut_ptr().cast::<c_void>(),
+            pool.as_mut_ptr().cast(),
             err,
         )
     }
@@ -274,15 +268,10 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
         let mut sw = [0u64; 11];
         // SAFETY: sets up writer targeting `p.mat_pool`.
         unsafe {
-            sift_f2a_scpool_write_init(
-                (sw.as_mut_ptr()).cast(),
-                p.mat_pool.as_mut_ptr().cast::<c_void>(),
-            );
+            sift_f2a_scpool_write_init((sw.as_mut_ptr()).cast(), p.mat_pool.as_mut_ptr().cast());
         }
         // SAFETY: writes CoW checkpoint into `p.mat_pool`.
-        let st = unsafe {
-            sift_rs_f2a_cow_write_pck2(arg.cast(), sw.as_mut_ptr().cast::<c_void>(), err)
-        };
+        let st = unsafe { sift_rs_f2a_cow_write_pck2(arg.cast(), sw.as_mut_ptr().cast(), err) };
         if !st.is_ok() {
             // SAFETY: restores context.
             unsafe { sift_f2a_mcxt_switch(oldcx) };
@@ -290,7 +279,7 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
         }
         // SAFETY: captures section view and restores context.
         unsafe {
-            sift_f2a_scpool_section(p.mat_pool.as_ptr().cast::<c_void>(), &mut p.mat_sec);
+            sift_f2a_scpool_section(p.mat_pool.as_ptr().cast(), &mut p.mat_sec);
             p.has_mat = true;
             sift_f2a_mcxt_switch(oldcx);
         }
@@ -309,9 +298,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     let mut eb = SiftErrBuf::zeroed();
     if p.has_mat {
         // SAFETY: closes materialized pool.
-        let _ = unsafe {
-            sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast::<c_void>(), false, &mut eb)
-        };
+        let _ = unsafe { sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast(), false, &mut eb) };
     }
     if !p.edits.is_null() {
         // SAFETY: frees `edits` pairmap.
@@ -438,7 +425,7 @@ pub unsafe extern "C" fn sift_f2a_cow_add_key_cb(ctx: *mut c_void, _member: i64,
 
 unsafe fn collect_cow_touched_keys(
     pm: *const SiftScopePairMapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     lo: u32,
     hi: u32,
     err: *mut SiftErrBuf,
@@ -467,7 +454,7 @@ unsafe fn collect_cow_touched_keys(
 /// `pm`, `src`, `n`, and `keys_out` must be valid.
 pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     pm: *const SiftScopePairMapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     lo: u32,
     hi: u32,
     n: &mut u32,

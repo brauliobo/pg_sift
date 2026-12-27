@@ -50,7 +50,7 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
                 Ok(c) => c,
                 Err(st) => return st,
             };
-            crate::try_status!(sift_host_pg_mcxt_reset(cx.cast(), eb));
+            crate::try_status!(sift_host_pg_mcxt_reset(cx, eb));
             let old = sift_pg_mcxt_switch(cx);
             let status = (|| -> SiftStatus {
                 if time_col == sc.time_leaf + 1 {
@@ -151,7 +151,7 @@ unsafe extern "C" fn ent_any_dirty(arg: *mut c_void) -> bool {
 unsafe extern "C" fn ent_part_dirty(arg: *mut c_void, part_gen: u64) -> bool {
     let p = arg.cast::<CScopeParts>();
     let s = unsafe { sift_f2s_slot_of_gen(p, part_gen) };
-    !s.is_null() && unsafe { sift_f2s_slot_dirty(p.cast(), s.cast()) }
+    !s.is_null() && unsafe { sift_f2s_slot_dirty(p, s.cast()) }
 }
 
 unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32) -> u32 {
@@ -161,7 +161,7 @@ unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32
     let mut rows = ptr::null();
     unsafe {
         *nrows = u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows)
-            - sift_f2s_absorbed_count(p_ptr.cast(), s.cast(), g);
+            - sift_f2s_absorbed_count(p_ptr, s.cast(), g);
         sift_f2s_granule_gone(p_ptr, s, g, &mut rows)
     }
 }
@@ -181,7 +181,7 @@ unsafe extern "C" fn ent_dead_rows(
         )
     };
     if unsafe { (*dr_slot).is_null() } {
-        let p_cx = unsafe { sift_pg_mcxt_of(p_ptr.cast()) };
+        let p_cx = unsafe { sift_pg_mcxt_of(p_ptr) };
         let last = unsafe { &*p.s.add((p.n - 1) as usize) };
         let tot = (last.base + last.ng) as usize;
         unsafe {
@@ -190,7 +190,7 @@ unsafe extern "C" fn ent_dead_rows(
                     p_cx,
                     c"sift scope dead rows".as_ptr(),
                     false,
-                    dcx_slot,
+                    dcx_slot.cast(),
                     eb,
                 ));
                 let arr = sift_host_alloc(
@@ -216,7 +216,7 @@ unsafe extern "C" fn ent_dead_rows(
         let mut ords = ptr::null();
         let nd = unsafe { sift_f2s_granule_gone(p_ptr, s, g, &mut ords) };
         let few = nd * 8 < u32::from(unsafe { (*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows });
-        let mut gcx: *mut c_void = ptr::null_mut();
+        let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         unsafe {
             pg_rs_call(p.rel, |eb| {
                 gcx = match reset_parts_gcx(p_ptr, eb) {
@@ -238,7 +238,7 @@ unsafe extern "C" fn ent_dead_rows(
                 0,
                 &mut all,
             );
-            let _ = sift_pg_mcxt_switch(*dcx_slot);
+            let _ = sift_pg_mcxt_switch((*dcx_slot).cast());
             let sc = &*p.sc.cast::<CScopeCfgFull>();
             let mut gathered = ptr::null_mut();
             crate::pg_result(p.rel, || {

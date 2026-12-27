@@ -394,7 +394,7 @@ pub unsafe fn sift_r3_dv_image_header(img: *const c_void) -> *const CDvHeaderDat
 /// # Safety
 /// `xc` and `snap` must be valid.
 #[inline]
-pub unsafe fn sift_r3_dv_xid_cache_init(xc: *mut CXidCacheBuf, snap: *mut c_void) {
+pub unsafe fn sift_r3_dv_xid_cache_init(xc: *mut CXidCacheBuf, snap: *mut sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
 }
 
@@ -491,11 +491,11 @@ pub unsafe fn sift_r3_dv_ext_append_try(
 /// `parent`, `name`, and `err` must be valid.
 #[inline]
 pub unsafe fn sift_r3_dv_alloc_scratch_cx(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.cast(), name, err).cast() }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err).cast() }
 }
 
 /// Direct Rust call to `sift_mem_delete_release`.
@@ -503,7 +503,7 @@ pub unsafe fn sift_r3_dv_alloc_scratch_cx(
 /// # Safety
 /// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[inline]
-pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut c_void) {
+pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
 

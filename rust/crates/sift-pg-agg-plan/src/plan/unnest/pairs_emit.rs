@@ -597,7 +597,7 @@ unsafe extern "C" fn pair_buf_flush_cb(
             emit_pairs_inner(c.em, c.fact, ev, m)?;
             if !(*c.buf).str_cx.is_null() {
                 let mut eb = SiftErrBuf::zeroed();
-                let st = crate::hooks::sift_host_pg_mcxt_reset((*c.buf).str_cx.cast(), &mut eb);
+                let st = crate::hooks::sift_host_pg_mcxt_reset((*c.buf).str_cx, &mut eb);
                 if st != SiftStatus::Ok {
                     return Err(crate::guard::err_from_buf(st, &eb));
                 }
@@ -663,7 +663,7 @@ unsafe fn pair_buf_ensure_init(
         cr.i32s[0] = 6;
         cr.arg0 = parent;
         cr.arg1 = c"sift unnest pair buf strings".as_ptr().cast_mut().cast();
-        (*buf).str_cx = cr.execute()?.arg0;
+        (*buf).str_cx = cr.execute()?.arg0.cast();
         let mut types = [0u32; SIFT_AGG_XELEM_COLS];
         let mut widths = [0usize; SIFT_AGG_XELEM_COLS];
         let mut typids = [0u32; SIFT_AGG_XELEM_COLS];
@@ -690,7 +690,7 @@ unsafe fn pair_buf_ensure_init(
             (*buf).typlen.as_ptr(),
             typbyval.as_ptr(),
         );
-        (*buf).own = rs_own(parent, (*buf).rs, sift_rs_un_pair_buf_drop)?;
+        (*buf).own = rs_own(parent.cast(), (*buf).rs, sift_rs_un_pair_buf_drop)?;
         Ok(())
     }
 }
@@ -712,7 +712,7 @@ pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
             r.execute()?;
             if !(*buf).str_cx.is_null() {
                 let mut eb = SiftErrBuf::zeroed();
-                let st = crate::hooks::sift_host_pg_mcxt_delete((*buf).str_cx.cast(), &mut eb);
+                let st = crate::hooks::sift_host_pg_mcxt_delete((*buf).str_cx, &mut eb);
                 if st != SiftStatus::Ok {
                     return Err(crate::guard::err_from_buf(st, &eb));
                 }

@@ -416,7 +416,7 @@ fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
 
 pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
     rel: *mut HostRel,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out_info: *mut c_void,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -468,7 +468,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
             fr.i32s[3] = k as i32;
             fr.u32s[0] = typid;
             fr.p[0] = fm;
-            fr.p[1] = cx;
+            fr.p[1] = cx.cast();
             unsafe { st_op_res(7, &mut fr)? };
             if fr.i32s[2] == 0 {
                 ok = false;
@@ -506,7 +506,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_hash_try(
     pg_ctx: *const c_void,
     k: c_int,
     vals: *const c_void,
-    scratch: *mut c_void,
+    scratch: *mut sift_abi::HostMemCtx,
     hash_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

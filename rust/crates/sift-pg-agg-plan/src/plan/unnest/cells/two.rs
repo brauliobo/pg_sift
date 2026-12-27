@@ -759,7 +759,7 @@ pub unsafe fn two_inner_ok(
             } else {
                 -1
             };
-            ext.jexpr_keys = jexpr_keys;
+            ext.jexpr_keys = jexpr_keys.cast();
             ext.derive_mask = ext_derive_mask;
         }
         Ok(!allow_month || inner.nbins == 0 || nmonth == 1)

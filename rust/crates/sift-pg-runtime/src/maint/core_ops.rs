@@ -8,7 +8,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMaintOps, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
 use crate::crt::progress_ops::sift_progress_end;
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_maint_options_written(index: *mut HostRel) {
     OPTIONS_XID.with(|c| c.set(leaf_q(2, ptr::null(), ptr::null(), 19) as u32));
 }
 
-pub unsafe fn maint_lock_mode(index: *mut sift_abi::HostRel, wait: bool, mode: c_int) -> bool {
+pub unsafe fn maint_lock_mode(index: *mut HostRel, wait: bool, mode: c_int) -> bool {
     let mut got = false;
     pg_call(|| {
         let mut a = maintenance_pg::LockPage {
@@ -110,7 +110,7 @@ pub unsafe fn maint_lock_mode(index: *mut sift_abi::HostRel, wait: bool, mode: c
     got
 }
 
-pub unsafe fn maint_unlock_mode(index: *mut sift_abi::HostRel, mode: c_int) {
+pub unsafe fn maint_unlock_mode(index: *mut HostRel, mode: c_int) {
     let cur_xid = leaf_q(1, ptr::null(), ptr::null(), 23) as u32;
     if OPTIONS_INDEX.with(Cell::get) == rel_id(index.cast())
         && OPTIONS_XID.with(Cell::get) == cur_xid
@@ -220,7 +220,7 @@ pub unsafe fn host_dir_snap_info_try(
     SiftStatus::Ok
 }
 
-pub unsafe fn host_step_lock_mode(ops: *const c_void) -> c_int {
+pub unsafe fn host_step_lock_mode(ops: *const HostMaintOps) -> c_int {
     // SAFETY: `ops` is a valid `SiftMaintOps`.
     unsafe { (*ops.cast::<CMaintOpsHead>()).step_lock }
 }
@@ -289,7 +289,7 @@ unsafe fn step_result(
 }
 
 pub unsafe fn host_promote_next_try(
-    ops: *const c_void,
+    ops: *const HostMaintOps,
     index: *mut HostRel,
     propagate: bool,
     busy_out: *mut u64,
@@ -297,7 +297,7 @@ pub unsafe fn host_promote_next_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::PromoteNext {
-        arg0: (ops.cast_mut()),
+        arg0: ops.cast_mut().cast(),
         arg1: (index).cast(),
         value0: u64::from(propagate),
         ..Default::default()
@@ -309,7 +309,7 @@ pub unsafe fn host_promote_next_try(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn host_merge_next_try(
-    ops: *const c_void,
+    ops: *const HostMaintOps,
     index: *mut HostRel,
     force: bool,
     goal: c_int,
@@ -319,7 +319,7 @@ pub unsafe fn host_merge_next_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::MergeNext {
-        arg0: (ops.cast_mut()),
+        arg0: ops.cast_mut().cast(),
         arg1: (index).cast(),
         number2: i64::from(goal),
         value0: u64::from(force),
@@ -332,14 +332,14 @@ pub unsafe fn host_merge_next_try(
 }
 
 pub unsafe fn host_seal_try(
-    ops: *const c_void,
+    ops: *const HostMaintOps,
     index: *mut HostRel,
     force: bool,
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::Seal {
-        arg0: (ops.cast_mut()),
+        arg0: ops.cast_mut().cast(),
         arg1: (index).cast(),
         value0: u64::from(force),
     };
@@ -427,7 +427,7 @@ pub unsafe fn host_log_stall_try(
 }
 
 pub unsafe fn host_async_request_try(
-    ops: *const c_void,
+    ops: *const HostMaintOps,
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -442,14 +442,14 @@ pub unsafe fn host_async_request_try(
 }
 
 pub unsafe fn host_rewrite_due_try(
-    ops: *const c_void,
+    ops: *const HostMaintOps,
     index: *mut HostRel,
     why_out: *mut *const c_char,
     all_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = maintenance_pg::RewriteDue {
-        arg0: (ops.cast_mut()),
+        arg0: ops.cast_mut().cast(),
         arg1: (index).cast(),
         ..Default::default()
     };
@@ -466,7 +466,7 @@ pub unsafe fn host_rewrite_due_try(
 }
 
 pub unsafe fn host_cut_free_end_try(
-    ops: *const c_void,
+    ops: *const HostMaintOps,
     index: *mut HostRel,
     released: bool,
     err: *mut SiftErrBuf,

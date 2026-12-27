@@ -20,7 +20,7 @@ pub(crate) use crate::f2::scope::exec::run::execution_host::*;
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_scope_read_months(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: *const c_void,
     grain: u32,
     merging: bool,
@@ -29,7 +29,7 @@ pub unsafe fn sift_rs_scope_read_months(
     q: *const c_void,
     w: *const ScopeMonthWindowC,
     add_row: *const c_void,
-    add_arg: *mut c_void,
+    add_arg: *mut sift_abi::PgCustomScanState,
     keys_read: &mut u64,
     inexact: &mut bool,
     fallback: &mut *const core::ffi::c_char,
@@ -200,14 +200,14 @@ pub unsafe fn sift_rs_scope_read_months(
 /// # Safety
 /// All pointers must be valid (`keys` may be null when scanning all keys).
 pub unsafe fn sift_rs_scope_read_merged(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     sp: *const c_void,
     keys: *const i64,
     nkeys: u32,
     q: *const c_void,
     w: *const ScopeMonthWindowC,
     add_row: *const c_void,
-    add_arg: *mut c_void,
+    add_arg: *mut sift_abi::PgCustomScanState,
     keys_read: &mut u64,
     merged_keys: &mut i64,
     inexact: &mut bool,
@@ -381,7 +381,7 @@ pub unsafe fn sift_rs_scope_read_merged(
 
 #[allow(clippy::too_many_arguments)]
 fn lookup_root_checked(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     by_ord: bool,
     arg: i64,
     scratch: *mut u8,

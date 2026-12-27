@@ -509,7 +509,7 @@ pub unsafe fn pipe_new_inner(
         pr.njoined = if x.is_null() {
             0
         } else {
-            pg_list_len((*x).jexpr)? as c_int
+            pg_list_len((*x).jexpr.cast())? as c_int
         };
         pr.row_jexpr = !x.is_null() && (*x).jexpr_row;
         let ndims = pr.ndims.max(0) as usize;
@@ -543,8 +543,8 @@ pub unsafe fn pipe_new_inner(
         }
         if has_series {
             *pr.r#type.add(pr.pay_slot[PIPE_SERIES_DIM] as usize) = SVEC_I64;
-            let lo_e = pg_list_nth((*x).kexpr, ((*x).series.lo - 1) as usize)?;
-            let hi_e = pg_list_nth((*x).kexpr, ((*x).series.hi - 1) as usize)?;
+            let lo_e = pg_list_nth((*x).kexpr.cast(), ((*x).series.lo - 1) as usize)?;
+            let hi_e = pg_list_nth((*x).kexpr.cast(), ((*x).series.hi - 1) as usize)?;
             pr.series_lo = direct::key_expr_new(cx, ptr::null_mut(), x, lo_e)?;
             pr.series_hi = direct::key_expr_new(cx, ptr::null_mut(), x, hi_e)?;
             pr.series_row = pg_alloc_in::<u32>(cx, VEC_LEN, 0, false)?;
@@ -576,7 +576,7 @@ pub unsafe fn pipe_new_inner(
             let ke = if let Some(joined) = direct::joined_key(sp.exec.cast(), j) {
                 joined
             } else {
-                let expr = pg_list_nth((*x).jexpr, j)?;
+                let expr = pg_list_nth((*x).jexpr.cast(), j)?;
                 direct::key_expr_new(cx, ptr::null_mut(), x, expr)?
             };
             *pr.joined.add(j) = ke;
@@ -605,10 +605,10 @@ pub unsafe fn pipe_new_inner(
         pr.resid = resid;
 
         if !x.is_null() && !(*x).resid.is_null() && stop_dim > 0 {
-            let nc = pg_list_len((*x).resid)?;
+            let nc = pg_list_len((*x).resid.cast())?;
             let mut cdims = vec![0i32; nc];
             for (ci, slot) in cdims.iter_mut().enumerate().take(nc) {
-                let expr = pg_list_nth((*x).resid, ci)?;
+                let expr = pg_list_nth((*x).resid.cast(), ci)?;
                 let dimension = direct::resid_cond_dim(x, expr)?;
                 *slot = dimension;
             }
@@ -620,7 +620,7 @@ pub unsafe fn pipe_new_inner(
             let nk = (*x).dim[d].nkeys.max(0) as usize;
             for k in 0..nk.min(SIFT_STAR_MAX_KEYS) {
                 if (*x).dim[d].kx[k] > 0 {
-                    let expr = pg_list_nth((*x).kexpr, ((*x).dim[d].kx[k] - 1) as usize)?;
+                    let expr = pg_list_nth((*x).kexpr.cast(), ((*x).dim[d].kx[k] - 1) as usize)?;
                     pr.kexpr[d][k] = direct::key_expr_new(cx, ptr::null_mut(), x, expr)?;
                 }
             }
@@ -741,10 +741,10 @@ pub unsafe extern "C" fn sift_agg_pipe_eval_expr(
         let tmp = direct::tmp_mcxt_new()?;
 
         let eval_res = (|| {
-            let ke = direct::key_expr_new(tmp, ptr::null_mut(), (*(*p).spec).ext, e)?;
+            let ke = direct::key_expr_new(tmp.cast(), ptr::null_mut(), (*(*p).spec).ext, e)?;
             direct::key_expr_derive(p, ke, b, (*b).bs).map(|_| ())
         })();
-        let del_res = host_try(|err| sift_host_pg_mcxt_delete(tmp.cast(), err));
+        let del_res = host_try(|err| sift_host_pg_mcxt_delete(tmp, err));
         eval_res?;
         del_res
     });

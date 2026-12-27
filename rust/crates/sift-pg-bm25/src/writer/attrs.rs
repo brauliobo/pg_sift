@@ -53,7 +53,10 @@ pub(super) unsafe fn report_write(
     Ok(())
 }
 
-pub(super) unsafe fn sw_pad4(sw: *mut c_void, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub(super) unsafe fn sw_pad4(
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+    err: *mut SiftErrBuf,
+) -> Result<(), SiftStatus> {
     // SAFETY: `sw` is a valid `SiftStreamWriter`.
     unsafe {
         let pos = seg_sw_tell(sw);

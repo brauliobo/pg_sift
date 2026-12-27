@@ -294,7 +294,7 @@ unsafe fn merge_entity_months(
             sift_rs_f2a_em_merge_sections(
                 secs.as_ptr(),
                 secs.len() as u32,
-                ptr::from_mut(&mut em_wr).cast::<c_void>(),
+                ptr::from_mut(&mut em_wr),
                 err,
             )
         });
@@ -634,7 +634,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
             status = unsafe {
                 sift_rs_f2a_mpost_merge_sources(
                     job.cast::<c_void>(),
-                    ptr::from_mut(mp_pool).cast::<c_void>(),
+                    ptr::from_mut(mp_pool),
                     &mut em.member_postings,
                     &mut mpok,
                     err,

@@ -244,7 +244,7 @@ fn readiness_memo_eval(
         sift_f2b_hook_readiness_env(
             base,
             summary,
-            snap,
+            snap.cast(),
             &mut is_ser,
             &mut is_mvcc,
             &mut has_memo,
@@ -282,7 +282,7 @@ fn readiness_memo_eval(
     }
     let status = sift_pg_base::guard::host_out(SIFT_SCOPE_READY, |output, eb| {
         // SAFETY: evaluates readiness directly against PG catalog/manifest.
-        unsafe { sift_f2b_hook_readiness_eval_uncached(base, summary, snap, output, eb) }
+        unsafe { sift_f2b_hook_readiness_eval_uncached(base, summary, snap.cast(), output, eb) }
     })?;
     if has_memo {
         READINESS_MEMO.with(|cell| {
@@ -322,7 +322,7 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
         sift_f2b_hook_readiness_env(
             rel.cast(),
             ptr::null_mut(),
-            snap,
+            snap.cast(),
             &mut is_ser,
             &mut is_mvcc,
             &mut has_memo,
@@ -352,15 +352,15 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
 pub(crate) unsafe fn sift_rs_f2b_derived_readiness(
     base: *mut c_void,
     summary: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     status_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     let mut base_status = SIFT_SCOPE_READY;
-    unsafe { sift_f2b_hook_base_readiness(base.cast(), snap, &mut base_status) }?;
+    unsafe { sift_f2b_hook_base_readiness(base.cast(), snap.cast(), &mut base_status) }?;
     let status = if base_status != SIFT_SCOPE_READY {
         base_status
     } else {
-        readiness_memo_eval(base, summary, snap)?
+        readiness_memo_eval(base, summary, snap.cast())?
     };
     *status_out = status;
     Ok(())

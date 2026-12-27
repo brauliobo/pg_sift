@@ -112,7 +112,7 @@ const _: () = assert!(size_of::<CPreaggVisibleParts>() == 24);
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_summary_open(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *const CPreaggPart {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
@@ -434,8 +434,8 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
             }
         }
         let old = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let scratch = sift_mem_allocset_create(old, c"sift preagg cost synopsis".as_ptr());
-        MemoryContextSwitchTo(scratch);
+        let scratch = sift_mem_allocset_create(old.cast(), c"sift preagg cost synopsis".as_ptr());
+        MemoryContextSwitchTo(scratch.cast());
         let mut samples =
             MaybeUninit::<[SiftDerivedRecord; SYNOPSIS_SAMPLE_PARTS]>::zeroed().assume_init();
         let mut nsamples = 0;
@@ -528,8 +528,8 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                 });
             }
         }
-        MemoryContextSwitchTo(old);
-        MemoryContextDelete(scratch);
+        MemoryContextSwitchTo(old.cast());
+        MemoryContextDelete(scratch.cast());
         true
     }
 }
@@ -760,7 +760,7 @@ struct QuantileFoldCtx {
     index: *mut sift_abi::HostRel,
     binding: *const c_void,
     leaf: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     sketch: *mut c_void,
     ok: bool,
 }
@@ -773,7 +773,7 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
         let mut ok = false;
         'done: {
             let binding = &*ctx.binding.cast::<super::abi::CDerivedBase>();
-            let cx = sift_f2c_current_mem_ctx().cast();
+            let cx = sift_f2c_current_mem_ctx();
             let mut plan = sift_plan_cache_get(binding.rel, cx);
             if ctx.heap != binding.rel && sift_stage_has_pending(binding.rel) {
                 break 'done;
@@ -858,7 +858,7 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
     heap: *mut sift_abi::HostRel,
     indexoid: u32,
     att: i16,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     sketch: *mut c_void,
 ) -> bool {
     // SAFETY: zero live `Drop` locals across PG calls.
@@ -891,7 +891,7 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
             index,
             quantile_fold_cb,
             (&raw mut qctx).cast(),
-            sift_f2c_current_mem_ctx().cast(),
+            sift_f2c_current_mem_ctx(),
             c"could not be read for quantile".as_ptr(),
         ) && qctx.ok;
         sift_host_preagg_kll_close(heap, base, index, ok);

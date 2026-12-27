@@ -62,7 +62,7 @@ pub(super) struct PartShapes {
     store: *const CF2Store,
 }
 
-pub(super) unsafe extern "C" fn buffile_close_normal(f: *mut *mut c_void) {
+pub(super) unsafe extern "C" fn buffile_close_normal(f: *mut *mut sift_abi::HostBufFile) {
     unsafe { sift_pg_w6b_buffile_close(f, false) };
 }
 
@@ -131,7 +131,7 @@ pub(super) unsafe fn prepare_scope(
     index: *mut HostRel,
     store: *mut CF2Store,
     ord: i32,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     cfg: &mut CScopeCfgFull,
     spec: &mut CScopeBuildSpec,
     pm_out: &mut *mut SiftScopePairMapC,
@@ -663,7 +663,7 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
     unsafe {
         pg_rs_call(fz.index, |eb| {
             sift_pg_mcxt_create(
-                fz.cx,
+                fz.cx.cast(),
                 c"sift scope fused builders".as_ptr(),
                 false,
                 &mut fz.bcx,
@@ -712,9 +712,9 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
         spec.no_opt_streams = true;
         spec.envelope = (&raw mut fz.mem).cast();
         unsafe {
-            wb.b = sift_scope_build_begin(&spec, &mut wb.pm);
-            sift_scope_build_ring_order(wb.b, wb.ring_order.as_mut_ptr().cast());
-            sift_f2s_dims_seed(wb.b, (&raw const wb.dim_plan).cast());
+            wb.b = sift_scope_build_begin(&spec, &mut wb.pm).cast();
+            sift_scope_build_ring_order(wb.b.cast(), wb.ring_order.as_mut_ptr().cast());
+            sift_f2s_dims_seed(wb.b.cast(), (&raw const wb.dim_plan).cast());
         }
     }
     unsafe {

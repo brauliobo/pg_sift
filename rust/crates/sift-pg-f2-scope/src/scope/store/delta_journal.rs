@@ -33,7 +33,7 @@ use super::dj_rt::{
 
 fn read_dj_hdr_inner(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out: &mut CScopeDeltaJournalHdr,
 ) -> Result<bool, SiftError> {
     let mut sec_len = 0u64;
@@ -69,7 +69,7 @@ fn read_dj_hdr_inner(
 
 fn decode_dj_payload_palloc(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     hdr: &CScopeDeltaJournalHdr,
 ) -> Result<*mut u8, SiftError> {
     let raw_len = hdr.raw_len as usize;
@@ -181,7 +181,7 @@ fn decode_dj_payload_palloc(
 /// `rel`, `part`, `out`, `ok_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_dj_read_hdr(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     out: *mut CScopeDeltaJournalHdr,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_read_hdr(
 /// `rel`, `part`, `m`, `ok_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_dj_open(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     m: *mut c_void,
     flags: u32,
     ok_out: &mut bool,
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_open(
 /// `rel`, `part`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f2b_dj_verify(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     let mut hdr = CScopeDeltaJournalHdr::default();
     if !read_dj_hdr_inner(rel, part, &mut hdr)? {

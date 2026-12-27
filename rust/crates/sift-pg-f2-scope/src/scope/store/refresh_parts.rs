@@ -42,7 +42,9 @@ pub(crate) use super::v3_rt::sift_f2b_hook_refresh_parts_run as sift_rs_f2b_refr
 ///
 /// # Safety
 /// `p` must be a valid `SiftF2ScopeParts` pointer.
-pub(crate) unsafe fn sift_f2s_refresh_parts_free(p: *mut c_void) {
+pub(crate) unsafe fn sift_f2s_refresh_parts_free(
+    p: *mut crate::scope::store::structs::CScopeParts,
+) {
     // SAFETY: deletes owning memory context of `p`.
     unsafe { sift_f2b_hook_refresh_parts_free(p) };
 }

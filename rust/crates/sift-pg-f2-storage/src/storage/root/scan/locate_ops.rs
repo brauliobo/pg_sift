@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::format::SIFT_PART_EXT_ROW_PACK;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{
     GranSlotC, GranuleDescC, build_gran_interval_from_gdir, pack_order_key, point_granule,
     query_gran_interval, validate_dedup_hash_hits_gdir,
@@ -41,7 +41,7 @@ struct PinMeta {
     tid_max: u64,
     nrows: u64,
     ext_flags: u8,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 }
 
 unsafe fn read_pin_meta(pin: *const CSiftF2PartPin) -> PinMeta {
@@ -110,7 +110,7 @@ unsafe fn gran_index(pin: *mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx
         ),
         (&mut mx_p, (leaves as usize) * 2 * size_of::<u64>(), true),
     ] {
-        unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, sz, zero, dst) }?;
+        unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx.cast(), sz, zero, dst) }?;
     }
     let gd = unsafe { opt_slice(gdir.cast::<GranuleDescC>(), ng as usize) };
     let slots = unsafe { core::slice::from_raw_parts_mut(sl_p.cast::<GranSlotC>(), ng as usize) };
@@ -167,7 +167,7 @@ unsafe fn part_granules(
 #[allow(clippy::too_many_arguments)]
 unsafe fn visit_desc(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     entry: &CSiftPartitionEntry,
     desc: &CSiftPartDesc,
     tail: *const c_void,
@@ -350,8 +350,8 @@ unsafe extern "C" fn tid_scan_drop_cb(arg: *mut c_void) {
 
 pub unsafe fn tid_scan_open_res(
     rel: *mut HostRel,
-    store: *mut c_void,
-    cx: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut TidScan, SiftError> {
     let view = unsafe {
         super::slab_view::view_matching_res(rel, store, ptr::null(), ptr::null_mut(), cx)?
@@ -363,20 +363,13 @@ pub unsafe fn tid_scan_open_res(
     };
     let raw = Box::into_raw(Box::new(TidScan {
         rel,
-        store,
+        store: store.cast(),
         view,
         index,
         _owned_index: owned_index,
     }));
     let mut ceb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_host_mcxt_register_cb(
-            cx.cast::<HostMemCtx>(),
-            tid_scan_drop_cb,
-            raw.cast(),
-            &mut ceb,
-        )
-    };
+    let st = unsafe { sift_host_mcxt_register_cb(cx, tid_scan_drop_cb, raw.cast(), &mut ceb) };
     if st != SiftStatus::Ok {
         unsafe { drop(Box::from_raw(raw)) };
         return Err(err_from_buf(st, &ceb));
@@ -422,7 +415,7 @@ pub unsafe fn tid_scan_visit_res(
             match unsafe {
                 visit_desc(
                     sc.rel,
-                    sc.store,
+                    sc.store.cast(),
                     entry,
                     desc,
                     tail,
@@ -451,7 +444,7 @@ pub unsafe fn tid_scan_visit_res(
 
 pub unsafe fn visit_granules_res(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     lo: u64,
     hi: u64,
     cb: *const c_void,
@@ -478,7 +471,7 @@ pub unsafe fn visit_granules_res(
 
 pub unsafe fn sift_f2_locate_ordinal(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     entry: *const CSiftPartitionEntry,
     desc: *const CSiftPartDesc,
     granule: u32,
@@ -494,7 +487,7 @@ pub unsafe fn sift_f2_locate_ordinal(
 
 pub unsafe extern "C" fn sift_f2_locate_order(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
 ) -> u64 {
     unsafe {
@@ -592,7 +585,7 @@ pub unsafe extern "C" fn sift_f2_locate_order(
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     v: *const CSiftPlanSnapshot,
     pins: *mut c_void,
     tid: u64,
@@ -607,7 +600,7 @@ pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let view = &*v;
-        let (ix_ptr, _owned) = acquire_tid_index(rel, view, pins)?;
+        let (ix_ptr, _owned) = acquire_tid_index(rel, view, pins.cast())?;
         let ix = &mut *ix_ptr;
         let mut found = false;
         if !stable || ix.matches(view) {
@@ -762,7 +755,7 @@ unsafe fn with_visit_pins(
                     sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb),
                     &ceb,
                 )?;
-                let res = f(pins, &mut ceb);
+                let res = f(pins.cast(), &mut ceb);
                 pg_mcxt_delete(pins);
                 *out = res?;
                 Ok(())
@@ -774,7 +767,7 @@ unsafe fn with_visit_pins(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2_locate_published_if(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
     live_only: bool,
     range: *const c_void,
@@ -815,7 +808,7 @@ pub unsafe fn sift_f2_locate_published_if(
 pub unsafe fn sift_f2_locate_read_in(
     pins: *mut c_void,
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
     tid: u64,
     live: *mut c_void,
     remap: *const c_void,

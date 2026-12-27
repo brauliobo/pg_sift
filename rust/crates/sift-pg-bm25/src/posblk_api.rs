@@ -40,7 +40,7 @@ pub(crate) unsafe fn sift_posbuf_grow(out: *mut SiftPosBuf, n: u32) {
             let cx = if (*out).mcxt.is_null() {
                 pg_mcxt_current()
             } else {
-                (*out).mcxt.cast::<c_void>()
+                (*out).mcxt
             };
             pg_alloc(cx, bytes, false, false, &mut nb, &mut eb)
         } else {
@@ -72,7 +72,7 @@ unsafe fn posbytes_grow(b: *mut SiftPosBytes, need: usize, eb: *mut SiftErrBuf) 
             let cx = if (*b).mcxt.is_null() {
                 pg_mcxt_current()
             } else {
-                (*b).mcxt.cast::<c_void>()
+                (*b).mcxt
             };
             pg_alloc(cx, want, false, true, &mut nb, eb)
         } else {
@@ -289,7 +289,7 @@ unsafe fn pos_stream_gaps(
 }
 
 pub(crate) unsafe fn posblk_stream_status(
-    src: *mut c_void,
+    src: *mut sift_pg_base::abi::engine::CStreamWriter,
     dst: *mut c_void,
     len: usize,
     k: u32,

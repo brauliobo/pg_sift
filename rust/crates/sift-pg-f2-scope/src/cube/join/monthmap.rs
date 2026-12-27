@@ -104,8 +104,8 @@ pub(super) unsafe fn decode_node_block(
             // SAFETY: decodes cube from L1 node block.
             crate::check_status(unsafe {
                 sift_rs_f2a_scube_read_ext(
-                    meta.cast::<c_void>(),
-                    ptr::from_ref(&bsec).cast::<c_void>(),
+                    meta,
+                    ptr::from_ref(&bsec),
                     u64::from(off - rel_base),
                     len,
                     need_all(),
@@ -345,14 +345,7 @@ unsafe fn join_ring(
         let mut k = 0u32;
         // SAFETY: reads ring entries from `s.meta`.
         crate::try_status!(unsafe {
-            sift_rs_f2a_scope_topk_get_ring(
-                s.meta.cast::<c_void>(),
-                s.root,
-                ring,
-                slot.as_mut_ptr(),
-                &mut k,
-                err,
-            )
+            sift_rs_f2a_scope_topk_get_ring(s.meta, s.root, ring, slot.as_mut_ptr(), &mut k, err)
         });
         let ord = if s.root_ord != u32::MAX {
             s.root_ord
@@ -367,11 +360,11 @@ unsafe fn join_ring(
         let mut excl = 0u64;
         // SAFETY: reads ring excl bitmask.
         crate::try_status!(unsafe {
-            sift_rs_f2a_scope_ring_excl_mask_ord(s.meta.cast::<c_void>(), ord, ring, &mut excl, err)
+            sift_rs_f2a_scope_ring_excl_mask_ord(s.meta, ord, ring, &mut excl, err)
         });
         // SAFETY: checks ring completeness flags.
         let is_partial = k == SIFT_SCOPE_TOPK_CAP as u32
-            || (unsafe { sift_scope_ring_present(s.meta.cast::<c_void>(), s.root, ring) }
+            || (unsafe { sift_scope_ring_present(s.meta, s.root, ring) }
                 && unsafe { sift_scope_ring_partial(s.root, ring) });
         if is_partial {
             if k > 0 {
@@ -538,14 +531,13 @@ unsafe fn map_months(
     }
     let mut ngrans = 0u32;
     // SAFETY: reads monthmap granule count.
-    let st =
-        unsafe { sift_rs_f2a_scope_monthmap_ngranules(m.cast::<c_void>(), r, &mut ngrans, err) };
+    let st = unsafe { sift_rs_f2a_scope_monthmap_ngranules(m, r, &mut ngrans, err) };
     if !st.is_ok() || ngrans == 0 {
         return st;
     }
     let mut nb = 0u32;
     // SAFETY: reads monthmap bucket count.
-    let st = unsafe { sift_rs_f2a_scope_monthmap_nmonths(m.cast::<c_void>(), r, &mut nb, err) };
+    let st = unsafe { sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nb, err) };
     if !st.is_ok() || nb == 0 {
         return st;
     }
@@ -554,21 +546,14 @@ unsafe fn map_months(
     let mut got_nb = 0u32;
     // SAFETY: reads month buckets.
     crate::try_status!(unsafe {
-        sift_rs_f2a_scope_monthmap_buckets(
-            m.cast::<c_void>(),
-            r,
-            bk.as_mut_ptr(),
-            nb,
-            &mut got_nb,
-            err,
-        )
+        sift_rs_f2a_scope_monthmap_buckets(m, r, bk.as_mut_ptr(), nb, &mut got_nb, err)
     });
     for b in bk.iter().take(got_nb as usize) {
         let mut ng = 0u32;
         // SAFETY: reads granule ordinals for bucket `b`.
         crate::try_status!(unsafe {
             sift_rs_f2a_scope_monthmap_bucket_granules(
-                m.cast::<c_void>(),
+                m,
                 r,
                 b,
                 ords.as_mut_ptr(),
@@ -613,7 +598,7 @@ pub(super) unsafe fn join_monthmap(
             let mut nd = SiftScopeL1NodeC::default();
             // SAFETY: reads L1 node `rr.l1_first + i`.
             crate::try_status!(unsafe {
-                sift_f2a_scope_node_at(s.meta.cast::<c_void>(), rr.l1_first + i, &mut nd, err)
+                sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut nd, err)
             });
             at += u32::from(nd.nrefs);
         }
@@ -636,12 +621,7 @@ pub(super) unsafe fn join_monthmap(
             let mut old_nd = SiftScopeL1NodeC::default();
             // SAFETY: reads original node descriptor.
             crate::try_status!(unsafe {
-                sift_f2a_scope_node_at(
-                    src[si].meta.cast::<c_void>(),
-                    rr.l1_first + (ni as u32),
-                    &mut old_nd,
-                    err,
-                )
+                sift_f2a_scope_node_at(src[si].meta, rr.l1_first + (ni as u32), &mut old_nd, err)
             });
             // SAFETY: reads dirty ref bitmask.
             let mask = unsafe { *src[si].dirty_refs.add(ni) };

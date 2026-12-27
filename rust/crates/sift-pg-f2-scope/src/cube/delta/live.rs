@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
             // SAFETY: views L1 excl bytes.
             let st = unsafe {
                 sift_f2a_bytes_view(
-                    ptr::from_ref(&mr.l1).cast::<c_void>(),
+                    ptr::from_ref(&mr.l1),
                     eoff,
                     u64::from(nr.excl_len),
                     &mut owned,
@@ -169,7 +169,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
             // SAFETY: reads L2 excl cube.
             let st = unsafe {
                 sift_f2a_scope_excl_cube_mask(
-                    m.cast::<c_void>(),
+                    m,
                     ord,
                     qr.month,
                     need,
@@ -220,7 +220,7 @@ unsafe fn node_live(
     nr: &[u32],
     ndead: u64,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
@@ -306,7 +306,7 @@ unsafe fn sum_nodes(
     dc: &[u32],
     nr: &[u32],
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     sum: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
@@ -319,9 +319,7 @@ unsafe fn sum_nodes(
 
     for n in 0..r.l1_count {
         // SAFETY: reads L1 node.
-        let nd = match unsafe {
-            crate::f2::cube::scope_node_at_val(m.cast::<c_void>(), r.l1_first + n, err)
-        } {
+        let nd = match unsafe { crate::f2::cube::scope_node_at_val(m, r.l1_first + n, err) } {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -418,7 +416,7 @@ unsafe fn gone_taken_out(
     m: *const SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     q: &SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
     err: *mut SiftErrBuf,
@@ -467,7 +465,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
-    e: *const c_void,
+    e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_out: *mut SiftScopeDeltaStatsC,
     has_out: &mut bool,
@@ -548,7 +546,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     if qr.month != SIFT_SCOPE_NO_MONTH && nrefs > 0 {
         let mut nm = 0u32;
         // SAFETY: checks monthmap.
-        let st = unsafe { sift_rs_f2a_scope_monthmap_nmonths(m.cast::<c_void>(), r, &mut nm, err) };
+        let st = unsafe { sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nm, err) };
         if !st.is_ok() {
             // SAFETY: frees `out`.
             unsafe { sift_scube_free(out) };
@@ -560,7 +558,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             // SAFETY: reads monthmap granules for `qr.month`.
             let st = unsafe {
                 sift_rs_f2a_scope_monthmap_granules(
-                    m.cast::<c_void>(),
+                    m,
                     r,
                     qr.month,
                     ovec.as_mut_ptr(),

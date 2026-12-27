@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, PgExecutorState, SiftErrBuf, SiftStatus};
 
 use crate::plan::fuse::safety::{CFuseIo, sift_rs_fuse_run};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -20,7 +20,7 @@ struct CFuseCtx {
     sources: *const c_void,
     fact: *const c_void,
     arm: *mut c_void,
-    estate: *mut c_void,
+    estate: *mut PgExecutorState,
     arm_plan: *const c_void,
     eflags: c_int,
 }
@@ -140,7 +140,7 @@ unsafe fn run_fuse_entry(
     b0: bool,
     b1: bool,
     spec: *const CSiftAggSpec,
-    root: *const c_void,
+    root: *const HostPlannerInfo,
     fact_spec: *const CSiftAggSpec,
     cx: &CFuseCtx,
     bool_out: *mut bool,
@@ -174,7 +174,7 @@ unsafe fn run_fuse_entry(
 /// # Safety
 /// `root`, `spec`, and `date_range_raises` satisfy C-ABI contracts.
 pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: *mut HostPlannerInfo,
     spec: *const CSiftAggSpec,
     date_range_raises: *mut bool,
 ) -> bool {
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
                 false,
                 false,
                 spec,
-                root.cast_const().cast(),
+                root.cast_const(),
                 ptr::null(),
                 &cx,
                 &mut ok,
@@ -303,7 +303,7 @@ pub unsafe extern "C" fn sift_agg_fuse_probe_spec_may_raise(
             if !fact.is_null() {
                 let mut fio = CFuseIo::default();
                 fio.p[0] = fact;
-                let st = fuse_cb_shim(12, (&raw const cx).cast(), (&raw mut fio).cast(), eb);
+                let st = fuse_cb_shim(12, (&raw const cx).cast(), (&raw mut fio), eb);
                 if st != SiftStatus::Ok {
                     return st;
                 }
@@ -414,7 +414,7 @@ pub unsafe extern "C" fn sift_agg_fuse_arm_ok(
 /// `estate` and `arm_plan` satisfy C-ABI contracts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_const_params(
-    estate: *mut c_void,
+    estate: *mut PgExecutorState,
     arm_plan: *const c_void,
 ) -> bool {
     let mut ok = false;
@@ -426,7 +426,7 @@ pub unsafe extern "C" fn sift_agg_fuse_const_params(
                 ..CFuseCtx::default()
             };
             let mut fio = CFuseIo::default();
-            let st = fuse_cb_shim(13, (&raw const cx).cast(), (&raw mut fio).cast(), eb);
+            let st = fuse_cb_shim(13, (&raw const cx).cast(), (&raw mut fio), eb);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -455,7 +455,10 @@ pub unsafe extern "C" fn sift_agg_fuse_const_params(
 /// # Safety
 /// `estate` may be null or a valid `EState *`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(estate: *const c_void, eflags: c_int) -> bool {
+pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(
+    estate: *const PgExecutorState,
+    eflags: c_int,
+) -> bool {
     let mut ans = false;
     // SAFETY: reads ActivePortal / eflags bitmask via PG leaf and checks via `fuse_cursor_exec_check`.
     unsafe {
@@ -463,7 +466,7 @@ pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(estate: *const c_void, eflags
             sift_pg_base::guard::run_ffi(eb, || {
                 sift_rs_fuse_run(
                     5,
-                    sift_gpu_pg_cursor(estate, eflags),
+                    sift_gpu_pg_cursor(estate.cast(), eflags),
                     0,
                     false,
                     false,

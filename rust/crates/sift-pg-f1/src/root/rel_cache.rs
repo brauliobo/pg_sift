@@ -154,7 +154,7 @@ pub(super) fn rc_leaf_evict_one_impl() -> bool {
     let victim = with_cache_state(|st| leaf_victim_key(st).and_then(|k| st.entries.remove(&k)));
     if let Some(e) = victim {
         if !e.cx.is_null() {
-            unsafe { crate::host::sift_cache_delete_context(e.cx.cast()) };
+            unsafe { crate::host::sift_cache_delete_context(e.cx) };
         }
         return true;
     }
@@ -212,7 +212,7 @@ pub(super) fn leaf_reap(current: u32) {
         cxs
     });
     for cx in to_delete {
-        unsafe { crate::host::sift_cache_delete_context(cx.cast()) };
+        unsafe { crate::host::sift_cache_delete_context(cx) };
     }
 }
 
@@ -356,7 +356,7 @@ fn entry_ptrs(e: &LeafEntry) -> LeafPtrs {
 
 pub(crate) fn leaf_cache_entry(
     index: *mut HostRel,
-    snap: *const c_void,
+    snap: *const sift_abi::HostSnap,
 ) -> Result<LeafPtrs, SiftError> {
     let (key, relnum, ncols, pagg_hash) = unsafe { rc_index_info(index)? };
     leaf_reap(key);
@@ -488,7 +488,7 @@ pub(crate) fn leaf_cache_entry(
         if let Some(old) = with_cache_state(|st| st.entries.remove(&key))
             && !old.cx.is_null()
         {
-            unsafe { crate::host::sift_cache_delete_context(old.cx.cast()) };
+            unsafe { crate::host::sift_cache_delete_context(old.cx) };
         }
 
         let has_scope = n1 > 0;
@@ -503,7 +503,7 @@ pub(crate) fn leaf_cache_entry(
         })();
         if let Err(e) = fold_res {
             if !cx.is_null() {
-                unsafe { crate::host::sift_cache_delete_context(cx.cast()) };
+                unsafe { crate::host::sift_cache_delete_context(cx) };
             }
             return Err(e);
         }
@@ -516,7 +516,7 @@ pub(crate) fn leaf_cache_entry(
             crate::host::sift_rs_r3_cache_room(est_bytes, output, err)
         })?;
         crate::guard::host_try(|eb_a| unsafe {
-            crate::host::sift_rs_r3_cache_adopt_in(cx.cast(), ptr::null_mut(), eb_a)
+            crate::host::sift_rs_r3_cache_adopt_in(cx, ptr::null_mut(), eb_a)
         })?;
         let tick = crate::host::sift_cache_tick();
         let entry = LeafEntry {
@@ -544,7 +544,7 @@ pub(crate) fn leaf_cache_entry(
         if let Some(replaced) = with_cache_state(|st| st.entries.insert(key, entry))
             && !replaced.cx.is_null()
         {
-            unsafe { crate::host::sift_cache_delete_context(replaced.cx.cast()) };
+            unsafe { crate::host::sift_cache_delete_context(replaced.cx) };
         }
         Ok((
             st0 as *const _,

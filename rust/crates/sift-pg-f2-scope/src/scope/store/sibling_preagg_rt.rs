@@ -125,8 +125,8 @@ pub(super) struct SiblingPreaggCand {
 
 #[repr(C)]
 pub(crate) struct CSiblingPreagg {
-    cx: *mut c_void,
-    read_cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    read_cx: *mut sift_abi::HostMemCtx,
     has_maps: bool,
     map_group_leaf: i32,
     map_key_leaf: i32,
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
         pg_rs_call(base.cast(), |eb| {
             let mut cx = ptr::null_mut();
             let rs = sift_pg_mcxt_create(
-                parent_cx.cast(),
+                parent_cx,
                 c"sift scope sibling preagg".as_ptr(),
                 false,
                 &mut cx,
@@ -365,7 +365,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             if sp_raw.is_null() || cands_raw.is_null() {
                 let _ = sift_pg_mcxt_switch(old);
                 sift_host_free(oids);
-                let _ = sift_host_pg_mcxt_delete(cx.cast(), eb);
+                let _ = sift_host_pg_mcxt_delete(cx, eb);
                 return SiftStatus::ErrOom;
             }
             let sp = &mut *sp_raw.cast::<CSiblingPreagg>();
@@ -466,7 +466,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             }
             if sp.ncands == 0 {
                 let _ = sift_pg_mcxt_switch(old);
-                let _ = sift_host_pg_mcxt_delete(cx.cast(), eb);
+                let _ = sift_host_pg_mcxt_delete(cx, eb);
                 return SiftStatus::Ok;
             }
             if sp.ncands > 1 {
@@ -515,9 +515,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) 
     }
     let cx = sp.cx;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_host_pg_mcxt_delete(cx.cast(), eb)
-        });
+        pg_rs_call(ptr::null_mut(), |eb| sift_host_pg_mcxt_delete(cx, eb));
     }
 }
 

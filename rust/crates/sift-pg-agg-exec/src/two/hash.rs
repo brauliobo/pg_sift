@@ -171,7 +171,7 @@ unsafe fn spill_begin(
 pub unsafe fn sift_rs_two_hash_new(
     dim: *mut c_void,
     ps: *mut c_void,
-    econtext: *mut c_void,
+    econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     allow_spill: bool,
     out: *mut *mut CTwoHash,

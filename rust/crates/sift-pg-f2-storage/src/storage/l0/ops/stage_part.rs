@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_stage_algo::{stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find};
 use sift_host::SiftError;
 
@@ -43,7 +43,9 @@ fn part_home(mask: u32, part_id: u64) -> usize {
     (sift_f2_l0::wire::fmix64(part_id) as u32 & mask) as usize
 }
 
-fn new_rowbuf(st: *const c_void) -> Result<*mut c_void, SiftError> {
+fn new_rowbuf(
+    st: *const HostTransactionStage,
+) -> Result<*mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, SiftError> {
     let mut rb = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -61,7 +63,7 @@ fn new_rowbuf(st: *const c_void) -> Result<*mut c_void, SiftError> {
     Ok(rb)
 }
 
-fn part_htab_rebuild(st: *mut c_void) -> Result<(), SiftError> {
+fn part_htab_rebuild(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     // SAFETY: reads `nparts`, frees existing `part_htab`, allocates and populates new table.
     unsafe {
         let nparts = (*st_nparts_mut(st)).max(0) as usize;
@@ -88,7 +90,7 @@ fn part_htab_rebuild(st: *mut c_void) -> Result<(), SiftError> {
 }
 
 fn stage_part_find(
-    st: *const c_void,
+    st: *const HostTransactionStage,
     part_id: u64,
     key_lo: &[u8; 40],
     key_hi: &[u8; 40],
@@ -113,7 +115,11 @@ fn stage_part_find(
     }
 }
 
-unsafe extern "C" fn prefix_row_cb(_rb: *mut c_void, r: c_int, arg: *mut c_void) -> bool {
+unsafe extern "C" fn prefix_row_cb(
+    _rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    r: c_int,
+    arg: *mut c_void,
+) -> bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     r < unsafe { *arg.cast::<c_int>() }
 }
@@ -123,7 +129,11 @@ struct CancelCtx {
     hit: Vec<bool>,
 }
 
-unsafe extern "C" fn cancel_row_cb(rb: *mut c_void, r: c_int, arg: *mut c_void) -> bool {
+unsafe extern "C" fn cancel_row_cb(
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    r: c_int,
+    arg: *mut c_void,
+) -> bool {
     let (ctx, tid) = unsafe { (&mut *arg.cast::<CancelCtx>(), *rb_tid(rb).add(r as usize)) };
     if let Ok(idx) = ctx.dead.binary_search(&tid) {
         ctx.hit[idx] = true;
@@ -215,7 +225,7 @@ pub unsafe fn sift_r3_stage_row_source(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_part_get(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     key: *const u8,
     out: &mut *mut CStagePart,
 ) -> Result<(), sift_host::SiftError> {
@@ -320,7 +330,7 @@ pub unsafe fn sift_r3_stage_part_get(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_part_trim_tail(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     p_ptr: *mut CStagePart,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -349,7 +359,7 @@ pub unsafe fn sift_r3_stage_part_trim_tail(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_part_mark_dropped(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     p_ptr: *mut CStagePart,
     row_idx: u32,
 ) -> Result<(), SiftError> {
@@ -376,7 +386,7 @@ pub unsafe fn sift_r3_stage_part_mark_dropped(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_renew_part(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     p_ptr: *mut CStagePart,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -415,7 +425,7 @@ pub unsafe fn sift_r3_stage_renew_part(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_forget_prefix(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     p_ptr: *mut CStagePart,
     mut n: c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -444,7 +454,9 @@ pub unsafe fn sift_r3_stage_forget_prefix(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_stage_cancel_staged(st: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_stage_cancel_staged(
+    st: *mut HostTransactionStage,
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let ndels = unsafe { *st_ndels_mut(st) } as usize;
     if ndels == 0 {
@@ -515,7 +527,7 @@ pub unsafe fn sift_r3_stage_cancel_staged(st: *mut c_void) -> Result<(), sift_ho
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_queue_update(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     pool: *mut c_void,
     mut tid: u64,
     by: CStageBy,
@@ -580,7 +592,7 @@ pub unsafe fn sift_r3_stage_queue_update(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_take_update(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     mut tid: u64,
     by: &mut CStageBy,
     out: &mut bool,
@@ -593,7 +605,7 @@ pub unsafe fn sift_r3_stage_take_update(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_pop_update(
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
     tid: &mut u64,
     by: &mut CStageBy,
     out: &mut bool,
@@ -608,7 +620,7 @@ pub unsafe fn sift_r3_stage_pop_update(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_stage_drain_updates(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut HostTransactionStage,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0_phase_visit(5) };
@@ -630,7 +642,7 @@ pub unsafe fn sift_r3_stage_drain_updates(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_stage_updates_end_sub(st: *mut c_void, sub: u32, parent: u32) {
+pub unsafe fn sift_stage_updates_end_sub(st: *mut HostTransactionStage, sub: u32, parent: u32) {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0_phase_visit(6) };
     let head = st_updates_slot(st).cast::<*mut UpdateQueue>();

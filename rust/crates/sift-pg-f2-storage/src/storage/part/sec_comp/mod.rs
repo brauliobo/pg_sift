@@ -39,7 +39,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try, sift_f2d_part_read_bytes_try,
     sift_f2d_rel_nblocks,
 };
-use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPart, CSiftPreaggSecHdr};
+use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
 use crate::f2::storage::common::{
     corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err,
 };
@@ -144,7 +144,7 @@ unsafe fn check_interrupts() -> Result<(), sift_host::SiftError> {
 
 unsafe fn read_sec_raw(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: &CSecDirEntry,
     off: u64,
     len: u64,
@@ -161,7 +161,7 @@ unsafe fn read_sec_raw(
     }
     if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
         // SAFETY: `part` points to a valid `SiftPart`.
-        let payload = unsafe { (*part.cast::<CSiftPart>()).inline_payload.cast::<u8>() };
+        let payload = unsafe { (*part).inline_payload.cast::<u8>() };
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         unsafe {
             ptr::copy_nonoverlapping(payload.add((sec.off + off) as usize), dst, len as usize)
@@ -416,7 +416,7 @@ unsafe fn compress_sections_impl(
 
 unsafe fn decode_one_block(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: &CSecDirEntry,
     dir: &CSecBlockDir,
     blk: u32,
@@ -494,7 +494,7 @@ fn cache_find(dir: &CSecBlockDir, blk: u32) -> Option<usize> {
 
 unsafe fn cache_get(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: &CSecDirEntry,
     dir: &mut CSecBlockDir,
     blk: u32,

@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::ptr;
 
 use crate::plan::host::client::slot_has_row;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::dim_cache_keyed::{
     KEYED_SCOPE_WAYS, ScopeKey, ScopeSlot, apply_scope_install, find_scope, plan_scope_upsert,
 };
@@ -48,7 +48,7 @@ pub struct RsKeyedDim {
     pub ent: *mut DimEnt,
     pub pin: *mut DimPin,
     pub local_cache: *mut c_void,
-    pub scratch: *mut c_void,
+    pub scratch: *mut sift_abi::HostMemCtx,
     pub key_slot: *mut c_void,
     pub hit_slot: *mut c_void,
     pub shm_gen: u64,
@@ -140,16 +140,16 @@ unsafe extern "C" {
         loop_ps: *mut c_void,
         outer: *mut c_void,
         key: *mut c_void,
-        scratch: *mut c_void,
+        scratch: *mut sift_abi::HostMemCtx,
         bytes: *mut *const u8,
         len: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_keyed_restore(
-        scratch: *mut c_void,
+        scratch: *mut sift_abi::HostMemCtx,
         bytes: *const u8,
         len: u32,
-        slot: *mut c_void,
+        slot: *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_keyed_rescan(
@@ -161,7 +161,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn sift_keyed_flatten(
         slot: *mut c_void,
-        scratch: *mut c_void,
+        scratch: *mut sift_abi::HostMemCtx,
         bytes: *mut *const u8,
         len: *mut u32,
         err: *mut SiftErrBuf,
@@ -364,15 +364,23 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
         9 => {
             // SAFETY: `k.ent` is valid.
             let e = unsafe { &mut *k.ent };
-            let before = unsafe { sift_cache_cx_bytes(e.cx.cast::<HostMemCtx>()) };
+            let before = unsafe { sift_cache_cx_bytes(e.cx) };
             let limit = unsafe { sift_cache_limit_bytes() };
             if (a.u32_a as usize + a.u32_b as usize) <= limit && before <= limit {
                 k.dirty = true;
                 // SAFETY: Both byte ranges remain live until insertion completes.
                 host_try(|eb| unsafe {
-                    sift_keyed_insert(e.probes, e.cx, a.bytes_a, a.u32_a, a.bytes_b, a.u32_b, eb)
+                    sift_keyed_insert(
+                        e.probes,
+                        e.cx.cast(),
+                        a.bytes_a,
+                        a.u32_a,
+                        a.bytes_b,
+                        a.u32_b,
+                        eb,
+                    )
                 })?;
-                let after = unsafe { sift_cache_cx_bytes(e.cx.cast::<HostMemCtx>()) };
+                let after = unsafe { sift_cache_cx_bytes(e.cx) };
                 if before != after {
                     if !k.pin.is_null() {
                         unsafe { sift_cache_resync_context(e.cx) };
@@ -400,7 +408,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
         11 => {
             // SAFETY: The row is copied into scratch before the probe is released.
             host_try(|eb| unsafe {
-                sift_keyed_restore(k.scratch, a.bytes_a, a.u32_a, k.hit_slot, eb)
+                sift_keyed_restore(k.scratch, a.bytes_a, a.u32_a, k.hit_slot.cast(), eb)
             })?;
             a.ptr_a = k.hit_slot;
         }
@@ -410,7 +418,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
                 sift_keyed_rescan(k.loop_ps, k.inner, k.key_slot, &mut a.ptr_a, eb)
             })?;
             a.flag_b = !k.shm_active && !k.ent.is_null() && unsafe { (*k.ent).dead };
-            if slot_has_row(a.ptr_a) && !a.flag_b {
+            if slot_has_row(a.ptr_a.cast()) && !a.flag_b {
                 // SAFETY: The scan owns the result slot and tuple scratch context.
                 host_try(|eb| unsafe {
                     sift_keyed_flatten(a.ptr_a, k.scratch, &mut a.bytes_a, &mut a.u32_a, eb)
@@ -462,7 +470,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             host_try(|eb| unsafe {
                 sift_keyed_outer(k.loop_ps, k.hit_slot, &mut a.ptr_a, &mut a.ptr_b, eb)
             })?;
-            a.flag_a = slot_has_row(a.ptr_a);
+            a.flag_a = slot_has_row(a.ptr_a.cast());
         }
         19 => {
             // SAFETY: each wrapper projects the preceding plan's result slot.
@@ -521,7 +529,7 @@ unsafe extern "C" fn keyed_local_drop_cb(p: *mut c_void) {
     unsafe { keyed_local_drop(p) };
 }
 
-pub fn drop_slot(slot: *mut c_void) -> Result<(), SiftError> {
+pub fn drop_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     if slot.is_null() {
         return Ok(());
     }

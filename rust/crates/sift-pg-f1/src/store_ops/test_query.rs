@@ -30,7 +30,6 @@ use crate::scan::point_scope::{sift_col_point_tids, sift_rs_col_point_next};
 use crate::scan::read::ops::sift_rs_col_tids;
 use crate::scan::source::ops::{sift_rs_col_next, sift_rs_col_sel_all};
 use crate::scan::unit::seg::{sift_col_unit_stored, sift_rs_col_unit_allvisible, sift_rs_col_zone};
-use crate::seg::SiftColSegmentC;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
@@ -257,13 +256,13 @@ pub unsafe fn sift_rs_test_parse_query(
 }
 
 fn next_unit(
-    src: *mut c_void,
+    src: *mut crate::abi::src::SiftColSourceC,
     unit: &mut SiftColUnitC,
     cbs: &QueryTestCbs,
 ) -> Result<bool, SiftError> {
     host_try(|eb| unsafe { (cbs.check_holdoff)(false, eb) })?;
     let more = host_out(false, |output, err| unsafe {
-        sift_rs_col_next(src, unit, output, err)
+        sift_rs_col_next(src.cast(), unit, output, err)
     })?;
     host_try(|eb| unsafe { (cbs.check_holdoff)(true, eb) })?;
     Ok(more)
@@ -309,7 +308,7 @@ fn select_unit(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_col_tids(
     rsi: *mut c_void,
-    src: *mut c_void,
+    src: *mut sift_abi::HostColSource,
     top: *const SiftColPredC,
     ntop: c_int,
     grp: *const SiftColGroupPredC,
@@ -325,7 +324,7 @@ pub unsafe fn sift_rs_test_col_tids(
         128
     };
     let mut n: u32 = 0;
-    let keys = unsafe { sift_col_point_tids(src, &mut n) };
+    let keys = unsafe { sift_col_point_tids(src.cast(), &mut n) };
     let emit_keys = |ks: &[u64]| -> Result<(), SiftError> {
         for &k in ks {
             let blk = (k >> 16) as u32;
@@ -341,7 +340,7 @@ pub unsafe fn sift_rs_test_col_tids(
         let mut lazy = vec![0u64; chunk as usize];
         loop {
             let m: u32 = sift_pg_base::guard::result_out(0, |output| unsafe {
-                sift_rs_col_point_next(src, lazy.as_mut_ptr(), chunk, output)
+                sift_rs_col_point_next(src.cast(), lazy.as_mut_ptr(), chunk, output)
             })?;
             if m == 0 {
                 break;
@@ -350,7 +349,7 @@ pub unsafe fn sift_rs_test_col_tids(
         }
     }
     let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-    while next_unit(src, &mut unit, cb)? {
+    while next_unit(src.cast(), &mut unit, cb)? {
         let mut sel: SiftColSelC = unsafe { MaybeUninit::zeroed().assume_init() };
         if !select_unit(&unit, top, ntop, grp, ngrp, flags, &mut sel)? {
             continue;
@@ -378,7 +377,7 @@ pub unsafe fn sift_rs_test_col_tids(
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_col_zones(
     rsi: *mut c_void,
-    src: *mut c_void,
+    src: *mut sift_abi::HostColSource,
     leaf: c_int,
     cbs: *const QueryTestCbs,
     err: *mut SiftErrBuf,
@@ -386,7 +385,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
     ffi_guard!(err, {
         let cb = unsafe { &*cbs };
         let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-        while next_unit(src, &mut unit, cb)? {
+        while next_unit(src.cast(), &mut unit, cb)? {
             let z: SiftColZoneC = host_out(
                 unsafe { MaybeUninit::zeroed().assume_init() },
                 |output, eb| unsafe { sift_rs_col_zone(&unit, leaf, output, eb) },
@@ -421,7 +420,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_col_types(
     rsi: *mut c_void,
-    src: *mut c_void,
+    src: *mut sift_abi::HostColSource,
     ncols: c_int,
     leaf: c_int,
     tagmask: u32,
@@ -438,7 +437,7 @@ pub unsafe fn sift_rs_test_col_types(
     }
     let cb = unsafe { &*cbs };
     let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-    while next_unit(src, &mut unit, cb)? {
+    while next_unit(src.cast(), &mut unit, cb)? {
         let mut sel: SiftColSelC = unsafe { MaybeUninit::zeroed().assume_init() };
         let nwords = crate::abi::ws::col_nwords(unit.nrows as usize);
         let mut ovf = vec![0u64; nwords.max(1)];
@@ -488,7 +487,7 @@ pub unsafe fn sift_rs_test_col_types(
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_test_col_pagg_fold(
-    src: *mut c_void,
+    src: *mut sift_abi::HostColSource,
     sc: *const SiftColSchema,
     dim: c_int,
     meas: c_int,
@@ -506,7 +505,7 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
     let (mut units, mut answered, mut rows) = (0i64, 0i64, 0i64);
     let mut total: i128 = 0;
     let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-    while next_unit(src, &mut unit, cb)? {
+    while next_unit(src.cast(), &mut unit, cb)? {
         units += 1;
         unsafe { host_mcxt_reset(unitcx) }?;
         let mut d: SiftCHistDimC = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -569,7 +568,7 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
 /// # Safety
 /// All pointers must be valid.
 pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
-    src: *mut c_void,
+    src: *mut sift_abi::HostColSource,
     ncols: c_int,
     units_out: *mut i64,
     jnull_out: *mut i64,
@@ -580,13 +579,13 @@ pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
         let cb = unsafe { &*cbs };
         let (mut units, mut jnull) = (0i64, 0i64);
         let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-        while next_unit(src, &mut unit, cb)? {
+        while next_unit(src.cast(), &mut unit, cb)? {
             let mut seg_p = ptr::null_mut();
             let mut u: u32 = 0;
             if !unsafe { sift_col_unit_stored(&unit, &mut seg_p, &mut u) } {
                 continue;
             }
-            let seg = seg_p.cast::<SiftColSegmentC>();
+            let seg = seg_p;
             units += 1;
             let mut flagged = false;
             for col in 0..ncols {

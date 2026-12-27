@@ -681,7 +681,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                         let rmd = mr.pb.eb.range_month_dim;
                         if ((grpr.dim_null_mask >> (rmd as u32)) & 1) != 0
                             || !sift_agg_preagg_cell_range_matches(
-                                (*(*mr.u).pipe).dim[mr.range_dim as usize],
+                                (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
                                 cd,
                                 grp,
                                 rmd,

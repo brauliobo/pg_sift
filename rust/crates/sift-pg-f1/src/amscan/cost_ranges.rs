@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 
 use crate::amscan::{add_ordered_paths_pg_try, scan_init_pg};
 use crate::core::store_card::SiftColZonesC;
@@ -296,7 +296,7 @@ fn compute_sets_kept(ls: *const SiftColLeafStatsC, quals: &[CostQualC]) -> f64 {
 }
 
 fn compute_point_kept(
-    root: *mut c_void,
+    root: *mut HostPlannerInfo,
     path: *mut c_void,
     inp: &CostPlanInC,
     quals: &[CostQualC],
@@ -433,7 +433,7 @@ fn compute_point_kept(
 /// Pointers must be valid for the call.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_amcostestimate(
-    root: *mut c_void,
+    root: *mut HostPlannerInfo,
     path: *mut c_void,
     loop_count: f64,
     startup: *mut f64,
@@ -595,7 +595,7 @@ pub unsafe fn sift_rs_col_amcostestimate(
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe fn sift_rs_col_add_ordered_paths(
-    root: *mut c_void,
+    root: *mut HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

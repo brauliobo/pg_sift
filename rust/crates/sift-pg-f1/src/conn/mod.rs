@@ -17,7 +17,7 @@ use core::ptr;
 use sift_col_api::ConnWhy;
 use std::collections::HashMap;
 
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
@@ -103,7 +103,7 @@ struct ConnJournalInfo {
 unsafe fn read_conn_journal_info(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> Result<ConnJournalInfo, SiftError> {
     let mut info = ConnJournalInfo {
         why: 0,
@@ -136,7 +136,7 @@ pub(crate) unsafe fn conn_vouch_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: &SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> Result<(c_int, *mut c_void, i16), SiftError> {
     // SAFETY: `heap`, `index`, `snap` are valid.
     let ConnJournalInfo {
@@ -171,7 +171,7 @@ pub(crate) unsafe fn conn_changed_impl(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: &SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cap: u32,
     adds: bool,
     mode: c_int, // 0 = CHANGED, 1 = HEAP_CHANGED, 2 = MOVED
@@ -446,7 +446,7 @@ pub unsafe fn sift_rs_conn_tags(
 pub unsafe fn sift_rs_conn_take(
     heap: *mut HostRel,
     index: *mut HostRel,
-    resolve: *mut c_void,
+    resolve: *mut HostSnap,
     stamp: *mut SiftConnStampC,
     gen_out: *mut SiftConnGenC,
     out: *mut c_int,
@@ -506,7 +506,7 @@ pub unsafe fn sift_rs_conn_vouches(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_vouch_impl`.
@@ -523,7 +523,7 @@ pub unsafe fn sift_rs_conn_changed(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     cap: u32,
     adds: bool,
     mode: c_int,

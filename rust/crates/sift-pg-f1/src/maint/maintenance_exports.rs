@@ -5,7 +5,7 @@ use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
-use sift_abi::{HostRel, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mem_budget;
@@ -207,7 +207,11 @@ pub unsafe extern "C" fn sift_col_track_worker_main(arg: usize) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_dv_fold(index: *mut HostRel, log: *mut c_void, hz: u32) -> u64 {
+pub unsafe extern "C" fn sift_col_dv_fold(
+    index: *mut HostRel,
+    log: *mut sift_abi::HostF1Log,
+    hz: u32,
+) -> u64 {
     unsafe {
         pg_result_out(ptr::null_mut(), 0u64, |o| {
             sift_rs_col_dv_fold(index, log, hz, o)
@@ -215,7 +219,7 @@ pub unsafe extern "C" fn sift_col_dv_fold(index: *mut HostRel, log: *mut c_void,
     }
 }
 
-unsafe fn maint_sql_call(w: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+unsafe fn maint_sql_call(w: c_int, fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0usize, |d, eb| {
             sift_rs_col_maint_sql(w, fcinfo, d, eb)
@@ -224,41 +228,39 @@ unsafe fn maint_sql_call(w: c_int, fcinfo: *mut sift_abi::HostCallInfo) -> usize
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_maintenance_due(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_maintenance_due(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(0, fcinfo) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_maintenance_status(
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> usize {
+pub unsafe extern "C" fn sift_col_f1_maintenance_status(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(1, fcinfo) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_maintain(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_maintain(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(2, fcinfo) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_index_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_index_info(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(4, fcinfo) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_extents(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_extents(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(5, fcinfo) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_space(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_space(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(6, fcinfo) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_shrink_history(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_shrink_history(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(7, fcinfo) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_segments(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_segments(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(8, fcinfo) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_f1_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+pub unsafe extern "C" fn sift_col_f1_leaves(fcinfo: *mut HostCallInfo) -> usize {
     unsafe { maint_sql_call(9, fcinfo) }
 }
 #[unsafe(no_mangle)]
@@ -267,7 +269,10 @@ pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut c_void) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_scan_note(index: *mut HostRel, src: *const c_void) {
+pub unsafe extern "C" fn sift_col_scan_note(
+    index: *mut HostRel,
+    src: *const crate::abi::src::SiftColSourceC,
+) {
     unsafe {
         pg_rs_call(index, |eb| col_scan_note_try(index, src.cast_mut(), eb));
     }

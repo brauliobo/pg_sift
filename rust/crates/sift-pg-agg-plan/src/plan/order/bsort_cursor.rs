@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
 use sift_planner::sort_layout::BSORT_LEN_MASK;
 
 use crate::c_host::{
@@ -181,7 +181,7 @@ pub unsafe fn sift_rs_bsort_next_raw(
 pub unsafe fn sift_rs_bsort_get_slot(
     s: *mut CSiftBlockSort,
     forward: bool,
-    slot: *mut c_void,
+    slot: *mut HostSlot,
     has_row_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_bsort_put_raw(
 /// # Safety
 /// `s` and `slot` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bsort_put_slot(s: *mut CSiftBlockSort, slot: *mut c_void) {
+pub unsafe extern "C" fn sift_bsort_put_slot(s: *mut CSiftBlockSort, slot: *mut HostSlot) {
     // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn sift_bsort_next_raw(
 pub unsafe extern "C" fn sift_bsort_get_slot(
     s: *mut CSiftBlockSort,
     forward: bool,
-    slot: *mut c_void,
+    slot: *mut HostSlot,
 ) -> bool {
     let mut has = false;
     // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.

@@ -318,7 +318,10 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_ts_open(config: *const c_char, mcxt: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_ts_open(
+    config: *const c_char,
+    mcxt: *mut sift_abi::HostMemCtx,
+) -> *mut c_void {
     pg_call(core::ptr::null_mut(), || {
         let name = unsafe { CStr::from_ptr(config) }.to_str().unwrap_or("");
         let oid = ts_config_oid(name)?;

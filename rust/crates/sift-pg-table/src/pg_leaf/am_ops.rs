@@ -51,7 +51,7 @@ pub unsafe fn am_index_build_try(
     nb: u32,
     cb_p: *const c_void,
     cs: *mut c_void,
-    mut sc: *mut c_void,
+    mut sc: *mut sift_abi::HostScan,
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
     let mut setup = CSiftF2PgIo {
@@ -92,7 +92,7 @@ pub unsafe fn am_index_build_try(
                 ..Default::default()
             };
             c_op(12, &mut sc_io)?;
-            sc = sc_io.p2;
+            sc = sc_io.p2.cast();
             owned_any = sc_io.p3;
             if sb != 0 || nb != INVALID_BLOCK_NUMBER {
                 let lo_u64 = (u64::from(sb) << 16) | 1;
@@ -106,7 +106,7 @@ pub unsafe fn am_index_build_try(
             }
         } else {
             let mut si = CSiftF2PgIo {
-                p1: sc,
+                p1: sc.cast(),
                 ..Default::default()
             };
             c_op(45, &mut si)?;
@@ -125,7 +125,7 @@ pub unsafe fn am_index_build_try(
                         ..Default::default()
                     },
                 );
-                unsafe { crate::pg_leaf::scan::sc_set_snapshot_try(sc, owned_any) }?;
+                unsafe { crate::pg_leaf::scan::sc_set_snapshot_try(sc, owned_any.cast()) }?;
             }
         }
         if ja {
@@ -134,15 +134,15 @@ pub unsafe fn am_index_build_try(
                 ..Default::default()
             };
             crate::pg_leaf::d2_op(7, &mut ss_io)?;
-            unsafe { sift_tbl_f2_scan_judge_alive(sc, ss_io.p1) };
+            unsafe { sift_tbl_f2_scan_judge_alive(sc, ss_io.p1.cast()) };
         }
         let mut si = CSiftF2PgIo {
-            p1: sc,
+            p1: sc.cast(),
             ..Default::default()
         };
         c_op(45, &mut si)?;
         let pr = (progress || si.b0) && report_ok;
-        while scan_next_slot(sc, sl)? {
+        while scan_next_slot(sc, sl.cast())? {
             rt += 1;
             if pr && rt - rep == SIFT_TBL_PROGRESS_ROWS {
                 c_op(
@@ -186,7 +186,7 @@ pub unsafe fn am_index_build_try(
         let _ = c_op(
             14,
             &mut CSiftF2PgIo {
-                p1: sc,
+                p1: sc.cast(),
                 ..Default::default()
             },
         );
@@ -252,7 +252,7 @@ pub unsafe fn am_index_validate_try(
         ..Default::default()
     };
     c_op(12, &mut sc_io)?;
-    let sc = sc_io.p2;
+    let sc = sc_io.p2.cast::<sift_abi::HostScan>();
     let nb = crate::pg_leaf::page_smp::virtual_blocks(tr.cast())?;
     let bd = ((sift_mem_maint_kb() as u64) * 1024 / 3).min(MAX_ALLOC_SIZE as u64) as usize;
     let mut step = 1u64;
@@ -313,9 +313,9 @@ pub unsafe fn am_index_validate_try(
                     ptr::from_mut(&mut hi).cast(),
                 )
             }?;
-            while scan_next_slot(sc, sl)? {
+            while scan_next_slot(sc, sl.cast())? {
                 htups += 1;
-                let tid = unsafe { sift_f2_pg_slot_tid(sl) };
+                let tid = unsafe { sift_f2_pg_slot_tid(sl.cast()) };
                 if f1 == fr
                     && unsafe {
                         sift_rs_f2_val_bmp_test(bmp, (tid >> 16) as u32, (tid & 0xFFFF) as u16, fr)
@@ -356,7 +356,7 @@ pub unsafe fn am_index_validate_try(
     let _ = c_op(
         14,
         &mut CSiftF2PgIo {
-            p1: sc,
+            p1: sc.cast(),
             ..Default::default()
         },
     );

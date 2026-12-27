@@ -70,7 +70,7 @@ pub(super) unsafe fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
         sift_r3_bld_gate_write_try()?;
         let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(*b_runcx(b));
+        sift_r3_mcxt_switch((*b_runcx(b)).cast());
         let res = (|| -> Result<(), SiftError> {
             if !*b_presorted(b) {
                 sift_r3_bld_rowbuf_sort_try(*b_rb(b), spec)?;
@@ -112,9 +112,9 @@ pub(super) unsafe fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
             }
             Ok(())
         })();
-        let run_freed = sift_r3_p1_ctx_mem_allocated(*b_runcx(b));
+        let run_freed = sift_r3_p1_ctx_mem_allocated((*b_runcx(b)).cast());
         sift_r3_mcxt_switch(old);
-        sift_r3_rb_ctx_reset(*b_runcx(b));
+        sift_r3_rb_ctx_reset((*b_runcx(b)).cast());
         if let Err(e) = res {
             sift_r3_p1_mem_release_os(run_freed);
             return Err(e);
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_r3_build_cb(
             add_ended(b, del)?;
         }
         push_shredded_row(b, *b_rb(b), tid64, xmin, cmin, &key)?;
-        sift_r3_rb_ctx_reset(*b_rowcxt(b));
+        sift_r3_rb_ctx_reset((*b_rowcxt(b)).cast());
         *b_rows(b) += 1;
         sift_r3_bld_f2_progress_row(b_tick(b));
         if !(*b.stage()).is_null() {
@@ -515,7 +515,7 @@ unsafe fn shred_f2_row(
         sift_r3_bld_f2_row_try(
             b.index().cast(),
             b.f(),
-            *b_rowcxt(b),
+            (*b_rowcxt(b)).cast(),
             tid,
             values,
             isnull,
@@ -597,7 +597,7 @@ pub unsafe extern "C" fn sift_r3_build_sample_row(
             (*sample.split_keys.add(sample.n as usize)).as_mut_ptr(),
         );
         sample.n += 1;
-        sift_r3_rb_ctx_reset(*b_rowcxt(b));
+        sift_r3_rb_ctx_reset((*b_rowcxt(b)).cast());
         Ok(())
     })
 }

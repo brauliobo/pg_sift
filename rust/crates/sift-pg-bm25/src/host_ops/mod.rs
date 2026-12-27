@@ -10,7 +10,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg_leaf;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 
 use crate::SiftTermInfo;
@@ -30,12 +30,12 @@ unsafe extern "C" {
     pub fn bm25_raise(st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_codec_corrupt(what: *const c_char) -> !;
     pub fn rs_register_drop(
-        mcxt: *mut c_void,
+        mcxt: *mut HostMemCtx,
         ptr: *mut c_void,
         drop_fn: unsafe extern "C" fn(*mut c_void),
     );
     pub fn rs_register_drop_handle(
-        mcxt: *mut c_void,
+        mcxt: *mut HostMemCtx,
         ptr: *mut c_void,
         drop_fn: unsafe extern "C" fn(*mut c_void),
     ) -> *mut c_void;
@@ -87,16 +87,16 @@ pub(crate) unsafe fn host_try_out<T>(
     st
 }
 
-sift_pg_base::pg_leaf!(Bm25Context, sift_bm25_pg_context, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p0: *mut c_void, out u0: u64);
+sift_pg_base::pg_leaf!(Bm25Context, sift_bm25_pg_context, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p0: *mut HostMemCtx, out u0: u64);
 sift_pg_base::pg_leaf!(Bm25Free, sift_bm25_pg_free, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void);
-sift_pg_base::pg_leaf!(Bm25Budget, sift_bm25_pg_budget, call(err: *mut SiftErrBuf) -> SiftStatus, in u0: u64, in p0: *mut c_void, in u2: u64, in u1: u64);
+sift_pg_base::pg_leaf!(Bm25Budget, sift_bm25_pg_budget, call(err: *mut SiftErrBuf) -> SiftStatus, in u0: u64, in p0: *mut HostMemCtx, in u2: u64, in u1: u64);
 sift_pg_base::pg_leaf!(Bm25Stack, sift_bm25_pg_stack, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64);
 sift_pg_base::pg_leaf!(Bm25Text, sift_bm25_pg_text, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut c_void, in p0: *mut c_void, out i0: i64);
 sift_pg_base::pg_leaf!(Bm25Float, sift_bm25_pg_float, call(err: *mut SiftErrBuf) -> SiftStatus, in f0: f64, in p0: *mut c_void);
 sift_pg_base::pg_leaf!(Bm25Regex, sift_bm25_pg_regex, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p0: *mut c_void, out p1: *mut c_void, out i2: i64, out b1: bool, in p2: *mut c_void, in u0: u64, out b0: bool, out i3: i64);
 sift_pg_base::pg_leaf!(Bm25Encoding, sift_bm25_pg_encoding, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out b0: bool, in p0: *mut c_void, out p2: *mut c_void, out p1: *mut c_void, out i1: i64, out i2: i64, out b1: bool, out b2: bool);
 sift_pg_base::pg_leaf!(Bm25Lz4, sift_bm25_pg_lz4, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out b0: bool, out i1: i64, out i3: i64, in p0: *mut c_void, in p1: *mut c_void, in i2: i64);
-sift_pg_base::pg_leaf!(Bm25Spool, sift_bm25_pg_spool, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut c_void, out p1: *mut c_void, in u0: u64, in p2: *mut c_void, out u1: u64);
+sift_pg_base::pg_leaf!(Bm25Spool, sift_bm25_pg_spool, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut sift_pg_base::abi::engine::CStreamWriter, out p1: *mut sift_pg_base::abi::engine::CStreamWriter, in u0: u64, in p2: *mut c_void, out u1: u64);
 sift_pg_base::pg_leaf!(Bm25Limits, sift_bm25_pg_limits, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, out i2: i64, out i3: i64, out i4: i64, out i5: i64, out i6: i64, out u0: u64, out b0: bool, out u1: u64, out u2: u64, out u3: u64, out u4: u64, out u5: u64);
 sift_pg_base::pg_leaf!(Bm25Corrupt, sift_bm25_pg_corrupt, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut c_void, in u0: u64, in p1: *mut c_void, in u1: u64, in u2: u64, in u3: u64, in u4: u64, in f0: f64);
 sift_pg_base::pg_leaf!(Bm25Cache, sift_bm25_pg_cache, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p1: *mut c_void, in p0: *mut c_void, out u0: u64, out u1: u64, out b0: bool, in i1: i64, in p2: *mut c_void, in p3: *mut c_void, in p4: *mut c_void);
@@ -112,23 +112,23 @@ pub(crate) use sift_pg_base::pg::mcxt::{
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     #[link_name = "sift_bm25_mcxt_current"]
-    pub(crate) fn pg_mcxt_current() -> *mut c_void;
+    pub(crate) fn pg_mcxt_current() -> *mut HostMemCtx;
     #[link_name = "sift_bm25_mcxt_switch"]
-    pub(crate) fn pg_mcxt_switch(cx: *mut c_void) -> *mut c_void;
+    pub(crate) fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx;
 }
 
 unsafe extern "C" {
     #[link_name = "sift_bm25_mcxt_create"]
     pub(crate) fn pg_mcxt_create(
-        cx: *mut c_void,
+        cx: *mut HostMemCtx,
         name: *const c_char,
         small: bool,
-        out: *mut *mut c_void,
+        out: *mut *mut HostMemCtx,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     #[link_name = "sift_bm25_alloc"]
     pub(crate) fn pg_alloc(
-        cx: *mut c_void,
+        cx: *mut HostMemCtx,
         bytes: usize,
         zero: bool,
         huge: bool,
@@ -137,7 +137,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     #[link_name = "sift_bm25_alloc_aligned"]
     pub(crate) fn pg_alloc_aligned(
-        cx: *mut c_void,
+        cx: *mut HostMemCtx,
         bytes: usize,
         align: usize,
         zero: bool,
@@ -154,23 +154,23 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_mcxt_reset(cx: *mut c_void) {
+pub(crate) unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
     let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Context; i0: 3, p0: cx).run() };
 }
 
 #[inline]
-pub(crate) unsafe fn pg_mcxt_delete(cx: *mut c_void) {
+pub(crate) unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
     let _ = unsafe { pg_leaf!(crate::host_ops::Bm25Context; i0: 4, p0: cx).run() };
 }
 
 #[inline]
-pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut c_void) -> *mut HostMemCtx {
     unsafe { pg_leaf!(crate::host_ops::Bm25Context; i0: 5, p0: ptr).run() }.p0
 }
 
 #[cfg(feature = "testing")]
 #[inline]
-pub(crate) unsafe fn pg_mcxt_allocated(cx: *mut c_void) -> usize {
+pub(crate) unsafe fn pg_mcxt_allocated(cx: *mut HostMemCtx) -> usize {
     unsafe { pg_leaf!(crate::host_ops::Bm25Context; i0: 6, p0: cx).run() }.u0 as usize
 }
 
@@ -188,7 +188,7 @@ pub(crate) unsafe fn pg_pfree<T>(ptr: *mut T) {
 
 #[inline]
 pub(crate) unsafe fn pg_inv_check_reserve(
-    parent: *mut c_void,
+    parent: *mut HostMemCtx,
     build_limit: usize,
     bytes: usize,
     rs_live: usize,
@@ -425,7 +425,7 @@ pub(crate) unsafe fn sift_bm25_host_ts_begin(ts: *mut c_void) {
 #[inline]
 pub(crate) unsafe fn sift_bm25_host_ts_open(
     tsconfig: *const c_char,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

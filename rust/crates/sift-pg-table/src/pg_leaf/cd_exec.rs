@@ -466,10 +466,10 @@ pub unsafe fn cdp_load_dir_entries_try(
 
 /* ---- 2. Scan cache / attach (`cd_scan.rs`) ---- */
 
-fn alloc_zero_holder<T>(cx: *mut c_void) -> Result<*mut T, SiftError> {
+fn alloc_zero_holder<T>(cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
     let mut out = ptr::null_mut();
     host_try(|eb| {
-        let p = unsafe { sift_host_alloc(cx.cast(), ptr::null_mut(), size_of::<T>(), 8, true, eb) };
+        let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), size_of::<T>(), 8, true, eb) };
         if p.is_null() {
             SiftStatus::ErrOom
         } else {
@@ -481,7 +481,7 @@ fn alloc_zero_holder<T>(cx: *mut c_void) -> Result<*mut T, SiftError> {
 }
 
 pub unsafe fn cds_alloc_holders_try(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     ds: *mut c_void,
     ph: &mut *mut c_void,
     pth: &mut *mut c_void,
@@ -493,12 +493,7 @@ pub unsafe fn cds_alloc_holders_try(
         *ph = p1.cast();
         *pth = p2.cast();
         host_try(|eb| unsafe {
-            sift_host_mcxt_register_cb(
-                cx.cast::<HostMemCtx>(),
-                sift_rs_col_delta_scan_release,
-                ds,
-                eb,
-            )
+            sift_host_mcxt_register_cb(cx, sift_rs_col_delta_scan_release, ds, eb)
         })
     })
 }
@@ -528,7 +523,7 @@ pub unsafe fn cds_vis_info(vis_p: *mut c_void, st: &mut c_int, ser: &mut bool) {
     let v = unsafe { &*vis_p.cast::<CSiftTblVis>() };
     unsafe {
         sift_f2_pg_snap_info(
-            v.snap,
+            v.snap.cast(),
             st,
             ptr::null_mut(),
             ptr::null_mut(),

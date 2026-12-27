@@ -46,7 +46,6 @@ use super::store_structs::{
     CSecInput, CSiftExtent, sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end,
     sift_pg_manifest_commit_scopes, sift_pg_manifest_read_scopes, sift_pg_part_blocks,
 };
-use super::structs::CScopeParts;
 
 const SEC_SCOPE_LINEAGE: u16 = 0x0419;
 use crate::f2::consts::{
@@ -360,7 +359,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_has_folded_run(
 pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
     rel: *mut HostRel,
     d_ptr: *const CSiftF2PartDiff,
-    pts_ptr: *const c_void,
+    pts_ptr: *const crate::scope::store::structs::CScopeParts,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -378,7 +377,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
     let mut xf_len: Vec<u32> = Vec::new();
     let mut xf_sr: Vec<u64> = Vec::new();
     if !pts_ptr.is_null() {
-        let pts = unsafe { &*pts_ptr.cast::<CScopeParts>() };
+        let pts = unsafe { &*pts_ptr };
         for i in 0..((pts.n + pts.nadd).max(0) as usize) {
             let sl = unsafe { &*pts.s.add(i) };
             if !add_set.contains(&sl.part_gen) {
@@ -456,7 +455,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_dependents_run(
 
 pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
     rel: *mut HostRel,
-    func: Option<unsafe extern "C" fn(*const c_void, *mut c_void)>,
+    func: Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
     arg: *mut c_void,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -483,7 +482,7 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
             break;
         }
         if let Some(f) = func {
-            unsafe { f((&raw const sm).cast(), arg) };
+            unsafe { f((&raw const sm), arg) };
         }
         status = unsafe { sift_rs_f2a_scope_meta_close(&mut sm, err) };
         if status != SiftStatus::Ok {
@@ -553,8 +552,11 @@ pub(crate) unsafe fn sift_f2b_hook_commit_lineage_cas_run(
     SiftStatus::Ok
 }
 
-unsafe extern "C" fn collect_summary_gens_cb(sm_ptr: *const c_void, arg: *mut c_void) {
-    let sm = unsafe { &*sm_ptr.cast::<SiftScopeMetaC>() };
+unsafe extern "C" fn collect_summary_gens_cb(
+    sm_ptr: *const crate::cube::abi::SiftScopeMetaC,
+    arg: *mut c_void,
+) {
+    let sm = unsafe { &*sm_ptr };
     let set = unsafe { &mut *arg.cast::<HashSet<u64>>() };
     for i in 0..sm.hdr.nparts {
         let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
@@ -591,7 +593,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(
     let status = unsafe { lineage_prune_in_cx(rel, &oref, &mut locked, &mut log, err) };
     unsafe {
         sift_f2s_lineage_free(&mut log);
-        let _ = sift_pg_mcxt_switch(ocx);
+        let _ = sift_pg_mcxt_switch(ocx.cast());
         let _ = sift_host_pg_mcxt_delete(cx.cast(), err);
         if locked {
             sift_pg_lineage_unlock(rel);

@@ -212,15 +212,12 @@ pub(crate) unsafe fn read_init_opt<T>(
 
 /// Constructs a fresh `SiftScopePoolBudgetC` for `live_cx` and `limit`.
 #[inline]
-pub(crate) fn new_pool_budget(
-    limit: usize,
-    live_cx: *mut sift_abi::HostMemCtx,
-) -> abi::SiftScopePoolBudgetC {
+pub(crate) fn new_pool_budget(limit: usize, live_cx: *mut HostMemCtx) -> abi::SiftScopePoolBudgetC {
     abi::SiftScopePoolBudgetC {
         limit: limit as u64,
         used: 0,
         peak: 0,
-        live_cx: live_cx.cast::<c_void>(),
+        live_cx,
     }
 }
 
@@ -271,7 +268,7 @@ pub(crate) fn lower_bound_u32(
 /// `m` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn scope_node_at_val(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> Result<abi::SiftScopeL1NodeC, SiftStatus> {
@@ -365,7 +362,7 @@ pub(crate) unsafe fn free_excl_tables(
 pub(crate) unsafe fn create_temp_mcxt(
     name: *const core::ffi::c_char,
     err: *mut SiftErrBuf,
-) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
+) -> Result<*mut HostMemCtx, SiftStatus> {
     let caller_cx = crate::host::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
     // SAFETY: creates temporary child context.
@@ -379,14 +376,14 @@ pub(crate) unsafe fn create_temp_mcxt(
 /// `sec` (when non-null) and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn read_sec_tail_pod<T: Default>(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> Result<Option<(u64, T)>, SiftStatus> {
     if sec.is_null() {
         return Ok(None);
     }
     // SAFETY: `sec` is valid.
-    let slen = unsafe { abi::sift_f2a_section_len(sec.cast()) };
+    let slen = unsafe { abi::sift_f2a_section_len(sec) };
     let sz = core::mem::size_of::<T>() as u64;
     if slen < sz {
         return Ok(None);
@@ -520,7 +517,7 @@ pub(crate) unsafe fn read_pod_at<T: Default>(
     // SAFETY: reads `idx`-th `T` from `sec`.
     unsafe {
         read_pod(
-            ptr::from_ref(sec).cast::<c_void>(),
+            ptr::from_ref(sec),
             base + u64::from(idx) * (core::mem::size_of::<T>() as u64),
             err,
         )
@@ -555,7 +552,7 @@ pub(crate) const fn ord_i32(o: core::cmp::Ordering) -> i32 {
 /// `mcxt` must be valid, and `*ptr` must be null (when `*cap == 0`) or allocated in `mcxt`.
 #[inline]
 pub(crate) unsafe fn pg_vec_push_in<T>(
-    mcxt: *mut sift_abi::HostMemCtx,
+    mcxt: *mut HostMemCtx,
     ptr: &mut *mut T,
     len: &mut u32,
     cap: &mut u32,
@@ -670,9 +667,9 @@ pub(crate) unsafe fn write_sec_footer_st(
 ) -> SiftStatus {
     let f: [u32; 2] = [cnt, flags];
     // SAFETY: writes footer count & flags.
-    crate::try_status!(unsafe { write_pod_st(out.cast::<c_void>(), &f, err) });
+    crate::try_status!(unsafe { write_pod_st(out, &f, err) });
     // SAFETY: writes pool byte length.
-    unsafe { write_pod_st(out.cast::<c_void>(), &pool_len, err) }
+    unsafe { write_pod_st(out, &pool_len, err) }
 }
 
 /// Returns a zeroed empty `SiftScopeOwnersC`.
@@ -691,7 +688,7 @@ pub(crate) const fn empty_owners() -> abi::SiftScopeOwnersC {
 /// `sec` and `err` must be valid, and `T` must be safe to overwrite from raw bytes.
 #[inline]
 pub(crate) unsafe fn read_pod_into<T>(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     out: &mut T,
     err: *mut SiftErrBuf,
@@ -714,7 +711,7 @@ pub(crate) unsafe fn read_pod_into<T>(
 /// `out` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn write_pod_st<T>(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     val: &T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -735,7 +732,7 @@ pub(crate) unsafe fn write_pod_st<T>(
 /// `out` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn write_bytes_st(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     bytes: &[u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -791,7 +788,7 @@ pub(crate) const fn empty_section() -> abi::SiftScopeSectionC {
 /// `sec`, `dst`, and `err` must be valid for `len` bytes.
 #[inline]
 pub(crate) unsafe fn read_bytes(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -808,7 +805,7 @@ pub(crate) unsafe fn read_bytes(
 /// `sec` and `err` must be valid, and `T` must be safe to overwrite from raw bytes.
 #[inline]
 pub(crate) unsafe fn read_pod<T: Default>(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     err: *mut SiftErrBuf,
 ) -> Result<T, SiftStatus> {
@@ -832,7 +829,7 @@ pub(crate) unsafe fn read_pod<T: Default>(
 /// `sec` and `err` must be valid.
 #[inline]
 pub(crate) unsafe fn bytes_view(
-    sec: *const c_void,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     len: u64,
     err: *mut SiftErrBuf,

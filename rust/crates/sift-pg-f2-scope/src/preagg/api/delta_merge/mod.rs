@@ -11,7 +11,7 @@ pub(crate) unsafe fn sift_part_in_memory(
     rel: *mut sift_abi::HostRel,
     part_in: *const CPartIn,
     desc_out: *mut SiftPartDesc,
-) -> *mut c_void {
+) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe { crate::host::sift_part_in_memory(rel, part_in, desc_out.cast()) }
 }
 pub(crate) use crate::f2::preagg::api::build_idx::sift_part_write;
@@ -91,7 +91,7 @@ pub(super) use crate::host::sift_granule_point_ints;
 
 #[inline]
 pub(super) unsafe fn sift_granule_point_strs(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     col: c_int,
     rows: *const u16,
     n: u16,
@@ -103,7 +103,10 @@ pub(super) unsafe fn sift_granule_point_strs(
 pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
 #[allow(dead_code, non_snake_case)]
 #[inline]
-pub(crate) unsafe fn MemoryContextRegisterResetCallback(cx: *mut c_void, cb: *mut PgMcxtCallback) {
+pub(crate) unsafe fn MemoryContextRegisterResetCallback(
+    cx: *mut sift_abi::HostMemCtx,
+    cb: *mut PgMcxtCallback,
+) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::MemoryContextRegisterResetCallback(cx, cb.cast()) }
 }
@@ -111,7 +114,7 @@ pub(super) use crate::f2::preagg::api::build_read::sift_part_dict_load;
 #[inline]
 pub(super) unsafe fn sift_part_granule_dir(
     rel: *mut sift_abi::HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
 ) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part.cast_mut()) }.cast()
@@ -141,7 +144,11 @@ pub(super) use crate::f2::preagg::common::{
     sift_granule_chunk_len, sift_granule_f8, sift_granule_ints, sift_manifest_new_gen,
 };
 #[inline]
-pub(super) unsafe fn sift_granule_strs(v: *const c_void, col: c_int, out: *mut SiftStrCellC) {
+pub(super) unsafe fn sift_granule_strs(
+    v: *const sift_pg_col::host::types::CGranuleView,
+    col: c_int,
+    out: *mut SiftStrCellC,
+) {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_granule_strs(v, col, out.cast()) }
 }
@@ -149,7 +156,7 @@ pub(super) use crate::f2::preagg::common::MemoryContextMemAllocated;
 
 #[inline]
 pub(crate) unsafe fn sift_mem_allocset_create(
-    parent: *mut c_void,
+    parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
 ) -> *mut c_void {
     // SAFETY: calls `sift-ffi` Rust implementation directly.
@@ -206,7 +213,7 @@ pub unsafe extern "C" fn sift_preagg_pfree_cb(ptr_val: *mut c_void) {
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn read_elem_col(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     col: c_int,
     r: *const u32,
     n: u32,
@@ -287,7 +294,7 @@ unsafe fn read_elem_col(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn read_col_points(
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     reads: *const SiftPreaggReadsC,
     leaf: c_int,
     is_elem: bool,
@@ -336,7 +343,7 @@ unsafe fn read_col_points(
 }
 
 pub(super) struct PointReadCtx {
-    pub(super) v: *const c_void,
+    pub(super) v: *const sift_pg_col::host::types::CGranuleView,
     pub(super) reads: *const SiftPreaggReadsC,
     pub(super) rows: *const u16,
     pub(super) nrows: u16,
@@ -415,7 +422,7 @@ pub(crate) unsafe fn sift_preagg_v2_subtract_cols(
 pub unsafe extern "C" fn sift_preagg_v2_subtract(
     cd: *const SiftPreaggCubeDesc,
     gran: *mut CPreaggGran,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     rows: *const u16,
     nrows: u16,
     reads: *const SiftPreaggReadsC,
@@ -429,8 +436,8 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             return false;
         }
         let old = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let scratch = sift_mem_allocset_create(old, c"sift preagg subtract".as_ptr());
-        MemoryContextSwitchTo(scratch);
+        let scratch = sift_mem_allocset_create(old.cast(), c"sift preagg subtract".as_ptr());
+        MemoryContextSwitchTo(scratch.cast());
         let mut ok = false;
         'work: {
             let mut edim = [false; SIFT_PREAGG_MAX_DIMS];
@@ -444,7 +451,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             if elements && (cdr.ndims > 0 || cdr.nmeasures > 0) {
                 if !super::exec_read::delta_elem_layout_exec(
                     cd,
-                    v.cast(),
+                    v,
                     rows,
                     nrows,
                     edim.as_mut_ptr(),
@@ -509,7 +516,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             });
             if ok {
                 if patch_dist.len > 0 {
-                    let prev = MemoryContextSwitchTo((*gran).cx);
+                    let prev = MemoryContextSwitchTo((*gran).cx.cast());
                     sift_part_buf_append(
                         &raw mut (*gran).dist,
                         patch_dist.data.cast(),
@@ -527,10 +534,10 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             }
         }
         if !(*reads).peak_bytes.is_null() {
-            *(*reads).peak_bytes = MemoryContextMemAllocated(old, true);
+            *(*reads).peak_bytes = MemoryContextMemAllocated(old.cast(), true);
         }
-        MemoryContextSwitchTo(old);
-        MemoryContextDelete(scratch);
+        MemoryContextSwitchTo(old.cast());
+        MemoryContextDelete(scratch.cast());
         ok
     }
 }
@@ -544,7 +551,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
 pub unsafe extern "C" fn sift_preagg_v2_repatch(
     cd: *const SiftPreaggCubeDesc,
     gran: *mut CPreaggGran,
-    v: *const c_void,
+    v: *const sift_pg_col::host::types::CGranuleView,
     m: c_int,
     rows: *const u16,
     values: *const i64,
@@ -642,9 +649,9 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let work_cx = sift_mem_allocset_create(outer, c"sift preagg dv subtract".as_ptr());
-        let gran_cx = sift_mem_allocset_create(work_cx, c"sift preagg dv granule".as_ptr());
-        MemoryContextSwitchTo(work_cx);
+        let work_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg dv subtract".as_ptr());
+        let gran_cx = sift_mem_allocset_create(work_cx.cast(), c"sift preagg dv granule".as_ptr());
+        MemoryContextSwitchTo(work_cx.cast());
         let mut result = false;
         'cleanup: {
             let target_part = sift_part_open_desc(index, &(*target).part, SIFT_DERIVED_PART_ID);
@@ -763,7 +770,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                     if gr.nrows == 0 {
                         continue;
                     }
-                    MemoryContextSwitchTo(gran_cx);
+                    MemoryContextSwitchTo(gran_cx.cast());
                     let ok = super::exec_read::gran_open_and_subtract_exec(
                         base_rel,
                         bpart.cast(),
@@ -777,8 +784,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                         gr.rows,
                         gr.nrows,
                     );
-                    MemoryContextSwitchTo(work_cx);
-                    MemoryContextReset(gran_cx);
+                    MemoryContextSwitchTo(work_cx.cast());
+                    MemoryContextReset(gran_cx.cast());
                     if !ok {
                         break 'cleanup;
                     }
@@ -817,7 +824,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
             if !sift_preagg_v2_cells_fit(ncubes, cd, 1, cells_buf, &dist_buf, u64::from(max_live)) {
                 break 'cleanup;
             }
-            MemoryContextSwitchTo(outer);
+            MemoryContextSwitchTo(outer.cast());
             *sec.add(0) = CSecInput::default();
             (*sec.add(0)).tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
             (*sec.add(0)).data = sift_preagg_v2_assemble(
@@ -855,8 +862,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
             }
             result = true;
         }
-        MemoryContextSwitchTo(outer);
-        MemoryContextDelete(work_cx);
+        MemoryContextSwitchTo(outer.cast());
+        MemoryContextDelete(work_cx.cast());
         let _ = sift_part_read_granule_into;
         result
     }

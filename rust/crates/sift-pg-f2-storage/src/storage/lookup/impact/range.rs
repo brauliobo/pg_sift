@@ -1,4 +1,4 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 
 use sift_abi::pg::BLCKSZ;
@@ -62,7 +62,7 @@ pub(super) unsafe fn plan_payload_range(
     dlp: *mut SiftDerivedListPart,
     range: &CDerivedPayloadRange,
     span: u32,
-    cache: *mut c_void,
+    cache: *mut sift_abi::HostLookupCache,
     budget: *mut SiftPlanBudget,
     stop_on_first_dirty: bool,
     note_stats: bool,

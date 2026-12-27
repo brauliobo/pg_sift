@@ -56,7 +56,7 @@ use crate::table::col::dict::SiftColValueC;
 use sift_pg_base::pg::frame::pg_rs_call;
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut sift_abi::HostRel) -> *mut SiftSrcLayoutC {
+pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrcLayoutC {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
             sift_rs_f1_idx_layout(index, out)
@@ -65,14 +65,14 @@ pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut sift_abi::HostRel) -> *m
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut sift_abi::HostRel, st: *mut SiftSrcStatsC) {
+pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) {
     unsafe { pg_result(index, || sift_rs_f1_idx_stats(index, st)) };
 }
 
 pub unsafe fn sift_f1_idx_open_keys(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     mcxt: *mut HostMemCtx,
     view: *const c_void,
     keys: *const SiftKeyRangeC,
@@ -85,9 +85,9 @@ pub unsafe fn sift_f1_idx_open_keys(
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_idx_open(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    snapshot: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snapshot: *mut sift_abi::HostSnap,
     mcxt: *mut HostMemCtx,
     view: *const c_void,
 ) -> *mut c_void {
@@ -436,12 +436,12 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_seg_hist(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_b3_par_begin(
     spec: *const c_void,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
     quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     stats: *mut c_void,
     star: *mut c_void,
     _rows: *mut c_void,
@@ -524,7 +524,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_zones(
 }
 
 pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
-    heap: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
     indexqual: *mut c_void,
     jsonqual: *mut c_void,
     cx: *mut HostMemCtx,
@@ -540,9 +540,9 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
 pub(crate) unsafe extern "C" fn sift_b3_zone_scan_table(
     spec: *const c_void,
     g: *mut c_void,
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     quals: *const c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     _skip: *const u64,
     nskip: c_int,
     stats: *mut c_void,
@@ -563,11 +563,11 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_scan_table(
 pub(crate) unsafe extern "C" fn sift_b3_zone_scan_run(
     spec: *const c_void,
     g: *mut c_void,
-    _heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    _heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     _skip: *const u64,
     nskip: c_int,
     router: *const c_void,
@@ -589,11 +589,11 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_scan_run(
 pub(crate) unsafe extern "C" fn sift_b3_zone_scan_arms(
     cohort: *mut c_void,
     arms: *const c_void,
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     keys: *const c_void,
     nkeys: c_int,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) {
     unsafe {
         pg_result(index, || {
@@ -665,14 +665,14 @@ pub unsafe extern "C" fn sift_b3_f1_leaf_holds(
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1ReaderOpsC {
-    pub layout: unsafe extern "C" fn(*mut sift_abi::HostRel) -> *mut SiftSrcLayoutC,
-    pub stats: unsafe extern "C" fn(*mut sift_abi::HostRel, *mut SiftSrcStatsC),
-    pub preagg: unsafe extern "C" fn(*mut sift_abi::HostRel, *mut c_void),
-    pub key_leaf: unsafe extern "C" fn(*mut sift_abi::HostRel) -> c_int,
+    pub layout: unsafe extern "C" fn(*mut HostRel) -> *mut SiftSrcLayoutC,
+    pub stats: unsafe extern "C" fn(*mut HostRel, *mut SiftSrcStatsC),
+    pub preagg: unsafe extern "C" fn(*mut HostRel, *mut c_void),
+    pub key_leaf: unsafe extern "C" fn(*mut HostRel) -> c_int,
     pub open: unsafe extern "C" fn(
-        *mut sift_abi::HostRel,
-        *mut sift_abi::HostRel,
-        *mut c_void,
+        *mut HostRel,
+        *mut HostRel,
+        *mut sift_abi::HostSnap,
         *mut HostMemCtx,
         *const c_void,
     ) -> *mut c_void,
@@ -756,7 +756,10 @@ pub struct SiftF1ReaderOpsC {
         c_int,
         *mut SiftSrcPresenceC,
     ) -> bool,
-    pub unit_seg: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC) -> *const c_void,
+    pub unit_seg: unsafe extern "C" fn(
+        *mut c_void,
+        *const SiftSrcUnitC,
+    ) -> *const sift_pg_col::host::types::SiftColSegmentC,
     pub super_fn: Option<unsafe extern "C" fn(*mut c_void, bool)>,
     pub split: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC),
     pub unit_except: unsafe extern "C" fn(*mut c_void, *const SiftSrcUnitC, c_int) -> bool,

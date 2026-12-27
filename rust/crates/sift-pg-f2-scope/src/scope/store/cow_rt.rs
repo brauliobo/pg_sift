@@ -45,10 +45,10 @@ pub(crate) unsafe fn enter_mcxt(
     name: *const c_char,
     small: bool,
     err: *mut SiftErrBuf,
-) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
+) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftStatus> {
     let mut cx = ptr::null_mut();
     let cur = sift_host_current_mcxt();
-    crate::check_status(unsafe { sift_pg_mcxt_create(cur.cast(), name, small, &mut cx, err) })?;
+    crate::check_status(unsafe { sift_pg_mcxt_create(cur, name, small, &mut cx, err) })?;
     // SAFETY: switches into `cx`.
     let prev = unsafe { sift_pg_mcxt_switch(cx) };
     Ok((cx, prev))
@@ -66,7 +66,7 @@ const fn payload_pages(len: u64) -> u64 {
 
 unsafe fn cow_payload_sec(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     span: &CScopeCowSpan,
     err: *mut SiftErrBuf,
 ) -> Result<*const CSiftSecDirEntry, SiftStatus> {
@@ -106,7 +106,7 @@ unsafe fn cow_span_part(
     r: &mut CScopeChunkReader,
     s: &CScopeCowSpan,
     err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftStatus> {
     // SAFETY: `r.cow_parts` covers `s.part_slot`.
     let slot = unsafe { &mut *r.cow_parts.add(s.part_slot as usize) };
     if slot.is_null() {
@@ -129,7 +129,7 @@ unsafe fn cow_span_part(
 
 pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
     rel: *mut HostRel,
-    root: *const c_void,
+    root: *const sift_pg_col::host::types::CSiftPart,
     data_sec: *const CSiftSecDirEntry,
     root_gen_out: &mut u64,
     root_blk_out: &mut u32,
@@ -358,7 +358,7 @@ struct CowBatchIn {
     packed: *const c_void,
     rel: *mut HostRel,
     src_dir: *const CScopeCowDir,
-    parts: *mut *mut c_void,
+    parts: *mut *mut sift_pg_col::host::types::CSiftPart,
     idxs: *const u32,
     cur: u32,
     cur_off: u64,
@@ -444,10 +444,10 @@ unsafe extern "C" fn cow_read_batch_cb(arg: *mut c_void, off: u64, len: u64, dst
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
     rel: *mut HostRel,
-    build: *mut c_void,
+    build: *mut sift_abi::HostBuildGuard,
     packed: *const c_void,
     src_dir: *const CScopeCowDir,
-    parts_cache: *mut *mut c_void,
+    parts_cache: *mut *mut sift_pg_col::host::types::CSiftPart,
     dir: *mut CScopeCowDir,
     tag: u16,
     idxs: *const u32,
@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
 
 struct OldHdrSrc {
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSiftSecDirEntry,
 }
 
@@ -546,7 +546,7 @@ unsafe extern "C" fn fill_old_hdr_cb(arg: *mut c_void, off: u64, len: u64, dst: 
 
 pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
     rel: *mut HostRel,
-    build: *mut c_void,
+    build: *mut sift_abi::HostBuildGuard,
     root: *mut c_void,
     publication_cost: u64,
     started: u64,
@@ -677,7 +677,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
         }
     }
     let _ = unsafe { sift_pg_mcxt_switch(prev) };
-    let st_del = unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), err) };
+    let st_del = unsafe { sift_host_pg_mcxt_delete(cx, err) };
     if status != SiftStatus::Ok {
         status
     } else {
@@ -784,8 +784,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     rel: *mut HostRel,
     root: *const c_void,
     dir_out: &mut *const CScopeCowDir,
-    cx_out: &mut *mut c_void,
-    prev_out: &mut *mut c_void,
+    cx_out: &mut *mut HostMemCtx,
+    prev_out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     *dir_out = ptr::null();
@@ -799,7 +799,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     let st = unsafe { sift_pg_part_open_desc(rel, root, 0, &mut part, err) };
     if st != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), err) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
         return st;
     }
     let mut dir = ptr::null();
@@ -814,7 +814,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     };
     if st != SiftStatus::Ok {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast::<HostMemCtx>(), err) };
+        let _ = unsafe { sift_host_pg_mcxt_delete(cx, err) };
         return st;
     }
     *dir_out = dir;
@@ -823,7 +823,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut HostMemCtx, prev: *mut c_void) {
+pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut HostMemCtx, prev: *mut HostMemCtx) {
     if !prev.is_null() {
         let _ = unsafe { sift_pg_mcxt_switch(prev) };
     }

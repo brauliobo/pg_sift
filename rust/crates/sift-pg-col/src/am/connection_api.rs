@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_col_parse_compression(
             } else {
                 let mut p = ptr::null_mut();
                 crate::try_status!(sift_cpg_palloc(
-                    sift_cpg_mcxt_current(),
+                    sift_cpg_mcxt_current().cast(),
                     core::mem::size_of::<SiftCcPolicy>() * (n.max(1) as usize),
                     false,
                     &mut p,
@@ -382,7 +382,7 @@ pub unsafe fn col_track_entry_try(
         if e.cx.is_null() {
             let st = unsafe {
                 sift_cpg_mcxt_create(
-                    served_cx,
+                    served_cx.cast(),
                     c"sift_col track trigger".as_ptr(),
                     true,
                     &mut e.cx,
@@ -462,13 +462,13 @@ pub unsafe extern "C" fn sift_chain_root(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_options_preagg(index: *mut sift_abi::HostRel) -> *const c_char {
+pub unsafe extern "C" fn sift_col_options_preagg(index: *mut HostRel) -> *const c_char {
     let (p, _) = unsafe { cm_opt_str_raw(index, 2) };
     if p.is_null() { c"".as_ptr() } else { p }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_options_paths(index: *mut sift_abi::HostRel) -> *const c_char {
+pub unsafe extern "C" fn sift_col_options_paths(index: *mut HostRel) -> *const c_char {
     let (p, _) = unsafe { cm_opt_str_raw(index, 0) };
     let s = if p.is_null() { c"".as_ptr() } else { p };
     unsafe { crate::host::table::sift_rs_col_paths_strip(s) }

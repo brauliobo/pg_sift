@@ -1,6 +1,6 @@
 //! Sub-chunk, hot-header, compact-blob, and EM-range readers (`src/col/f2/scope/chunk_tree.c`).
 
-use core::ffi::{CStr, c_void};
+use core::ffi::CStr;
 use core::mem::size_of;
 use core::{ptr, slice};
 
@@ -62,19 +62,10 @@ pub(crate) fn packed_read(
     }
 }
 
-pub(crate) fn cx_alloc(cx: *mut c_void, bytes: usize) -> Result<*mut u8, SiftError> {
+pub(crate) fn cx_alloc(cx: *mut HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: guarded PG allocation in `cx`.
-    let p = unsafe {
-        sift_host_alloc(
-            cx.cast::<HostMemCtx>(),
-            ptr::null_mut(),
-            bytes.max(1),
-            8,
-            false,
-            &mut eb,
-        )
-    };
+    let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, false, &mut eb) };
     if p.is_null() {
         return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
     }

@@ -40,7 +40,7 @@ pub struct CSiftAggFuseArm {
     pub nparts: c_int,
     pub _pad1: c_int,
     pub parts_sig: u64,
-    pub snap: *const c_void,
+    pub snap: *const sift_abi::HostSnap,
     pub scan_sig: u64,
     pub ordered: bool,
     pub unnest: bool,

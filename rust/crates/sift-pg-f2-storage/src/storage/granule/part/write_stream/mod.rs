@@ -9,7 +9,7 @@ pub use self::finish::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
@@ -115,7 +115,7 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
 
 fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_switch(w.cx) };
+    let old = unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
     let res = (|| -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         w.nc = rows.ncols;
@@ -271,7 +271,7 @@ pub(crate) fn part_rows_writer_open_impl(
 ) -> Result<*mut CPartRowsWriter, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let create_ctx =
-        |parent: *mut c_void, name: &core::ffi::CStr| -> Result<*mut c_void, SiftError> {
+        |parent: *mut HostMemCtx, name: &core::ffi::CStr| -> Result<*mut HostMemCtx, SiftError> {
             sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: creates allocset context under `parent`.
                 unsafe {
@@ -320,7 +320,7 @@ pub(crate) fn part_rows_writer_open_impl(
         (*w).part_gen = part_gen;
         (*w).level = level;
         (*w).tier = tier;
-        (*w).cx = cx;
+        (*w).cx = cx.cast();
         (*w).granule_cx = granule_cx;
     }
     Ok(w)
@@ -340,7 +340,7 @@ pub(crate) fn part_rows_writer_append_impl(
         stream_init(w, rows)?;
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let old = unsafe { sift_r3_mcxt_switch(w.cx) };
+    let old = unsafe { sift_r3_mcxt_switch(w.cx.cast()) };
     let res = (|| -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         let gcols = scope_alloc(

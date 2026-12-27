@@ -44,14 +44,14 @@ pub unsafe fn sift_rs_tbl_f2_index_validate_scan(
     tbl: *mut c_void,
     idx: *mut HostRel,
     info: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     state: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: executes concurrent index validation scan inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_ffi(err, || {
-            sift_r3_am_index_validate_try(tbl, idx.cast(), info, snap, state)
+            sift_r3_am_index_validate_try(tbl, idx.cast(), info, snap.cast(), state)
         })
     }
 }

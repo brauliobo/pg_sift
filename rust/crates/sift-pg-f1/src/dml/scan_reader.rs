@@ -4,7 +4,7 @@
 //! All loops use pure scalar operations (no hardware POPCNT / AVX, no `mul_add`) so baseline
 //! x86-64 ISA checks pass cleanly.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_rs_f1_offmask_andnot_count(
 /// `rel`, `st`, `first`, and `xid_out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
     rel: *mut HostRel,
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     first: *const CSiftTblDel,
     xid_out: &mut u32,
 ) -> bool {
@@ -370,12 +370,12 @@ pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
 /// `rel`, `st`, `rv`, `verdict_out`, and `err` must be valid pointers.
 pub(crate) unsafe fn sift_rs_f1_build_verdict(
     rel: *mut HostRel,
-    st: *const c_void,
+    st: *const sift_abi::HostTableState,
     rv: *const CSiftTblRowVer,
     oldest: u32,
     anyvisible: bool,
     mvcc: bool,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     verdict_out: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

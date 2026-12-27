@@ -21,7 +21,7 @@ rs_unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool);
 c_unsafe fn sift_rs_vis_begin(
     v: *mut sift_pg_base::abi::engine::CSiftVis,
     heap: *mut sift_abi::HostRel,
-    snapshot: *mut c_void,
+    snapshot: *mut sift_abi::HostSnap,
     index: *mut sift_abi::HostRel,
     dir_version: u32,
     err: *mut SiftErrBuf,

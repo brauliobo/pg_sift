@@ -174,16 +174,16 @@ unsafe fn other_tracker_rs(
     let mut r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap);
     unsafe { r_il.try_call()? };
     let oids = r_il.p1;
-    let n = unsafe { list_len(oids) };
+    let n = unsafe { list_len(oids.cast()) };
     let mut found = false;
     for i in 0..n {
-        let oid = unsafe { list_nth_oid(oids, i) };
+        let oid = unsafe { list_nth_oid(oids.cast(), i) };
         if oid == imeta.oid {
             continue;
         }
         let mut r_po = pg_leaf!(RootFormat; i32s_0: 4, u32s_0: oid);
         if let Err(e) = unsafe { r_po.try_call() } {
-            unsafe { list_free(oids) };
+            unsafe { list_free(oids.cast()) };
             return Err(e);
         }
         let other = r_po.p1;
@@ -213,7 +213,7 @@ unsafe fn other_tracker_rs(
             break;
         }
     }
-    unsafe { list_free(oids) };
+    unsafe { list_free(oids.cast()) };
     Ok(found)
 }
 
@@ -351,7 +351,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
         snap = r_sn.p1;
     }
 
-    let (scan, _) = unsafe { begin_unique_scan(dk.heap, uidx, snap)? };
+    let (scan, _) = unsafe { begin_unique_scan(dk.heap, uidx, snap.cast())? };
     let fetch = if !dead.is_null() {
         let mut r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap);
         unsafe { r_fb.try_call()? };
@@ -514,7 +514,7 @@ pub(super) unsafe fn open_unique_index(
 pub(super) unsafe fn begin_unique_scan(
     heap: *mut sift_abi::HostRel,
     uidx: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let mut r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: uidx, p2: snap, i32s_2: 1);
     unsafe { r_bs.try_call()? };

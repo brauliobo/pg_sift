@@ -102,7 +102,9 @@ pub(super) fn open_view(
     let mut result = OpenViewResult::default();
     host_try(|eb| {
         let mut v = ptr::null_mut();
-        crate::try_status!(unsafe { view_open_rs(index, snapshot, context.cast(), &mut v, eb) });
+        crate::try_status!(unsafe {
+            view_open_rs(index, snapshot.cast(), context.cast(), &mut v, eb)
+        });
         result.view = v.cast();
         result.units = unsafe { pg::cseg_dir_units(snapshot) };
         SiftStatus::Ok
@@ -174,7 +176,8 @@ pub(super) fn directory_parts(
 ) -> Result<DirectoryPartsResult, SiftError> {
     let mut result = DirectoryPartsResult::default();
     host_try(|eb| {
-        let pc = crate::pg_value!(unsafe { pg::raw::dir_parts_read(index.cast(), snapshot, eb) });
+        let pc =
+            crate::pg_value!(unsafe { pg::raw::dir_parts_read(index.cast(), snapshot.cast(), eb) });
         let (st, polc) = unsafe { pg::raw::merge_policy(index.cast(), eb) };
         if st == SiftStatus::Ok {
             result.count = pc.0 as i64;
@@ -386,7 +389,7 @@ pub(super) fn scope_family(
                 }
             }
             unsafe { (*f.cast::<crate::store::store_ops::CSiftDirSnapshot>()).nsegs = n as c_int };
-            crate::try_status!(unsafe { maint_use_partitions_rs(f, eb) });
+            crate::try_status!(unsafe { maint_use_partitions_rs(f.cast(), eb) });
             result.family = f;
             result.segments = fsegs.cast();
             result.count = unsafe {

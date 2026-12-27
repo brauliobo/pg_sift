@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
@@ -274,8 +274,8 @@ pub unsafe fn sift_r3_href_resolve(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_href_stage_values(
     index: *mut HostRel,
-    rb: *mut c_void,
-    staged: *const c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    staged: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     next: *mut c_int,
     budget: u64,
     err: *mut SiftErrBuf,
@@ -296,11 +296,11 @@ pub unsafe fn sift_r3_href_stage_values(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_href_rows(
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     px: *const c_void,
     refs: *mut CL0HeapRef,
     n: u32,
-    rb: *mut c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     want_cols: *const bool,
 ) -> Result<(), SiftError> {
     crate::guard::host_try(|eb| {
@@ -405,8 +405,8 @@ pub unsafe fn sift_r3_l0_href_read(
     rel: *mut HostRel,
     part_id: u64,
     tail: u32,
-    rb: *mut c_void,
-    snap: *mut c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    snap: *mut HostSnap,
     want_cols: *const bool,
     pages: *mut *mut u32,
     npages: *mut c_int,

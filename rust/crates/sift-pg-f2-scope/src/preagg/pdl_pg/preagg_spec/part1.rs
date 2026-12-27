@@ -52,7 +52,7 @@ pub(super) fn preagg_spec(
             let lf = i32::from(unsafe { *base_leaf.add(att as usize) });
             unsafe { sift_preagg_dimension_kind((*schema).cols.add(lf as usize).cast()) as i32 }
         } else {
-            let e = list_nth_ptr(exprs, expr_i);
+            let e = list_nth_ptr(exprs.cast(), expr_i);
             expr_i += 1;
             expression_dimension(e, &mut att)?
         };
@@ -181,9 +181,9 @@ pub(super) fn preagg_spec(
     // add_sketches
     if !sketches.is_null() {
         let items = option_items(sketches)?;
-        for i in 0..list_len(items) {
+        for i in 0..list_len(items.cast()) {
             let mut kll = false;
-            let lf = sketch_leaf(list_nth_ptr(items, i), &mut kll);
+            let lf = sketch_leaf(list_nth_ptr(items.cast(), i), &mut kll);
             let nsk = unsafe { (*s).plan.cube[0].nsketches } as usize;
             if lf.is_null() || nsk == SIFT_PREAGG_MAX_SKETCHES {
                 return Ok(Some(
@@ -426,10 +426,10 @@ pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char
 pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
     pg_call(|| {
         let items = option_items(value)?;
-        let n = list_len(items) as usize;
+        let n = list_len(items.cast()) as usize;
         for i in 0..n {
             let mut kll = false;
-            if sketch_leaf(list_nth_ptr(items, i as i32), &mut kll).is_null()
+            if sketch_leaf(list_nth_ptr(items.cast(), i as i32), &mut kll).is_null()
                 || n > SIFT_PREAGG_MAX_SKETCHES
             {
                 ereport_err(

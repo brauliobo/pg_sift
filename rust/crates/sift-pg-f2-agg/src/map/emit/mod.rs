@@ -310,7 +310,7 @@ pub(crate) unsafe fn map_time_frac_impl(
             if rdim.is_null() {
                 return (1.0, false);
             }
-            let nrng = crate::abi_readers::rdim_nrng(rdim);
+            let nrng = crate::abi_readers::rdim_nrng(rdim.cast());
             if nrng == 0 {
                 return (1.0, false);
             }
@@ -533,7 +533,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
             } else if mr.range_dim >= 0 && mr.pb.eb.range_month_dim >= 0 {
                 let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
                 if !rdim.is_null() {
-                    let nrng = crate::abi_readers::rdim_nrng(rdim) as usize;
+                    let nrng = crate::abi_readers::rdim_nrng(rdim.cast()) as usize;
                     if nrng > 0 && nrng <= SIFT_PREAGG_VQUAL_MAX_SPANS {
                         let mut rlo = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
                         let mut rhi = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];

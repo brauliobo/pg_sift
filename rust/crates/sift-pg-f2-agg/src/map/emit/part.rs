@@ -39,7 +39,7 @@ pub(crate) use crate::leaf::pg_context::sift_r3_pg_mcxt_switch;
 
 unsafe extern "C" {
 
-    pub(crate) fn MemoryContextDeleteChildren(cx: *mut c_void);
+    pub(crate) fn MemoryContextDeleteChildren(cx: *mut sift_abi::HostMemCtx);
 
 }
 
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_derived_list_close(derived: *mut c_void) {
 /// # Safety
 /// `cx` must be a valid `MemoryContext`.
 #[inline]
-pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut c_void, delete_children: bool) {
+pub(crate) unsafe fn sift_pg_map_mcxt_reset(cx: *mut sift_abi::HostMemCtx, delete_children: bool) {
     // SAFETY: `cx` is a valid PG `MemoryContext`.
     unsafe {
         if delete_children {
@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_pg_map_derived_list_release(derived_ptr: &mut *mut c_v
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_map_bms_free(bms: *mut c_void) {
+pub(crate) unsafe fn sift_pg_map_bms_free(bms: *mut sift_abi::PgBitmapset) {
     // SAFETY: `bms` is null or a valid PG `Bitmapset`.
     unsafe { bms_free(bms) };
 }
@@ -169,7 +169,7 @@ pub(super) unsafe fn preopen_prep_rs(
         }
         if cer.part_gen_cached != dgen {
             part_cache_drop_derived_rs(ce);
-            sift_pg_map_mcxt_reset(cer.cx, false);
+            sift_pg_map_mcxt_reset(cer.cx.cast(), false);
             let old = sift_r3_pg_mcxt_switch(cer.cx.cast());
             let part =
                 sift_pg_map_part_open_desc(stored.index, ptr::addr_of!((*rec).part).cast(), err);
@@ -220,7 +220,7 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
             return true;
         }
         let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
-        if rdim.is_null() || sift_agg_preagg_range_month_aligned(rdim) {
+        if rdim.is_null() || sift_agg_preagg_range_month_aligned(rdim.cast()) {
             return true;
         }
         let rmd = sift_agg_preagg_find_cal_dim(
@@ -246,7 +246,7 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
         sift_agg_preagg_range_match_month(
             o,
             mr.pcx.cast(),
-            rdim,
+            rdim.cast(),
             mr.range_leaf,
             cd,
             rmd,
@@ -270,7 +270,7 @@ pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
     layout: *const crate::map::abi::CMapBindLayout,
-    implied: *const c_void,
+    implied: *const sift_abi::PgBitmapset,
     want_kind: c_int,
     reject_all_uncovered_without_zones: bool,
     err: *mut SiftErrBuf,
@@ -336,7 +336,7 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
         };
         let npred = (*mr.u).ps.npred;
         let preds = (*mr.u).ps.pred;
-        let mut implied: *mut c_void = ptr::null_mut();
+        let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         if npred > 0 && !or.rows_pass && sift_pg_map_index_has_pred(stored.index) {
             implied = sift_pg_map_stored_implied_preds(
                 stored_v,
@@ -385,7 +385,7 @@ pub(crate) unsafe fn map_part_cache_at_rs(
         } else if (*ce).stored != stored {
             let cx = (*ce).cx;
             part_cache_drop_derived_rs(ce);
-            sift_pg_map_mcxt_reset(cx, false);
+            sift_pg_map_mcxt_reset(cx.cast(), false);
             ptr::write_bytes(ce, 0, 1);
             (*ce).cx = cx;
             (*ce).stored = stored;
@@ -443,7 +443,7 @@ pub(crate) unsafe fn map_sort_stored_rs(
             req_month_inv: req_month_inv.as_ptr(),
             nreq: nreq as c_int,
             range_leaf: mr.range_leaf,
-            range_month_aligned: sift_agg_preagg_range_month_aligned(rdim),
+            range_month_aligned: sift_agg_preagg_range_month_aligned(rdim.cast()),
             _pad1: [0; 3],
             month_leaf: mr.month_leaf,
             cal_stride: mr.cal_stride,
@@ -473,8 +473,9 @@ pub(crate) unsafe fn map_bind_part_rs(
     // SAFETY: `m` and `o` are valid.
     unsafe {
         let mr = &mut *m;
-        let nstored = sift_pg_map_list_len(mr.stored) + sift_pg_map_list_len(mr.lazy_stored);
-        sift_pg_map_mcxt_reset(mr.pcx, true);
+        let nstored =
+            sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
+        sift_pg_map_mcxt_reset(mr.pcx.cast(), true);
         sift_pg_map_mcxt_reset(mr.bcx, false);
         if nstored > 0 {
             let bytes = (nstored as usize) * core::mem::size_of::<CMapStoredPartCache>();

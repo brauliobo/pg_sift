@@ -144,7 +144,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                 return_on_error!(err, Ok(()));
                 mr.list_bind.u = u.cast();
                 mr.list_bind.ext = le.cast();
-                mr.list_bind.cache_cx = crate::map::fold::sift_pg_map_chunk_cx(m.cast()).cast();
+                mr.list_bind.cache_cx = crate::map::fold::sift_pg_map_chunk_cx(m.cast());
                 mr.list_bind.validation_mem = mr.validation_mem.as_mut_ptr().cast();
             }
             for j in 0..(sr.naggs.max(0) as usize) {
@@ -202,7 +202,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                 let dim = pipe.dim[mr.range_dim as usize];
                 for i in 0..nkeys {
                     if mr.rpay[i] >= 0 {
-                        let vt = sift_agg_preagg_star_vec_type(dim, mr.rpay[i]);
+                        let vt = sift_agg_preagg_star_vec_type(dim.cast(), mr.rpay[i]);
                         let w = sift_pg_agg_exec::gather::sift_gather_width(vt);
                         mr.rvalid[i] =
                             host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true)
@@ -335,15 +335,15 @@ pub unsafe fn sift_rs_map_preagg_end(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 sift_derived_list_close_mvcc_cache(mr.list_bind.mvcc_cache);
                 (crate::host().sift_mem_end)(mr.validation_mem.as_mut_ptr().cast());
             }
-            let nstored = sift_pg_map_list_len(mr.stored);
+            let nstored = sift_pg_map_list_len(mr.stored.cast());
             for i in 0..nstored {
-                sift_preagg_stored_close(sift_pg_map_list_nth(mr.stored, i));
+                sift_preagg_stored_close(sift_pg_map_list_nth(mr.stored.cast(), i));
             }
             map_dim_close_rs(m);
-            MemoryContextDelete(mr.pcx);
+            MemoryContextDelete(mr.pcx.cast());
             MemoryContextDelete(mr.bcx);
             MemoryContextDelete(mr.payload_cx);
-            MemoryContextDelete(mr.gcx);
+            MemoryContextDelete(mr.gcx.cast());
         }
         Ok(())
     });

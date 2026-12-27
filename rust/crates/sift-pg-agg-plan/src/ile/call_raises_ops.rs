@@ -182,7 +182,7 @@ pub fn op_support_raises_with(
     let (lt, rt) = (tw[0], tw[1]);
     let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
     for i in 0..list_len(fams)? {
-        let opf = crate::plan::host::client::list_oid(fams, i as i64);
+        let opf = crate::plan::host::client::list_oid(fams.cast(), i as i64);
         if !native::populated_bool(1, opf, 0)? {
             continue;
         }
@@ -213,16 +213,19 @@ pub unsafe fn agg_op_support_raises(
     })
 }
 
-fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), SiftError> {
+fn collect_merge_ops(
+    n: *mut sift_abi::PgList,
+    ops: &mut Vec<*mut sift_abi::PgList>,
+) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());
     }
-    match node_tag(n)? {
+    match node_tag(n.cast())? {
         CALL_RAISES_OPS_TAG_FROM_EXPR => {
             let w = fields::from_expr(ptr_u64(n));
             let fl = u64_ptr::<c_void>(w[0]);
             for i in 0..list_len(fl)? {
-                collect_merge_ops(list_nth(fl, i)?, ops)?;
+                collect_merge_ops(list_nth(fl, i)?.cast(), ops)?;
             }
             collect_merge_ops(u64_ptr(w[1]), ops)?;
         }
@@ -233,14 +236,14 @@ fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), S
             collect_merge_ops(u64_ptr(w[3]), ops)?;
         }
         TAG_LIST => {
-            for i in 0..list_len(n)? {
-                collect_merge_ops(list_nth(n, i)?, ops)?;
+            for i in 0..list_len(n.cast())? {
+                collect_merge_ops(list_nth(n.cast(), i)?.cast(), ops)?;
             }
         }
         _ if native::expression_bool(ptr_u64(n), 14, 0)? => {
             let args = u64_ptr::<c_void>(pg_op(14, ptr_u64(n), 0, 1)?);
             for i in 0..list_len(args)? {
-                collect_merge_ops(list_nth(args, i)?, ops)?;
+                collect_merge_ops(list_nth(args, i)?.cast(), ops)?;
             }
         }
         TAG_OPEXPR => {
@@ -261,7 +264,7 @@ fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), S
 pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
     let jt = u64_ptr::<c_void>(fields::query(ptr_u64(q))[3]);
     let mut ops = Vec::new();
-    collect_merge_ops(jt, &mut ops)?;
+    collect_merge_ops(jt.cast(), &mut ops)?;
     if ops.len() < 2 {
         return Ok(false);
     }
@@ -273,7 +276,7 @@ pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
         let rt = expr_type(list_nth(args, 1)?)?;
         let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
         for i in 0..list_len(fams)? {
-            let opf = crate::plan::host::client::list_oid(fams, i as i64);
+            let opf = crate::plan::host::client::list_oid(fams.cast(), i as i64);
             if native::catalog_check_bool(3, opf)? || user_compared(lt, 0)? || user_compared(rt, 0)?
             {
                 user += 1;
@@ -334,8 +337,8 @@ pub fn builtin_call_raises_queries_impl(
     result: u32,
     inputcollid: u32,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     let mut raises = !constant_pattern_match(src, args, inputcollid)?
@@ -357,8 +360,8 @@ pub unsafe extern "C" fn agg_builtin_call_raises_queries(
     result: u32,
     inputcollid: u32,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     ignore_bc_trunc: bool,
 ) -> bool {
     ile_pg_entry!(true, {
@@ -385,8 +388,8 @@ pub fn ext_call_raises_impl(
     inputcollid: u32,
     fixed_args: bool,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     ignore_bc_trunc: bool,
 ) -> Result<c_int, SiftError> {
     let cat_jbo = native::catalog_raw()?[2] as u32;
@@ -416,8 +419,8 @@ pub unsafe fn agg_ext_call_raises(
     inputcollid: u32,
     fixed_args: bool,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     ignore_bc_trunc: bool,
 ) -> c_int {
     ile_pg_entry!(1, {
@@ -439,15 +442,15 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
-    let mut q: *mut c_void = ptr::null_mut();
+    let mut q: *mut sift_abi::PgList = ptr::null_mut();
     match node_tag(n)? {
         CALL_RAISES_OPS_TAG_FROM_EXPR => {
             let w = fields::from_expr(ptr_u64(n));
-            q = append_and_quals_impl(q, u64_ptr(w[1]))?;
+            q = append_and_quals_impl(q, u64_ptr(w[1]))?.cast();
             let fl = u64_ptr::<c_void>(w[0]);
             for i in 0..list_len(fl)? {
                 let iq = inner_quals_impl(list_nth(fl, i)?)?;
-                q = append_and_quals_impl(q, iq)?;
+                q = append_and_quals_impl(q, iq)?.cast();
             }
         }
         CALL_RAISES_OPS_TAG_JOIN_EXPR => {
@@ -455,17 +458,17 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
             if w[0] == 0 {
                 let lq = inner_quals_impl(u64_ptr(w[1]))?;
                 let rq = inner_quals_impl(u64_ptr(w[2]))?;
-                q = append_and_quals_impl(q, lq)?;
-                q = append_and_quals_impl(q, rq)?;
-                q = append_and_quals_impl(q, u64_ptr(w[3]))?;
+                q = append_and_quals_impl(q, lq)?.cast();
+                q = append_and_quals_impl(q, rq)?.cast();
+                q = append_and_quals_impl(q, u64_ptr(w[3]))?.cast();
             }
         }
         _ => {}
     }
     if q.is_null() {
         Ok(ptr::null_mut())
-    } else if list_len(q)? == 1 {
-        list_nth(q, 0)
+    } else if list_len(q.cast())? == 1 {
+        list_nth(q.cast(), 0)
     } else {
         native::boolean_ptr(0, q as *mut _)
     }

@@ -152,7 +152,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
         }
         4 => {
             let args = u2p(fd_get(r.arg0, FD_SCALARARRAYOPEXPR_ARGS));
-            crate::plan::host::client::list_replace(args, 0, r.arg1);
+            crate::plan::host::client::list_replace(args.cast(), 0, r.arg1);
         }
         5 => fd_set(r.arg0, FD_BOOLEXPR_ARGS, p2u(r.arg1)),
         6 => fd_set(r.arg0, FD_NULLTEST_ARG, p2u(r.arg1)),
@@ -160,7 +160,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
             fd_set(r.arg0, FD_AGGREF_AGGFILTER, p2u(r.arg1));
             if !r.arg2.is_null() {
                 let args = u2p(fd_get(r.arg0, FD_AGGREF_ARGS));
-                let tle = u2p(list_ptr(args, 0));
+                let tle = u2p(list_ptr(args.cast(), 0));
                 fd_set(tle, FD_TARGETENTRY_EXPR, p2u(r.arg2));
             }
         }
@@ -198,7 +198,7 @@ fn ast_make_or_set(op: u32, r: &mut requests::EditNode) -> Result<(), SiftError>
         10 => fd_set(r.arg0, FD_JOINEXPR_QUALS, p2u(r.arg1)),
         11 => {
             let args = u2p(fd_get(r.arg0, FD_OPEXPR_ARGS));
-            crate::plan::host::client::list_replace(args, 0, r.arg1);
+            crate::plan::host::client::list_replace(args.cast(), 0, r.arg1);
         }
         _ => {}
     }
@@ -489,7 +489,7 @@ impl requests::Mutate {
         r.arg0 = match r.i32s[0] {
             0 => pg_leaf::mutate_expr(r.arg0, r.arg1, r.arg2)?,
             1 => pg_leaf::mutate_query(r.arg0, r.arg1, r.arg2, r.i32s[1])?,
-            _ => pg_leaf::short_mutate(r.arg0, r.arg1, r.arg2, r.arg3, r.arg4)?,
+            _ => pg_leaf::short_mutate(r.arg0, r.arg1, r.arg2, r.arg3.cast(), r.arg4)?,
         };
 
         Ok(r)
@@ -785,7 +785,7 @@ impl requests::ClampRows {
 impl requests::QualCost {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
-        let a = pg_leaf::qual_cost(r.arg0, r.arg1, 0)?;
+        let a = pg_leaf::qual_cost(r.arg0, r.arg1.cast(), 0)?;
         r = Self::default();
         r.f64s[..2].copy_from_slice(&[a.startup, a.per_tuple]);
 
@@ -797,7 +797,7 @@ impl requests::Selectivity {
     pub(crate) fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;
         let a = pg_leaf::clauselist_selectivity(
-            r.arg0,
+            r.arg0.cast(),
             r.arg1,
             i64::from(r.i32s[0]),
             i64::from(r.i32s[1]),

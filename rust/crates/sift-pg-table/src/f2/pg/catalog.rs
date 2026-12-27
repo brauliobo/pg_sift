@@ -83,7 +83,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_table_pg_index_list(
         in_relation: *mut sift_abi::HostRel,
-        out_value: *mut *mut c_void,
+        out_value: *mut *mut sift_abi::PgList,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_require_relation(
@@ -115,13 +115,13 @@ unsafe extern "C" {
     pub fn sift_table_pg_inheritors(
         in_oid: u32,
         in_mode: i32,
-        out_value: *mut *mut c_void,
+        out_value: *mut *mut sift_abi::PgList,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_children(
         in_oid: u32,
         in_mode: i32,
-        out_value: *mut *mut c_void,
+        out_value: *mut *mut sift_abi::PgList,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_append(
@@ -131,9 +131,9 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_append_oid(
-        in_list: *mut c_void,
+        in_list: *mut sift_abi::PgList,
         in_oid: u32,
-        out_value: *mut *mut c_void,
+        out_value: *mut *mut sift_abi::PgList,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_table_pg_command_increment(err: *mut SiftErrBuf) -> SiftStatus;
@@ -219,7 +219,7 @@ unsafe extern "C" {
     pub fn sift_table_pg_has_extension(out_value: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_table_pg_drop_bases(
         in_relation: *mut sift_abi::HostRel,
-        in_list: *mut c_void,
+        in_list: *mut sift_abi::PgList,
         in_bool: bool,
         out_value: *mut *mut c_void,
         err: *mut SiftErrBuf,
@@ -403,16 +403,16 @@ pg_call!(col_am() -> u32 => sift_table_pg_col_am);
 pg_call!(scope_am() -> u32 => sift_table_pg_scope_am);
 pg_call!(owner_check(in_oid: u32, in_oid2: u32, in_oid2b: u32) -> bool => sift_table_pg_owner_check);
 pg_call!(attnum(in_str: *mut c_void, in_oid: u32) -> i16 => sift_table_pg_attnum);
-pg_call!(index_list(in_relation: *mut sift_abi::HostRel) -> *mut c_void => sift_table_pg_index_list);
+pg_call!(index_list(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgList => sift_table_pg_index_list);
 pg_call!(require_relation(in_oid: u32) -> u32 => sift_table_pg_require_relation);
 pg_call!(meta_status(in_relation: *mut sift_abi::HostRel) -> i32 => sift_table_pg_meta_status);
 pg_call!(acl_mask(in_oid: u32, in_mask: u32) -> u32 => sift_table_pg_acl_mask);
 pg_call!(format_ops(in_relation: *mut sift_abi::HostRel) -> *mut c_void => sift_table_pg_format_ops);
 pg_call!(lock_relation(in_oid: u32, in_mode: i32) => sift_table_pg_lock_relation);
-pg_call!(inheritors(in_oid: u32, in_mode: i32) -> *mut c_void => sift_table_pg_inheritors);
-pg_call!(children(in_oid: u32, in_mode: i32) -> *mut c_void => sift_table_pg_children);
+pg_call!(inheritors(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => sift_table_pg_inheritors);
+pg_call!(children(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => sift_table_pg_children);
 pg_call!(append(in_list: *mut c_void, in_arg: *mut c_void) -> *mut c_void => sift_table_pg_append);
-pg_call!(append_oid(in_list: *mut c_void, in_oid: u32) -> *mut c_void => sift_table_pg_append_oid);
+pg_call!(append_oid(in_list: *mut sift_abi::PgList, in_oid: u32) -> *mut sift_abi::PgList => sift_table_pg_append_oid);
 pg_call!(command_increment() => sift_table_pg_command_increment);
 pg_call!(range_oid(rangevar: *mut c_void) -> u32 => sift_table_pg_range_oid);
 pg_call!(owned_relation(rangevar: *mut c_void, in_mode: i32) -> u32 => sift_table_pg_owned_relation);
@@ -438,7 +438,7 @@ pg_call!(close_index(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_
 pg_call!(has_extension() -> bool => sift_table_pg_has_extension);
 pg_call!(drop_bases(
     in_relation: *mut sift_abi::HostRel,
-    in_list: *mut c_void,
+    in_list: *mut sift_abi::PgList,
     in_bool: bool
 ) -> *mut c_void => sift_table_pg_drop_bases);
 pg_call!(request_base(in_relation: *mut sift_abi::HostRel) => sift_table_pg_request_base);

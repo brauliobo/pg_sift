@@ -66,7 +66,7 @@ struct ParentPhys {
 }
 
 fn read_parent_phys(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,
     v: *const c_void,
@@ -101,7 +101,7 @@ fn read_parent_phys(
 }
 
 fn read_map_rows_meta(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     r: *const c_void,
 ) -> (i32, *const CSiftScopeMapMeasure, CSiftMeasMask, u32) {
     let (mut nmaps, mut bm, mut tl) = (0i32, 0i32, -1i32);
@@ -111,7 +111,7 @@ fn read_map_rows_meta(
     // SAFETY: reads map measure table metadata.
     unsafe {
         sift_f2b_hook_map_rows_meta(
-            p.cast(),
+            p,
             r.cast(),
             &mut nmaps,
             &mut entries,
@@ -132,7 +132,7 @@ fn read_map_rows_meta(
 /// All pointers must be valid (`at` may be null).
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_maps_decode(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     v: *const c_void,
     at: *const u16,
@@ -383,7 +383,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
 /// # Safety
 /// `p`, `rb`, and `span` must be valid pointers.
 pub(crate) unsafe fn sift_f2s_maps_slab_exact(
-    p: *const c_void,
+    p: *const crate::scope::store::structs::CScopeParts,
     rb: *const c_void,
     want: CSiftMeasMask,
     span: *const CSiftScopeSpan,
@@ -399,7 +399,7 @@ pub(crate) unsafe fn sift_f2s_maps_slab_exact(
     for m in unsafe { sift_pg_base::guard::opt_slice(entries, nmaps.max(0) as usize) } {
         let sl = u32::from(m.slot);
         // SAFETY: checks slab tag exactness for `m`.
-        if want.test(sl) && !unsafe { sift_f2b_hook_map_slab_check_exact(p.cast(), rb, m, span) } {
+        if want.test(sl) && !unsafe { sift_f2b_hook_map_slab_check_exact(p, rb, m, span) } {
             let idx = sl as usize;
             if idx < 64 {
                 exact.w[0] &= !(1u64 << idx);

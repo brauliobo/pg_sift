@@ -61,26 +61,20 @@ unsafe extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
 
 unsafe extern "C" fn touched_host_txn_cx() -> *mut HostMemCtx {
     let cx = unsafe { sift_rowlock_txn_cx() };
-    if cx != TOUCHED_CB_CX.get() {
-        TOUCHED_CB_CX.set(cx);
+    if cx != TOUCHED_CB_CX.get().cast() {
+        TOUCHED_CB_CX.set(cx.cast());
         let mut eb = sift_abi::SiftErrBuf::zeroed();
-        let _ = unsafe {
-            sift_host_mcxt_register_cb(
-                cx.cast::<HostMemCtx>(),
-                touched_cx_gone_cb,
-                ptr::null_mut(),
-                &mut eb,
-            )
-        };
+        let _ =
+            unsafe { sift_host_mcxt_register_cb(cx, touched_cx_gone_cb, ptr::null_mut(), &mut eb) };
     }
-    cx.cast()
+    cx
 }
 
 unsafe extern "C" fn foreign_host_shared_cx() -> *mut HostMemCtx {
     let mut cx = FOREIGN_CX.get();
     if cx.is_null() {
         cx = unsafe {
-            sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr())
+            sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr()).cast()
         };
         FOREIGN_CX.set(cx);
     }
@@ -90,7 +84,7 @@ unsafe extern "C" fn foreign_host_shared_cx() -> *mut HostMemCtx {
 unsafe extern "C" fn foreign_host_resync_cx() {
     let cx = FOREIGN_CX.get();
     if !cx.is_null() {
-        unsafe { sift_cache_resync_context(cx) };
+        unsafe { sift_cache_resync_context(cx.cast()) };
     }
 }
 
@@ -104,8 +98,8 @@ unsafe extern "C" fn foreign_host_reset_cx() {
         };
         let _ = cd_op(8, &mut mio);
         unsafe {
-            pg_mcxt_reset(cx);
-            sift_cache_resync_context(cx);
+            pg_mcxt_reset(cx.cast());
+            sift_cache_resync_context(cx.cast());
         }
         if mio.u0 > 0 {
             sift_mem_release_os(mio.u0 as usize);
@@ -300,7 +294,7 @@ pub unsafe extern "C" fn sift_rs_f2_pr_build_prune(
 ) -> *const c_void {
     let st = unsafe { &*st_p.cast::<CSiftF2Store>() };
     let cx = unsafe { sift_r3_mcxt_current() };
-    let psets = unsafe { sift_f2_pred_sets_new(cx.cast(), npreds) };
+    let psets = unsafe { sift_f2_pred_sets_new(cx, npreds) };
     let f = unsafe { sift_f2_store_rel(st_p.cast()) };
     let mut keys: CF2KeySet = unsafe { zeroed() };
     let mut tw: CF2TimeWin = unsafe { zeroed() };

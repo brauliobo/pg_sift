@@ -10,7 +10,7 @@ pub unsafe fn sift_r3_part_write_joined(
     part_id: u32,
     part_gen: u64,
     level: u16,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     sdesc: *const CPartDesc,
     n: c_int,
     freeze: bool,
@@ -499,7 +499,7 @@ pub unsafe fn sift_r3_part_write_joined(
     }
     let skip_ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: joins skip index across source parts.
-        unsafe { sift_r3_gpw_skip_join_try(rel, src, n, &mut aux, &mut skipsec, output, eb) }
+        unsafe { sift_r3_gpw_skip_join_try(rel, src.cast(), n, &mut aux, &mut skipsec, output, eb) }
     })?;
     if skip_ok {
         // SAFETY: charges aux budget and adds skip index section.

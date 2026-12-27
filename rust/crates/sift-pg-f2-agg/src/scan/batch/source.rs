@@ -83,7 +83,7 @@ pub(super) struct JoinSrc {
     pub rel: *mut HostRel,
     pub heap: *mut HostRel,
     pub store: *mut CSiftF2Store,
-    pub snap: *mut c_void,
+    pub snap: *mut sift_abi::HostSnap,
     pub in_r: CSiftAggInput,
     pub leaf: *mut c_int,
     pub mask_leaf: *mut c_int,
@@ -221,7 +221,7 @@ unsafe extern "C" fn src_fetch_cb(
                 12,
                 (*s).heap.cast(),
                 false,
-                (*s).snap,
+                (*s).snap.cast(),
                 0,
                 n.max(0) as u32,
                 args.as_ptr().cast(),
@@ -294,7 +294,7 @@ unsafe fn leaf_of(st: &CSiftF2Store, attno: i16) -> c_int {
 /// All pointers must match `sift_f2_agg_source_open` in `col/f2/agg/ffi.h`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_agg_source_open(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     in_p: *const CSiftAggInput,
     quals: *const F2ScanQuals,
     sorted: bool,
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             } else {
                 ScanRelation::Table.open(meta.indrelid, eb).cast()
             };
-            (*s).store = meta.store.cast();
+            (*s).store = meta.store;
             if err_failed(eb) {
                 mcxt_switch(old);
                 return err_status(eb);
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     1,
                     ptr::addr_of_mut!((*v).vet).cast(),
                     (*s).heap.cast(),
-                    (*s).snap,
+                    (*s).snap.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
@@ -502,7 +502,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
 /// All pointers must match `sift_f2_agg_source_par_plan`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     in_p: *const CSiftAggInput,
     out: *mut c_void,
     err: *mut SiftErrBuf,
@@ -518,7 +518,7 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                 let (_qcx, snap) = pg_estate_info(estate, err);
                 let mut opts: CSiftStoreScanOpts = core::mem::zeroed();
                 opts.rel = rel.cast();
-                opts.store = meta.store.cast();
+                opts.store = meta.store;
                 opts.snap = snap;
                 let scan = sift_pg_src_store_op(
                     0,
@@ -553,7 +553,8 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                 let _ = sift_pg_scan_rel_meta(irel.cast(), false, &mut meta, err);
                 let heap = ScanRelation::Table.open(meta.indrelid, err);
                 if !err_failed(err) {
-                    let _ = sift_pg_src_store_op(9, irel, false, heap, 0, 0, out, estate, err);
+                    let _ =
+                        sift_pg_src_store_op(9, irel, false, heap, 0, 0, out, estate.cast(), err);
                 }
                 ScanRelation::Table.close(heap.cast(), false, err);
                 ScanRelation::Index.close(irel.cast(), false, err);

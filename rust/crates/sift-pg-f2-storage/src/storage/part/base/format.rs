@@ -471,7 +471,7 @@ fn parse_part_impl(
     part_gen: u64,
     part_id: u32,
     remote: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let h = unsafe { &*payload.cast::<CPartHeaderData>() };
     if (used as usize) < core::mem::size_of::<CPartHeaderData>() || h.magic != SIFT_PARTHDR_MAGIC {
@@ -660,7 +660,7 @@ fn parse_part_impl(
     if !remote && (h.fmt21_flags & SIFT_PART_F21_WIDE) != 0 {
         let mut wp = ptr::null_mut();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_pf_wide_open_try(rel, p, &mut wp, &mut eb) };
+        let rc = unsafe { sift_r3_pf_wide_open_try(rel, p.cast(), &mut wp, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
@@ -672,7 +672,7 @@ fn parse_part_impl(
             h.stream_bytes
         )));
     }
-    Ok(p)
+    Ok(p.cast())
 }
 
 fn open_packed_impl(
@@ -681,7 +681,7 @@ fn open_packed_impl(
     blk: u32,
     part_gen: u64,
     hint: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let rc =
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -747,7 +747,7 @@ fn open_packed_impl(
     }
     let p = parse_part_impl(rel, payload, len, blk, part_gen, s.part_id, false)?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    if (unsafe { (*part_hdr_mut(p)).flags } & SIFT_PART_FLAG_INLINE_STREAM) == 0 {
+    if (unsafe { (*part_hdr_mut(p.cast())).flags } & SIFT_PART_FLAG_INLINE_STREAM) == 0 {
         return Err(corrupt_err(format!(
             "Block {blk}: slot {at} of the packed page holds a part with a data page."
         )));
@@ -765,7 +765,7 @@ fn open_at_impl(
     header_blk: u32,
     part_gen: u64,
     slot_hint: c_int,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     let mut img = [0u64; BLCKSZ / 8];
     let page = img.as_mut_ptr().cast::<c_char>();
     let mut eb = SiftErrBuf::zeroed();

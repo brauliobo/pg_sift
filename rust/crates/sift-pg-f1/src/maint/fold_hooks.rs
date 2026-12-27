@@ -62,7 +62,7 @@ struct Fold {
     cxt: *mut HostMemCtx,
     index: *mut HostRel,
     heap: *mut HostRel,
-    log: *mut c_void,
+    log: *mut sift_abi::HostF1Log,
     keys: *mut u64,
     n: u32,
     spill: *mut c_void,
@@ -150,7 +150,10 @@ pub(crate) unsafe fn sift_r3_marks_next(
     SiftStatus::Ok
 }
 
-unsafe fn marks_each_new(log: *mut c_void, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
+unsafe fn marks_each_new(
+    log: *mut sift_abi::HostF1Log,
+    eb: *mut SiftErrBuf,
+) -> Result<*mut c_void, SiftStatus> {
     let m = Box::into_raw(Box::new(FoldMarks {
         ordered: false,
         walk: [0; 32],
@@ -169,7 +172,7 @@ unsafe fn marks_each_new(log: *mut c_void, eb: *mut SiftErrBuf) -> Result<*mut c
 }
 
 pub(crate) unsafe fn sift_r3_dv_fold_marks(
-    log_p: *mut c_void,
+    log_p: *mut sift_abi::HostF1Log,
     out: &mut *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -218,7 +221,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
         let _ = unsafe { sift_cpg_maint_unlock(index, &mut eb2) };
         return st;
     }
-    let log = lc as usize as *mut c_void;
+    let log = lc as usize as *mut sift_abi::HostF1Log;
     if log.is_null() {
         return unsafe { sift_cpg_maint_unlock(index, eb) };
     }
@@ -533,7 +536,7 @@ pub(crate) unsafe fn sift_r3_fold_end(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_fold_due_probe(
     index: *mut HostRel,
-    log_out: &mut *mut c_void,
+    log_out: &mut *mut sift_abi::HostF1Log,
     state: &mut c_int,
     foldable: &mut u64,
     foldable_dv: &mut u64,
@@ -571,7 +574,7 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
             rsum += e.ndocs;
         }
     }
-    let (st, pc) = unsafe { pg::raw::col_marks_paid(index.cast(), snap, q.2, eb) };
+    let (st, pc) = unsafe { pg::raw::col_marks_paid(index.cast(), snap.cast(), q.2, eb) };
     unsafe { sift_cpg_dir_free(snap) };
     if st == SiftStatus::Ok {
         *rows = rsum;
@@ -583,7 +586,7 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
 }
 
 pub(crate) unsafe fn sift_r3_fold_due_marks(
-    log_p: *mut c_void,
+    log_p: *mut sift_abi::HostF1Log,
     out: &mut *mut c_void,
     hz: &mut u32,
     eb: *mut SiftErrBuf,
@@ -600,7 +603,7 @@ pub(crate) unsafe fn sift_r3_fold_due_marks(
 }
 
 pub(crate) unsafe fn sift_r3_fold_due_set(
-    log_p: *mut c_void,
+    log_p: *mut sift_abi::HostF1Log,
     foldable: u64,
     foldable_dv: u64,
     due: bool,

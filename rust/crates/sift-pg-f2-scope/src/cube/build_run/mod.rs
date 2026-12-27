@@ -169,7 +169,10 @@ fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_state_begin(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_state_begin(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: reads view and spec.
     let (v, sp) = unsafe {
         let v = bld_view(b);
@@ -178,7 +181,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: *mut c_void, err: *mut SiftErrBuf)
     };
     // SAFETY: initializes run-lifetime room/limits and pool budget.
     unsafe {
-        let used = sift_f2a_bld_mem_used(b.cast());
+        let used = sift_f2a_bld_mem_used(b);
         let room = sift_rs_f2a_sbld_room(b, used);
         *v.room = room;
         *v.env_cap = room;
@@ -197,7 +200,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: *mut c_void, err: *mut SiftErrBuf)
         };
         *v.pool_budget_ptr = pb;
         if (*pb).live_cx.is_null() {
-            (*pb).live_cx = v.mcxt.cast::<c_void>();
+            (*pb).live_cx = v.mcxt;
         }
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -285,7 +288,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: *mut c_void, err: *mut SiftErrBuf)
 ///
 /// # Safety
 /// `b` may be null or a valid `SiftScopeBuild`.
-pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const c_void) -> bool {
+pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const crate::cube::abi::RustScopeBuild) -> bool {
     if b.is_null() {
         return false;
     }
@@ -300,13 +303,16 @@ pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const c_void) -> bool {
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_run_begin(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_run_begin(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: reads view and switches into `acc_cx`.
     let v = unsafe { bld_view(b) };
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let old = unsafe { sift_f2a_mcxt_switch(v.acc_cx) };
     // SAFETY: initializes `key_index` and `excl_cx` in PG.
-    let st = unsafe { sift_f2a_bld_run_init_pg(b.cast(), err) };
+    let st = unsafe { sift_f2a_bld_run_init_pg(b, err) };
     if st.is_ok() {
         // SAFETY: allocates run arrays and initializes max-heaps.
         unsafe {
@@ -367,7 +373,7 @@ unsafe fn keys_grow(v: &SiftBuildViewC) {
 /// # Safety
 /// `b` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_key_new(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     ord: u32,
     out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
@@ -433,7 +439,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
 /// # Safety
 /// `b` and `out` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_key_acc(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     ord: u32,
     out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
@@ -448,9 +454,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
     let mut idx = unsafe { *v.nactive };
     let mut found = false;
     // SAFETY: looks up or inserts `ord` in `b.key_index`.
-    crate::try_status!(unsafe {
-        sift_f2a_bld_key_index_insert(b.cast(), ord, &mut idx, &mut found, err)
-    });
+    crate::try_status!(unsafe { sift_f2a_bld_key_index_insert(b, ord, &mut idx, &mut found, err) });
     if found {
         // SAFETY: `idx < nactive`.
         unsafe { *out = *(*v.keys_ptr).add(idx as usize) };
@@ -481,11 +485,15 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
 ///
 /// # Safety
 /// `spec` must be valid.
-pub unsafe fn sift_rs_f2a_scope_ring_depth(spec: *const c_void, nkeys: u32, ring: u32) -> u32 {
+pub unsafe fn sift_rs_f2a_scope_ring_depth(
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    nkeys: u32,
+    ring: u32,
+) -> u32 {
     let mut sp = MaybeUninit::<SiftBuildSpecSnapC>::zeroed();
     // SAFETY: snapshots `spec`.
     let sp = unsafe {
-        sift_f2a_bld_spec_snap(spec.cast(), sp.as_mut_ptr());
+        sift_f2a_bld_spec_snap(spec, sp.as_mut_ptr());
         sp.assume_init()
     };
     if sp.topk != 0 {
@@ -543,7 +551,10 @@ pub fn sift_rs_f2a_scope_build_key_bytes(shape: SiftScopeShapeC, timed: bool) ->
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_scope_build_reports_granule(b: *const c_void, gidx: u32) -> bool {
+pub unsafe fn sift_rs_f2a_scope_build_reports_granule(
+    b: *const crate::cube::abi::RustScopeBuild,
+    gidx: u32,
+) -> bool {
     // SAFETY: reads spec snapshot.
     let sp = unsafe {
         let v = bld_view(b.cast_mut());
@@ -556,7 +567,10 @@ pub unsafe fn sift_rs_f2a_scope_build_reports_granule(b: *const c_void, gidx: u3
 ///
 /// # Safety
 /// `b` must be valid.
-pub unsafe fn sift_rs_f2a_sbld_cut_if_full(b: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: reads view and spec.
     let (v, sp) = unsafe {
         let v = bld_view(b);
@@ -598,7 +612,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(b: *mut c_void, err: *mut SiftErrBuf)
 ///
 /// # Safety
 /// `b` may be ignored.
-pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: *const c_void) -> bool {
+pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: *const crate::cube::abi::RustScopeBuild) -> bool {
     // SAFETY: checks `temp_file_limit`.
     unsafe { sift_f2a_temp_file_limit() != 0 }
 }

@@ -16,7 +16,7 @@ pub struct SiftScopeMergeSrcC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeMergeJobC {
-    pub spec: *const c_void,
+    pub spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pub pm: *const SiftScopePairMapC,
     pub parts: *const SiftScopePartMapEntryC,
     pub part_ids: *const u64,
@@ -119,7 +119,7 @@ pub struct SiftScopeGranMaskC {
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRefreshJobSnapC {
     pub old: *const SiftScopeMetaC,
-    pub spec_ptr: *const c_void,
+    pub spec_ptr: *const crate::cube::abi::SiftScopeBuildSpecC,
     pub sub: *mut SiftScopePairMapC,
     pub pairs: *const SiftScopePairMapC,
     pub plans: *mut SiftCubeKeyPlanC,
@@ -272,7 +272,7 @@ pub struct SiftOptStreamWriterC {
 pub struct SiftOptWritersC {
     pub dset: SiftOptStreamWriterC,
     pub group: SiftOptStreamWriterC,
-    pub base_src: *const c_void,
+    pub base_src: *const crate::cube::abi::SiftScopeMetaC,
     pub v2: bool,
 }
 

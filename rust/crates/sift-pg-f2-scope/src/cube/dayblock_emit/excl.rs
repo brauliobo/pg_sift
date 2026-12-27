@@ -25,10 +25,10 @@ pub(super) unsafe fn dir_push<T>(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn copy_excl_from_meta(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     old_ord: u32,
     new_ord: u32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     keys: *mut *mut SiftScopeExclKeyC,
     nk: *mut u32,
@@ -50,7 +50,7 @@ unsafe fn copy_excl_from_meta(
     let mut dayblocks = ptr::null();
     let mut excl = ptr::null();
     // SAFETY: queries sections from `m`.
-    unsafe { sift_f2a_meta_dayblock_emit_secs(m.cast(), &mut l2_year, &mut dayblocks, &mut excl) };
+    unsafe { sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl) };
     // SAFETY: reads trailing excl footer.
     let Some((slen, ft)) =
         (match unsafe { crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl, err) } {
@@ -88,7 +88,7 @@ unsafe fn copy_excl_from_meta(
         return SiftStatus::Ok;
     }
     // SAFETY: reads write offset.
-    let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
+    let at = unsafe { sift_f2a_write_len(out) } - base;
     // SAFETY: reads `ny` and `nm`.
     let (y_base, m_base) = unsafe { (*ny, *nm) };
     // SAFETY: copies or rebinds all-time excluded cube.
@@ -161,9 +161,9 @@ unsafe fn copy_excl_from_meta(
 }
 
 struct ExclCopyCtx {
-    m: *const c_void,
-    excl: *const c_void,
-    out: *mut c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    excl: *const crate::cube::abi::SiftScopeSectionC,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
@@ -188,7 +188,7 @@ impl ExclCopyCtx {
                 Err(st) => return st,
             };
             // SAFETY: reads write offset.
-            let at = unsafe { sift_f2a_write_len(self.out.cast()) } - self.base;
+            let at = unsafe { sift_f2a_write_len(self.out) } - self.base;
             let (off, len) = get_cube(&cell);
             // SAFETY: copies or rebinds cell cube.
             let new_len = match unsafe {
@@ -211,7 +211,7 @@ impl ExclCopyCtx {
 pub(super) unsafe fn emit_year_table_cells(
     key_ord: u32,
     yt: &crate::f2::cube::abi::SiftScopeYearTableC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     cells: *mut *mut SiftScopeYearCellC,
     nc: *mut u32,
@@ -241,14 +241,14 @@ pub(super) unsafe fn emit_year_table_cells(
 }
 
 unsafe fn stream_cube_at(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     cube: &SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
     err: *mut SiftErrBuf,
 ) -> Result<(u64, u32), SiftStatus> {
     // SAFETY: reads write offset.
-    let at = unsafe { sift_f2a_write_len(out.cast()) } - base;
+    let at = unsafe { sift_f2a_write_len(out) } - base;
     // SAFETY: streams cube.
     let clen = unsafe { stream_cube(out, cube, opt, err) }?;
     Ok((at, clen))
@@ -260,7 +260,7 @@ unsafe fn stream_cube_at(
 pub unsafe fn sift_rs_f2a_emit_excl_key(
     key_ord: u32,
     r: *const SiftKeyRecC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     keys: &mut *mut SiftScopeExclKeyC,
     nk: &mut u32,
@@ -349,7 +349,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         );
     }
     // SAFETY: reads write offset.
-    ek.all_off = unsafe { sift_f2a_write_len(out.cast()) } - base;
+    ek.all_off = unsafe { sift_f2a_write_len(out) } - base;
     // SAFETY: streams all-time excluded cube.
     ek.all_len = match unsafe { stream_cube(out, &ex.all, opt, err) } {
         Ok(v) => v,
@@ -395,13 +395,13 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
 /// # Safety
 /// `out` and `recs` must be valid.
 pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     recs: *mut SiftKeyRecC,
     nrecs: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads starting offset and current MemoryContext.
-    let base = unsafe { sift_f2a_write_len(out.cast()) };
+    let base = unsafe { sift_f2a_write_len(out) };
     let mcxt = sift_host_current_mcxt();
     let mut keys = ptr::null_mut();
     let mut years = ptr::null_mut();
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
                 break;
             }
             // SAFETY: reads write length.
-            *off_slot = unsafe { sift_f2a_write_len(out.cast()) } - base;
+            *off_slot = unsafe { sift_f2a_write_len(out) } - base;
             if bytes > 0 {
                 // SAFETY: writes directory bytes.
                 st = unsafe { sift_f2a_scope_write(out, data, bytes, err) };

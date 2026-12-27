@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
 pub(crate) unsafe fn sift_preagg_union_part_dicts(
     index: *mut sift_abi::HostRel,
     leaf: c_int,
-    parts: *const *const c_void,
+    parts: *const *const sift_pg_col::host::types::CSiftPart,
     n: c_int,
     image: bool,
     out: *mut *mut SiftDictEnc,
@@ -213,16 +213,16 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
             return ptr::null_mut();
         }
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let cx = sift_mem_allocset_create(outer, c"sift merge preagg parts".as_ptr());
-        let input_cx = sift_mem_allocset_create(cx, c"sift merge preagg input".as_ptr());
-        MemoryContextSwitchTo(cx);
+        let cx = sift_mem_allocset_create(outer.cast(), c"sift merge preagg parts".as_ptr());
+        let input_cx = sift_mem_allocset_create(cx.cast(), c"sift merge preagg input".as_ptr());
+        MemoryContextSwitchTo(cx.cast());
         let mg = host_alloc_bytes(size_of::<MergeGuard>(), true).cast::<MergeGuard>();
         (*mg).cb = PgMcxtCallback {
             func: Some(merge_guard_cb),
             arg: mg.cast(),
             next: ptr::null_mut(),
         };
-        MemoryContextRegisterResetCallback(cx, &raw mut (*mg).cb);
+        MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*mg).cb);
 
         const EMPTY_BUF: SiftPartBuf = SiftPartBuf {
             data: ptr::null_mut(),
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     (*mg).rs = ptr::null_mut();
                 }
                 for p in 0..n {
-                    MemoryContextSwitchTo(input_cx);
+                    MemoryContextSwitchTo(input_cx.cast());
                     let inp = read(arg, p);
                     let src = inp.part;
                     if src.is_null() || inp.cube < 0 || inp.cube >= (*src).hdr.ncubes as c_int {
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         break 'done;
                     }
                     cube[ku].flags |= shape.flags & SIFT_PCUBE_NULL_GROUPS;
-                    MemoryContextSwitchTo(cx);
+                    MemoryContextSwitchTo(cx.cast());
                     let g0 = inp.first_gran;
                     let gn = if inp.ngrans > 0 {
                         inp.ngrans
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                             ngroups = 0;
                         }
                     }
-                    MemoryContextReset(input_cx);
+                    MemoryContextReset(input_cx.cast());
                 }
                 if !by_granule {
                     let nc = if covered { ngroups } else { 0 };
@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 }
                 k += 1;
             }
-            MemoryContextSwitchTo(outer);
+            MemoryContextSwitchTo(outer.cast());
             result = sift_preagg_v2_assemble(
                 ncubes,
                 cube.as_ptr(),
@@ -425,8 +425,8 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 len,
             );
         }
-        MemoryContextSwitchTo(outer);
-        MemoryContextDelete(cx);
+        MemoryContextSwitchTo(outer.cast());
+        MemoryContextDelete(cx.cast());
         result
     }
 }
@@ -500,11 +500,11 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
     write_direct: bool,
     out_record: &mut SiftDerivedRecord,
     out_desc: &mut SiftPartDesc,
-) -> *const c_void {
+) -> *const sift_pg_col::host::types::CSiftPart {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let retired = host_alloc_bytes((nret.max(1) as usize) * size_of::<*const c_void>(), false)
-            .cast::<*const c_void>();
+            .cast::<*const sift_pg_col::host::types::CSiftPart>();
         let mut item = MaybeUninit::<SiftDerivedRecord>::zeroed().assume_init();
         let mut nr: c_int = 0;
         let pp = sift_part_open_desc(index, &(*prior).part, SIFT_DERIVED_PART_ID);

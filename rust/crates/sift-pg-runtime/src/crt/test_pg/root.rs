@@ -362,7 +362,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         93 => {
             srf_init(fc.cast(), err)?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?);
+            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?.cast());
             let n = sift_rs_ring_test_count();
             let r: CtResult<()> = (|| {
                 for i in 0..n {

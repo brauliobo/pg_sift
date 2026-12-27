@@ -172,7 +172,7 @@ pub(crate) unsafe fn sbld_track_pcontrib(v: &SiftBuildViewC, sp: &SiftBuildSpecS
 
 #[inline]
 pub(crate) unsafe fn sbld_hard_cap(
-    b: *const c_void,
+    b: *const crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
 ) -> usize {
@@ -185,7 +185,7 @@ pub(crate) unsafe fn sbld_hard_cap(
     let mut env_budget = 0usize;
     let mut env_soft = 0usize;
     // SAFETY: reads envelope budget/soft_limit.
-    if !unsafe { sift_f2a_bld_env_info(b.cast(), &mut env_used, &mut env_budget, &mut env_soft) } {
+    if !unsafe { sift_f2a_bld_env_info(b, &mut env_used, &mut env_budget, &mut env_soft) } {
         return budget;
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sbld_node_at(
     // SAFETY: reads `NodeRec` at `idx` from `nodes`.
     unsafe {
         sift_f2a_bytes_read(
-            nodes.cast::<c_void>(),
+            nodes,
             u64::from(idx) * sz,
             sz,
             ptr::from_mut(out).cast::<c_void>(),
@@ -343,7 +343,7 @@ unsafe fn excl_acc_bytes(e: *const KeyExclAccC) -> usize {
 /// # Safety
 /// `b` and `k` must be valid.
 pub unsafe fn sift_rs_f2a_sbld_account(
-    b: *mut c_void,
+    b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -641,9 +641,8 @@ unsafe fn read_spill_subblock(
         return SiftStatus::Ok;
     }
     // SAFETY: views section bytes.
-    let (owned, bytes) = match unsafe {
-        crate::f2::cube::bytes_view(sec.cast::<c_void>(), off, u64::from(len), err)
-    } {
+    let (owned, bytes) = match unsafe { crate::f2::cube::bytes_view(sec, off, u64::from(len), err) }
+    {
         Ok(v) => v,
         Err(st) => return st,
     };

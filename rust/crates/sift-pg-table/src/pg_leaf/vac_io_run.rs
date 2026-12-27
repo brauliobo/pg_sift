@@ -447,7 +447,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let _ = unsafe {
                     sift_f2_tail_relocate_ex(
                         vr.rel,
-                        st.cast(),
+                        st,
                         vr.old_fx,
                         i64::MIN,
                         false,

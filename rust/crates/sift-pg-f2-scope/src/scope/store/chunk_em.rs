@@ -53,7 +53,7 @@ struct EmPackCtx<'a> {
     old_cubes_off: u64,
     old_ent_lo: usize,
     old_ent_hi: usize,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     em_start: u64,
     packed_start: u64,
     tag: u16,
@@ -68,7 +68,7 @@ impl<'a> EmPackCtx<'a> {
         let mut rr = false;
         // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
         unsafe {
-            sift_f2b_hook_write_meta(self.out.cast(), &mut len, &mut hm, &mut hmr, &mut rr);
+            sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr);
         }
         len
     }
@@ -80,7 +80,7 @@ impl<'a> EmPackCtx<'a> {
         let mut rr = false;
         // SAFETY: `self.out` is a valid `SiftScopeWrite *`.
         unsafe {
-            sift_f2b_hook_write_meta(self.out.cast(), &mut len, &mut hm, &mut hmr, &mut rr);
+            sift_f2b_hook_write_meta(self.out, &mut len, &mut hm, &mut hmr, &mut rr);
         }
         hmr
     }
@@ -189,8 +189,8 @@ impl<'a> EmPackCtx<'a> {
             ptr::null_mut(),
         )?;
         let packed_len = plen as u32;
-        unsafe { super::write_scope_data(self.out.cast(), packed.as_ptr().cast(), plen) }?;
-        unsafe { sift_f2b_hook_write_mark(self.out.cast(), off, plen, self.tag) }?;
+        unsafe { super::write_scope_data(self.out, packed.as_ptr().cast(), plen) }?;
+        unsafe { sift_f2b_hook_write_mark(self.out, off, plen, self.tag) }?;
         self.spans.push(CScopeEmSpan {
             raw_off,
             blob_off: off - self.packed_start,
@@ -433,14 +433,10 @@ impl<'a> EmPackCtx<'a> {
         let span_bytes = (self.spans.len() * size_of::<CScopeEmSpan>()) as u64;
         if span_bytes > 0 {
             unsafe {
-                super::write_scope_data(
-                    self.out.cast(),
-                    self.spans.as_ptr().cast::<c_void>(),
-                    span_bytes,
-                )
+                super::write_scope_data(self.out, self.spans.as_ptr().cast::<c_void>(), span_bytes)
             }?;
         }
-        unsafe { super::write_scope_data(self.out.cast(), (&raw const n).cast::<c_void>(), 4) }?;
+        unsafe { super::write_scope_data(self.out, (&raw const n).cast::<c_void>(), 4) }?;
         Ok(self.out_len() - self.packed_start)
     }
 }
@@ -456,7 +452,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     section_len: u64,
     pair_data: u64,
     old_ctree: *mut c_void,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     bytes_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut old_em_start = 0u64;
@@ -490,7 +486,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     let mut rr = false;
     // SAFETY: `out` is a valid `SiftScopeWrite *`.
     unsafe {
-        sift_f2b_hook_write_meta(out.cast(), &mut packed_start, &mut hm, &mut hmr, &mut rr);
+        sift_f2b_hook_write_meta(out, &mut packed_start, &mut hm, &mut hmr, &mut rr);
     }
     let mut ctx = EmPackCtx {
         raw,

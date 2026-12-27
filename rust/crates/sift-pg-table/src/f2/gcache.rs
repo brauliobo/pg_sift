@@ -99,7 +99,7 @@ pub(super) type HostGCache = GCacheCore<
 
 #[derive(Debug)]
 pub struct SiftF2FrameRs {
-    pub cx: *mut c_void,
+    pub cx: *mut sift_abi::HostMemCtx,
     pub key: FrameCacheKey,
     pub seen: bool,
     pub valid: bool,
@@ -312,7 +312,7 @@ pub extern "C" fn sift_rs_gc_invalidate_all(hashvalue: u32) {
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_gcache_has(
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     pin: *mut c_void,
     g: u32,
 ) -> bool {
@@ -347,7 +347,7 @@ pub unsafe fn sift_rs_f2_gcache_has(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_gcache_get(
     rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     pin: *mut c_void,
     g: u32,
     gb_out: *mut *mut c_void,
@@ -399,7 +399,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
     }
 
     g_evict_to(limit, 0, None);
-    let (gb, entry_bytes) = unsafe { gc_g_load_lazy_try(rel, store, pin, g) }?;
+    let (gb, entry_bytes) = unsafe { gc_g_load_lazy_try(rel, store.cast(), pin, g) }?;
 
     g_evict_to(limit, entry_bytes, None);
     let local_room = cache_limit != 0

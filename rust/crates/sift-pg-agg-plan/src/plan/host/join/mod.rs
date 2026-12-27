@@ -97,10 +97,10 @@ pub fn jpg_node_tag(n: *const c_void) -> Result<u64, SiftError> {
 pub fn list_item(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     out[0] = match c {
-        0 => list_length(u2p(a)),
-        1 => list_ptr(u2p(a), b as i64),
-        2 => crate::plan::host::client::list_oid(u2p(a), b as i64),
-        _ => crate::plan::host::client::list_int(u2p(a), b as i64),
+        0 => list_length(u2p(a).cast()),
+        1 => list_ptr(u2p(a).cast(), b as i64),
+        2 => crate::plan::host::client::list_oid(u2p(a).cast(), b as i64),
+        _ => crate::plan::host::client::list_int(u2p(a).cast(), b as i64),
     };
     Ok(out)
 }
@@ -128,8 +128,8 @@ pub fn combine_lists(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
 pub fn list_contains(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     out[0] = match c {
-        0 => crate::plan::host::client::contains_ptr(u2p(a), u2p(b)),
-        1 => crate::plan::host::client::contains_oid(u2p(a), b),
+        0 => crate::plan::host::client::contains_ptr(u2p(a).cast(), u2p(b)),
+        1 => crate::plan::host::client::contains_oid(u2p(a).cast(), b),
         _ => pg_leaf::list_member(u2p(a), u2p(b))?,
     };
     Ok(out)
@@ -149,8 +149,8 @@ pub fn change_bitmap(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
 }
 pub fn test_bitmap(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
-    let left = crate::plan::host::client::bitmap(u2p(a));
-    let right = crate::plan::host::client::bitmap(u2p(b));
+    let left = crate::plan::host::client::bitmap(u2p(a).cast());
+    let right = crate::plan::host::client::bitmap(u2p(b).cast());
     out[0] = match c {
         0 => u64::from(left.overlaps(right)),
         1 => u64::from(left.subset(right)),
@@ -262,7 +262,7 @@ pub fn expression_args(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
                 p2u(pg_leaf::ast_not_arg(u2p(a)))
             } else if node_tags(u2p(a), false).1 == 14 {
                 let args = u2p(fd_get(u2p(a), FD_SCALARARRAYOPEXPR_ARGS));
-                list_ptr(args, 0)
+                list_ptr(args.cast(), 0)
             } else {
                 fd_get(u2p(a), FD_BOOLEXPR_ARGS)
             }
@@ -612,7 +612,7 @@ pub fn finish_slot(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
             pg_leaf::init_attribute(u2p(a), b as i64, g(0))?;
         }
         5 => {
-            crate::plan::host::inlines::sift_tupdesc_finalize(u2p(a))?;
+            crate::plan::host::inlines::sift_tupdesc_finalize(u2p(a).cast())?;
         }
         _ => {
             pg_leaf::free(u2p(a))?;
@@ -666,7 +666,7 @@ pub fn update_expression(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> 
         fd_set(u2p(a), FD_CASEWHEN_RESULT, b);
     } else {
         let args = u2p(fd_get(u2p(a), FD_SCALARARRAYOPEXPR_ARGS));
-        crate::plan::host::client::list_replace(args, 1, u2p(b));
+        crate::plan::host::client::list_replace(args.cast(), 1, u2p(b));
     };
     Ok(out)
 }

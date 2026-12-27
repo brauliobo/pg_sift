@@ -266,7 +266,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_par_barrier_lead(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe extern "C" fn sift_rs_r3_par_launch(
-    ldr: *mut c_void,
+    ldr: *mut sift_abi::HostParallelLeader,
     what: *const c_char,
     index: *mut HostRel,
     nworkers: i32,

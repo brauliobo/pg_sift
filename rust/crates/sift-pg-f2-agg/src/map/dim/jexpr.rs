@@ -167,11 +167,11 @@ pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
         unsafe {
             let u = &*(*m).u;
             let x = &*u.x;
-            let nin = sift_pg_map_list_len(vars);
+            let nin = sift_pg_map_list_len(vars.cast());
             *nin_out = nin;
             let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
             for c in 0..(nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
-                let v = sift_pg_map_list_nth(vars, c as c_int);
+                let v = sift_pg_map_list_nth(vars.cast(), c as c_int);
                 let ridx = (sift_pg_map_var_attno(v) - 1) as usize;
                 if !map_dim_bind_rcol_in_rs(
                     m,
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
                     (*u.pipe).rslot[ridx],
                     &mut pin[c],
                 ) {
-                    sift_pg_map_list_free(vars);
+                    sift_pg_map_list_free(vars.cast());
                     return Ok(());
                 }
                 if !uses_elem0.is_null() && *src_kind.add(c) == MJ_SRC_ELEM0 {
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_map_dim_open_rcol_expr(
                 &mut pg,
                 err,
             );
-            sift_pg_map_list_free(vars);
+            sift_pg_map_list_free(vars.cast());
         }
         Ok(())
     });
@@ -226,9 +226,9 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
         for k in 0..(spec.nderive.clamp(0, 64) as usize) {
             mr.dim_ctx.derive_on[k] = true;
         }
-        let nj = sift_pg_map_list_len(x.jexpr);
+        let nj = sift_pg_map_list_len(x.jexpr.cast());
         for ji in 0..nj {
-            let je = sift_pg_map_list_nth(x.jexpr, ji);
+            let je = sift_pg_map_list_nth(x.jexpr.cast(), ji);
             if mr.dim_ctx.month_shifted
                 && mr.dim_ctx.month_in_jexpr
                 && ji == mr.dim_ctx.month_jexpr_idx

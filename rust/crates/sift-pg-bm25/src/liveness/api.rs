@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_rows(
 /// Caller provides valid pointers.
 pub unsafe extern "C" fn sift_rs_r3_seg_live_cursor(
     seg: *mut CSiftSegment,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

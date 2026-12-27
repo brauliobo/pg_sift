@@ -452,7 +452,7 @@ pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
 
 pub(crate) fn layout_of_rs(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
 ) -> Result<*const CSiftTblLayout, SiftError> {
     let cur: *const CSiftTblLayout = unsafe { rd_at(st, rel_off::LAYOUT) };
     if !cur.is_null() {
@@ -480,7 +480,10 @@ pub(crate) fn layout_adopt_rs(
     Ok(())
 }
 
-pub(crate) fn layout_ready_rs(rel: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
+pub(crate) fn layout_ready_rs(
+    rel: *mut HostRel,
+    st: *mut sift_abi::HostTableState,
+) -> Result<(), SiftError> {
     let _ = layout_of_rs(rel, st)?;
     Ok(())
 }
@@ -488,14 +491,14 @@ pub(crate) fn layout_ready_rs(rel: *mut HostRel, st: *mut c_void) -> Result<(), 
 pub(crate) fn layout_check_rs(rel: *mut HostRel) -> Result<(), SiftError> {
     let cx = mcxt_create_small(ptr::null_mut(), c"sift_table layout check")?;
     let paths = declared_paths_rs(rel, 0, ptr::null())?;
-    let r = layout_build_rs(rel, cx.cast(), paths.as_deref()).map(|_| ());
+    let r = layout_build_rs(rel, cx, paths.as_deref()).map(|_| ());
     let _ = mcxt_delete(cx);
     r
 }
 
 pub(crate) fn schema_of_rs(
     rel: *mut HostRel,
-    st: *mut c_void,
+    st: *mut sift_abi::HostTableState,
     dir: *const c_void,
     seg_idx: usize,
 ) -> Result<*mut c_void, SiftError> {
@@ -516,7 +519,7 @@ pub unsafe extern "C" fn sift_tbl_f1_paths_check(
         tbl_pg_void(rel, || {
             let cx = mcxt_create_small(ptr::null_mut(), c"sift_table paths layout")?;
             let paths = declared_paths_rs(rel, attno, spec)?;
-            let r = layout_build_rs(rel, cx.cast(), paths.as_deref()).map(|_| ());
+            let r = layout_build_rs(rel, cx, paths.as_deref()).map(|_| ());
             let _ = mcxt_delete(cx);
             r
         });
@@ -566,7 +569,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                     let cx = mcxt_create_small(ptr::null_mut(), c"sift_table paths check")?;
                     let r2 = (|| -> Result<(), SiftError> {
                         let ad = crate::table::f2::pg::shred_create(
-                            cx,
+                            cx.cast(),
                             desc,
                             spec_p.cast_mut().cast(),
                             natts as i32,
@@ -658,10 +661,10 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
                 let rid = crate::table::f2::pg::range_oid(rv)?;
                 if rid != INVALID_OID {
                     let inh = crate::table::f2::pg::inheritors(rid, 0)?;
-                    let n = tbl_q(Q_UTIL_LIST_LEN, inh, ptr::null(), 0) as i64;
+                    let n = tbl_q(Q_UTIL_LIST_LEN, inh.cast(), ptr::null(), 0) as i64;
                     let mut ids = Vec::with_capacity(n as usize);
                     for i in 0..n {
-                        ids.push(tbl_q(Q_UTIL_LIST_NTH_OID, inh, ptr::null(), i) as u32);
+                        ids.push(tbl_q(Q_UTIL_LIST_NTH_OID, inh.cast(), ptr::null(), i) as u32);
                     }
                     list_free(inh);
                     for oid in ids {
@@ -690,7 +693,7 @@ pub(crate) fn load_row_work_unsafe_in_parallel_mode_rs(
     Ok(crate::table::f2::tuple_ops::load_restrictions(rel.cast(), true)? != 0)
 }
 
-pub(crate) fn bulk_refusal_rs(rel: *mut sift_abi::HostRel) -> Result<*const c_char, SiftError> {
+pub(crate) fn bulk_refusal_rs(rel: *mut HostRel) -> Result<*const c_char, SiftError> {
     if crate::table::f2::tuple_ops::has_triggers(rel.cast())? != 0 {
         return Ok(c"a trigger or a foreign key can read the table".as_ptr());
     }

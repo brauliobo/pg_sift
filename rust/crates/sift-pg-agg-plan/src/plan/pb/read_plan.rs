@@ -123,10 +123,10 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
     }
     let psi = query::tail::pstmt_info(stmt.cast_mut());
     let rtable = psi.rtable;
-    if scanrelid == 0 || (scanrelid as i32) > list_len(rtable) {
+    if scanrelid == 0 || (scanrelid as i32) > list_len(rtable.cast()) {
         return Ok(-1.0);
     }
-    let rte = list_nth(rtable, (scanrelid as i32) - 1);
+    let rte = list_nth(rtable.cast(), (scanrelid as i32) - 1);
     let rti = query::rte_info(rte);
     let relid = rti.relid as u32;
     let Some((_, pages, reltuples, tblspc)) = rel_class_info(relid)? else {
@@ -188,8 +188,8 @@ fn is_lateral_jsonb_unnest(stmt: *const c_void, fs: *const c_void) -> bool {
     if funcs.is_null() && scanrelid > 0 {
         let psi = query::tail::pstmt_info(stmt.cast_mut());
         let rtable = psi.rtable;
-        if scanrelid <= list_len(rtable) {
-            let rti = query::rte_info(list_nth(rtable, scanrelid - 1));
+        if scanrelid <= list_len(rtable.cast()) {
+            let rti = query::rte_info(list_nth(rtable.cast(), scanrelid - 1));
             if rti.kind == RTE_FUNCTION {
                 funcs = rti.functions;
             }
@@ -269,10 +269,10 @@ fn cte_scan_source_att(node: *const c_void, attno: i16, depth: i32) -> Option<(i
         return None;
     }
     let pi = query::tail::plan_info(node.cast_mut());
-    if !pi.qual.is_null() || (attno as i32) > list_len(pi.targets) {
+    if !pi.qual.is_null() || (attno as i32) > list_len(pi.targets.cast()) {
         return None;
     }
-    let tle = list_nth(pi.targets, (attno as i32) - 1);
+    let tle = list_nth(pi.targets.cast(), (attno as i32) - 1);
     let ti = query::tail::tle_info(tle);
     let expr = ti.expr;
     if expr.is_null() || node_tag(expr) != TAG_VAR {
@@ -360,10 +360,10 @@ fn plan_cte_scan_est_rows(stmt: *const c_void, node: *const c_void) -> f64 {
     let cte_id = pe.cte_plan_id as i32;
     let psi = query::tail::pstmt_info(stmt.cast_mut());
     let subplans = psi.subplans;
-    if cte_id <= 0 || cte_id > list_len(subplans) {
+    if cte_id <= 0 || cte_id > list_len(subplans.cast()) {
         return node_rows;
     }
-    let sub = list_nth(subplans, cte_id - 1);
+    let sub = list_nth(subplans.cast(), cte_id - 1);
     if sub.is_null() {
         return node_rows;
     }
@@ -441,7 +441,7 @@ fn plan_equiv_walk(
         let gc = query::guc_costs();
         let cpu_tup = gc.tuple_cost;
 
-        if !nest_params.is_null() || !bms_is_empty(r_ext_param) {
+        if !nest_params.is_null() || !bms_is_empty(r_ext_param.cast()) {
             let run = plan_cached_probe_run_cost(stmt, righttree)?;
             if run >= 0.0 {
                 let (oc, os, orows, _) = plan_equiv_walk(stmt, lefttree, unnest_fanout)?;
@@ -607,10 +607,10 @@ pub fn plan_no_costlier_plain_rs(
             core::ptr::null_mut(),
             c"sift cost compare".as_ptr().cast_mut().cast(),
         )?;
-        let old = pg_mcxt_switch(scratch)?;
+        let old = pg_mcxt_switch(scratch.cast())?;
         let res = plan_equiv_cost_rs(plain, rewritten);
         let _ = pg_mcxt_switch(old);
-        let _ = pg_mcxt_delete(scratch);
+        let _ = pg_mcxt_delete(scratch.cast());
         (true, res?)
     } else {
         (false, 0.0)
@@ -637,11 +637,14 @@ pub fn plan_no_costlier_plain_rs(
     Ok(ok)
 }
 
-pub(super) fn export_rel_read_cost(l: *mut c_void) -> Result<f64, SiftError> {
+pub(super) fn export_rel_read_cost(l: *mut sift_abi::HostRelOptInfo) -> Result<f64, SiftError> {
     Ok(rel_read_cost_rs(l)?)
 }
 
-pub(super) fn export_native_read_cost(r: *mut c_void, l: *mut c_void) -> Result<f64, SiftError> {
+pub(super) fn export_native_read_cost(
+    r: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
+) -> Result<f64, SiftError> {
     Ok(native_read_cost_rs(r.cast(), l)?)
 }
 
@@ -652,17 +655,17 @@ pub(super) fn export_probe_run_cost(i: *mut c_void) -> Result<f64, SiftError> {
 pub(super) fn export_dim_cost(
     r: *mut c_void,
     c: *mut c_void,
-    f: *mut c_void,
+    f: *mut sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
-    Ok(dim_price(r, c, false, 0, f)?)
+    Ok(dim_price(r.cast(), c, false, 0, f)?)
 }
 
 pub(super) fn export_read_cost(
     r: *mut c_void,
     c: *mut c_void,
-    f: *mut c_void,
+    f: *mut sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
-    Ok(dim_price(r, c, true, 0, f)?)
+    Ok(dim_price(r.cast(), c, true, 0, f)?)
 }
 
 pub(super) fn export_scope_join_cost(c: *mut c_void, f: u32) -> Result<f64, SiftError> {

@@ -75,7 +75,7 @@ unsafe fn sift_tier_cache_alloc_host() -> *mut CSiftTierCache {
             (*c).cleanup = cl.cast();
             let mut eb = sift_abi::SiftErrBuf::zeroed();
             let _ = crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
-                cx.cast(),
+                cx,
                 tier_cache_reset_cb,
                 cl.cast(),
                 &mut eb,

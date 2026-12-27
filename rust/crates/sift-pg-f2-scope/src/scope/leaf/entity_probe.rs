@@ -22,7 +22,7 @@ use crate::shared::A_TYPE_OP;
 use crate::shared::F2AggLeafArgs;
 
 pub(crate) unsafe fn f2s_pg_entity_op(
-    sc: *mut c_void,
+    sc: *mut sift_abi::HostScope,
     op: i32,
     a0: i64,
     a1: u32,
@@ -80,7 +80,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     op: i32,
     uix_oid: u32,
     f0: bool,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     d0: Datum,
     ec: *mut c_void,
     p0: *mut c_void,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
         };
         let mut sl = leaf::custom_scan_pg::TableSlotCreate::new(heap);
         crate::try_status!(unsafe { sl.call(err) });
-        let mut sc = leaf::custom_scan_pg::IndexBeginscan::new(1, heap, uix, snap);
+        let mut sc = leaf::custom_scan_pg::IndexBeginscan::new(1, heap, uix, snap.cast());
         crate::try_status!(unsafe { sc.call(err) });
         let null_slot = if p0.is_null() {
             let mut ns = leaf::custom_scan_pg::TableSlotCreate::new(heap);
@@ -345,7 +345,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             unsafe { a9.call(err) };
             let mut cl_buf = vec![0u8; a9.value0 as usize];
             let mut ba = leaf::preaggregate_pg::AggClauseBind::new(
-                unsafe { pg_list_nth(a9.arg1, i0 - 1) },
+                unsafe { pg_list_nth(a9.arg1.cast(), i0 - 1) },
                 a0,
                 cl_buf.as_mut_ptr().cast(),
             );
@@ -380,9 +380,9 @@ pub(crate) unsafe fn f2s_pg_two_op(
                 crate::try_status!(unsafe { mp.call(err) });
                 let pred = mp.arg0;
                 let mut rest: *mut c_void = ptr::null_mut();
-                let nw = unsafe { pg_list_len(where_l) };
+                let nw = unsafe { pg_list_len(where_l.cast()) };
                 for idx in 0..nw {
-                    let q = unsafe { pg_list_nth(where_l, idx) };
+                    let q = unsafe { pg_list_nth(where_l.cast(), idx) };
                     let mut imp = leaf::primitives_pg::PredicateImpliedBy::new(true, q, pred);
                     crate::try_status!(unsafe { imp.call(err) });
                     if !imp.flag0 {
@@ -406,7 +406,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
                 crate::f2::scope::unnest::where_eval::sift_rs_unnest_parse_quals(
                     a0,
                     &raw const r,
-                    where_l,
+                    where_l.cast(),
                     *p_out.add(3),
                     i0,
                     p_out.cast(),
@@ -442,8 +442,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             use leaf::custom_scan_pg::*;
             let (st, value) = match i0 {
                 0 => {
-                    let (st, slot) =
-                        unsafe { MakeSingleTupleTableSlot::new(a0.cast()).with_status(err) };
+                    let (st, slot) = unsafe { MakeSingleTupleTableSlot::new(a0).with_status(err) };
                     (st, slot.arg0)
                 }
                 1 => {

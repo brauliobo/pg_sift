@@ -442,7 +442,7 @@ unsafe fn two_map_key(
             && ik.derive == 0
             && ik.src == SAGG_SRC_DIM
             && ik.dim == SIFT_AGG_JOINED_DIM
-            && bms_is_member(ik.slot, (*ext_ptr).jexpr_keys)?
+            && bms_is_member(ik.slot, (*ext_ptr).jexpr_keys.cast())?
         {
             let mut dim = 0;
             let mut pay = 0;
@@ -608,8 +608,8 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             ext.dead_left_dim = -1;
             ext.mapped_raw_leaf = -1;
             ext.pair_disjoint_ecol = -1;
-            ext.outer_inputs = outer_inputs;
-            ext.spine_cell_keys = spine_cell_keys;
+            ext.outer_inputs = outer_inputs.cast();
+            ext.spine_cell_keys = spine_cell_keys.cast();
             let inner = &*inner_ptr;
             let outer = &*outer_ptr;
             ext.njexpr = if !inner.ext.is_null() {
@@ -661,7 +661,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 } else if ik.derive == 0
                     && ik.src == SAGG_SRC_DIM
                     && ik.dim == SIFT_AGG_JOINED_DIM
-                    && bms_is_member(ik.slot, ext.jexpr_keys)?
+                    && bms_is_member(ik.slot, ext.jexpr_keys.cast())?
                 {
                     let mut dim = 0;
                     let mut pay = 0;
@@ -682,7 +682,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                                 && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0)
                                 || (ik.src == SAGG_SRC_DIM
                                     && ik.dim == SIFT_AGG_JOINED_DIM
-                                    && !bms_is_member(ik.slot, ext.jexpr_keys)?))))
+                                    && !bms_is_member(ik.slot, ext.jexpr_keys.cast())?))))
                 {
                     inner_cov.month = true;
                 }

@@ -21,7 +21,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_snap_info,
 };
 use crate::f2::storage::abi::granule::{CExcReader, CGranuleView};
-use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
+use crate::f2::storage::abi::structs::CSiftF2PartPin;
 
 const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
 use crate::abi::consts::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
@@ -62,12 +62,12 @@ use crate::f2::manifest::fm_leaf::sift_r3_cache_delete_context;
 
 #[inline]
 pub unsafe fn sift_f2d_current_mcxt() -> *mut HostMemCtx {
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current().cast() }
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() }
 }
 
 #[inline]
 pub unsafe fn sift_f2d_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cast()).cast() }
+    unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx) }
 }
 
 #[inline]
@@ -185,7 +185,7 @@ unsafe fn sift_f2d_write_ceiling() -> c_int {
 
 pub unsafe fn sift_f2d_part_classify_exc_try(
     rel: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     gdir: *const CGranuleDesc,
     g: u32,
     col: c_int,
@@ -195,7 +195,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
 ) -> SiftStatus {
     *tag_mask_out = 0;
     *flags_out = 1;
-    let p = unsafe { &*part.cast::<CSiftPart>() };
+    let p = unsafe { &*part };
     if gdir.is_null() || g >= p.hdr.ngranules || col < 0 || col >= c_int::from(p.hdr.ncols) {
         *tag_mask_out = 1u16 << SIFT_COLTAG_UNKNOWN;
         return SiftStatus::Ok;
@@ -319,7 +319,7 @@ pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut c_void) {
     let p = unsafe { &*pin.cast::<CSiftF2PartPin>() };
     if !p.uncached {
         let mut eb = SiftErrBuf::zeroed();
-        let _ = unsafe { crate::host::sift_rs_r3_cache_resync_context(p.cx.cast(), &mut eb) };
+        let _ = unsafe { crate::host::sift_rs_r3_cache_resync_context(p.cx, &mut eb) };
         let mut ok = false;
         let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb) };
         if st != SiftStatus::Ok || !ok {
@@ -333,7 +333,7 @@ pub unsafe fn sift_f2d_cache_adopt_and_commit(
     parent: *mut HostMemCtx,
 ) -> bool {
     let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(dcx.cast(), parent.cast(), &mut eb) };
+    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(dcx, parent, &mut eb) };
     let mut ok = false;
     let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb) };
     if st != SiftStatus::Ok || !ok {
@@ -375,7 +375,7 @@ pub unsafe fn sift_f2d_daymask_open_into(
 
 #[inline]
 pub unsafe fn sift_f2d_xid_cache_snap_type(cache: *const c_void) -> c_int {
-    let snap = unsafe { *cache.cast::<*const c_void>() };
+    let snap = unsafe { *cache.cast::<*const sift_abi::HostSnap>() };
     let mut snap_type = 0;
     let mut xmin = 0u32;
     unsafe { sift_f2d_snap_info(snap, &mut snap_type, &mut xmin) };
@@ -704,7 +704,7 @@ pub unsafe fn sift_f2d_cdi_exceptions_try(
 
 pub unsafe fn sift_f2d_elem_dict_none_try(
     index: *mut HostRel,
-    part: *const c_void,
+    part: *const sift_pg_col::host::types::CSiftPart,
     pred: *const crate::f2::storage::abi::base::CColPred,
     none_out: *mut bool,
     err: *mut SiftErrBuf,

@@ -514,7 +514,7 @@ pub unsafe extern "C" fn sift_f2_journal_dirty(
         *out = CJournalDirty::default();
         pg_rs_call_out(index, SIFT_CONN_OK, |why_out, eb| {
             run_ffi(eb, || {
-                if unaffected_impl(heap, index, &*stamp, snap, attrs)? {
+                if unaffected_impl(heap, index, &*stamp, snap.cast(), attrs)? {
                     (*out).ok = true;
                     (*out).unchanged = true;
                     (*out).map_exact = true;
@@ -522,7 +522,7 @@ pub unsafe extern "C" fn sift_f2_journal_dirty(
                     return Ok(());
                 }
                 let mut col = DirtyCollector::new(spec_sig, spec64);
-                let why = walk_edits_rust(heap, index, &*stamp, snap, |edit| {
+                let why = walk_edits_rust(heap, index, &*stamp, snap.cast(), |edit| {
                     sift_f2s3_jrnl_visit(21, 1);
                     col.push_edit(edit);
                     Ok(())

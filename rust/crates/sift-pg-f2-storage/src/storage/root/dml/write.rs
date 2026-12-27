@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
 
 pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
     rel: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     stats: *mut c_void,
     slots: *const CSiftPartitionEntry,
     nslots: c_int,
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_f2_aminsert(
 
 unsafe fn try_settled_manifest_impl(
     rel: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
     out: *mut CSiftManifestRead,
 ) -> Result<bool, SiftError> {
@@ -341,7 +341,7 @@ unsafe fn try_settled_manifest_impl(
 
 pub unsafe fn sift_f2_try_settled_manifest(
     rel: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     budget: u64,
     out: *mut CSiftManifestRead,
 ) -> bool {
@@ -357,7 +357,7 @@ pub unsafe fn sift_f2_try_settled_manifest(
 
 pub unsafe fn sift_f2_settled_manifest(
     rel: *mut HostRel,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> CSiftManifestRead {
     let mut mr: CSiftManifestRead = unsafe { zeroed() };
     unsafe {

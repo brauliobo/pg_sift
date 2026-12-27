@@ -20,7 +20,7 @@ use crate::f2::storage::l0::delvec::write::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 
@@ -249,7 +249,7 @@ pub unsafe fn sift_r3_dv_row_deleted(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe extern "C" fn sift_r3_dv_mask64(
     g: *const CDvGran,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     words128: *mut u64,
     out: *mut u16,
     err: *mut SiftErrBuf,
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_r3_dv_mask64(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_visible_rows(
     g: *const CDvGran,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     out_rows: *mut u16,
     max: u16,
     out: *mut u16,
@@ -325,7 +325,7 @@ pub unsafe fn sift_r3_dv_visible_rows(
 pub unsafe extern "C" fn sift_dv_conflict_out(
     p_0: *const CDvGran,
     p_1: *mut c_void,
-    p_2: *mut c_void,
+    p_2: *mut HostSnap,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe { pg_result(p_1.cast(), || sift_r3_dv_conflict_out(p_0, p_1.cast(), p_2)) };
@@ -334,7 +334,7 @@ pub unsafe extern "C" fn sift_dv_conflict_out(
 pub unsafe fn sift_r3_dv_conflict_out(
     g: *const CDvGran,
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
 ) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let g = unsafe { &*g };

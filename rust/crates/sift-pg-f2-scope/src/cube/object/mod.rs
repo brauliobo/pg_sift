@@ -158,7 +158,7 @@ unsafe fn table_entry_at<T: Copy>(
     // SAFETY: reads `T` entry from section.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(sec).cast::<c_void>(),
+            ptr::from_ref(sec),
             base_off + u64::from(idx) * (size_of::<T>() as u64),
             size_of::<T>() as u64,
             scratch.cast::<c_void>(),
@@ -269,12 +269,7 @@ unsafe fn resolve_off64(
         let mut hi = 0u32;
         // SAFETY: reads high 32-bit offset word.
         crate::try_status!(unsafe {
-            crate::f2::cube::read_pod_into(
-                ptr::from_ref(sec).cast::<c_void>(),
-                hi_off,
-                &mut hi,
-                err,
-            )
+            crate::f2::cube::read_pod_into(ptr::from_ref(sec), hi_off, &mut hi, err)
         });
         (u64::from(hi) << 32) | u64::from(lo)
     } else {
@@ -384,7 +379,7 @@ unsafe fn footer_read(
     // SAFETY: reads footer pair.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(s).cast::<c_void>(),
+            ptr::from_ref(s),
             s.len - 16,
             8,
             f.as_mut_ptr().cast::<c_void>(),
@@ -394,7 +389,7 @@ unsafe fn footer_read(
     // SAFETY: reads pool length.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(s).cast::<c_void>(),
+            ptr::from_ref(s),
             s.len - 8,
             8,
             ptr::from_mut(pool).cast::<c_void>(),
@@ -575,7 +570,7 @@ unsafe fn topk_unpack(
     // SAFETY: reads raw_len header.
     crate::check_status(unsafe {
         sift_f2a_bytes_read(
-            ptr::from_ref(&m.topk).cast::<c_void>(),
+            ptr::from_ref(&m.topk),
             0,
             4,
             ptr::from_mut(&mut raw_len).cast::<c_void>(),
@@ -598,16 +593,8 @@ unsafe fn topk_unpack(
     let mut owned = ptr::null_mut();
     let mut view = ptr::null();
     // SAFETY: views compressed ring bytes.
-    let st = unsafe {
-        sift_f2a_bytes_view(
-            ptr::from_ref(&m.topk).cast::<c_void>(),
-            4,
-            clen,
-            &mut owned,
-            &mut view,
-            err,
-        )
-    };
+    let st =
+        unsafe { sift_f2a_bytes_view(ptr::from_ref(&m.topk), 4, clen, &mut owned, &mut view, err) };
     if !st.is_ok() {
         // SAFETY: frees raw buffer.
         unsafe { pfree(raw) };

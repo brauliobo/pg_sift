@@ -301,7 +301,7 @@ impl WriteHost for PgCompact<'_> {
                     rel,
                     part_id,
                     at_ptr.cast(),
-                    opened_ptr.cast(),
+                    opened_ptr,
                     ngens,
                     spec.cast(),
                     keep_str,
@@ -376,7 +376,7 @@ impl WriteHost for PgCompact<'_> {
     fn close_input(&mut self, input: usize) -> Result<(), SiftError> {
         if input as c_int != self.job.dominant {
             // SAFETY: releases non-dominant input MemoryContext.
-            unsafe { sift_mem_delete_release((*self.job.ins.add(input)).cx.cast()) };
+            unsafe { sift_mem_delete_release((*self.job.ins.add(input)).cx) };
         }
         Ok(())
     }
@@ -386,10 +386,10 @@ impl WriteHost for PgCompact<'_> {
         unsafe {
             sift_f2d_mcxt_delete(self.job.granule_cx);
             if self.job.dominant >= 0 {
-                sift_mem_delete_release((*self.job.ins.add(self.job.dominant as usize)).cx.cast());
+                sift_mem_delete_release((*self.job.ins.add(self.job.dominant as usize)).cx);
             }
             if !self.job.adopt_cx.is_null() {
-                sift_mem_delete_release(self.job.adopt_cx.cast());
+                sift_mem_delete_release(self.job.adopt_cx);
             }
         }
         Ok(())

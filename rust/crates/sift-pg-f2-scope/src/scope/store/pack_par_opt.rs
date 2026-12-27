@@ -1,7 +1,6 @@
 //! Reusable sub-chunk & optional-stream packers replacing the second half of
 //! `src/col/f2/scope/pack_par.c`.
 
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicBool, AtomicU32};
 use core::{ptr, slice};
@@ -90,7 +89,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
     spans_ptr: *const CScopePlaneSpan,
     nspans: u32,
     level: i32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_ctree: *mut CScopeChunkReader,
     old_blob_off: u64,
     old_blob_len: u64,
@@ -327,7 +326,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
 /// All pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
     old_ctree: *mut CScopeChunkReader,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     ent: *mut CScopeOptSubEntry,
     old_ent: *const CScopeOptSubEntry,
     old_blob_off: u64,
@@ -376,7 +375,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
             (*buf_ref).cast(),
         )
     }?;
-    unsafe { super::write_scope_data(out.cast(), (*buf_ref).cast(), u64::from(clen)) }?;
+    unsafe { super::write_scope_data(out, (*buf_ref).cast(), u64::from(clen)) }?;
     // SAFETY: `ent` and `ok_out` are writable.
     unsafe {
         (*ent).comp_len = oe.comp_len;
@@ -386,7 +385,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
 }
 
 fn opt_try_cow_reuse(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     base_off: u64,
     ent: &mut CScopeOptSubEntry,
     old_ent: CScopeOptSubEntry,
@@ -402,7 +401,7 @@ fn opt_try_cow_reuse(
         // SAFETY: guarded `mark_reused`.
         unsafe {
             sift_f2b_hook_write_mark_reused(
-                out.cast(),
+                out,
                 old_blob_off + old_ent.blob_off,
                 u64::from(clen),
                 SEC_SCOPE_COW_CHUNK,
@@ -418,7 +417,7 @@ fn opt_try_cow_reuse(
     ent.blob_off = cur_len - base_off;
     ent.comp_len = old_ent.comp_len;
     // SAFETY: advances `out->len`.
-    unsafe { sift_f2b_hook_write_add_len(out.cast(), u64::from(clen)) };
+    unsafe { sift_f2b_hook_write_add_len(out, u64::from(clen)) };
     Ok(true)
 }
 
@@ -433,7 +432,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     opt_dir_ptr: *const CScopePackedRange,
     expect_magic: u32,
     level: i32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_ctree: *mut CScopeChunkReader,
     old_blob_off: u64,
     old_blob_len: u64,
@@ -447,7 +446,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     // SAFETY: reads `out->len` and clears outputs.
     unsafe {
         sift_f2b_hook_write_meta(
-            out.cast(),
+            out,
             &mut base_off,
             &mut has_mark,
             &mut has_mark_reused,
@@ -590,7 +589,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     // SAFETY: reads `out->len` and writes marker.
     unsafe {
         sift_f2b_hook_write_meta(
-            out.cast(),
+            out,
             &mut base_off,
             &mut has_mark,
             &mut has_mark_reused,
@@ -598,7 +597,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         )
     };
     let marker = SIFT_SCOPE_OPT_VAR_BIT;
-    unsafe { super::write_scope_data(out.cast(), (&raw const marker).cast(), 4) }?;
+    unsafe { super::write_scope_data(out, (&raw const marker).cast(), 4) }?;
 
     let mut raw_buf = ptr::null_mut();
     let mut raw_cap = 0usize;
@@ -676,7 +675,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         // SAFETY: reads `out->len`.
         unsafe {
             sift_f2b_hook_write_meta(
-                out.cast(),
+                out,
                 &mut cur_len,
                 &mut has_mark,
                 &mut has_mark_reused,
@@ -696,7 +695,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
     // SAFETY: reads `out->len` and writes `bytes_out`.
     unsafe {
         sift_f2b_hook_write_meta(
-            out.cast(),
+            out,
             &mut final_len,
             &mut has_mark,
             &mut has_mark_reused,

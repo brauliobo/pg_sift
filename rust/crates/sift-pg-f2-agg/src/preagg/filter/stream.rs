@@ -12,7 +12,7 @@ use crate::source::totals::CAggAcc;
 use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 
 use super::*;
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostPreaggBlock, SiftErrBuf};
 
 struct PbFcolsInfo {
     cd: *const CSiftPreaggCubeDesc,
@@ -23,7 +23,7 @@ struct PbFcolsInfo {
     agg_mode: *const u8,
 }
 
-unsafe fn read_pb_fcols_info(pb: *const c_void) -> PbFcolsInfo {
+unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
     let mut info = PbFcolsInfo {
         cd: ptr::null(),
         fcol_dim: ptr::null(),
@@ -51,7 +51,10 @@ unsafe fn read_pb_fcols_info(pb: *const c_void) -> PbFcolsInfo {
 ///
 /// # Safety
 /// `f` and `pb` must be valid pointers.
-pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(f: *mut SiftPreaggFcols, pb: *const c_void) {
+pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(
+    f: *mut SiftPreaggFcols,
+    pb: *const HostPreaggBlock,
+) {
     // SAFETY: `f` is valid.
     let fr = unsafe { &mut *f };
     // SAFETY: extracts `pb` fields.
@@ -110,7 +113,7 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(f: *mut SiftPreaggFcols, pb
 /// `f`, `pb`, and `grp` must be valid pointers; `r < VEC_LEN`.
 pub unsafe extern "C" fn sift_agg_preagg_fcols_put(
     f: *mut SiftPreaggFcols,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     grp: *const CSiftPreaggGroupHdr,
     r: c_int,
 ) {
@@ -176,7 +179,7 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_put(
 /// `f` (may be null), `pb`, `dims`, and `dim_rows` must be valid pointers.
 pub unsafe fn sift_agg_preagg_fcols_gather_star(
     f: *mut SiftPreaggFcols,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     dims: *const *const c_void,
     dim_rows: *const [u32; VEC_LEN],
     n: u16,
@@ -220,7 +223,7 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
 pub unsafe extern "C" fn sift_agg_preagg_cells_to(
     g: *mut c_void,
     f: *mut SiftPreaggFcols,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     keys: *const *mut CSiftVec,
     acc: *const CAggAcc,
     n: u16,
@@ -268,7 +271,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
 pub unsafe extern "C" fn sift_agg_preagg_dist_to(
     g: *mut c_void,
     f: *mut SiftPreaggFcols,
-    pb: *const c_void,
+    pb: *const HostPreaggBlock,
     agg: c_int,
     keys: *const *mut CSiftVec,
     v: *mut CSiftVec,

@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -189,9 +189,9 @@ pub(super) unsafe fn seg_read_struct<T: Default>(
 }
 
 pub(super) unsafe fn create_small_mcxt(
-    parent: *mut sift_abi::HostMemCtx,
+    parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
-) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
+) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: creates small child MemoryContext under `parent`.
     host_out(ptr::null_mut(), |output, err| unsafe {
         sift_r3_mcxt_create(parent, name.as_ptr(), true, output, err)

@@ -39,7 +39,7 @@ const WHOLE_HEAP: PushdownSpan = PushdownSpan { lo: 0.0, hi: 1.0 };
 
 pub(crate) fn scan_include_col(
     ii: *mut sift_abi::HostIndexOptInfo,
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
 ) -> Result<(i32, u32), SiftError> {
     let base = strip_relabel(expr)?;
     let vi = node_inspect(base);
@@ -83,13 +83,13 @@ fn cmp_op(opno: u32, coltype: u32) -> Result<i32, SiftError> {
 }
 
 fn add_test(
-    mut tests: *mut c_void,
+    mut tests: *mut sift_abi::PgList,
     col: i32,
     op: i32,
     v: i64,
     set: &[i64],
     param_idx: i32,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgList, SiftError> {
     tests = list_append(tests, make_int8_const(i64::from(col))?)?;
     tests = list_append(tests, make_int8_const(i64::from(op))?)?;
     tests = list_append(tests, make_int8_const(v)?)?;
@@ -98,7 +98,11 @@ fn add_test(
     Ok(tests)
 }
 
-fn attr_param_node(n: *mut c_void, coltype: u32, array: bool) -> Result<*mut c_void, SiftError> {
+fn attr_param_node(
+    n: *mut sift_abi::PgNode,
+    coltype: u32,
+    array: bool,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let base = strip_relabel(n)?;
     let pi = node_inspect(base);
     if pi.tag != NT_PARAM {
@@ -124,9 +128,9 @@ fn attr_param_node(n: *mut c_void, coltype: u32, array: bool) -> Result<*mut c_v
 
 fn qual_test(
     ii: *mut sift_abi::HostIndexOptInfo,
-    clause: *mut c_void,
-    tests: &mut *mut c_void,
-    params: &mut *mut c_void,
+    clause: *mut sift_abi::PgNode,
+    tests: &mut *mut sift_abi::PgList,
+    params: &mut *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let ci = node_inspect(clause);
     match ci.tag {
@@ -138,7 +142,7 @@ fn qual_test(
             }
         }
         NT_BOOLEXPR if ci.kind == NOT_EXPR => {
-            let arg = list_nth(ci.child, 0);
+            let arg = list_nth(ci.child.cast(), 0);
             if node_inspect(arg).tag == NT_VAR {
                 let (col, ty) = scan_include_col(ii, arg)?;
                 if col >= 0 && ty == BOOLOID {
@@ -162,9 +166,9 @@ fn qual_test(
                 return Ok(true);
             }
         }
-        NT_OPEXPR if list_len(ci.child) == 2 => {
-            let l = list_nth(ci.child, 0);
-            let r = list_nth(ci.child, 1);
+        NT_OPEXPR if list_len(ci.child.cast()) == 2 => {
+            let l = list_nth(ci.child.cast(), 0);
+            let r = list_nth(ci.child.cast(), 1);
             let opno = ci.oid as u32;
             let (col, ty, val, code) = {
                 let (lc, lt) = scan_include_col(ii, l)?;
@@ -201,8 +205,8 @@ fn qual_test(
             *params = list_append(*params, copy_object(p)?)?;
             return Ok(true);
         }
-        NT_SAOP if list_len(ci.child) == 2 => {
-            let (col, ty) = scan_include_col(ii, list_nth(ci.child, 0))?;
+        NT_SAOP if list_len(ci.child.cast()) == 2 => {
+            let (col, ty) = scan_include_col(ii, list_nth(ci.child.cast(), 0))?;
             if col < 0 {
                 return Ok(false);
             }
@@ -210,7 +214,7 @@ fn qual_test(
             if op < 0 {
                 return Ok(false);
             }
-            let rhs = list_nth(ci.child, 1);
+            let rhs = list_nth(ci.child.cast(), 1);
             let ri = node_inspect(rhs);
             if ri.tag == NT_CONST {
                 if ri.is_null {
@@ -261,8 +265,8 @@ pub(crate) fn scan_attr_tests(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ii: *mut sift_abi::HostIndexOptInfo,
-    residual: *mut c_void,
-) -> Result<(*mut c_void, *mut c_void, f64, bool), SiftError> {
+    residual: *mut sift_abi::PgList,
+) -> Result<(*mut sift_abi::PgList, *mut sift_abi::PgList, f64, bool), SiftError> {
     let idx = super::plan_ast::idx_info(ii);
     if idx.columns <= idx.nkeys {
         return Ok((ptr::null_mut(), ptr::null_mut(), 1.0, false));
@@ -298,11 +302,11 @@ fn add_semi(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
     ii: *mut sift_abi::HostIndexOptInfo,
-    docs_side: *mut c_void,
-    key_side: *mut c_void,
+    docs_side: *mut sift_abi::PgNode,
+    key_side: *mut sift_abi::PgNode,
     opno: u32,
-    semi: &mut *mut c_void,
-    rels: &mut *mut c_void,
+    semi: &mut *mut sift_abi::PgList,
+    rels: &mut *mut sift_abi::PgBitmapset,
     sel: &mut f64,
 ) -> Result<bool, SiftError> {
     let (col, ty) = scan_include_col(ii, docs_side)?;
@@ -351,20 +355,20 @@ fn add_semi(
     *semi = list_append(*semi, make_oid_const(dim_info.oid as u32)?)?;
     *semi = list_append(*semi, make_int8_const(i64::from(col))?)?;
     *semi = list_append(*semi, make_int8_const(kvarattno)?)?;
-    *semi = list_append(*semi, quals)?;
+    *semi = list_append(*semi, quals.cast())?;
     *rels = bms_add_member(*rels, kvarno as i32)?;
     *sel *= (dim_info.rows / dim_info.tuples).min(1.0);
     Ok(true)
 }
 
 fn semi_var_pair(
-    a: *mut c_void,
+    a: *mut sift_abi::PgNode,
     b: *mut c_void,
     relid: u32,
     dim_relid: u32,
-) -> Result<Option<(*mut c_void, *mut c_void, bool)>, SiftError> {
+) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, bool)>, SiftError> {
     let a = strip_implicit(a)?;
-    let b = strip_implicit(b)?;
+    let b = strip_implicit(b.cast())?;
     let va = node_inspect(a);
     let vb = node_inspect(b);
     if va.tag != NT_VAR || vb.tag != NT_VAR || !va.child.is_null() || !vb.child.is_null() {
@@ -415,7 +419,7 @@ pub(crate) fn scan_semi_tests(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ii: *mut sift_abi::HostIndexOptInfo,
-) -> Result<(*mut c_void, *mut c_void, f64), SiftError> {
+) -> Result<(*mut sift_abi::PgList, *mut sift_abi::PgBitmapset, f64), SiftError> {
     let ri = super::plan_ast::root_info(root);
     if bms_is_singleton(ri.baserels)? {
         return Ok((ptr::null_mut(), ptr::null_mut(), 1.0));
@@ -441,7 +445,7 @@ pub(crate) fn scan_semi_tests(
         if em1.child || em2.child {
             continue;
         }
-        let Some((mine, other, _)) = semi_var_pair(em1.expr, em2.expr, relid, 0)? else {
+        let Some((mine, other, _)) = semi_var_pair(em1.expr, em2.expr.cast(), relid, 0)? else {
             continue;
         };
         let ovar = node_inspect(other);
@@ -483,12 +487,12 @@ pub(crate) fn scan_semi_tests(
                 continue;
             }
             let op = node_inspect(rni.child);
-            if op.tag != NT_OPEXPR || list_len(op.child) != 2 {
+            if op.tag != NT_OPEXPR || list_len(op.child.cast()) != 2 {
                 continue;
             }
             let Some((mine, other, swapped)) = semi_var_pair(
-                list_nth(op.child, 0),
-                list_nth(op.child, 1),
+                list_nth(op.child.cast(), 0),
+                list_nth(op.child.cast(), 1).cast(),
                 relid,
                 dim_relid,
             )?
@@ -503,7 +507,7 @@ pub(crate) fn scan_semi_tests(
             let mvar = node_inspect(mine);
             let ovar = node_inspect(other);
             let eq_opno = planner_ops::family_member(
-                u64::from(list_nth_oid(rni.detail, 0)),
+                u64::from(list_nth_oid(rni.detail.cast(), 0)),
                 mvar.oid,
                 ovar.oid,
                 i64::from(BTEQUAL_STRAT),
@@ -523,7 +527,7 @@ pub(crate) fn scan_semi_tests(
 pub(crate) fn filter_bitmap_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let g = planner_globals();
     if g.filter_pushdown == SIFT_PUSHDOWN_OFF || !g.enable_bitmapscan {
         return Ok(ptr::null_mut());
@@ -546,7 +550,7 @@ pub(crate) fn filter_bitmap_path(
         return Ok(ptr::null_mut());
     }
     let paths = host::index_paths(root, rel, usable)?;
-    let mut best: *mut c_void = ptr::null_mut();
+    let mut best: *mut sift_abi::PgNode = ptr::null_mut();
     let mut best_cost = f64::INFINITY;
     let np = list_len(paths);
     for i in 0..np {
@@ -575,7 +579,7 @@ fn qual_span(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ii: *mut sift_abi::HostIndexOptInfo,
-    qual: *mut c_void,
+    qual: *mut sift_abi::PgNode,
 ) -> Result<PushdownSpan, SiftError> {
     let qb = hook_dispatch::qual_range(ii, qual)?;
     if !qb.valid {
@@ -613,23 +617,23 @@ fn qual_span(
 fn path_span(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    path: *mut c_void,
+    path: *mut sift_abi::PgNode,
 ) -> Result<PushdownSpan, SiftError> {
     let pi = node_inspect(path);
     match pi.tag {
         NT_BITMAPANDPATH => {
             let mut span = WHOLE_HEAP;
-            let n = list_len(pi.child);
+            let n = list_len(pi.child.cast());
             for i in 0..n {
-                span = span_intersect(span, path_span(root, rel, list_nth(pi.child, i))?);
+                span = span_intersect(span, path_span(root, rel, list_nth(pi.child.cast(), i))?);
             }
             Ok(span)
         }
         NT_BITMAPORPATH => {
             let mut span = PushdownSpan { lo: 1.0, hi: 0.0 };
-            let n = list_len(pi.child);
+            let n = list_len(pi.child.cast());
             for i in 0..n {
-                span = span_union(span, path_span(root, rel, list_nth(pi.child, i))?);
+                span = span_union(span, path_span(root, rel, list_nth(pi.child.cast(), i))?);
             }
             Ok(span)
         }
@@ -646,9 +650,9 @@ fn path_span(
             }
             let rho = index_correlation(root, rel, ii.cast())?;
             let mut span = WHOLE_HEAP;
-            let nic = list_len(pi.detail);
+            let nic = list_len(pi.detail.cast());
             for i in 0..nic {
-                let ic = super::plan_ast::index_clause_info(list_nth(pi.detail, i));
+                let ic = super::plan_ast::index_clause_info(list_nth(pi.detail.cast(), i));
                 if ic.column == 0 {
                     let nq = list_len(ic.quals);
                     for j in 0..nq {
@@ -666,14 +670,14 @@ fn path_span(
 fn saop_saving_calc(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    path: *mut c_void,
+    path: *mut sift_abi::PgNode,
 ) -> Result<f64, SiftError> {
     let pi = node_inspect(path);
     if pi.tag == NT_BITMAPANDPATH || pi.tag == NT_BITMAPORPATH {
         let mut sum = 0.0;
-        let n = list_len(pi.child);
+        let n = list_len(pi.child.cast());
         for i in 0..n {
-            sum += saop_saving_calc(root, rel, list_nth(pi.child, i))?;
+            sum += saop_saving_calc(root, rel, list_nth(pi.child.cast(), i))?;
         }
         return Ok(sum);
     }
@@ -692,13 +696,13 @@ fn saop_saving_calc(
     };
     let mut scans = 1.0f64;
     let mut range = 1.0f64;
-    for i in 0..list_len(pi.detail) {
-        let ic = index_clause_info(list_nth(pi.detail, i));
+    for i in 0..list_len(pi.detail.cast()) {
+        let ic = index_clause_info(list_nth(pi.detail.cast(), i));
         for j in 0..list_len(ic.quals) {
             let clause = node_inspect(list_nth(ic.quals, j)).child;
             let ci = node_inspect(clause);
             if ci.tag == NT_SAOP {
-                scans *= planner_ops::array_length(root, list_nth(ci.child, 1))?;
+                scans *= planner_ops::array_length(root, list_nth(ci.child.cast(), 1))?;
                 if ic.column == 0 && key0 != 0 {
                     let vals = qual_span(root, rel, ii.cast(), clause)?;
                     range = range.min((vals.hi - vals.lo).max(0.0));
@@ -735,7 +739,7 @@ pub(crate) struct FilterEst {
 pub(crate) fn filter_estimate(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
-    bp: *mut c_void,
+    bp: *mut sift_abi::PgNode,
 ) -> Result<FilterEst, SiftError> {
     let bm = hook_dispatch::bitmap_cost(root, rel, bp)?;
     let bitmapqual = bm.qual;
@@ -776,7 +780,7 @@ pub(crate) fn filter_estimate(
 
 pub(crate) fn filter_plan_deps(
     root: *mut sift_abi::HostPlannerInfo,
-    bitmap: *mut c_void,
+    bitmap: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let bi = node_inspect(bitmap);
     match bi.tag {
@@ -784,9 +788,9 @@ pub(crate) fn filter_plan_deps(
             host::depend_on(root, bi.oid)?;
         }
         NT_BITMAPAND | NT_BITMAPOR => {
-            let n = list_len(bi.child);
+            let n = list_len(bi.child.cast());
             for i in 0..n {
-                filter_plan_deps(root, list_nth(bi.child, i))?;
+                filter_plan_deps(root, list_nth(bi.child.cast(), i))?;
             }
         }
         _ => {}

@@ -86,7 +86,7 @@ unsafe fn kind_of(wf: *const c_void) -> Result<Option<u32>, SiftError> {
     }
 }
 
-pub unsafe fn sift_agg_winx_wanted(funcs: *const c_void, custom_frame: bool) -> bool {
+pub unsafe fn sift_agg_winx_wanted(funcs: *const sift_abi::PgList, custom_frame: bool) -> bool {
     if custom_frame {
         return false;
     }
@@ -101,13 +101,13 @@ pub unsafe fn sift_agg_winx_wanted(funcs: *const c_void, custom_frame: bool) -> 
                     return Ok(false);
                 };
                 let wff = node_fields(9, wf)?;
-                let args: *mut c_void = u64_p(wff[4]);
+                let args: *mut sift_abi::PgList = u64_p(wff[4]);
                 let a = if !args.is_null() {
                     list_nth_ptr(args, 0)
                 } else {
                     ptr::null_mut()
                 };
-                let has_num = !a.is_null() && c_try(|| exprType(a))? == NUMERICOID;
+                let has_num = !a.is_null() && c_try(|| exprType(a.cast()))? == NUMERICOID;
                 if wff[5] != 0 || has_num || winx_is_var(kind) {
                     want = true;
                 }
@@ -118,7 +118,7 @@ pub unsafe fn sift_agg_winx_wanted(funcs: *const c_void, custom_frame: bool) -> 
 }
 
 unsafe fn const_int4(n: *const c_void) -> Result<Option<i32>, SiftError> {
-    if node_tag(n) != PWT_TAG_CONST {
+    if node_tag(n.cast()) != PWT_TAG_CONST {
         return Ok(None);
     }
     let cf = node_fields(1, n)?;
@@ -159,7 +159,7 @@ unsafe fn default_of(
     scale: i32,
     fs: *mut CSiftWinxFunc,
 ) -> Result<bool, SiftError> {
-    if node_tag(n) != PWT_TAG_CONST {
+    if node_tag(n.cast()) != PWT_TAG_CONST {
         return Ok(false);
     }
     let cf = node_fields(1, n)?;
@@ -208,12 +208,12 @@ unsafe fn winx_bind_var_arg(
     f: usize,
     fs: *mut CSiftWinxFunc,
 ) -> Result<Option<u32>, SiftError> {
-    if node_tag(a) != PWT_TAG_VAR {
+    if node_tag(a.cast()) != PWT_TAG_VAR {
         return Ok(None);
     }
     // SAFETY: validates `a`'s OID and binds its input column slot into `w`/`fs`.
     unsafe {
-        let atype = c_try(|| exprType(a))?;
+        let atype = c_try(|| exprType(a.cast()))?;
         if !oid_ok(atype) {
             return Ok(None);
         }
@@ -238,7 +238,7 @@ unsafe fn cell_func_of(
     fs: *mut CSiftWinxFunc,
 ) -> Result<bool, SiftError> {
     let wff = node_fields(9, wf)?;
-    let args: *mut c_void = u64_p(wff[4]);
+    let args: *mut sift_abi::PgList = u64_p(wff[4]);
     let nargs = list_len(args);
     // SAFETY: validates LAG/LEAD/FIRST_VALUE arguments and populates `fs`.
     unsafe {
@@ -298,7 +298,7 @@ unsafe fn func_of(
         let wff = node_fields(9, wf)?;
         let wintype = wff[1] as u32;
         let winstar = wff[3] != 0;
-        let args: *mut c_void = u64_p(wff[4]);
+        let args: *mut sift_abi::PgList = u64_p(wff[4]);
         let has_filter = wff[5] != 0;
         if kind == SWX_COUNT && winstar {
             kind = SWX_COUNT_STAR;
@@ -348,7 +348,7 @@ unsafe fn func_of(
 }
 
 pub unsafe fn sift_agg_winx_spec(
-    funcs: *const c_void,
+    funcs: *const sift_abi::PgList,
     range: bool,
     inp: *mut CSiftAggInput,
     out: *mut CSiftAggWinx,
@@ -394,7 +394,7 @@ pub unsafe fn sift_agg_winx_spec(
 
 pub unsafe fn sift_agg_winx_filters(
     cx: *mut HostMemCtx,
-    funcs: *const c_void,
+    funcs: *const sift_abi::PgList,
     rti: u32,
     params: *mut c_void,
     inp: *mut CSiftAggInput,
@@ -582,7 +582,7 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
                     let dst = (*(*fd).bits.add(fiu)).as_mut_ptr();
                     let vctx = (*fd).vctx;
                     let bp = (&raw const (*fd).b).cast::<c_void>();
-                    c_try(|| sift_agg_vexpr_filter(vctx, ve, bp, dst))?;
+                    c_try(|| sift_agg_vexpr_filter(vctx, ve.cast(), bp, dst))?;
                     *(*out_b).filter.add(fiu) = dst;
                 }
             }

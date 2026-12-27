@@ -48,11 +48,11 @@ unsafe fn raise_jsonb_needs_paths(att_name: *const c_char, err: *mut SiftErrBuf)
 
 pub(super) unsafe fn build_rel_with_inner(
     index: *mut HostRel,
-    mcxt: *mut c_void,
+    mcxt: *mut HostMemCtx,
     present: u32,
     err: *mut SiftErrBuf,
 ) -> Result<*mut CSiftColRel, SiftStatus> {
-    let r_ptr: *mut CSiftColRel = unsafe { alloc_arr(mcxt, 1, true, err) }?;
+    let r_ptr: *mut CSiftColRel = unsafe { alloc_arr(mcxt.cast(), 1, true, err) }?;
     let r = unsafe { &mut *r_ptr };
     let info = unsafe { cm_rel_info(index) };
     let desc = info.desc;
@@ -67,19 +67,19 @@ pub(super) unsafe fn build_rel_with_inner(
         return Err(st);
     }
     let max_leaves = mlc_res as c_int;
-    let defs: *mut SiftColDef = unsafe { alloc_arr(mcxt, max_leaves as usize, true, err) }?;
+    let defs: *mut SiftColDef = unsafe { alloc_arr(mcxt.cast(), max_leaves as usize, true, err) }?;
 
     r.hdr_ops = ops;
     r.natts = natts;
     r.nkeyatts = info.nkeys as c_int;
     let slots = (natts + 1) as usize;
-    r.attlen = unsafe { alloc_arr(mcxt, slots, false, err) }?;
-    r.attbyval = unsafe { alloc_arr(mcxt, slots, false, err) }?;
-    r.first = unsafe { alloc_arr(mcxt, slots, false, err) }?;
-    r.nleaves = unsafe { alloc_arr(mcxt, slots, false, err) }?;
-    r.json = unsafe { alloc_arr(mcxt, slots, true, err) }?;
-    r.name = unsafe { alloc_arr(mcxt, slots, true, err) }?;
-    r.ret = unsafe { alloc_arr(mcxt, slots, true, err) }?;
+    r.attlen = unsafe { alloc_arr(mcxt.cast(), slots, false, err) }?;
+    r.attbyval = unsafe { alloc_arr(mcxt.cast(), slots, false, err) }?;
+    r.first = unsafe { alloc_arr(mcxt.cast(), slots, false, err) }?;
+    r.nleaves = unsafe { alloc_arr(mcxt.cast(), slots, false, err) }?;
+    r.json = unsafe { alloc_arr(mcxt.cast(), slots, true, err) }?;
+    r.name = unsafe { alloc_arr(mcxt.cast(), slots, true, err) }?;
+    r.ret = unsafe { alloc_arr(mcxt.cast(), slots, true, err) }?;
     let (paths_raw_p, _) = unsafe { cm_opt_str_raw(index, 0) };
     let paths_raw = if paths_raw_p.is_null() {
         c"".as_ptr()
@@ -89,13 +89,7 @@ pub(super) unsafe fn build_rel_with_inner(
     let paths_unresolved = unsafe { sift_rs_col_paths_unresolved(paths_raw) };
     let mut shred_out = ptr::null_mut();
     let st = unsafe {
-        crate::shred::host::col_shred_create_try(
-            mcxt.cast(),
-            index.cast(),
-            present,
-            &mut shred_out,
-            err,
-        )
+        crate::shred::host::col_shred_create_try(mcxt, index.cast(), present, &mut shred_out, err)
     };
     if st != SiftStatus::Ok {
         return Err(st);
@@ -266,12 +260,12 @@ pub(super) unsafe fn build_rel_with_inner(
     if n == 0 {
         return Err(unsafe { raise_jsonb_needs_paths(sift_r3_rel_desc_attname(desc, 1), err) });
     }
-    let schema = unsafe { sift_rs_cschema_create(mcxt.cast(), defs, n, err) };
+    let schema = unsafe { sift_rs_cschema_create(mcxt, defs, n, err) };
     if schema.is_null() {
         return Err(SiftStatus::from_u32(unsafe { (*err).status }));
     }
     r.schema = schema;
-    let names: *mut *mut c_char = unsafe { alloc_arr(mcxt, n as usize, false, err) }?;
+    let names: *mut *mut c_char = unsafe { alloc_arr(mcxt.cast(), n as usize, false, err) }?;
     for (i, d) in unsafe { sift_pg_base::guard::opt_slice(defs, n as usize) }
         .iter()
         .enumerate()
@@ -371,7 +365,7 @@ pub unsafe fn sift_r3_rel_build_with_try(
     out_hash: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { build_rel_with_rs(index, mcxt.cast(), present, err) } {
+    match unsafe { build_rel_with_rs(index, mcxt, present, err) } {
         Ok(r) => {
             unsafe {
                 *out_rel = r.cast();
@@ -385,7 +379,7 @@ pub unsafe fn sift_r3_rel_build_with_try(
 
 pub unsafe fn sift_r3_rel_stored_layout_try(
     index: *mut HostRel,
-    rel: *mut sift_abi::HostRel,
+    rel: *mut CSiftColRel,
     out_stored: *mut bool,
     out_hash: *mut u32,
     out_flags: *mut u32,
@@ -395,7 +389,7 @@ pub unsafe fn sift_r3_rel_stored_layout_try(
         unsafe { *out_stored = false };
         return SiftStatus::Ok;
     }
-    let ops = unsafe { (*(rel.cast::<CSiftColRel>())).hdr_ops };
+    let ops = unsafe { (*rel).hdr_ops };
     unsafe {
         access::sift_cm_stored_layout(
             ops as *mut c_void,
@@ -408,12 +402,8 @@ pub unsafe fn sift_r3_rel_stored_layout_try(
     }
 }
 
-pub unsafe fn sift_r3_rel_set_status_flags(
-    rel: *mut sift_abi::HostRel,
-    stale: bool,
-    out_flag: bool,
-) {
-    let r = unsafe { &mut *(rel.cast::<CSiftColRel>()) };
+pub unsafe fn sift_r3_rel_set_status_flags(rel: *mut CSiftColRel, stale: bool, out_flag: bool) {
+    let r = unsafe { &mut *rel };
     r.stale = stale;
     r.out = out_flag;
 }
@@ -444,7 +434,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
         Err(st) => {
             unsafe {
                 let mut deb = SiftErrBuf::default();
-                let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx.cast(), &mut deb);
+                let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
             }
             return st;
         }
@@ -465,7 +455,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     if st != SiftStatus::Ok {
         unsafe {
             let mut deb = SiftErrBuf::default();
-            let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx.cast(), &mut deb);
+            let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
         }
         return st;
     }
@@ -527,7 +517,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     }
     unsafe {
         let mut deb = SiftErrBuf::default();
-        let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx.cast(), &mut deb);
+        let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
     }
     if run_st != SiftStatus::Ok {
         return run_st;

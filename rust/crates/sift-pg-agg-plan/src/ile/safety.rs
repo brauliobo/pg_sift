@@ -99,9 +99,12 @@ pub unsafe fn agg_cast_raises(c: *const c_void) -> bool {
     ile_pg_entry!(true, { cast_raises_impl(c) })
 }
 
-pub fn sort_raises_impl(clauses: *mut c_void, tlist: *mut c_void) -> Result<bool, SiftError> {
-    for i in 0..list_len(clauses)? {
-        let sgc = list_nth(clauses, i)?;
+pub fn sort_raises_impl(
+    clauses: *mut sift_abi::PgList,
+    tlist: *mut sift_abi::PgList,
+) -> Result<bool, SiftError> {
+    for i in 0..list_len(clauses.cast())? {
+        let sgc = list_nth(clauses.cast(), i)?;
         let ex = u64_ptr::<c_void>(pg_op(24, ptr_u64(sgc), ptr_u64(tlist), 3)?);
         if cmp_raises(expr_type(ex)?, sgc)? {
             return Ok(true);
@@ -111,7 +114,10 @@ pub fn sort_raises_impl(clauses: *mut c_void, tlist: *mut c_void) -> Result<bool
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_sort_raises(clauses: *mut c_void, tlist: *mut c_void) -> bool {
+pub unsafe extern "C" fn agg_sort_raises(
+    clauses: *mut sift_abi::PgList,
+    tlist: *mut sift_abi::PgList,
+) -> bool {
     ile_pg_entry!(true, { sort_raises_impl(clauses, tlist) })
 }
 
@@ -124,7 +130,7 @@ fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
     let gc = u64_ptr::<c_void>(w[1]);
     let nitems = list_len(ct)?.min(list_len(gc)?);
     for i in 0..nitems {
-        let oid = crate::plan::host::client::list_oid(ct, i as i64) as u32;
+        let oid = crate::plan::host::client::list_oid(ct.cast(), i as i64) as u32;
         if cmp_raises(oid, list_nth(gc, i)?)? {
             return Ok(true);
         }
@@ -139,8 +145,8 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
         let wc = list_nth(wcs, i)?;
         let w = fields::window_clause(ptr_u64(wc));
         if window_frame_raises_impl(w[0] as u32 as i32, u64_ptr(w[1]), u64_ptr(w[2]))?
-            || sort_raises_impl(u64_ptr(w[3]), tl)?
-            || sort_raises_impl(u64_ptr(w[4]), tl)?
+            || sort_raises_impl(u64_ptr(w[3]), tl.cast())?
+            || sort_raises_impl(u64_ptr(w[4]), tl.cast())?
         {
             return Ok(true);
         }
@@ -149,9 +155,9 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
     let dst = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 5)?);
     let srt = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 6)?);
     let sop = u64_ptr::<c_void>(fields::query(ptr_u64(q))[4]);
-    Ok(sort_raises_impl(grp, tl)?
-        || sort_raises_impl(dst, tl)?
-        || sort_raises_impl(srt, tl)?
+    Ok(sort_raises_impl(grp.cast(), tl.cast())?
+        || sort_raises_impl(dst.cast(), tl.cast())?
+        || sort_raises_impl(srt.cast(), tl.cast())?
         || set_op_sorts_raise(sop)?)
 }
 
@@ -174,8 +180,8 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
         ptr::null_mut()
     };
     if (kind != AGGKIND_NORMAL && aw[0] != 0)
-        || sort_raises_impl(u64_ptr(aw[1]), args)?
-        || sort_raises_impl(u64_ptr(aw[2]), args)?
+        || sort_raises_impl(u64_ptr(aw[1]), args.cast())?
+        || sort_raises_impl(u64_ptr(aw[2]), args.cast())?
     {
         return Ok(true);
     }
@@ -223,8 +229,8 @@ pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
         let aw = fields::aggregate(ptr_u64(a));
         let args = u64_ptr::<c_void>(aw[3]);
         Ok(kind != AGGKIND_NORMAL
-            || sort_raises_impl(u64_ptr(aw[1]), args)?
-            || sort_raises_impl(u64_ptr(aw[2]), args)?)
+            || sort_raises_impl(u64_ptr(aw[1]), args.cast())?
+            || sort_raises_impl(u64_ptr(aw[2]), args.cast())?)
     })
 }
 
@@ -307,7 +313,7 @@ pub unsafe extern "C" fn agg_rte_has_rls(
 
 pub fn rel_security_ok_impl(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     let rel_id = native::rel_info_raw(rel as *mut _)?[0];
     let rte = native::rte_ptr(root as *mut _, rel_id)?;
@@ -327,7 +333,7 @@ pub fn rel_security_ok_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_rel_security_ok(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
 ) -> bool {
     ile_pg_entry!(false, { rel_security_ok_impl(root, rel) })
 }
@@ -371,10 +377,10 @@ pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
 
 /* ---- 3. safety_expr & safety primitives ---- */
 
-pub fn rinfos_may_raise_impl(rinfos: *const c_void) -> Result<bool, SiftError> {
+pub fn rinfos_may_raise_impl(rinfos: *const sift_abi::PgList) -> Result<bool, SiftError> {
     let mut r = false;
-    for i in 0..list_len(rinfos)? {
-        let riw = native::restriction_raw((ptr_u64(list_nth(rinfos, i)?)) as *mut _)?;
+    for i in 0..list_len(rinfos.cast())? {
+        let riw = native::restriction_raw((ptr_u64(list_nth(rinfos.cast(), i)?)) as *mut _)?;
         if (riw[6] & 1) == 0 && node_may_raise_impl(u64_ptr(riw[0]))? {
             r = true;
         }
@@ -383,7 +389,7 @@ pub fn rinfos_may_raise_impl(rinfos: *const c_void) -> Result<bool, SiftError> {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const c_void) -> bool {
+pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const sift_abi::PgList) -> bool {
     ile_pg_entry!(true, { rinfos_may_raise_impl(rinfos) })
 }
 
@@ -399,17 +405,17 @@ pub unsafe extern "C" fn agg_planned_qual_may_raise(
 
 pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
-    rinfos: *const c_void,
+    rinfos: *const sift_abi::PgList,
 ) -> bool {
     ile_pg_entry!(true, {
-        let mut cl: *mut c_void = ptr::null_mut();
-        for i in 0..list_len(rinfos)? {
-            let riw = native::restriction_raw((ptr_u64(list_nth(rinfos, i)?)) as *mut _)?;
+        let mut cl: *mut sift_abi::PgList = ptr::null_mut();
+        for i in 0..list_len(rinfos.cast())? {
+            let riw = native::restriction_raw((ptr_u64(list_nth(rinfos.cast(), i)?)) as *mut _)?;
             if (riw[6] & 1) == 0 {
                 cl = list_append(cl, u64_ptr(riw[0]))?;
             }
         }
-        Ok(!cl.is_null() && planned_expr_may_raise_after_impl(root, cl, ptr::null_mut())?)
+        Ok(!cl.is_null() && planned_expr_may_raise_after_impl(root, cl.cast(), ptr::null_mut())?)
     })
 }
 

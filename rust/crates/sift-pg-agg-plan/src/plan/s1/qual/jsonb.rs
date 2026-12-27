@@ -253,7 +253,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(u64::from((ap.flags & 8) != 0))
         }
         23 => Ok(u64::from(
-            crate::plan::host::client::bitmap(u2p(fd_get(u2p(a0), FD_SIFTAGGREL_NOTNULL)))
+            crate::plan::host::client::bitmap(u2p(fd_get(u2p(a0), FD_SIFTAGGREL_NOTNULL)).cast())
                 .member((i1) as i32),
         )),
         24 => {
@@ -412,8 +412,8 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 Ok(fd_get(u2p(a0), FD_COERCEVIAIO_ARG))
             } else if tag == 10 {
                 let [ff, args] = fd_batch(u2p(a0), [FD_FUNCEXPR_FUNCFORMAT, FD_FUNCEXPR_ARGS]);
-                if ff != 0 && list_length(u2p(args)) == 1 {
-                    Ok(list_ptr(u2p(args), 0))
+                if ff != 0 && list_length(u2p(args).cast()) == 1 {
+                    Ok(list_ptr(u2p(args).cast(), 0))
                 } else {
                     Ok(0)
                 }

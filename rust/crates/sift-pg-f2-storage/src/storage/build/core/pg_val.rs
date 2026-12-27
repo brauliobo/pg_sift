@@ -168,20 +168,24 @@ pub unsafe fn sift_r3_val_release_vm_buf(vm_buf: c_int) {
 
 pub unsafe fn sift_r3_val_scan_ctx_begin_try(
     heap: *mut HostRel,
-    snap: *mut c_void,
-    slot_out: &mut *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    slot_out: &mut *mut sift_abi::HostSlot,
     moves_out: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::f2::storage::build::bl_pg::bl_req(2, 0, heap.cast(), snap);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(2, 0, heap.cast(), snap.cast());
     let st = unsafe { bl_op(3, &mut r, err) };
     if st == SiftStatus::Ok {
-        (*slot_out, *moves_out) = (r.p[2], r.p[3]);
+        (*slot_out, *moves_out) = (r.p[2].cast(), r.p[3]);
     }
     st
 }
 
-pub unsafe fn sift_r3_val_scan_ctx_end(slot: *mut c_void, moves: *mut c_void, scan: *mut c_void) {
+pub unsafe fn sift_r3_val_scan_ctx_end(
+    slot: *mut sift_abi::HostSlot,
+    moves: *mut c_void,
+    scan: *mut c_void,
+) {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 3])
         .ptrs((slot, moves, scan));
@@ -192,10 +196,10 @@ pub unsafe fn sift_r3_val_scan_ctx_end(slot: *mut c_void, moves: *mut c_void, sc
 pub unsafe fn sift_r3_val_scan_tidrange_try(
     heap: *mut HostRel,
     index: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     moves: *mut c_void,
     scan_io: &mut *mut c_void,
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     build_snap: *mut c_void,
     lo_blk: u32,
     hi_blk: u32,
@@ -297,7 +301,7 @@ pub unsafe fn sift_r3_val_restore_snap_try(
     st
 }
 
-pub unsafe fn sift_r3_val_est_snap_space(snap: *mut c_void) -> usize {
+pub unsafe fn sift_r3_val_est_snap_space(snap: *mut sift_abi::HostSnap) -> usize {
     let mut r = SiftF2BlReq::default().with_i32s([4, 4]).p(0, snap);
     unsafe { bl_fast(1, &mut r) };
     r.u64s[0] as usize
@@ -340,11 +344,11 @@ pub unsafe fn sift_r3_val_setup_par_try(
     workers: c_int,
     shared_sz: usize,
     parts_sz: usize,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap.cast());
     r.i32s[2] = workers;
     r.i32s[4] = 1;
     r.u64s[0] = shared_sz as u64;
@@ -407,7 +411,7 @@ pub unsafe fn sift_r3_val_mq_detach(handle: *mut c_void) {
 }
 
 pub unsafe fn sift_r3_val_cands_begin_try(
-    _cx: *mut c_void,
+    _cx: *mut sift_abi::HostMemCtx,
     payload_kb: c_int,
     desc_out: &mut *mut c_void,
     rows_out: &mut *mut c_void,
@@ -458,7 +462,7 @@ pub unsafe fn sift_r3_val_cands_collect_try(
 
 pub unsafe fn sift_r3_val_cands_insert_end_try(
     ins: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     c: *mut CCandidateRows,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -19,7 +19,7 @@ use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
 use sift_pg_base::c_host::sift_host_free;
 
 /// Entrypoint for `sift_f2_gcache_frame_new`.
-pub fn sift_rs_f2_gcache_frame_new(cx: *mut c_void) -> *mut c_void {
+pub fn sift_rs_f2_gcache_frame_new(cx: *mut sift_abi::HostMemCtx) -> *mut c_void {
     Box::into_raw(Box::new(SiftF2FrameRs {
         cx,
         key: FrameCacheKey::default(),
@@ -365,7 +365,7 @@ pub unsafe fn sift_rs_f2_gcache_forget(locator: *const RelFileLocator) {
 /// All pointers must be valid.
 pub unsafe fn sift_rs_f2_locate_cached_read(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     tid: u64,
     loc: *mut c_void,
     found_out: &mut bool,
@@ -374,7 +374,7 @@ pub unsafe fn sift_rs_f2_locate_cached_read(
     // SAFETY: invokes `sift_f2_locate_checked` inside `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_ffi(err, || {
-            sift_r3_gc_locate_checked_try(rel, store, tid, loc, found_out)
+            sift_r3_gc_locate_checked_try(rel, store.cast(), tid, loc, found_out)
         })
     }
 }

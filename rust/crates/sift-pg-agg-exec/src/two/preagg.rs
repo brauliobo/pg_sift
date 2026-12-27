@@ -7,7 +7,7 @@ use crate::abi::pg_leaves::list_nth_ptr;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgBitmapset, PgCustomScanState, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_alloc;
 use crate::shared::pg_host::{CTgvIo, TWO_OP_EXEC, TWO_OP_EXTPLAN, TWO_OP_STATE_CSS};
@@ -32,8 +32,8 @@ use crate::two::plan_exports::{
 };
 
 unsafe fn preagg_arm_plan(
-    st_ptr: *mut c_void,
-    estate: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
+    estate: *mut PgExecutorState,
     arm_idx: c_int,
     arm: *mut c_void,
     id_attno: c_int,
@@ -109,7 +109,7 @@ unsafe fn two_spine_unique_for_outer(
     // SAFETY: `st.spec` is valid.
     let spec = unsafe { &*st.spec };
     let nin = list_len(st.inputs);
-    let mut exprs: *mut c_void = ptr::null_mut();
+    let mut exprs: *mut PgList = ptr::null_mut();
     let mut colls = [0u32; SIFT_AGG_MAX_KEYS];
     let mut n = 0usize;
     for k in 0..spec.nkeys {
@@ -141,7 +141,7 @@ unsafe fn two_spine_unique_for_outer(
         n += 1;
     }
     let res = unsafe {
-        super::ops_exec::unique_keys(hash.cast(), exprs, colls.as_mut_ptr().cast())
+        super::ops_exec::unique_keys(hash.cast(), exprs.cast(), colls.as_mut_ptr().cast())
             .map_err(|e| crate::guard::write_error(eb, &e))
     };
     unsafe { pg_list_free(exprs) };
@@ -150,8 +150,8 @@ unsafe fn two_spine_unique_for_outer(
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn run_preagg_arm(
-    st_ptr: *mut c_void,
-    estate: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
+    estate: *mut PgExecutorState,
     sub: *mut c_void,
     css: *mut c_void,
     ist: *mut c_void,
@@ -181,8 +181,8 @@ unsafe fn run_preagg_arm(
 }
 
 pub unsafe fn two_run_preagg(
-    st_ptr: *mut c_void,
-    estate: *mut c_void,
+    st_ptr: *mut PgCustomScanState,
+    estate: *mut PgExecutorState,
     fold_out: &mut *mut TwoFold,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -200,8 +200,8 @@ pub unsafe fn two_run_preagg(
         ptr::null_mut()
     };
     let has_mq = if !dm0.is_null() {
-        let ops = list_nth_ptr(dm0, 3);
-        !list_nth_ptr(ops, 3).is_null()
+        let ops = list_nth_ptr(dm0.cast(), 3);
+        !list_nth_ptr(ops.cast(), 3).is_null()
     } else {
         false
     };
@@ -214,10 +214,10 @@ pub unsafe fn two_run_preagg(
         return Ok(false);
     }
     if !dm0.is_null() {
-        spine_cell_keys = list_nth_ptr(dm0, 1);
-        spine_join_keys = list_nth_ptr(dm0, 2);
+        spine_cell_keys = list_nth_ptr(dm0.cast(), 1);
+        spine_join_keys = list_nth_ptr(dm0.cast(), 2);
     }
-    let mut non_disjoint: *mut c_void = ptr::null_mut();
+    let mut non_disjoint: *mut PgBitmapset = ptr::null_mut();
     for a in 0..narms {
         if !unsafe { pg_bms_is_member(a, st.disjoint_arms) } {
             non_disjoint = unsafe { pg_bms_add_member(non_disjoint, a, eb) }?;
@@ -259,7 +259,7 @@ pub unsafe fn two_run_preagg(
             0
         }
     };
-    let mut eligible: *mut c_void = ptr::null_mut();
+    let mut eligible: *mut PgBitmapset = ptr::null_mut();
     for a in 0..narms {
         let arm_disjoint = !multi || unsafe { pg_bms_is_member(a, st.disjoint_arms) };
         let raw_id = if !multi { st.id_attno } else { arm_id_of(a) };
@@ -374,7 +374,7 @@ pub unsafe fn two_run_preagg(
     let mut active_grp: *mut c_void = ptr::null_mut();
     let mut opened_arm: c_int = -1;
     let mut rem_arms: *mut c_void = ptr::null_mut();
-    let mut rem_ids: *mut c_void = ptr::null_mut();
+    let mut rem_ids: *mut PgList = ptr::null_mut();
     let mut bailed = false;
 
     let mut cio = CTgvIo::default().integers(&[0]).ptrs((st_ptr,));
@@ -389,7 +389,7 @@ pub unsafe fn two_run_preagg(
                 super::abi::output(|out| {
                     super::hash::sift_rs_two_hash_new(
                         dm0,
-                        list_nth_ptr(custom_ps, 0),
+                        list_nth_ptr(custom_ps.cast(), 0),
                         st.hash_cx,
                         st.gcx,
                         true,
@@ -434,8 +434,8 @@ pub unsafe fn two_run_preagg(
             }
         }
         if unsafe { pg_bms_num_members(eligible) } > 0 {
-            let mut shared_done: *mut c_void = ptr::null_mut();
-            let mut shared_bailed: *mut c_void = ptr::null_mut();
+            let mut shared_done: *mut PgBitmapset = ptr::null_mut();
+            let mut shared_bailed: *mut PgBitmapset = ptr::null_mut();
             let mut data_bailed = false;
             if has_pair {
                 let rok = unsafe {
@@ -681,7 +681,7 @@ pub unsafe fn two_run_preagg(
                     if (dec.defer || (multi && unsafe { pg_bms_is_member(a, shared_bailed) }))
                         && !raises
                     {
-                        rem_arms = unsafe { pg_lappend(rem_arms, arm, eb) }?;
+                        rem_arms = (unsafe { pg_lappend(rem_arms.cast(), arm, eb) }?).cast();
                         rem_ids = unsafe { pg_lappend_int(rem_ids, arm_id_of(a), eb) }?;
                         continue;
                     }
@@ -696,9 +696,9 @@ pub unsafe fn two_run_preagg(
                     if fold.is_null() {
                         fold = unsafe { two_open_fold_inner(st_ptr, eb) }?;
                     }
-                    let nrem = list_len(rem_arms);
+                    let nrem = list_len(rem_arms.cast());
                     for ri in 0..nrem {
-                        let pend = list_nth_ptr(rem_arms, ri);
+                        let pend = list_nth_ptr(rem_arms.cast(), ri);
                         unsafe {
                             super::abi::check(super::fold::sift_rs_two_fold_arm(
                                 fold,
@@ -708,7 +708,7 @@ pub unsafe fn two_run_preagg(
                             ))
                         }?;
                     }
-                    unsafe { pg_list_free(rem_arms) };
+                    unsafe { pg_list_free(rem_arms.cast()) };
                     unsafe { pg_list_free(rem_ids) };
                     rem_arms = ptr::null_mut();
                     rem_ids = ptr::null_mut();
@@ -723,7 +723,7 @@ pub unsafe fn two_run_preagg(
                 }
             }
             if !bailed {
-                let nrem = list_len(rem_arms);
+                let nrem = list_len(rem_arms.cast());
                 let mut stream_fold: *mut TwoFold = ptr::null_mut();
                 if nrem >= 2 {
                     let stream_group = unsafe {
@@ -750,7 +750,7 @@ pub unsafe fn two_run_preagg(
                         fold = unsafe { two_open_fold_inner(st_ptr, eb) }?;
                     }
                     for ri in 0..nrem {
-                        let arm = list_nth_ptr(rem_arms, ri);
+                        let arm = list_nth_ptr(rem_arms.cast(), ri);
                         unsafe {
                             super::abi::check(super::fold::sift_rs_two_fold_arm(
                                 fold,
@@ -785,7 +785,7 @@ pub unsafe fn two_run_preagg(
                 .map_err(|e| crate::guard::write_error(ptr::null_mut(), &e))
         };
     }
-    unsafe { pg_list_free(rem_arms) };
+    unsafe { pg_list_free(rem_arms.cast()) };
     unsafe { pg_list_free(rem_ids) };
     run_res?;
     if bailed {

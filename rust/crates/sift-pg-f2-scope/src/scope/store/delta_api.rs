@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2s_rowset_run_sink(
 /// # Safety
 /// `p`, `a`, and `sk` must be valid.
 pub(crate) unsafe fn sift_f2s_rowset_sink(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     a: *mut c_void,
     k: i64,
     sp: CSiftScopeSpan,
@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_f2s_rowset_sink(
 /// # Safety
 /// `p` and `s` must be valid.
 pub(crate) unsafe fn sift_f2s_slot_pending(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *const c_void,
     pd: *const CSiftPendDelIndex,
 ) -> *const CSiftPendDelIndex {
@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_f2s_slot_pending(
 /// # Safety
 /// `p`, `s`, and `t` must be valid.
 pub(crate) unsafe fn sift_f2s_px_may_hit(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     g: u32,
     t: *const c_void,
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_f2s_px_may_hit(
 /// # Safety
 /// `p` and `sp` must be valid.
 pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     sp: *const CSiftScopeSpan,
 ) -> *const c_void {
     let mut r = ptr::null();
@@ -159,7 +159,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_keys_mask(
 ///
 /// # Safety
 /// `p` must be valid.
-pub unsafe fn sift_f2s_map_strings(p: *mut c_void) -> *const CMapDispatch {
+pub unsafe fn sift_f2s_map_strings(
+    p: *mut crate::scope::store::structs::CScopeParts,
+) -> *const CMapDispatch {
     let mut r = ptr::null();
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
@@ -175,7 +177,7 @@ pub unsafe fn sift_f2s_map_strings(p: *mut c_void) -> *const CMapDispatch {
 /// # Safety
 /// `p`, `s`, and `m` must be valid.
 pub unsafe fn sift_f2s_map_part_code(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     m: *const CSiftScopeMapMeasure,
     kl: i32,
@@ -230,7 +232,7 @@ pub(crate) unsafe fn sift_f2s_dv_entry_rows(e: *const c_void) -> SiftScopeRowsFu
 /// # Safety
 /// Pointers must be valid per C contract.
 pub(crate) unsafe fn sift_f2s_decode_dv_granules(
-    p: *mut c_void,
+    p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     dv: *const c_void,
     nd: CSiftScopeNeedMask,
@@ -250,7 +252,10 @@ pub(crate) unsafe fn sift_f2s_decode_dv_granules(
 ///
 /// # Safety
 /// `p` and `s` must be valid.
-pub(crate) unsafe fn sift_f2s_slot_dirty(p: *mut c_void, s: *mut c_void) -> bool {
+pub(crate) unsafe fn sift_f2s_slot_dirty(
+    p: *mut crate::scope::store::structs::CScopeParts,
+    s: *mut c_void,
+) -> bool {
     let mut r = false;
     // SAFETY: reads `p->rel` and invokes Rust FFI via `pg_rs_call`.
     unsafe {
@@ -266,7 +271,7 @@ pub(crate) unsafe fn sift_f2s_slot_dirty(p: *mut c_void, s: *mut c_void) -> bool
 /// # Safety
 /// `arg` and `o` must be valid.
 pub(crate) unsafe extern "C" fn sift_f2s_gone_cube(
-    arg: *mut c_void,
+    arg: *mut crate::scope::store::structs::CScopeParts,
     k: i64,
     m: i32,
     o: *mut c_void,

@@ -71,7 +71,7 @@ struct TreeTryCtx {
     leaves: *const SiftDerivedRecord,
     nleaves: c_int,
     out: *mut CContribTreeOut,
-    outer: *mut c_void,
+    outer: *mut sift_abi::HostMemCtx,
     tree_guard: [u64; 175],
     ok: bool,
 }
@@ -81,7 +81,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<TreeTryCtx>();
         let cx = sift_mem_allocset_create(c.outer, c"sift contrib tree".as_ptr());
-        MemoryContextSwitchTo(cx);
+        MemoryContextSwitchTo(cx.cast());
         let mut prev_lvl = [ptr::null_mut::<SiftDerivedRecord>(); CONTRIB_TREE_LEVELS + 1];
         let mut prev_cnt = [0; CONTRIB_TREE_LEVELS + 1];
         let mut prev_cap = [0; CONTRIB_TREE_LEVELS + 1];
@@ -204,7 +204,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
                     nb.stream_caps = kept.granule;
                     MemoryContextSwitchTo(c.outer);
                     tree_out_push(c.out, &kept, true);
-                    MemoryContextSwitchTo(cx);
+                    MemoryContextSwitchTo(cx.cast());
                 } else {
                     if !build_contrib_node(
                         c.index,
@@ -224,7 +224,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
                     }
                     MemoryContextSwitchTo(c.outer);
                     tree_out_push(c.out, &(*next.add(b as usize)).rec, false);
-                    MemoryContextSwitchTo(cx);
+                    MemoryContextSwitchTo(cx.cast());
                 }
             }
             if nbuckets == 1 {
@@ -235,7 +235,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
             ncur = nbuckets;
         }
         MemoryContextSwitchTo(c.outer);
-        MemoryContextDelete(cx);
+        MemoryContextDelete(cx.cast());
         if c.ok {
             let bguard = super::super::abi::derived_build_guard_ptr(c.build);
             sift_uncommitted_guard_transfer(bguard, c.tree_guard.as_mut_ptr().cast());
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
             leaves,
             nleaves,
             out,
-            outer: sift_f2c_current_mem_ctx().cast::<c_void>(),
+            outer: sift_f2c_current_mem_ctx(),
             tree_guard: [0u64; 175],
             ok: false,
         };

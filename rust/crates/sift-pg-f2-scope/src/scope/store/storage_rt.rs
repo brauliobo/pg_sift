@@ -5,7 +5,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
@@ -403,7 +403,7 @@ unsafe fn commit_scopes_cas_inner(
 pub(crate) unsafe fn sift_f2b_hook_readiness_env(
     base: *mut c_void,
     sum: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     ser: &mut bool,
     mvcc: &mut bool,
     hm: &mut bool,
@@ -424,7 +424,7 @@ use super::slot_abi::CPlanSnapshot;
 pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     base: *mut c_void,
     sum: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     st_out: &mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -502,7 +502,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             let mut mg = Vec::with_capacity(m.hdr.nparts as usize);
             for i in 0..m.hdr.nparts {
                 let mut pe: SiftScopePartMapEntryC = unsafe { core::mem::zeroed() };
-                status = unsafe { sift_f2a_scope_part_at((&raw const m).cast(), i, &mut pe, err) };
+                status = unsafe { sift_f2a_scope_part_at((&raw const m), i, &mut pe, err) };
                 if status != SiftStatus::Ok {
                     break;
                 }
@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                         for &g in &lg {
                             unsafe { sift_pg_gen_map_put(&mut live, g, 0) };
                         }
-                        status = unsafe { sift_pg_meta_map((&raw const m).cast(), &mut nm, err) };
+                        status = unsafe { sift_pg_meta_map((&raw const m), &mut nm, err) };
                     }
                     if status == SiftStatus::Ok {
                         status = unsafe { sift_pg_gen_map_init(&mut cov, cap, err) };
@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     }
     unsafe { sift_pg_horizon_vac_end(sum.cast()) };
     let _ = unsafe { sift_pg_mcxt_switch(old) };
-    let _ = unsafe { sift_host_pg_mcxt_delete(sc.cast(), err) };
+    let _ = unsafe { sift_host_pg_mcxt_delete(sc, err) };
     if status == SiftStatus::Ok {
         *st_out = if ok {
             SIFT_SCOPE_READY

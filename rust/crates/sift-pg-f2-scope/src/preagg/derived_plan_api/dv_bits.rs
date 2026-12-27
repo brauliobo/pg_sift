@@ -63,7 +63,7 @@ use crate::f2::preagg::common::{
 #[derive(Copy, Clone, Debug)]
 struct CDvCacheEntry {
     derived_gen: u64,
-    dpart: *mut c_void,
+    dpart: *mut sift_pg_col::host::types::CSiftPart,
     dicts_checked: bool,
     dicts_ok: bool,
     dv_loaded: bool,
@@ -74,7 +74,7 @@ struct CDvCacheEntry {
 #[inline]
 unsafe fn sift_part_granule_dir(
     rel: *mut sift_abi::HostRel,
-    part: *mut c_void,
+    part: *mut sift_pg_col::host::types::CSiftPart,
 ) -> *const CSiftGranuleDesc {
     // SAFETY: delegates to canonical extern "C" declaration in `crate::f2::preagg::common`.
     unsafe { crate::f2::preagg::common::sift_part_granule_dir(rel.cast(), part) }.cast()
@@ -124,8 +124,8 @@ pub(super) unsafe fn check_part_lineage(
         }
         let base_rel = sift_host_derived_base_rel(base.cast());
         let old = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let tmp = sift_mem_allocset_create(old, c"sift derived plan lineage".as_ptr());
-        MemoryContextSwitchTo(tmp);
+        let tmp = sift_mem_allocset_create(old.cast(), c"sift derived plan lineage".as_ptr());
+        MemoryContextSwitchTo(tmp.cast());
         let mut lin = MaybeUninit::<CSiftCompactLineageView>::zeroed();
         let mut has = sift_compact_lineage_read_desc(
             base_rel.cast(),
@@ -196,8 +196,8 @@ pub(super) unsafe fn check_part_lineage(
                 }
             }
         }
-        MemoryContextSwitchTo(old);
-        MemoryContextDelete(tmp);
+        MemoryContextSwitchTo(old.cast());
+        MemoryContextDelete(tmp.cast());
         has
     }
 }
@@ -249,10 +249,10 @@ unsafe fn diff_dv_inner(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const c_void,
-    spec: *const c_void,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     source: *const SiftDerivedSourcePart,
     previous: *const SiftDerivedLedger,
-    bpart: *mut c_void,
+    bpart: *mut sift_pg_col::host::types::CSiftPart,
     dir: *const CSiftGranuleDesc,
     ng: u32,
     by_granule: bool,
@@ -355,7 +355,7 @@ unsafe fn diff_dv_inner(
             }
             let dicts_ok = if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
                 local.is_null()
-            } else if !sift_host_derived_dv_dicts_need_dpart(&r, spec.cast(), local) {
+            } else if !sift_host_derived_dv_dicts_need_dpart(&r, spec, local) {
                 true
             } else {
                 ce = dv_cache_get(&mut cache, &mut cache_len, &mut cache_cap, index, &r);
@@ -469,7 +469,7 @@ unsafe fn diff_dv_inner(
                             base,
                             bpart,
                             remap,
-                            spec.cast(),
+                            spec,
                             &mut pred_state,
                             dir.add(g as usize),
                             g,
@@ -512,7 +512,7 @@ pub(super) unsafe fn diff_preagg_dv_bits(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const c_void,
-    preagg: *const c_void,
+    preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
     source: *const SiftDerivedSourcePart,
     previous: *const SiftDerivedLedger,
     plan: *const c_void,

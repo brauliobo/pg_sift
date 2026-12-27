@@ -214,7 +214,7 @@ pub struct CAggPlan {
     pub key_bit: *mut c_int,
     pub cap_aggs: c_int,
     pub cap_funcs: c_int,
-    pub scan_tlist: *mut c_void,
+    pub scan_tlist: *mut sift_abi::PgList,
     pub scan_lookup: *mut c_void,
     pub generated: *mut c_void,
     pub generated_loaded: bool,

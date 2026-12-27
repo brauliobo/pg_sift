@@ -242,7 +242,7 @@ pub(crate) unsafe fn two_preagg_month_matches(
         }
         let cd = &(*pb.pp).cube[pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         sift_agg_preagg_cell_range_matches(
-            (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast::<c_void>(),
+            (*(*ctx.u).pipe).dim[ctx.range_dim as usize],
             cd,
             grp,
             d,
@@ -384,7 +384,7 @@ pub(crate) unsafe fn two_preagg_bind_part(
         let mut len = 0u64;
         ctx.exceptions = sift_f2e_pg_read_sec_in_cx(
             offer.rel,
-            offer.part,
+            offer.part.cast(),
             TWO_SEC_VARIANT_EXC,
             ctx.part_cx,
             &mut len,

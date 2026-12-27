@@ -172,7 +172,7 @@ pub(crate) fn sweep_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> C
         st
     };
     unsafe {
-        bms_free(orphans);
+        bms_free(orphans.cast());
         if !ext.is_null() {
             sift_host_free(ext);
         }

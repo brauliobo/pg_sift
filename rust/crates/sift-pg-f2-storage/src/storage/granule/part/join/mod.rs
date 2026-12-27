@@ -27,7 +27,7 @@ use crate::f2::storage::part::base::read::sift_part_section;
 #[repr(C)]
 struct JoinFill {
     rel: *mut HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     first: *const u32,
     dir: *const CGranuleDesc,
     ng: u32,
@@ -50,7 +50,7 @@ pub(crate) fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
 
 fn read_sec(
     rel: *mut HostRel,
-    p: *const c_void,
+    p: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     len: &mut u64,
 ) -> Result<*mut c_void, SiftError> {
@@ -66,7 +66,7 @@ fn read_sec(
 
 fn join_section(
     rel: *mut HostRel,
-    p: *const c_void,
+    p: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
     need: u64,
 ) -> Result<*mut c_void, SiftError> {
@@ -80,7 +80,10 @@ fn join_section(
     Ok(sec)
 }
 
-fn join_tstride(rel: *mut HostRel, p: *const c_void) -> Result<*const c_char, SiftError> {
+fn join_tstride(
+    rel: *mut HostRel,
+    p: *const sift_pg_col::host::types::CSiftPart,
+) -> Result<*const c_char, SiftError> {
     let mut len = 0u64;
     let pts = read_sec(rel, p, SEC_GRANULE_TSTRIDE, &mut len)?.cast::<c_char>();
     if pts.is_null() {
@@ -149,7 +152,7 @@ fn joined_time_bounds(
     flags
 }
 
-fn any_tid_hash(src: *const *mut c_void, n: c_int) -> bool {
+fn any_tid_hash(src: *const *mut sift_pg_col::host::types::CSiftPart, n: c_int) -> bool {
     for i in 0..n as usize {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         if !unsafe { sift_part_section(*src.add(i), SEC_TID_HASH) }.is_null() {
@@ -161,7 +164,7 @@ fn any_tid_hash(src: *const *mut c_void, n: c_int) -> bool {
 
 fn join_tid_hash(
     rel: *mut HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     first: *const u32,
     dir: *const CGranuleDesc,
@@ -219,7 +222,7 @@ fn join_tid_hash(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_parts_joinable(
     rel: *mut HostRel,
-    src: *const *mut c_void,
+    src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     freeze: bool,
     out: *mut bool,

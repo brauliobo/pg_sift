@@ -6,7 +6,7 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostRel, HostSnap, PgDsaArea, SiftErrBuf, SiftStatus};
 
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_fast, bl_op, bl_phase_visit};
@@ -91,7 +91,7 @@ pub unsafe fn sift_r3_par_tuplesort_est(np: c_int) -> usize {
 
 pub unsafe fn sift_r3_par_scan_est_try(
     heap: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     out: &mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -220,17 +220,17 @@ pub unsafe fn sift_r3_par_dsa_create_in_place_try(
 pub unsafe fn sift_r3_par_dsa_attach_in_place_try(
     place: *mut c_void,
     seg: *mut c_void,
-    out: &mut *mut c_void,
+    out: &mut *mut PgDsaArea,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = SiftF2BlReq::default().with_i32s([2, 3]).ptrs((place, seg));
     unsafe { crate::storage::build::bl_pg::bl_op_res(2, &mut r) }?;
 
-    *out = r.p[2];
+    *out = r.p[2].cast();
 
     Ok(())
 }
 
-pub unsafe fn sift_r3_par_dsa_detach(dsa: *mut c_void) {
+pub unsafe fn sift_r3_par_dsa_detach(dsa: *mut PgDsaArea) {
     let mut r = SiftF2BlReq::default().with_i32s([1, 16]).p(0, dsa);
     unsafe { bl_fast(1, &mut r) };
 }
@@ -238,7 +238,7 @@ pub unsafe fn sift_r3_par_dsa_detach(dsa: *mut c_void) {
 pub unsafe fn sift_r3_par_init_scan_try(
     heap: *mut HostRel,
     pscan: *mut c_void,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -297,10 +297,10 @@ pub unsafe fn sift_r3_par_setup_try(
     nworkers: c_int,
     shared_sz: usize,
     parts_sz: usize,
-    snap: *mut c_void,
+    snap: *mut HostSnap,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap);
+    let mut r = crate::f2::storage::build::bl_pg::bl_req(3, 1, ldr.cast(), snap.cast());
     r.i32s[2] = nworkers;
     r.u64s[0] = shared_sz as u64;
     r.u64s[1] = parts_sz as u64;
@@ -350,7 +350,7 @@ pub unsafe fn sift_r3_par_fuse_share_try(
 pub unsafe fn sift_r3_par_fuse_par_leader_try(
     fz: *mut c_void,
     fs: *mut u8,
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
     splits: *const CBuildRange,
     rout: *const CBuildRangeOut,
     nranges: c_int,
@@ -365,7 +365,7 @@ pub unsafe fn sift_r3_par_fuse_par_leader_try(
 pub unsafe fn sift_r3_par_fuse_par_worker_try(
     at: *mut c_void,
     fs: *mut u8,
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = SiftF2BlReq::default().with_i32s([4, 2]).ptrs((at, fs, dsa));
     unsafe { crate::storage::build::bl_pg::bl_op_res(2, &mut r) }
@@ -373,7 +373,7 @@ pub unsafe fn sift_r3_par_fuse_par_worker_try(
 
 pub unsafe fn sift_r3_par_fuse_par_cleanup_try(
     at: *mut c_void,
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = SiftF2BlReq::default().with_i32s([4, 3]).ptrs((at, dsa));
     unsafe { crate::storage::build::bl_pg::bl_op_res(2, &mut r) }
@@ -409,7 +409,7 @@ pub unsafe fn sift_r3_par_worker_leave_globals(outer_b: u32, outer_bulk: u32) {
     unsafe { bl_fast(1, &mut r) };
 }
 
-pub unsafe fn sift_r3_par_worker_register_abort(bs: *mut c_void) {
+pub unsafe fn sift_r3_par_worker_register_abort(bs: *mut sift_abi::HostF2Build) {
     let mut r = SiftF2BlReq::default().with_i32s([1, 19]).p(0, bs);
     unsafe { bl_fast(1, &mut r) };
 }
@@ -428,7 +428,7 @@ pub unsafe fn sift_r3_st_max_safe_fds() -> c_int {
 }
 
 pub unsafe fn sift_r3_st_dsa_alloc0_try(
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
     bytes: usize,
     out: &mut u64,
     err: &mut SiftErrBuf,
@@ -445,7 +445,7 @@ pub unsafe fn sift_r3_st_dsa_alloc0_try(
 }
 
 pub unsafe fn sift_r3_st_dsa_alloc_no_oom_try(
-    dsa: *mut c_void,
+    dsa: *mut PgDsaArea,
     bytes: usize,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -463,7 +463,7 @@ pub unsafe fn sift_r3_st_dsa_alloc_no_oom_try(
 pub unsafe fn sift_r3_st_buffile_create_fileset_try(
     fs: *mut c_void,
     name: *const c_char,
-    out: &mut *mut c_void,
+    out: &mut *mut HostBufFile,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
@@ -471,7 +471,7 @@ pub unsafe fn sift_r3_st_buffile_create_fileset_try(
         .ptrs((fs, name.cast_mut()));
     let st = unsafe { bl_op(2, &mut r, err) };
     if st == SiftStatus::Ok {
-        *out = r.p[2];
+        *out = r.p[2].cast();
     }
     st
 }
@@ -479,14 +479,14 @@ pub unsafe fn sift_r3_st_buffile_create_fileset_try(
 pub unsafe fn sift_r3_st_buffile_open_fileset_try(
     fs: *mut c_void,
     name: *const c_char,
-    out: &mut *mut c_void,
+    out: &mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = SiftF2BlReq::default()
         .with_i32s([5, 1])
         .ptrs((fs, name.cast_mut()));
     unsafe { crate::storage::build::bl_pg::bl_op_res(2, &mut r) }?;
 
-    *out = r.p[2];
+    *out = r.p[2].cast();
 
     Ok(())
 }
@@ -502,19 +502,22 @@ pub unsafe fn sift_r3_st_buffile_delete_fileset_try(
 }
 
 pub unsafe fn sift_r3_st_buffile_export_close_try(
-    bf: *mut c_void,
+    bf: *mut HostBufFile,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([5, 3]).p(0, bf);
     unsafe { bl_op(2, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_st_buffile_close_try(bf: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_st_buffile_close_try(
+    bf: *mut HostBufFile,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([5, 4]).p(0, bf);
     unsafe { bl_op(2, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_st_buffile_close_slot(slot: *mut *mut c_void, unwind: bool) {
+pub unsafe fn sift_r3_st_buffile_close_slot(slot: *mut *mut HostBufFile, unwind: bool) {
     let mut r = SiftF2BlReq::default()
         .with_i32s([2, 6, i32::from(unwind)])
         .p(0, slot);
@@ -522,7 +525,7 @@ pub unsafe fn sift_r3_st_buffile_close_slot(slot: *mut *mut c_void, unwind: bool
 }
 
 pub unsafe fn sift_r3_st_buffile_read_try(
-    bf: *mut c_void,
+    bf: *mut HostBufFile,
     dst: *mut c_void,
     len: usize,
     got_out: &mut usize,

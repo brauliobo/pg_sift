@@ -647,7 +647,7 @@ pub unsafe extern "C" fn sift_agg_placeholder_strip(n: *mut c_void) -> *mut c_vo
 }
 
 pub unsafe extern "C" fn sift_agg_placeholder_unwrap(
-    root: *const c_void,
+    root: *const sift_abi::HostPlannerInfo,
     n: *const c_void,
 ) -> *const c_void {
     if n.is_null()

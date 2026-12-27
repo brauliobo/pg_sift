@@ -25,7 +25,7 @@ use sift_pg_f2_storage::storage::compact::hybrid_ops::CSiftZone;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, PgList};
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 
 pub use sift_pg_f2_scope::shared::TWO_MAX_KEYS;
@@ -283,8 +283,8 @@ pub struct CTwoSpineProbeEntry {
 #[derive(Copy, Clone)]
 pub struct CTwoSpineState {
     pub hash: *mut c_void,
-    pub probe_slot: *mut c_void,
-    pub spine_cx: *mut c_void,
+    pub probe_slot: *mut sift_abi::HostSlot,
+    pub spine_cx: *mut sift_abi::PgExprContext,
     pub spine_expr: [*mut c_void; TWO_MAX_KEYS],
     pub lookup_leaf: [c_int; TWO_STAR_MAX_DIMS],
     pub lookup_expand: u32,
@@ -401,7 +401,7 @@ pub struct CTwoPreaggCtx {
     pub _pad8: [u8; 2],
     pub pb: CTwoPartBind,
     pub derived_cubes: *mut CTwoPartBind,
-    pub stored: *mut c_void,
+    pub stored: *mut PgList,
     pub stored_shared: bool,
     pub _pad9: [u8; 7],
     pub stored_rejected_mask: u64,
@@ -431,12 +431,12 @@ pub struct CSiftDerivedListBindCtx {
     pub u: *const CTwoUnRun,
     pub ext: *const CSiftTwoExtPlan,
     pub cache_cx: *mut HostMemCtx,
-    pub qual_cache: *mut c_void,
+    pub qual_cache: *mut PgList,
     pub mvcc_cache: *mut c_void,
     pub static_quals_ready: bool,
     pub _pad: [u8; 7],
     pub static_quals_canon: *mut c_void,
-    pub validations: *mut c_void,
+    pub validations: *mut PgList,
     pub validation_mem: *mut CSiftMemTracker,
 }
 
@@ -455,7 +455,7 @@ pub struct CTwoQualCacheEntry {
 pub struct CTwoLookupValidation {
     pub index: u32,
     pub _pad: u32,
-    pub snapshot: *mut c_void,
+    pub snapshot: *mut sift_abi::HostSnap,
     pub cache: *mut c_void,
 }
 

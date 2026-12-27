@@ -43,7 +43,7 @@ pub struct CPreaggIndexSpec {
     pub _pad1: u32,
     pub dict_leaves: *mut c_void,
     pub image_leaves: *mut c_void,
-    pub input_leaves: *mut c_void,
+    pub input_leaves: *mut sift_abi::PgBitmapset,
     pub predicate: *mut c_void,
     pub att_bloom: u64,
     pub stream_caps: CPreaggStreamCaps,
@@ -343,20 +343,26 @@ pub struct CDerivedOps {
     pub parallel: bool,
     pub _pad1: [u8; 5],
     pub base_error: *const c_void,
-    pub allow_parallel: Option<unsafe extern "C" fn(*const c_void) -> bool>,
+    pub allow_parallel:
+        Option<unsafe extern "C" fn(*const crate::preagg::api::abi::CPreaggIndexSpec) -> bool>,
     pub covers: *const c_void,
     pub validate: *const c_void,
     pub prepare_build: *const c_void,
     pub prepare_concurrent_scan: *const c_void,
     pub prepare: Option<
-        unsafe extern "C" fn(*mut c_void, *mut c_void, *const CDerivedBase, bool) -> *mut c_void,
+        unsafe extern "C" fn(
+            *mut c_void,
+            *mut c_void,
+            *const CDerivedBase,
+            bool,
+        ) -> *mut crate::preagg::api::abi::CPreaggIndexSpec,
     >,
     pub build_part: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *mut c_void,
             *const CDerivedBase,
-            *const c_void,
+            *const crate::preagg::api::abi::CPreaggIndexSpec,
             *const SiftDerivedSourcePart,
             *mut SiftDerivedBuildPrefix,
         ),
@@ -381,7 +387,7 @@ pub struct CDerivedOps {
             *mut c_void,
             *mut c_void,
             *const CDerivedBase,
-            *const c_void,
+            *const crate::preagg::api::abi::CPreaggIndexSpec,
             *const SiftDerivedSourcePart,
             *const SiftDerivedLedger,
             *mut SiftDerivedBuildPrefix,
@@ -390,7 +396,7 @@ pub struct CDerivedOps {
     pub finish: Option<
         unsafe extern "C" fn(
             *mut c_void,
-            *const c_void,
+            *const crate::preagg::api::abi::CPreaggIndexSpec,
             *const SiftDerivedLedger,
             *mut SiftDerivedBuildPrefix,
         ),
@@ -411,7 +417,8 @@ pub struct CDerivedOps {
         ) -> c_int,
     >,
     pub hash_options: *const c_void,
-    pub col_delta_bloom: Option<unsafe extern "C" fn(*const c_void) -> u64>,
+    pub col_delta_bloom:
+        Option<unsafe extern "C" fn(*const crate::preagg::api::abi::CPreaggIndexSpec) -> u64>,
     pub relocate_tail: Option<
         unsafe extern "C" fn(*mut c_void, *const SiftDerivedLedger, *mut c_void, u64) -> bool,
     >,
@@ -421,7 +428,9 @@ const _: () = assert!(size_of::<CDerivedOps>() == 160);
 
 /// Returns pointer to the `SiftUncommittedGuard` embedded in `SiftDerivedBuild` at offset 520.
 #[inline]
-pub(crate) unsafe fn derived_build_guard_ptr(build: *mut SiftDerivedBuildPrefix) -> *mut c_void {
+pub(crate) unsafe fn derived_build_guard_ptr(
+    build: *mut SiftDerivedBuildPrefix,
+) -> *mut sift_abi::HostBuildGuard {
     // SAFETY: verified by gcc probe (`OFF SiftDerivedBuild.guard = 520`).
     unsafe { build.byte_add(520).cast() }
 }
@@ -435,9 +444,11 @@ pub(crate) unsafe fn derived_build_guard_armed(build: *const SiftDerivedBuildPre
 
 /// Returns `guard.cx` from `SiftDerivedBuild` (`offset 520 + 8`).
 #[inline]
-pub(crate) unsafe fn derived_build_guard_cx(build: *const SiftDerivedBuildPrefix) -> *mut c_void {
+pub(crate) unsafe fn derived_build_guard_cx(
+    build: *const SiftDerivedBuildPrefix,
+) -> *mut sift_abi::HostMemCtx {
     // SAFETY: verified by gcc probe (`OFF SiftUncommittedGuard.cx = 8`).
-    unsafe { *build.byte_add(520 + 8).cast::<*mut c_void>() }
+    unsafe { (*build.byte_add(520 + 8).cast::<*mut c_void>()).cast() }
 }
 
 /// Returns `guard.rel` from `SiftDerivedBuild` (`offset 520 + 0`).

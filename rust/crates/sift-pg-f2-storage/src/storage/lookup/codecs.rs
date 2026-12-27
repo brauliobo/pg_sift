@@ -199,8 +199,8 @@ const _: () = assert!(size_of::<CLookupRawCubePart>() == 144);
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftLookupRawCubeBuild {
-    cx: *mut c_void,
-    gcx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    gcx: *mut sift_abi::HostMemCtx,
     h: CDerivedListHdr,
     out_plan: SiftPreaggPlan,
     raw_plan: SiftPreaggPlan,
@@ -225,7 +225,7 @@ unsafe fn sift_part_read_section(
     len: *mut u64,
 ) -> *mut c_char {
     // SAFETY: delegates to shared `part_read_section`.
-    unsafe { part_read_section(rel, part.cast(), tag, len) }
+    unsafe { part_read_section(rel, part, tag, len) }
 }
 
 unsafe extern "C" fn raw_dicts_reset_cb(arg: *mut c_void) {
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_lookup_raw_eligible(
 /// # Safety
 /// All pointers must be valid per C contract.
 pub(crate) unsafe fn sift_lookup_raw_begin(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     out_plan: *const SiftPreaggPlan,
     h: *const CDerivedListHdr,
     ng: u32,
@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         let rc = host_alloc_bytes(size_of::<SiftLookupRawCubeBuild>(), true)
             .cast::<SiftLookupRawCubeBuild>();
         (*rc).cx = cx;
-        (*rc).gcx = sift_mem_allocset_create(cx, c"sift raw cube granule".as_ptr());
+        (*rc).gcx = sift_mem_allocset_create(cx, c"sift raw cube granule".as_ptr()).cast();
         (*rc).h = *hr;
         (*rc).out_plan = *opr;
         (*rc).base_ncols = opr.ncols;
@@ -874,11 +874,11 @@ pub unsafe fn sift_rs_lookup_raw_decode_api(
 pub unsafe fn sift_lookup_raw_open(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> *mut CLookupRawCubePart {
     // SAFETY: zero live `Drop` locals across PG/FFI calls.
     unsafe {
-        let sec = sift_part_section(part.cast(), SEC_LOOKUP_RAW_CUBE);
+        let sec = sift_part_section(part, SEC_LOOKUP_RAW_CUBE);
         if sec.is_null() {
             return ptr::null_mut();
         }
@@ -909,7 +909,7 @@ pub unsafe fn sift_lookup_raw_open(
         sift_pg_base::pg::frame::pg_result(rel, || {
             sift_rs_preagg_part_open_embedded(
                 rel,
-                part.cast(),
+                part,
                 SEC_LOOKUP_RAW_CUBE,
                 pa_off,
                 pa_len,

@@ -333,7 +333,7 @@ pub(crate) unsafe fn bind_filters(
         let clauses =
             mcxt_alloc(cx, n as usize * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
         for f in 0..n {
-            let q = list_nth_ptr((*spec).filter, f);
+            let q = list_nth_ptr((*spec).filter.cast(), f);
             let ok = c_try(|| {
                 crate::host::sift_agg_clause_bind(
                     cx.cast(),

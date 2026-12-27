@@ -23,7 +23,7 @@ pub unsafe fn sift_f2a_mpost_close_files(a: *mut SiftMpostAccC, close_file: *con
 
 #[inline]
 pub unsafe fn sift_f2a_gran_source_runs_opt(
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     out: *mut SiftEntHomeC,
     caller: *mut HostMemCtx,
@@ -31,7 +31,10 @@ pub unsafe fn sift_f2a_gran_source_runs_opt(
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[3, gidx], &[src.cast_mut(), out.cast(), caller.cast()]);
+    let mut a = SiftF2aPgArgs::new(
+        &[3, gidx],
+        &[src.cast_mut().cast(), out.cast(), caller.cast()],
+    );
     let st = unsafe { f2a_op(12, &mut a, err) };
     unsafe { (*has_cb, *n_out) = (a.b[0], if st == SiftStatus::Ok { a.n[2] } else { 0 }) };
     st
@@ -179,7 +182,7 @@ pub unsafe fn sift_f2a_merge_job_mpost_info(
 ) -> SiftStatus {
     unsafe {
         let job = &*job_v;
-        let sp = &*job.spec.cast::<SiftScopeBuildSpecC>();
+        let sp = &*job.spec;
         *nsrc = job.nsrc;
         *srcs_out = ptr::null();
         *metas_out = ptr::null();
@@ -263,11 +266,11 @@ pub unsafe fn sift_f2a_pair_diff_cb(
 #[inline]
 pub unsafe fn sift_f2a_pck2_probe_write(
     pm: *const SiftScopePairMapC,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     handled_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[7], &[unsafe { (*pm).probe }, out]);
+    let mut a = SiftF2aPgArgs::new(&[7], &[unsafe { (*pm).probe }, out.cast()]);
     let st = unsafe { f2a_op(7, &mut a, err) };
     if st == SiftStatus::Ok {
         *handled_out = a.b[0];
@@ -290,7 +293,7 @@ pub unsafe fn sift_f2a_cow_call_scan_cb(
 #[inline]
 pub unsafe fn sift_f2a_cow_walk_touched(
     pm: *const SiftScopePairMapC,
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     lo: u32,
     hi: u32,
     ts_ctx: *mut c_void,
@@ -298,7 +301,7 @@ pub unsafe fn sift_f2a_cow_walk_touched(
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
         &[10, lo, hi],
-        &[pm.cast_mut().cast(), src.cast_mut(), ts_ctx],
+        &[pm.cast_mut().cast(), src.cast_mut().cast(), ts_ctx],
     )
     .flags(&[false]);
     unsafe { f2a_op(16, &mut a, err) }
@@ -339,7 +342,7 @@ pub unsafe fn sift_f2a_em_test_note_slot_cache_hit() {
 
 #[inline]
 pub unsafe fn sift_f2a_gran_source_rows_direct(
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     rows: *mut SiftScopeRowsFullC,
     map_out: *mut *const SiftScopeDictMapC,
@@ -348,7 +351,7 @@ pub unsafe fn sift_f2a_gran_source_rows_direct(
     let mut a = SiftF2aPgArgs::new(
         &[2, gidx],
         &[
-            src.cast_mut(),
+            src.cast_mut().cast(),
             rows.cast(),
             core::ptr::null_mut(),
             map_out.cast(),
@@ -517,11 +520,11 @@ pub unsafe fn sift_f2a_em_test_note_sparse_drop() {
 
 #[inline]
 pub unsafe fn sift_f2a_gran_source_cube_direct(
-    src: *const c_void,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     out: *mut SiftScopeGranCubeC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftF2aPgArgs::new(&[1, gidx], &[src.cast_mut(), out.cast()]);
+    let mut a = SiftF2aPgArgs::new(&[1, gidx], &[src.cast_mut().cast(), out.cast()]);
     unsafe { f2a_op(12, &mut a, err) }
 }

@@ -80,7 +80,7 @@ pub unsafe fn sift_transform_source_gens(
         sift_f2_pg_xform_visit(2);
         let pgen = (*part).hdr.part_gen;
         pg_result_out(base_rel.cast(), false, |ok| {
-            sift_rs_xform_source_gens(base_rel, part.cast(), pgen, gens, ok)
+            sift_rs_xform_source_gens(base_rel, part, pgen, gens, ok)
         })
     }
 }

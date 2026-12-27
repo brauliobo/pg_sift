@@ -73,21 +73,27 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
     }
 }
 
-fn scope_write_bytes(out: *mut c_void, data: &[u8]) -> Result<(), SiftError> {
+fn scope_write_bytes(
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    data: &[u8],
+) -> Result<(), SiftError> {
     if data.is_empty() {
         return Ok(());
     }
-    unsafe { super::write_scope_data(out.cast(), data.as_ptr().cast(), data.len() as u64) }
+    unsafe { super::write_scope_data(out, data.as_ptr().cast(), data.len() as u64) }
 }
 
-fn scope_write_val<T: Copy>(out: *mut c_void, v: &T) -> Result<(), SiftError> {
+fn scope_write_val<T: Copy>(
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    v: &T,
+) -> Result<(), SiftError> {
     // SAFETY: `T` is `#[repr(C)]` plain data.
     let bytes =
         unsafe { slice::from_raw_parts(core::ptr::from_ref(v).cast::<u8>(), size_of::<T>()) };
     scope_write_bytes(out, bytes)
 }
 
-pub(crate) fn out_len_of(out: *const c_void) -> u64 {
+pub(crate) fn out_len_of(out: *const crate::cube::abi::SiftScopeWriteC) -> u64 {
     let (len, _, _, _) = super::scope_write_meta(out);
     len
 }
@@ -110,7 +116,7 @@ fn raw_read_bytes(
 /// All non-optional pointers must satisfy the C signature contract.
 pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
     raw_obj: *const CSiftScopeSection,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     old_ctree: *mut CScopeChunkReader,
     chunk_dirty: *const bool,
     chunk_max_raw: u64,
@@ -119,7 +125,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = false;
     // SAFETY: checks `out->stop`.
-    if unsafe { sift_f2b_hook_write_stopped(out.cast()) } {
+    if unsafe { sift_f2b_hook_write_stopped(out) } {
         return Ok(());
     }
     #[cfg(feature = "testing")]

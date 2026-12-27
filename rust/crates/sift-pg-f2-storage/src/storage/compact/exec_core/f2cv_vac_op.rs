@@ -33,20 +33,16 @@ unsafe extern "C" {
         nc: c_int,
         extrema: bool,
     );
-    pub(crate) fn sift_f2v_vm_bounds(
-        heap: *mut sift_abi::HostRel,
-        nb: *mut u32,
-        nvm: *mut u32,
-    ) -> bool;
-    pub(crate) fn sift_f2v_vm_read_page(heap: *mut sift_abi::HostRel, blk: u32, words: *mut u64);
+    pub(crate) fn sift_f2v_vm_bounds(heap: *mut HostRel, nb: *mut u32, nvm: *mut u32) -> bool;
+    pub(crate) fn sift_f2v_vm_read_page(heap: *mut HostRel, blk: u32, words: *mut u64);
     pub(crate) fn sift_f2v_stat_add(stat: c_int, delta: i64);
     pub(crate) fn sift_f2v_drop_dsm_wide_fail();
-    pub(crate) fn sift_f2v_req_check(rel: *mut sift_abi::HostRel, kind: c_int) -> c_int;
+    pub(crate) fn sift_f2v_req_check(rel: *mut HostRel, kind: c_int) -> c_int;
     pub(crate) fn sift_f2v_index_delta_fold(mode: c_int) -> c_int;
     pub(crate) fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32);
     pub(crate) fn sift_f2v_maint_ring_swap(open: bool, saved: *mut *mut c_void);
     pub(crate) fn sift_vac_drop_clock_horizon(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         store: *const CSiftF2Store,
         slot: c_int,
         cutoff: i64,
@@ -56,7 +52,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     #[cfg(feature = "testing")]
     pub(crate) fn sift_f2c_test_delete_aborted_subxact(
-        rel: *mut sift_abi::HostRel,
+        rel: *mut HostRel,
         part_id: u64,
         key_lo: *const u8,
         d: *const CSiftPartDesc,
@@ -188,12 +184,12 @@ pub(crate) unsafe fn sift_f2c_hyb_put_cc_ints(
     out.data
 }
 
-pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: *mut sift_abi::HostRel) -> bool {
+pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: *mut HostRel) -> bool {
     unsafe {
         let sc = crate::host::sift_f2s_scope_dependents(rel);
         let has = !sc.is_null();
         if has {
-            list_free(sc);
+            list_free(sc.cast());
         }
         has
     }
@@ -310,10 +306,7 @@ pub unsafe fn sift_transform_preagg_caps(
     }
 }
 
-pub(crate) unsafe fn sift_f2v_drop_finish_stats(
-    rel: *mut sift_abi::HostRel,
-    store: *const CSiftF2Store,
-) {
+pub(crate) unsafe fn sift_f2v_drop_finish_stats(rel: *mut HostRel, store: *const CSiftF2Store) {
     unsafe {
         if (*store).opts.vacuum_truncate {
             let _ = crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink(rel, false);
@@ -497,7 +490,7 @@ pub(crate) unsafe fn sift_f2c_test_compact_delete_take(xid_out: &mut u32) -> c_i
 }
 
 #[cfg(feature = "testing")]
-unsafe fn l0_bytes_rs(rel: *mut sift_abi::HostRel, e: *const CSiftPartitionEntry) -> u64 {
+unsafe fn l0_bytes_rs(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u64 {
     let mut np: c_int = 0;
     let parts = unsafe { sift_manifest_read_parts(rel, e, &mut np) };
     let mut bytes = 0u64;

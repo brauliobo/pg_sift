@@ -41,8 +41,8 @@ impl WhyRow {
     }
 }
 pub(crate) struct RefusalNote {
-    pub(crate) context: *mut c_void,
-    pub(crate) list: *mut c_void,
+    pub(crate) context: *mut sift_abi::HostMemCtx,
+    pub(crate) list: *mut sift_abi::PgList,
     pub(crate) name: *mut c_void,
     pub(crate) slug: *mut c_void,
     pub(crate) reason: *mut c_void,
@@ -59,7 +59,7 @@ pub(crate) struct RefusalNote {
 }
 impl RefusalNote {
     pub(crate) fn execute(self) -> Result<*mut c_void, SiftError> {
-        let old = pg_leaf::switch(self.context);
+        let old = pg_leaf::switch(self.context.cast());
         let nt = pg_leaf::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
         let arm = invoke::call!(pnstrdup, ptr_ptr_u64, p2u(self.name), self.name_len)?;
         let rsn = invoke::call!(pnstrdup, ptr_ptr_u64, p2u(self.reason), self.reason_len)?;
@@ -109,7 +109,7 @@ impl RefusalNote {
                 (FD_SIFTREFUSALNOTE_LINKED_RATIO, self.linked_ratio.to_bits()),
             ],
         );
-        let lst = pg_leaf::append(self.list, nt)?;
+        let lst = pg_leaf::append(self.list.cast(), nt)?;
         let _ = pg_leaf::switch(old);
         Ok(lst)
     }
@@ -175,7 +175,9 @@ pub(crate) fn scope_unread(plan: *mut c_void) -> Result<(*mut c_void, bool), Sif
     let unread = u2p(invoke::call!(sift_agg_scope_unread, ptr_ptr, p2u(p))?);
     Ok((unread, planned != 0))
 }
-pub(crate) fn begin_explain(fcinfo: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+pub(crate) fn begin_explain(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let ap = SiftApArgs::default().ptrs((fcinfo,));
     let r = op_d(1, 3, ap)?;
     Ok((r.p[0], r.p[1]))
@@ -236,7 +238,7 @@ pub(crate) fn specs_context() -> Result<*mut c_void, SiftError> {
 }
 pub(crate) fn publish_specs(
     rel: u32,
-    context: *mut c_void,
+    context: *mut sift_abi::HostMemCtx,
     text: *mut c_void,
     specs: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -384,23 +386,23 @@ pub(crate) fn memo_matches(slot: *mut c_void, context: *mut c_void) -> Result<bo
 }
 
 pub(crate) fn parallel_workers(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     index: *mut c_void,
     limit: i32,
 ) -> Result<i32, SiftError> {
-    let p0 = fd_get(rel, FD_RELOPTINFO_PAGES) as u32 as f64;
+    let p0 = fd_get(rel.cast(), FD_RELOPTINFO_PAGES) as u32 as f64;
     let p1 = fd_get(index, FD_INDEXOPTINFO_PAGES) as u32 as f64;
     Ok(invoke::call!(
         compute_parallel_worker,
         int_ptr_f64_f64_int,
-        p2u(rel),
+        p2u(rel.cast()),
         (-1.0f64).to_bits(),
         p1.max(p0).to_bits(),
         limit as u64
     )? as i32)
 }
 pub(crate) fn partial_path(
-    rel: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
     serial: *mut c_void,
     workers: i32,
     rows: f64,
@@ -424,15 +426,21 @@ pub(crate) fn partial_path(
             (FD_PATH_TOTAL_COST, total.to_bits()),
         ],
     );
-    pg_leaf::add_partial_path(rel, par)?;
+    pg_leaf::add_partial_path(rel.cast(), par)?;
     Ok(())
 }
 
-pub(crate) fn secured(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
-    Ok(invoke::call!(rel_secured, bool_ptr_ptr, p2u(root), p2u(rel))? != 0)
+pub(crate) fn secured(
+    root: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
+    Ok(invoke::call!(rel_secured, bool_ptr_ptr, p2u(root), p2u(rel.cast()))? != 0)
 }
-pub(crate) fn has_score(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
-    Ok(invoke::call!(score_exprs, ptr_ptr_ptr, p2u(root), p2u(rel))? != 0)
+pub(crate) fn has_score(
+    root: *mut c_void,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
+    Ok(invoke::call!(score_exprs, ptr_ptr_ptr, p2u(root), p2u(rel.cast()))? != 0)
 }
 
 pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {

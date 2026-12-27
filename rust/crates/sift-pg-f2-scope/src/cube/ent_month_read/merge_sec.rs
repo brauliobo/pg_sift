@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_f2a_em_split(
         // SAFETY: reads sample entry at `at`.
         crate::try_status!(unsafe {
             sift_f2a_bytes_read(
-                largest.cast::<c_void>(),
+                largest,
                 hdr.entries_off + at * esz,
                 esz,
                 ptr::from_mut(&mut e).cast::<c_void>(),
@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_f2a_em_stitch(
         &mut *eo
     };
     // SAFETY: computes current relative base offset.
-    let base = unsafe { sift_f2a_write_len(eor.out.cast()) } - eor.base;
+    let base = unsafe { sift_f2a_write_len(eor.out) } - eor.base;
     let mut c = EmSecCur::new(sec);
     let mut ok = false;
     // SAFETY: opens shard header.
@@ -139,7 +139,7 @@ pub unsafe fn sift_rs_f2a_em_stitch(
         // SAFETY: reads day mask wire length.
         let dm_ok = match unsafe {
             em_dm_wire_len_inner(
-                sec.cast::<c_void>(),
+                sec,
                 c.hdr.cubes_off + c.cur.cube_off + u64::from(c.cur.cube_len),
                 c.cur.day_mask_len,
                 &mut dm_bytes,
@@ -175,9 +175,7 @@ pub unsafe fn sift_rs_f2a_em_stitch(
         crate::try_status!(unsafe { c.next(err) });
     }
     // SAFETY: streams cube payload range into `eor.out`.
-    unsafe {
-        sift_f2a_scope_stream_range(eor.out, sec.cast::<c_void>(), c.hdr.cubes_off, end_off, err)
-    }
+    unsafe { sift_f2a_scope_stream_range(eor.out, sec, c.hdr.cubes_off, end_off, err) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -190,7 +188,7 @@ unsafe fn em_merge_sections_impl(
     ndrop_parts: u32,
     lo: *const i64,
     hi: *const i64,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
@@ -289,7 +287,7 @@ unsafe fn em_merge_sections_impl(
                 // SAFETY: reads day mask wire length.
                 let dm_ok = unsafe {
                     em_dm_wire_len_inner(
-                        c.sec.cast::<c_void>(),
+                        c.sec,
                         c.hdr.cubes_off + e.cube_off + u64::from(e.cube_len),
                         e.day_mask_len,
                         &mut dm_bytes,
@@ -314,7 +312,7 @@ unsafe fn em_merge_sections_impl(
             // SAFETY: views bytes of entry cube + day mask.
             let (owned, bytes) = unsafe {
                 crate::f2::cube::bytes_view(
-                    c.sec.cast::<c_void>(),
+                    c.sec,
                     c.hdr.cubes_off + e.cube_off,
                     u64::from(e.cube_len) + u64::from(dm_bytes),
                     err,
@@ -345,7 +343,7 @@ unsafe fn em_merge_sections_impl(
 
         if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
             // SAFETY: reads `eo.out->len`.
-            let off = unsafe { sift_f2a_write_len(eo.out.cast()) } - eo.base;
+            let off = unsafe { sift_f2a_write_len(eo.out) } - eo.base;
             let dm_bytes = match read_dm_len(&cur[s0], &e0) {
                 Ok(v) => v,
                 Err(st) => {
@@ -357,7 +355,7 @@ unsafe fn em_merge_sections_impl(
             status = unsafe {
                 sift_f2a_scope_stream_range(
                     eo.out,
-                    cur[s0].sec.cast::<c_void>(),
+                    cur[s0].sec,
                     cur[s0].hdr.cubes_off + e0.cube_off,
                     u64::from(e0.cube_len) + u64::from(dm_bytes),
                     err,
@@ -463,7 +461,7 @@ unsafe fn em_merge_sections_impl(
 pub unsafe fn sift_rs_f2a_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `em_merge_sections_impl`.
@@ -495,7 +493,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     nsecs: u32,
     lo: *const i64,
     hi: *const i64,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
     err: *mut SiftErrBuf,
@@ -532,7 +530,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     ndrop_parts: u32,
     extras: *const SiftScopeSectionC,
     nextras: u32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut all = Vec::with_capacity((nextras as usize) + 1);
@@ -575,7 +573,7 @@ pub unsafe fn sift_rs_f2a_em_merge_filtered(
     ndrop: u32,
     extras: *const SiftScopeSectionC,
     nextras: u32,
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_rs_f2a_em_merge_filtered_parts`.

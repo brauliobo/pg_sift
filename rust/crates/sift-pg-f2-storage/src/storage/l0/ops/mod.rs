@@ -122,7 +122,7 @@ pub struct CStagePart {
     pub part_id: u64,
     pub key_lo: [u8; SIFT_BOUND_BYTES],
     pub key_hi: [u8; SIFT_BOUND_BYTES],
-    pub rb: *mut c_void,
+    pub rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     pub _pad0: [u8; 16],
     pub tid_min: u64,
     pub tid_max: u64,
@@ -141,128 +141,130 @@ const _: () = assert!(core::mem::size_of::<CStagePart>() == 264);
 
 // Verified SiftTxnStage accessors (sizeof == 608).
 #[inline]
-pub fn st_cx(st: *const c_void) -> *mut c_void {
+pub fn st_cx(st: *const sift_abi::HostTransactionStage) -> *mut sift_abi::HostMemCtx {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *st.cast::<*mut c_void>() }
+    unsafe { (*st.cast::<*mut c_void>()).cast() }
 }
 #[inline]
-pub fn st_spec(st: *const c_void) -> *const c_void {
+pub fn st_spec(
+    st: *const sift_abi::HostTransactionStage,
+) -> *const sift_pg_base::abi::CSiftPartSpec {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(24) }
+    unsafe { st.byte_add(24).cast() }
 }
 #[inline]
-pub fn st_routing_mut(st: *mut c_void) -> *mut c_void {
+pub fn st_routing_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { st.byte_add(200) }
+    unsafe { st.byte_add(200).cast() }
 }
 #[inline]
-pub fn st_updates_slot(st: *mut c_void) -> *mut *mut c_void {
+pub fn st_updates_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut c_void {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(400).cast() }
 }
 #[inline]
-pub fn st_parts_slot(st: *mut c_void) -> *mut *mut CStagePart {
+pub fn st_parts_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut CStagePart {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(408).cast() }
 }
 #[inline]
-pub fn st_nparts_mut(st: *mut c_void) -> *mut c_int {
+pub fn st_nparts_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(416).cast() }
 }
 #[inline]
-pub fn st_cap_parts_mut(st: *mut c_void) -> *mut c_int {
+pub fn st_cap_parts_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(420).cast() }
 }
 #[inline]
-pub fn st_part_htab_slot(st: *mut c_void) -> *mut *mut u32 {
+pub fn st_part_htab_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(424).cast() }
 }
 #[inline]
-pub fn st_part_htab_mask_mut(st: *mut c_void) -> *mut u32 {
+pub fn st_part_htab_mask_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(432).cast() }
 }
 #[inline]
-pub fn st_ndropped_mut(st: *mut c_void) -> *mut c_int {
+pub fn st_ndropped_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(456).cast() }
 }
 #[inline]
-pub fn st_dels(st: *const c_void) -> *mut CStageDel {
+pub fn st_dels(st: *const sift_abi::HostTransactionStage) -> *mut CStageDel {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *st.byte_add(504).cast() }
 }
 #[inline]
-pub fn st_ndels_mut(st: *mut c_void) -> *mut c_int {
+pub fn st_ndels_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(512).cast() }
 }
 #[inline]
-pub fn st_del_htab_slot(st: *mut c_void) -> *mut *mut u32 {
+pub fn st_del_htab_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(520).cast() }
 }
 #[inline]
-pub fn st_del_htab_cap_mut(st: *mut c_void) -> *mut u32 {
+pub fn st_del_htab_cap_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(528).cast() }
 }
 #[inline]
-pub fn st_dels_disordered_mut(st: *mut c_void) -> *mut bool {
+pub fn st_dels_disordered_mut(st: *mut sift_abi::HostTransactionStage) -> *mut bool {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(532).cast() }
 }
 #[inline]
-pub fn st_row_source(st: *const c_void) -> c_int {
+pub fn st_row_source(st: *const sift_abi::HostTransactionStage) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *st.byte_add(600).cast() }
 }
 #[inline]
-pub fn st_sub_max_mut(st: *mut c_void) -> *mut u32 {
+pub fn st_sub_max_mut(st: *mut sift_abi::HostTransactionStage) -> *mut u32 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { st.byte_add(604).cast() }
 }
 
 // Verified SiftRowBuf accessors.
 #[inline]
-pub(crate) fn rb_n(rb: *const c_void) -> c_int {
+pub(crate) fn rb_n(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.byte_add(16).cast() }
+    unsafe { (*rb).n }
 }
 #[inline]
-pub(crate) fn rb_tid(rb: *const c_void) -> *const u64 {
+pub(crate) fn rb_tid(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> *const u64 {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.byte_add(24).cast() }
+    unsafe { (*rb).tid }
 }
 #[inline]
-pub(crate) fn rb_mem_bytes(rb: *const c_void) -> usize {
+pub(crate) fn rb_mem_bytes(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> usize {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *rb.byte_add(200).cast() }
+    unsafe { (*rb).mem_bytes as usize }
 }
 
 // Verified SiftPartSpec accessors (sizeof == 176).
 #[inline]
-pub(crate) fn spec_ncols(s: *const c_void) -> c_int {
+pub(crate) fn spec_ncols(s: *const sift_pg_base::abi::CSiftPartSpec) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.byte_add(0).cast() }
+    unsafe { (*s).ncols }
 }
 #[inline]
-pub(crate) fn spec_kinds(s: *const c_void) -> *const c_int {
+pub(crate) fn spec_kinds(s: *const sift_pg_base::abi::CSiftPartSpec) -> *const c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.byte_add(8).cast() }
+    unsafe { (*s).kinds }
 }
 #[inline]
-pub(crate) fn spec_nsort(s: *const c_void) -> c_int {
+pub(crate) fn spec_nsort(s: *const sift_pg_base::abi::CSiftPartSpec) -> c_int {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.byte_add(16).cast() }
+    unsafe { (*s).nsort }
 }
 #[inline]
-pub(crate) fn spec_time_cols(s: *const c_void) -> [c_int; 2] {
+pub(crate) fn spec_time_cols(s: *const sift_pg_base::abi::CSiftPartSpec) -> [c_int; 2] {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *s.byte_add(92).cast() }
+    unsafe { (*s).time_cols }
 }
 
 // Verified SiftCell accessors (sizeof == 56).
@@ -284,45 +286,28 @@ pub(crate) fn cell_i(c: *const u8) -> i64 {
 }
 
 #[inline]
-pub unsafe fn sift_r3_l0_rowbuf_free(rb: *mut c_void) {
+pub unsafe fn sift_r3_l0_rowbuf_free(rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) {
     unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
 }
 #[inline]
 pub unsafe fn sift_r3_l0_rowbuf_drop_at_try(
-    rb: *mut c_void,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     idx: c_int,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_at(rb.cast(), idx) };
+    unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_at(rb, idx) };
     SiftStatus::Ok
 }
 #[inline]
 pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
-    rb: *mut c_void,
-    pred: unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool,
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    pred: crate::f2::storage::l0::rowbuf_reorder::SiftRowDrop,
     arg: *mut c_void,
     out: &mut c_int,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    struct RowDropPredicate {
-        pred: unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool,
-        arg: *mut c_void,
-    }
-    unsafe extern "C" fn adapt(
-        rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-        i: c_int,
-        ctx: *mut c_void,
-    ) -> bool {
-        let c = unsafe { &*ctx.cast::<RowDropPredicate>() };
-        unsafe { (c.pred)(rb.cast(), i, c.arg) }
-    }
-    let mut ctx = RowDropPredicate { pred, arg };
     unsafe {
-        *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if(
-            rb.cast(),
-            Some(adapt),
-            (&raw mut ctx).cast(),
-        );
+        *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if(rb, Some(pred), arg);
     }
     SiftStatus::Ok
 }
@@ -495,7 +480,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const c_void,
+    spec: *const sift_pg_base::abi::CSiftPartSpec,
     head: u32,
     started: *const u64,
     out: *mut bool,
@@ -514,7 +499,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
         if cx.is_null() {
             return SiftStatus::ErrOom;
         }
-        let old = sift_r3_mcxt_switch(cx);
+        let old = sift_r3_mcxt_switch(cx.cast());
         let mut rb = core::ptr::null_mut();
         let mut st = sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb, err);
         if st == SiftStatus::Ok {
@@ -552,9 +537,9 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
             }
             sift_r3_l0_rowbuf_free(rb.cast());
         }
-        let freed = sift_r3_p1_ctx_mem_allocated(cx);
+        let freed = sift_r3_p1_ctx_mem_allocated(cx.cast());
         let _ = sift_r3_mcxt_switch(old);
-        sift_r3_rb_ctx_delete(cx);
+        sift_r3_rb_ctx_delete(cx.cast());
         sift_r3_p1_mem_release_os(freed);
         st
     }

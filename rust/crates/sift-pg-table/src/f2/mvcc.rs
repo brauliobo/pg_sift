@@ -32,7 +32,11 @@ use crate::pg_leaf::mvcc::{
 ///
 /// # Safety
 /// `v`, `rel`, and `snap` must be valid pointers.
-pub unsafe fn sift_rs_tbl_f2_vis_begin(v: *mut c_void, rel: *mut HostRel, snap: *mut c_void) {
+pub unsafe fn sift_rs_tbl_f2_vis_begin(
+    v: *mut c_void,
+    rel: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+) {
     let next_epoch = PD_EPOCHS.with(|c| {
         let e = c.get().wrapping_add(1);
         c.set(e);
@@ -168,7 +172,7 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
 /// All pointers must be valid.
 pub unsafe fn sift_rs_tbl_f2_predicate_scan(
     rel: *mut HostRel,
-    snap: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: acquires relation predicate lock if serializable inside `SIFT_HOST_TRY`.
@@ -195,7 +199,7 @@ pub unsafe fn sift_rs_mv_page_pdel_get(
     part_id: u64,
     pd_head: u32,
     vis: *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     idx_out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `pdel_ptr` is a live `SiftTblPagePdelRs`.
@@ -229,7 +233,7 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
     vblock: u32,
     offmask: *mut u64,
     pdel_slot: &mut *mut c_void,
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut pdel_ptr = *pdel_slot;
@@ -237,7 +241,7 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
         let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast::<c_void>();
         // SAFETY: registers cleanup callback on `cx` inside `SIFT_HOST_TRY`.
         let st = unsafe {
-            crate::types::sift_host_mcxt_register_cb(cx.cast(), page_pdel_reset_cb, boxed, &mut eb)
+            crate::types::sift_host_mcxt_register_cb(cx, page_pdel_reset_cb, boxed, &mut eb)
         };
         if st != SiftStatus::Ok {
             // SAFETY: cleanup not registered, reclaim immediately.

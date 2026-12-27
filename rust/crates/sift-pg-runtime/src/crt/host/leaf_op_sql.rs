@@ -5,7 +5,7 @@ use super::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 
 use super::pg_syms::{
     ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, IndexGetRelation, MyDatabaseId,
@@ -445,7 +445,7 @@ pub(super) unsafe fn sql_active_idxs(
 pub(super) unsafe fn sql_status_guarded(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
-    a_p2: *mut c_void,
+    a_p2: *mut sift_abi::HostMemCtx,
     out_ret: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -467,7 +467,7 @@ pub(super) unsafe fn sql_status_guarded(
             };
             let _ =
                 super::sql_host::sift_crt_status_row_unreadable(row.cast(), cand.cast(), msg, err);
-            FreeErrorData(sa_p3);
+            FreeErrorData(sa_p3.cast());
             *out_ret = 1;
         } else {
             *out_ret = sa_u1;
@@ -539,11 +539,11 @@ pub(super) unsafe fn sql_maint_tbl_acl(a_p0: *mut c_void, err: *mut SiftErrBuf) 
 }
 
 pub(super) unsafe fn qual_copy_opexpr(
-    a_p0: *mut c_void,
+    a_p0: *mut PgNode,
     out_i0: &mut i64,
-    out_p0: &mut *mut c_void,
-    out_p1: &mut *mut c_void,
-    out_p2: &mut *mut c_void,
+    out_p0: &mut *mut PgNode,
+    out_p1: &mut *mut PgNode,
+    out_p2: &mut *mut PgNode,
     out_u0: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

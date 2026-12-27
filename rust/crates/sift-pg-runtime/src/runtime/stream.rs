@@ -60,25 +60,31 @@ unsafe fn page_init_seghdr(page: *mut u8, gen_id: u64) {
 }
 
 #[inline]
-unsafe fn sw_tell(sw: *const c_void) -> u64 {
+unsafe fn sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64 {
     #[cfg(feature = "host-pg")]
     // SAFETY: reads `sw->pos` directly in Rust.
     unsafe {
-        crate::crt::writer::sift_sw_tell(sw.cast::<crate::crt::writer::CStreamWriter>())
+        crate::crt::writer::sift_sw_tell(sw)
     }
     #[cfg(not(feature = "host-pg"))]
     // SAFETY: reads `sw->pos` via embedded host leaf.
     unsafe {
         let mut pos = 0u64;
-        let _ =
-            sift_util_embed_stream_op(3, sw.cast_mut(), ptr::null(), 0, &mut pos, ptr::null_mut());
+        let _ = sift_util_embed_stream_op(
+            3,
+            sw.cast_mut().cast(),
+            ptr::null(),
+            0,
+            &mut pos,
+            ptr::null_mut(),
+        );
         pos
     }
 }
 
 #[inline]
 unsafe fn sw_write_try(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     data: *const c_void,
     len: usize,
     eb: &mut SiftErrBuf,
@@ -86,23 +92,18 @@ unsafe fn sw_write_try(
     #[cfg(feature = "host-pg")]
     // SAFETY: calls Rust stream writer core directly (never longjmps).
     unsafe {
-        crate::crt::writer::sift_rs_r3_sw_write(
-            sw.cast::<crate::crt::writer::CStreamWriter>(),
-            data,
-            len,
-            eb,
-        )
+        crate::crt::writer::sift_rs_r3_sw_write(sw, data, len, eb)
     }
     #[cfg(not(feature = "host-pg"))]
     // SAFETY: calls embedded `sift_sw_write` inside `UTIL_TRY`.
     unsafe {
-        sift_util_embed_stream_op(1, sw, data, len, ptr::null_mut(), eb)
+        sift_util_embed_stream_op(1, sw.cast(), data, len, ptr::null_mut(), eb)
     }
 }
 
 #[inline]
 unsafe fn wt_write_page_impl(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     page: *mut u8,
     out_blk: &mut u32,
     eb: &mut SiftErrBuf,
@@ -116,7 +117,7 @@ unsafe fn wt_write_page_impl(
     // SAFETY: writes page via embedded `sift_wt_write_page` inside `UTIL_TRY`.
     unsafe {
         let mut blk64 = 0u64;
-        let st = sift_util_embed_stream_op(0, wt, page.cast::<c_void>(), 0, &mut blk64, eb);
+        let st = sift_util_embed_stream_op(0, wt.cast(), page.cast::<c_void>(), 0, &mut blk64, eb);
         *out_blk = blk64 as u32;
         st
     }
@@ -135,7 +136,7 @@ fn fail_invariant(msg: &str) -> (SiftStatus, SiftErrBuf) {
 /// `wt` and `h` must be valid; `ext` holds `n` extents when `n > 0`; `extra` holds `extralen` bytes when `extralen > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_write_seghdr(
-    wt: *mut c_void,
+    wt: *mut sift_abi::HostWriteTarget,
     h: *const c_void,
     ext: *const c_void,
     n: u32,
@@ -204,7 +205,10 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
 /// # Safety
 /// `sw` must point to a valid `SiftStreamWriter`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_align(sw: *mut c_void, align: usize) {
+pub unsafe extern "C" fn sift_sw_align(
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+    align: usize,
+) {
     if align == 0 || (align & (align - 1)) != 0 || align > SIFT_SIMD_ALIGN {
         let mut msg = StackFmt::<128>::new();
         let _ = write!(msg, "sift: invalid stream alignment {align}");
@@ -232,7 +236,7 @@ pub unsafe extern "C" fn sift_sw_align(sw: *mut c_void, align: usize) {
 }
 
 unsafe fn sw_write_file_inner(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     file: *mut HostBufFile,
     mut len: u64,
 ) -> Result<(), (SiftStatus, SiftErrBuf)> {
@@ -265,7 +269,11 @@ unsafe fn sw_write_file_inner(
 /// # Safety
 /// `sw` and `file` must be valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_write_file(sw: *mut c_void, file: *mut HostBufFile, len: u64) {
+pub unsafe extern "C" fn sift_sw_write_file(
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+    file: *mut HostBufFile,
+    len: u64,
+) {
     // SAFETY: `sw_write_file_inner` drops its `Vec<u8>` buffer before returning `Err`.
     if let Err((st, eb)) = unsafe { sw_write_file_inner(sw, file, len) } {
         // SAFETY: zero live `Drop` locals.
@@ -274,7 +282,7 @@ pub unsafe extern "C" fn sift_sw_write_file(sw: *mut c_void, file: *mut HostBufF
 }
 
 unsafe fn sw_write_spool_inner(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     sp: *mut c_void,
 ) -> Result<(), (SiftStatus, SiftErrBuf)> {
     // SAFETY: `sp` is valid.
@@ -305,7 +313,10 @@ unsafe fn sw_write_spool_inner(
 /// # Safety
 /// `sw` and `sp` must be valid; `sp` is consumed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_write_spool(sw: *mut c_void, sp: *mut c_void) {
+pub unsafe extern "C" fn sift_sw_write_spool(
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+    sp: *mut c_void,
+) {
     // SAFETY: `sw_write_spool_inner` drops its `Vec<u8>` buffer before returning `Err`.
     if let Err((st, eb)) = unsafe { sw_write_spool_inner(sw, sp) } {
         // SAFETY: zero live `Drop` locals.
@@ -314,7 +325,7 @@ pub unsafe extern "C" fn sift_sw_write_spool(sw: *mut c_void, sp: *mut c_void) {
 }
 
 unsafe fn sw_write_spool32_inner(
-    sw: *mut c_void,
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     sp: *mut c_void,
 ) -> Result<(), (SiftStatus, SiftErrBuf)> {
     let mut wide = [0u64; 256];
@@ -347,7 +358,10 @@ unsafe fn sw_write_spool32_inner(
 /// # Safety
 /// `sw` and `sp` must be valid; `sp` is consumed.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_sw_write_spool32(sw: *mut c_void, sp: *mut c_void) {
+pub unsafe extern "C" fn sift_sw_write_spool32(
+    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
+    sp: *mut c_void,
+) {
     // SAFETY: `sw_write_spool32_inner` uses only stack arrays (zero `Drop` locals).
     if let Err((st, eb)) = unsafe { sw_write_spool32_inner(sw, sp) } {
         // SAFETY: zero live `Drop` locals.

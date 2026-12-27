@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/core/maint/inspect.c` (rel_obs, RSS trim policy,
 //! maintenance history ring/sorting, queue tally math, and worker blocker formatting).
 
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -132,7 +132,7 @@ fn rel_bucket(db: u32, rel: u32) -> usize {
 }
 
 #[inline]
-unsafe fn obs_view(m: *mut c_void) -> CMaintObsView {
+unsafe fn obs_view(m: *mut sift_abi::HostMaintTable) -> CMaintObsView {
     let mut v = CMaintObsView {
         rel_obs: ptr::null_mut(),
         rel_obs_next: ptr::null_mut(),
@@ -205,7 +205,7 @@ unsafe fn rel_obs_find_locked(
 /// # Safety
 /// `m` and `out` must be valid pointers; `next_run_at` may be null.
 pub unsafe fn sift_maint_obs_read(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     db: u32,
     rel: u32,
     out: *mut CMaintRelObs,
@@ -398,7 +398,7 @@ unsafe fn atomic_max_u64(dst: *mut u64, val: u64) {
 /// and `SiftRssReleaseReport` respectively.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_worker_rss_check(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     report_out: *mut CRssReleaseReport,
 ) -> bool {
     let mut budget: u64 = 0;
@@ -561,7 +561,7 @@ pub fn sift_maint_history_note_step(
 /// # Safety
 /// `m` and `out_rows` (capacity `SIFT_MAINT_HISTORY_SLOTS`) must be valid pointers.
 pub unsafe fn sift_rs_maint_history_collect(
-    m: *mut c_void,
+    m: *mut sift_abi::HostMaintTable,
     db: u32,
     filter_rel: u32,
     out_rows: *mut CMaintHistoryEntry,

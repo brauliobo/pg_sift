@@ -309,7 +309,7 @@ pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, S
 
 pub fn compile_scan_fact(
     p: *mut CScopePlan,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgGroupPathExtra,
     out_rel: *mut c_void,
 ) -> Result<bool, SiftError> {
     // SAFETY: `p` is valid writable `CScopePlan`.

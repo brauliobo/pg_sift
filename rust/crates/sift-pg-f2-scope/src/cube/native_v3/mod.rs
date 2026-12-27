@@ -214,7 +214,7 @@ unsafe fn build_part_dir_raw(
 /// # Safety
 /// `out`, `dir`, `nsec`, `em`, and `hdr` must be valid.
 pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
     nsec: *mut u32,
     em: *const c_void,
@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
     let mut streams = [ScopeStreamV3C::default(); 2];
     let mut nstreams = 0usize;
     // SAFETY: `pcontrib_sec` is valid.
-    if unsafe { sift_f2a_section_len(pcontrib_sec.cast()) } > 0 {
+    if unsafe { sift_f2a_section_len(pcontrib_sec) } > 0 {
         let mut pchdr = SiftScopePartContribHdrC::default();
         // SAFETY: reads part_contrib header.
         let ok = match unsafe { pcontrib_read_hdr_inner(pcontrib_sec, &mut pchdr, err) } {
@@ -320,10 +320,10 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
 /// # Safety
 /// `out`, `dir`, `nsec` must be valid; `pcontrib` may be null.
 pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
-    out: *mut c_void,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
     nsec: *mut u32,
-    pcontrib: *const c_void,
+    pcontrib: *const crate::cube::abi::SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: records phase visit.
@@ -332,7 +332,7 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
         return SiftStatus::Ok;
     }
     // SAFETY: `pcontrib` is non-null.
-    if unsafe { sift_f2a_section_len(pcontrib.cast()) } == 0 {
+    if unsafe { sift_f2a_section_len(pcontrib) } == 0 {
         return SiftStatus::Ok;
     }
     let mut pchdr = SiftScopePartContribHdrC::default();
@@ -416,15 +416,15 @@ pub(crate) struct V3MetaInfo {
     pub is_v3: bool,
     pub nparts: u32,
     pub root_v3: ScopeRootV3C,
-    pub part_dir: *const c_void,
-    pub key_part_route: *const c_void,
-    pub part_cubes: *const c_void,
-    pub partmap: *const c_void,
-    pub part_owner: *const c_void,
-    pub part_contrib: *const c_void,
+    pub part_dir: *const crate::cube::abi::SiftScopeSectionC,
+    pub key_part_route: *const crate::cube::abi::SiftScopeSectionC,
+    pub part_cubes: *const crate::cube::abi::SiftScopeSectionC,
+    pub partmap: *const crate::cube::abi::SiftScopeSectionC,
+    pub part_owner: *const crate::cube::abi::SiftScopeSectionC,
+    pub part_contrib: *const crate::cube::abi::SiftScopeSectionC,
 }
 
-pub(crate) unsafe fn query_v3_info(m: *const c_void) -> V3MetaInfo {
+pub(crate) unsafe fn query_v3_info(m: *const crate::cube::abi::SiftScopeMetaC) -> V3MetaInfo {
     // SAFETY: POD/pointer fields initialized immediately by `sift_f2a_meta_v3_info`.
     let mut info: V3MetaInfo = unsafe { core::mem::zeroed() };
     let V3MetaInfo {
@@ -441,7 +441,7 @@ pub(crate) unsafe fn query_v3_info(m: *const c_void) -> V3MetaInfo {
     // SAFETY: queries v3 fields from `SiftScopeMeta`.
     unsafe {
         sift_f2a_meta_v3_info(
-            m.cast(),
+            m,
             is_v3,
             nparts,
             root_v3,
@@ -462,7 +462,7 @@ fn runs_base_off(r: &ScopeRootV3C) -> u64 {
 }
 
 pub(crate) unsafe fn v3_route_read_hdr_inner(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
     hdr: &mut ScopeKeyPartRouteHdrC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -472,7 +472,7 @@ pub(crate) unsafe fn v3_route_read_hdr_inner(
     // SAFETY: queries v3 sections.
     let info = unsafe { query_v3_info(m) };
     // SAFETY: `info.key_part_route` is valid.
-    let rlen = unsafe { sift_f2a_section_len(info.key_part_route.cast()) };
+    let rlen = unsafe { sift_f2a_section_len(info.key_part_route) };
     let hsz = size_of::<ScopeKeyPartRouteHdrC>() as u64;
     if rlen < hsz {
         return Ok(false);
@@ -499,7 +499,7 @@ pub(crate) unsafe fn v3_route_read_hdr_inner(
 /// # Safety
 /// `m` and `ok_out` must be valid.
 pub unsafe fn sift_rs_f2a_v3_meta_open(
-    m: *mut c_void,
+    m: *mut crate::cube::abi::SiftScopeMetaC,
     lazy: bool,
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
@@ -509,7 +509,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
     // SAFETY: queries v3 sections.
     let info = unsafe { query_v3_info(m) };
     // SAFETY: `info.part_dir` is valid.
-    let pd_len = unsafe { sift_f2a_section_len(info.part_dir.cast()) };
+    let pd_len = unsafe { sift_f2a_section_len(info.part_dir) };
     let rsz = size_of::<ScopeRootV3C>() as u64;
     if pd_len < rsz {
         // SAFETY: `ok_out` is valid.
@@ -522,7 +522,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
         Err(st) => return st,
     };
     // SAFETY: stores `root_v3` into `SiftScopeMeta`.
-    unsafe { sift_f2a_meta_v3_set_root(m.cast(), &root) };
+    unsafe { sift_f2a_meta_v3_set_root(m, &root) };
     let p_sz = size_of::<ScopePartitionV3C>() as u64;
     let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
     let st_sz = size_of::<ScopeStreamV3C>() as u64;
@@ -584,9 +584,9 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
         }
     }
     // SAFETY: checks route/part_cubes lengths.
-    let route_len = unsafe { sift_f2a_section_len(info.key_part_route.cast()) };
+    let route_len = unsafe { sift_f2a_section_len(info.key_part_route) };
     // SAFETY: `info.part_cubes` is valid.
-    let cubes_len = unsafe { sift_f2a_section_len(info.part_cubes.cast()) };
+    let cubes_len = unsafe { sift_f2a_section_len(info.part_cubes) };
     if route_len > 0 {
         let mut rhdr = ScopeKeyPartRouteHdrC::default();
         // SAFETY: reads route header.

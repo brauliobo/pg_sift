@@ -71,7 +71,7 @@ unsafe extern "C" {
     fn sift_vx_param(
         param: *mut c_void,
         params: *mut c_void,
-        estate: *mut c_void,
+        estate: *mut sift_abi::PgExecutorState,
         found: *mut bool,
         null_out: *mut bool,
         value: *mut u64,
@@ -230,7 +230,7 @@ unsafe extern "C" {
     fn sift_vx_begin(
         handle: *mut *mut c_void,
         src: *mut c_void,
-        snapshot: *mut c_void,
+        snapshot: *mut sift_abi::HostSnap,
         stats: *mut c_void,
         desc: *mut c_void,
         key: *mut c_void,
@@ -239,7 +239,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     fn sift_vx_explain(
-        es: *mut c_void,
+        es: *mut sift_abi::PgExplainState,
         analyze: *mut bool,
         text_format: *mut bool,
         verbose: *mut bool,
@@ -268,7 +268,7 @@ pub unsafe fn vector_leaf(op: u32, io: &mut CTgvIo, err: *mut SiftErrBuf) -> Sif
             (30, _) => sift_vx_numeric_copy(*p0, *u0, u1, b0, err),
             (6, _) => sift_vx_scale(*u0, b0, *i0, i1, i2, b1, err),
             (7, _) => sift_vx_text(*u0, p0, u1, err),
-            (8, _) => sift_vx_param(*p0, *p1, *p2, b0, b1, u0, err),
+            (8, _) => sift_vx_param(*p0, *p1, (*p2).cast(), b0, b1, u0, err),
             (9, _) => sift_vx_zone(*p0, *p1, *b0, b1, b2, p2, err),
             (10, _) => sift_vx_date(*p0, *b0, u0, p1, err),
             (11, _) => sift_vx_constant(*p0, b0, u0, b1),
@@ -293,8 +293,8 @@ pub unsafe fn vector_leaf(op: u32, io: &mut CTgvIo, err: *mut SiftErrBuf) -> Sif
             (28, 0) => sift_vx_meta(*p0, b0, f0),
             (28, 1) => sift_vx_next(*p0, p1, err),
             (28, 2) => sift_vx_done(*p0, *p1, u0, err),
-            (28, _) => sift_vx_begin(p0, *p1, *p2, *p3, *p4, *p5, *u0, *b0, err),
-            (29, _) => sift_vx_explain(*p0, b0, b1, b2),
+            (28, _) => sift_vx_begin(p0, *p1, (*p2).cast(), *p3, *p4, *p5, *u0, *b0, err),
+            (29, _) => sift_vx_explain((*p0).cast(), b0, b1, b2),
             _ => unreachable!(),
         }
     }

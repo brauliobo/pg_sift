@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
                 let mut br = baserel;
                 sift_pg_pp_plan_op(
                     5,
-                    root,
+                    root.cast(),
                     rel,
                     ptr::addr_of_mut!(br).cast(),
                     ptr::null_mut(),
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
                 );
                 return_on_error!(err, 0.0);
             }
-            let ri = pg_plan_rel_info(root, rel.cast(), err);
+            let ri = pg_plan_rel_info(root.cast(), rel.cast(), err);
             return_on_error!(err, 0.0);
             let rows_in_units = if !scan.is_null() {
                 (*scan).rows_in_units
@@ -149,16 +149,16 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             if !env.enable_scan || am == 0 {
                 return rows;
             }
-            let rinfo = pg_plan_rel_info(root, rel.cast(), err);
+            let rinfo = pg_plan_rel_info(root.cast(), rel.cast(), err);
             return_on_error!(err, rows);
             let mut indexes: *mut c_void = ptr::null_mut();
             let mut ix_vec: Vec<(*mut c_void, u32, bool, bool)> = Vec::new();
-            let n_ix = pg_list_len(rinfo.indexlist);
+            let n_ix = pg_list_len(rinfo.indexlist.cast());
             for i in 0..n_ix {
-                let ix = pg_list_nth(rinfo.indexlist, i);
+                let ix = pg_list_nth(rinfo.indexlist.cast(), i);
                 let (ix_oid, ix_am, hyp, has_pred, pred_ok) = pg_ix_info(ix);
                 if ix_am == am && !hyp {
-                    indexes = pg_list_append_ptr(indexes, ix, err);
+                    indexes = pg_list_append_ptr(indexes.cast(), ix, err).cast();
                     return_on_error!(err, rows);
                     ix_vec.push((ix, ix_oid, has_pred, pred_ok));
                 }
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             };
             let mut best_lookup_cost = f64::MAX;
             let old_cx = sift_host_current_mcxt();
-            let mut scratch: *mut c_void = ptr::null_mut();
+            let mut scratch: *mut sift_abi::HostMemCtx = ptr::null_mut();
             let query_gl = if elem_unnest {
                 (*sr.ext).elem.group_leaf
             } else {
@@ -286,8 +286,15 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 if has_err(err) {
                     break;
                 }
-                let (mut pc, slot_opt, key, use_memo, plan_epoch) =
-                    plan_cand_get(root, heap.cast(), base, ix_oid, has_pred, elem_unnest, err);
+                let (mut pc, slot_opt, key, use_memo, plan_epoch) = plan_cand_get(
+                    root.cast(),
+                    heap.cast(),
+                    base,
+                    ix_oid,
+                    has_pred,
+                    elem_unnest,
+                    err,
+                );
                 if has_err(err) || !pc.base_resolved {
                     continue;
                 }
@@ -349,7 +356,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 if scratch.is_null() {
                     scratch = sift_f2agg_mcxt_create(old_cx, c"sift preagg plan".as_ptr(), err);
                 } else {
-                    sift_host_pg_mcxt_reset(scratch.cast(), err);
+                    sift_host_pg_mcxt_reset(scratch, err);
                 }
                 if has_err(err) {
                     break;
@@ -425,7 +432,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             {
                                 let sel = (rinfo.rows / rinfo.tuples.max(1.0)).min(1.0);
                                 cost = derived_preagg_list_cost_inner(
-                                    root,
+                                    root.cast(),
                                     rel.cast(),
                                     heap.cast(),
                                     index.cast(),
@@ -486,7 +493,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             let mut oid_v = ix_oid;
                             sift_pg_pp_plan_op(
                                 2,
-                                root,
+                                root.cast(),
                                 ptr::null_mut(),
                                 ptr::addr_of_mut!(oid_v).cast(),
                                 ptr::null_mut(),
@@ -681,14 +688,14 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             }
             if !scratch.is_null() {
                 let mut de = SiftErrBuf::zeroed();
-                sift_host_pg_mcxt_delete(scratch.cast(), &mut de);
+                sift_host_pg_mcxt_delete(scratch, &mut de);
             }
             if !has_err(err) && elem_unnest && !env.agg_force {
                 let args = [heap, base, spec.cast(), indexes];
                 let mut m_oid = 0u32;
                 sift_pg_pp_plan_op(
                     7,
-                    root,
+                    root.cast(),
                     rel,
                     args.as_ptr().cast_mut().cast(),
                     ptr::addr_of_mut!(sr.derived_list_veto).cast(),
@@ -728,7 +735,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         let mut ov = oid;
                         sift_pg_pp_plan_op(
                             2,
-                            root,
+                            root.cast(),
                             ptr::null_mut(),
                             ptr::addr_of_mut!(ov).cast(),
                             ptr::null_mut(),

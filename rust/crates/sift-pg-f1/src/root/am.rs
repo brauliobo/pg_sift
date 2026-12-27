@@ -42,7 +42,7 @@ struct StmtEntry {
     what: u32,
     prev_cid: u32,
     prev_set: bool,
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     rels: Vec<u32>,
     roots: Vec<u32>,
 }
@@ -180,14 +180,14 @@ pub(super) fn stmt_done_impl(id: u64) {
     }
 }
 
-pub(super) fn stmt_is_open_impl(estate: *mut c_void) -> bool {
+pub(super) fn stmt_is_open_impl(estate: *mut sift_abi::PgExecutorState) -> bool {
     let b = unsafe { &*BATCH.0.get() };
     b.open.iter().any(|e| e.estate == estate)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stmt_note_impl(
-    estate: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
     speculative: bool,
     updating: bool,
     writing: bool,
@@ -273,12 +273,12 @@ fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
             let above = r_an.p1;
             let mut hit = false;
             for &root in &st.roots {
-                if unsafe { list_member_oid(above, root) } {
+                if unsafe { list_member_oid(above.cast(), root) } {
                     hit = true;
                     break;
                 }
             }
-            unsafe { list_free(above) };
+            unsafe { list_free(above.cast()) };
             if hit {
                 return Ok(true);
             }
@@ -376,7 +376,7 @@ pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
         pg_result(ptr::null_mut(), || {
             let mut r_qd = pg_leaf!(RootQuery; i32s_0: 0, p0: qd);
             r_qd.try_call()?;
-            if r_qd.b0 && !stmt_is_open_impl(r_qd.p1) {
+            if r_qd.b0 && !stmt_is_open_impl(r_qd.p1.cast()) {
                 stmt_note_pg_rs(qd, true)?;
             }
             Ok(())

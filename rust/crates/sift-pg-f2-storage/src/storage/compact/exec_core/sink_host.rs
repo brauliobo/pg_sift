@@ -4,7 +4,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
-use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_f2_compact::sink::{FlushAt, GranuleHost, OutStat, RowsStat, SinkHost};
 use sift_host::SiftError;
@@ -241,10 +240,10 @@ impl SinkHost for PgCompact<'_> {
                         rel,
                         (&raw const pending).cast(),
                         part_id,
-                        cx.cast(),
+                        cx,
                         &mut acx_raw,
                     );
-                    (ad, acx_raw.cast::<HostMemCtx>())
+                    (ad, acx_raw)
                 })?;
                 self.job.adopt = ad;
                 self.job.adopt_cx = acx;
@@ -552,7 +551,7 @@ impl GranuleHost for PgCompact<'_> {
                 let part = (*ins).part;
                 let rel_ext = self.job.rel_ext;
                 let nrel = self.job.nrel;
-                pg_try_void(move || sift_compact_release_part(part.cast(), rel_ext, nrel))?;
+                pg_try_void(move || sift_compact_release_part(part, rel_ext, nrel))?;
             }
         }
         Ok(())

@@ -42,7 +42,7 @@ pub fn int_op_overflows_impl(
     name: &str,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
     run_int_op_overflows(&h, name, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
@@ -52,7 +52,7 @@ pub unsafe fn agg_int_op_overflows(
     name: *const c_char,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgList,
 ) -> bool {
     ile_pg_entry!(true, {
         // SAFETY: `name` is a valid C string.
@@ -126,8 +126,8 @@ pub unsafe fn agg_iso_date_cast_bounds(
 
 pub fn interval_day_bounds_impl(
     n: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
 ) -> Result<Option<(i64, i64)>, SiftError> {
     let h = IleBoundsHost::new()?;
     run_interval_day_bounds(&h, ptr_u64(n), ptr_u64(rtable), ptr_u64(queries))
@@ -136,8 +136,8 @@ pub fn interval_day_bounds_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_interval_day_bounds(
     n: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     min_days: *mut i64,
     max_days: *mut i64,
 ) -> bool {
@@ -160,7 +160,7 @@ pub unsafe extern "C" fn agg_date_in_range(
     hi: i32,
     allow_inf: bool,
     quals: *mut c_void,
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgList,
 ) -> bool {
     ile_pg_entry!(false, {
         let h = IleBoundsHost::new()?;
@@ -183,7 +183,7 @@ pub fn time_in_range_impl(
     hi_us: i64,
     allow_inf: bool,
     quals: *mut c_void,
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
     run_time_in_range(
@@ -203,7 +203,7 @@ pub unsafe fn agg_time_in_range(
     hi_us: i64,
     allow_inf: bool,
     quals: *mut c_void,
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgList,
 ) -> bool {
     ile_pg_entry!(false, {
         time_in_range_impl(n, lo_us, hi_us, allow_inf, quals, rtable)
@@ -213,8 +213,8 @@ pub unsafe fn agg_time_in_range(
 pub fn ts_arg_safe_in_quals_impl(
     ts_arg: *const c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     check_hi: bool,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
@@ -232,8 +232,8 @@ pub fn ts_arg_safe_in_quals_impl(
 pub unsafe fn agg_ts_arg_safe_in_quals(
     ts_arg: *const c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     check_hi: bool,
 ) -> bool {
     ile_pg_entry!(false, {
@@ -244,7 +244,7 @@ pub unsafe fn agg_ts_arg_safe_in_quals(
 pub fn extract_date_range_impl(
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgList,
 ) -> Result<Option<(i64, i64)>, SiftError> {
     let h = IleBoundsHost::new()?;
     run_extract_date_range(&h, ptr_u64(args), ptr_u64(quals), ptr_u64(rtable))
@@ -253,7 +253,7 @@ pub fn extract_date_range_impl(
 pub unsafe fn agg_extract_date_range(
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
+    rtable: *mut sift_abi::PgList,
     lo: *mut i64,
     hi: *mut i64,
 ) -> bool {
@@ -269,8 +269,8 @@ pub fn date_op_safe_impl(
     name: &str,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     let h = IleBoundsHost::new()?;
@@ -289,8 +289,8 @@ pub unsafe fn agg_date_op_safe(
     name: *const c_char,
     args: *mut c_void,
     quals: *mut c_void,
-    rtable: *mut c_void,
-    queries: *mut c_void,
+    rtable: *mut sift_abi::PgList,
+    queries: *mut sift_abi::PgList,
     ignore_bc_trunc: bool,
 ) -> bool {
     ile_pg_entry!(false, {
@@ -309,11 +309,11 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
     if outer.r#fn != SAGG_E_RECORDSET {
         return Ok(true);
     }
-    let ni = list_len(inner.names)?;
-    let no = list_len(outer.names)?;
+    let ni = list_len(inner.names.cast())?;
+    let no = list_len(outer.names.cast())?;
     for i in 0..ni {
         let iname = cstr_ref(
-            native::string_value_ptr((ptr_u64(list_nth(inner.names, i)?)) as *mut _)?.cast(),
+            native::string_value_ptr((ptr_u64(list_nth(inner.names.cast(), i)?)) as *mut _)?.cast(),
         );
         let itype = crate::plan::host::client::list_oid(inner.types, i as i64) as u32;
         if itype == TEXTOID || itype == JSONBOID {
@@ -322,7 +322,8 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
         let mut found = false;
         for j in 0..no {
             let oname = cstr_ref(
-                native::string_value_ptr((ptr_u64(list_nth(outer.names, j)?)) as *mut _)?.cast(),
+                native::string_value_ptr((ptr_u64(list_nth(outer.names.cast(), j)?)) as *mut _)?
+                    .cast(),
             );
             let otype = crate::plan::host::client::list_oid(outer.types, j as i64) as u32;
             if oname == iname && otype == itype {
@@ -502,11 +503,12 @@ impl ExistsRaiseHost for IleExistsBridge {
         };
         let mut same = false;
         if !s.semi && !s.elem.is_null() && !s.elem_left && !s.test_dims.is_null() {
-            let td_len = list_len(s.test_dims)?;
+            let td_len = list_len(s.test_dims.cast())?;
             if td_len > 0 {
                 // SAFETY: last element of `test_dims` is `CSiftAggExistsTestDim`.
-                let td =
-                    unsafe { &*list_nth(s.test_dims, td_len - 1)?.cast::<CSiftAggExistsTestDim>() };
+                let td = unsafe {
+                    &*list_nth(s.test_dims.cast(), td_len - 1)?.cast::<CSiftAggExistsTestDim>()
+                };
                 if !td.elem_rel.is_null() {
                     let td_relid = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
                     let er1 = native::rte_ptr(root as *mut _, u64::from(elem_relid))?;
@@ -592,9 +594,9 @@ impl ExistsRaiseHost for IleExistsBridge {
     fn is_test_dim_elem(&mut self, sh: PgPtr, rel: PgPtr) -> Result<bool, SiftError> {
         // SAFETY: `sh` points to `CSiftAggJoinShape`.
         let tds = unsafe { (*u64_ptr::<CSiftAggJoinShape>(sh)).test_dims };
-        for i in 0..list_len(tds)? {
+        for i in 0..list_len(tds.cast())? {
             // SAFETY: element is `CSiftAggExistsTestDim`.
-            let td = unsafe { &*list_nth(tds, i)?.cast::<CSiftAggExistsTestDim>() };
+            let td = unsafe { &*list_nth(tds.cast(), i)?.cast::<CSiftAggExistsTestDim>() };
             if ptr_u64(td.elem_rel) == rel {
                 return Ok(true);
             }
@@ -631,11 +633,12 @@ impl ExistsRaiseHost for IleExistsBridge {
         // SAFETY: `sh` points to mutable `CSiftAggJoinShape`.
         let s = unsafe { &mut *u64_ptr::<CSiftAggJoinShape>(sh) };
         if !s.semi && !s.test_dims.is_null() {
-            let n = list_len(s.test_dims)?;
+            let n = list_len(s.test_dims.cast())?;
             if n > 0 {
                 // SAFETY: last element is `CSiftAggExistsTestDim`.
-                let td =
-                    unsafe { &mut *list_nth(s.test_dims, n - 1)?.cast::<CSiftAggExistsTestDim>() };
+                let td = unsafe {
+                    &mut *list_nth(s.test_dims.cast(), n - 1)?.cast::<CSiftAggExistsTestDim>()
+                };
                 td.outer_covered = true;
             }
         } else {

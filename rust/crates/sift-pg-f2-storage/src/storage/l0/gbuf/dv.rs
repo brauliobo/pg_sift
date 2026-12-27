@@ -51,11 +51,11 @@ fn pin_retire_dv(pin: CPinPtr) {
         let refcnt = pin.refcnt();
         let dv_cx = *pin.dv_cx();
         if refcnt <= 1 {
-            sift_cache_delete_cx_raw(dv_cx);
+            sift_cache_delete_cx_raw(dv_cx.cast());
         } else if (*pin.dv_old()).is_null() {
             *pin.dv_old() = dv_cx;
         } else if !dv_cx.is_null() {
-            sift_cache_adopt_in_raw(dv_cx, *pin.dv_old());
+            sift_cache_adopt_in_raw(dv_cx.cast(), (*pin.dv_old()).cast());
         }
     }
 }
@@ -126,7 +126,7 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
                 // SAFETY: records DV load and adopts `cx` under `pin.cx()`.
                 unsafe {
                     sift_r3_gb_count_dv_full_load();
-                    sift_cache_adopt_in_raw(cx, pin.cx());
+                    sift_cache_adopt_in_raw(cx, pin.cx().cast());
                 }
             }
             Err(e) => {
@@ -139,7 +139,7 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
     pin_retire_dv(pin);
     // SAFETY: updates DV fields on `pin` and invalidates stale coverage bitmap.
     unsafe {
-        *pin.dv_cx() = cx;
+        *pin.dv_cx() = cx.cast();
         *pin.dv() = dv;
         *pin.dv_gen() = snap.dv_gen;
         *pin.dv_blk() = snap.dv_blk;
@@ -199,7 +199,7 @@ fn pin_dv_ensure(
             // SAFETY: updates cache accounting when `pin` is cached.
             unsafe {
                 if !pin.uncached() {
-                    sift_cache_resync_context(pin.cx());
+                    sift_cache_resync_context(pin.cx().cast());
                     if !sift_cache_commit() {
                         sift_f2_pin_uncache(pin.0.cast());
                     }
@@ -299,7 +299,7 @@ fn pin_dv_cov_clean(
     if need_cov {
         // SAFETY: reads DV coverage bitmap inside `pin.cx()` and stores it on `pin`.
         let (st, eb, ok, slen) = unsafe {
-            let old = sift_r3_mcxt_switch(pin.cx());
+            let old = sift_r3_mcxt_switch(pin.cx().cast());
             let mut bits = ptr::null_mut();
             let mut nwords = 0u32;
             let mut slen = 0u32;
@@ -359,10 +359,7 @@ fn pin_dv_cov_clean(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_f2_pin_dv`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pin_dv(
-    p_0: *mut sift_abi::HostRel,
-    p_1: *mut c_void,
-) -> *const CDv {
+pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut HostRel, p_1: *mut c_void) -> *const CDv {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe { pg_result_out(p_0, core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1, out)) }
 }
@@ -384,7 +381,7 @@ pub unsafe fn sift_r3_pin_dv(
 /// Caller upholds C-ABI invariants for `sift_f2_pin_dv_granule`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_dv_granule(
-    p_0: *mut sift_abi::HostRel,
+    p_0: *mut HostRel,
     p_1: *mut c_void,
     p_2: u32,
 ) -> *const CDvGran {

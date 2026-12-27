@@ -73,7 +73,7 @@ unsafe fn exception_granules(
     // SAFETY: reads `SEC_VARIANT_EXC` and deduplicates granule indices.
     unsafe {
         let mut len = 0u64;
-        let ex = sift_part_read_section(rel, part.cast(), SEC_VARIANT_EXC, &mut len)
+        let ex = sift_part_read_section(rel, part, SEC_VARIANT_EXC, &mut len)
             .cast::<CVariantExcSummary>();
         let ne = if ex.is_null() {
             0
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         let g = exception_granules(rel, (*pin).part, &mut ng);
         sift_f2v_drop_dsm_wide_fail();
         for k in 0..ng.max(0) as usize {
-            let gb = sift_f2_gbuf_load(rel, store.cast(), pin.cast(), *g.add(k));
+            let gb = sift_f2_gbuf_load(rel, store, pin.cast(), *g.add(k));
             sift_f2v_drop_reclaim_granule(rel, store, gb, v);
             sift_f2_gbuf_unref(gb);
         }

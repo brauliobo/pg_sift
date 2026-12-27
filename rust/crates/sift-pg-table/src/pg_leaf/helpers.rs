@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_void};
 use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 
@@ -83,14 +83,13 @@ pub fn rel_is_index(rel: *mut HostRel) -> bool {
 }
 
 pub fn register_mcxt_drop_box<T>(
-    cx: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
     cb: unsafe extern "C" fn(*mut c_void),
     val: Box<T>,
 ) -> Result<*mut T, SiftError> {
     let raw = Box::into_raw(val);
     let mut ceb = SiftErrBuf::zeroed();
-    let st =
-        unsafe { sift_host_mcxt_register_cb(cx.cast::<HostMemCtx>(), cb, raw.cast(), &mut ceb) };
+    let st = unsafe { sift_host_mcxt_register_cb(cx, cb, raw.cast(), &mut ceb) };
     if st != SiftStatus::Ok {
         unsafe { drop(Box::from_raw(raw)) };
         return Err(crate::guard::err_from_buf(st, &ceb));
@@ -136,7 +135,7 @@ pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
 
 pub fn locate_cached_read_res(
     rel: *mut HostRel,
-    store: *mut c_void,
+    store: *mut crate::types::CSiftF2Store,
     tid: u64,
     loc: *mut CSiftF2Loc,
 ) -> Result<bool, SiftError> {
@@ -151,7 +150,7 @@ pub fn tid_next_packed(
     sub: u32,
     is_temp: bool,
     vm_rmgr: bool,
-    store_p: *mut c_void,
+    store_p: *mut crate::types::CSiftF2Store,
 ) -> Result<(u64, CItemPtr), SiftError> {
     let mut nip = CItemPtr::default();
     unsafe {
@@ -181,7 +180,7 @@ pub fn ser_insert_check(rel: *mut HostRel) -> Result<(), SiftError> {
 }
 
 pub fn set_slot_tid_for_rel(
-    slot: *mut c_void,
+    slot: *mut sift_abi::HostSlot,
     rel: *mut HostRel,
     tid: u64,
 ) -> Result<(), SiftError> {
@@ -189,7 +188,7 @@ pub fn set_slot_tid_for_rel(
     d_op(
         2,
         &mut CSiftF2PgIo {
-            p1: slot,
+            p1: slot.cast(),
             u0: tid,
             a: rid,
             ..Default::default()
@@ -238,10 +237,10 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn cd_stage_get_cd(ts: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub fn cd_stage_get_cd(ts: *mut sift_abi::HostTransactionStage) -> Result<*mut c_void, SiftError> {
     let mut io = CSiftF2PgIo {
         a: 15,
-        p1: ts,
+        p1: ts.cast(),
         ..Default::default()
     };
     cd_op(7, &mut io)?;

@@ -271,7 +271,7 @@ pub unsafe fn sift_rs_col_dir_read(
         })?;
         if kind != 2 {
             // SAFETY: retires stale dictionary cache entries for full reads.
-            unsafe { sift_cdict_retire(index.cast(), snap) };
+            unsafe { sift_cdict_retire(index.cast(), snap.cast()) };
         }
         // SAFETY: filters family.
         unsafe { sift_col_dir_family(snap, scope) };
@@ -294,7 +294,7 @@ pub unsafe fn sift_rs_col_dir_read_families(
         unsafe { sift_r3_dir_read(index, 1, ptr::null(), ent, eb) }
     })?;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_retire`.
-    unsafe { sift_cdict_retire(index.cast(), ent) };
+    unsafe { sift_cdict_retire(index.cast(), ent.cast()) };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_copy`.
     crate::guard::host_try(|eb| unsafe { sift_r3_dir_copy(ent, &mut scp, eb) })?;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_col_dir_family`.

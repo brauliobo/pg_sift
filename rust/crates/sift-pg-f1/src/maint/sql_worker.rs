@@ -10,7 +10,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::ffi::CString;
 
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
@@ -76,11 +76,7 @@ fn str_datum(s: &str) -> Result<usize, SiftError> {
 }
 
 #[inline]
-fn form_row(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    vals: &[usize],
-    nulls: &[bool],
-) -> Result<usize, SiftError> {
+fn form_row(fcinfo: *mut HostCallInfo, vals: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
     host_out(0, |output, err| unsafe {
         sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), output, err)
     })
@@ -89,7 +85,7 @@ fn form_row(
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
 
-fn init_srf(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, SiftError> {
+fn init_srf(fcinfo: *mut HostCallInfo) -> Result<*mut c_void, SiftError> {
     host_out(ptr::null_mut(), |output, err| unsafe {
         sift_cpg_srf_init(fcinfo, output, err)
     })
@@ -108,10 +104,7 @@ fn dir_read(index: *mut HostRel, col_dir: bool) -> Result<worker::Directory, Sif
 }
 
 /// Rust driver for `sift_col_f1_*` and `sift_col_repair` SQL functions (`which = 0..=9`).
-pub(crate) fn maint_sql_impl(
-    which: c_int,
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> Result<usize, SiftError> {
+pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     match which {
         0 => {
@@ -556,7 +549,14 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
     }
     let mut prep = core::mem::MaybeUninit::<PromotePrepC>::zeroed();
     let prep_res = host_try(|err| unsafe {
-        worker::prepare_promotion(index, snap, &xpend, sealed_idx, prep.as_mut_ptr(), err)
+        worker::prepare_promotion(
+            index,
+            snap.cast(),
+            &xpend,
+            sealed_idx,
+            prep.as_mut_ptr(),
+            err,
+        )
     });
     if prep_res.is_err() || sealed_idx.is_none() {
         unsafe { sift_cpg_dir_free(snap) };

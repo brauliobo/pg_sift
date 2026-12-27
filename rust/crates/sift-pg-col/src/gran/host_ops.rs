@@ -95,11 +95,13 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         return SiftStatus::Ok;
     }
     if mode != SIFT_IOS_FULL_SEQ
-        || (part_flags(part) & SIFT_PART_FLAG_INLINE_STREAM) != 0
-        || !part_remote(part).is_null()
+        || (part_flags(part.cast()) & SIFT_PART_FLAG_INLINE_STREAM) != 0
+        || !part_remote(part.cast()).is_null()
         || n == 1
     {
-        return unsafe { sift_r3_part_read_ranges(rel, part, ranges, n, dst_base, mode, eb) };
+        return unsafe {
+            sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb)
+        };
     }
     let mut sorted = unsafe { core::slice::from_raw_parts(ranges, n as usize) }.to_vec();
     sorted.sort_unstable_by_key(|r| r.off);
@@ -134,7 +136,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     ];
     let nreqs = unsafe {
         sift_part_slice_ranges(
-            part,
+            part.cast(),
             sorted.as_ptr(),
             n,
             reqs.as_mut_ptr(),
@@ -142,7 +144,9 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
         )
     };
     if nreqs <= 1 {
-        return unsafe { sift_r3_part_read_ranges(rel, part, ranges, n, dst_base, mode, eb) };
+        return unsafe {
+            sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb)
+        };
     }
     unsafe {
         granules::sift_cm_gp_visit_read_ranges(

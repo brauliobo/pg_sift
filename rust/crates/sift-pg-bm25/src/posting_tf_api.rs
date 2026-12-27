@@ -666,7 +666,7 @@ pub(crate) unsafe fn pos_cursor_view(
     sr: *mut *mut c_void,
     posoff: &mut u64,
     cache_slot: *mut *mut *mut RsPosCache,
-    mcxt: &mut *mut c_void,
+    mcxt: &mut *mut sift_abi::HostMemCtx,
 ) {
     // SAFETY: caller provides valid pointers.
     unsafe {

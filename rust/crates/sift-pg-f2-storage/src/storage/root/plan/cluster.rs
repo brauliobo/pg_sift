@@ -41,7 +41,7 @@ struct CollectState {
 }
 
 unsafe extern "C" fn collect_part_cb(
-    rel: *mut sift_abi::HostRel,
+    rel: *mut HostRel,
     part_id: u64,
     pd: *const CSiftPartDesc,
     np: c_int,
