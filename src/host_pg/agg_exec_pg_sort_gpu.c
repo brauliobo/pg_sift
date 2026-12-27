@@ -51,50 +51,41 @@
 #define SIFT_OUT2(o, a, b) ((o)[0] = (a), (void) ((o)[1] = (b)))
 #define SIFT_OUT3(o, a, b, c) ((o)[0] = (a), (o)[1] = (b), (void) ((o)[2] = (c)))
 #define SIFT_OUT4(o, a, b, c, d) ((o)[0] = (a), (o)[1] = (b), (o)[2] = (c), (void) ((o)[3] = (d)))
-typedef struct TgvIo {
-	void	   *p[6];
-	int64		i[6];
-	uint64		u[6];
-	double		f[2];
-	bool		b[6];
-} TgvIo;
-#include "agg_exec_pg_bsort.h"
-typedef struct CRankKeyInit {
-	int16		att;
-	uint32		sortop, collation;
-	bool		nulls_first, reverse;
-	int16		typlen;
-	bool		byval;
-	uint32		init_kind;
-	void	   *ssup;
-} CRankKeyInit;
-typedef struct RankPgState {
-	CustomScanState css;
-	void	   *rs;
-	SiftRsOwned *owned;
-	MemoryContext cxt, tupcxt, rowcxt;
-	SortSupportData *ssup;
-	int			nkeys;
-} RankPgState;
-typedef struct CFuseIo {
-	const void *p[4];
-	int64		i[4];
-	uint32		u[4];
-	bool		b[4];
-} CFuseIo;
-typedef struct FuseCtx {
-	const SiftAggSpec *spec;
-	const SiftAggScanSrc *sources, *fact;
-	PlanState  *arm;
-	EState	   *estate;
-	const Plan *arm_plan;
-	int			eflags;
-} FuseCtx;
-typedef struct CGpuAccSlot {
-	int64		n;
-	uint64		v0;
-	int64		v1;
-} CGpuAccSlot;
+typedef struct TgvIo { void *p[6]; int64 i[6]; uint64 u[6]; double f[2]; bool b[6]; } TgvIo;
+typedef struct BsTupleCtx {
+	MemoryContext cmp_cx; TupleDesc desc; int nkeys, first, maxatt;
+	AttrNumber *attnos; SortSupportData *ssup; TupleTableSlot *deform;
+	bool k0_byval, k0_abbrev, k0_fast_nothrow, all_byval_rest, *byval; uint32 cmp_ops;
+} BsTupleCtx;
+typedef struct CRankKeyInit { int16 att, typlen; uint32 sortop, collation, init_kind; bool nulls_first, reverse, byval; void *ssup; } CRankKeyInit;
+typedef struct RankPgState { CustomScanState css; void *rs; SiftRsOwned *owned; MemoryContext cxt, tupcxt, rowcxt; SortSupportData *ssup; int nkeys; } RankPgState;
+typedef struct CFuseIo { const void *p[4]; int64 i[4]; uint32 u[4]; bool b[4]; } CFuseIo;
+typedef struct FuseCtx { const SiftAggSpec *spec; const SiftAggScanSrc *sources, *fact; PlanState *arm; EState *estate; const Plan *arm_plan; int eflags; } FuseCtx;
+typedef struct CGpuAccSlot { int64 n, v1; uint64 v0; } CGpuAccSlot;
+static bool bsort_fast_t(Oid t) { return t == BOOLOID || t == INT2OID || t == INT4OID || t == INT8OID || t == OIDOID || t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID || t == FLOAT4OID || t == FLOAT8OID; }
+static MinimalTuple bsort_copy_row(BsTupleCtx *tc, TupleTableSlot *slot, uint32 *len_out) {
+	MinimalTuple mt = ExecCopySlotMinimalTuple(slot);
+	*len_out = mt->t_len;
+	if (tc->maxatt) {
+		int n = tc->nkeys - tc->first;
+		Size off = MAXALIGN(mt->t_len);
+		Datum *keys; bool *nulls;
+		*len_out = off + n * (sizeof(Datum) + sizeof(bool));
+		mt = repalloc(mt, *len_out);
+		memset((uint8 *) mt + mt->t_len, 0, off - mt->t_len);
+		keys = (Datum *) ((uint8 *) mt + off), nulls = (bool *) (keys + n);
+		ExecStoreMinimalTuple(mt, tc->deform, false), slot_getsomeattrs(tc->deform, tc->maxatt);
+		for (int i = 0; i < n; i++) {
+			int k = tc->first + i, att = tc->attnos[k] - 1;
+			nulls[i] = tc->deform->tts_isnull[att];
+			keys[i] = nulls[i] ? 0 : tc->deform->tts_values[att];
+			if (!nulls[i] && !tc->byval[k])
+				keys[i] -= PointerGetDatum(mt);
+		}
+		ExecClearTuple(tc->deform);
+	}
+	return mt;
+}
 extern void sift_tgv_store_min_tuple(void *slot, const uint8 *row), sift_tgv_clear_slot(void *slot);
 extern SiftStatus sift_tgv_explain_op(uint32 op, void *es_p, const char *label, const char *unit, const char *text, int64 ival, uint64 uval, bool bval, SiftErrBuf *err), sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull, const uint8 *b, uint64 bk0, bool bnull, int *cmp_out, SiftErrBuf *err), sift_tgv_bsort_put_slot_extract(void *tuple_ctx, void *cx, void *slot_p, uint64 *k0_out, uint32 *flags_out, uint8 **mt_out, uint32 *len_out, SiftErrBuf *err);
 extern SiftStatus sift_tgv_order_op(uint32 op, TgvIo *io, SiftErrBuf *err);

@@ -14,6 +14,4 @@ typedef struct SiftScanWork
 	Size		peak;
 } SiftScanWork;
 
-typedef struct SiftTblF2Page SiftTblF2Page;
-
 #endif

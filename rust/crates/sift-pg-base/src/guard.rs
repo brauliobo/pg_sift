@@ -187,14 +187,14 @@ impl HostErrPool {
     }
 }
 
-#[cfg(all(feature = "host-pg", not(test)))]
-// SAFETY: PostgreSQL runs backend callbacks on its single executor thread.
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+// SAFETY: PostgreSQL runs production backend callbacks on its single executor thread.
 unsafe impl Sync for HostErrPool {}
 
-#[cfg(all(feature = "host-pg", not(test)))]
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
 static HOST_ERR_POOL: HostErrPool = HostErrPool::new();
 
-#[cfg(any(not(feature = "host-pg"), test))]
+#[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
 thread_local! {
     static HOST_ERR_POOL: HostErrPool = const { HostErrPool::new() };
 }
@@ -237,9 +237,9 @@ fn invoke_host(
 /// Reentrant callbacks borrow distinct error buffers until the outer call returns.
 #[inline]
 pub fn host_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    #[cfg(all(feature = "host-pg", not(test)))]
+    #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
     return HOST_ERR_POOL.run(f);
-    #[cfg(any(not(feature = "host-pg"), test))]
+    #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
     HOST_ERR_POOL.with(|pool| pool.run(f))
 }
 
