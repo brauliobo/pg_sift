@@ -76,12 +76,10 @@ pub unsafe extern "C" fn sift_gj_bits_get(b: *mut c_void, ord: u64) -> bool {
     ile_pg_entry!(false, {
         // SAFETY: `b` was created by `sift_gj_bits_open`.
         let rs = unsafe { (*b.cast::<CSiftGjBits>()).rs };
-        let mut v = false;
-        host_try(|eb| {
+        sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: `rs`, `v`, and `eb` are valid.
-            unsafe { sift_rs_gj_bits_get(rs, ord, &mut v, eb) }
-        })?;
-        Ok(v)
+            unsafe { sift_rs_gj_bits_get(rs, ord, output, eb) }
+        })
     })
 }
 

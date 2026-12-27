@@ -1,7 +1,6 @@
 //! Format 1 segment global-order seeks, counts, TID extraction, and `before` bounds
 //! (`src/col/f1/seg/gorder.c` part 2).
 
-use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -463,8 +462,8 @@ pub unsafe fn sift_rs_cseg_gorder_strkeys(
             0i64
         } else {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_gorder_strrank`.
-            let r = host_out(0u32, |output, err| unsafe {
-                sift_rs_cseg_gorder_strrank(seg, col, lo, lolen, lo_excl, output, err)
+            let r = sift_pg_base::guard::result_out(0u32, |output| unsafe {
+                sift_rs_cseg_gorder_strrank(seg, col, lo, lolen, lo_excl, output)
             })?;
             i64::from(r)
         };
@@ -472,8 +471,8 @@ pub unsafe fn sift_rs_cseg_gorder_strkeys(
             i64::MAX
         } else {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_gorder_strrank`.
-            let r = host_out(0u32, |output, err| unsafe {
-                sift_rs_cseg_gorder_strrank(seg, col, hi, hilen, !hi_excl, output, err)
+            let r = sift_pg_base::guard::result_out(0u32, |output| unsafe {
+                sift_rs_cseg_gorder_strrank(seg, col, hi, hilen, !hi_excl, output)
             })?;
             i64::from(r) - 1
         };

@@ -332,16 +332,15 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_lane_verify`.
+/// Caller upholds the pointer contract of `sift_lane_verify`.
 pub(crate) unsafe fn sift_rs_f1_lane_verify(
     index: *mut HostRel,
     entry: *const CSiftSegEntry,
     hdrsize: usize,
     check: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    {
         // SAFETY: `entry` is valid.
         let e = unsafe { &*entry };
         // SAFETY: reads write buffer header under SIFT_HOST_TRY.
@@ -411,7 +410,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
             }
         }
         Ok(())
-    })
+    }
 }
 
 /// # Safety

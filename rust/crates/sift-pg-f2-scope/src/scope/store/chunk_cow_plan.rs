@@ -487,11 +487,10 @@ pub(crate) unsafe fn sift_rs_f2b_cow_repack(
     started: u64,
     done_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut done = false;
-    crate::guard::host_try(|eb| {
+    let done = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: guarded COW repack inside `SIFT_HOST_TRY`.
         unsafe {
-            sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, &mut done, eb)
+            sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, output, eb)
         }
     })?;
     *done_out = done;

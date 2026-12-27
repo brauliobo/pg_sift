@@ -219,8 +219,7 @@ impl PlanHooks for PgPlanHooks<'_> {
         }
         let ptrs: Vec<*const SiftPartDesc> =
             idxs.iter().map(|&i| &self.c_parts[i] as *const _).collect();
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
+        sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: `sift_r3_compact_group_joinable_try` wraps PG calls in `SIFT_HOST_TRY`.
             unsafe {
                 sift_r3_compact_group_joinable_try(
@@ -228,12 +227,11 @@ impl PlanHooks for PgPlanHooks<'_> {
                     self.part_id,
                     ptrs.as_ptr(),
                     ptrs.len() as c_int,
-                    &mut ok,
+                    output,
                     eb,
                 )
             }
-        })?;
-        Ok(ok)
+        })
     }
 
     fn l0_due(&self, count: u32, bytes: u64, settled: u64, crowded: bool, threshold: u32) -> bool {

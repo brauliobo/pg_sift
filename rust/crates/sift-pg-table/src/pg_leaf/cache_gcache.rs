@@ -12,9 +12,8 @@ pub unsafe fn cc_cd_create_try(
         sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
         sift_f2_pg_point(c"sift-col-delta-log-load".as_ptr());
     }
-    let mut cx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), &mut cx, eb)
+    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), output, eb)
     })?;
     let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
     let t = unsafe { &*tv.cast::<CSiftPartTailView>() };

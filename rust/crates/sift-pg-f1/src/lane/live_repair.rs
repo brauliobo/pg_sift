@@ -8,14 +8,12 @@ use sift_abi::align::align8;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::SiftPageType;
 
 use crate::common::corrupt_index_err;
 use crate::consts::{
     SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_SIZE,
 };
-use crate::ffi_guard;
 
 const LIVE_HDR_SIZE: usize = 8;
 
@@ -293,36 +291,32 @@ fn run_live_walk<'a>(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_live_audit`.
+/// Caller upholds the pointer contract of `sift_live_audit`.
 pub unsafe fn sift_rs_f1_live_audit(
     l: *const CSiftLive,
     units: *const CSiftLiveUnit,
     nunits: u32,
     a_out: *mut CSiftLiveAudit,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `l` is valid.
-        let lv = unsafe { &*l };
-        // SAFETY: `units` holds `nunits` elements.
-        let us = unsafe { opt_slice(units, nunits as usize) };
-        let w = run_live_walk(lv, us)?;
-        // SAFETY: `a_out` is writable.
-        unsafe { *a_out = w.audit };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `l` is valid.
+    let lv = unsafe { &*l };
+    // SAFETY: `units` holds `nunits` elements.
+    let us = unsafe { opt_slice(units, nunits as usize) };
+    let w = run_live_walk(lv, us)?;
+    // SAFETY: `a_out` is writable.
+    unsafe { *a_out = w.audit };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_live_repair`.
+/// Caller upholds the pointer contract of `sift_live_repair`.
 pub unsafe fn sift_rs_f1_live_repair(
     l: *const CSiftLive,
     units: *const CSiftLiveUnit,
     nunits: u32,
     a_out: *mut CSiftLiveAudit,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    {
         // SAFETY: `l` is valid.
         let lv = unsafe { &*l };
         // SAFETY: `units` holds `nunits` elements.
@@ -359,5 +353,5 @@ pub unsafe fn sift_rs_f1_live_repair(
         // SAFETY: `a_out` is writable.
         unsafe { *a_out = w.audit };
         Ok(())
-    })
+    }
 }

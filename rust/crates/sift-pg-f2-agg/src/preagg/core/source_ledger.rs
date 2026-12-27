@@ -835,17 +835,18 @@ pub(crate) unsafe fn part_baseline_inner(
         return_on_error!(err, ptr::null());
         let mut why: *const c_char = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();
-        sift_r3_dvd_deserialize(
-            hdr_p.cast(),
-            len as u32,
-            rr.link.src_gen,
-            hdr.dv_gen,
-            rows,
-            hz.as_ptr().cast(),
-            &mut why,
-            ptr::addr_of_mut!(dv_out).cast(),
-            err,
-        );
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_dvd_deserialize(
+                hdr_p.cast(),
+                len as u32,
+                rr.link.src_gen,
+                hdr.dv_gen,
+                rows,
+                hz.as_ptr().cast(),
+                &mut why,
+                ptr::addr_of_mut!(dv_out).cast(),
+            )
+        });
         if has_err(err) { ptr::null() } else { dv_out }
     }
 }

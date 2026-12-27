@@ -370,23 +370,15 @@ fn walk_part(run: &mut WalkRun<'_>, d: &SiftPartDesc, part_id: u32) -> Result<bo
     if d.dv_blk != INVALID_BLOCK_NUMBER {
         let mut ext = ptr::null_mut();
         let mut n = 0i32;
-        host_try(|eb| unsafe { sift_f2r_pg_walk_dv_try(run.w.rel, d, &mut ext, &mut n, eb) })?;
+        unsafe { sift_f2r_pg_walk_dv_try(run.w.rel, d, &mut ext, &mut n) }?;
         emit_extents(run.w, SIFT_BLK_DV, d.part_gen, ext, n)?;
     }
     if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
         let mut wext = ptr::null_mut();
         let mut wn = 0i32;
-        host_try(|eb| unsafe {
-            sift_f2r_pg_walk_part_wide_try(
-                run.w.rel,
-                run.w.open_cx,
-                d,
-                part_id,
-                &mut wext,
-                &mut wn,
-                eb,
-            )
-        })?;
+        unsafe {
+            sift_f2r_pg_walk_part_wide_try(run.w.rel, run.w.open_cx, d, part_id, &mut wext, &mut wn)
+        }?;
         emit_extents(run.w, SIFT_BLK_WIDE, 0, wext, wn)?;
         walk_open_part(
             run,

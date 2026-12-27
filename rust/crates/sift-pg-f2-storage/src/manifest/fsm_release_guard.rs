@@ -319,18 +319,15 @@ unsafe fn track_extents_inner(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_uncommitted_guard_track_extents`.
-///
 /// # Safety
 /// `g`, `ext`, `err` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_track_extents(
     g: *mut CSiftUncommittedGuard,
     ext: *const CSiftExtent,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    ffi_guard!(err, { unsafe { track_extents_inner(g, ext, n) } })
+    unsafe { track_extents_inner(g, ext, n) }
 }
 
 #[inline]

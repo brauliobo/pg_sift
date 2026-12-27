@@ -23,45 +23,42 @@ use super::*;
 ///
 /// # Safety
 /// `b` must be valid writable; `rec` must point to a valid record; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_batch_add(
+pub unsafe fn sift_rs_col_delta_batch_add(
     b: *mut CSiftColDeltaBatch,
     next: u64,
     rec: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid `b` and `rec`.
-        let batch = unsafe { &mut *b };
-        let mut h = SiftColDeltaEntryHdr::default();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping(
-                rec,
-                (&raw mut h).cast::<u8>(),
-                size_of::<SiftColDeltaEntryHdr>(),
-            );
-        }
-        if batch.nbytes + u32::from(h.rec_bytes) > batch.cap {
-            batch.cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
-            batch.bytes = if batch.bytes.is_null() {
-                // SAFETY: allocates in CurrentMemoryContext via SIFT_HOST_TRY.
-                unsafe { try_alloc(sift_r3_current_mcxt(), batch.cap as usize, false, false)? }
-            } else {
-                // SAFETY: reallocates existing PG chunk via SIFT_HOST_TRY.
-                unsafe { try_realloc(batch.bytes.cast(), batch.cap as usize, false)? }
-            };
-        }
-        // SAFETY: `batch.bytes` has room for `h.rec_bytes` at `batch.nbytes`.
-        unsafe {
-            ptr::copy_nonoverlapping(
-                rec,
-                batch.bytes.add(batch.nbytes as usize),
-                h.rec_bytes as usize,
-            );
-            batch_note_record(batch, next, rec, &h)?;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid `b` and `rec`.
+    let batch = unsafe { &mut *b };
+    let mut h = SiftColDeltaEntryHdr::default();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            rec,
+            (&raw mut h).cast::<u8>(),
+            size_of::<SiftColDeltaEntryHdr>(),
+        );
+    }
+    if batch.nbytes + u32::from(h.rec_bytes) > batch.cap {
+        batch.cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
+        batch.bytes = if batch.bytes.is_null() {
+            // SAFETY: allocates in CurrentMemoryContext via SIFT_HOST_TRY.
+            unsafe { try_alloc(sift_r3_current_mcxt(), batch.cap as usize, false, false)? }
+        } else {
+            // SAFETY: reallocates existing PG chunk via SIFT_HOST_TRY.
+            unsafe { try_realloc(batch.bytes.cast(), batch.cap as usize, false)? }
+        };
+    }
+    // SAFETY: `batch.bytes` has room for `h.rec_bytes` at `batch.nbytes`.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            rec,
+            batch.bytes.add(batch.nbytes as usize),
+            h.rec_bytes as usize,
+        );
+        batch_note_record(batch, next, rec, &h)?;
+    }
+    Ok(())
 }
 
 /// # Safety

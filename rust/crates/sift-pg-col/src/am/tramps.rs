@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_col_ops_of_major(major: u16) -> *const c_void {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_flush_held() {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_flush_held(eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_flush_held()) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {

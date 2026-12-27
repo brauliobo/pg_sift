@@ -739,11 +739,10 @@ pub(crate) unsafe fn sift_mf_pg_visit_part_cb_try(
     cb: *const c_void,
     arg: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut a = pg_leaf!(Cf2VisitPart; p4: arg, p3: cb.cast_mut(), p2: tv.cast_mut().cast(), p1: e.cast_mut().cast(), p0: rel.cast(), u0: ver);
     unsafe {
-        let status = a.call(err);
+        let status = a.try_call();
         if status.is_ok() {
             *out = a.b0;
         }

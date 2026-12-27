@@ -304,8 +304,9 @@ pub(super) unsafe fn insp_emit_sections_rs(
         run_ffi(err, || {
             let rsi = srf_init(fcinfo, 2)?;
             for i in 0..(nleaf.max(0) as usize) {
-                let mut name_out = ptr::null();
-                host_try(|eb| f2e_column_name(rel, i as i32, &mut name_out, eb))?;
+                let name_out = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                    f2e_column_name(rel, i as i32, output, eb)
+                })?;
                 let fs = [
                     F2eField::cstr(c"chunks".as_ptr()),
                     F2eField::cstr(name_out.cast()),
@@ -563,9 +564,8 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let m = read_meta_inner(g.rel)?;
                 let st = inspect_free_inner(g.rel)?;
                 let nb = g.nblocks;
-                let mut hw = 0u32;
-                host_try(|eb| {
-                    sift_rs_fsm_effective_high_water(g.rel.cast(), m.high_water, nb, &mut hw, eb)
+                let hw = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                    sift_rs_fsm_effective_high_water(g.rel.cast(), m.high_water, nb, output, eb)
                 })?;
                 let fb = st.reusable_blocks + st.quarantine_blocks + st.struct_pending_blocks;
                 let used = u64::from(hw.min(nb)).saturating_sub(fb);
@@ -606,16 +606,16 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 for_each_part_entry(g.rel, |e, pd, np, _, _| {
                     for p in 0..(np.max(0) as usize) {
                         let d = &*pd.add(p).cast::<CSiftPartDesc>();
-                        let mut part_raw = ptr::null_mut();
-                        host_try(|eb| {
-                            sift_r3_part_open_desc(
-                                g.rel,
-                                (d as *const CSiftPartDesc).cast(),
-                                (*e).part_id as u32,
-                                &mut part_raw,
-                                eb,
-                            )
-                        })?;
+                        let part_raw =
+                            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                                sift_r3_part_open_desc(
+                                    g.rel,
+                                    (d as *const CSiftPartDesc).cast(),
+                                    (*e).part_id as u32,
+                                    output,
+                                    eb,
+                                )
+                            })?;
                         let part = part_raw.cast::<CSiftPart>();
                         let mut nb: c_int = 0;
                         let mut exts = ptr::null_mut();
@@ -730,16 +730,16 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                             granules += i64::from(d.ngranules);
                             continue;
                         }
-                        let mut p_raw = ptr::null_mut();
-                        host_try(|eb| {
-                            sift_r3_part_open_desc(
-                                g.rel,
-                                ptr::from_ref(d).cast(),
-                                e.part_id as u32,
-                                &mut p_raw,
-                                eb,
-                            )
-                        })?;
+                        let p_raw =
+                            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                                sift_r3_part_open_desc(
+                                    g.rel,
+                                    ptr::from_ref(d).cast(),
+                                    e.part_id as u32,
+                                    output,
+                                    eb,
+                                )
+                            })?;
                         let part = p_raw.cast::<CSiftPart>();
                         let ng = if d.ngranules != 0 {
                             d.ngranules
@@ -792,15 +792,14 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     let t = *tgt.get_or_insert_with(|| {
                         sift_compact_pressure_target(all_ents.cast(), n_all)
                     });
-                    let mut groups_out = 0;
-                    host_try(|eb| {
+                    let groups_out = sift_pg_base::guard::host_out(0, |output, eb| {
                         f2e_plan_cut(
                             g.rel,
                             pd.cast(),
                             np,
                             (*e).part_id,
                             (*e).part_id == t,
-                            &mut groups_out,
+                            output,
                             eb,
                         )
                     })?;
@@ -812,8 +811,9 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 } else {
                     let msg = CString::new(format!("{groups} groups of parts to compact"))
                         .unwrap_or_default();
-                    let mut result_out = 0;
-                    host_try(|eb| f2e_text(msg.as_ptr(), &mut result_out, eb))?;
+                    let result_out = sift_pg_base::guard::host_out(0, |output, eb| {
+                        f2e_text(msg.as_ptr(), output, eb)
+                    })?;
                     *datum_out = result_out;
                 }
                 return Ok(());

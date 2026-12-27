@@ -136,7 +136,9 @@ pub unsafe fn sift_live_audit(
     a: *mut CSiftLiveAudit,
 ) {
     let rel = unsafe { (*l).index };
-    unsafe { pg_rs_call(rel, |eb| sift_rs_f1_live_audit(l, units, nunits, a, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f1_live_audit(l, units, nunits, a))
+    };
 }
 
 pub unsafe fn sift_live_repair(
@@ -146,7 +148,9 @@ pub unsafe fn sift_live_repair(
     a: *mut CSiftLiveAudit,
 ) {
     let rel = unsafe { (*l).index };
-    unsafe { pg_rs_call(rel, |eb| sift_rs_f1_live_repair(l, units, nunits, a, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f1_live_repair(l, units, nunits, a))
+    };
 }
 
 pub unsafe fn sift_dirchain_entries(
@@ -155,8 +159,8 @@ pub unsafe fn sift_dirchain_entries(
     version: u64,
 ) -> CSiftDirEntries {
     unsafe {
-        pg_rs_call_out(index, core::mem::zeroed::<CSiftDirEntries>(), |e, eb| {
-            sift_rs_f1_dirchain_entries(index, root, version, e, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, core::mem::zeroed::<CSiftDirEntries>(), |e| {
+            sift_rs_f1_dirchain_entries(index, root, version, e)
         })
     }
 }
@@ -169,8 +173,8 @@ pub unsafe fn sift_dirchain_load(
     chain: *mut CSiftDirChain,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(index, 0, |n, eb| {
-            sift_rs_f1_dirchain_load(index, root, version, segs, chain, n, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, 0, |n| {
+            sift_rs_f1_dirchain_load(index, root, version, segs, chain, n)
         })
     }
 }
@@ -232,7 +236,7 @@ pub unsafe fn sift_dirchain_write(
     nrelease: *mut c_int,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(index, INVALID_BLOCK_NUMBER, |r, eb| {
+        sift_pg_base::pg::frame::pg_result_out(index, INVALID_BLOCK_NUMBER, |r| {
             sift_rs_f1_dirchain_write(
                 index,
                 metabuf,
@@ -248,7 +252,6 @@ pub unsafe fn sift_dirchain_write(
                 release,
                 nrelease,
                 r,
-                eb,
             )
         })
     }
@@ -289,16 +292,8 @@ pub unsafe fn sift_dir_shared_sbs(
     unsafe { sift_f1c_dir_snap_info(snap, &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs) };
     let mut sh = 0u64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_dir_shared_sbs(
-                segs,
-                nsegs,
-                ranges_out,
-                nranges_out,
-                listed_out,
-                &mut sh,
-                eb,
-            )
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_f1_dir_shared_sbs(segs, nsegs, ranges_out, nranges_out, listed_out, &mut sh)
         })
     };
     sh
@@ -312,14 +307,16 @@ pub unsafe extern "C" fn sift_store_check_page(
     generation: u64,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f1_store_check_page(index, buf, ptype as u16, generation, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_f1_store_check_page(index, buf, ptype as u16, generation)
         })
     };
 }
 
 pub unsafe fn sift_dir_reload(index: *mut HostRel, slot: *mut *mut c_void, cxt: *mut HostMemCtx) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_f1_dir_reload(index, slot, cxt, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_dir_reload(index, slot, cxt))
+    };
 }
 
 #[unsafe(no_mangle)]
@@ -368,7 +365,7 @@ pub unsafe fn sift_store_relocate(
     relocate_page: *const c_void,
 ) -> u64 {
     unsafe {
-        pg_rs_call_out(rel, 0u64, |w, eb| {
+        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |w| {
             sift_rs_f1_store_relocate(
                 rel,
                 wt,
@@ -380,7 +377,6 @@ pub unsafe fn sift_store_relocate(
                 entry_new,
                 relocate_page,
                 w,
-                eb,
             )
         })
     }
@@ -396,8 +392,8 @@ pub unsafe fn sift_store_shift(
     nrelease: *mut c_int,
 ) -> u64 {
     unsafe {
-        pg_rs_call_out(rel, 0u64, |w, eb| {
-            sift_rs_f1_store_shift(rel, wt, entry, budget, entry_new, release, nrelease, w, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |w| {
+            sift_rs_f1_store_shift(rel, wt, entry, budget, entry_new, release, nrelease, w)
         })
     }
 }
@@ -414,9 +410,9 @@ pub unsafe fn sift_store_shrink(
     nrelease: *mut c_int,
 ) -> u64 {
     unsafe {
-        pg_rs_call_out(rel, 0u64, |w, eb| {
+        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |w| {
             sift_rs_f1_store_shrink(
-                rel, wt, entry, keep, budget, entry_new, release, nrelease, w, eb,
+                rel, wt, entry, keep, budget, entry_new, release, nrelease, w,
             )
         })
     }
@@ -442,7 +438,9 @@ pub unsafe extern "C" fn sift_maint_report_fallback(
 }
 
 pub unsafe fn sift_maint_truncate(index: *mut HostRel, elevel: c_int) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_f1_maint_truncate(index, elevel, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_maint_truncate(index, elevel))
+    };
 }
 
 #[unsafe(no_mangle)]
@@ -468,8 +466,8 @@ pub unsafe extern "C" fn sift_maint_space_budget(
     budget: u64,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(rel, 0, |f, eb| {
-            sift_rs_f1_space_budget(rel, relocate_page, elevel, budget, f, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, 0, |f| {
+            sift_rs_f1_space_budget(rel, relocate_page, elevel, budget, f)
         })
     }
 }
@@ -478,8 +476,8 @@ pub unsafe fn sift_maint_space(rel: *mut HostRel, relocate_page: *const c_void, 
     let cap = sift_vacuum_rewrite_cap();
     let mut f = 0;
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f1_space_budget(rel, relocate_page, elevel, cap, &mut f, eb)
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_rs_f1_space_budget(rel, relocate_page, elevel, cap, &mut f)
         })
     };
 }

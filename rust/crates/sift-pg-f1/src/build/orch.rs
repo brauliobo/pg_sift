@@ -1,6 +1,5 @@
 //! Rust orchestration for Format 1 index build (`src/col/f1/build/{spill,run,from_index,choose,scope}.c`).
 
-use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_open_impl;
@@ -166,13 +165,12 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
     block: usize,
     scratch: *mut StringInfoDataC,
     out_pr: &mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    {
         let stride = (held_rows / 4096).max(1);
         let (mut seen, mut taken) = (0u64, 0u64);
-        let f: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_COUNT, block, false, output, err)
+        let f: *mut c_void = sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
+            sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_COUNT, block, false, output)
         })?;
         let mut row: SiftColRowC = unsafe { MaybeUninit::zeroed().assume_init() };
         let step = (|| -> Result<(), SiftError> {
@@ -189,7 +187,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
                     }
                 }
             }
-            host_try(|eb| unsafe { sift_rs_rowfile_seal(f, eb) })
+            unsafe { sift_rs_rowfile_seal(f) }
         })();
         unsafe { sift_cbatch_row_free(&mut row) };
         let bytes = unsafe { sift_rs_rowfile_bytes(f) };
@@ -198,7 +196,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
         cl?;
         *out_pr = (bytes as f64) / (taken.max(1) as f64);
         Ok(())
-    })
+    }
 }
 
 /// Rust implementation of `colb_spill_batch`.
@@ -294,7 +292,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
                     unsafe { sift_rs_chunkspool_seal(c) }?;
                 }
             } else {
-                host_try(|eb| unsafe { sift_rs_rowfile_seal(*files.add(k), eb) })?;
+                unsafe { sift_rs_rowfile_seal(*files.add(k)) }?;
             }
         }
         #[cfg(feature = "testing")]
@@ -346,9 +344,8 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
                     for _ in 0..rk {
                         let old = unsafe { switch_rcx_cb(rcx) };
                         let (mut xmin, mut cmin, mut more) = (0u32, 0u32, false);
-                        let st = host_try(|eb| unsafe {
-                            sift_rs_rowfile_get(f, row, &mut xmin, &mut cmin, &mut more, eb)
-                        });
+                        let st =
+                            unsafe { sift_rs_rowfile_get(f, row, &mut xmin, &mut cmin, &mut more) };
                         let _ = unsafe { switch_rcx_cb(old) };
                         st?;
                         if !more {

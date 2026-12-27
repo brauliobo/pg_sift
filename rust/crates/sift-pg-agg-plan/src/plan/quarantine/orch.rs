@@ -362,38 +362,33 @@ pub unsafe fn sift_rs_quar_orch_needs_mark(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_index_quarantined`.
-///
 /// # Safety
-/// `index`, `out`, `err` must be valid.
-pub unsafe extern "C" fn sift_rs_quar_orch_is_quarantined(
+/// `index`, `out` must be valid.
+pub unsafe fn sift_rs_quar_orch_is_quarantined(
     index: *mut HostRel,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks relation kind/AM and indisready.
-        let is_sift = unsafe { sift_quar_is_sift_index(index.cast()) };
-        // SAFETY: reads relation flags.
-        let (_, _, _, is_ready, _) = unsafe { rel_info(index) };
-        let mut res = false;
-        if is_sift && is_ready {
-            // SAFETY: checks fast overlay first.
-            if unsafe { overlay_has_inner(index) } {
-                res = true;
-            } else {
-                host_try(|eb| {
-                    // SAFETY: checks relcache flag memo.
-                    unsafe { sift_quar_host_meta_flagged_try(index, false, &mut res, eb) }
-                })?;
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks relation kind/AM and indisready.
+    let is_sift = unsafe { sift_quar_is_sift_index(index.cast()) };
+    // SAFETY: reads relation flags.
+    let (_, _, _, is_ready, _) = unsafe { rel_info(index) };
+    let mut res = false;
+    if is_sift && is_ready {
+        // SAFETY: checks fast overlay first.
+        if unsafe { overlay_has_inner(index) } {
+            res = true;
+        } else {
+            host_try(|eb| {
+                // SAFETY: checks relcache flag memo.
+                unsafe { sift_quar_host_meta_flagged_try(index, false, &mut res, eb) }
+            })?;
         }
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = res;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = res;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_quarantine_cost`.
@@ -414,7 +409,9 @@ pub unsafe extern "C" fn sift_rs_quar_orch_cost(
 ) -> SiftStatus {
     let mut is_q = false;
     // SAFETY: checks quarantined status under ffi_guard.
-    crate::try_status!(unsafe { sift_rs_quar_orch_is_quarantined(index, &mut is_q, err) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_rs_quar_orch_is_quarantined(index, &mut is_q))
+    });
     if is_q {
         // SAFETY: schedules mark if needed and writes high cost estimates.
         unsafe {
@@ -480,8 +477,7 @@ pub unsafe fn sift_rs_quar_orch_reason(
         }
     }
     if buf[0] == 0 {
-        let mut has = false;
-        host_try(|eb| {
+        let _has = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: reads reason from metapage if present.
             unsafe {
                 sift_quar_host_meta_info_try(
@@ -489,7 +485,7 @@ pub unsafe fn sift_rs_quar_orch_reason(
                     ptr::null_mut(),
                     buf.as_mut_ptr().cast(),
                     buf.len(),
-                    &mut has,
+                    output,
                     eb,
                 )
             }
@@ -773,10 +769,9 @@ pub unsafe fn sift_rs_quar_orch_should_skip_run(
     if is_sift && is_ready {
         // SAFETY: checks overlay.
         let known = unsafe { overlay_has_inner(index) };
-        let mut live_flag = false;
-        host_try(|eb| {
+        let live_flag = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: reads live metapage flag.
-            unsafe { sift_quar_host_meta_flagged_try(index, true, &mut live_flag, eb) }
+            unsafe { sift_quar_host_meta_flagged_try(index, true, output, eb) }
         })?;
         skip = sift_rs_quar_guard_decision(known, live_flag, kind) == 1;
     }

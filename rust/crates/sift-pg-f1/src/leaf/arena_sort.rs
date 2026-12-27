@@ -299,14 +299,15 @@ pub(crate) unsafe fn lane_verify_try(
 ) -> SiftStatus {
     let mut w = PageWalkC { index, hs, schema };
     unsafe {
-        sift_rs_f1_lane_verify(
-            index,
-            entry.cast(),
-            hs,
-            verify_page_rs_cb as *const c_void,
-            (&raw mut w).cast(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f1_lane_verify(
+                index,
+                entry.cast(),
+                hs,
+                verify_page_rs_cb as *const c_void,
+                (&raw mut w).cast(),
+            )
+        })
     }
 }
 
@@ -349,7 +350,9 @@ pub(crate) unsafe fn seal_limit_try(
         if e.kind == SIFT_SEG_WBUF_OPEN {
             let mut full = false;
             res = unsafe {
-                sift_rs_wbuf_arena_full(index, e.seg_gen, (limit as usize) * BLCKSZ, &mut full, err)
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_wbuf_arena_full(index, e.seg_gen, (limit as usize) * BLCKSZ, &mut full)
+                })
             };
             if res != SiftStatus::Ok {
                 break;

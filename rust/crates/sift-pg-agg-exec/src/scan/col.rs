@@ -18,7 +18,6 @@ use sift_host::SiftError;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c_host::sift_host_free;
-use crate::guard::host_try;
 use crate::host::sift_rs_col_scan_opfamily_clause;
 use crate::scan::open::CSiftAggInCol;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -357,16 +356,9 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                         as usize as *mut c_void;
                 }
                 let mut opfam = false;
-                host_try(|e| {
-                    sift_rs_col_scan_opfamily_clause(
-                        root.cast(),
-                        src.ix,
-                        clause,
-                        relid,
-                        &mut opfam,
-                        e,
-                    )
-                })?;
+                {
+                    sift_rs_col_scan_opfamily_clause(root.cast(), src.ix, clause, relid, &mut opfam)
+                }?;
                 pushed_rinfos = b.list_append(pushed_rinfos as usize as u64, ri as usize as u64)?
                     as usize as *mut c_void;
                 has_opfamily |= opfam;

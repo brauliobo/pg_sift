@@ -226,9 +226,8 @@ pub unsafe fn sift_r3_part_stream_begin(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let cur_cx = sift_r3_mcxt_current();
-        let mut cx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            sift_r3_bs_allocset_create_try(cur_cx, c"sift f2 stream writer".as_ptr(), &mut cx, eb)
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_bs_allocset_create_try(cur_cx, c"sift f2 stream writer".as_ptr(), output, eb)
         })?;
         sift_r3_mcxt_switch(cx);
         let res = (|| -> Result<*mut u8, SiftError> {
@@ -243,9 +242,8 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.rel() = b.index().cast();
             *w.rel_info() = f;
             *w.part_id() = (*(*b.splits()).add(part_idx as usize)).id as u32;
-            let mut pgen = 0u64;
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_build_part_gen_try(bs, part_idx, &mut pgen, eb)
+            let pgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
+                sift_r3_bs_build_part_gen_try(bs, part_idx, output, eb)
             })?;
             *w.part_gen() = pgen;
             *w.level() = SIFT_MAX_PART_LEVEL;
@@ -253,14 +251,14 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.budget() = *b.budget() as usize;
             *w.shared() = shared;
             *w.cx() = cx;
-            let mut gcx = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_allocset_create_try(cx, c"sift f2 stream granule".as_ptr(), &mut gcx, eb)
+            let gcx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_bs_allocset_create_try(cx, c"sift f2 stream granule".as_ptr(), output, eb)
             })?;
             *w.granule_cx() = gcx;
 
-            let mut gbuf = ptr::null_mut();
-            crate::guard::host_try(|eb| sift_r3_bs_rowbuf_new_try(spec, &mut gbuf, eb))?;
+            let gbuf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_bs_rowbuf_new_try(spec, output, eb)
+            })?;
             *w.gbuf() = gbuf;
 
             *w.chunk_bodies() =
@@ -297,8 +295,9 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.col_stats() = cstats;
 
             if !(*w.rel()).is_null() {
-                let mut minor = 0u32;
-                crate::guard::host_try(|eb| sift_r3_saux_meta_minor(*w.rel(), &mut minor, eb))?;
+                let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                    sift_r3_saux_meta_minor(*w.rel(), output, eb)
+                })?;
                 if minor >= u32::from(SIFT_F2_FMT_2_4) {
                     let mut ms = ptr::null_mut();
                     sift_r3_bs_mstats_begin_try((*f).ncols as u16, &mut ms)?;
@@ -322,8 +321,9 @@ pub unsafe fn sift_r3_part_stream_begin(
                 sift_r3_bs_key_marks_begin_try(w.km_spec(), &mut km)?;
                 *w.km_builder() = km;
                 if !(*w.rel()).is_null() {
-                    let mut minor = 0u32;
-                    crate::guard::host_try(|eb| sift_r3_saux_meta_minor(*w.rel(), &mut minor, eb))?;
+                    let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                        sift_r3_saux_meta_minor(*w.rel(), output, eb)
+                    })?;
                     if minor >= u32::from(SIFT_F2_FMT_2_4) {
                         sift_r3_bs_key_marks_enable_subgran_try(km, (*spec).time_cols[0] as u16)?;
                     }
@@ -400,18 +400,15 @@ pub unsafe fn sift_r3_part_stream_begin(
                 for s in 0..kn as usize {
                     *kk.add(s) = (*kk.add(s)).min(cap_k);
                 }
-                let mut kll = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_kll_begin_try(cx, w.kll_cols().cast(), *w.part_gen(), &mut kll, eb)
+                let kll = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_r3_bs_kll_begin_try(cx, w.kll_cols().cast(), *w.part_gen(), output, eb)
                 })?;
                 *w.kll() = kll;
                 *w.has_kll() = true;
             }
 
             let mut uf = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_uniq_filter_begin_try(*w.rel(), est_rows, cx, &mut uf, eb)
-            })?;
+            { sift_r3_bs_uniq_filter_begin_try(*w.rel(), est_rows, cx, &mut uf) }?;
             *w.uniq_filter() = uf;
 
             Ok(w_raw)

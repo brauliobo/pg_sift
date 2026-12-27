@@ -14,10 +14,9 @@ pub(super) unsafe fn begin_preagg_with_plan(
     w: CStreamPtr,
     plan: *const c_void,
 ) -> Result<(), SiftError> {
-    let mut pa = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let pa = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: initializes preagg builder inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_bs_preagg_begin_try(*w.rel(), plan, *w.pa_cap(), &mut pa, eb) }
+        unsafe { sift_r3_bs_preagg_begin_try(*w.rel(), plan, *w.pa_cap(), output, eb) }
     })?;
     // SAFETY: `w` is valid.
     unsafe { *w.pa() = pa };
@@ -321,15 +320,14 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 } else {
                     ptr::null()
                 };
-                let mut ok = false;
-                crate::guard::host_try(|eb| {
+                let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                     sift_r3_p1_preagg_v2_plan_try(
                         (&rows0 as *const CRows).cast(),
                         dicts_ptr.cast(),
                         gs0.as_ptr(),
                         1,
                         plan_buf.as_mut_ptr().cast(),
-                        &mut ok,
+                        output,
                         eb,
                     )
                 })?;
@@ -345,8 +343,9 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 && !(*w.rel()).is_null()
                 && cnt >= GRANULE_FRAME_ROWS as i32 * 2
             {
-                let mut minor = 0u32;
-                crate::guard::host_try(|eb| sift_r3_saux_meta_minor(*w.rel(), &mut minor, eb))?;
+                let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                    sift_r3_saux_meta_minor(*w.rel(), output, eb)
+                })?;
                 framed_large = minor >= u32::from(SIFT_F2_FMT_2_4);
             }
             let mut gi = CGranuleIn {
@@ -430,11 +429,10 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                     } else {
                         (old_cap * 2).max(g + 1)
                     };
-                    crate::guard::host_try(|eb| sift_r3_bs_preagg_grow_try(*w.pa(), new_cap, eb))?;
+                    sift_r3_bs_preagg_grow_try(*w.pa(), new_cap)?;
                     *w.pa_cap() = new_cap;
                 }
-                let mut added = false;
-                crate::guard::host_try(|eb| {
+                let added = sift_pg_base::guard::host_out(false, |output, eb| {
                     sift_r3_bs_preagg_add_granule_try(
                         *w.pa(),
                         g,
@@ -442,7 +440,7 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                         cnt,
                         gi.dicts.cast(),
                         enc.len,
-                        &mut added,
+                        output,
                         eb,
                     )
                 })?;
@@ -504,9 +502,7 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 }
             }
             if !(*w.uniq_filter()).is_null() {
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_uniq_filter_add_try(*w.uniq_filter(), *w.gcols(), nc, cnt as u32, eb)
-                })?;
+                { sift_r3_bs_uniq_filter_add_try(*w.uniq_filter(), *w.gcols(), nc, cnt as u32) }?;
             }
 
             *w.ngranules() += 1;

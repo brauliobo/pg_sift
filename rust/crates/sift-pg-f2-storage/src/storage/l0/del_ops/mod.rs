@@ -334,16 +334,10 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_available_try(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: delegates to Rust `sift_r3_l0_slab_flush_available`.
     unsafe {
-        crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_available(
-            rel,
-            e.cast(),
-            out,
-            err,
-        )
+        crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_available(rel, e.cast(), out)
     }
 }
 
@@ -353,14 +347,9 @@ pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
     part_id: u64,
     head: u32,
     out: *mut CChainStamp,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: delegates to Rust `sift_r3_pend_del_stamp` with `SIFT_PD_CHAIN_UNSETTLED (1)`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out)
-        })
-    }
+    unsafe { pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out) }
 }
 
 /// Pure-Rust replacement for `sift_r3_del_bulk_try`.
@@ -375,13 +364,10 @@ pub(crate) unsafe fn sift_r3_del_bulk_try(
     fold: bool,
     spec: *const c_void,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: delegates to Rust `sift_r3_del_bulk_range` (handles both null and non-null `key_hi`).
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            delete::sift_r3_del_bulk_range(rel, part_id, key_lo, key_hi, recs, n, fold, spec, out)
-        })
+        delete::sift_r3_del_bulk_range(rel, part_id, key_lo, key_hi, recs, n, fold, spec, out)
     }
 }
 

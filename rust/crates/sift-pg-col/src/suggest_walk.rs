@@ -41,9 +41,10 @@ fn walk_container(
     host_try(|eb| unsafe { sift_r3_check_stack_depth(eb) })?;
     sift_pg_base::pg::check_interrupts()?;
 
-    let mut it = ptr::null_mut();
     // SAFETY: initializes pooled `FastJbIter` over `cont`.
-    host_try(|eb| unsafe { sift_r3_jb_iter_init(cont, &mut it, eb) })?;
+    let mut it = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_jb_iter_init(cont, output, eb)
+    })?;
     let mut jbv = [0u64; 8];
     let mut val = CR3JsonbVal {
         ty: 0,
@@ -127,9 +128,10 @@ fn walk_value(
         JBV_BOOL => tree.record_hit(node, 1, 0, ""),
         JBV_STRING => tree.record_hit(node, 2, v.len.max(0) as u32, ""),
         JBV_NUMERIC => {
-            let mut s = ptr::null_mut();
             // SAFETY: formats PG `Numeric` to C string.
-            host_try(|eb| unsafe { sift_r3_numeric_out(v.ptr, &mut s, eb) })?;
+            let s = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_numeric_out(v.ptr, output, eb)
+            })?;
             if !s.is_null() {
                 // SAFETY: `s` is NUL-terminated palloc'd string.
                 let txt = unsafe { CStr::from_ptr(s) }.to_str().unwrap_or("");

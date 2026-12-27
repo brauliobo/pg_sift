@@ -248,10 +248,8 @@ pub struct PgXlog {
 impl PgXlog {
     pub fn start(rel: *mut sift_abi::HostRel, keep_buf: i32) -> Result<Self, SiftError> {
         let mut raw = CSiftXlog::default();
-        host_try(|eb| {
-            // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_xlog_start_try(rel, &mut raw, eb) }
-        })?;
+        // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
+        unsafe { sift_f2_pg_xlog_start_try(rel, &mut raw) }?;
         Ok(Self { raw, keep_buf })
     }
 

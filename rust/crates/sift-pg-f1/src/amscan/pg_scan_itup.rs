@@ -171,9 +171,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 (*so).log = ptr::null_mut();
                 if !pg::no_hide() && rowkey && is_mvcc {
                     let mut log_p = ptr::null_mut();
-                    let mut eb = SiftErrBuf::zeroed();
-                    let st = sift_rs_col_log(idx.cast(), true, &mut log_p, &mut eb);
-                    crate::common::check_host_st(st, &eb)?;
+                    sift_rs_col_log(idx.cast(), true, &mut log_p)?;
                     if !log_p.is_null()
                         && !sift_tomb_empty(log_p.cast())
                         && !sift_rs_col_track_own(log_p)

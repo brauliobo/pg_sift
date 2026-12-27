@@ -160,9 +160,13 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
      -> CtResult<()> {
         let st = unsafe {
             if repair {
-                sift_rs_f1_live_repair(lp, units.as_ptr(), nsb, aud, eb)
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_f1_live_repair(lp, units.as_ptr(), nsb, aud)
+                })
             } else {
-                sift_rs_f1_live_audit(lp, units.as_ptr(), nsb, aud, eb)
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_f1_live_audit(lp, units.as_ptr(), nsb, aud)
+                })
             }
         };
         if !st.is_ok() {

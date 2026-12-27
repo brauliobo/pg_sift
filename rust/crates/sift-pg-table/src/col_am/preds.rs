@@ -307,10 +307,9 @@ pub unsafe fn sift_rs_col_eq_pred(
         }
     })?;
     if collid != 0 {
-        let mut det = false;
-        crate::guard::host_try(|eb| {
+        let det = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_coll_deterministic_try(collid, &mut det, eb) }
+            unsafe { sift_r3_pred_coll_deterministic_try(collid, output, eb) }
         })?;
         if !det {
             // SAFETY: caller provides writable `out_ok`.

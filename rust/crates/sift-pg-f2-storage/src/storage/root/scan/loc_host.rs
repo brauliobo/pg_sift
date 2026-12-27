@@ -206,10 +206,9 @@ pub(super) unsafe fn loc_cb_inner(
                     break;
                 }
                 r = nxt;
-                let mut dg = ptr::null();
-                host_try(|eb| {
+                let dg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                     crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
-                        a.rel, pin_p, gran_id, &mut dg, eb,
+                        a.rel, pin_p, gran_id, output, eb,
                     )
                 })?;
                 let mut dead = false;
@@ -225,15 +224,14 @@ pub(super) unsafe fn loc_cb_inner(
                     let ok = if a.accept.is_null() {
                         true
                     } else {
-                        let mut accepted_out = false;
-                        host_try(|eb| {
+                        let accepted_out = sift_pg_base::guard::host_out(false, |output, eb| {
                             f2e_loc_accept(
                                 gb,
                                 entry.cast_mut().cast(),
                                 r,
                                 a.arg,
                                 a.accept.cast_mut(),
-                                &mut accepted_out,
+                                output,
                                 eb,
                             )
                         })?;
@@ -309,8 +307,9 @@ pub(super) unsafe fn loc_point_rs(
             struct_read_push_inner(rel, &mut rd, false)?;
             let sr = LocStructGuard(rd, true);
 
-            let mut plan_out = ptr::null_mut();
-            host_try(|eb| f2e_loc_plan(rel, pins, false, &mut plan_out, eb))?;
+            let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                f2e_loc_plan(rel, pins, false, output, eb)
+            })?;
             let mut v: *const CSiftPlanSnapshot = plan_out.cast();
             let mut cv = (*v).manifest_version;
             let mut found = false;
@@ -344,8 +343,10 @@ pub(super) unsafe fn loc_point_rs(
                 for att in 0..2u32 {
                     found = false;
                     if att != 0 {
-                        let mut plan_out = ptr::null_mut();
-                        host_try(|eb| f2e_loc_plan(rel, pins, true, &mut plan_out, eb))?;
+                        let plan_out =
+                            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                                f2e_loc_plan(rel, pins, true, output, eb)
+                            })?;
                         v = plan_out.cast();
                     }
                     if !range.is_null() {
@@ -382,17 +383,19 @@ pub(super) unsafe fn loc_point_rs(
                                 ) {
                                     continue;
                                 }
-                                let mut pin_ptr = ptr::null_mut();
-                                host_try(|eb| {
-                                    sift_f2s3_loc_pin_open_try(
-                                        rel,
-                                        store,
-                                        d,
-                                        (*entry).part_id as u32,
-                                        &mut pin_ptr,
-                                        eb,
-                                    )
-                                })?;
+                                let pin_ptr = sift_pg_base::guard::host_out(
+                                    ptr::null_mut(),
+                                    |output, eb| {
+                                        sift_f2s3_loc_pin_open_try(
+                                            rel,
+                                            store,
+                                            d,
+                                            (*entry).part_id as u32,
+                                            output,
+                                            eb,
+                                        )
+                                    },
+                                )?;
                                 let pg = LocPinGuard(pin_ptr);
                                 let ng = (*(*pg.0).part).hdr.ngranules;
                                 if (*pg.0).tid_max >= tid && (*pg.0).tid_min <= tid {

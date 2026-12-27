@@ -22,7 +22,7 @@ use sift_agg_vexpr::stream_ops::{
 use sift_host::SiftError;
 
 use crate::abi::misc::sift_agg_forced;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::host::sift_shape_datebin;
 use crate::host::{sift_rs_stream_build_spec, sift_rs_stream_upper_paths};
 use crate::shared::plan_bridge_ast::PgAstBridge;
@@ -422,9 +422,7 @@ unsafe fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(),
         spec: &raw mut spec,
     };
     let mut built = false;
-    host_try(|e| unsafe {
-        sift_rs_stream_build_spec((&raw mut spec_cx).cast::<c_void>(), &mut built, e)
-    })?;
+    unsafe { sift_rs_stream_build_spec((&raw mut spec_cx).cast::<c_void>(), &mut built) }?;
     if !built {
         return Ok(());
     }
@@ -567,7 +565,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
             in_data: ptr::null_mut(),
             spec: ptr::null_mut(),
         };
-        host_try(|e| sift_rs_stream_upper_paths((&raw mut cx).cast::<c_void>(), e))
+        sift_rs_stream_upper_paths((&raw mut cx).cast::<c_void>())
     });
 }
 

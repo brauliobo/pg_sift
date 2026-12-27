@@ -96,7 +96,7 @@ pub unsafe fn sift_cc_blob_ints(
 ) {
     unsafe {
         gran_call(ptr::null_mut(), |eb| {
-            sift_r3_cc_blob_ints(p, av, nv, k0, k1, o, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_r3_cc_blob_ints(p, av, nv, k0, k1, o))
         })
     }
 }

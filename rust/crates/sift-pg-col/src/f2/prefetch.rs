@@ -135,8 +135,7 @@ fn prefetch_wide_if_applicable(
     if !(info.is_wide && !info.is_remote && nspans > 0) {
         return Ok(None);
     }
-    let mut n = 0u32;
-    crate::guard::host_try(|eb| {
+    let n = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: direct Rust call to `sift_r3_wide_prefetch_pages`.
         unsafe {
             sift_r3_wide_prefetch_pages(
@@ -148,7 +147,7 @@ fn prefetch_wide_if_applicable(
                 want_tids,
                 pages.as_mut_ptr(),
                 SIFT_PF_BATCH_PAGES as u32,
-                &mut n,
+                output,
                 eb,
             )
         }

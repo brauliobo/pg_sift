@@ -358,9 +358,8 @@ pub unsafe fn sift_ks_rel_info(
 
 pub unsafe fn sift_ks_finish_layout_try(
     rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_ks_finish_layout(rel, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_ks_finish_layout(rel) }
 }
 
 pub unsafe fn sift_ks_dir_read_try(

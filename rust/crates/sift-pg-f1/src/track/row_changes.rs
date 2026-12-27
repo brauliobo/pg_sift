@@ -195,7 +195,9 @@ pub(crate) unsafe fn sift_r3_trk_reconcile_remove(
     if nblocks != 0 {
         crate::try_status!(unsafe { sift_r3_trk_log_get(index, false, &mut log, &mut chan, eb) });
     }
-    crate::try_status!(unsafe { sift_rs_col_hear_remove(index, eb) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_col_hear_remove(index))
+    });
     if !log.is_null() && chan.flags != 0 {
         let zero = SiftTombChanC::default();
         return unsafe { sift_r3_trk_log_set_chan(index, log, &zero, eb) };
@@ -523,7 +525,11 @@ pub(crate) unsafe fn sift_r3_dv_stamp_format(
         let p = log.cast::<*mut c_void>();
         (*p, *p.add(1))
     };
-    crate::try_status!(unsafe { sift_rs_f1_dir_reload(index, dir_slot.cast(), cxt.cast(), eb) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_f1_dir_reload(index, dir_slot.cast(), cxt.cast())
+        })
+    });
     let cur_dir = unsafe { *dir_slot.cast::<*const c_void>() };
     let e = unsafe { sift_cpg_tomb_find_seg(cur_dir) };
     if !e.is_null() && unsafe { (*e).format } < fmt {
@@ -634,8 +640,8 @@ pub(crate) unsafe fn sift_r3_rows_trigger_index(
     st
 }
 
-pub(crate) unsafe fn sift_r3_rows_orphan_fired(eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::track::drop::sift_rs_col_track_orphan_fired(eb) }
+pub(crate) unsafe fn sift_r3_rows_orphan_fired() -> Result<(), sift_host::SiftError> {
+    unsafe { crate::track::drop::sift_rs_col_track_orphan_fired() }
 }
 
 pub(crate) unsafe fn sift_r3_rows_index_live(indexoid: u32) -> Result<bool, sift_host::SiftError> {

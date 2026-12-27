@@ -121,49 +121,46 @@ pub unsafe fn sift_r3_l0_slab_flush_available(
     rel: *mut HostRel,
     entry: *const c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut l0_head = INVALID_BLOCK_NUMBER;
-        let mut bounds = CL0Bounds::default();
-        let mut tv = [0u64; 36];
-        let mut eb = SiftErrBuf::zeroed();
+) -> Result<(), SiftError> {
+    let mut l0_head = INVALID_BLOCK_NUMBER;
+    let mut bounds = CL0Bounds::default();
+    let mut tv = [0u64; 36];
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let rc = unsafe {
+        sift_r3_l0_part_tail_read_try(
+            rel,
+            entry,
+            &mut l0_head,
+            &mut bounds,
+            tv.as_mut_ptr().cast(),
+            &mut eb,
+        )
+    };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    if l0_head == INVALID_BLOCK_NUMBER {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0_part_tail_read_try(
-                rel,
-                entry,
-                &mut l0_head,
-                &mut bounds,
-                tv.as_mut_ptr().cast(),
-                &mut eb,
-            )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        if l0_head == INVALID_BLOCK_NUMBER {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = true };
-            return Ok(());
-        }
-        let pid = pe_part_id(entry.cast());
-        let mut got = false;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0_part_lock_acquire_try(rel, pid, PART_LOCK_FLUSH, true, &mut got, &mut eb)
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        if got {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_FLUSH) };
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = got };
-        Ok(())
-    })
+        unsafe { *out = true };
+        return Ok(());
+    }
+    let pid = pe_part_id(entry.cast());
+    let mut got = false;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let rc = unsafe {
+        sift_r3_l0_part_lock_acquire_try(rel, pid, PART_LOCK_FLUSH, true, &mut got, &mut eb)
+    };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    if got {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_FLUSH) };
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = got };
+    Ok(())
 }
 
 /// # Safety
@@ -207,7 +204,7 @@ pub unsafe fn sift_r3_l0_slab_flush_at(
     spec: *const c_void,
     expect_head: u32,
     out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     let mut skip = false;
     let mut started = 0u64;
@@ -402,8 +399,7 @@ pub(crate) fn hot_widen_bounds_impl(
     let mut tv = [0u64; 36];
     let mut l0_head = INVALID_BLOCK_NUMBER;
     let mut cur_b = CL0Bounds::default();
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: checks manifest route under `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_l0_manifest_route_check_try(
@@ -412,7 +408,7 @@ pub(crate) fn hot_widen_bounds_impl(
                 key_lo,
                 key_hi,
                 entry.as_mut_ptr().cast(),
-                &mut ok,
+                output,
                 eb,
             )
         }

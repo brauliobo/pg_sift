@@ -113,8 +113,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         if !has_lo && !has_hi {
             return Ok(());
         }
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: builds time-range `SiftF2KeySet`.
             unsafe {
                 sift_f2b_hook_added_keyset_time(
@@ -126,7 +125,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
                     has_hi,
                     hi_val,
                     ks,
-                    &mut ok,
+                    output,
                     eb,
                 )
             }
@@ -157,10 +156,9 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         let mut lo = i64::MAX;
         let mut hi = i64::MIN;
         for &m in unsafe { sift_pg_base::guard::opt_slice(member_ids, nmembers as usize) } {
-            let mut owns = false;
-            crate::guard::host_try(|eb| {
+            let owns = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: tests `sift_f2s_owns_any`.
-                unsafe { sift_f2b_hook_owns_any_fkeys(p.cast(), m, &mut owns, eb) }
+                unsafe { sift_f2b_hook_owns_any_fkeys(p.cast(), m, output, eb) }
             })?;
             if !owns {
                 continue;

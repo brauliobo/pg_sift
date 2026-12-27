@@ -62,9 +62,8 @@ rs_try fn sift_f2_pg_xlog_register_try(
     buf: i32,
     flags: c_int,
     out_page: *mut *mut u8);
-rs_try fn sift_f2_pg_xlog_start_try(
-    rel: *mut HostRel,
-    x: *mut CSiftXlog);
+rs_unsafe fn sift_f2_pg_xlog_start_try(rel: *mut HostRel,
+    x: *mut CSiftXlog) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_f2_vacuum_progress_begin(rel: *mut HostRel);
 c_safe fn sift_f2_vacuum_progress_dead(ids: u64, bytes: u64, max_bytes: u64, cycles: u32);
 c_safe fn sift_f2_vacuum_progress_end();
@@ -159,12 +158,9 @@ rs_unsafe fn sift_part_tail_read_current(
     out: *mut CSiftPartTailView,
 ) -> bool;
 rs_unsafe fn sift_r3_lru_hold(owner: *mut c_void);
-c_unsafe fn sift_rs_col_delta_batch_add(
-    b: *mut CSiftColDeltaBatch,
+rs_unsafe fn sift_rs_col_delta_batch_add(b: *mut CSiftColDeltaBatch,
     next: u64,
-    rec: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    rec: *const u8) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_rs_col_delta_collect_page(
     c: *mut CSiftColDeltaCollector,
     page: *const u8,
@@ -219,11 +215,8 @@ c_unsafe fn sift_rs_col_delta_stage_by_part(
     out_ord: *mut *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_col_delta_stage_release(
-    st: *mut CSiftColDeltaStage,
-    i: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+rs_unsafe fn sift_rs_col_delta_stage_release(st: *mut CSiftColDeltaStage,
+    i: c_int) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_source_begin(
     cursor: *mut CSiftSourceCursor,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,

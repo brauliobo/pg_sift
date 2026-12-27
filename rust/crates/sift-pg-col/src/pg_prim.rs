@@ -397,7 +397,7 @@ pub unsafe fn register_box_drop<T>(
 pub(crate) unsafe fn init_srf(
     fcinfo: *mut sift_abi::HostCallInfo,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let mut rsi = core::ptr::null_mut();
-    crate::guard::host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
-    Ok(rsi)
+    sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
+        sift_cpg_srf_init(fcinfo, output, eb)
+    })
 }

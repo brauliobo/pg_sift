@@ -18,7 +18,6 @@ use crate::abi::src::SiftDirSnapshotC;
 use crate::abi::ws::col_ovf_bit;
 use crate::c_host::sift_host_stringinfo_append;
 use crate::core::batch::SiftColRowC;
-use crate::ffi_guard;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::arena::wbuf_arena_put_impl;
@@ -197,30 +196,27 @@ pub(crate) unsafe fn encode_row_vec(
 /// C-ABI FFI entrypoint for `wbuf_encode_row`.
 ///
 /// # Safety
-/// `buf`, `schema`, `row`, `jnull`, `out`, and `err` must be valid pointers.
+/// `buf`, `schema`, `row`, `jnull`, `out` must be valid pointers.
 pub unsafe fn sift_rs_wbuf_encode_row(
     buf: *mut StringInfoDataC,
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
     jnull: *mut u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut tmp = Vec::<u8>::with_capacity(128);
-        // SAFETY: `schema` and `row` are valid.
-        let (ovf, jn) = unsafe { encode_row_vec(&mut tmp, &*schema, &*row) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: appends encoded bytes to PG `StringInfo`.
-            unsafe { sift_host_stringinfo_append(buf.cast(), tmp.as_ptr(), tmp.len(), eb) }
-        })?;
-        // SAFETY: `jnull` and `out` are valid.
-        unsafe {
-            *jnull = jn;
-            *out = ovf;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut tmp = Vec::<u8>::with_capacity(128);
+    // SAFETY: `schema` and `row` are valid.
+    let (ovf, jn) = unsafe { encode_row_vec(&mut tmp, &*schema, &*row) };
+    crate::guard::host_try(|eb| {
+        // SAFETY: appends encoded bytes to PG `StringInfo`.
+        unsafe { sift_host_stringinfo_append(buf.cast(), tmp.as_ptr(), tmp.len(), eb) }
+    })?;
+    // SAFETY: `jnull` and `out` are valid.
+    unsafe {
+        *jnull = jn;
+        *out = ovf;
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn wbuf_ref_to_arena_impl(

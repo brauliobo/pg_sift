@@ -524,7 +524,12 @@ pub(super) unsafe fn build_all(
     let replaced = unsafe {
         sift_f2s_commit_scopes(rel, refs.as_mut_ptr(), refs.len() as i32, &mut committed)
     };
-    unsafe { pg_rs_call(rel, |eb| sift_pg_w5b_unregister_snapshot(snap, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            sift_pg_w5b_unregister_snapshot(snap);
+            Ok(())
+        })
+    };
     let _ = sift_f2s_release_made_quiet;
     let _ = sift_pg_w6b_fsm_note_orphans;
     replaced

@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 
 use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
 
@@ -93,28 +93,25 @@ pub unsafe fn sift_rs_f2_slot_store_packed(
     map: *mut c_void,
     gm: *const c_void,
     rowcx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: stores row-pack backed tuple into slot inside `SIFT_HOST_TRY`.
     unsafe {
-        crate::guard::run_ffi(err, || {
-            sl_store_source_try(
-                slot,
-                rel,
-                store,
-                pin,
-                granule_id,
-                row,
-                blk,
-                blk_row,
-                tid,
-                gb,
-                map,
-                gm,
-                rowcx,
-                ptr::null_mut(),
-            )
-        })
+        sl_store_source_try(
+            slot,
+            rel,
+            store,
+            pin,
+            granule_id,
+            row,
+            blk,
+            blk_row,
+            tid,
+            gb,
+            map,
+            gm,
+            rowcx,
+            ptr::null_mut(),
+        )
     }
 }
 

@@ -85,25 +85,22 @@ pub unsafe extern "C" fn sift_r3_sf_layout_on_subxact(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_note_uncommitted_layout(
+pub unsafe fn sift_r3_stage_note_uncommitted_layout(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_sf_register_layout_cbs_try() }?;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let sub = unsafe { sift_r3_uniq_cur_subxid() };
-        UNCOMMITTED_LAYOUTS.with(|c| {
-            let mut v = c.borrow_mut();
-            if !v.iter().any(|&(l, s)| l == loc && s == sub) {
-                v.push((loc, sub));
-            }
-        });
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_sf_register_layout_cbs_try() }?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let sub = unsafe { sift_r3_uniq_cur_subxid() };
+    UNCOMMITTED_LAYOUTS.with(|c| {
+        let mut v = c.borrow_mut();
+        if !v.iter().any(|&(l, s)| l == loc && s == sub) {
+            v.push((loc, sub));
+        }
+    });
+    Ok(())
 }
 
 /// # Safety

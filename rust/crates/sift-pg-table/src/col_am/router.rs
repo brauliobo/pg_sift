@@ -113,17 +113,15 @@ pub unsafe fn sift_rs_col_ops_for_build(
 /// Flushes held rows for every registered `sift_col` format engine.
 ///
 /// # Safety
-/// `err` must be null or a valid writable `SiftErrBuf`.
-pub unsafe fn sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        for ops in [&raw const sift_col_f1_ops, &raw const sift_col_v2_ops] {
-            crate::guard::host_try(|eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_col_ops_flush_held_try(ops, eb) }
-            })?;
-        }
-        Ok(())
-    })
+/// must be null or a valid writable `SiftErrBuf`.
+pub unsafe fn sift_rs_col_flush_held() -> Result<(), sift_host::SiftError> {
+    for ops in [&raw const sift_col_f1_ops, &raw const sift_col_v2_ops] {
+        crate::guard::host_try(|eb| {
+            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+            unsafe { sift_r3_col_ops_flush_held_try(ops, eb) }
+        })?;
+    }
+    Ok(())
 }
 
 /// Routed `ambuild` entrypoint.
@@ -136,10 +134,9 @@ pub unsafe fn sift_rs_col_route_ambuild(
     info: *mut c_void,
     out_res: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut format1 = false;
-    crate::guard::host_try(|eb| {
+    let format1 = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_col_format1_only_try(index, &mut format1, eb) }
+        unsafe { sift_r3_col_format1_only_try(index, output, eb) }
     })?;
     // SAFETY: resets testing counter when `SIFT_TESTING` is enabled.
     unsafe { sift_r3_col_reset_test_workers() };
@@ -168,10 +165,9 @@ pub unsafe fn sift_rs_col_route_ambuild(
 pub unsafe fn sift_rs_col_route_ambuildempty(
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    let mut format1 = false;
-    crate::guard::host_try(|eb| {
+    let format1 = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_col_format1_only_try(index, &mut format1, eb) }
+        unsafe { sift_r3_col_format1_only_try(index, output, eb) }
     })?;
     let _guard = FormatPushGuard::push(format1);
     // SAFETY: reads active format major after push guard.
@@ -205,10 +201,8 @@ pub unsafe fn sift_rs_col_route_aminsert(
     out_inserted: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut skip = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_WRITE, &mut skip, eb) }
-    })?;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_WRITE, &mut skip) };
     let mut inserted = false;
     if !skip {
         crate::guard::host_try(|eb| {
@@ -241,10 +235,8 @@ unsafe fn route_vacuum_common(
     run_fn: impl FnOnce(*mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
     let mut skip = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_VACUUM, &mut skip, eb) }
-    })?;
+    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+    unsafe { sift_r3_col_quarantine_skips_try(index, SIFT_SKIP_VACUUM, &mut skip) };
     let mut res: *mut c_void = ptr::null_mut();
     crate::guard::host_try(|eb| {
         if skip {
@@ -395,10 +387,9 @@ pub unsafe fn sift_rs_col_route_amcanreturn(
     attno: c_int,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut can = false;
-    crate::guard::host_try(|eb| {
+    let can = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_col_amcanreturn_run_try(index, attno, &mut can, eb) }
+        unsafe { sift_r3_col_amcanreturn_run_try(index, attno, output, eb) }
     })?;
     // SAFETY: caller provides writable `out`.
     unsafe { *out = can };
@@ -449,10 +440,9 @@ pub unsafe extern "C" fn sift_rs_col_offers_order(
         }
         let cached = DEFAULT_CLASS_PRESENT.load(Ordering::Relaxed);
         let present = if cached < 0 {
-            let mut found = false;
-            crate::guard::host_try(|eb| {
+            let found = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_col_default_opclass_present_try(&mut found, eb) }
+                unsafe { sift_r3_col_default_opclass_present_try(output, eb) }
             })?;
             DEFAULT_CLASS_PRESENT.store(i8::from(found), Ordering::Relaxed);
             found

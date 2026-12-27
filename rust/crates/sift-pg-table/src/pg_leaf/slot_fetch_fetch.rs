@@ -223,9 +223,8 @@ unsafe extern "C" fn ft_pk_hit_cb(
             if !ins {
                 return Ok(());
             }
-            let mut dvg = ptr::null();
-            host_try(|eb| unsafe {
-                sift_r3_pin_dv_granule(f.vis.rel, pin_p.cast(), h.granule_id, &mut dvg, eb)
+            let dvg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+                sift_r3_pin_dv_granule(f.vis.rel, pin_p.cast(), h.granule_id, output, eb)
             })?;
             if !dvg.is_null() {
                 return Ok(());
@@ -275,7 +274,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                         )
                     };
                     let pm = unsafe { sift_col_delta_scan_part_map(f.delta.cast()) };
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_rs_f2_slot_store_packed(
                             p.slot,
                             rel,
@@ -290,9 +289,8 @@ unsafe extern "C" fn ft_pk_hit_cb(
                             pm,
                             gm,
                             f.rowcx,
-                            eb,
                         )
-                    })?;
+                    }?;
                     p.try_packed.found = true;
                 }
                 Ok(())
@@ -341,8 +339,9 @@ fn ft_attempt(
         -1
     };
     if row >= 0 {
-        let mut holds = false;
-        host_try(|eb| unsafe { sift_r3_stage_holds_in(rel, tid, tid, &mut holds, eb) })?;
+        let holds = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_stage_holds_in(rel, tid, tid, output, eb)
+        })?;
         if holds
             || !entry_current_inner(
                 rel,
@@ -658,8 +657,9 @@ pub unsafe fn ft_attempt_locked_try(
     ro: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
-    let mut holds = false;
-    host_try(|eb| unsafe { sift_r3_stage_holds_in(f.rel, tid, tid, &mut holds, eb) })?;
+    let holds = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_r3_stage_holds_in(f.rel, tid, tid, output, eb)
+    })?;
     if holds {
         host_try(|eb| unsafe { sift_r3_stage_flush(f.rel, eb) })?;
     }

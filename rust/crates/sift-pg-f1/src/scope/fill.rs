@@ -644,27 +644,20 @@ pub unsafe fn sift_scope_fill_stamps(f: *const SiftScopeFillHeadC, o: &mut SiftS
     }
 }
 
-/// FFI entrypoint for `sift_scope_fill_end`.
-///
 /// # Safety
-/// `f` may be null; `err` must be valid.
-pub unsafe extern "C" fn sift_rs_scope_fill_end(
-    f: *mut SiftScopeFillHeadC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if !f.is_null() {
-            // SAFETY: `f` is valid and non-null per caller contract.
-            let st = unsafe { &mut *(*f).state.cast::<ScopeFillState>() };
-            if !st.snap.is_null() {
-                let snap = st.snap;
-                st.snap = ptr::null_mut();
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_end`.
-                crate::guard::host_try(|eb| unsafe { sift_r3_scope_snap_end(snap, eb) })?;
-            }
+/// `f` may be null; must be valid.
+pub unsafe fn sift_rs_scope_fill_end(f: *mut SiftScopeFillHeadC) -> Result<(), SiftError> {
+    if !f.is_null() {
+        // SAFETY: `f` is valid and non-null per caller contract.
+        let st = unsafe { &mut *(*f).state.cast::<ScopeFillState>() };
+        if !st.snap.is_null() {
+            let snap = st.snap;
+            st.snap = ptr::null_mut();
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_end`.
+            crate::guard::host_try(|eb| unsafe { sift_r3_scope_snap_end(snap, eb) })?;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety

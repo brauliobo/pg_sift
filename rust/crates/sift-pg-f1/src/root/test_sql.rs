@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         cval.v = s_ptr as usize;
                         cval.len = s_len;
                         let (mut rows, mut counted) = (0u64, false);
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_cseg_dict_count(
                                 seg,
                                 leaf,
@@ -224,9 +224,8 @@ pub unsafe fn sift_rs_test_seg_inspect(
                                 &cval,
                                 &mut rows,
                                 &mut counted,
-                                eb,
                             )
-                        })?;
+                        }?;
                         put_row(
                             rsi,
                             [e.seg_gen as usize, usize::from(counted), rows as usize],
@@ -253,9 +252,9 @@ pub unsafe fn sift_rs_test_seg_inspect(
                     }
                     6 => {
                         let (mut entries, mut values, mut has) = (0u32, 0u32, false);
-                        host_try(|eb| unsafe {
-                            sift_rs_cseg_gorder(seg, leaf, &mut entries, &mut values, &mut has, eb)
-                        })?;
+                        unsafe {
+                            sift_rs_cseg_gorder(seg, leaf, &mut entries, &mut values, &mut has)
+                        }?;
                         if has {
                             let (mut c, mut base) = (0u32, 0u32);
                             while base < entries {
@@ -380,77 +379,74 @@ pub unsafe fn sift_rs_test_part_bounds(
         ok: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nparts = np.max(0) as usize;
-        for k in 0..nparts {
-            let pk = unsafe { &*parts.add(k) };
-            let mut lo = MaybeUninit::<SiftBound>::zeroed();
-            let mut next = MaybeUninit::<SiftBound>::zeroed();
-            let has_next = k + 1 < nparts;
-            let lo_ok = unsafe { sift_bound_unpack(pk.lo.as_ptr(), lo.as_mut_ptr()) };
-            let next_ok = !has_next
-                || unsafe { sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), next.as_mut_ptr()) };
-            if !lo_ok || !next_ok {
-                return Err(SiftError::Invariant {
-                    msg: "sift test: the bound of a partition is no bound".into(),
-                });
-            }
-            let lo_v = unsafe { lo.assume_init() };
-            let mut from_lo = true;
-            let mut below_next = true;
-            for e in pk.first..(pk.first + pk.n) {
-                with_open_seg(index, unsafe { segs.add(e as usize) }, mcxt, |seg| {
-                    let mut ok1 = false;
-                    let mut ok2 = false;
-                    host_try(|eb| unsafe { rows_within(seg, &lo_v, ptr::null(), &mut ok1, eb) })?;
-                    host_try(|eb| unsafe {
-                        rows_within(
-                            seg,
-                            ptr::null(),
-                            if has_next { next.as_ptr() } else { ptr::null() },
-                            &mut ok2,
-                            eb,
-                        )
-                    })?;
-                    from_lo &= ok1;
-                    below_next &= ok2;
-                    Ok(())
-                })?;
-            }
-            let mut text = String::new();
-            for c in 0..(SIFT_BOUND_COMPS as u32) {
-                let mut key = 0i64;
-                let kind = unsafe { sift_bound_comp(&lo_v, c, &mut key) };
-                if kind == SiftComp::None {
-                    break;
-                }
-                if c > 0 {
-                    text.push(',');
-                }
-                if kind == SiftComp::Null {
-                    text.push_str("NULL");
-                } else {
-                    text.push_str(&key.to_string());
-                }
-            }
-            let td = cstr_datum(&text)?;
-            put_row(
-                rsi,
-                [
-                    pk.first as usize,
-                    pk.n as usize,
-                    usize::from(lo_v.len == 0),
-                    usize::from(from_lo),
-                    usize::from(below_next),
-                    td,
-                ],
-                [false; 6],
-            )?;
+) -> Result<(), SiftError> {
+    let nparts = np.max(0) as usize;
+    for k in 0..nparts {
+        let pk = unsafe { &*parts.add(k) };
+        let mut lo = MaybeUninit::<SiftBound>::zeroed();
+        let mut next = MaybeUninit::<SiftBound>::zeroed();
+        let has_next = k + 1 < nparts;
+        let lo_ok = unsafe { sift_bound_unpack(pk.lo.as_ptr(), lo.as_mut_ptr()) };
+        let next_ok = !has_next
+            || unsafe { sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), next.as_mut_ptr()) };
+        if !lo_ok || !next_ok {
+            return Err(SiftError::Invariant {
+                msg: "sift test: the bound of a partition is no bound".into(),
+            });
         }
-        Ok(())
-    })
+        let lo_v = unsafe { lo.assume_init() };
+        let mut from_lo = true;
+        let mut below_next = true;
+        for e in pk.first..(pk.first + pk.n) {
+            with_open_seg(index, unsafe { segs.add(e as usize) }, mcxt, |seg| {
+                let mut ok1 = false;
+                let mut ok2 = false;
+                host_try(|eb| unsafe { rows_within(seg, &lo_v, ptr::null(), &mut ok1, eb) })?;
+                host_try(|eb| unsafe {
+                    rows_within(
+                        seg,
+                        ptr::null(),
+                        if has_next { next.as_ptr() } else { ptr::null() },
+                        &mut ok2,
+                        eb,
+                    )
+                })?;
+                from_lo &= ok1;
+                below_next &= ok2;
+                Ok(())
+            })?;
+        }
+        let mut text = String::new();
+        for c in 0..(SIFT_BOUND_COMPS as u32) {
+            let mut key = 0i64;
+            let kind = unsafe { sift_bound_comp(&lo_v, c, &mut key) };
+            if kind == SiftComp::None {
+                break;
+            }
+            if c > 0 {
+                text.push(',');
+            }
+            if kind == SiftComp::Null {
+                text.push_str("NULL");
+            } else {
+                text.push_str(&key.to_string());
+            }
+        }
+        let td = cstr_datum(&text)?;
+        put_row(
+            rsi,
+            [
+                pk.first as usize,
+                pk.n as usize,
+                usize::from(lo_v.len == 0),
+                usize::from(from_lo),
+                usize::from(below_next),
+                td,
+            ],
+            [false; 6],
+        )?;
+    }
+    Ok(())
 }
 
 /// Pure-Rust `page_tombs` binary-search helper for `sift_test_col_unit_tombs`.

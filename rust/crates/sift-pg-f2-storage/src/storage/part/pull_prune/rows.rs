@@ -408,10 +408,9 @@ pub unsafe fn sift_rs_f2_pull_prune_all(
             return Ok(());
         }
         for k in 0..prr.npred {
-            let mut ok = false;
-            crate::guard::host_try(|eb| {
+            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: checks predicate `k`.
-                unsafe { sift_rs_f2_pull_prune_pred_all(pr, g, k, &mut ok, eb) }
+                unsafe { sift_rs_f2_pull_prune_pred_all(pr, g, k, output, eb) }
             })?;
             if !ok {
                 *all_out = false;

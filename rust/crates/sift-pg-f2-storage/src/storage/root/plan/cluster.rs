@@ -190,7 +190,6 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
     relid: u32,
     width: f64,
 ) -> usize {
-    use crate::guard::host_try;
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
             run_ffi(eb, || {
@@ -199,8 +198,9 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                         msg: "width_pct must be between 0 and 100".to_owned(),
                     });
                 }
-                let mut idx = ptr::null_mut();
-                host_try(|e| leaf::f2r_inspect_index(relid, &mut idx, e))?;
+                let idx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
+                    leaf::f2r_inspect_index(relid, output, e)
+                })?;
                 struct CloseIdx(*mut c_void);
                 impl Drop for CloseIdx {
                     fn drop(&mut self) {
@@ -208,9 +208,8 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                     }
                 }
                 let _cg = CloseIdx(idx);
-                let mut result = ptr::null_mut();
-                host_try(|e| {
-                    crate::f2::storage::root::maint::maint_sql::f2e_srf(fcinfo, 0, &mut result, e)
+                let result = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
+                    crate::f2::storage::root::maint::maint_sql::f2e_srf(fcinfo, 0, output, e)
                 })?;
                 col_clustering_inner(idx.cast(), result, width)?;
                 *out = 0;

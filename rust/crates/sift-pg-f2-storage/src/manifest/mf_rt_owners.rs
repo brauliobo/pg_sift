@@ -137,9 +137,9 @@ struct RsOwnerSpill;
 impl OwnerSpillHost for RsOwnerSpill {
     type Run = *mut c_void;
     fn create_run(&mut self) -> Result<Self::Run, SiftError> {
-        let mut h = ptr::null_mut();
-        host_try(|eb| unsafe { sift_mf_pg_owner_spill_op_try(0, &mut h, ptr::null_mut(), 0, eb) })?;
-        Ok(h)
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_mf_pg_owner_spill_op_try(0, output, ptr::null_mut(), 0, eb)
+        })
     }
     fn write_run(&mut self, run: &mut Self::Run, data: &[u8]) -> Result<(), SiftError> {
         host_try(|eb| unsafe {

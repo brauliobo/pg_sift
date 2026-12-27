@@ -3,7 +3,6 @@
 
 use core::ffi::c_void;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::xform_draft_ops::{DraftBuildOut, FoldedRowInput, build_fold_corrections};
 use sift_f2_wire::transform_log::{
     SiftTransformColDigest, SiftTransformCorrection, SiftTransformDict, SiftTransformPart,
@@ -14,7 +13,6 @@ use sift_host::SiftError;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::xform_ops::pg_dup_slice;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 pub use sift_pg_table::types::CSiftTransformDraft;
@@ -170,39 +168,35 @@ pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
 ///
 /// # Safety
 /// `src` and `dst_out` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_xform_draft_clone(
+pub(crate) unsafe fn sift_rs_xform_draft_clone(
     src: *const CSiftTransformDraft,
     dst_out: *mut CSiftTransformDraft,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if src.is_null() || dst_out.is_null() {
-            return Err(invalid_err("null draft_clone arg"));
+) -> Result<(), SiftError> {
+    if src.is_null() || dst_out.is_null() {
+        return Err(invalid_err("null draft_clone arg"));
+    }
+    // SAFETY: `src` is non-null.
+    let s = unsafe { *src };
+    let mut d = s;
+    // SAFETY: clones each non-empty array from `src` into current PG MemoryContext.
+    unsafe {
+        unsafe fn dup_void<T: Copy>(
+            p: *const c_void,
+            n: u32,
+        ) -> Result<*mut c_void, sift_host::SiftError> {
+            // SAFETY: caller guarantees `p` holds `n` `T` values.
+            Ok(unsafe { pg_dup_slice(opt_slice(p.cast::<T>(), n as usize))? }.cast())
         }
-        // SAFETY: `src` is non-null.
-        let s = unsafe { *src };
-        let mut d = s;
-        // SAFETY: clones each non-empty array from `src` into current PG MemoryContext.
-        unsafe {
-            unsafe fn dup_void<T: Copy>(
-                p: *const c_void,
-                n: u32,
-            ) -> Result<*mut c_void, sift_host::SiftError> {
-                // SAFETY: caller guarantees `p` holds `n` `T` values.
-                Ok(unsafe { pg_dup_slice(opt_slice(p.cast::<T>(), n as usize))? }.cast())
-            }
-            d.srcs = dup_void::<SiftTransformPart>(s.srcs, s.nsrc)?;
-            d.outs = dup_void::<SiftTransformPart>(s.outs, s.nout)?;
-            d.runs = dup_void::<SiftTransformRun>(s.runs, s.nruns)?;
-            d.states = dup_void::<SiftTransformState>(s.states, s.nstates)?;
-            d.dicts = dup_void::<SiftTransformDict>(s.dicts, s.ndicts)?;
-            d.codes = pg_dup_slice(opt_slice(s.codes, s.ncodes as usize))?;
-            d.col_digests = dup_void::<SiftTransformColDigest>(s.col_digests, s.ncol_digests)?;
-            d.corrs = dup_void::<SiftTransformCorrection>(s.corrs, s.ncorrections)?;
-            d.corr_payload =
-                pg_dup_slice(opt_slice(s.corr_payload, s.corr_payload_bytes as usize))?;
-            *dst_out = d;
-        }
-        Ok(())
-    })
+        d.srcs = dup_void::<SiftTransformPart>(s.srcs, s.nsrc)?;
+        d.outs = dup_void::<SiftTransformPart>(s.outs, s.nout)?;
+        d.runs = dup_void::<SiftTransformRun>(s.runs, s.nruns)?;
+        d.states = dup_void::<SiftTransformState>(s.states, s.nstates)?;
+        d.dicts = dup_void::<SiftTransformDict>(s.dicts, s.ndicts)?;
+        d.codes = pg_dup_slice(opt_slice(s.codes, s.ncodes as usize))?;
+        d.col_digests = dup_void::<SiftTransformColDigest>(s.col_digests, s.ncol_digests)?;
+        d.corrs = dup_void::<SiftTransformCorrection>(s.corrs, s.ncorrections)?;
+        d.corr_payload = pg_dup_slice(opt_slice(s.corr_payload, s.corr_payload_bytes as usize))?;
+        *dst_out = d;
+    }
+    Ok(())
 }

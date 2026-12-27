@@ -300,7 +300,9 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
     let mut fsm_shrink = crate::f2::manifest::common::CSiftFsmStats::default();
     if need_fsm_stats {
         let st = unsafe {
-            crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut fsm_shrink, err)
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut fsm_shrink)
+            })
         };
         if st != SiftStatus::Ok {
             return st;

@@ -188,25 +188,27 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
     let rh = unsafe { &*rows.cast::<crate::host::types::SiftRowsHeadC>() };
     let mut uf = core::ptr::null_mut();
     let st = unsafe {
-        crate::host::f2_store::sift_rs_uniq_filter_begin(
-            rel,
-            rh.nrows as u64,
-            cx.cast(),
-            &mut uf,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::host::f2_store::sift_rs_uniq_filter_begin(
+                rel,
+                rh.nrows as u64,
+                cx.cast(),
+                &mut uf,
+            )
+        })
     };
     if st != SiftStatus::Ok || uf.is_null() {
         return st;
     }
     crate::try_status!(unsafe {
-        crate::host::f2_store::sift_rs_uniq_filter_add_cols(
-            uf,
-            rh.cols.cast(),
-            rh.ncols,
-            rh.nrows as u32,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::host::f2_store::sift_rs_uniq_filter_add_cols(
+                uf,
+                rh.cols.cast(),
+                rh.ncols,
+                rh.nrows as u32,
+            )
+        })
     });
     let mut uf_len = 0u64;
     let uf_sec = unsafe { crate::host::f2_store::sift_uniq_filter_finish(uf, &mut uf_len) };

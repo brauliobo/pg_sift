@@ -49,10 +49,9 @@ fn build_option<'a>(
 
 fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let mut has_ext = false;
-    crate::guard::host_try(|eb| {
+    let has_ext = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_lock_db_has_extension_try(&mut has_ext, eb) }
+        unsafe { sift_r3_lock_db_has_extension_try(output, eb) }
     })?;
     if !has_ext {
         return Ok(());
@@ -73,10 +72,9 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     if child == INVALID_OID {
         return Ok(());
     }
-    let mut is_heap = false;
-    crate::guard::host_try(|eb| {
+    let is_heap = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_lock_is_plain_heap_am_try(child, &mut is_heap, eb) }
+        unsafe { sift_r3_lock_is_plain_heap_am_try(child, output, eb) }
     })?;
     // SAFETY: lock probe does not throw.
     if !is_heap || unsafe { sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) } {
@@ -156,10 +154,9 @@ fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_ho
     }
     // SAFETY: lock probe does not throw.
     if !unsafe { sift_r3_lock_held_by_me(child, mode) } {
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_lock_conditional_oid_try(child, mode, &mut ok, eb) }
+            unsafe { sift_r3_lock_conditional_oid_try(child, mode, output, eb) }
         })?;
         if !ok {
             let mut rname: *mut c_char = ptr::null_mut();
@@ -227,10 +224,9 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         if child == INVALID_OID {
             return Ok(());
         }
-        let mut still_plain = false;
-        crate::guard::host_try(|eb| {
+        let still_plain = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_lock_is_plain_heap_try(child, &mut still_plain, eb) }
+            unsafe { sift_r3_lock_is_plain_heap_try(child, output, eb) }
         })?;
         if still_plain {
             return Ok(());

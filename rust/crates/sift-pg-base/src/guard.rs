@@ -236,6 +236,23 @@ fn invoke_host(
     }
 }
 
+#[inline]
+pub fn result_out<T>(
+    mut out: T,
+    f: impl FnOnce(&mut T) -> Result<(), SiftError>,
+) -> Result<T, SiftError> {
+    f(&mut out)?;
+    Ok(out)
+}
+
+#[inline]
+pub fn host_out<T>(
+    output: T,
+    call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
+) -> Result<T, SiftError> {
+    result_out(output, |out| host_try(|err| call(out, err)))
+}
+
 /// Reentrant callbacks borrow distinct error buffers until the outer call returns.
 #[inline]
 pub fn host_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {

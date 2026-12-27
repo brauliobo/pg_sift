@@ -132,10 +132,9 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
     // SAFETY: `col` is a valid column index from `sift_shred_target`.
     let ty = unsafe { (*(*(*sh).spec).cols.add(col as usize)).ty };
     let scale = if (SIFT_SHRED_INT2..=SIFT_SHRED_FLOAT8).contains(&ty) {
-        let mut sc = 0;
-        crate::guard::host_try(|eb| {
+        let sc = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: `sift_r3_numeric_scale` wraps `DirectFunctionCall1(numeric_scale, ...)`.
-            unsafe { sift_r3_numeric_scale(num, &mut sc, eb) }
+            unsafe { sift_r3_numeric_scale(num, output, eb) }
         })?;
         sc
     } else {

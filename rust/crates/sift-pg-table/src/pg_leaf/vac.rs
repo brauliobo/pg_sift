@@ -725,10 +725,10 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                 break;
                             }
                             let gd = unsafe { &*pin.gdir.cast::<CGranuleDesc>().add(g as usize) };
-                            let mut dvg = ptr::null();
-                            host_try(|eb| unsafe {
-                                sift_r3_pin_dv_granule(vr.rel, pin_held, g, &mut dvg, eb)
-                            })?;
+                            let dvg =
+                                sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+                                    sift_r3_pin_dv_granule(vr.rel, pin_held, g, output, eb)
+                                })?;
                             let frz = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0;
                             let sgl = (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0;
                             let sab = !frz

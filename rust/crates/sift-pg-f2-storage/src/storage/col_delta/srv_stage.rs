@@ -729,12 +729,8 @@ unsafe fn stage_update_impl(
     }
     if !queued {
         let mut cancelled = false;
-        let mut ceb = SiftErrBuf::zeroed();
         // SAFETY: cancels staged new_tid in Rust stage.
-        let cst = unsafe { sift_r3_stage_cancel_tid(st, new_tid, &mut cancelled, &mut ceb) };
-        if cst != SiftStatus::Ok {
-            return Err(err_from_buf(cst, &ceb));
-        }
+        unsafe { sift_r3_stage_cancel_tid(st, new_tid, &mut cancelled) }?;
         if !cancelled {
             return Ok(false);
         }

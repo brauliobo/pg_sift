@@ -541,8 +541,9 @@ pub(super) unsafe fn sift_f2s3_trk_inline_seal_try(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = false;
-        crate::guard::host_try(|eb| leaf::f2r_removable(heap, witness.xmin, &mut c, eb))?;
+        let c = sift_pg_base::guard::host_out(false, |output, eb| {
+            leaf::f2r_removable(heap, witness.xmin, output, eb)
+        })?;
         *ok_out = c && try_heard_inner(index, witness.id, track_xid)?;
         Ok(())
     }

@@ -12,7 +12,6 @@ use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
 
 use crate::consts::SIFT_BLCKSZ;
-use crate::ffi_guard;
 use crate::pg::externs::sift_xid_unassignable;
 use crate::store::relocate::RsShrinkLayout;
 use crate::store::shrink_layout::{
@@ -93,42 +92,36 @@ pub(crate) unsafe fn sift_rs_f1_report_fallback(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_maint_truncate`.
-pub unsafe fn sift_rs_f1_maint_truncate(
-    index: *mut HostRel,
-    elevel: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks whether XID can be assigned.
-        if unsafe { sift_xid_unassignable() } {
-            return Ok(());
-        }
-        if online_cut_wanted(index) {
-            let _ = online_cut(index, elevel)?;
-            return Ok(());
-        }
-        // SAFETY: queries tail blocks.
-        let mut tail = 0u32;
-        unsafe { sift_f1s_store_tail_blocks_try(index, &mut tail) }?;
-        let nb = rel_nblocks(index)?;
-        if tail == 0 || (tail < TRUNCATE_MIN_BLOCKS && tail < nb / TRUNCATE_FRACTION) {
-            return Ok(());
-        }
-        let held = lock_for_cut(index, c"index".as_ptr(), elevel)?;
-        if held == 0 {
-            return Ok(());
-        }
-        let mut freed = 0u32;
-        // SAFETY: truncates file under `held` lock.
-        let result = unsafe { sift_f1s_store_truncate_try(index, &mut freed) };
-        sift_f1s_unlock_rel(index, held);
-        result?;
-        if freed > 0 {
-            sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, false);
-        }
-        Ok(())
-    })
+/// Caller upholds the pointer contract of `sift_maint_truncate`.
+pub unsafe fn sift_rs_f1_maint_truncate(index: *mut HostRel, elevel: i32) -> Result<(), SiftError> {
+    // SAFETY: checks whether XID can be assigned.
+    if unsafe { sift_xid_unassignable() } {
+        return Ok(());
+    }
+    if online_cut_wanted(index) {
+        let _ = online_cut(index, elevel)?;
+        return Ok(());
+    }
+    // SAFETY: queries tail blocks.
+    let mut tail = 0u32;
+    unsafe { sift_f1s_store_tail_blocks_try(index, &mut tail) }?;
+    let nb = rel_nblocks(index)?;
+    if tail == 0 || (tail < TRUNCATE_MIN_BLOCKS && tail < nb / TRUNCATE_FRACTION) {
+        return Ok(());
+    }
+    let held = lock_for_cut(index, c"index".as_ptr(), elevel)?;
+    if held == 0 {
+        return Ok(());
+    }
+    let mut freed = 0u32;
+    // SAFETY: truncates file under `held` lock.
+    let result = unsafe { sift_f1s_store_truncate_try(index, &mut freed) };
+    sift_f1s_unlock_rel(index, held);
+    result?;
+    if freed > 0 {
+        sift_cut_say_truncated(index, c"index".as_ptr(), elevel, freed, false);
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -276,21 +269,18 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_maint_space_budget`.
+/// Caller upholds the pointer contract of `sift_maint_space_budget`.
 pub unsafe fn sift_rs_f1_space_budget(
     rel: *mut HostRel,
     relocate_page: *const c_void,
     elevel: i32,
     budget: u64,
     freed_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let freed = space_budget_rs(rel, relocate_page, elevel, budget)?;
-        // SAFETY: `freed_out` is writable.
-        unsafe { *freed_out = freed };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let freed = space_budget_rs(rel, relocate_page, elevel, budget)?;
+    // SAFETY: `freed_out` is writable.
+    unsafe { *freed_out = freed };
+    Ok(())
 }
 
 /// # Safety

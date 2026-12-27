@@ -203,10 +203,7 @@ fn visit_wide_raw(
     Ok(())
 }
 
-pub unsafe fn blob_spill_rows_try(
-    rel: *mut HostRel,
-    rb_p: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn blob_spill_rows_try(rel: *mut HostRel, rb_p: *mut c_void) -> Result<(), SiftError> {
     let rb = unsafe { &mut *rb_p.cast::<CSiftRowBuf>() };
     let mut nw = 0u32;
     visit_wide_raw(rb_p, rb.n, blob_cnt_cb, ptr::from_mut(&mut nw).cast())?;
@@ -434,7 +431,7 @@ pub unsafe fn pg_open_state_try(
     oo: *mut *mut c_void,
     tso: *mut *mut c_void,
     pcx: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let rel = unsafe { scan_rel(scan) };
     let old = unsafe { sift_r3_mcxt_switch(par) };
     let mut ow = ptr::null_mut();
@@ -485,7 +482,7 @@ unsafe extern "C" fn pg_visit_cb(
     let pl = unsafe { &mut *arg.cast::<PageLoadCtx>() };
     let res = (|| -> Result<(), SiftError> {
         let mut tids: *const u64 = ptr::null();
-        host_try(|eb| unsafe { sift_r3_gbuf_tids(gb.cast(), &mut tids, eb) })?;
+        unsafe { sift_r3_gbuf_tids(gb.cast(), &mut tids) }?;
         let g = unsafe { &*gb };
         let mut gm: *const c_void = ptr::null();
         unsafe {
@@ -616,7 +613,7 @@ pub unsafe fn pg_emit_try(
     pm: *mut c_void,
     gm: *const c_void,
     rcx: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe { crate::host::pg_mcxt_reset(rcx) };
     unsafe { sift_rs_f2_slot_store(slot, rel, st, gb, row, pm, gm, rcx, ptr::null_mut()) }?;
     Ok(())
@@ -642,7 +639,7 @@ pub unsafe fn smp_collect_parts_try(
     so: *mut *mut c_void,
     po: *mut *mut CSamplePartInfo,
     np: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut ow = ptr::null_mut();
     let mut v_ptr: *const c_void = ptr::null();
     unsafe { sift_rs_tbl_f2_scan_page_view(scan, &mut ow, &mut v_ptr) }?;
@@ -713,7 +710,7 @@ pub unsafe fn smp_sparse_part_try(
     fhi: u32,
     ctx: *mut c_void,
     push_fn: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut pin_raw = ptr::null_mut();
     unsafe { sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw) }?;
     let pin_held = hold_pin_try(pin_raw)?;
@@ -780,7 +777,7 @@ pub unsafe fn smp_next_block_try(
     nb: u32,
     hcb: &mut bool,
     po: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut io = CSiftF2PgIo {
         p1: ss,
         a: nb,
@@ -798,7 +795,7 @@ pub unsafe fn smp_next_tuple_try(
     blk: u32,
     mx: u16,
     oo: &mut u16,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut io = CSiftF2PgIo {
         p1: ss,
         a: blk,
@@ -818,7 +815,7 @@ pub unsafe fn smp_bitmap_next_try(
     lp: *mut u64,
     ep: *mut u64,
     found: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe { *found = false };
     let mut offs = [0u16; 291];
     loop {

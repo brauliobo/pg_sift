@@ -889,27 +889,20 @@ pub unsafe fn sift_rs_cseg_point_has(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_point_is_tid`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_point_is_tid(
+pub unsafe fn sift_rs_cseg_point_is_tid(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-        let pl = unsafe { seg_points_read_impl(seg)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe {
-            *out = !pl.is_null()
-                && (*pl.add(col as usize)).nslots != 0
-                && (*pl.add(col as usize)).tids;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
+    let pl = unsafe { seg_points_read_impl(seg)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe {
+        *out = !pl.is_null() && (*pl.add(col as usize)).nslots != 0 && (*pl.add(col as usize)).tids;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_point_tids`.

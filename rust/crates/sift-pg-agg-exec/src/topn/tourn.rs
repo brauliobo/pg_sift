@@ -13,7 +13,6 @@ use crate::host::{
     sift_rs_tourn_theta,
 };
 use crate::shared::plan_order_tournament::SiftRsTournament;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_core::sys::runtime::shm_morsel::CMorselQueue;
 use sift_pg_core::sys::runtime::shm_morsel::{sift_morsel_theta_load, sift_morsel_theta_raise};
 use sift_planner::tourn_sched::{
@@ -108,8 +107,8 @@ pub unsafe extern "C" fn sift_tourn_page_frontier(t: *mut CSiftTournament, capac
     unsafe { sift_tourn_note_frontier() };
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tourn_page_frontier((*t).rs, capacity, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_tourn_page_frontier((*t).rs, capacity)
         });
     }
 }
@@ -141,7 +140,7 @@ pub unsafe extern "C" fn sift_tourn_push(
     unsafe { sift_tourn_note_push() };
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_tourn_push(
                 (*t).rs,
                 kind as u8,
@@ -153,7 +152,6 @@ pub unsafe extern "C" fn sift_tourn_push(
                 shared,
                 &mut accepted,
                 &mut tokens,
-                eb,
             )
         });
     }
@@ -177,15 +175,8 @@ pub unsafe extern "C" fn sift_tourn_offer(
     let mut win_added = false;
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tourn_offer(
-                (*t).rs,
-                row,
-                &mut accepted,
-                &mut pub_theta,
-                &mut win_added,
-                eb,
-            )
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_tourn_offer((*t).rs, row, &mut accepted, &mut pub_theta, &mut win_added)
         });
     }
     if win_added {
@@ -220,9 +211,7 @@ pub unsafe fn sift_tourn_theta(
 pub unsafe fn sift_tourn_rewind(t: *mut CSiftTournament, skip: u64) {
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tourn_rewind((*t).rs, skip, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_tourn_rewind((*t).rs, skip))
     };
 }
 
@@ -233,7 +222,9 @@ pub unsafe fn sift_tourn_rewind(t: *mut CSiftTournament, skip: u64) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_finish(t: *mut CSiftTournament) {
     // SAFETY: runs under `pg_rs_call`.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_tourn_finish((*t).rs, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_tourn_finish((*t).rs))
+    };
 }
 
 /// Reads next winning row (`sift_tourn_next`).
@@ -248,8 +239,8 @@ pub unsafe extern "C" fn sift_tourn_next(
     let mut has_row = false;
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tourn_next((*t).rs, row, &mut has_row, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_tourn_next((*t).rs, row, &mut has_row)
         });
     }
     has_row

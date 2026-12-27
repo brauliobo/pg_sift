@@ -57,14 +57,11 @@ host_group! { table: TableHost {
     #[cfg(feature = "host-pg")]
     raw sift_col_repack_index_oid(name: *const c_char) -> u32;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_conn_parents(
-        heap: *mut sift_abi::HostRel,
+    raw sift_rs_conn_parents(heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
         specs: *const crate::host::types::CSiftConnSpecs,
         out: *mut crate::host::types::CSiftConnParent,
-        out_n: *mut i32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out_n: *mut i32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_conn_route_alter(
         heap: *mut sift_abi::HostRel,
@@ -72,12 +69,9 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_conn_route_check_parents(
-        heap: *mut sift_abi::HostRel,
+    raw sift_rs_conn_route_check_parents(heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
-        major: u16,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        major: u16) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_conn_route_format1(
         heap: *mut sift_abi::HostRel,
@@ -86,14 +80,11 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_conn_route_serving(
-        heap: *mut sift_abi::HostRel,
+    raw sift_rs_conn_route_serving(heap: *mut sift_abi::HostRel,
         index: *mut sift_abi::HostRel,
         spec: *const crate::host::types::CSiftConnSpec,
         parent_out: *mut *mut c_void,
-        out_oid: *mut u32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out_oid: *mut u32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_conn_serving_index(
         parent: *mut c_void,
@@ -276,7 +267,7 @@ host_group! { table: TableHost {
         to: *const c_char,
         out_rekeyed: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_rs_col_flush_held(err: *mut SiftErrBuf) -> SiftStatus;
+    raw sift_rs_col_flush_held() -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_ops_for_build(out: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]

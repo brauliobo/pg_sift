@@ -148,9 +148,9 @@ fn ios_begin_stream(
     ios.bas = ptr::null_mut();
     ios.stream = ptr::null_mut();
     let ios_ptr = (ios as *mut CSiftExtentReadStream).cast::<c_void>();
-    host_try(|eb| unsafe {
-        sift_f2r_pg_ios_open_stream_try(ios.rel, fk, sk, ios_ptr, &mut ios.bas, &mut ios.stream, eb)
-    })
+    unsafe {
+        sift_f2r_pg_ios_open_stream_try(ios.rel, fk, sk, ios_ptr, &mut ios.bas, &mut ios.stream)
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -627,7 +627,7 @@ pub fn newlog_page_inner(nl: &mut CSiftNewPageLog, blk: u32) -> Result<*mut u8, 
         nl.x.n = 0;
     }
     if nl.x.n == 0 {
-        host_try(|eb| unsafe { sift_f2_pg_xlog_start_try(nl.index, &mut nl.x, eb) })?;
+        unsafe { sift_f2_pg_xlog_start_try(nl.index, &mut nl.x) }?;
     }
     let b = PgBuf::new_blk(nl.index, blk)?;
     let raw = b.buf;
@@ -690,9 +690,7 @@ pub(crate) unsafe fn newlog_write_inner(
             guard.0.x.n = 0;
         }
         if guard.0.x.n == 0 {
-            host_try(|eb| unsafe {
-                super::pg_io::sift_f2_pg_xlog_start_try(guard.0.index, &mut guard.0.x, eb)
-            })?;
+            unsafe { super::pg_io::sift_f2_pg_xlog_start_try(guard.0.index, &mut guard.0.x) }?;
         }
         let blk = unsafe { *blks.add(i) };
         let b = PgBuf::new_blk(guard.0.index, blk)?;

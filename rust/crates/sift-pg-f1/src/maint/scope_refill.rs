@@ -445,7 +445,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
         for s in 0..ns {
             let mcx = unsafe { create_context(cx, c"sift_col scope refill merge", false) }?;
             if count[s] == 0 {
-                host_try(|eb| unsafe { sift_rs_colsort_end(sorters[s], eb) })?;
+                unsafe { sift_rs_colsort_end(sorters[s]) }?;
                 unsafe { host_mcxt_delete(mcx) }?;
                 continue;
             }
@@ -461,7 +461,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             };
             cc.execute()?;
             let ncut = cc.number1 as c_int;
-            host_try(|eb| unsafe { sift_rs_colsort_done(sorters[s], eb) })?;
+            unsafe { sift_rs_colsort_done(sorters[s]) }?;
             unsafe { sift_colb_peak_note() };
             let mut o = ScopeOutRs {
                 index,

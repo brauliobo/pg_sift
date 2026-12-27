@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
             continue;
         };
         let mut a: SiftCAggC = unsafe { MaybeUninit::zeroed().assume_init() };
-        host_try(|eb| unsafe { sift_rs_cseg_agg(seg, leaf, u, &mut a, eb) })?;
+        unsafe { sift_rs_cseg_agg(seg, leaf, u, &mut a) }?;
         let mut exact = false;
         unsafe { sift_rs_pagg_unit_preagg_ok(&unit, &mut exact) }?;
         let minmax = def.store != SIFT_COLS_STR && a.nnull < a.nvals;
@@ -313,8 +313,9 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(
         if major == 2 {
             return host_try(|eb| unsafe { sift_rs_col_check_access(heap, 0, eb) });
         }
-        let mut snap = ptr::null_mut();
-        host_try(|eb| unsafe { sift_cpg_active_snap(&mut snap, eb) })?;
+        let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_cpg_active_snap(output, eb)
+        })?;
         let mcxt = unsafe { sift_cpg_mcxt_current() };
         let src = host_out(ptr::null_mut(), |output, err| unsafe {
             sift_rs_col_open(

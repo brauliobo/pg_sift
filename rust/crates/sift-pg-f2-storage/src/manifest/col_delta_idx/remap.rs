@@ -171,10 +171,9 @@ pub unsafe fn sift_rs_cd_remap_build(
                 let mut mv = CSiftColDeltaMove::default();
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 if unsafe { sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv) } {
-                    let mut vis = false;
-                    crate::guard::host_try(|eb| {
+                    let vis = sift_pg_base::guard::host_out(false, |output, eb| {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe { sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, &mut vis, eb) }
+                        unsafe { sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb) }
                     })?;
                     if vis {
                         v.push(CSiftCdRemap {

@@ -6,7 +6,6 @@ pub use sift_pg_agg_exec::shared::plan_node_stream::{
     CStreamAggSpec, CStreamArgs, CStreamBinSpec, CStreamValSpec,
 };
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::stream_ops::{
     RawAggInfo, RawKeyInfo, StreamAggSpec, StreamDatumPlan, StreamHost, StreamKeyWidth,
     StreamSpecState, StreamValSpec, build_stream_spec, classify_stream_agg, compute_stream_costs,
@@ -16,7 +15,6 @@ use sift_agg_vexpr::stream_ops::{
 use sift_host::SiftError;
 use sift_vec::VEC_WORDS;
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::common::write_opt;
 
@@ -374,30 +372,22 @@ pub unsafe fn sift_rs_stream_parallel_safe(
 ///
 /// # Safety
 /// `ctx`, `ok_out`, and `err` satisfy C-ABI contracts.
-pub unsafe extern "C" fn sift_rs_stream_build_spec(
+pub unsafe fn sift_rs_stream_build_spec(
     ctx: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = StreamBridge { ctx };
-        let ok = build_stream_spec(&mut host)?;
-        // SAFETY: `ok_out` is valid when non-null.
-        unsafe { write_opt(ok_out, ok) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut host = StreamBridge { ctx };
+    let ok = build_stream_spec(&mut host)?;
+    // SAFETY: `ok_out` is valid when non-null.
+    unsafe { write_opt(ok_out, ok) };
+    Ok(())
 }
 
 /// Drives `sift_agg_stream_upper_paths` via safe Rust `run_stream_upper_paths`.
 ///
 /// # Safety
 /// `ctx` and `err` satisfy C-ABI contracts.
-pub unsafe extern "C" fn sift_rs_stream_upper_paths(
-    ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = StreamBridge { ctx };
-        run_stream_upper_paths(&mut host)
-    })
+pub unsafe fn sift_rs_stream_upper_paths(ctx: *mut c_void) -> Result<(), SiftError> {
+    let mut host = StreamBridge { ctx };
+    run_stream_upper_paths(&mut host)
 }

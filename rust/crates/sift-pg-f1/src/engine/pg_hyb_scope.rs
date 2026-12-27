@@ -226,13 +226,8 @@ pub(crate) unsafe fn sift_cpg_hyb_bridge_probe(
     n: c_int,
     kept: *mut u64,
     score: *mut f32,
-    out_kept: *mut c_int,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *out_kept = sift_tidbridge_probe_vec(bridge.cast(), tid, live, n, kept, score);
-    }
-    SiftStatus::Ok
+) -> c_int {
+    unsafe { sift_tidbridge_probe_vec(bridge.cast(), tid, live, n, kept, score) }
 }
 
 pub(crate) unsafe fn sift_cpg_hyb_call_sink(
@@ -444,24 +439,12 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_end_entry(f: *mut c_void) {
 
 /* ---- Scope helpers & `sift_f1_scope_ops` callbacks ---- */
 
-pub(crate) unsafe fn sift_cpg_scope_key_code(
-    typid: u32,
-    d: usize,
-    out: *mut i64,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = sift_scope_key_code(typid, ptr::null_mut(), d) };
-    SiftStatus::Ok
+pub(crate) unsafe fn sift_cpg_scope_key_code(typid: u32, d: usize) -> i64 {
+    unsafe { sift_scope_key_code(typid, ptr::null_mut(), d) }
 }
 
-pub(crate) unsafe fn sift_cpg_scope_key_datum(
-    typid: u32,
-    code: i64,
-    out: *mut usize,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = sift_scope_key_datum(typid, ptr::null_mut(), code) };
-    SiftStatus::Ok
+pub(crate) unsafe fn sift_cpg_scope_key_datum(typid: u32, code: i64) -> usize {
+    unsafe { sift_scope_key_datum(typid, ptr::null_mut(), code) }
 }
 
 #[allow(clippy::too_many_arguments)]

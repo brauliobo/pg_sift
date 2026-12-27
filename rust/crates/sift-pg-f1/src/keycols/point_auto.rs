@@ -11,7 +11,7 @@ use crate::keycols::{
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_char;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 
 pub(crate) unsafe fn auto_point_impl(
@@ -126,8 +126,6 @@ pub(crate) unsafe fn auto_point_impl(
 
 /* ---------- FFI entrypoints ---------- */
 
-/// FFI entrypoint for `sift_col_group_reason`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_group_reason(
@@ -135,9 +133,8 @@ pub unsafe fn sift_rs_col_group_reason(
     index: *mut HostRel,
     name: *const c_char,
     out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`.
         let target = unsafe { cstr_to_str(name) };
         let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
@@ -178,34 +175,28 @@ pub unsafe fn sift_rs_col_group_reason(
             *out = dst.cast();
         }
         Ok(())
-    })
+    }
 }
 
-/// FFI entrypoint for `sift_col_auto_gorder`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_gorder(
     heap: *mut HostRel,
     index: *mut HostRel,
     layout: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_gorder_impl`.
-    crate::ffi_guard!(err, { unsafe { auto_gorder_impl(heap, index, layout) } })
+    unsafe { auto_gorder_impl(heap, index, layout) }
 }
 
-/// FFI entrypoint for `sift_col_auto_point`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_point(
     heap: *mut HostRel,
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_point_impl`.
-    crate::ffi_guard!(err, { unsafe { auto_point_impl(heap, index) } })
+    unsafe { auto_point_impl(heap, index) }
 }
 
 /// # Safety

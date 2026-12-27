@@ -169,7 +169,7 @@ pub unsafe fn sift_r3_dv_guard_track_blocks(
     g: *mut c_void,
     blks: *const u32,
     n: c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe { sift_rs_uncommitted_guard_track_blocks(g.cast(), blks, n) }
 }
 
@@ -177,9 +177,8 @@ pub unsafe fn sift_r3_dv_guard_track_extents(
     g: *mut c_void,
     exts: *const CExtent,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_uncommitted_guard_track_extents(g.cast(), exts.cast(), n, err) }
+) -> Result<(), SiftError> {
+    unsafe { sift_rs_uncommitted_guard_track_extents(g.cast(), exts.cast(), n) }
 }
 
 pub unsafe fn sift_r3_dv_write_fn_try(
@@ -541,7 +540,7 @@ unsafe fn dv_fold_prepare(
                     break;
                 }
                 let step = if w.patched {
-                    host_try(|eb| unsafe { sift_r3_dvb_gran(builder, &g, eb) })
+                    unsafe { sift_r3_dvb_gran(builder, &g) }
                 } else {
                     unsafe { sift_r3_dvb_raw(builder, w.ent, w.bytes) }
                 };

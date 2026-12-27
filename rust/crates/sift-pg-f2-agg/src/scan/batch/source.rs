@@ -407,8 +407,9 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     0,
                     eb,
                 );
-                let _ =
-                    sift_rs_vis_f2_manifest_now((*s).rel, ptr::addr_of_mut!((*v).manifest_ver), eb);
+                let _ = sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_vis_f2_manifest_now((*s).rel, ptr::addr_of_mut!((*v).manifest_ver))
+                });
                 (*s).vet = v;
             }
             if !err_failed(eb) {

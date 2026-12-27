@@ -1,7 +1,6 @@
 //! Format 1 maintenance driver (`maint/{adopt,dvfold,net,vacuum,scope}.c` cutover)
 //! plus FFI entrypoints delegating SQL/worker/promote/roots to `sql_worker.rs`.
 
-use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -131,7 +130,7 @@ fn dv_rekey_impl(
                 if keys_buf.len() < need {
                     keys_buf.resize(need, 0);
                 }
-                let nm = host_out(0u32, |output, err| unsafe {
+                let nm = sift_pg_base::guard::result_out(0u32, |output| unsafe {
                     sift_rs_dv_settle_rec_keys(
                         settle_rs,
                         seg_gen,
@@ -144,7 +143,6 @@ fn dv_rekey_impl(
                         rec_ptr,
                         keys_buf.as_mut_ptr(),
                         output,
-                        err,
                     )
                 })?;
                 let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
@@ -228,80 +226,76 @@ pub(crate) fn dv_fold_exec_impl(
 }
 
 /// # Safety
-/// `index`, `out_ok`, `eb` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_col_adopt_partitions(
+/// `index`, `out_ok` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_adopt_partitions(
     index: *mut HostRel,
     out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut c = crate::maint::maintenance_dispatch::AdoptPrep {
-            arg0: (index).cast(),
-            value0: u64::from(ADOPT_TRIED_INDEX.load(Ordering::Relaxed)),
-            value1: ADOPT_TRIED_VER.load(Ordering::Relaxed),
-            ..Default::default()
-        };
-        c.execute()?;
-        let mut adopted = false;
-        let cx = c.arg4.cast::<HostMemCtx>();
-        let old_cx = c.arg5.cast::<HostMemCtx>();
-        let scx = c.arg1.cast::<HostMemCtx>();
-        let res = (|| -> Result<(), SiftError> {
-            if c.flag0 {
-                let nsegs = c.number0 as c_int;
-                let mut idx: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
-                let mut los = vec![SiftBound::default(); (nsegs.max(1)) as usize];
-                let mut np: c_int = 0;
-                unsafe {
-                    sift_rs_maint_adopt_scan(
-                        index,
-                        scx,
-                        c.arg0.cast::<SiftSegEntry>(),
-                        nsegs,
-                        sift_cpg_mnt_seg_bound_cb,
-                        idx.as_mut_ptr(),
-                        los.as_mut_ptr(),
-                        &mut np,
-                    )
-                }?;
-                ADOPT_TRIED_INDEX.store(c.value0 as u32, Ordering::Relaxed);
-                ADOPT_TRIED_VER.store(c.value1, Ordering::Relaxed);
-                if np >= 2 {
-                    let mut cc = crate::maint::maintenance_dispatch::AdoptCommit {
-                        arg0: (index).cast(),
-                        arg1: (c.arg2).cast(),
-                        arg2: (idx.as_mut_ptr()).cast(),
-                        arg3: (los.as_mut_ptr()).cast(),
-                        number0: i64::from(np),
-                        ..Default::default()
-                    };
-                    cc.execute()?;
-                    adopted = true;
-                }
+) -> Result<(), SiftError> {
+    let mut c = crate::maint::maintenance_dispatch::AdoptPrep {
+        arg0: (index).cast(),
+        value0: u64::from(ADOPT_TRIED_INDEX.load(Ordering::Relaxed)),
+        value1: ADOPT_TRIED_VER.load(Ordering::Relaxed),
+        ..Default::default()
+    };
+    c.execute()?;
+    let mut adopted = false;
+    let cx = c.arg4.cast::<HostMemCtx>();
+    let old_cx = c.arg5.cast::<HostMemCtx>();
+    let scx = c.arg1.cast::<HostMemCtx>();
+    let res = (|| -> Result<(), SiftError> {
+        if c.flag0 {
+            let nsegs = c.number0 as c_int;
+            let mut idx: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
+            let mut los = vec![SiftBound::default(); (nsegs.max(1)) as usize];
+            let mut np: c_int = 0;
+            unsafe {
+                sift_rs_maint_adopt_scan(
+                    index,
+                    scx,
+                    c.arg0.cast::<SiftSegEntry>(),
+                    nsegs,
+                    sift_cpg_mnt_seg_bound_cb,
+                    idx.as_mut_ptr(),
+                    los.as_mut_ptr(),
+                    &mut np,
+                )
+            }?;
+            ADOPT_TRIED_INDEX.store(c.value0 as u32, Ordering::Relaxed);
+            ADOPT_TRIED_VER.store(c.value1, Ordering::Relaxed);
+            if np >= 2 {
+                let mut cc = crate::maint::maintenance_dispatch::AdoptCommit {
+                    arg0: (index).cast(),
+                    arg1: (c.arg2).cast(),
+                    arg2: (idx.as_mut_ptr()).cast(),
+                    arg3: (los.as_mut_ptr()).cast(),
+                    number0: i64::from(np),
+                    ..Default::default()
+                };
+                cc.execute()?;
+                adopted = true;
             }
-            Ok(())
-        })();
-        if !scx.is_null() {
-            let _ = unsafe { host_mcxt_delete(scx) };
         }
-        unsafe { sift_cpg_mcxt_switch(old_cx) };
-        let _ = unsafe { host_mcxt_delete(cx) };
-        res?;
-        unsafe { *out_ok = adopted };
         Ok(())
-    })
+    })();
+    if !scx.is_null() {
+        let _ = unsafe { host_mcxt_delete(scx) };
+    }
+    unsafe { sift_cpg_mcxt_switch(old_cx) };
+    let _ = unsafe { host_mcxt_delete(cx) };
+    res?;
+    unsafe { *out_ok = adopted };
+    Ok(())
 }
 
 /// # Safety
-/// `index`, `eb` must be valid per the C-ABI contract.
+/// `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_build_merge(
     index: *mut HostRel,
     gap: u32,
     gapn: u32,
     workers: c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, { build_merge_impl(index, gap, gapn, workers) })
+) -> Result<(), SiftError> {
+    build_merge_impl(index, gap, gapn, workers)
 }
 
 /// # Safety
@@ -316,13 +310,9 @@ pub unsafe fn sift_rs_col_f1_track_step(
 }
 
 /// # Safety
-/// `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_maint_worker(
-    main_arg: usize,
-    kind: c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, { worker_main_impl(main_arg, kind) })
+/// must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_maint_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
+    worker_main_impl(main_arg, kind)
 }
 
 /// # Safety
@@ -358,13 +348,9 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
 }
 
 /// # Safety
-/// `index`, `st`, `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_stats(
-    index: *mut HostRel,
-    st: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, { col_stats_impl(index, st) })
+/// `index`, `st` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_stats(index: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
+    col_stats_impl(index, st)
 }
 
 /// # Safety
@@ -464,13 +450,12 @@ pub unsafe fn sift_rs_maint_reap_overflow(
 }
 
 /// # Safety
-/// `index`, `heap`, `eb` must be valid per the C-ABI contract.
+/// `index`, `heap` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_roots_verify(
     index: *mut HostRel,
     heap: *mut HostRel,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, { roots_verify_impl(index, heap) })
+) -> Result<(), SiftError> {
+    roots_verify_impl(index, heap)
 }
 
 /// # Safety

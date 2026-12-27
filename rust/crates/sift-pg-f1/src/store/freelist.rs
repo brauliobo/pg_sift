@@ -88,10 +88,8 @@ fn reusable(
         return Ok(true);
     }
     if *horizon == 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: queries GlobalVis horizon under SIFT_HOST_TRY.
-            unsafe { sift_f1c_horizon_try(index, horizon, eb) }
-        })?;
+        // SAFETY: queries GlobalVis horizon under SIFT_HOST_TRY.
+        unsafe { sift_f1c_horizon_try(index, horizon) }?;
     }
     Ok(safexid < *horizon)
 }
@@ -282,7 +280,7 @@ fn pick_and_take_free(
     };
     *got = want.min(avail);
     if p.safexid != 0 && !is_space_exclusive() {
-        crate::guard::host_try(|eb2| sift_f1c_wal_conflict_try(index, p.blk, p.safexid, eb2))?;
+        sift_f1c_wal_conflict_try(index, p.blk, p.safexid)?;
     }
     take_free(index, p.blk, p.idx, *got)
 }
@@ -698,7 +696,7 @@ pub(crate) fn rewrite_chain(
         c.ext.pop();
     }
     if c.cleared > 0 && !is_space_exclusive() {
-        host_try(|eb| sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest, eb))?;
+        sift_f1c_wal_conflict_try(index, INVALID_BLOCK_NUMBER, c.newest)?;
     }
     crate::guard::host_try(|eb2| {
         // SAFETY: writes rewritten freelist chain under SIFT_HOST_TRY.

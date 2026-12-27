@@ -145,9 +145,7 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
     let entries = dc_entries;
     let entry_columns = dc_columns;
     let mut pc_price: f64 = Default::default();
-    crate::guard::host_try(|eb| unsafe {
-        super::host_b2::refresh_price(rows, entries, entry_columns, &mut pc_price, eb)
-    })?;
+    unsafe { super::host_b2::refresh_price(rows, entries, entry_columns, &mut pc_price) };
     Ok((paid, MAINT_HALF * pc_price))
 }
 
@@ -193,9 +191,7 @@ pub unsafe fn sift_rs_scope_floor_stale(
         })?;
         let stored = dc_stored;
         let mut pct_c_percent: i64 = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::scope_refresh_pct(&mut pct_c_percent, eb)
-        })?;
+        unsafe { super::host_b2::scope_refresh_pct(&mut pct_c_percent) };
         let pct = pct_c_percent as f64;
         let mut stale = false;
         if stored {
@@ -246,9 +242,7 @@ pub unsafe fn sift_rs_scope_floor_stale(
                     break;
                 }
                 let many = f64::from(keys.n) >= limit;
-                crate::guard::host_try(|eb| unsafe {
-                    super::host_b2::conn_keys_free((&mut keys as *mut SiftConnKeysC).cast(), eb)
-                })?;
+                unsafe { super::host_b2::conn_keys_free((&mut keys as *mut SiftConnKeysC).cast()) };
                 if many {
                     stale = true;
                     break;
@@ -278,9 +272,7 @@ pub unsafe fn sift_rs_scope_stale_end(st_p: *mut c_void) -> Result<(), SiftError
     }
     let mut st = unsafe { Box::from_raw(st_p.cast::<ScopeStaleState>()) };
     unsafe { sift_cpg_mcxt_disarm_drop(st.drop_slot) };
-    crate::guard::host_try(|eb| unsafe {
-        super::host_b2::stale_close(st.heap.cast(), st.snap, eb)
-    })?;
+    unsafe { super::host_b2::stale_close(st.heap.cast(), st.snap) };
     for e in &mut st.entries {
         e.j.close()?;
     }

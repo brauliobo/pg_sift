@@ -405,8 +405,8 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
     callback_state: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_f2s3_wr_ambulkdelete_try(info, stats, callback, callback_state, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_f2s3_wr_ambulkdelete_try(info, stats, callback, callback_state, out)
         })
     }
 }

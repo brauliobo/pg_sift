@@ -315,7 +315,7 @@ pub(crate) fn merge_segments_rs(
             if has_from {
                 rw = unsafe { *pagg_ptr };
             } else {
-                host_try(|eb| unsafe { sift_rs_col_pagg_rewrite(index, in_segs, n, &mut rw, eb) })?;
+                unsafe { sift_rs_col_pagg_rewrite(index, in_segs, n, &mut rw) }?;
             }
             pagg_ptr = &raw const rw;
         }

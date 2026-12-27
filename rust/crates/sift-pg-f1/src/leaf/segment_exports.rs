@@ -16,7 +16,6 @@ use crate::scope::fill::SiftScopeFillHeadC;
 use crate::seg::{SegPrivC, SiftColSegmentC};
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::gorder::StringInfoDataC;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 // ---- order / seg_write ----
 
@@ -34,7 +33,7 @@ pub unsafe fn sift_colk_write(
 ) -> c_int {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0, |out| {
             crate::order::sift_rs_colk_write(
                 w.cast(),
                 in_b,
@@ -46,7 +45,6 @@ pub unsafe fn sift_colk_write(
                 cx,
                 unit_base,
                 out,
-                eb,
             )
         })
     }
@@ -111,8 +109,8 @@ pub unsafe fn sift_colw_set_fill(w: *mut c_void, fill: *mut SiftColFillC) {
 pub unsafe fn sift_colw_add(w: *mut c_void, b: *const SiftColBatchC) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::seg_write::sift_rs_colw_add(w.cast(), b, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            crate::seg_write::sift_rs_colw_add(w.cast(), b)
         });
     }
 }

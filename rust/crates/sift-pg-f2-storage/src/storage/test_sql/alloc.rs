@@ -160,12 +160,13 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_uncommitted_guard_track_extents` returns `SiftStatus`; `CExtent` matches `CSiftExtent`.
     let track_st = unsafe {
-        sift_rs_uncommitted_guard_track_extents(
-            &mut *guard,
-            ext.as_ptr().cast(),
-            ext.len() as c_int,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_uncommitted_guard_track_extents(
+                &mut *guard,
+                ext.as_ptr().cast(),
+                ext.len() as c_int,
+            )
+        })
     };
     if track_st != sift_abi::SiftStatus::Ok {
         // SAFETY: disarm before returning error.

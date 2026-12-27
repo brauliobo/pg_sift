@@ -233,7 +233,7 @@ pub fn read_scopes_inner(
     if meta.scope_dir_blk != INVALID_BLOCK_NUMBER {
         unsafe { sift_mf_pg_log_scope_guarded(sift_struct_read_active()) };
     }
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_scopedir_read(
             rel,
             meta,
@@ -242,9 +242,8 @@ pub fn read_scopes_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            eb,
         )
-    })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -410,9 +409,9 @@ unsafe extern "C" fn gen_chunk_cb(arg: *mut c_void, want: u64, got: *mut u64) ->
 }
 
 pub fn new_gen_inner(rel: *mut sift_abi::HostRel, n: u32) -> Result<u64, SiftError> {
-    let mut out = 0u64;
-    host_try(|eb| unsafe { sift_mf_pg_lease_take_gen_try(rel, n, gen_chunk_cb, &mut out, eb) })?;
-    Ok(out)
+    sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
+        sift_mf_pg_lease_take_gen_try(rel, n, gen_chunk_cb, output, eb)
+    })
 }
 
 #[unsafe(no_mangle)]

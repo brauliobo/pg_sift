@@ -410,8 +410,6 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_init(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_lane_iter_next`.
-///
 /// # Safety
 /// `it`, `dst` (`BLCKSZ` bytes), `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
@@ -419,49 +417,46 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
     dst: *mut u8,
     hdrsize: usize,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `it` is valid.
-        let iter = unsafe { it.as_mut() }.ok_or_else(|| invariant_err("null lane iter"))?;
-        let mut blk = iter.nextblk;
-        while blk == INVALID_BLOCK_NUMBER && (iter.lane as usize) < SIFT_LANES {
-            blk = iter.head[iter.lane as usize];
-            iter.lane += 1;
-        }
-        if blk == INVALID_BLOCK_NUMBER {
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            if let Some(o) = unsafe { out.as_mut() } {
-                *o = false;
-            }
-            return Ok(());
-        }
-        let mut nextblk = INVALID_BLOCK_NUMBER;
-        host_try(|eb| {
-            // SAFETY: copies page `blk` (or head only if skipped) and reads `next`.
-            unsafe {
-                sift_f1lt_lane_iter_copy_try(
-                    iter.index,
-                    iter.entry,
-                    blk,
-                    hdrsize,
-                    dst,
-                    iter.skip,
-                    iter.skip_arg,
-                    &mut iter.skipped,
-                    &mut nextblk,
-                    eb,
-                )
-            }
-        })?;
-        iter.blk = blk;
-        iter.nextblk = nextblk;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `it` is valid.
+    let iter = unsafe { it.as_mut() }.ok_or_else(|| invariant_err("null lane iter"))?;
+    let mut blk = iter.nextblk;
+    while blk == INVALID_BLOCK_NUMBER && (iter.lane as usize) < SIFT_LANES {
+        blk = iter.head[iter.lane as usize];
+        iter.lane += 1;
+    }
+    if blk == INVALID_BLOCK_NUMBER {
         // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
         if let Some(o) = unsafe { out.as_mut() } {
-            *o = true;
+            *o = false;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let mut nextblk = INVALID_BLOCK_NUMBER;
+    host_try(|eb| {
+        // SAFETY: copies page `blk` (or head only if skipped) and reads `next`.
+        unsafe {
+            sift_f1lt_lane_iter_copy_try(
+                iter.index,
+                iter.entry,
+                blk,
+                hdrsize,
+                dst,
+                iter.skip,
+                iter.skip_arg,
+                &mut iter.skipped,
+                &mut nextblk,
+                eb,
+            )
+        }
+    })?;
+    iter.blk = blk;
+    iter.nextblk = nextblk;
+    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = true;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_lane_bulkdelete`.

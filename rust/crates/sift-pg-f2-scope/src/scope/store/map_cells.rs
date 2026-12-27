@@ -179,20 +179,11 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
     let mut covered = false;
     for g in 0..ngran {
         crate::pg::check_interrupts()?;
-        let mut has_cells = false;
-        crate::guard::host_try(|eb| {
+        let has_cells = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: reads preagg granule `g` and accumulates cell counts.
             unsafe {
                 sift_f2b_hook_preagg_gran_step(
-                    rel,
-                    pp,
-                    cube,
-                    g,
-                    dict_n,
-                    counts,
-                    inexact,
-                    &mut has_cells,
-                    eb,
+                    rel, pp, cube, g, dict_n, counts, inexact, output, eb,
                 )
             }
         })?;
@@ -250,10 +241,9 @@ pub unsafe fn sift_rs_f2b_granule_cells(
             .iter()
             .enumerate()
         {
-            let mut kind = 0i32;
-            crate::guard::host_try(|eb| {
+            let kind = sift_pg_base::guard::host_out(0i32, |output, eb| {
                 // SAFETY: reads column store kind.
-                unsafe { sift_f2b_hook_leaf_store_kind(p.cast(), leaf, &mut kind, eb) }
+                unsafe { sift_f2b_hook_leaf_store_kind(p.cast(), leaf, output, eb) }
             })?;
             let is_int = kind == i32::from(SIFT_COLS_INT);
             let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);

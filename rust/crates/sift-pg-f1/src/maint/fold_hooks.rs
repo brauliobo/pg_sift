@@ -692,20 +692,21 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
                 eb,
             ));
             *keys = raw.cast();
-            sift_rs_dv_settle_rec_keys(
-                rs,
-                gen_v,
-                part,
-                rlo,
-                span,
-                cnt,
-                false,
-                sift_cpg_mnt_dv_rows_cb,
-                rec.cast(),
-                raw.cast(),
-                &mut nk,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_dv_settle_rec_keys(
+                    rs,
+                    gen_v,
+                    part,
+                    rlo,
+                    span,
+                    cnt,
+                    false,
+                    sift_cpg_mnt_dv_rows_cb,
+                    rec.cast(),
+                    raw.cast(),
+                    &mut nk,
+                )
+            })
         });
     }
     nk

@@ -205,107 +205,104 @@ pub(crate) unsafe fn sift_rs_col_point_next(
     out_tids: *mut u64,
     max: u32,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let sp = src as *mut SiftColSourceC;
-        // SAFETY: `sp` points to a valid `SiftColSource`.
-        let (nseg, seg_arr, mut pstream) = unsafe { ((*sp).nseg, (*sp).seg, (*sp).pstream) };
-        let mut n = 0u32;
-        let mut buf = [0u64; 128];
-        let mut eb = SiftErrBuf::zeroed();
-        while n < max && pstream < nseg {
-            // SAFETY: `pstream < nseg`.
-            let c = unsafe { &mut *seg_arr.add(pstream as usize) };
-            if c.ps.is_null() {
-                pstream += 1;
-                continue;
-            }
-            let seg = c.seg;
-            // SAFETY: `seg` points to a valid `SiftColSegment`.
-            let nsb = unsafe { (*(seg as *const SiftColSegmentC)).nsb };
-            let want = (max - n).min(buf.len() as u32);
-            let mut got = 0u32;
-            // SAFETY: pulls next batch of keys from point stream via `SIFT_HOST_TRY`.
-            let st = unsafe {
-                crate::seg::points_stream::sift_rs_cseg_point_stream_next(
-                    c.ps,
-                    buf.as_mut_ptr(),
-                    want,
-                    &mut got,
-                    &mut eb,
-                )
-            };
-            if !st.is_ok() {
-                // SAFETY: saves `pstream` before returning error.
-                unsafe { (*sp).pstream = pstream };
-                return Err(err_from_buf(st, &eb));
-            }
-            let mut sb = u32::MAX;
-            let mut mode = 0i32;
-            for &key in buf.iter().take(got as usize) {
-                let b = block_sb(key_block(key));
-                if b != sb {
-                    sb = b;
-                    // SAFETY: queries unit of superblock.
-                    let u = unsafe { crate::seg::seg_core::sift_cseg_unit_of_sb(seg.cast(), sb) };
-                    if u == SIFT_CUNIT_UNKNOWN {
+) -> Result<(), sift_host::SiftError> {
+    let sp = src as *mut SiftColSourceC;
+    // SAFETY: `sp` points to a valid `SiftColSource`.
+    let (nseg, seg_arr, mut pstream) = unsafe { ((*sp).nseg, (*sp).seg, (*sp).pstream) };
+    let mut n = 0u32;
+    let mut buf = [0u64; 128];
+    let mut eb = SiftErrBuf::zeroed();
+    while n < max && pstream < nseg {
+        // SAFETY: `pstream < nseg`.
+        let c = unsafe { &mut *seg_arr.add(pstream as usize) };
+        if c.ps.is_null() {
+            pstream += 1;
+            continue;
+        }
+        let seg = c.seg;
+        // SAFETY: `seg` points to a valid `SiftColSegment`.
+        let nsb = unsafe { (*(seg as *const SiftColSegmentC)).nsb };
+        let want = (max - n).min(buf.len() as u32);
+        let mut got = 0u32;
+        // SAFETY: pulls next batch of keys from point stream via `SIFT_HOST_TRY`.
+        let st = unsafe {
+            crate::seg::points_stream::sift_rs_cseg_point_stream_next(
+                c.ps,
+                buf.as_mut_ptr(),
+                want,
+                &mut got,
+                &mut eb,
+            )
+        };
+        if !st.is_ok() {
+            // SAFETY: saves `pstream` before returning error.
+            unsafe { (*sp).pstream = pstream };
+            return Err(err_from_buf(st, &eb));
+        }
+        let mut sb = u32::MAX;
+        let mut mode = 0i32;
+        for &key in buf.iter().take(got as usize) {
+            let b = block_sb(key_block(key));
+            if b != sb {
+                sb = b;
+                // SAFETY: queries unit of superblock.
+                let u = unsafe { crate::seg::seg_core::sift_cseg_unit_of_sb(seg.cast(), sb) };
+                if u == SIFT_CUNIT_UNKNOWN {
+                    // SAFETY: saves `pstream`.
+                    unsafe { (*sp).pstream = pstream };
+                    return Err(invariant_err(
+                        "sift_col: the addresses of a segment cut by key name no unit",
+                    ));
+                }
+                // SAFETY: checks `c.pkept` and `sift_cseg_dirty`.
+                let kept = u < nsb && unsafe { bit_test(c.pkept, u) };
+                if !kept {
+                    mode = 0;
+                } else {
+                    let mut dirty = false;
+                    // SAFETY: queries liveness via `SIFT_HOST_TRY`.
+                    let st = unsafe {
+                        crate::seg::seg_core_exports::sift_rs_unit_dirty(
+                            seg.cast(),
+                            u,
+                            &mut dirty,
+                            &mut eb,
+                        )
+                    };
+                    if !st.is_ok() {
                         // SAFETY: saves `pstream`.
                         unsafe { (*sp).pstream = pstream };
-                        return Err(invariant_err(
-                            "sift_col: the addresses of a segment cut by key name no unit",
-                        ));
+                        return Err(err_from_buf(st, &eb));
                     }
-                    // SAFETY: checks `c.pkept` and `sift_cseg_dirty`.
-                    let kept = u < nsb && unsafe { bit_test(c.pkept, u) };
-                    if !kept {
-                        mode = 0;
+                    if dirty {
+                        mode = 2;
+                        // SAFETY: marks unit `u` pending in `c.ppend`.
+                        unsafe { bit_set(c.ppend, u) };
                     } else {
-                        let mut dirty = false;
-                        // SAFETY: queries liveness via `SIFT_HOST_TRY`.
-                        let st = unsafe {
-                            crate::seg::seg_core_exports::sift_rs_unit_dirty(
-                                seg.cast(),
-                                u,
-                                &mut dirty,
-                                &mut eb,
-                            )
-                        };
-                        if !st.is_ok() {
-                            // SAFETY: saves `pstream`.
-                            unsafe { (*sp).pstream = pstream };
-                            return Err(err_from_buf(st, &eb));
-                        }
-                        if dirty {
-                            mode = 2;
-                            // SAFETY: marks unit `u` pending in `c.ppend`.
-                            unsafe { bit_set(c.ppend, u) };
-                        } else {
-                            mode = 1;
-                        }
+                        mode = 1;
                     }
                 }
-                if mode == 1 {
-                    // SAFETY: `n < max`.
-                    unsafe { *out_tids.add(n as usize) = key };
-                    n += 1;
-                }
             }
-            if got == 0 {
-                let nw = col_nwords(nsb as usize);
-                // SAFETY: copies `c.ppend` into `c.keep`.
-                unsafe { ptr::copy_nonoverlapping(c.ppend, c.keep, nw) };
-                c.ps = ptr::null_mut();
-                pstream += 1;
+            if mode == 1 {
+                // SAFETY: `n < max`.
+                unsafe { *out_tids.add(n as usize) = key };
+                n += 1;
             }
         }
-        // SAFETY: updates `sp->pstream` and `n_out`.
-        unsafe {
-            (*sp).pstream = pstream;
-            *n_out = n;
+        if got == 0 {
+            let nw = col_nwords(nsb as usize);
+            // SAFETY: copies `c.ppend` into `c.keep`.
+            unsafe { ptr::copy_nonoverlapping(c.ppend, c.keep, nw) };
+            c.ps = ptr::null_mut();
+            pstream += 1;
         }
-        Ok(())
-    })
+    }
+    // SAFETY: updates `sp->pstream` and `n_out`.
+    unsafe {
+        (*sp).pstream = pstream;
+        *n_out = n;
+    }
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_col_point_sel`.

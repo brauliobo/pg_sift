@@ -94,7 +94,7 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         m.live = live;
         if !oid_is_valid(idx) {
             // SAFETY: asks orphan worker via PG hook.
-            crate::guard::host_try(|eb2| unsafe { sift_r3_rows_orphan_fired(eb2) })?;
+            unsafe { sift_r3_rows_orphan_fired() }?;
         }
         m.trigger = ev.tg_oid;
     }
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
         let (indexoid, _, _) = lookup_trigger_index(ev.tg_oid)?;
         if !oid_is_valid(indexoid) {
             // SAFETY: notifies orphan worker.
-            crate::guard::host_try(|heb2| unsafe { sift_r3_rows_orphan_fired(heb2) })?;
+            unsafe { sift_r3_rows_orphan_fired() }?;
         }
         // SAFETY: valid out pointer.
         let is_live = unsafe { sift_r3_rows_index_live(indexoid) }?;

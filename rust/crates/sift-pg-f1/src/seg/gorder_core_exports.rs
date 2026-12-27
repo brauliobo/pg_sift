@@ -8,24 +8,19 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 /* ---------- FFI entrypoints ---------- */
 
-/// FFI entrypoint for `sift_cseg_gorder_slot`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_slot(
+pub unsafe fn sift_rs_cseg_gorder_slot(
     seg: *mut SiftColSegmentC,
     col: c_int,
     grouped: bool,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_slot_impl`.
-        let s = unsafe { cseg_gorder_slot_impl(seg, col, grouped)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = s };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_slot_impl`.
+    let s = unsafe { cseg_gorder_slot_impl(seg, col, grouped)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = s };
+    Ok(())
 }
 
 /// # Safety
@@ -43,8 +38,6 @@ pub unsafe fn sift_rs_seg_gord_probe_ok(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_gorder`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_gorder(
@@ -53,29 +46,26 @@ pub(crate) unsafe fn sift_rs_cseg_gorder(
     entries: *mut u32,
     values: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-        let g = unsafe { gord_leaf(seg, col)? };
-        if g.is_null()
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
+    let g = unsafe { gord_leaf(seg, col)? };
+    if g.is_null()
             // SAFETY: `g` is valid and non-null per caller contract.
             || unsafe { (*g).hdr.vtotal } != 0
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_gord_probe_ok_impl`.
             || !unsafe { seg_gord_probe_ok_impl(seg, g, col)? }
-        {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: `g` is valid and non-null per caller contract.
-        unsafe {
-            *entries = (*g).hdr.entries;
-            *values = (*g).hdr.values;
-            *out = true;
-        }
-        Ok(())
-    })
+    {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: `g` is valid and non-null per caller contract.
+    unsafe {
+        *entries = (*g).hdr.entries;
+        *values = (*g).hdr.values;
+        *out = true;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_compact`.
@@ -188,11 +178,9 @@ pub unsafe fn sift_rs_cseg_gorder_group(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_gorder_range`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_range(
+pub unsafe fn sift_rs_cseg_gorder_range(
     seg: *mut SiftColSegmentC,
     col: c_int,
     group: i64,
@@ -200,42 +188,34 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_range(
     ve: *mut u32,
     ns: *mut u32,
     ne: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_range_impl`.
-        unsafe { cseg_gorder_range_impl(seg, col, group, vs, ve, ns, ne) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_range_impl`.
+    unsafe { cseg_gorder_range_impl(seg, col, group, vs, ve, ns, ne) }
 }
 
-/// FFI entrypoint for `sift_cseg_gorder_ngroups`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_ngroups(
+pub unsafe fn sift_rs_cseg_gorder_ngroups(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
-        let g = unsafe { gord_leaf(seg, col)? };
-        if g.is_null() {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} is not there."
-            )));
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `if`.
-        unsafe {
-            *out = if (*g).hdr.gcol < 0 {
-                1
-            } else {
-                (*g).hdr.ngroups
-            };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gord_leaf`.
+    let g = unsafe { gord_leaf(seg, col)? };
+    if g.is_null() {
+        return Err(seg_corrupt(format!(
+            "The global order of leaf {col} is not there."
+        )));
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `if`.
+    unsafe {
+        *out = if (*g).hdr.gcol < 0 {
+            1
+        } else {
+            (*g).hdr.ngroups
+        };
+    }
+    Ok(())
 }
 
 /// # Safety

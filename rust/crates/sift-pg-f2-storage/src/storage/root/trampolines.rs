@@ -372,8 +372,8 @@ pub unsafe fn sift_part_prepare_sections(
 ) -> *mut HostMemCtx {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_part_prepare_sections(secs, nsec, hdr_ver, fmt21_flags, req_compat_out, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_part_prepare_sections(secs, nsec, hdr_ver, fmt21_flags, req_compat_out, out)
         })
     }
 }

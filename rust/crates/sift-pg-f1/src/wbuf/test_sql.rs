@@ -386,7 +386,7 @@ pub extern "C" fn sift_rs_test_wbuf_set_small(small: bool) {
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_wbuf_append(
+pub unsafe fn sift_rs_test_wbuf_append(
     index: *mut HostRel,
     sc: *const SiftColSchema,
     seed: u64,
@@ -395,38 +395,35 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_append(
     busy: bool,
     cbs: *const WbufTestCbs,
     crossed_out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads `cbs`.
-        let cb = unsafe { &*cbs };
-        let mut hint: SiftCWbufHintC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut crossed: i64 = 0;
-        for id in first..(first + n) {
-            let mut bufs: [c_int; 7] = [0; 7];
-            let mut nbusy: c_int = 0;
-            let mut owned = gen_row(sc, seed, id as u64);
-            let row = owned.as_row();
-            if busy {
-                let rnd = unsafe { (cb.global_rand_u64)() };
-                nbusy = unsafe { (cb.lock_busy)(index, &mut hint, rnd, bufs.as_mut_ptr()) };
-            }
-            let mut full = false;
-            let st = unsafe {
-                sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full)
-            };
-            if nbusy > 0 {
-                unsafe { (cb.unlock_busy)(bufs.as_ptr(), nbusy) };
-            }
-            st?;
-            if full {
-                crossed += 1;
-            }
-            host_try(|eb| unsafe { sift_cpg_check_interrupts(eb) })?;
+) -> Result<(), SiftError> {
+    // SAFETY: reads `cbs`.
+    let cb = unsafe { &*cbs };
+    let mut hint: SiftCWbufHintC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut crossed: i64 = 0;
+    for id in first..(first + n) {
+        let mut bufs: [c_int; 7] = [0; 7];
+        let mut nbusy: c_int = 0;
+        let mut owned = gen_row(sc, seed, id as u64);
+        let row = owned.as_row();
+        if busy {
+            let rnd = unsafe { (cb.global_rand_u64)() };
+            nbusy = unsafe { (cb.lock_busy)(index, &mut hint, rnd, bufs.as_mut_ptr()) };
         }
-        unsafe { *crossed_out = crossed };
-        Ok(())
-    })
+        let mut full = false;
+        let st = unsafe {
+            sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full)
+        };
+        if nbusy > 0 {
+            unsafe { (cb.unlock_busy)(bufs.as_ptr(), nbusy) };
+        }
+        st?;
+        if full {
+            crossed += 1;
+        }
+        host_try(|eb| unsafe { sift_cpg_check_interrupts(eb) })?;
+    }
+    unsafe { *crossed_out = crossed };
+    Ok(())
 }
 
 /// Rust implementation of `sift_test_col_wbuf_torn` and `sift_test_col_wbuf_long`.
@@ -434,7 +431,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_append(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_wbuf_special(
+pub unsafe fn sift_rs_test_wbuf_special(
     index: *mut HostRel,
     sc: *const SiftColSchema,
     is_long: bool,
@@ -442,39 +439,33 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_special(
     id: i64,
     fail_after: c_int,
     cbs: *const WbufTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cb = unsafe { &*cbs };
-        let mut hint: SiftCWbufHintC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let mut full = false;
-        if is_long {
-            let mut owned = gen_row(sc, 1, 1);
-            let big = vec![0u8; 300_000];
-            owned.val[2] = unsafe { MaybeUninit::zeroed().assume_init() };
-            owned.val[2].v = big.as_ptr() as usize;
-            owned.val[2].len = 300_000;
-            let row = owned.as_row();
-            unsafe {
-                sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full)
-            }?;
-            drop(big);
-            return Ok(());
-        }
-        if id % 1000 != 999 {
-            return Err(SiftError::InvalidParam {
-                msg: "only the rows with id % 1000 = 999 are big enough to be torn".into(),
-            });
-        }
-        let mut owned = gen_row(sc, seed, id as u64);
+) -> Result<(), SiftError> {
+    let cb = unsafe { &*cbs };
+    let mut hint: SiftCWbufHintC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut full = false;
+    if is_long {
+        let mut owned = gen_row(sc, 1, 1);
+        let big = vec![0u8; 300_000];
+        owned.val[2] = unsafe { MaybeUninit::zeroed().assume_init() };
+        owned.val[2].v = big.as_ptr() as usize;
+        owned.val[2].len = 300_000;
         let row = owned.as_row();
-        unsafe { (cb.set_fail_grow)(fail_after) };
-        let res = unsafe {
-            sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full)
-        };
-        unsafe { (cb.set_fail_grow)(0) };
-        res
-    })
+        unsafe { sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full) }?;
+        drop(big);
+        return Ok(());
+    }
+    if id % 1000 != 999 {
+        return Err(SiftError::InvalidParam {
+            msg: "only the rows with id % 1000 = 999 are big enough to be torn".into(),
+        });
+    }
+    let mut owned = gen_row(sc, seed, id as u64);
+    let row = owned.as_row();
+    unsafe { (cb.set_fail_grow)(fail_after) };
+    let res =
+        unsafe { sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full) };
+    unsafe { (cb.set_fail_grow)(0) };
+    res
 }
 
 /// Rust implementation of `sift_test_col_wbuf_rows`.
@@ -482,7 +473,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_special(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_wbuf_rows(
+pub unsafe fn sift_rs_test_wbuf_rows(
     rsinfo: *mut c_void,
     index: *mut HostRel,
     sc: *const SiftColSchema,
@@ -491,39 +482,36 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_rows(
     nsegs: c_int,
     seed: u64,
     cbs: *const WbufTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let _ = cbs;
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if !is_wbuf(e) {
-                continue;
-            }
-            let mut r: *mut SiftCWbufReaderC = ptr::null_mut();
-            unsafe { sift_rs_cwbuf_open(index, e, sc, mcxt, &mut r) }?;
-            let step = (|| -> Result<(), SiftError> {
-                loop {
-                    let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-                    let mut deleted = false;
-                    let mut more = false;
-                    unsafe { sift_rs_cwbuf_next(r, row.as_mut_ptr(), &mut deleted, &mut more) }?;
-                    if !more {
-                        break;
-                    }
-                    let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, true)?;
-                    wt_put(
-                        rsinfo,
-                        [e.r#gen as usize, id as usize, usize::from(deleted)],
-                        [false; 3],
-                    )?;
-                }
-                Ok(())
-            })();
-            unsafe { sift_cwbuf_close(r) };
-            step?;
+) -> Result<(), SiftError> {
+    let _ = cbs;
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        if !is_wbuf(e) {
+            continue;
         }
-        Ok(())
-    })
+        let mut r: *mut SiftCWbufReaderC = ptr::null_mut();
+        unsafe { sift_rs_cwbuf_open(index, e, sc, mcxt, &mut r) }?;
+        let step = (|| -> Result<(), SiftError> {
+            loop {
+                let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+                let mut deleted = false;
+                let mut more = false;
+                unsafe { sift_rs_cwbuf_next(r, row.as_mut_ptr(), &mut deleted, &mut more) }?;
+                if !more {
+                    break;
+                }
+                let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, true)?;
+                wt_put(
+                    rsinfo,
+                    [e.r#gen as usize, id as usize, usize::from(deleted)],
+                    [false; 3],
+                )?;
+            }
+            Ok(())
+        })();
+        unsafe { sift_cwbuf_close(r) };
+        step?;
+    }
+    Ok(())
 }
 
 /// Rust implementation of `sift_test_col_wbuf_batches`.
@@ -531,7 +519,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_rows(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
+pub unsafe fn sift_rs_test_wbuf_batches(
     rsinfo: *mut c_void,
     index: *mut HostRel,
     sc: *const SiftColSchema,
@@ -543,78 +531,75 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
     shared: bool,
     dirver: i64,
     cbs: *const WbufTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let _ = cbs;
-        let ver = if dirver < 0 { snap_ver } else { dirver as u32 };
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if !is_wbuf(e) {
-                continue;
+) -> Result<(), SiftError> {
+    let _ = cbs;
+    let ver = if dirver < 0 { snap_ver } else { dirver as u32 };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        if !is_wbuf(e) {
+            continue;
+        }
+        let mut nb: c_int = 0;
+        let mut bs = ptr::null_mut();
+        if shared {
+            unsafe {
+                sift_rs_cwbuf_batches_shared(
+                    index,
+                    e,
+                    sc,
+                    ver,
+                    mcxt,
+                    &mut nb,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut bs,
+                )
+            }?;
+        } else {
+            unsafe {
+                sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)
+            }?;
+        }
+        let mut prev_sb = 0u32;
+        for (k, &b) in unsafe { sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
+            let sb = unsafe { (*b).sb };
+            if k > 0 && sb <= prev_sb {
+                return Err(SiftError::Invariant {
+                    msg: format!("batches of segment {} do not ascend by superblock", e.r#gen),
+                });
             }
-            let mut nb: c_int = 0;
-            let mut bs = ptr::null_mut();
-            if shared {
-                unsafe {
-                    sift_rs_cwbuf_batches_shared(
-                        index,
-                        e,
-                        sc,
-                        ver,
-                        mcxt,
-                        &mut nb,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut bs,
-                    )
-                }?;
-            } else {
-                unsafe {
-                    sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)
-                }?;
-            }
-            let mut prev_sb = 0u32;
-            for (k, &b) in unsafe { sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) }
-                .iter()
-                .enumerate()
-            {
-                let sb = unsafe { (*b).sb };
-                if k > 0 && sb <= prev_sb {
+            prev_sb = sb;
+            let nrows = unsafe { (*b).nrows };
+            let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+            for x in 0..nrows {
+                let kx = unsafe { *(*b).keys.add(x as usize) };
+                if x > 0 && kx <= unsafe { *(*b).keys.add((x - 1) as usize) } {
                     return Err(SiftError::Invariant {
-                        msg: format!("batches of segment {} do not ascend by superblock", e.r#gen),
+                        msg: format!("keys of a batch of segment {} do not ascend", e.r#gen),
                     });
                 }
-                prev_sb = sb;
-                let nrows = unsafe { (*b).nrows };
-                let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-                for x in 0..nrows {
-                    let kx = unsafe { *(*b).keys.add(x as usize) };
-                    if x > 0 && kx <= unsafe { *(*b).keys.add((x - 1) as usize) } {
-                        return Err(SiftError::Invariant {
-                            msg: format!("keys of a batch of segment {} do not ascend", e.r#gen),
-                        });
-                    }
-                    let bsb = block_sb(key_block(kx));
-                    if bsb != sb {
-                        return Err(SiftError::Invariant {
-                            msg: format!("a key of superblock {bsb} in a batch of superblock {sb}"),
-                        });
-                    }
-                    if batch_dead(b, x) {
-                        continue;
-                    }
-                    unsafe { sift_cbatch_row(b, x, row.as_mut_ptr()) };
-                    let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, false)?;
-                    wt_put(
-                        rsinfo,
-                        [e.r#gen as usize, sb as usize, id as usize],
-                        [false; 3],
-                    )?;
+                let bsb = block_sb(key_block(kx));
+                if bsb != sb {
+                    return Err(SiftError::Invariant {
+                        msg: format!("a key of superblock {bsb} in a batch of superblock {sb}"),
+                    });
                 }
+                if batch_dead(b, x) {
+                    continue;
+                }
+                unsafe { sift_cbatch_row(b, x, row.as_mut_ptr()) };
+                let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, false)?;
+                wt_put(
+                    rsinfo,
+                    [e.r#gen as usize, sb as usize, id as usize],
+                    [false; 3],
+                )?;
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Rust implementation of `sift_test_col_wbuf_keyed`.
@@ -622,7 +607,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_wbuf_keyed(
+pub unsafe fn sift_rs_test_wbuf_keyed(
     rsinfo: *mut c_void,
     index: *mut HostRel,
     sc: *const SiftColSchema,
@@ -636,64 +621,61 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_keyed(
     lo: i64,
     hi: i64,
     cbs: *const WbufTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let _ = cbs;
-        let keys = SiftCWbufKeysC {
-            leaf: key_leaf,
-            lo,
-            hi,
-        };
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if !is_wbuf(e) {
-                continue;
-            }
-            let mut nb: c_int = 0;
-            let mut partial = false;
-            let mut bs = ptr::null_mut();
-            unsafe {
-                sift_rs_cwbuf_batches_keys(
-                    index,
-                    e,
-                    sc,
-                    snap_ver,
-                    if any_range { &keys } else { ptr::null() },
-                    mcxt,
-                    &mut nb,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut partial,
-                    &mut bs,
-                )
-            }?;
-            let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-            for &b in unsafe { sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) } {
-                let nrows = unsafe { (*b).nrows };
-                for x in 0..nrows {
-                    if batch_dead(b, x) {
-                        continue;
-                    }
-                    unsafe { sift_cbatch_row(b, x, row.as_mut_ptr()) };
-                    let rr = unsafe { row.assume_init_ref() };
-                    let id = check_row(sc, seed, rr, false)?;
-                    let kv = unsafe { &*rr.val.add(key_leaf as usize) };
-                    wt_put(
-                        rsinfo,
-                        [
-                            e.r#gen as usize,
-                            id as usize,
-                            kv.v,
-                            usize::from(kv.overflow),
-                            usize::from(partial),
-                        ],
-                        [false, false, kv.isnull, false, false],
-                    )?;
+) -> Result<(), SiftError> {
+    let _ = cbs;
+    let keys = SiftCWbufKeysC {
+        leaf: key_leaf,
+        lo,
+        hi,
+    };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        if !is_wbuf(e) {
+            continue;
+        }
+        let mut nb: c_int = 0;
+        let mut partial = false;
+        let mut bs = ptr::null_mut();
+        unsafe {
+            sift_rs_cwbuf_batches_keys(
+                index,
+                e,
+                sc,
+                snap_ver,
+                if any_range { &keys } else { ptr::null() },
+                mcxt,
+                &mut nb,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut partial,
+                &mut bs,
+            )
+        }?;
+        let mut row = MaybeUninit::<SiftColRowC>::zeroed();
+        for &b in unsafe { sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) } {
+            let nrows = unsafe { (*b).nrows };
+            for x in 0..nrows {
+                if batch_dead(b, x) {
+                    continue;
                 }
+                unsafe { sift_cbatch_row(b, x, row.as_mut_ptr()) };
+                let rr = unsafe { row.assume_init_ref() };
+                let id = check_row(sc, seed, rr, false)?;
+                let kv = unsafe { &*rr.val.add(key_leaf as usize) };
+                wt_put(
+                    rsinfo,
+                    [
+                        e.r#gen as usize,
+                        id as usize,
+                        kv.v,
+                        usize::from(kv.overflow),
+                        usize::from(partial),
+                    ],
+                    [false, false, kv.isnull, false, false],
+                )?;
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Rust implementation of `sift_test_col_wbuf_pages` and `sift_test_col_wbuf_segments`.
@@ -758,7 +740,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                 host_try(|eb| unsafe {
                     sift_rs_cwbuf_summary(index, e, &mut nrows, &mut npages, eb)
                 })?;
-                host_try(|eb| unsafe { sift_rs_cwbuf_pages(index, e, &mut next, &mut ext_p, eb) })?;
+                unsafe { sift_rs_cwbuf_pages(index, e, &mut next, &mut ext_p) }?;
                 let mut blocks: i64 = 0;
                 let ext = ext_p.cast::<CSiftExtent>();
                 for k in 0..(next.max(0) as usize) {

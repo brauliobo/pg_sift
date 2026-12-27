@@ -661,7 +661,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
             unsafe { sift_rs_colw_set_keyed(w, aim, cut.as_ptr(), nc) }?;
             let mut wr = 0i32;
             let arr = [rb];
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_colk_write(
                     w.cast(),
                     arr.as_ptr(),
@@ -673,9 +673,8 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
                     cx,
                     0,
                     &mut wr,
-                    eb,
                 )
-            })?;
+            }?;
             let dst = unsafe { out.add(n as usize) };
             unsafe { sift_rs_colw_finish(w, dst) }?;
             unsafe {

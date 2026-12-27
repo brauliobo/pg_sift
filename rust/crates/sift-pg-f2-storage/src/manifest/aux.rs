@@ -88,8 +88,8 @@ unsafe fn write_host_vec<T: Copy>(
 ///
 /// # Safety
 /// `rel` and `meta` must be valid; `out_refs` and `out_nscopes` must be writable;
-/// `out_blocks`, `out_nblocks`, `out_pages`, `err` are optional.
-pub unsafe extern "C" fn sift_rs_scopedir_read(
+/// `out_blocks`, `out_nblocks`, `out_pages` are optional.
+pub unsafe fn sift_rs_scopedir_read(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
     out_refs: *mut *mut SiftManifestScopeRef,
@@ -97,30 +97,27 @@ pub unsafe extern "C" fn sift_rs_scopedir_read(
     out_blocks: *mut *mut u32,
     out_nblocks: *mut i32,
     out_pages: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out_refs.is_null() || out_nscopes.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_scopedir_read: output pointers must not be null".to_owned(),
-            });
-        }
-        // SAFETY: `rel` and `meta` validated per caller contract.
-        let (rel_h, m) = unsafe { require_rel_meta(rel, meta, "sift_rs_scopedir_read") }?;
-        let res = read_scope_dir(&CAbiHost, rel_h, m)?;
-        // SAFETY: `out_refs` and `out_nscopes` checked non-null above.
-        unsafe { write_host_vec(&res.refs, out_refs, out_nscopes) }?;
-        if !out_blocks.is_null() && !out_nblocks.is_null() {
-            let blks: Vec<u32> = res.blocks.iter().map(|b| b.as_u32()).collect();
-            // SAFETY: checked non-null above.
-            unsafe { write_host_vec(&blks, out_blocks, out_nblocks) }?;
-        }
-        // SAFETY: `out_pages` is optional; checked for non-null before write.
-        if let Some(p) = unsafe { out_pages.as_mut() } {
-            *p += res.pages_read as i32;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if out_refs.is_null() || out_nscopes.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_scopedir_read: output pointers must not be null".to_owned(),
+        });
+    }
+    // SAFETY: `rel` and `meta` validated per caller contract.
+    let (rel_h, m) = unsafe { require_rel_meta(rel, meta, "sift_rs_scopedir_read") }?;
+    let res = read_scope_dir(&CAbiHost, rel_h, m)?;
+    // SAFETY: `out_refs` and `out_nscopes` checked non-null above.
+    unsafe { write_host_vec(&res.refs, out_refs, out_nscopes) }?;
+    if !out_blocks.is_null() && !out_nblocks.is_null() {
+        let blks: Vec<u32> = res.blocks.iter().map(|b| b.as_u32()).collect();
+        // SAFETY: checked non-null above.
+        unsafe { write_host_vec(&blks, out_blocks, out_nblocks) }?;
+    }
+    // SAFETY: `out_pages` is optional; checked for non-null before write.
+    if let Some(p) = unsafe { out_pages.as_mut() } {
+        *p += res.pages_read as i32;
+    }
+    Ok(())
 }
 
 /// Live `sift_manifest_scopedir_from` backed by `scope_dir_has_blocks_from`.

@@ -187,7 +187,7 @@ impl Drop for InspectHorizonGuard {
 
 pub(crate) fn inspect_free_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftF2Free, SiftError> {
     let mut st = CSiftFsmStats::default();
-    host_try(|eb| unsafe { sift_rs_fsm_stats_fast(rel, &mut st, eb) })?;
+    unsafe { sift_rs_fsm_stats_fast(rel, &mut st) }?;
     let (reusable_blocks, reusable_extents, largest) =
         summarize_free_classes(&st.class_blocks, &st.class_extents);
     Ok(CSiftF2Free {

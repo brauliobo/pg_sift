@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_part_decompress_prefix(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_prepare_sections`.
+/// Caller upholds the pointer contract of `sift_part_prepare_sections`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_prepare_sections(
     secs: *mut CCrcSecInput,
@@ -388,82 +388,79 @@ pub unsafe fn sift_rs_part_prepare_sections(
     fmt21_flags: *mut u32,
     req_compat_out: *mut u64,
     cx_out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let s = if nsec <= 0 || secs.is_null() {
-            &mut []
-        } else {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { slice::from_raw_parts_mut(secs, nsec as usize) }
-        };
-        for sec in s.iter_mut() {
-            if hdr_ver < SIFT_PARTHDR_VERSION_2_1 && sec.tag == SEC_GRANULE_SOURCE_GENS {
-                sec.tag = SEC_COMPACT_SOURCE_GENS;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let s = if nsec <= 0 || secs.is_null() {
+        &mut []
+    } else {
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        unsafe { slice::from_raw_parts_mut(secs, nsec as usize) }
+    };
+    for sec in s.iter_mut() {
+        if hdr_ver < SIFT_PARTHDR_VERSION_2_1 && sec.tag == SEC_GRANULE_SOURCE_GENS {
+            sec.tag = SEC_COMPACT_SOURCE_GENS;
         }
-        s.sort_by_key(|x| x.tag);
-        let mut req_compat = 0u64;
-        for i in 0..s.len() {
-            if i > 0 && s[i].tag == s[i - 1].tag {
-                return Err(invalid_err(format!(
-                    "sift: section 0x{:04x} given twice",
-                    s[i].tag
-                )));
-            }
-            #[cfg(not(feature = "testing"))]
-            if !section_known(s[i].tag) {
-                return Err(invalid_err(format!(
-                    "sift: unknown section tag 0x{:04x}",
-                    s[i].tag
-                )));
-            }
-            #[cfg(feature = "testing")]
-            let _ = section_known(s[i].tag);
-            if !section_flags_allowed(s[i].tag, s[i].flags) {
-                return Err(invalid_err(format!(
-                    "sift: section 0x{:04x} has invalid flags 0x{:x}",
-                    s[i].tag, s[i].flags
-                )));
-            }
-            match s[i].tag {
-                SEC_GRANULE_SOURCE_GENS => req_compat |= SIFT_F21_GRANULE_SOURCES,
-                SEC_PREAGG | SEC_PREAGG_ROLLUP | SEC_DERIVED_LIST => {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    req_compat |= unsafe { preagg_section_compat(&s[i]) };
-                }
-                SEC_MERGEABLE_STATS => req_compat |= SIFT_F24_MERGEABLE_STATS,
-                SEC_PREAGG_CELL_COUNTS => req_compat |= SIFT_F24_PREAGG_CELL_COUNTS,
-                _ => {}
-            }
+    }
+    s.sort_by_key(|x| x.tag);
+    let mut req_compat = 0u64;
+    for i in 0..s.len() {
+        if i > 0 && s[i].tag == s[i - 1].tag {
+            return Err(invalid_err(format!(
+                "sift: section 0x{:04x} given twice",
+                s[i].tag
+            )));
         }
-        let mut compressed: *mut HostMemCtx = ptr::null_mut();
-        if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 {
-            let allow_blocked = hdr_ver >= SIFT_PARTHDR_VERSION_2_3;
-            let allow_f24 = hdr_ver >= SIFT_PARTHDR_VERSION_2_4
+        #[cfg(not(feature = "testing"))]
+        if !section_known(s[i].tag) {
+            return Err(invalid_err(format!(
+                "sift: unknown section tag 0x{:04x}",
+                s[i].tag
+            )));
+        }
+        #[cfg(feature = "testing")]
+        let _ = section_known(s[i].tag);
+        if !section_flags_allowed(s[i].tag, s[i].flags) {
+            return Err(invalid_err(format!(
+                "sift: section 0x{:04x} has invalid flags 0x{:x}",
+                s[i].tag, s[i].flags
+            )));
+        }
+        match s[i].tag {
+            SEC_GRANULE_SOURCE_GENS => req_compat |= SIFT_F21_GRANULE_SOURCES,
+            SEC_PREAGG | SEC_PREAGG_ROLLUP | SEC_DERIVED_LIST => {
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                req_compat |= unsafe { preagg_section_compat(&s[i]) };
+            }
+            SEC_MERGEABLE_STATS => req_compat |= SIFT_F24_MERGEABLE_STATS,
+            SEC_PREAGG_CELL_COUNTS => req_compat |= SIFT_F24_PREAGG_CELL_COUNTS,
+            _ => {}
+        }
+    }
+    let mut compressed: *mut HostMemCtx = ptr::null_mut();
+    if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 {
+        let allow_blocked = hdr_ver >= SIFT_PARTHDR_VERSION_2_3;
+        let allow_f24 = hdr_ver >= SIFT_PARTHDR_VERSION_2_4
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 && unsafe { sift_f2d_format_version() } >= c_int::from(SIFT_F2_FMT_2_4);
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            compressed = unsafe { compress_sections_impl(s, allow_blocked, allow_f24)? };
-            for sec in s.iter() {
-                if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { *fmt21_flags |= SIFT_PART_F21_SEC_COMP };
-                }
-                if (sec.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { *fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC };
-                }
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        compressed = unsafe { compress_sections_impl(s, allow_blocked, allow_f24)? };
+        for sec in s.iter() {
+            if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                unsafe { *fmt21_flags |= SIFT_PART_F21_SEC_COMP };
+            }
+            if (sec.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                unsafe { *fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC };
             }
         }
-        if !req_compat_out.is_null() {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { *req_compat_out = req_compat };
-        }
+    }
+    if !req_compat_out.is_null() {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *cx_out = compressed };
-        Ok(())
-    })
+        unsafe { *req_compat_out = req_compat };
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { *cx_out = compressed };
+    Ok(())
 }
 
 /// # Safety

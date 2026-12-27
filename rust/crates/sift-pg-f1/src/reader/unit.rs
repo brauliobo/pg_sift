@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::ws::{
@@ -16,7 +16,6 @@ use crate::abi::ws::{
     sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_rollup,
     sift_rs_col_unit_seg_ktab, unit_net_rows_try,
 };
-use crate::ffi_guard;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
 use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColDictC;
@@ -312,7 +311,7 @@ pub(crate) unsafe fn f1_unit_hist_impl(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_unit_hist(
+pub(crate) unsafe fn sift_rs_f1_unit_hist(
     unit: *const SiftColUnitC,
     col: c_int,
     def: *const SiftColDef,
@@ -323,27 +322,24 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_unit_hist(
     hdict: *mut SiftSrcDictC,
     h: *mut SiftSrcHistC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe {
-            f1_unit_hist_impl(
-                unit,
-                col,
-                &*def,
-                mcxt,
-                col_of_leaf,
-                leaf_of_col,
-                &*need,
-                &mut *hdict,
-                &mut *h,
-            )?
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe {
+        f1_unit_hist_impl(
+            unit,
+            col,
+            &*def,
+            mcxt,
+            col_of_leaf,
+            leaf_of_col,
+            &*need,
+            &mut *hdict,
+            &mut *h,
+        )?
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = r };
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -426,7 +422,7 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_unit_rollup(
+pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     unit: *const SiftColUnitC,
     list: c_int,
     mcxt: *mut HostMemCtx,
@@ -436,26 +432,23 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_unit_rollup(
     rdict: *mut SiftSrcDictC,
     r: *mut SiftSrcRollupC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let ok = unsafe {
-            f1_unit_rollup_impl(
-                unit,
-                list,
-                mcxt,
-                col_of_leaf,
-                leaf_of_col,
-                need,
-                rdict,
-                &mut *r,
-            )?
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let ok = unsafe {
+        f1_unit_rollup_impl(
+            unit,
+            list,
+            mcxt,
+            col_of_leaf,
+            leaf_of_col,
+            need,
+            rdict,
+            &mut *r,
+        )?
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = ok };
+    Ok(())
 }
 
 pub(crate) unsafe fn f1_unit_presence_impl(

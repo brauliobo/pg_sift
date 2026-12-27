@@ -195,8 +195,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
             })
         },
         |src, buf| {
-            let mut ok = false;
-            crate::guard::host_try(|eb| {
+            sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: `zstd_decomp` uses `SIFT_HOST_TRY`.
                 unsafe {
                     zstd_decomp(
@@ -204,12 +203,11 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
                         src.len(),
                         buf.as_mut_ptr(),
                         buf.len(),
-                        &mut ok,
+                        output,
                         eb,
                     )
                 }
-            })?;
-            Ok(ok)
+            })
         },
         |buf| {
             // SAFETY: pure CRC32C helper.

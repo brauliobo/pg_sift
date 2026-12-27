@@ -641,7 +641,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
 }
 
 unsafe fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_rs_rowfile_seal(o.pk[i], eb) })?;
+    unsafe { sift_rs_rowfile_seal(o.pk[i]) }?;
     let cur = unsafe { sift_cpg_mcxt_mem_alloc(o.cx[i]) };
     o.total = o.total.wrapping_add(cur).wrapping_sub(o.bytes[i]);
     o.bytes[i] = cur;
@@ -663,9 +663,7 @@ unsafe fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Res
     let mut got = false;
     let fill_res = (|| -> Result<(), SiftError> {
         loop {
-            host_try(|eb| unsafe {
-                sift_rs_rowfile_get(o.pk[i], &mut o.row, &mut xmin, &mut cmin, &mut got, eb)
-            })?;
+            unsafe { sift_rs_rowfile_get(o.pk[i], &mut o.row, &mut xmin, &mut cmin, &mut got) }?;
             if !got {
                 break;
             }
@@ -684,7 +682,7 @@ unsafe fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Res
         let passes = 1 + usize::from(open_mut(3));
         for _ in 0..passes {
             let ub = unsafe { *env.unit_base };
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_colk_write(
                     o.w.cast(),
                     x_arr.as_ptr(),
@@ -696,9 +694,8 @@ unsafe fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Res
                     o.ucx,
                     ub,
                     &mut written,
-                    eb,
                 )
-            })?;
+            }?;
             unsafe { *env.unit_base = (*env.unit_base).wrapping_add(written as u32) };
         }
         Ok(())
@@ -754,7 +751,7 @@ pub(crate) unsafe fn open_take_inner(
         o.nrows[i] = 0;
         let old = unsafe { sift_cpg_mcxt_switch(cxi) };
         let mut rf = ptr::null_mut();
-        let cr = host_try(|eb| unsafe {
+        let cr = unsafe {
             sift_rs_rowfile_create(
                 env.schema,
                 &mut o.scratch,
@@ -762,9 +759,8 @@ pub(crate) unsafe fn open_take_inner(
                 o.block,
                 false,
                 &mut rf,
-                eb,
             )
-        });
+        };
         unsafe { sift_cpg_mcxt_switch(old) };
         cr?;
         o.pk[i] = rf;

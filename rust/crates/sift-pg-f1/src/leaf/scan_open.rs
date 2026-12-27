@@ -270,8 +270,9 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                     ));
                     let mut got = false;
                     loop {
-                        let st =
-                            sift_rs_f1_dv_next(w.as_mut_ptr().cast(), o.rec.cast(), &mut got, eb);
+                        let st = sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_f1_dv_next(w.as_mut_ptr().cast(), o.rec.cast(), &mut got)
+                        });
                         if st != SiftStatus::Ok {
                             sift_tomb_key_end(w.as_mut_ptr().cast());
                             return st;
@@ -296,7 +297,9 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                                 seq: 0,
                             };
                             let mut v = 0i32;
-                            let st = sift_rs_f1_tomb_verdict(src.snap, &head, &mut v, eb);
+                            let st = sift_pg_base::guard::run_ffi(eb, || {
+                                sift_rs_f1_tomb_verdict(src.snap, &head, &mut v)
+                            });
                             if st != SiftStatus::Ok {
                                 sift_tomb_key_end(w.as_mut_ptr().cast());
                                 return st;
@@ -659,7 +662,9 @@ pub(crate) unsafe fn open_pg_try(
         }
         let mut leader_end = false;
         crate::try_status!(unsafe {
-            sift_rs_scan_view_load(src_ptr.cast(), heap, view, keys, &mut leader_end, err)
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_scan_view_load(src_ptr.cast(), heap, view, keys, &mut leader_end)
+            })
         });
         crate::try_status!(unsafe { sift_rs_segments_pin(src_ptr.cast(), flags, err) });
         let dir_ref = unsafe { &*src.dir.cast::<CSiftDirSnapshot>() };
@@ -703,7 +708,9 @@ pub(crate) unsafe fn open_pg_try(
             }
         }
         unsafe { sift_col_segments_opened += i64::from(src.nseg) };
-        crate::try_status!(unsafe { sift_rs_col_dv_open(src_ptr.cast(), err) });
+        crate::try_status!(unsafe {
+            sift_pg_base::guard::run_ffi(err, || sift_rs_col_dv_open(src_ptr.cast()))
+        });
         let s =
             unsafe { sift_rs_vis_begin(&raw mut src.vis, heap, snapshot, ptr::null_mut(), 0, err) };
         if s != SiftStatus::Ok {

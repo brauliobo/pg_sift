@@ -188,9 +188,8 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
                 mode = 0;
                 break;
             }
-            let mut q = core::ptr::null_mut();
-            host_try(|eb| unsafe {
-                bm25a_am_build_query_try(st, columns, key.attno, key.arg, &mut q, eb)
+            let q = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
+                bm25a_am_build_query_try(st, columns, key.attno, key.arg, output, eb)
             })?;
             if q.is_null() {
                 mode = 2;

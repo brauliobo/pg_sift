@@ -280,10 +280,8 @@ pub(crate) unsafe fn sift_rs_cseg_live_audit(
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is valid.
     let units = unsafe { seg_live_units(&*seg) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, a, eb) }
-    })
+    // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
+    unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, a) }
 }
 
 /// # Safety
@@ -294,10 +292,8 @@ pub(crate) unsafe fn sift_rs_cseg_live_repair(
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is valid.
     let units = unsafe { seg_live_units(&*seg) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: invokes `sift_live_repair` under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_live_repair(seg, units.as_ptr(), units.len() as u32, a, eb) }
-    })
+    // SAFETY: invokes `sift_live_repair` under `SIFT_HOST_TRY`.
+    unsafe { sift_r3_live_repair(seg, units.as_ptr(), units.len() as u32, a) }
 }
 
 /// # Safety
@@ -306,10 +302,8 @@ pub unsafe fn sift_rs_cseg_live_verify(seg: *mut SiftColSegmentC) -> Result<(), 
     let mut a = SiftLiveAuditC::default();
     // SAFETY: `seg` is valid.
     let units = unsafe { seg_live_units(&*seg) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, &mut a, eb) }
-    })?;
+    // SAFETY: invokes `sift_live_audit` under `SIFT_HOST_TRY`.
+    unsafe { sift_r3_live_audit(seg, units.as_ptr(), units.len() as u32, &mut a) }?;
     let msg = if a.pages_damaged > 0 {
         Some(format!(
             "{} liveness pages, the first block {}, have a header or a special space (type, flags, reserved, generation) that is not that of a liveness page of the segment.\0",
@@ -385,8 +379,8 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
             let code = ckeyed_get(&packed, (i as usize) * (head[2] as usize), head[2]);
             let mut slen = 0u32;
             // SAFETY: looks up string in keystore under `SIFT_HOST_TRY`.
-            let sptr = host_out(ptr::null(), |output, err| unsafe {
-                sift_r3_keystore_string(ks, code, &mut slen, output, err)
+            let sptr = sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+                sift_r3_keystore_string(ks, code, &mut slen, output)
             })?;
             if (all.len() as u64) + u64::from(slen) > MAX_ALLOC_SIZE as u64 {
                 return Err(seg_corrupt(format!(
@@ -406,7 +400,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
     })();
     let mut eb2 = SiftErrBuf::zeroed();
     // SAFETY: always closes keystore even on error.
-    let close_st = unsafe { sift_r3_keystore_close(ks, &mut eb2) };
+    let close_st = unsafe { sift_pg_base::guard::run_ffi(&mut eb2, || sift_r3_keystore_close(ks)) };
     read_res?;
     check_host_st(close_st, &eb2)?;
 

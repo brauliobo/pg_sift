@@ -176,8 +176,8 @@ pub unsafe fn sift_quarantine_needs_mark(index: *mut sift_abi::HostRel) -> bool 
 pub unsafe extern "C" fn sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_quar_orch_is_quarantined(index, &mut out, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_quar_orch_is_quarantined(index, &mut out)
         })
     };
     out

@@ -363,8 +363,9 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
                 let Some((s_relid, s_loc)) = stale else {
                     break;
                 };
-                let mut gone = false;
-                host_try(|eb| sift_pg_vml_rel_gone_try(s_relid, s_loc.rel_number, &mut gone, eb))?;
+                let gone = sift_pg_base::guard::host_out(false, |output, eb| {
+                    sift_pg_vml_rel_gone_try(s_relid, s_loc.rel_number, output, eb)
+                })?;
                 if gone {
                     if let Some(l) =
                         VM_LEASES.with(|c| c.borrow_mut().drop_entry(LeaseLocKey::from(s_loc)))

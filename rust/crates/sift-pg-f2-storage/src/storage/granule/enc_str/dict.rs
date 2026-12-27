@@ -375,15 +375,12 @@ pub unsafe fn sift_r3_dict_enc_build(
     col: *const CColIn,
     n: c_int,
     out: *mut *mut CR3DictEnc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        let d = dict_enc_build_impl(unsafe { &*col }, n)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = d };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid pointers.
+    let d = dict_enc_build_impl(unsafe { &*col }, n)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = d };
+    Ok(())
 }
 
 /// # Safety

@@ -254,16 +254,17 @@ pub(super) unsafe fn colb_spill_price(
             let blk_sz =
                 (share / (nr as usize * 2)).clamp(F1_ROWFILE_BLOCK_MIN, F1_ROWFILE_BLOCK_MAX);
             let st2 = unsafe {
-                sift_rs_colb_spill_row_bytes(
-                    cr.schema,
-                    const_arr.as_ptr(),
-                    const_arr.len() as c_int,
-                    u64::from(n),
-                    blk_sz,
-                    ptr::from_mut(&mut scr).cast(),
-                    &mut pr,
-                    &mut eb,
-                )
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_rs_colb_spill_row_bytes(
+                        cr.schema,
+                        const_arr.as_ptr(),
+                        const_arr.len() as c_int,
+                        u64::from(n),
+                        blk_sz,
+                        ptr::from_mut(&mut scr).cast(),
+                        &mut pr,
+                    )
+                })
             };
             if !scr.data.is_null() {
                 unsafe { pfree(scr.data.cast()) };

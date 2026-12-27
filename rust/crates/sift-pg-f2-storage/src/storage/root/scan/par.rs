@@ -10,7 +10,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SIFT_PARTDIR_MAX_LEVEL;
 use sift_f2_wire::page::BLCKSZ;
 
-use crate::f2::storage::common::{check_eb, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{check_eb, pg_rs_call_out};
 use crate::f2::storage::source_root::{sift_f2rs_par_part_flags, sift_f2rs_plan_window_bytes};
 use crate::guard::run_ffi;
 
@@ -34,8 +34,8 @@ pub extern "C" fn sift_f2_plan_window() -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stream_ref(stream: *mut c_void, r: *const c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_f2s3_par_stream_ref_try(stream, r, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_f2s3_par_stream_ref_try(stream, r)
         })
     };
 }
@@ -83,8 +83,8 @@ pub unsafe extern "C" fn sift_f2_stream_parts(
 pub unsafe extern "C" fn sift_f2_par_plan_build(scan: *mut c_void, out: *mut c_void) {
     let _ = (INVALID_BLOCK_NUMBER, sift_f2rs_par_part_flags, zeroed::<u8>);
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_f2s3_par_plan_build_try(scan, out, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_f2s3_par_plan_build_try(scan, out)
         })
     };
 }
@@ -97,8 +97,8 @@ pub unsafe extern "C" fn sift_f2_par_plan_stream(
     arg: *mut c_void,
 ) -> usize {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
-            sift_f2s3_par_plan_stream_try(scan, bytes, emit, arg, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0usize, |out| {
+            sift_f2s3_par_plan_stream_try(scan, bytes, emit, arg, out)
         })
     }
 }
@@ -113,8 +113,8 @@ pub unsafe extern "C" fn sift_f2_scan_morsel_begin(
     staged: *const c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_f2s3_par_morsel_begin_try(scan, sink, arg, leaves, nleaves, staged, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_f2s3_par_morsel_begin_try(scan, sink, arg, leaves, nleaves, staged)
         });
     }
 }
@@ -139,8 +139,8 @@ pub unsafe extern "C" fn sift_f2_scan_morsel(
     n: u32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_f2s3_par_morsel_run_try(scan, r, first, n, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_f2s3_par_morsel_run_try(scan, r, first, n)
         });
     }
 }

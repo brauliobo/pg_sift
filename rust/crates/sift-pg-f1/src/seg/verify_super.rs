@@ -523,10 +523,8 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
             let mut ulen = 0u32;
             // SAFETY: reads unit `u` and its superunit page mask.
             let rec = unsafe { cseg_unit_impl(seg, u, &mut ulen) }?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads unit pagemask.
-                unsafe { sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr(), eb) }
-            })?;
+            // SAFETY: reads unit pagemask.
+            unsafe { sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr()) }?;
             // SAFETY: parses unit `u`.
             let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
@@ -550,8 +548,8 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
         for k in 0..count {
             let mut first = 0u32;
             // SAFETY: reads group `k` range.
-            let n = host_out(0u32, |output, err| unsafe {
-                sift_r3_cseg_super_range(seg, k, &mut first, output, err)
+            let n = sift_pg_base::guard::result_out(0u32, |output| unsafe {
+                sift_r3_cseg_super_range(seg, k, &mut first, output)
             })?;
             for c in 0..ncols {
                 // SAFETY: `c < ncols`.
@@ -560,10 +558,8 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                     continue;
                 }
                 for (i, ua_i) in ua.iter_mut().enumerate().take(n as usize) {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: reads unit `first + i` aggregate.
-                        unsafe { sift_r3_cseg_agg(seg, c as c_int, first + (i as u32), ua_i, eb) }
-                    })?;
+                    // SAFETY: reads unit `first + i` aggregate.
+                    unsafe { sift_r3_cseg_agg(seg, c as c_int, first + (i as u32), ua_i) }?;
                 }
                 let mut want_leaf = SiftCSuperLeafC::default();
                 let want_ok = n >= 2
@@ -578,8 +574,8 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                         };
                 let mut got_leaf = SiftCAggC::default();
                 // SAFETY: reads superunit leaf summary.
-                let got_ok = host_out(false, |output, err| unsafe {
-                    sift_r3_cseg_super_agg(seg, c as c_int, k, &mut got_leaf, output, err)
+                let got_ok = sift_pg_base::guard::result_out(false, |output| unsafe {
+                    sift_r3_cseg_super_agg(seg, c as c_int, k, &mut got_leaf, output)
                 })?;
                 let mismatch = want_ok != got_ok
                     || (want_ok

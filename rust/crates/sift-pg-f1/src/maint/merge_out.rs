@@ -364,7 +364,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg)
             }?;
             if self.cur[i] >= unsafe { (*seg).nsb } {
-                host_try(|eb| unsafe { sift_rs_cseg_dict_release(seg, eb) })?;
+                unsafe { sift_rs_cseg_dict_release(seg) }?;
             }
         }
         if unsafe { (*b).nrows } > 0 {
@@ -389,7 +389,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
             if self.o.w.is_null() {
                 out_begin(self.o)?;
             }
-            host_try(|eb| unsafe { sift_rs_colw_add(self.o.w, rows, eb) })?;
+            unsafe { sift_rs_colw_add(self.o.w, rows) }?;
             unsafe { sift_rs_mw_written(self.win) };
             let _ = out_next(self.o, self.o.w, false)?;
             host_try(|eb| unsafe { sift_cpg_check_interrupts(eb) })?;

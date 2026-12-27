@@ -253,9 +253,8 @@ pub unsafe fn sift_r3_f2_build_par(
                 sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                 sift_r3_bld_progress_build_phase(c"write".as_ptr(), 1);
                 if ranged {
-                    let mut any = false;
-                    crate::guard::host_try(|eb| {
-                        sift_r3_f2_build_commit_ranged(leader, &mut any, eb)
+                    let _any = sift_pg_base::guard::host_out(false, |output, eb| {
+                        sift_r3_f2_build_commit_ranged(leader, output, eb)
                     })?;
                     crate::guard::host_try(|eb| {
                         sift_r3_f2_build_fuse_end(leader, true, is_conc, eb)
@@ -349,8 +348,9 @@ pub(super) unsafe fn worker_stage_ready(
 ) -> Result<bool, SiftError> {
     // SAFETY: `sh`, `bs`, `phase` are valid.
     unsafe {
-        let mut ok = false;
-        crate::guard::host_try(|eb| sift_r3_par_barrier_arrive_try(phase, &mut ok, eb))?;
+        let mut ok = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_par_barrier_arrive_try(phase, output, eb)
+        })?;
         if !ok {
             return Ok(false);
         }
@@ -418,9 +418,8 @@ pub unsafe fn sift_r3_f2_build_worker(
         let mut outer_b = 0u32;
         let mut outer_bulk = 0u32;
         sift_r3_par_worker_enter_globals(w.index, sh.file_private, &mut outer_b, &mut outer_bulk);
-        let mut bs = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants, &mut bs, eb)
+        let bs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants, output, eb)
         })?;
         sift_r3_par_worker_register_abort(bs);
         if w.restored {

@@ -4,7 +4,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_fsm::quarantine::quarantine_lag;
 use sift_f2_fsm::repack::{
     RepackCommit, RepackEnv, RepackHost, RepackMode, RepackVisit, coalesce_lists_should_repack,
@@ -18,7 +18,6 @@ use sift_host::{Host, SiftError};
 use crate::c_host::CAbiHost;
 use crate::f2::manifest::fsm_release_guard::CFsmExtVec;
 use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc, try_realloc};
-use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 
 use super::fsm_rt_reclaim::{repack_commit_rs, repack_op_rs};
@@ -247,7 +246,7 @@ pub unsafe fn sift_rs_fsm_repack_lists(
 /// # Safety
 /// `rel`, `out_ext`, and `out_pages` must be valid PG pointers; `out_tail` writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_walk_list(
+pub unsafe fn sift_rs_fsm_walk_list(
     rel: *mut HostRel,
     head: u32,
     size_class: u16,
@@ -255,40 +254,37 @@ pub unsafe extern "C" fn sift_rs_fsm_walk_list(
     out_ext: *mut c_void,
     out_pages: *mut c_void,
     out_tail: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a valid writable `out_tail`.
-        let Some(tail_dst) = (unsafe { out_tail.as_mut() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_walk_list: out_tail must not be null".to_owned(),
-            });
-        };
-        let (tail, entries, pages) = walk_list_pages(
-            head,
-            size_class,
-            rel_nblocks as usize,
-            |blk| {
-                let mut buf = [0u8; BLCKSZ];
-                read_list_page_copy(rel, blk, c_int::from(size_class), &mut buf)?;
-                Ok(buf)
-            },
-            || {
-                if CAbiHost.interrupt_pending() {
-                    CAbiHost.check_interrupts_slow()?;
-                }
-                Ok(())
-            },
-        )?;
-        for e in entries {
-            extvec_push(out_ext.cast::<CFsmExtVec>(), e.start, e.nblocks, e.fence)?;
-        }
-        for blk in pages {
-            extvec_push(out_pages.cast::<CFsmExtVec>(), blk, 1, 0)?;
-        }
-        *tail_dst = tail;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes a valid writable `out_tail`.
+    let Some(tail_dst) = (unsafe { out_tail.as_mut() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_walk_list: out_tail must not be null".to_owned(),
+        });
+    };
+    let (tail, entries, pages) = walk_list_pages(
+        head,
+        size_class,
+        rel_nblocks as usize,
+        |blk| {
+            let mut buf = [0u8; BLCKSZ];
+            read_list_page_copy(rel, blk, c_int::from(size_class), &mut buf)?;
+            Ok(buf)
+        },
+        || {
+            if CAbiHost.interrupt_pending() {
+                CAbiHost.check_interrupts_slow()?;
+            }
+            Ok(())
+        },
+    )?;
+    for e in entries {
+        extvec_push(out_ext.cast::<CFsmExtVec>(), e.start, e.nblocks, e.fence)?;
+    }
+    for blk in pages {
+        extvec_push(out_pages.cast::<CFsmExtVec>(), blk, 1, 0)?;
+    }
+    *tail_dst = tail;
+    Ok(())
 }
 
 /// Live `queue_head_with_room` page check backed by `sift_f2_fsm::repack::queue_head_has_room`.

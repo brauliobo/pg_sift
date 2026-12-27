@@ -1,7 +1,6 @@
 //! Rust driver for `maint_merge_next`, `sift_col_merge_switch`, and `maint_scope_merge_step`,
 //! split from `merge_driver.rs` to stay cleanly under the 1,000 LOC module limit.
 
-use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
@@ -71,8 +70,8 @@ pub unsafe fn sift_rs_maint_merge_next(
         let step_cx = sc.context.cast::<HostMemCtx>();
         let old_cx = sc.previous.cast::<HostMemCtx>();
         let step_res = (|| -> Result<(bool, c_int), SiftError> {
-            host_out(false, |output, err| unsafe {
-                sift_rs_col_adopt_partitions(index, output, err)
+            sift_pg_base::guard::result_out(false, |output| unsafe {
+                sift_rs_col_adopt_partitions(index, output)
             })?;
             let env = read_env(index)?;
             let (snap, segs, mut nsegs, _) = dir_read(index, false)?;

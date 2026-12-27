@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_scope_fill_stamps`.
             unsafe { sift_scope_fill_stamps(f, &mut fs) };
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_end`.
-            crate::guard::host_try(|eb| unsafe { sift_rs_scope_fill_end(f, eb) })?;
+            unsafe { sift_rs_scope_fill_end(f) }?;
         }
         let mut first = true;
         for e in segs {
@@ -458,7 +458,7 @@ pub unsafe fn sift_rs_scope_precheck(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_close`.
         let _ = unsafe { sift_r3_scope_sample_close(snap, slot, &mut eb) };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_end`.
-        let _ = unsafe { sift_rs_scope_fill_end(fill, &mut eb) };
+        let _ = unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_scope_fill_end(fill)) };
         run_res
     })();
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_switch`.

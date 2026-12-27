@@ -355,9 +355,8 @@ pub(super) unsafe extern "C" fn rs_admit_hot_part(
         } else {
             0
         };
-        let mut got = false;
-        host_try(|eb| unsafe {
-            sift_r3_l0_part_lock_acquire_try(rel.cast(), hf.part_id, 0, false, &mut got, eb)
+        let _got = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_l0_part_lock_acquire_try(rel.cast(), hf.part_id, 0, false, output, eb)
         })?;
         let (found, _, cur) = unsafe { mf_find_entry_inner(rel.cast(), hf.part_id, hf.key_lo)? };
         let mut tv = unsafe { core::mem::zeroed::<CSiftPartTailView>() };

@@ -517,8 +517,9 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 }
             }
             if need_row && has_quals {
-                let mut pass = false;
-                host_try(|eb| unsafe { (cb.eval_cur_slot_qual)(host, slot, &mut pass, eb) })?;
+                let pass = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                    (cb.eval_cur_slot_qual)(host, slot, output, eb)
+                })?;
                 if !pass {
                     continue;
                 }
@@ -589,9 +590,8 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     continue;
                 }
                 if has_quals {
-                    let mut pass = false;
-                    host_try(|eb| unsafe {
-                        (cb.eval_cur_slot_qual)(host, ptr::null_mut(), &mut pass, eb)
+                    let pass = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                        (cb.eval_cur_slot_qual)(host, ptr::null_mut(), output, eb)
                     })?;
                     if !pass {
                         continue;

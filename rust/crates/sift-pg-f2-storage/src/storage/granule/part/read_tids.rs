@@ -102,19 +102,16 @@ pub unsafe fn sift_r3_part_read_tids(
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let end = tid_span(part, gs, gd, g, unsafe { *ends.add(g as usize) })?;
         let mut rec = vec![0u8; end as usize];
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_gp_part_read_bytes_try(
-                    rel,
-                    part,
-                    sec_off(gs) + gd_data_off(gd),
-                    end as u64,
-                    rec.as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_gp_part_read_bytes_try(
+                rel,
+                part,
+                sec_off(gs) + gd_data_off(gd),
+                end as u64,
+                rec.as_mut_ptr().cast(),
+            )
+        }?;
         let v = tid_view(part, gd, g, rec.as_mut_ptr().cast(), end)?;
         let nrows = gd_nrows(gd);
         let res = scope_alloc((nrows as usize).max(1) * 8, false)?.cast::<u64>();

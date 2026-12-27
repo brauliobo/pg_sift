@@ -422,9 +422,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_cut(
             for_each_cd_record(buf, from_used, used, |data, p, h| {
                 if part_gen == 0 || h.part_gen == part_gen {
                     let mut ok = false;
-                    crate::guard::host_try(|eb| {
-                        sift_r3_cd_keep_try(keep, ctx, h.xmin, &mut ok, eb)
-                    })?;
+                    { sift_r3_cd_keep_try(keep, ctx, h.xmin, &mut ok) }?;
                     if !ok {
                         cut = p.offset_from(data) as u32;
                         return Ok(false);
@@ -458,9 +456,8 @@ pub(super) unsafe fn collect_page_inner(
     unsafe {
         for_each_cd_record(buf, from_used, to_used, |_, p, h| {
             if h.part_gen == part_gen {
-                let mut vis = false;
-                crate::guard::host_try(|eb| {
-                    sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, &mut vis, eb)
+                let vis = sift_pg_base::guard::host_out(false, |output, eb| {
+                    sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb)
                 })?;
                 if vis {
                     if h.granule_id >= ngranules {
@@ -557,10 +554,9 @@ pub unsafe extern "C" fn sift_rs_col_delta_collect_page_by_gen(
                     size_of::<SiftColDeltaEntryHdr>(),
                 );
             }
-            let mut vis = false;
-            crate::guard::host_try(|eb| {
+            let vis = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: `SIFT_HOST_TRY`-guarded visibility callback.
-                unsafe { sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, &mut vis, eb) }
+                unsafe { sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb) }
             })?;
             if vis {
                 let mut col: *mut CSiftColDeltaCollector = ptr::null_mut();

@@ -616,21 +616,18 @@ pub unsafe fn sift_rs_f2_pin_zones(
     // SAFETY: `pin_p` is valid.
     let cx = unsafe { (*pin_p).cx };
     let mut z: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe {
-            sift_f2d_part_read_sec_kept_try(
-                rel,
-                part.cast::<c_void>(),
-                zs,
-                (leaf as u64) * u64::from(ng) * ZONE_SIZE,
-                u64::from(ng) * ZONE_SIZE,
-                cx,
-                &mut z,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe {
+        sift_f2d_part_read_sec_kept_try(
+            rel,
+            part.cast::<c_void>(),
+            zs,
+            (leaf as u64) * u64::from(ng) * ZONE_SIZE,
+            u64::from(ng) * ZONE_SIZE,
+            cx,
+            &mut z,
+        )
+    }?;
     if zones.is_null() {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         zones = unsafe {

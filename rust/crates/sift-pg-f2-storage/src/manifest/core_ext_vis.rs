@@ -9,14 +9,13 @@ use core::ptr;
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::io::{SIFT_EXTLIST_CAP, decode_extlist_page, format_extlist_page};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 
 use crate::f2::manifest::CSiftExtent;
-use crate::ffi_guard;
 use crate::host::{
     sift_rs_vis_blocks_allvisible, sift_rs_vis_filter_page, sift_rs_vis_range_allvisible,
     sift_rs_vis_stream_begin, sift_vis_stream_end,
@@ -132,7 +131,7 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     n: c_int,
     guard: *mut c_void,
     out_head: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut head = INVALID_BLOCK_NUMBER;
     crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -168,7 +167,7 @@ pub unsafe fn sift_rs_extlist_read(
     pages: *mut *mut u32,
     npages: *mut c_int,
     out_ext: *mut *mut CSiftExtent,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let count = n.max(1) as usize;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if n < 0 || !unsafe { sift_r3_alloc_size_valid(count * size_of::<CSiftExtent>()) } {
@@ -277,50 +276,39 @@ pub unsafe fn sift_rs_vis_f2_part(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_vis_f2_manifest_now`.
-///
 /// # Safety
 /// `index` and `out_ver` must be valid; `err` valid or null.
 pub unsafe fn sift_rs_vis_f2_manifest_now(
     index: *mut HostRel,
     out_ver: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ver = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_vis_f2_manifest_now_try(index, &mut ver, eb) }
-        })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ver = ver };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let ver = sift_pg_base::guard::host_out(0u64, |output, eb| {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_vis_f2_manifest_now_try(index, output, eb) }
+    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_ver = ver };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_vis_f2_desc`.
-///
 /// # Safety
 /// `g` must be valid; `d` and `err` valid or null.
 pub unsafe fn sift_rs_vis_f2_desc(
     g: *mut CSiftVisF2Guard,
     d: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let guard = unsafe { &mut *g };
-        if d.is_null() {
-            guard.part_gen = 0;
-            guard.moved = true;
-            return Ok(());
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d, g, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let guard = unsafe { &mut *g };
+    if d.is_null() {
+        guard.part_gen = 0;
+        guard.moved = true;
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d, g, eb) }
+    })?;
+    Ok(())
 }
 
 unsafe fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
@@ -334,14 +322,12 @@ unsafe fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftErro
         g.moved = cur_len != g.dv_len;
     }
     fence(Ordering::Acquire);
-    let mut now = 0u64;
-    crate::guard::host_try(|eb| {
+    let now = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_vis_f2_manifest_now_try(g.index, &mut now, eb) }
+        unsafe { sift_r3_vis_f2_manifest_now_try(g.index, output, eb) }
     })?;
     if !g.moved && now != g.checked_ver {
-        let mut same = false;
-        crate::guard::host_try(|eb| {
+        let same = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_r3_vis_part_unchanged_try(
@@ -350,7 +336,7 @@ unsafe fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftErro
                     g.key_lo.as_ptr(),
                     g.part_gen,
                     g.dv_gen,
-                    &mut same,
+                    output,
                     eb,
                 )
             }
@@ -444,15 +430,14 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
     let vis_ptr = v.cast::<CSiftVis>();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let guard = unsafe { &mut *g };
-    let mut range_av = false;
-    crate::guard::host_try(|eb| {
+    let range_av = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: calls Rust visibility range check directly with validated `CSiftVis`.
         unsafe {
             sift_rs_vis_range_allvisible(
                 vis_ptr,
                 (tid_min >> 16) as u32,
                 (tid_max >> 16) as u32,
-                &mut range_av,
+                output,
                 eb,
             )
         }

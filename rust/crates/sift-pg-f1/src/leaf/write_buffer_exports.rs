@@ -48,8 +48,8 @@ pub unsafe fn wbuf_encode_row(
     jnull: *mut u32,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u32, |o, eb| {
-            sift_rs_wbuf_encode_row(buf, schema, row, jnull, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0u32, |o| {
+            sift_rs_wbuf_encode_row(buf, schema, row, jnull, o)
         })
     }
 }
@@ -72,16 +72,16 @@ pub unsafe extern "C" fn sift_cwbuf_append(
 
 pub unsafe fn sift_cwbuf_stream_rewind(s: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cwbuf_stream_rewind(s.cast(), eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_cwbuf_stream_rewind(s.cast())
         })
     };
 }
 
 pub unsafe fn sift_cwbuf_stream_next(s: *mut c_void, b: *mut SiftColBatchC) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_cwbuf_stream_next(s.cast(), b, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
+            sift_rs_cwbuf_stream_next(s.cast(), b, o)
         })
     }
 }
@@ -94,8 +94,8 @@ pub unsafe fn sift_cwbuf_stream_open(
 ) -> *mut c_void {
     let mut o = ptr::null_mut();
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_cwbuf_stream_open(index, entry, schema, stamp, &mut o, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_cwbuf_stream_open(index, entry, schema, stamp, &mut o)
         });
     }
     o.cast()
@@ -103,9 +103,7 @@ pub unsafe fn sift_cwbuf_stream_open(
 
 pub unsafe fn sift_cwbuf_stream_close(s: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cwbuf_stream_close(s.cast(), eb)
-        })
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_cwbuf_stream_close(s.cast()))
     };
 }
 
@@ -130,8 +128,8 @@ pub unsafe fn sift_cwbuf_pages(
     n: *mut c_int,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |o, eb| {
-            sift_rs_cwbuf_pages(index, entry, n, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |o| {
+            sift_rs_cwbuf_pages(index, entry, n, o)
         })
     }
 }
@@ -192,7 +190,9 @@ pub unsafe fn wbuf_count_rows(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
-    unsafe { pg_rs_call_out(index, 0u64, |o, eb| sift_rs_cwbuf_seal(index, force, o, eb)) }
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal(index, force, o))
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -241,22 +241,24 @@ pub unsafe fn wbuf_arena_put(
 
 pub unsafe fn wbuf_arena_full(index: *mut HostRel, seg_gen: u64, limit: usize) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |o, eb| {
-            sift_rs_wbuf_arena_full(index, seg_gen, limit, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, false, |o| {
+            sift_rs_wbuf_arena_full(index, seg_gen, limit, o)
         })
     }
 }
 
 pub unsafe fn sift_cwbuf_arena_asked_back(index: *mut HostRel) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |o, eb| {
-            sift_rs_cwbuf_arena_asked_back(index, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, false, |o| {
+            sift_rs_cwbuf_arena_asked_back(index, o)
         })
     }
 }
 
 pub unsafe fn sift_cwbuf_arena_drop(index: *mut HostRel, seg_gen: u64) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_cwbuf_arena_drop(index, seg_gen, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(index, || sift_rs_cwbuf_arena_drop(index, seg_gen))
+    };
 }
 
 pub unsafe fn sift_cwbuf_arena_forget(indexoid: u32) {
@@ -269,7 +271,7 @@ pub unsafe fn sift_cwbuf_arena_forget(indexoid: u32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cwbuf_arena_gc() {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_cwbuf_arena_gc(eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_cwbuf_arena_gc()) };
 }
 
 use crate::abi::ws::{SiftParPlanC, SiftUnitZoneC};

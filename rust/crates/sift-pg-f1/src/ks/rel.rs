@@ -412,29 +412,21 @@ pub fn sift_keystore_init() {
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_find`.
-pub unsafe extern "C" fn sift_rs_ks_find(
+/// Caller upholds the pointer contract of `sift_keystore_find`.
+pub unsafe fn sift_rs_ks_find(
     heapoid: u32,
     attno: i16,
     out_oid: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: queries pg_depend and pg_attribute under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_ks_find_try(heapoid, attno, out_oid, eb) })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: queries pg_depend and pg_attribute under SIFT_HOST_TRY.
+    host_try(|eb| unsafe { sift_ks_find_try(heapoid, attno, out_oid, eb) })
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_finish_layout`.
-pub unsafe extern "C" fn sift_rs_ks_finish_layout(
-    rel: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: writes empty keystore metapage/directory under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG, eb) })
-    })
+/// Caller upholds the pointer contract of `sift_keystore_finish_layout`.
+pub unsafe fn sift_rs_ks_finish_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+    // SAFETY: writes empty keystore metapage/directory under SIFT_HOST_TRY.
+    host_try(|eb| unsafe { sift_ks_rel_finish_layout_try(rel, SIFT_KEYSTORE_META_FLAG, eb) })
 }
 
 /// # Safety
@@ -474,56 +466,50 @@ pub unsafe extern "C" fn sift_rs_ks_ensure_all(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_note_drop`.
-pub unsafe extern "C" fn sift_rs_ks_note_drop(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut xid = 0u32;
-        // SAFETY: gets current xid if inside subtransaction under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_ks_note_drop_xid_try(&mut xid, eb) })?;
-        REL_STATE.with(|cell| {
-            let mut st_rel = cell.borrow_mut();
-            if st_rel.drops.is_none() {
-                st_rel.drops = Some(DropSet::new());
-                // SAFETY: reads current subtransaction ID.
-                st_rel.first_drop = unsafe { sift_ks_current_subxid() };
-            }
-            if let Some(ds) = st_rel.drops.as_mut() {
-                ds.add_drop(heapoid, xid)?;
-            }
-            Ok::<(), sift_host::SiftError>(())
-        })?;
-        sift_drop_stats.queued.fetch_add(1, Ordering::Relaxed);
-        Ok(())
-    })
+/// Caller upholds the pointer contract of `sift_keystore_note_drop`.
+pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError> {
+    // SAFETY: gets current xid if inside subtransaction under SIFT_HOST_TRY.
+    let xid = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+        sift_ks_note_drop_xid_try(output, eb)
+    })?;
+    REL_STATE.with(|cell| {
+        let mut st_rel = cell.borrow_mut();
+        if st_rel.drops.is_none() {
+            st_rel.drops = Some(DropSet::new());
+            // SAFETY: reads current subtransaction ID.
+            st_rel.first_drop = unsafe { sift_ks_current_subxid() };
+        }
+        if let Some(ds) = st_rel.drops.as_mut() {
+            ds.add_drop(heapoid, xid)?;
+        }
+        Ok::<(), sift_host::SiftError>(())
+    })?;
+    sift_drop_stats.queued.fetch_add(1, Ordering::Relaxed);
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_finish_drops`.
-pub unsafe extern "C" fn sift_rs_ks_finish_drops(
-    deleted_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let has_drops = REL_STATE.with(|cell| cell.borrow().drops.is_some());
-        if !has_drops {
-            // SAFETY: `deleted_out` is writable.
-            unsafe { *deleted_out = false };
-            return Ok(());
-        }
-        // SAFETY: pushes snapshot and drops unused scope journals (which may append to `drops`).
-        host_try(|eb| unsafe { sift_ks_finish_drops_begin_try(eb) })?;
-        let mut ds = REL_STATE.with(|cell| cell.borrow_mut().drops.take());
-        sift_drop_stats.queued.store(0, Ordering::Relaxed);
-        let deleted = match ds.as_mut() {
-            Some(set) => clean_heaps(set)?,
-            None => false,
-        };
-        // SAFETY: pops snapshot and calls `CommandCounterIncrement`.
-        host_try(|eb| unsafe { sift_ks_finish_drops_end_try(eb) })?;
+/// Caller upholds the pointer contract of `sift_keystore_finish_drops`.
+pub unsafe fn sift_rs_ks_finish_drops(deleted_out: *mut bool) -> Result<(), sift_host::SiftError> {
+    let has_drops = REL_STATE.with(|cell| cell.borrow().drops.is_some());
+    if !has_drops {
         // SAFETY: `deleted_out` is writable.
-        unsafe { *deleted_out = deleted };
-        Ok(())
-    })
+        unsafe { *deleted_out = false };
+        return Ok(());
+    }
+    // SAFETY: pushes snapshot and drops unused scope journals (which may append to `drops`).
+    host_try(|eb| unsafe { sift_ks_finish_drops_begin_try(eb) })?;
+    let mut ds = REL_STATE.with(|cell| cell.borrow_mut().drops.take());
+    sift_drop_stats.queued.store(0, Ordering::Relaxed);
+    let deleted = match ds.as_mut() {
+        Some(set) => clean_heaps(set)?,
+        None => false,
+    };
+    // SAFETY: pops snapshot and calls `CommandCounterIncrement`.
+    host_try(|eb| unsafe { sift_ks_finish_drops_end_try(eb) })?;
+    // SAFETY: `deleted_out` is writable.
+    unsafe { *deleted_out = deleted };
+    Ok(())
 }
 
 /// # Safety
@@ -553,21 +539,17 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_follow_owner`.
-pub unsafe extern "C" fn sift_rs_ks_follow_owner(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: updates owner of all keystores of `heapoid` under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_ks_follow_owner_try(heapoid, eb) })
-    })
+/// Caller upholds the pointer contract of `sift_keystore_follow_owner`.
+pub unsafe fn sift_rs_ks_follow_owner(heapoid: u32) -> Result<(), sift_host::SiftError> {
+    // SAFETY: updates owner of all keystores of `heapoid` under SIFT_HOST_TRY.
+    host_try(|eb| unsafe { sift_ks_follow_owner_try(heapoid, eb) })
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_follow_names`.
-pub unsafe extern "C" fn sift_rs_ks_follow_names(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: updates names/namespaces of all keystores of `heapoid` under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_ks_follow_names_try(heapoid, eb) })
-    })
+/// Caller upholds the pointer contract of `sift_keystore_follow_names`.
+pub unsafe fn sift_rs_ks_follow_names(heapoid: u32) -> Result<(), sift_host::SiftError> {
+    // SAFETY: updates names/namespaces of all keystores of `heapoid` under SIFT_HOST_TRY.
+    host_try(|eb| unsafe { sift_ks_follow_names_try(heapoid, eb) })
 }
 
 /// Suppresses unused import warning for `c_char`/`c_int` if needed.

@@ -412,8 +412,11 @@ pub fn dir_read_rs(
             _pad1: [0; 3],
         };
     } else if root != 0 {
-        let st =
-            unsafe { sift_rs_f1_dirchain_entries(index, root, u64::from(version), &mut ents, err) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f1_dirchain_entries(index, root, u64::from(version), &mut ents)
+            })
+        };
         if !st.is_ok() {
             unsafe {
                 UnlockReleaseBuffer(db);

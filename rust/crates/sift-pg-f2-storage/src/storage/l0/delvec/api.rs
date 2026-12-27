@@ -241,8 +241,8 @@ pub unsafe extern "C" fn sift_dvd_deserialize(
 ) -> *mut CDv {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |dv, eb| {
-            sift_r3_dvd_deserialize(bytes, len, part_gen, dv_gen, granule_rows, ops, why, dv, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |dv| {
+            sift_r3_dvd_deserialize(bytes, len, part_gen, dv_gen, granule_rows, ops, why, dv)
         })
     }
 }
@@ -301,7 +301,9 @@ pub unsafe extern "C" fn sift_dv_refresh_desc(
     d: *mut CPartDesc,
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call_out(rel, 0u32, |l, eb| sift_r3_dv_refresh_desc(rel, d, l, eb)) }
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(rel, 0u32, |l| sift_r3_dv_refresh_desc(rel, d, l))
+    }
 }
 
 /// # Safety

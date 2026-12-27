@@ -133,10 +133,9 @@ pub(crate) unsafe fn sift_r3_gpw_dict_enc_build_try(
     col: *const CColIn,
     nv: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_r3_dict_enc_build`.
-    unsafe { sift_r3_dict_enc_build(col.cast(), nv, out.cast(), err) }
+    unsafe { sift_r3_dict_enc_build(col.cast(), nv, out.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_codecs_train_try(
@@ -175,10 +174,9 @@ pub(crate) unsafe fn sift_r3_gpw_agg_totals_join_try(
     ng: u32,
     len_out: *mut u64,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_part_agg_totals_join`.
-    unsafe { sift_rs_part_agg_totals_join(rel, src, n, ng, len_out, out, err) }
+    unsafe { sift_rs_part_agg_totals_join(rel, src, n, ng, len_out, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_range_zone_build_try(
@@ -213,14 +211,9 @@ pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
     decl: *const c_void,
     len_out: *mut u64,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_preagg_v2_join`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_preagg_v2_join(rel, src, n, dir.cast_mut().cast(), decl, len_out, out)
-        })
-    }
+    unsafe { sift_rs_preagg_v2_join(rel, src, n, dir.cast_mut().cast(), decl, len_out, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_marks_join_try(

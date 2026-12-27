@@ -10,7 +10,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_COLD_SCOPE;
@@ -533,7 +533,7 @@ where
             }
         }
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_ord_colw_add`.
-        crate::guard::host_try(|eb| unsafe { sift_r3_ord_colw_add(w, out, eb) })?;
+        unsafe { sift_r3_ord_colw_add(w, out) }?;
         if let Some(cf) = cutfn {
             w = cf(cutarg, w, open_after)?;
         }
@@ -548,8 +548,6 @@ where
     Ok((seq - seq0) as c_int)
 }
 
-/// FFI entrypoint for `sift_colk_write`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_colk_write(
@@ -563,54 +561,51 @@ pub unsafe fn sift_rs_colk_write(
     cx: *mut HostMemCtx,
     unit_base: u32,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let ctx = OrderCtxC {
-            schema,
-            leaf,
-            nleaf,
-        };
-        let mut total = 0usize;
-        for i in 0..(nin as usize) {
-            // SAFETY: `in_batches.add` is valid and within bounds per caller contract.
-            total += unsafe { (*(*in_batches.add(i))).nrows } as usize;
-        }
-        if total == 0 {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = 0 };
-            return Ok(());
-        }
-        let mut refs = Vec::with_capacity(total);
-        for &b in unsafe { sift_pg_base::guard::opt_slice(in_batches, nin as usize) } {
-            // SAFETY: `b` is valid and non-null per caller contract.
-            let nr = unsafe { (*b).nrows };
-            for r in 0..nr {
-                refs.push(RowRefC { b, r, chunk: 0 });
-            }
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sort_refs`.
-        unsafe { sort_refs(&mut refs, &ctx) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cut_rows`, `null`.
-        let units = unsafe {
-            cut_rows(
-                w,
-                Some(&mut refs),
-                || Ok(None),
-                |_| {},
-                schema,
-                &ctx,
-                unit_rows,
-                cx,
-                None,
-                ptr::null_mut(),
-                unit_base,
-            )?
-        };
+) -> Result<(), SiftError> {
+    let ctx = OrderCtxC {
+        schema,
+        leaf,
+        nleaf,
+    };
+    let mut total = 0usize;
+    for i in 0..(nin as usize) {
+        // SAFETY: `in_batches.add` is valid and within bounds per caller contract.
+        total += unsafe { (*(*in_batches.add(i))).nrows } as usize;
+    }
+    if total == 0 {
         // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = units };
-        Ok(())
-    })
+        unsafe { *out = 0 };
+        return Ok(());
+    }
+    let mut refs = Vec::with_capacity(total);
+    for &b in unsafe { sift_pg_base::guard::opt_slice(in_batches, nin as usize) } {
+        // SAFETY: `b` is valid and non-null per caller contract.
+        let nr = unsafe { (*b).nrows };
+        for r in 0..nr {
+            refs.push(RowRefC { b, r, chunk: 0 });
+        }
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sort_refs`.
+    unsafe { sort_refs(&mut refs, &ctx) };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cut_rows`, `null`.
+    let units = unsafe {
+        cut_rows(
+            w,
+            Some(&mut refs),
+            || Ok(None),
+            |_| {},
+            schema,
+            &ctx,
+            unit_rows,
+            cx,
+            None,
+            ptr::null_mut(),
+            unit_base,
+        )?
+    };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = units };
+    Ok(())
 }
 
 /// Direct C-ABI export for `sift_colk_row_cmp`.

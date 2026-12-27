@@ -164,12 +164,7 @@ pub unsafe fn sift_r3_cache_stats_init(
     unsafe { access::sift_cm_cache_stats_init(fcinfo.cast(), err) }
 }
 
-pub unsafe fn sift_r3_cache_kind_next(
-    idx: c_int,
-    row_out: *mut CR3CacheRow,
-    found_out: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_cache_kind_next(idx: c_int, row_out: *mut CR3CacheRow, found_out: *mut bool) {
     unsafe { *found_out = false };
     let mut ev = 0u64;
     let k = unsafe { crate::host::sys::sift_cache_kind_at(idx, &mut ev) };
@@ -199,7 +194,6 @@ pub unsafe fn sift_r3_cache_kind_next(
             (*row_out).standby_bypassed = 0;
         }
     }
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_cache_stats_put(
@@ -402,12 +396,10 @@ pub unsafe fn sift_r3_col_quarantine_skips_try(
     index: *mut sift_abi::HostRel,
     skip_kind: c_int,
     out_skip: &mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         *out_skip = crate::host::agg::sift_quarantine_skips(index, skip_kind as u32);
     }
-    SiftStatus::Ok
 }
 
 unsafe extern "C" {

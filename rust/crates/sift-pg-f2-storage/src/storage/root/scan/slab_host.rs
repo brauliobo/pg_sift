@@ -48,9 +48,8 @@ unsafe fn copy_rowbuf_filtered(
     snap: *mut c_void,
 ) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
-        let mut copy = ptr::null_mut();
-        host_try(|eb| {
-            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut copy, eb)
+        let copy = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
         })?;
         let nr = (*rb).n.max(0);
         let mut keep = if !snap.is_null() && nr > 0 {
@@ -103,9 +102,8 @@ pub(super) unsafe fn slab_read_rs(
     unsafe {
         run_ffi(err, || {
             let (spec, snap, in_rec) = slab_env(store)?;
-            let mut rb = ptr::null_mut();
-            host_try(|eb| {
-                sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb, eb)
+            let mut rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
             })?;
             let mut ok_rd = false;
             let read_res = host_try(|eb| {
@@ -194,15 +192,14 @@ pub(super) unsafe fn slab_build_part_rs(
                     &mut cross,
                     &mut moved,
                 )?;
-                let mut part_out = ptr::null_mut();
-                host_try(|eb| {
+                let part_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     f2e_slab_part(
                         rel,
                         spec.cast_mut(),
                         use_rb.cast(),
                         d_out.cast(),
                         part_id as u32,
-                        &mut part_out,
+                        output,
                         eb,
                     )
                 })?;
@@ -234,54 +231,50 @@ pub(super) unsafe fn slab_locate_rs(
     tid: u64,
     loc_out: *mut c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(err, || {
-            let (spec, snap, _) = slab_env(store)?;
-            let mut rb = ptr::null_mut();
+        let (spec, snap, _) = slab_env(store)?;
+        let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
+        })?;
+        let res = (|| {
+            let mut ok_rd = false;
             host_try(|eb| {
-                sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb, eb)
+                sift_r3_l0_slab_read_full(
+                    rel,
+                    (*e).part_id,
+                    l0_head,
+                    rb.cast(),
+                    spec,
+                    snap,
+                    tid,
+                    ptr::null(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut ok_rd,
+                    eb,
+                )
             })?;
-            let res = (|| {
-                let mut ok_rd = false;
-                host_try(|eb| {
-                    sift_r3_l0_slab_read_full(
-                        rel,
-                        (*e).part_id,
-                        l0_head,
-                        rb.cast(),
-                        spec,
-                        snap,
-                        tid,
-                        ptr::null(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut ok_rd,
-                        eb,
-                    )
-                })?;
-                let nr = (*rb).n;
-                let mut r = 0;
-                while r < nr && *(*rb).tid.add(r as usize) != tid {
-                    r += 1;
-                }
-                if r < nr {
-                    let mut gb = ptr::null_mut();
-                    sift_r3_gbuf_single_row(rel, e.cast(), l0_head, rb, r, &mut gb)?;
-                    let loc = &mut *loc_out.cast::<CSiftF2Loc>();
-                    *loc = core::mem::zeroed();
-                    loc.entry = *e;
-                    loc.gb = gb;
-                    *found_out = true;
-                } else {
-                    *found_out = false;
-                }
-                Ok(())
-            })();
-            sift_rowbuf_free(rb);
-            res
-        })
+            let nr = (*rb).n;
+            let mut r = 0;
+            while r < nr && *(*rb).tid.add(r as usize) != tid {
+                r += 1;
+            }
+            if r < nr {
+                let mut gb = ptr::null_mut();
+                sift_r3_gbuf_single_row(rel, e.cast(), l0_head, rb, r, &mut gb)?;
+                let loc = &mut *loc_out.cast::<CSiftF2Loc>();
+                *loc = core::mem::zeroed();
+                loc.entry = *e;
+                loc.gb = gb;
+                *found_out = true;
+            } else {
+                *found_out = false;
+            }
+            Ok(())
+        })();
+        sift_rowbuf_free(rb);
+        res
     }
 }
 
@@ -299,8 +292,9 @@ pub(super) unsafe fn slab_hydrated_rs(
             if flush_stage && sift_stage_has_pending(rel) {
                 host_try(|eb| sift_r3_stage_flush(rel, eb))?;
             }
-            let mut plan_out = ptr::null_mut();
-            host_try(|eb| f2e_slab_plan(rel, mcxt, match_fn.cast_mut(), arg, &mut plan_out, eb))?;
+            let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                f2e_slab_plan(rel, mcxt, match_fn.cast_mut(), arg, output, eb)
+            })?;
             *snap_out = plan_out.cast();
             Ok(())
         })

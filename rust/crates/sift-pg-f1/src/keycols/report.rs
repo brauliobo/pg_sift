@@ -5,7 +5,7 @@ use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -40,8 +40,6 @@ unsafe fn try_lock_for_report(index: *mut HostRel) -> Result<bool, SiftError> {
     Ok(locked)
 }
 
-/// FFI entrypoint for `sift_col_auto_keys_merge`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_keys_merge(
@@ -49,9 +47,8 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
     in_segs: *const SiftSegEntry,
     n: c_int,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    {
         // SAFETY: `index` is valid per caller contract.
         if !unsafe { try_lock_for_report(index)? } {
             *out = false;
@@ -139,11 +136,9 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
         }
         *out = added;
         Ok(())
-    })
+    }
 }
 
-/// FFI entrypoint for `sift_col_pagg_rewrite`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_pagg_rewrite(
@@ -151,9 +146,8 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
     in_segs: *const SiftSegEntry,
     n: c_int,
     spec: *mut SiftCPaggSpecC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    {
         let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
         // SAFETY: `spec` is valid and within bounds per caller contract.
         unsafe { *spec = *rel.pagg };
@@ -201,8 +195,8 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
                         && unsafe { sift_cset_pres_leaf_ok(rel.schema, def) }
                     {
                         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_set_kinds`.
-                        let kinds = host_out(0u32, |output, err| unsafe {
-                            sift_rs_cseg_set_kinds(seg, l as c_int, output, err)
+                        let kinds = sift_pg_base::guard::result_out(0u32, |output| unsafe {
+                            sift_rs_cseg_set_kinds(seg, l as c_int, output)
                         })?;
                         if kinds != 0 {
                             sr.set[l] = true;
@@ -228,18 +222,13 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
             unsafe { sift_r3_kc_ktab_spec(rel.schema, spec) }?;
         }
         Ok(())
-    })
+    }
 }
 
-/// FFI entrypoint for `sift_col_auto_keys_report`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_col_auto_keys_report(
-    index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), SiftError> {
+    {
         let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
         // SAFETY: `rel.pagg` is valid and properly aligned per caller contract.
         let spec = unsafe { &*rel.pagg };
@@ -339,5 +328,5 @@ pub unsafe fn sift_rs_col_auto_keys_report(
             unsafe { set_chosen(index, &kept)? };
         }
         Ok(())
-    })
+    }
 }

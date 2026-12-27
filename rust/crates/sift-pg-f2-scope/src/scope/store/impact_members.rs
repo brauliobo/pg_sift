@@ -283,10 +283,9 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     out: *mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: `sift_f2b_hook_impact_plan_run` runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, &mut ok, eb) }
+        unsafe { sift_f2b_hook_impact_plan_run(heap, base, index, ledger, plan, out, output, eb) }
     })?;
     *ok_out = ok;
     Ok(())
@@ -461,10 +460,9 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
                 // SAFETY: guarded spool read inside `SIFT_HOST_TRY`.
                 unsafe { sift_f2b_hook_spool_read_row(r.rows, &mut row, eb) }
             })?;
-            let mut d = 0usize;
-            crate::guard::host_try(|eb| {
+            let d = sift_pg_base::guard::host_out(0usize, |output, eb| {
                 // SAFETY: guarded datum conversion inside `SIFT_HOST_TRY`.
-                unsafe { sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, &mut d, eb) }
+                unsafe { sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output, eb) }
             })?;
             // SAFETY: `row.group < groups` and `m.n` is within allocated capacity.
             unsafe {

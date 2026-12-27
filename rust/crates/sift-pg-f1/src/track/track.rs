@@ -149,9 +149,7 @@ fn log_needs_rebaseline(chan: &SiftTombChanC, witness: [u32; 2]) -> Result<bool,
     }
     if xid_is_normal(chan.base_xid) {
         // SAFETY: pure commit log lookup via host hook.
-        let xst: c_int = host_out(0, |output, err| unsafe {
-            sift_r3_trk_xid_state(chan.base_xid, output, err)
-        })?;
+        let xst: c_int = unsafe { sift_r3_trk_xid_state(chan.base_xid) };
         if xst == SIFT_XID_ABORTED as i32 {
             return Ok(true);
         }
@@ -300,10 +298,9 @@ unsafe fn set_log_chan_current(
     log: *mut c_void,
     witness: [u32; 2],
 ) -> Result<(), SiftError> {
-    let mut xid = 0u32;
-    crate::guard::host_try(|eb| {
+    let xid = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: obtains current transaction id.
-        unsafe { sift_r3_trk_current_xid(&mut xid, eb) }
+        unsafe { sift_r3_trk_current_xid(output, eb) }
     })?;
     let chan = SiftTombChanC {
         flags: SIFT_TOMB_CURRENT,
@@ -315,35 +312,32 @@ unsafe fn set_log_chan_current(
 }
 
 /// # Safety
-/// `heap`, `index`, `eb` must be valid per the C-ABI contract.
+/// `heap`, `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_check(
     heap: *mut HostRel,
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, { track_check_impl(heap, index) })
+) -> Result<(), SiftError> {
+    track_check_impl(heap, index)
 }
 
 /// # Safety
-/// `heap`, `index`, `eb` must be valid per the C-ABI contract.
+/// `heap`, `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_install(
     heap: *mut HostRel,
     index: *mut HostRel,
     concurrent: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, { track_install_impl(heap, index, concurrent) })
+) -> Result<(), SiftError> {
+    track_install_impl(heap, index, concurrent)
 }
 
 /// # Safety
-/// `index`, `heap`, `out_ran`, `eb` must be valid per the C-ABI contract.
+/// `index`, `heap`, `out_ran` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_track_rebaseline(
     index: *mut HostRel,
     heap: *mut HostRel,
     out_ran: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
+) -> Result<(), SiftError> {
+    {
         // SAFETY: `out_ran` is non-null.
         unsafe { *out_ran = false };
         // SAFETY: `index` and `heap` are valid Relations.
@@ -399,7 +393,7 @@ pub unsafe fn sift_rs_col_track_rebaseline(
         // SAFETY: `out_ran` is valid.
         unsafe { *out_ran = true };
         Ok(())
-    })
+    }
 }
 
 /// # Safety

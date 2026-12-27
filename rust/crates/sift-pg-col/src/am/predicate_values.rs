@@ -162,17 +162,18 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     });
     let nul = false;
     let st = unsafe {
-        crate::host::f1::sift_rs_colw_test(
-            def.cast(),
-            coltype,
-            op,
-            1,
-            &arg,
-            &nul,
-            sift_cpg_mcxt_current().cast(),
-            buf.cast(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::host::f1::sift_rs_colw_test(
+                def.cast(),
+                coltype,
+                op,
+                1,
+                &arg,
+                &nul,
+                sift_cpg_mcxt_current().cast(),
+                buf.cast(),
+            )
+        })
     };
     if st == SiftStatus::Ok {
         unsafe { *out_test = buf.cast() };
@@ -308,17 +309,12 @@ pub unsafe fn sift_r3_rel_desc_attname(desc: *mut c_void, attno: c_int) -> *cons
     aq.name
 }
 
-pub unsafe fn sift_r3_rel_present_layouts_try(
-    index: *mut HostRel,
-    layouts_out: *mut u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_rel_present_layouts_try(index: *mut HostRel, layouts_out: *mut u32) {
     unsafe {
         *layouts_out = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_NULLABLE);
         *layouts_out.add(1) = 0;
         *layouts_out.add(2) = sift_col_present_attrs(index.cast(), SIFT_COL_PRESENT_ALL);
     }
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn alloc_arr<T>(

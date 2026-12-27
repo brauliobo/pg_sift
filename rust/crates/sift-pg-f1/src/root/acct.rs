@@ -1,7 +1,6 @@
 //! Format 1 byte accounting (`src/col/f1/acct.c` cutover).
 
 use crate::abi::pg_req::{RootArgument, RootFormat, RootOpen, RootPredicate, RootStats};
-use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
@@ -143,8 +142,8 @@ fn add_segment(
     );
     let mut net_at: u64 = 0;
     // SAFETY: `seg` is valid.
-    let net_pages: u32 = host_out(0, |output, err| unsafe {
-        sift_rs_cseg_net_pages(seg, &mut net_at, output, err)
+    let net_pages: u32 = sift_pg_base::guard::result_out(0, |output| unsafe {
+        sift_rs_cseg_net_pages(seg, &mut net_at, output)
     })?;
 
     s.preagg += preagg_b;

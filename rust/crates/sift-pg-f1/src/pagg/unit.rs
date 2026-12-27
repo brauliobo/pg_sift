@@ -121,7 +121,7 @@ unsafe fn x_cube(
     let mut b = ptr::null();
     // SAFETY: reads exception cube blob.
     seg_try(seg, |eb| unsafe {
-        sift_rs_cseg_xcube(seg, u, &mut n, &mut b, eb)
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_xcube(seg, u, &mut n, &mut b))
     })?;
     if b.is_null() {
         return Ok(None);
@@ -150,7 +150,7 @@ unsafe fn x_rollup(
     let mut e = ptr::null();
     // SAFETY: reads exception element cube blob.
     seg_try(seg, |eb| unsafe {
-        sift_rs_cseg_xecube(seg, u, &mut elen, &mut e, eb)
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_xecube(seg, u, &mut elen, &mut e))
     })?;
     if e.is_null() {
         return Ok(false);
@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_col_unit_agg(
         let seg = seg_raw.cast::<SiftColSegmentC>();
         // SAFETY: reads super-unit agg.
         seg_try(seg, |eb| unsafe {
-            sift_rs_cseg_super_agg(seg, col, u, a, out, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_super_agg(seg, col, u, a, out))
         })?;
         return Ok(());
     }
@@ -355,7 +355,9 @@ pub unsafe fn sift_rs_col_unit_agg(
         return Ok(());
     }
     // SAFETY: reads unit agg and checks overflow flag.
-    seg_try(seg, |eb| unsafe { sift_rs_cseg_agg(seg, col, u, a, eb) })?;
+    seg_try(seg, |eb| unsafe {
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_agg(seg, col, u, a))
+    })?;
     // SAFETY: `a` and `out` are valid pointers.
     unsafe { *out = ((*a).zflags & SIFT_COLZ_OVERFLOW) == 0 };
     Ok(())
@@ -447,7 +449,7 @@ pub unsafe fn sift_rs_col_unit_hll(
     let mut b = ptr::null();
     // SAFETY: reads unit HLL blob.
     seg_try(seg, |eb| unsafe {
-        sift_rs_cseg_hll(seg, col, u, &mut len, &mut b, eb)
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_hll(seg, col, u, &mut len, &mut b))
     })?;
     // SAFETY: `blob` and `out` are writable.
     unsafe {
@@ -611,7 +613,9 @@ pub unsafe fn sift_rs_col_unit_rollup(
     } else {
         // SAFETY: reads unit rollup blob.
         seg_try(seg, |eb| unsafe {
-            sift_rs_cseg_rollup(seg, u, list, &mut len, &mut blob, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cseg_rollup(seg, u, list, &mut len, &mut blob)
+            })
         })?;
     }
     if blob.is_null() {

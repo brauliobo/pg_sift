@@ -715,7 +715,12 @@ pub(super) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             }
         }
         if !snap.is_null() {
-            unsafe { pg_rs_call(rel, |eb| sift_pg_w5b_unregister_snapshot(snap, eb)) };
+            unsafe {
+                sift_pg_base::pg::frame::pg_result(rel, || {
+                    sift_pg_w5b_unregister_snapshot(snap);
+                    Ok(())
+                })
+            };
         }
         unsafe { sift_pg_w4_horizon_end(rel) };
         if stale == 0 {

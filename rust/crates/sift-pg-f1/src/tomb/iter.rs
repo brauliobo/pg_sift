@@ -197,26 +197,21 @@ unsafe fn tomb_key_next_inner(w: &mut CSiftTombKeyWalk) -> Result<*const CSiftTo
     }
 }
 
-/// FFI entrypoint for `sift_tomb_key_next`.
-///
 /// # Safety
 /// `w`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_key_next(
     w: *mut CSiftTombKeyWalk,
     out: *mut *const CSiftTomb,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `w` is valid.
-        let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null key walk"))?;
-        // SAFETY: steps key walk.
-        let p = unsafe { tomb_key_next_inner(wk)? };
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = p;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `w` is valid.
+    let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null key walk"))?;
+    // SAFETY: steps key walk.
+    let p = unsafe { tomb_key_next_inner(wk)? };
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = p;
+    }
+    Ok(())
 }
 
 /// Direct C export: `sift_tomb_key_end`.
@@ -608,62 +603,57 @@ pub unsafe extern "C" fn sift_tomb_each_end(e: *mut CSiftTombEach) {
     }
 }
 
-/// FFI entrypoint for `sift_dv_next`.
-///
 /// # Safety
 /// `w`, `r`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_dv_next(
     w: *mut CSiftTombKeyWalk,
     r: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `w` is valid.
-        let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null key walk"))?;
-        let mut slots = [CSiftTomb::default(); SIFT_TOMB_CAP];
-        let mut have = 0usize;
-        let mut want = 0usize;
-        while want == 0 || have < want {
-            // SAFETY: advances key walk.
-            let e = unsafe { tomb_key_next_inner(wk)? };
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            let Some(rec) = (unsafe { e.as_ref() }) else {
-                break;
-            };
-            if have == 0 && rec.kind != SIFT_TOMB_DVEC {
-                continue;
-            }
-            slots[have] = *rec;
-            have += 1;
-            if have == 2 {
-                // SAFETY: computes total slots of DVEC record.
-                want = unsafe { sift_dv_slots_of(slots.as_ptr(), SIFT_TOMB_CAP as u32) } as usize;
-                if want == 0 || want > SIFT_TOMB_CAP {
-                    return Err(invariant_err(
-                        "sift: a deletion record of the tombstone log is damaged",
-                    ));
-                }
+) -> Result<(), SiftError> {
+    // SAFETY: `w` is valid.
+    let wk = unsafe { w.as_mut() }.ok_or_else(|| invariant_err("null key walk"))?;
+    let mut slots = [CSiftTomb::default(); SIFT_TOMB_CAP];
+    let mut have = 0usize;
+    let mut want = 0usize;
+    while want == 0 || have < want {
+        // SAFETY: advances key walk.
+        let e = unsafe { tomb_key_next_inner(wk)? };
+        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
+        let Some(rec) = (unsafe { e.as_ref() }) else {
+            break;
+        };
+        if have == 0 && rec.kind != SIFT_TOMB_DVEC {
+            continue;
+        }
+        slots[have] = *rec;
+        have += 1;
+        if have == 2 {
+            // SAFETY: computes total slots of DVEC record.
+            want = unsafe { sift_dv_slots_of(slots.as_ptr(), SIFT_TOMB_CAP as u32) } as usize;
+            if want == 0 || want > SIFT_TOMB_CAP {
+                return Err(invariant_err(
+                    "sift: a deletion record of the tombstone log is damaged",
+                ));
             }
         }
-        if have == 0 {
-            // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-            if let Some(o) = unsafe { out.as_mut() } {
-                *o = false;
-            }
-            return Ok(());
-        }
-        if have != want {
-            return Err(invariant_err(
-                "sift: a deletion record of the tombstone log is cut short",
-            ));
-        }
-        // SAFETY: decodes DVEC record into `r`.
-        unsafe { sift_dv_decode(slots.as_ptr(), have as u32, r) };
+    }
+    if have == 0 {
         // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
         if let Some(o) = unsafe { out.as_mut() } {
-            *o = true;
+            *o = false;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    if have != want {
+        return Err(invariant_err(
+            "sift: a deletion record of the tombstone log is cut short",
+        ));
+    }
+    // SAFETY: decodes DVEC record into `r`.
+    unsafe { sift_dv_decode(slots.as_ptr(), have as u32, r) };
+    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = true;
+    }
+    Ok(())
 }

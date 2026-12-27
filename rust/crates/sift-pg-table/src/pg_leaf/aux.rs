@@ -199,9 +199,8 @@ pub unsafe fn upg_peek_try(
     rel: *mut HostRel,
     out: &mut CR3MetaPeek,
 ) -> Result<(), sift_host::SiftError> {
-    let mut packed = 0u64;
-    host_try(|eb| unsafe {
-        sift_f2_pg_upg_op_try(2, 0, rel, ptr::null(), ptr::null_mut(), &mut packed, eb)
+    let packed = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
+        sift_f2_pg_upg_op_try(2, 0, rel, ptr::null(), ptr::null_mut(), output, eb)
     })?;
     *out = CR3MetaPeek {
         status: (packed >> 32) as c_int,
@@ -214,9 +213,8 @@ pub unsafe fn upg_resolve_major_try(
     rel: *mut HostRel,
     out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    let mut maj = 0u64;
-    host_try(|eb| unsafe {
-        sift_f2_pg_upg_op_try(3, 0, rel, ptr::null(), ptr::null_mut(), &mut maj, eb)
+    let maj = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
+        sift_f2_pg_upg_op_try(3, 0, rel, ptr::null(), ptr::null_mut(), output, eb)
     })?;
     *out = maj as u16;
     Ok(())
@@ -356,8 +354,7 @@ unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::Sift
 /* ---- Defaults & Paths host hooks ---- */
 
 fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
-    let mut n = 0u64;
-    host_try(|eb| unsafe {
+    let n = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
         sift_f2_pg_def_pth_op_try(
             1,
             rel,
@@ -367,7 +364,7 @@ fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
             0,
             ptr::null_mut(),
             ptr::null_mut(),
-            &mut n,
+            output,
             ptr::null_mut(),
             eb,
         )

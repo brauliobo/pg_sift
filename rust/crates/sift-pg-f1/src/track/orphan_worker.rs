@@ -7,7 +7,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
@@ -246,16 +245,16 @@ pub unsafe extern "C" fn sift_col_dead_end(d: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_check(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::track::sift_rs_col_track_check(heap, index, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            crate::track::track::sift_rs_col_track_check(heap, index)
         });
     }
 }
 
 pub unsafe fn sift_col_track_install(heap: *mut HostRel, index: *mut HostRel, concurrent: bool) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::track::sift_rs_col_track_install(heap, index, concurrent, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            crate::track::track::sift_rs_col_track_install(heap, index, concurrent)
         });
     }
 }
@@ -266,8 +265,8 @@ pub unsafe extern "C" fn sift_col_track_rebaseline(
     heap: *mut HostRel,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |r, eb| {
-            crate::track::track::sift_rs_col_track_rebaseline(index, heap, r, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |r| {
+            crate::track::track::sift_rs_col_track_rebaseline(index, heap, r)
         })
     }
 }
@@ -292,8 +291,8 @@ pub unsafe fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: b
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_orphan_fired() {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::drop::sift_rs_col_track_orphan_fired(eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            crate::track::drop::sift_rs_col_track_orphan_fired()
         });
     }
 }

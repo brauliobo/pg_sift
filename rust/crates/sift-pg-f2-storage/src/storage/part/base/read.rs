@@ -478,7 +478,7 @@ pub unsafe fn sift_r3_part_read_bytes(
     off: u64,
     len: u64,
     dst: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     part_read_bytes_impl(rel, part, off, len, dst)
 }
 
@@ -589,7 +589,7 @@ pub unsafe fn sift_r3_part_section_length(
     part: *const c_void,
     sec: *const CSecDirEntry,
     out: *mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let s = unsafe { &*sec };
     let res = if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
@@ -750,24 +750,21 @@ pub unsafe fn sift_r3_part_read_section_kept(
     len: u64,
     cx: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let kept = unsafe { sift_r3_rb_alloc(cx, (len as usize).max(1), false, false, &mut eb) };
-        if kept.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
-        if let Err(e) = part_read_section_bytes_impl(rel, part, sec, off, len, kept) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(kept) };
-            return Err(e);
-        }
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let kept = unsafe { sift_r3_rb_alloc(cx, (len as usize).max(1), false, false, &mut eb) };
+    if kept.is_null() {
+        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+    }
+    if let Err(e) = part_read_section_bytes_impl(rel, part, sec, off, len, kept) {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = kept };
-        Ok(())
-    })
+        unsafe { scope_free(kept) };
+        return Err(e);
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = kept };
+    Ok(())
 }
 
 /// # Safety
@@ -776,7 +773,7 @@ pub unsafe fn sift_r3_part_blocks(
     part: *const c_void,
     n_out: *mut c_int,
     out: *mut *mut CExtent,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let nextlist = part_nextlist_pages(part);
     let text = part_total_extents(part);
     let total = 1usize + (nextlist as usize) + (text as usize);

@@ -188,8 +188,8 @@ pub unsafe fn sift_col_read_lanes(
     vecs: *mut SiftColVecC,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_read_lanes(unit, col, sel, vecs, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_col_read_lanes(unit, col, sel, vecs)
         })
     };
 }
@@ -205,8 +205,8 @@ pub unsafe fn sift_colw_test(
     t: *mut SiftColWTestC,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_colw_test(def, typid, op, nvals, vals, isnull, mcxt, t, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_colw_test(def, typid, op, nvals, vals, isnull, mcxt, t)
         })
     };
 }
@@ -267,7 +267,7 @@ pub unsafe fn sift_f1_unit_hist(
     h: *mut SiftSrcHistC,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
             sift_rs_f1_unit_hist(
                 unit,
                 col,
@@ -279,7 +279,6 @@ pub unsafe fn sift_f1_unit_hist(
                 hdict,
                 h,
                 o,
-                eb,
             )
         })
     }
@@ -296,7 +295,7 @@ pub unsafe fn sift_f1_unit_rollup(
     r: *mut SiftSrcRollupC,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
             sift_rs_f1_unit_rollup(
                 unit,
                 list,
@@ -307,7 +306,6 @@ pub unsafe fn sift_f1_unit_rollup(
                 rdict,
                 r,
                 o,
-                eb,
             )
         })
     }
@@ -362,14 +360,14 @@ pub unsafe fn scan_view_load(
     k: *const SiftKeyRangeC,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            sift_rs_scan_view_load(s, h.cast(), v, k, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |o| {
+            sift_rs_scan_view_load(s, h.cast(), v, k, o)
         })
     }
 }
 
 pub unsafe fn col_dv_open(s: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_dv_open(s, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_col_dv_open(s)) };
 }
 
 pub unsafe fn sift_col_wbuf_lookup(

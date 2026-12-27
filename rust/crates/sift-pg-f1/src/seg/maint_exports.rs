@@ -224,8 +224,6 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_bulkdelete`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_bulkdelete(
@@ -234,69 +232,66 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
     cbstate: *mut c_void,
     stats: *mut c_void,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid and properly aligned per caller contract.
-        let s = unsafe { &*seg };
-        let scope = (s.entry.flags & SIFT_SEG_SCOPE) != 0;
-        let mut dead = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
-        let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
-        let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-        let mut removed = 0i64;
-        let mut kept_tuples = 0i64;
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` is valid and properly aligned per caller contract.
+    let s = unsafe { &*seg };
+    let scope = (s.entry.flags & SIFT_SEG_SCOPE) != 0;
+    let mut dead = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
+    let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
+    let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut removed = 0i64;
+    let mut kept_tuples = 0i64;
 
-        for u in 0..s.nsb {
-            // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-            let r = unsafe { &*s.sbdir.add(u as usize) };
-            let mut len = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_impl`.
-            let rec = unsafe { cseg_unit_impl(seg, u, &mut len)? };
-            // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-            let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
-            if !unsafe { sift_cunit_parse(rec, len, s.schema, &mut v) } || v.nrows != r.nrows {
-                return Err(seg_corrupt(format!(
-                    "Unit {u} (SB {}) does not parse.",
-                    r.id
-                )));
-            }
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_keys`.
-                unsafe { sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr(), eb) }
-            })?;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
-            unsafe { cseg_live_impl(seg, u, live.as_mut_ptr())? };
-            let mut nd = 0usize;
-            for i in 0..r.nrows {
-                if ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
-                    continue;
-                }
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_call_dead_cb`.
-                let is_dead = unsafe { sift_r3_call_dead_cb(cb, cbstate, keys[i as usize]) }?;
-                if is_dead {
-                    dead[nd] = r.rank_base + u64::from(i);
-                    nd += 1;
-                } else if !scope {
-                    kept_tuples += 1;
-                }
-            }
-            if nd == 0 {
+    for u in 0..s.nsb {
+        // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
+        let r = unsafe { &*s.sbdir.add(u as usize) };
+        let mut len = 0u32;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_impl`.
+        let rec = unsafe { cseg_unit_impl(seg, u, &mut len)? };
+        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
+        let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
+        if !unsafe { sift_cunit_parse(rec, len, s.schema, &mut v) } || v.nrows != r.nrows {
+            return Err(seg_corrupt(format!(
+                "Unit {u} (SB {}) does not parse.",
+                r.id
+            )));
+        }
+        crate::guard::host_try(|eb| {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_keys`.
+            unsafe { sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr(), eb) }
+        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
+        unsafe { cseg_live_impl(seg, u, live.as_mut_ptr())? };
+        let mut nd = 0usize;
+        for i in 0..r.nrows {
+            if ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
                 continue;
             }
-            // SAFETY: marks dead rows and checks interrupts.
-            unsafe { mark_dead_and_check(seg, r, &dead[..nd])? };
-            removed += nd as i64;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_call_dead_cb`.
+            let is_dead = unsafe { sift_r3_call_dead_cb(cb, cbstate, keys[i as usize]) }?;
+            if is_dead {
+                dead[nd] = r.rank_base + u64::from(i);
+                nd += 1;
+            } else if !scope {
+                kept_tuples += 1;
+            }
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
-        unsafe { cseg_close_impl(seg)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_bulkdelete_stats_add`.
-        unsafe {
-            sift_r3_bulkdelete_stats_add(stats, kept_tuples, if scope { 0 } else { removed });
-            *out = removed;
+        if nd == 0 {
+            continue;
         }
-        Ok(())
-    })
+        // SAFETY: marks dead rows and checks interrupts.
+        unsafe { mark_dead_and_check(seg, r, &dead[..nd])? };
+        removed += nd as i64;
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
+    unsafe { cseg_close_impl(seg)? };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_bulkdelete_stats_add`.
+    unsafe {
+        sift_r3_bulkdelete_stats_add(stats, kept_tuples, if scope { 0 } else { removed });
+        *out = removed;
+    }
+    Ok(())
 }
 
 /// # Safety

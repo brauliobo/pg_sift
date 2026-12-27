@@ -118,8 +118,7 @@ pub fn copy_bytes_in_cx(
 }
 
 pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
-    let mut oldest = 0u64;
-    host_try(|eb| unsafe {
+    sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
         sift_f2_pg_vm_op_try(
             rel,
             14,
@@ -131,12 +130,11 @@ pub fn vm_oldest_xid(rel: *mut HostRel) -> Result<u64, SiftError> {
             ptr::null_mut(),
             ptr::null(),
             ptr::null(),
-            &mut oldest,
+            output,
             ptr::null_mut(),
             eb,
         )
-    })?;
-    Ok(oldest)
+    })
 }
 
 pub fn locate_cached_read_res(
@@ -145,11 +143,9 @@ pub fn locate_cached_read_res(
     tid: u64,
     loc: *mut CSiftF2Loc,
 ) -> Result<bool, SiftError> {
-    let mut found = false;
-    host_try(|eb| unsafe {
-        sift_rs_f2_locate_cached_read(rel, store, tid, loc.cast(), &mut found, eb)
-    })?;
-    Ok(found)
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_rs_f2_locate_cached_read(rel, store, tid, loc.cast(), output, eb)
+    })
 }
 
 pub fn tid_next_packed(

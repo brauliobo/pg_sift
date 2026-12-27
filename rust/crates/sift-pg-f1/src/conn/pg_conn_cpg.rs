@@ -82,20 +82,11 @@ crate::col::build_request!(ParentRelations {
         spec: ptr::null(),
     }; 8];
     let mut n = 0i32;
-    let mut eb2 = SiftErrBuf::zeroed();
-    check_host_st(
-        unsafe {
-            sift_rs_conn_parents(
-                heap.cast(),
+    unsafe { sift_rs_conn_parents(heap.cast(),
                 index.cast(),
                 c.arg2.cast(),
                 refs.as_mut_ptr().cast(),
-                &mut n,
-                &mut eb2,
-            )
-        },
-        &eb2,
-    )?;
+                &mut n) }?;
     let cnt = n.max(1) as usize;
     let tbls = unsafe { palloc_cur(cnt * size_of::<u32>(), false)? }.cast::<u32>();
     let idxs = unsafe { palloc_cur(cnt * size_of::<u32>(), false)? }.cast::<u32>();
@@ -260,14 +251,11 @@ crate::col::build_request!(ConnectionKeys {
         let mut srv = 0u32;
         let mut eb2 = SiftErrBuf::zeroed();
         let st = unsafe {
-            sift_rs_conn_route_serving(
-                heap.cast(),
+            sift_pg_base::guard::run_ffi(&mut eb2, || sift_rs_conn_route_serving(heap.cast(),
                 index.cast(),
                 c.arg2.cast(),
                 &mut parent,
-                &mut srv,
-                &mut eb2,
-            )
+                &mut srv))
         };
         if !parent.is_null() {
             let _ = unsafe { table_close(parent.cast(), NO_LOCK) };

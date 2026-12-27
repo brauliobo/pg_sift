@@ -148,8 +148,9 @@ pub unsafe fn sift_r3_part_stream_finish(
             let mut fmt21_flags = 0u32;
             if (*w.vers()).len > 0 {
                 let allow_compact = if !(*w.rel()).is_null() {
-                    let mut minor = 0u32;
-                    crate::guard::host_try(|eb| sift_r3_saux_meta_minor(*w.rel(), &mut minor, eb))?;
+                    let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
+                        sift_r3_saux_meta_minor(*w.rel(), output, eb)
+                    })?;
                     minor >= u32::from(SIFT_F2_FMT_2_4)
                 } else {
                     sift_r3_bs_format_version() >= u32::from(SIFT_F2_FMT_2_4)
@@ -184,9 +185,7 @@ pub unsafe fn sift_r3_part_stream_finish(
             let mut pa_sec = ptr::null_mut();
             if !(*w.pa()).is_null() {
                 let mut pa_len = 0u64;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_preagg_finish_ng_try(*w.pa(), ng, &mut pa_len, &mut pa_sec, eb)
-                })?;
+                { sift_r3_bs_preagg_finish_ng_try(*w.pa(), ng, &mut pa_len, &mut pa_sec) }?;
                 append_section(&mut secs, &mut nsec, SEC_PREAGG, 0, pa_sec, pa_len);
             }
             unsafe fn finish_optional_sec(
@@ -290,16 +289,15 @@ pub unsafe fn sift_r3_part_stream_finish(
                 );
             }
             if (*spec).time_col > 0 {
-                crate::guard::host_try(|eb| {
+                {
                     sift_r3_bs_part_add_tstride_try(
                         secs.as_mut_ptr(),
                         &mut nsec,
                         ng,
                         *w.tstride_off(),
                         w.tstride(),
-                        eb,
                     )
-                })?;
+                }?;
             }
             if (*w.excs()).len > 0 {
                 append_section(
@@ -415,9 +413,7 @@ pub unsafe fn sift_r3_part_stream_finish(
 
             if *w.has_kll() && sift_r3_bs_aux_kll_k(aux.as_ptr().cast(), u16::MAX) > 0 {
                 let nsec_before = nsec;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_kll_add_section_try(*w.kll(), secs.as_mut_ptr(), &mut nsec, eb)
-                })?;
+                { sift_r3_bs_kll_add_section_try(*w.kll(), secs.as_mut_ptr(), &mut nsec) }?;
                 if nsec > nsec_before
                     && !sift_r3_bs_aux_charge(
                         aux.as_mut_ptr().cast(),
@@ -521,7 +517,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 );
                 let mut req_compat = 0u64;
                 let mut compressed = ptr::null_mut();
-                crate::guard::host_try(|eb| {
+                {
                     sift_r3_bs_part_prepare_sections_try(
                         secs.as_mut_ptr(),
                         nsec,
@@ -529,9 +525,8 @@ pub unsafe fn sift_r3_part_stream_finish(
                         &mut pin.fmt21_flags,
                         &mut req_compat,
                         &mut compressed,
-                        eb,
                     )
-                })?;
+                }?;
                 sift_r3_bs_part_inline_sections(
                     secs.as_mut_ptr(),
                     nsec,
@@ -637,15 +632,9 @@ pub unsafe fn sift_r3_part_stream_finish(
                 if !compressed.is_null() {
                     sift_r3_rb_ctx_delete(compressed);
                 }
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_publish_caps_try(
-                        *w.rel(),
-                        hdr_ver,
-                        pin.fmt21_flags,
-                        req_compat,
-                        eb,
-                    )
-                })?;
+                {
+                    sift_r3_bs_part_publish_caps_try(*w.rel(), hdr_ver, pin.fmt21_flags, req_compat)
+                }?;
                 *w.nextents() = 0;
                 *w.extlist_blk() = INVALID_BLOCK_NUMBER;
                 *w.extlist_n() = 0;

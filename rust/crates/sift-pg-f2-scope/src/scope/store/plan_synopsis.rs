@@ -397,15 +397,14 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
     meta_out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut raw_syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
-    let mut tlen = 0usize;
-    crate::guard::host_try(|eb| {
+    let tlen = sift_pg_base::guard::host_out(0usize, |output, eb| {
         // SAFETY: `sift_f2b_hook_syn_read_meta` guards Block 0 read in `SIFT_HOST_TRY`.
         unsafe {
             super::pg_leaf::sift_pg_col_meta_read_tail(
                 index,
                 raw_syn.as_mut_ptr().cast(),
                 size_of::<CScopePlanSynopsis>(),
-                &mut tlen,
+                output,
                 meta_out,
                 eb,
             )

@@ -194,15 +194,16 @@ pub fn store_update_rs(
             let mut op = ptr::null_mut();
             let mut n = 0i32;
             let st = unsafe {
-                sift_rs_f1_dirchain_load(
-                    index,
-                    root,
-                    u64::from(d_ver),
-                    &mut op,
-                    &mut echain,
-                    &mut n,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_f1_dirchain_load(
+                        index,
+                        root,
+                        u64::from(d_ver),
+                        &mut op,
+                        &mut echain,
+                        &mut n,
+                    )
+                })
             };
             if !st.is_ok() {
                 let _ = xlog_abort(&mut xs, err);
@@ -437,23 +438,24 @@ pub fn store_update_rs(
                 INVALID_BLOCK_NUMBER
             };
             let st = unsafe {
-                sift_rs_f1_dirchain_write(
-                    index,
-                    mb,
-                    ver,
-                    if echained { &echain } else { ptr::null() },
-                    eold,
-                    edir_segs,
-                    edir_nsegs,
-                    dparts,
-                    ndparts,
-                    below,
-                    chg.chain_below_mode as c_int,
-                    erel,
-                    &mut enrel,
-                    &mut root,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_f1_dirchain_write(
+                        index,
+                        mb,
+                        ver,
+                        if echained { &echain } else { ptr::null() },
+                        eold,
+                        edir_segs,
+                        edir_nsegs,
+                        dparts,
+                        ndparts,
+                        below,
+                        chg.chain_below_mode as c_int,
+                        erel,
+                        &mut enrel,
+                        &mut root,
+                    )
+                })
             };
             if !st.is_ok() {
                 abort_pub(

@@ -159,7 +159,10 @@ fn journal_index_inner(
             continue;
         }
         let close_idx = |r: *mut c_void| -> Result<(), SiftError> {
-            crate::guard::host_try(|eb| unsafe { super::host_b2::journal_close(r, eb) })
+            {
+                unsafe { super::host_b2::journal_close(r) };
+                Ok(())
+            }
         };
         if best == 0 {
             best = ioid;
@@ -189,19 +192,16 @@ fn journal_index_inner(
 /// `sift_scope_journal_index` in Rust.
 ///
 /// # Safety
-/// `rel`, `out`, and `eb` must be valid.
+/// `rel`, `out` must be valid.
 pub unsafe fn sift_rs_scope_journal_index(
     rel: *mut HostRel,
     member: i16,
     scope_key: i16,
     pair_btree: u32,
     out: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        unsafe { *out = journal_index_inner(rel, member, scope_key, pair_btree)? };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    unsafe { *out = journal_index_inner(rel, member, scope_key, pair_btree)? };
+    Ok(())
 }
 
 /// `sift_scope_hop_journal` in Rust.

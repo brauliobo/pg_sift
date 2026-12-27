@@ -229,10 +229,9 @@ pub(super) fn narrowed(
 pub(crate) unsafe fn uniq_cache_alloc_ctx<T>(
     name: &core::ffi::CStr,
 ) -> Result<(*mut c_void, *mut T), SiftError> {
-    let mut cx = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: creates unique cache context under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_uniq_cache_create_cx_try(name.as_ptr(), ptr::null_mut(), &mut cx, eb) }
+        unsafe { sift_r3_uniq_cache_create_cx_try(name.as_ptr(), ptr::null_mut(), output, eb) }
     })?;
     // SAFETY: allocates zeroed `T` inside `cx`.
     let val: *mut T = unsafe { crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)? };

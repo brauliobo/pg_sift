@@ -187,22 +187,19 @@ pub unsafe fn sift_rs_f2_time_window_clean(
     e: *const c_void,
     w: *const CF2TimeWin,
     out: *mut CF2TimeWin,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `e` points to a valid `SiftPartitionEntry`.
-        let eflags = unsafe { (*e.cast::<CSiftPartitionEntry>()).flags };
-        let mut dirty = 0u16;
-        if (eflags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads column delta anchor flags under SIFT_HOST_TRY.
-                unsafe { sift_f2d_mf_read_col_delta_flags_try(index, e, &mut dirty, eb) }
-            })?;
-        }
-        // SAFETY: computes clean window and writes output.
-        unsafe { *out = sift_f2_time_window_clean_flags(dirty, w) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `e` points to a valid `SiftPartitionEntry`.
+    let eflags = unsafe { (*e.cast::<CSiftPartitionEntry>()).flags };
+    let mut dirty = 0u16;
+    if (eflags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+        crate::guard::host_try(|eb| {
+            // SAFETY: reads column delta anchor flags under SIFT_HOST_TRY.
+            unsafe { sift_f2d_mf_read_col_delta_flags_try(index, e, &mut dirty, eb) }
+        })?;
+    }
+    // SAFETY: computes clean window and writes output.
+    unsafe { *out = sift_f2_time_window_clean_flags(dirty, w) };
+    Ok(())
 }
 
 pub unsafe fn sift_rs_f2_pull_prune_entry(
@@ -269,10 +266,8 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
         if prr.npred != 0 {
             let win_ptr = ptr::from_ref(&prr.win);
             let mut clean = CF2TimeWin::default();
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads clean time window.
-                unsafe { sift_rs_f2_time_window_clean(prr.index, e, win_ptr, &mut clean, eb) }
-            })?;
+            // SAFETY: reads clean time window.
+            unsafe { sift_rs_f2_time_window_clean(prr.index, e, win_ptr, &mut clean) }?;
             let keys = ptr::from_ref(&prr.keys);
             if !prr.possible
                 // SAFETY: C-ABI pointers and verified offsets.

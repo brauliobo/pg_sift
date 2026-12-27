@@ -96,11 +96,10 @@ pub(crate) unsafe fn sift_f2r_pg_walk_part_wide_try(
     part_id: u32,
     out_ext: *mut *mut CSiftExtent,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2StoreOpen; p2: d.cast_mut().cast(), p1: open_cx.cast(), p0: rel.cast(), n0: part_id);
     unsafe {
-        let status = a.call(err);
+        let status = a.try_call();
         write_extents(status, out_ext, out_n, a.p3.cast(), a.i0 as c_int)
     }
 }
@@ -135,11 +134,10 @@ pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
     d: *const SiftPartDesc,
     out_ext: *mut *mut CSiftExtent,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2DvExtents; p1: d.cast_mut().cast(), p0: rel.cast());
     unsafe {
-        let status = a.call(err);
+        let status = a.try_call();
         write_extents(status, out_ext, out_n, a.p2.cast(), a.i0 as c_int)
     }
 }
@@ -599,11 +597,10 @@ pub(crate) unsafe fn sift_f2r_pg_ios_open_stream_try(
     ios: *mut c_void,
     out_bas: *mut *mut c_void,
     out_stream: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2StreamBegin; p1: ios, p0: rel.cast(), n1: u32::from(strat_kind), n0: u32::from(flag_kind));
     unsafe {
-        let status = a.call(err);
+        let status = a.try_call();
         *out_bas = if status.is_ok() {
             a.p2
         } else {
@@ -839,12 +836,12 @@ pub(crate) unsafe fn sift_f2r_pg_xlog_catch_rel(x: *mut CSiftXlog, holdoff: u32,
 }
 
 unsafe fn write_extents(
-    status: SiftStatus,
+    status: Result<(), sift_host::SiftError>,
     out_ext: *mut *mut CSiftExtent,
     out_n: *mut c_int,
     ext: *mut CSiftExtent,
     n: c_int,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         (*out_ext, *out_n) = if status.is_ok() {
             (ext, n)

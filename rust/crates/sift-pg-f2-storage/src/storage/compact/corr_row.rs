@@ -500,10 +500,9 @@ pub unsafe fn sift_rs_corr_row_init(
         // SAFETY: reads `CurrentMemoryContext`.
         unsafe { sift_f2d_current_memctx() }
     };
-    let mut enabled = false;
-    crate::guard::host_try(|eb| {
+    let enabled = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: checks compat flags and preagg presence under SIFT_HOST_TRY.
-        unsafe { sift_f2d_corr_row_enabled_try(rel, &mut enabled, eb) }
+        unsafe { sift_f2d_corr_row_enabled_try(rel, output, eb) }
     })?;
     // SAFETY: initializes `buf`.
     unsafe {

@@ -446,14 +446,13 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
         };
         if let Some(groups) = cached {
             super::host_b2::memo_hit();
-            crate::guard::host_try(|eb| unsafe {
+            unsafe {
                 super::host_b2::tags_add(
                     tags,
                     groups.as_ptr().cast_mut().cast(),
                     groups.len() as u64,
-                    eb,
                 )
-            })?;
+            };
         } else {
             let mut fc_groups: *mut i64 = Default::default();
             let mut fc_ngroups: u32 = Default::default();
@@ -472,9 +471,7 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             })?;
             let now_ptr = fc_groups;
             let now_n = fc_ngroups as usize;
-            crate::guard::host_try(|eb| unsafe {
-                super::host_b2::tags_add(tags, now_ptr.cast(), now_n as u64, eb)
-            })?;
+            unsafe { super::host_b2::tags_add(tags, now_ptr.cast(), now_n as u64) };
             let ch = unsafe { &*g.changed };
             if usable
                 && unsafe { super::ffi::sift_sc_memo_valid(1, gen_val) }
@@ -522,9 +519,10 @@ pub unsafe extern "C" fn sift_rs_sj_groups_fill(
             }
         }
         let ch = unsafe { &*g.changed };
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::tags_add(tags, ch.keys.cast(), u64::from(ch.n), eb)
-        })
+        {
+            unsafe { super::host_b2::tags_add(tags, ch.keys.cast(), u64::from(ch.n)) };
+            Ok(())
+        }
     })
 }
 
@@ -601,9 +599,7 @@ pub(super) fn journals_changed(
     }
     if why == SIFT_CONN_OK {
         let mut vc_added: bool = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::tags_via_added(via_tags, &mut vc_added, eb)
-        })?;
+        unsafe { super::host_b2::tags_via_added(via_tags, &mut vc_added) };
         let via_added = vc_added;
         let mut gm_members: *mut i64 = Default::default();
         let mut gm_count: u32 = Default::default();
@@ -667,9 +663,7 @@ pub(super) fn journals_changed(
         }
     }
     for item in k.iter_mut().take(j.n) {
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::conn_keys_free((item as *mut SiftConnKeysC).cast(), eb)
-        })?;
+        unsafe { super::host_b2::conn_keys_free((item as *mut SiftConnKeysC).cast()) };
     }
     Ok(why)
 }

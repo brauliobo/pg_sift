@@ -152,9 +152,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
                     *curblk = b;
                     unsafe { sift_filter_block(filter, fs, b, offs.as_mut_ptr()) };
                 }
-                host_try(|eb| unsafe {
-                    sift_rs_cunit_page_offmask_at(&cur.v, p, soff, um.as_mut_ptr(), eb)
-                })?;
+                unsafe { sift_rs_cunit_page_offmask_at(&cur.v, p, soff, um.as_mut_ptr()) }?;
             }
             let po = &offs[pg % SIFT_BLK_PAGES];
             if lossy {

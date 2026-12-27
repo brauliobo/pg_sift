@@ -17,7 +17,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::err_from_buf;
-use crate::ffi_guard;
 
 #[cfg(feature = "testing")]
 use crate::f2::storage::root::stor_pg::sift_f2d_phase_visit;
@@ -527,7 +526,7 @@ pub unsafe fn sift_agg_totals_find(
 /// Joins `SEC_AGG_TOTALS` across `n` parts (called via `SIFT_RS_CALL` trampoline).
 ///
 /// # Safety
-/// `src` holds `n` valid `SiftPart*` pointers; `len_out`, `out_ptr`, `err` are writable.
+/// `src` holds `n` valid `SiftPart*` pointers; `len_out`, `out_ptr` are writable.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_agg_totals_join(
     rel: *mut HostRel,
@@ -536,181 +535,170 @@ pub unsafe fn sift_rs_part_agg_totals_join(
     total_ng: u32,
     len_out: *mut u64,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        f2d_phase_visit(10);
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *len_out = 0;
-            *out_ptr = ptr::null_mut();
-        }
-        if n <= 0 || total_ng == 0 || src.is_null() {
-            return Ok(());
-        }
-        let np = n as usize;
-        // SAFETY: caller guarantees `src` holds `np` part pointers.
-        let parts = unsafe { slice::from_raw_parts(src, np) };
-        let mut secs: Vec<*const c_void> = Vec::with_capacity(np);
-        let mut lens: Vec<u64> = Vec::with_capacity(np);
-        let mut hdrs: Vec<*const AggTotalsHdr> = Vec::with_capacity(np);
-        let mut cols_arr: Vec<*const AggTotalsCol> = Vec::with_capacity(np);
+) -> Result<(), sift_host::SiftError> {
+    f2d_phase_visit(10);
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *len_out = 0;
+        *out_ptr = ptr::null_mut();
+    }
+    if n <= 0 || total_ng == 0 || src.is_null() {
+        return Ok(());
+    }
+    let np = n as usize;
+    // SAFETY: caller guarantees `src` holds `np` part pointers.
+    let parts = unsafe { slice::from_raw_parts(src, np) };
+    let mut secs: Vec<*const c_void> = Vec::with_capacity(np);
+    let mut lens: Vec<u64> = Vec::with_capacity(np);
+    let mut hdrs: Vec<*const AggTotalsHdr> = Vec::with_capacity(np);
+    let mut cols_arr: Vec<*const AggTotalsCol> = Vec::with_capacity(np);
 
-        for (i, &p) in parts.iter().enumerate() {
-            let mut sec_ptr: *mut c_void = ptr::null_mut();
-            let mut sec_len = 0u64;
-            crate::guard::host_try(|eb| {
-                // SAFETY: SIFT_HOST_TRY-guarded section read.
-                unsafe {
-                    sift_f2d_part_read_sec_try(
-                        rel,
-                        p,
-                        SEC_AGG_TOTALS,
-                        &mut sec_len,
-                        &mut sec_ptr,
-                        eb,
-                    )
-                }
-            })?;
-            // SAFETY: `p` points to a valid `SiftPart`.
-            let ng = unsafe { (*p.cast::<CSiftPart>()).hdr.ngranules };
-            let mut h: *const AggTotalsHdr = ptr::null();
-            let mut c: *const AggTotalsCol = ptr::null();
-            if sec_ptr.is_null()
+    for (i, &p) in parts.iter().enumerate() {
+        let mut sec_ptr: *mut c_void = ptr::null_mut();
+        let mut sec_len = 0u64;
+        crate::guard::host_try(|eb| {
+            // SAFETY: SIFT_HOST_TRY-guarded section read.
+            unsafe {
+                sift_f2d_part_read_sec_try(rel, p, SEC_AGG_TOTALS, &mut sec_len, &mut sec_ptr, eb)
+            }
+        })?;
+        // SAFETY: `p` points to a valid `SiftPart`.
+        let ng = unsafe { (*p.cast::<CSiftPart>()).hdr.ngranules };
+        let mut h: *const AggTotalsHdr = ptr::null();
+        let mut c: *const AggTotalsCol = ptr::null();
+        if sec_ptr.is_null()
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 || !unsafe { sift_agg_totals_validate(sec_ptr, sec_len, ng, &mut h, &mut c) }
-            {
-                return Ok(());
-            }
-            if i > 0 {
-                // SAFETY: validated above.
-                let (h0, hi) = unsafe { (&*hdrs[0], &*h) };
-                if hi.ncols != h0.ncols {
-                    return Ok(());
-                }
-                let nc = usize::from(h0.ncols);
-                // SAFETY: validated above.
-                let (c0, ci) = unsafe {
-                    (
-                        slice::from_raw_parts(cols_arr[0], nc),
-                        slice::from_raw_parts(c, nc),
-                    )
-                };
-                for k in 0..nc {
-                    if ci[k].leaf != c0[k].leaf
-                        || ci[k].kind != c0[k].kind
-                        || ci[k].scale != c0[k].scale
-                    {
-                        return Ok(());
-                    }
-                }
-            }
-            secs.push(sec_ptr);
-            lens.push(sec_len);
-            hdrs.push(h);
-            cols_arr.push(c);
-        }
-
-        // SAFETY: `np > 0` and `hdrs[0]` is validated.
-        let ncols = unsafe { (*hdrs[0]).ncols };
-        if ncols == 0 {
+        {
             return Ok(());
         }
-        let hdr_bytes = (core::mem::size_of::<AggTotalsHdr>() as u64)
-            + u64::from(ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
-        let col_bytes = u64::from(total_ng) * (core::mem::size_of::<GranSum>() as u64);
-        let total_bytes = hdr_bytes + u64::from(ncols) * col_bytes;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: allocates output section in CurrentMemoryContext.
-        let out =
-            unsafe { sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false, &mut eb) }
-                .cast::<u8>();
-        if out.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        let ohdr = AggTotalsHdr {
-            magic: SIFT_AGG_TOTALS_MAGIC,
-            version: SIFT_AGG_TOTALS_VERSION,
-            ncols,
-            ngranules: total_ng,
-            flags: 0,
-        };
-        // SAFETY: `out` has `total_bytes` writable bytes.
-        unsafe { ptr::write(out.cast::<AggTotalsHdr>(), ohdr) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let ocols = unsafe {
-            out.add(core::mem::size_of::<AggTotalsHdr>())
-                .cast::<AggTotalsCol>()
-        };
-        for k in 0..usize::from(ncols) {
-            // SAFETY: `k < ncols`.
-            let c0k = unsafe { &*cols_arr[0].add(k) };
-            let off = hdr_bytes + (k as u64) * col_bytes;
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let dst = unsafe { out.add(off as usize).cast::<GranSum>() };
-            let mut acc = AggTotalsCol {
-                leaf: c0k.leaf,
-                kind: c0k.kind,
-                flags: 0,
-                scale: c0k.scale,
-                sums_off: off,
-                nn: 0,
-                sum_lo: 0,
-                sum_hi: 0,
-                min: i64::MAX,
-                max: i64::MIN,
-                sums_crc: 0,
-                reserved: 0,
+        if i > 0 {
+            // SAFETY: validated above.
+            let (h0, hi) = unsafe { (&*hdrs[0], &*h) };
+            if hi.ncols != h0.ncols {
+                return Ok(());
+            }
+            let nc = usize::from(h0.ncols);
+            // SAFETY: validated above.
+            let (c0, ci) = unsafe {
+                (
+                    slice::from_raw_parts(cols_arr[0], nc),
+                    slice::from_raw_parts(c, nc),
+                )
             };
-            let mut goff = 0usize;
-            for i in 0..np {
-                // SAFETY: validated above.
-                let sc = unsafe { &*cols_arr[i].add(k) };
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let ss = unsafe { sift_agg_totals_col_sums(secs[i], lens[i], hdrs[i], sc) };
-                if ss.is_null() {
+            for k in 0..nc {
+                if ci[k].leaf != c0[k].leaf
+                    || ci[k].kind != c0[k].kind
+                    || ci[k].scale != c0[k].scale
+                {
                     return Ok(());
                 }
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let png = unsafe { (*hdrs[i]).ngranules } as usize;
-                // SAFETY: `goff + png <= total_ng`.
-                unsafe { ptr::copy_nonoverlapping(ss, dst.add(goff), png) };
-                goff += png;
-                acc.flags |= sc.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW);
-                acc.nn += sc.nn;
-                if !i128_add_checked(&mut acc.sum_lo, &mut acc.sum_hi, sc.sum_lo, sc.sum_hi) {
-                    acc.flags |= SIFT_AGGTOT_F_OVERFLOW;
-                }
-                if (sc.flags & SIFT_AGGTOT_F_HAS_MINMAX) != 0 {
-                    if (acc.flags & SIFT_AGGTOT_F_HAS_MINMAX) == 0 {
+            }
+        }
+        secs.push(sec_ptr);
+        lens.push(sec_len);
+        hdrs.push(h);
+        cols_arr.push(c);
+    }
+
+    // SAFETY: `np > 0` and `hdrs[0]` is validated.
+    let ncols = unsafe { (*hdrs[0]).ncols };
+    if ncols == 0 {
+        return Ok(());
+    }
+    let hdr_bytes = (core::mem::size_of::<AggTotalsHdr>() as u64)
+        + u64::from(ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
+    let col_bytes = u64::from(total_ng) * (core::mem::size_of::<GranSum>() as u64);
+    let total_bytes = hdr_bytes + u64::from(ncols) * col_bytes;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: allocates output section in CurrentMemoryContext.
+    let out = unsafe { sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false, &mut eb) }
+        .cast::<u8>();
+    if out.is_null() {
+        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
+    }
+    let ohdr = AggTotalsHdr {
+        magic: SIFT_AGG_TOTALS_MAGIC,
+        version: SIFT_AGG_TOTALS_VERSION,
+        ncols,
+        ngranules: total_ng,
+        flags: 0,
+    };
+    // SAFETY: `out` has `total_bytes` writable bytes.
+    unsafe { ptr::write(out.cast::<AggTotalsHdr>(), ohdr) };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let ocols = unsafe {
+        out.add(core::mem::size_of::<AggTotalsHdr>())
+            .cast::<AggTotalsCol>()
+    };
+    for k in 0..usize::from(ncols) {
+        // SAFETY: `k < ncols`.
+        let c0k = unsafe { &*cols_arr[0].add(k) };
+        let off = hdr_bytes + (k as u64) * col_bytes;
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let dst = unsafe { out.add(off as usize).cast::<GranSum>() };
+        let mut acc = AggTotalsCol {
+            leaf: c0k.leaf,
+            kind: c0k.kind,
+            flags: 0,
+            scale: c0k.scale,
+            sums_off: off,
+            nn: 0,
+            sum_lo: 0,
+            sum_hi: 0,
+            min: i64::MAX,
+            max: i64::MIN,
+            sums_crc: 0,
+            reserved: 0,
+        };
+        let mut goff = 0usize;
+        for i in 0..np {
+            // SAFETY: validated above.
+            let sc = unsafe { &*cols_arr[i].add(k) };
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let ss = unsafe { sift_agg_totals_col_sums(secs[i], lens[i], hdrs[i], sc) };
+            if ss.is_null() {
+                return Ok(());
+            }
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let png = unsafe { (*hdrs[i]).ngranules } as usize;
+            // SAFETY: `goff + png <= total_ng`.
+            unsafe { ptr::copy_nonoverlapping(ss, dst.add(goff), png) };
+            goff += png;
+            acc.flags |= sc.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW);
+            acc.nn += sc.nn;
+            if !i128_add_checked(&mut acc.sum_lo, &mut acc.sum_hi, sc.sum_lo, sc.sum_hi) {
+                acc.flags |= SIFT_AGGTOT_F_OVERFLOW;
+            }
+            if (sc.flags & SIFT_AGGTOT_F_HAS_MINMAX) != 0 {
+                if (acc.flags & SIFT_AGGTOT_F_HAS_MINMAX) == 0 {
+                    acc.min = sc.min;
+                    acc.max = sc.max;
+                    acc.flags |= SIFT_AGGTOT_F_HAS_MINMAX;
+                } else {
+                    if sc.min < acc.min {
                         acc.min = sc.min;
+                    }
+                    if sc.max > acc.max {
                         acc.max = sc.max;
-                        acc.flags |= SIFT_AGGTOT_F_HAS_MINMAX;
-                    } else {
-                        if sc.min < acc.min {
-                            acc.min = sc.min;
-                        }
-                        if sc.max > acc.max {
-                            acc.max = sc.max;
-                        }
                     }
                 }
             }
-            if (acc.flags & SIFT_AGGTOT_F_HAS_MINMAX) == 0 {
-                acc.min = 0;
-                acc.max = 0;
-            }
-            // SAFETY: `dst` holds `col_bytes` initialized bytes.
-            acc.sums_crc =
-                crc32c(unsafe { slice::from_raw_parts(dst.cast::<u8>(), col_bytes as usize) });
-            // SAFETY: `k < ncols`.
-            unsafe { ptr::write(ocols.add(k), acc) };
         }
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *len_out = total_bytes;
-            *out_ptr = out.cast::<c_void>();
+        if (acc.flags & SIFT_AGGTOT_F_HAS_MINMAX) == 0 {
+            acc.min = 0;
+            acc.max = 0;
         }
-        Ok(())
-    })
+        // SAFETY: `dst` holds `col_bytes` initialized bytes.
+        acc.sums_crc =
+            crc32c(unsafe { slice::from_raw_parts(dst.cast::<u8>(), col_bytes as usize) });
+        // SAFETY: `k < ncols`.
+        unsafe { ptr::write(ocols.add(k), acc) };
+    }
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *len_out = total_bytes;
+        *out_ptr = out.cast::<c_void>();
+    }
+    Ok(())
 }

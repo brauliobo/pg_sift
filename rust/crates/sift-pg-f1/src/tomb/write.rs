@@ -151,7 +151,7 @@ fn rewrite_dv_inner(
         host_try(|eb| sift_f1tw_lock_try(rel, false, eb))?;
         let dir_slot = unsafe { (*t).dir };
         let cxt = unsafe { (*t).cxt };
-        host_try(|eb| unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt.cast(), eb) })?;
+        unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt.cast()) }?;
         let old_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
         if old_ptr.is_null() {
             sift_f1tw_unlock(rel, false);
@@ -276,7 +276,7 @@ fn rewrite_dv_inner(
 
         sift_f1tw_unlock(rel, false);
         host_try(|eb| sift_f1tw_lock_try(rel, true, eb))?;
-        host_try(|eb| unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt.cast(), eb) })?;
+        unsafe { sift_rs_f1_dir_reload(rel, dir_slot, cxt.cast()) }?;
         let old2_ptr = unsafe { sift_tomb_find_seg(*dir_slot) };
         if old2_ptr.is_null() {
             sift_f1tw_unlock(rel, true);

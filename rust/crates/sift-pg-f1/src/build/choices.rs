@@ -3,7 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 
 use crate::abi::bm::{SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SEEKORD};
 
@@ -43,9 +43,11 @@ pub unsafe fn sift_rs_col_index_choices(
 }
 
 /// # Safety
-/// `fcinfo`, `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_help(fcinfo: *mut sift_abi::HostCallInfo, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, { crate::build::choices_driver::help_impl(fcinfo) })
+/// `fcinfo` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_help(
+    fcinfo: *mut sift_abi::HostCallInfo,
+) -> Result<(), sift_host::SiftError> {
+    crate::build::choices_driver::help_impl(fcinfo)
 }
 
 /// # Safety

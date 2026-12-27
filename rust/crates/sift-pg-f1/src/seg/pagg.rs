@@ -376,84 +376,79 @@ pub unsafe fn sift_rs_seg_unit_blob(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_agg`.
-///
 /// # Safety
-/// `seg`, `a`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_agg(
+/// `seg`, `a` must be valid pointers.
+pub unsafe fn sift_rs_cseg_agg(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     a: *mut SiftCAggC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads preagg header and zone arrays.
-        let h = unsafe { &*seg_pagg_header_impl(seg)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `zone_arrays_impl`.
-        let z = unsafe { &*zone_arrays_impl(seg, col)? };
-        // SAFETY: `seg` and `seg.schema` are valid.
-        let s = unsafe { &*seg };
-        let c = col as usize;
-        // SAFETY: `s.schema` is valid and non-null per caller contract.
-        let def = unsafe { &*(*s.schema).cols.add(c) };
-        let idx = u as usize;
-        // SAFETY: `idx < s.nsb` and `a` is valid.
-        let ar = unsafe { &mut *a };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `from_bits`.
-        *ar = unsafe {
-            let sv = *z.sum.add(idx);
-            SiftCAggC {
-                nvals: *z.nvals.add(idx),
-                nnull: *z.nnull.add(idx),
-                min: *z.min.add(idx),
-                max: *z.max.add(idx),
-                sum_f: if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
-                    f64::from_bits(sv as u64)
-                } else {
-                    0.0
-                },
-                zflags: *z.flags.add(idx),
-                ..Default::default()
-            }
-        };
-        // SAFETY: `c < ncols`.
-        let loff = unsafe { h.lagg_off(c) };
-        if loff != 0 {
-            // SAFETY: `s.priv_ptr` is valid.
-            let pv = unsafe { &mut *s.priv_ptr };
-            // SAFETY: `pv.lagg.add` is valid and within bounds per caller contract.
-            let mut b = unsafe { *pv.lagg.add(c) };
-            if b.is_null() {
-                let sz = lagg_block_size(s.nsb);
-                // SAFETY: allocates lagg block in `s.mcxt`.
-                let blk: *mut u64 = unsafe { host_alloc(s.mcxt, sz, 8, false) }.cast();
-                let off =
+) -> Result<(), SiftError> {
+    // SAFETY: loads preagg header and zone arrays.
+    let h = unsafe { &*seg_pagg_header_impl(seg)? };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `zone_arrays_impl`.
+    let z = unsafe { &*zone_arrays_impl(seg, col)? };
+    // SAFETY: `seg` and `seg.schema` are valid.
+    let s = unsafe { &*seg };
+    let c = col as usize;
+    // SAFETY: `s.schema` is valid and non-null per caller contract.
+    let def = unsafe { &*(*s.schema).cols.add(c) };
+    let idx = u as usize;
+    // SAFETY: `idx < s.nsb` and `a` is valid.
+    let ar = unsafe { &mut *a };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `from_bits`.
+    *ar = unsafe {
+        let sv = *z.sum.add(idx);
+        SiftCAggC {
+            nvals: *z.nvals.add(idx),
+            nnull: *z.nnull.add(idx),
+            min: *z.min.add(idx),
+            max: *z.max.add(idx),
+            sum_f: if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
+                f64::from_bits(sv as u64)
+            } else {
+                0.0
+            },
+            zflags: *z.flags.add(idx),
+            ..Default::default()
+        }
+    };
+    // SAFETY: `c < ncols`.
+    let loff = unsafe { h.lagg_off(c) };
+    if loff != 0 {
+        // SAFETY: `s.priv_ptr` is valid.
+        let pv = unsafe { &mut *s.priv_ptr };
+        // SAFETY: `pv.lagg.add` is valid and within bounds per caller contract.
+        let mut b = unsafe { *pv.lagg.add(c) };
+        if b.is_null() {
+            let sz = lagg_block_size(s.nsb);
+            // SAFETY: allocates lagg block in `s.mcxt`.
+            let blk: *mut u64 = unsafe { host_alloc(s.mcxt, sz, 8, false) }.cast();
+            let off =
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
                     unsafe { seg_sec_ref(s, SIFT_SEC_DICTIDX).off } + (pv.pagg_end as u64) + loff;
-                // SAFETY: reads `sz` bytes into `blk`.
-                unsafe { seg_read_impl(seg, off, sz, blk.cast()) }?;
-                // SAFETY: caches `blk`.
-                unsafe { *pv.lagg.add(c) = blk };
-                b = blk;
-            }
-            let nsb = s.nsb as usize;
-            // SAFETY: `b` has `4 * nsb` u64s followed by `nsb` u32s.
-            unsafe {
-                ar.sum = SiftW128C {
-                    lo: *b.add(idx),
-                    hi: *b.add(nsb + idx) as i64,
-                };
-                ar.sumsq = SiftW128C {
-                    lo: *b.add(2 * nsb + idx),
-                    hi: *b.add(3 * nsb + idx) as i64,
-                };
-                ar.flags = *b.add(4 * nsb).cast::<u32>().add(idx);
-                ar.has_sums = true;
-            }
+            // SAFETY: reads `sz` bytes into `blk`.
+            unsafe { seg_read_impl(seg, off, sz, blk.cast()) }?;
+            // SAFETY: caches `blk`.
+            unsafe { *pv.lagg.add(c) = blk };
+            b = blk;
         }
-        Ok(())
-    })
+        let nsb = s.nsb as usize;
+        // SAFETY: `b` has `4 * nsb` u64s followed by `nsb` u32s.
+        unsafe {
+            ar.sum = SiftW128C {
+                lo: *b.add(idx),
+                hi: *b.add(nsb + idx) as i64,
+            };
+            ar.sumsq = SiftW128C {
+                lo: *b.add(2 * nsb + idx),
+                hi: *b.add(3 * nsb + idx) as i64,
+            };
+            ar.flags = *b.add(4 * nsb).cast::<u32>().add(idx);
+            ar.has_sums = true;
+        }
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_cube`.
@@ -552,59 +547,44 @@ unsafe fn read_xcube_blob(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_xcube`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
+/// `seg`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_xcube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { read_xcube_blob(seg, u, false, len, out) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { read_xcube_blob(seg, u, false, len, out) }
 }
 
-/// FFI entrypoint for `sift_cseg_xecube`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_xecube(
+/// `seg`, `len`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_xecube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { read_xcube_blob(seg, u, true, len, out) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { read_xcube_blob(seg, u, true, len, out) }
 }
 
-/// FFI entrypoint for `sift_cseg_rollup`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_rollup(
+/// `seg`, `len`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_rollup(
     seg: *mut SiftColSegmentC,
     u: u32,
     list: c_int,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `len` are valid.
-        let p = unsafe { cseg_rollup_impl(seg, u, list, len)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` and `len` are valid.
+    let p = unsafe { cseg_rollup_impl(seg, u, list, len)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// # Safety

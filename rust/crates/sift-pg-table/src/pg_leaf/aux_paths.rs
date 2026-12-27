@@ -316,10 +316,10 @@ pub unsafe fn pth_ready_try(
             let chk_res = (|| -> Result<bool, SiftError> {
                 let mut part = ptr::null_mut();
                 unsafe { sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), pid, &mut part) }?;
-                let mut map_raw = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_rs_tbl_f2_build_col_map(store_p, rel, part, tmp, &mut map_raw, eb)
-                })?;
+                let map_raw =
+                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                        sift_rs_tbl_f2_build_col_map(store_p, rel, part, tmp, output, eb)
+                    })?;
                 let mut ready = true;
                 if !map_raw.is_null() {
                     let m = unsafe { &*map_raw.cast::<CSiftF2ColMap>() };

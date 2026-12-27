@@ -7,10 +7,9 @@ use crate::store::shims::{
     sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register,
     sift_f1c_dir_read_raw_try, sift_f1c_dir_reload_try, sift_f1c_dir_snap_copy_bytes_try,
     sift_f1c_dir_snap_info, sift_f1c_dir_version_pin_peek_try, sift_f1c_err_format_newer_try,
-    sift_f1c_err_live_corrupt_try, sift_f1c_index_known_out_try, sift_f1c_limit_max_segments,
-    sift_f1c_meta_peek_try, sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try,
-    sift_f1c_recovery_in_progress, sift_f1c_rekey_layout_try, sift_f1c_rel_name,
-    sift_f1c_rel_oid_file, with_buffer_unlocked,
+    sift_f1c_err_live_corrupt_try, sift_f1c_limit_max_segments, sift_f1c_meta_peek_try,
+    sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try, sift_f1c_recovery_in_progress,
+    sift_f1c_rekey_layout_try, sift_f1c_rel_name, sift_f1c_rel_oid_file, with_buffer_unlocked,
 };
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -174,9 +173,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
     });
     if let Some(ver) = candidate_ver {
         // SAFETY: checks quarantine state under SIFT_HOST_TRY.
-        let known_out = host_out(false, |output, err| unsafe {
-            sift_f1c_index_known_out_try(index, output, err)
-        })?;
+        let known_out = unsafe { crate::host::sift_index_known_out(index) };
         if !known_out {
             // SAFETY: pins block 1 and peeks version under SIFT_HOST_TRY.
             let cur_ver = host_out(0u32, |output, err| unsafe {
@@ -308,7 +305,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_dir_shared_sbs`.
+/// Caller upholds the pointer contract of `sift_dir_shared_sbs`.
 pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
     segs_ptr: *const CSiftSegEntry,
     nsegs: i32,
@@ -316,83 +313,79 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
     nranges_out: *mut i32,
     listed_out: *mut u64,
     shared_out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `segs_ptr` holds `nsegs` entries.
-        let segs = unsafe { opt_slice(segs_ptr, nsegs.max(0) as usize) };
-        let mut edges: Vec<(u64, i32)> = Vec::with_capacity(segs.len() * 2);
-        for s in segs {
-            if s.kind == SiftSegKind::Immutable as u8 {
-                edges.push((u64::from(s.sb_lo), 1));
-                edges.push((u64::from(s.sb_hi) + 1, -1));
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: `segs_ptr` holds `nsegs` entries.
+    let segs = unsafe { opt_slice(segs_ptr, nsegs.max(0) as usize) };
+    let mut edges: Vec<(u64, i32)> = Vec::with_capacity(segs.len() * 2);
+    for s in segs {
+        if s.kind == SiftSegKind::Immutable as u8 {
+            edges.push((u64::from(s.sb_lo), 1));
+            edges.push((u64::from(s.sb_hi) + 1, -1));
         }
-        edges.sort_unstable_by_key(|&(sb, _)| sb);
-        let mut ranges: Vec<CSiftSbRange> = Vec::new();
-        let mut cover = 0i32;
-        let mut shared = 0u64;
-        let mut listed = 0u64;
-        let mut i = 0usize;
-        while i < edges.len() {
-            let sb = edges[i].0;
-            let before = cover;
-            while i < edges.len() && edges[i].0 == sb {
-                cover += edges[i].1;
-                i += 1;
-            }
-            if !ranges_out.is_null() {
-                if before < 2 && cover >= 2 {
-                    ranges.push(CSiftSbRange {
-                        lo: sb as u32,
-                        hi: 0,
-                    });
-                } else if before >= 2
-                    && cover < 2
-                    && let Some(last) = ranges.last_mut()
-                {
-                    last.hi = (sb - 1) as u32;
-                }
-            }
-            if cover >= 2 && i < edges.len() {
-                let span = edges[i].0 - sb;
-                shared += span;
-                listed += span * (cover as u64);
-            }
+    }
+    edges.sort_unstable_by_key(|&(sb, _)| sb);
+    let mut ranges: Vec<CSiftSbRange> = Vec::new();
+    let mut cover = 0i32;
+    let mut shared = 0u64;
+    let mut listed = 0u64;
+    let mut i = 0usize;
+    while i < edges.len() {
+        let sb = edges[i].0;
+        let before = cover;
+        while i < edges.len() && edges[i].0 == sb {
+            cover += edges[i].1;
+            i += 1;
         }
         if !ranges_out.is_null() {
-            let alloc_n = ranges.len().max(segs.len()).max(1);
-            // SAFETY: allocates output range array in CurrentMemoryContext.
-            let out_p =
-                unsafe { pg_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftSbRange>(), false) }?
-                    .cast::<CSiftSbRange>();
-            unsafe { sift_pg_base::guard::write_slice(out_p, ranges.as_ref()) };
-            // SAFETY: `ranges_out` is writable.
-            unsafe { *ranges_out = out_p };
+            if before < 2 && cover >= 2 {
+                ranges.push(CSiftSbRange {
+                    lo: sb as u32,
+                    hi: 0,
+                });
+            } else if before >= 2
+                && cover < 2
+                && let Some(last) = ranges.last_mut()
+            {
+                last.hi = (sb - 1) as u32;
+            }
         }
-        if !nranges_out.is_null() {
-            // SAFETY: `nranges_out` is writable.
-            unsafe { *nranges_out = ranges.len() as i32 };
+        if cover >= 2 && i < edges.len() {
+            let span = edges[i].0 - sb;
+            shared += span;
+            listed += span * (cover as u64);
         }
-        if !listed_out.is_null() {
-            // SAFETY: `listed_out` is writable.
-            unsafe { *listed_out = listed };
-        }
-        *shared_out = shared;
-        Ok(())
-    })
+    }
+    if !ranges_out.is_null() {
+        let alloc_n = ranges.len().max(segs.len()).max(1);
+        // SAFETY: allocates output range array in CurrentMemoryContext.
+        let out_p =
+            unsafe { pg_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftSbRange>(), false) }?
+                .cast::<CSiftSbRange>();
+        unsafe { sift_pg_base::guard::write_slice(out_p, ranges.as_ref()) };
+        // SAFETY: `ranges_out` is writable.
+        unsafe { *ranges_out = out_p };
+    }
+    if !nranges_out.is_null() {
+        // SAFETY: `nranges_out` is writable.
+        unsafe { *nranges_out = ranges.len() as i32 };
+    }
+    if !listed_out.is_null() {
+        // SAFETY: `listed_out` is writable.
+        unsafe { *listed_out = listed };
+    }
+    *shared_out = shared;
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_check_page`.
+/// Caller upholds the pointer contract of `sift_store_check_page`.
 pub(crate) unsafe fn sift_rs_f1_store_check_page(
     index: *mut HostRel,
     buf: i32,
     ptype: u16,
     generation: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    {
         let mut blkno = 0u32;
         let mut page = [0u8; SIFT_BLCKSZ];
         let mut layout_ok = false;
@@ -447,7 +440,7 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
                 "Block {blkno}: expected page type {ptype} generation {generation}, found type {f_type} generation {f_gen}."
             ),
         ))
-    })
+    }
 }
 
 /// Validates a metapage payload (`check_meta`).
@@ -563,17 +556,14 @@ pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_dir_reload`.
+/// Caller upholds the pointer contract of `sift_dir_reload`.
 pub(crate) unsafe fn sift_rs_f1_dir_reload(
     index: *mut HostRel,
     slot: *mut *mut c_void,
     cxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reloads directory snapshot into `cxt` under SIFT_HOST_TRY.
-        host_try(|eb| unsafe { sift_f1c_dir_reload_try(index, slot, cxt, eb) })
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: reloads directory snapshot into `cxt` under SIFT_HOST_TRY.
+    host_try(|eb| unsafe { sift_f1c_dir_reload_try(index, slot, cxt, eb) })
 }
 
 /// # Safety

@@ -63,19 +63,20 @@ pub(crate) unsafe fn space_move_rs(
     let mut fresh = CSiftSegEntry::default();
     let mut written = 0u64;
     crate::try_status!(unsafe {
-        sift_rs_f1_store_relocate(
-            rel,
-            wt,
-            mv.entry,
-            mv.release,
-            mv.nrelease,
-            mv.limit,
-            mv.budget,
-            &mut fresh,
-            mv.relocate_page,
-            &mut written,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f1_store_relocate(
+                rel,
+                wt,
+                mv.entry,
+                mv.release,
+                mv.nrelease,
+                mv.limit,
+                mv.budget,
+                &mut fresh,
+                mv.relocate_page,
+                &mut written,
+            )
+        })
     });
     mv.written = written;
     if written == 0 {
@@ -158,17 +159,18 @@ pub(crate) unsafe fn space_shift_rs(
     let sh = unsafe { &mut *shift_p };
     let (start, mut fresh) = begin_space_step(&mut sh.written);
     crate::try_status!(unsafe {
-        sift_rs_f1_store_shift(
-            rel,
-            wt,
-            sh.entry,
-            sh.budget,
-            &mut fresh,
-            &mut sh.release,
-            &mut sh.nrelease,
-            &mut sh.written,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f1_store_shift(
+                rel,
+                wt,
+                sh.entry,
+                sh.budget,
+                &mut fresh,
+                &mut sh.release,
+                &mut sh.nrelease,
+                &mut sh.written,
+            )
+        })
     });
     if sh.written == 0 {
         return SiftStatus::Ok;
@@ -197,18 +199,19 @@ pub(crate) unsafe fn space_shrink_rs(
     let sh = unsafe { &mut *sh_p };
     let (start, mut fresh) = begin_space_step(&mut sh.written);
     crate::try_status!(unsafe {
-        sift_rs_f1_store_shrink(
-            rel,
-            wt,
-            sh.entry,
-            sh.keep,
-            sh.budget,
-            &mut fresh,
-            &mut sh.release,
-            &mut sh.nrelease,
-            &mut sh.written,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f1_store_shrink(
+                rel,
+                wt,
+                sh.entry,
+                sh.keep,
+                sh.budget,
+                &mut fresh,
+                &mut sh.release,
+                &mut sh.nrelease,
+                &mut sh.written,
+            )
+        })
     });
     if sh.written == 0 {
         return SiftStatus::Ok;

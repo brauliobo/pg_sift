@@ -472,12 +472,8 @@ pub(crate) unsafe fn sift_pg_w6b_si_init_w6b(d: *mut StringInfoDataC) {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_pg_w5b_unregister_snapshot(
-    snap: *mut c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_pg_w5b_unregister_snapshot(snap: *mut c_void) {
     unsafe { sift_pg_snap_unregister(snap) };
-    SiftStatus::Ok
 }
 
 #[inline]

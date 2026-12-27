@@ -76,12 +76,11 @@ pub(crate) unsafe fn sift_f1lt_regrow_huge_try(
     cxt: *mut c_void,
     ptr_io: *mut *mut c_void,
     bytes: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTomb; n0: 2, p0: cxt);
     a.p1 = unsafe { *ptr_io };
     a.u0 = bytes as u64;
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe { *ptr_io = a.p1 };
     }
@@ -113,14 +112,13 @@ pub(crate) unsafe fn sift_f1lt_sync_batch_begin_try(
     init_cap: u32,
     scope_out: *mut *mut c_void,
     buf_out: *mut *mut CSiftTomb,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *scope_out = ptr::null_mut();
         *buf_out = ptr::null_mut();
     }
     let mut a = pg_leaf!(StoreTomb; n0: 4, u0: budget_bytes, n1: init_cap);
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe {
             *scope_out = a.p0;
@@ -134,12 +132,11 @@ pub(crate) unsafe fn sift_f1lt_sync_batch_grow_try(
     scope: *mut c_void,
     buf_io: *mut *mut CSiftTomb,
     new_cap: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTomb; n0: 5, p0: scope);
     a.p1 = unsafe { *buf_io }.cast();
     a.n1 = new_cap;
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe { *buf_io = a.p1.cast() };
     }
@@ -148,10 +145,9 @@ pub(crate) unsafe fn sift_f1lt_sync_batch_grow_try(
 
 pub(crate) fn sift_f1lt_sync_batch_assert_try(
     scope: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTomb; n0: 6, p0: scope);
-    unsafe { a.call(err) }
+    unsafe { a.try_call() }
 }
 
 pub(crate) fn sift_f1lt_sync_batch_end(scope: *mut c_void) {
@@ -163,10 +159,9 @@ pub(crate) unsafe fn sift_f1lt_clog_committed_try(
     xid: u32,
     known_out: &mut bool,
     committed_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTransaction; n0: 0, n1: xid);
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         *known_out = a.b0;
         *committed_out = a.b1;
@@ -177,10 +172,9 @@ pub(crate) unsafe fn sift_f1lt_clog_committed_try(
 pub(crate) unsafe fn sift_f1lt_xid_in_progress_try(
     xid: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTransaction; n0: 1, n1: xid);
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe { *out = a.b0 };
     }
@@ -212,10 +206,9 @@ pub(crate) fn sift_f1lt_xid_in_mvcc_snap(xid: u32, snap: *const c_void) -> bool 
 pub(crate) unsafe fn sift_f1lt_xid_did_commit_try(
     xid: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTransaction; n0: 2, n1: xid);
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe { *out = a.b0 };
     }
@@ -231,10 +224,9 @@ pub(crate) unsafe fn sift_f1lt_vis_removable_try(
     snap: *const c_void,
     xid: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreTransaction; n0: 3, n1: xid, p0: snap.cast_mut());
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe { *out = a.b0 };
     }

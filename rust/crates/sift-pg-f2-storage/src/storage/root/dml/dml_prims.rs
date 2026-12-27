@@ -77,7 +77,7 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
                 ok
             } else if action == 1 {
                 let mut n = 0;
-                crate::guard::host_try(|eb| {
+                {
                     crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
                         rel,
                         (*e).part_id,
@@ -88,9 +88,8 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
                         true,
                         spec,
                         &mut n,
-                        eb,
                     )
-                })?;
+                }?;
                 n > 0
             } else {
                 let mut total = 0;
@@ -119,18 +118,19 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
 ) -> SiftStatus {
     unsafe {
         let mut r = 0;
-        let st = crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
-            rel,
-            (*e).part_id,
-            (*e).key_lo.as_ptr(),
-            core::ptr::null(),
-            recs.cast(),
-            nrecs,
-            false,
-            spec,
-            &mut r,
-            err,
-        );
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
+                rel,
+                (*e).part_id,
+                (*e).key_lo.as_ptr(),
+                core::ptr::null(),
+                recs.cast(),
+                nrecs,
+                false,
+                spec,
+                &mut r,
+            )
+        });
         if st == SiftStatus::Ok && !stats.is_null() {
             let st_p = stats.cast::<super::write_host::CIndexBulkDeleteResult>();
             (*st_p).tuples_removed += f64::from(r);
@@ -171,11 +171,8 @@ pub(super) unsafe fn sift_f2s3_wr_ambulkdelete_try(
     callback: *const c_void,
     callback_state: *mut c_void,
     res_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::write_host::wr_ambulkdelete_rs(info, stats, callback, callback_state, res_out, err)
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { super::write_host::wr_ambulkdelete_rs(info, stats, callback, callback_state, res_out) }
 }
 
 #[cfg(feature = "testing")]

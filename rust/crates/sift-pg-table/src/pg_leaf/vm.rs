@@ -269,9 +269,8 @@ pub unsafe fn vml_ensure_hooks_try(err: *mut SiftErrBuf) -> SiftStatus {
             VML_STATE.set(st);
         }
         if st.cx.is_null() {
-            let mut cx = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_rs_r3_cache_create_context(c"sift cache vm leases".as_ptr(), &mut cx, eb)
+            let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_rs_r3_cache_create_context(c"sift cache vm leases".as_ptr(), output, eb)
             })?;
             st.cx = cx;
             VML_STATE.set(st);

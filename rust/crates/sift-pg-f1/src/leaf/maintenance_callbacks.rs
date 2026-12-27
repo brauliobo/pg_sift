@@ -6,7 +6,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
-use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
@@ -144,15 +143,19 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
         1 => {
             let mut o = false;
             // SAFETY: `reads_wbuf_due`.
-            unsafe { pg_rs_call(a.cast(), |eb| maint_wbuf_read_due_rs(a.cast(), &mut o, eb)) };
+            unsafe {
+                sift_pg_base::pg::frame::pg_result(a.cast(), || {
+                    maint_wbuf_read_due_rs(a.cast(), &mut o)
+                })
+            };
             u64::from(o)
         }
         2 => {
             let mut o = false;
             // SAFETY: `reads_fold_due`.
             unsafe {
-                pg_rs_call(a.cast(), |eb| {
-                    crate::maint::fold::sift_rs_col_fold_due(a.cast(), &mut o, eb)
+                sift_pg_base::pg::frame::pg_result(a.cast(), || {
+                    crate::maint::fold::sift_rs_col_fold_due(a.cast(), &mut o)
                 });
             }
             u64::from(o)
@@ -300,14 +303,15 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
                 return s;
             }
             let mut out = 0i64;
-            let s = crate::seg::maint_exports::sift_rs_cseg_bulkdelete(
-                seg,
-                cb as *const c_void,
-                st,
-                res,
-                &mut out,
-                eb,
-            );
+            let s = sift_pg_base::guard::run_ffi(eb, || {
+                crate::seg::maint_exports::sift_rs_cseg_bulkdelete(
+                    seg,
+                    cb as *const c_void,
+                    st,
+                    res,
+                    &mut out,
+                )
+            });
             let mut eb2 = SiftErrBuf::zeroed();
             let _ = sift_rs_cseg_close(seg, &mut eb2);
             let _ = crate::col::pg_prim::sift_host_pg_mcxt_delete(scx, &mut eb2);
@@ -360,8 +364,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut HostRel) {
 pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut HostRel, heap: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::maint::ops::sift_rs_maint_roots_verify(index, heap, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            crate::maint::ops::sift_rs_maint_roots_verify(index, heap)
         });
     }
 }
@@ -409,8 +413,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_relocated(
 pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_due(index: *mut HostRel) -> *const c_char {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(index, ptr::null(), |o, eb| {
-            crate::maint::merge_driver::sift_rs_maint_rewrite_due_idx(index, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, ptr::null(), |o| {
+            crate::maint::merge_driver::sift_rs_maint_rewrite_due_idx(index, o)
         })
     }
 }

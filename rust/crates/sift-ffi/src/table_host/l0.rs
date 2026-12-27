@@ -92,14 +92,13 @@ pub(super) static TABLE: L0Host = L0Host {
     #[cfg(feature = "host-pg")]
     sift_r3_l0_slab_read_full: crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full,
     #[cfg(feature = "host-pg")]
-    sift_r3_pdel_idx_build: |tids, n, out, err| {
+    sift_r3_pdel_idx_build: |tids, n, out| {
         // SAFETY: the caller upholds the contract of the target.
         unsafe {
             crate::f2::storage::l0::del_ops::pend::stamp::sift_r3_pdel_idx_build(
                 tids,
                 n,
                 out.cast(),
-                err,
             )
         }
     },

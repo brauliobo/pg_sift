@@ -203,8 +203,9 @@ fn has_regex_node(node: *const SiftQNode) -> Result<bool, SiftError> {
 }
 
 fn detoast_bytes(d: u64) -> Result<(*mut c_void, *const u8, usize), SiftError> {
-    let mut t = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_datum_detoast_text_try(d, &mut t, eb) })?;
+    let t = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        bm25a_datum_detoast_text_try(d, output, eb)
+    })?;
     let (mut p, mut l) = (ptr::null(), 0);
     unsafe { bm25a_text_slice(t, &mut p, &mut l) };
     Ok((t, p, l.max(0) as usize))
@@ -228,9 +229,8 @@ fn parse_query_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Option<*mut c
     let q = unsafe { bm25a_query_parse_analyze_try(qp, qlen as c_int, an) }?;
     let dep = unsafe { bm25a_query_deparse_try(q) }?;
     let s = unsafe { CStr::from_ptr(dep).to_bytes() };
-    let mut out = ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_cstring_to_text_try(s.as_ptr(), s.len() as c_int, &mut out, eb)
+    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        bm25a_cstring_to_text_try(s.as_ptr(), s.len() as c_int, output, eb)
     })?;
     Ok(Some(out))
 }
@@ -312,9 +312,8 @@ fn field_query_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Option<*mut c
             bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, an)
         }?;
     }
-    let mut out = ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_cstring_to_text_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, &mut out, eb)
+    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        bm25a_cstring_to_text_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, output, eb)
     })?;
     Ok(Some(out))
 }
@@ -417,9 +416,8 @@ fn highlight_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Option<*mut c_v
             bm25a_pfree(doc_t);
         }
     }
-    let mut out = ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_cstring_to_text_try(rendered.as_ptr(), rendered.len() as c_int, &mut out, eb)
+    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        bm25a_cstring_to_text_try(rendered.as_ptr(), rendered.len() as c_int, output, eb)
     })?;
     Ok(Some(out))
 }
@@ -463,12 +461,11 @@ fn call_quiet_impl(fid: u32, args: *mut c_void, query: *const c_void) -> Result<
                 cx: unsafe { bm25a_mcxt_current() },
                 quiet: false,
             };
-            let mut had_err = false;
-            host_try(|eb| unsafe {
+            let had_err = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
                 bm25a_run_in_subxact_try(
                     quiet_subxact_cb,
                     (&raw mut ctx).cast::<c_void>(),
-                    &mut had_err,
+                    output,
                     eb,
                 )
             })?;
@@ -647,14 +644,13 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
                 ),
             ));
         }
-        let mut eq = false;
-        host_try(|eb| unsafe {
+        let eq = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
             bm25a_key_equal_try(
                 args.arg0_type,
                 args.collation,
                 args.vals[0],
                 args.vals[1],
-                &mut eq,
+                output,
                 eb,
             )
         })?;

@@ -314,19 +314,14 @@ unsafe fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_col_delta_stage_release`.
-///
 /// # Safety
 /// `st` must be valid with `0 <= i < st.n`; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_stage_release(
+pub unsafe fn sift_rs_col_delta_stage_release(
     st: *mut CSiftColDeltaStage,
     i: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid stage and index.
-        unsafe { stage_release_inner(&mut *st, i) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid stage and index.
+    unsafe { stage_release_inner(&mut *st, i) }
 }
 
 /// # Safety

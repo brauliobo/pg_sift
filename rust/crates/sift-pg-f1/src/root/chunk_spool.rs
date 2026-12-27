@@ -302,9 +302,8 @@ impl ChunkSpoolIo for SpoolIo<'_> {
         let _ = unsafe { sift_cpg_mcxt_switch(old) };
         err_res?;
         reset_strinfo(&mut p.scratch);
-        let mut start = 0usize;
         // SAFETY: encodes batch into `p.scratch`.
-        host_try(|eb| unsafe {
+        let start = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
             sift_rs_cunit_encode(
                 b,
                 map_ptrs.as_ptr(),
@@ -314,7 +313,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 false,
                 ptr::null(),
                 (&raw mut p.scratch).cast(),
-                &mut start,
+                output,
                 ptr::null_mut(),
                 eb,
             )

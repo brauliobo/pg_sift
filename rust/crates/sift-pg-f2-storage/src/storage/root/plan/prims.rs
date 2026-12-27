@@ -148,8 +148,9 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
     gdir_out: *mut *const CGranuleDesc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut pin = core::ptr::null_mut();
-        crate::guard::host_try(|eb| leaf::f2r_pin_part(index, desc, part_id, &mut pin, eb))?;
+        let pin = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+            leaf::f2r_pin_part(index, desc, part_id, output, eb)
+        })?;
         *pin_out = pin;
         let zptr = crate::f2::storage::part::pin_scan::pin_zones(index, pin.cast(), col)?;
         let mut exc = core::ptr::null();
@@ -209,15 +210,14 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
         let mut tbls = [0u32; 32];
         let mut idxs = [0u32; 32];
         let mut atts = [0i16; 32];
-        let mut lc = 0;
-        crate::guard::host_try(|eb| {
+        let lc = sift_pg_base::guard::host_out(0, |output, eb| {
             leaf::f2r_parents(
                 heap,
                 index.cast(),
                 tbls.as_mut_ptr(),
                 idxs.as_mut_ptr(),
                 atts.as_mut_ptr(),
-                &mut lc,
+                output,
                 eb,
             )
         })?;
@@ -259,9 +259,8 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
             leaf::f2r_close_parent(core::ptr::null_mut(), pindex, true);
             let step_res: Result<(), sift_host::SiftError> = (|| {
                 if wanted && (pass_kind == 0 || pass_kind == 3) {
-                    let mut lk = false;
-                    crate::guard::host_try(|eb| {
-                        leaf::f2r_lock_parent(parent.cast(), pass_kind == 3, &mut lk, eb)
+                    let lk = sift_pg_base::guard::host_out(false, |output, eb| {
+                        leaf::f2r_lock_parent(parent.cast(), pass_kind == 3, output, eb)
                     })?;
                     if !lk {
                         let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
@@ -278,14 +277,13 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                     }
                 }
                 if wanted && (pass_kind == 2 || pass_kind == 3) {
-                    let mut ac = core::ptr::null_mut();
-                    crate::guard::host_try(|eb| {
+                    let ac = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
                         leaf::f2r_parent_index(
                             parent.cast(),
                             idxs[i],
                             atts[i],
                             pass_kind == 2,
-                            &mut ac,
+                            output,
                             eb,
                         )
                     })?;
@@ -354,9 +352,8 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
         let mut wanted = false;
         for pass in 0..2 {
             if pass == 1 {
-                let mut sc = 0;
-                crate::guard::host_try(|eb| {
-                    leaf::f2r_swap_origin(heap, index.cast(), &mut sc, eb)
+                let sc = sift_pg_base::guard::host_out(0, |output, eb| {
+                    leaf::f2r_swap_origin(heap, index.cast(), output, eb)
                 })?;
                 origin = sc;
                 if origin == 0 {
@@ -371,8 +368,9 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
         if wanted && track_on {
             let mut bound: i16 = 0;
             if origin != idx_oid {
-                let mut oc = core::ptr::null_mut();
-                crate::guard::host_try(|eb| leaf::f2r_try_index_open(origin, true, &mut oc, eb))?;
+                let oc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+                    leaf::f2r_try_index_open(origin, true, output, eb)
+                })?;
                 if !oc.is_null() {
                     let r = crate::f2::storage::root::journal::identity::peek_bound_att(oc.cast());
 

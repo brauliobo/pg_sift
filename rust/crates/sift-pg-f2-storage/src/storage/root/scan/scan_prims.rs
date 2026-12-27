@@ -68,11 +68,8 @@ pub(super) unsafe fn sift_f2s3_slab_locate_try(
     tid: u64,
     loc_out: *mut c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::slab_host::slab_locate_rs(rel, store, e, l0_head, tid, loc_out, found_out, err)
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { super::slab_host::slab_locate_rs(rel, store, e, l0_head, tid, loc_out, found_out) }
 }
 
 pub(super) unsafe fn sift_f2s3_slab_hydrated_try(
@@ -120,9 +117,8 @@ pub(super) unsafe fn sift_f2s3_par_stream_fixed() -> usize {
 pub(super) unsafe fn sift_f2s3_par_stream_ref_try(
     stream: *mut c_void,
     r: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { super::par_host::par_stream_ref_rs(stream, r, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { super::par_host::par_stream_ref_rs(stream, r) }
 }
 
 pub(super) unsafe fn sift_f2s3_par_stream_parts_try(
@@ -148,9 +144,8 @@ pub(super) unsafe fn sift_f2s3_par_stream_parts_try(
 pub(super) unsafe fn sift_f2s3_par_plan_build_try(
     scan: *mut c_void,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { super::par_host::par_plan_build_rs(scan, out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { super::par_host::par_plan_build_rs(scan, out) }
 }
 
 pub(super) unsafe fn sift_f2s3_par_plan_stream_try(
@@ -159,9 +154,8 @@ pub(super) unsafe fn sift_f2s3_par_plan_stream_try(
     emit: *const c_void,
     arg: *mut c_void,
     peak_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { super::par_host::par_plan_stream_rs(scan, bytes, emit, arg, peak_out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { super::par_host::par_plan_stream_rs(scan, bytes, emit, arg, peak_out) }
 }
 
 pub(super) unsafe fn sift_f2s3_par_morsel_begin_try(
@@ -171,11 +165,8 @@ pub(super) unsafe fn sift_f2s3_par_morsel_begin_try(
     leaves: *const c_int,
     nleaves: c_int,
     staged: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::morsel_host::par_morsel_begin_rs(scan, sink, arg, leaves, nleaves, staged, err)
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { super::morsel_host::par_morsel_begin_rs(scan, sink, arg, leaves, nleaves, staged) }
 }
 
 pub(super) unsafe fn sift_f2s3_par_morsel_set_view(scan: *mut c_void, view: *const u64) {
@@ -195,9 +186,8 @@ pub(super) unsafe fn sift_f2s3_par_morsel_run_try(
     r: *const c_void,
     first: u32,
     n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { super::morsel_host::par_morsel_run_rs(scan, r, first, n, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { super::morsel_host::par_morsel_run_rs(scan, r, first, n) }
 }
 
 pub(super) unsafe fn sift_f2s3_loc_pin_gidx(
@@ -265,8 +255,9 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
     n_inout: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut metadata_out = core::ptr::null_mut();
-        crate::guard::host_try(|eb| f2e_loc_rel(rel, &mut metadata_out, eb))?;
+        let metadata_out = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+            f2e_loc_rel(rel, output, eb)
+        })?;
         let f = metadata_out;
         if f.is_null() {
             return Ok(());
@@ -378,7 +369,9 @@ pub(super) unsafe fn sift_f2s3_loc_tidx_try(
 ) -> SiftStatus {
     let mut out = core::ptr::null();
     let st = unsafe {
-        crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut out, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut out)
+        })
     };
     unsafe { *tidx_out = out.cast() };
     st
@@ -422,25 +415,14 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
         }
         if one_block {
             let mut tidx = core::ptr::null();
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut tidx, eb)
-            })?;
+            { crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx(rel, pin.cast(), &mut tidx) }?;
             let te = &*tidx.cast::<TidIndexEntryC>().add(g as usize);
             if (te.blk_bloom & sift_f2_part::tid_locate::tid_block_bit(lo)) == 0 {
                 return Ok(());
             }
         }
-        let mut buffer = core::ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            f2e_loc_load(
-                rel,
-                store,
-                pin.cast(),
-                g,
-                load_fn.cast_mut(),
-                &mut buffer,
-                eb,
-            )
+        let buffer = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+            f2e_loc_load(rel, store, pin.cast(), g, load_fn.cast_mut(), output, eb)
         })?;
         let gb = buffer;
         struct GbufDrop(*mut c_void);
@@ -485,15 +467,14 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut pin_raw = core::ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let pin_raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
             crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
                 rel,
                 store,
                 desc.cast(),
                 (*entry).part_id as u32,
                 false,
-                &mut pin_raw,
+                output,
                 eb,
             )
         })?;

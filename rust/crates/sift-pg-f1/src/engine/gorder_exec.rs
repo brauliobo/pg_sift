@@ -7,18 +7,16 @@ use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
 use crate::engine::gorder::{GWalkHostCbs, GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run};
-use crate::ffi_guard;
-use crate::guard::host_try;
 
 use crate::engine::pg_gorder_op;
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f1_gwalk_exec(
+pub unsafe fn sift_rs_f1_gwalk_exec(
     cx: *mut HostMemCtx,
     sh: *const c_void,
     heap: *mut HostRel,
@@ -27,44 +25,41 @@ pub unsafe extern "C" fn sift_rs_f1_gwalk_exec(
     keep: *mut c_void,
     w_out: *mut GWalkWinnersOut,
     out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let old = unsafe { sift_cpg_mcxt_switch(cx) };
-        let res = (|| -> Result<bool, SiftError> {
-            let mut spec: GWalkRunSpec = unsafe { MaybeUninit::zeroed().assume_init() };
-            let mut c = pg_gorder_op::BeginWalk {
-                arg0: sh.cast_mut().cast(),
-                arg1: heap.cast(),
-                arg2: index.cast(),
-                arg3: snap.cast(),
-                arg4: keep.cast(),
-                arg5: (&raw mut spec).cast(),
-                ..Default::default()
-            };
-            unsafe { c.execute() }?;
-            if !c.flag0 {
-                return Ok(false);
-            }
-            let host = c.arg0;
-            let cbs = c.arg1.cast::<GWalkHostCbs>();
-            let reader = c.arg2;
-            let mut answered = false;
-            let run_r = unsafe { sift_rs_f1_gwalk_run(&spec, host, cbs, w_out, &mut answered) };
-            let mut ec = pg_gorder_op::EndWalk {
-                arg0: host,
-                arg1: reader,
-                flag0: keep.is_null(),
-            };
-            let end_r = unsafe { ec.execute() };
-            run_r.and(end_r)?;
-            Ok(answered)
-        })();
-        unsafe { sift_cpg_mcxt_switch(old) };
-        let ok = res?;
-        unsafe { *out_ok = ok };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let old = unsafe { sift_cpg_mcxt_switch(cx) };
+    let res = (|| -> Result<bool, SiftError> {
+        let mut spec: GWalkRunSpec = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut c = pg_gorder_op::BeginWalk {
+            arg0: sh.cast_mut().cast(),
+            arg1: heap.cast(),
+            arg2: index.cast(),
+            arg3: snap.cast(),
+            arg4: keep.cast(),
+            arg5: (&raw mut spec).cast(),
+            ..Default::default()
+        };
+        unsafe { c.execute() }?;
+        if !c.flag0 {
+            return Ok(false);
+        }
+        let host = c.arg0;
+        let cbs = c.arg1.cast::<GWalkHostCbs>();
+        let reader = c.arg2;
+        let mut answered = false;
+        let run_r = unsafe { sift_rs_f1_gwalk_run(&spec, host, cbs, w_out, &mut answered) };
+        let mut ec = pg_gorder_op::EndWalk {
+            arg0: host,
+            arg1: reader,
+            flag0: keep.is_null(),
+        };
+        let end_r = unsafe { ec.execute() };
+        run_r.and(end_r)?;
+        Ok(answered)
+    })();
+    unsafe { sift_cpg_mcxt_switch(old) };
+    let ok = res?;
+    unsafe { *out_ok = ok };
+    Ok(())
 }
 
 /// Rust orchestration for `order_scan_rows` (`f1_order_ops.scan_rows`).
@@ -111,19 +106,9 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
             };
             unsafe { pc.execute() }?;
             let (sh_p, keep_p) = (pc.arg0, pc.arg1);
-            host_try(|heb| unsafe {
-                sift_rs_f1_gwalk_exec(
-                    cx,
-                    sh_p,
-                    heap,
-                    index,
-                    snap,
-                    keep_p,
-                    &mut w,
-                    &mut answered,
-                    heb,
-                )
-            })?;
+            unsafe {
+                sift_rs_f1_gwalk_exec(cx, sh_p, heap, index, snap, keep_p, &mut w, &mut answered)
+            }?;
             let mut ec = pg_gorder_op::ReleaseRows {
                 arg0: rows.cast(),
                 arg1: stats.cast(),

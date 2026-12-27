@@ -311,64 +311,61 @@ pub unsafe extern "C" fn sift_f2_pin_tidx(
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            sift_r3_pin_tidx(p_0, p_1, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null(), |out| {
+            sift_r3_pin_tidx(p_0, p_1, out)
         })
     }
 }
 
-pub unsafe extern "C" fn sift_r3_pin_tidx(
+pub unsafe fn sift_r3_pin_tidx(
     rel: *mut HostRel,
     pin_p: *mut c_void,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let pin = CPinPtr(pin_p.cast());
-        // SAFETY: checks whether `pin.tidx` is already loaded.
-        if unsafe { (*pin.tidx()).is_null() } {
-            // SAFETY: switches into `pin.cx()`, reads `SEC_TID_INDEX`, restores context.
-            let (st, eb, sec, len, ng) = unsafe {
-                let old = sift_r3_mcxt_switch(pin.cx());
-                let mut len = 0u64;
-                let mut sec = ptr::null_mut();
-                let mut eb = SiftErrBuf::uninit_header();
-                let st = sift_r3_del_part_read_sec_try(
-                    rel,
-                    pin.part(),
-                    SEC_TID_INDEX,
-                    &mut len,
-                    &mut sec,
-                    eb.as_mut_ptr(),
-                );
-                let _ = sift_r3_mcxt_switch(old);
-                let ng = *pin.part().byte_add(48).cast::<u32>() as u64;
-                (st, eb, sec, len, ng)
-            };
-            if st != SiftStatus::Ok {
-                // SAFETY: non-Ok C callback populated initialized prefixes in `eb`.
-                return Err(unsafe { crate::guard::err_from_uninit(st, &eb) });
-            }
-            if sec.is_null() || len != ng * 24 {
-                return Err(corrupt_err(
-                    "The TID index of the part does not hold its granules.".to_string(),
-                ));
-            }
-            // SAFETY: installs `tidx` and updates cache accounting if cached.
-            unsafe {
-                *pin.tidx() = sec;
-                if !pin.uncached() {
-                    sift_cache_resync_context(pin.cx());
-                    if !sift_cache_commit() {
-                        sift_f2_pin_uncache(pin_p);
-                    }
+) -> Result<(), SiftError> {
+    let pin = CPinPtr(pin_p.cast());
+    // SAFETY: checks whether `pin.tidx` is already loaded.
+    if unsafe { (*pin.tidx()).is_null() } {
+        // SAFETY: switches into `pin.cx()`, reads `SEC_TID_INDEX`, restores context.
+        let (st, eb, sec, len, ng) = unsafe {
+            let old = sift_r3_mcxt_switch(pin.cx());
+            let mut len = 0u64;
+            let mut sec = ptr::null_mut();
+            let mut eb = SiftErrBuf::uninit_header();
+            let st = sift_r3_del_part_read_sec_try(
+                rel,
+                pin.part(),
+                SEC_TID_INDEX,
+                &mut len,
+                &mut sec,
+                eb.as_mut_ptr(),
+            );
+            let _ = sift_r3_mcxt_switch(old);
+            let ng = *pin.part().byte_add(48).cast::<u32>() as u64;
+            (st, eb, sec, len, ng)
+        };
+        if st != SiftStatus::Ok {
+            // SAFETY: non-Ok C callback populated initialized prefixes in `eb`.
+            return Err(unsafe { crate::guard::err_from_uninit(st, &eb) });
+        }
+        if sec.is_null() || len != ng * 24 {
+            return Err(corrupt_err(
+                "The TID index of the part does not hold its granules.".to_string(),
+            ));
+        }
+        // SAFETY: installs `tidx` and updates cache accounting if cached.
+        unsafe {
+            *pin.tidx() = sec;
+            if !pin.uncached() {
+                sift_cache_resync_context(pin.cx());
+                if !sift_cache_commit() {
+                    sift_f2_pin_uncache(pin_p);
                 }
             }
         }
-        // SAFETY: `out` is writable and `pin.tidx` is populated.
-        unsafe { *out = *pin.tidx() };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is writable and `pin.tidx` is populated.
+    unsafe { *out = *pin.tidx() };
+    Ok(())
 }
 
 /// # Safety
@@ -378,25 +375,17 @@ pub unsafe extern "C" fn sift_r3_pin_tidx(
 pub unsafe fn sift_f2_gbuf_tids(p_0: *mut c_void) -> *const u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null(),
-            |out, eb| sift_r3_gbuf_tids(p_0, out, eb),
-        )
+        sift_pg_base::pg::frame::pg_result_out(core::ptr::null_mut(), core::ptr::null(), |out| {
+            sift_r3_gbuf_tids(p_0, out)
+        })
     }
 }
 
-pub unsafe extern "C" fn sift_r3_gbuf_tids(
-    gb_p: *mut c_void,
-    out: *mut *const u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let tids = gbuf_tids_impl(CGbufPtr(gb_p.cast()))?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = tids };
-        Ok(())
-    })
+pub unsafe fn sift_r3_gbuf_tids(gb_p: *mut c_void, out: *mut *const u64) -> Result<(), SiftError> {
+    let tids = gbuf_tids_impl(CGbufPtr(gb_p.cast()))?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = tids };
+    Ok(())
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_gbuf_row_next`.
@@ -564,39 +553,36 @@ pub unsafe extern "C" fn sift_r3_gbuf_cell(
     })
 }
 
-pub unsafe extern "C" fn sift_r3_pin_granule_tids(
+pub unsafe fn sift_r3_pin_granule_tids(
     rel: *mut HostRel,
     pin_p: *mut c_void,
     g: u32,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let pin = CPinPtr(pin_p.cast());
-        // SAFETY: `pin_p` is valid; reads `part` and `gdir[g]`.
-        let (part, gd) = unsafe { (pin.part().cast_const(), pin.gdir().add(g as usize)) };
-        let mut lg = core::mem::MaybeUninit::<CLazyGranule>::zeroed();
-        unsafe { sift_r3_lazy_granule_open_desc(rel, part, g, gd, lg.as_mut_ptr()) }?;
-        // SAFETY: `sift_r3_lazy_granule_open_desc` initialized `lg`.
-        let mut lg = unsafe { lg.assume_init() };
-        let tid_chunk: c_int = 0;
-        let mut bytes = 0u64;
-        unsafe { sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes) }?;
-        let mut view =
-            core::mem::MaybeUninit::<crate::f2::storage::abi::granule::CGranuleView>::zeroed();
-        unsafe {
-            sift_r3_gb_granule_open_part_try(
-                rel,
-                part,
-                lg.rec,
-                lg.gd.data_len,
-                &lg.gd,
-                view.as_mut_ptr(),
-            )
-        }?;
-        // SAFETY: `view` is initialized and `out` holds `lg.gd.nrows` writable `u64` entries.
-        let view = unsafe { view.assume_init() };
-        unsafe { sift_rs_granule_tids_head(&view, c_int::from(lg.gd.nrows), out) }?;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let pin = CPinPtr(pin_p.cast());
+    // SAFETY: `pin_p` is valid; reads `part` and `gdir[g]`.
+    let (part, gd) = unsafe { (pin.part().cast_const(), pin.gdir().add(g as usize)) };
+    let mut lg = core::mem::MaybeUninit::<CLazyGranule>::zeroed();
+    unsafe { sift_r3_lazy_granule_open_desc(rel, part, g, gd, lg.as_mut_ptr()) }?;
+    // SAFETY: `sift_r3_lazy_granule_open_desc` initialized `lg`.
+    let mut lg = unsafe { lg.assume_init() };
+    let tid_chunk: c_int = 0;
+    let mut bytes = 0u64;
+    unsafe { sift_r3_lazy_granule_load(rel, &mut lg, &tid_chunk, 1, &mut bytes) }?;
+    let mut view =
+        core::mem::MaybeUninit::<crate::f2::storage::abi::granule::CGranuleView>::zeroed();
+    unsafe {
+        sift_r3_gb_granule_open_part_try(
+            rel,
+            part,
+            lg.rec,
+            lg.gd.data_len,
+            &lg.gd,
+            view.as_mut_ptr(),
+        )
+    }?;
+    // SAFETY: `view` is initialized and `out` holds `lg.gd.nrows` writable `u64` entries.
+    let view = unsafe { view.assume_init() };
+    unsafe { sift_rs_granule_tids_head(&view, c_int::from(lg.gd.nrows), out) }?;
+    Ok(())
 }

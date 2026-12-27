@@ -539,7 +539,10 @@ pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), Si
     // SAFETY: releases stream dictionary contexts.
     unsafe { cseg_dict_release_impl(seg)? };
     // SAFETY: releases stream reader buffer pin.
-    crate::guard::host_try(|eb| unsafe { sift_r3_sr_release(seg, eb) })
+    {
+        unsafe { sift_r3_sr_release(seg) };
+        Ok(())
+    }
 }
 
 /// Pure C-ABI export for `sift_cseg_unit_lower_bound`.

@@ -258,14 +258,10 @@ pub(crate) fn slice_cube_impl(
     hi: i64,
     out: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut has = false;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: slices overlay cube in `[lo, hi)`.
-        unsafe {
-            sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), &mut has, eb)
-        }
-    })?;
-    Ok(has)
+        unsafe { sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), output, eb) }
+    })
 }
 
 fn month_less_rest(

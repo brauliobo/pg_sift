@@ -111,14 +111,16 @@ pub(super) unsafe fn pack_commit_batch_rs(
 
             // Acquire compact then change locks in group order
             for g in 0..ngu {
-                let mut acquired_out = false;
-                host_try(|eb| f2e_pack_lock(rel, lg.groups[g], false, &mut acquired_out, eb))?;
+                let acquired_out = sift_pg_base::guard::host_out(false, |output, eb| {
+                    f2e_pack_lock(rel, lg.groups[g], false, output, eb)
+                })?;
                 lg.cl[g] = acquired_out;
             }
             for g in 0..ngu {
                 if lg.cl[g] {
-                    let mut acquired_out = false;
-                    host_try(|eb| f2e_pack_lock(rel, lg.groups[g], true, &mut acquired_out, eb))?;
+                    let _acquired_out = sift_pg_base::guard::host_out(false, |output, eb| {
+                        f2e_pack_lock(rel, lg.groups[g], true, output, eb)
+                    })?;
                     lg.pl[g] = true;
                 }
             }

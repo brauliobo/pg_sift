@@ -54,9 +54,9 @@ use crate::am::relation_access::{
 use sift_pg_core::abi::SiftColDef;
 
 fn leg_predicate(btree: u32) -> Result<*mut c_void, SiftError> {
-    let mut pred = ptr::null_mut();
-    crate::guard::host_try(|eb| unsafe { super::ffi::sift_sc_predicate(btree, &mut pred, eb) })?;
-    Ok(pred)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        super::ffi::sift_sc_predicate(btree, output, eb)
+    })
 }
 
 fn time_leaf(defs: &[SiftColDef]) -> c_int {
@@ -262,7 +262,7 @@ pub unsafe fn sift_rs_scope_path_index(
     a_out: *mut i16,
     b_out: *mut i16,
     bt_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut rel = ptr::null_mut();
     let mut a = 0i16;
     let mut b = 0i16;
@@ -450,14 +450,15 @@ pub unsafe fn sift_rs_scope_resolve(
                             heb,
                         )
                     } else {
-                        sift_rs_scope_journal_index(
-                            rels[h].cast(),
-                            atts[h][0],
-                            atts[h][1],
-                            btrees[h],
-                            &mut joid,
-                            heb,
-                        )
+                        sift_pg_base::guard::run_ffi(heb, || {
+                            sift_rs_scope_journal_index(
+                                rels[h].cast(),
+                                atts[h][0],
+                                atts[h][1],
+                                btrees[h],
+                                &mut joid,
+                            )
+                        })
                     }
                 })?;
                 if joid != 0 {
@@ -791,9 +792,8 @@ pub unsafe fn sift_rs_scope_legs_find(
     let (spec, joined) = spec_at(index, scope)?;
     let is_idx = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
     let fact_oid = unsafe { super::tramps::sift_scope_fact_oid(index.cast()) };
-    let mut heap = ptr::null_mut();
-    crate::guard::host_try(|err| unsafe {
-        sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, &mut heap, err)
+    let heap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, output, err)
     })?;
     let work = (|| -> Result<c_int, SiftError> {
         if !is_idx && joined {

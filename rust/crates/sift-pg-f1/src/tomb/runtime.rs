@@ -10,7 +10,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_XID};
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_maint::tomb_alg::{
     drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop, tomb_radix_sort,
@@ -24,7 +24,6 @@ use sift_maint::tomb_ops::{
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
 use crate::common::{corrupt_other_err, invariant_err};
-use crate::ffi_guard;
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
 use crate::store::types::CSiftSegEntry;
 pub use crate::tomb::abi::*;
@@ -183,17 +182,10 @@ unsafe fn merge_into_arr(
     if k > *cap {
         let new_cap = grow_cap(*cap, k, 64);
         let mut p = (*arr).cast::<c_void>();
-        host_try(|eb| {
-            // SAFETY: regrows `*arr` in `cxt`.
-            unsafe {
-                sift_f1lt_regrow_huge_try(
-                    cxt,
-                    &mut p,
-                    (new_cap as usize) * size_of::<CSiftTomb>(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: regrows `*arr` in `cxt`.
+        unsafe {
+            sift_f1lt_regrow_huge_try(cxt, &mut p, (new_cap as usize) * size_of::<CSiftTomb>())
+        }?;
         *arr = p.cast::<CSiftTomb>();
         *cap = new_cap;
     }
@@ -426,17 +418,14 @@ unsafe fn tomb_find_inner(
         if (total as u32) > t.capfound {
             let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 16);
             let mut fp = t.found.cast::<c_void>();
-            host_try(|eb| {
-                // SAFETY: grows `t.found` in `t.cxt`.
-                unsafe {
-                    sift_f1lt_regrow_huge_try(
-                        t.cxt,
-                        &mut fp,
-                        (new_cap as usize) * size_of::<CSiftTomb>(),
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: grows `t.found` in `t.cxt`.
+            unsafe {
+                sift_f1lt_regrow_huge_try(
+                    t.cxt,
+                    &mut fp,
+                    (new_cap as usize) * size_of::<CSiftTomb>(),
+                )
+            }?;
             t.found = fp.cast::<CSiftTomb>();
             t.capfound = new_cap;
         }
@@ -553,9 +542,10 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
     let mut cap = ((n - log.synced).min(budget.chunk) as u32 + SIFT_TOMB_CAP as u32).max(64);
     let mut scope_ptr: *mut c_void = ptr::null_mut();
     // SAFETY: creates `tomb_sync_batch` memory scope and allocates initial `SiftTomb` buffer.
-    let mut batch_ptr: *mut CSiftTomb = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_f1lt_sync_batch_begin_try(budget.batch_budget, cap, &mut scope_ptr, output, err)
-    })?;
+    let mut batch_ptr: *mut CSiftTomb =
+        sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
+            sift_f1lt_sync_batch_begin_try(budget.batch_budget, cap, &mut scope_ptr, output)
+        })?;
     let _batch_guard = SyncBatchGuard(scope_ptr);
     let mut nb = 0u32;
     let mut synced = log.synced;
@@ -600,10 +590,8 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
                 .saturating_mul(2)
                 .max(nb.saturating_add(rd.nent))
                 .max(64);
-            host_try(|eb| {
-                // SAFETY: regrows `batch_ptr` inside `tomb_sync_batch` context.
-                unsafe { sift_f1lt_sync_batch_grow_try(scope_ptr, &mut batch_ptr, cap, eb) }
-            })?;
+            // SAFETY: regrows `batch_ptr` inside `tomb_sync_batch` context.
+            unsafe { sift_f1lt_sync_batch_grow_try(scope_ptr, &mut batch_ptr, cap) }?;
         }
         for i in 0..count as usize {
             let mut ent = rd.entries[i];
@@ -626,7 +614,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         lc = rd.nent;
         blk = rd.next;
         if u64::from(nb) >= budget.chunk {
-            host_try(|eb| sift_f1lt_sync_batch_assert_try(scope_ptr, eb))?;
+            sift_f1lt_sync_batch_assert_try(scope_ptr)?;
             // SAFETY: `batch_ptr` holds `nb` initialized entries.
             let batch_slice = unsafe { opt_slice_mut(batch_ptr, nb as usize) };
             // SAFETY: merges chunk into `log`.
@@ -638,7 +626,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         }
     }
     if nb > 0 {
-        host_try(|eb| sift_f1lt_sync_batch_assert_try(scope_ptr, eb))?;
+        sift_f1lt_sync_batch_assert_try(scope_ptr)?;
         // SAFETY: `batch_ptr` holds `nb` initialized entries.
         let batch_slice = unsafe { opt_slice_mut(batch_ptr, nb as usize) };
         // SAFETY: merges remaining batch into `log`.
@@ -704,8 +692,6 @@ pub(crate) unsafe fn sift_rs_f1_tomb_any(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_tomb_hot_pred`.
-///
 /// # Safety
 /// `t`, `out` must be valid; `pred_out` may be null.
 pub(crate) unsafe fn sift_rs_f1_tomb_hot_pred(
@@ -713,64 +699,53 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_pred(
     key: u64,
     pred_out: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `t` is valid.
-        let log = unsafe { t.as_ref() }.ok_or_else(|| invariant_err("null tomb log"))?;
-        let mut pred = 0u64;
-        // SAFETY: probes in-memory HTAB if present.
-        if !log.hotm.is_null() && unsafe { sift_f1lt_hotm_find(log.hotm, key, &mut pred) } {
-            // SAFETY: writes outputs when non-null.
-            unsafe {
-                if let Some(p) = pred_out.as_mut() {
-                    *p = pred;
-                }
-                if let Some(o) = out.as_mut() {
-                    *o = true;
-                }
+) -> Result<(), SiftError> {
+    // SAFETY: `t` is valid.
+    let log = unsafe { t.as_ref() }.ok_or_else(|| invariant_err("null tomb log"))?;
+    let mut pred = 0u64;
+    // SAFETY: probes in-memory HTAB if present.
+    if !log.hotm.is_null() && unsafe { sift_f1lt_hotm_find(log.hotm, key, &mut pred) } {
+        // SAFETY: writes outputs when non-null.
+        unsafe {
+            if let Some(p) = pred_out.as_mut() {
+                *p = pred;
             }
-            return Ok(());
-        }
-        if log.hotspilled.nruns == 0 {
-            // SAFETY: `out` is writable.
-            if let Some(o) = unsafe { out.as_mut() } {
-                *o = false;
-            }
-            return Ok(());
-        }
-        let mut older: *mut c_void = ptr::null_mut();
-        let (mut n, mut cap) = (0u32, 0u32);
-        host_try(|eb| {
-            // SAFETY: searches `hotspilled` runs.
-            unsafe {
-                sift_f1lt_srun_range_try(
-                    &log.hotspilled,
-                    key,
-                    key,
-                    &mut older,
-                    &mut n,
-                    &mut cap,
-                    eb,
-                )
-            }
-        })?;
-        if n > 0 && !older.is_null() {
-            // SAFETY: `older` holds `n` `CHotLink` entries.
-            let links = unsafe { opt_slice(older.cast::<CHotLink>(), n as usize) };
-            // SAFETY: `pred_out` is writable when non-null.
-            if let Some(p) = unsafe { pred_out.as_mut() } {
-                *p = links[links.len() - 1].pred;
+            if let Some(o) = out.as_mut() {
+                *o = true;
             }
         }
-        // SAFETY: frees temporary buffer.
-        unsafe { pg_free(older) };
+        return Ok(());
+    }
+    if log.hotspilled.nruns == 0 {
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
-            *o = n > 0;
+            *o = false;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let mut older: *mut c_void = ptr::null_mut();
+    let (mut n, mut cap) = (0u32, 0u32);
+    host_try(|eb| {
+        // SAFETY: searches `hotspilled` runs.
+        unsafe {
+            sift_f1lt_srun_range_try(&log.hotspilled, key, key, &mut older, &mut n, &mut cap, eb)
+        }
+    })?;
+    if n > 0 && !older.is_null() {
+        // SAFETY: `older` holds `n` `CHotLink` entries.
+        let links = unsafe { opt_slice(older.cast::<CHotLink>(), n as usize) };
+        // SAFETY: `pred_out` is writable when non-null.
+        if let Some(p) = unsafe { pred_out.as_mut() } {
+            *p = links[links.len() - 1].pred;
+        }
+    }
+    // SAFETY: frees temporary buffer.
+    unsafe { pg_free(older) };
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = n > 0;
+    }
+    Ok(())
 }
 
 /// # Safety

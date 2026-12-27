@@ -64,8 +64,7 @@ unsafe fn hot_flush_read_write_part(
     host_try(|eb| unsafe {
         sift_r3_rowbuf_new_named(spec.cast(), c"sift f2 rowbuf".as_ptr(), rb, eb)
     })?;
-    let mut dummy_ok = false;
-    host_try(|eb| unsafe {
+    let _dummy_ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_r3_l0_slab_read_full(
             rel,
             part_id,
@@ -77,7 +76,7 @@ unsafe fn hot_flush_read_write_part(
             ptr::null(),
             ptr::null_mut(),
             ptr::null_mut(),
-            &mut dummy_ok,
+            output,
             eb,
         )
     })?;
@@ -263,9 +262,8 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         });
                     }
                     if !shm.is_null() {
-                        let mut got = false;
-                        host_try(|eb| unsafe {
-                            sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false, &mut got, eb)
+                        let _got = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                            sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false, output, eb)
                         })?;
                         f.flush_now_pages = if unsafe { sift_r3_sf_maint_here_available() } {
                             SIFT_L0_SLAB_ADAPT_MAX_PAGES

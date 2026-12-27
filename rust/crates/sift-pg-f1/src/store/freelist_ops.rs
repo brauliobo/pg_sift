@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_rs_f1_store_truncate(
         return Ok(());
     }
     let test_pt = is_space_exclusive() || CUT_ONLINE.with(Cell::get);
-    crate::guard::host_try(|eb3| sift_f1c_rel_truncate_inval_try(index, newhwm, test_pt, eb3))?;
+    sift_f1c_rel_truncate_inval_try(index, newhwm, test_pt)?;
     // SAFETY: `freed_out` is writable.
     unsafe { *freed_out = nblocks - newhwm };
     Ok(())

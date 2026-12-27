@@ -102,26 +102,23 @@ pub unsafe extern "C" fn sift_pend_del_release_until(
 pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
+        sift_pg_base::pg::frame::pg_result_out(
             core::ptr::null_mut(),
             core::ptr::null_mut(),
-            |out, eb| sift_r3_pdel_idx_build(p_0, p_1, out, eb),
+            |out| sift_r3_pdel_idx_build(p_0, p_1, out),
         )
     }
 }
 
-pub unsafe extern "C" fn sift_r3_pdel_idx_build(
+pub unsafe fn sift_r3_pdel_idx_build(
     tids: *const u64,
     n: c_int,
     out: *mut *mut CPendDelIndex,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let px = pdel_idx_build_impl(tids, n)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = px };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let px = pdel_idx_build_impl(tids, n)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = px };
+    Ok(())
 }
 
 /// # Safety

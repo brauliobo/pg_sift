@@ -508,9 +508,8 @@ pub(crate) unsafe fn sift_rs_f2b_gone_sink(
     sink: &mut CSiftF2sSink,
 ) -> Result<i32, sift_host::SiftError> {
     if !read_gone_state(p).gone_read {
-        let mut dv_ok = false;
-        crate::guard::host_try(|eb| unsafe {
-            sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, &mut dv_ok, eb)
+        let dv_ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output, eb)
         })?;
         if dv_ok {
             return Ok(SIFT_GONE_ROWS);

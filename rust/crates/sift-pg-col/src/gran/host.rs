@@ -203,12 +203,10 @@ pub unsafe fn sift_r3_f2_str_verdict_try(
     s: *const c_char,
     len: u32,
     out: &mut c_int,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         *out = crate::host::f2::sift_f2_str_verdict(p.cast(), s, len) as c_int;
     }
-    SiftStatus::Ok
 }
 #[inline]
 pub unsafe fn sift_r3_f2_str_pred_try(
@@ -216,12 +214,10 @@ pub unsafe fn sift_r3_f2_str_pred_try(
     s: *const c_char,
     len: u32,
     out: &mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         *out = crate::host::f2::sift_f2_str_pred(p.cast(), s, len);
     }
-    SiftStatus::Ok
 }
 
 // Keep `CColIn` imported cleanly if needed by future wrappers.

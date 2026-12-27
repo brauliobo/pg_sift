@@ -156,7 +156,12 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             build.am_state,
         )
     } {
-        unsafe { pg_rs_call(index, |eb| sift_pg_w5b_unregister_snapshot(snap, eb)) };
+        unsafe {
+            sift_pg_base::pg::frame::pg_result(index, || {
+                sift_pg_w5b_unregister_snapshot(snap);
+                Ok(())
+            })
+        };
         build.ledger.header.derived_state = SIFT_DERIVED_STALE;
         return SIFT_MSTEP_DONE;
     }
@@ -342,7 +347,12 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
             result = SIFT_SCOPE_REFRESH_DEFERRED;
         }
     }
-    unsafe { pg_rs_call(index, |eb| sift_pg_w5b_unregister_snapshot(snap, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_pg_w5b_unregister_snapshot(snap);
+            Ok(())
+        })
+    };
     if result == SIFT_SCOPE_REFRESH_DEFERRED {
         if unsafe { sift_pg_w6a_maint_step_lock_waiter() } {
             return SIFT_MSTEP_BUSY;
@@ -494,7 +504,12 @@ pub(crate) unsafe fn sift_scope_am_replay_lineage(
             res = SIFT_SCOPE_REFRESH_DEFERRED;
         }
     }
-    unsafe { pg_rs_call(index, |eb| sift_pg_w5b_unregister_snapshot(snap, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_pg_w5b_unregister_snapshot(snap);
+            Ok(())
+        })
+    };
     if res != SIFT_SCOPE_REFRESH_READY {
         return false;
     }

@@ -385,37 +385,32 @@ pub unsafe fn sift_rs_cseg_net_finish(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_net_pages`.
-///
 /// # Safety
-/// `seg`, `at`, `out`, and `err` must be valid pointers.
+/// `seg`, `at`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_net_pages(
     seg: *mut SiftColSegmentC,
     at: &mut u64,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads net sidecar if present.
-        let n = unsafe { seg_net(seg) }?;
-        // SAFETY: `seg` is valid.
-        let npages = unsafe { (*seg).sr.npages };
-        if n.is_null() {
-            // SAFETY: `at` and `out` are valid.
-            unsafe {
-                *at = payload_bytes(npages);
-                *out = 0;
-            }
-            return Ok(());
-        }
-        // SAFETY: `n`, `at`, and `out` are valid.
+) -> Result<(), SiftError> {
+    // SAFETY: loads net sidecar if present.
+    let n = unsafe { seg_net(seg) }?;
+    // SAFETY: `seg` is valid.
+    let npages = unsafe { (*seg).sr.npages };
+    if n.is_null() {
+        // SAFETY: `at` and `out` are valid.
         unsafe {
-            let nat = (*n).at;
-            *at = nat;
-            *out = npages - ((nat / SEGMENT_PAGE_PAYLOAD_BYTES) as u32);
+            *at = payload_bytes(npages);
+            *out = 0;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    // SAFETY: `n`, `at`, and `out` are valid.
+    unsafe {
+        let nat = (*n).at;
+        *at = nat;
+        *out = npages - ((nat / SEGMENT_PAGE_PAYLOAD_BYTES) as u32);
+    }
+    Ok(())
 }
 
 /// # Safety

@@ -372,52 +372,49 @@ pub unsafe fn sift_rs_cunit_page_offmask_at(
     p: u32,
     soff: u32,
     offmask: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if v.is_null() || offmask.is_null() {
-            return Ok(());
+) -> Result<(), SiftError> {
+    if v.is_null() || offmask.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `offmask` holds `SIFT_OFFMASK_WORDS` writable words.
+    let om = unsafe { slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS) };
+    om.fill(0);
+    // SAFETY: caller guarantees valid `v`.
+    let vr = unsafe { &*v };
+    if vr.keyed {
+        // SAFETY: `v` is valid.
+        let ko = unsafe { keyed_page_offsets_inner(v.cast_mut(), p)? };
+        for &o in ko {
+            let bit = (o - 1) as usize;
+            om[bit / 64] |= 1u64 << (bit % 64);
         }
-        // SAFETY: `offmask` holds `SIFT_OFFMASK_WORDS` writable words.
-        let om = unsafe { slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS) };
-        om.fill(0);
-        // SAFETY: caller guarantees valid `v`.
-        let vr = unsafe { &*v };
-        if vr.keyed {
-            // SAFETY: `v` is valid.
-            let ko = unsafe { keyed_page_offsets_inner(v.cast_mut(), p)? };
-            for &o in ko {
-                let bit = (o - 1) as usize;
-                om[bit / 64] |= 1u64 << (bit % 64);
+    } else {
+        // SAFETY: `p + 1 <= vr.npages`.
+        let cnt = unsafe { *vr.rowstart.add(p as usize + 1) - *vr.rowstart.add(p as usize) };
+        let sl = page_sparse_len_inner(vr, p);
+        if sl > 0 {
+            // SAFETY: `vr.sparse + soff` holds `sl` readable bytes; `om` has `SIFT_OFFMASK_WORDS * 8` bytes.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    vr.sparse.add(soff as usize),
+                    offmask.cast::<u8>(),
+                    sl as usize,
+                );
             }
         } else {
-            // SAFETY: `p + 1 <= vr.npages`.
-            let cnt = unsafe { *vr.rowstart.add(p as usize + 1) - *vr.rowstart.add(p as usize) };
-            let sl = page_sparse_len_inner(vr, p);
-            if sl > 0 {
-                // SAFETY: `vr.sparse + soff` holds `sl` readable bytes; `om` has `SIFT_OFFMASK_WORDS * 8` bytes.
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        vr.sparse.add(soff as usize),
-                        offmask.cast::<u8>(),
-                        sl as usize,
-                    );
-                }
-            } else {
-                let mut w = 0usize;
-                while (w as u32) * 64 < cnt {
-                    let rem = cnt - (w as u32) * 64;
-                    om[w] = if rem >= 64 {
-                        u64::MAX
-                    } else {
-                        (1u64 << rem) - 1
-                    };
-                    w += 1;
-                }
+            let mut w = 0usize;
+            while (w as u32) * 64 < cnt {
+                let rem = cnt - (w as u32) * 64;
+                om[w] = if rem >= 64 {
+                    u64::MAX
+                } else {
+                    (1u64 << rem) - 1
+                };
+                w += 1;
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Rust backend for `sift_cunit_page_offmask`.
@@ -437,7 +434,9 @@ pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
     // SAFETY: caller guarantees valid `v`.
     let soff = page_sparse_off(unsafe { &*v }, p);
     // SAFETY: forwards to `sift_rs_cunit_page_offmask_at`.
-    unsafe { sift_rs_cunit_page_offmask_at(v, p, soff, offmask, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_rs_cunit_page_offmask_at(v, p, soff, offmask))
+    }
 }
 
 fn row_page_inner(v: &SiftCUnitViewC, row: u32) -> u32 {

@@ -588,10 +588,9 @@ fn dv_write_streams_body_impl(
                 };
                 SIFT_DV_MAX_EXTENTS
             ];
-            let mut dir_blk = 0u32;
-            crate::guard::host_try(|eb| {
+            let dir_blk = sift_pg_base::guard::host_out(0u32, |output, eb| {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_dv_fsm_alloc_meta(rel, &mut dir_blk, eb) }
+                unsafe { sift_r3_dv_fsm_alloc_meta(rel, output, eb) }
             })?;
             unsafe { sift_r3_dv_guard_track_blocks(g, &dir_blk, 1) }?;
             let mut next = 0;
@@ -608,10 +607,8 @@ fn dv_write_streams_body_impl(
                     )
                 }
             })?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_dv_guard_track_extents(g, exts.as_ptr(), next, eb) }
-            })?;
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_r3_dv_guard_track_extents(g, exts.as_ptr(), next) }?;
             flush_q(&q, &mut nq)?;
             let mut hdir = *h;
             hdir.nextents = next as u32;
@@ -685,10 +682,8 @@ fn dv_write_streams_body_impl(
                     unsafe { sift_r3_dv_fsm_alloc(rel, capacity, &mut ext, eb) }
                 })?;
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_dv_guard_track_extents(g, &ext, 1, eb) }
-            })?;
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_r3_dv_guard_track_extents(g, &ext, 1) }?;
             for p in 0..capacity {
                 let from = (len as u64).min(payload_bytes(p as u64)) as u32;
                 let chunk = ((len - from) as u64).min(SIFT_PAGE_PAYLOAD as u64) as u32;
@@ -768,19 +763,13 @@ pub extern "C" fn sift_dvb_new(
 pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder, p_1: *const CDvGran) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_dvb_gran(p_0, p_1, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || sift_r3_dvb_gran(p_0, p_1))
     };
 }
 
-pub unsafe fn sift_r3_dvb_gran(
-    b: *mut CDvBuilder,
-    g: *const CDvGran,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_dvb_gran(b: *mut CDvBuilder, g: *const CDvGran) -> Result<(), SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    crate::ffi_guard!(err, { dvb_gran_impl(unsafe { &mut *b }, unsafe { &*g }) })
+    dvb_gran_impl(unsafe { &mut *b }, unsafe { &*g })
 }
 
 pub unsafe fn sift_r3_dvb_raw(

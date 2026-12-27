@@ -67,8 +67,9 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
             })?;
             let mut xmin_ok = !reindex || w.xmin == 2;
             if whole && w.id == witness && !xmin_ok {
-                let mut xc = false;
-                crate::guard::host_try(|eb| leaf::f2r_seal_visible(heap, w.xmin, &mut xc, eb))?;
+                let xc = sift_pg_base::guard::host_out(false, |output, eb| {
+                    leaf::f2r_seal_visible(heap, w.xmin, output, eb)
+                })?;
                 xmin_ok = xc;
             }
             if whole && w.id == witness && xmin_ok {
@@ -154,8 +155,9 @@ pub(super) unsafe fn sift_f2s3_relops_write_hash_try(
     hash: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut oc = core::ptr::null_mut();
-        crate::guard::host_try(|eb| leaf::f2r_try_index_open(index_oid, false, &mut oc, eb))?;
+        let oc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+            leaf::f2r_try_index_open(index_oid, false, output, eb)
+        })?;
         let idx = oc;
         if !idx.is_null() {
             let res = crate::f2::storage::root::rel::meta_ops::meta_set_schema_hash_inner(

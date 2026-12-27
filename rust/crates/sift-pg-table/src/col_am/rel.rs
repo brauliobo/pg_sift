@@ -179,7 +179,7 @@ pub unsafe fn sift_rs_col_build_rel(
     ffi_guard!(err, {
         let mut layouts = [0u32; 3];
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_rel_present_layouts_try(index, layouts.as_mut_ptr(), eb) })?;
+        unsafe { sift_r3_rel_present_layouts_try(index, layouts.as_mut_ptr()) };
         let mut r: *mut c_void = ptr::null_mut();
         let mut r_hash = 0u32;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
@@ -232,9 +232,10 @@ pub unsafe fn sift_rs_col_rekey(
     to: *const c_char,
     out_rekeyed: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut rekeyed = false;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_rel_rekey_run_try(index, attno, from, to, &mut rekeyed, eb) })?;
+    let rekeyed = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_r3_rel_rekey_run_try(index, attno, from, to, output, eb)
+    })?;
     // SAFETY: caller provides writable `out_rekeyed`.
     unsafe { *out_rekeyed = rekeyed };
     Ok(())

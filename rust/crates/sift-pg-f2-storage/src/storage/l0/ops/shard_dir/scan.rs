@@ -363,10 +363,9 @@ pub unsafe fn sift_r3_l0_dir_promote(
                 "sift: the L0 chain through block {cold_tail} exceeds {SIFT_L0_HEAPREF_HARD_PAGES} pages"
             )));
         }
-        let mut pg = ptr::null();
-        crate::guard::host_try(|eb| {
+        let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg, eb) }
+            unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, output, eb) }
         })?;
         // SAFETY: reads slab page header fields from locked page.
         let (flags, prev, cpages, crows, smn) = unsafe {

@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/core/quarantine/sql.c` collection, active-count audit,
 //! and relfile-matching helpers, delegating to `sift-quarantine::shm_ops`.
 
-use crate::guard::host_try;
 use crate::plan::quarantine::orch::{
     shm_view_zero, sift_quar_publish, sift_quar_reap, with_shm_lock,
 };
@@ -224,10 +223,9 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
         let mut live = 0usize;
         for i in 0..n {
             let ent = copy_sl[i];
-            let mut cur = false;
-            host_try(|eb| {
+            let cur = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: checks whether entry file still matches catalog.
-                unsafe { quar_host_file_current_try(&ent, &mut cur, eb) }
+                unsafe { quar_host_file_current_try(&ent, output, eb) }
             })?;
             if cur {
                 copy_sl[live] = ent;
@@ -237,20 +235,18 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             }
         }
         for f in foreign_v.iter().take(nf) {
-            let mut exists = false;
-            host_try(|eb| {
+            let exists = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: checks whether foreign database still exists.
-                unsafe { quar_host_db_exists_try(f.file.db, &mut exists, eb) }
+                unsafe { quar_host_db_exists_try(f.file.db, output, eb) }
             })?;
             if !exists {
                 gone.push(*f);
             }
         }
         for k in spill_a.iter().take(ns) {
-            let mut is_live = false;
-            host_try(|eb| {
+            let is_live = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: checks whether spilled relfile still exists.
-                unsafe { quar_host_spill_live_try(k, &mut is_live, eb) }
+                unsafe { quar_host_spill_live_try(k, output, eb) }
             })?;
             if !is_live {
                 gone.push(CQuarEntry {

@@ -569,25 +569,20 @@ unsafe fn colw_prune_impl(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub unsafe extern "C" fn sift_rs_col_read_lanes(
+pub unsafe fn sift_rs_col_read_lanes(
     unit: *const SiftColUnitC,
     col: c_int,
     sel: *const SiftColSelC,
     vecs: *mut SiftColVecC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `unit` and `unit.src` are valid.
-        let d = unsafe { &*crate::scan::source::ops::sift_col_def((*unit).src, col) };
-        let nlanes = usize::from(d.lanes).max(1);
-        for k in 0..nlanes {
-            // SAFETY: `vecs` holds `nlanes` entries.
-            host_try(|eb| unsafe {
-                sift_rs_col_read(unit, col + (k as c_int), sel, vecs.add(k), eb)
-            })?;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `unit` and `unit.src` are valid.
+    let d = unsafe { &*crate::scan::source::ops::sift_col_def((*unit).src, col) };
+    let nlanes = usize::from(d.lanes).max(1);
+    for k in 0..nlanes {
+        // SAFETY: `vecs` holds `nlanes` entries.
+        host_try(|eb| unsafe { sift_rs_col_read(unit, col + (k as c_int), sel, vecs.add(k), eb) })?;
+    }
+    Ok(())
 }
 
 unsafe fn exact_key(def: &SiftColDef, d: usize, v: &mut SiftColValueC) -> Result<bool, SiftError> {
@@ -805,7 +800,7 @@ unsafe fn list_test(
 ///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub unsafe extern "C" fn sift_rs_colw_test(
+pub unsafe fn sift_rs_colw_test(
     def: *const SiftColDef,
     typid: u32,
     op: c_int,
@@ -814,53 +809,50 @@ pub unsafe extern "C" fn sift_rs_colw_test(
     isnull: *const bool,
     mcxt: *mut HostMemCtx,
     t: *mut SiftColWTestC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe {
-            let def_ref = &*def;
-            ptr::write_bytes(t, 0, 1);
-            let t_ref = &mut *t;
-            t_ref.pred.col = c_int::from(def_ref.id);
-            if op >= SIFT_COLW_SHAPE_FIRST && nvals > 0 && *isnull {
-                t_ref.verdict = SIFT_COLW_NONE;
-            } else if op >= SIFT_COLW_SHAPE_FIRST {
-                let d = if nvals > 0 { *vals } else { 0 };
-                host_try(|eb| shape_test_try(def, typid, op, d, mcxt, t, eb))?;
-            } else if op == SIFT_COLW_ISNULL || op == SIFT_COLW_NOTNULL {
-                set_test_pred(
-                    t_ref,
-                    def_ref,
-                    (if op == SIFT_COLW_ISNULL {
-                        SIFT_COLOP_ISNULL
-                    } else {
-                        SIFT_COLOP_NOTNULL
-                    }) as c_int,
-                    0,
-                    ptr::null(),
-                    op == SIFT_COLW_NOTNULL,
-                );
-            } else if op == SIFT_COLW_IN || op == SIFT_COLW_NOTIN {
-                list_test(
-                    t_ref,
-                    def_ref,
-                    op == SIFT_COLW_NOTIN,
-                    nvals,
-                    vals,
-                    isnull,
-                    mcxt,
-                )?;
-            } else if *isnull {
-                t_ref.verdict = SIFT_COLW_NONE;
-            } else if is_numeric_wide(def_ref) {
-                numeric_cmp_test(t_ref, def_ref, op, *vals, mcxt)?;
-            } else {
-                let v = pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
-                let _ = exact_key(def_ref, *vals, &mut *v)?;
-                set_test_pred(t_ref, def_ref, (SIFT_COLOP_EQ as c_int) + op, 1, v, false);
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe {
+        let def_ref = &*def;
+        ptr::write_bytes(t, 0, 1);
+        let t_ref = &mut *t;
+        t_ref.pred.col = c_int::from(def_ref.id);
+        if op >= SIFT_COLW_SHAPE_FIRST && nvals > 0 && *isnull {
+            t_ref.verdict = SIFT_COLW_NONE;
+        } else if op >= SIFT_COLW_SHAPE_FIRST {
+            let d = if nvals > 0 { *vals } else { 0 };
+            host_try(|eb| shape_test_try(def, typid, op, d, mcxt, t, eb))?;
+        } else if op == SIFT_COLW_ISNULL || op == SIFT_COLW_NOTNULL {
+            set_test_pred(
+                t_ref,
+                def_ref,
+                (if op == SIFT_COLW_ISNULL {
+                    SIFT_COLOP_ISNULL
+                } else {
+                    SIFT_COLOP_NOTNULL
+                }) as c_int,
+                0,
+                ptr::null(),
+                op == SIFT_COLW_NOTNULL,
+            );
+        } else if op == SIFT_COLW_IN || op == SIFT_COLW_NOTIN {
+            list_test(
+                t_ref,
+                def_ref,
+                op == SIFT_COLW_NOTIN,
+                nvals,
+                vals,
+                isnull,
+                mcxt,
+            )?;
+        } else if *isnull {
+            t_ref.verdict = SIFT_COLW_NONE;
+        } else if is_numeric_wide(def_ref) {
+            numeric_cmp_test(t_ref, def_ref, op, *vals, mcxt)?;
+        } else {
+            let v = pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
+            let _ = exact_key(def_ref, *vals, &mut *v)?;
+            set_test_pred(t_ref, def_ref, (SIFT_COLOP_EQ as c_int) + op, 1, v, false);
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }

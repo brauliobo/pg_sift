@@ -423,10 +423,10 @@ pub unsafe fn vm_io_try(
                 c.cur_pd.clear();
                 c.cur_metas.clear();
                 if tv.l0_head != INVALID_BLOCK_NUMBER {
-                    let mut tmp = ptr::null_mut();
-                    host_try(|eb| unsafe {
-                        sift_f2s3_chk_mcxt_create_try(c"sift vm unsettled".as_ptr(), &mut tmp, eb)
-                    })?;
+                    let tmp =
+                        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                            sift_f2s3_chk_mcxt_create_try(c"sift vm unsettled".as_ptr(), output, eb)
+                        })?;
                     let old = unsafe { sift_r3_mcxt_switch(tmp) };
                     let l0_res = (|| -> Result<(), SiftError> {
                         let mut rb = ptr::null_mut();

@@ -576,12 +576,11 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
         if dv_blk != INVALID_BLOCK_NUMBER {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let ngranules = if unsafe { (*masks_p).is_null() } {
-                let mut ng = 0u32;
-                crate::guard::host_try(|eb| {
+                let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe {
                         sift_r3_vac_open_part_masks_try(
-                            rel, e, d, part_p, dir_p, masks_p, &mut ng, eb,
+                            rel, e, d, part_p, dir_p, masks_p, output, eb,
                         )
                     }
                 })?;

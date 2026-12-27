@@ -19,7 +19,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -696,38 +696,33 @@ pub unsafe fn sift_rs_colw_set_fill(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_colw_add`.
-///
 /// # Safety
-/// `w`, `b`, and `err` must be valid C-ABI pointers.
+/// `w`, `b` must be valid C-ABI pointers.
 pub unsafe fn sift_rs_colw_add(
     w: *mut ColSegWriter,
     b: *const SiftColBatchC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `w` and `b`.
-        let w = unsafe { &mut *w };
-        // SAFETY: switches into `w.mcxt`, always restored before returning.
-        let old = unsafe { sift_r3_mcxt_switch(w.mcxt) };
-        let res = if w.fill.is_null() || w.found.is_null() {
-            // SAFETY: `b` is valid.
-            unsafe { colw_add_inner(w, &*b) }
-        } else {
-            // SAFETY: wraps batch in found view, invokes fill callback, adds unit, releases view.
-            let view = unsafe { sift_cfound_view(w.found, b) };
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            let fill_res = unsafe { sift_r3_fill_batch(w.fill, view) };
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            let add_res = fill_res.and_then(|()| unsafe { colw_add_inner(w, &*view) });
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            unsafe { sift_cfound_done(w.found) };
-            add_res
-        };
-        // SAFETY: restores previous MemoryContext.
-        unsafe { sift_r3_mcxt_switch(old) };
-        res
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `w` and `b`.
+    let w = unsafe { &mut *w };
+    // SAFETY: switches into `w.mcxt`, always restored before returning.
+    let old = unsafe { sift_r3_mcxt_switch(w.mcxt) };
+    let res = if w.fill.is_null() || w.found.is_null() {
+        // SAFETY: `b` is valid.
+        unsafe { colw_add_inner(w, &*b) }
+    } else {
+        // SAFETY: wraps batch in found view, invokes fill callback, adds unit, releases view.
+        let view = unsafe { sift_cfound_view(w.found, b) };
+        // SAFETY: pointers and bounds validated by segment writer invariants.
+        let fill_res = unsafe { sift_r3_fill_batch(w.fill, view) };
+        // SAFETY: pointers and bounds validated by segment writer invariants.
+        let add_res = fill_res.and_then(|()| unsafe { colw_add_inner(w, &*view) });
+        // SAFETY: pointers and bounds validated by segment writer invariants.
+        unsafe { sift_cfound_done(w.found) };
+        add_res
+    };
+    // SAFETY: restores previous MemoryContext.
+    unsafe { sift_r3_mcxt_switch(old) };
+    res
 }
 
 pub(super) unsafe fn init_si_array(

@@ -326,10 +326,8 @@ unsafe { sift_rs_fsm_effective_high_water(hrel, hw, nblocks, &mut eff_hw, &mut e
         }
     }
     let mut stats = CSiftFsmStats::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_fsm_stats_fast(hrel, &mut stats, eb) }
-    })?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_rs_fsm_stats_fast(hrel, &mut stats) }?;
     let reusable: u64 = stats.class_blocks.iter().sum();
     if reusable == 0 || !tail_enough(reusable, eff_hw, false) {
         return Ok(SHRINK_STILL_OPEN);

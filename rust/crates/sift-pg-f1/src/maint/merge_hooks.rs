@@ -244,9 +244,8 @@ pub(crate) unsafe fn mrg_mostly_dead_rs(
 pub(crate) unsafe fn maint_wbuf_read_due_rs(
     index: *mut HostRel,
     out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_maint_wbuf_read_due_idx(index, out, eb) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_maint_wbuf_read_due_idx(index, out) }
 }
 
 pub(crate) unsafe fn maint_buffer_request_rs(

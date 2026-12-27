@@ -149,9 +149,8 @@ unsafe fn setup_target(
     }?;
     t.index = c.index_oid;
     let spec = c.spec;
-    let mut st = ptr::null_mut();
-    host_try(|eb| unsafe {
-        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, spec, &mut st, eb)
+    let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(idx, spec, output, eb)
     })?;
     t.stage = st;
     t.cells = c.cells;
@@ -415,8 +414,9 @@ pub(super) unsafe fn trk_trigger_rust(
 
             if test_no_track {
                 if !muted && entry_index != 0 {
-                    let mut oc = core::ptr::null_mut();
-                    crate::guard::host_try(|eb| leaf::f2r_open_track(entry_index, &mut oc, eb))?;
+                    let oc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+                        leaf::f2r_open_track(entry_index, output, eb)
+                    })?;
                     let idx = oc;
                     let m = read_meta_inner(idx.cast())?;
                     if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 {
@@ -456,8 +456,9 @@ pub(super) unsafe fn trk_trigger_rust(
                 if !ctx_ptr.is_null() {
                     drop(Box::from_raw(ctx_ptr));
                 }
-                let mut rc = core::ptr::null_mut();
-                crate::guard::host_try(|eb| leaf::f2r_reset_track(entry, &mut rc, eb))?;
+                let rc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+                    leaf::f2r_reset_track(entry, output, eb)
+                })?;
                 let boxed = Box::new(TrackCtxRs {
                     cid: 0,
                     generation: 0,
@@ -522,9 +523,8 @@ pub(super) unsafe fn trk_trigger_rust(
                         pg_free(oids.cast());
                     }
                     ctx.live = ctx.own.index != 0 || !ctx.copies.is_empty();
-                    let mut dc = core::ptr::null_mut();
-                    crate::guard::host_try(|eb| {
-                        leaf::f2r_diff_context(ctx.cx, idx, ctx.live, &mut dc, eb)
+                    let dc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+                        leaf::f2r_diff_context(ctx.cx, idx, ctx.live, output, eb)
                     })?;
                     ctx.diff_cx = dc;
                 }

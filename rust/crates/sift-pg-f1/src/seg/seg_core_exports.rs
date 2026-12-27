@@ -454,8 +454,6 @@ pub(crate) unsafe fn cseg_live_rows(
     Ok(live)
 }
 
-/// FFI entrypoint for `sift_cseg_page_rows`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_page_rows(
@@ -465,35 +463,32 @@ pub unsafe fn sift_rs_cseg_page_rows(
     first: *mut u32,
     offmask: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: zero-initialized `SiftCUnitViewC`.
-        let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_view_impl`.
-        if !unsafe { cseg_unit_view_impl(seg, u, &mut v)? } {
-            // SAFETY: `seg` is valid and non-null per caller contract.
-            let id = unsafe { (*(*seg).sbdir.add(u as usize)).id };
-            return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: zero-initialized `SiftCUnitViewC`.
+    let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_unit_view_impl`.
+    if !unsafe { cseg_unit_view_impl(seg, u, &mut v)? } {
+        // SAFETY: `seg` is valid and non-null per caller contract.
+        let id = unsafe { (*(*seg).sbdir.add(u as usize)).id };
+        return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
+    }
+    let pg = blk % (SIFT_SB_PAGES as u32);
+    let mut found = false;
+    for p in 0..v.npages {
+        if u32::from(v.page[p as usize]) == pg {
+            // SAFETY: `first` and `offmask` are valid.
+            unsafe { *first = *v.rowstart.add(p as usize) };
+            crate::guard::host_try(|eb| {
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_page_offmask`.
+                unsafe { sift_rs_cunit_page_offmask(&v, p, offmask, eb) }
+            })?;
+            found = true;
+            break;
         }
-        let pg = blk % (SIFT_SB_PAGES as u32);
-        let mut found = false;
-        for p in 0..v.npages {
-            if u32::from(v.page[p as usize]) == pg {
-                // SAFETY: `first` and `offmask` are valid.
-                unsafe { *first = *v.rowstart.add(p as usize) };
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cunit_page_offmask`.
-                    unsafe { sift_rs_cunit_page_offmask(&v, p, offmask, eb) }
-                })?;
-                found = true;
-                break;
-            }
-        }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = found };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = found };
+    Ok(())
 }
 
 /// # Safety

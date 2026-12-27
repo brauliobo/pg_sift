@@ -595,9 +595,8 @@ pub unsafe fn cc_pd_load_try(
     stable_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-    let mut cx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), &mut cx, eb)
+    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), output, eb)
     })?;
     let res = (|| -> Result<(*mut PendDelLogRs, CPageStamp, bool, bool), SiftError> {
         let per =
@@ -641,9 +640,8 @@ pub unsafe fn cc_pd_load_try(
             let mut npages = 0u32;
             let mut blk = head;
             while blk != INVALID_BLOCK_NUMBER {
-                let mut buf = 0i32;
-                host_try(|eb| unsafe {
-                    sift_f2_pg_pd_lock_page_try(rel, blk, probe.part_id, &mut buf, eb)
+                let buf = sift_pg_base::guard::host_out(0i32, |output, eb| unsafe {
+                    sift_f2_pg_pd_lock_page_try(rel, blk, probe.part_id, output, eb)
                 })?;
                 let page = unsafe { sift_f2_pg_buf_page(buf) };
                 let pd = unsafe { &*page.add(SIFT_PAGE_HDR_SIZE).cast::<PendDelPageHdr>() };

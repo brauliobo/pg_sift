@@ -414,9 +414,8 @@ pub unsafe fn lock_stage_rows_among_try(
     tids: *const u64,
     n: c_int,
     held: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_stage_rows_among(rel, tids, n, held, err) }
+) -> Result<(), SiftError> {
+    unsafe { sift_r3_stage_rows_among(rel, tids, n, held) }
 }
 
 pub unsafe fn lock_dirty_snap_apply(
@@ -461,7 +460,7 @@ pub unsafe fn lock_2pc_acquire_try(
     tid: u64,
     lockmode: c_int,
     first: bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     lock_op(
         9,
         &mut CSiftF2PgIo {
@@ -568,7 +567,7 @@ pub unsafe fn mx_free(s: *mut CSiftMxMembers) {
     *m = unsafe { core::mem::zeroed() };
 }
 
-pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), sift_host::SiftError> {
+pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), SiftError> {
     unsafe { mx_free(m_p) };
     let m = unsafe { &mut *m_p };
     m.mx = mx;
@@ -604,7 +603,7 @@ pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), sift_
     Ok(())
 }
 
-pub unsafe fn ask_answer_try(a: *mut CSiftXidAsk) -> Result<(), sift_host::SiftError> {
+pub unsafe fn ask_answer_try(a: *mut CSiftXidAsk) -> Result<(), SiftError> {
     crate::pg_leaf::check_interrupts()?;
     let ask = unsafe { &mut *a };
     if ask.n + ask.nq > SIFT_ASK_MAX as i32 {
@@ -641,7 +640,7 @@ pub unsafe fn hold_do_try(
     o_p: *mut CSiftHoldOutside,
     mode: c_int,
     grow: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     crate::pg_leaf::check_interrupts()?;
     let o = unsafe { &mut *o_p };
     if o.answer {

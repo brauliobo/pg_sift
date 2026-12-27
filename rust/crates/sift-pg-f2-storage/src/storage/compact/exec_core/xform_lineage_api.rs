@@ -638,8 +638,8 @@ pub unsafe fn sift_transform_draft_clone(src: *const CSiftTransformDraft) -> CSi
     // SAFETY: `CSiftTransformDraft` is POD; zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_xform_pg_visit(13);
-        pg_rs_call_out(ptr::null_mut(), zeroed(), |dst, eb| {
-            sift_rs_xform_draft_clone(src, dst, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), zeroed(), |dst| {
+            sift_rs_xform_draft_clone(src, dst)
         })
     }
 }

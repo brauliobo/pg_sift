@@ -237,15 +237,14 @@ unsafe fn part_sink_push_row(
             let res = (|| -> Result<(), SiftError> {
                 part_sink_finish_part(es)?;
                 es.epoch = epoch;
-                let mut w = ptr::null_mut();
-                crate::guard::host_try(|eb| {
+                let w = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_r3_part_stream_begin(
                         es.bs,
                         es.part_idx,
                         (*es.st).shared_codecs.cast(),
                         es.est_rows,
                         es.est_bytes,
-                        &mut w,
+                        output,
                         eb,
                     )
                 })?;
@@ -308,14 +307,8 @@ unsafe fn stage_merge_batch(
             ptr::null_mut()
         };
         let mut eb = SiftErrBuf::zeroed();
-        let mut batch_cx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            sift_r3_bs_allocset_create_try(
-                merge_cx,
-                c"sift f2 stage batch".as_ptr(),
-                &mut batch_cx,
-                eb,
-            )
+        let batch_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_bs_allocset_create_try(merge_cx, c"sift f2 stage batch".as_ptr(), output, eb)
         })?;
         let old_cx = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(batch_cx);

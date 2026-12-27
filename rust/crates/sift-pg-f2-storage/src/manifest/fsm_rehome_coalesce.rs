@@ -97,10 +97,9 @@ pub unsafe fn sift_rs_fsm_move_meta_below(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let exclusive = unsafe { sift_fsm_meta_move_active(rel) };
     let hrel = rel;
-    let mut lack = 0u32;
-    crate::guard::host_try(|eb| {
+    let lack = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, &mut lack, eb) }
+        unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, output, eb) }
     })?;
     if lack == 0 {
         *out_ok = true;
@@ -129,10 +128,9 @@ pub unsafe fn sift_rs_fsm_move_meta_below(
         return Ok(());
     }
     unsafe { adopt_below(rel, ext.as_ptr(), n)? };
-    let mut rem = 0u32;
-    crate::guard::host_try(|eb| {
+    let rem = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, &mut rem, eb) }
+        unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, output, eb) }
     })?;
     *out_ok = rem == 0;
     Ok(())
@@ -148,18 +146,16 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let hrel = rel;
-    let mut needed = 0u32;
-    crate::guard::host_try(|eb| {
+    let needed = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, &mut needed, eb) }
+        unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, output, eb) }
     })?;
     let target = if needed != 0 {
         needed
     } else {
-        let mut m = 0u32;
-        crate::guard::host_try(|eb| {
+        let m = sift_pg_base::guard::host_out(0u32, |output, eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_fsm_meta_short_below(hrel, from, true, &mut m, eb) }
+            unsafe { sift_rs_fsm_meta_short_below(hrel, from, true, output, eb) }
         })?;
         m
     };
@@ -175,10 +171,9 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
     if n > 0 {
         unsafe { adopt_below(rel, &ext, n)? };
     }
-    let mut rem = 0u32;
-    crate::guard::host_try(|eb| {
+    let rem = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, &mut rem, eb) }
+        unsafe { sift_rs_fsm_meta_short_below(hrel, from, false, output, eb) }
     })?;
     *out_ok = rem == 0;
     Ok(())

@@ -53,8 +53,9 @@ pub(crate) fn keys_doc_impl(
     with_mcxt(cx, || {
         if !any {
             if info.is_unique && info.nulls_not_distinct {
-                let mut out = ptr::null_mut();
-                host_try(|eb| unsafe { bm25a_cstring_to_text_try(b"".as_ptr(), 0, &mut out, eb) })?;
+                let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    bm25a_cstring_to_text_try(b"".as_ptr(), 0, output, eb)
+                })?;
                 return Ok(out);
             }
             return Ok(ptr::null_mut());
@@ -91,9 +92,8 @@ pub(crate) fn keys_doc_impl(
                 Some("Index fewer or shorter columns."),
             ));
         }
-        let mut doc = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_cstring_to_text_try(ptr::null(), total_len as c_int, &mut doc, eb)
+        let doc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            bm25a_cstring_to_text_try(ptr::null(), total_len as c_int, output, eb)
         })?;
         let mut dst_ptr = ptr::null();
         let mut _dst_len = 0;
@@ -380,14 +380,13 @@ fn attr_src_impl(wt: *mut c_void, mcxt: *mut c_void) -> Result<*mut CSiftAttrSrc
     for c in 0..(ncols as usize).min(SIFT_ATTR_MAXCOLS) {
         intlike[c] = is_intlike(types[c]);
     }
-    let mut raw_src = ptr::null_mut();
-    host_try(|eb| unsafe {
+    let raw_src = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         bm25a_palloc_try(
             mcxt,
             core::mem::size_of::<CSiftAttrSrc>(),
             true,
             false,
-            &mut raw_src,
+            output,
             eb,
         )
     })?;
@@ -562,8 +561,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
     for &(_loc, doc_idx) in &order {
         check_interrupts()?;
         if bytes >= limit {
-            let mut _added = 0usize;
-            host_try(|eb| unsafe {
+            let _added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
                 bm25a_doctext_window_store_try(
                     dt,
                     doc_idx,
@@ -571,7 +569,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
                     ptr::null_mut(),
                     0,
                     false,
-                    &mut _added,
+                    output,
                     eb,
                 )
             })?;
@@ -580,8 +578,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
         let (blk, off) = unpack_tid(unsafe { bm25a_doctext_window_get_key(dt, doc_idx) });
         doctext_snapshot(dt, &mut st)?;
         if !doctext_fetch(dt, &mut st, blk, off)? {
-            let mut _added = 0usize;
-            host_try(|eb| unsafe {
+            let _added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
                 bm25a_doctext_window_store_try(
                     dt,
                     doc_idx,
@@ -589,7 +586,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
                     ptr::null_mut(),
                     0,
                     false,
-                    &mut _added,
+                    output,
                     eb,
                 )
             })?;
@@ -611,8 +608,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
             let t = keys_doc_impl(keys, values.as_ptr(), isnull.as_ptr(), pt_cx)?;
             Ok((t, u))
         })?;
-        let mut added = 0usize;
-        host_try(|eb| unsafe {
+        let added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
             bm25a_doctext_window_store_try(
                 dt,
                 doc_idx,
@@ -620,7 +616,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
                 t,
                 ukey_opt.unwrap_or(0),
                 ukey_opt.is_some(),
-                &mut added,
+                output,
                 eb,
             )
         })?;
@@ -757,8 +753,9 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
 ) -> *mut c_void {
     pg_call(index, || {
         let cur_cx = unsafe { bm25a_mcxt_current() };
-        let mut keys_buf = ptr::null_mut();
-        host_try(|eb| unsafe { bm25a_palloc_try(cur_cx, 4096, true, false, &mut keys_buf, eb) })?;
+        let keys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            bm25a_palloc_try(cur_cx, 4096, true, false, output, eb)
+        })?;
         let r = (|| {
             unsafe { bm25a_doc_keys_init_try(index, keys_buf, cur_cx, false) }?;
             keys_doc_impl(keys_buf, values, isnull, cx)
@@ -790,8 +787,9 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
             )
         }?;
         let cx = unsafe { bm25a_mcxt_current() };
-        let mut keys_buf = ptr::null_mut();
-        host_try(|eb| unsafe { bm25a_palloc_try(cx, 4096, true, false, &mut keys_buf, eb) })?;
+        let keys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            bm25a_palloc_try(cx, 4096, true, false, output, eb)
+        })?;
         let r = (|| {
             unsafe { bm25a_doc_keys_init_try(index, keys_buf, cx, false) }?;
             keys_doc_impl(keys_buf, values.as_ptr(), isnull.as_ptr(), cx)

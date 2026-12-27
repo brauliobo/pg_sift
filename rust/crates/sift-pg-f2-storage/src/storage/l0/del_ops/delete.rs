@@ -642,10 +642,9 @@ pub(crate) fn locate_ordered_impl(
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let nrows = unsafe { *dir.byte_add((g as usize) * 64 + 12).cast::<u16>() };
-        let mut tids = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_del_part_read_tids_try(rel, part, dir, g, &mut tids, eb) }
+            unsafe { sift_r3_del_part_read_tids_try(rel, part, dir, g, output, eb) }
         })?;
         mark_granule(pgen, g, tids, nrows, cs, done, mk, dead_rows, rm, &mut hits);
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

@@ -6,7 +6,7 @@ use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -571,20 +571,16 @@ pub unsafe fn sift_rs_colsort_sample_end(ptr: *mut c_void, entries: u64) -> Resu
     Ok(())
 }
 
-/// FFI entrypoint for `sift_colsort_done`.
-///
 /// # Safety
-/// `ptr` and `err` must be valid.
-pub unsafe fn sift_rs_colsort_done(ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+/// `ptr` must be valid.
+pub unsafe fn sift_rs_colsort_done(ptr: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_done_impl`.
-    crate::ffi_guard!(err, { unsafe { colsort_done_impl(ptr) } })
+    unsafe { colsort_done_impl(ptr) }
 }
 
-/// FFI entrypoint for `sift_colsort_end`.
-///
 /// # Safety
-/// `ptr` and `err` must be valid.
-pub unsafe fn sift_rs_colsort_end(ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+/// `ptr` must be valid.
+pub unsafe fn sift_rs_colsort_end(ptr: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `colsort_end_impl`.
-    crate::ffi_guard!(err, { unsafe { colsort_end_impl(ptr) } })
+    unsafe { colsort_end_impl(ptr) }
 }

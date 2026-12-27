@@ -76,43 +76,40 @@ pub unsafe extern "C" fn sift_rs_du64g_add(
 /// # Safety
 /// `d`, `done_out` valid; `gids`/`vals` hold `n` elements when `n > 0`;
 /// `stats` null or writable; `err` null or writable `SiftErrBuf`.
-pub unsafe extern "C" fn sift_rs_du64g_add_batch(
+pub unsafe fn sift_rs_du64g_add_batch(
     d: *mut SiftRsDu64G,
     gids: *const u32,
     vals: *const u64,
     n: u32,
     stats: *mut SiftDuStats,
     done_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid handles and slices for `n` items.
-        let (set, done_slot, gs, vs, mut st) = unsafe {
-            (
-                req_mut(d, "sift_rs_du64g_add_batch")?,
-                req_mut(done_out, "sift_rs_du64g_add_batch: done_out")?,
-                c_slice(gids, n as usize),
-                c_slice(vals, n as usize),
-                stats.as_mut(),
-            )
-        };
-        if gs.is_empty() || vs.is_empty() {
-            *done_slot = 0;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid handles and slices for `n` items.
+    let (set, done_slot, gs, vs, mut st) = unsafe {
+        (
+            req_mut(d, "sift_rs_du64g_add_batch")?,
+            req_mut(done_out, "sift_rs_du64g_add_batch: done_out")?,
+            c_slice(gids, n as usize),
+            c_slice(vals, n as usize),
+            stats.as_mut(),
+        )
+    };
+    if gs.is_empty() || vs.is_empty() {
+        *done_slot = 0;
+        return Ok(());
+    }
+    let host = CAbiHost;
+    for (i, (&g, &v)) in gs.iter().zip(vs.iter()).enumerate() {
+        if (i & 255) == 0 {
+            check_interrupts(&host)?;
+        }
+        if !set.0.put_one(g, v, du64_pair_hash(v, g), st.as_deref_mut()) {
+            *done_slot = i as u32;
             return Ok(());
         }
-        let host = CAbiHost;
-        for (i, (&g, &v)) in gs.iter().zip(vs.iter()).enumerate() {
-            if (i & 255) == 0 {
-                check_interrupts(&host)?;
-            }
-            if !set.0.put_one(g, v, du64_pair_hash(v, g), st.as_deref_mut()) {
-                *done_slot = i as u32;
-                return Ok(());
-            }
-        }
-        *done_slot = n;
-        Ok(())
-    })
+    }
+    *done_slot = n;
+    Ok(())
 }
 
 /// Finalizes radix buckets and builds per-group counts before `sift_rs_du64g_groups_next`.

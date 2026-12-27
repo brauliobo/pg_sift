@@ -82,7 +82,9 @@ pub(super) fn truncate_tail_rs(
         return Err(st);
     }
     maint_lock(index, true, err)?;
-    let st = unsafe { sift_rs_f1_maint_truncate(index, PG_ELEVEL_NOTICE, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_rs_f1_maint_truncate(index, PG_ELEVEL_NOTICE))
+    };
     maint_unlock(index, true);
     if !st.is_ok() {
         return Err(st);
@@ -198,14 +200,15 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let cap = sift_vacuum_rewrite_cap();
             let mut freed = 0u32;
             let st = unsafe {
-                sift_rs_f1_space_budget(
-                    idx.cast(),
-                    ptr::null(),
-                    PG_ELEVEL_DEBUG2 as i32,
-                    cap,
-                    &mut freed,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_f1_space_budget(
+                        idx.cast(),
+                        ptr::null(),
+                        PG_ELEVEL_DEBUG2 as i32,
+                        cap,
+                        &mut freed,
+                    )
+                })
             };
             let written = sift_store_space_written().wrapping_sub(before);
             maint_unlock(idx.cast(), true);

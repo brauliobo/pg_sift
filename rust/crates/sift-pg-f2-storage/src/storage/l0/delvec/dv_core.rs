@@ -176,12 +176,10 @@ pub(super) fn dv_row_seen(
     }
     // SAFETY: `g.xmax` has `g.ndead` elements.
     let x = unsafe { *g.xmax.add(i) };
-    let mut out = false;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: `sift_r3_dv_vis_deleted_cached_try` wraps `sift_vis_deleted_cached`.
-        unsafe { sift_r3_dv_vis_deleted_cached_try(xc, x.xmax, x.cmax, &mut out, eb) }
-    })?;
-    Ok(out)
+        unsafe { sift_r3_dv_vis_deleted_cached_try(xc, x.xmax, x.cmax, output, eb) }
+    })
 }
 
 pub(crate) fn read_stream_impl(
@@ -201,10 +199,9 @@ pub(crate) fn read_stream_impl(
     let part_gen = unsafe { *desc_u64_mut(desc.cast_mut(), DESC_PART_GEN_OFF) };
 
     let mut page0 = [0u8; SIFT_PAGE_PAYLOAD];
-    let mut used = 0u32;
-    crate::guard::host_try(|eb| {
+    let used = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: `sift_r3_dv_read_page_try` wraps PG page read + `sift_page_expect`.
-        unsafe { sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page0.as_mut_ptr(), &mut used, eb) }
+        unsafe { sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page0.as_mut_ptr(), output, eb) }
     })?;
     let hsz = core::mem::size_of::<CDvHeaderData>();
     if (used as usize) < hsz {
@@ -357,10 +354,9 @@ pub(super) fn gran_unabort(
         // SAFETY: `g.xmax` has `g.ndead` elements.
         let xm = unsafe { (*g.xmax.add(r)).xmax };
         if xid_is_normal(xm) {
-            let mut st_out = 0;
-            crate::guard::host_try(|eb| {
+            let st_out = sift_pg_base::guard::host_out(0, |output, eb| {
                 // SAFETY: `sift_r3_dv_horizon_status_try` wraps `sift_xid_horizon_status`.
-                unsafe { sift_r3_dv_horizon_status_try(hc, xm, &mut st_out, eb) }
+                unsafe { sift_r3_dv_horizon_status_try(hc, xm, output, eb) }
             })?;
             if st_out == SIFT_H_ABORTED {
                 continue;
@@ -558,12 +554,9 @@ pub(crate) fn dv_extents_impl(
     }
     if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
         let mut page = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut used = 0u32;
-        crate::guard::host_try(|eb| {
+        let used = sift_pg_base::guard::host_out(0u32, |output, eb| {
             // SAFETY: `sift_r3_dv_read_page_try` reads and checks page header.
-            unsafe {
-                sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page.as_mut_ptr(), &mut used, eb)
-            }
+            unsafe { sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page.as_mut_ptr(), output, eb) }
         })?;
         let hsz = core::mem::size_of::<CDvHeaderData>();
         let esz = core::mem::size_of::<CExtent>();

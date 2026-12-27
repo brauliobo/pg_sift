@@ -165,9 +165,8 @@ pub unsafe fn sift_r3_cc_blob_ints(
     k0: c_int,
     k1: c_int,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, { cc_blob_ints_impl(p, avail, nvals, k0, k1, out) })
+) -> Result<(), sift_host::SiftError> {
+    cc_blob_ints_impl(p, avail, nvals, k0, k1, out)
 }
 
 /// # Safety

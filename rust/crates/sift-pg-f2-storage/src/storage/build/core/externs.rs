@@ -109,10 +109,9 @@ pub(crate) unsafe fn sift_r3_bs_build_part_gen_try(
 pub(crate) unsafe fn sift_r3_bs_preagg_grow_try(
     pa: *mut c_void,
     new_cap: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_preagg_v2_grow`.
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_preagg_v2_grow(pa.cast(), new_cap)) }
+    unsafe { sift_rs_preagg_v2_grow(pa.cast(), new_cap) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_preagg_finish_ng_try(
@@ -120,14 +119,9 @@ pub(crate) unsafe fn sift_r3_bs_preagg_finish_ng_try(
     ng: u32,
     len_out: *mut u64,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_preagg_v2_finish_ng`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_preagg_v2_finish_ng(pa.cast(), ng, len_out, out)
-        })
-    }
+    unsafe { sift_rs_preagg_v2_finish_ng(pa.cast(), ng, len_out, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_write_version_try(
@@ -222,14 +216,9 @@ pub(crate) unsafe fn sift_r3_bs_kll_add_section_try(
     kll: *mut c_void,
     secs: *mut CSecInput,
     nsec: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_f2_kll_add_section`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_f2_kll_add_section(kll.cast(), secs.cast(), nsec)
-        })
-    }
+    unsafe { sift_rs_f2_kll_add_section(kll.cast(), secs.cast(), nsec) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_uniq_filter_begin_try(
@@ -237,10 +226,9 @@ pub(crate) unsafe fn sift_r3_bs_uniq_filter_begin_try(
     est_rows: u64,
     cx: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_uniq_filter_begin`.
-    unsafe { sift_rs_uniq_filter_begin(rel, est_rows, cx.cast(), out, err) }
+    unsafe { sift_rs_uniq_filter_begin(rel, est_rows, cx.cast(), out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_uniq_filter_add_try(
@@ -248,10 +236,9 @@ pub(crate) unsafe fn sift_r3_bs_uniq_filter_add_try(
     gcols: *const CColIn,
     nc: c_int,
     cnt: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_uniq_filter_add_cols`.
-    unsafe { sift_rs_uniq_filter_add_cols(uf, gcols.cast(), nc, cnt, err) }
+    unsafe { sift_rs_uniq_filter_add_cols(uf, gcols.cast(), nc, cnt) }
 }
 #[allow(clippy::too_many_arguments)]
 #[inline]
@@ -297,13 +284,10 @@ pub(crate) unsafe fn sift_r3_bs_part_add_tstride_try(
     ng: u32,
     off: *const u32,
     tstride: *const CPartBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_r3_part_add_tstride_section`.
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            sift_r3_part_add_tstride_section(secs.cast(), nsec, ng, off.cast_mut(), tstride.cast())
-        })
+        sift_r3_part_add_tstride_section(secs.cast(), nsec, ng, off.cast_mut(), tstride.cast())
     }
 }
 #[inline]
@@ -324,8 +308,7 @@ pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(
     fmt21_flags: *mut u32,
     req_compat: *mut u64,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_part_prepare_sections`.
     unsafe {
         sift_rs_part_prepare_sections(
@@ -335,7 +318,6 @@ pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(
             fmt21_flags,
             req_compat,
             out.cast(),
-            err,
         )
     }
 }
@@ -381,14 +363,9 @@ pub(crate) unsafe fn sift_r3_bs_part_publish_caps_try(
     hdr_ver: u16,
     fmt21_flags: u32,
     req_compat: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_rs_part_publish_caps`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat)
-        })
-    }
+    unsafe { sift_rs_part_publish_caps(rel, hdr_ver, fmt21_flags, req_compat) }
 }
 
 pub(crate) use super::externs_rust::*;

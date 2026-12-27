@@ -130,15 +130,16 @@ pub(super) fn rewrite_stats(
         let mut nsegs = 0;
         let segs = unsafe { sift_r3_dir_segs(snapshot, &mut nsegs) };
         crate::try_status!(unsafe {
-            crate::store::store::sift_rs_f1_dir_shared_sbs(
-                segs.cast(),
-                nsegs,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut shared_listed,
-                &mut shared,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                crate::store::store::sift_rs_f1_dir_shared_sbs(
+                    segs.cast(),
+                    nsegs,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut shared_listed,
+                    &mut shared,
+                )
+            })
         });
         result.scans_paid = pc;
         result.covered = uc;
@@ -296,9 +297,7 @@ pub(super) fn redecide(index: *mut HostRel, busy: bool) -> Result<bool, SiftErro
 }
 pub(super) fn auto_keys(index: *mut HostRel, segments: Ptr, count: i64) -> Result<bool, SiftError> {
     let mut result = bool::default();
-    host_try(|eb| unsafe {
-        sift_rs_col_auto_keys_merge(index, segments.cast(), count as c_int, &mut result, eb)
-    })?;
+    unsafe { sift_rs_col_auto_keys_merge(index, segments.cast(), count as c_int, &mut result) }?;
     Ok(result)
 }
 #[derive(Default)]
@@ -455,5 +454,5 @@ pub(super) fn allocate(
     Ok(result)
 }
 pub(super) fn report_keys(index: *mut HostRel) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_rs_col_auto_keys_report(index, eb) })
+    unsafe { sift_rs_col_auto_keys_report(index) }
 }

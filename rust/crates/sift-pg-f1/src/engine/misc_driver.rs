@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                 };
                 if !setup.bridge.is_null() {
                     hb.score = score.as_ptr();
-                    let nk = host_out(0i32, |output, err| unsafe {
+                    let nk = unsafe {
                         sift_cpg_hyb_bridge_probe(
                             setup.bridge,
                             tid,
@@ -283,10 +283,8 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                             n,
                             kept.as_mut_ptr(),
                             score.as_mut_ptr(),
-                            output,
-                            err,
                         )
-                    })?;
+                    };
                     pass = nk > 0;
                     hb.live = kept.as_ptr();
                 }
@@ -612,9 +610,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
     let nk = nkeys.max(0) as usize;
     let mut codes = Vec::with_capacity(nk.max(1));
     for i in 0..nk {
-        let c = host_out(0i64, |output, err| unsafe {
-            sift_cpg_scope_key_code(key_type, *keys.add(i), output, err)
-        })?;
+        let c = unsafe { sift_cpg_scope_key_code(key_type, *keys.add(i)) };
         codes.push(c);
     }
     let groups = if by_key { nk } else { 1 };
@@ -635,9 +631,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
         for i in 0..(n as usize) {
             let p = unsafe { *pairs.add(i) };
             if i == 0 || p.member != unsafe { (*pairs.add(i - 1)).member } {
-                let d = host_out(0usize, |output, err| unsafe {
-                    sift_cpg_scope_key_datum(member_type, p.member, output, err)
-                })?;
+                let d = unsafe { sift_cpg_scope_key_datum(member_type, p.member) };
                 unsafe {
                     *mem_ptr.add(out_n as usize) = d;
                     *nk_ptr.add(out_n as usize) = 0;

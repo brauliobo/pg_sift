@@ -499,7 +499,9 @@ pub(crate) unsafe fn ref_fetch_try(
         let mut jnull = 0u32;
         let mut enc_out = 0u32;
         res = unsafe {
-            sift_rs_wbuf_encode_row(&mut rr.refpay, schema, &row, &mut jnull, &mut enc_out, err)
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_wbuf_encode_row(&mut rr.refpay, schema, &row, &mut jnull, &mut enc_out)
+            })
         };
         if res != SiftStatus::Ok {
             break;

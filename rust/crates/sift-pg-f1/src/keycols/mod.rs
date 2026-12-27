@@ -406,8 +406,6 @@ pub unsafe extern "C" fn sift_col_list_has(list: *const c_char, name: *const c_c
     list_has_str(unsafe { cstr_to_str(list) }, unsafe { cstr_to_str(name) })
 }
 
-/// FFI entrypoint for `sift_col_key_attr`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_key_attr(
@@ -416,15 +414,12 @@ pub unsafe fn sift_rs_col_key_attr(
     schema: *const SiftColSchema,
     d: *const SiftColDef,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `key_attr_impl`.
-        let ok = unsafe { key_attr_impl(heap, hatt, schema, &*d)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `key_attr_impl`.
+    let ok = unsafe { key_attr_impl(heap, hatt, schema, &*d)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = ok };
+    Ok(())
 }
 
 /// # Safety

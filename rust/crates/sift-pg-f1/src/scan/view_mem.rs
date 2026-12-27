@@ -146,15 +146,12 @@ pub unsafe fn sift_rs_scan_view_load(
     view: *const c_void,
     keys: *const SiftKeyRangeC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let ends = unsafe { scan_view_load_impl(src, heap, view, keys)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ends };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let ends = unsafe { scan_view_load_impl(src, heap, view, keys)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = ends };
+    Ok(())
 }
 
 /// Direct infallible C-ABI export of `sift_col_view_size`.
@@ -594,8 +591,8 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
         )
     };
     // SAFETY: queries `sift_tomb_deleted_offsets` via `SIFT_HOST_TRY`.
-    let ok = host_out(false, |output, err| unsafe {
-        tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output, err)
+    let ok = sift_pg_base::guard::result_out(false, |output| unsafe {
+        tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output)
     })?;
     if !b.is_null() {
         // SAFETY: caches result in `b`.
@@ -614,10 +611,8 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
 /// C-ABI FFI entrypoint for `col_dv_open`.
 ///
 /// # Safety
-/// `src` and `err` must be valid pointers.
-pub unsafe fn sift_rs_col_dv_open(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: opens deletion record overlay via `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { dvec_open_try(src, eb) })
-    })
+/// `src` must be valid pointers.
+pub unsafe fn sift_rs_col_dv_open(src: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: opens deletion record overlay via `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe { dvec_open_try(src, eb) })
 }

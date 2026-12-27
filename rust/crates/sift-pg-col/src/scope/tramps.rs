@@ -291,8 +291,8 @@ pub unsafe extern "C" fn sift_scope_journal_managed(i: u32) -> bool {
 
 pub unsafe fn sift_scope_journal_index(r: *mut c_void, m: i16, k: i16, bt: u32) -> u32 {
     unsafe {
-        pg_rs_call_out(r.cast(), 0, |o, eb| {
-            crate::scope::make::sift_rs_scope_journal_index(r.cast(), m, k, bt, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(r.cast(), 0, |o| {
+            crate::scope::make::sift_rs_scope_journal_index(r.cast(), m, k, bt, o)
         })
     }
 }

@@ -173,9 +173,7 @@ fn build_settled_deletes(
     let px = if nsettled > 0 {
         let mut px_ptr: *mut CPendDelIndex = ptr::null_mut();
         // SAFETY: builds `SiftPendDelIndex` via Rust `sift_r3_pdel_idx_build`.
-        crate::guard::host_try(|eb| unsafe {
-            sift_r3_pdel_idx_build(tids.as_ptr(), nsettled, &mut px_ptr, eb)
-        })?;
+        unsafe { sift_r3_pdel_idx_build(tids.as_ptr(), nsettled, &mut px_ptr) }?;
         PdelIdxGuard(px_ptr)
     } else {
         PdelIdxGuard(ptr::null_mut())

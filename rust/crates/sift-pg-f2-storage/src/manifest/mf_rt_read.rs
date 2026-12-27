@@ -781,11 +781,9 @@ pub(crate) unsafe fn sift_manifest_walk_matching_partitions(
             let mut tv = CSiftPartTailView::none(false);
             part_tail_read_captured_inner(w.rel, ent, w.version, &mut tv)?;
             let mut stop = false;
-            host_try(|eb| unsafe {
-                sift_mf_pg_visit_part_cb_try(
-                    w.rel, ent, &tv, w.version, visit_cb, arg, &mut stop, eb,
-                )
-            })?;
+            unsafe {
+                sift_mf_pg_visit_part_cb_try(w.rel, ent, &tv, w.version, visit_cb, arg, &mut stop)
+            }?;
             Ok(stop)
         })
     })

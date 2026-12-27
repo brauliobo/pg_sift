@@ -185,11 +185,9 @@ impl FbScanState {
         }
         self.op(FB_OP_EPQ_FILL, 0, false, 0.0)?;
         let score = self.row_score()?;
-        let mut slot = ptr::null_mut();
-        host_try(|eb| unsafe {
-            cscan_epq_finish_rs(self.pg_handles, score, self.max_score, &mut slot, eb)
-        })?;
-        Ok(slot)
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            cscan_epq_finish_rs(self.pg_handles, score, self.max_score, output, eb)
+        })
     }
 
     fn release(&mut self) -> Result<(), SiftError> {

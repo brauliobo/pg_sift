@@ -49,13 +49,13 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_rs_dyn_part_stats(p: *const c_void) -> crate::host::types::CSiftDynStats;
     #[cfg(feature = "host-pg")]
-    fallible sift_rs_dyn_reconstruct_jsonb(
+    raw sift_rs_dyn_reconstruct_jsonb(
         p: *const c_void,
         row: u32,
         found_out: *mut bool,
         out_ptr: *mut *mut u8,
         out_len: *mut usize,
-        out_cap: *mut usize);
+        out_cap: *mut usize) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_dyn_serialize(
         p: *const c_void,
@@ -97,21 +97,15 @@ host_group! { f2_store: F2StoreHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_uniq_filter_add_cols(
-        b: *mut c_void,
+    raw sift_rs_uniq_filter_add_cols(b: *mut c_void,
         cols: *const c_void,
         ncols: i32,
-        nrows: u32,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        nrows: u32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_uniq_filter_begin(
-        rel: *mut sift_abi::HostRel,
+    raw sift_rs_uniq_filter_begin(rel: *mut sift_abi::HostRel,
         est_rows: u64,
         cx: *mut HostMemCtx,
-        out_ptr: *mut *mut c_void,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out_ptr: *mut *mut c_void) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw_c sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void;
     #[cfg(feature = "host-pg")]

@@ -12,7 +12,6 @@ pub(crate) mod prelude {
 
     pub(crate) use crate::c_host::sift_host_alloc;
     pub(crate) use crate::consts::SIFT_BLCKSZ;
-    pub(crate) use crate::host::sift_index_known_out;
     pub(crate) use crate::host::sift_rs_r3_store_immutable_extents;
     pub(crate) use crate::lane::lane::{
         CSiftWbufHeaderData, sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks,
@@ -194,10 +193,9 @@ pub(crate) unsafe fn sift_f1c_rel_nblocks_try(
 pub(crate) unsafe fn sift_f1c_horizon_try(
     index: *mut sift_abi::HostRel,
     horizon_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreLock; n0: 12, p0: index.cast());
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe { *horizon_out = a.u0 };
     }
@@ -208,10 +206,9 @@ pub(crate) fn sift_f1c_wal_conflict_try(
     index: *mut sift_abi::HostRel,
     blk: u32,
     safexid: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreLock; n0: 13, p0: index.cast(), n1: blk, u0: safexid);
-    unsafe { a.call(err) }
+    unsafe { a.try_call() }
 }
 
 pub(crate) use crate::store::shims::prelude::f1c_take_free_rs as sift_f1c_take_free_try;
@@ -257,10 +254,9 @@ pub(crate) fn sift_f1c_rel_truncate_inval_try(
     index: *mut sift_abi::HostRel,
     newhwm: u32,
     test_point: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreWal; p0: index.cast(), n0: 7, n1: newhwm, b0: test_point, b1: false);
-    unsafe { a.call(err) }
+    unsafe { a.try_call() }
 }
 
 pub(crate) unsafe fn sift_f1c_read_page_raw_try(
@@ -303,15 +299,6 @@ pub(crate) unsafe fn sift_f1c_err_live_corrupt_try(
 }
 
 pub(crate) use crate::store::shims::prelude::f1c_err_format_newer_rs as sift_f1c_err_format_newer_try;
-
-pub(crate) unsafe fn sift_f1c_index_known_out_try(
-    index: *mut sift_abi::HostRel,
-    out: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = sift_index_known_out(index) };
-    SiftStatus::Ok
-}
 
 pub(crate) unsafe fn sift_f1c_dir_version_pin_peek_try(
     index: *mut sift_abi::HostRel,
@@ -427,10 +414,9 @@ pub(crate) unsafe fn sift_f1s_wt_reserve_try(
     wt: *mut c_void,
     nblocks: u32,
     blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: nblocks);
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe { *blk_out = a.n1 };
     }
@@ -444,10 +430,9 @@ pub(crate) unsafe fn sift_f1s_wt_reserve_below_try(
     limit: u32,
     got_out: *mut u32,
     blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreLock; n0: 6, p0: wt, n2: want, n3: min_blocks, u0: u64::from(limit));
-    let st = unsafe { a.call(err) };
+    let st = unsafe { a.try_call() };
     if st.is_ok() {
         unsafe {
             *got_out = a.n0;
@@ -461,34 +446,32 @@ pub(crate) fn sift_f1s_wt_release_try(
     wt: *mut c_void,
     blk: u32,
     nblocks: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreLock; n0: 7, p0: wt, n1: blk, n2: nblocks);
-    unsafe { a.call(err) }
+    unsafe { a.try_call() }
 }
 
 pub(crate) fn sift_f1s_wt_put_page_try(
     wt: *mut c_void,
     blk: u32,
     page: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreLock; n0: 8, p0: wt, n1: blk, p1: page.cast_mut().cast());
-    unsafe { a.call(err) }
+    unsafe { a.try_call() }
 }
 
-pub(crate) fn sift_f1s_wt_finish_try(wt: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_f1s_wt_finish_try(wt: *mut c_void) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreLock; n0: 9, p0: wt);
-    unsafe { a.call(err) }
+    unsafe { a.try_call() }
 }
 
 pub(crate) use crate::store::shims::prelude::f1s_read_checked_page_rs as sift_f1s_read_checked_page_try;
 
 pub(crate) use crate::store::shims::prelude::f1s_remap_page_rs as sift_f1s_remap_page_try;
 
-pub(crate) fn sift_f1s_test_shrink_gate_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreGate; n0: 0);
-    unsafe { a.call(err) }
+    unsafe { a.try_call() }
 }
 
 pub unsafe fn sift_f1s_imm_extents_try(

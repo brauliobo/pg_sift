@@ -124,8 +124,8 @@ pub unsafe extern "C" fn sift_uncommitted_guard_track_extents(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_uncommitted_guard_track_extents(g, ext, n, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_uncommitted_guard_track_extents(g, ext, n)
         })
     };
 }
@@ -370,7 +370,7 @@ pub unsafe fn sift_fsm_meta_short_below(
 pub unsafe extern "C" fn sift_fsm_stats_fast(rel: *mut sift_abi::HostRel) -> CSiftFsmStats {
     let mut st = CSiftFsmStats::default();
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_stats_fast(rel, &mut st, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_fsm_stats_fast(rel, &mut st)) };
     st
 }
 

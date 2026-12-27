@@ -267,7 +267,10 @@ pub unsafe fn sift_rs_f1_idx_view_export(
     buf: *mut c_void,
 ) -> Result<(), SiftError> {
     // SAFETY: `impl_ptr` and `buf` are valid.
-    host_try(|eb| unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf, eb) })
+    {
+        unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf) };
+        Ok(())
+    }
 }
 
 /// # Safety

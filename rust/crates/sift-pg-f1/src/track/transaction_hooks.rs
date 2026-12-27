@@ -143,14 +143,9 @@ pub(crate) unsafe fn sift_r3_trk_xid_is_current(xid: u32) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn sift_r3_trk_xid_state(
-    xid: u32,
-    out: *mut c_int,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_trk_xid_state(xid: u32) -> c_int {
     // SAFETY: direct `col_pg_prim` call.
-    unsafe { *out = sift_cpg_xid_state(xid) };
-    SiftStatus::Ok
+    unsafe { sift_cpg_xid_state(xid) }
 }
 
 #[inline]
@@ -393,7 +388,9 @@ pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
     let mut orig = SwapOriginC::default();
     let mut got = false;
     let st = unsafe {
-        sift_rs_col_swap_origin_evidence(heap, index, ctid, (&raw mut orig).cast(), &mut got, eb)
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_col_swap_origin_evidence(heap, index, ctid, (&raw mut orig).cast(), &mut got)
+        })
     };
     if st == SiftStatus::Ok {
         *out_ok = got
@@ -414,7 +411,11 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut may = false;
-    crate::try_status!(unsafe { sift_rs_col_hear_may_make(heap, index, concurrent, &mut may, eb) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_col_hear_may_make(heap, index, concurrent, &mut may)
+        })
+    });
     crate::pg_value!(unsafe { pg::raw::track_gate(1, eb) });
     if !may {
         let (_, fc) = unsafe { pg::raw::col_final_name(index.cast(), eb) };
@@ -468,14 +469,20 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
             });
         }
     }
-    crate::try_status!(unsafe { sift_rs_col_hear_drop_all(index, eb) });
-    crate::try_status!(unsafe { sift_rs_col_hear_create(heap, index, eb) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_col_hear_drop_all(index))
+    });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_col_hear_create(heap, index))
+    });
     crate::pg_value!(unsafe { pg::raw::command_counter_increment(eb) });
     if concurrent {
         let rc = crate::pg_value!(unsafe { pg::raw::col_ric_origin(index.cast(), eb) });
         let ric = rc as u32;
         if oid_is_valid(ric) {
-            crate::try_status!(unsafe { sift_rs_col_hear_defer_swap(ric, index.cast(), eb) });
+            crate::try_status!(unsafe {
+                sift_pg_base::guard::run_ffi(eb, || sift_rs_col_hear_defer_swap(ric, index.cast()))
+            });
         }
     }
     unsafe { *out_made = true };

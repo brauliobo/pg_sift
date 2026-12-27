@@ -11,7 +11,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::core::batch::SiftColRowC;
-use crate::ffi_guard;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::{
     encode_row_vec, sift_cwbuf_key_leaf, wbuf_flag_overflow_impl, wbuf_limit_pages,
@@ -601,13 +600,12 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
     let mut n: u64 = 0;
     while !first_only || n == 0 {
         // SAFETY: steps lane iterator via `SIFT_HOST_TRY`.
-        let has = host_out(false, |output, err| unsafe {
+        let has = sift_pg_base::guard::result_out(false, |output| unsafe {
             crate::tomb::journal::sift_rs_f1_lane_iter_next(
                 (&raw mut it).cast(),
                 page.as_mut_ptr(),
                 hs,
                 output,
-                err,
             )
         })?;
         if !has {
@@ -640,30 +638,27 @@ pub unsafe fn sift_rs_wbuf_count_rows(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-pub unsafe extern "C" fn sift_rs_cwbuf_seal(
+pub unsafe fn sift_rs_cwbuf_seal(
     index: *mut HostRel,
     force: bool,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `index` is valid.
-        let format = unsafe { wbuf_new_format(index) };
-        // SAFETY: flushes pending rows.
-        unsafe { wbuf_flush_for_read_impl(index)? };
-        // SAFETY: `index` is valid.
-        let limit_pages = unsafe { wbuf_limit_pages(index) };
-        let mut limit = limit_pages;
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks arena fullness via `SIFT_HOST_TRY`.
-            unsafe { seal_limit_try(index, limit_pages, &mut limit, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: seals lane via `SIFT_HOST_TRY`.
-            unsafe { lane_seal_try(index, force, wbuf_hs(format), format, limit, false, out, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `index` is valid.
+    let format = unsafe { wbuf_new_format(index) };
+    // SAFETY: flushes pending rows.
+    unsafe { wbuf_flush_for_read_impl(index)? };
+    // SAFETY: `index` is valid.
+    let limit_pages = unsafe { wbuf_limit_pages(index) };
+    let mut limit = limit_pages;
+    crate::guard::host_try(|eb| {
+        // SAFETY: checks arena fullness via `SIFT_HOST_TRY`.
+        unsafe { seal_limit_try(index, limit_pages, &mut limit, eb) }
+    })?;
+    crate::guard::host_try(|eb| {
+        // SAFETY: seals lane via `SIFT_HOST_TRY`.
+        unsafe { lane_seal_try(index, force, wbuf_hs(format), format, limit, false, out, eb) }
+    })?;
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_rotate`.

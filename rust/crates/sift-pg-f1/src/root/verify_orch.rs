@@ -380,13 +380,12 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                             p.lineage
                         )));
                     }
-                    let mut within = false;
-                    host_try(|eb| unsafe {
+                    let within = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
                         (cb.rows_within)(
                             seg,
                             lo.as_ptr(),
                             if has_nxt { nxt.as_ptr() } else { ptr::null() },
-                            &mut within,
+                            output,
                             eb,
                         )
                     })?;

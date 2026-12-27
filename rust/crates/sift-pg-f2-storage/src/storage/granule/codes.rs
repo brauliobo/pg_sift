@@ -802,7 +802,8 @@ pub unsafe fn sift_rs_granule_frame_f8(
     let k1 = (((frame + 1) * GRANULE_FRAME_ROWS) as c_int).min(cr.nnonnull);
     let mut feb = SiftErrBuf::zeroed();
     // SAFETY: decodes double frame `frame`.
-    let fst = unsafe { sift_rs_frames_f8(cr, k0, k1, out, &mut feb) };
+    let fst =
+        unsafe { sift_pg_base::guard::run_ffi(&mut feb, || sift_rs_frames_f8(cr, k0, k1, out)) };
     // SAFETY: releases chunk resources.
     unsafe { sift_chunk_release_strs(cr) };
     if fst != SiftStatus::Ok {

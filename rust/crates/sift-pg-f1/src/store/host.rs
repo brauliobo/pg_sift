@@ -513,13 +513,14 @@ pub fn check_page_rs(
 ) -> SiftStatus {
     // SAFETY: forwards to `sift_rs_f1_store_check_page` with valid PG relation and buffer.
     unsafe {
-        crate::store::store::sift_rs_f1_store_check_page(
-            rel,
-            buf,
-            ptype.into() as u16,
-            generation,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::store::store::sift_rs_f1_store_check_page(
+                rel,
+                buf,
+                ptype.into() as u16,
+                generation,
+            )
+        })
     }
 }
 

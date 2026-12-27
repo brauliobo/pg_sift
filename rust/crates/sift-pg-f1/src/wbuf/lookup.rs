@@ -596,17 +596,14 @@ pub unsafe fn sift_rs_cwbuf_pages(
     entry: *const SiftSegEntryC,
     n: *mut c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: flushes pending rows.
-        unsafe { wbuf_flush_for_read_impl(index)? };
-        crate::guard::host_try(|eb| {
-            // SAFETY: queries lane extents via `SIFT_HOST_TRY`.
-            unsafe { lane_extents_try(index, entry, n, out, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: flushes pending rows.
+    unsafe { wbuf_flush_for_read_impl(index)? };
+    crate::guard::host_try(|eb| {
+        // SAFETY: queries lane extents via `SIFT_HOST_TRY`.
+        unsafe { lane_extents_try(index, entry, n, out, eb) }
+    })?;
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_summary`.

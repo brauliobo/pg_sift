@@ -272,19 +272,17 @@ pub(crate) fn part_rows_writer_open_impl(
     let mut eb = SiftErrBuf::zeroed();
     let create_ctx =
         |parent: *mut c_void, name: &core::ffi::CStr| -> Result<*mut c_void, SiftError> {
-            let mut out = ptr::null_mut();
-            crate::guard::host_try(|eb| {
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: creates allocset context under `parent`.
                 unsafe {
                     crate::f2::storage::build::core::sift_r3_bs_allocset_create_try(
                         parent,
                         name.as_ptr(),
-                        &mut out,
+                        output,
                         eb,
                     )
                 }
-            })?;
-            Ok(out)
+            })
         };
     // SAFETY: reads `CurrentMemoryContext`.
     let cx = create_ctx(

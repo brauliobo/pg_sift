@@ -204,15 +204,16 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                     let mut reb = SiftErrBuf::zeroed();
                     // SAFETY: `sift_rs_dyn_reconstruct_jsonb` returns `SiftStatus`.
                     let rst = unsafe {
-                        sift_rs_dyn_reconstruct_jsonb(
-                            dp.cast(),
-                            0,
-                            &mut found,
-                            &mut out_ptr,
-                            &mut out_len,
-                            &mut out_cap,
-                            &mut reb,
-                        )
+                        sift_pg_base::guard::run_ffi(&mut reb, || {
+                            sift_rs_dyn_reconstruct_jsonb(
+                                dp.cast(),
+                                0,
+                                &mut found,
+                                &mut out_ptr,
+                                &mut out_len,
+                                &mut out_cap,
+                            )
+                        })
                     };
                     if !out_ptr.is_null() {
                         // SAFETY: free reconstructed buffer.

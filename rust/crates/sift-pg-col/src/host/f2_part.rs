@@ -164,15 +164,12 @@ host_group! { f2_part: F2PartHost {
         w: i32,
         out: *mut u64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_cc_blob_ints(
-        p: *const c_char,
+    raw sift_r3_cc_blob_ints(p: *const c_char,
         avail: u32,
         nvals: u32,
         k0: i32,
         k1: i32,
-        out: *mut i64,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out: *mut i64) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_chunk_dict(
         c: *const crate::host::types::CChunk,
@@ -260,12 +257,9 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_dict_enc_build(
-        col: *const crate::host::types::CColIn,
+    raw sift_r3_dict_enc_build(col: *const crate::host::types::CColIn,
         n: i32,
-        out: *mut *mut crate::host::types::CR3DictEnc,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out: *mut *mut crate::host::types::CR3DictEnc) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_cfilt_compile(
         cp: *mut crate::host::types::CCfiltPred,

@@ -297,8 +297,9 @@ fn alloc_bulk_extent_inner(
         return Ok(true);
     }
     if empty_only {
-        let mut reusable = 0u64;
-        host_try(|eb| unsafe { sift_rs_fsm_reusable_blocks(rel.cast(), &mut reusable, eb) })?;
+        let reusable = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
+            sift_rs_fsm_reusable_blocks(rel.cast(), output, eb)
+        })?;
         if reusable != 0 {
             return Ok(false);
         }

@@ -65,27 +65,24 @@ pub unsafe fn sift_r3_dvd_deserialize(
     ops: *const CDvOps,
     why: *mut *const c_char,
     out: *mut *mut CDv,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut w = ptr::null();
-        let dv = dvd_deserialize_impl(
-            bytes,
-            len,
-            part_gen,
-            dv_gen,
-            granule_rows,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*ops },
-            &mut w,
-        )?;
+) -> Result<(), sift_host::SiftError> {
+    let mut w = ptr::null();
+    let dv = dvd_deserialize_impl(
+        bytes,
+        len,
+        part_gen,
+        dv_gen,
+        granule_rows,
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *why = w;
-            *out = dv;
-        }
-        Ok(())
-    })
+        unsafe { &*ops },
+        &mut w,
+    )?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *why = w;
+        *out = dv;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -210,40 +207,37 @@ pub unsafe fn sift_r3_dv_part_ndead(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dv_refresh_desc(
+pub unsafe fn sift_r3_dv_refresh_desc(
     rel: *mut HostRel,
     d: *mut CPartDesc,
     out_len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let dv_blk = unsafe { *desc_u32_mut(d, DESC_DV_BLK_OFF) };
+    if dv_blk == INVALID_BLOCK_NUMBER {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let dv_blk = unsafe { *desc_u32_mut(d, DESC_DV_BLK_OFF) };
-        if dv_blk == INVALID_BLOCK_NUMBER {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_len = 0 };
-            return Ok(());
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let dv_gen = unsafe { *desc_u64_mut(d, DESC_DV_GEN_OFF) };
-        let mut page = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut lsn = 0u64;
-        let h = dv_head_page(rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *desc_u64_mut(d, DESC_NDEAD_OFF) = h.ndead_total;
-            *desc_u64_mut(d, DESC_DV_MAX_XID_OFF) = h.xid_max;
-            let fl = *desc_u16_mut(d, DESC_FLAGS_OFF);
-            *desc_u16_mut(d, DESC_FLAGS_OFF) = (fl & !(SIFT_PART_FLAG_DV_SETTLED as u16))
-                | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
-                    SIFT_PART_FLAG_DV_SETTLED as u16
-                } else {
-                    0
-                };
-            *out_len = h.stream_len;
-        }
-        Ok(())
-    })
+        unsafe { *out_len = 0 };
+        return Ok(());
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let dv_gen = unsafe { *desc_u64_mut(d, DESC_DV_GEN_OFF) };
+    let mut page = [0u8; SIFT_PAGE_PAYLOAD];
+    let mut lsn = 0u64;
+    let h = dv_head_page(rel, dv_blk, dv_gen, &mut page, &mut lsn)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *desc_u64_mut(d, DESC_NDEAD_OFF) = h.ndead_total;
+        *desc_u64_mut(d, DESC_DV_MAX_XID_OFF) = h.xid_max;
+        let fl = *desc_u16_mut(d, DESC_FLAGS_OFF);
+        *desc_u16_mut(d, DESC_FLAGS_OFF) = (fl & !(SIFT_PART_FLAG_DV_SETTLED as u16))
+            | if (h.flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
+                SIFT_PART_FLAG_DV_SETTLED as u16
+            } else {
+                0
+            };
+        *out_len = h.stream_len;
+    }
+    Ok(())
 }
 
 /// # Safety

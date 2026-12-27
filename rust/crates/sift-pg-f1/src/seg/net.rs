@@ -378,7 +378,7 @@ pub(crate) unsafe fn net_unit(
             crate::guard::host_try(|err| f(seg, u, lp, pp, err))?;
         }
         sift_r3_cseg_ecube(seg, u, &mut elen, &mut eb_ptr)?;
-        crate::guard::host_try(|err| sift_r3_cseg_xcube(seg, u, &mut xlen, &mut xb, err))?;
+        sift_r3_cseg_xcube(seg, u, &mut xlen, &mut xb)?;
     }
     if (clen + elen) == 0 || !xb.is_null() {
         return Ok(false);
@@ -504,8 +504,8 @@ pub(crate) unsafe fn net_unit(
             hi: 0,
         };
         // SAFETY: reads original unit aggregate.
-        let orig = host_out(SiftCAggC::default(), |output, err| unsafe {
-            sift_r3_cseg_agg(seg, c as c_int, u, output, err)
+        let orig = sift_pg_base::guard::result_out(SiftCAggC::default(), |output| unsafe {
+            sift_r3_cseg_agg(seg, c as c_int, u, output)
         })?;
         if !ready {
             agg[c] = SiftCAggC {

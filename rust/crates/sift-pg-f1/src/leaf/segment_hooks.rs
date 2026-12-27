@@ -77,10 +77,9 @@ pub(crate) unsafe fn sift_r3_live_audit(
     units: *const SiftLiveUnitC,
     nunits: u32,
     a: *mut SiftLiveAuditC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: `SegPrivC.live` is 40-byte `CSiftLiveBridge` at offset 0.
-    unsafe { sift_rs_f1_live_audit((*seg).priv_ptr.cast(), units.cast(), nunits, a.cast(), err) }
+    unsafe { sift_rs_f1_live_audit((*seg).priv_ptr.cast(), units.cast(), nunits, a.cast()) }
 }
 
 #[inline]
@@ -89,10 +88,9 @@ pub(crate) unsafe fn sift_r3_live_repair(
     units: *const SiftLiveUnitC,
     nunits: u32,
     a: *mut SiftLiveAuditC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: `SegPrivC.live` is 40-byte `CSiftLiveBridge` at offset 0.
-    unsafe { sift_rs_f1_live_repair((*seg).priv_ptr.cast(), units.cast(), nunits, a.cast(), err) }
+    unsafe { sift_rs_f1_live_repair((*seg).priv_ptr.cast(), units.cast(), nunits, a.cast()) }
 }
 
 pub(crate) unsafe fn sift_r3_live_corrupt_report(
@@ -432,13 +430,9 @@ pub(crate) unsafe fn sift_r3_sr_init(
     }
 }
 
-pub(crate) unsafe fn sift_r3_sr_release(
-    seg: *mut SiftColSegmentC,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_sr_release(seg: *mut SiftColSegmentC) {
     // SAFETY: direct non-throwing Rust `sift_sr_release`.
     unsafe { sift_sr_release((&raw mut (*seg).sr).cast()) };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn sift_r3_sr_read_ranges(

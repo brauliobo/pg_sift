@@ -512,8 +512,8 @@ pub unsafe fn sift_du64g_add_batch(
     let stats = du_stats_ptr();
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_du64g_add_batch((*d).rs, gids, vals, n, stats.cast(), &mut done, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_du64g_add_batch((*d).rs, gids, vals, n, stats.cast(), &mut done)
         });
     }
     done

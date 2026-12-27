@@ -130,8 +130,9 @@ pub unsafe fn cseg_run_try(
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust segment run.
     unsafe {
-        let st =
-            crate::seg::sets_exports::sift_rs_cseg_run(seg.cast(), col, u, r.cast(), at, out, err);
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            crate::seg::sets_exports::sift_rs_cseg_run(seg.cast(), col, u, r.cast(), at, out)
+        });
         crate::seg::hooks::seg_direct_status(seg, st)
     }
 }

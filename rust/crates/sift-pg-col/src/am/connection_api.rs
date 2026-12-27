@@ -35,8 +35,8 @@ use sift_pg_core::sys::shm::col_am_rest::{CColTrackEntry, sift_rs_col_track_get}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut HostRel, m: u16) {
     unsafe {
-        pg_rs_call(idx, |eb| {
-            sift_rs_conn_route_check_parents(h.cast(), idx, m, eb)
+        sift_pg_base::pg::frame::pg_result(idx, || {
+            sift_rs_conn_route_check_parents(h.cast(), idx, m)
         })
     };
 }

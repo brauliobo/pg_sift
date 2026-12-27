@@ -639,10 +639,9 @@ pub unsafe fn sift_rs_preagg_part_open_embedded(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: non-throwing section lookup.
     let sec = unsafe { sift_f2d_part_section(part, tag) };
-    let mut sec_total = 0u64;
-    crate::guard::host_try(|eb| {
+    let sec_total = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: wraps `sift_part_section_length` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_part_sec_len_try(rel, part, sec.cast(), &mut sec_total, eb) }
+        unsafe { sift_r3_part_sec_len_try(rel, part, sec.cast(), output, eb) }
     })?;
     let raw_pp = pg_alloc_cur(size_of::<CPreaggPart>(), true)?.cast::<CPreaggPart>();
     // SAFETY: `raw_pp` is freshly allocated zeroed `CPreaggPart`.

@@ -397,10 +397,9 @@ pub unsafe fn sift_rs_col_warn_f2_build_relopts(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    let mut fresh = false;
-    crate::guard::host_try(|eb| {
+    let fresh = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_is_build_fresh_try(heap, index, &mut fresh, eb) }
+        unsafe { sift_r3_opt_is_build_fresh_try(heap, index, output, eb) }
     })?;
     if fresh {
         warn_f2_deprecated_impl(index, 0)?;

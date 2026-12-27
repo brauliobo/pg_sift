@@ -102,125 +102,115 @@ pub(crate) unsafe fn sift_rs_cseg_presence(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_hll`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_hll(
+/// `seg`, `len`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_hll(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `len` is valid.
-        unsafe { *len = 0 };
-        // SAFETY: checks HLL leaf record.
-        let Some(sl) = (unsafe { hll_leaf_impl(seg, col)? }) else {
-            // SAFETY: `out` is valid.
-            unsafe { *out = ptr::null() };
-            return Ok(());
-        };
-        // SAFETY: `seg` and `seg.priv_ptr` are valid.
-        let pv = unsafe { &mut *(*seg).priv_ptr };
-        // SAFETY: reads HLL unit blob and validates directory end.
-        let blob = unsafe {
-            super::sets::read_sets_unit_blob(
-                seg,
-                col,
-                u,
-                sl,
-                pv.hlldir.add(col as usize),
-                &mut pv.hllbuf,
-                &mut pv.hllcap,
-                len,
-                "sketches",
-            )?
-        };
-        // SAFETY: validates HLL blob.
-        if !blob.is_null() && !unsafe { sift_hll_check(blob, *len) } {
-            return Err(seg_corrupt(format!(
-                "The sketch of leaf {col} in unit {u} is malformed."
-            )));
-        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `len` is valid.
+    unsafe { *len = 0 };
+    // SAFETY: checks HLL leaf record.
+    let Some(sl) = (unsafe { hll_leaf_impl(seg, col)? }) else {
         // SAFETY: `out` is valid.
-        unsafe { *out = blob };
-        Ok(())
-    })
+        unsafe { *out = ptr::null() };
+        return Ok(());
+    };
+    // SAFETY: `seg` and `seg.priv_ptr` are valid.
+    let pv = unsafe { &mut *(*seg).priv_ptr };
+    // SAFETY: reads HLL unit blob and validates directory end.
+    let blob = unsafe {
+        super::sets::read_sets_unit_blob(
+            seg,
+            col,
+            u,
+            sl,
+            pv.hlldir.add(col as usize),
+            &mut pv.hllbuf,
+            &mut pv.hllcap,
+            len,
+            "sketches",
+        )?
+    };
+    // SAFETY: validates HLL blob.
+    if !blob.is_null() && !unsafe { sift_hll_check(blob, *len) } {
+        return Err(seg_corrupt(format!(
+            "The sketch of leaf {col} in unit {u} is malformed."
+        )));
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = blob };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_ktab`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_ktab(
+/// `seg`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_ktab(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut *const SiftCHistDimC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut off = 0u64;
-        let mut len = 0u64;
-        // SAFETY: checks ktab span.
-        if !unsafe { seg_ktab_span_impl(seg, &mut off, &mut len)? } {
-            // SAFETY: `out` is valid.
-            unsafe { *out = ptr::null() };
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let mut off = 0u64;
+    let mut len = 0u64;
+    // SAFETY: checks ktab span.
+    if !unsafe { seg_ktab_span_impl(seg, &mut off, &mut len)? } {
+        // SAFETY: `out` is valid.
+        unsafe { *out = ptr::null() };
+        return Ok(());
+    }
+    // SAFETY: `seg` and `seg.priv_ptr` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
+    let pv = unsafe { &mut *s.priv_ptr };
+    if pv.ktdim.is_null() {
+        let mut buf = vec![0u8; len as usize];
+        // SAFETY: reads key table bytes.
+        unsafe { seg_read_impl(seg, off, len as usize, buf.as_mut_ptr().cast()) }?;
+        // SAFETY: `s.schema` is valid.
+        let ncols = unsafe { (*s.schema).ncols as usize };
+        // SAFETY: allocates `dim[ncols]` in `s.mcxt`.
+        let dim: *mut *mut SiftCHistDimC = unsafe {
+            host_alloc(
+                s.mcxt,
+                ncols.max(1) * size_of::<*mut SiftCHistDimC>(),
+                8,
+                true,
+            )
         }
-        // SAFETY: `seg` and `seg.priv_ptr` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-        let pv = unsafe { &mut *s.priv_ptr };
-        if pv.ktdim.is_null() {
-            let mut buf = vec![0u8; len as usize];
-            // SAFETY: reads key table bytes.
-            unsafe { seg_read_impl(seg, off, len as usize, buf.as_mut_ptr().cast()) }?;
-            // SAFETY: `s.schema` is valid.
-            let ncols = unsafe { (*s.schema).ncols as usize };
-            // SAFETY: allocates `dim[ncols]` in `s.mcxt`.
-            let dim: *mut *mut SiftCHistDimC = unsafe {
-                host_alloc(
+        .cast();
+        let mut at = 0usize;
+        while at < (len as usize) {
+            // SAFETY: allocates `SiftCHistDimC` in `s.mcxt` and decodes.
+            let d: *mut SiftCHistDimC =
+                unsafe { host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false) }.cast();
+            // SAFETY: decodes key table.
+            let n = unsafe {
+                sift_ktab_decode(
+                    s.schema,
+                    buf.as_ptr().add(at),
+                    ((len as usize) - at) as u32,
                     s.mcxt,
-                    ncols.max(1) * size_of::<*mut SiftCHistDimC>(),
-                    8,
-                    true,
+                    d.cast(),
                 )
+            };
+            // SAFETY: checks valid decode and non-duplicate leaf.
+            if n == 0 || !unsafe { (*dim.add((*d).leaf as usize)).is_null() } {
+                return Err(seg_corrupt(format!(
+                    "The key table at {at} of the section is malformed."
+                )));
             }
-            .cast();
-            let mut at = 0usize;
-            while at < (len as usize) {
-                // SAFETY: allocates `SiftCHistDimC` in `s.mcxt` and decodes.
-                let d: *mut SiftCHistDimC =
-                    unsafe { host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false) }.cast();
-                // SAFETY: decodes key table.
-                let n = unsafe {
-                    sift_ktab_decode(
-                        s.schema,
-                        buf.as_ptr().add(at),
-                        ((len as usize) - at) as u32,
-                        s.mcxt,
-                        d.cast(),
-                    )
-                };
-                // SAFETY: checks valid decode and non-duplicate leaf.
-                if n == 0 || !unsafe { (*dim.add((*d).leaf as usize)).is_null() } {
-                    return Err(seg_corrupt(format!(
-                        "The key table at {at} of the section is malformed."
-                    )));
-                }
-                // SAFETY: stores decoded dim.
-                unsafe { *dim.add((*d).leaf as usize) = d };
-                at += n as usize;
-            }
-            pv.ktdim = dim;
+            // SAFETY: stores decoded dim.
+            unsafe { *dim.add((*d).leaf as usize) = d };
+            at += n as usize;
         }
-        // SAFETY: `col < ncols` and `out` is valid.
-        unsafe { *out = *pv.ktdim.add(col as usize) };
-        Ok(())
-    })
+        pv.ktdim = dim;
+    }
+    // SAFETY: `col < ncols` and `out` is valid.
+    unsafe { *out = *pv.ktdim.add(col as usize) };
+    Ok(())
 }
 
 /// # Safety
@@ -237,45 +227,35 @@ pub unsafe fn sift_rs_cseg_hll_kinds(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_run`.
-///
 /// # Safety
-/// `seg`, `r`, `at`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_run(
+/// `seg`, `r`, `at`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_run(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     r: *mut SiftCRunC,
     at: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg`, `r`, `at` are valid.
-        let ok = unsafe { cseg_run_impl(seg, col, u, r, at)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg`, `r`, `at` are valid.
+    let ok = unsafe { cseg_run_impl(seg, col, u, r, at)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = ok };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_set_kinds`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_set_kinds(
+/// `seg`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_set_kinds(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let fl = unsafe { seg_set_leaf_impl(seg, col)? }.map_or(0, |r| r.flags);
-        // SAFETY: `out` is valid.
-        unsafe { *out = fl };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let fl = unsafe { seg_set_leaf_impl(seg, col)? }.map_or(0, |r| r.flags);
+    // SAFETY: `out` is valid.
+    unsafe { *out = fl };
+    Ok(())
 }
 
 /// # Safety

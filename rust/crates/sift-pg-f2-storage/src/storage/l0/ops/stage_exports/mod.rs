@@ -340,19 +340,16 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_discard(
+pub unsafe fn sift_r3_stage_discard(
     rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
-        let st = stage_find(&loc);
-        if !st.is_null() {
-            drop_stage(st)?;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
+    let st = stage_find(&loc);
+    if !st.is_null() {
+        drop_stage(st)?;
+    }
+    Ok(())
 }
 
 /// # Safety

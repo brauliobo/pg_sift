@@ -160,9 +160,8 @@ fn tally_one_partition(
             t.granules += i64::from(ngranules);
             t.dirty_granules += i64::from(dirty);
         } else {
-            let mut dirty = 0u32;
-            host_try(|eb| unsafe {
-                sift_f2i_pg_part_dirty_remote_try(rel, p, pend_px, &mut dirty, eb)
+            let dirty = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+                sift_f2i_pg_part_dirty_remote_try(rel, p, pend_px, output, eb)
             })?;
             t.dirty_granules += i64::from(dirty);
         }

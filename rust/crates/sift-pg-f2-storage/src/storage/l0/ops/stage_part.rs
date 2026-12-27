@@ -435,15 +435,14 @@ pub unsafe fn sift_r3_stage_forget_prefix(
         if n == 0 {
             return Ok(());
         }
-        let mut dummy = 0;
-        crate::guard::host_try(|eb| {
+        let _dummy = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: drops prefix rows matching callback under `SIFT_HOST_TRY`.
             unsafe {
                 sift_r3_l0_rowbuf_drop_if_try(
                     (*p_ptr).rb,
                     prefix_row_cb,
                     (&raw mut n).cast(),
-                    &mut dummy,
+                    output,
                     eb,
                 )
             }
@@ -482,15 +481,14 @@ pub unsafe fn sift_r3_stage_cancel_staged(st: *mut c_void, err: *mut SiftErrBuf)
         for i in 0..nparts {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let p = unsafe { parts.add(i) };
-            let mut drop_n = 0;
-            crate::guard::host_try(|eb| {
+            let drop_n = sift_pg_base::guard::host_out(0, |output, eb| {
                 // SAFETY: drops cancelled rows under `SIFT_HOST_TRY`.
                 unsafe {
                     sift_r3_l0_rowbuf_drop_if_try(
                         (*p).rb,
                         cancel_row_cb,
                         (&raw mut ctx).cast(),
-                        &mut drop_n,
+                        output,
                         eb,
                     )
                 }

@@ -292,12 +292,8 @@ fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
             }?;
         }
         if d.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_gpw_dict_enc_build_try(cols.add(c), column_values(rows, c), &mut d, eb)
-                }
-            })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { sift_r3_gpw_dict_enc_build_try(cols.add(c), column_values(rows, c), &mut d) }?;
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *dicts.add(c) = d };

@@ -539,12 +539,7 @@ pub unsafe fn sift_r3_part_write(
             };
             return Ok(());
         }
-        let rc =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_pf_publish_caps_try(rel, hdr_ver, fmt21_flags, req_compat, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_pf_publish_caps_try(rel, hdr_ver, fmt21_flags, req_compat) }?;
 
         let nbytes = if inline_stream {
             (fixed + inline_bytes) as u64

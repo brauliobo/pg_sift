@@ -180,89 +180,86 @@ pub unsafe fn sift_rs_test_parse_query(
     out_grp: *mut *mut SiftColGroupPredC,
     out_ngrp: *mut c_int,
     out_gpreds: *mut *mut SiftColPredC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cb = unsafe { &*cbs };
-        let s = unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("");
-        let mut all = Vec::new();
-        let mut grpof = Vec::new();
-        let mut neg = Vec::new();
-        for item in s.split(';').filter(|x| !x.is_empty()) {
-            if let Some(after_g) = item.strip_prefix('g') {
-                let Some((head, rest)) = after_g.split_once(':') else {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("sift test: bad group predicate \"{item}\""),
-                    });
-                };
-                let is_neg = head.contains('!');
-                let gnum = head.trim_end_matches('!').parse::<c_int>().unwrap_or(0);
-                grpof.push(gnum);
-                neg.push(is_neg);
-                all.push(parse_pred_rs(sc, rest, mcxt, cb)?);
-            } else {
-                grpof.push(-1);
-                neg.push(false);
-                all.push(parse_pred_rs(sc, item, mcxt, cb)?);
+) -> Result<(), SiftError> {
+    let cb = unsafe { &*cbs };
+    let s = unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("");
+    let mut all = Vec::new();
+    let mut grpof = Vec::new();
+    let mut neg = Vec::new();
+    for item in s.split(';').filter(|x| !x.is_empty()) {
+        if let Some(after_g) = item.strip_prefix('g') {
+            let Some((head, rest)) = after_g.split_once(':') else {
+                return Err(SiftError::InvalidParam {
+                    msg: format!("sift test: bad group predicate \"{item}\""),
+                });
+            };
+            let is_neg = head.contains('!');
+            let gnum = head.trim_end_matches('!').parse::<c_int>().unwrap_or(0);
+            grpof.push(gnum);
+            neg.push(is_neg);
+            all.push(parse_pred_rs(sc, rest, mcxt, cb)?);
+        } else {
+            grpof.push(-1);
+            neg.push(false);
+            all.push(parse_pred_rs(sc, item, mcxt, cb)?);
+        }
+    }
+    let n = all.len().max(1);
+    let top_dst =
+        unsafe { host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true) }.cast::<SiftColPredC>();
+    let gp_dst =
+        unsafe { host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true) }.cast::<SiftColPredC>();
+    let grp_dst = unsafe { host_alloc(mcxt, n * size_of::<SiftColGroupPredC>(), 8, true) }
+        .cast::<SiftColGroupPredC>();
+    let mut ntop = 0usize;
+    for i in 0..all.len() {
+        if grpof[i] < 0 {
+            unsafe { *top_dst.add(ntop) = all[i] };
+            ntop += 1;
+        }
+    }
+    let mut ngrp = 0usize;
+    let mut ng = 0usize;
+    for i in 0..all.len() {
+        if grpof[i] < 0 {
+            continue;
+        }
+        let mut seen = false;
+        // SAFETY: `grp_dst` covers the input range.
+        for gj in unsafe { sift_pg_base::guard::opt_slice(grp_dst, ngrp) } {
+            if gj.group == grpof[i] && gj.negate == neg[i] {
+                seen = true;
+                break;
             }
         }
-        let n = all.len().max(1);
-        let top_dst = unsafe { host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true) }
-            .cast::<SiftColPredC>();
-        let gp_dst = unsafe { host_alloc(mcxt, n * size_of::<SiftColPredC>(), 8, true) }
-            .cast::<SiftColPredC>();
-        let grp_dst = unsafe { host_alloc(mcxt, n * size_of::<SiftColGroupPredC>(), 8, true) }
-            .cast::<SiftColGroupPredC>();
-        let mut ntop = 0usize;
-        for i in 0..all.len() {
-            if grpof[i] < 0 {
-                unsafe { *top_dst.add(ntop) = all[i] };
-                ntop += 1;
-            }
+        if seen {
+            continue;
         }
-        let mut ngrp = 0usize;
-        let mut ng = 0usize;
-        for i in 0..all.len() {
-            if grpof[i] < 0 {
-                continue;
+        let start = ng;
+        for k in i..all.len() {
+            if grpof[k] == grpof[i] && neg[k] == neg[i] {
+                unsafe { *gp_dst.add(ng) = all[k] };
+                ng += 1;
             }
-            let mut seen = false;
-            // SAFETY: `grp_dst` covers the input range.
-            for gj in unsafe { sift_pg_base::guard::opt_slice(grp_dst, ngrp) } {
-                if gj.group == grpof[i] && gj.negate == neg[i] {
-                    seen = true;
-                    break;
-                }
-            }
-            if seen {
-                continue;
-            }
-            let start = ng;
-            for k in i..all.len() {
-                if grpof[k] == grpof[i] && neg[k] == neg[i] {
-                    unsafe { *gp_dst.add(ng) = all[k] };
-                    ng += 1;
-                }
-            }
-            unsafe {
-                *grp_dst.add(ngrp) = SiftColGroupPredC {
-                    group: grpof[i],
-                    npreds: (ng - start) as c_int,
-                    preds: gp_dst.add(start),
-                    negate: neg[i],
-                };
-            }
-            ngrp += 1;
         }
         unsafe {
-            *out_top = top_dst;
-            *out_ntop = ntop as c_int;
-            *out_grp = grp_dst;
-            *out_ngrp = ngrp as c_int;
-            *out_gpreds = gp_dst;
+            *grp_dst.add(ngrp) = SiftColGroupPredC {
+                group: grpof[i],
+                npreds: (ng - start) as c_int,
+                preds: gp_dst.add(start),
+                negate: neg[i],
+            };
         }
-        Ok(())
-    })
+        ngrp += 1;
+    }
+    unsafe {
+        *out_top = top_dst;
+        *out_ntop = ntop as c_int;
+        *out_grp = grp_dst;
+        *out_ngrp = ngrp as c_int;
+        *out_gpreds = gp_dst;
+    }
+    Ok(())
 }
 
 fn next_unit(
@@ -351,8 +348,8 @@ pub unsafe extern "C" fn sift_rs_test_col_tids(
         if (flags & TEST_POINT_LAZY) != 0 {
             let mut lazy = vec![0u64; chunk as usize];
             loop {
-                let m: u32 = host_out(0, |output, err| unsafe {
-                    sift_rs_col_point_next(src, lazy.as_mut_ptr(), chunk, output, err)
+                let m: u32 = sift_pg_base::guard::result_out(0, |output| unsafe {
+                    sift_rs_col_point_next(src, lazy.as_mut_ptr(), chunk, output)
                 })?;
                 if m == 0 {
                     break;
@@ -429,7 +426,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_col_types(
+pub unsafe fn sift_rs_test_col_types(
     rsi: *mut c_void,
     src: *mut c_void,
     ncols: c_int,
@@ -438,61 +435,58 @@ pub unsafe extern "C" fn sift_rs_test_col_types(
     deftag: c_int,
     mixed: bool,
     cbs: *const QueryTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if leaf < 0 || leaf >= ncols || !(0..32).contains(&deftag) {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "sift._test_col_types: leaf {leaf} is not a leaf of the index, or the tag {deftag} is not 0 to 31"
-                ),
-            });
-        }
-        let cb = unsafe { &*cbs };
-        let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-        while next_unit(src, &mut unit, cb)? {
-            let mut sel: SiftColSelC = unsafe { MaybeUninit::zeroed().assume_init() };
-            let nwords = crate::abi::ws::col_nwords(unit.nrows as usize);
-            let mut ovf = vec![0u64; nwords.max(1)];
-            let mut known = false;
-            let mut dummy = false;
-            host_try(|eb| unsafe { sift_rs_col_sel_all(&unit, &mut sel, eb) })?;
-            host_try(|eb| unsafe {
-                sift_rs_col_filter_types(
-                    &unit,
-                    leaf,
-                    tagmask,
-                    deftag as u8,
-                    mixed,
-                    &mut sel,
-                    &mut known,
-                    &mut dummy,
-                    eb,
-                )
-            })?;
-            host_try(|eb| unsafe {
-                sift_rs_col_ovf_bits(&unit, leaf, ovf.as_mut_ptr(), &mut dummy, eb)
-            })?;
-            let novf: i64 = ovf
-                .iter()
-                .take(nwords)
-                .map(|w| i64::from(w.count_ones()))
-                .sum();
-            qt_put(
-                rsi,
-                [
-                    unit.sb as usize,
-                    usize::from(unit.in_wbuf),
-                    unit.nrows as usize,
-                    unit.nrows.min(sel.count) as usize,
-                    usize::from(known),
-                    novf as usize,
-                ],
-                [false; 6],
-            )?;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    if leaf < 0 || leaf >= ncols || !(0..32).contains(&deftag) {
+        return Err(SiftError::InvalidParam {
+            msg: format!(
+                "sift._test_col_types: leaf {leaf} is not a leaf of the index, or the tag {deftag} is not 0 to 31"
+            ),
+        });
+    }
+    let cb = unsafe { &*cbs };
+    let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
+    while next_unit(src, &mut unit, cb)? {
+        let mut sel: SiftColSelC = unsafe { MaybeUninit::zeroed().assume_init() };
+        let nwords = crate::abi::ws::col_nwords(unit.nrows as usize);
+        let mut ovf = vec![0u64; nwords.max(1)];
+        let mut known = false;
+        let mut dummy = false;
+        host_try(|eb| unsafe { sift_rs_col_sel_all(&unit, &mut sel, eb) })?;
+        host_try(|eb| unsafe {
+            sift_rs_col_filter_types(
+                &unit,
+                leaf,
+                tagmask,
+                deftag as u8,
+                mixed,
+                &mut sel,
+                &mut known,
+                &mut dummy,
+                eb,
+            )
+        })?;
+        host_try(|eb| unsafe {
+            sift_rs_col_ovf_bits(&unit, leaf, ovf.as_mut_ptr(), &mut dummy, eb)
+        })?;
+        let novf: i64 = ovf
+            .iter()
+            .take(nwords)
+            .map(|w| i64::from(w.count_ones()))
+            .sum();
+        qt_put(
+            rsi,
+            [
+                unit.sb as usize,
+                usize::from(unit.in_wbuf),
+                unit.nrows as usize,
+                unit.nrows.min(sel.count) as usize,
+                usize::from(known),
+                novf as usize,
+            ],
+            [false; 6],
+        )?;
+    }
+    Ok(())
 }
 
 /// Rust implementation of `sift_test_col_pagg_fold` unit fold loop.
@@ -500,7 +494,7 @@ pub unsafe extern "C" fn sift_rs_test_col_types(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_col_pagg_fold(
+pub unsafe fn sift_rs_test_col_pagg_fold(
     src: *mut c_void,
     sc: *const SiftColSchema,
     dim: c_int,
@@ -512,72 +506,69 @@ pub unsafe extern "C" fn sift_rs_test_col_pagg_fold(
     rows_out: *mut i64,
     total_out: *mut i64,
     cbs: *const QueryTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cb = unsafe { &*cbs };
-        let is_str = unsafe { (*(*sc).cols.add(dim as usize)).store } == SIFT_COLS_STR;
-        let mut grps: Vec<(u64, i64, i128)> = Vec::new();
-        let (mut units, mut answered, mut rows) = (0i64, 0i64, 0i64);
-        let mut total: i128 = 0;
-        let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-        while next_unit(src, &mut unit, cb)? {
-            units += 1;
-            unsafe { host_mcxt_reset(unitcx) }?;
-            let mut d: SiftCHistDimC = unsafe { MaybeUninit::zeroed().assume_init() };
-            let mut dict: SiftColDictC = unsafe { MaybeUninit::zeroed().assume_init() };
-            let mut ok = false;
-            unsafe {
-                sift_rs_col_unit_hist(&unit, dim, unitcx, ptr::null(), &mut d, &mut dict, &mut ok)
-            }?;
-            if !ok {
-                continue;
-            }
-            answered += 1;
-            let slot = if meas >= 0 {
-                sift_cpagg_meas_slot(&d, meas)
+) -> Result<(), SiftError> {
+    let cb = unsafe { &*cbs };
+    let is_str = unsafe { (*(*sc).cols.add(dim as usize)).store } == SIFT_COLS_STR;
+    let mut grps: Vec<(u64, i64, i128)> = Vec::new();
+    let (mut units, mut answered, mut rows) = (0i64, 0i64, 0i64);
+    let mut total: i128 = 0;
+    let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
+    while next_unit(src, &mut unit, cb)? {
+        units += 1;
+        unsafe { host_mcxt_reset(unitcx) }?;
+        let mut d: SiftCHistDimC = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut dict: SiftColDictC = unsafe { MaybeUninit::zeroed().assume_init() };
+        let mut ok = false;
+        unsafe {
+            sift_rs_col_unit_hist(&unit, dim, unitcx, ptr::null(), &mut d, &mut dict, &mut ok)
+        }?;
+        if !ok {
+            continue;
+        }
+        answered += 1;
+        let slot = if meas >= 0 {
+            sift_cpagg_meas_slot(&d, meas)
+        } else {
+            -1
+        };
+        for g in 0..(d.ngroups as usize) {
+            let id = if d.has_null && g == (d.ngroups as usize) - 1 {
+                u64::MAX
+            } else if is_str {
+                let code = unsafe { *d.key.add(g) } as u32;
+                unsafe { (cb.dict_str_hash)(&dict, code) }
             } else {
-                -1
+                (unsafe { *d.key.add(g) }) as u64
             };
-            for g in 0..(d.ngroups as usize) {
-                let id = if d.has_null && g == (d.ngroups as usize) - 1 {
-                    u64::MAX
-                } else if is_str {
-                    let code = unsafe { *d.key.add(g) } as u32;
-                    unsafe { (cb.dict_str_hash)(&dict, code) }
-                } else {
-                    (unsafe { *d.key.add(g) }) as u64
-                };
-                let cnt = i64::from(unsafe { *d.count.add(g) });
-                let idx = match grps.iter().position(|x| x.0 == id) {
-                    Some(k) => k,
-                    None => {
-                        grps.push((id, 0, 0));
-                        grps.len() - 1
-                    }
-                };
-                grps[idx].1 += cnt;
-                rows += cnt;
-                if slot >= 0 {
-                    let sp = d.sum[slot as usize];
-                    if !sp.is_null() {
-                        let sv = unsafe { *sp.add(g) };
-                        let sv128 = (i128::from(sv.hi) << 64) | i128::from(sv.lo);
-                        grps[idx].2 += sv128;
-                        total += sv128;
-                    }
+            let cnt = i64::from(unsafe { *d.count.add(g) });
+            let idx = match grps.iter().position(|x| x.0 == id) {
+                Some(k) => k,
+                None => {
+                    grps.push((id, 0, 0));
+                    grps.len() - 1
+                }
+            };
+            grps[idx].1 += cnt;
+            rows += cnt;
+            if slot >= 0 {
+                let sp = d.sum[slot as usize];
+                if !sp.is_null() {
+                    let sv = unsafe { *sp.add(g) };
+                    let sv128 = (i128::from(sv.hi) << 64) | i128::from(sv.lo);
+                    grps[idx].2 += sv128;
+                    total += sv128;
                 }
             }
         }
-        unsafe {
-            *units_out = units;
-            *answered_out = answered;
-            *ng_out = grps.len() as i32;
-            *rows_out = rows;
-            *total_out = total as i64;
-        }
-        Ok(())
-    })
+    }
+    unsafe {
+        *units_out = units;
+        *answered_out = answered;
+        *ng_out = grps.len() as i32;
+        *rows_out = rows;
+        *total_out = total as i64;
+    }
+    Ok(())
 }
 
 /// Rust implementation of `sift_test_col_zone_flags` loop.

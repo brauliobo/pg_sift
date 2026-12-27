@@ -627,10 +627,9 @@ fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<
     let mut blk = tail;
     let mut eb = SiftErrBuf::zeroed();
     while blk != INVALID_BLOCK_NUMBER {
-        let mut pg = ptr::null();
-        crate::guard::host_try(|eb| {
+        let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_PEND_DEL, &mut pg, eb) }
+            unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_PEND_DEL, output, eb) }
         })?;
         // SAFETY: reads pending-delete page header fields from locked page.
         let (pd, nrecs, prev) = unsafe {

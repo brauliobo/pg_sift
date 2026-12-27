@@ -418,77 +418,72 @@ pub unsafe extern "C" fn sift_rs_ks_merge_current_check(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_intern`.
-pub unsafe extern "C" fn sift_rs_ks_intern(
+/// Caller upholds the pointer contract of `sift_keystore_intern`.
+pub unsafe fn sift_rs_ks_intern(
     ks_ptr: *mut c_void,
     batch: *const c_void,
     pol: *const c_void,
     map_ptr: *mut u32,
     appended_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-        let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-        let mut binfo = CDictInfo {
-            mcxt: ptr::null_mut(),
-            n: 0,
-            stored_order: false,
-            nbytes: 0,
-        };
-        // SAFETY: reads `batch->n`.
-        unsafe { sift_ks_cdict_info(batch, &mut binfo) };
-        if binfo.n == 0 {
-            if is_uninitialized(ks)? {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: initializes keystore layout under SIFT_HOST_TRY.
-                    unsafe { sift_ks_finish_layout_try(ks.rel, eb) }
-                })?;
-            }
-            // SAFETY: `appended_out` is writable.
-            unsafe { *appended_out = 0 };
-            return Ok(());
-        }
-        // SAFETY: `map_ptr` holds `binfo.n` writable u32s.
-        let map = unsafe { slice::from_raw_parts_mut(map_ptr, binfo.n as usize) };
-        map.fill(u32::MAX);
-        let snap = refresh_view(ks)?;
-        // SAFETY: frees snapshot.
-        unsafe { sift_ks_dir_free(snap.snap) };
-        let total = ks.total;
-        let mut missing = map_codes(ks, batch, binfo.n, map)?;
-        if missing == 0 {
-            // SAFETY: `appended_out` is writable.
-            unsafe { *appended_out = 0 };
-            return Ok(());
-        }
-        crate::guard::host_try(|eb| {
-            // SAFETY: acquires relation extension lock under SIFT_HOST_TRY.
-            unsafe { sift_ks_lock_extend_try(ks.rel, eb) }
-        })?;
-        let appended_res = (|| -> Result<u32, sift_host::SiftError> {
-            let snap2 = refresh_view(ks)?;
-            // SAFETY: frees snapshot.
-            unsafe { sift_ks_dir_free(snap2.snap) };
-            if ks.total != total {
-                missing = map_codes(ks, batch, binfo.n, map)?;
-            }
-            if missing > 0 {
-                append_missing(ks, batch, binfo.n, pol, map)
-            } else {
-                Ok(0)
-            }
-        })();
-        // SAFETY: always releases extension lock.
-        unsafe { sift_extension_unlock(ks.rel) };
-        let appended = appended_res?;
-        if appended > 0 {
-            merge_when_idle(ks, pol)?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
+    let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
+    let mut binfo = CDictInfo {
+        mcxt: ptr::null_mut(),
+        n: 0,
+        stored_order: false,
+        nbytes: 0,
+    };
+    // SAFETY: reads `batch->n`.
+    unsafe { sift_ks_cdict_info(batch, &mut binfo) };
+    if binfo.n == 0 {
+        if is_uninitialized(ks)? {
+            // SAFETY: initializes keystore layout under SIFT_HOST_TRY.
+            unsafe { sift_ks_finish_layout_try(ks.rel) }?;
         }
         // SAFETY: `appended_out` is writable.
-        unsafe { *appended_out = appended };
-        Ok(())
-    })
+        unsafe { *appended_out = 0 };
+        return Ok(());
+    }
+    // SAFETY: `map_ptr` holds `binfo.n` writable u32s.
+    let map = unsafe { slice::from_raw_parts_mut(map_ptr, binfo.n as usize) };
+    map.fill(u32::MAX);
+    let snap = refresh_view(ks)?;
+    // SAFETY: frees snapshot.
+    unsafe { sift_ks_dir_free(snap.snap) };
+    let total = ks.total;
+    let mut missing = map_codes(ks, batch, binfo.n, map)?;
+    if missing == 0 {
+        // SAFETY: `appended_out` is writable.
+        unsafe { *appended_out = 0 };
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: acquires relation extension lock under SIFT_HOST_TRY.
+        unsafe { sift_ks_lock_extend_try(ks.rel, eb) }
+    })?;
+    let appended_res = (|| -> Result<u32, sift_host::SiftError> {
+        let snap2 = refresh_view(ks)?;
+        // SAFETY: frees snapshot.
+        unsafe { sift_ks_dir_free(snap2.snap) };
+        if ks.total != total {
+            missing = map_codes(ks, batch, binfo.n, map)?;
+        }
+        if missing > 0 {
+            append_missing(ks, batch, binfo.n, pol, map)
+        } else {
+            Ok(0)
+        }
+    })();
+    // SAFETY: always releases extension lock.
+    unsafe { sift_extension_unlock(ks.rel) };
+    let appended = appended_res?;
+    if appended > 0 {
+        merge_when_idle(ks, pol)?;
+    }
+    // SAFETY: `appended_out` is writable.
+    unsafe { *appended_out = appended };
+    Ok(())
 }
 
 /// Helper to collect extents of `old[0..nold]` for `sift_ks_write_run_try`.

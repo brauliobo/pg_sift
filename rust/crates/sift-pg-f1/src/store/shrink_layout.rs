@@ -6,11 +6,10 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
-use crate::ffi_guard;
 use crate::store::relocate::{
     RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents,
     load_shift_pieces, pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish,
@@ -20,7 +19,7 @@ use crate::store::relocate::{
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_shrink`.
+/// Caller upholds the pointer contract of `sift_store_shrink`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shrink(
     rel: *mut HostRel,
@@ -32,70 +31,61 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
     release_out: *mut *mut CSiftExtent,
     nrelease_out: *mut i32,
     written_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `entry_ptr` is valid.
-        let entry = unsafe { &*entry_ptr };
-        let mut hdrcopy = [0u8; SIFT_BLCKSZ];
-        let (nextents, orig_ext, pieces) = load_shift_pieces(rel, entry, keep, &mut hdrcopy)?;
-        let maxblocks = (budget / (SIFT_BLCKSZ as u64)).saturating_sub(1);
-        let mut newhdr = INVALID_BLOCK_NUMBER;
-        if !pieces.is_empty() && maxblocks > 0 {
-            let mut got = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: reserves 1 block below `keep` from `wt`.
-                unsafe { sift_f1s_wt_reserve_below_try(wt, 1, 1, keep, &mut got, &mut newhdr, eb) }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `entry_ptr` is valid.
+    let entry = unsafe { &*entry_ptr };
+    let mut hdrcopy = [0u8; SIFT_BLCKSZ];
+    let (nextents, orig_ext, pieces) = load_shift_pieces(rel, entry, keep, &mut hdrcopy)?;
+    let maxblocks = (budget / (SIFT_BLCKSZ as u64)).saturating_sub(1);
+    let mut newhdr = INVALID_BLOCK_NUMBER;
+    if !pieces.is_empty() && maxblocks > 0 {
+        let mut got = 0u32;
+        // SAFETY: reserves 1 block below `keep` from `wt`.
+        unsafe { sift_f1s_wt_reserve_below_try(wt, 1, 1, keep, &mut got, &mut newhdr) }?;
+    }
+    sift_f1s_test_shrink_gate_try()?;
+    let mut parts = if newhdr != INVALID_BLOCK_NUMBER {
+        let (p, _) =
+            pack_shift_pieces(nextents, &pieces, keep, maxblocks, |want, min_b, limit| {
+                let mut got = 0u32;
+                let mut blk = INVALID_BLOCK_NUMBER;
+                // SAFETY: reserves blocks below `limit` from `wt`.
+                unsafe {
+                    sift_f1s_wt_reserve_below_try(wt, want, min_b, limit, &mut got, &mut blk)
+                }?;
+                if blk == INVALID_BLOCK_NUMBER {
+                    Ok(None)
+                } else {
+                    Ok(Some((blk, got)))
+                }
             })?;
+        p
+    } else {
+        Vec::new()
+    };
+    if parts.is_empty() {
+        if newhdr != INVALID_BLOCK_NUMBER {
+            sift_f1s_wt_release_try(wt, newhdr, 1)?;
         }
-        crate::guard::host_try(|eb_g| sift_f1s_test_shrink_gate_try(eb_g))?;
-        let mut parts = if newhdr != INVALID_BLOCK_NUMBER {
-            let (p, _) =
-                pack_shift_pieces(nextents, &pieces, keep, maxblocks, |want, min_b, limit| {
-                    let mut got = 0u32;
-                    let mut blk = INVALID_BLOCK_NUMBER;
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: reserves blocks below `limit` from `wt`.
-                        unsafe {
-                            sift_f1s_wt_reserve_below_try(
-                                wt, want, min_b, limit, &mut got, &mut blk, eb,
-                            )
-                        }
-                    })?;
-                    if blk == INVALID_BLOCK_NUMBER {
-                        Ok(None)
-                    } else {
-                        Ok(Some((blk, got)))
-                    }
-                })?;
-            p
-        } else {
-            Vec::new()
-        };
-        if parts.is_empty() {
-            if newhdr != INVALID_BLOCK_NUMBER {
-                crate::guard::host_try(|eb| sift_f1s_wt_release_try(wt, newhdr, 1, eb))?;
-            }
-            // SAFETY: `written_out` is writable.
-            unsafe { *written_out = 0 };
-            return Ok(());
-        }
-        let bytes = shift_finish(
-            rel,
-            wt,
-            entry,
-            &orig_ext,
-            &mut hdrcopy,
-            &mut parts,
-            newhdr,
-            entry_new_out,
-            release_out,
-            nrelease_out,
-        )?;
         // SAFETY: `written_out` is writable.
-        unsafe { *written_out = bytes };
-        Ok(())
-    })
+        unsafe { *written_out = 0 };
+        return Ok(());
+    }
+    let bytes = shift_finish(
+        rel,
+        wt,
+        entry,
+        &orig_ext,
+        &mut hdrcopy,
+        &mut parts,
+        newhdr,
+        entry_new_out,
+        release_out,
+        nrelease_out,
+    )?;
+    // SAFETY: `written_out` is writable.
+    unsafe { *written_out = bytes };
+    Ok(())
 }
 
 /// # Safety

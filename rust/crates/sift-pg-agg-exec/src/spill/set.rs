@@ -61,10 +61,10 @@ impl Drop for RsSpillSet {
 }
 
 pub(crate) fn temp_file() -> Result<*mut HostBufFile, sift_host::SiftError> {
-    let mut file = ptr::null_mut();
     // SAFETY: The host initializes the handle before a successful return.
-    crate::guard::host_try(|err| unsafe { sift_host_buffile_create_temp(false, &mut file, err) })?;
-    Ok(file)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_host_buffile_create_temp(false, output, err)
+    })
 }
 
 pub(crate) unsafe fn rewind_file(file: *mut HostBufFile) -> Result<(), sift_host::SiftError> {

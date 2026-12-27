@@ -75,8 +75,7 @@ pub unsafe fn sift_f2d_part_read_sec_kept_try(
     len: u64,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_section_kept(
             rel,
@@ -86,7 +85,6 @@ pub unsafe fn sift_f2d_part_read_sec_kept_try(
             len,
             cx.cast(),
             out_ptr,
-            err,
         )
     }
 }
@@ -297,7 +295,11 @@ pub unsafe fn sift_f2d_pin_granule_tids_try(
     tids: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(rel, pin, g, tids, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(rel, pin, g, tids)
+        })
+    }
 }
 
 #[inline]

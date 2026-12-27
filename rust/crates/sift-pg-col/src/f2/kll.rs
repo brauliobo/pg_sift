@@ -114,8 +114,7 @@ unsafe fn sift_r3_kll_part_add_section(
     nsec: *mut c_int,
     sec: *mut u8,
     len: u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     // `SEC_KLL = 0x020C`.
     // SAFETY: direct Rust call to `sift_part_add_section`.
     unsafe {
@@ -129,7 +128,6 @@ unsafe fn sift_r3_kll_part_add_section(
             false,
         );
     }
-    SiftStatus::Ok
 }
 
 unsafe fn sift_r3_kll_part_has_section(part: *const c_void) -> bool {
@@ -215,7 +213,7 @@ pub unsafe extern "C" fn sift_f2_kll_validate(value: *const c_char) {
 
 /// # Safety
 /// `value` is null or a valid NUL-terminated C string; `err` writable.
-pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), SiftError> {
     if !value.is_null() {
         let _ = parse_kll_spec_cols(value)?;
     }
@@ -248,7 +246,7 @@ pub unsafe fn sift_rs_f2_kll_columns(
     r: *const c_void,
     sketches: *const c_char,
     out: *mut CSiftF2KllCols,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let (cols, n) = parse_kll_spec_cols(sketches)?;
     if !out.is_null() {
         // SAFETY: `out` is writable.
@@ -535,7 +533,7 @@ pub unsafe fn sift_rs_f2_kll_add_section(
     b: *mut CSiftF2KllBuild,
     secs: *mut c_void,
     nsec: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     // SAFETY: `b` is valid.
     let br = unsafe { &*b };
     let n = br.n.max(0) as usize;
@@ -554,10 +552,8 @@ pub unsafe fn sift_rs_f2_kll_add_section(
     // SAFETY: serializes `SEC_KLL` in `br.cxt`.
     let sec = unsafe { sift_kll_sec_build(inputs.as_ptr(), n as u32, br.cxt, &mut len) };
     if !sec.is_null() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: appends `SEC_KLL` to `secs`.
-            unsafe { sift_r3_kll_part_add_section(secs, nsec, sec, len, eb) }
-        })?;
+        // SAFETY: appends `SEC_KLL` to `secs`.
+        unsafe { sift_r3_kll_part_add_section(secs, nsec, sec, len) };
     }
     Ok(())
 }
@@ -615,7 +611,7 @@ pub unsafe fn sift_rs_f2_kll_load(
     part: *const c_void,
     out: *mut CSiftF2KllSec,
     found_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     // SAFETY: caller guarantees valid pointers.
     let found = unsafe { kll_load_impl(rel, part, out)? };
     // SAFETY: `found_out` is writable.

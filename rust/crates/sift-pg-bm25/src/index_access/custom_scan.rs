@@ -534,11 +534,9 @@ fn epq_next_impl(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
     if !ok {
         return Ok(ptr::null_mut());
     }
-    let mut slot = ptr::null_mut();
-    host_try(|eb| unsafe {
-        cscan_epq_finish_rs(ss.pg_handles, score, ss.max_score, &mut slot, eb)
-    })?;
-    Ok(slot)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        cscan_epq_finish_rs(ss.pg_handles, score, ss.max_score, output, eb)
+    })
 }
 
 unsafe extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {

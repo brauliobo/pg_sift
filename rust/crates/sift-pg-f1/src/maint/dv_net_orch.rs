@@ -199,33 +199,30 @@ pub unsafe fn sift_rs_dv_settle_rec_keys(
     rec: *const c_void,
     keys_out: *mut u64,
     nkeys_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
-        let seg = st.open_part_rows(seg_gen, part, row_lo, span, rows_cb, rec)?;
-        if seg.is_null() {
-            unsafe { *nkeys_out = 0 };
-            return Ok(());
-        }
-        let mut n = count as usize;
-        if only_live {
-            let mut nm = 0usize;
-            for i in 0..n {
-                let r = st.rows[i] as usize;
-                if ((st.live[r / 64] >> (r % 64)) & 1) != 0 {
-                    st.rows[nm] = st.rows[i];
-                    nm += 1;
-                }
+) -> Result<(), SiftError> {
+    let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
+    let seg = st.open_part_rows(seg_gen, part, row_lo, span, rows_cb, rec)?;
+    if seg.is_null() {
+        unsafe { *nkeys_out = 0 };
+        return Ok(());
+    }
+    let mut n = count as usize;
+    if only_live {
+        let mut nm = 0usize;
+        for i in 0..n {
+            let r = st.rows[i] as usize;
+            if ((st.live[r / 64] >> (r % 64)) & 1) != 0 {
+                st.rows[nm] = st.rows[i];
+                nm += 1;
             }
-            n = nm;
         }
-        if n > 0 {
-            unsafe { sift_rs_cseg_row_keys(seg, part, st.rows.as_ptr(), n as u32, keys_out) }?;
-        }
-        unsafe { *nkeys_out = n as u32 };
-        Ok(())
-    })
+        n = nm;
+    }
+    if n > 0 {
+        unsafe { sift_rs_cseg_row_keys(seg, part, st.rows.as_ptr(), n as u32, keys_out) }?;
+    }
+    unsafe { *nkeys_out = n as u32 };
+    Ok(())
 }
 
 /// Clears rows for a foldable DV record in `DvSettleRs`.

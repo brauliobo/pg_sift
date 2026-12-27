@@ -512,16 +512,17 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
     let mut refs: *mut sift_f2_manifest::wire::SiftManifestScopeRef = ptr::null_mut();
     let mut n = 0;
     let st = unsafe {
-        crate::f2::manifest::aux::sift_rs_scopedir_read(
-            rel.cast(),
-            &meta,
-            &mut refs,
-            &mut n,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::manifest::aux::sift_rs_scopedir_read(
+                rel.cast(),
+                &meta,
+                &mut refs,
+                &mut n,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        })
     };
     if st != SiftStatus::Ok {
         return st;

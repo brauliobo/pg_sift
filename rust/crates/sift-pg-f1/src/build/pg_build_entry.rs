@@ -94,10 +94,7 @@ impl F1IndexBuild {
         let is_conc = rii.0;
         unsafe {
             sift_rs_conn_auto(heap, index)?;
-            check_host_st(
-                sift_rs_conn_route_check_parents(heap, index, 1, &mut eb2),
-                &eb2,
-            )?;
+            sift_rs_conn_route_check_parents(heap, index, 1)?;
             sift_rs_conn_lifecycle(0, heap, index)?;
             sift_rs_scope_resolve(
                 heap,
@@ -123,10 +120,10 @@ impl F1IndexBuild {
             sift_rs_col_auto_cube(heap, index)?;
             sift_rs_col_auto_rows(heap, index)?;
             sift_rs_col_auto_keys(heap, index, &mut chosen)?;
-            check_host_st(sift_rs_col_auto_gorder(heap, index, true, &mut eb2), &eb2)?;
+            sift_rs_col_auto_gorder(heap, index, true)?;
             row_key_prepare_impl(heap, index)?;
-            check_host_st(sift_rs_col_track_check(heap, index, &mut eb2), &eb2)?;
-            check_host_st(sift_rs_col_auto_point(heap, index, &mut eb2), &eb2)?;
+            sift_rs_col_track_check(heap, index)?;
+            sift_rs_col_auto_point(heap, index)?;
         }
         let rsp = unsafe { pg::scan_scope_specs(index) }?;
         let scoped = !is_conc && !rsp.is_null();
@@ -166,10 +163,7 @@ impl F1IndexBuild {
         }
         if unsafe { sift_col_track_on(index) } {
             check_host_st(unsafe { sift_rs_col_log_create(index, &mut eb2) }, &eb2)?;
-            check_host_st(
-                unsafe { sift_rs_col_track_install(heap, index, self.concurrent, &mut eb2) },
-                &eb2,
-            )?;
+            unsafe { sift_rs_col_track_install(heap, index, self.concurrent) }?;
             unsafe { conn_build_impl(heap, index)? };
         } else {
             unsafe { pg::col_track_reconcile(index.cast()) }?;
@@ -180,10 +174,7 @@ impl F1IndexBuild {
             unsafe { sift_rs_scope_floor_after_build(index) }?;
         }
         if self.chosen {
-            check_host_st(
-                unsafe { sift_rs_col_auto_keys_report(index, &mut eb2) },
-                &eb2,
-            )?;
+            unsafe { sift_rs_col_auto_keys_report(index) }?;
         }
         unsafe { sift_rs_col_choices_say(heap, index, choices, true) }?;
         #[cfg(feature = "testing")]

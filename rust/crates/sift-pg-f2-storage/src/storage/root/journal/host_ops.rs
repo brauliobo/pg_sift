@@ -288,11 +288,9 @@ pub(crate) unsafe fn has_consumer(
     origin: u32,
     heap_oid: u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut found = false;
-    crate::guard::host_try(|eb| unsafe {
-        sift_jrnl_has_consumer(origin, heap_oid, &mut found, eb)
-    })?;
-    Ok(found)
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_jrnl_has_consumer(origin, heap_oid, output, eb)
+    })
 }
 
 unsafe fn collect_index_oids(

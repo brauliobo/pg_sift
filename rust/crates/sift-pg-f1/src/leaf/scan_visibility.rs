@@ -325,8 +325,7 @@ pub(crate) unsafe fn tomb_deleted_offsets_try(
     gone: *mut u64,
     memo: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_rs_f1_tomb_deleted_offsets(
             index,
@@ -337,7 +336,6 @@ pub(crate) unsafe fn tomb_deleted_offsets_try(
             gone,
             memo.cast(),
             out,
-            err,
         )
     }
 }
@@ -458,29 +456,31 @@ unsafe fn hf_tomb_call(
     let src = unsafe { &mut *src_p.cast::<SiftColSourceC>() };
     if write_mask {
         unsafe {
-            sift_rs_f1_tomb_deleted_blocks(
-                src.hflog.cast(),
-                src.snap,
-                first,
-                nblocks,
-                bits.cast_mut(),
-                (&raw mut src.hfmemo).cast(),
-                out,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f1_tomb_deleted_blocks(
+                    src.hflog.cast(),
+                    src.snap,
+                    first,
+                    nblocks,
+                    bits.cast_mut(),
+                    (&raw mut src.hfmemo).cast(),
+                    out,
+                )
+            })
         }
     } else {
         unsafe {
-            sift_rs_f1_tomb_deleted_in(
-                src.hflog.cast(),
-                src.snap,
-                first,
-                nblocks,
-                bits,
-                (&raw mut src.hfmemo).cast(),
-                out,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f1_tomb_deleted_in(
+                    src.hflog.cast(),
+                    src.snap,
+                    first,
+                    nblocks,
+                    bits,
+                    (&raw mut src.hfmemo).cast(),
+                    out,
+                )
+            })
         }
     }
 }

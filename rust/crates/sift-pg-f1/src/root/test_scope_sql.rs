@@ -59,23 +59,20 @@ fn put_row<const N: usize>(
 ///
 /// # Safety
 /// `rows` and `keys` must have `entries` elements.
-pub unsafe extern "C" fn sift_rs_test_scope_expand_emit(
+pub unsafe fn sift_rs_test_scope_expand_emit(
     rsi: *mut c_void,
     rows: *const u32,
     keys: *const i64,
     entries: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        for (i, &r) in unsafe { sift_pg_base::guard::opt_slice(rows, entries as usize) }
-            .iter()
-            .enumerate()
-        {
-            let k = unsafe { *keys.add(i) };
-            put_row(rsi, [r as usize, k as usize], [false, false])?;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    for (i, &r) in unsafe { sift_pg_base::guard::opt_slice(rows, entries as usize) }
+        .iter()
+        .enumerate()
+    {
+        let k = unsafe { *keys.add(i) };
+        put_row(rsi, [r as usize, k as usize], [false, false])?;
+    }
+    Ok(())
 }
 
 /// Runs `sift_test_col_scope_entries` loop over immutable scope segments.
@@ -215,57 +212,51 @@ pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
 ///
 /// # Safety
 /// `st` must have at least `nj` entries when `why == 0`.
-pub unsafe extern "C" fn sift_rs_test_scope_stamps_emit(
+pub unsafe fn sift_rs_test_scope_stamps_emit(
     rsi: *mut c_void,
     why: c_int,
     nj: c_int,
     st: *const SiftConnStampC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let why_d = cstr_ptr_datum(sift_conn_why_name(why))?;
-        let count = if why == SIFT_CONN_OK {
-            nj.max(0) as usize
-        } else {
-            1
-        };
-        let bad = why != SIFT_CONN_OK;
-        for (j, s) in unsafe { sift_pg_base::guard::opt_slice(st, count) }
-            .iter()
-            .enumerate()
-        {
-            put_row(
-                rsi,
-                [j, s.lineage as usize, s.xmin as usize, why_d],
-                [bad, bad, bad, false],
-            )?;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let why_d = cstr_ptr_datum(sift_conn_why_name(why))?;
+    let count = if why == SIFT_CONN_OK {
+        nj.max(0) as usize
+    } else {
+        1
+    };
+    let bad = why != SIFT_CONN_OK;
+    for (j, s) in unsafe { sift_pg_base::guard::opt_slice(st, count) }
+        .iter()
+        .enumerate()
+    {
+        put_row(
+            rsi,
+            [j, s.lineage as usize, s.xmin as usize, why_d],
+            [bad, bad, bad, false],
+        )?;
+    }
+    Ok(())
 }
 
 /// Emits `(why, key)` rows for `sift_test_scope_journal_changes` and `sift_test_conn_changed`.
 ///
 /// # Safety
 /// `keys` must have `nkeys` elements when non-null.
-pub unsafe extern "C" fn sift_rs_test_changed_emit(
+pub unsafe fn sift_rs_test_changed_emit(
     rsi: *mut c_void,
     why: c_int,
     keys: *const i64,
     nkeys: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let why_d = cstr_ptr_datum(sift_conn_why_name(why))?;
-        if why != SIFT_CONN_OK || nkeys == 0 {
-            put_row(rsi, [why_d, 0], [false, true])?;
-        } else {
-            for &k in unsafe { sift_pg_base::guard::opt_slice(keys, nkeys as usize) } {
-                put_row(rsi, [why_d, k as usize], [false, false])?;
-            }
+) -> Result<(), SiftError> {
+    let why_d = cstr_ptr_datum(sift_conn_why_name(why))?;
+    if why != SIFT_CONN_OK || nkeys == 0 {
+        put_row(rsi, [why_d, 0], [false, true])?;
+    } else {
+        for &k in unsafe { sift_pg_base::guard::opt_slice(keys, nkeys as usize) } {
+            put_row(rsi, [why_d, k as usize], [false, false])?;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Computes and forms tuple datum for `sift_test_scope_price` or `sift_test_scope_refresh`.
@@ -411,7 +402,7 @@ pub unsafe extern "C" fn sift_rs_test_i64_contains(members: *const i64, n: u32, 
 ///
 /// # Safety
 /// `fcinfo` and `out` must be valid.
-pub unsafe extern "C" fn sift_rs_test_take_or_gen_tuple(
+pub unsafe fn sift_rs_test_take_or_gen_tuple(
     fcinfo: *mut sift_abi::HostCallInfo,
     mode: c_int,
     a_i64: i64,
@@ -421,37 +412,34 @@ pub unsafe extern "C" fn sift_rs_test_take_or_gen_tuple(
     flag: bool,
     why: c_int,
     out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut vals = [0usize; 3];
-        let mut nulls = [false; 3];
-        let _ = MaybeUninit::<u8>::uninit();
-        match mode {
-            0 => {
-                // scope_take / conn_take: (lineage, xmin, why_name)
-                vals[0] = a_i64 as usize;
-                vals[1] = c_u32 as usize;
-                vals[2] = cstr_ptr_datum(sift_conn_why_name(why))?;
-                nulls[0] = why != SIFT_CONN_OK;
-                nulls[1] = why != SIFT_CONN_OK;
-            }
-            1 => {
-                // scope_balance: (paid, half)
-                vals[0] = a_i64 as usize;
-                vals[1] = unsafe { sift_cpg_f8_datum(b_f64) };
-            }
-            2 => {
-                // conn_gen: (lineage, records, trim)
-                vals[0] = a_i64 as usize;
-                vals[1] = b_u64 as usize;
-                vals[2] = c_u32 as usize;
-                nulls[2] = !flag || c_u32 == 0;
-            }
-            _ => {}
+) -> Result<(), SiftError> {
+    let mut vals = [0usize; 3];
+    let mut nulls = [false; 3];
+    let _ = MaybeUninit::<u8>::uninit();
+    match mode {
+        0 => {
+            // scope_take / conn_take: (lineage, xmin, why_name)
+            vals[0] = a_i64 as usize;
+            vals[1] = c_u32 as usize;
+            vals[2] = cstr_ptr_datum(sift_conn_why_name(why))?;
+            nulls[0] = why != SIFT_CONN_OK;
+            nulls[1] = why != SIFT_CONN_OK;
         }
-        host_try(|eb| unsafe {
-            sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out, eb)
-        })
+        1 => {
+            // scope_balance: (paid, half)
+            vals[0] = a_i64 as usize;
+            vals[1] = unsafe { sift_cpg_f8_datum(b_f64) };
+        }
+        2 => {
+            // conn_gen: (lineage, records, trim)
+            vals[0] = a_i64 as usize;
+            vals[1] = b_u64 as usize;
+            vals[2] = c_u32 as usize;
+            nulls[2] = !flag || c_u32 == 0;
+        }
+        _ => {}
+    }
+    host_try(|eb| unsafe {
+        sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out, eb)
     })
 }

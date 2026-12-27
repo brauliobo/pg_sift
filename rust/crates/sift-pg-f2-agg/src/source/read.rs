@@ -271,7 +271,11 @@ unsafe fn time_window_impl(
     let tv = unsafe { sift_f2as_pg_cd_view_tail(plan, e) };
     if tv.is_null() {
         let index = unsafe { rd_off::<*mut c_void>(c, OFF_CTX_INDEX) };
-        let _ = unsafe { sift_rs_f2_time_window_clean(index.cast(), e.cast(), w, out, err) };
+        let _ = unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f2_time_window_clean(index.cast(), e.cast(), w, out)
+            })
+        };
     } else {
         let flags = if unsafe { (*tv).has_col_delta } {
             unsafe { (*tv).col_delta.magic as u16 }

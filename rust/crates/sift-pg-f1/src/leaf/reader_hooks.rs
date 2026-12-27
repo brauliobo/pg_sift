@@ -392,13 +392,8 @@ pub(crate) unsafe fn col_scan_note_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn col_view_export_try(
-    cs: *const c_void,
-    buf: *mut c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn col_view_export_try(cs: *const c_void, buf: *mut c_void) {
     unsafe { sift_col_view_export(cs, buf) };
-    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn col_maint_tick_try(

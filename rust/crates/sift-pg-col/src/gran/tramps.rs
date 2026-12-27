@@ -224,7 +224,8 @@ pub unsafe extern "C" fn sift_dict_enc_build(c: *const c_void, n: c_int) -> *mut
     unsafe {
         gran_ret(ptr::null_mut(), ptr::null_mut(), |go, eb| {
             let mut p = ptr::null_mut();
-            let st = sift_r3_dict_enc_build(c.cast(), n, &mut p, eb);
+            let st =
+                sift_pg_base::guard::run_ffi(eb, || sift_r3_dict_enc_build(c.cast(), n, &mut p));
             *go = p.cast();
             st
         })

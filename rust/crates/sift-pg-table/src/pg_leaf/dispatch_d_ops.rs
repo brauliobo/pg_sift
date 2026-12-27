@@ -229,9 +229,8 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         19 => {
-            let mut out = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_r3_host_alloc_exact_cx(io.p2, io.cp0.cast(), &mut out, eb)
+            let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_host_alloc_exact_cx(io.p2, io.cp0.cast(), output, eb)
             })?;
             io.p1 = out;
             Ok(())
@@ -399,8 +398,9 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             io.cp1 = pay.cast();
             io.u0 = u64::from(l);
             if io.b0 {
-                let mut d = 0u64;
-                host_try(|eb| unsafe { sift_r3_rs_num64_exc_datum(pay, l, io.p3, &mut d, eb) })?;
+                let d = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
+                    sift_r3_rs_num64_exc_datum(pay, l, io.p3, output, eb)
+                })?;
                 io.u1 = d;
             }
             Ok(())

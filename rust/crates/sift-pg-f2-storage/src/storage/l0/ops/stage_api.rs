@@ -64,7 +64,7 @@ pub unsafe fn sift_stage_rows_among(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| sift_r3_stage_rows_among(rel, tids, n, held, eb));
+        sift_pg_base::pg::frame::pg_result(rel, || sift_r3_stage_rows_among(rel, tids, n, held));
     }
 }
 

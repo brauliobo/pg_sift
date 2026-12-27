@@ -352,8 +352,7 @@ fn wide_row_bytes_at(
     argvec: *const *mut CSiftVec,
     row: u16,
 ) -> Result<u64, SiftError> {
-    let mut rb = 0u64;
-    host_try(|eb| {
+    sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: delegates directly to `sift_rs_group_wide_row_bytes`.
         unsafe {
             sift_rs_group_wide_row_bytes(
@@ -362,12 +361,11 @@ fn wide_row_bytes_at(
                 keyvec.cast(),
                 argvec.cast(),
                 row,
-                &mut rb,
+                output,
                 eb,
             )
         }
-    })?;
-    Ok(rb)
+    })
 }
 
 unsafe fn grouped_batch_inner(

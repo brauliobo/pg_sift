@@ -213,17 +213,17 @@ pub fn shm_bump_type() {
 }
 
 pub fn shm_attach(create: bool) -> Result<bool, SiftError> {
-    let mut attached = false;
     // SAFETY: attached receives the result of the backend-local attachment.
-    host_try(|eb| unsafe { sift_keyed_attach(create, &mut attached, eb) })?;
-    Ok(attached)
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_keyed_attach(create, output, eb)
+    })
 }
 
 fn shm_lock(set: u32, exclusive: bool) -> Result<*mut CShmKeyedScope, SiftError> {
-    let mut ways = ptr::null_mut();
     // SAFETY: set is a valid scope set in the attached cache.
-    host_try(|eb| unsafe { sift_keyed_scope_lock(set, exclusive, &mut ways, eb) })?;
-    Ok(ways)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_keyed_scope_lock(set, exclusive, output, eb)
+    })
 }
 
 pub fn shm_epochs() -> Option<(u64, u64)> {
@@ -338,9 +338,10 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             };
         }
         7 => {
-            let mut bytes = 0;
             // SAFETY: the host writes the current DSA size into bytes.
-            host_try(|eb| unsafe { sift_keyed_size(&mut bytes, eb) })?;
+            let bytes = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+                sift_keyed_size(output, eb)
+            })?;
             // SAFETY: static C string name.
             unsafe { sift_dsm_note_mapped_bytes(c"sift_keyed_dim_1".as_ptr(), bytes) };
         }

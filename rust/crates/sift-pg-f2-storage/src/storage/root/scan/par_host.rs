@@ -126,23 +126,20 @@ unsafe fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), Si
 pub(super) unsafe fn par_stream_ref_rs(
     #[allow(dead_code)] stream: *mut c_void,
     r: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(err, || {
-            let page = CSiftParPlan {
-                refs: r.cast_mut(),
-                ref_bytes: size_of::<CSiftParPartRef>(),
-                nrefs: 1,
-                _pad0: 0,
-                staged_dead: ptr::null_mut(),
-                nstaged: 0,
-                _pad1: 0,
-                cdview: ptr::null_mut(),
-                cdview_bytes: 0,
-            };
-            par_emit_rs(&mut *stream.cast::<CPlanStream>(), &page)
-        })
+        let page = CSiftParPlan {
+            refs: r.cast_mut(),
+            ref_bytes: size_of::<CSiftParPartRef>(),
+            nrefs: 1,
+            _pad0: 0,
+            staged_dead: ptr::null_mut(),
+            nstaged: 0,
+            _pad1: 0,
+            cdview: ptr::null_mut(),
+            cdview_bytes: 0,
+        };
+        par_emit_rs(&mut *stream.cast::<CPlanStream>(), &page)
     }
 }
 
@@ -381,17 +378,15 @@ pub(super) unsafe fn par_stream_parts_rs(
                 arg,
                 !match_fn.is_null(),
                 |e| {
-                    let mut matched_out = false;
-                    host_try(|eb| {
+                    sift_pg_base::guard::host_out(false, |output, eb| {
                         f2e_stream_match(
                             match_fn.cast_mut(),
                             ptr::from_ref(e).cast_mut().cast(),
                             state,
-                            &mut matched_out,
+                            output,
                             eb,
                         )
-                    })?;
-                    Ok(matched_out)
+                    })
                 },
                 |stream, e, tv, ver, d| {
                     host_try(|eb| {
@@ -647,99 +642,96 @@ unsafe extern "C" fn collect_unit_cb(
 pub(super) unsafe fn par_plan_build_rs(
     scan: *mut c_void,
     out_raw: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(err, || {
-            let out = &mut *out_raw.cast::<CSiftParPlan>();
-            *out = CSiftParPlan {
-                refs: pg_alloc_cur(16 * size_of::<CSiftParPartRef>(), false)?.cast(),
-                ref_bytes: size_of::<CSiftParPartRef>(),
-                nrefs: 0,
-                _pad0: 0,
-                staged_dead: ptr::null_mut(),
-                nstaged: 0,
-                _pad1: 0,
-                cdview: ptr::null_mut(),
-                cdview_bytes: 0,
-            };
-            let mut prepared = PreparedScan::default();
-            host_try(|eb| f2e_parallel_prepare(scan, &mut prepared, eb))?;
-            let PreparedScan {
-                irel,
+        let out = &mut *out_raw.cast::<CSiftParPlan>();
+        *out = CSiftParPlan {
+            refs: pg_alloc_cur(16 * size_of::<CSiftParPartRef>(), false)?.cast(),
+            ref_bytes: size_of::<CSiftParPartRef>(),
+            nrefs: 0,
+            _pad0: 0,
+            staged_dead: ptr::null_mut(),
+            nstaged: 0,
+            _pad1: 0,
+            cdview: ptr::null_mut(),
+            cdview_bytes: 0,
+        };
+        let mut prepared = PreparedScan::default();
+        host_try(|eb| f2e_parallel_prepare(scan, &mut prepared, eb))?;
+        let PreparedScan {
+            irel,
+            snap,
+            scan_s,
+            f,
+            router,
+            possible,
+            union_keys,
+            npreds,
+            heard_xmin,
+            recovery,
+            ..
+        } = prepared;
+        if !possible {
+            return Ok(());
+        }
+
+        if !recovery && sift_stage_has_pending(irel.cast()) {
+            host_try(|eb| sift_r3_stage_flush(irel.cast(), eb))?;
+        }
+        let mut ns: c_int = 0;
+        let mut staged: *mut u64 = ptr::null_mut();
+        sift_r3_stage_dead(irel.cast(), snap, &mut ns, &mut staged)?;
+        let mut units: Vec<CollectedUnit> = Vec::new();
+        let mut shared_si = ptr::null_mut();
+        let wr = host_try(|eb| {
+            f2e_parallel_units(
+                irel.cast(),
+                scan_s,
                 snap,
-                scan_s,
-                f,
-                router,
-                possible,
-                union_keys,
-                npreds,
-                heard_xmin,
-                recovery,
-                ..
-            } = prepared;
-            if !possible {
-                return Ok(());
-            }
+                staged,
+                ns,
+                collect_unit_cb,
+                (&raw mut units).cast(),
+                SIFT_PAR_VIEW_MAGIC,
+                &mut shared_si,
+                eb,
+            )
+        });
+        if !staged.is_null() {
+            pg_free(staged.cast());
+        }
+        wr?;
 
-            if !recovery && sift_stage_has_pending(irel.cast()) {
-                host_try(|eb| sift_r3_stage_flush(irel.cast(), eb))?;
-            }
-            let mut ns: c_int = 0;
-            let mut staged: *mut u64 = ptr::null_mut();
-            sift_r3_stage_dead(irel.cast(), snap, &mut ns, &mut staged)?;
-            let mut units: Vec<CollectedUnit> = Vec::new();
-            let mut shared_si = ptr::null_mut();
-            let wr = host_try(|eb| {
-                f2e_parallel_units(
-                    irel.cast(),
-                    scan_s,
-                    snap,
-                    staged,
-                    ns,
-                    collect_unit_cb,
-                    (&raw mut units).cast(),
-                    SIFT_PAR_VIEW_MAGIC,
-                    &mut shared_si,
-                    eb,
-                )
-            });
-            if !staged.is_null() {
-                pg_free(staged.cast());
-            }
-            wr?;
-
-            let mut acc = ParPlanAcc {
-                refs: Vec::with_capacity(units.len().max(16)),
-                stream: ptr::null_mut(),
-                shared_si,
-                last_cd_part_id: 0,
-                last_cd_off: 0,
-                heard_xmin,
-                f,
-                scan_s,
-                npreds,
-                union_keys,
-                router,
-            };
-            for u in &units {
-                acc.plan_unit(irel.cast(), &u.e, &u.tv, u.ver, u.d.as_ref())?;
-            }
-            let mut data_out = ptr::null_mut();
-            let mut words = 0;
-            host_try(|eb| f2e_parallel_finish(shared_si, &mut data_out, &mut words, eb))?;
-            out.staged_dead = data_out.cast();
-            out.nstaged = words;
-            if !acc.refs.is_empty() {
-                let bytes = acc.refs.len() * size_of::<CSiftParPartRef>();
-                let dst: *mut c_void = pg_alloc_cur(bytes, false)?.cast();
-                ptr::copy_nonoverlapping(acc.refs.as_ptr().cast::<u8>(), dst.cast::<u8>(), bytes);
-                pg_free(out.refs);
-                out.refs = dst;
-                out.nrefs = acc.refs.len() as u32;
-            }
-            Ok(())
-        })
+        let mut acc = ParPlanAcc {
+            refs: Vec::with_capacity(units.len().max(16)),
+            stream: ptr::null_mut(),
+            shared_si,
+            last_cd_part_id: 0,
+            last_cd_off: 0,
+            heard_xmin,
+            f,
+            scan_s,
+            npreds,
+            union_keys,
+            router,
+        };
+        for u in &units {
+            acc.plan_unit(irel.cast(), &u.e, &u.tv, u.ver, u.d.as_ref())?;
+        }
+        let mut data_out = ptr::null_mut();
+        let mut words = 0;
+        host_try(|eb| f2e_parallel_finish(shared_si, &mut data_out, &mut words, eb))?;
+        out.staged_dead = data_out.cast();
+        out.nstaged = words;
+        if !acc.refs.is_empty() {
+            let bytes = acc.refs.len() * size_of::<CSiftParPartRef>();
+            let dst: *mut c_void = pg_alloc_cur(bytes, false)?.cast();
+            ptr::copy_nonoverlapping(acc.refs.as_ptr().cast::<u8>(), dst.cast::<u8>(), bytes);
+            pg_free(out.refs);
+            out.refs = dst;
+            out.nrefs = acc.refs.len() as u32;
+        }
+        Ok(())
     }
 }
 
@@ -749,103 +741,100 @@ pub(super) unsafe fn par_plan_stream_rs(
     emit: *const c_void,
     arg: *mut c_void,
     peak_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(err, || {
-            let mut prepared = PreparedScan::default();
-            host_try(|eb| f2e_parallel_prepare(scan, &mut prepared, eb))?;
-            let PreparedScan {
-                irel,
-                snap,
-                scan_s,
-                f,
-                router,
-                possible,
-                union_keys,
-                npreds,
-                heard_xmin,
-                keys,
-                time,
-                survey,
-                ..
-            } = prepared;
-            if !possible {
-                *peak_out = 0;
-                return Ok(());
-            }
+        let mut prepared = PreparedScan::default();
+        host_try(|eb| f2e_parallel_prepare(scan, &mut prepared, eb))?;
+        let PreparedScan {
+            irel,
+            snap,
+            scan_s,
+            f,
+            router,
+            possible,
+            union_keys,
+            npreds,
+            heard_xmin,
+            keys,
+            time,
+            survey,
+            ..
+        } = prepared;
+        if !possible {
+            *peak_out = 0;
+            return Ok(());
+        }
 
-            let mut acc = ParPlanAcc {
-                refs: Vec::new(),
-                stream: ptr::null_mut(),
-                shared_si: ptr::null_mut(),
-                last_cd_part_id: 0,
-                last_cd_off: 0,
-                heard_xmin,
-                f,
-                scan_s,
-                npreds,
-                union_keys,
-                router,
-            };
-            let min_bytes = super::par::sift_f2_plan_window();
-            let peak = stream_parts_inner(
-                irel.cast(),
-                snap,
-                bytes,
-                min_bytes,
-                emit,
-                arg,
-                true,
-                |e| {
-                    Ok(sift_f2_entry_meets_keys(
-                        ptr::from_ref(e).cast(),
-                        keys.cast(),
-                    ))
-                },
-                |stream, e, tv, ver, d| {
-                    if !sift_f2_entry_meets_keys(ptr::from_ref(e).cast(), keys.cast()) {
+        let mut acc = ParPlanAcc {
+            refs: Vec::new(),
+            stream: ptr::null_mut(),
+            shared_si: ptr::null_mut(),
+            last_cd_part_id: 0,
+            last_cd_off: 0,
+            heard_xmin,
+            f,
+            scan_s,
+            npreds,
+            union_keys,
+            router,
+        };
+        let min_bytes = super::par::sift_f2_plan_window();
+        let peak = stream_parts_inner(
+            irel.cast(),
+            snap,
+            bytes,
+            min_bytes,
+            emit,
+            arg,
+            true,
+            |e| {
+                Ok(sift_f2_entry_meets_keys(
+                    ptr::from_ref(e).cast(),
+                    keys.cast(),
+                ))
+            },
+            |stream, e, tv, ver, d| {
+                if !sift_f2_entry_meets_keys(ptr::from_ref(e).cast(), keys.cast()) {
+                    return Ok(());
+                }
+                let cd_fl = if tv.has_col_delta {
+                    tv.col_delta.flags
+                } else {
+                    0
+                };
+                let win = sift_f2_time_window_clean_flags(cd_fl, time.cast());
+                if let Some(desc) = d {
+                    if !sift_f2_entry_meets_time(ptr::from_ref(e).cast(), &win)
+                        || !sift_f2_part_meets_time(ptr::from_ref(desc).cast(), &win)
+                    {
                         return Ok(());
                     }
-                    let cd_fl = if tv.has_col_delta {
-                        tv.col_delta.flags
-                    } else {
-                        0
-                    };
-                    let win = sift_f2_time_window_clean_flags(cd_fl, time.cast());
-                    if let Some(desc) = d {
-                        if !sift_f2_entry_meets_time(ptr::from_ref(e).cast(), &win)
-                            || !sift_f2_part_meets_time(ptr::from_ref(desc).cast(), &win)
-                        {
-                            return Ok(());
-                        }
-                    } else if survey {
-                        return Ok(());
-                    }
-                    let mut wanted = false;
-                    host_try(|eb| {
-                        f2e_parallel_wanted(
-                            irel.cast(),
-                            scan_s,
-                            ptr::from_ref(e).cast_mut().cast(),
-                            ptr::from_ref(tv).cast_mut().cast(),
-                            d.map_or(ptr::null_mut(), |desc| {
-                                ptr::from_ref(desc).cast_mut().cast()
-                            }),
-                            &mut wanted,
-                            eb,
-                        )
-                    })?;
-                    if !wanted {
-                        return Ok(());
-                    }
-                    acc.stream = ptr::from_mut(stream);
-                    acc.plan_unit(irel.cast(), e, tv, ver, d)
-                },
-            )?;
-            *peak_out = peak;
-            Ok(())
-        })
+                } else if survey {
+                    return Ok(());
+                }
+                let mut wanted = false;
+                host_try(|eb| {
+                    f2e_parallel_wanted(
+                        irel.cast(),
+                        scan_s,
+                        ptr::from_ref(e).cast_mut().cast(),
+                        ptr::from_ref(tv).cast_mut().cast(),
+                        d.map_or(ptr::null_mut(), |desc| {
+                            ptr::from_ref(desc).cast_mut().cast()
+                        }),
+                        &mut wanted,
+                        eb,
+                    )
+                })?;
+                if !wanted {
+                    return Ok(());
+                }
+                acc.stream = ptr::from_mut(stream);
+                acc.plan_unit(irel.cast(), e, tv, ver, d)
+            },
+        )?;
+        *peak_out = peak;
+        Ok(())
     }
 }
 

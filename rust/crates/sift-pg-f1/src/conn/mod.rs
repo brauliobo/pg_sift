@@ -17,7 +17,7 @@ use core::ptr;
 use sift_col_api::ConnWhy;
 use std::collections::HashMap;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
@@ -238,10 +238,8 @@ pub(crate) unsafe fn conn_changed_impl(
             }
             if rec.xid != last_xid {
                 last_xid = rec.xid;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_xid_aborted`.
-                    unsafe { sift_r3_conn_xid_aborted(last_xid, &mut last_void, eb) }
-                })?;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_xid_aborted`.
+                unsafe { sift_r3_conn_xid_aborted(last_xid, &mut last_void) };
             }
             if last_void {
                 continue;
@@ -433,10 +431,8 @@ pub unsafe fn sift_rs_conn_tags(
         unsafe { sift_conn_tags_add(t, keys, nkeys) };
     } else if nkeys > 0 {
         let mut words = vec![0i64; nkeys as usize];
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_keymap_hashes`.
-            unsafe { sift_r3_conn_keymap_hashes(km, keys, nkeys, words.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_keymap_hashes`.
+        unsafe { sift_r3_conn_keymap_hashes(km, keys, nkeys, words.as_mut_ptr()) };
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_add`.
         unsafe { sift_conn_tags_add(t, words.as_ptr(), nkeys) };
     }
@@ -445,73 +441,63 @@ pub unsafe fn sift_rs_conn_tags(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_conn_take`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_conn_take(
+pub unsafe fn sift_rs_conn_take(
     heap: *mut HostRel,
     index: *mut HostRel,
     resolve: *mut c_void,
     stamp: *mut SiftConnStampC,
     gen_out: *mut SiftConnGenC,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `heap`, `index`, `resolve` are valid.
-        let ConnJournalInfo {
-            why,
-            lineage,
-            trim,
-            tagatt: _,
-            snap_xmin,
-            next_xid: _,
-            log: _,
-        } = unsafe { read_conn_journal_info(heap, index, resolve)? };
-        if why != SIFT_CONN_OK {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = why };
-            return Ok(());
-        }
-        if xid_is_normal(trim) && xid_precedes(snap_xmin, trim) {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = ConnWhy::Trimmed as c_int };
-            return Ok(());
-        }
-        // SAFETY: `stamp` is valid and within bounds per caller contract.
-        unsafe {
-            *stamp = SiftConnStampC {
-                lineage,
-                xmin: snap_xmin,
-                reserved: 0,
-            };
-        }
-        if !gen_out.is_null() {
-            let mut ok = false;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
-            unsafe { sift_r3_conn_gen_of(index, gen_out, &mut ok) }?;
-        }
+) -> Result<(), SiftError> {
+    // SAFETY: `heap`, `index`, `resolve` are valid.
+    let ConnJournalInfo {
+        why,
+        lineage,
+        trim,
+        tagatt: _,
+        snap_xmin,
+        next_xid: _,
+        log: _,
+    } = unsafe { read_conn_journal_info(heap, index, resolve)? };
+    if why != SIFT_CONN_OK {
         // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = SIFT_CONN_OK };
-        Ok(())
-    })
+        unsafe { *out = why };
+        return Ok(());
+    }
+    if xid_is_normal(trim) && xid_precedes(snap_xmin, trim) {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = ConnWhy::Trimmed as c_int };
+        return Ok(());
+    }
+    // SAFETY: `stamp` is valid and within bounds per caller contract.
+    unsafe {
+        *stamp = SiftConnStampC {
+            lineage,
+            xmin: snap_xmin,
+            reserved: 0,
+        };
+    }
+    if !gen_out.is_null() {
+        let mut ok = false;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
+        unsafe { sift_r3_conn_gen_of(index, gen_out, &mut ok) }?;
+    }
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = SIFT_CONN_OK };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_conn_gen`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_conn_gen(
+pub unsafe fn sift_rs_conn_gen(
     index: *mut HostRel,
     gen_out: *mut SiftConnGenC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
-        unsafe { sift_r3_conn_gen_of(index, gen_out, out) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_gen_of`.
+    unsafe { sift_r3_conn_gen_of(index, gen_out, out) }
 }
 
 /// # Safety
@@ -530,12 +516,10 @@ pub unsafe fn sift_rs_conn_vouches(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_conn_changed_by` / `_changed` / `_moved`.
-///
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_conn_changed(
+pub unsafe fn sift_rs_conn_changed(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
@@ -546,15 +530,11 @@ pub unsafe extern "C" fn sift_rs_conn_changed(
     tags: *mut SiftConnTagsC,
     keys_out: *mut SiftConnKeysC,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_changed_impl`.
-        let why = unsafe {
-            conn_changed_impl(heap, index, &*stamp, snap, cap, adds, mode, tags, keys_out)?
-        };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = why };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_changed_impl`.
+    let why =
+        unsafe { conn_changed_impl(heap, index, &*stamp, snap, cap, adds, mode, tags, keys_out)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = why };
+    Ok(())
 }

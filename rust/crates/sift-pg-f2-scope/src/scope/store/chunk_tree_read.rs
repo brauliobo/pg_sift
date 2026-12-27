@@ -21,7 +21,7 @@ use super::chunk_tree_types::{
     SIFT_SCOPE_STREAM_COMPACT, SIFT_SCOPE_STREAM_EM_RANGE, SIFT_SCOPE_STREAM_HOT_HDR,
     compute_sub_key, range_within,
 };
-use super::{CSiftScopeEntityMonthEntry, host_out, host_pfree};
+use super::{CSiftScopeEntityMonthEntry, host_pfree};
 use crate::c_host::{sift_host_alloc, sift_host_lz4_decompress, sift_host_zstd_decompress};
 
 pub(crate) use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
@@ -99,11 +99,9 @@ fn hot_copy(
 
 pub(crate) fn hot_put(key: &CScopeHotSubKey, relhash: u32, raw: &[u8]) -> Result<bool, SiftError> {
     let len = raw.len() as u32;
-    host_out(|ok, eb| {
+    sift_pg_base::guard::result_out(false, |ok| {
         // SAFETY: direct Rust call to `sift_rs_f2b_hot_sub_put`.
-        unsafe {
-            super::hot_cache::sift_rs_f2b_hot_sub_put(key, relhash, raw.as_ptr(), len, ok, eb)
-        }
+        unsafe { super::hot_cache::sift_rs_f2b_hot_sub_put(key, relhash, raw.as_ptr(), len, ok) }
     })
 }
 

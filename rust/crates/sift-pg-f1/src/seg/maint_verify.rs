@@ -224,10 +224,8 @@ unsafe fn verify_unit(
             let mut sa = SiftCAggC::default();
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cpagg_leaf`.
             unsafe { sift_cpagg_leaf(&pc, &mut la) };
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_agg`.
-                unsafe { sift_rs_cseg_agg(seg, c as c_int, u, &mut sa, eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_agg`.
+            unsafe { sift_rs_cseg_agg(seg, c as c_int, u, &mut sa) }?;
             if sa.sum.lo != la.sum.lo
                 || sa.sum.hi != la.sum.hi
                 || sa.sumsq.lo != la.sumsq.lo
@@ -332,14 +330,10 @@ unsafe fn verify_unit(
         let mut xelen = 0u32;
         let mut xcube: *const u8 = ptr::null();
         let mut xecube: *const u8 = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_xcube`.
-            unsafe { sift_rs_cseg_xcube(seg, u, &mut xlen, &mut xcube, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_xecube`.
-            unsafe { sift_rs_cseg_xecube(seg, u, &mut xelen, &mut xecube, eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_xcube`.
+        unsafe { sift_rs_cseg_xcube(seg, u, &mut xlen, &mut xcube) }?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_xecube`.
+        unsafe { sift_rs_cseg_xecube(seg, u, &mut xelen, &mut xecube) }?;
         let mut own: Vec<Vec<u32>> = vec![Vec::new(); ncols];
         let mut eoff: Vec<*const u32> = vec![ptr::null(); ncols];
         for (c, eoff_c) in eoff.iter_mut().enumerate().take(ncols) {
@@ -405,8 +399,8 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
             continue;
         }
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_counted`.
-        let counted = host_out(false, |output, err| unsafe {
-            sift_rs_cseg_dict_counted(seg, c as c_int, output, err)
+        let counted = sift_pg_base::guard::result_out(false, |output| unsafe {
+            sift_rs_cseg_dict_counted(seg, c as c_int, output)
         })?;
         if counted && fmt < SIFT_COL_FORMAT_COUNT {
             return Err(seg_corrupt(format!(
@@ -481,8 +475,8 @@ pub unsafe fn sift_rs_cseg_verify(
     for (c, slot) in haskt.iter_mut().enumerate().take(ncols) {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ktab`.
         let dim: *const crate::pagg::types::SiftCHistDimC =
-            host_out(ptr::null(), |output, err| unsafe {
-                sift_rs_cseg_ktab(seg, c as c_int, output, err)
+            sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+                sift_rs_cseg_ktab(seg, c as c_int, output)
             })?;
         *slot = !dim.is_null();
     }
@@ -503,8 +497,8 @@ pub unsafe fn sift_rs_cseg_verify(
     let mut crows: Vec<Vec<u32>> = vec![Vec::new(); ncols];
     for (c, row_vec) in crows.iter_mut().enumerate() {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_counted`.
-        let counted = host_out(false, |output, err| unsafe {
-            sift_rs_cseg_dict_counted(seg, c as c_int, output, err)
+        let counted = sift_pg_base::guard::result_out(false, |output| unsafe {
+            sift_rs_cseg_dict_counted(seg, c as c_int, output)
         })?;
         if counted {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
@@ -548,8 +542,8 @@ pub unsafe fn sift_rs_cseg_verify(
         if has {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ktab`.
             let dim: *const crate::pagg::types::SiftCHistDimC =
-                host_out(ptr::null(), |output, err| unsafe {
-                    sift_rs_cseg_ktab(seg, c as c_int, output, err)
+                sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+                    sift_rs_cseg_ktab(seg, c as c_int, output)
                 })?;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_ktab_check`.
             if !unsafe { sift_ktab_check(kt, dim.cast()) } {
@@ -569,8 +563,8 @@ pub unsafe fn sift_rs_cseg_verify(
     unsafe { sift_rs_cseg_verify_super(seg) }?;
     for c in 0..ncols {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_set_kinds`.
-        let want = host_out(0u32, |output, err| unsafe {
-            sift_rs_cseg_set_kinds(seg, c as c_int, output, err)
+        let want = sift_pg_base::guard::result_out(0u32, |output| unsafe {
+            sift_rs_cseg_set_kinds(seg, c as c_int, output)
         })?;
         if want != 0 {
             let mut have = 0u32;
@@ -631,9 +625,10 @@ pub unsafe fn sift_rs_cseg_verify(
             for u in 0..s.nsb {
                 let mut len = 0u32;
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_hll`.
-                let blob: *const u8 = host_out(ptr::null(), |output, err| unsafe {
-                    sift_rs_cseg_hll(seg, c as c_int, u, &mut len, output, err)
-                })?;
+                let blob: *const u8 =
+                    sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+                        sift_rs_cseg_hll(seg, c as c_int, u, &mut len, output)
+                    })?;
                 if !blob.is_null() {
                     // SAFETY: `blob` is valid and within bounds per caller contract.
                     have |= u32::from(unsafe { *blob });

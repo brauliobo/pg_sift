@@ -25,7 +25,6 @@ use sift_col_api::ColType;
 use crate::common::{SK_SEARCHARRAY, pg_alloc_in};
 use crate::types::SiftColPred;
 use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::guard::host_try;
 use sift_pg_core::sys::root::col::abi::{SiftColValUnion, SiftColValue};
 
 pub const SIFT_LIKE_CONTAINS: u32 = 1;
@@ -152,17 +151,15 @@ pub fn xtime_bound_impl(
             if !valid_neighbors {
                 return Ok(2);
             }
-            let mut mid = 0i64;
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                sift_r3_pred_date_midnight_try(TIMESTAMPTZOID, d_out, &mut mid, eb)
+            let mid = sift_pg_base::guard::host_out(0i64, |output, eb| unsafe {
+                sift_r3_pred_date_midnight_try(TIMESTAMPTZOID, d_out, output, eb)
             })?;
             i64::from(d_out) - i64::from(mid > t)
         };
-        let mut mid = 0i64;
-        crate::guard::host_try(|eb| {
+        let mid = sift_pg_base::guard::host_out(0i64, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_date_midnight_try(argtype, day as i32, &mut mid, eb) }
+            unsafe { sift_r3_pred_date_midnight_try(argtype, day as i32, output, eb) }
         })?;
         return Ok(int_bound(day, mid == t, strat, v));
     }
@@ -180,10 +177,9 @@ pub fn xtime_bound_impl(
         return Ok(if ovf == 0 { 1 } else { 2 });
     }
     let x = d as i32;
-    let mut t = 0i64;
-    crate::guard::host_try(|eb| {
+    let t = sift_pg_base::guard::host_out(0i64, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_date_midnight_try(coltype, x, &mut t, eb) }
+        unsafe { sift_r3_pred_date_midnight_try(coltype, x, output, eb) }
     })?;
     if x == DATEVAL_NOBEGIN || x == DATEVAL_NOEND || (t != i64::MIN && t != i64::MAX) {
         return Ok(int_bound(t, true, strat, v));
@@ -415,10 +411,9 @@ pub fn leaf_decides(
         if collid == 0 {
             return Ok(true);
         }
-        let mut det = false;
-        crate::guard::host_try(|eb| {
+        let det = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_coll_deterministic_try(collid, &mut det, eb) }
+            unsafe { sift_r3_pred_coll_deterministic_try(collid, output, eb) }
         })?;
         return Ok(det);
     }
@@ -546,10 +541,9 @@ fn numeric_round_bounds(
     scale: c_int,
     datum: usize,
 ) -> Result<Option<(i64, i64)>, sift_host::SiftError> {
-    let mut fits = false;
-    crate::guard::host_try(|eb| {
+    let fits = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_numeric_fits_try(scale, datum, &mut fits, eb) }
+        unsafe { sift_r3_pred_numeric_fits_try(scale, datum, output, eb) }
     })?;
     if !fits {
         return Ok(None);

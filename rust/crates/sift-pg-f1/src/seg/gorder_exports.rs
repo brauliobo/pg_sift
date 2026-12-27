@@ -1,6 +1,5 @@
 //! FFI entrypoints for Format 1 global order head, string, group, and seekable readers.
 
-use crate::common::host_out;
 use crate::seg::gorder_core::cseg_gorder_group_at_impl;
 use crate::seg::seg_core::seg_read_impl;
 use core::ffi::{c_char, c_int};
@@ -71,55 +70,50 @@ pub unsafe fn sift_rs_cseg_gorder_str(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_gorder_strrank`.
-///
 /// # Safety
-/// `seg`, `s`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_strrank(
+/// `seg`, `s`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_gorder_strrank(
     seg: *mut SiftColSegmentC,
     col: c_int,
     s: *const c_char,
     slen: u32,
     after: bool,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads global order header.
-        let Some(g) = (unsafe { seg_gord_leaf_impl(seg, col)? }) else {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has no strings."
-            )));
-        };
-        // SAFETY: `g` is valid.
-        if unsafe { (*g).hdr.strbytes } == 0 {
-            return Err(seg_corrupt(format!(
-                "The global order of leaf {col} has no strings."
-            )));
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: loads global order header.
+    let Some(g) = (unsafe { seg_gord_leaf_impl(seg, col)? }) else {
+        return Err(seg_corrupt(format!(
+            "The global order of leaf {col} has no strings."
+        )));
+    };
+    // SAFETY: `g` is valid.
+    if unsafe { (*g).hdr.strbytes } == 0 {
+        return Err(seg_corrupt(format!(
+            "The global order of leaf {col} has no strings."
+        )));
+    }
+    // SAFETY: ensures `g.nstr` is loaded.
+    let _ = unsafe { seg_gord_strs_impl(seg, g, col)? };
+    // SAFETY: `g` is valid.
+    let (collid, mut hi) = unsafe { ((*g).hdr.collid, (*g).nstr) };
+    let mut lo = 0u32;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let mut rlen = 0u32;
+        // SAFETY: reads string of rank `mid`.
+        let rstr = unsafe { cseg_gorder_str_impl(seg, col, mid, &mut rlen)? };
+        // SAFETY: `sift_cgord_str_order` is a Rust FFI helper.
+        let cmp = unsafe { sift_cgord_str_order(rstr, rlen, s, slen, collid) };
+        let go_right = if after { cmp <= 0 } else { cmp < 0 };
+        if go_right {
+            lo = mid + 1;
+        } else {
+            hi = mid;
         }
-        // SAFETY: ensures `g.nstr` is loaded.
-        let _ = unsafe { seg_gord_strs_impl(seg, g, col)? };
-        // SAFETY: `g` is valid.
-        let (collid, mut hi) = unsafe { ((*g).hdr.collid, (*g).nstr) };
-        let mut lo = 0u32;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let mut rlen = 0u32;
-            // SAFETY: reads string of rank `mid`.
-            let rstr = unsafe { cseg_gorder_str_impl(seg, col, mid, &mut rlen)? };
-            // SAFETY: `sift_cgord_str_order` is a Rust FFI helper.
-            let cmp = unsafe { sift_cgord_str_order(rstr, rlen, s, slen, collid) };
-            let go_right = if after { cmp <= 0 } else { cmp < 0 };
-            if go_right {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        // SAFETY: `out` is valid.
-        unsafe { *out = lo };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = lo };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_has`.
@@ -190,12 +184,8 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group(
         let mut memo = Box::new(unsafe { core::mem::zeroed::<SiftCGOrdBufC>() });
         memo.at = u32::MAX;
         let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
-        crate::guard::host_try(|eb| {
-            // SAFETY: gets group entry range.
-            unsafe {
-                sift_r3_cseg_gorder_range(seg, slot, group, &mut vs, &mut ve, &mut ns, &mut ne, eb)
-            }
-        })?;
+        // SAFETY: gets group entry range.
+        unsafe { sift_r3_cseg_gorder_range(seg, slot, group, &mut vs, &mut ve, &mut ns, &mut ne) }?;
         let (mut a, mut b) = (0u32, 0u32);
         if lo <= hi && vs < ve {
             // SAFETY: seeks lower and upper bounds inside group run.
@@ -285,12 +275,10 @@ pub unsafe fn sift_rs_cseg_gorder_tids_groups(
             let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
             // SAFETY: `k < nset`.
             let gv = unsafe { *set.add(k) };
-            crate::guard::host_try(|eb| {
-                // SAFETY: queries group span.
-                unsafe {
-                    sift_r3_cseg_gorder_range(seg, slot, gv, &mut vs, &mut ve, &mut ns, &mut ne, eb)
-                }
-            })?;
+            // SAFETY: queries group span.
+            unsafe {
+                sift_r3_cseg_gorder_range(seg, slot, gv, &mut vs, &mut ve, &mut ns, &mut ne)
+            }?;
             total += (ve - vs) + (ne - ns);
             if total > limit {
                 // SAFETY: `out` is valid.
@@ -307,11 +295,9 @@ pub unsafe fn sift_rs_cseg_gorder_tids_groups(
                 for k in 0..(nset as usize) {
                     let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
                     let gv = *set.add(k);
-                    crate::guard::host_try(|eb| {
-                        sift_r3_cseg_gorder_range(
-                            seg, slot, gv, &mut vs, &mut ve, &mut ns, &mut ne, eb,
-                        )
-                    })?;
+                    {
+                        sift_r3_cseg_gorder_range(seg, slot, gv, &mut vs, &mut ve, &mut ns, &mut ne)
+                    }?;
                     sift_r3_seg_gord_addrs(seg, slot, vs, ve, &mut *memo, t, n)?;
                     sift_r3_seg_gord_addrs(seg, slot, ns, ne, &mut *memo, t, n)?;
                 }
@@ -345,8 +331,8 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
             return Ok(());
         }
         // SAFETY: reads group count.
-        let end = host_out(0u32, |output, err| unsafe {
-            sift_r3_cseg_gorder_ngroups(seg, slot, output, err)
+        let end = sift_pg_base::guard::result_out(0u32, |output| unsafe {
+            sift_r3_cseg_gorder_ngroups(seg, slot, output)
         })?;
         let mut a = 0u32;
         let mut b = end;

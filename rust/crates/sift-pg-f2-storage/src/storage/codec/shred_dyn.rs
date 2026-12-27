@@ -5,7 +5,6 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shred::dyn_jsonb::{
     DynBuilder, DynConfig, DynPart, DynTypeTag, DynValue, SIFT_DYN_Z_HAS_INT, SIFT_DYN_Z_HAS_STR,
@@ -16,7 +15,6 @@ use sift_shred::jsonb::JsonbContainer;
 use crate::c_host::CAbiHost;
 pub use crate::f2::storage::abi::{CSiftDynStats, CSiftDynZone};
 use crate::f2::storage::codec::core::export_vec_buf;
-use crate::ffi_guard;
 
 pub use sift_pg_col::host::types::CSiftDynConfig;
 
@@ -243,7 +241,7 @@ pub unsafe fn sift_rs_dyn_builder_add_jsonb_bytes(
     b: *mut c_void,
     jb_bytes: *const u8,
     jb_len: usize,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     // SAFETY: validated inside helper.
     let bld = unsafe { builder_mut(b) }.ok_or_else(|| SiftError::InvalidParam {
         msg: "sift_dyn_builder_add_jsonb: null or finished builder".to_owned(),
@@ -472,28 +470,25 @@ pub unsafe fn sift_rs_dyn_reconstruct_jsonb(
     out_ptr: *mut *mut u8,
     out_len: *mut usize,
     out_cap: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    if !found_out.is_null() {
+        // SAFETY: caller guarantees `found_out` is writable.
+        unsafe { *found_out = false };
+    }
+    if p.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `p` is a live `RsDynPart`.
+    let part = unsafe { &*p.cast::<RsDynPart>() };
+    if let Some(bytes) = part.inner.reconstruct_jsonb(row)? {
         if !found_out.is_null() {
             // SAFETY: caller guarantees `found_out` is writable.
-            unsafe { *found_out = false };
+            unsafe { *found_out = true };
         }
-        if p.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `p` is a live `RsDynPart`.
-        let part = unsafe { &*p.cast::<RsDynPart>() };
-        if let Some(bytes) = part.inner.reconstruct_jsonb(row)? {
-            if !found_out.is_null() {
-                // SAFETY: caller guarantees `found_out` is writable.
-                unsafe { *found_out = true };
-            }
-            // SAFETY: caller guarantees `out_*` are writable.
-            unsafe { export_vec_buf(bytes, out_ptr, out_len, out_cap) };
-        }
-        Ok(())
-    })
+        // SAFETY: caller guarantees `out_*` are writable.
+        unsafe { export_vec_buf(bytes, out_ptr, out_len, out_cap) };
+    }
+    Ok(())
 }
 
 /// Serializes a `RsDynPart` (full or zones-only) using `CAbiHost` compression.

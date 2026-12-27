@@ -599,15 +599,7 @@ pub(super) fn run_col_read_or_counters(
             };
             let mut lanes = [MaybeUninit::<SiftColVecC>::zeroed(); 4];
             if vlanes > 1 {
-                unsafe {
-                    pg_leaf!(
-                        sift_rs_col_read_lanes,
-                        uref,
-                        leaf,
-                        sref,
-                        lanes.as_mut_ptr().cast()
-                    )
-                }?;
+                unsafe { sift_rs_col_read_lanes(uref, leaf, sref, lanes.as_mut_ptr().cast()) }?;
             }
             for r in 0..cnt {
                 let mut buf = Vec::<u8>::new();

@@ -117,7 +117,7 @@ pub fn colw_begin(
 }
 
 pub fn colw_add(w: *mut c_void, b: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_try(|eb| sift_rs_colw_add(w.cast(), b.cast(), eb)) }
+    unsafe { sift_rs_colw_add(w.cast(), b.cast()) }
 }
 
 pub fn colw_finish(w: *mut c_void, entry: *mut c_void) -> Result<(), SiftError> {
@@ -478,7 +478,7 @@ pub(crate) fn unit_hist(
     dict: *mut c_void,
     hist: *mut c_void,
 ) -> Result<bool, SiftError> {
-    host_out(false, |result, err| unsafe {
+    sift_pg_base::guard::result_out(false, |result| unsafe {
         sift_rs_f1_unit_hist(
             (&raw const part.unit).cast(),
             dim,
@@ -490,7 +490,6 @@ pub(crate) fn unit_hist(
             dict.cast(),
             hist.cast(),
             result,
-            err,
         )
     })
 }
@@ -503,7 +502,7 @@ pub(crate) fn unit_rollup(
     dict: *mut c_void,
     rollup: *mut c_void,
 ) -> Result<bool, SiftError> {
-    host_out(false, |result, err| unsafe {
+    sift_pg_base::guard::result_out(false, |result| unsafe {
         sift_rs_f1_unit_rollup(
             (&raw const part.unit).cast(),
             col,
@@ -514,7 +513,6 @@ pub(crate) fn unit_rollup(
             dict.cast(),
             rollup.cast(),
             result,
-            err,
         )
     })
 }
@@ -533,8 +531,8 @@ pub fn cseg_bulkdelete(
     stats: *mut c_void,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let out = host_out(0i64, |output, err| {
-            sift_rs_cseg_bulkdelete(seg.cast(), cb, cbstate, stats, output, err)
+        let out = sift_pg_base::guard::result_out(0i64, |output| {
+            sift_rs_cseg_bulkdelete(seg.cast(), cb, cbstate, stats, output)
         })?;
         Ok(out as u64)
     }
@@ -575,8 +573,8 @@ pub fn col_key_attr(
     schema: *const c_void,
     column: *const c_void,
 ) -> Result<bool, SiftError> {
-    host_out(false, |output, err| unsafe {
-        sift_rs_col_key_attr(heap, attno, schema.cast(), column.cast(), output, err)
+    sift_pg_base::guard::result_out(false, |output| unsafe {
+        sift_rs_col_key_attr(heap, attno, schema.cast(), column.cast(), output)
     })
 }
 
@@ -614,8 +612,8 @@ pub fn cseg_page_rows(
     unsafe {
         let first = ptr_at(page, 16).cast::<u32>();
         let offset = ptr_at(page, 24).cast::<u64>();
-        host_out(false, |output, err| {
-            sift_rs_cseg_page_rows(seg.cast(), unit, block, first, offset, output, err)
+        sift_pg_base::guard::result_out(false, |output| {
+            sift_rs_cseg_page_rows(seg.cast(), unit, block, first, offset, output)
         })
     }
 }

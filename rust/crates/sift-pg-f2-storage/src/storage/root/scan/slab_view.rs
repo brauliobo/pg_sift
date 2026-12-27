@@ -271,8 +271,8 @@ pub unsafe fn sift_f2_slab_locate_tid(
         return false;
     }
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            sift_f2s3_slab_locate_try(rel, store, e, l0_head, tid, loc, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
+            sift_f2s3_slab_locate_try(rel, store, e, l0_head, tid, loc, out)
         })
     }
 }

@@ -367,8 +367,8 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
         // SAFETY: accounts dictionary block read cost.
         unsafe { sift_cseg_dict_spent(seg.cast(), col, DICT_ZSTD_COST + DICT_READ_COST) };
         // SAFETY: reads string in place via `sift_cseg_dict_get`.
-        let out_ptr = host_out(ptr::null(), |output, err| unsafe {
-            sift_r3_cseg_dict_get(seg, col, code, len_out, gr.sblk.cast(), output, err)
+        let out_ptr = sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+            sift_r3_cseg_dict_get(seg, col, code, len_out, gr.sblk.cast(), output)
         })?;
         return Ok(out_ptr);
     }
@@ -437,8 +437,8 @@ pub(crate) unsafe fn gorder_group_view(
     gcol: c_int,
 ) -> Result<c_int, SiftError> {
     // SAFETY: calls `sift_cseg_gorder_slot`.
-    let slot = host_out(-1, |output, err| unsafe {
-        sift_r3_cseg_gorder_slot(seg, col, true, output, err)
+    let slot = sift_pg_base::guard::result_out(-1, |output| unsafe {
+        sift_r3_cseg_gorder_slot(seg, col, true, output)
     })?;
     if slot < 0 {
         return Ok(-1);

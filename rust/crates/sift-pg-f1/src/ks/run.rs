@@ -259,94 +259,81 @@ pub unsafe extern "C" fn sift_rs_ks_open_epoch(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_close`.
-pub unsafe extern "C" fn sift_rs_ks_close(ks_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        if ks_ptr.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `ks_ptr` is a live `RsKeyStore` owned by `view_cx`.
-        let (rel, view_cx) = unsafe {
-            let ks = &*ks_ptr.cast::<RsKeyStore>();
-            (ks.rel, ks.view_cx)
-        };
-        // SAFETY: deletes `view_cx` (triggering `sift_rs_ks_view_drop`) and closes `rel`.
-        host_try(|eb| unsafe { sift_ks_close_rel_try(rel, view_cx, eb) })
-    })
+/// Caller upholds the pointer contract of `sift_keystore_close`.
+pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
+    if ks_ptr.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `ks_ptr` is a live `RsKeyStore` owned by `view_cx`.
+    let (rel, view_cx) = unsafe {
+        let ks = &*ks_ptr.cast::<RsKeyStore>();
+        (ks.rel, ks.view_cx)
+    };
+    // SAFETY: deletes `view_cx` (triggering `sift_rs_ks_view_drop`) and closes `rel`.
+    host_try(|eb| unsafe { sift_ks_close_rel_try(rel, view_cx, eb) })
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_refresh`.
-pub unsafe extern "C" fn sift_rs_ks_refresh(
-    ks_ptr: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-        let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-        let snap = refresh_view(ks)?;
-        // SAFETY: frees snapshot.
-        unsafe { sift_ks_dir_free(snap.snap) };
-        Ok(())
-    })
+/// Caller upholds the pointer contract of `sift_keystore_refresh`.
+pub unsafe fn sift_rs_ks_refresh(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
+    let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
+    let snap = refresh_view(ks)?;
+    // SAFETY: frees snapshot.
+    unsafe { sift_ks_dir_free(snap.snap) };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_string`.
-pub unsafe extern "C" fn sift_rs_ks_string(
+/// Caller upholds the pointer contract of `sift_keystore_string`.
+pub unsafe fn sift_rs_ks_string(
     ks_ptr: *mut c_void,
     code: u32,
     len_out: *mut u32,
     str_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-        let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-        let mut len = 0u32;
-        let s = get_string(ks, code, &mut len)?;
-        // SAFETY: output pointers are valid.
-        unsafe {
-            *len_out = len;
-            *str_out = s;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
+    let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
+    let mut len = 0u32;
+    let s = get_string(ks, code, &mut len)?;
+    // SAFETY: output pointers are valid.
+    unsafe {
+        *len_out = len;
+        *str_out = s;
+    }
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_keystore_find_code`.
-pub unsafe extern "C" fn sift_rs_ks_find_code(
+/// Caller upholds the pointer contract of `sift_keystore_find_code`.
+pub unsafe fn sift_rs_ks_find_code(
     ks_ptr: *mut c_void,
     s: *const c_char,
     len: u32,
     code_out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
-        let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
-        if !ks.has_runs {
-            let snap = refresh_view(ks)?;
-            // SAFETY: frees snapshot.
-            unsafe { sift_ks_dir_free(snap.snap) };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ks_ptr` is a valid `RsKeyStore`.
+    let ks = unsafe { &mut *ks_ptr.cast::<RsKeyStore>() };
+    if !ks.has_runs {
+        let snap = refresh_view(ks)?;
+        // SAFETY: frees snapshot.
+        unsafe { sift_ks_dir_free(snap.snap) };
+    }
+    let nruns = ks.runs.len();
+    let mut found = -1i64;
+    for i in (0..nruns).rev() {
+        let e = ks.runs[i];
+        let d = load_run(ks, &e)?;
+        // SAFETY: `d` is valid.
+        let code = unsafe { sift_cdict_find_ordered(d, s, len) };
+        if code >= 0 {
+            found = (e.sum_dl + code as u64) as i64;
+            break;
         }
-        let nruns = ks.runs.len();
-        let mut found = -1i64;
-        for i in (0..nruns).rev() {
-            let e = ks.runs[i];
-            let d = load_run(ks, &e)?;
-            // SAFETY: `d` is valid.
-            let code = unsafe { sift_cdict_find_ordered(d, s, len) };
-            if code >= 0 {
-                found = (e.sum_dl + code as u64) as i64;
-                break;
-            }
-        }
-        // SAFETY: `code_out` is writable.
-        unsafe { *code_out = found };
-        Ok(())
-    })
+    }
+    // SAFETY: `code_out` is writable.
+    unsafe { *code_out = found };
+    Ok(())
 }
 
 /// # Safety

@@ -20,7 +20,6 @@ use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
-use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
@@ -175,83 +174,77 @@ pub unsafe extern "C" fn sift_test_cube_damage(
 /// Runs cube or row-rollup damage tests on one stored unit (`seg`, `u`).
 ///
 /// # Safety
-/// `seg`, `spec`, `cx`, `r`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_test_unit_cube_damage(
+/// `seg`, `spec`, `cx`, `r` must be valid pointers.
+pub unsafe fn sift_rs_test_unit_cube_damage(
     seg: *mut SiftColSegmentC,
     u: u32,
     rows: bool,
     spec: *const SiftCPaggSpecC,
     cx: *mut HostMemCtx,
     r: *mut SiftTestDamageC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut len = 0u32;
-        let mut blob = ptr::null();
-        if rows {
-            // SAFETY: reads row-rollup blob.
-            host_try(|eb| unsafe { sift_rs_cseg_rollup(seg, u, -1, &mut len, &mut blob, eb) })?;
-        } else {
-            // SAFETY: reads cube blob.
-            blob = unsafe { cseg_cube_impl(seg, u, &mut len) }?;
+) -> Result<(), SiftError> {
+    let mut len = 0u32;
+    let mut blob = ptr::null();
+    if rows {
+        // SAFETY: reads row-rollup blob.
+        unsafe { sift_rs_cseg_rollup(seg, u, -1, &mut len, &mut blob) }?;
+    } else {
+        // SAFETY: reads cube blob.
+        blob = unsafe { cseg_cube_impl(seg, u, &mut len) }?;
+    }
+    if blob.is_null() {
+        return Ok(());
+    }
+    // SAFETY: reads schema from `seg`.
+    let sc = unsafe { (*seg).schema };
+    if rows {
+        let len_u = len as usize;
+        // SAFETY: copies `blob[..len]`.
+        let orig = unsafe { core::slice::from_raw_parts(blob, len_u) }.to_vec();
+        let mut copy = vec![0u8; len_u];
+        let mut ro = MaybeUninit::<SiftCRollupC>::zeroed();
+        let mut eb = SiftErrBuf::uninit_header();
+        // SAFETY: `r` is writable.
+        let r = unsafe { &mut *r };
+        r.blobs += 1;
+        let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
+        if unsafe { sift_cpagg_rollup_decode(sc.cast(), orig.as_ptr(), len, cx, ro.as_mut_ptr()) } {
+            r.intact += 1;
         }
-        if blob.is_null() {
-            return Ok(());
-        }
-        // SAFETY: reads schema from `seg`.
-        let sc = unsafe { (*seg).schema };
-        if rows {
-            let len_u = len as usize;
-            // SAFETY: copies `blob[..len]`.
-            let orig = unsafe { core::slice::from_raw_parts(blob, len_u) }.to_vec();
-            let mut copy = vec![0u8; len_u];
-            let mut ro = MaybeUninit::<SiftCRollupC>::zeroed();
-            let mut eb = SiftErrBuf::uninit_header();
-            // SAFETY: `r` is writable.
-            let r = unsafe { &mut *r };
-            r.blobs += 1;
+        for l in 0..len {
             let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
-            if unsafe {
-                sift_cpagg_rollup_decode(sc.cast(), orig.as_ptr(), len, cx, ro.as_mut_ptr())
-            } {
-                r.intact += 1;
+            copy[..l as usize].copy_from_slice(&orig[..l as usize]);
+            r.cut += 1;
+            if unsafe { sift_cpagg_rollup_decode(sc.cast(), copy.as_ptr(), l, cx, ro.as_mut_ptr()) }
+            {
+                r.cut_accepted += 1;
             }
-            for l in 0..len {
-                let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
-                copy[..l as usize].copy_from_slice(&orig[..l as usize]);
-                r.cut += 1;
-                if unsafe {
-                    sift_cpagg_rollup_decode(sc.cast(), copy.as_ptr(), l, cx, ro.as_mut_ptr())
-                } {
-                    r.cut_accepted += 1;
-                }
-            }
-            for i in 0..len_u {
-                for &vbyte in &TEST_VALS {
-                    copy.copy_from_slice(&orig);
-                    if copy[i] == vbyte {
-                        continue;
-                    }
-                    copy[i] = vbyte;
-                    let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
-                    r.damaged += 1;
-                    if unsafe {
-                        sift_cpagg_rollup_decode(sc.cast(), copy.as_ptr(), len, cx, ro.as_mut_ptr())
-                    } {
-                        r.accepted += 1;
-                    }
-                }
-            }
-        } else {
-            let mut elen = 0u32;
-            // SAFETY: reads element cube blob.
-            let mut ecube = ptr::null();
-            unsafe { sift_rs_cseg_ecube(seg, u, &mut elen, &mut ecube) }?;
-            // SAFETY: runs cube damage suite.
-            unsafe { sift_test_cube_damage(sc.cast(), spec, blob, len, ecube, elen, cx, r) };
         }
-        Ok(())
-    })
+        for i in 0..len_u {
+            for &vbyte in &TEST_VALS {
+                copy.copy_from_slice(&orig);
+                if copy[i] == vbyte {
+                    continue;
+                }
+                copy[i] = vbyte;
+                let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
+                r.damaged += 1;
+                if unsafe {
+                    sift_cpagg_rollup_decode(sc.cast(), copy.as_ptr(), len, cx, ro.as_mut_ptr())
+                } {
+                    r.accepted += 1;
+                }
+            }
+        }
+    } else {
+        let mut elen = 0u32;
+        // SAFETY: reads element cube blob.
+        let mut ecube = ptr::null();
+        unsafe { sift_rs_cseg_ecube(seg, u, &mut elen, &mut ecube) }?;
+        // SAFETY: runs cube damage suite.
+        unsafe { sift_test_cube_damage(sc.cast(), spec, blob, len, ecube, elen, cx, r) };
+    }
+    Ok(())
 }
 
 fn chunk_sound(c: &SiftCChunkC) -> bool {
@@ -504,89 +497,81 @@ fn damage_object(d: &mut UnitDmgState, blob: &[u8], orig: *const SiftColSchema, 
 /// Runs `sift._test_col_damage` for schema (section=2) or one stored unit (section=0 unit, 1 chunk).
 ///
 /// # Safety
-/// `sc`, `seg` (when section!=2), `tally_io` (7 i64s), `flags_io`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_test_col_damage_step(
+/// `sc`, `seg` (when section!=2), `tally_io` (7 i64s), `flags_io` must be valid.
+pub unsafe fn sift_rs_test_col_damage_step(
     section: c_int,
     sc: *const SiftColSchema,
     seg: *mut SiftColSegmentC,
     u: u32,
     tally_io: *mut i64,
     flags_io: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: gets current context and creates temporary damage context.
-        let cur = unsafe { sift_cpg_mcxt_current() };
-        let cx = unsafe { create_context(cur, c"damage", false) }?;
-        // SAFETY: reads incoming tally & flags.
-        let mut t = [0i64; 7];
-        unsafe { ptr::copy_nonoverlapping(tally_io, t.as_mut_ptr(), 7) };
-        let mut d = UnitDmgState {
-            section,
-            sc,
-            cx,
-            needed: 0,
-            flags: unsafe { *flags_io },
-            sound: true,
-        };
-        let res = (|| -> Result<(), SiftError> {
-            if section == 2 {
-                let mut buf = StringInfoDataC {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    maxlen: 0,
-                    cursor: 0,
-                };
-                // SAFETY: serializes `sc` into `buf` and runs damage checks.
-                host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut buf).cast(), eb) })?;
-                unsafe { sift_cschema_serialize(sc, (&raw mut buf).cast()) };
-                let slice = unsafe {
-                    core::slice::from_raw_parts(buf.data.cast::<u8>(), buf.len.max(0) as usize)
-                };
-                damage_object(&mut d, slice, sc, &mut t);
-                unsafe { sift_cpg_pfree(buf.data.cast()) };
+) -> Result<(), SiftError> {
+    // SAFETY: gets current context and creates temporary damage context.
+    let cur = unsafe { sift_cpg_mcxt_current() };
+    let cx = unsafe { create_context(cur, c"damage", false) }?;
+    // SAFETY: reads incoming tally & flags.
+    let mut t = [0i64; 7];
+    unsafe { ptr::copy_nonoverlapping(tally_io, t.as_mut_ptr(), 7) };
+    let mut d = UnitDmgState {
+        section,
+        sc,
+        cx,
+        needed: 0,
+        flags: unsafe { *flags_io },
+        sound: true,
+    };
+    let res = (|| -> Result<(), SiftError> {
+        if section == 2 {
+            let mut buf = StringInfoDataC {
+                data: ptr::null_mut(),
+                len: 0,
+                maxlen: 0,
+                cursor: 0,
+            };
+            // SAFETY: serializes `sc` into `buf` and runs damage checks.
+            host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut buf).cast(), eb) })?;
+            unsafe { sift_cschema_serialize(sc, (&raw mut buf).cast()) };
+            let slice = unsafe {
+                core::slice::from_raw_parts(buf.data.cast::<u8>(), buf.len.max(0) as usize)
+            };
+            damage_object(&mut d, slice, sc, &mut t);
+            unsafe { sift_cpg_pfree(buf.data.cast()) };
+        } else {
+            let mut rlen = 0u32;
+            // SAFETY: reads stored unit record.
+            let rec = unsafe { cseg_unit_impl(seg, u, &mut rlen) }?;
+            let rslice = unsafe { core::slice::from_raw_parts(rec, rlen as usize) };
+            if section == 0 {
+                damage_object(&mut d, rslice, ptr::null(), &mut t);
             } else {
-                let mut rlen = 0u32;
-                // SAFETY: reads stored unit record.
-                let rec = unsafe { cseg_unit_impl(seg, u, &mut rlen) }?;
-                let rslice = unsafe { core::slice::from_raw_parts(rec, rlen as usize) };
-                if section == 0 {
-                    damage_object(&mut d, rslice, ptr::null(), &mut t);
-                } else {
-                    let mut uv = MaybeUninit::<SiftCUnitViewC>::zeroed();
-                    if unsafe { sift_cunit_parse(rec, rlen, sc, uv.as_mut_ptr()) } {
-                        let vv = unsafe { uv.assume_init() };
-                        let ncols = unsafe { (*sc).ncols as usize };
-                        for col in 0..ncols {
-                            // SAFETY: reads chunk offset/length for `col`.
-                            let (off, clen) = unsafe {
-                                (
-                                    *vv.chunk_off.add(col) as usize,
-                                    *vv.chunk_len.add(col) as usize,
-                                )
-                            };
-                            if clen > 0 {
-                                damage_object(
-                                    &mut d,
-                                    &rslice[off..off + clen],
-                                    ptr::null(),
-                                    &mut t,
-                                );
-                            }
+                let mut uv = MaybeUninit::<SiftCUnitViewC>::zeroed();
+                if unsafe { sift_cunit_parse(rec, rlen, sc, uv.as_mut_ptr()) } {
+                    let vv = unsafe { uv.assume_init() };
+                    let ncols = unsafe { (*sc).ncols as usize };
+                    for col in 0..ncols {
+                        // SAFETY: reads chunk offset/length for `col`.
+                        let (off, clen) = unsafe {
+                            (
+                                *vv.chunk_off.add(col) as usize,
+                                *vv.chunk_len.add(col) as usize,
+                            )
+                        };
+                        if clen > 0 {
+                            damage_object(&mut d, &rslice[off..off + clen], ptr::null(), &mut t);
                         }
                     }
                 }
             }
-            Ok(())
-        })();
-        let del_res = unsafe { host_mcxt_delete(cx) };
-        res?;
-        del_res?;
-        // SAFETY: writes updated tally & flags back to caller.
-        unsafe {
-            ptr::copy_nonoverlapping(t.as_ptr(), tally_io, 7);
-            *flags_io = d.flags;
         }
         Ok(())
-    })
+    })();
+    let del_res = unsafe { host_mcxt_delete(cx) };
+    res?;
+    del_res?;
+    // SAFETY: writes updated tally & flags back to caller.
+    unsafe {
+        ptr::copy_nonoverlapping(t.as_ptr(), tally_io, 7);
+        *flags_io = d.flags;
+    }
+    Ok(())
 }

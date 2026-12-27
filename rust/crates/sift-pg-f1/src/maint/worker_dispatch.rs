@@ -133,7 +133,9 @@ pub(super) unsafe fn prepare_promotion(
         sift_rs_cwbuf_summary(index.cast(), s.cast(), &mut ps.records, &mut bpages, eb)
     });
     let st = unsafe {
-        sift_rs_cwbuf_stream_open(index.cast(), s.cast(), schema, &mut ps.xw, &mut ps.st, eb)
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_cwbuf_stream_open(index.cast(), s.cast(), schema, &mut ps.xw, &mut ps.st)
+        })
     };
     if st != SiftStatus::Ok {
         return st;
@@ -199,10 +201,16 @@ pub(super) unsafe fn finish_write(
         crate::try_status!(unsafe {
             sift_rs_maint_scope_run_begin(ps.index, ps.sf, ps.cx, &mut run, eb)
         });
-        crate::try_status!(unsafe { sift_rs_cwbuf_stream_rewind(ps.st, eb) });
+        crate::try_status!(unsafe {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cwbuf_stream_rewind(ps.st))
+        });
         loop {
             let mut got = false;
-            crate::try_status!(unsafe { sift_rs_cwbuf_stream_next(ps.st, ps.ba, &mut got, eb) });
+            crate::try_status!(unsafe {
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_cwbuf_stream_next(ps.st, ps.ba, &mut got)
+                })
+            });
             if !got {
                 break;
             }
@@ -246,11 +254,15 @@ pub(super) unsafe fn commit_promotion(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let ps = unsafe { Box::from_raw(state.cast::<PromoteState>()) };
-    crate::try_status!(unsafe { sift_rs_cwbuf_stream_close(ps.st, eb) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_cwbuf_stream_close(ps.st))
+    });
     if success {
         let (mut npages, mut pages) = (0, ptr::null_mut());
         crate::try_status!(unsafe {
-            sift_rs_cwbuf_pages(ps.index, ps.s.cast(), &mut npages, &mut pages, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cwbuf_pages(ps.index, ps.s.cast(), &mut npages, &mut pages)
+            })
         });
         if ps.stamps.n > 0 {
             crate::try_status!(unsafe { sift_rs_scope_floor_lower(ps.index, &ps.stamps, eb) });
@@ -269,7 +281,9 @@ pub(super) unsafe fn commit_promotion(
                 eb,
             )
         });
-        return unsafe { sift_rs_cwbuf_arena_drop(ps.index, (*ps.s).seg_gen, eb) };
+        return unsafe {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cwbuf_arena_drop(ps.index, (*ps.s).seg_gen))
+        };
     }
     SiftStatus::Ok
 }
@@ -318,7 +332,9 @@ pub(super) unsafe fn rebaseline_track(
     eb: *mut SiftErrBuf,
 ) -> bool {
     let mut done = false;
-    let _ = unsafe { sift_rs_col_track_rebaseline(index, heap, &mut done, eb) };
+    let _ = unsafe {
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_col_track_rebaseline(index, heap, &mut done))
+    };
     if done {
         let msg = c"column track re-baseline finished";
         let _ = unsafe { sift_cpg_log_maint(index, msg.as_ptr(), start, -1, -1, eb) };
@@ -515,7 +531,7 @@ pub(super) unsafe fn read_directory(
 crate::col::maintenance_request!(SqlStatusAux { flag0: bool, flag1: bool, flag2: bool, flag3: bool, number0: i64, number1: i64, number2: i64, number3: i64, arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |cr, eb| {
     let index = cr.arg0;
     let mut why = ptr::null();
-    crate::try_status!(unsafe { sift_rs_maint_rewrite_due_idx(index.cast(), &mut why, eb) });
+    crate::try_status!(unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_maint_rewrite_due_idx(index.cast(), &mut why)) });
     cr.arg0 = why.cast_mut().cast();
     if !cr.flag0 {
         let heapoid = unsafe { sift_cpg_rel_indrelid(index.cast()) };

@@ -257,23 +257,20 @@ pub unsafe fn sift_rs_fsm_check(
 ///
 /// # Safety
 /// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_stats_fast(
+pub unsafe fn sift_rs_fsm_stats_fast(
     rel: *mut HostRel,
     out: *mut CSiftFsmStats,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_stats_fast: out pointer must not be null".to_owned(),
-            });
-        }
-        let eng = fsm_engine_for(rel, "sift_rs_fsm_stats_fast")?;
-        let st = eng.stats_fast()?;
-        // SAFETY: `out` is non-null and writable per caller contract.
-        unsafe { *out = CSiftFsmStats::from(st) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if out.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_stats_fast: out pointer must not be null".to_owned(),
+        });
+    }
+    let eng = fsm_engine_for(rel, "sift_rs_fsm_stats_fast")?;
+    let st = eng.stats_fast()?;
+    // SAFETY: `out` is non-null and writable per caller contract.
+    unsafe { *out = CSiftFsmStats::from(st) };
+    Ok(())
 }
 
 /// Live `sift_fsm_tail_blocks_and_slab` backed by `sift-f2-fsm`.

@@ -10,8 +10,6 @@ use sift_agg_vexpr::col_scan_ops::{
     is_index_opfamily_clause,
 };
 
-use crate::ffi_guard;
-use crate::guard::host_try;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::common::write_opt;
 
@@ -53,31 +51,31 @@ impl ColScanHost for ColScanBridge {
     }
 
     fn ix_op_in_opfamily(&mut self, ix: PgPtr, k: usize, opno: u32) -> Result<bool, Self::Err> {
-        let mut out = false;
         // SAFETY: Planner inputs remain live through the guarded lookup.
-        host_try(|eb| unsafe { sift_col_member(ix as _, k, opno, &mut out, eb) })?;
-        Ok(out)
+        sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_col_member(ix as _, k, opno, output, eb)
+        })
     }
 
     fn ix_has_eq_member(&mut self, ix: PgPtr, k: usize, typid: u32) -> Result<bool, Self::Err> {
-        let mut out = false;
         // SAFETY: Planner inputs remain live through the guarded lookup.
-        host_try(|eb| unsafe { sift_col_equality(ix as _, k, typid, &mut out, eb) })?;
-        Ok(out)
+        sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_col_equality(ix as _, k, typid, output, eb)
+        })
     }
 
     fn commutator(&mut self, opno: u32) -> Result<u32, Self::Err> {
-        let mut out = 0;
         // SAFETY: Planner inputs remain live through the guarded lookup.
-        host_try(|eb| unsafe { sift_col_commute(opno, &mut out, eb) })?;
-        Ok(out)
+        sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+            sift_col_commute(opno, output, eb)
+        })
     }
 
     fn expr_refs_rel(&mut self, root: PgPtr, expr: PgPtr, relid: u32) -> Result<bool, Self::Err> {
-        let mut out = false;
         // SAFETY: Planner inputs remain live through the guarded lookup.
-        host_try(|eb| unsafe { sift_col_references(root as _, expr as _, relid, &mut out, eb) })?;
-        Ok(out)
+        sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_col_references(root as _, expr as _, relid, output, eb)
+        })
     }
 
     fn rowcompare_parts(&mut self, rc: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
@@ -190,19 +188,16 @@ pub unsafe fn sift_rs_col_scan_path_costs(
 ///
 /// # Safety
 /// All pointers satisfy C-ABI contracts.
-pub unsafe extern "C" fn sift_rs_col_scan_opfamily_clause(
+pub unsafe fn sift_rs_col_scan_opfamily_clause(
     root: *mut sift_abi::HostPlannerInfo,
     ix: *const c_void,
     clause: *const c_void,
     relid: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut h = ColScanBridge(PgAstBridge);
-        let ok = is_index_opfamily_clause(&mut h, root as u64, ix as u64, clause as u64, relid)?;
-        // SAFETY: `out` is valid when non-null.
-        unsafe { write_opt(out, ok) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut h = ColScanBridge(PgAstBridge);
+    let ok = is_index_opfamily_clause(&mut h, root as u64, ix as u64, clause as u64, relid)?;
+    // SAFETY: `out` is valid when non-null.
+    unsafe { write_opt(out, ok) };
+    Ok(())
 }

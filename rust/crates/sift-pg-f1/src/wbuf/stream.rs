@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
@@ -18,7 +18,6 @@ use crate::common::pg_free;
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
-use crate::ffi_guard;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::read::{
     wbuf_decode_row_impl, wbuf_load_heads_impl, wbuf_open_impl, wbuf_read_lane_impl,
@@ -205,15 +204,10 @@ pub unsafe fn sift_cwbuf_stream_kinds_exact(s: *const SiftCWbufStreamC) -> bool 
 /// C-ABI FFI entrypoint for `sift_cwbuf_stream_rewind`.
 ///
 /// # Safety
-/// `s` and `err` must be valid pointers.
-pub unsafe fn sift_rs_cwbuf_stream_rewind(
-    s: *mut SiftCWbufStreamC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` is valid.
-        unsafe { stream_rewind_impl(&mut *s) }
-    })
+/// `s` must be valid pointers.
+pub unsafe fn sift_rs_cwbuf_stream_rewind(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
+    // SAFETY: `s` is valid.
+    unsafe { stream_rewind_impl(&mut *s) }
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_stream_next`.
@@ -224,15 +218,12 @@ pub unsafe fn sift_rs_cwbuf_stream_next(
     s: *mut SiftCWbufStreamC,
     b: *mut SiftColBatchC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let got = unsafe { stream_next_impl(&mut *s, b)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = got };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let got = unsafe { stream_next_impl(&mut *s, b)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = got };
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_stream_open`.
@@ -245,9 +236,8 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
     schema: *const SiftColSchema,
     stamp: *mut SiftXWaitC,
     out: *mut *mut SiftCWbufStreamC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    {
         let cx = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer stream")?;
         // SAFETY: switches into `cx` and always restores `old`.
         let old = unsafe { sift_r3_mcxt_switch(cx) };
@@ -363,7 +353,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
         // SAFETY: `out` is valid.
         unsafe { *out = s_ptr };
         Ok(())
-    })
+    }
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_stream_collect`.
@@ -409,22 +399,17 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
 /// C-ABI FFI entrypoint for `sift_cwbuf_stream_close`.
 ///
 /// # Safety
-/// `s` and `err` must be valid pointers.
-pub unsafe fn sift_rs_cwbuf_stream_close(
-    s: *mut SiftCWbufStreamC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` is valid.
-        let (ts, cx) = unsafe { ((*s).ts, (*s).cx) };
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: ends tuplesort via `SIFT_HOST_TRY`.
-        let st = unsafe { tuplesort_end_try(ts, &mut eb) };
-        // SAFETY: deletes stream context.
-        unsafe { sift_r3_mcxt_delete(cx) };
-        if !st.is_ok() {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+/// `s` must be valid pointers.
+pub unsafe fn sift_rs_cwbuf_stream_close(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
+    // SAFETY: `s` is valid.
+    let (ts, cx) = unsafe { ((*s).ts, (*s).cx) };
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: ends tuplesort via `SIFT_HOST_TRY`.
+    let st = unsafe { tuplesort_end_try(ts, &mut eb) };
+    // SAFETY: deletes stream context.
+    unsafe { sift_r3_mcxt_delete(cx) };
+    if !st.is_ok() {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }

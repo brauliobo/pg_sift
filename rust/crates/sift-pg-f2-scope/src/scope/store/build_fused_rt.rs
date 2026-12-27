@@ -214,7 +214,12 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
         }
     }
     if n == 0 {
-        unsafe { pg_rs_call(index, |eb| sift_pg_w5b_unregister_snapshot(snap, eb)) };
+        unsafe {
+            sift_pg_base::pg::frame::pg_result(index, || {
+                sift_pg_w5b_unregister_snapshot(snap);
+                Ok(())
+            })
+        };
         return ptr::null_mut();
     }
     let mut pbytes = [0usize; SIFT_SCOPE_MAX];
@@ -240,7 +245,12 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
             unsafe { spm_free(pm) };
         }
         with_refreshes(|r| r.fused_declined += 1);
-        unsafe { pg_rs_call(index, |eb| sift_pg_w5b_unregister_snapshot(snap, eb)) };
+        unsafe {
+            sift_pg_base::pg::frame::pg_result(index, || {
+                sift_pg_w5b_unregister_snapshot(snap);
+                Ok(())
+            })
+        };
         return ptr::null_mut();
     }
     let mut h_raw: *mut c_void = ptr::null_mut();

@@ -173,8 +173,9 @@ pub(crate) fn build_begin(
         let positions = info.positions && !cfg.keyword;
         let key_space = unsafe { bm25a_build_key_space(index) };
         let an = unsafe { bm25a_build_analyzer_setup_try(anctx, &cfg, positions, scan_budget) }?;
-        let mut keys_buf = ptr::null_mut();
-        host_try(|eb| unsafe { bm25a_palloc_try(scancxt, 4096, true, false, &mut keys_buf, eb) })?;
+        let keys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            bm25a_palloc_try(scancxt, 4096, true, false, output, eb)
+        })?;
         unsafe {
             crate::index_access::host_system::bm25a_doc_keys_init_try(
                 index,

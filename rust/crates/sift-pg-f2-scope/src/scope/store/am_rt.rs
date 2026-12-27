@@ -614,8 +614,9 @@ pub unsafe extern "C" fn sift_scope_am_current(
         && unsafe { sift_f2s_pairs_unchanged(summary.cast(), 0, meta, snap) };
     if !snap.is_null() {
         unsafe {
-            pg_rs_call(summary.cast(), |eb| {
-                sift_pg_w5b_unregister_snapshot(snap, eb)
+            sift_pg_base::pg::frame::pg_result(summary.cast(), || {
+                sift_pg_w5b_unregister_snapshot(snap);
+                Ok(())
             })
         };
     }
@@ -782,7 +783,10 @@ pub(super) unsafe fn scope_pairs_refresh_needed(
             }
         }
         sift_scope_meta_close(&mut meta);
-        pg_rs_call(index, |eb| sift_pg_w5b_unregister_snapshot(snap, eb));
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_pg_w5b_unregister_snapshot(snap);
+            Ok(())
+        });
         changed
     }
 }

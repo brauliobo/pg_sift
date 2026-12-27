@@ -13,8 +13,6 @@ use crate::keycols::cube::{
     ArrCandResC, CUBE_STRETCH_BLOCKS, CUBE_STRETCHES, CubeCandC, RowsPairC,
 };
 
-use sift_pg_base::pg::frame::pg_rs_call;
-
 const CUBE_SET_SLOTS: usize = 1024;
 const ROWS_CAP: usize = 1 << 16;
 const ROWS_CELLS_LIM: u32 = 4096;
@@ -537,8 +535,8 @@ pub unsafe fn sift_col_auto_keys(heap: *mut HostRel, index: *mut HostRel) -> boo
 pub unsafe fn sift_col_auto_keys_report(index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::report::sift_rs_col_auto_keys_report(index, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            crate::keycols::report::sift_rs_col_auto_keys_report(index)
         })
     };
 }
@@ -591,8 +589,8 @@ pub unsafe fn sift_col_group_reason(
 ) -> *const c_char {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(index, ptr::null(), |out, eb| {
-            crate::keycols::gorder_point::sift_rs_col_group_reason(heap, index, name, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, ptr::null(), |out| {
+            crate::keycols::gorder_point::sift_rs_col_group_reason(heap, index, name, out)
         })
     }
 }
@@ -600,8 +598,8 @@ pub unsafe fn sift_col_group_reason(
 pub unsafe fn sift_col_auto_gorder(heap: *mut HostRel, index: *mut HostRel, layout: bool) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::gorder_point::sift_rs_col_auto_gorder(heap, index, layout, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            crate::keycols::gorder_point::sift_rs_col_auto_gorder(heap, index, layout)
         })
     };
 }
@@ -609,8 +607,8 @@ pub unsafe fn sift_col_auto_gorder(heap: *mut HostRel, index: *mut HostRel, layo
 pub unsafe fn sift_col_auto_point(heap: *mut HostRel, index: *mut HostRel) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::gorder_point::sift_rs_col_auto_point(heap, index, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            crate::keycols::gorder_point::sift_rs_col_auto_point(heap, index)
         })
     };
 }

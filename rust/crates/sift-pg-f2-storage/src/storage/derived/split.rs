@@ -532,18 +532,10 @@ fn split_lineage_part(
         return Ok(false);
     }
     let mut lin = [0u8; SIZEOF_LIN_VIEW];
-    let mut lin_ok = false;
-    crate::guard::host_try(|eb| {
+    let lin_ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: wraps `sift_compact_lineage_read_for_ledger` in `SIFT_HOST_TRY`.
         unsafe {
-            sift_r3_derived_read_lineage_try(
-                base_rel,
-                part,
-                previous,
-                lin.as_mut_ptr(),
-                &mut lin_ok,
-                eb,
-            )
+            sift_r3_derived_read_lineage_try(base_rel, part, previous, lin.as_mut_ptr(), output, eb)
         }
     })?;
     if !lin_ok {

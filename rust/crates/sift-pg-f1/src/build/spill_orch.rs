@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 if key_cut {
                     let aim = unsafe { run_rows_cb(index.cast(), bs, nb) };
                     unsafe { sift_rs_colw_set_keyed(w, aim, cut, ncut) }?;
-                    host_out(0i32, |output, err| unsafe {
+                    sift_pg_base::guard::result_out(0i32, |output| unsafe {
                         sift_rs_colk_write(
                             w.cast(),
                             bs,
@@ -351,13 +351,12 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                             run,
                             0,
                             output,
-                            err,
                         )
                     })?;
                 } else {
                     // SAFETY: `bs` covers the input range.
                     for &bj in unsafe { sift_pg_base::guard::opt_slice(bs, nb as usize) } {
-                        host_try(|eb| unsafe { sift_rs_colw_add(w, bj, eb) })?;
+                        unsafe { sift_rs_colw_add(w, bj) }?;
                     }
                 }
                 let idx = unsafe { *nin_io };
@@ -454,18 +453,9 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
         };
         host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut scr).cast(), eb) })?;
         let mut pr = 0.0f64;
-        let res = host_try(|eb| unsafe {
-            sift_rs_colb_spill_row_bytes(
-                sc,
-                held.cast(),
-                nheld,
-                held_rows,
-                blk,
-                &mut scr,
-                &mut pr,
-                eb,
-            )
-        });
+        let res = unsafe {
+            sift_rs_colb_spill_row_bytes(sc, held.cast(), nheld, held_rows, blk, &mut scr, &mut pr)
+        };
         unsafe { sift_cpg_pfree(scr.data.cast()) };
         res?;
         Ok(pr)
@@ -677,16 +667,8 @@ hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or 
             host_try(|eb| unsafe { sift_cpg_strinfo_init(scratch_out.cast(), eb) })?;
             let fp = files_p.cast::<*mut c_void>();
             for i in 0..gn {
-                let rf = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_rs_rowfile_create(
-                        sc,
-                        scratch_out,
-                        SIFT_ROWS_FILE,
-                        block,
-                        false,
-                        output,
-                        err,
-                    )
+                let rf = sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
+                    sift_rs_rowfile_create(sc, scratch_out, SIFT_ROWS_FILE, block, false, output)
                 })?;
                 unsafe { *fp.add(i) = rf };
             }

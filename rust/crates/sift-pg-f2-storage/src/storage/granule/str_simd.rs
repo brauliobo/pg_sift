@@ -320,11 +320,10 @@ fn src_bits(
                         unsafe { (*src.offs.add(k as usize), *src.offs.add(k as usize + 1)) };
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     let s = unsafe { src.bytes.add(o0 as usize).cast::<c_char>() };
-                    let mut hit = false;
-                    crate::guard::host_try(|eb| {
+                    let hit = sift_pg_base::guard::host_out(false, |output, eb| {
                         // SAFETY: `sift_r3_f2_icontains_utf8_try` wraps PG collation lookup in `SIFT_HOST_TRY`.
                         unsafe {
-                            sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, o1 - o0, &mut hit, eb)
+                            sift_r3_f2_icontains_utf8_try(o.collid, &o.nd, s, o1 - o0, output, eb)
                         }
                     })?;
                     if hit {

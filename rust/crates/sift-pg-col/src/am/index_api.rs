@@ -489,8 +489,8 @@ pub unsafe extern "C" fn sift_conn_parents(
     out_arr: *mut CSiftConnParent,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_conn_parents(h.cast(), idx, sp, out_arr, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
+            sift_rs_conn_parents(h.cast(), idx, sp, out_arr, out)
         })
     }
 }
@@ -502,8 +502,8 @@ pub unsafe extern "C" fn sift_conn_route_serving(
     p: *mut *mut c_void,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(idx, 0, |out, eb| {
-            sift_rs_conn_route_serving(h.cast(), idx, s, p, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(idx, 0, |out| {
+            sift_rs_conn_route_serving(h.cast(), idx, s, p, out)
         })
     }
 }

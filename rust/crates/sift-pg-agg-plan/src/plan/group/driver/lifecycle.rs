@@ -373,10 +373,9 @@ unsafe fn tables_next_inner(
             host_op(GOP_TABLES_NEXT_STEP, &mut da)?;
             return Ok(true);
         }
-        let mut more = false;
-        host_try(|eb| {
+        let more = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: delegates directly to `sift_rs_group_rows_replay`.
-            unsafe { sift_rs_group_rows_replay(g.cast(), &mut more, eb) }
+            unsafe { sift_rs_group_rows_replay(g.cast(), output, eb) }
         })?;
         if !more {
             return Ok(false);
@@ -412,20 +411,15 @@ pub unsafe fn group_next_run(
         host_op(GOP_BULK_NEXT, &mut ha)?;
         Ok(ha.flag_b)
     } else {
-        let mut held = false;
-        host_try(|eb| {
+        let held = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: delegates directly to `sift_rs_group_rows_hold`.
-            unsafe { sift_rs_group_rows_hold(g.cast(), values.cast(), isnull, &mut held, eb) }
+            unsafe { sift_rs_group_rows_hold(g.cast(), values.cast(), isnull, output, eb) }
         })?;
         if held {
-            let mut g_hit = false;
-            host_try(|eb| {
+            sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: delegates directly to `sift_rs_group_rows_held_next`.
-                unsafe {
-                    sift_rs_group_rows_held_next(g.cast(), values.cast(), isnull, &mut g_hit, eb)
-                }
-            })?;
-            Ok(g_hit)
+                unsafe { sift_rs_group_rows_held_next(g.cast(), values.cast(), isnull, output, eb) }
+            })
         } else {
             // SAFETY: caller upholds C-ABI pointer and bounds invariants.
             unsafe { tables_next_inner(g, values.cast::<u64>(), isnull) }

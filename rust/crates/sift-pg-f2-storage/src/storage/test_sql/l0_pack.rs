@@ -207,17 +207,10 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             (arr, b)
         };
         let key = encode_key(i64::from(i));
-        let mut deb = SiftErrBuf::zeroed();
         // SAFETY: `sift_r3_stage_delete_spec_abort` returns `SiftStatus`.
-        let dst = unsafe {
-            sift_r3_stage_delete_spec_abort(
-                stage_ptr.cast(),
-                key.as_ptr(),
-                make_tid(tid_base, i),
-                &mut deb,
-            )
-        };
-        check_st(dst, &deb)?;
+        unsafe {
+            sift_r3_stage_delete_spec_abort(stage_ptr.cast(), key.as_ptr(), make_tid(tid_base, i))
+        }?;
         // SAFETY: check whether `array[-1].xmax` transitioned to `FrozenTransactionId`.
         let hit = unsafe {
             !array.is_null()
@@ -528,16 +521,17 @@ pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_fsm_walk_list` returns `SiftStatus`.
     let st = unsafe {
-        sift_rs_fsm_walk_list(
-            rel.raw(),
-            qhead,
-            F2T_FSM_CLASS_QUEUE as u16,
-            nblocks,
-            (&raw mut queue).cast(),
-            (&raw mut pages).cast(),
-            &mut tail_blk,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_fsm_walk_list(
+                rel.raw(),
+                qhead,
+                F2T_FSM_CLASS_QUEUE as u16,
+                nblocks,
+                (&raw mut queue).cast(),
+                (&raw mut pages).cast(),
+                &mut tail_blk,
+            )
+        })
     };
     let mut rel_c = F2tCall::default().with_i([root]).with_u([holdoff]);
     let _ = host_call(87, &mut rel_c);

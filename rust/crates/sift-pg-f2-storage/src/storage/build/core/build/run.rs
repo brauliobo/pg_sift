@@ -33,7 +33,7 @@ pub(super) unsafe fn write_part_rb(
         let pid = (*(*b.splits()).add(*b_range(b) as usize)).id as u32;
         let pgen = next_gen(b)?;
         let mut desc: CPartDesc = core::mem::zeroed();
-        crate::guard::host_try(|eb| {
+        {
             sift_r3_bld_part_write_rows_try(
                 b.index().cast(),
                 pid,
@@ -42,9 +42,8 @@ pub(super) unsafe fn write_part_rb(
                 SIFT_TIER_COLD_L2,
                 &rows,
                 &mut desc,
-                eb,
             )
-        })?;
+        }?;
         *b_written(b).add(nw) = desc;
         *b.parts_written() += 1;
         let nbytes = *(&desc as *const CPartDesc).byte_add(72).cast::<u64>();
@@ -277,14 +276,8 @@ pub(super) unsafe fn build_ranges(
         }
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
         let mut eb = SiftErrBuf::zeroed();
-        let mut sample_cx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            sift_r3_bs_allocset_create_try(
-                b.cx(),
-                c"sift f2 build sample".as_ptr(),
-                &mut sample_cx,
-                eb,
-            )
+        let sample_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_bs_allocset_create_try(b.cx(), c"sift f2 build sample".as_ptr(), output, eb)
         })?;
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(sample_cx);
@@ -292,8 +285,9 @@ pub(super) unsafe fn build_ranges(
         let res = (|| -> Result<(), SiftError> {
             let split_keys = scope_alloc((plan.capacity as usize) * SIFT_BOUND_BYTES, false)?
                 .cast::<[u8; SIFT_BOUND_BYTES]>();
-            let mut srb = ptr::null_mut();
-            crate::guard::host_try(|eb| sift_r3_bs_rowbuf_new_try(spec, &mut srb, eb))?;
+            let srb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_bs_rowbuf_new_try(spec, output, eb)
+            })?;
             let mut sample = CBuildSample {
                 bs: b.0,
                 split_keys,
@@ -391,13 +385,12 @@ pub(super) unsafe fn build_ranges(
                 }
             }
             if *b.ranges() > 1 {
-                let mut id = 0u64;
-                crate::guard::host_try(|eb| {
+                let mut id = sift_pg_base::guard::host_out(0u64, |output, eb| {
                     sift_r3_bld_manifest_split_empty_try(
                         b.index().cast(),
                         bounds.as_ptr(),
                         (*b.ranges()) - 1,
-                        &mut id,
+                        output,
                         eb,
                     )
                 })?;

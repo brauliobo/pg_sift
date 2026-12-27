@@ -41,12 +41,11 @@ pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
             *sec_off_out = if gs.is_null() { 0 } else { (*gs).off };
             *sec_len_out = if gs.is_null() { 0 } else { (*gs).len };
             if ng > 0 {
-                let mut dir = core::ptr::null_mut();
-                crate::guard::host_try(|eb| {
+                let dir = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
                     crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
                         rel,
                         part.cast(),
-                        &mut dir,
+                        output,
                         eb,
                     )
                 })?;
@@ -338,22 +337,20 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
     meta_out: &mut CInspFastMeta,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut blocks_out = 0;
-        crate::guard::host_try(|eb| f2e_guard(rel, is_derived, guarded_out, &mut blocks_out, eb))?;
+        let blocks_out = sift_pg_base::guard::host_out(0, |output, eb| {
+            f2e_guard(rel, is_derived, guarded_out, output, eb)
+        })?;
 
         let nb = blocks_out;
         let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
         let mut st = crate::f2::manifest::common::CSiftFsmStats::default();
-        crate::guard::host_try(|eb| {
-            crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut st, eb)
-        })?;
-        let mut hw = 0u32;
-        crate::guard::host_try(|eb| {
+        { crate::f2::manifest::fsm_check::sift_rs_fsm_stats_fast(rel.cast(), &mut st) }?;
+        let hw = sift_pg_base::guard::host_out(0u32, |output, eb| {
             crate::f2::manifest::fsm_check::sift_rs_fsm_effective_high_water(
                 rel.cast(),
                 m.high_water,
                 nb,
-                &mut hw,
+                output,
                 eb,
             )
         })?;
@@ -457,9 +454,8 @@ pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
     out: *mut CInspScopeLens,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut opened_out = false;
-        crate::guard::host_try(|eb| {
-            f2e_scope_lens(rel, part.cast_mut().cast(), out, &mut opened_out, eb)
+        let opened_out = sift_pg_base::guard::host_out(false, |output, eb| {
+            f2e_scope_lens(rel, part.cast_mut().cast(), out, output, eb)
         })?;
         if !opened_out {
             return Err(sift_host::SiftError::CorruptIndex {

@@ -107,10 +107,9 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
     deferred_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let start = maint_written_bytes();
-    let mut limit = 0u64;
-    host_try(|eb| {
+    let limit = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: queries VACUUM rewrite budget.
-        unsafe { sift_maint_host_vac_budget_try(&mut limit, eb) }
+        unsafe { sift_maint_host_vac_budget_try(output, eb) }
     })?;
     let (mut to_fixed, mut has_budget) = (false, false);
     // SAFETY: reads `ops->vacuum_to_fixed_point` and `ops->vacuum_budget`.

@@ -271,10 +271,9 @@ pub(crate) fn dict_pred_prepare_impl(
                     if worker {
                         true
                     } else {
-                        let mut is_c = false;
-                        crate::guard::host_try(|eb| {
+                        let is_c = sift_pg_base::guard::host_out(false, |output, eb| {
                             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                            unsafe { sift_r3_ctype_is_c(p.collid, &mut is_c, eb) }
+                            unsafe { sift_r3_ctype_is_c(p.collid, output, eb) }
                         })?;
                         !is_c
                     }
@@ -373,18 +372,10 @@ pub(crate) fn dict_pred_prepare_impl(
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         let (o0, o1) = unsafe { (*off.add(c as usize), *off.add(c as usize + 1)) };
                         let mut lv: c_int = 0;
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe {
-                                sift_r3_f2_str_verdict_try(
-                                    p,
-                                    bytes.add(o0 as usize),
-                                    o1 - o0,
-                                    &mut lv,
-                                    eb,
-                                )
-                            }
-                        })?;
+                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                        unsafe {
+                            sift_r3_f2_str_verdict_try(p, bytes.add(o0 as usize), o1 - o0, &mut lv)
+                        };
                         if lv == SIFT_LIKE_YES {
                             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                             unsafe { set_codes(r, c, c + 1) };
@@ -401,18 +392,10 @@ pub(crate) fn dict_pred_prepare_impl(
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     let (o0, o1) = unsafe { (*off.add(c as usize), *off.add(c as usize + 1)) };
                     let mut hit = false;
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe {
-                            sift_r3_f2_str_pred_try(
-                                p,
-                                bytes.add(o0 as usize),
-                                o1 - o0,
-                                &mut hit,
-                                eb,
-                            )
-                        }
-                    })?;
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe {
+                        sift_r3_f2_str_pred_try(p, bytes.add(o0 as usize), o1 - o0, &mut hit)
+                    };
                     if hit {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         unsafe { set_codes(r, c, c + 1) };
@@ -530,10 +513,9 @@ fn cfilt_compile_impl(
     }
     cp.str_flag = store == (SIFT_COLS_STR as i32) && p.op != (SIFT_COLOP_SHAPE as i32);
     if cp.str_flag && p.op == (SIFT_COLOP_ICONTAINS as i32) && p.collid != 0 {
-        let mut is_c = false;
-        crate::guard::host_try(|eb| {
+        let is_c = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_ctype_is_c(p.collid, &mut is_c, eb) }
+            unsafe { sift_r3_ctype_is_c(p.collid, output, eb) }
         })?;
         cp.utf8_ic = !is_c;
     } else {

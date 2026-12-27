@@ -506,7 +506,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
 
     let mut has_staged = false;
     // SAFETY: checks staged pending rows/deletes.
-    host_try(|eb| unsafe { sift_r3_gpu_stage_has_pending(qv.rel, &mut has_staged, eb) })?;
+    unsafe { sift_r3_gpu_stage_has_pending(qv.rel, &mut has_staged) };
     if has_staged {
         copy_why_str(
             &mut p.why,
@@ -746,16 +746,15 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 unsafe { *pv.parts[pi].pend.add(gl as usize) }
             };
             let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
-            let mut has_dg = false;
             // SAFETY: reads DV granule mask if present.
-            host_try(|eb| unsafe {
+            let has_dg = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
                 sift_r3_gpu_dv_mask(
                     qv.rel,
                     pv.parts[pi].pin,
                     gl,
                     qv.snap,
                     mask_buf.as_mut_ptr(),
-                    &mut has_dg,
+                    output,
                     eb,
                 )
             })?;

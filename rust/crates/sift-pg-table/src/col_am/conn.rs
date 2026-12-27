@@ -71,10 +71,9 @@ pub unsafe fn sift_rs_jrnl_on(
     index: *mut HostRel,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut on = false;
-    crate::guard::host_try(|eb| {
+    let on = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_jrnl_on_try(index, &mut on, eb) }
+        unsafe { sift_r3_conn_jrnl_on_try(index, output, eb) }
     })?;
     // SAFETY: caller provides writable `out`.
     unsafe { *out = on };
@@ -168,10 +167,9 @@ pub unsafe fn sift_rs_scope_journal_read_stamp(
     snap: *mut c_void,
     out: *mut CSiftConnStamp,
 ) -> Result<(), sift_host::SiftError> {
-    let mut is_f1_index = false;
-    crate::guard::host_try(|eb| {
+    let is_f1_index = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_rel_is_f1_index_try(rel, &mut is_f1_index, eb) }
+        unsafe { sift_r3_conn_rel_is_f1_index_try(rel, output, eb) }
     })?;
     // SAFETY: `stamp` and `snap` are valid non-null PG pointers.
     let s = unsafe { *stamp };
@@ -215,14 +213,13 @@ pub unsafe fn sift_rs_jrnl_inserted_rows(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: `stamp` and `snap` are valid non-null pointers.
     let from = read_stamp(unsafe { *stamp }, unsafe { sift_r3_conn_snap_xmin(snap) });
-    let mut rows = 0u64;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
+    let rows = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
         sift_r3_conn_jrnl_inserted_rows_try(
             heap,
             index,
             core::ptr::from_ref(&from).cast(),
-            &mut rows,
+            output,
             eb,
         )
     })?;
@@ -284,10 +281,9 @@ pub unsafe fn sift_rs_jrnl_unchanged(
         unsafe { *out_ok = true };
         return Ok(());
     }
-    let mut ok = false;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_r3_conn_jrnl_unchanged_try(heap, index, stamp.cast(), snap, &mut ok, eb)
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_r3_conn_jrnl_unchanged_try(heap, index, stamp.cast(), snap, output, eb)
     })?;
     // SAFETY: caller provides writable `out_ok`.
     unsafe { *out_ok = ok };
@@ -524,56 +520,51 @@ fn route_parent_impl(
 /// Entrypoint for `sift_conn_parents`.
 ///
 /// # Safety
-/// `heap`, `index`, `out`, `out_n`, and `err` must be valid; `specs` may be null.
-pub unsafe extern "C" fn sift_rs_conn_parents(
+/// `heap`, `index`, `out`, `out_n` must be valid; `specs` may be null.
+pub unsafe fn sift_rs_conn_parents(
     heap: *mut HostRel,
     index: *mut HostRel,
     specs: *const CSiftConnSpecs,
     out: *mut CSiftConnParent,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if specs.is_null() {
-            // SAFETY: caller provides writable `out_n`.
-            unsafe { *out_n = 0 };
-            return Ok(());
-        }
-        let mut major = 0u16;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_format_major_try(index, &mut major, eb) }
-        })?;
-        // SAFETY: `specs` is non-null and valid.
-        let sp = unsafe { &*specs };
-        let count = (sp.n.max(0) as usize).min(8);
-        let mut refs: Vec<CSiftConnParent> = Vec::with_capacity(count);
-        for spec_ptr in &sp.c[..count] {
-            let mut parent: *mut c_void = ptr::null_mut();
-            let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
-            // SAFETY: `parent` is a valid open PG `Relation`.
-            let table_oid = unsafe { sift_cpg_rel_oid(parent.cast()) };
-            crate::guard::host_try(|eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_conn_table_close_nolock_try(parent.cast(), eb) }
-            })?;
-            if !refs.iter().any(|r| r.index == pidx) {
-                refs.push(CSiftConnParent {
-                    table: table_oid,
-                    index: pidx,
-                    spec: *spec_ptr,
-                });
-            }
-        }
-        refs.sort_by(|a, b| a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index)));
-        for (i, item) in refs.iter().enumerate() {
-            // SAFETY: `out` has capacity for at least `specs->n` elements.
-            unsafe { *out.add(i) = *item };
-        }
+) -> Result<(), sift_host::SiftError> {
+    if specs.is_null() {
         // SAFETY: caller provides writable `out_n`.
-        unsafe { *out_n = refs.len() as c_int };
-        Ok(())
-    })
+        unsafe { *out_n = 0 };
+        return Ok(());
+    }
+    let mut major = 0u16;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_format_major_try(index, &mut major, eb) }
+    })?;
+    // SAFETY: `specs` is non-null and valid.
+    let sp = unsafe { &*specs };
+    let count = (sp.n.max(0) as usize).min(8);
+    let mut refs: Vec<CSiftConnParent> = Vec::with_capacity(count);
+    for spec_ptr in &sp.c[..count] {
+        let mut parent: *mut c_void = ptr::null_mut();
+        let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
+        // SAFETY: `parent` is a valid open PG `Relation`.
+        let table_oid = unsafe { sift_cpg_rel_oid(parent.cast()) };
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_table_close_nolock_try(parent.cast()) };
+        if !refs.iter().any(|r| r.index == pidx) {
+            refs.push(CSiftConnParent {
+                table: table_oid,
+                index: pidx,
+                spec: *spec_ptr,
+            });
+        }
+    }
+    refs.sort_by(|a, b| a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index)));
+    for (i, item) in refs.iter().enumerate() {
+        // SAFETY: `out` has capacity for at least `specs->n` elements.
+        unsafe { *out.add(i) = *item };
+    }
+    // SAFETY: caller provides writable `out_n`.
+    unsafe { *out_n = refs.len() as c_int };
+    Ok(())
 }
 
 /// Entrypoint for `sift_conn_route_serving`.
@@ -586,20 +577,17 @@ pub unsafe fn sift_rs_conn_route_serving(
     spec: *const CSiftConnSpec,
     parent_out: *mut *mut c_void,
     out_oid: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut major = 0u16;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_format_major_try(index, &mut major, eb) }
-        })?;
-        let mut key: i16 = 0;
-        let pidx = serving_parent_impl(heap, index, spec, parent_out, &mut key, major)?;
-        // SAFETY: caller provides writable `out_oid`.
-        unsafe { *out_oid = pidx };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut major = 0u16;
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_format_major_try(index, &mut major, eb) }
+    })?;
+    let mut key: i16 = 0;
+    let pidx = serving_parent_impl(heap, index, spec, parent_out, &mut key, major)?;
+    // SAFETY: caller provides writable `out_oid`.
+    unsafe { *out_oid = pidx };
+    Ok(())
 }
 
 fn any_parent_check(
@@ -632,10 +620,8 @@ fn any_parent_check(
     for spec_ptr in &sp.c[..count] {
         let mut parent: *mut c_void = ptr::null_mut();
         let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, want_major)?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_table_close_nolock_try(parent.cast(), eb) }
-        })?;
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_conn_table_close_nolock_try(parent.cast()) };
         if check_f1 {
             let mut maj = 0u16;
             crate::guard::host_try(|eb| {
@@ -661,10 +647,9 @@ pub unsafe fn sift_rs_conn_route_format1(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut f1 = false;
-        crate::guard::host_try(|eb| {
+        let mut f1 = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_route_format1_precheck_try(heap, index, &mut f1, eb) }
+            unsafe { sift_r3_conn_route_format1_precheck_try(heap, index, output, eb) }
         })?;
         if !f1 {
             f1 = any_parent_check(heap, index, 0, true)?;
@@ -678,17 +663,14 @@ pub unsafe fn sift_rs_conn_route_format1(
 /// Entrypoint for `sift_conn_route_check_parents`.
 ///
 /// # Safety
-/// `heap`, `index`, and `err` must be valid pointers.
+/// `heap`, `index` must be valid pointers.
 pub unsafe fn sift_rs_conn_route_check_parents(
     heap: *mut HostRel,
     index: *mut HostRel,
     major: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let _ = any_parent_check(heap, index, major, false)?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let _ = any_parent_check(heap, index, major, false)?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_conn_route_alter`.

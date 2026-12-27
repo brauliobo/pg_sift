@@ -295,28 +295,25 @@ pub unsafe extern "C" fn sift_uniq_filter_begin(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_uniq_filter_begin(p_0, p_1, p_2, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_uniq_filter_begin(p_0, p_1, p_2, out)
         })
     }
 }
 
-pub unsafe extern "C" fn sift_rs_uniq_filter_begin(
+pub unsafe fn sift_rs_uniq_filter_begin(
     rel: *mut HostRel,
     est_rows: u64,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: initializes unique bloom builder under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: initializes unique bloom builder under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -331,31 +328,28 @@ pub unsafe fn sift_uniq_filter_add_cols(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_rs_uniq_filter_add_cols(p_0, p_1, p_2, p_3, eb)
+        sift_pg_base::pg::frame::pg_result(core::ptr::null_mut(), || {
+            sift_rs_uniq_filter_add_cols(p_0, p_1, p_2, p_3)
         })
     };
 }
 
-pub unsafe extern "C" fn sift_rs_uniq_filter_add_cols(
+pub unsafe fn sift_rs_uniq_filter_add_cols(
     b: *mut c_void,
     cols: *const c_void,
     ncols: c_int,
     nrows: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if b.is_null() || nrows == 0 {
-            return Ok(());
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: hashes rows into unique bloom filter under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_uniq_filter_add_cols_try(b, cols, ncols, nrows, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if b.is_null() || nrows == 0 {
+        return Ok(());
+    }
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: hashes rows into unique bloom filter under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_uniq_filter_add_cols_try(b, cols, ncols, nrows, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety

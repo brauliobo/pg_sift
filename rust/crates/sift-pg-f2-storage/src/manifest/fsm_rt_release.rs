@@ -135,19 +135,17 @@ fn quarantine_backpressure_inner(
     host_try(|eb| unsafe { sift_f2_pg_horizon_try(rel, &mut h, &mut vac, &mut _stby_lag, eb) })?;
     let horizon_pinned = (h != 0 && h < target) || vac || unsafe { sift_f2_pg_standby_streams() };
     let nblocks = rel_nblocks(rel)?;
-    let mut out = false;
-    host_try(|eb| unsafe {
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_rs_fsm_quarantine_backpressure_eval(
             rel,
             nblocks,
             min_blocks,
             extra_blocks,
             horizon_pinned,
-            &mut out,
+            output,
             eb,
         )
-    })?;
-    Ok(out)
+    })
 }
 
 /// Direct C-ABI export replacing `sift_fsm_quarantine_backpressure_min`.

@@ -553,8 +553,9 @@ pub(crate) fn unique_twins_vec(
         return Ok(Vec::new());
     }
     let cur_cx = unsafe { bm25a_mcxt_current() };
-    let mut dkeys_buf = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_palloc_try(cur_cx, 4096, true, false, &mut dkeys_buf, eb) })?;
+    let dkeys_buf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        bm25a_palloc_try(cur_cx, 4096, true, false, output, eb)
+    })?;
     unsafe { bm25a_doc_keys_init_try(index, dkeys_buf, cur_cx, true) }?;
     let Some(key) = keys_unique_impl(dkeys_buf, values.as_ptr(), isnull.as_ptr())? else {
         unsafe { bm25a_pfree(dkeys_buf) };
@@ -629,9 +630,8 @@ impl UniqueBuilder {
         let mut p = Prober::open(self.heap, self.index, ptr::null_mut())?;
         let row = Prober::open(self.heap, self.index, ptr::null_mut())?;
         unsafe { bm25a_mem_sample() };
-        let mut got = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_unique_tsort_perform_try(self.desc, self.sort, &mut got, eb)
+        let got = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            bm25a_unique_tsort_perform_try(self.desc, self.sort, output, eb)
         })?;
         unsafe { bm25a_mem_sample() };
 

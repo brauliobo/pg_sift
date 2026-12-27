@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_col_names_follow_ddl(
                 }
             } else {
                 if ch.kind == SiftNameKind::Table {
-                    unsafe { pg_leaf!(crate::host::f1::sift_rs_ks_follow_names, ch.relid) }?;
+                    unsafe { crate::host::f1::sift_rs_ks_follow_names(ch.relid) }?;
                     if catalog_exists(c"projections")? {
                         let mut q_p4: *mut c_void = ptr::null_mut();
                         let mut q_p5: *mut c_void = ptr::null_mut();

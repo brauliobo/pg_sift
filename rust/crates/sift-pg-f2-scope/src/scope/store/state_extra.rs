@@ -171,9 +171,9 @@ pub(crate) fn sift_rs_f2b_sibling_cmp_cand(
 /// allocating PG `keys`/`kept`/`added` arrays when within `cap`.
 ///
 /// # Safety
-/// Input slices must be valid for their counts; output pointers and `err` must be valid.
+/// Input slices must be valid for their counts; output pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2b_journal_merge_two_path(
+pub unsafe fn sift_rs_f2b_journal_merge_two_path(
     k0_keys: *const i64,
     k0_kept: *const bool,
     k0_added: *const bool,
@@ -191,48 +191,45 @@ pub unsafe extern "C" fn sift_rs_f2b_journal_merge_two_path(
     kept_out: *mut *mut bool,
     added_out: *mut *mut bool,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: borrows caller slices for the merge.
-        let merged = unsafe {
-            merge_two_path_changed(
-                opt_slice(k0_keys, k0_n as usize),
-                opt_slice(k0_kept, k0_n as usize),
-                opt_slice(k0_added, k0_n as usize),
-                opt_slice(k2_keys, k2_n as usize),
-                opt_slice(k2_kept, k2_n as usize),
-                opt_slice(k2_added, k2_n as usize),
-                opt_slice(grouped, ngrouped as usize),
-                cap,
-                via_added,
-            )
-        };
-        let Some(res) = merged else {
-            // SAFETY: `overflow_out` is valid.
-            unsafe { *overflow_out = true };
-            return Ok(());
-        };
-        let n = res.keys.len();
-        let alloc_n = n.max(1);
-        let keys_p = host_palloc(alloc_n * size_of::<i64>(), false)?.cast::<i64>();
-        let kept_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
-        let added_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
-        // SAFETY: copies merged slices into newly allocated PG arrays and writes outputs.
-        unsafe {
-            if n > 0 {
-                ptr::copy_nonoverlapping(res.keys.as_ptr(), keys_p, n);
-                ptr::copy_nonoverlapping(res.kept.as_ptr(), kept_p, n);
-                ptr::copy_nonoverlapping(res.added.as_ptr(), added_p, n);
-            }
-            *overflow_out = false;
-            *keys_out = keys_p;
-            *kept_out = kept_p;
-            *added_out = added_p;
-            *n_out = n as u32;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: borrows caller slices for the merge.
+    let merged = unsafe {
+        merge_two_path_changed(
+            opt_slice(k0_keys, k0_n as usize),
+            opt_slice(k0_kept, k0_n as usize),
+            opt_slice(k0_added, k0_n as usize),
+            opt_slice(k2_keys, k2_n as usize),
+            opt_slice(k2_kept, k2_n as usize),
+            opt_slice(k2_added, k2_n as usize),
+            opt_slice(grouped, ngrouped as usize),
+            cap,
+            via_added,
+        )
+    };
+    let Some(res) = merged else {
+        // SAFETY: `overflow_out` is valid.
+        unsafe { *overflow_out = true };
+        return Ok(());
+    };
+    let n = res.keys.len();
+    let alloc_n = n.max(1);
+    let keys_p = host_palloc(alloc_n * size_of::<i64>(), false)?.cast::<i64>();
+    let kept_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
+    let added_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
+    // SAFETY: copies merged slices into newly allocated PG arrays and writes outputs.
+    unsafe {
+        if n > 0 {
+            ptr::copy_nonoverlapping(res.keys.as_ptr(), keys_p, n);
+            ptr::copy_nonoverlapping(res.kept.as_ptr(), kept_p, n);
+            ptr::copy_nonoverlapping(res.added.as_ptr(), added_p, n);
         }
-        Ok(())
-    })
+        *overflow_out = false;
+        *keys_out = keys_p;
+        *kept_out = kept_p;
+        *added_out = added_p;
+        *n_out = n as u32;
+    }
+    Ok(())
 }
 
 /// Computes deadlock-free OID-sorted deduplicated start-journal index order.
@@ -337,31 +334,28 @@ pub extern "C" fn sift_rs_f2b_pending_journal_clear() {
 /// Returns active pending journal OIDs allocated in `CurrentMemoryContext` (`make.c`).
 ///
 /// # Safety
-/// `oids_out`, `n_out`, and `err` are writable.
-pub unsafe extern "C" fn sift_rs_f2b_pending_journal_list(
+/// `oids_out`, `n_out` are writable.
+pub unsafe fn sift_rs_f2b_pending_journal_list(
     oids_out: *mut *mut u32,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let oids = PENDING_JOURNALS.with(|p| p.borrow().active_oids());
-        if oids.is_empty() {
-            // SAFETY: outputs are writable.
-            unsafe {
-                *oids_out = ptr::null_mut();
-                *n_out = 0;
-            }
-            return Ok(());
-        }
-        let buf = host_palloc(oids.len() * size_of::<u32>(), false)?.cast::<u32>();
-        // SAFETY: `buf` holds `oids.len()` u32s; outputs are writable.
+) -> Result<(), sift_host::SiftError> {
+    let oids = PENDING_JOURNALS.with(|p| p.borrow().active_oids());
+    if oids.is_empty() {
+        // SAFETY: outputs are writable.
         unsafe {
-            sift_pg_base::guard::write_slice(buf, oids.as_ref());
-            *oids_out = buf;
-            *n_out = oids.len() as u32;
+            *oids_out = ptr::null_mut();
+            *n_out = 0;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let buf = host_palloc(oids.len() * size_of::<u32>(), false)?.cast::<u32>();
+    // SAFETY: `buf` holds `oids.len()` u32s; outputs are writable.
+    unsafe {
+        sift_pg_base::guard::write_slice(buf, oids.as_ref());
+        *oids_out = buf;
+        *n_out = oids.len() as u32;
+    }
+    Ok(())
 }
 
 /// Sorts `(joids[i], heaps[i])` by ascending `heap` and emits group boundaries (`make.c`).

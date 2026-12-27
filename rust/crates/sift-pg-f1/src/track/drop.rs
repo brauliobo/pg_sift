@@ -191,16 +191,14 @@ pub unsafe fn sift_rs_col_track_dropping(
 }
 
 /// # Safety
-/// `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_track_orphan_fired(eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: recovery check.
-        if unsafe { sift_r3_trk_recovery_in_progress() } {
-            return Ok(());
-        }
-        // SAFETY: asks orphan worker.
-        crate::guard::host_try(|heb| unsafe { sift_r3_drop_ask_orphans(INVALID_XID, heb) })
-    })
+/// must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_track_orphan_fired() -> Result<(), SiftError> {
+    // SAFETY: recovery check.
+    if unsafe { sift_r3_trk_recovery_in_progress() } {
+        return Ok(());
+    }
+    // SAFETY: asks orphan worker.
+    crate::guard::host_try(|heb| unsafe { sift_r3_drop_ask_orphans(INVALID_XID, heb) })
 }
 
 /// # Safety

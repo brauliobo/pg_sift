@@ -99,7 +99,7 @@ impl WrDeadBuf {
         let fold = !self.use_probe;
         if fold {
             let mut out_n = 0;
-            host_try(|eb| unsafe {
+            unsafe {
                 crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
                     self.rel,
                     (*self.entry).part_id,
@@ -110,9 +110,8 @@ impl WrDeadBuf {
                     true,
                     self.spec,
                     &mut out_n,
-                    eb,
                 )
-            })?;
+            }?;
             unsafe {
                 (*self.stats).tuples_removed += f64::from(n);
                 (*self.stats).num_index_tuples -= f64::from(n);
@@ -227,7 +226,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
     cb_state: *mut c_void,
     validate: bool,
     probe_all: bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let stats = stats_raw.cast::<CIndexBulkDeleteResult>();
         let use_probe = validate || cb.is_null();
@@ -388,12 +387,11 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                             pg_free(refs.cast());
                         }
                     } else {
-                        let mut rb = ptr::null_mut();
-                        host_try(|eb| {
+                        let rb = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                             crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named(
                                 spec.cast(),
                                 c"sift rowbuf".as_ptr(),
-                                &mut rb,
+                                output,
                                 eb,
                             )
                         })?;
@@ -478,7 +476,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             dead.flush()?;
             if !dead.folded && !use_probe && pd_head != INVALID_BLOCK_NUMBER {
                 let mut out_n = 0;
-                host_try(|eb| {
+                {
                     crate::f2::storage::l0::del_ops::sift_r3_del_bulk_try(
                         rel,
                         (*e).part_id,
@@ -489,9 +487,8 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                         true,
                         spec,
                         &mut out_n,
-                        eb,
                     )
-                })?;
+                }?;
             }
             sift_f2s3_chk_mcxt_switch(prev_cx);
             env.old_cx = ptr::null_mut();
@@ -591,13 +588,13 @@ unsafe fn wr_offer_part_rs(
             }
         }
         if part.is_null() {
-            let mut p_raw = ptr::null_mut();
-            host_try(|eb| {
-                sift_r3_part_open_desc(rel, d.cast(), (*e).part_id as u32, &mut p_raw, eb)
+            let p_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_part_open_desc(rel, d.cast(), (*e).part_id as u32, output, eb)
             })?;
             part = p_raw.cast();
-            let mut dir_raw = ptr::null_mut();
-            host_try(|eb| sift_r3_part_granule_dir(rel, part.cast(), &mut dir_raw, eb))?;
+            let dir_raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_part_granule_dir(rel, part.cast(), output, eb)
+            })?;
             dir = dir_raw.cast();
         }
         if (*d).dv_blk != INVALID_BLOCK_NUMBER && masks.is_null() {

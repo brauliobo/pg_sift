@@ -115,10 +115,9 @@ pub unsafe fn sift_rs_mops_of(
     });
     let mut found: *const c_void = ptr::null();
     for ops in kinds.iter().take(n) {
-        let mut hit = false;
-        host_try(|eb| {
+        let hit = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: invokes `ops->is_index(index)`.
-            unsafe { sift_maint_host_mops_is_index_try(*ops, index, &mut hit, eb) }
+            unsafe { sift_maint_host_mops_is_index_try(*ops, index, output, eb) }
         })?;
         if hit {
             found = *ops;
@@ -247,10 +246,9 @@ unsafe fn with_step_lock_progress<R>(
 ) -> Result<Option<R>, SiftError> {
     // SAFETY: reads `ops->step_lock`.
     let mode = unsafe { sift_maint_host_step_lock_mode(ops) };
-    let mut got = false;
-    host_try(|eb| {
+    let got = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: acquires maintenance lock.
-        unsafe { sift_maint_host_lock_try(index, wait, mode, &mut got, eb) }
+        unsafe { sift_maint_host_lock_try(index, wait, mode, output, eb) }
     })?;
     if !got {
         return Ok(None);
@@ -337,10 +335,9 @@ pub unsafe fn sift_rs_mops_promote_locked(
     if seal_active {
         // SAFETY: frees directory entries before sealing active write buffer.
         let _ = unsafe { make_room_locked_inner(ops, index)? };
-        let mut sgen = 0u64;
-        host_try(|eb| {
+        let _sgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
             // SAFETY: invokes `ops->seal(index, true)`.
-            unsafe { sift_maint_host_seal_try(ops, index, true, &mut sgen, eb) }
+            unsafe { sift_maint_host_seal_try(ops, index, true, output, eb) }
         })?;
     }
     // SAFETY: promotes all sealed write buffers.
@@ -399,10 +396,9 @@ pub unsafe fn sift_rs_mops_make_room(
         let start = sift_maint_host_now_us();
         // SAFETY: reads `ops->step_lock`.
         let mode = unsafe { sift_maint_host_step_lock_mode(ops) };
-        let mut got = false;
-        host_try(|eb| {
+        let _got = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: acquires maintenance lock waiting.
-            unsafe { sift_maint_host_lock_try(index, true, mode, &mut got, eb) }
+            unsafe { sift_maint_host_lock_try(index, true, mode, output, eb) }
         })?;
         // SAFETY: records wait time and pushes errctx.
         unsafe {
@@ -492,10 +488,9 @@ pub unsafe fn sift_rs_mops_after_seal(
             // SAFETY: makes room in directory.
             unsafe { sift_rs_mops_make_room(ops, index, errctx_buf, &mut made) }?;
         }
-        let mut sgen = 0u64;
-        host_try(|eb| {
+        let sgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
             // SAFETY: seals active write buffer.
-            unsafe { sift_maint_host_seal_try(ops, index, false, &mut sgen, eb) }
+            unsafe { sift_maint_host_seal_try(ops, index, false, output, eb) }
         })?;
         if sgen == 0 {
             return Ok(());
@@ -540,10 +535,9 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
     let start = sift_maint_host_now_us();
     // SAFETY: reads `ops->step_lock`.
     let mode = unsafe { sift_maint_host_step_lock_mode(ops) };
-    let mut got = false;
-    host_try(|eb| {
+    let got = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: tries non-blocking maintenance lock.
-        unsafe { sift_maint_host_lock_try(index, false, mode, &mut got, eb) }
+        unsafe { sift_maint_host_lock_try(index, false, mode, output, eb) }
     })?;
     if !got {
         // SAFETY: `out` is writable.
@@ -637,10 +631,9 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
             if n >= SIFT_DIR_POLICY_MAX {
                 break;
             }
-            let mut g2 = false;
-            host_try(|eb| {
+            let _g2 = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: re-acquires maintenance lock.
-                unsafe { sift_maint_host_lock_try(index, true, mode, &mut g2, eb) }
+                unsafe { sift_maint_host_lock_try(index, true, mode, output, eb) }
             })?;
             // SAFETY: re-pushes errctx.
             unsafe { sift_maint_host_errctx_push(errctx_buf, index) };

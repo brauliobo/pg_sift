@@ -121,8 +121,8 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
             // SAFETY: `hook_end` ends conn fill then scope fill.
             unsafe {
                 crate::conn::pg_ops::sift_conn_fill_end(b.cast());
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    crate::scope::fill::sift_rs_scope_fill_end(a.cast(), eb)
+                sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+                    crate::scope::fill::sift_rs_scope_fill_end(a.cast())
                 });
             }
         }
@@ -537,10 +537,9 @@ pub(crate) unsafe fn sift_r3_ord_add_scoped_rows(
 pub(crate) unsafe fn sift_r3_ord_colw_add(
     w: *mut crate::seg_write::ColSegWriter,
     b: *const SiftColBatchC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: direct Rust `sift_rs_colw_add`.
-    unsafe { crate::seg_write::sift_rs_colw_add(w, b, err) }
+    unsafe { crate::seg_write::sift_rs_colw_add(w, b) }
 }
 
 pub(crate) unsafe fn sift_r3_ord_batch_add_from(

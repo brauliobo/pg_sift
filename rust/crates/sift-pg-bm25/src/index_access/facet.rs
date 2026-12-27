@@ -706,8 +706,9 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
         ));
     }
     let nulls = !args.isnull[4] && (args.vals[4] != 0);
-    let mut q_text = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_datum_detoast_text_try(args.vals[2], &mut q_text, eb) })?;
+    let q_text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        bm25a_datum_detoast_text_try(args.vals[2], output, eb)
+    })?;
     let (mut qp, mut ql) = (ptr::null(), 0);
     unsafe { bm25a_text_slice(q_text, &mut qp, &mut ql) };
     let query_bytes = unsafe { opt_slice(qp, ql.max(0) as usize) }.to_vec();

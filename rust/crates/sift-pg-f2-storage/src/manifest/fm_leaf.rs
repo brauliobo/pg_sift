@@ -329,11 +329,10 @@ pub(crate) unsafe fn sift_r3_cd_keep_try(
     ctx: *mut c_void,
     xmin: u32,
     out_keep: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2XidTest; p1: ctx, p0: keep.cast_mut(), n0: xmin);
     unsafe {
-        let status = a.call(err);
+        let status = a.try_call();
         if status.is_ok() {
             *out_keep = a.b0;
         }

@@ -42,7 +42,6 @@ use crate::f2::manifest::pg_io::{
     pg_call_res, pg_check_interrupts, sift_f2_pg_point_try, sift_f2_pg_rel_locator,
 };
 use crate::f2::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftFsmStats};
-use crate::guard::host_try;
 use crate::host::sift_lease_page_drain;
 use sift_shm::RelFileLocator;
 
@@ -173,7 +172,7 @@ fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
 
 pub(crate) fn stats_fast_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftFsmStats, SiftError> {
     let mut st = CSiftFsmStats::default();
-    host_try(|eb| unsafe { sift_rs_fsm_stats_fast(rel, &mut st, eb) })?;
+    unsafe { sift_rs_fsm_stats_fast(rel, &mut st) }?;
     Ok(st)
 }
 

@@ -546,10 +546,8 @@ pub(crate) fn chunk_f8_impl(
         }
         FLOAT_BYTE_STREAM_SPLIT => {
             if chunk_framed(c) {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `sift_rs_frames_f8` is a pure Rust FFI function.
-                    unsafe { sift_rs_frames_f8(c, k0, k1, out, eb) }
-                })
+                // SAFETY: `sift_rs_frames_f8` is a pure Rust FFI function.
+                unsafe { sift_rs_frames_f8(c, k0, k1, out) }
             } else {
                 body_holds(c, (c.nnonnull as u64) * 8)?;
                 // SAFETY: `c.body` has `c.nnonnull * 8` bytes.

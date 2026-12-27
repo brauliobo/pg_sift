@@ -314,8 +314,6 @@ pub unsafe fn sift_rs_cseg_dict_places(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_dict_count`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_cseg_dict_count(
@@ -325,42 +323,39 @@ pub(crate) unsafe fn sift_rs_cseg_dict_count(
     c: *const SiftColValueC,
     rows: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        if unsafe { (*(*(*seg).schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
-        let l = unsafe { seg_dict_look_impl(seg, col)? };
-        // SAFETY: `l` is valid and non-null per caller contract.
-        if l.is_null() || unsafe { (*l).cum_at } == 0 {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `dict_places`.
-        let (from, to) = unsafe { dict_places(l, op, &*c)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cum`.
-        let c0 = unsafe { look_cum(&*l, from)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cum`.
-        let c1 = unsafe { look_cum(&*l, to)? };
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        if c1 < c0 || u64::from(c1) > unsafe { (*seg).entry.ndocs } {
-            return Err(seg_corrupt(format!(
-                "The row counts of the dictionary of leaf {col} are not ascending."
-            )));
-        }
-        // SAFETY: `rows` is valid and within bounds per caller contract.
-        unsafe {
-            *rows = u64::from(c1 - c0);
-            *out = true;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    if unsafe { (*(*(*seg).schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
+    let l = unsafe { seg_dict_look_impl(seg, col)? };
+    // SAFETY: `l` is valid and non-null per caller contract.
+    if l.is_null() || unsafe { (*l).cum_at } == 0 {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `dict_places`.
+    let (from, to) = unsafe { dict_places(l, op, &*c)? };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cum`.
+    let c0 = unsafe { look_cum(&*l, from)? };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cum`.
+    let c1 = unsafe { look_cum(&*l, to)? };
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    if c1 < c0 || u64::from(c1) > unsafe { (*seg).entry.ndocs } {
+        return Err(seg_corrupt(format!(
+            "The row counts of the dictionary of leaf {col} are not ascending."
+        )));
+    }
+    // SAFETY: `rows` is valid and within bounds per caller contract.
+    unsafe {
+        *rows = u64::from(c1 - c0);
+        *out = true;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_dict_search`.

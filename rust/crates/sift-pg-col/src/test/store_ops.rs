@@ -406,7 +406,7 @@ pub(super) fn run_part_op(
             let mut rec = false;
             let r = (|| -> Result<(), SiftError> {
                 unsafe { pg_leaf!(crate::pg_prim::sift_cpg_maint_lock, idx.cast(), true) }?;
-                let ar = unsafe { pg_leaf!(sift_rs_col_adopt_partitions, idx.cast(), &mut rec) };
+                let ar = unsafe { sift_rs_col_adopt_partitions(idx.cast(), &mut rec) };
                 let ur = unsafe { pg_leaf!(crate::pg_prim::sift_cpg_maint_unlock, idx.cast()) };
                 ar.and(ur)
             })();

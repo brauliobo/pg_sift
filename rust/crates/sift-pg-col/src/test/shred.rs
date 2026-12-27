@@ -94,12 +94,10 @@ fn render_value(sh: &CSiftShred, cd: &CSiftShredColDef, v: &CSiftShredVal) -> St
 }
 
 fn text_datum(s: &str) -> Result<usize, SiftError> {
-    let mut d = 0usize;
     // SAFETY: creates PG `text` datum from UTF-8 bytes.
-    host_try(|eb| unsafe {
-        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, &mut d, eb)
-    })?;
-    Ok(d)
+    sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
+        sift_cpg_cstr_to_text(s.as_ptr().cast(), s.len() as c_int, output, eb)
+    })
 }
 
 fn put_shred_row(
@@ -141,10 +139,10 @@ fn put_shred_row(
 }
 
 fn parse_spec(spec_text: *const c_char) -> Result<*mut CSiftShredSpec, SiftError> {
-    let mut spec = ptr::null_mut();
     // SAFETY: parses shred spec text.
-    host_try(|eb| unsafe { sift_rs_shred_spec_parse(spec_text, false, &mut spec, eb) })?;
-    Ok(spec)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_rs_shred_spec_parse(spec_text, false, output, eb)
+    })
 }
 
 /// Rust implementation of `sift_test_shred`.
@@ -320,9 +318,8 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
                 let pay = unsafe {
                     sift_shred_pay(&sh_ref.doc, pay_rec.key, pay_rec.slot, &mut plen, &mut ptag)
                 };
-                let mut copy = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_cpg_palloc(ptr::null_mut(), plen as usize, false, &mut copy, eb)
+                let copy = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_cpg_palloc(ptr::null_mut(), plen as usize, false, output, eb)
                 })?;
                 unsafe {
                     ptr::copy_nonoverlapping(pay.cast::<u8>(), copy.cast::<u8>(), plen as usize)

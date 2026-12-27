@@ -241,10 +241,9 @@ pub(crate) unsafe fn sift_rs_frames_strs(
     for f in f0..=f1 {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let (blob, blen, cnt) = unsafe { frame_str_blob(cr, f)? };
-        let mut b = 0u64;
-        crate::guard::host_try(|eb| {
+        let b = sift_pg_base::guard::host_out(0u64, |output, eb| {
             // SAFETY: queries decoded byte length of frame `f`.
-            unsafe { sift_f2d_gran_cc_strs_bytes_try(blob, blen, cnt, &mut b, eb) }
+            unsafe { sift_f2d_gran_cc_strs_bytes_try(blob, blen, cnt, output, eb) }
         })?;
         total += b;
     }
@@ -496,81 +495,76 @@ unsafe fn for_each_frame_slice(
 }
 
 /// # Safety
-/// Called via granule trampoline for `sift_frames_f8`.
+/// Caller upholds the pointer contract of `sift_frames_f8`.
 pub(crate) unsafe fn sift_rs_frames_f8(
     c: *const CChunk,
     k0: c_int,
     k1: c_int,
     out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` is valid.
-        let cr = unsafe { &*c };
-        // SAFETY: iterates covering frames for `[k0, k1)`.
-        unsafe {
-            for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
-                if len < 12 {
-                    return Err(corrupt_err(
-                        "sift: a frame of doubles is shorter than its header",
-                    ));
-                }
-                // SAFETY: `len >= 12`.
-                let (alg, raw_len, comp_len) = (
-                    ptr::read_unaligned(p.cast::<u32>()),
-                    ptr::read_unaligned(p.add(4).cast::<u32>()),
-                    ptr::read_unaligned(p.add(8).cast::<u32>()),
-                );
-                if raw_len != (cnt as u32) * 8
-                    || comp_len > len - 12
-                    || (alg == 0 && comp_len != raw_len)
-                {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `c` is valid.
+    let cr = unsafe { &*c };
+    // SAFETY: iterates covering frames for `[k0, k1)`.
+    unsafe {
+        for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
+            if len < 12 {
+                return Err(corrupt_err(
+                    "sift: a frame of doubles is shorter than its header",
+                ));
+            }
+            // SAFETY: `len >= 12`.
+            let (alg, raw_len, comp_len) = (
+                ptr::read_unaligned(p.cast::<u32>()),
+                ptr::read_unaligned(p.add(4).cast::<u32>()),
+                ptr::read_unaligned(p.add(8).cast::<u32>()),
+            );
+            if raw_len != (cnt as u32) * 8
+                || comp_len > len - 12
+                || (alg == 0 && comp_len != raw_len)
+            {
+                return Err(corrupt_err(format!(
+                    "sift: a frame of {cnt} doubles claims {raw_len} bytes in {comp_len}"
+                )));
+            }
+            let mut planes = vec![0u8; (raw_len as usize) + 8];
+            if alg == 0 {
+                ptr::copy_nonoverlapping(p.add(12), planes.as_mut_ptr(), raw_len as usize);
+            } else {
+                if alg != u32::from(SIFT_CC_ALG_LZ4) && alg != u32::from(SIFT_CC_ALG_ZSTD) {
                     return Err(corrupt_err(format!(
-                        "sift: a frame of {cnt} doubles claims {raw_len} bytes in {comp_len}"
+                        "sift: a frame of doubles has unknown compression algorithm {alg}"
                     )));
                 }
-                let mut planes = vec![0u8; (raw_len as usize) + 8];
-                if alg == 0 {
-                    ptr::copy_nonoverlapping(p.add(12), planes.as_mut_ptr(), raw_len as usize);
-                } else {
-                    if alg != u32::from(SIFT_CC_ALG_LZ4) && alg != u32::from(SIFT_CC_ALG_ZSTD) {
-                        return Err(corrupt_err(format!(
-                            "sift: a frame of doubles has unknown compression algorithm {alg}"
-                        )));
-                    }
-                    if !sift_f2d_colz_available(alg as c_int) {
-                        return Err(unsupported_err(
-                            format!(
-                                "sift: double frame uses unavailable compression algorithm {alg}"
-                            ),
-                            "Build pg_sift with support for the compression library that wrote the section.",
-                        ));
-                    }
-                    if !sift_f2d_colz_decompress(
-                        alg as c_int,
-                        p.add(12),
-                        comp_len as usize,
-                        planes.as_mut_ptr(),
-                        raw_len as usize,
-                    ) {
-                        return Err(corrupt_err(
-                            "sift: a frame of doubles does not inflate to its length",
-                        ));
-                    }
+                if !sift_f2d_colz_available(alg as c_int) {
+                    return Err(unsupported_err(
+                        format!("sift: double frame uses unavailable compression algorithm {alg}"),
+                        "Build pg_sift with support for the compression library that wrote the section.",
+                    ));
                 }
-                if hi > lo {
-                    sift_f2d_gran_bss_decode_f8(
-                        planes.as_ptr(),
-                        cnt as u32,
-                        lo as u32,
-                        (hi - lo) as u32,
-                        out.add((base + lo - k0) as usize),
-                    );
+                if !sift_f2d_colz_decompress(
+                    alg as c_int,
+                    p.add(12),
+                    comp_len as usize,
+                    planes.as_mut_ptr(),
+                    raw_len as usize,
+                ) {
+                    return Err(corrupt_err(
+                        "sift: a frame of doubles does not inflate to its length",
+                    ));
                 }
-                Ok(())
-            })
-        }
-    })
+            }
+            if hi > lo {
+                sift_f2d_gran_bss_decode_f8(
+                    planes.as_ptr(),
+                    cnt as u32,
+                    lo as u32,
+                    (hi - lo) as u32,
+                    out.add((base + lo - k0) as usize),
+                );
+            }
+            Ok(())
+        })
+    }
 }
 
 /// # Safety
@@ -595,10 +589,8 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
         let frame = islice[i] / GRANULE_FRAME_ROWS;
         let base = (frame * GRANULE_FRAME_ROWS) as c_int;
         let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - base);
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes full frame `frame` into `fbuf`.
-            unsafe { sift_rs_frames_f8(c, base, base + cnt, fbuf.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: decodes full frame `frame` into `fbuf`.
+        unsafe { sift_rs_frames_f8(c, base, base + cnt, fbuf.as_mut_ptr()) }?;
         while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
             let k = islice[i] - (base as u32);
             if k >= cnt as u32 {
@@ -625,7 +617,7 @@ pub(crate) unsafe fn sift_rs_frames_ints(
     // SAFETY: iterates covering frames for `[k0, k1)`.
     unsafe {
         for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
-            crate::guard::host_try(|eb| {
+            {
                 // SAFETY: decodes int range `[lo..hi)` from frame `f`.
                 sift_f2d_gran_cc_blob_ints_try(
                     p.cast::<c_char>(),
@@ -634,9 +626,8 @@ pub(crate) unsafe fn sift_rs_frames_ints(
                     lo,
                     hi,
                     out.add((base + lo - k0) as usize),
-                    eb,
                 )
-            })
+            }
         })
     }
 }
@@ -664,20 +655,10 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
         let base = frame * GRANULE_FRAME_ROWS;
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let (p, len, cnt) = unsafe { frame_at(cr, frame)? };
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes frame `frame` integers into `fbuf`.
-            unsafe {
-                sift_f2d_gran_cc_blob_ints_try(
-                    p.cast::<c_char>(),
-                    len,
-                    cnt,
-                    0,
-                    cnt,
-                    fbuf.as_mut_ptr(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: decodes frame `frame` integers into `fbuf`.
+        unsafe {
+            sift_f2d_gran_cc_blob_ints_try(p.cast::<c_char>(), len, cnt, 0, cnt, fbuf.as_mut_ptr())
+        }?;
         while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
             let k = islice[i] - base;
             if k >= cnt as u32 {

@@ -121,19 +121,12 @@ pub(super) unsafe fn resolve_hop(
     SiftStatus::Ok
 }
 
-pub(super) unsafe fn conn_keys_free(arg_keys: *mut c_void, _eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn conn_keys_free(arg_keys: *mut c_void) {
     unsafe { sift_conn_keys_free(arg_keys.cast()) };
-    SiftStatus::Ok
 }
 
-pub(super) unsafe fn tags_add(
-    arg_tags: *mut c_void,
-    arg_keys: *mut c_void,
-    arg_count: u64,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(super) unsafe fn tags_add(arg_tags: *mut c_void, arg_keys: *mut c_void, arg_count: u64) {
     unsafe { sift_conn_tags_add(arg_tags.cast(), arg_keys.cast(), arg_count as u32) };
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn tags_make(
@@ -161,15 +154,10 @@ pub(super) unsafe fn tags_make(
     }
 }
 
-pub(super) unsafe fn tags_via_added(
-    arg_tags: *mut c_void,
-    out_added: &mut bool,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(super) unsafe fn tags_via_added(arg_tags: *mut c_void, out_added: &mut bool) {
     let vt = arg_tags.cast::<SiftConnTagsC>();
     *out_added =
         !vt.is_null() && unsafe { (*vt).fill.is_none() && !(*vt).all && !(*vt).saw_untagged };
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn stale_open(
@@ -213,14 +201,9 @@ pub(super) unsafe fn stale_open(
     SiftStatus::Ok
 }
 
-pub(super) unsafe fn stale_close(
-    arg_heap: *mut c_void,
-    arg_snap: *mut c_void,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(super) unsafe fn stale_close(arg_heap: *mut c_void, arg_snap: *mut c_void) {
     unsafe { sift_cpg_table_close(arg_heap.cast(), NO_LOCK) };
     unsafe { ffi::sift_sc_release_snapshot(arg_snap) };
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn dir_summary(
@@ -357,21 +340,18 @@ pub(super) unsafe fn refresh_price(
     arg_entries: u64,
     arg_columns: f64,
     out_price: &mut f64,
-    _eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) {
     let rows = arg_rows as f64;
     let entries = arg_entries as f64;
     let ecol = arg_columns;
     *out_price = 1500.0 * rows + 680.0 * ecol + 600.0 * 7.0 * entries;
-    SiftStatus::Ok
 }
 
-pub(super) unsafe fn scope_refresh_pct(out_percent: &mut i64, _eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn scope_refresh_pct(out_percent: &mut i64) {
     unsafe extern "C" {
         pub(super) static sift_col_scope_refresh_pct: c_int;
     }
     *out_percent = i64::from(unsafe { sift_col_scope_refresh_pct });
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn journal_managed_precheck(
@@ -658,9 +638,8 @@ pub(super) unsafe fn journal_cand_rank(
     st
 }
 
-pub(super) unsafe fn journal_close(arg_index: *mut c_void, _eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn journal_close(arg_index: *mut c_void) {
     unsafe { sift_cpg_index_close(arg_index.cast(), ACCESS_SHARE_LOCK) };
-    SiftStatus::Ok
 }
 
 pub(super) unsafe fn journal_alter_check(

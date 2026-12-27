@@ -587,13 +587,10 @@ pub unsafe fn sift_rs_col_log(
     index: *mut HostRel,
     entries: bool,
     out_log: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let log = col_log_impl(index, entries)?;
-        unsafe { *out_log = log };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let log = col_log_impl(index, entries)?;
+    unsafe { *out_log = log };
+    Ok(())
 }
 
 pub unsafe fn sift_rs_col_log_create(index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {

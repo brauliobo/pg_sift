@@ -195,7 +195,7 @@ pub(crate) fn walk_list_inner(
 ) -> Result<u32, SiftError> {
     let nblocks = rel_nblocks(rel)?;
     let mut tail = INVALID_BLOCK_NUMBER;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_walk_list(
             rel,
             head,
@@ -204,9 +204,8 @@ pub(crate) fn walk_list_inner(
             out.cast::<c_void>(),
             pages.cast::<c_void>(),
             &mut tail,
-            eb,
         )
-    })?;
+    }?;
     Ok(tail)
 }
 

@@ -142,11 +142,9 @@ fn create_child_mcxt(
     name: &core::ffi::CStr,
     tracked: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut cx = core::ptr::null_mut();
-    host_try(|eb| unsafe {
-        host_system::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked, &mut cx, eb)
-    })?;
-    Ok(cx)
+    sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
+        host_system::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked, output, eb)
+    })
 }
 
 /// Runs a fallible closure inside a PG `MemoryContext`, restoring the previous context on both

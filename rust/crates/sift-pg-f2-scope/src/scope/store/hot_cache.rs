@@ -11,7 +11,6 @@ use super::CRelFileLocator;
 use super::chunk_cow::CScopeHotSubKey;
 use super::misc_utils::{sift_scope_xs, xs_on};
 use crate::c_host::sift_host_alloc;
-use crate::ffi_guard;
 use crate::host::sift_pin_cache_bytes;
 use crate::host::sift_pin_cache_drop;
 use crate::host::sift_pin_cache_drop_all;
@@ -788,128 +787,125 @@ pub(crate) unsafe fn sift_scope_hot_sub_copy(
 /// Replaces `sift_scope_hot_sub_put` (`src/col/f2/scope/hot_cache.c`).
 ///
 /// # Safety
-/// `key`, `bytes` (`len`), `ok_out`, and `err` must be valid.
+/// `key`, `bytes` (`len`), `ok_out` must be valid.
 pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
     key_ptr: *const CScopeHotSubKey,
     relhash: u32,
     bytes: *const u8,
     len: u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `key_ptr` is valid.
-        let key = unsafe { *key_ptr };
-        ensure_hot_registered();
-        let hit_same_len = with_hot(|st| {
-            let idx = sub_find(st, &key);
-            if idx != HOT_SUB_NONE {
-                if st.sub_slots[idx as usize].len == len {
-                    // SAFETY: pure tick query.
-                    st.sub_slots[idx as usize].used = unsafe { sift_cache_tick() };
-                    if st.sub_lru_head != idx {
-                        sub_lru_unlink(st, idx);
-                        sub_lru_push_head(st, idx);
-                    }
-                    return true;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `key_ptr` is valid.
+    let key = unsafe { *key_ptr };
+    ensure_hot_registered();
+    let hit_same_len = with_hot(|st| {
+        let idx = sub_find(st, &key);
+        if idx != HOT_SUB_NONE {
+            if st.sub_slots[idx as usize].len == len {
+                // SAFETY: pure tick query.
+                st.sub_slots[idx as usize].used = unsafe { sift_cache_tick() };
+                if st.sub_lru_head != idx {
+                    sub_lru_unlink(st, idx);
+                    sub_lru_push_head(st, idx);
                 }
-                sub_drop(st, idx);
+                return true;
             }
-            false
-        });
-        if hit_same_len {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = true };
-            return Ok(());
+            sub_drop(st, idx);
         }
-        // SAFETY: checks cache budget room with `HOT` unborrowed so eviction callbacks can run.
-        if !unsafe { sift_cache_room((len as usize).max(1)) } {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: creates PG cache context inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_f2b_hook_cache_create_cx_in_current(
-                    c"sift cache scope hot stream".as_ptr(),
-                    &mut cx,
-                    eb,
-                )
-            }
-        })?;
-        // SAFETY: allocates copy buffer inside `cx`.
-        let copy = unsafe {
-            sift_host_alloc(
-                cx,
-                ptr::null_mut(),
-                (len as usize).max(1),
-                8,
-                false,
-                &mut eb,
+        false
+    });
+    if hit_same_len {
+        // SAFETY: `ok_out` is writable.
+        unsafe { *ok_out = true };
+        return Ok(());
+    }
+    // SAFETY: checks cache budget room with `HOT` unborrowed so eviction callbacks can run.
+    if !unsafe { sift_cache_room((len as usize).max(1)) } {
+        // SAFETY: `ok_out` is writable.
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    let mut cx: *mut HostMemCtx = ptr::null_mut();
+    let mut eb = SiftErrBuf::zeroed();
+    crate::guard::host_try(|eb| {
+        // SAFETY: creates PG cache context inside `SIFT_HOST_TRY`.
+        unsafe {
+            sift_f2b_hook_cache_create_cx_in_current(
+                c"sift cache scope hot stream".as_ptr(),
+                &mut cx,
+                eb,
             )
         }
-        .cast::<u8>();
-        if copy.is_null() {
-            // SAFETY: frees `cx` on OOM.
-            unsafe { sift_cache_delete_context(cx) };
-            return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+    })?;
+    // SAFETY: allocates copy buffer inside `cx`.
+    let copy = unsafe {
+        sift_host_alloc(
+            cx,
+            ptr::null_mut(),
+            (len as usize).max(1),
+            8,
+            false,
+            &mut eb,
+        )
+    }
+    .cast::<u8>();
+    if copy.is_null() {
+        // SAFETY: frees `cx` on OOM.
+        unsafe { sift_cache_delete_context(cx) };
+        return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+    }
+    if len > 0 {
+        // SAFETY: `bytes` and `copy` each cover `len` bytes.
+        unsafe { ptr::copy_nonoverlapping(bytes, copy, len as usize) };
+    }
+    // SAFETY: adopts `cx` into cache hierarchy with `HOT` unborrowed.
+    unsafe { sift_cache_adopt(cx) };
+    let (nidx, used) = with_hot(|st| {
+        let existing = sub_find(st, &key);
+        if existing != HOT_SUB_NONE {
+            sub_drop(st, existing);
         }
-        if len > 0 {
-            // SAFETY: `bytes` and `copy` each cover `len` bytes.
-            unsafe { ptr::copy_nonoverlapping(bytes, copy, len as usize) };
+        if st.sub_free_head == HOT_SUB_NONE {
+            let tail = st.sub_lru_tail;
+            sub_drop(st, tail);
         }
-        // SAFETY: adopts `cx` into cache hierarchy with `HOT` unborrowed.
-        unsafe { sift_cache_adopt(cx) };
-        let (nidx, used) = with_hot(|st| {
-            let existing = sub_find(st, &key);
-            if existing != HOT_SUB_NONE {
-                sub_drop(st, existing);
+        let nidx = st.sub_free_head;
+        st.sub_free_head = st.sub_slots[nidx as usize].hash_next;
+        let b = sub_hash(&key);
+        let old_bhead = st.sub_buckets[b];
+        // SAFETY: pure tick query.
+        let used = unsafe { sift_cache_tick() };
+        st.sub_slots[nidx as usize] = SubChunkSlot {
+            in_use: true,
+            key,
+            relhash,
+            len,
+            used,
+            cx,
+            bytes: copy,
+            hash_next: old_bhead,
+            hash_prev: HOT_SUB_NONE,
+            lru_prev: HOT_SUB_NONE,
+            lru_next: HOT_SUB_NONE,
+        };
+        if old_bhead != HOT_SUB_NONE {
+            st.sub_slots[old_bhead as usize].hash_prev = nidx;
+        }
+        st.sub_buckets[b] = nidx;
+        sub_lru_push_head(st, nidx);
+        (nidx, used)
+    });
+    // SAFETY: commits cache accounting with `HOT` unborrowed so eviction callbacks can run.
+    let committed = unsafe { sift_cache_commit() };
+    if !committed {
+        with_hot(|st| {
+            let s = st.sub_slots[nidx as usize];
+            if s.in_use && s.cx == cx && s.used == used {
+                sub_drop(st, nidx);
             }
-            if st.sub_free_head == HOT_SUB_NONE {
-                let tail = st.sub_lru_tail;
-                sub_drop(st, tail);
-            }
-            let nidx = st.sub_free_head;
-            st.sub_free_head = st.sub_slots[nidx as usize].hash_next;
-            let b = sub_hash(&key);
-            let old_bhead = st.sub_buckets[b];
-            // SAFETY: pure tick query.
-            let used = unsafe { sift_cache_tick() };
-            st.sub_slots[nidx as usize] = SubChunkSlot {
-                in_use: true,
-                key,
-                relhash,
-                len,
-                used,
-                cx,
-                bytes: copy,
-                hash_next: old_bhead,
-                hash_prev: HOT_SUB_NONE,
-                lru_prev: HOT_SUB_NONE,
-                lru_next: HOT_SUB_NONE,
-            };
-            if old_bhead != HOT_SUB_NONE {
-                st.sub_slots[old_bhead as usize].hash_prev = nidx;
-            }
-            st.sub_buckets[b] = nidx;
-            sub_lru_push_head(st, nidx);
-            (nidx, used)
         });
-        // SAFETY: commits cache accounting with `HOT` unborrowed so eviction callbacks can run.
-        let committed = unsafe { sift_cache_commit() };
-        if !committed {
-            with_hot(|st| {
-                let s = st.sub_slots[nidx as usize];
-                if s.in_use && s.cx == cx && s.used == used {
-                    sub_drop(st, nidx);
-                }
-            });
-        }
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = committed };
-        Ok(())
-    })
+    }
+    // SAFETY: `ok_out` is writable.
+    unsafe { *ok_out = committed };
+    Ok(())
 }

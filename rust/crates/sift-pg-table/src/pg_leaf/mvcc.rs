@@ -146,7 +146,7 @@ unsafe fn chg_vis(v: *mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<
 #[inline]
 unsafe fn gbuf_tids_res(gb: *mut CSiftF2GranuleBuf) -> Result<*const u64, SiftError> {
     let mut ptr_out: *const u64 = ptr::null();
-    host_try(|eb| unsafe { sift_r3_gbuf_tids(gb.cast(), &mut ptr_out, eb) })?;
+    unsafe { sift_r3_gbuf_tids(gb.cast(), &mut ptr_out) }?;
     Ok(ptr_out)
 }
 
@@ -156,9 +156,9 @@ unsafe fn pin_dv_granule_res(
     pin: *mut c_void,
     gid: u32,
 ) -> Result<*const crate::types::CDvGran, SiftError> {
-    let mut out = ptr::null();
-    host_try(|eb| unsafe { sift_r3_pin_dv_granule(rel, pin, gid, &mut out, eb) })?;
-    Ok(out)
+    sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+        sift_r3_pin_dv_granule(rel, pin, gid, output, eb)
+    })
 }
 
 #[inline]
@@ -456,7 +456,7 @@ pub unsafe fn pending_dead_try(
     ver: u64,
     tid: u64,
     out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let d = unsafe { pend_dead_res(v.cast(), entry.cast(), ver, tid)? };
     *out = d;
     Ok(())
@@ -469,7 +469,7 @@ pub unsafe fn vis_row_try(
     pdel: *const c_void,
     entry: *const c_void,
     out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let ok = unsafe { row_vis_res(v.cast(), gb.cast(), row, pdel.cast(), entry.cast(), 0)? };
     unsafe { *out = ok };
     Ok(())
@@ -480,7 +480,7 @@ pub unsafe fn vis_inserts_try(
     gb: *mut c_void,
     sel: *mut u64,
     out: &mut u16,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
     let dirty = unsafe { snap_type_of(vr.snap) } == SNAPSHOT_DIRTY;

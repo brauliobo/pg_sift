@@ -65,7 +65,9 @@ unsafe fn tomb_hot_pred(tomb: *const c_void, key: u64, pred: *mut u64) -> bool {
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     // SAFETY: `tomb` is a valid `const SiftTombLog *`, `pred` is null or writable.
     let st = unsafe {
-        crate::tomb::runtime::sift_rs_f1_tomb_hot_pred(tomb.cast(), key, pred, &mut ok, &mut eb)
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::tomb::runtime::sift_rs_f1_tomb_hot_pred(tomb.cast(), key, pred, &mut ok)
+        })
     };
     st == sift_abi::SiftStatus::Ok && ok
 }

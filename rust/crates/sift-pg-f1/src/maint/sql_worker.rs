@@ -639,7 +639,7 @@ fn promote_write_impl(
         unsafe { sift_rs_colw_set_keyed(w, p.aim, c_ptr, c_n) }?;
         let mut bs = ptr::null_mut();
         unsafe { sift_rs_cwbuf_stream_collect(p.st, p.cx, &mut bs) }?;
-        host_out(0i32, |output, err| unsafe {
+        sift_pg_base::guard::result_out(0i32, |output| unsafe {
             sift_rs_colk_write(
                 w.cast(),
                 bs,
@@ -651,18 +651,17 @@ fn promote_write_impl(
                 p.cx,
                 0,
                 output,
-                err,
             )
         })?;
     } else {
         loop {
-            let got = host_out(false, |output, err| unsafe {
-                sift_rs_cwbuf_stream_next(p.st, p.ba, output, err)
+            let got = sift_pg_base::guard::result_out(false, |output| unsafe {
+                sift_rs_cwbuf_stream_next(p.st, p.ba, output)
             })?;
             if !got {
                 break;
             }
-            host_try(|eb| unsafe { sift_rs_colw_add(w, p.ba, eb) })?;
+            unsafe { sift_rs_colw_add(w, p.ba) }?;
         }
     }
     let rows = unsafe { sift_colw_rows(w) };

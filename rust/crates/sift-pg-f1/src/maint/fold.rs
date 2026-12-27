@@ -193,33 +193,27 @@ fn dv_fold(index: *mut HostRel, log: *mut c_void, horizon: u32) -> Result<u64, S
 }
 
 /// # Safety
-/// `index`, `out_rem`, `eb` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_col_fold_marks(
+/// `index`, `out_rem` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_fold_marks(
     index: *mut HostRel,
     out_rem: *mut u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let removed = fold_marks(index)?;
-        // SAFETY: `out_rem` is valid.
-        unsafe { *out_rem = removed };
-        Ok::<(), SiftError>(())
-    })
+) -> Result<(), SiftError> {
+    let removed = fold_marks(index)?;
+    // SAFETY: `out_rem` is valid.
+    unsafe { *out_rem = removed };
+    Ok::<(), SiftError>(())
 }
 
 /// # Safety
-/// `index`, `out_due`, `eb` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_col_fold_due(
+/// `index`, `out_due` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_fold_due(
     index: *mut HostRel,
     out_due: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let due = fold_due(index)?;
-        // SAFETY: `out_due` is valid.
-        unsafe { *out_due = due };
-        Ok::<(), SiftError>(())
-    })
+) -> Result<(), SiftError> {
+    let due = fold_due(index)?;
+    // SAFETY: `out_due` is valid.
+    unsafe { *out_due = due };
+    Ok::<(), SiftError>(())
 }
 
 /// # Safety

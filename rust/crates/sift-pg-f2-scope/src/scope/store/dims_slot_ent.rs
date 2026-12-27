@@ -304,12 +304,10 @@ fn call_ent_owns(
     member: i64,
     key: i64,
 ) -> Result<bool, SiftError> {
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-        unsafe { owns_cb(owns_arg, member, key, &mut ok, eb) }
-    })?;
-    Ok(ok)
+        unsafe { owns_cb(owns_arg, member, key, output, eb) }
+    })
 }
 
 /// # Safety

@@ -510,9 +510,7 @@ unsafe fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         spec: &raw mut st.spec,
     };
     let mut built = false;
-    host_try(|e| unsafe {
-        sift_rs_stream_build_spec((&raw mut spec_cx).cast::<c_void>(), &mut built, e)
-    })?;
+    unsafe { sift_rs_stream_build_spec((&raw mut spec_cx).cast::<c_void>(), &mut built) }?;
     if !built {
         return Err(SiftError::Invariant {
             msg: format!(

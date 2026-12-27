@@ -266,10 +266,9 @@ unsafe fn open_fsst_chunk(
     c: *const CChunk,
     f: &mut core::mem::MaybeUninit<CFsstChunk>,
 ) -> Result<&mut CFsstChunk, sift_host::SiftError> {
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: opens FSST chunk.
-        unsafe { sift_rs_fsst_chunk_open(c, f.as_mut_ptr(), &mut ok, eb) }
+        unsafe { sift_rs_fsst_chunk_open(c, f.as_mut_ptr(), output, eb) }
     })?;
     if !ok {
         return Err(corrupt_err(

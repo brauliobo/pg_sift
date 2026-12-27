@@ -359,10 +359,4 @@ pub fn status_from_u32(v: u32) -> SiftStatus {
 }
 
 #[cfg(feature = "host-pg")]
-pub(crate) fn host_out<T>(
-    mut output: T,
-    call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
-) -> Result<T, SiftError> {
-    crate::guard::host_try(|err| call(&mut output, err))?;
-    Ok(output)
-}
+pub(crate) use sift_pg_base::guard::host_out;

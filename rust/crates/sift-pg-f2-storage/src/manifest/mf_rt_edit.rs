@@ -33,7 +33,7 @@ use super::ops::{
 use super::owners_batch::sift_rs_mf_split_empty;
 use super::pg_io::{pg_call_res, sift_f2_pg_rel_is_index, sift_f2_pg_rel_name};
 use crate::f2::manifest::tierdir::build_tier_inner;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 
 fn write_partlist_inner(
     rel: *mut sift_abi::HostRel,
@@ -133,7 +133,7 @@ pub(crate) fn build_scopes_inner(
     let mut ncur = 0i32;
     let mut old_blks = ptr::null_mut();
     let mut nold_blks = 0i32;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_scopedir_read(
             rel,
             &t.meta,
@@ -142,9 +142,8 @@ pub(crate) fn build_scopes_inner(
             &mut old_blks,
             &mut nold_blks,
             &mut t.state.pages_read,
-            eb,
         )
-    })?;
+    }?;
     if !old_blks.is_null() {
         for i in 0..nold_blks as usize {
             ch.old.push(unsafe { *old_blks.add(i) });

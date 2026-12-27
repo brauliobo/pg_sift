@@ -85,7 +85,7 @@ host_group! { f2: F2Host {
         nlive: u32
     ) -> bool;
     #[cfg(feature = "host-pg")]
-    fallible_c sift_rs_f2b_journal_merge_two_path(
+    raw sift_rs_f2b_journal_merge_two_path(
         k0_keys: *const i64,
         k0_kept: *const bool,
         k0_added: *const bool,
@@ -102,7 +102,7 @@ host_group! { f2: F2Host {
         keys_out: *mut *mut i64,
         kept_out: *mut *mut bool,
         added_out: *mut *mut bool,
-        n_out: *mut u32);
+        n_out: *mut u32) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_f2b_journal_order_start(
         rel_oids: *const u32,
@@ -117,7 +117,7 @@ host_group! { f2: F2Host {
     #[cfg(feature = "host-pg")]
     safe_c sift_rs_f2b_pending_journal_has(index_oid: u32) -> bool;
     #[cfg(feature = "host-pg")]
-    fallible_c sift_rs_f2b_pending_journal_list(
+    raw sift_rs_f2b_pending_journal_list(
         oids_out: *mut *mut u32,
-        n_out: *mut u32);
+        n_out: *mut u32) -> Result<(), sift_host::SiftError>;
 } }

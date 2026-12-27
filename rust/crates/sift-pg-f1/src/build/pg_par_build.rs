@@ -422,10 +422,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
     unsafe { rend.try_call()? };
     let stamped = !is_conc && unsafe { sift_col_track_on(index) };
     unsafe { sift_rs_colb_publish(index, segs, nsegs, stamped) }?;
-    check_host_st(
-        unsafe { sift_rs_col_build_merge(index, gap, gapn, nmerge, &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_rs_col_build_merge(index, gap, gapn, nmerge) }?;
     unsafe { build_result(heap_tuples, index_tuples) }
 }
 

@@ -266,8 +266,8 @@ pub unsafe extern "C" fn sift_rs_test_unit_run_damage(
             let mut r = MaybeUninit::<SiftCRunC>::zeroed();
             let mut at = 0u64;
             // SAFETY: reads sorted run descriptor for `(c, u)`.
-            let has_r = host_out(false, |output, err| unsafe {
-                sift_rs_cseg_run(seg, c as c_int, u, r.as_mut_ptr(), &mut at, output, err)
+            let has_r = sift_pg_base::guard::result_out(false, |output| unsafe {
+                sift_rs_cseg_run(seg, c as c_int, u, r.as_mut_ptr(), &mut at, output)
             })?;
             if !has_r {
                 continue;

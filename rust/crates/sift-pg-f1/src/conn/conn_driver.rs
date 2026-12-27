@@ -2,7 +2,6 @@
 //! auto-connect, fill/stale lifecycles, journal enablement, and fill SRF
 //! (replaces non-leaf C orchestration in `src/host_pg/f1_pg_conn{,_ext}.c`).
 
-use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
@@ -374,8 +373,8 @@ pub unsafe extern "C" fn sift_rs_conn_enable(
         unsafe { chk.execute() }?;
         if chk.flag0 {
             let mut cgen = SiftConnGenC::default();
-            let ok = host_out(false, |output, err| unsafe {
-                sift_rs_conn_gen(index, &mut cgen, output, err)
+            let ok = sift_pg_base::guard::result_out(false, |output| unsafe {
+                sift_rs_conn_gen(index, &mut cgen, output)
             })?;
             if ok && chk.flag1 {
                 unsafe { *out_lineage = cgen.lineage };
@@ -521,7 +520,7 @@ pub unsafe fn sift_rs_conn_fill_one(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(eb, {
-        let why: c_int = host_out(0, |output, err| unsafe {
+        let why: c_int = sift_pg_base::guard::result_out(0, |output| unsafe {
             sift_rs_conn_take(
                 parent.cast(),
                 pindex.cast(),
@@ -529,7 +528,6 @@ pub unsafe fn sift_rs_conn_fill_one(
                 stamp_out,
                 ptr::null_mut(),
                 output,
-                err,
             )
         })?;
         if why != SIFT_CONN_OK {
@@ -620,30 +618,27 @@ pub fn sift_rs_conn_fill_stamp_finalize(mut st: SiftConnStampC, orphans: bool) -
 /// Rust driver for `sift_conn_inserted_rows`.
 ///
 /// # Safety
-/// `index`, `stamp`, `out_rows`, and `eb` must be valid.
-pub unsafe extern "C" fn sift_rs_conn_inserted_rows(
+/// `index`, `stamp`, `out_rows` must be valid.
+pub unsafe fn sift_rs_conn_inserted_rows(
     index: *mut HostRel,
     stamp: *const SiftConnStampC,
     out_rows: *mut u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let xmin = unsafe { (*stamp).xmin };
-        let mut since = 0u64;
-        with_conn_dir(index, |segs, nsegs, _| {
-            for i in 0..nsegs {
-                let mut e = pg_conn_cpg::TrackSegment {
-                    arg0: index.cast(),
-                    arg1: unsafe { segs.add(i) }.cast_mut().cast(),
-                    value0: u64::from(xmin),
-                    ..Default::default()
-                };
-                unsafe { e.execute() }?;
-                since += e.value1;
-            }
-            Ok(())
-        })?;
-        unsafe { *out_rows = since };
+) -> Result<(), SiftError> {
+    let xmin = unsafe { (*stamp).xmin };
+    let mut since = 0u64;
+    with_conn_dir(index, |segs, nsegs, _| {
+        for i in 0..nsegs {
+            let mut e = pg_conn_cpg::TrackSegment {
+                arg0: index.cast(),
+                arg1: unsafe { segs.add(i) }.cast_mut().cast(),
+                value0: u64::from(xmin),
+                ..Default::default()
+            };
+            unsafe { e.execute() }?;
+            since += e.value1;
+        }
         Ok(())
-    })
+    })?;
+    unsafe { *out_rows = since };
+    Ok(())
 }

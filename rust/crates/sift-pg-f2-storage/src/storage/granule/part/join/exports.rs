@@ -373,10 +373,8 @@ pub unsafe fn sift_r3_part_write_joined(
             );
         }
         let (mut alen, mut asec) = (0u64, ptr::null_mut());
-        crate::guard::host_try(|eb| {
-            // SAFETY: joins agg totals across source parts.
-            unsafe { sift_r3_gpw_agg_totals_join_try(rel, src, n, ng, &mut alen, &mut asec, eb) }
-        })?;
+        // SAFETY: joins agg totals across source parts.
+        unsafe { sift_r3_gpw_agg_totals_join_try(rel, src, n, ng, &mut alen, &mut asec) }?;
         // SAFETY: appends optional section if non-null.
         unsafe {
             super::super::write_stream::add_nonnull_sec(
@@ -389,21 +387,10 @@ pub unsafe fn sift_r3_part_write_joined(
         }
         if has_preagg {
             let (mut palen, mut pasec) = (0u64, ptr::null_mut());
-            crate::guard::host_try(|eb| {
-                // SAFETY: joins preagg across source parts.
-                unsafe {
-                    sift_r3_gpw_preagg_join_try(
-                        rel,
-                        src,
-                        n,
-                        dir,
-                        preagg_decl,
-                        &mut palen,
-                        &mut pasec,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: joins preagg across source parts.
+            unsafe {
+                sift_r3_gpw_preagg_join_try(rel, src, n, dir, preagg_decl, &mut palen, &mut pasec)
+            }?;
             // SAFETY: appends optional section if non-null.
             unsafe {
                 super::super::write_stream::add_nonnull_sec(
@@ -552,12 +539,7 @@ pub unsafe fn sift_r3_part_write_joined(
             }
         }
         if !kll.is_null() {
-            let rc =
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_gpw_kll_add_sec_try(kll, secs.as_mut_ptr(), &mut nsec, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            unsafe { sift_r3_gpw_kll_add_sec_try(kll, secs.as_mut_ptr(), &mut nsec) }?;
         }
         let gens = scope_alloc((n as usize) * 8, false)?.cast::<u64>();
         for i in 0..n as usize {

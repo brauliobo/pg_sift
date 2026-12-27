@@ -519,12 +519,8 @@ pub(crate) fn part_tid_ends_impl(
         ));
     }
     let mut kept = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_gp_part_read_sec_kept_try(rel, part, sec, 0, sec_len(sec), a.cx, &mut kept, eb)
-        }
-    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { sift_r3_gp_part_read_sec_kept_try(rel, part, sec, 0, sec_len(sec), a.cx, &mut kept) }?;
     a.tid_end = kept.cast();
     Ok(a.tid_end)
 }
@@ -699,7 +695,9 @@ pub(super) fn read_granule_into_impl(
             }
         } else {
             unsafe {
-                sift_r3_gp_part_read_bytes_try(rel, part, base, prefix as u64, rec.cast(), eb)
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_r3_gp_part_read_bytes_try(rel, part, base, prefix as u64, rec.cast())
+                })
             }
         }
     })?;

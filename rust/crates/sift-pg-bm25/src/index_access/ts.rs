@@ -10,7 +10,7 @@ use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
 
 use crate::analyze::sift_analyze_stemmer;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::index_access::host_system::{
     Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick,
     bm25a_ts_config_lenmap_try, bm25a_ts_dict_count_try, bm25a_ts_dict_lexize_try,
@@ -322,16 +322,8 @@ pub unsafe extern "C" fn sift_ts_open(config: *const c_char, mcxt: *mut c_void) 
     pg_call(core::ptr::null_mut(), || {
         let name = unsafe { CStr::from_ptr(config) }.to_str().unwrap_or("");
         let oid = ts_config_oid(name)?;
-        let mut raw = core::ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_palloc_try(
-                mcxt,
-                core::mem::size_of::<u32>(),
-                false,
-                false,
-                &mut raw,
-                eb,
-            )
+        let raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
+            bm25a_palloc_try(mcxt, core::mem::size_of::<u32>(), false, false, output, eb)
         })?;
         unsafe { *raw.cast::<u32>() = oid };
         Ok(raw)

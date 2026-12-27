@@ -216,10 +216,9 @@ pub(crate) unsafe fn sift_rs_f2b_dj_open(
             *ok_out = false;
             return Ok(());
         }
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: `sift_f2b_hook_dj_open_attach` opens base ctree + overlay inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m, flags, &mut ok, eb) }
+            unsafe { sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m, flags, output, eb) }
         })?;
         *ok_out = ok;
         Ok(())

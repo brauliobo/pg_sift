@@ -307,7 +307,7 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
     let mut tids: *const u64 = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
-    let _ = unsafe { sift_r3_gbuf_tids(gb, &mut tids, &mut eb) };
+    let _ = unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb, &mut tids)) };
     unsafe {
         *po = g.pin.cast();
         *go = g.granule_id;
@@ -508,7 +508,7 @@ pub unsafe fn ft_store_locked_step_try(
     let f = fetch_rs_mut(f_sh);
     let loc = unsafe { &mut *loc_p.cast::<CSiftF2Loc>() };
     let mut tids: *const u64 = ptr::null();
-    host_try(|eb| unsafe { sift_r3_gbuf_tids(loc.gb, &mut tids, eb) })?;
+    unsafe { sift_r3_gbuf_tids(loc.gb, &mut tids) }?;
     let tid = unsafe { *tids.add(usize::from(loc.row)) };
     *so = -1;
     let mut sio = CSiftF2PgIo {

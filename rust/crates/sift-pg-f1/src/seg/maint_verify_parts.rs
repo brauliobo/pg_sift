@@ -131,8 +131,8 @@ pub(super) unsafe fn verify_hll(
 ) -> Result<(), SiftError> {
     let mut len = 0u32;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_hll`.
-    let blob: *const u8 = host_out(ptr::null(), |output, err| unsafe {
-        sift_rs_cseg_hll(seg, c, u, &mut len, output, err)
+    let blob: *const u8 = sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+        sift_rs_cseg_hll(seg, c, u, &mut len, output)
     })?;
     if blob.is_null() {
         return Ok(());
@@ -222,8 +222,8 @@ pub(super) unsafe fn verify_point(
         }
     }
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_is_tid`.
-    let is_tid = host_out(false, |output, err| unsafe {
-        sift_rs_cseg_point_is_tid(seg, c, output, err)
+    let is_tid = sift_pg_base::guard::result_out(false, |output| unsafe {
+        sift_rs_cseg_point_is_tid(seg, c, output)
     })?;
     if is_tid {
         let mut ok = false;

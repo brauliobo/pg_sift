@@ -621,94 +621,91 @@ pub unsafe fn sift_dirchain_entries_release(ent: &mut CSiftDirEntries) {
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_dirchain_entries`.
+/// Caller upholds the pointer contract of `sift_dirchain_entries`.
 pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
     index: *mut HostRel,
     root: u32,
     version: u64,
     out: *mut CSiftDirEntries,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
-            // SAFETY: `out` is writable.
-            unsafe {
-                *out = CSiftDirEntries {
-                    segs,
-                    nsegs,
-                    _pad0: 0,
-                    blocks,
-                    nblocks,
-                    kept: true,
-                    _pad1: [0; 3],
-                };
-            }
-            return Ok(());
-        }
-        let r = chain_read_rs(index, root, version, ptr::null())?;
-        let kept = memo_keep(
-            index,
-            root,
-            version,
-            r.segs.clone(),
-            r.nall,
-            r.inner,
-            r.leaf,
-            r.blocks.clone(),
-        );
-        if kept && let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
-            // SAFETY: `out` is writable.
-            unsafe {
-                *out = CSiftDirEntries {
-                    segs,
-                    nsegs,
-                    _pad0: 0,
-                    blocks,
-                    nblocks,
-                    kept: true,
-                    _pad1: [0; 3],
-                };
-            }
-            return Ok(());
-        }
-        let n = r.segs.len();
-        let nb = r.blocks.len();
-        // SAFETY: allocates uncached arrays in CurrentMemoryContext.
-        let segs_p = unsafe {
-            pg_alloc(
-                ptr::null_mut(),
-                n.max(1) * size_of::<CSiftSegEntry>(),
-                false,
-            )
-        }?
-        .cast::<CSiftSegEntry>();
-        // SAFETY: allocates uncached block array.
-        let blks_p = unsafe { pg_alloc(ptr::null_mut(), nb.max(1) * size_of::<u32>(), false) }?
-            .cast::<u32>();
-        // SAFETY: copies into PG buffers and writes output struct.
+) -> Result<(), SiftError> {
+    if let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
+        // SAFETY: `out` is writable.
         unsafe {
-            if n > 0 {
-                ptr::copy_nonoverlapping(r.segs.as_ptr(), segs_p, n);
-            }
-            if nb > 0 {
-                ptr::copy_nonoverlapping(r.blocks.as_ptr(), blks_p, nb);
-            }
             *out = CSiftDirEntries {
-                segs: segs_p,
-                nsegs: n as i32,
+                segs,
+                nsegs,
                 _pad0: 0,
-                blocks: blks_p,
-                nblocks: nb as i32,
-                kept: false,
+                blocks,
+                nblocks,
+                kept: true,
                 _pad1: [0; 3],
             };
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let r = chain_read_rs(index, root, version, ptr::null())?;
+    let kept = memo_keep(
+        index,
+        root,
+        version,
+        r.segs.clone(),
+        r.nall,
+        r.inner,
+        r.leaf,
+        r.blocks.clone(),
+    );
+    if kept && let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
+        // SAFETY: `out` is writable.
+        unsafe {
+            *out = CSiftDirEntries {
+                segs,
+                nsegs,
+                _pad0: 0,
+                blocks,
+                nblocks,
+                kept: true,
+                _pad1: [0; 3],
+            };
+        }
+        return Ok(());
+    }
+    let n = r.segs.len();
+    let nb = r.blocks.len();
+    // SAFETY: allocates uncached arrays in CurrentMemoryContext.
+    let segs_p = unsafe {
+        pg_alloc(
+            ptr::null_mut(),
+            n.max(1) * size_of::<CSiftSegEntry>(),
+            false,
+        )
+    }?
+    .cast::<CSiftSegEntry>();
+    // SAFETY: allocates uncached block array.
+    let blks_p =
+        unsafe { pg_alloc(ptr::null_mut(), nb.max(1) * size_of::<u32>(), false) }?.cast::<u32>();
+    // SAFETY: copies into PG buffers and writes output struct.
+    unsafe {
+        if n > 0 {
+            ptr::copy_nonoverlapping(r.segs.as_ptr(), segs_p, n);
+        }
+        if nb > 0 {
+            ptr::copy_nonoverlapping(r.blocks.as_ptr(), blks_p, nb);
+        }
+        *out = CSiftDirEntries {
+            segs: segs_p,
+            nsegs: n as i32,
+            _pad0: 0,
+            blocks: blks_p,
+            nblocks: nb as i32,
+            kept: false,
+            _pad1: [0; 3],
+        };
+    }
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_dirchain_load`.
+/// Caller upholds the pointer contract of `sift_dirchain_load`.
 pub(crate) unsafe fn sift_rs_f1_dirchain_load(
     index: *mut HostRel,
     root: u32,
@@ -716,33 +713,30 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_load(
     segs_out: *mut *mut CSiftSegEntry,
     chain_out: *mut CSiftDirChain,
     n_out: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cached = memo_find_clone(index, root, version);
-        let (segs, nall, inner, leaf, blocks) = if let Some(s) = cached {
-            s
-        } else {
-            let r = chain_read_rs(index, root, version, ptr::null())?;
-            let _ = memo_keep(
-                index,
-                root,
-                version,
-                r.segs.clone(),
-                r.nall,
-                r.inner.clone(),
-                r.leaf.clone(),
-                r.blocks.clone(),
-            );
-            (r.segs, r.nall, r.inner, r.leaf, r.blocks)
-        };
-        let n = fill_c_chain_outputs(
-            root, 0, &segs, nall, &inner, &leaf, &blocks, segs_out, chain_out,
-        )?;
-        // SAFETY: `n_out` is writable.
-        unsafe { *n_out = n };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let cached = memo_find_clone(index, root, version);
+    let (segs, nall, inner, leaf, blocks) = if let Some(s) = cached {
+        s
+    } else {
+        let r = chain_read_rs(index, root, version, ptr::null())?;
+        let _ = memo_keep(
+            index,
+            root,
+            version,
+            r.segs.clone(),
+            r.nall,
+            r.inner.clone(),
+            r.leaf.clone(),
+            r.blocks.clone(),
+        );
+        (r.segs, r.nall, r.inner, r.leaf, r.blocks)
+    };
+    let n = fill_c_chain_outputs(
+        root, 0, &segs, nall, &inner, &leaf, &blocks, segs_out, chain_out,
+    )?;
+    // SAFETY: `n_out` is writable.
+    unsafe { *n_out = n };
+    Ok(())
 }
 
 /// # Safety

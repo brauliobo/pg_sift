@@ -433,11 +433,10 @@ pub unsafe fn sift_f2d_gran_cc_blob_ints_try(
     lo: c_int,
     hi: c_int,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::granule::dec::exports::sift_r3_cc_blob_ints(
-            p, avail, cnt as u32, lo, hi, out, err,
+            p, avail, cnt as u32, lo, hi, out,
         )
     }
 }

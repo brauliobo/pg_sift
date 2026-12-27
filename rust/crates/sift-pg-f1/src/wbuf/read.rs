@@ -1,6 +1,5 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/read.c`.
 
-use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -182,13 +181,12 @@ pub(crate) unsafe fn wbuf_keys_plan_impl(r: &mut SiftCWbufReaderC) -> Result<(),
 
 unsafe fn next_lane_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
     // SAFETY: advances lane iterator via `SIFT_HOST_TRY`.
-    host_out(false, |output, err| unsafe {
+    sift_pg_base::guard::result_out(false, |output| unsafe {
         crate::tomb::journal::sift_rs_f1_lane_iter_next(
             (&raw mut r.it).cast(),
             r.page,
             r.hs,
             output,
-            err,
         )
     })
 }

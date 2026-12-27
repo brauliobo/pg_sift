@@ -140,13 +140,12 @@ pub unsafe fn sift_f2_pg_buf_blkno(buf: i32) -> u32 {
 pub unsafe fn sift_f2_pg_xlog_start_try(
     rel: *mut HostRel,
     x: *mut CSiftXlog,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = Cf2WalStart {
         p1: x.cast(),
         p0: rel.cast(),
     };
-    unsafe { a.call(err) }
+    unsafe { a.try_call() }
 }
 
 #[inline]

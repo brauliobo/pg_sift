@@ -264,21 +264,17 @@ fn compute_witness(trigs: &[*mut CHearTrig], event: c_int) -> u32 {
 }
 
 pub fn tracks_addresses(index: *mut HostRel) -> Result<bool, SiftError> {
-    let mut out = false;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: queries `sift_col_ops(index)->tracks_addresses`.
-        unsafe { sift_r3_th_tracks_addresses(index, &mut out, eb) }
-    })?;
-    Ok(out)
+        unsafe { sift_r3_th_tracks_addresses(index, output, eb) }
+    })
 }
 
 pub fn track_ctid(index: *mut HostRel) -> Result<bool, SiftError> {
-    let mut out = false;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: queries `sift_col_track_ctid(index)`.
-        unsafe { sift_r3_th_track_ctid(index, &mut out, eb) }
-    })?;
-    Ok(out)
+        unsafe { sift_r3_th_track_ctid(index, output, eb) }
+    })
 }
 
 pub fn hear_read_impl(
@@ -339,9 +335,10 @@ pub fn hear_read_impl(
 
 pub fn lock_briefly_impl(relid: u32, mode: c_int) -> Result<bool, SiftError> {
     for tries in 0..=PARENT_LOCK_TRIES {
-        let mut got = false;
         // SAFETY: calls `ConditionalLockRelationOid` under `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_th_cond_lock_rel(relid, mode, &mut got, eb) })?;
+        let got = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_th_cond_lock_rel(relid, mode, output, eb)
+        })?;
         if got {
             return Ok(true);
         }
@@ -411,12 +408,10 @@ pub fn ric_origin_oid(index: *mut HostRel) -> u32 {
 }
 
 pub fn out_of_service(rel: *mut HostRel) -> Result<bool, SiftError> {
-    let mut out = false;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: checks quarantine and meta format peek under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_th_out_of_service(rel, &mut out, eb) }
-    })?;
-    Ok(out)
+        unsafe { sift_r3_th_out_of_service(rel, output, eb) }
+    })
 }
 
 pub fn heard_whole(heap: *mut HostRel, orig: *mut c_void) -> Result<bool, SiftError> {
@@ -536,14 +531,11 @@ pub unsafe fn sift_rs_col_hear_lock_briefly(
     relid: u32,
     mode: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let got = lock_briefly_impl(relid, mode)?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = got };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let got = lock_briefly_impl(relid, mode)?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = got };
+    Ok(())
 }
 
 /// # Safety
@@ -553,7 +545,7 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
     mode: c_int,
     what: *const c_char,
     out_rel: *mut *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     // SAFETY: reads `index->rd_index->indrelid`.
     let heapid = unsafe { sift_r3_th_index_heap_oid(index) };
     if !lock_briefly_impl(heapid, mode)? {
@@ -586,33 +578,28 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
 pub unsafe fn sift_rs_col_hear_create(
     heap: *mut HostRel,
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads OID of `heap`.
-        let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
-        let tables = collect_hear_tables(heap_oid, track_ctid(index)?)?;
-        let addrs = tracks_addresses(index)?;
-        let nslots = if addrs { 1 } else { 2 };
-        for tbl in tables {
-            for slot in 0..nslots {
-                let ev = if addrs { HEAR_BOTH } else { hear_event(slot) };
-                // SAFETY: creates trigger and NORMAL dependency.
-                host_try(|eb| unsafe { sift_r3_th_create_trigger(tbl, index, ev, eb) })?;
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: reads OID of `heap`.
+    let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
+    let tables = collect_hear_tables(heap_oid, track_ctid(index)?)?;
+    let addrs = tracks_addresses(index)?;
+    let nslots = if addrs { 1 } else { 2 };
+    for tbl in tables {
+        for slot in 0..nslots {
+            let ev = if addrs { HEAR_BOTH } else { hear_event(slot) };
+            // SAFETY: creates trigger and NORMAL dependency.
+            host_try(|eb| unsafe { sift_r3_th_create_trigger(tbl, index, ev, eb) })?;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety
 /// `index` valid; `err` writable.
-pub unsafe fn sift_rs_col_hear_drop_all(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let tlist = find_trigs_list(index, false)?;
-        let trigs = extract_trigs(tlist)?;
-        drop_triggers_and_cci(index, &trigs)
-    })
+pub unsafe fn sift_rs_col_hear_drop_all(index: *mut HostRel) -> Result<(), SiftError> {
+    let tlist = find_trigs_list(index, false)?;
+    let trigs = extract_trigs(tlist)?;
+    drop_triggers_and_cci(index, &trigs)
 }
 
 /// # Safety

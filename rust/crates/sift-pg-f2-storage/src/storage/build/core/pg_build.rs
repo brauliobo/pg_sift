@@ -105,21 +105,18 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
     tier: c_int,
     rows: *const CRows,
     out: *mut CPartDesc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            sift_r3_part_write_rows(
-                index,
-                pid,
-                pgen,
-                level,
-                tier,
-                rows.cast(),
-                ptr::null_mut(),
-                out,
-            )
-        })
+        sift_r3_part_write_rows(
+            index,
+            pid,
+            pgen,
+            level,
+            tier,
+            rows.cast(),
+            ptr::null_mut(),
+            out,
+        )
     }
 }
 
@@ -302,7 +299,7 @@ pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel, err: *mut SiftErrBu
     let res = (|| -> Result<(), SiftError> {
         let mut loc = crate::f2::storage::abi::base::CRelFileLocator::default();
         unsafe { stor_rel_info(rel, (&raw mut loc).cast()) };
-        host_try(|eb| unsafe { sift_r3_stage_discard(rel, eb) })?;
+        unsafe { sift_r3_stage_discard(rel) }?;
         unsafe {
             sift_f2_gbuf_forget(rel);
             sift_fsm_cache_discard_rel(rel);

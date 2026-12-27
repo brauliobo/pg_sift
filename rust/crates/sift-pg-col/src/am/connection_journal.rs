@@ -484,12 +484,8 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_conn_table_close_nolock_try(
-    rel: *mut HostRel,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_conn_table_close_nolock_try(rel: *mut HostRel) {
     unsafe { sift_cpg_table_close(rel, NO_LOCK) };
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_conn_major_of_try(

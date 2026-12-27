@@ -19,7 +19,6 @@ use sift_pg_base::pg_leaf;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::pg_rs_call;
 use crate::build::choices::{sift_rs_col_choices_say, sift_rs_col_index_choices, sift_rs_help};
 use crate::build::choices_orch::SiftMsgRowC;
 use crate::build::pg_build_spill::colb_scope_say_rollup;
@@ -135,7 +134,11 @@ pub(crate) unsafe extern "C" fn sift_cpg_ch_grp_reason(
     let mut out: *const c_char = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: calls `sift_rs_col_group_reason` directly in Rust.
-    let _ = unsafe { sift_rs_col_group_reason(heap, idx, col, &mut out, &mut eb) };
+    let _ = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_col_group_reason(heap, idx, col, &mut out)
+        })
+    };
     out
 }
 
@@ -717,7 +720,7 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_help(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_help(fcinfo, eb));
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_help(fcinfo));
     }
     0
 }

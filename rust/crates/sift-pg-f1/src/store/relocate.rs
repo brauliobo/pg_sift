@@ -14,14 +14,13 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType, SiftSegKind};
 use sift_host::SiftError;
 
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{corrupt_index_err, invariant_err};
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
-use crate::ffi_guard;
 use crate::store::freelist::{
     BUFFER_LOCK_SHARE, add_space_written, is_space_exclusive, read_chain_rs, set_space_limit,
     sift_f1c_rel_nblocks_try,
@@ -235,7 +234,7 @@ fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_relocate`.
+/// Caller upholds the pointer contract of `sift_store_relocate`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_relocate(
     rel: *mut HostRel,
@@ -248,9 +247,8 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
     entry_new_out: *mut CSiftSegEntry,
     relocate_page: *const c_void,
     written_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    {
         debug_assert!(is_space_exclusive());
         // SAFETY: `entry_ptr` and `old_ptr[..n]` are valid.
         let entry = unsafe { &*entry_ptr };
@@ -275,12 +273,8 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
         let reserve_res: Result<(), SiftError> = (|| {
             for i in 0..plan.source.len() {
                 let mut got_blk = INVALID_BLOCK_NUMBER;
-                crate::guard::host_try(|eb2| {
-                    // SAFETY: reserves planned blocks from `wt` under SIFT_HOST_TRY.
-                    unsafe {
-                        sift_f1s_wt_reserve_try(wt, plan.source[i].nblocks, &mut got_blk, eb2)
-                    }
-                })?;
+                // SAFETY: reserves planned blocks from `wt` under SIFT_HOST_TRY.
+                unsafe { sift_f1s_wt_reserve_try(wt, plan.source[i].nblocks, &mut got_blk) }?;
                 if got_blk != plan.fresh[i].start {
                     return Err(invariant_err(
                         "sift: relocation allocation differs from its plan",
@@ -330,13 +324,11 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
                         eb,
                     )
                 })?;
-                crate::guard::host_try(|eb4| {
-                    sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr(), eb4)
-                })?;
+                { sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr()) }?;
                 crate::guard::host_try(|eb5| sift_f1s_check_interrupts_try(eb5))?;
             }
         }
-        crate::guard::host_try(|eb6| sift_f1s_wt_finish_try(wt, eb6))?;
+        sift_f1s_wt_finish_try(wt)?;
         let mut fresh_entry = *entry;
         fresh_entry.generation = generation;
         fresh_entry.header_blk = plan.map.remap(entry.header_blk)?;
@@ -347,7 +339,7 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             *written_out = blocks * (SIFT_BLCKSZ as u64);
         }
         Ok(())
-    })
+    }
 }
 
 #[derive(Copy, Clone)]
@@ -530,9 +522,7 @@ pub(crate) fn shift_finish(
                     )
                 }
             })?;
-            crate::guard::host_try(|eb2| {
-                sift_f1s_wt_put_page_try(wt, p.dst + j, copy.as_ptr(), eb2)
-            })?;
+            { sift_f1s_wt_put_page_try(wt, p.dst + j, copy.as_ptr()) }?;
             crate::guard::host_try(|eb3| sift_f1s_check_interrupts_try(eb3))?;
         }
         moved += u64::from(p.src.nblocks);
@@ -579,8 +569,8 @@ pub(crate) fn shift_finish(
     }
     let new_pairs: Vec<(u32, u32)> = list.iter().map(|e| (e.start, e.nblocks)).collect();
     sift_maint::tomb_ops::seghdr_rewrite_extents(hdrcopy, &new_pairs, set_live, new_live_first);
-    crate::guard::host_try(|eb4| sift_f1s_wt_put_page_try(wt, newhdr, hdrcopy.as_ptr(), eb4))?;
-    crate::guard::host_try(|eb5| sift_f1s_wt_finish_try(wt, eb5))?;
+    sift_f1s_wt_put_page_try(wt, newhdr, hdrcopy.as_ptr())?;
+    sift_f1s_wt_finish_try(wt)?;
 
     let nrel = parts.len() + 1;
     // SAFETY: allocates release array in CurrentMemoryContext (caller `pfree`s it).
@@ -606,7 +596,7 @@ pub(crate) fn shift_finish(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_shift`.
+/// Caller upholds the pointer contract of `sift_store_shift`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_shift(
     rel: *mut HostRel,
@@ -617,135 +607,126 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
     release_out: *mut *mut CSiftExtent,
     nrelease_out: *mut i32,
     written_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        debug_assert!(is_space_exclusive());
-        // SAFETY: `entry_ptr` is valid.
-        let entry = unsafe { &*entry_ptr };
-        let mut hdrcopy = [0u8; SIFT_BLCKSZ];
-        let (nextents, orig_ext, pieces) = load_shift_pieces(rel, entry, 0, &mut hdrcopy)?;
-        let mut free = load_free_extents(rel)?;
-        let maxblocks = (budget / (SIFT_BLCKSZ as u64)).saturating_sub(1);
-        let mut newhdr = INVALID_BLOCK_NUMBER;
-        let mut hdrfirst = false;
-        if let Some(hb) = relocation_pick(&free, 1, entry.header_blk) {
+) -> Result<(), SiftError> {
+    debug_assert!(is_space_exclusive());
+    // SAFETY: `entry_ptr` is valid.
+    let entry = unsafe { &*entry_ptr };
+    let mut hdrcopy = [0u8; SIFT_BLCKSZ];
+    let (nextents, orig_ext, pieces) = load_shift_pieces(rel, entry, 0, &mut hdrcopy)?;
+    let mut free = load_free_extents(rel)?;
+    let maxblocks = (budget / (SIFT_BLCKSZ as u64)).saturating_sub(1);
+    let mut newhdr = INVALID_BLOCK_NUMBER;
+    let mut hdrfirst = false;
+    if let Some(hb) = relocation_pick(&free, 1, entry.header_blk) {
+        newhdr = free[hb].start;
+        free[hb].start += 1;
+        free[hb].nblocks -= 1;
+        hdrfirst = true;
+    }
+    let (mut parts, _ndata) = pack_shift_pieces(
+        nextents,
+        &pieces,
+        INVALID_BLOCK_NUMBER,
+        maxblocks,
+        |want, min_b, limit| {
+            let Some(best) = relocation_pick(&free, min_b, limit) else {
+                return Ok(None);
+            };
+            let got = want.min(free[best].nblocks.min(limit - free[best].start));
+            let dst = free[best].start;
+            free[best].start += got;
+            free[best].nblocks -= got;
+            Ok(Some((dst, got)))
+        },
+    )?;
+    let mut rel_nblks = 0u32;
+    if !hdrfirst {
+        crate::guard::host_try(|eb| {
+            // SAFETY: queries relation block count under SIFT_HOST_TRY.
+            unsafe { sift_f1c_rel_nblocks_try(rel, &mut rel_nblks, eb) }
+        })?;
+        if !parts.is_empty()
+            && let Some(hb) = relocation_pick(&free, 1, rel_nblks)
+        {
             newhdr = free[hb].start;
-            free[hb].start += 1;
-            free[hb].nblocks -= 1;
-            hdrfirst = true;
         }
-        let (mut parts, _ndata) = pack_shift_pieces(
-            nextents,
-            &pieces,
-            INVALID_BLOCK_NUMBER,
-            maxblocks,
-            |want, min_b, limit| {
-                let Some(best) = relocation_pick(&free, min_b, limit) else {
-                    return Ok(None);
-                };
-                let got = want.min(free[best].nblocks.min(limit - free[best].start));
-                let dst = free[best].start;
-                free[best].start += got;
-                free[best].nblocks -= got;
-                Ok(Some((dst, got)))
-            },
-        )?;
-        let mut rel_nblks = 0u32;
-        if !hdrfirst {
-            crate::guard::host_try(|eb| {
-                // SAFETY: queries relation block count under SIFT_HOST_TRY.
-                unsafe { sift_f1c_rel_nblocks_try(rel, &mut rel_nblks, eb) }
-            })?;
-            if !parts.is_empty()
-                && let Some(hb) = relocation_pick(&free, 1, rel_nblks)
-            {
-                newhdr = free[hb].start;
-            }
-        }
-        let mut given_back = 0u32;
-        let parts_plus_one = parts.len() + 1;
-        if let Some(last) = parts.last_mut()
-            && last.ext >= 0
-            && last.src.nblocks > SPACE_MIN_RUN_BLOCKS
-            && !relocation_leaves_spare(&free, parts_plus_one, 0)
-        {
-            last.src.start += 1;
-            last.src.nblocks -= 1;
-            given_back = 1;
-        }
-        if (!hdrfirst && newhdr == INVALID_BLOCK_NUMBER)
-            || !relocation_leaves_spare(&free, parts.len() + 1, given_back)
-        {
-            // SAFETY: `written_out` is writable.
-            unsafe { *written_out = 0 };
-            return Ok(());
-        }
-
-        let res: Result<(), SiftError> = (|| {
-            if hdrfirst {
-                set_space_limit(entry.header_blk);
-                let mut got = INVALID_BLOCK_NUMBER;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reserves `newhdr` from `wt`.
-                    unsafe { sift_f1s_wt_reserve_try(wt, 1, &mut got, eb) }
-                })?;
-                if got != newhdr {
-                    return Err(invariant_err(
-                        "sift: shift allocation differs from its plan",
-                    ));
-                }
-            }
-            for p in &parts {
-                set_space_limit(if p.ext < 0 {
-                    p.src.start
-                } else {
-                    orig_ext[p.ext as usize].start
-                });
-                let mut got = INVALID_BLOCK_NUMBER;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reserves planned blocks from `wt`.
-                    unsafe { sift_f1s_wt_reserve_try(wt, p.src.nblocks, &mut got, eb) }
-                })?;
-                if got != p.dst {
-                    return Err(invariant_err(
-                        "sift: shift allocation differs from its plan",
-                    ));
-                }
-            }
-            if !hdrfirst {
-                set_space_limit(rel_nblks);
-                let mut got = INVALID_BLOCK_NUMBER;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reserves `newhdr` from `wt`.
-                    unsafe { sift_f1s_wt_reserve_try(wt, 1, &mut got, eb) }
-                })?;
-                if got != newhdr {
-                    return Err(invariant_err(
-                        "sift: shift allocation differs from its plan",
-                    ));
-                }
-            }
-            Ok(())
-        })();
-        set_space_limit(INVALID_BLOCK_NUMBER);
-        res?;
-        let bytes = shift_finish(
-            rel,
-            wt,
-            entry,
-            &orig_ext,
-            &mut hdrcopy,
-            &mut parts,
-            newhdr,
-            entry_new_out,
-            release_out,
-            nrelease_out,
-        )?;
+    }
+    let mut given_back = 0u32;
+    let parts_plus_one = parts.len() + 1;
+    if let Some(last) = parts.last_mut()
+        && last.ext >= 0
+        && last.src.nblocks > SPACE_MIN_RUN_BLOCKS
+        && !relocation_leaves_spare(&free, parts_plus_one, 0)
+    {
+        last.src.start += 1;
+        last.src.nblocks -= 1;
+        given_back = 1;
+    }
+    if (!hdrfirst && newhdr == INVALID_BLOCK_NUMBER)
+        || !relocation_leaves_spare(&free, parts.len() + 1, given_back)
+    {
         // SAFETY: `written_out` is writable.
-        unsafe { *written_out = bytes };
+        unsafe { *written_out = 0 };
+        return Ok(());
+    }
+
+    let res: Result<(), SiftError> = (|| {
+        if hdrfirst {
+            set_space_limit(entry.header_blk);
+            let mut got = INVALID_BLOCK_NUMBER;
+            // SAFETY: reserves `newhdr` from `wt`.
+            unsafe { sift_f1s_wt_reserve_try(wt, 1, &mut got) }?;
+            if got != newhdr {
+                return Err(invariant_err(
+                    "sift: shift allocation differs from its plan",
+                ));
+            }
+        }
+        for p in &parts {
+            set_space_limit(if p.ext < 0 {
+                p.src.start
+            } else {
+                orig_ext[p.ext as usize].start
+            });
+            let mut got = INVALID_BLOCK_NUMBER;
+            // SAFETY: reserves planned blocks from `wt`.
+            unsafe { sift_f1s_wt_reserve_try(wt, p.src.nblocks, &mut got) }?;
+            if got != p.dst {
+                return Err(invariant_err(
+                    "sift: shift allocation differs from its plan",
+                ));
+            }
+        }
+        if !hdrfirst {
+            set_space_limit(rel_nblks);
+            let mut got = INVALID_BLOCK_NUMBER;
+            // SAFETY: reserves `newhdr` from `wt`.
+            unsafe { sift_f1s_wt_reserve_try(wt, 1, &mut got) }?;
+            if got != newhdr {
+                return Err(invariant_err(
+                    "sift: shift allocation differs from its plan",
+                ));
+            }
+        }
         Ok(())
-    })
+    })();
+    set_space_limit(INVALID_BLOCK_NUMBER);
+    res?;
+    let bytes = shift_finish(
+        rel,
+        wt,
+        entry,
+        &orig_ext,
+        &mut hdrcopy,
+        &mut parts,
+        newhdr,
+        entry_new_out,
+        release_out,
+        nrelease_out,
+    )?;
+    // SAFETY: `written_out` is writable.
+    unsafe { *written_out = bytes };
+    Ok(())
 }
 
 /// Suppress unused constant warning.

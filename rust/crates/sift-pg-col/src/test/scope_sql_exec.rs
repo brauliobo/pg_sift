@@ -69,11 +69,9 @@ unsafe extern "C" {
 
 fn cstr_ptr_datum(s: *const c_char) -> Result<usize, SiftError> {
     let bytes = unsafe { CStr::from_ptr(s) }.to_bytes();
-    let mut d = 0usize;
-    host_try(|eb| unsafe {
-        sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, &mut d, eb)
-    })?;
-    Ok(d)
+    sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
+        sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, eb)
+    })
 }
 
 fn read_stamps_arg(
@@ -92,9 +90,9 @@ fn read_stamps_arg(
 
 fn open_heap_of(idx: *mut HostRel, lock: c_int) -> Result<*mut HostRel, SiftError> {
     let hoid = unsafe { sift_cpg_rel_indrelid(idx) };
-    let mut heap = ptr::null_mut();
-    host_try(|eb| unsafe { sift_cpg_table_open(hoid, lock, &mut heap, eb) })?;
-    Ok(heap)
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_cpg_table_open(hoid, lock, output, eb)
+    })
 }
 
 fn dir_read_all(
@@ -115,11 +113,9 @@ fn result_row(
     vals: &[usize],
     nulls: &[bool],
 ) -> Result<usize, SiftError> {
-    let mut out = 0usize;
-    host_try(|eb| unsafe {
-        sift_cpg_result_row(fcinfo, vals.as_ptr(), nulls.as_ptr(), &mut out, eb)
-    })?;
-    Ok(out)
+    sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
+        sift_cpg_result_row(fcinfo, vals.as_ptr(), nulls.as_ptr(), output, eb)
+    })
 }
 
 /// Dispatches `f1t_scope_exec` (`id = 80..=99`, `w = id - 80`).
@@ -135,12 +131,12 @@ pub(super) fn dispatch_scope_test(
             Ok(c_res as usize)
         }
         1 => {
-            let mut oid = 0u32;
-            host_try(|eb| unsafe {
-                sift_cpg_rel_must_exist(sift_cpg_arg_oid(fcinfo, 0), &mut oid, eb)
+            let oid = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+                sift_cpg_rel_must_exist(sift_cpg_arg_oid(fcinfo, 0), output, eb)
             })?;
-            let mut rel = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_table_open(oid, ACCESS_SHARE_I, &mut rel, eb) })?;
+            let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_cpg_table_open(oid, ACCESS_SHARE_I, output, eb)
+            })?;
             let m = unsafe { sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 2)?) };
             let k = unsafe { sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 3)?) };
             let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
@@ -293,8 +289,9 @@ pub(super) fn dispatch_scope_test(
             let mut rsi = ptr::null_mut();
             let res = (|| -> Result<(), SiftError> {
                 host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
-                let mut snap = ptr::null_mut();
-                host_try(|eb| unsafe { crate::pg_prim::sift_cpg_active_snap(&mut snap, eb) })?;
+                let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    crate::pg_prim::sift_cpg_active_snap(output, eb)
+                })?;
                 let mut why = 0;
                 unsafe {
                     sift_rs_scope_changed(
@@ -570,8 +567,9 @@ pub(super) fn dispatch_tomb_conn_test(
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
             let heap = open_heap_of(idx.cast(), ACCESS_SHARE_I)?;
             let r = (|| -> Result<usize, SiftError> {
-                let mut snap = ptr::null_mut();
-                host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
+                let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_cpg_xact_snap(output, eb)
+                })?;
                 let mut st = SiftConnStampC::default();
                 let mut why = 0;
                 unsafe {
@@ -604,8 +602,9 @@ pub(super) fn dispatch_tomb_conn_test(
             let mut keys = SiftConnKeysC::default();
             let r = (|| -> Result<(), SiftError> {
                 let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-                let mut snap = ptr::null_mut();
-                host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
+                let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_cpg_xact_snap(output, eb)
+                })?;
                 let st = SiftConnStampC {
                     lineage: unsafe { sift_cpg_arg_i64(fcinfo, 1) } as u64,
                     xmin: unsafe { sift_cpg_arg_xid(fcinfo, 2) },

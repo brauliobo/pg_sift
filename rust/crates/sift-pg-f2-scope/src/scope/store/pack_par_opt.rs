@@ -418,8 +418,7 @@ fn opt_try_cow_reuse(
     if !has_mark_reused || clen == 0 || old_ent.blob_off + u64::from(clen) > old_blob_len {
         return Ok(false);
     }
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: guarded `mark_reused`.
         unsafe {
             sift_f2b_hook_write_mark_reused(
@@ -427,7 +426,7 @@ fn opt_try_cow_reuse(
                 old_blob_off + old_ent.blob_off,
                 u64::from(clen),
                 SEC_SCOPE_COW_CHUNK,
-                &mut ok,
+                output,
                 eb,
             )
         }

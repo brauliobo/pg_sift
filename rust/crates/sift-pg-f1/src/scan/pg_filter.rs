@@ -251,7 +251,7 @@ pub(crate) unsafe fn filter_run_window_try(
         if !cur.run.known || cur.run.col != col {
             cur.run.col = col;
             cur.run.known = true;
-            let found = host_out(false, |output, err| unsafe {
+            let found = sift_pg_base::guard::result_out(false, |output| unsafe {
                 sift_rs_cseg_run(
                     cur.seg.cast(),
                     col,
@@ -259,7 +259,6 @@ pub(crate) unsafe fn filter_run_window_try(
                     cur.run.r_raw.as_mut_ptr().cast(),
                     &mut cur.run.at,
                     output,
-                    err,
                 )
             })?;
             cur.run.found = found;

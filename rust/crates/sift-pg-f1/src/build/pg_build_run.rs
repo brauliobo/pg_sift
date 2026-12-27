@@ -70,19 +70,20 @@ pub(super) unsafe fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), 
     let mut eb = SiftErrBuf::zeroed();
     let ubase = if b.spill_final { b.unit_base } else { 0 };
     let st = unsafe {
-        sift_rs_colk_write(
-            b.w.cast(),
-            arr.as_ptr(),
-            n,
-            b.r.schema,
-            b.r.cut,
-            b.r.ncut,
-            sift_colk_unit_rows(b.aim),
-            b.wcxt,
-            ubase,
-            &mut written,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_colk_write(
+                b.w.cast(),
+                arr.as_ptr(),
+                n,
+                b.r.schema,
+                b.r.cut,
+                b.r.ncut,
+                sift_colk_unit_rows(b.aim),
+                b.wcxt,
+                ubase,
+                &mut written,
+            )
+        })
     };
     unsafe { mcxt_switch(old) };
     check_host_st(st, &eb)?;
@@ -214,8 +215,7 @@ pub(super) unsafe fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError>
         unsafe { sift_colw_set_index_rows(b.w, b.total_rows) };
         unsafe { sift_rs_colw_set_preagg(b.w, b.r.pagg) }?;
     }
-    let mut eb = SiftErrBuf::zeroed();
-    check_host_st(unsafe { sift_rs_colw_add(b.w, b.batch, &mut eb) }, &eb)?;
+    unsafe { sift_rs_colw_add(b.w, b.batch) }?;
     if unsafe { sift_colw_full(b.w) } {
         unsafe { end_segment(b)? };
     }

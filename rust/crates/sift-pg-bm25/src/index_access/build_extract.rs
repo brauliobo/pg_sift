@@ -349,8 +349,9 @@ impl JsonbWalkHost for NativeWalkHost<'_, '_> {
     fn emit_numeric(&mut self, off: i32, len: i32) -> Result<(), SiftError> {
         let mut raw = vec![0u8; len.max(0) as usize];
         self.src.read_at(off, &mut raw)?;
-        let mut cstr = ptr::null_mut();
-        host_try(|eb| unsafe { bm25a_extract_numeric_out_try(raw.as_ptr(), len, &mut cstr, eb) })?;
+        let cstr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            bm25a_extract_numeric_out_try(raw.as_ptr(), len, output, eb)
+        })?;
         let s = unsafe { CStr::from_ptr(cstr).to_bytes() };
         let res = self.out.write(s);
         unsafe {
@@ -718,8 +719,9 @@ pub(crate) fn build_document_run(
 ) -> Result<*mut c_void, SiftError> {
     let fields = usize::from(bs.cfg.nfields);
     let mut fdl = [0u16; SIFT_MAX_FIELDS];
-    let mut sort = ptr::null_mut();
-    host_try(|eb| unsafe { extract_tsort_begin_rs(DOCUMENT_SORT_KB, fields > 0, &mut sort, eb) })?;
+    let sort = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        extract_tsort_begin_rs(DOCUMENT_SORT_KB, fields > 0, output, eb)
+    })?;
     let blcksz = unsafe { bm25a_blcksz() };
     let npend = (blcksz / core::mem::size_of::<DocOccurrence>()).max(1);
     let mut ds = DocSortState {

@@ -133,7 +133,7 @@ pub unsafe fn sift_rs_cache_stats(
                 };
                 let mut found = false;
                 // SAFETY: reads `i`-th registered backend cache kind.
-                host_try(|eb| unsafe { sift_r3_cache_kind_next(i, &mut row, &mut found, eb) })?;
+                unsafe { sift_r3_cache_kind_next(i, &mut row, &mut found) };
                 if !found {
                     break;
                 }
@@ -262,10 +262,9 @@ pub unsafe fn sift_rs_col_projection_filter_served(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut served = false;
         // SAFETY: runs PG relation/ACL/security-context/predicate proof under `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid, &mut served, eb)
+        let served = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid, output, eb)
         })?;
         *out = served;
         Ok(())
@@ -475,18 +474,20 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
         }
         // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
         sift_pg_base::pg::check_interrupts()?;
-        let mut vis = false;
         // SAFETY: checks `VM_ALL_VISIBLE`.
-        host_try(|eb| unsafe { sift_r3_ixscan_vm_all_visible(s, blk, &mut vis, eb) })?;
+        let vis = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_ixscan_vm_all_visible(s, blk, output, eb)
+        })?;
         if vis {
             let mut slot: *mut c_void = ptr::null_mut();
             // SAFETY: takes predicate lock and populates virtual index slot.
             host_try(|eb| unsafe { sift_r3_ixscan_index_row(s, blk, &mut slot, eb) })?;
             return Ok(slot);
         }
-        let mut found = false;
         // SAFETY: fetches visible heap tuple via `index_fetch_heap`.
-        host_try(|eb| unsafe { sift_r3_ixscan_fetch_heap(s, &mut found, eb) })?;
+        let found = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_ixscan_fetch_heap(s, output, eb)
+        })?;
         if found {
             // SAFETY: `s.slot` holds the fetched heap tuple.
             return Ok(unsafe { (*s).slot });

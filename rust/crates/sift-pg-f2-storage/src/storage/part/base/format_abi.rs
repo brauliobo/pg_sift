@@ -457,15 +457,16 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_prepare_sections` (same ABI).
     unsafe {
-        sift_rs_part_prepare_sections(
-            secs.cast(),
-            nsec,
-            hdr_ver,
-            fmt21_flags,
-            req_compat,
-            cx_out.cast::<*mut HostMemCtx>(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_part_prepare_sections(
+                secs.cast(),
+                nsec,
+                hdr_ver,
+                fmt21_flags,
+                req_compat,
+                cx_out.cast::<*mut HostMemCtx>(),
+            )
+        })
     }
 }
 pub(crate) use crate::f2::storage::build::core::externs::sift_r3_bs_part_publish_caps_try as sift_r3_pf_publish_caps_try;

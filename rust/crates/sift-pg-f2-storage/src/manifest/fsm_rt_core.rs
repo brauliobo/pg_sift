@@ -198,10 +198,9 @@ pub(crate) unsafe fn set_high_water_inner(
     x: *mut CSiftXlog,
     high_water: u32,
 ) -> Result<(), SiftError> {
-    let mut p0 = ptr::null_mut();
-    host_try(|eb| {
+    let p0 = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: registers block 0 buffer in `x`.
-        unsafe { sift_f2_pg_xlog_register_try(x, c.buf0, 0, &mut p0, eb) }
+        unsafe { sift_f2_pg_xlog_register_try(x, c.buf0, 0, output, eb) }
     })?;
     // SAFETY: updates `high_water` and seals metapage.
     unsafe {
@@ -218,10 +217,9 @@ pub(crate) unsafe fn set_chain_flag_inner(
     x: *mut CSiftXlog,
     on: bool,
 ) -> Result<(), SiftError> {
-    let mut p0 = ptr::null_mut();
-    host_try(|eb| {
+    let p0 = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: registers block 0 buffer in `x`.
-        unsafe { sift_f2_pg_xlog_register_try(x, c.buf0, 0, &mut p0, eb) }
+        unsafe { sift_f2_pg_xlog_register_try(x, c.buf0, 0, output, eb) }
     })?;
     // SAFETY: sets/clears `SIFT_ROCOMPAT_FSM_CHAIN` and seals metapage.
     unsafe {

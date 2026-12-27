@@ -137,14 +137,9 @@ pub unsafe fn sift_r3_gpu_switch_cx(cx: *mut sift_abi::HostMemCtx) -> *mut sift_
     unsafe { crate::host::f2_store::sift_f2d_mcxt_switch(cx) }
 }
 
-pub unsafe fn sift_r3_gpu_stage_has_pending(
-    rel: *mut HostRel,
-    out: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_gpu_stage_has_pending(rel: *mut HostRel, out: *mut bool) {
     // SAFETY: direct Rust call to `sift_stage_has_pending`.
     unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel) };
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_gpu_dv_mask(

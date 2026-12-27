@@ -83,12 +83,10 @@ pub(crate) fn dyn_part_build_sec_impl(
     let old = unsafe { sift_r3_mcxt_current() };
     let create_ctx =
         |parent: *mut c_void, name: &core::ffi::CStr| -> Result<*mut c_void, SiftError> {
-            let mut out = ptr::null_mut();
-            crate::guard::host_try(|eb| {
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: creates allocset context under `parent`.
-                unsafe { sift_r3_bs_allocset_create_try(parent, name.as_ptr(), &mut out, eb) }
-            })?;
-            Ok(out)
+                unsafe { sift_r3_bs_allocset_create_try(parent, name.as_ptr(), output, eb) }
+            })
         };
     let scratch = create_ctx(old, c"sift dyn part build")?;
     let row_cx = match create_ctx(scratch, c"sift dyn part row") {

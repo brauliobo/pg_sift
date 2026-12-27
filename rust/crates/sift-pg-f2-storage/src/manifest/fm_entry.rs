@@ -66,8 +66,8 @@ pub unsafe extern "C" fn sift_col_delta_batch_add(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_batch_add(b, next, rec, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_batch_add(b, next, rec)
         })
     };
 }
@@ -213,8 +213,8 @@ pub unsafe fn sift_col_delta_stage_add(
 pub unsafe fn sift_col_delta_stage_release(st: *mut CSiftColDeltaStage, i: c_int) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_stage_release(st, i, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_stage_release(st, i)
         })
     };
 }
@@ -640,7 +640,9 @@ pub unsafe extern "C" fn sift_vis_f2_part(
 pub unsafe extern "C" fn sift_vis_f2_manifest_now(index: *mut HostRel) -> u64 {
     let mut v = 0u64;
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(index, |eb| sift_rs_vis_f2_manifest_now(index, &mut v, eb)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(index, || sift_rs_vis_f2_manifest_now(index, &mut v))
+    };
     v
 }
 
@@ -653,7 +655,7 @@ pub unsafe extern "C" fn sift_vis_f2_desc(g: *mut CSiftVisF2Guard, d: *const Sif
     // SAFETY: `g` is a valid `CSiftVisF2Guard`.
     let index = unsafe { (*g).index };
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(index, |eb| sift_rs_vis_f2_desc(g, d.cast(), eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_vis_f2_desc(g, d.cast())) };
 }
 
 /// Direct C-ABI export replacing `sift_vis_f2_current`.

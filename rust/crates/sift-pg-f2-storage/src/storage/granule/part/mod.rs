@@ -252,12 +252,9 @@ pub(crate) unsafe fn sift_r3_gp_part_read_bytes_try(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_bytes`.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || sift_r3_part_read_bytes(rel, part, off, len, dst))
-    }
+    unsafe { sift_r3_part_read_bytes(rel, part, off, len, dst) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
@@ -281,10 +278,9 @@ pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
     len: u64,
     cx: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: forwards directly to Rust `sift_r3_part_read_section_kept`.
-    unsafe { sift_r3_part_read_section_kept(rel, part, sec.cast(), off, len, cx, out, err) }
+    unsafe { sift_r3_part_read_section_kept(rel, part, sec.cast(), off, len, cx, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_vers_v2_validate_hdr(

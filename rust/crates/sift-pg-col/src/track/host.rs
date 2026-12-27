@@ -338,14 +338,9 @@ pub unsafe fn sift_r3_th_ric_find_origin(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_th_repack_origin_oid(
-    index: *mut HostRel,
-    out: *mut u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_th_repack_origin_oid(index: *mut HostRel, out: *mut u32) {
     let nm = unsafe { sift_cpg_rel_name(index) };
     unsafe { *out = crate::host::table::sift_col_repack_index_oid(nm) };
-    SiftStatus::Ok
 }
 
 pub unsafe fn sift_r3_th_close_rel_share(rel: *mut sift_abi::HostRel) {
@@ -405,8 +400,8 @@ pub unsafe extern "C" fn sift_col_hear_read(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_lock_briefly(relid: u32, mode: c_int) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_col_hear_lock_briefly(relid, mode, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_col_hear_lock_briefly(relid, mode, out)
         })
     }
 }
@@ -424,11 +419,11 @@ pub unsafe extern "C" fn sift_col_open_heap_briefly(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_create(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_col_hear_create(heap, index, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_create(heap, index)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_drop_all(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_col_hear_drop_all(index, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_drop_all(index)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_plan(
@@ -462,20 +457,20 @@ pub unsafe extern "C" fn sift_col_hear_may_make(
     concurrent: bool,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            sift_rs_col_hear_may_make(heap, index, concurrent, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
+            sift_rs_col_hear_may_make(heap, index, concurrent, out)
         })
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_remove(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_col_hear_remove(index, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_remove(index)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_defer_swap(origin: u32, copy: *mut c_void) {
     unsafe {
-        pg_rs_call(copy.cast(), |eb| {
-            sift_rs_col_hear_defer_swap(origin, copy, eb)
+        sift_pg_base::pg::frame::pg_result(copy.cast(), || {
+            sift_rs_col_hear_defer_swap(origin, copy)
         })
     };
 }
@@ -506,8 +501,8 @@ pub unsafe extern "C" fn sift_col_swap_origin_evidence(
     ev: *mut CSiftSwapOrigin,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            sift_rs_col_swap_origin_evidence(heap, index, row, ev, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, false, |out| {
+            sift_rs_col_swap_origin_evidence(heap, index, row, ev, out)
         })
     }
 }

@@ -269,7 +269,6 @@ use crate::lock::touched::{
     sift_touched_count, sift_touched_key, sift_touched_staged_count, sift_touched_trim,
 };
 use sift_pg_base::abi::consts::{SIFT_ESC_PART_ALL, SIFT_SPEC_NONE};
-use sift_pg_base::guard::host_try;
 use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
 
 use crate::common::{LW_EXCLUSIVE, LW_SHARED};
@@ -385,9 +384,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
             }
             let table = sift_tbl_rowlock_map();
             let mut held = vec![false; n];
-            host_try(|eb| {
-                lock_stage_rows_among_try(rel, tids.as_ptr(), n as c_int, held.as_mut_ptr(), eb)
-            })?;
+            { lock_stage_rows_among_try(rel, tids.as_ptr(), n as c_int, held.as_mut_ptr()) }?;
             let mut buckets: [Vec<u64>; SIFT_ROWLOCK_PARTITIONS] =
                 core::array::from_fn(|_| Vec::new());
             for i in 0..n {

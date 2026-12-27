@@ -713,14 +713,13 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 o.phys[c] = unsafe { *phys_arr.add(l as usize) } as u32;
             }
             if text {
-                let mut pd = ptr::null();
-                host_try(|eb| unsafe {
+                let pd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
                     sift_r3_part_dict_load(
                         rel.cast(),
                         part,
                         o.phys[c] as c_int,
                         SIFT_DICT_KIND_STR,
-                        &mut pd,
+                        output,
                         eb,
                     )
                 })?;
@@ -790,10 +789,10 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     } {
                         continue;
                     }
-                    let mut tids = ptr::null_mut();
-                    host_try(|eb| unsafe {
-                        sift_r3_part_read_tids(rel.cast(), part, gdir.cast(), g, &mut tids, eb)
-                    })?;
+                    let tids =
+                        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                            sift_r3_part_read_tids(rel.cast(), part, gdir.cast(), g, output, eb)
+                        })?;
                     let mask =
                         unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), SIFT_DV_MASK_WORDS * 8)? }
                             .cast::<u64>();
