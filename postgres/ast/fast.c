@@ -497,12 +497,85 @@ ast_known_fn_prop(const Node *node, uint8 bit, int depth)
 	return true;
 }
 
+static bool
+ast_single_node_psafe(const Node *node)
+{
+	Oid			fid = InvalidOid;
+
+	if (node == NULL)
+		return true;
+	switch (nodeTag(node))
+	{
+		case T_Var:
+		case T_Const:
+		case T_Param:
+		case T_RelabelType:
+		case T_NullTest:
+		case T_BooleanTest:
+		case T_TargetEntry:
+		case T_BoolExpr:
+			return true;
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr:
+			fid = ((const OpExpr *) node)->opfuncid;
+			break;
+		case T_FuncExpr:
+			fid = ((const FuncExpr *) node)->funcid;
+			break;
+		case T_ScalarArrayOpExpr:
+			fid = ((const ScalarArrayOpExpr *) node)->opfuncid;
+			break;
+		default:
+			return false;
+	}
+	return fid != InvalidOid && fid < FirstNormalObjectId &&
+		ast_fn_cache[fid & 255].oid == fid &&
+		(ast_fn_cache[fid & 255].flags & AST_FN_PSAFE) != 0;
+}
+
+static void
+ast_record_single_node_psafe(const Node *node)
+{
+	Oid			fid = InvalidOid;
+
+	if (node == NULL)
+		return;
+	switch (nodeTag(node))
+	{
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr:
+			fid = ((const OpExpr *) node)->opfuncid;
+			break;
+		case T_FuncExpr:
+			fid = ((const FuncExpr *) node)->funcid;
+			break;
+		case T_ScalarArrayOpExpr:
+			fid = ((const ScalarArrayOpExpr *) node)->opfuncid;
+			break;
+		default:
+			return;
+	}
+	if (fid != InvalidOid && fid < FirstNormalObjectId)
+	{
+		AstFnPropCache *c = &ast_fn_cache[fid & 255];
+
+		if (c->oid != fid)
+		{
+			c->oid = fid;
+			c->flags = 0;
+		}
+		c->flags |= AST_FN_PSAFE;
+	}
+}
+
 SiftStatus
 sift_ap_ast_leader_only(Node *n, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus	st;
 
-	if (ast_known_fn_prop(n, AST_FN_PSAFE, 0))
+	if (ast_single_node_psafe(n))
 	{
 		*out = 0;
 		return SIFT_STATUS_OK;
@@ -513,7 +586,7 @@ sift_ap_ast_leader_only(Node *n, uint64 *out, SiftErrBuf *err)
 
 		*out = (uint64) bad;
 		if (!bad)
-			ast_record_fn_prop_tree(n, AST_FN_PSAFE, 0);
+			ast_record_single_node_psafe(n);
 	}
 	SIFT_HOST_CATCH();
 	return st;

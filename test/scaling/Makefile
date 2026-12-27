@@ -12,7 +12,7 @@ export RUSTC_SANCOV := -Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-le
 SHELL    = bash
 COV      = -fsanitize-coverage=trace-pc,trace-cmp
 SANFLAGS = $(if $(SAN),$(SAN_ASAN))
-CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(GC_CFLAGS) $(SIFT_PREFIX_MAP) -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-builtin-memcpy -fno-builtin-memmove -Wall -Werror -MMD -MP -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
+CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(GC_CFLAGS) $(SIFT_PREFIX_MAP) -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-builtin-memcpy -fno-builtin-memmove -Wall -Werror -MMD -MP -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
 LDFLAGS  = $(SANFLAGS) -no-pie -Wl,--gc-sections -Wl,--allow-multiple-definition -Wl,--wrap=memcpy,--wrap=memmove -Wl,--unresolved-symbols=ignore-all
 HOST_CFLAGS = -std=gnu17 -g -O2 $(GC_CFLAGS) $(SIFT_PREFIX_MAP) -Wall -Werror -pthread -I$(OUT) $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP) \
            -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD -DSIFT_TESTING $(SANFLAGS)

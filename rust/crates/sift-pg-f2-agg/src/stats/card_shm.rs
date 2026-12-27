@@ -198,11 +198,21 @@ unsafe fn card_shm_get(rel: *mut HostRel) -> *mut CardShm {
     attached
 }
 fn card_shm_key_eq(a: &CCardShmKey, b: &CCardShmKey) -> bool {
-    let n = size_of::<CCardShmKey>();
-    unsafe {
-        core::slice::from_raw_parts(core::ptr::from_ref(a).cast::<u8>(), n)
-            == core::slice::from_raw_parts(core::ptr::from_ref(b).cast::<u8>(), n)
-    }
+    a.locator.spc_oid == b.locator.spc_oid
+        && a.locator.db_oid == b.locator.db_oid
+        && a.locator.rel_number == b.locator.rel_number
+        && a.manifest_version == b.manifest_version
+        && a.total_rows == b.total_rows
+        && a.total_dead == b.total_dead
+        && a.total_bytes == b.total_bytes
+        && a.first_part_gen == b.first_part_gen
+        && a.first_header_blk == b.first_header_blk
+        && a.schema_hash == b.schema_hash
+        && a.npartitions == b.npartitions
+        && a.total_parts == b.total_parts
+        && a.is_table == b.is_table
+        && a.timed == b.timed
+        && a.has_l0 == b.has_l0
 }
 fn card_shm_find_slot(shm: &CardShm, key: &CCardShmKey, for_store: bool) -> c_int {
     let mut empty: c_int = -1;

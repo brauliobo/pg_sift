@@ -241,7 +241,7 @@ postgres/plan/path/hybrid.c	allocate	ap_d_s1_plan ap_s1_compile_quals
 postgres/plan/path/hybrid.c	allocate*2	ap_d_pb_plan_refuse
 postgres/plan/path/hybrid.c	loop*2	ap_d_scope_cat
 postgres/plan/path/cte.c	callback	ap_push_exec ap_sc_exec ap_union_exec order_pathlist_c
-postgres/plan/path/cte.c	loop*3	sift_add_path
+postgres/plan/path/cte.c	loop*4	sift_add_path
 postgres/plan/path/cte.c	sql	sift_agg_explain_why sift_agg_refusal_slugs
 postgres/plan/path/table.c	allocate*2	sift_ile_callback
 postgres/plan/path/table.c	loop	sift_agg_join_closing_dim

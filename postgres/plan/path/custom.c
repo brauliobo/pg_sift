@@ -500,7 +500,7 @@ BM25_TRY(bm25_pg_add_agg, (PlannerInfo *root, RelOptInfo *rel, CustomPath *path,
 	double rows = estimate;
 	((CustomPath *) path)->path.pathtarget = target;
 	get_agg_clause_costs(root, AGGSPLIT_FINAL_DESERIAL, &fc);
-	add_path(rel, (Path *) create_agg_path(root, rel, (Path *) create_gather_path(root, rel, &path->path, target, NULL, &rows), rel->reltarget, AGG_PLAIN, AGGSPLIT_FINAL_DESERIAL, NIL, NIL, &fc, 1));
+	sift_add_path(rel, (Path *) create_agg_path(root, rel, (Path *) create_gather_path(root, rel, &path->path, target, NULL, &rows), rel->reltarget, AGG_PLAIN, AGGSPLIT_FINAL_DESERIAL, NIL, NIL, &fc, 1));
 } BM25_END
 BM25_TRY(bm25_pg_custom_scan, (PlannerInfo *root, List *targets, List *scan_targets, List *private_data, List *exprs, List *plans, uint64 rti, uint64 oid, uint64 flags, bool count, void **result, SiftErrBuf *err)) {
 	CustomScan *cs = makeNode(CustomScan);

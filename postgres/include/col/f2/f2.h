@@ -426,7 +426,15 @@ typedef struct SiftCompactResult
 } SiftCompactResult;
 extern PGDLLIMPORT bool sift_compact_dict_remap;
 struct SiftExtVec;
-typedef struct SiftCompactGroup SiftCompactGroup;
+typedef struct SiftCompactGroup
+{
+	uint64	   *gens;
+	uint64		output_bytes;
+	int			n;
+	bool		join;
+	bool		drain_l1;
+	bool		keep_level;
+} SiftCompactGroup;
 extern uint64 *sift_compact_candidates(const SiftPartDesc *parts, int nparts, int *n);
 extern SiftCompactGroup *sift_compact_plan(const SiftPartDesc *parts, int nparts, uint64 budget, int64 hot_cut, int *ngroups);
 extern SiftCompactGroup *sift_compact_plan_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, int *ngroups);

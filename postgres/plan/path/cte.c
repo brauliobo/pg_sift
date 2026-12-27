@@ -139,35 +139,49 @@ void
 sift_add_path(RelOptInfo *rel, Path *path)
 {
 #if PG_VERSION_NUM < 180000
-	if (path != NULL && path->total_cost >= disable_cost &&
-		(rel->reloptkind == RELOPT_UPPER_REL || rel->reloptkind == RELOPT_OTHER_UPPER_REL))
+	if (path != NULL && path->total_cost >= disable_cost && rel->pathlist != NIL)
 	{
 		double		ndis = floor(path->total_cost / disable_cost);
-		Cost		shift = ndis * disable_cost;
+		double		min_dis = ndis;
 		Cost		nreal = sift_strip_disable_cost(path->total_cost);
-		Path	   *shifted[64];
-		bool		shifted_startup[64];
-		int			nshifted = 0;
 		ListCell   *lc;
 
 		/*
 		 * PG 17 encodes disabled nodes as +disable_cost (1e10), which makes
 		 * add_path()'s 1.01 fuzz factor treat any two paths with the same
-		 * disable count as COSTS_EQUAL (1e8 fuzz). Temporarily strip the
-		 * shared shift during add_path() so real costs decide dominance as
-		 * PG 18's separate disabled_nodes counter does.
+		 * disable count as COSTS_EQUAL (1e8 fuzz). Temporarily strip only the
+		 * disable count shared by ALL paths in rel->pathlist and path itself so
+		 * real costs decide dominance without ever making a disabled path beat
+		 * an enabled (or less-disabled) path such as an Index/Bitmap Scan.
 		 */
 		foreach(lc, rel->pathlist)
 		{
 			Path	   *old = (Path *) lfirst(lc);
+			double		odis = old->total_cost >= disable_cost ? floor(old->total_cost / disable_cost) : 0.0;
 
-			if (old->total_cost >= disable_cost && floor(old->total_cost / disable_cost) == ndis)
+			if (odis < min_dis)
+				min_dis = odis;
+			if (odis == ndis &&
+				old->param_info == path->param_info &&
+				old->parallel_workers == path->parallel_workers &&
+				sift_strip_disable_cost(old->total_cost) * 1.01 < nreal)
+				return;
+		}
+		if (min_dis > 0.0)
+		{
+			Cost		shift = min_dis * disable_cost;
+			Path	   *shifted[64];
+			bool		shifted_startup[64];
+			int			nshifted = 0;
+
+			foreach(lc, rel->pathlist)
 			{
-				Cost		oreal = sift_strip_disable_cost(old->total_cost);
+				Path	   *old = (Path *) lfirst(lc);
 
-				if (old->param_info == path->param_info &&
+				if (old->total_cost >= disable_cost && floor(old->total_cost / disable_cost) == ndis &&
+					old->param_info == path->param_info &&
 					old->parallel_workers == path->parallel_workers &&
-					nreal * 1.01 < oreal)
+					nreal * 1.01 < sift_strip_disable_cost(old->total_cost))
 				{
 					rel->pathlist = foreach_delete_current(rel->pathlist, lc);
 					continue;
@@ -184,36 +198,36 @@ sift_add_path(RelOptInfo *rel, Path *path)
 					nshifted++;
 				}
 			}
-		}
-		{
-			bool		hs = path->startup_cost >= shift;
-
-			path->total_cost -= shift;
-			if (hs)
-				path->startup_cost -= shift;
-			shifted[nshifted] = path;
-			shifted_startup[nshifted] = hs;
-			nshifted++;
-		}
-
-		add_path(rel, path);
-
-		foreach(lc, rel->pathlist)
-		{
-			Path	   *p = (Path *) lfirst(lc);
-
-			for (int i = 0; i < nshifted; i++)
 			{
-				if (shifted[i] == p)
+				bool		hs = path->startup_cost >= shift;
+
+				path->total_cost -= shift;
+				if (hs)
+					path->startup_cost -= shift;
+				shifted[nshifted] = path;
+				shifted_startup[nshifted] = hs;
+				nshifted++;
+			}
+
+			add_path(rel, path);
+
+			foreach(lc, rel->pathlist)
+			{
+				Path	   *p = (Path *) lfirst(lc);
+
+				for (int i = 0; i < nshifted; i++)
 				{
-					p->total_cost += shift;
-					if (shifted_startup[i])
-						p->startup_cost += shift;
-					break;
+					if (shifted[i] == p)
+					{
+						p->total_cost += shift;
+						if (shifted_startup[i])
+							p->startup_cost += shift;
+						break;
+					}
 				}
 			}
+			return;
 		}
-		return;
 	}
 #endif
 	add_path(rel, path);

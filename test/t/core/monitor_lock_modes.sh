@@ -7,7 +7,7 @@
 out=
 plan 6
 SRC=${SIFT_REPO:?}/rust/crates/sift-pg-runtime/src/csys/sql_api.rs
-taken() { grep -E '\b(Conditional)?Lock(Page|Tuple|RelationOid|Relation)\(|\b(cond_)?lock_(page|tuple|relation)\(|sift_sql_host_api_open\(' "$SRC" | grep -v 'ACCESS_SHARE_LOCK'; }
+taken() { tr '\n' ' ' < "$SRC" | grep -oE '(\b(Conditional)?Lock(Page|Tuple|RelationOid|Relation)|\b(cond_)?lock_(page|tuple|relation)|sift_sql_host_api_open)\([^)]*\)' | grep -v 'ACCESS_SHARE_LOCK'; }
 check "sql_api.rs takes no heavyweight lock above AccessShareLock" test -z "$(taken)" -a "$(grep -c 'fn sift_rs_space_exec' "$SRC")" == 1
 
 node_init ml 85 "autovacuum = off

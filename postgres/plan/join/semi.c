@@ -154,7 +154,7 @@ AP_PG_CALL(sift_ap_raise_error, (void *error, SiftErrBuf *err), sift_error_throw
 AP_PG_CALL(sift_ap_extra_slot, (void *estate, void *desc, void **out, SiftErrBuf *err), *out=ExecInitExtraTupleSlot(estate,desc,&TTSOpsVirtual))
 void *sift_ap_raise_reader(void) { return (void *) ap_un_raise_read; }
 AP_PG_CALL(sift_ap_init_node, (void *plan, void *estate, int64 flags, void **out, SiftErrBuf *err), *out=ExecInitNode(plan,estate,flags))
-AP_PG_CALL(sift_ap_init_expr, (void *expr, void *state, void **out, SiftErrBuf *err), *out=ExecInitExpr(expr,state))
+AP_PG_CALL(sift_ap_init_expr, (void *expr, void *state, void **out, SiftErrBuf *err), fix_opfuncids(expr); *out=ExecInitExpr(expr,state))
 AP_PG_CALL(sift_ap_init_qual, (void *qual, void *state, void **out, SiftErrBuf *err), *out=ExecInitQual(qual,state))
 AP_PG_CALL(sift_ap_store_virtual, (void *slot, void **out, SiftErrBuf *err), *out=ExecStoreVirtualTuple(slot))
 AP_PG_CALL(sift_ap_copy_slot, (void *dest, void *src, void **out, SiftErrBuf *err), *out=ExecCopySlot(dest,src))
