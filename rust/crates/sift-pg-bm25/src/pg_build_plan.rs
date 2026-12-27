@@ -7,7 +7,7 @@ use sift_bm25::build_plan::{ParallelBuildLayout, count_explicit_fields, derive_k
 
 use crate::guard::{opt_slice, opt_slice_mut};
 
-/// C-ABI layout struct passed from `index_access::build` to `bm25a_build_par_enter_setup_try`.
+/// C-ABI layout struct passed from `index_access::build` to `build_par_enter_setup_rs`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftBuildParLayoutC {

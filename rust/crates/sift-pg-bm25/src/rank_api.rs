@@ -1,6 +1,7 @@
 //! Direct C-ABI entrypoints for `SiftRanker` (replaces public trampolines of
 //! `src/bm25/bridge/rank_host.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -106,11 +107,8 @@ pub unsafe extern "C" fn sift_rank_end(r: *mut R3RankHandle) {
 /// `r` and `par` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_parallel(r: *mut R3RankHandle, par: *mut c_void) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust ranker.
-    let st = unsafe { sift_rs_r3_rank_parallel((*r).rs, par, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_rank_parallel((*r).rs, par, eb)) };
 }
 
 /// # Safety
@@ -152,11 +150,8 @@ pub unsafe extern "C" fn sift_rank_feedback(r: *mut R3RankHandle, read: i64, kep
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rank_dead_tid(r: *mut R3RankHandle, tid: *mut CItemPointerData) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust ranker.
-    let st = unsafe { sift_rs_r3_rank_dead_tid((*r).rs, tid, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_rank_dead_tid((*r).rs, tid, eb)) };
 }
 
 /// # Safety
@@ -168,11 +163,8 @@ pub unsafe extern "C" fn sift_rank_next(
     score: *mut f32,
 ) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust ranker.
-    let st = unsafe { sift_rs_r3_rank_next((*r).rs, tid, score, &mut ok, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_rank_next((*r).rs, tid, score, &mut ok, eb)) };
     ok
 }
 
@@ -180,10 +172,7 @@ pub unsafe extern "C" fn sift_rank_next(
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_rank_max_score(r: *mut R3RankHandle) -> f32 {
     let mut s: f32 = 0.0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust ranker.
-    let st = unsafe { sift_rs_r3_rank_max_score((*r).rs, &mut s, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_rank_max_score((*r).rs, &mut s, eb)) };
     s
 }

@@ -1,7 +1,9 @@
 //! Facet access checks, row security, forward scans and sorting.
 
+use crate::index_access::guarded_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_host::SiftError;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -54,12 +56,9 @@ unsafe fn facet_sort_next_rs(
         let ok = tuplesort_gettupleslot(sort, true, false, got, ptr::null_mut());
         *ok_out = ok;
         if ok {
-            let mut a = Bm25aCall::default();
-            a.i[0] = 5;
-            a.i[1] = i64::from(out_cap);
-            a.p[0] = got;
-            a.p[1] = out_buf.cast();
-            a.b[0] = with_count;
+            let mut a = Bm25aCall::new([got, out_buf.cast()])
+                .ints([5, i64::from(out_cap)])
+                .flags([with_count]);
             check_st(bm25a_leaf_facet(25, &mut a, eb), eb);
             *out_len = a.i[2] as c_int;
             if with_count && !out_count.is_null() {
@@ -164,8 +163,8 @@ pub(crate) unsafe fn facet_open_check_rs(
     }
 }
 
-pub(crate) unsafe fn facet_srf_init_rs(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { guarded_status(err, || InitMaterializedSRF(fcinfo, 0)) }
+pub(crate) unsafe fn facet_srf_init_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
+    unsafe { guarded_call(|| InitMaterializedSRF(fcinfo, 0)) }
 }
 
 pub(crate) unsafe fn facet_rls_spi_rs(
@@ -173,13 +172,10 @@ pub(crate) unsafe fn facet_rls_spi_rs(
     versions: *mut u64,
     n: usize,
     out_n: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
-            let mut qcall = Bm25aCall::default();
-            qcall.p[0] = rls_ctx;
-            qcall.i[0] = 0;
+        guarded_call(|| {
+            let mut qcall = Bm25aCall::new([rls_ctx]).ints([0]);
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_facet(5, &mut qcall, &mut eb), &eb);
             let query = qcall.p[1].cast::<c_char>();
@@ -240,11 +236,9 @@ pub(crate) unsafe fn facet_rls_close_rs(rls_ctx: *mut c_void) {
     if rls_ctx.is_null() {
         return;
     }
-    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        guarded_status(&mut eb, || {
-            let mut a = Bm25aCall::default();
-            a.p[0] = rls_ctx;
+        guarded_call(|| {
+            let mut a = Bm25aCall::new([rls_ctx]);
             let _ = bm25a_leaf_facet(6, &mut a, ptr::null_mut());
             sift_vis_end(a.p[1].cast());
             ExecDropSingleTupleTableSlot(a.p[2]);
@@ -268,15 +262,13 @@ pub(crate) unsafe fn facet_fwd_open_rs(
     heap: *mut c_void,
     findex: *mut c_void,
     out_fwd: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let es = CreateExecutorState();
             let ii = BuildIndexInfo(findex);
             let sl = table_slot_create(heap, ptr::null_mut());
-            let mut a = Bm25aCall::default();
-            a.i[0] = 4;
+            let mut a = Bm25aCall::new([]).ints([4]);
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_facet(9, &mut a, &mut eb), &eb);
             let vis = a.p[1];
@@ -304,18 +296,15 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
     off: u16,
     term_buf: *mut u8,
     term_len_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             *term_len_out = 0;
             let fw = &*fwd.cast::<RsFctFwd>();
             let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
             if sift_vis_fetch(fw.vis.cast(), tid.as_mut_ptr().cast(), fw.slot) {
                 let old = r3_host_mcxt_switch(tmpcx);
-                let mut r = Bm25aCall::default();
-                r.p[0] = fw.estate;
-                r.i[0] = 5;
+                let mut r = Bm25aCall::new([fw.estate]).ints([5]);
                 let mut eb = SiftErrBuf::zeroed();
                 check_st(bm25a_leaf_facet(9, &mut r, &mut eb), &eb);
                 let doc = sift_bm25_slot_doc(fw.heap, fw.findex, fw.fiinfo, fw.slot, fw.estate);
@@ -340,9 +329,8 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
 }
 
 pub(crate) unsafe fn facet_fwd_close_rs(fwd: *mut c_void) {
-    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        guarded_status(&mut eb, || {
+        guarded_call(|| {
             let fw = &*fwd.cast::<RsFctFwd>();
             sift_vis_end(fw.vis.cast());
             ExecDropSingleTupleTableSlot(fw.slot);
@@ -372,18 +360,15 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
     out_cap: c_int,
     out_len: *mut c_int,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             if op == 0 {
                 let bs = palloc0(core::mem::size_of::<RsFctBufSort>()).cast::<RsFctBufSort>();
                 let desc = CreateTemplateTupleDesc(1);
                 TupleDescInitEntry(desc, 1, c"r".as_ptr(), BYTEAOID, -1, 0);
-                let mut a = Bm25aCall::default();
-                a.i[0] = 0;
-                a.p[0] = desc;
+                let mut a = Bm25aCall::new([desc]).ints([0]);
                 check_st(bm25a_leaf_facet(25, &mut a, &mut eb), &eb);
                 let (mut col, mut sop, mut coll, mut nf) = (1i16, BYTEA_LESS_OP, 0u32, false);
                 (*bs).desc = desc;
@@ -402,28 +387,21 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                 *state_slot = bs.cast();
             } else if op == 1 {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
-                let mut a = Bm25aCall::default();
-                a.i[0] = 1;
-                a.i[1] = i64::from(rec_len);
-                a.p[0] = (*bs).put;
-                a.p[1] = rec.cast_mut().cast();
+                let mut a = Bm25aCall::new([(*bs).put, rec.cast_mut().cast()])
+                    .ints([1, i64::from(rec_len)]);
                 check_st(bm25a_leaf_facet(25, &mut a, &mut eb), &eb);
                 tuplesort_puttupleslot((*bs).sort, (*bs).put);
             } else if op == 2 {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
                 ExecDropSingleTupleTableSlot((*bs).put);
                 (*bs).put = ptr::null_mut();
-                let mut a = Bm25aCall::default();
-                a.i[0] = 0;
+                let mut a = Bm25aCall::new([]).ints([0]);
                 check_st(bm25a_leaf_facet(25, &mut a, &mut eb), &eb);
                 (*bs).got = MakeSingleTupleTableSlot((*bs).desc, a.p[2]);
                 tuplesort_performsort((*bs).sort);
                 #[cfg(feature = "testing")]
                 {
-                    let mut st_a = Bm25aCall::default();
-                    st_a.i[0] = 4;
-                    st_a.i[1] = 0;
-                    st_a.p[0] = (*bs).sort;
+                    let mut st_a = Bm25aCall::new([(*bs).sort]).ints([4, 0]);
                     check_st(bm25a_leaf_facet(25, &mut st_a, &mut eb), &eb);
                 }
             } else if op == 3 {
@@ -488,10 +466,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
             let mut eb = SiftErrBuf::zeroed();
             if op == 0 {
                 let rd = palloc0(core::mem::size_of::<RsFctRedSort>()).cast::<RsFctRedSort>();
-                let mut a = Bm25aCall::default();
-                a.i[0] = 6;
-                a.p[0] = rsinfo;
-                a.b[0] = partial;
+                let mut a = Bm25aCall::new([rsinfo]).ints([6]).flags([partial]);
                 check_st(bm25a_leaf_facet(25, &mut a, &mut eb), &eb);
                 let (desc, ops_v, ops_m, op0, text_lt, c_coll, allow_bnd) = (
                     a.p[1],
@@ -532,11 +507,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 } else {
                     cstring_to_text_with_len(term.cast(), term_len)
                 };
-                let mut a = Bm25aCall::default();
-                a.i[0] = 2;
-                a.i[1] = count;
-                a.p[0] = (*rd).put;
-                a.p[1] = t;
+                let mut a = Bm25aCall::new([(*rd).put, t]).ints([2, count]);
                 check_st(bm25a_leaf_facet(25, &mut a, &mut eb), &eb);
                 tuplesort_puttupleslot((*rd).sort, (*rd).put);
                 a.i[0] = 3;
@@ -549,8 +520,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 tuplesort_performsort((*rd).sort);
                 #[cfg(feature = "testing")]
                 {
-                    let mut a = Bm25aCall::default();
-                    a.i[0] = 4;
+                    let mut a = Bm25aCall::new([]).ints([4]);
                     a.i[1] = if partial { 1 } else { 2 };
                     a.p[0] = (*rd).sort;
                     check_st(bm25a_leaf_facet(25, &mut a, &mut eb), &eb);
@@ -571,10 +541,7 @@ pub(crate) unsafe fn facet_reduce_op_rs(
             } else if op == 4 || op == 5 {
                 let rd = (*state_slot).cast::<RsFctRedSort>();
                 if op == 5 {
-                    let mut a = Bm25aCall::default();
-                    a.i[0] = 6;
-                    a.p[0] = rsinfo;
-                    a.b[0] = true;
+                    let mut a = Bm25aCall::new([rsinfo]).ints([6]).flags([true]);
                     check_st(bm25a_leaf_facet(25, &mut a, &mut eb), &eb);
                     let set_res = a.p[4];
                     let mut i = 0i64;

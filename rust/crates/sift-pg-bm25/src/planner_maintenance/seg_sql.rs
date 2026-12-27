@@ -3,6 +3,7 @@
 //! `sift.verify`, `sift_bm25_check`, `sift_bm25_stats`, `sift_maintenance_busy`)
 //! (migrated from `src/host_pg/bm25_seg_sql.c`).
 
+use super::pg_args;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -89,18 +90,12 @@ pub(crate) fn seg_walk_op(
     score_ref: &CSiftScoreRef,
     verify: bool,
     st: &mut CSiftSegStats,
-    visit: *mut c_void,
+    visit: crate::walk_api::SiftWalkVisitFn,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    let _ = pg_op(30, 15, |c| {
-        c.p[0] = seg.cast();
-        c.p[1] = (score_ref as *const CSiftScoreRef).cast_mut().cast();
-        c.p[2] = (st as *mut CSiftSegStats).cast();
-        c.p[3] = visit;
-        c.p[4] = arg;
-        c.b[0] = verify;
-    })?;
-    Ok(())
+    super::pg_syms::pg_try(|| unsafe {
+        crate::walk_api::sift_seg_walk(seg, score_ref, verify, st, visit, arg)
+    })
 }
 
 pub(crate) fn with_srf_segs(
@@ -108,17 +103,21 @@ pub(crate) fn with_srf_segs(
     col_fn: Option<&CStr>,
     f: impl FnOnce(*mut c_void, *mut c_void, *mut c_void, u64, &[SiftSegEntry]) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let beg = pg_op(30, 0, |c| {
-        c.p[0] = fcinfo;
-        c.p[1] = col_fn.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-        c.b[0] = true;
-    })?;
+    let beg = pg_op(
+        30,
+        0,
+        pg_args([
+            fcinfo,
+            col_fn.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+        ])
+        .flags([true]),
+    )?;
     let (index, snap, cxt) = (beg.p[1], beg.p[2], beg.p[3]);
     let mut nsegs: c_int = 0;
     let segs =
         unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let res = f(index, snap, cxt, beg.u[0], &segs);
-    let _ = pg_op(30, 3, |c| c.p[0] = index);
+    let _ = pg_op(30, 3, pg_args([index]));
     res
 }
 
@@ -238,22 +237,22 @@ pub(crate) fn bm25_stats(
     index: *mut c_void,
     st_ptr: *mut CSiftIndexStats,
 ) -> Result<(), SiftError> {
-    let snap = pg_op(10, 1, |c| c.p[0] = index)?.p[1];
+    let snap = pg_op(10, 1, pg_args([index]))?.p[1];
     let res = bm25_stats_snap(index, snap, st_ptr);
-    let _ = pg_op(10, 2, |c| c.p[0] = snap);
+    let _ = pg_op(10, 2, pg_args([snap]));
     res
 }
 
 pub(crate) fn maintenance_busy(index: *mut c_void) -> Result<bool, SiftError> {
-    Ok(pg_op(30, 4, |c| c.p[0] = index)?.b[0])
+    Ok(pg_op(30, 4, pg_args([index]))?.b[0])
 }
 
 pub(crate) fn sql_sift_index_info(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
-    let beg = pg_op(30, 0, |c| {
-        c.p[0] = fcinfo;
-        c.p[1] = c"col_index_info".as_ptr().cast_mut().cast();
-        c.b[1] = true;
-    })?;
+    let beg = pg_op(
+        30,
+        0,
+        pg_args([fcinfo, c"col_index_info".as_ptr().cast_mut().cast()]).flags([false, true]),
+    )?;
     let index = beg.p[1];
     let snap = beg.p[2];
     let in_rec = beg.b[0];
@@ -264,7 +263,7 @@ pub(crate) fn sql_sift_index_info(fcinfo: *mut c_void, out: *mut u64) -> Result<
     } else {
         maintenance_busy(index)?
     };
-    let _ = pg_op(30, 3, |c| c.p[0] = index);
+    let _ = pg_op(30, 3, pg_args([index]));
     const INDEX_INFO_KINDS: [u8; 10] = [
         COL_I64, COL_I64, COL_I64, COL_I64, COL_I64, COL_I32, COL_I32, COL_I64, COL_I64, COL_BOOL,
     ];
@@ -292,10 +291,7 @@ pub(crate) fn sql_sift_worker_state_dir(
     out: *mut u64,
     isnull: *mut bool,
 ) -> Result<(), SiftError> {
-    let r = pg_op(30, 5, |c| {
-        c.p[0] = fcinfo;
-        c.b[0] = false;
-    })?;
+    let r = pg_op(30, 5, pg_args([fcinfo]).flags([false]))?;
     if r.b[0] {
         unsafe { *isnull = true };
         return Ok(());
@@ -340,10 +336,7 @@ pub(crate) fn sql_sift_worker_history_dir(
     out: *mut u64,
     isnull: *mut bool,
 ) -> Result<(), SiftError> {
-    let r = pg_op(30, 5, |c| {
-        c.p[0] = fcinfo;
-        c.b[0] = true;
-    })?;
+    let r = pg_op(30, 5, pg_args([fcinfo]).flags([true]))?;
     if r.b[0] {
         unsafe { *isnull = true };
         return Ok(());
@@ -383,14 +376,7 @@ pub(crate) fn sql_sift_segment_postings(fcinfo: *mut c_void) -> Result<(), SiftE
             let seg = open_seg_rs(index, e, cxt, false);
             let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
             let wr = seg.and_then(|s| {
-                let r = seg_walk_op(
-                    s,
-                    &score_ref,
-                    false,
-                    &mut st,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
+                let r = seg_walk_op(s, &score_ref, false, &mut st, None, ptr::null_mut());
                 unsafe { sift_seg_close(s) };
                 r
             });

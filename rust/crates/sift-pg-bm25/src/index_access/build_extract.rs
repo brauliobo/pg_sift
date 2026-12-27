@@ -2,6 +2,11 @@
 //! JSONB/TSVector/OutputFunctionCall key extraction, and single-document sorted
 //! run writing.
 
+use crate::index_access::build_progress::{
+    extract_analyze_source_rs, extract_buffile_read_at_rs, extract_tsort_begin_rs, table_open_rs,
+};
+use crate::index_access::index_support::extract_key_outfn_rs;
+use crate::index_access::ranges_exec::extract_doc_run_io_rs;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_bm25::build_plan::{TsvectorHost, decode_tsvector};
@@ -18,19 +23,16 @@ use crate::guard::{host_try, opt_slice};
 use crate::index_access::build::{BuildCtx, PageDoc};
 use crate::index_access::build_runs::{build_key_room, build_scan_left};
 use crate::index_access::host_build::{
-    Bm25aVarlenaInfo, bm25a_build_inv_park_unpark_free_try, bm25a_extract_analyze_source_try,
-    bm25a_extract_buffile_close, bm25a_extract_buffile_create_try,
-    bm25a_extract_buffile_read_at_try, bm25a_extract_buffile_write_try,
-    bm25a_extract_doc_run_io_try, bm25a_extract_inspect_datum, bm25a_extract_key_fn_kind,
-    bm25a_extract_key_outfn_try, bm25a_extract_numeric_out_try, bm25a_extract_toast_slice_try,
-    bm25a_extract_tsort_bytea_begin_try, bm25a_extract_tsort_bytea_get_try,
-    bm25a_extract_tsort_bytea_perform_try, bm25a_extract_tsort_bytea_put_try,
-    bm25a_extract_tsort_end,
+    Bm25aVarlenaInfo, bm25a_extract_buffile_close, bm25a_extract_buffile_create_try,
+    bm25a_extract_buffile_write_try, bm25a_extract_inspect_datum, bm25a_extract_key_fn_kind,
+    bm25a_extract_numeric_out_try, bm25a_extract_toast_slice_try,
+    bm25a_extract_tsort_bytea_get_try, bm25a_extract_tsort_bytea_perform_try,
+    bm25a_extract_tsort_bytea_put_try, bm25a_extract_tsort_end,
 };
 use crate::index_access::host_system::{
     Bm25aIndexInfo, bm25a_blcksz, bm25a_index_info, bm25a_limit, bm25a_max_alloc_size,
-    bm25a_mcxt_delete_try, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree, bm25a_rel_name,
-    bm25a_table_close, bm25a_table_open_try,
+    bm25a_mcxt_delete, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree, bm25a_rel_name,
+    bm25a_table_close,
 };
 use crate::index_access::{check_interrupts, pack_tid, pg_ereport};
 use crate::pg_doc_api::sift_bm25_unique_term;
@@ -92,30 +94,29 @@ impl BuildTextBuf {
         }
         if !self.file.is_null() {
             if !src.is_empty() {
-                host_try(|eb| unsafe {
-                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int, eb)
-                })?;
+                unsafe {
+                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)
+                }?;
             }
         } else if src.len() <= self.cap.saturating_sub(self.len) {
             self.buf.extend_from_slice(src);
         } else {
             let mut f = ptr::null_mut();
-            host_try(|eb| unsafe { bm25a_extract_buffile_create_try(&mut f, eb) })?;
+            unsafe { bm25a_extract_buffile_create_try(&mut f) }?;
             self.file = f;
             if !self.buf.is_empty() {
-                host_try(|eb| unsafe {
+                unsafe {
                     bm25a_extract_buffile_write_try(
                         self.file,
                         self.buf.as_ptr(),
                         self.buf.len() as c_int,
-                        eb,
                     )
-                })?;
+                }?;
             }
             if !src.is_empty() {
-                host_try(|eb| unsafe {
-                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int, eb)
-                })?;
+                unsafe {
+                    bm25a_extract_buffile_write_try(self.file, src.as_ptr(), src.len() as c_int)
+                }?;
             }
         }
         self.len += src.len();
@@ -155,7 +156,7 @@ impl ToastInputState {
             if self.off == self.end {
                 let take = (BLCKSZ_BUF as c_int).min(self.len - self.off);
                 self.cache.resize(take as usize, 0);
-                host_try(|eb| unsafe {
+                unsafe {
                     bm25a_extract_toast_slice_try(
                         self.rel,
                         self.valueid,
@@ -164,9 +165,8 @@ impl ToastInputState {
                         take,
                         self.slice_buf,
                         self.cache.as_mut_ptr(),
-                        eb,
                     )
-                })?;
+                }?;
                 self.cache_pos = 0;
                 self.end += take;
             }
@@ -217,7 +217,7 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
         inline_data: info.data_ptr,
     };
     if info.kind == 2 {
-        host_try(|eb| unsafe { bm25a_table_open_try(info.toast_relid, true, &mut tin.rel, eb) })?;
+        unsafe { table_open_rs(info.toast_relid, true, &mut tin.rel) }?;
         let cx = unsafe { crate::index_access::host_system::bm25a_mcxt_current() };
         let blcksz = unsafe { bm25a_blcksz() };
         host_try(|eb| unsafe {
@@ -308,7 +308,7 @@ impl<'a> BuildDatumSrc<'a> {
                 let take = 4096.min(total - base);
                 self.pages[i].0 = base;
                 host_try(|eb| unsafe {
-                    bm25a_extract_buffile_read_at_try(
+                    extract_buffile_read_at_rs(
                         self.spool.file,
                         i64::from(base),
                         self.pages[i].1.as_mut_ptr(),
@@ -437,17 +437,16 @@ pub(crate) fn extract_key_text(
                     let left = build_scan_left(bs);
                     let (mut cstr, mut space, mut scratch) =
                         (ptr::null_mut(), 0usize, ptr::null_mut());
-                    host_try(|eb| unsafe {
-                        bm25a_extract_key_outfn_try(
+                    unsafe {
+                        extract_key_outfn_rs(
                             bs.keys_buf,
                             i as c_int,
                             vals[i],
                             &mut cstr,
                             &mut space,
                             &mut scratch,
-                            eb,
                         )
-                    })?;
+                    }?;
                     unsafe { bm25a_mem_sample() };
                     let wres = if space > bs.scan_budget {
                         Err(output_too_large(bs))
@@ -455,7 +454,7 @@ pub(crate) fn extract_key_text(
                         let s = unsafe { CStr::from_ptr(cstr).to_bytes() };
                         out.write(s)
                     };
-                    let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(scratch, eb) });
+                    unsafe { bm25a_mcxt_delete(scratch) };
                     wres?;
                     if space > left {
                         if !parked {
@@ -471,7 +470,7 @@ pub(crate) fn extract_key_text(
         Ok(())
     })();
     if parked {
-        let _ = host_try(|eb| unsafe { bm25a_build_inv_park_unpark_free_try(bs.inv, 1, eb) });
+        let _ = bs.unpark_inv();
     }
     res
 }
@@ -541,9 +540,9 @@ impl DocSortState {
                 if term.count > 0 {
                     let mut gap = [0u8; 10];
                     let glen = put_uvarint(&mut gap, u64::from(ev.pos - last - 1));
-                    host_try(|eb| unsafe {
-                        bm25a_extract_buffile_write_try(pos_file, gap.as_ptr(), glen as c_int, eb)
-                    })?;
+                    unsafe {
+                        bm25a_extract_buffile_write_try(pos_file, gap.as_ptr(), glen as c_int)
+                    }?;
                     term.posbytes += glen as u64;
                 }
                 if ev.count > 1 {
@@ -553,14 +552,13 @@ impl DocSortState {
                     while rem > 0 {
                         let take = (rem as usize).min(fill);
                         check_interrupts()?;
-                        host_try(|eb| unsafe {
+                        unsafe {
                             bm25a_extract_buffile_write_try(
                                 pos_file,
                                 bytes.as_ptr(),
                                 (take * vlen) as c_int,
-                                eb,
                             )
-                        })?;
+                        }?;
                         term.posbytes += (take * vlen) as u64;
                         rem -= take as u32;
                     }
@@ -634,9 +632,9 @@ unsafe extern "C" fn source_read_cb(arg: *mut c_void, off: c_int, dst: *mut u8, 
         let u = off.max(0) as usize;
         let out = unsafe { crate::guard::opt_slice_mut(dst, n) };
         out.copy_from_slice(&sr.flat[u..u + n]);
-    } else if let Err(e) = host_try(|eb| unsafe {
-        bm25a_extract_buffile_read_at_try(sr.file, i64::from(off), dst, len, eb)
-    }) {
+    } else if let Err(e) =
+        host_try(|eb| unsafe { extract_buffile_read_at_rs(sr.file, i64::from(off), dst, len, eb) })
+    {
         sr.err = Some(e);
     }
 }
@@ -654,8 +652,8 @@ fn analyze_reader(
         err: None,
     };
     let mut dl = 0u32;
-    host_try(|eb| unsafe {
-        bm25a_extract_analyze_source_try(
+    unsafe {
+        extract_analyze_source_rs(
             bs.an,
             len,
             source_read_cb,
@@ -663,9 +661,8 @@ fn analyze_reader(
             doc_sort_emit_cb,
             (ds as *mut DocSortState).cast::<c_void>(),
             &mut dl,
-            eb,
         )
-    })?;
+    }?;
     if let Some(e) = reader.err.take() {
         return Err(e);
     }
@@ -722,9 +719,7 @@ pub(crate) fn build_document_run(
     let fields = usize::from(bs.cfg.nfields);
     let mut fdl = [0u16; SIFT_MAX_FIELDS];
     let mut sort = ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_extract_tsort_bytea_begin_try(DOCUMENT_SORT_KB, fields > 0, &mut sort, eb)
-    })?;
+    host_try(|eb| unsafe { extract_tsort_begin_rs(DOCUMENT_SORT_KB, fields > 0, &mut sort, eb) })?;
     let blcksz = unsafe { bm25a_blcksz() };
     let npend = (blcksz / core::mem::size_of::<DocOccurrence>()).max(1);
     let mut ds = DocSortState {
@@ -780,7 +775,7 @@ pub(crate) fn build_document_run(
         }
 
         if bs.positions {
-            host_try(|eb| unsafe { bm25a_extract_buffile_create_try(&mut pos_file, eb) })?;
+            unsafe { bm25a_extract_buffile_create_try(&mut pos_file) }?;
         }
         let key = pack_tid(doc.blk, doc.off_num);
         let (mut io_handle, mut run_handle) = (ptr::null_mut(), ptr::null_mut());
@@ -794,8 +789,8 @@ pub(crate) fn build_document_run(
                               pbytes: u64,
                               phdr: usize|
          -> Result<(), SiftError> {
-            host_try(|eb| unsafe {
-                bm25a_extract_doc_run_io_try(
+            unsafe {
+                extract_doc_run_io_rs(
                     op,
                     bs.cxt,
                     bs.home,
@@ -817,9 +812,8 @@ pub(crate) fn build_document_run(
                     phdr,
                     &mut io_handle,
                     &mut run_handle,
-                    eb,
                 )
-            })
+            }
         };
         doc_run_io(0, dl, ptr::null(), 0, ptr::null(), 0, ptr::null_mut(), 0, 0)?;
 

@@ -1,5 +1,6 @@
 //! BM25 segment and heap verification (`sift.verify`, `sift_bm25_check`, `sift_test_wbuf_legacy_summary`).
 
+use super::pg_args;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -243,14 +244,7 @@ pub(crate) fn verify_step_segment(
         }
     };
     let old = unsafe { r3_host_mcxt_switch(vctx.walk_cx) };
-    let wr = seg_walk_op(
-        seg,
-        &score_ref,
-        true,
-        &mut st,
-        ptr::null_mut(),
-        ptr::null_mut(),
-    );
+    let wr = seg_walk_op(seg, &score_ref, true, &mut st, None, ptr::null_mut());
     unsafe {
         r3_host_mcxt_switch(old);
         r3_host_mcxt_reset(vctx.walk_cx);
@@ -346,7 +340,7 @@ pub(crate) fn verify_step_totals(
     vctx_ptr: *mut c_void,
 ) -> Result<(), SiftError> {
     let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };
-    let r = pg_op(30, 9, |c| c.p[0] = snap.cast_mut())?;
+    let r = pg_op(30, 9, pg_args([snap.cast_mut()]))?;
     if vctx.ndocs != r.u[0] || vctx.sum_dl != r.u[1] {
         return Err(SiftError::CorruptIndex {
             msg: format!(
@@ -624,12 +618,11 @@ pub(crate) fn verify_step_heap(
                 wr?;
             }
         }
-        let _ = pg_op(30, 8, |c| {
-            c.p[0] = index;
-            c.p[1] = snapshot;
-            c.p[2] = cxt;
-            c.p[3] = (&raw mut ctx).cast();
-        })?;
+        let _ = pg_op(
+            30,
+            8,
+            pg_args([index, snapshot, cxt, (&raw mut ctx).cast()]),
+        )?;
         if let Some(e) = ctx.err.take() {
             return Err(e);
         }
@@ -653,20 +646,18 @@ pub(crate) fn bm25_check(
         walk_cx: ptr::null_mut(),
         seg_idx: 0,
     };
-    let _ = pg_op(30, 7, |c| {
-        c.p[0] = ck;
-        c.u[0] = u64::from(indexoid);
-        c.b[0] = heapallindexed;
-        c.p[1] = (&raw mut vctx).cast();
-    })?;
+    let _ = pg_op(
+        30,
+        7,
+        pg_args([ck, (&raw mut vctx).cast()])
+            .uints([u64::from(indexoid)])
+            .flags([heapallindexed]),
+    )?;
     Ok(())
 }
 
 pub(crate) fn sql_sift_verify(fcinfo: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
-    let r = pg_op(30, 7, |c| {
-        c.p[0] = fcinfo;
-        c.b[1] = true;
-    })?;
+    let r = pg_op(30, 7, pg_args([fcinfo]).flags([false, true]))?;
     if r.b[0] {
         unsafe { *out = r.u[0] };
         return Ok(());
@@ -678,10 +669,14 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
     fcinfo: *mut c_void,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    let beg = pg_op(30, 0, |c| {
-        c.p[0] = fcinfo;
-        c.p[1] = c"test_wbuf_legacy_summary".as_ptr().cast_mut().cast();
-    })?;
+    let beg = pg_op(
+        30,
+        0,
+        pg_args([
+            fcinfo,
+            c"test_wbuf_legacy_summary".as_ptr().cast_mut().cast(),
+        ]),
+    )?;
     let index = beg.p[1];
     let snap = beg.p[2];
     let mut nsegs: c_int = 0;
@@ -693,11 +688,13 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
             if e.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
-            let r = pg_op(2, 0, |c| {
-                c.p[0] = index;
-                c.u[0] = u64::from(e.header_blk);
-                c.i[1] = i64::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE);
-            })?;
+            let r = pg_op(
+                2,
+                0,
+                pg_args([index])
+                    .uints([u64::from(e.header_blk)])
+                    .ints([i64::from(sift_abi::SIFT_BUF_LOCK_EXCLUSIVE)]),
+            )?;
             let buf = r.i[2];
             if r.b[0]
                 && r.u[1] == u64::from(SIFT_PT_WBUFHEADER)
@@ -715,22 +712,23 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
                 let magic = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
                 if magic == SIFT_WBUF_SUMMARY_MAGIC {
                     raw[4..8].fill(0);
-                    let _ = pg_op(2, 2, |c| {
-                        c.p[0] = index;
-                        c.i[1] = buf;
-                        c.p[1] = raw.as_ptr().cast_mut().cast();
-                        c.b[0] = false;
-                    })?;
+                    let _ = pg_op(
+                        2,
+                        2,
+                        pg_args([index, raw.as_ptr().cast_mut().cast()])
+                            .ints([buf])
+                            .flags([false]),
+                    )?;
                     rw += 1;
                 }
             }
-            let _ = pg_op(2, 1, |c| c.i[1] = buf);
+            let _ = pg_op(2, 1, pg_args([]).ints([buf]));
             break;
         }
         Ok(())
     })();
-    let _ = pg_op(10, 2, |c| c.p[0] = snap);
-    let _ = pg_op(30, 3, |c| c.p[0] = index);
+    let _ = pg_op(10, 2, pg_args([snap]));
+    let _ = pg_op(30, 3, pg_args([index]));
     res?;
     unsafe { *out = rw as u64 };
     Ok(())

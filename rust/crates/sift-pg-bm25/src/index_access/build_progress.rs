@@ -1,7 +1,9 @@
 //! Index build progress, document extraction and uniqueness checks.
 
+use crate::index_access::guarded_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -55,10 +57,9 @@ pub(crate) unsafe fn table_open_rs(
     relid: u32,
     must_exist: bool,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let oid = if must_exist {
                 sift_rel_must_exist(relid)
             } else {
@@ -70,9 +71,8 @@ pub(crate) unsafe fn table_open_rs(
 }
 
 pub(crate) unsafe fn scan_close_state_rs(state: *mut c_void, errctx: *mut c_void, elapsed_us: i64) {
-    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        guarded_status(&mut eb, || {
+        guarded_call(|| {
             if !state.is_null() {
                 sift_state_close(state.cast());
             }
@@ -113,12 +113,10 @@ pub(crate) unsafe fn doc_deconstruct_array_rs(
     elems_out: *mut *mut u64,
     nulls_out: *mut *mut bool,
     n_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
-            let mut a = Bm25aCall::default();
-            a.u[0] = datum;
+        guarded_call(|| {
+            let mut a = Bm25aCall::new([]).uints([datum]);
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_doc(6, &mut a, &mut eb), &eb);
             let arr = a.p[0];
@@ -136,9 +134,8 @@ pub(crate) unsafe fn doc_deconstruct_array_rs(
 }
 
 pub(crate) unsafe fn attr_src_close_rs(heap: *mut c_void, slot: *mut c_void) {
-    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        guarded_status(&mut eb, || {
+        guarded_call(|| {
             if !slot.is_null() {
                 ExecDropSingleTupleTableSlot(slot);
             }
@@ -224,33 +221,29 @@ pub(crate) unsafe fn extract_analyze_source_rs(
     emit_cb: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool),
     emit_arg: *mut c_void,
     dl_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut buf = [0u8; 8192];
-    unsafe {
-        guarded_status(err, || {
-            *dl_out = crate::analyze_api::sift_analyze_source(
-                an.cast(),
-                len,
-                Some(read_cb),
-                read_arg,
-                buf.as_mut_ptr(),
-                8192,
-                Some(emit_cb),
-                emit_arg,
-            );
-        })
-    }
+    guarded_call(|| unsafe {
+        *dl_out = crate::analyze_api::sift_analyze_source(
+            an.cast(),
+            len,
+            Some(read_cb),
+            read_arg,
+            buf.as_mut_ptr(),
+            8192,
+            Some(emit_cb),
+            emit_arg,
+        )
+    })
 }
 
 pub(crate) unsafe fn build_progress_start_rs(
     heap: *mut c_void,
     index: *mut c_void,
     reltuples: f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             sift_progress_build(heap, index, c"scan".as_ptr());
             if reltuples > 0.0 {
                 sift_progress_build_phase(c"scan".as_ptr(), reltuples as u64);
@@ -266,18 +259,16 @@ pub(crate) unsafe fn build_progress_start_rs(
 pub(crate) unsafe fn build_progress_phase_rs(
     phase: c_int,
     is_worker: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     if is_worker {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             pgstat_progress_update_param(PROGRESS_CREATEIDX_SUBPHASE, i64::from(phase));
             #[cfg(feature = "testing")]
             {
-                let mut a = Bm25aCall::default();
-                a.i[0] = i64::from(phase);
+                let mut a = Bm25aCall::new([]).ints([i64::from(phase)]);
                 let mut eb = SiftErrBuf::zeroed();
                 check_st(bm25a_leaf_build(5, &mut a, &mut eb), &eb);
             }
@@ -286,9 +277,8 @@ pub(crate) unsafe fn build_progress_phase_rs(
 }
 
 pub(crate) unsafe fn build_progress_docs_rs(delta: u64) {
-    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        guarded_status(&mut eb, || {
+        guarded_call(|| {
             sift_progress_build_rows(delta as u32);
             pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, delta as i64);
         })
@@ -368,8 +358,7 @@ pub(crate) unsafe fn build_progress_write_rs(
             pgstat_progress_update_multi_param(5, ps.as_ptr(), vs.as_ptr());
             #[cfg(feature = "testing")]
             if !is_init && step_docs == PROGRESS_DOCS {
-                let mut a = Bm25aCall::default();
-                a.i[0] = 103;
+                let mut a = Bm25aCall::new([]).ints([103]);
                 let mut eb = SiftErrBuf::zeroed();
                 check_st(bm25a_leaf_build(5, &mut a, &mut eb), &eb);
             }
@@ -383,9 +372,8 @@ pub(crate) unsafe fn build_progress_end_rs(
     nsegs: c_int,
     elapsed_us: i64,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        guarded_status(&mut eb, || {
+        guarded_call(|| {
             sift_progress_build_end();
             if sift_ux_should_emit_build(elapsed_us, docs as u64, false, false) {
                 let mut cb = [0; 32];
@@ -410,8 +398,7 @@ pub(crate) unsafe fn build_progress_end_rs(
                     SIFT_FORMAT_MINOR,
                 ))
                 .unwrap_or_default();
-                let mut a = Bm25aCall::default();
-                a.p[0] = msg.as_ptr().cast_mut().cast();
+                let mut a = Bm25aCall::new([msg.as_ptr().cast_mut().cast()]);
                 let _ = bm25a_leaf_build(10, &mut a, ptr::null_mut());
             }
         })
@@ -428,11 +415,9 @@ pub(crate) unsafe fn build_home_init_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let mut a = Bm25aCall::default();
-            a.p[0] = cxt;
-            a.p[1] = shared;
-            a.i[0] = i64::from(worker);
-            a.u[0] = resident_budget as u64;
+            let mut a = Bm25aCall::new([cxt, shared])
+                .ints([i64::from(worker)])
+                .uints([resident_budget as u64]);
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_build(28, &mut a, &mut eb), &eb);
             if shared.is_null() {
@@ -445,14 +430,13 @@ pub(crate) unsafe fn build_home_init_rs(
     }
 }
 
-pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             sift_par_wait(ldr);
             #[cfg(feature = "testing")]
             {
-                let mut a = Bm25aCall::default();
-                a.p[0] = ldr;
+                let mut a = Bm25aCall::new([ldr]);
                 let _ = bm25a_leaf_build(43, &mut a, ptr::null_mut());
             }
             sift_par_end(ldr);
@@ -461,12 +445,10 @@ pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut c_void, err: *mut SiftErrBu
 }
 
 pub(crate) unsafe fn build_worker_signal_scanned_rs(shared: *mut c_void) {
-    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        guarded_status(&mut eb, || {
+        guarded_call(|| {
             sift_progress_checkpoint();
-            let mut a = Bm25aCall::default();
-            a.p[0] = shared;
+            let mut a = Bm25aCall::new([shared]);
             let _ = bm25a_leaf_build(45, &mut a, ptr::null_mut());
         })
     };
@@ -475,12 +457,10 @@ pub(crate) unsafe fn build_worker_signal_scanned_rs(shared: *mut c_void) {
 /* ---- Unique & Funcs Rust implementations ---- */
 
 pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: *mut c_void, estate: *mut c_void) {
-    let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        guarded_status(&mut eb, || {
+        guarded_call(|| {
             if !fetch.is_null() {
-                let mut a = Bm25aCall::default();
-                a.p[0] = fetch;
+                let mut a = Bm25aCall::new([fetch]);
                 let _ = bm25a_leaf_uniq(1, &mut a, ptr::null_mut());
             }
             ExecDropSingleTupleTableSlot(slot);
@@ -494,11 +474,10 @@ pub(crate) unsafe fn unique_lock_tid_rs(
     blk: u32,
     off: u16,
     unlock: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             if unlock {
                 UnlockTuple(heap, tid.as_mut_ptr().cast(), EXCLUSIVE_LOCK);
             } else {
@@ -514,11 +493,10 @@ pub(crate) unsafe fn unique_wait_rs(
     spec_token: u32,
     blk: u32,
     off: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             if spec_token != 0 {
                 SpeculativeInsertionWait(xid, spec_token);
             } else {
@@ -553,9 +531,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
             let mut cols = String::new();
             let mut vals = String::new();
             for k in 0..iinfo.nkeyatts {
-                let mut a = Bm25aCall::default();
-                a.p[0] = index;
-                a.i[0] = i64::from(k);
+                let mut a = Bm25aCall::new([index]).ints([i64::from(k)]);
                 let _ = bm25a_leaf_uniq(19, &mut a, ptr::null_mut());
                 let name = CStr::from_ptr(a.p[1].cast()).to_string_lossy();
                 let typid = a.u[0] as u32;
@@ -583,9 +559,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
             detail_opt = std::ffi::CString::new(d).ok();
         })
     });
-    let mut a = Bm25aCall::default();
-    a.p[0] = heap;
-    a.p[1] = index;
+    let mut a = Bm25aCall::new([heap, index]);
     a.p[2] = detail_opt
         .as_ref()
         .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());

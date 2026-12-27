@@ -1,6 +1,7 @@
 //! Direct C-ABI entrypoints for BM25 segment writer and reader
 //! (replaces `src/bm25/bridge/seg_ext.c` and writer/reader trampolines in `seg_host.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -38,44 +39,34 @@ pub unsafe extern "C" fn sift_segw_begin(
     budget: usize,
 ) -> *mut CSiftSegmentWriter {
     let mut w: *mut CSiftSegmentWriter = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe {
-        sift_rs_r3_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget, &mut w, &mut eb)
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget, &mut w, eb)
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     w
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_segw_fields(w: *mut CSiftSegmentWriter, nfields: c_int) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_fields(w, nfields, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_fields(w, nfields, eb)) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_segw_attrs(w: *mut CSiftSegmentWriter, src: *const CSiftAttrSrc) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_attrs(w, src, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_attrs(w, src, eb)) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_segw_captured_attrs(w: *mut CSiftSegmentWriter, layout: u16) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_captured_attrs(w, layout, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_captured_attrs(w, layout, eb)) };
 }
 
 /// # Safety
@@ -89,11 +80,10 @@ pub unsafe fn sift_segw_add_docs_attrs(
     nulls: *const u8,
     n: c_int,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_add_docs_attrs(w, keys, dl, fdl, values, nulls, n, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe {
+        checked_call(|eb| sift_rs_r3_segw_add_docs_attrs(w, keys, dl, fdl, values, nulls, n, eb))
+    };
 }
 
 /// # Safety
@@ -113,11 +103,8 @@ pub unsafe extern "C" fn sift_segw_add_docs(
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_segw_finish_docs(w: *mut CSiftSegmentWriter) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_finish_docs(w, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_finish_docs(w, eb)) };
 }
 
 /// # Safety
@@ -129,11 +116,10 @@ pub unsafe extern "C" fn sift_segw_begin_term(
     len: c_int,
 ) -> *mut c_void {
     let mut pw: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_begin_term(w, term.cast::<u8>(), len, &mut pw, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe {
+        checked_call(|eb| sift_rs_r3_segw_begin_term(w, term.cast::<u8>(), len, &mut pw, eb))
+    };
     pw
 }
 
@@ -141,11 +127,8 @@ pub unsafe extern "C" fn sift_segw_begin_term(
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segw_end_term(w: *mut CSiftSegmentWriter) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_end_term(w, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_end_term(w, eb)) };
 }
 
 /// # Safety
@@ -158,23 +141,22 @@ pub unsafe fn sift_segw_begin_range(
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
     let mut w: *mut CSiftSegmentWriter = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe {
-        sift_rs_r3_segw_begin_range(
-            post,
-            ent,
-            None,
-            ptr::null_mut(),
-            ref_p,
-            mcxt,
-            f21,
-            &mut w,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_segw_begin_range(
+                post,
+                ent,
+                None,
+                ptr::null_mut(),
+                ref_p,
+                mcxt,
+                f21,
+                &mut w,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     w
 }
 
@@ -189,23 +171,22 @@ pub unsafe fn sift_segw_begin_emit(
     f21: bool,
 ) -> *mut CSiftSegmentWriter {
     let mut w: *mut CSiftSegmentWriter = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe {
-        sift_rs_r3_segw_begin_range(
-            sw,
-            ptr::null_mut(),
-            emit,
-            arg,
-            ref_p,
-            mcxt,
-            f21,
-            &mut w,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_segw_begin_range(
+                sw,
+                ptr::null_mut(),
+                emit,
+                arg,
+                ref_p,
+                mcxt,
+                f21,
+                &mut w,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     w
 }
 
@@ -219,23 +200,19 @@ pub unsafe fn sift_segw_receive_term(
     read_cb: unsafe extern "C" fn(*mut c_void, *mut c_void, usize),
     arg: *mut c_void,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe {
-        sift_rs_r3_segw_receive_term(w, term.cast::<u8>(), len, info, read_cb, arg, &mut eb)
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_segw_receive_term(w, term.cast::<u8>(), len, info, read_cb, arg, eb)
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_segw_adopt_fst(w: *mut CSiftSegmentWriter, sp: *mut c_void, estimate: u64) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_adopt_fst(w, sp, estimate, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_adopt_fst(w, sp, estimate, eb)) };
 }
 
 /// # Safety
@@ -264,22 +241,16 @@ pub unsafe fn sift_segw_adopt_range(
     nterms: u64,
     ref_p: *const CSiftScoreRef,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_adopt_range(w, post, ent, nterms, ref_p, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_adopt_range(w, post, ent, nterms, ref_p, eb)) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_segw_finish(w: *mut CSiftSegmentWriter, entry: *mut SiftSegEntry) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust writer.
-    let st = unsafe { sift_rs_r3_segw_finish(w, entry, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_finish(w, entry, eb)) };
 }
 
 /* ---- Segment Reader & DocMap C-ABI entrypoints ---- */
@@ -293,11 +264,8 @@ pub unsafe extern "C" fn sift_seg_open(
     mcxt: *mut c_void,
 ) -> *mut CSiftSegment {
     let mut seg: *mut CSiftSegment = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust segment opener.
-    let st = unsafe { sift_rs_r3_seg_open(index, entry, mcxt, false, &mut seg, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt, false, &mut seg, eb)) };
     seg
 }
 
@@ -309,11 +277,8 @@ pub unsafe fn sift_seg_open_once(
     mcxt: *mut c_void,
 ) -> *mut CSiftSegment {
     let mut seg: *mut CSiftSegment = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust segment opener.
-    let st = unsafe { sift_rs_r3_seg_open(index, entry, mcxt, true, &mut seg, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_open(index, entry, mcxt, true, &mut seg, eb)) };
     seg
 }
 
@@ -322,22 +287,16 @@ pub unsafe fn sift_seg_open_once(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn docmap(seg: *mut CSiftSegment) -> *mut CDocMap {
     let mut dm: *mut CDocMap = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust docmap loader.
-    let st = unsafe { sift_rs_r3_docmap(seg, &mut dm, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_docmap(seg, &mut dm, eb)) };
     dm
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn load_sb(seg: *mut CSiftSegment, dm: *mut CDocMap, i: i64) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust docmap loader.
-    let st = unsafe { sift_rs_r3_load_sb(seg, dm, i, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_load_sb(seg, dm, i, eb)) };
 }
 
 /// # Safety
@@ -345,11 +304,8 @@ pub unsafe fn load_sb(seg: *mut CSiftSegment, dm: *mut CDocMap, i: i64) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loaded(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
     let mut dm: *mut CDocMap = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust docmap loader.
-    let st = unsafe { sift_rs_r3_loaded(seg, dc, &mut dm, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_loaded(seg, dc, &mut dm, eb)) };
     dm
 }
 
@@ -358,11 +314,8 @@ pub unsafe extern "C" fn loaded(seg: *mut CSiftSegment, dc: *const CSiftDocChunk
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn indexed(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
     let mut dm: *mut CDocMap = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust docmap indexer.
-    let st = unsafe { sift_rs_r3_indexed(seg, dc, &mut dm, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_indexed(seg, dc, &mut dm, eb)) };
     dm
 }
 
@@ -375,11 +328,8 @@ pub unsafe extern "C" fn sift_seg_docs_next(
     dc: *mut CSiftDocChunk,
 ) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust segment doc iterator.
-    let st = unsafe { sift_rs_r3_seg_docs_next(seg, sb, dc, &mut ok, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_docs_next(seg, sb, dc, &mut ok, eb)) };
     ok
 }
 
@@ -395,11 +345,8 @@ pub unsafe fn sift_seg_docs(seg: *mut CSiftSegment, sb: u32, dc: *mut CSiftDocCh
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_seg_sb_dirty(seg: *mut CSiftSegment, sb: u32) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust dirty probe.
-    let st = unsafe { sift_rs_r3_seg_sb_dirty(seg, sb, &mut ok, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_sb_dirty(seg, sb, &mut ok, eb)) };
     ok
 }
 
@@ -414,11 +361,8 @@ pub unsafe extern "C" fn sift_seg_page(
     dl: *mut *const u16,
 ) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust page accessor.
-    let st = unsafe { sift_rs_r3_seg_page(seg, dc, page, present, dl, &mut ok, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_page(seg, dc, page, present, dl, &mut ok, eb)) };
     ok
 }
 
@@ -426,11 +370,8 @@ pub unsafe extern "C" fn sift_seg_page(
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn sift_seg_attr_ncols(seg: *mut CSiftSegment) -> c_int {
     let mut n: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust attr ncols query.
-    let st = unsafe { sift_rs_r3_seg_attr_ncols(seg, &mut n, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_attr_ncols(seg, &mut n, eb)) };
     n
 }
 
@@ -444,9 +385,6 @@ pub unsafe fn sift_seg_block_attr(
     col: c_int,
     out: *mut CSiftAttrBlock,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust block attr reader.
-    let st = unsafe { sift_rs_r3_seg_block_attr(seg, dc, block, want, col, out, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_block_attr(seg, dc, block, want, col, out, eb)) };
 }

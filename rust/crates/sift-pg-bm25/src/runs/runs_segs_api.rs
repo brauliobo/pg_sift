@@ -1,6 +1,7 @@
 //! Direct C-ABI entrypoints for BM25 segment read plans, cuts, segment-direct merges,
 //! and segment-to-run streaming (split from `runs_api.rs`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -480,23 +481,22 @@ unsafe extern "C" fn dump_postings_cb(
     n: c_int,
 ) {
     let ds = arg.cast::<DumpState>();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: dumps postings batch into run IO.
-    let st = unsafe {
-        sift_rs_r3_dump_postings(
-            &raw mut (*ds).io,
-            &raw mut (*ds).prev,
-            keys,
-            tf,
-            dl,
-            pos,
-            poslen,
-            n,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_dump_postings(
+                &raw mut (*ds).io,
+                &raw mut (*ds).prev,
+                keys,
+                tf,
+                dl,
+                pos,
+                poslen,
+                n,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
 }
 
 /// # Safety

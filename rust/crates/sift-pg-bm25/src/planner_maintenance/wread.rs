@@ -1,6 +1,7 @@
 //! Write-buffer reader, VACUUM bulkdelete, and structural verification
 //! (migrated from `src/host_pg/bm25_wread.c`).
 
+use super::pg_args;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -11,7 +12,7 @@ use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
 use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_collect_page_docs, wbuf_verify_page};
 use sift_host::SiftError;
 
-use super::{Bm25PgCall, pg_op, pg_op_st};
+use super::{Bm25PgCall, pg_op};
 use crate::SiftSegEntry;
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -120,12 +121,12 @@ pub(crate) fn page_ruled_out_cb(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     } else {
         (ph.bloom.as_ptr(), 4)
     };
-    let res = pg_op(3, 5, |x| {
-        x.p[0] = f as *mut c_void;
-        x.p[1] = r.filter_arg;
-        x.p[2] = bloom_ptr.cast_mut().cast();
-        x.i[1] = i64::from(nwords);
-    })?;
+    let res = pg_op(
+        3,
+        5,
+        pg_args([f as *mut c_void, r.filter_arg, bloom_ptr.cast_mut().cast()])
+            .ints([i64::from(nwords)]),
+    )?;
     c.b[0] = !res.b[0];
     Ok(())
 }
@@ -134,11 +135,11 @@ impl WbufPageHost for WbufPageState {
     fn next_page(&mut self, force: bool) -> Result<Option<(usize, u16, bool)>, SiftError> {
         self.force = force;
         loop {
-            let res = pg_op(3, 1, |c| {
-                c.p[0] = self.lane_it;
-                c.p[1] = self.page.cast();
-                c.u[0] = self.hs as u64;
-            })?;
+            let res = pg_op(
+                3,
+                1,
+                pg_args([self.lane_it, self.page.cast()]).uints([self.hs as u64]),
+            )?;
             if !res.b[0] {
                 return Ok(None);
             }
@@ -223,12 +224,16 @@ pub(crate) fn wbuf_open(
         drop_handle: ptr::null_mut(),
     });
     let r_ptr = Box::into_raw(r_box);
-    let init = pg_op(3, 0, |c| {
-        c.p[0] = mcxt;
-        c.p[1] = index;
-        c.p[2] = (entry as *const SiftSegEntry).cast_mut().cast();
-        c.p[3] = r_ptr.cast();
-    });
+    let init = pg_op(
+        3,
+        0,
+        pg_args([
+            mcxt,
+            index,
+            (entry as *const SiftSegEntry).cast_mut().cast(),
+            r_ptr.cast(),
+        ]),
+    );
     let init = match init {
         Ok(v) => v,
         Err(e) => {
@@ -405,16 +410,20 @@ pub(crate) fn wbuf_bulkdelete(
 ) -> Result<i64, SiftError> {
     let mcxt = unsafe { r3_host_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
-    let res = pg_op(3, 2, |c| {
-        c.p[0] = index;
-        c.p[1] = (entry as *const SiftSegEntry).cast_mut().cast();
-        c.u[0] = unsafe { (*r).st.hs as u64 };
-        c.p[2] = unsafe { (*r).st.page.cast() };
-        c.p[3] = r.cast();
-        c.p[4] = cb;
-        c.p[5] = cbstate;
-        c.p[6] = stats;
-    });
+    let res = pg_op(
+        3,
+        2,
+        pg_args([
+            index,
+            (entry as *const SiftSegEntry).cast_mut().cast(),
+            unsafe { (*r).st.page.cast() },
+            r.cast(),
+            cb,
+            cbstate,
+            stats,
+        ])
+        .uints([unsafe { (*r).st.hs as u64 }]),
+    );
     unsafe { wbuf_close(r) };
     Ok(res?.i[1])
 }
@@ -443,12 +452,16 @@ pub(crate) fn verify_page_cb(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 pub(crate) fn wbuf_verify(index: *mut c_void, entry: &SiftSegEntry) -> Result<u64, SiftError> {
     let mcxt = unsafe { r3_host_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
-    let res = pg_op(3, 3, |c| {
-        c.p[0] = index;
-        c.p[1] = (entry as *const SiftSegEntry).cast_mut().cast();
-        c.u[0] = unsafe { (*r).st.hs as u64 };
-        c.p[2] = r.cast();
-    });
+    let res = pg_op(
+        3,
+        3,
+        pg_args([
+            index,
+            (entry as *const SiftSegEntry).cast_mut().cast(),
+            r.cast(),
+        ])
+        .uints([unsafe { (*r).st.hs as u64 }]),
+    );
     unsafe { wbuf_close(r) };
     Ok(res?.u[1])
 }
@@ -479,7 +492,7 @@ pub(crate) fn sql_test_wbuf_walk_calls(
     fcinfo: *mut c_void,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    let c = pg_op(3, 4, |c| c.p[0] = fcinfo)?;
+    let c = pg_op(3, 4, pg_args([fcinfo]))?;
     let val = TEST_WBUF_WALKS.with(|w| {
         let v = w.get();
         if c.b[0] {
@@ -556,10 +569,4 @@ pub(crate) unsafe fn wbuf_finish_st(
         }
         Ok(())
     })
-}
-
-#[allow(dead_code)]
-pub(crate) fn wbuf_unused_pg_op_st()
--> fn(i32, i64, fn(&mut Bm25PgCall), *mut SiftErrBuf) -> (SiftStatus, Bm25PgCall) {
-    pg_op_st
 }

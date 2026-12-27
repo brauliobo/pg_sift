@@ -1,9 +1,11 @@
 //! Rust orchestration for parallel BM25 build ranges, FST streaming, and stitching.
 //! thin `SIFT_HOST_TRY` PG leaves for `SiftBuildShared` sync/fields and `shm_mq`.
 
+use crate::index_access::guarded_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_host::SiftError;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
@@ -16,7 +18,7 @@ use crate::fst_api::{
 use crate::host::{
     check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_mcxt_delete,
     r3_host_mcxt_switch, r3_host_mem_sample, r3_host_spool_close, r3_host_spool_read,
-    r3_host_spool_seek, r3_raise_err,
+    r3_host_spool_seek,
 };
 use crate::host_ops::io_ops::{
     r3_host_spool_delete, r3_host_spool_open, r3_host_spool_shared_named, r3_runs_spool_export,
@@ -116,13 +118,7 @@ pub(crate) unsafe fn mcxt_enter_small(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn check_st(st: SiftStatus, eb: &SiftErrBuf) {
-    if st != SiftStatus::Ok {
-        // SAFETY: caller holds zero live `Drop` locals; diverges to enclosing `SIFT_HOST_TRY`.
-        unsafe { r3_raise_err(st, eb) };
-    }
-}
+pub(crate) use crate::query_api::check_r3 as check_st;
 
 #[inline]
 pub(crate) unsafe fn rng_field(
@@ -130,9 +126,7 @@ pub(crate) unsafe fn rng_field(
     sub: i64,
     fill: impl FnOnce(&mut Bm25aCall),
 ) -> Bm25aCall {
-    let mut a = Bm25aCall::default();
-    a.p[0] = sh;
-    a.i[0] = sub;
+    let mut a = Bm25aCall::new([sh]).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_ranges(11, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
@@ -171,8 +165,7 @@ pub(crate) unsafe fn sh_ptrs(
 
 #[inline]
 unsafe fn mq_op(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
-    let mut a = Bm25aCall::default();
-    a.i[0] = sub;
+    let mut a = Bm25aCall::new([]).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     let mut out_p = ptr::null_mut();
@@ -427,11 +420,10 @@ pub(crate) unsafe fn ranges_write_one_rs(
     g: c_int,
     i: c_int,
     budget: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: encodes one term range into shared spools inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let (cx, old) = mcxt_enter_small(c"sift range".as_ptr(), &mut eb);
             let (fs, arena, ref_p, _, _, f21, _, _) = sh_ptrs(sh);
@@ -461,14 +453,10 @@ pub(crate) unsafe fn ranges_write_one_rs(
     }
 }
 
-pub(crate) unsafe fn ranges_write_fst_rs(
-    sh: *mut c_void,
-    g: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<(), SiftError> {
     // SAFETY: streams range entry spools into shared FST spool inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let (cx, old) = mcxt_enter_small(c"sift range fst".as_ptr(), &mut eb);
             let (fs, arena, _, _, _, _, _, _) = sh_ptrs(sh);
@@ -566,11 +554,10 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
     sh: *mut c_void,
     idx: *mut c_void,
     seg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: streams resident ranges over `shm_mq` inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(sh, &mut rinfo);
@@ -633,11 +620,10 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
     sw: *mut c_void,
     g: c_int,
     i: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: adopts range `i` postings and entries into `sw` inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let mut rinfo = Bm25aRangesInfo::default();
             bm25a_ranges_info(sh, &mut rinfo);
@@ -694,11 +680,10 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
     g: c_int,
     external_fst: bool,
     entry_out: *mut SiftSegEntry,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: finishes segment writer and adopts external FST spool if enabled.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let (fs, arena, _, _, _, _, _, _) = sh_ptrs(sh);
             let mut fref = CSiftSpoolRef::default();
@@ -744,11 +729,10 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
     reader_mem_out: *mut usize,
     splittable_out: *mut bool,
     plan_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: probes run splittability and computes term cuts inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let rs = runs.cast::<*mut CSiftRun>();
             let spl = sift_runs_splittable(rs, nruns);
             let rmem = sift_runs_reader_mem(nruns);

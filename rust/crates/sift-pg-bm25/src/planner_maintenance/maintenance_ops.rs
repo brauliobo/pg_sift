@@ -58,10 +58,7 @@ use crate::planner_maintenance::pg_syms::{
 };
 use crate::planner_maintenance::{Bm25PgCall, sift_bm25_pg_op};
 use crate::runs::runs_api::sift_runs_write;
-use crate::runs::runs_segs_api::{
-    sift_run_from_segment, sift_seg_read_plan_admit, sift_segs_cuts, sift_segs_write,
-    sift_segs_write_docs,
-};
+use crate::runs::runs_segs_api::{sift_run_from_segment, sift_segs_cuts, sift_segs_write_docs};
 use crate::runs::{CSiftRun, CSiftTermCut};
 use crate::seg_abi::{
     CItemPointerData, CSiftScoreRef, CSiftSegSink, CSiftSegment, SIFT_SEG_POSITIONS,
@@ -97,7 +94,7 @@ struct HealCtx {
     max: c_int,
 }
 
-unsafe extern "C" fn merge_budget_for_cb(n: c_int) -> usize {
+pub(super) unsafe extern "C" fn merge_budget_for_cb(n: c_int) -> usize {
     sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, n, 1)
 }
 
@@ -296,46 +293,8 @@ pub(crate) fn try_maint_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), Sif
                 _ => {}
             }
         })),
-        (13, 4 | 5 | 8 | 11 | 12) => Some(pg_try(|| unsafe {
+        (13, 8 | 11 | 12) => Some(pg_try(|| unsafe {
             match sub {
-                4 => {
-                    if c.i[1] == 0 {
-                        c.p[3] = sift_run_from_segment(c.p[0].cast(), c.p[1].cast(), c.p[2]).cast();
-                    } else if c.i[1] == 1 {
-                        sift_runs_write(
-                            c.p[2].cast(),
-                            c.i[2] as c_int,
-                            c.p[1],
-                            sift_store_new_gen(c.p[0]),
-                            c.p[3].cast(),
-                            c.p[4].cast(),
-                        );
-                    } else {
-                        sift_segs_write(
-                            c.p[2].cast(),
-                            c.i[2] as c_int,
-                            c.u[0] as usize,
-                            c.p[1],
-                            sift_store_new_gen(c.p[0]),
-                            c.p[3].cast(),
-                            c.p[4].cast(),
-                        );
-                    }
-                }
-                5 => {
-                    let mut nw = c.i[2] as c_int;
-                    let mut stream = false;
-                    c.i[3] = i64::from(sift_seg_read_plan_admit(
-                        c.p[0].cast(),
-                        c.i[1] as c_int,
-                        nw,
-                        merge_budget_for_cb,
-                        &mut nw,
-                        &mut stream,
-                    ));
-                    c.i[2] = i64::from(nw);
-                    c.b[0] = stream;
-                }
                 8 => {
                     let old = r3_host_mcxt_switch(c.p[0]);
                     let segs = c.p[1].cast::<*mut CSiftSegment>();

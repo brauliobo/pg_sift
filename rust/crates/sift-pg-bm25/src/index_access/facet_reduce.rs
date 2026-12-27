@@ -1,6 +1,8 @@
 //! Facet write-buffer ordering (`FacetBufferState`) and two-stage top-K
 //! reduction (`FacetReduceState`).
 
+use crate::index_access::facet_access::{facet_buf_tsort_op_rs, facet_sort_kb_rs};
+use crate::index_access::facet_exec::facet_wbuf_scan_rs;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -9,10 +11,7 @@ use sift_bm25::facet_buf::{facet_buf_decode_rec, facet_buf_encode_rec, facet_buf
 use sift_host::SiftError;
 
 use crate::guard::{host_try, opt_slice};
-use crate::index_access::host_build::{
-    bm25a_facet_buf_tsort_op_try, bm25a_facet_reduce_op_try, bm25a_facet_sort_kb,
-    bm25a_facet_stat_inc, bm25a_facet_wbuf_scan_try,
-};
+use crate::index_access::host_build::{bm25a_facet_reduce_op_try, bm25a_facet_stat_inc};
 use crate::index_access::host_system::{bm25a_limit, bm25a_phase_visit, bm25a_work_mem_kb};
 use crate::index_access::{check_interrupts, with_mcxt};
 
@@ -55,8 +54,8 @@ impl FacetBufferState {
             if cutoff != u32::MAX {
                 let (mut _ol, mut _ok) = (0, false);
                 let skb = facet_buf_sort_kb(kb);
-                host_try(|eb| unsafe {
-                    bm25a_facet_buf_tsort_op_try(
+                unsafe {
+                    facet_buf_tsort_op_rs(
                         0,
                         skb,
                         ptr::null(),
@@ -66,9 +65,8 @@ impl FacetBufferState {
                         0,
                         &mut _ol,
                         &mut _ok,
-                        eb,
                     )
-                })?;
+                }?;
             }
             struct WbufCtx<'a> {
                 tsort_handle: *mut c_void,
@@ -98,8 +96,8 @@ impl FacetBufferState {
                 if let Some(enc) = enc_opt {
                     unsafe { bm25a_facet_stat_inc(STAT_WBUF_ORDERED, 1) };
                     let (mut _ol, mut _ok) = (0, false);
-                    if let Err(e) = host_try(|eb| unsafe {
-                        bm25a_facet_buf_tsort_op_try(
+                    if let Err(e) = unsafe {
+                        facet_buf_tsort_op_rs(
                             1,
                             0,
                             rec.as_ptr(),
@@ -109,9 +107,8 @@ impl FacetBufferState {
                             0,
                             &mut _ol,
                             &mut _ok,
-                            eb,
                         )
-                    }) {
+                    } {
                         wc.err = Some(e);
                         return SiftStatus::ErrInvariant;
                     }
@@ -132,15 +129,15 @@ impl FacetBufferState {
                 err: None,
             };
             host_try(|eb| unsafe {
-                bm25a_facet_wbuf_scan_try(fst, wbuf_doc_cb, (&raw mut wctx).cast::<c_void>(), eb)
+                facet_wbuf_scan_rs(fst, wbuf_doc_cb, (&raw mut wctx).cast::<c_void>(), eb)
             })?;
             if let Some(e) = wctx.err.take() {
                 return Err(e);
             }
             if !self.tsort_handle.is_null() {
                 let (mut _ol, mut _ok) = (0, false);
-                host_try(|eb| unsafe {
-                    bm25a_facet_buf_tsort_op_try(
+                unsafe {
+                    facet_buf_tsort_op_rs(
                         2,
                         0,
                         ptr::null(),
@@ -150,9 +147,8 @@ impl FacetBufferState {
                         0,
                         &mut _ol,
                         &mut _ok,
-                        eb,
                     )
-                })?;
+                }?;
             }
             return Ok(());
         }
@@ -162,8 +158,8 @@ impl FacetBufferState {
             check_interrupts()?;
             if self.pending_rec.is_none() {
                 let (mut len, mut ok) = (0, false);
-                host_try(|eb| unsafe {
-                    bm25a_facet_buf_tsort_op_try(
+                unsafe {
+                    facet_buf_tsort_op_rs(
                         3,
                         0,
                         ptr::null(),
@@ -173,9 +169,8 @@ impl FacetBufferState {
                         buf.len() as c_int,
                         &mut len,
                         &mut ok,
-                        eb,
                     )
-                })?;
+                }?;
                 if !ok {
                     break;
                 }
@@ -198,8 +193,8 @@ impl FacetBufferState {
     pub(crate) fn close(&mut self) {
         if !self.tsort_handle.is_null() {
             let (mut _ol, mut _ok) = (0, false);
-            let _ = host_try(|eb| unsafe {
-                bm25a_facet_buf_tsort_op_try(
+            let _ = unsafe {
+                facet_buf_tsort_op_rs(
                     4,
                     0,
                     ptr::null(),
@@ -209,9 +204,8 @@ impl FacetBufferState {
                     0,
                     &mut _ol,
                     &mut _ok,
-                    eb,
                 )
-            });
+            };
             self.tsort_handle = ptr::null_mut();
         }
     }
@@ -271,7 +265,7 @@ impl FacetReduceState {
             let wm = unsafe { bm25a_work_mem_kb() };
             let qtr = wm / 4;
             let lim_kb = unsafe { bm25a_limit(LIMIT_FACET_SORT_KB, qtr.max(0) as u64) } as c_int;
-            let kb = unsafe { bm25a_facet_sort_kb(qtr.min(lim_kb)) };
+            let kb = unsafe { facet_sort_kb_rs(qtr.min(lim_kb)) };
             let mut r = Self {
                 rsinfo,
                 lim,

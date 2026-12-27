@@ -1,6 +1,7 @@
 //! Direct C-ABI entrypoints for `SiftPostingCursor` (replaces `src/bm25/bridge/posting.c`
 //! and `src/bm25/posting/tf.h`).
 
+use crate::query_api::checked_call;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{MaybeUninit, offset_of};
 use core::ptr;
@@ -636,21 +637,12 @@ pub(crate) unsafe extern "C" fn sift_post_window_max_bound(
 /// `c` must be valid and streaming.
 pub unsafe fn sift_post_window_seek(c: *mut CSiftPostingCursor, start: u32, gid: u32) -> u32 {
     let mut out: u32 = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust stream driver.
-    let st = unsafe {
-        sift_rs_ps_window_seek(
-            (*c).stream,
-            c.cast(),
-            &PS_OPS,
-            start,
-            gid,
-            &mut out,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_ps_window_seek((*c).stream, c.cast(), &PS_OPS, start, gid, &mut out, eb)
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     out
 }
 
@@ -787,20 +779,19 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
     mcxt: *mut c_void,
 ) -> *mut CSiftPostingCursor {
     let mut raw: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates clone struct in `mcxt`.
-    let st = unsafe {
-        r3_host_alloc(
-            mcxt,
-            core::mem::size_of::<CSiftPostingCursor>(),
-            false,
-            false,
-            &mut raw,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            r3_host_alloc(
+                mcxt,
+                core::mem::size_of::<CSiftPostingCursor>(),
+                false,
+                false,
+                &mut raw,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     let c = raw.cast::<CSiftPostingCursor>();
     // SAFETY: copies fields, allocates fresh curbuf, clones stream state, rewinds.
     unsafe {

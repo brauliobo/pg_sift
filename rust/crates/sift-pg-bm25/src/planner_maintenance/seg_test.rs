@@ -1,6 +1,7 @@
 //! BM25 SIFT_TESTING SQL harnesses and build memory/phase-gate test hooks
 //! (migrated from `src/host_pg/bm25_seg_test.c` and `src/host_pg/bm25_test.c`).
 
+use super::pg_args;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -99,7 +100,7 @@ pub(crate) fn sql_test_postings(fcinfo: *mut c_void) -> Result<(), SiftError> {
                 &score_ref,
                 false,
                 &mut st,
-                test_emit_post_cb as *mut c_void,
+                Some(test_emit_post_cb),
                 (&raw mut po).cast(),
             );
             unsafe { sift_seg_close(seg) };
@@ -126,14 +127,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
             let mut live_npages = 0u32;
             let wr = open_seg_rs(index, e, cxt, false).and_then(|seg| {
                 live_npages = unsafe { (*(*seg).hdr).live_npages };
-                let r = seg_walk_op(
-                    seg,
-                    &score_ref,
-                    false,
-                    &mut st,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
+                let r = seg_walk_op(seg, &score_ref, false, &mut st, None, ptr::null_mut());
                 unsafe { sift_seg_close(seg) };
                 r
             });
@@ -327,10 +321,7 @@ pub(crate) fn sql_test_bm25_upgrade_format(
     fcinfo: *mut c_void,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    let r = pg_op(32, 0, |c| {
-        c.p[0] = fcinfo;
-        c.i[1] = 1;
-    })?;
+    let r = pg_op(32, 0, pg_args([fcinfo]).ints([1]))?;
     let index = r.p[1];
     let upgraded = r.b[0];
     let res = if upgraded {
@@ -338,10 +329,7 @@ pub(crate) fn sql_test_bm25_upgrade_format(
     } else {
         Ok(())
     };
-    let _ = pg_op(30, 3, |c| {
-        c.p[0] = index;
-        c.b[0] = true;
-    });
+    let _ = pg_op(30, 3, pg_args([index]).flags([true]));
     res?;
     unsafe { *out = u64::from(upgraded) };
     Ok(())
@@ -354,10 +342,7 @@ pub(crate) fn sql_test_blob_op(
     isnull: *mut bool,
 ) -> Result<(), SiftError> {
     if id == 0 {
-        let a = pg_op(32, 0, |c| {
-            c.p[0] = fcinfo;
-            c.i[1] = 2;
-        })?;
+        let a = pg_op(32, 0, pg_args([fcinfo]).ints([2]))?;
         let src = unsafe { opt_slice(a.p[1].cast::<u8>(), a.u[0] as usize) };
         let mut buf = vec![0u8; src.len() + 64];
         buf[..src.len()].copy_from_slice(src);
@@ -365,11 +350,7 @@ pub(crate) fn sql_test_blob_op(
         if det.is_null() {
             unsafe { *isnull = true };
         } else {
-            let d = pg_op(32, 0, |c| {
-                c.i[1] = 6;
-                c.p[0] = det.cast_mut().cast();
-            })?
-            .u[0];
+            let d = pg_op(32, 0, pg_args([det.cast_mut().cast()]).ints([6]))?.u[0];
             unsafe {
                 *out = d;
                 *isnull = false;
@@ -378,14 +359,11 @@ pub(crate) fn sql_test_blob_op(
         return Ok(());
     }
     if id == 1 {
-        let beg = pg_op(30, 0, |c| c.p[0] = fcinfo)?;
+        let beg = pg_op(30, 0, pg_args([fcinfo]))?;
         let index = beg.p[1];
         let snap = beg.p[2];
         let cxt = beg.p[3];
-        let arg = pg_op(32, 0, |c| {
-            c.p[0] = fcinfo;
-            c.i[1] = 3;
-        })?;
+        let arg = pg_op(32, 0, pg_args([fcinfo]).ints([3]))?;
         let term = unsafe { opt_slice(arg.p[1].cast::<u8>(), arg.u[0] as usize) }.to_vec();
         let mut nsegs: c_int = 0;
         let segs = unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }
@@ -431,11 +409,13 @@ pub(crate) fn sql_test_blob_op(
                 });
                 unsafe { sift_seg_close(seg) };
                 gr?;
-                let bdatum = pg_op(32, 0, |c| {
-                    c.i[1] = 7;
-                    c.p[0] = raw.as_ptr().cast_mut().cast();
-                    c.u[0] = len as u64;
-                })?
+                let bdatum = pg_op(
+                    32,
+                    0,
+                    pg_args([raw.as_ptr().cast_mut().cast()])
+                        .ints([7])
+                        .uints([len as u64]),
+                )?
                 .u[0];
                 const SQL_TEST_BLOB_OP_KINDS: [u8; 5] =
                     [COL_RAW, COL_I32, COL_I32, COL_I32, COL_I32];
@@ -455,7 +435,7 @@ pub(crate) fn sql_test_blob_op(
             }
             Ok(None)
         })();
-        let _ = pg_op(30, 3, |c| c.p[0] = index);
+        let _ = pg_op(30, 3, pg_args([index]));
         match res? {
             Some(d) => {
                 unsafe {
@@ -474,7 +454,7 @@ pub(crate) fn sql_test_blob_op(
             }
         }
     }
-    let r = pg_op(32, 1, |c| c.p[0] = fcinfo)?;
+    let r = pg_op(32, 1, pg_args([fcinfo]))?;
     const BLOB_STATS_KINDS: [u8; 2] = [COL_I64, COL_I64];
     let d = pg_result_row(fcinfo, &BLOB_STATS_KINDS, &[r.u[0], r.u[1]], &[false; 2])?;
     unsafe {

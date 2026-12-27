@@ -1,6 +1,11 @@
 //! Document assembly, unique key hashing, INCLUDE attributes, and DocText windowed
 //! fetching.
 
+use crate::index_access::build_progress::{
+    attr_src_alloc_rs, attr_src_close_rs, doc_deconstruct_array_rs, doctext_close_rs,
+    doctext_wcx_reset_rs, table_open_rs,
+};
+use crate::index_access::index_support::{doc_key_to_text_rs, doctext_open_rs};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -56,16 +61,14 @@ pub(crate) fn keys_doc_impl(
         }
         if nkey == 1 {
             let mut out = ptr::null_mut();
-            host_try(|eb| unsafe { bm25a_doc_col_text_try(keys, 0, vals[0], &mut out, eb) })?;
+            unsafe { doc_key_to_text_rs(keys, 0, vals[0], &mut out) }?;
             return Ok(out);
         }
         let mut cols = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut total_len = nkey - 1;
         for k in 0..nkey {
             if !nulls[k] {
-                host_try(|eb| unsafe {
-                    bm25a_doc_col_text_try(keys, k as c_int, vals[k], &mut cols[k], eb)
-                })?;
+                unsafe { doc_key_to_text_rs(keys, k as c_int, vals[k], &mut cols[k]) }?;
                 let mut p = ptr::null();
                 let mut l = 0;
                 unsafe { bm25a_text_slice(cols[k], &mut p, &mut l) };
@@ -144,10 +147,7 @@ pub(crate) fn keys_unique_impl(
             h = h.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1);
             continue;
         }
-        let mut next_h = 0u64;
-        host_try(|eb| unsafe {
-            bm25a_doc_hash_col_try(keys, k as c_int, vals[k], h, &mut next_h, eb)
-        })?;
+        let next_h = unsafe { bm25a_doc_hash_col_try(keys, k as c_int, vals[k], h) }?;
         h = next_h;
     }
     Ok(Some(h))
@@ -164,13 +164,9 @@ fn analyze_and_emit(
     len_out: *mut c_int,
 ) -> Result<(), SiftError> {
     let (mut terms, mut dl, mut nterms) = (ptr::null_mut(), 0u32, 0);
-    host_try(|eb| unsafe {
-        bm25a_analyze_doc_try(an, tp, tl, &mut terms, &mut dl, &mut nterms, eb)
-    })?;
+    unsafe { bm25a_analyze_doc_try(an, tp, tl, &mut terms, &mut dl, &mut nterms) }?;
     if let Some(k) = ukey {
-        host_try(|eb| unsafe {
-            bm25a_unique_terms_try(an, terms, nterms, k, &mut dl, &mut terms, &mut nterms, eb)
-        })?;
+        unsafe { bm25a_unique_terms_try(an, terms, nterms, k, &mut dl, &mut terms, &mut nterms) }?;
     }
     unsafe {
         *terms_out = terms;
@@ -220,9 +216,7 @@ pub(crate) fn attr_array_set_impl(
     let mut elems = ptr::null_mut();
     let mut nulls = ptr::null_mut();
     let mut n = 0;
-    host_try(|eb| unsafe {
-        bm25a_attr_deconstruct_array_try(d, &mut elemtype, &mut elems, &mut nulls, &mut n, eb)
-    })?;
+    unsafe { doc_deconstruct_array_rs(d, &mut elemtype, &mut elems, &mut nulls, &mut n) }?;
     if n == 0 || n > max_n {
         unsafe {
             bm25a_pfree(elems.cast());
@@ -358,7 +352,7 @@ unsafe extern "C" fn attr_close_cb(arg: *mut c_void) {
         return;
     }
     let h = unsafe { Box::from_raw(arg.cast::<HeapAttrState>()) };
-    unsafe { bm25a_attr_src_close_leaf(h.heap, h.slot) };
+    unsafe { attr_src_close_rs(h.heap, h.slot) };
 }
 
 fn attr_src_impl(wt: *mut c_void, mcxt: *mut c_void) -> Result<*mut CSiftAttrSrc, SiftError> {
@@ -367,8 +361,8 @@ fn attr_src_impl(wt: *mut c_void, mcxt: *mut c_void) -> Result<*mut CSiftAttrSrc
     let mut attnos = [0i16; SIFT_ATTR_MAXCOLS];
     let mut types = [0u32; SIFT_ATTR_MAXCOLS];
     let mut ncols = 0;
-    host_try(|eb| unsafe {
-        bm25a_attr_src_alloc_try(
+    unsafe {
+        attr_src_alloc_rs(
             wt,
             mcxt,
             &mut heap,
@@ -376,13 +370,12 @@ fn attr_src_impl(wt: *mut c_void, mcxt: *mut c_void) -> Result<*mut CSiftAttrSrc
             attnos.as_mut_ptr(),
             types.as_mut_ptr(),
             &mut ncols,
-            eb,
         )
-    })?;
+    }?;
     if ncols <= 0 {
         return Ok(ptr::null_mut());
     }
-    host_try(|eb| unsafe { bm25a_test_phase_gate_try(PHASE_BM25_ATTR_SOURCE, eb) })?;
+    unsafe { bm25a_test_phase_gate_try(PHASE_BM25_ATTR_SOURCE) }?;
     let mut intlike = [false; SIFT_ATTR_MAXCOLS];
     for c in 0..(ncols as usize).min(SIFT_ATTR_MAXCOLS) {
         intlike[c] = is_intlike(types[c]);
@@ -459,7 +452,7 @@ pub(crate) fn doc_next_impl(c: *mut c_void) -> Result<bool, SiftError> {
 
 fn reads_rows(index: *mut c_void) -> Result<(bool, crate::SiftAnalyzerConfig), SiftError> {
     let mut cfg = crate::index_access::zeroed_analyzer_cfg();
-    host_try(|eb| unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg, eb) })?;
+    unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;
     if unsafe { bm25a_testing_knob(KNOB_NO_HEAP_POSITIONS) } != 0 {
         return Ok((false, cfg));
     }
@@ -479,15 +472,12 @@ fn doctext_writers_busy_impl(index: *mut c_void) -> Result<bool, SiftError> {
     let mut info = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(index, &mut info) };
     let mut heap = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_table_open_try(info.heap_relid, false, &mut heap, eb) })?;
+    unsafe { table_open_rs(info.heap_relid, false, &mut heap) }?;
     let res = (|| {
         if !unsafe { bm25a_doctext_stages_rows(heap) } {
             return Ok(false);
         }
-        let mut any = false;
-        host_try(|eb| unsafe {
-            bm25a_doctext_other_writers_try(info.heap_relid, false, &mut any, eb)
-        })?;
+        let any = unsafe { bm25a_doctext_other_writers_try(info.heap_relid, false) }?;
         Ok(any)
     })();
     unsafe { bm25a_table_close(heap, false) };
@@ -515,7 +505,7 @@ fn doctext_fetch(
     off: u16,
 ) -> Result<bool, SiftError> {
     let mut ok = false;
-    host_try(|eb| unsafe { bm25a_doctext_fetch_any_try(dt, blk, off, &mut ok, eb) })?;
+    unsafe { bm25a_doctext_fetch_any_try(dt, blk, off, &mut ok) }?;
     if ok {
         return Ok(true);
     }
@@ -526,11 +516,10 @@ fn doctext_fetch(
     let heap = unsafe { bm25a_doctext_heap(dt) };
     let mut hinfo = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(heap, &mut hinfo) };
-    let mut _any = false;
-    host_try(|eb| unsafe { bm25a_doctext_other_writers_try(hinfo.relid, true, &mut _any, eb) })?;
-    host_try(|eb| unsafe { bm25a_vis_nblocks_try(heap, &mut st.nblocks, eb) })?;
+    let _any = unsafe { bm25a_doctext_other_writers_try(hinfo.relid, true) }?;
+    unsafe { bm25a_vis_nblocks_try(heap, &mut st.nblocks) }?;
     unsafe { bm25a_doctext_set_state(dt, st) };
-    host_try(|eb| unsafe { bm25a_doctext_fetch_any_try(dt, blk, off, &mut ok, eb) })?;
+    unsafe { bm25a_doctext_fetch_any_try(dt, blk, off, &mut ok) }?;
     Ok(ok)
 }
 
@@ -541,8 +530,8 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
     let limit = unsafe { bm25a_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) } / 4;
     let mut st = Bm25aDocTextState::default();
     unsafe { bm25a_doctext_get_state(dt, &mut st) };
-    host_try(|eb| unsafe { bm25a_doctext_window_reset_try(dt, eb) })?;
-    host_try(|eb| unsafe { bm25a_doccursor_mark_restore_try(c, false, eb) })?;
+    host_try(|eb| unsafe { doctext_wcx_reset_rs(dt, eb) })?;
+    unsafe { bm25a_doccursor_mark_restore_try(c, false) }?;
     let mut n = 0u32;
     while n < st.wmax && doc_next_impl(c)? {
         let (mut k, mut _a, mut _m, mut _t) = (0u64, false, 0u32, ptr::null_mut());
@@ -552,7 +541,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
         }
         n += 1;
     }
-    host_try(|eb| unsafe { bm25a_doccursor_mark_restore_try(c, true, eb) })?;
+    unsafe { bm25a_doccursor_mark_restore_try(c, true) }?;
     let (mut _k2, mut _a2, mut mt2, mut t2) = (0u64, false, 0u32, ptr::null_mut());
     unsafe {
         bm25a_doccursor_meta(c, &mut _k2, &mut _a2, &mut mt2, &mut t2);
@@ -563,8 +552,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
     let mut order: Vec<(u64, u32)> = Vec::with_capacity(n as usize);
     for i in 0..n {
         let (blk, off) = unpack_tid(unsafe { bm25a_doctext_window_get_key(dt, i) });
-        let mut loc = 0u64;
-        host_try(|eb| unsafe { bm25a_doctext_fetch_order_try(dt, blk, off, &mut loc, eb) })?;
+        let loc = unsafe { bm25a_doctext_fetch_order_try(dt, blk, off) }?;
         order.push((loc, i));
     }
     order.sort_unstable();
@@ -608,7 +596,7 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
             continue;
         }
         let (mut pt_cx, mut keys, mut _an) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        host_try(|eb| unsafe {
+        unsafe {
             bm25a_doctext_form_datum_try(
                 dt,
                 values.as_mut_ptr(),
@@ -616,9 +604,8 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
                 &mut pt_cx,
                 &mut keys,
                 &mut _an,
-                eb,
             )
-        })?;
+        }?;
         let (t, ukey_opt) = with_mcxt(pt_cx, || {
             let u = keys_unique_impl(keys, values.as_ptr(), isnull.as_ptr())?;
             let t = keys_doc_impl(keys, values.as_ptr(), isnull.as_ptr(), pt_cx)?;
@@ -704,7 +691,7 @@ fn doctext_terms_impl(
     let mut values = [0u64; INDEX_MAX_KEYS];
     let mut isnull = [false; INDEX_MAX_KEYS];
     let (mut pt_cx, mut keys, mut an) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-    host_try(|eb| unsafe {
+    unsafe {
         bm25a_doctext_form_datum_try(
             dt,
             values.as_mut_ptr(),
@@ -712,9 +699,8 @@ fn doctext_terms_impl(
             &mut pt_cx,
             &mut keys,
             &mut an,
-            eb,
         )
-    })?;
+    }?;
     with_mcxt(pt_cx, || {
         row_terms_impl(
             an,
@@ -747,7 +733,7 @@ pub unsafe extern "C" fn sift_bm25_doc_keys(
     pg_call(index, || {
         let mut info = Bm25aIndexInfo::default();
         unsafe { bm25a_index_info(index, &mut info) };
-        host_try(|eb| unsafe { bm25a_doc_keys_init_try(index, keys, cx, info.is_unique, eb) })
+        unsafe { bm25a_doc_keys_init_try(index, keys, cx, info.is_unique) }
     });
 }
 
@@ -774,7 +760,7 @@ pub unsafe extern "C" fn sift_bm25_assemble_doc(
         let mut keys_buf = ptr::null_mut();
         host_try(|eb| unsafe { bm25a_palloc_try(cur_cx, 4096, true, false, &mut keys_buf, eb) })?;
         let r = (|| {
-            host_try(|eb| unsafe { bm25a_doc_keys_init_try(index, keys_buf, cur_cx, false, eb) })?;
+            unsafe { bm25a_doc_keys_init_try(index, keys_buf, cur_cx, false) }?;
             keys_doc_impl(keys_buf, values, isnull, cx)
         })();
         unsafe { bm25a_pfree(keys_buf) };
@@ -793,7 +779,7 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
     pg_call(index, || {
         let mut values = [0u64; INDEX_MAX_KEYS];
         let mut isnull = [false; INDEX_MAX_KEYS];
-        host_try(|eb| unsafe {
+        unsafe {
             bm25a_doc_slot_values_try(
                 heap,
                 info,
@@ -801,14 +787,13 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
                 estate,
                 values.as_mut_ptr(),
                 isnull.as_mut_ptr(),
-                eb,
             )
-        })?;
+        }?;
         let cx = unsafe { bm25a_mcxt_current() };
         let mut keys_buf = ptr::null_mut();
         host_try(|eb| unsafe { bm25a_palloc_try(cx, 4096, true, false, &mut keys_buf, eb) })?;
         let r = (|| {
-            host_try(|eb| unsafe { bm25a_doc_keys_init_try(index, keys_buf, cx, false, eb) })?;
+            unsafe { bm25a_doc_keys_init_try(index, keys_buf, cx, false) }?;
             keys_doc_impl(keys_buf, values.as_ptr(), isnull.as_ptr(), cx)
         })();
         unsafe { bm25a_pfree(keys_buf) };
@@ -864,9 +849,7 @@ pub unsafe fn sift_doctext_open(index: *mut c_void, settle: bool, windowed: bool
             return Ok(ptr::null_mut());
         }
         let mut dt = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_doctext_open_leaf_try(index, &cfg, settle, windowed, &mut dt, eb)
-        })?;
+        unsafe { doctext_open_rs(index, &cfg, settle, windowed, &mut dt) }?;
         Ok(dt)
     })
 }
@@ -874,7 +857,7 @@ pub unsafe fn sift_doctext_open(index: *mut c_void, settle: bool, windowed: bool
 pub unsafe fn sift_doctext_close(dt: *mut c_void) {
     pg_call(ptr::null_mut(), || {
         if !dt.is_null() {
-            host_try(|eb| unsafe { bm25a_doctext_close_leaf_try(dt, eb) })?;
+            unsafe { doctext_close_rs(dt) }?;
         }
         Ok(())
     });

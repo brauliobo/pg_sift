@@ -1,6 +1,7 @@
 //! Write-buffer insertion, staging, sealing, rotation, and `sift_aminsert`
 //! (migrated from `src/host_pg/bm25_wbuf.c`).
 
+use super::pg_args;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -163,7 +164,7 @@ fn term_pos_len(t: &SiftTermFreq) -> u16 {
 }
 
 fn new_format(index: *mut c_void) -> Result<u16, SiftError> {
-    let r = pg_op(4, 0, |c| c.p[0] = index)?;
+    let r = pg_op(4, 0, pg_args([index]))?;
     if r.b[0] {
         return Ok(0);
     }
@@ -178,7 +179,7 @@ fn new_format(index: *mut c_void) -> Result<u16, SiftError> {
 }
 
 pub(super) fn limit_pages(index: *mut c_void) -> Result<u32, SiftError> {
-    let r = pg_op(4, 1, |c| c.p[0] = index)?;
+    let r = pg_op(4, 1, pg_args([index]))?;
     if r.b[0] {
         return Ok((2 * SIFT_LANES) as u32);
     }
@@ -203,14 +204,13 @@ pub(crate) fn wbuf_seal(index: *mut c_void, force: bool) -> Result<u64, SiftErro
     let fmt = new_format(index)?;
     let lim = limit_pages(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = pg_op(4, 3, |c| {
-        c.p[0] = index;
-        c.b[0] = force;
-        c.u[0] = hdr_size(fmt) as u64;
-        c.u[1] = u64::from(fmt);
-        c.u[2] = u64::from(lim);
-        c.p[1] = (&raw mut sealed).cast();
-    })?;
+    let r = pg_op(
+        4,
+        3,
+        pg_args([index, (&raw mut sealed).cast()])
+            .flags([force])
+            .uints([hdr_size(fmt) as u64, u64::from(fmt), u64::from(lim)]),
+    )?;
     let seg_gen = r.u[3];
     stamp_sealed_summary(index, seg_gen, &sealed)?;
     Ok(seg_gen)
@@ -219,12 +219,11 @@ pub(crate) fn wbuf_seal(index: *mut c_void, force: bool) -> Result<u64, SiftErro
 pub(crate) fn wbuf_rotate(index: *mut c_void) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = pg_op(4, 4, |c| {
-        c.p[0] = index;
-        c.u[0] = hdr_size(fmt) as u64;
-        c.u[1] = u64::from(fmt);
-        c.p[1] = (&raw mut sealed).cast();
-    })?;
+    let r = pg_op(
+        4,
+        4,
+        pg_args([index, (&raw mut sealed).cast()]).uints([hdr_size(fmt) as u64, u64::from(fmt)]),
+    )?;
     let seg_gen = r.u[3];
     stamp_sealed_summary(index, seg_gen, &sealed)?;
     Ok(seg_gen)
@@ -233,24 +232,24 @@ pub(crate) fn wbuf_rotate(index: *mut c_void) -> Result<u64, SiftError> {
 pub(crate) fn wbuf_seal_vacuum(index: *mut c_void) -> Result<u64, SiftError> {
     let fmt = new_format(index)?;
     let mut sealed = SiftSegEntry::default();
-    let r = pg_op(4, 3, |c| {
-        c.p[0] = index;
-        c.b[0] = false;
-        c.u[0] = hdr_size(fmt) as u64;
-        c.u[1] = u64::from(fmt);
-        c.u[2] = u64::from(WBUF_VACUUM_SEAL_PAGES);
-        c.p[1] = (&raw mut sealed).cast();
-    })?;
+    let r = pg_op(
+        4,
+        3,
+        pg_args([index, (&raw mut sealed).cast()])
+            .flags([false])
+            .uints([
+                hdr_size(fmt) as u64,
+                u64::from(fmt),
+                u64::from(WBUF_VACUUM_SEAL_PAGES),
+            ]),
+    )?;
     let seg_gen = r.u[3];
     stamp_sealed_summary(index, seg_gen, &sealed)?;
     Ok(seg_gen)
 }
 
 pub(super) fn get_hint(index: *mut c_void) -> Result<*mut WbufHint, SiftError> {
-    let r = pg_op(4, 5, |c| {
-        c.p[0] = index;
-        c.u[0] = size_of::<WbufHint>() as u64;
-    })?;
+    let r = pg_op(4, 5, pg_args([index]).uints([size_of::<WbufHint>() as u64]))?;
     Ok(r.p[1].cast())
 }
 
@@ -266,22 +265,24 @@ pub(super) fn lock_open_tail(
                 crate::host_ops::io_ops::r3_host_analyzer_cfg_from_index(index, &raw mut cfg, eb)
             })?;
             let fmt = new_format(index)?;
-            let r = pg_op(4, 6, |c| {
-                c.p[0] = index;
-                c.u[0] = u64::from(cfg.hash);
-                c.u[1] = hdr_size(fmt) as u64;
-                c.u[2] = u64::from(fmt);
-                c.p[1] = h.tail.as_mut_ptr().cast();
-            })?;
+            let r = pg_op(
+                4,
+                6,
+                pg_args([index, h.tail.as_mut_ptr().cast()]).uints([
+                    u64::from(cfg.hash),
+                    hdr_size(fmt) as u64,
+                    u64::from(fmt),
+                ]),
+            )?;
             h.seg_gen = r.u[3];
             h.hdr = r.u[4] as u32;
             h.format = r.u[5] as u16;
         }
-        let r = pg_op(4, 7, |c| {
-            c.p[0] = index;
-            c.u[0] = h.seg_gen;
-            c.p[1] = h.tail.as_mut_ptr().cast();
-        })?;
+        let r = pg_op(
+            4,
+            7,
+            pg_args([index, h.tail.as_mut_ptr().cast()]).uints([h.seg_gen]),
+        )?;
         if r.i[1] != 0 {
             return Ok((r.i[1] as i32, r.i[2] as i32));
         }
@@ -356,10 +357,7 @@ pub(super) unsafe fn page_put_piece(
         ph.ndocs += 1;
         ph.sum_dl += dl;
     }
-    let _ = pg_op(5, 1, |c| {
-        c.p[0] = page_ptr;
-        c.u[0] = (used + sz) as u64;
-    })?;
+    let _ = pg_op(5, 1, pg_args([page_ptr]).uints([(used + sz) as u64]))?;
     Ok(())
 }
 
@@ -437,10 +435,11 @@ pub(super) fn append_recs(
             ph.bloom[i] |= bloom[i];
         }
     }
-    let _ = pg_op(5, 1, |c| {
-        c.p[0] = page_ptr;
-        c.u[0] = (used + recs.len()) as u64;
-    })?;
+    let _ = pg_op(
+        5,
+        1,
+        pg_args([page_ptr]).uints([(used + recs.len()) as u64]),
+    )?;
     Ok(())
 }
 
@@ -510,7 +509,7 @@ fn write_doc(
         *dst = v;
     }
     loop {
-        let info = pg_op(5, 0, |c| c.i[1] = i64::from(cur))?;
+        let info = pg_op(5, 0, pg_args([]).ints([i64::from(cur)]))?;
         let used = info.u[0] as usize;
         let room = SIFT_PAGE_PAYLOAD.saturating_sub(used);
         let pdata = info.p[1].cast::<u8>();
@@ -522,11 +521,13 @@ fn write_doc(
             store_pos,
         );
         if fit.count == rem as i32 {
-            let ed = pg_op(5, 2, |c| {
-                c.p[0] = index;
-                c.i[1] = i64::from(cur);
-                c.u[0] = u64::from(h.format);
-            })?;
+            let ed = pg_op(
+                5,
+                2,
+                pg_args([index])
+                    .ints([i64::from(cur)])
+                    .uints([u64::from(h.format)]),
+            )?;
             unsafe {
                 page_put_piece(
                     ed.p[1],
@@ -544,10 +545,7 @@ fn write_doc(
                     fit.has_empty,
                 )?;
             }
-            let _ = pg_op(5, 3, |c| {
-                c.p[0] = index;
-                c.p[1] = ed.p[0];
-            })?;
+            let _ = pg_op(5, 3, pg_args([index, ed.p[0]]))?;
             break;
         }
         let fits_fresh = if store_pos {
@@ -587,18 +585,14 @@ fn write_doc(
                 );
             }
         }
-        let lr = pg_op(5, 4, |c| {
-            c.p[0] = index;
-            c.u[0] = h.seg_gen;
-            c.u[1] = u64::from(h.hdr);
-            c.i[1] = i64::from(lane);
-            c.i[2] = i64::from(cur);
-            c.u[2] = hs as u64;
-            c.u[3] = u64::from(lim);
-            c.p[1] = (&raw mut pa).cast();
-            c.b[0] = false;
-            c.b[1] = crossed;
-        })?;
+        let lr = pg_op(
+            5,
+            4,
+            pg_args([index, (&raw mut pa).cast()])
+                .uints([h.seg_gen, u64::from(h.hdr), hs as u64, u64::from(lim)])
+                .ints([i64::from(lane), i64::from(cur)])
+                .flags([false, crossed]),
+        )?;
         cur = lr.i[3] as i32;
         crossed = lr.b[1];
         if place {
@@ -608,7 +602,7 @@ fn write_doc(
     }
     let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
     wbuf_open_add(&loc, h.seg_gen, 1, u64::from(dl))?;
-    let fin = pg_op(5, 5, |c| c.i[1] = i64::from(cur))?;
+    let fin = pg_op(5, 5, pg_args([]).ints([i64::from(cur)]))?;
     Ok((crossed, fin.u[0] as u32))
 }
 

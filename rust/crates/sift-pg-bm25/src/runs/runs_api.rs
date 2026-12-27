@@ -1,6 +1,7 @@
 //! Direct C-ABI entrypoints for BM25 sorted runs, cuts, segment read plans,
 //! and segment-to-run streaming (replaces `src/bm25/bridge/runs_host.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -220,11 +221,8 @@ pub(crate) unsafe fn run_open_write_status(
 /// Caller must pass valid C-ABI pointers.
 pub unsafe fn run_open_write(run: *mut CSiftRun) -> *mut c_void {
     let mut sp: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
-    let st = unsafe { run_open_write_status(run, &mut sp, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| run_open_write_status(run, &mut sp, eb)) };
     sp
 }
 
@@ -382,11 +380,8 @@ pub unsafe fn sift_merge_to_run(
     home: *mut CRunHome,
 ) -> *mut CSiftRun {
     let mut out: *mut CSiftRun = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
-    let st = unsafe { merge_to_run_status(runs, nruns, budget, home, &mut out, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| merge_to_run_status(runs, nruns, budget, home, &mut out, eb)) };
     out
 }
 
@@ -461,21 +456,20 @@ pub unsafe fn sift_shrink_runs(
         return nruns;
     }
     let mut sc = ShrinkCtx { budget, home };
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: shrinks run count down to `target` via Rust shrink driver.
-    let st = unsafe {
-        sift_rs_r3_runs_shrink(
-            runs,
-            nruns,
-            target,
-            sift_merge_fanin(budget),
-            (&raw mut sc).cast(),
-            shrink_merge_cb,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_runs_shrink(
+                runs,
+                nruns,
+                target,
+                sift_merge_fanin(budget),
+                (&raw mut sc).cast(),
+                shrink_merge_cb,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     target
 }
 

@@ -1,6 +1,11 @@
 //! SQL entrypoints for BM25 matching, query parsing/deparsing, highlighting,
 //! selectivity estimation, planner support, and build info.
 
+use crate::index_access::build_progress::{
+    build_info_srf_rs, keyed_indexes_rs, match_selectivity_rs, outfn_call_rs,
+    support_make_index_cond_rs, support_make_match_idx_rs, type_outfn_setup_rs,
+};
+use crate::index_access::index_support::call_quiet_check_rs;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -13,16 +18,13 @@ use crate::analyze::{
 use crate::guard::{host_try, opt_slice};
 use crate::index_access::host_system::{
     Bm25aFuncArgs, Bm25aSupportInfo, bm25a_analyze_tokens_try, bm25a_analyzer_cfg_lookup_try,
-    bm25a_analyzer_create_try, bm25a_build_info_srf_try, bm25a_call_quiet_check_try,
-    bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
-    bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_keyed_indexes_try, bm25a_limit,
-    bm25a_match_selectivity_try, bm25a_matchsel_extract_try, bm25a_mcxt_create_try,
-    bm25a_mcxt_current, bm25a_mcxt_reset_try, bm25a_outfn_call_try, bm25a_pfree,
-    bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try,
+    bm25a_analyzer_create_try, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try,
+    bm25a_fcinfo_inspect, bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_limit,
+    bm25a_matchsel_extract_try, bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_reset,
+    bm25a_pfree, bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try,
     bm25a_query_weigh_try, bm25a_rel_oid_name_try, bm25a_release_varstats,
-    bm25a_run_in_subxact_try, bm25a_support_inspect_try, bm25a_support_make_index_cond_try,
-    bm25a_support_make_match_idx_try, bm25a_support_sel_try, bm25a_support_set_sel,
-    bm25a_text_slice, bm25a_type_outfn_setup_try, bm25a_validate_fields_try,
+    bm25a_run_in_subxact_try, bm25a_support_inspect_try, bm25a_support_sel_try,
+    bm25a_support_set_sel, bm25a_text_slice, bm25a_validate_fields_try,
 };
 use crate::index_access::{
     check_stack_depth, pg_call, pg_ereport, register_box_drop, status_from_err, with_mcxt,
@@ -51,7 +53,7 @@ use sift_pg_base::abi::consts::ERR_INVALID_PARAM;
 const ERR_NULL_NOT_ALLOWED: c_int = 4;
 const LIMIT_BOOST: c_int = 3;
 const SIFT_MAX_BOOST: f64 = 1e18;
-const DEFAULT_MATCH_SEL: f64 = 0.05;
+pub(crate) const DEFAULT_MATCH_SEL: f64 = 0.05;
 
 fn analyzer_config(indexoid: u32) -> Result<SiftAnalyzerConfig, SiftError> {
     let mut cfg = crate::index_access::zeroed_analyzer_cfg();
@@ -59,7 +61,7 @@ fn analyzer_config(indexoid: u32) -> Result<SiftAnalyzerConfig, SiftError> {
         unsafe { sift_analyzer_config_default(&mut cfg) };
         return Ok(cfg);
     }
-    host_try(|eb| unsafe { bm25a_analyzer_cfg_lookup_try(indexoid, &mut cfg, eb) })?;
+    unsafe { bm25a_analyzer_cfg_lookup_try(indexoid, &mut cfg) }?;
     Ok(cfg)
 }
 
@@ -97,7 +99,7 @@ struct MatchCache {
     mcxt: *mut c_void,
     index: u32,
     qtext: Vec<u8>,
-    analyzer: *mut c_void,
+    analyzer: *mut crate::analyze::RsAnalyzer,
     query: *mut SiftQuery,
     hl: Option<HighlightSet>,
     outfn: *mut c_void,
@@ -139,15 +141,12 @@ fn get_match_cache<'a>(
     }
     c.query = ptr::null_mut();
     c.hl = None;
-    host_try(|eb| unsafe { bm25a_mcxt_reset_try(c.mcxt, eb) })?;
+    unsafe { bm25a_mcxt_reset(c.mcxt) };
     with_mcxt(c.mcxt, || {
         let cfg = analyzer_config(index)?;
-        let mut an = ptr::null_mut();
-        host_try(|eb| unsafe { bm25a_analyzer_create_try(&cfg, c.mcxt, &mut an, eb) })?;
-        let mut q = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_query_parse_analyze_try(q_bytes.as_ptr(), q_bytes.len() as c_int, an, &mut q, eb)
-        })?;
+        let an = unsafe { bm25a_analyzer_create_try(&cfg, c.mcxt) }?;
+        let q =
+            unsafe { bm25a_query_parse_analyze_try(q_bytes.as_ptr(), q_bytes.len() as c_int, an) }?;
         c.analyzer = an;
         c.qtext.clear();
         c.qtext.extend_from_slice(q_bytes);
@@ -226,13 +225,10 @@ fn parse_query_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftErro
     };
     let cfg = analyzer_config(idx)?;
     let cx = unsafe { bm25a_mcxt_current() };
-    let mut an = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_analyzer_create_try(&cfg, cx, &mut an, eb) })?;
+    let an = unsafe { bm25a_analyzer_create_try(&cfg, cx) }?;
     let (_t, qp, qlen) = detoast_bytes(args.vals[0])?;
-    let mut q = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_query_parse_analyze_try(qp, qlen as c_int, an, &mut q, eb) })?;
-    let mut dep = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_query_deparse_try(q, &mut dep, eb) })?;
+    let q = unsafe { bm25a_query_parse_analyze_try(qp, qlen as c_int, an) }?;
+    let dep = unsafe { bm25a_query_deparse_try(q) }?;
     let s = unsafe { CStr::from_ptr(dep).to_bytes() };
     let mut out = ptr::null_mut();
     host_try(|eb| unsafe {
@@ -276,32 +272,28 @@ fn field_query_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftErro
     let joined_c = std::ffi::CString::new(joined).map_err(|_| SiftError::InvalidParam {
         msg: "invalid field list".to_owned(),
     })?;
-    host_try(|eb| unsafe { bm25a_validate_fields_try(joined_c.as_ptr(), eb) })?;
+    unsafe { bm25a_validate_fields_try(joined_c.as_ptr()) }?;
     let name_cs: Vec<std::ffi::CString> = names
         .iter()
         .map(|s| std::ffi::CString::new(s.as_str()).unwrap_or_default())
         .collect();
     let name_ptrs: Vec<*const c_char> = name_cs.iter().map(|s| s.as_ptr()).collect();
     let (_qt, qp, qlen) = detoast_bytes(args.vals[0])?;
-    let mut dep = ptr::null_mut();
-    host_try(|eb| unsafe {
+    let dep = unsafe {
         bm25a_query_weigh_try(
             qp,
             qlen as c_int,
             name_ptrs.len() as c_int,
             name_ptrs.as_ptr(),
             weights.as_ptr(),
-            &mut dep,
-            eb,
         )
-    })?;
+    }?;
     let dep_bytes = unsafe { CStr::from_ptr(dep).to_bytes() };
     if !args.isnull[2] {
         let idx_oid = args.vals[2] as u32;
         let cfg = analyzer_config(idx_oid)?;
         if cfg.nfields == 0 {
-            let mut rname_p = ptr::null();
-            host_try(|eb| unsafe { bm25a_rel_oid_name_try(idx_oid, &mut rname_p, eb) })?;
+            let rname_p = unsafe { bm25a_rel_oid_name_try(idx_oid) }?;
             let rname = if rname_p.is_null() {
                 ""
             } else {
@@ -317,18 +309,10 @@ fn field_query_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftErro
             ));
         }
         let cx = unsafe { bm25a_mcxt_current() };
-        let mut an = ptr::null_mut();
-        host_try(|eb| unsafe { bm25a_analyzer_create_try(&cfg, cx, &mut an, eb) })?;
-        let mut _q = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_query_parse_analyze_try(
-                dep_bytes.as_ptr(),
-                dep_bytes.len() as c_int,
-                an,
-                &mut _q,
-                eb,
-            )
-        })?;
+        let an = unsafe { bm25a_analyzer_create_try(&cfg, cx) }?;
+        let _q = unsafe {
+            bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, an)
+        }?;
     }
     let mut out = ptr::null_mut();
     host_try(|eb| unsafe {
@@ -345,11 +329,8 @@ fn match_text_impl(fcinfo: *mut c_void, with_index: bool) -> Result<bool, SiftEr
     let (_qt, qp, qlen) = detoast_bytes(args.vals[1])?;
     let qslice = unsafe { opt_slice(qp, qlen) };
     let c = get_match_cache(fcinfo, &args, qslice, idx)?;
-    let mut hit = false;
-    host_try(|eb| unsafe {
-        bm25a_query_match_doc_try(c.query, c.analyzer, dp, dlen as c_int, &mut hit, eb)
-    })?;
-    unsafe { sift_analyzer_reset(c.analyzer.cast()) };
+    let hit = unsafe { bm25a_query_match_doc_try(c.query, c.analyzer, dp, dlen as c_int) }?;
+    unsafe { sift_analyzer_reset(c.analyzer) };
     Ok(hit)
 }
 
@@ -360,30 +341,19 @@ fn match_any_impl(fcinfo: *mut c_void) -> Result<bool, SiftError> {
     let qslice = unsafe { opt_slice(qp, qlen) };
     let c = get_match_cache(fcinfo, &args, qslice, 0)?;
     if c.outfn.is_null() {
-        host_try(|eb| unsafe {
-            bm25a_type_outfn_setup_try(args.arg0_type, args.fn_mcxt, &mut c.outfn, eb)
-        })?;
+        unsafe { type_outfn_setup_rs(args.arg0_type, args.fn_mcxt, &mut c.outfn) }?;
     }
     let mut doc_cstr = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_outfn_call_try(c.outfn, args.vals[0], &mut doc_cstr, eb) })?;
+    unsafe { outfn_call_rs(c.outfn, args.vals[0], &mut doc_cstr) }?;
     let dbytes = unsafe { CStr::from_ptr(doc_cstr).to_bytes() };
-    let mut hit = false;
-    let res = host_try(|eb| unsafe {
-        bm25a_query_match_doc_try(
-            c.query,
-            c.analyzer,
-            dbytes.as_ptr(),
-            dbytes.len() as c_int,
-            &mut hit,
-            eb,
-        )
-    });
+    let res = unsafe {
+        bm25a_query_match_doc_try(c.query, c.analyzer, dbytes.as_ptr(), dbytes.len() as c_int)
+    };
     unsafe {
-        sift_analyzer_reset(c.analyzer.cast());
+        sift_analyzer_reset(c.analyzer);
         bm25a_pfree(doc_cstr.cast());
     }
-    res?;
-    Ok(hit)
+    res
 }
 
 fn highlight_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftError> {
@@ -419,9 +389,7 @@ fn highlight_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftError>
     let (doc_t, dp, dlen) = detoast_bytes(args.vals[0])?;
     let mut toks_ptr = ptr::null();
     let mut ntok = 0;
-    host_try(|eb| unsafe {
-        bm25a_analyze_tokens_try(c.analyzer, dp, dlen as c_int, &mut toks_ptr, &mut ntok, eb)
-    })?;
+    unsafe { bm25a_analyze_tokens_try(c.analyzer, dp, dlen as c_int, &mut toks_ptr, &mut ntok) }?;
     let nt = ntok.max(0) as usize;
     let tslice = unsafe { opt_slice(toks_ptr, nt) };
     let mut toks = Vec::with_capacity(nt);
@@ -443,7 +411,7 @@ fn highlight_impl(fcinfo: *mut c_void) -> Result<Option<*mut c_void>, SiftError>
         },
     );
     unsafe {
-        sift_analyzer_reset(c.analyzer.cast());
+        sift_analyzer_reset(c.analyzer);
         if doc_t as usize != args.vals[0] as usize {
             bm25a_pfree(doc_t);
         }
@@ -467,12 +435,10 @@ unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
     let mut eb = SiftErrBuf::zeroed();
     let st = status_from_err(&mut eb, || {
         let cfg = analyzer_config(ctx.idx_oid)?;
-        let mut an = ptr::null_mut();
-        host_try(|e| unsafe { bm25a_analyzer_create_try(&cfg, ctx.cx, &mut an, e) })?;
+        let an = unsafe { bm25a_analyzer_create_try(&cfg, ctx.cx) }?;
         let (mut p, mut l) = (ptr::null(), 0);
         unsafe { bm25a_text_slice(ctx.q_text, &mut p, &mut l) };
-        let mut q = ptr::null_mut();
-        host_try(|e| unsafe { bm25a_query_parse_analyze_try(p, l, an, &mut q, e) })?;
+        let q = unsafe { bm25a_query_parse_analyze_try(p, l, an) }?;
         ctx.quiet = !has_regex_node(unsafe { (*q).root })?;
         Ok(())
     });
@@ -485,9 +451,7 @@ fn call_quiet_impl(fid: u32, args: *mut c_void, query: *const c_void) -> Result<
     let mut mode = 0;
     let mut q_text = ptr::null_mut();
     let mut idx_oid = 0u32;
-    host_try(|eb| unsafe {
-        bm25a_call_quiet_check_try(fid, args, query, &mut mode, &mut q_text, &mut idx_oid, eb)
-    })?;
+    unsafe { call_quiet_check_rs(fid, args, query, &mut mode, &mut q_text, &mut idx_oid) }?;
     match mode {
         0 => Ok(false),
         1 => Ok(true),
@@ -514,7 +478,7 @@ fn call_quiet_impl(fid: u32, args: *mut c_void, query: *const c_void) -> Result<
 
 fn match_support_impl(req: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut info = Bm25aSupportInfo::default();
-    host_try(|eb| unsafe { bm25a_support_inspect_try(req, &mut info, eb) })?;
+    unsafe { bm25a_support_inspect_try(req, &mut info) }?;
     match info.kind {
         1 => {
             // SupportRequestSimplify
@@ -523,9 +487,7 @@ fn match_support_impl(req: *mut c_void) -> Result<*mut c_void, SiftError> {
             }
             let mut oids = [0u32; 256];
             let mut n = 0;
-            host_try(|eb| unsafe {
-                bm25a_keyed_indexes_try(info.root, info.arg0, oids.as_mut_ptr(), 256, &mut n, eb)
-            })?;
+            unsafe { keyed_indexes_rs(info.root, info.arg0, oids.as_mut_ptr(), 256, &mut n) }?;
             if n <= 0 {
                 return Ok(ptr::null_mut());
             }
@@ -534,9 +496,7 @@ fn match_support_impl(req: *mut c_void) -> Result<*mut c_void, SiftError> {
                 return Ok(ptr::null_mut());
             }
             let mut node = ptr::null_mut();
-            host_try(|eb| unsafe {
-                bm25a_support_make_match_idx_try(req, analyzer, &mut node, eb)
-            })?;
+            unsafe { support_make_match_idx_rs(req, analyzer, &mut node) }?;
             Ok(node)
         }
         2 => {
@@ -553,7 +513,7 @@ fn match_support_impl(req: *mut c_void) -> Result<*mut c_void, SiftError> {
                 return Ok(ptr::null_mut());
             }
             let mut node = ptr::null_mut();
-            host_try(|eb| unsafe { bm25a_support_make_index_cond_try(req, &mut node, eb) })?;
+            unsafe { support_make_index_cond_rs(req, &mut node) }?;
             Ok(node)
         }
         3 => {
@@ -565,36 +525,18 @@ fn match_support_impl(req: *mut c_void) -> Result<*mut c_void, SiftError> {
             {
                 return Ok(ptr::null_mut());
             }
-            let (mut rel, mut var, mut q_text, mut vdata) = (
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
-            host_try(|eb| unsafe {
-                bm25a_support_sel_try(req, &mut rel, &mut var, &mut q_text, &mut vdata, eb)
-            })?;
-            let sel_res = if !rel.is_null() {
-                let mut sel = DEFAULT_MATCH_SEL;
-                host_try(|eb| unsafe {
-                    bm25a_match_selectivity_try(
-                        info.root,
-                        rel,
-                        var,
-                        q_text,
-                        info.arg2_oid,
-                        true,
-                        &mut sel,
-                        eb,
-                    )
-                })?;
-                unsafe { bm25a_support_set_sel(req, sel.clamp(0.0, 1.0)) };
-                Ok(req)
+            let stats = unsafe { bm25a_support_sel_try(req) }?;
+            let sel = if stats.rel.is_null() {
+                Ok(None)
             } else {
-                Ok(ptr::null_mut())
+                unsafe { match_selectivity_rs(info.root, &stats, Some(info.arg2_oid)) }.map(Some)
             };
-            unsafe { bm25a_release_varstats(vdata) };
-            sel_res
+            unsafe { bm25a_release_varstats(stats.vardata) };
+            let Some(sel) = sel? else {
+                return Ok(ptr::null_mut());
+            };
+            unsafe { bm25a_support_set_sel(req, sel) };
+            Ok(req)
         }
         _ => Ok(ptr::null_mut()),
     }
@@ -606,37 +548,16 @@ fn matchsel_impl(fcinfo: *mut c_void) -> Result<f64, SiftError> {
     let root = args.vals[0] as usize as *mut c_void;
     let list_args = args.vals[2] as usize as *mut c_void;
     let var_relid = args.vals[3] as c_int;
-    let mut ok = false;
-    let mut rel = ptr::null_mut();
-    let mut var = ptr::null_mut();
-    let mut q_text = ptr::null_mut();
-    let mut vdata = ptr::null_mut();
-    host_try(|eb| unsafe {
-        bm25a_matchsel_extract_try(
-            root,
-            list_args,
-            var_relid,
-            &mut ok,
-            &mut rel,
-            &mut var,
-            &mut q_text,
-            &mut vdata,
-            eb,
-        )
-    })?;
-    let mut sel = DEFAULT_MATCH_SEL;
-    let res = if ok && !rel.is_null() && !q_text.is_null() {
-        host_try(|eb| unsafe {
-            bm25a_match_selectivity_try(root, rel, var, q_text, 0, false, &mut sel, eb)
-        })
-    } else {
-        Ok(())
+    let Some(stats) = unsafe { bm25a_matchsel_extract_try(root, list_args, var_relid) }? else {
+        return Ok(DEFAULT_MATCH_SEL);
     };
-    if ok {
-        unsafe { bm25a_release_varstats(vdata) };
-    }
-    res?;
-    Ok(sel.clamp(0.0, 1.0))
+    let sel = if stats.rel.is_null() || stats.query.is_null() {
+        Ok(DEFAULT_MATCH_SEL)
+    } else {
+        unsafe { match_selectivity_rs(root, &stats, None) }
+    };
+    unsafe { bm25a_release_varstats(stats.vardata) };
+    sel
 }
 
 /* ---- C-ABI entrypoints called by bm25_pg_query.c trampolines ---- */
@@ -831,6 +752,6 @@ pub unsafe extern "C" fn sift_rs_bm25a_build_info(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {
-        host_try(|eb| unsafe { bm25a_build_info_srf_try(fcinfo, eb) })
+        host_try(|eb| unsafe { build_info_srf_rs(fcinfo, eb) })
     })
 }

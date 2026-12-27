@@ -1,6 +1,7 @@
 //! Direct C-ABI entrypoints for FST1 streaming builder & reader
 //! (replaces FST section of `src/bm25/bridge/analyze.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -111,11 +112,8 @@ pub unsafe fn sift_fst_builder_add(
     len: c_int,
     val: u64,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
-    let st = unsafe { fst_builder_add_status(b, term, len, val, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| fst_builder_add_status(b, term, len, val, eb)) };
 }
 
 /// Returns estimated total bytes of `b` (`sift_fst_builder_bytes`).

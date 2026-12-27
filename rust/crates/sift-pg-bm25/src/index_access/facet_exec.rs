@@ -1,9 +1,11 @@
 //! Rust orchestration for BM25 facets: eval chunk, wbuf scan, F2 chunk run,
 //! `FctSeg` segment/dict/posting handles, spool handoff, and TidBridge helpers.
 
+use crate::index_access::guarded_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_host::SiftError;
 
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -80,8 +82,7 @@ unsafe extern "C" fn fct_recheck_verify_tramp(
 
 #[inline]
 unsafe fn fct_op9(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
-    let mut a = Bm25aCall::default();
-    a.i[0] = sub;
+    let mut a = Bm25aCall::new([]).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_facet(9, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
@@ -263,11 +264,10 @@ pub(crate) unsafe fn facet_state_bind_rs(
     st_out: *mut *mut c_void,
     plan_out: *mut *mut c_void,
     snap_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: binds query plan and predicate-locks `heap` inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let ist = sift_state_open(index, mcxt);
             let mut q = sift_state_query(ist, query.cast(), qlen);
             let snap = fct_op9(2, |a| a.p[0] = heap).p[2];
@@ -283,11 +283,10 @@ pub(crate) unsafe fn facet_state_open_rs(
     mcxt: *mut c_void,
     st_out: *mut *mut c_void,
     nsegs_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: opens index state inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let ist = sift_state_open(findex, mcxt);
             let mut nsegs = 0;
             let _ = r3_host_dir_segs((*ist).dir, &mut nsegs);
@@ -302,11 +301,10 @@ pub(crate) unsafe fn facet_dict_terms_rs(
     fst: *mut c_void,
     cap: u64,
     terms_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: sums `nterms` across immutable segment headers inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let st = &*fst.cast::<CSiftIndexState>();
             let mut nsegs = 0;
             let segs = r3_host_dir_segs(st.dir, &mut nsegs);
@@ -338,11 +336,10 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
     dirty_out: *mut bool,
     cap: c_int,
     nseg_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: allocates `FctSeg` array in `chunkcx` and opens immutable segments.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let st = &*fst.cast::<CSiftIndexState>();
             let mut nsegs = 0;
             let segs = r3_host_dir_segs(st.dir, &mut nsegs);
@@ -393,11 +390,10 @@ pub(crate) unsafe fn facet_fseg_probe_sb_rs(
     seg_idx: c_int,
     sb: u32,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: probes segment doc chunk for `sb` inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
             if !sift_seg_docs(fs.seg, sb, &mut fs.dc) {
                 r3_seg_sr_release(&raw mut (*fs.seg).sr);
@@ -417,11 +413,10 @@ pub(crate) unsafe fn facet_fseg_page_live_rs(
     seg_idx: c_int,
     page: c_int,
     live_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: reads page live bitmap inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
             sift_seg_page_live(fs.seg, &fs.dc, page, live_out);
         })
@@ -440,11 +435,10 @@ pub(crate) unsafe fn facet_fseg_dict_begin_rs(
     fsegs: *mut c_void,
     nseg: c_int,
     chunkcx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: opens dictionary iterators for all segments inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let fs = fsegs.cast::<FctSeg>();
             for i in 0..(nseg.max(0) as usize) {
                 let f = &mut *fs.add(i);
@@ -460,11 +454,10 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
     term_out: *mut *const c_char,
     len_out: *mut c_int,
     more_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: advances segment dict iterator inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
             let ok = sift_dict_iter_next(
                 fs.iter.cast(),
@@ -501,11 +494,10 @@ pub(crate) unsafe fn facet_fseg_post_open_rs(
     seg_idx: c_int,
     tmpcx: *mut c_void,
     cur_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: opens posting cursor for current dict term inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
             let pc = sift_post_open((&raw mut (*fs.seg).sr).cast(), &raw const fs.info, tmpcx);
             *cur_out = sift_post_cursor(pc).cast();
@@ -599,11 +591,10 @@ pub(crate) unsafe fn facet_f2_tidbridge_add_rs(
     blk: u32,
     offmask: *const u64,
     bytes_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: updates `SiftTidBridge` page mask directly in Rust inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let b = br.cast::<SiftTidBridge>();
             if !offmask.is_null() {
                 sift_tidbridge_add_page_mask(b, blk, offmask);

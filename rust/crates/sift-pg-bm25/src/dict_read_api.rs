@@ -1,6 +1,7 @@
 //! Direct C-ABI entrypoints for `SiftDict`, `SiftDictIter`, and `SiftTermMatcher`
 //! (split from `dict_api.rs`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -150,11 +151,8 @@ pub unsafe fn sift_dict_iter(
     mcxt: *mut c_void,
 ) -> *mut CSiftDictIter {
     let mut it: *mut CSiftDictIter = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
-    let st = unsafe { dict_iter_open_status(d, lo, lolen, mcxt, &mut it, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| dict_iter_open_status(d, lo, lolen, mcxt, &mut it, eb)) };
     it
 }
 
@@ -251,13 +249,12 @@ pub(crate) unsafe fn sift_dict_iter_next_skipping(
     info: *mut SiftTermInfo,
 ) -> bool {
     let mut has = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
-    let st = unsafe {
-        dict_iter_next_skipping_status(it, hi, hilen, skip, arg, term, len, info, &mut has, &mut eb)
+    unsafe {
+        checked_call(|eb| {
+            dict_iter_next_skipping_status(it, hi, hilen, skip, arg, term, len, info, &mut has, eb)
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     has
 }
 
@@ -384,21 +381,20 @@ pub(crate) unsafe fn sift_dict_samples(
     arg: *mut c_void,
 ) {
     let mut sw = SampleWrap { cb: sample, arg };
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust dict sampler.
-    let st = unsafe {
-        sift_rs_dr_samples(
-            (*d).rs,
-            (*d).sr.cast(),
-            &DR_OPS,
-            max_samples,
-            Some(dr_sample_wrap_cb),
-            (&raw mut sw).cast(),
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_dr_samples(
+                (*d).rs,
+                (*d).sr.cast(),
+                &DR_OPS,
+                max_samples,
+                Some(dr_sample_wrap_cb),
+                (&raw mut sw).cast(),
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
 }
 
 /* ---- Term Matcher & FST Scan ---- */

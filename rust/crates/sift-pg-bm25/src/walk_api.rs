@@ -1,5 +1,6 @@
 //! Direct C-ABI entrypoint for `sift_seg_walk` (replaces `src/bm25/bridge/walk.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -126,18 +127,17 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
     };
     let _ = core::fmt::Write::write_fmt(&mut out, args);
     out.b[out.n] = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reports segment corruption error with zero live `Drop` locals.
-    let st = unsafe {
-        r3_seg_corrupt_msg(
-            (*seg).index,
-            (*seg).entry.seg_gen,
-            out.b.as_ptr().cast(),
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            r3_seg_corrupt_msg(
+                (*seg).index,
+                (*seg).entry.seg_gen,
+                out.b.as_ptr().cast(),
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     unreachable!()
 }
 

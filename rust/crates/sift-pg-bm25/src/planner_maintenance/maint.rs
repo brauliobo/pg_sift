@@ -2,6 +2,14 @@
 //! orchestration, step failure recording, and parallel/serial range merges
 //! (migrated from `src/host_pg/bm25_maint.c`).
 
+use super::maintenance_ops::merge_budget_for_cb;
+use super::pg_args;
+use super::pg_syms::pg_try;
+use crate::bm25_host::sift_store_new_gen;
+use crate::runs::runs_api::sift_runs_write;
+use crate::runs::runs_segs_api::{
+    sift_run_from_segment, sift_seg_read_plan_admit, sift_segs_write,
+};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -65,7 +73,7 @@ fn with_seg_cx(
     host_try(|eb| unsafe { r3_host_mcxt_create(cur, name.as_ptr(), false, &raw mut cx, eb) })?;
     let old = unsafe { r3_host_mcxt_switch(cx) };
     let res = open_seg_rs(index, entry, cx, true).and_then(|seg| {
-        let _ = pg_op(10, 0, |_| {})?;
+        let _ = pg_op(10, 0, pg_args([]))?;
         let r = f(seg);
         unsafe { sift_seg_close(seg) };
         r
@@ -100,7 +108,7 @@ pub(crate) fn bulkdelete_immutable(
 fn dir_read_entries(
     index: *mut c_void,
 ) -> Result<(*mut c_void, Vec<SiftSegEntry>, f32, f32), SiftError> {
-    let r = pg_op(10, 1, |c| c.p[0] = index)?;
+    let r = pg_op(10, 1, pg_args([index]))?;
     let snap = r.p[1];
     let mut n: c_int = 0;
     let segs_ptr = unsafe { r3_host_dir_segs(snap, &mut n) };
@@ -109,7 +117,7 @@ fn dir_read_entries(
 }
 
 fn dir_free(snap: *mut c_void) -> Result<(), SiftError> {
-    let _ = pg_op(10, 2, |c| c.p[0] = snap)?;
+    let _ = pg_op(10, 2, pg_args([snap]))?;
     Ok(())
 }
 
@@ -161,11 +169,7 @@ pub(crate) fn open_buffer_due(index: *mut c_void, reads_paid: bool) -> Result<bo
             if s.kind != SIFT_SEG_WBUF_OPEN {
                 continue;
             }
-            let dec = pg_op(10, 4, |c| {
-                c.p[0] = index;
-                c.p[1] = snap;
-                c.u[0] = s.seg_gen;
-            })?;
+            let dec = pg_op(10, 4, pg_args([index, snap]).uints([s.seg_gen]))?;
             let paid = (dec.u[1] as f64) * WBUF_WALK_PRICE;
             if reads_paid
                 && paid < WBUF_PROMOTE_HALF * WBUF_PROMOTE_PRICE * (WBUF_READ_MIN_DOCS as f64)
@@ -194,11 +198,7 @@ pub(crate) fn maint_wbuf_walked(
     if docs == 0 || ndocs < WBUF_READ_MIN_DOCS {
         return Ok(());
     }
-    let st = pg_op(10, 5, |c| {
-        c.p[0] = index;
-        c.u[0] = seg_gen;
-        c.u[1] = docs;
-    })?;
+    let st = pg_op(10, 5, pg_args([index]).uints([seg_gen, docs]))?;
     if !st.b[0] {
         return Ok(());
     }
@@ -223,10 +223,11 @@ pub(crate) fn maint_wbuf_walked(
         return Ok(());
     }
     if open_buffer_due(index, true)? {
-        let _ = pg_op(10, 6, |c| {
-            c.p[0] = index;
-            c.i[1] = i64::from(SIFT_WK_BM25_READ_PROMOTE);
-        })?;
+        let _ = pg_op(
+            10,
+            6,
+            pg_args([index]).ints([i64::from(SIFT_WK_BM25_READ_PROMOTE)]),
+        )?;
     }
     Ok(())
 }
@@ -237,10 +238,11 @@ pub(crate) fn worker_step(
     lockblk: u32,
     job: i32,
 ) -> Result<i32, SiftError> {
-    let beg = pg_op(11, 0, |c| {
-        c.u[0] = u64::from(indexoid);
-        c.u[1] = u64::from(lockblk);
-    })?;
+    let beg = pg_op(
+        11,
+        0,
+        pg_args([]).uints([u64::from(indexoid), u64::from(lockblk)]),
+    )?;
     let cx = beg.p[0];
     let old = beg.p[1];
     let mt = beg.p[2];
@@ -257,16 +259,16 @@ pub(crate) fn worker_step(
             } else {
                 merge_next(index, false, SIFT_GOAL_BACKGROUND, false, &mut busy)
             };
-            let _ = pg_op(11, 1, |c| c.p[0] = index);
+            let _ = pg_op(11, 1, pg_args([index]));
             r = step_res?;
             if r == SIFT_STEP_DONE {
-                let _ = pg_op(11, 2, |c| {
-                    c.p[0] = index;
-                    c.i[1] = i64::from(job);
-                    c.i[2] = began;
-                    c.b[0] = job == SIFT_JOB_PROMOTE;
-                    c.i[3] = i64::from(SIFT_WK_BM25_MAINT);
-                })?;
+                let _ = pg_op(
+                    11,
+                    2,
+                    pg_args([index])
+                        .ints([i64::from(job), began, i64::from(SIFT_WK_BM25_MAINT)])
+                        .flags([job == SIFT_JOB_PROMOTE]),
+                )?;
             } else if r == SIFT_STEP_IDLE && busy != 0 {
                 r = SIFT_STEP_BUSY;
             }
@@ -274,47 +276,43 @@ pub(crate) fn worker_step(
             r = SIFT_STEP_BUSY;
         }
         if r == SIFT_STEP_FAILED {
-            let _ = pg_op(11, 3, |c| {
-                c.p[0] = index;
-                c.i[1] = start;
-            })?;
+            let _ = pg_op(11, 3, pg_args([index]).ints([start]))?;
         }
     }
-    let _ = pg_op(11, 4, |c| {
-        c.p[0] = index;
-        c.p[1] = mt;
-        c.p[2] = old;
-        c.p[3] = cx;
-    })?;
+    let _ = pg_op(11, 4, pg_args([index, mt, old, cx]))?;
     Ok(r)
 }
 
 pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError> {
-    let conn = pg_op(11, 5, |c| {
-        c.u[0] = main_arg;
-        c.i[1] = i64::from(if promote {
+    let conn = pg_op(
+        11,
+        5,
+        pg_args([]).uints([main_arg]).ints([i64::from(if promote {
             SIFT_WK_BM25_READ_PROMOTE
         } else {
             SIFT_WK_BM25_MAINT as u32
-        });
-    })?;
+        })]),
+    )?;
     if !conn.b[0] {
         return Ok(());
     }
     let indexoid = conn.u[1] as u32;
     let start = conn.i[2];
     if promote {
-        let tx = pg_op(11, 6, |c| c.u[0] = u64::from(indexoid))?;
+        let tx = pg_op(11, 6, pg_args([]).uints([u64::from(indexoid)]))?;
         if !tx.p[0].is_null() && tx.b[0] && open_buffer_due(tx.p[0], false)? {
             let _ = wbuf_seal(tx.p[0], true)?;
         }
-        let _ = pg_op(11, 7, |c| c.p[0] = tx.p[0])?;
+        let _ = pg_op(11, 7, pg_args([tx.p[0]]))?;
     }
-    let _ = pg_op(11, 8, |c| {
-        c.u[0] = u64::from(indexoid);
-        c.i[1] = start;
-        c.b[0] = promote;
-    })?;
+    let _ = pg_op(
+        11,
+        8,
+        pg_args([])
+            .uints([u64::from(indexoid)])
+            .ints([start])
+            .flags([promote]),
+    )?;
     Ok(())
 }
 
@@ -329,10 +327,7 @@ pub(crate) fn record_meta_failure(
     index: *mut c_void,
     err_data: *mut c_void,
 ) -> Result<(), SiftError> {
-    let _ = pg_op(12, 0, |c| {
-        c.p[0] = index;
-        c.p[1] = err_data;
-    })?;
+    let _ = pg_op(12, 0, pg_args([index, err_data]))?;
     Ok(())
 }
 
@@ -342,19 +337,15 @@ pub(crate) fn maint_worker_failed_after_abort(
     name: *const c_void,
     err_data: *mut c_void,
 ) -> Result<(), SiftError> {
-    let info = pg_op(12, 1, |c| {
-        c.p[0] = kind.cast_mut();
-        c.u[0] = u64::from(indexoid);
-        c.p[1] = name.cast_mut();
-        c.p[2] = err_data;
-    })?;
+    let info = pg_op(
+        12,
+        1,
+        pg_args([kind.cast_mut(), name.cast_mut(), err_data]).uints([u64::from(indexoid)]),
+    )?;
     if !info.b[0] {
-        let _ = pg_op(12, 2, |c| {
-            c.u[0] = u64::from(indexoid);
-            c.p[0] = err_data;
-        })?;
+        let _ = pg_op(12, 2, pg_args([err_data]).uints([u64::from(indexoid)]))?;
     }
-    let _ = pg_op(12, 3, |c| c.p[0] = err_data)?;
+    let _ = pg_op(12, 3, pg_args([err_data]))?;
     Ok(())
 }
 
@@ -365,12 +356,7 @@ pub(crate) fn run_step(
     arg: *mut c_void,
     rethrow_err_out: &mut *mut c_void,
 ) -> Result<i32, SiftError> {
-    let res = pg_op(12, 4, |c| {
-        c.p[0] = index;
-        c.p[1] = step_fn;
-        c.p[2] = arg;
-        c.b[0] = propagate;
-    })?;
+    let res = pg_op(12, 4, pg_args([index, step_fn, arg]).flags([propagate]))?;
     let err = res.p[3];
     if err.is_null() {
         return Ok(SIFT_STEP_DONE);
@@ -380,25 +366,19 @@ pub(crate) fn run_step(
         return Ok(SIFT_STEP_FAILED);
     }
     if res.b[2] {
-        let _ = pg_op(12, 5, |c| {
-            c.p[0] = index;
-            c.p[1] = err;
-        })?;
+        let _ = pg_op(12, 5, pg_args([index, err]))?;
         return Ok(SIFT_STEP_FAILED);
     }
-    let _ = pg_op(12, 6, |c| {
-        c.p[0] = index;
-        c.p[1] = err;
-    })?;
+    let _ = pg_op(12, 6, pg_args([index, err]))?;
     record_meta_failure(index, err)?;
-    let _ = pg_op(12, 3, |c| c.p[0] = err)?;
+    let _ = pg_op(12, 3, pg_args([err]))?;
     Ok(SIFT_STEP_FAILED)
 }
 
 /* ---- Parallel & serial range merge (`bm25_maint.c` lines 555-828) ---- */
 
 pub(crate) fn merge_range_workers() -> Result<i32, SiftError> {
-    let r = pg_op(13, 0, |_| {})?;
+    let r = pg_op(13, 0, pg_args([]))?;
     if r.b[0] {
         return Ok(0);
     }
@@ -410,7 +390,7 @@ fn open_live(
     ins: &[SiftSegEntry],
     mcxt: *mut c_void,
     bas: *mut c_void,
-) -> Result<(Vec<*mut c_void>, u64, u64), SiftError> {
+) -> Result<(Vec<*mut CSiftSegment>, u64, u64), SiftError> {
     let mut segs = Vec::with_capacity(ins.len());
     let mut ndocs = 0u64;
     let mut sum_dl = 0u64;
@@ -426,18 +406,17 @@ fn open_live(
             lr?;
             continue;
         }
-        segs.push(seg.cast());
+        segs.push(seg);
         ndocs += d;
         sum_dl += dl;
     }
     Ok((segs, ndocs, sum_dl))
 }
 
-fn close_live(segs: &[*mut c_void]) -> Result<(), SiftError> {
+fn close_live(segs: &[*mut CSiftSegment]) {
     for &seg in segs {
-        unsafe { sift_seg_close(seg.cast::<CSiftSegment>()) };
+        unsafe { sift_seg_close(seg) };
     }
-    Ok(())
 }
 
 fn merge_stream_runs(
@@ -447,27 +426,22 @@ fn merge_stream_runs(
     rf: *const CSiftScoreRef,
     neu: *mut SiftSegEntry,
 ) -> Result<i32, SiftError> {
-    let beg = pg_op(13, 3, |c| c.b[0] = true)?;
+    let beg = pg_op(13, 3, pg_args([]).flags([true]))?;
     let cx = beg.p[0];
     let old = beg.p[1];
     let mt = beg.p[2];
     let budget = beg.u[0];
     let res = (|| -> Result<i32, SiftError> {
-        let mut runs: Vec<*mut c_void> = Vec::with_capacity(ins.len());
+        let mut runs = Vec::with_capacity(ins.len());
         for e in ins {
             let mut scx = ptr::null_mut();
             host_try(|eb| unsafe {
                 r3_host_mcxt_create(cx, c"sift segment dump".as_ptr(), false, &raw mut scx, eb)
             })?;
             let rr = open_seg_rs(index, e, scx, true).and_then(|seg| {
-                let r = pg_op(13, 4, |c| {
-                    c.i[1] = 0;
-                    c.p[0] = seg.cast();
-                    c.p[1] = rf.cast_mut().cast();
-                    c.p[2] = cx;
-                });
+                let run = pg_try(|| unsafe { sift_run_from_segment(seg, rf, cx) });
                 unsafe { sift_seg_close(seg) };
-                r.map(|x| x.p[3])
+                run
             });
             unsafe { r3_host_mcxt_delete(scx) };
             let run = rr?;
@@ -476,25 +450,20 @@ fn merge_stream_runs(
             }
         }
         if !runs.is_empty() {
-            let _ = pg_op(13, 4, |c| {
-                c.i[1] = 1;
-                c.p[0] = index;
-                c.p[1] = wt;
-                c.p[2] = runs.as_ptr().cast_mut().cast();
-                c.i[2] = runs.len() as i64;
-                c.p[3] = rf.cast_mut().cast();
-                c.p[4] = neu.cast();
+            pg_try(|| unsafe {
+                sift_runs_write(
+                    runs.as_mut_ptr(),
+                    runs.len() as c_int,
+                    wt,
+                    sift_store_new_gen(index),
+                    rf,
+                    neu,
+                )
             })?;
         }
         Ok(i32::from(!runs.is_empty()))
     })();
-    let _ = pg_op(13, 3, |c| {
-        c.b[0] = false;
-        c.p[0] = cx;
-        c.p[1] = old;
-        c.p[2] = mt;
-        c.u[0] = budget;
-    });
+    let _ = pg_op(13, 3, pg_args([cx, old, mt]).flags([false]).uints([budget]));
     res
 }
 
@@ -505,43 +474,51 @@ fn merge_alone(
     rf: *const CSiftScoreRef,
     neu: *mut SiftSegEntry,
 ) -> Result<i32, SiftError> {
-    let beg = pg_op(13, 3, |c| {
-        c.b[0] = true;
-        c.b[1] = true;
-    })?;
+    let beg = pg_op(13, 3, pg_args([]).flags([true, true]))?;
     let cx = beg.p[0];
     let old = beg.p[1];
     let mt = beg.p[2];
     let bas = beg.p[3];
     let budget = beg.u[0];
     let res = (|| -> Result<i32, SiftError> {
-        let (segs, _, _) = open_live(index, ins, cx, bas)?;
+        let (mut segs, _, _) = open_live(index, ins, cx, bas)?;
         let wr = if !segs.is_empty() {
-            pg_op(13, 4, |c| {
-                c.i[1] = 2;
-                c.p[0] = index;
-                c.p[1] = wt;
-                c.p[2] = segs.as_ptr().cast_mut().cast();
-                c.i[2] = segs.len() as i64;
-                c.p[3] = rf.cast_mut().cast();
-                c.p[4] = neu.cast();
-                c.u[0] = budget;
+            pg_try(|| unsafe {
+                sift_segs_write(
+                    segs.as_mut_ptr(),
+                    segs.len() as c_int,
+                    budget as usize,
+                    wt,
+                    sift_store_new_gen(index),
+                    rf,
+                    neu,
+                )
             })
             .map(|_| 1)
         } else {
             Ok(0)
         };
-        let _ = close_live(&segs);
+        close_live(&segs);
         wr
     })();
-    let _ = pg_op(13, 3, |c| {
-        c.b[0] = false;
-        c.p[0] = cx;
-        c.p[1] = old;
-        c.p[2] = mt;
-        c.u[0] = budget;
-    });
+    let _ = pg_op(13, 3, pg_args([cx, old, mt]).flags([false]).uints([budget]));
     res
+}
+
+pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), SiftError> {
+    let mut nworkers = merge_range_workers()?;
+    let mut stream = false;
+    let admitted = pg_try(|| unsafe {
+        sift_seg_read_plan_admit(
+            ins.as_ptr(),
+            ins.len() as c_int,
+            nworkers,
+            merge_budget_for_cb,
+            &mut nworkers,
+            &mut stream,
+        )
+    })?;
+    Ok((admitted, nworkers, stream))
 }
 
 pub(crate) fn merge_ranges(
@@ -559,21 +536,14 @@ pub(crate) fn merge_ranges(
             ),
         });
     }
-    let mut nworkers = merge_range_workers()?;
-    let adm = pg_op(13, 5, |c| {
-        c.p[0] = ins.as_ptr().cast_mut().cast();
-        c.i[1] = ins.len() as i64;
-        c.i[2] = i64::from(nworkers);
-    })?;
-    nworkers = adm.i[2] as i32;
-    let admitted = adm.i[3] as usize;
-    if adm.b[0] || admitted < ins.len() {
+    let (admitted, mut nworkers, stream) = merge_admission(ins)?;
+    if stream || (admitted as usize) < ins.len() {
         return merge_stream_runs(index, wt, ins, rf, neu);
     }
     if nworkers < 1 {
         return merge_alone(index, wt, ins, rf, neu);
     }
-    let ctx = pg_op(13, 6, |_| {})?;
+    let ctx = pg_op(13, 6, pg_args([]))?;
     let cxt = ctx.p[0];
     let bas = ctx.p[1];
     let (segs, ndocs, sum_dl) = open_live(index, ins, cxt, bas)?;
@@ -582,39 +552,36 @@ pub(crate) fn merge_ranges(
         return Ok(0);
     }
     let budget = unsafe { r3_seg_maint_budget() };
-    let rknob = pg_op(13, 7, |_| {})?.i[1] as c_int;
+    let rknob = pg_op(13, 7, pg_args([]))?.i[1] as c_int;
     let rbytes = merge_range_bytes(budget, rknob);
     let max_ranges = (MAX_RANGES as i32).min(RANGES_PER_PARTICIPANT * (nworkers + 1));
-    let cut_res = pg_op(13, 8, |c| {
-        c.p[0] = cxt;
-        c.p[1] = segs.as_ptr().cast_mut().cast();
-        c.i[1] = segs.len() as i64;
-        c.u[0] = rbytes;
-        c.i[2] = i64::from(max_ranges);
-    })?;
+    let cut_res = pg_op(
+        13,
+        8,
+        pg_args([cxt, segs.as_ptr().cast_mut().cast()])
+            .ints([segs.len() as i64, i64::from(max_ranges)])
+            .uints([rbytes]),
+    )?;
     let ncuts = cut_res.i[3] as i32;
     let cuts = cut_res.p[2];
     let needs_field_stats = cut_res.b[0];
     if ncuts == 0 {
-        close_live(&segs)?;
+        close_live(&segs);
         unsafe { r3_host_mcxt_delete(cxt) };
         return merge_alone(index, wt, ins, rf, neu);
     }
     nworkers = nworkers.min(ncuts);
-    let live_entries: Vec<SiftSegEntry> = segs
-        .iter()
-        .map(|&s| unsafe { (*s.cast::<CSiftSegment>()).entry })
-        .collect();
-    close_live(&segs)?;
-    let par = pg_op(13, 10, |c| {
-        c.p[0] = index;
-        c.p[1] = wt;
-        c.p[2] = live_entries.as_ptr().cast_mut().cast();
-        c.i[1] = live_entries.len() as i64;
-        c.p[3] = cuts;
-        c.i[2] = i64::from(ncuts);
-        c.i[3] = i64::from(nworkers);
-    })?;
+    let live_entries: Vec<SiftSegEntry> = segs.iter().map(|&s| unsafe { (*s).entry }).collect();
+    close_live(&segs);
+    let par = pg_op(
+        13,
+        10,
+        pg_args([index, wt, live_entries.as_ptr().cast_mut().cast(), cuts]).ints([
+            live_entries.len() as i64,
+            i64::from(ncuts),
+            i64::from(nworkers),
+        ]),
+    )?;
     if !par.b[0] {
         unsafe { r3_host_mcxt_delete(cxt) };
         return merge_alone(index, wt, ins, rf, neu);
@@ -625,8 +592,10 @@ pub(crate) fn merge_ranges(
     let old = unsafe { r3_host_mcxt_switch(cxt) };
     let res = (|| -> Result<(), SiftError> {
         let avgdl = (sum_dl as f64 / ndocs as f64) as f32;
-        let _ = pg_op(13, 11, |c| {
-            c.p = [
+        let _ = pg_op(
+            13,
+            11,
+            pg_args([
                 index,
                 wt,
                 shared,
@@ -634,24 +603,16 @@ pub(crate) fn merge_ranges(
                 rf.cast_mut().cast(),
                 cxt,
                 neu.cast(),
-                ptr::null_mut(),
-            ];
-            c.i[1] = segs.len() as i64;
-            c.i[2] = i64::from(ncuts);
-            c.i[3] = i64::from(nworkers);
-            c.u[0] = seg_gen;
-            c.f[0] = f64::from(avgdl);
-            c.b[0] = needs_field_stats;
-        })?;
+            ])
+            .ints([segs.len() as i64, i64::from(ncuts), i64::from(nworkers)])
+            .uints([seg_gen])
+            .floats([f64::from(avgdl)])
+            .flags([needs_field_stats]),
+        )?;
         Ok(())
     })();
     unsafe { r3_host_mcxt_switch(old) };
-    let _ = pg_op(13, 12, |c| {
-        c.p[0] = ldr;
-        c.p[1] = shared;
-        c.p[2] = cxt;
-        c.b[0] = res.is_err();
-    })?;
+    let _ = pg_op(13, 12, pg_args([ldr, shared, cxt]).flags([res.is_err()]))?;
     res?;
     Ok(1)
 }

@@ -1,6 +1,9 @@
 //! UNIQUE sift index probing, locking, twin discovery, and build-time duplicate
 //! detection.
 
+use crate::index_access::build_progress::{
+    unique_end_rs, unique_lock_tid_rs, unique_raise_dup_rs, unique_wait_rs,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use std::collections::HashSet;
@@ -17,15 +20,14 @@ use crate::index_access::doc::keys_unique_impl;
 use crate::index_access::host_system::{
     Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, Bm25aScanKey, bm25a_am_scan_get_key,
     bm25a_analyzer_cfg_from_index_try, bm25a_doc_keys_init_try, bm25a_index_info,
-    bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_delete_try, bm25a_mcxt_mem_allocated,
-    bm25a_mcxt_reset_try, bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree,
+    bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated,
+    bm25a_mcxt_reset, bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree,
     bm25a_phase_visit, bm25a_unique_dir_entry, bm25a_unique_dir_read_try,
-    bm25a_unique_duplicate_try, bm25a_unique_fetch_begin_try, bm25a_unique_fetch_end,
-    bm25a_unique_fetch_row_values_try, bm25a_unique_lock_try, bm25a_unique_probe_row_try,
-    bm25a_unique_prober_close, bm25a_unique_prober_open_try, bm25a_unique_seg_close,
+    bm25a_unique_fetch_begin_try, bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try,
+    bm25a_unique_probe_row_try, bm25a_unique_prober_open_try, bm25a_unique_seg_close,
     bm25a_unique_seg_open_try, bm25a_unique_tsort_begin_try, bm25a_unique_tsort_end,
     bm25a_unique_tsort_next_try, bm25a_unique_tsort_perform_try, bm25a_unique_tsort_put_try,
-    bm25a_unique_wait_try, bm25a_work_mem_kb,
+    bm25a_work_mem_kb,
 };
 use crate::index_access::{
     check_interrupts, guarded_call, pack_tid, pg_call, register_box_drop, unpack_tid, with_mcxt,
@@ -225,7 +227,7 @@ impl Prober {
 
     fn close_handles(&mut self) {
         if !self.estate.is_null() {
-            unsafe { bm25a_unique_prober_close(self.fetch, self.slot, self.estate) };
+            unsafe { unique_end_rs(self.fetch, self.slot, self.estate) };
             self.fetch = ptr::null_mut();
             self.slot = ptr::null_mut();
             self.estate = ptr::null_mut();
@@ -291,7 +293,7 @@ fn scan_candidates(
 
     let mut dir = ptr::null_mut();
     let mut meta = Bm25aDirMeta::default();
-    host_try(|eb| unsafe { bm25a_unique_dir_read_try(p.index, layout, &mut dir, &mut meta, eb) })?;
+    unsafe { bm25a_unique_dir_read_try(p.index, layout, &mut dir, &mut meta) }?;
 
     let mut segcx = ptr::null_mut();
     host_try(|eb| unsafe {
@@ -307,7 +309,7 @@ fn scan_candidates(
             }
         }
         if !p.segcx.is_null() && (!p.segs_valid || p.dir_version != meta.version) {
-            host_try(|eb| unsafe { bm25a_mcxt_reset_try(p.segcx, eb) })?;
+            unsafe { bm25a_mcxt_reset(p.segcx) };
             p.segs.clear();
             let ptr_bytes = nsegs.max(1) * core::mem::size_of::<*mut c_void>();
             if ptr_bytes <= budget {
@@ -367,14 +369,14 @@ fn scan_candidates(
                         });
                         p.held += bytes;
                     } else {
-                        let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(seg_mcxt, eb) });
+                        unsafe { bm25a_mcxt_delete(seg_mcxt) };
                     }
                 }
                 scan_res?;
             } else if all || seen.is_some() {
                 scan_wbuf_candidates(p.index, &e, &term, hash, segcx, &mut found)?;
             }
-            host_try(|eb| unsafe { bm25a_mcxt_reset_try(segcx, eb) })?;
+            unsafe { bm25a_mcxt_reset(segcx) };
         }
         Ok((
             found,
@@ -384,7 +386,7 @@ fn scan_candidates(
             },
         ))
     })();
-    let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(segcx, eb) });
+    unsafe { bm25a_mcxt_delete(segcx) };
     res
 }
 
@@ -408,7 +410,7 @@ struct LockedProbeHost<'a> {
 
 impl UniqueHost for LockedProbeHost<'_> {
     fn begin_attempt(&mut self) -> Result<(), SiftError> {
-        host_try(|eb| unsafe { bm25a_mcxt_reset_try(self.attempt_cx, eb) })?;
+        unsafe { bm25a_mcxt_reset(self.attempt_cx) };
         check_interrupts()?;
         self.xwait = 0;
         self.token = 0;
@@ -456,28 +458,23 @@ impl UniqueHost for LockedProbeHost<'_> {
     }
 
     fn lock(&mut self) -> Result<(), SiftError> {
-        host_try(|eb| unsafe {
-            bm25a_unique_lock_try(self.p.index, self.lock_blk, self.lock_off, false, eb)
-        })
+        unsafe { unique_lock_tid_rs(self.p.index, self.lock_blk, self.lock_off, false) }
     }
 
     fn unlock(&mut self) -> Result<(), SiftError> {
-        host_try(|eb| unsafe {
-            bm25a_unique_lock_try(self.p.index, self.lock_blk, self.lock_off, true, eb)
-        })
+        unsafe { unique_lock_tid_rs(self.p.index, self.lock_blk, self.lock_off, true) }
     }
 
     fn wait(&mut self) -> Result<(), SiftError> {
-        host_try(|eb| unsafe {
-            bm25a_unique_wait_try(
+        unsafe {
+            unique_wait_rs(
                 self.p.heap,
                 self.xwait,
                 self.token,
                 self.at_blk,
                 self.at_off,
-                eb,
             )
-        })
+        }
     }
 }
 
@@ -492,8 +489,7 @@ fn unique_check_impl(
     layout: u32,
 ) -> Result<bool, SiftError> {
     let (lock_blk, lock_off) = key_lock_tid(key);
-    let mut fetch = ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_unique_fetch_begin_try(p.heap, &mut fetch, eb) })?;
+    let fetch = unsafe { bm25a_unique_fetch_begin_try(p.heap) }?;
     p.fetch = fetch;
 
     let probe_res = (|| {
@@ -518,7 +514,7 @@ fn unique_check_impl(
             };
             probe_locked(&mut host)
         });
-        let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(attempt_cx, eb) });
+        unsafe { bm25a_mcxt_delete(attempt_cx) };
         r
     })();
 
@@ -526,12 +522,10 @@ fn unique_check_impl(
     p.fetch = ptr::null_mut();
     let duplicated = probe_res?;
     if check == UNIQUE_CHECK_EXISTING {
-        host_try(|eb| unsafe { bm25a_unique_lock_try(p.index, lock_blk, lock_off, true, eb) })?;
+        unsafe { unique_lock_tid_rs(p.index, lock_blk, lock_off, true) }?;
     }
     if duplicated && (check == UNIQUE_CHECK_YES || check == UNIQUE_CHECK_EXISTING) {
-        host_try(|eb| unsafe {
-            bm25a_unique_duplicate_try(p.heap, p.index, values, isnull, false, eb)
-        })?;
+        host_try(|eb| unsafe { unique_raise_dup_rs(p.heap, p.index, values, isnull, false, eb) })?;
     }
     Ok(!duplicated)
 }
@@ -561,14 +555,14 @@ pub(crate) fn unique_twins_vec(
     let cur_cx = unsafe { bm25a_mcxt_current() };
     let mut dkeys_buf = ptr::null_mut();
     host_try(|eb| unsafe { bm25a_palloc_try(cur_cx, 4096, true, false, &mut dkeys_buf, eb) })?;
-    host_try(|eb| unsafe { bm25a_doc_keys_init_try(index, dkeys_buf, cur_cx, true, eb) })?;
+    unsafe { bm25a_doc_keys_init_try(index, dkeys_buf, cur_cx, true) }?;
     let Some(key) = keys_unique_impl(dkeys_buf, values.as_ptr(), isnull.as_ptr())? else {
         unsafe { bm25a_pfree(dkeys_buf) };
         return Ok(Vec::new());
     };
     unsafe { bm25a_pfree(dkeys_buf) };
     let mut cfg = crate::index_access::zeroed_analyzer_cfg();
-    host_try(|eb| unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg, eb) })?;
+    unsafe { bm25a_analyzer_cfg_from_index_try(index, &mut cfg) }?;
     let mut p = Prober::open(heap, index, ptr::null_mut())?;
     let (cands, _) = scan_candidates(&mut p, key, cfg.hash, true, None, cur_cx)?;
     let mut twins = Vec::new();
@@ -679,7 +673,7 @@ impl UniqueBuilder {
                             let out = p.probe_row(tblk, toff, values.as_ptr(), isnull.as_ptr())?;
                             if out.status != 0 {
                                 host_try(|eb| unsafe {
-                                    bm25a_unique_duplicate_try(
+                                    unique_raise_dup_rs(
                                         p.heap,
                                         p.index,
                                         values.as_ptr(),
@@ -765,6 +759,6 @@ pub unsafe fn sift_bm25_unique_check(
 pub unsafe fn sift_bm25_unique_release(index: *mut c_void, key: u64) {
     pg_call(index, || {
         let (blk, off) = key_lock_tid(key);
-        host_try(|eb| unsafe { bm25a_unique_lock_try(index, blk, off, true, eb) })
+        unsafe { unique_lock_tid_rs(index, blk, off, true) }
     });
 }

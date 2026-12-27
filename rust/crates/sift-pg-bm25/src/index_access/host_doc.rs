@@ -1,14 +1,17 @@
 //! Doc, Attr, DocText, and Unique leaf wrappers over `bm25a_leaf_doc` and `bm25a_leaf_uniq`.
 
+use crate::index_access::build_progress::extract_tsort_begin_rs;
+use crate::index_access::guarded_call;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 
 use crate::SiftSegEntry;
+use crate::SiftTermFreq;
 use crate::index_access::host_system::{
     Bm25aCall, Bm25aDirMeta, Bm25aDocTextState, Bm25aProbeRowOut, leaf_try,
 };
-use crate::{SiftAnalyzerConfig, SiftTermFreq};
 
 #[repr(C)]
 pub(crate) struct CDocCursor {
@@ -24,7 +27,7 @@ pub(crate) struct CDocCursor {
 use crate::pg::externs::GetTopTransactionIdIfAny;
 
 #[inline]
-unsafe fn sift_attr_datum(typid: u32, d: u64) -> i64 {
+pub(crate) unsafe fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
     unsafe { crate::planner_maintenance::pg_syms::sift_attr_datum(typid, d as usize) }
 }
 
@@ -36,45 +39,22 @@ unsafe extern "C" {
     fn tuplesort_restorepos(state: *mut c_void);
 }
 
-#[inline]
-unsafe fn doc_nf(op: c_int, mut a: Bm25aCall) -> Bm25aCall {
-    let _ = unsafe { bm25a_leaf_doc(op, &mut a, ptr::null_mut()) };
-    a
-}
-
-#[inline]
-unsafe fn uniq_nf(op: c_int, mut a: Bm25aCall) -> Bm25aCall {
-    let _ = unsafe { bm25a_leaf_uniq(op, &mut a, ptr::null_mut()) };
-    a
-}
-
 pub(crate) unsafe fn bm25a_doc_keys_init_try(
     index: *mut c_void,
     keys: *mut c_void,
     cx: *mut c_void,
     with_hash: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = index;
-    a.p[1] = keys;
-    a.p[2] = cx;
-    a.b[0] = with_hash;
-    unsafe { bm25a_leaf_doc(0, &mut a, err) }
+) -> Result<(), SiftError> {
+    unsafe {
+        Bm25aCall::new([index, keys, cx])
+            .flags([with_hash])
+            .invoke(bm25a_leaf_doc, 0)
+    }?;
+    Ok(())
 }
 pub(crate) unsafe fn bm25a_doc_keys_index(keys: *const c_void) -> *mut c_void {
-    let mut a = Bm25aCall::default();
-    a.p[0] = keys.cast_mut();
-    unsafe { doc_nf(1, a).p[1] }
-}
-pub(crate) unsafe fn bm25a_doc_col_text_try(
-    keys: *mut c_void,
-    k: c_int,
-    val: u64,
-    out_text: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::index_support::doc_key_to_text_rs(keys, k, val, out_text, err) }
+    let a = Bm25aCall::new([keys.cast_mut()]);
+    unsafe { a.invoke_infallible(bm25a_leaf_doc, 1).p[1] }
 }
 pub(crate) unsafe fn bm25a_doc_slot_values_try(
     heap: *mut c_void,
@@ -83,61 +63,26 @@ pub(crate) unsafe fn bm25a_doc_slot_values_try(
     estate: *mut c_void,
     values: *mut u64,
     isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p = [
-        heap,
-        info,
-        slot,
-        estate,
-        values.cast(),
-        isnull.cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    ];
-    unsafe { bm25a_leaf_doc(3, &mut a, err) }
+) -> Result<(), SiftError> {
+    unsafe {
+        Bm25aCall::new([heap, info, slot, estate, values.cast(), isnull.cast()])
+            .invoke(bm25a_leaf_doc, 3)
+    }?;
+    Ok(())
 }
 pub(crate) unsafe fn bm25a_doc_hash_col_try(
     keys: *mut c_void,
     k: c_int,
     val: u64,
     seed: u64,
-    out_hash: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = keys;
-    a.i[0] = i64::from(k);
-    a.u[0] = val;
-    a.u[1] = seed;
-    let st = unsafe { bm25a_leaf_doc(4, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_hash = a.u[2] };
-    }
-    st
-}
-pub(crate) unsafe fn bm25a_attr_datum(typid: u32, d: u64) -> i64 {
-    unsafe { sift_attr_datum(typid, d) }
-}
-pub(crate) unsafe fn bm25a_attr_deconstruct_array_try(
-    d: u64,
-    elem_type_out: *mut u32,
-    elems_out: *mut *mut u64,
-    nulls_out: *mut *mut bool,
-    n_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::build_progress::doc_deconstruct_array_rs(
-            d,
-            elem_type_out,
-            elems_out,
-            nulls_out,
-            n_out,
-            err,
-        )
-    }
+) -> Result<u64, SiftError> {
+    let a = unsafe {
+        Bm25aCall::new([keys])
+            .ints([i64::from(k)])
+            .uints([val, seed])
+            .invoke(bm25a_leaf_doc, 4)
+    }?;
+    Ok(a.u[2])
 }
 pub(crate) unsafe fn bm25a_attr_index_inc_types(
     index: *mut c_void,
@@ -146,31 +91,11 @@ pub(crate) unsafe fn bm25a_attr_index_inc_types(
     nkey_out: *mut c_int,
     ncols_out: *mut c_int,
 ) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = index;
-    a.p[1] = types_out.cast();
-    a.p[2] = attnos_out.cast();
-    let r = unsafe { doc_nf(7, a) };
+    let a = Bm25aCall::new([index, types_out.cast(), attnos_out.cast()]);
+    let r = unsafe { a.invoke_infallible(bm25a_leaf_doc, 7) };
     unsafe {
         *nkey_out = r.i[0] as c_int;
         *ncols_out = r.i[1] as c_int;
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_attr_src_alloc_try(
-    wt: *mut c_void,
-    mcxt: *mut c_void,
-    heap_out: *mut *mut c_void,
-    slot_out: *mut *mut c_void,
-    attnos_out: *mut i16,
-    types_out: *mut u32,
-    ncols_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::build_progress::attr_src_alloc_rs(
-            wt, mcxt, heap_out, slot_out, attnos_out, types_out, ncols_out, err,
-        )
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -187,8 +112,7 @@ pub(crate) unsafe fn bm25a_attr_fetch_heap_try(
     state: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p = [
+    let mut a = Bm25aCall::new([
         heap,
         offs.cast_mut().cast(),
         attnos.cast_mut().cast(),
@@ -196,8 +120,7 @@ pub(crate) unsafe fn bm25a_attr_fetch_heap_try(
         intlike.cast_mut().cast(),
         vals.cast(),
         state.cast(),
-        ptr::null_mut(),
-    ];
+    ]);
     a.u[0] = u64::from(blk);
     a.i[0] = i64::from(n);
     a.i[1] = i64::from(ncols);
@@ -218,8 +141,7 @@ pub(crate) unsafe fn bm25a_attr_fetch_table_try(
     state: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p = [
+    let mut a = Bm25aCall::new([
         heap,
         offs.cast_mut().cast(),
         attnos.cast_mut().cast(),
@@ -228,14 +150,11 @@ pub(crate) unsafe fn bm25a_attr_fetch_table_try(
         vals.cast(),
         state.cast(),
         slot,
-    ];
+    ]);
     a.u[0] = u64::from(blk);
     a.i[0] = i64::from(n);
     a.i[1] = i64::from(ncols);
     unsafe { bm25a_leaf_doc(10, &mut a, err) }
-}
-pub(crate) unsafe fn bm25a_attr_src_close_leaf(heap: *mut c_void, slot: *mut c_void) {
-    unsafe { crate::index_access::build_progress::attr_src_close_rs(heap, slot) };
 }
 pub(crate) unsafe fn bm25a_doccursor_next_datum_try(
     c: *mut c_void,
@@ -292,11 +211,10 @@ pub(crate) unsafe fn bm25a_doccursor_set(
 pub(crate) unsafe fn bm25a_doccursor_mark_restore_try(
     c: *mut c_void,
     restore: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let sort = unsafe { (*(c.cast::<CDocCursor>())).sort };
     unsafe {
-        crate::index_access::guarded_status(err, || {
+        guarded_call(|| {
             if restore {
                 tuplesort_restorepos(sort);
             } else {
@@ -309,56 +227,28 @@ pub(crate) unsafe fn bm25a_doctext_top_xid_valid() -> bool {
     unsafe { GetTopTransactionIdIfAny() != 0 }
 }
 pub(crate) unsafe fn bm25a_doctext_stages_rows(heap: *mut c_void) -> bool {
-    let mut a = Bm25aCall::default();
-    a.p[0] = heap;
-    unsafe { doc_nf(17, a).b[0] }
+    let a = Bm25aCall::new([heap]);
+    unsafe { a.invoke_infallible(bm25a_leaf_doc, 17).b[0] }
 }
 pub(crate) unsafe fn bm25a_doctext_other_writers_try(
     relid: u32,
     wait: bool,
-    any_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.u[0] = u64::from(relid);
-    a.b[0] = wait;
-    let st = unsafe { bm25a_leaf_doc(18, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *any_out = a.b[1] };
-    }
-    st
-}
-pub(crate) unsafe fn bm25a_doctext_open_leaf_try(
-    index: *mut c_void,
-    cfg: *const SiftAnalyzerConfig,
-    settle: bool,
-    windowed: bool,
-    out_dt: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::index_support::doctext_open_rs(
-            index, cfg, settle, windowed, out_dt, err,
-        )
-    }
-}
-pub(crate) unsafe fn bm25a_doctext_close_leaf_try(
-    dt: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::build_progress::doctext_close_rs(dt, err) }
+) -> Result<bool, SiftError> {
+    let a = unsafe {
+        Bm25aCall::new([])
+            .uints([u64::from(relid)])
+            .flags([wait])
+            .invoke(bm25a_leaf_doc, 18)
+    }?;
+    Ok(a.b[1])
 }
 pub(crate) unsafe fn bm25a_doctext_get_state(dt: *const c_void, out: *mut Bm25aDocTextState) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt.cast_mut();
-    a.p[1] = out.cast();
-    unsafe { doc_nf(21, a) };
+    let a = Bm25aCall::new([dt.cast_mut(), out.cast()]);
+    unsafe { a.invoke_infallible(bm25a_leaf_doc, 21) };
 }
 pub(crate) unsafe fn bm25a_doctext_set_state(dt: *mut c_void, st: *const Bm25aDocTextState) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt;
-    a.p[1] = st.cast_mut().cast();
-    unsafe { doc_nf(22, a) };
+    let a = Bm25aCall::new([dt, st.cast_mut().cast()]);
+    unsafe { a.invoke_infallible(bm25a_leaf_doc, 22) };
 }
 pub(crate) unsafe fn bm25a_doctext_snapshot_push_try(
     _dt: *mut c_void,
@@ -372,22 +262,18 @@ pub(crate) unsafe fn bm25a_doctext_fetch_any_try(
     blk: u32,
     off: u16,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt;
-    a.u[0] = u64::from(blk);
-    a.u[1] = u64::from(off);
-    let st = unsafe { bm25a_leaf_doc(24, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *ok_out = a.b[0] };
-    }
-    st
+) -> Result<(), SiftError> {
+    let a = unsafe {
+        Bm25aCall::new([dt])
+            .uints([u64::from(blk), u64::from(off)])
+            .invoke(bm25a_leaf_doc, 24)
+    }?;
+    unsafe { *ok_out = a.b[0] };
+    Ok(())
 }
 pub(crate) unsafe fn bm25a_doctext_heap(dt: *const c_void) -> *mut c_void {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt.cast_mut();
-    unsafe { doc_nf(21, a).p[1] }
+    let a = Bm25aCall::new([dt.cast_mut()]);
+    unsafe { a.invoke_infallible(bm25a_leaf_doc, 21).p[1] }
 }
 pub(crate) unsafe fn bm25a_doctext_form_datum_try(
     dt: *mut c_void,
@@ -396,55 +282,36 @@ pub(crate) unsafe fn bm25a_doctext_form_datum_try(
     pertuple_cx_out: *mut *mut c_void,
     keys_out: *mut *mut c_void,
     an_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt;
-    a.p[1] = values.cast();
-    a.p[2] = isnull.cast();
-    let st = unsafe { bm25a_leaf_doc(26, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *pertuple_cx_out = a.p[3];
-            *keys_out = a.p[4];
-            *an_out = a.p[5];
-        }
-    }
-    st
-}
-pub(crate) unsafe fn bm25a_doctext_window_reset_try(
-    dt: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::build_progress::doctext_wcx_reset_rs(dt, err) }
+) -> Result<(), SiftError> {
+    let a =
+        unsafe { Bm25aCall::new([dt, values.cast(), isnull.cast()]).invoke(bm25a_leaf_doc, 26) }?;
+    unsafe {
+        *pertuple_cx_out = a.p[3];
+        *keys_out = a.p[4];
+        *an_out = a.p[5];
+    };
+    Ok(())
 }
 pub(crate) unsafe fn bm25a_doctext_fetch_order_try(
     dt: *mut c_void,
     blk: u32,
     off: u16,
-    loc_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt;
-    a.u[0] = u64::from(blk);
-    a.u[1] = u64::from(off);
-    let st = unsafe { bm25a_leaf_doc(28, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *loc_out = a.u[2] };
-    }
-    st
+) -> Result<u64, SiftError> {
+    let a = unsafe {
+        Bm25aCall::new([dt])
+            .uints([u64::from(blk), u64::from(off)])
+            .invoke(bm25a_leaf_doc, 28)
+    }?;
+    Ok(a.u[2])
 }
 pub(crate) unsafe fn bm25a_doctext_window_set_key(dt: *mut c_void, idx: u32, key: u64) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt;
-    let r = unsafe { doc_nf(21, a) };
+    let a = Bm25aCall::new([dt]);
+    let r = unsafe { a.invoke_infallible(bm25a_leaf_doc, 21) };
     unsafe { *r.p[3].cast::<u64>().add(idx as usize) = key };
 }
 pub(crate) unsafe fn bm25a_doctext_window_get_key(dt: *const c_void, idx: u32) -> u64 {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt.cast_mut();
-    let r = unsafe { doc_nf(21, a) };
+    let a = Bm25aCall::new([dt.cast_mut()]);
+    let r = unsafe { a.invoke_infallible(bm25a_leaf_doc, 21) };
     unsafe { *r.p[3].cast::<u64>().add(idx as usize) }
 }
 #[allow(clippy::too_many_arguments)]
@@ -484,9 +351,8 @@ pub(crate) unsafe fn bm25a_doctext_window_take(
     has_ukey_out: *mut bool,
     an_out: *mut *mut c_void,
 ) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = dt;
-    let r = unsafe { doc_nf(21, a) };
+    let a = Bm25aCall::new([dt]);
+    let r = unsafe { a.invoke_infallible(bm25a_leaf_doc, 21) };
     let i = idx as usize;
     unsafe {
         let t = *r.p[4].cast::<*mut c_void>().add(i);
@@ -533,31 +399,15 @@ pub(crate) unsafe fn bm25a_unique_prober_open_try(
         )
     }
 }
-pub(crate) unsafe fn bm25a_unique_prober_close(
-    fetch: *mut c_void,
-    slot: *mut c_void,
-    estate: *mut c_void,
-) {
-    unsafe { crate::index_access::build_progress::unique_end_rs(fetch, slot, estate) };
-}
 pub(crate) unsafe fn bm25a_unique_fetch_begin_try(
     heap: *mut c_void,
-    fetch_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = heap;
-    let st = unsafe { bm25a_leaf_uniq(2, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *fetch_out = a.p[1] };
-    }
-    st
+) -> Result<*mut c_void, SiftError> {
+    let a = unsafe { Bm25aCall::new([heap]).invoke(bm25a_leaf_uniq, 2) }?;
+    Ok(a.p[1])
 }
 pub(crate) unsafe fn bm25a_unique_fetch_end(slot: *mut c_void, fetch: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = slot;
-    a.p[1] = fetch;
-    unsafe { uniq_nf(3, a) };
+    let a = Bm25aCall::new([slot, fetch]);
+    unsafe { a.invoke_infallible(bm25a_leaf_uniq, 3) };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_unique_probe_row_try(
@@ -574,8 +424,7 @@ pub(crate) unsafe fn bm25a_unique_probe_row_try(
     out: *mut Bm25aProbeRowOut,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p = [
+    let mut a = Bm25aCall::new([
         index,
         info,
         estate,
@@ -584,7 +433,7 @@ pub(crate) unsafe fn bm25a_unique_probe_row_try(
         pred,
         values.cast_mut().cast(),
         isnull.cast_mut().cast(),
-    ];
+    ]);
     a.u[0] = u64::from(blk);
     a.u[1] = u64::from(off);
     let st = unsafe { bm25a_leaf_uniq(4, &mut a, err) };
@@ -597,57 +446,19 @@ pub(crate) unsafe fn bm25a_unique_probe_row_try(
     }
     st
 }
-pub(crate) unsafe fn bm25a_unique_lock_try(
-    index: *mut c_void,
-    blk: u32,
-    off: u16,
-    unlock: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::build_progress::unique_lock_tid_rs(index, blk, off, unlock, err) }
-}
-pub(crate) unsafe fn bm25a_unique_wait_try(
-    heap: *mut c_void,
-    xwait: u32,
-    token: u32,
-    blk: u32,
-    off: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::build_progress::unique_wait_rs(heap, xwait, token, blk, off, err)
-    }
-}
-pub(crate) unsafe fn bm25a_unique_duplicate_try(
-    heap: *mut c_void,
-    index: *mut c_void,
-    values: *const u64,
-    isnull: *const bool,
-    building: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::build_progress::unique_raise_dup_rs(
-            heap, index, values, isnull, building, err,
-        )
-    }
-}
 pub(crate) unsafe fn bm25a_unique_dir_read_try(
     index: *mut c_void,
     layout: u32,
     dir_out: *mut *mut c_void,
     meta_out: *mut Bm25aDirMeta,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = index;
-    a.p[1] = meta_out.cast();
-    a.u[0] = u64::from(layout);
-    let st = unsafe { bm25a_leaf_uniq(8, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *dir_out = a.p[2] };
-    }
-    st
+) -> Result<(), SiftError> {
+    let a = unsafe {
+        Bm25aCall::new([index, meta_out.cast()])
+            .uints([u64::from(layout)])
+            .invoke(bm25a_leaf_uniq, 8)
+    }?;
+    unsafe { *dir_out = a.p[2] };
+    Ok(())
 }
 pub(crate) unsafe fn bm25a_unique_dir_entry(
     dir: *const c_void,
@@ -711,9 +522,7 @@ pub(crate) unsafe fn bm25a_unique_tsort_begin_try(
     unsafe {
         *desc_out = ptr::null_mut();
         *put_out = ptr::null_mut();
-        crate::index_access::host_ranges::bm25a_extract_tsort_bytea_begin_try(
-            work_kb, false, sort_out, err,
-        )
+        extract_tsort_begin_rs(work_kb, false, sort_out, err)
     }
 }
 pub(crate) unsafe fn bm25a_unique_tsort_put_try(
@@ -796,17 +605,7 @@ pub(crate) unsafe fn bm25a_unique_fetch_row_values_try(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p = [
-        info,
-        estate,
-        slot,
-        fetch,
-        values.cast(),
-        isnull.cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    ];
+    let mut a = Bm25aCall::new([info, estate, slot, fetch, values.cast(), isnull.cast()]);
     a.u[0] = u64::from(blk);
     a.u[1] = u64::from(off);
     let st = unsafe { bm25a_leaf_uniq(17, &mut a, err) };

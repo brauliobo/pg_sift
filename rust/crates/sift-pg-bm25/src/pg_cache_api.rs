@@ -1,6 +1,8 @@
 //! Direct PostgreSQL-only C-ABI entrypoints for hitspill, semi-join cache,
 //! segment byte cache, and docdir cache (replaces `src/bm25/tbc_pg_host.c`).
 
+use crate::index_access::build_progress::extract_tsort_begin_rs;
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -128,14 +130,7 @@ unsafe fn r3_pg_tsort_begin_bytea(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::index_access::host_ranges::bm25a_extract_tsort_bytea_begin_try(
-            work_mem_kb,
-            false,
-            out,
-            err,
-        )
-    }
+    unsafe { extract_tsort_begin_rs(work_mem_kb, false, out, err) }
 }
 #[inline]
 unsafe fn r3_pg_tsort_put_bytes(
@@ -346,9 +341,7 @@ pub unsafe extern "C" fn sift_hitspill_begin(
     ordered: bool,
 ) -> *mut CSiftHitSpill {
     let mut out: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { hitspill_begin_st(mcxt, work_mem_kb, ordered, &mut out, &mut eb) };
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| hitspill_begin_st(mcxt, work_mem_kb, ordered, &mut out, eb)) };
     out.cast()
 }
 
@@ -356,18 +349,14 @@ pub unsafe extern "C" fn sift_hitspill_begin(
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hitspill_put(s: *mut CSiftHitSpill, key: u64, root: u64, score: f32) {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { hitspill_put_st(s, key, root, score, &mut eb) };
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| hitspill_put_st(s, key, root, score, eb)) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_hitspill_finish(s: *mut CSiftHitSpill) {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { hitspill_finish_st(s, &mut eb) };
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| hitspill_finish_st(s, eb)) };
 }
 
 /// # Safety
@@ -380,9 +369,7 @@ pub unsafe extern "C" fn sift_hitspill_next_pair(
     score: *mut f32,
 ) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { hitspill_next_pair_st(s, key, root, score, &mut ok, &mut eb) };
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| hitspill_next_pair_st(s, key, root, score, &mut ok, eb)) };
     ok
 }
 

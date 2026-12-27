@@ -1,11 +1,13 @@
 //! SQL funcs leaf wrappers over `bm25a_leaf_funcs` in `src/host_pg/bm25_pg_query.c`.
 
+use crate::index_access::guarded_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 
 use crate::SiftQuery;
-use crate::index_access::host_system::{Bm25aCall, Bm25aFuncArgs, Bm25aSupportInfo, leaf_try};
+use crate::index_access::host_system::{Bm25aCall, Bm25aFuncArgs, Bm25aSupportInfo};
 use crate::pg_highlight::SiftTokenC;
 
 unsafe extern "C" {
@@ -23,41 +25,29 @@ unsafe extern "C" {
 }
 
 pub(crate) unsafe fn bm25a_fcinfo_inspect(fcinfo: *mut c_void, out: *mut Bm25aFuncArgs) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fcinfo;
-    a.p[1] = out.cast();
+    let mut a = Bm25aCall::new([fcinfo, out.cast()]);
     let _ = unsafe { bm25a_leaf_funcs(0, &mut a, ptr::null_mut()) };
 }
 pub(crate) unsafe fn bm25a_fcinfo_set_extra(fcinfo: *mut c_void, extra: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = fcinfo;
-    a.p[1] = extra;
+    let mut a = Bm25aCall::new([fcinfo, extra]);
     let _ = unsafe { bm25a_leaf_funcs(1, &mut a, ptr::null_mut()) };
 }
 pub(crate) unsafe fn bm25a_query_parse_analyze_try(
     text: *const u8,
     len: c_int,
-    analyzer: *mut c_void,
-    out_q: *mut *mut SiftQuery,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    analyzer: *mut crate::analyze::RsAnalyzer,
+) -> Result<*mut SiftQuery, SiftError> {
     unsafe {
-        crate::index_access::guarded_status(err, || {
+        guarded_call(|| {
             let raw = crate::query_api::sift_query_parse(text.cast(), len);
-            *out_q = crate::query_api::sift_query_analyze(raw, analyzer.cast());
+            crate::query_api::sift_query_analyze(raw, analyzer)
         })
     }
 }
 pub(crate) unsafe fn bm25a_query_deparse_try(
     q: *const SiftQuery,
-    out_cstr: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            *out_cstr = crate::query_api::sift_query_deparse(q);
-        })
-    }
+) -> Result<*mut c_char, SiftError> {
+    guarded_call(|| unsafe { crate::query_api::sift_query_deparse(q) })
 }
 pub(crate) unsafe fn bm25a_query_weigh_try(
     text: *const u8,
@@ -65,73 +55,40 @@ pub(crate) unsafe fn bm25a_query_weigh_try(
     n: c_int,
     names: *const *const c_char,
     weights: *const f64,
-    out_cstr: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_char, SiftError> {
     unsafe {
-        crate::index_access::guarded_status(err, || {
+        guarded_call(|| {
             let raw = crate::query_api::sift_query_parse(text.cast(), len);
             let w = crate::query_api::sift_query_weigh(raw, n, names, weights);
-            *out_cstr = crate::query_api::sift_query_deparse(w);
+            crate::query_api::sift_query_deparse(w)
         })
     }
 }
-pub(crate) unsafe fn bm25a_validate_fields_try(
-    joined: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            crate::analyze_api::sift_analyze_validate_fields(joined);
-        })
-    }
+pub(crate) unsafe fn bm25a_validate_fields_try(joined: *const c_char) -> Result<(), SiftError> {
+    guarded_call(|| unsafe { crate::analyze_api::sift_analyze_validate_fields(joined) })
 }
 pub(crate) unsafe fn bm25a_query_match_doc_try(
     q: *const SiftQuery,
-    an: *mut c_void,
+    an: *mut crate::analyze::RsAnalyzer,
     doc: *const u8,
     len: c_int,
-    hit_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            *hit_out = crate::query_api::sift_query_match_doc(q, an.cast(), doc.cast(), len);
-        })
-    }
+) -> Result<bool, SiftError> {
+    guarded_call(|| unsafe { crate::query_api::sift_query_match_doc(q, an, doc.cast(), len) })
 }
 pub(crate) unsafe fn bm25a_analyze_tokens_try(
-    an: *mut c_void,
+    an: *mut crate::analyze::RsAnalyzer,
     doc: *const u8,
     len: c_int,
     toks_out: *mut *const SiftTokenC,
     ntok_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::index_access::guarded_status(err, || {
+        guarded_call(|| {
             let mut toks = ptr::null_mut();
-            *ntok_out =
-                crate::analyze_api::sift_analyze_tokens(an.cast(), doc.cast(), len, &mut toks);
+            *ntok_out = crate::analyze_api::sift_analyze_tokens(an, doc.cast(), len, &mut toks);
             *toks_out = toks.cast();
         })
     }
-}
-pub(crate) unsafe fn bm25a_type_outfn_setup_try(
-    typid: u32,
-    mcxt: *mut c_void,
-    out_finfo: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::build_progress::type_outfn_setup_rs(typid, mcxt, out_finfo, err) }
-}
-pub(crate) unsafe fn bm25a_outfn_call_try(
-    finfo: *mut c_void,
-    val: u64,
-    out_cstr: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::build_progress::outfn_call_rs(finfo, val, out_cstr, err) }
 }
 pub(crate) unsafe fn bm25a_key_equal_try(
     typid: u32,
@@ -149,155 +106,53 @@ pub(crate) unsafe fn bm25a_key_equal_try(
     }
     st
 }
-pub(crate) unsafe fn bm25a_call_quiet_check_try(
-    fid: u32,
-    args: *mut c_void,
-    query: *const c_void,
-    mode_out: *mut c_int,
-    q_text_out: *mut *mut c_void,
-    idx_oid_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::index_support::call_quiet_check_rs(
-            fid,
-            args,
-            query,
-            mode_out,
-            q_text_out,
-            idx_oid_out,
-            err,
-        )
-    }
+pub(crate) struct MatchStats {
+    pub rel: *mut c_void,
+    pub expr: *mut c_void,
+    pub query: *mut c_void,
+    pub vardata: *mut c_void,
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_match_selectivity_try(
-    root: *mut c_void,
-    rel: *mut c_void,
-    expr: *mut c_void,
-    query: *mut c_void,
-    named_oid: u32,
-    has_named: bool,
-    sel_out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::build_progress::match_selectivity_rs(
-            root, rel, expr, query, named_oid, has_named, sel_out, err,
-        )
-    }
-}
-#[allow(clippy::too_many_arguments)]
+
 pub(crate) unsafe fn bm25a_matchsel_extract_try(
     root: *mut c_void,
     args: *mut c_void,
     var_relid: c_int,
-    ok_out: *mut bool,
-    rel_out: *mut *mut c_void,
-    var_out: *mut *mut c_void,
-    query_out: *mut *mut c_void,
-    vardata_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        leaf_try(
-            bm25a_leaf_funcs,
-            13,
-            err,
-            |a| {
-                a.p[0] = root;
-                a.p[1] = args;
-                a.i[0] = i64::from(var_relid);
-            },
-            |a| {
-                *ok_out = a.b[0];
-                *rel_out = a.p[2];
-                *var_out = a.p[3];
-                *query_out = a.p[4];
-                *vardata_out = a.p[5];
-            },
-        )
-    }
+) -> Result<Option<MatchStats>, SiftError> {
+    let a = unsafe {
+        Bm25aCall::new([root, args])
+            .ints([i64::from(var_relid)])
+            .invoke(bm25a_leaf_funcs, 13)
+    }?;
+    let [_, _, rel, expr, query, vardata, ..] = a.p;
+    Ok(a.b[0].then_some(MatchStats {
+        rel,
+        expr,
+        query,
+        vardata,
+    }))
 }
 pub(crate) unsafe fn bm25a_release_varstats(vardata: *mut c_void) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = vardata;
+    let mut a = Bm25aCall::new([vardata]);
     let _ = unsafe { bm25a_leaf_funcs(14, &mut a, ptr::null_mut()) };
 }
 pub(crate) unsafe fn bm25a_support_inspect_try(
     req: *mut c_void,
     out: *mut Bm25aSupportInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = req;
-    a.p[1] = out.cast();
-    unsafe { bm25a_leaf_funcs(15, &mut a, err) }
+) -> Result<(), SiftError> {
+    unsafe { Bm25aCall::new([req, out.cast()]).invoke(bm25a_leaf_funcs, 15) }?;
+    Ok(())
 }
-pub(crate) unsafe fn bm25a_keyed_indexes_try(
-    root: *mut c_void,
-    expr: *mut c_void,
-    oids_out: *mut u32,
-    cap: c_int,
-    n_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::build_progress::keyed_indexes_rs(root, expr, oids_out, cap, n_out, err)
-    }
-}
-pub(crate) unsafe fn bm25a_support_make_match_idx_try(
-    req: *mut c_void,
-    analyzer_oid: u32,
-    out_node: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::index_access::build_progress::support_make_match_idx_rs(
-            req,
-            analyzer_oid,
-            out_node,
-            err,
-        )
-    }
-}
-pub(crate) unsafe fn bm25a_support_make_index_cond_try(
-    req: *mut c_void,
-    out_node: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::build_progress::support_make_index_cond_rs(req, out_node, err) }
-}
-pub(crate) unsafe fn bm25a_support_sel_try(
-    req: *mut c_void,
-    rel_out: *mut *mut c_void,
-    var_out: *mut *mut c_void,
-    query_out: *mut *mut c_void,
-    vardata_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = Bm25aCall::default();
-    a.p[0] = req;
-    let st = unsafe { bm25a_leaf_funcs(19, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *rel_out = a.p[1];
-            *var_out = a.p[2];
-            *query_out = a.p[3];
-            *vardata_out = a.p[4];
-        }
-    }
-    st
+pub(crate) unsafe fn bm25a_support_sel_try(req: *mut c_void) -> Result<MatchStats, SiftError> {
+    let a = unsafe { Bm25aCall::new([req]).invoke(bm25a_leaf_funcs, 19) }?;
+    let [_, rel, expr, query, vardata, ..] = a.p;
+    Ok(MatchStats {
+        rel,
+        expr,
+        query,
+        vardata,
+    })
 }
 pub(crate) unsafe fn bm25a_support_set_sel(req: *mut c_void, sel: f64) {
-    let mut a = Bm25aCall::default();
-    a.p[0] = req;
-    a.f[0] = sel;
+    let mut a = Bm25aCall::new([req]).floats([sel]);
     let _ = unsafe { bm25a_leaf_funcs(20, &mut a, ptr::null_mut()) };
-}
-pub(crate) unsafe fn bm25a_build_info_srf_try(
-    fcinfo: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::index_access::build_progress::build_info_srf_rs(fcinfo, err) }
 }

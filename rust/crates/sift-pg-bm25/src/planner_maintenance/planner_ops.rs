@@ -13,72 +13,23 @@ use crate::index_access::host_system::bm25a_ereport_try;
 use crate::pg_misc_api::sift_estimate_cached_src;
 use crate::planner_maintenance::Bm25PgCall;
 use crate::planner_maintenance::pg_syms::{
-    ACCESS_SHARE_LOCK, GetDefaultOpClass, add_partial_path, add_path, bms_add_member,
-    bms_is_member, bms_is_subset, bms_membership, bms_next_member, bms_overlap,
-    bms_singleton_member, clamp_row_est, clauselist_selectivity, contain_leaked_vars,
-    contain_subplans, contain_var_clause, contain_volatile_functions, copyObjectImpl,
-    deconstruct_array, equal, estimate_array_length, estimate_num_groups, exprType,
-    extract_actual_clauses, get_commutator, get_element_type, get_negator,
+    ACCESS_SHARE_LOCK, GetDefaultOpClass, add_partial_path, add_path, clamp_row_est,
+    clauselist_selectivity, contain_leaked_vars, contain_subplans, contain_var_clause,
+    contain_volatile_functions, deconstruct_array, estimate_array_length, estimate_num_groups,
+    exprType, extract_actual_clauses, get_commutator, get_element_type, get_negator,
     get_op_opfamily_strategy, get_opclass_family, get_opfamily_member, get_rel_name,
-    get_tablespace_page_costs, index_close, index_open, lappend, lappend_oid, list_append_unique,
-    list_concat, list_concat_unique, list_copy, list_copy_head, list_delete_ptr, list_member,
-    list_truncate, makeConst, makeTargetEntry, palloc0, pg_detoast_datum_packed, pg_try,
-    pull_varnos, restriction_is_securely_promotable, sift_attr_datum, sift_relid_is_sift_table,
-    strip_implicit_coercions, tlist_member,
+    get_tablespace_page_costs, index_close, index_open, lappend, list_copy, makeTargetEntry,
+    palloc0, pg_detoast_datum_packed, pg_try, pull_varnos, restriction_is_securely_promotable,
+    sift_attr_datum, sift_relid_is_sift_table, tlist_member,
 };
 use crate::planner_maintenance::plan_ast::{
-    BOOLOID, BTEQUAL_STRAT, BTREE_AM_OID, FLOAT8OID, INT4OID, INT8OID, NT_CONST, OIDOID, list_len,
-    list_nth, node_inspect,
+    BTEQUAL_STRAT, BTREE_AM_OID, NT_CONST, list_len, list_nth, node_inspect,
 };
 
 pub(crate) fn try_plan_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), SiftError>> {
     let sub = c.i[0];
     let k = c.i[1];
     match (op, sub) {
-        (20, 1) if (4..=15).contains(&k) => Some(pg_try(|| unsafe {
-            match k {
-                4 => c.p[0] = lappend(c.p[0], c.p[1]),
-                5 => c.p[0] = lappend_oid(c.p[0], c.u[0] as u32),
-                6 => c.p[0] = list_append_unique(c.p[0], c.p[1]),
-                7 => c.p[0] = list_concat(c.p[0], c.p[1]),
-                8 => c.p[0] = list_concat_unique(c.p[0], c.p[1]),
-                9 => c.b[0] = list_member(c.p[0], c.p[1]),
-                10 => c.p[0] = list_delete_ptr(c.p[0], c.p[1]),
-                11 => c.p[0] = list_copy(c.p[0]),
-                12 => c.p[0] = list_copy_head(c.p[0], c.i[2] as c_int),
-                13 => c.p[0] = list_truncate(c.p[0], c.i[2] as c_int),
-                14 => c.p[0] = copyObjectImpl(c.p[0]),
-                15 => c.b[0] = equal(c.p[0], c.p[1]),
-                _ => {}
-            }
-        })),
-        (20, 2) if (0..=7).contains(&k) => Some(pg_try(|| unsafe {
-            match k {
-                0 => c.b[0] = bms_is_member(c.i[2] as c_int, c.p[0]),
-                1 => c.b[0] = bms_is_subset(c.p[0], c.p[1]),
-                2 => c.b[0] = bms_overlap(c.p[0], c.p[1]),
-                3 => c.p[0] = bms_add_member(c.p[0], c.i[2] as c_int),
-                4 => c.i[2] = i64::from(bms_membership(c.p[0]) == pg_layout().bms_singleton),
-                5 => c.i[2] = i64::from(bms_singleton_member(c.p[0])),
-                6 => c.i[3] = i64::from(bms_next_member(c.p[0], c.i[2] as c_int)),
-                7 => c.b[0] = c.p[0].is_null() || bms_membership(c.p[0]) == 0,
-                _ => {}
-            }
-        })),
-        (20, 3) if matches!(k, 0..=4 | 6 | 7) => Some(pg_try(|| unsafe {
-            match k {
-                0 => c.p[0] = makeConst(INT8OID, -1, 0, 8, c.i[2] as usize, false, true),
-                1 => c.p[0] = makeConst(INT4OID, -1, 0, 4, (c.i[2] as i32) as usize, false, true),
-                2 => c.p[0] = makeConst(OIDOID, -1, 0, 4, (c.u[0] as u32) as usize, false, true),
-                3 => c.p[0] = makeConst(BOOLOID, -1, 0, 1, usize::from(c.b[0]), false, true),
-                4 => {
-                    c.p[0] = makeConst(FLOAT8OID, -1, 0, 8, c.f[0].to_bits() as usize, false, true)
-                }
-                6 => c.p[0] = crate::bm25_host::sift_strip_relabel(c.p[0]),
-                7 => c.p[0] = strip_implicit_coercions(c.p[0]),
-                _ => {}
-            }
-        })),
         (20, 4) if matches!(k, 3..=7 | 9..=12) => Some(pg_try(|| unsafe {
             match k {
                 3 => {

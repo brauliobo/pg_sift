@@ -46,40 +46,32 @@ pub(crate) const COL_TS: u8 = 5;
 pub(crate) const COL_RAW: u8 = 6;
 pub(crate) const COL_F32: u8 = 7;
 
-/// Emits one SRF tuple row through the generic `op 30 sub 1` PG leaf.
-#[inline]
+fn row_args(fcinfo: *mut c_void, kinds: &[u8], vals: &[u64], nulls: &[bool]) -> Bm25PgCall {
+    pg_args([
+        fcinfo,
+        kinds.as_ptr().cast_mut().cast(),
+        vals.as_ptr().cast_mut().cast(),
+        nulls.as_ptr().cast_mut().cast(),
+    ])
+    .ints([kinds.len() as i64])
+}
+
 pub(crate) fn pg_emit_row(
     fcinfo: *mut c_void,
     kinds: &[u8],
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    let _ = pg_op(30, 1, |c| {
-        c.p[0] = fcinfo;
-        c.p[1] = kinds.as_ptr().cast_mut().cast();
-        c.p[2] = vals.as_ptr().cast_mut().cast();
-        c.p[3] = nulls.as_ptr().cast_mut().cast();
-        c.i[1] = kinds.len() as i64;
-    })?;
-    Ok(())
+    pg_op(30, 1, row_args(fcinfo, kinds, vals, nulls)).map(|_| ())
 }
 
-/// Forms a composite result tuple Datum through the generic `op 30 sub 2` PG leaf.
-#[inline]
 pub(crate) fn pg_result_row(
     fcinfo: *mut c_void,
     kinds: &[u8],
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<u64, SiftError> {
-    Ok(pg_op(30, 2, |c| {
-        c.p[0] = fcinfo;
-        c.p[1] = kinds.as_ptr().cast_mut().cast();
-        c.p[2] = vals.as_ptr().cast_mut().cast();
-        c.p[3] = nulls.as_ptr().cast_mut().cast();
-        c.i[1] = kinds.len() as i64;
-    })?
-    .u[0])
+    Ok(pg_op(30, 2, row_args(fcinfo, kinds, vals, nulls))?.u[0])
 }
 
 /// C-ABI call frame matching `Bm25PgCall` in `src/host_pg/bm25_pg_maint.c`.
@@ -125,14 +117,8 @@ fn try_rust_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), SiftError>> {
 }
 
 #[inline]
-pub(crate) fn pg_op(
-    op: i32,
-    sub: i64,
-    fill: impl FnOnce(&mut Bm25PgCall),
-) -> Result<Bm25PgCall, SiftError> {
-    let mut c = Bm25PgCall::zeroed();
+pub(crate) fn pg_op(op: i32, sub: i64, mut c: Bm25PgCall) -> Result<Bm25PgCall, SiftError> {
     c.i[0] = sub;
-    fill(&mut c);
     if let Some(res) = try_rust_op(op, &mut c) {
         res?;
         return Ok(c);
@@ -142,31 +128,51 @@ pub(crate) fn pg_op(
     Ok(c)
 }
 
-#[inline]
-pub(crate) fn pg_op_st(
-    op: i32,
-    sub: i64,
-    fill: impl FnOnce(&mut Bm25PgCall),
-    err: *mut SiftErrBuf,
-) -> (SiftStatus, Bm25PgCall) {
-    let mut c = Bm25PgCall::zeroed();
-    c.i[0] = sub;
-    fill(&mut c);
-    if let Some(res) = try_rust_op(op, &mut c) {
-        let st = match res {
-            Ok(()) => SiftStatus::Ok,
-            Err(e) => {
-                let st = e.status();
-                let msg = e.to_string();
-                crate::host::set_err(err, st, &msg);
-                st
-            }
-        };
-        return (st, c);
+fn pg_args<const N: usize>(pointers: [*mut c_void; N]) -> Bm25PgCall {
+    const {
+        assert!(N <= 8);
     }
-    // SAFETY: `sift_bm25_pg_op` wraps every PG call in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_bm25_pg_op(op, &raw mut c, err) };
-    (st, c)
+    let mut args = Bm25PgCall::zeroed();
+    args.p[..N].copy_from_slice(&pointers);
+    args
+}
+
+impl Bm25PgCall {
+    pub(crate) fn ints<const N: usize>(mut self, values: [i64; N]) -> Self {
+        const {
+            assert!(N <= 7);
+        }
+        self.i[1..1 + N].copy_from_slice(&values);
+        self
+    }
+    pub(crate) fn uints<const N: usize>(mut self, values: [u64; N]) -> Self {
+        const {
+            assert!(N <= 8);
+        }
+        self.u[..N].copy_from_slice(&values);
+        self
+    }
+    pub(crate) fn flags<const N: usize>(mut self, values: [bool; N]) -> Self {
+        const {
+            assert!(N <= 4);
+        }
+        self.b[..N].copy_from_slice(&values);
+        self
+    }
+    pub(crate) fn floats<const N: usize>(mut self, values: [f64; N]) -> Self {
+        const {
+            assert!(N <= 4);
+        }
+        self.f[..N].copy_from_slice(&values);
+        self
+    }
+}
+
+#[inline]
+unsafe fn pg_leaf(op: i32, sub: i64, mut args: Bm25PgCall) -> Bm25PgCall {
+    args.i[0] = sub;
+    unsafe { crate::query_api::checked_call(|eb| sift_bm25_pg_op(op, &raw mut args, eb)) };
+    args
 }
 
 /// Unified C -> Rust entrypoint for BM25 non-SQL trampolines.

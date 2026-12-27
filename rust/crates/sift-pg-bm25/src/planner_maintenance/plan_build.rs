@@ -1,5 +1,6 @@
 //! CustomScan plan builders (`sift_plan_scan`, `sift_plan_count`, `score_outputs`).
 
+use super::pg_args;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -28,11 +29,7 @@ pub(crate) fn score_outputs(
     let n = list_len(scores)?;
     for i in 0..n {
         let e = list_nth(scores, i)?;
-        tlist = pg_op(24, 0, |c| {
-            c.p[0] = tlist;
-            c.p[1] = e;
-        })?
-        .p[0];
+        tlist = pg_op(24, 0, pg_args([tlist, e]))?.p[0];
     }
     Ok(tlist)
 }
@@ -82,25 +79,14 @@ pub(crate) fn plan_scan(
             residual = list_append(residual, rinfo)?;
         }
     }
-    let res_exprs = pg_op(23, 15, |c| c.p[0] = residual)?.p[1];
-    let cut_exprs = pg_op(23, 15, |c| c.p[0] = cuts)?.p[1];
+    let res_exprs = pg_op(23, 15, pg_args([residual]))?.p[1];
+    let cut_exprs = pg_op(23, 15, pg_args([cuts]))?.p[1];
     let out_tlist = score_outputs(root, rel, tlist)?;
     let mut sscores = score_exprs(root, rel)?;
     sscores = score_walker_collect(cut_exprs, relid, sscores)?;
-    let scan_tl = pg_op(24, 1, |c| {
-        c.p[0] = rel;
-        c.p[1] = res_exprs;
-        c.p[2] = keys;
-        c.p[3] = cut_exprs;
-        c.p[4] = sscores;
-    })?
-    .p[5];
+    let scan_tl = pg_op(24, 1, pg_args([rel, res_exprs, keys, cut_exprs, sscores]))?.p[5];
     let cpriv = list_copy_head(bpriv, SIFT_NPRIV as usize)?;
-    let qpk = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?
-    .p[6];
+    let qpk = super::plan_ast::root_info(root)?.p[6];
     let use_lp = plan_use_limit_params(
         cuts_from_above(cuts, relid)?,
         k,
@@ -126,18 +112,13 @@ pub(crate) fn plan_scan(
     if rel_secured(root, rel)? {
         cexprs = list_append(cexprs, ptr::null_mut())?;
     }
-    let cs = pg_op(24, 2, |c| {
-        c.p[0] = root;
-        c.p[1] = out_tlist;
-        c.p[2] = scan_tl;
-        c.p[3] = cpriv;
-        c.p[4] = cexprs;
-        c.p[5] = custom_plans;
-        c.u[0] = u64::from(relid);
-        c.u[1] = u64::from(idx_oid);
-        c.u[2] = bpi.u[0];
-        c.b[0] = false;
-    })?
+    let cs = pg_op(
+        24,
+        2,
+        pg_args([root, out_tlist, scan_tl, cpriv, cexprs, custom_plans])
+            .uints([u64::from(relid), u64::from(idx_oid), bpi.u[0]])
+            .flags([false]),
+    )?
     .p[6];
     if !custom_plans.is_null() {
         let child_bm = node_inspect(cs)?.p[4];
@@ -174,17 +155,12 @@ pub(crate) fn plan_count(
         cexprs,
         copy_object(list_nth(bpriv, (SIFT_NPRIV + 2) as usize)?)?,
     )?;
-    Ok(pg_op(24, 2, |c| {
-        c.p[0] = root;
-        c.p[1] = tlist;
-        c.p[2] = tlist;
-        c.p[3] = cpriv;
-        c.p[4] = cexprs;
-        c.p[5] = ptr::null_mut();
-        c.u[0] = 0;
-        c.u[1] = u64::from(idx_oid);
-        c.u[2] = bpi.u[0];
-        c.b[0] = true;
-    })?
+    Ok(pg_op(
+        24,
+        2,
+        pg_args([root, tlist, tlist, cpriv, cexprs, ptr::null_mut()])
+            .uints([0, u64::from(idx_oid), bpi.u[0]])
+            .flags([true]),
+    )?
     .p[6])
 }

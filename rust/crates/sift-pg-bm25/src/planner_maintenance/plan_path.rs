@@ -1,6 +1,7 @@
 //! BM25 index cost estimation, Sift BM25 Search / Count path costing & builders,
 //! and CustomScan plan builders (migrated from `src/host_pg/bm25_plan_path.c`).
 
+use super::pg_args;
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::sys::pg_layout;
@@ -15,9 +16,9 @@ use sift_host::SiftError;
 
 use super::plan_ast::{
     NT_OPEXPR, SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_PRIV_GATE,
-    SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, list_append_unique, list_copy,
-    list_len, list_nth, make_float8_const, make_int4_const, make_int8_const, make_oid_const,
-    node_inspect, planner_globals, rel_info, root_info,
+    SIFT_PRIV_GATE_TO, SIFT_PRIV_K, bms_is_singleton, list_append, list_len, list_nth,
+    make_float8_const, make_int4_const, make_int8_const, make_oid_const, node_inspect,
+    planner_globals, rel_info, root_info,
 };
 use super::plan_attr::{FilterEst, filter_estimate};
 use super::plan_match::{KeyedOrder, is_partition, rel_secured, scan_limit};
@@ -105,11 +106,11 @@ fn index_work(
     if queries.is_null() {
         return Ok(IndexWork::default());
     }
-    let r = pg_op(23, 0, |c| {
-        c.u[0] = u64::from(indexoid);
-        c.u[1] = u64::from(tablespace);
-        c.p[0] = queries;
-    })?;
+    let r = pg_op(
+        23,
+        0,
+        pg_args([queries]).uints([u64::from(indexoid), u64::from(tablespace)]),
+    )?;
     if !r.b[0] {
         return Ok(IndexWork::default());
     }
@@ -134,10 +135,7 @@ fn index_work(
 }
 
 pub(crate) fn dict_cost(index: *mut c_void, queries: *mut c_void) -> Result<f64, SiftError> {
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = index;
-    })?;
+    let idx = super::plan_ast::idx_info(index)?;
     Ok(index_work(idx.u[0] as u32, idx.u[4] as u32, queries)?.dict_cost)
 }
 
@@ -145,10 +143,7 @@ pub(crate) fn query_estimate(
     index: *mut c_void,
     queries: *mut c_void,
 ) -> Result<Option<(f64, f64, f64)>, SiftError> {
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = index;
-    })?;
+    let idx = super::plan_ast::idx_info(index)?;
     let w = index_work(idx.u[0] as u32, idx.u[4] as u32, queries)?;
     Ok(w.known.then_some((w.est_docs, w.est_postings, w.dict_cost)))
 }
@@ -158,10 +153,8 @@ fn qual_query_exprs(path: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut queries = ptr::null_mut();
     let nic = list_len(pi.p[2])?;
     for i in 0..nic {
-        let ic = pg_op(21, 1, |c| {
-            c.i[1] = 7;
-            c.p[0] = list_nth(pi.p[2], i).unwrap_or(ptr::null_mut());
-        })?;
+        let ic =
+            super::plan_ast::index_clause_info(list_nth(pi.p[2], i).unwrap_or(ptr::null_mut()))?;
         let nq = list_len(ic.p[1])?;
         for j in 0..nq {
             let clause = node_inspect(list_nth(ic.p[1], j)?)?.p[1];
@@ -181,16 +174,8 @@ pub(crate) fn amcostestimate(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     let loop_count = c.f[0];
     let pi = node_inspect(path)?;
     let ii = pi.p[1];
-    let idx = pg_op(21, 1, |x| {
-        x.i[1] = 2;
-        x.p[0] = ii;
-    })?;
-    let pre = pg_op(23, 1, |x| {
-        x.p[0] = root;
-        x.p[1] = path;
-        x.p[2] = ii;
-        x.f[0] = loop_count;
-    })?;
+    let idx = super::plan_ast::idx_info(ii)?;
+    let pre = pg_op(23, 1, pg_args([root, path, ii]).floats([loop_count]))?;
     if pre.b[0] {
         c.f = pre.f;
         c.u[0] = pre.u[0];
@@ -224,7 +209,7 @@ pub(crate) fn amcostestimate(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 }
 
 fn generic_query_sel(indexoid: u32, nqueries: i32) -> Result<f64, SiftError> {
-    let r = pg_op(23, 2, |c| c.u[0] = u64::from(indexoid))?;
+    let r = pg_op(23, 2, pg_args([]).uints([u64::from(indexoid)]))?;
     Ok(rs_generic_query_sel(
         r.b[0], r.u[1], r.u[2], r.u[3], nqueries,
     ))
@@ -237,12 +222,7 @@ fn scan_cost_docs(
     docs: f64,
     sc: &mut ScanCost,
 ) -> Result<(), SiftError> {
-    let r = pg_op(23, 3, |c| {
-        c.p[0] = root;
-        c.p[1] = rel;
-        c.p[2] = cand.index;
-        c.f[0] = docs;
-    })?;
+    let r = pg_op(23, 3, pg_args([root, rel, cand.index]).floats([docs]))?;
     let (d, p, t) = scan_cost_docs_math(
         docs,
         r.f[0],
@@ -268,18 +248,11 @@ fn scan_cost(
 ) -> Result<ScanCost, SiftError> {
     let mut sc = ScanCost::default();
     let secured = rel_secured(root, rel)?;
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = cand.index;
-    })?;
+    let idx = super::plan_ast::idx_info(cand.index)?;
     if !secured {
         sc.idx = index_work(idx.u[0] as u32, idx.u[4] as u32, cand.queries)?;
     }
-    let meta = pg_op(23, 4, |c| {
-        c.p[0] = root;
-        c.p[1] = rel;
-        c.p[2] = cand.residual;
-    })?;
+    let meta = pg_op(23, 4, pg_args([root, rel, cand.residual]))?;
     sc.qual = meta.f[0];
     let rel_tuples = meta.f[1];
     let rel_rows = meta.f[2];
@@ -310,7 +283,7 @@ pub(crate) fn any_list_too_long(
     cand: &ScanCand,
     sc: &ScanCost,
 ) -> Result<bool, SiftError> {
-    let has_arr = pg_op(23, 5, |c| c.p[0] = cand.queries)?.b[0];
+    let has_arr = pg_op(23, 5, pg_args([cand.queries]))?.b[0];
     if !has_arr {
         return Ok(false);
     }
@@ -321,7 +294,7 @@ pub(crate) fn any_list_too_long(
         sc.docs
     };
     let g = planner_globals()?;
-    let lim = pg_op(23, 6, |_| {})?.i[1] as f64;
+    let lim = pg_op(23, 6, pg_args([]))?.i[1] as f64;
     Ok(rows > (f64::from(g.work_mem) / 4096.0).max(1.0) * lim)
 }
 
@@ -335,10 +308,7 @@ fn make_path(
     is_count: bool,
     ko: Option<&KeyedOrder>,
 ) -> Result<*mut c_void, SiftError> {
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = cand.index;
-    })?;
+    let idx = super::plan_ast::idx_info(cand.index)?;
     let mut priv_l = ptr::null_mut();
     priv_l = list_append(priv_l, make_oid_const(idx.u[0] as u32)?)?;
     priv_l = list_append(priv_l, make_int4_const(mode)?)?;
@@ -363,12 +333,13 @@ fn make_path(
     priv_l = list_append(priv_l, cand.queries)?;
     priv_l = list_append(priv_l, ko.map_or(ptr::null_mut(), |x| x.exprs))?;
     priv_l = list_append(priv_l, cand.attr_params)?;
-    Ok(pg_op(23, 7, |c| {
-        c.p[0] = parent;
-        c.p[1] = priv_l;
-        c.u[0] = u64::from(flags);
-        c.b[0] = is_count;
-    })?
+    Ok(pg_op(
+        23,
+        7,
+        pg_args([parent, priv_l])
+            .uints([u64::from(flags)])
+            .flags([is_count]),
+    )?
     .p[2])
 }
 
@@ -387,11 +358,7 @@ pub(crate) fn late_quals(
     {
         return Ok(false);
     }
-    let pages = pg_op(21, 0, |c| {
-        c.i[1] = 1;
-        c.p[0] = rel;
-    })?
-    .u[0] as f64;
+    let pages = super::plan_ast::rel_info(rel, 1)?.u[0] as f64;
     Ok(bounds_tie(pages, sc.docs) > 0.2)
 }
 
@@ -403,10 +370,7 @@ fn scan_workers(
     k: i64,
 ) -> Result<i32, SiftError> {
     let g = planner_globals()?;
-    let ri = pg_op(21, 0, |c| {
-        c.i[1] = 1;
-        c.p[0] = rel;
-    })?;
+    let ri = super::plan_ast::rel_info(rel, 1)?;
     if !g.parallel_scan
         || !ri.b[0]
         || ri.i[2] != i64::from(pg_layout().relopt_baserel)
@@ -414,11 +378,7 @@ fn scan_workers(
     {
         return Ok(0);
     }
-    let computed = pg_op(23, 8, |c| {
-        c.p[0] = rel;
-        c.p[1] = cand.index;
-    })?
-    .i[1] as i32;
+    let computed = pg_op(23, 8, pg_args([rel, cand.index]))?.i[1] as i32;
     Ok(scan_workers_admit(
         ri.u[0] as f64,
         ri.f[0],
@@ -467,11 +427,8 @@ fn path_cost_in(
     nworkers: i32,
 ) -> Result<ScanPathCostIn, SiftError> {
     let g = planner_globals()?;
-    let ri = pg_op(21, 0, |c| {
-        c.i[1] = 1;
-        c.p[0] = rel;
-    })?;
-    let div = pg_op(23, 9, |c| c.i[1] = i64::from(nworkers))?.f[0];
+    let ri = super::plan_ast::rel_info(rel, 1)?;
+    let div = pg_op(23, 9, pg_args([]).ints([i64::from(nworkers)]))?.f[0];
     Ok(ScanPathCostIn {
         mode,
         k,
@@ -514,11 +471,7 @@ fn scan_path(
     if push || nworkers > 0 {
         plain.late_k = 0;
     }
-    let heapoid = pg_op(23, 10, |c| {
-        c.p[0] = root;
-        c.p[1] = rel;
-    })?
-    .u[0] as u32;
+    let heapoid = pg_op(23, 10, pg_args([root, rel]))?.u[0] as u32;
     let cp = make_path(heapoid, rel, &plain, mode, k, 4, false, None)?;
     let cin = path_cost_in(rel, cand, est, mode, k, push, nworkers)?;
     let (rows, startup, total) = compute_scan_path_costs(&cin);
@@ -535,17 +488,14 @@ fn scan_path(
     } else {
         ptr::null_mut()
     };
-    let _ = pg_op(23, 11, |c| {
-        c.p[0] = cp;
-        c.p[1] = pathkeys;
-        c.p[2] = cpaths;
-        c.f[0] = rows;
-        c.f[1] = startup;
-        c.f[2] = total;
-        c.b[0] = psafe;
-        c.b[1] = nworkers > 0;
-        c.i[1] = i64::from(nworkers);
-    })?;
+    let _ = pg_op(
+        23,
+        11,
+        pg_args([cp, pathkeys, cpaths])
+            .floats([rows, startup, total])
+            .flags([psafe, nworkers > 0])
+            .ints([i64::from(nworkers)]),
+    )?;
     Ok(cp)
 }
 
@@ -588,17 +538,9 @@ pub(crate) fn add_scan_paths(
         *best = cp;
     }
     if !only_best {
-        let _ = pg_op(23, 12, |c| {
-            c.p[0] = rel;
-            c.p[1] = cp;
-            c.b[0] = false;
-        })?;
+        let _ = pg_op(23, 12, pg_args([rel, cp]).flags([false]))?;
     }
-    let qpk = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?
-    .p[6];
+    let qpk = super::plan_ast::root_info(root)?.p[6];
     let shared_hits = if mode != SIFT_MODE_RANKED {
         0.0
     } else if list_len(qpk)? > 1 {
@@ -607,11 +549,7 @@ pub(crate) fn add_scan_paths(
         k as f64
     };
     let g = planner_globals()?;
-    let rel_tuples = pg_op(21, 0, |c| {
-        c.i[1] = 1;
-        c.p[0] = rel;
-    })?
-    .f[0];
+    let rel_tuples = super::plan_ast::rel_info(rel, 1)?.f[0];
     let fits =
         shared_hits.min(rel_tuples.max(1.0)) * SIFT_PAR_HIT_SIZE <= f64::from(g.work_mem) * 512.0;
     let filter_psafe = !push || node_inspect(filter)?.b[0];
@@ -628,11 +566,7 @@ pub(crate) fn add_scan_paths(
             *best_partial = pcp;
         }
         if !only_best {
-            let _ = pg_op(23, 12, |c| {
-                c.p[0] = rel;
-                c.p[1] = pcp;
-                c.b[0] = true;
-            })?;
+            let _ = pg_op(23, 12, pg_args([rel, pcp]).flags([true]))?;
         }
     }
     Ok(())
@@ -663,23 +597,16 @@ pub(crate) fn keyed_path(
     ) else {
         return Ok(ptr::null_mut());
     };
-    let heapoid = pg_op(23, 10, |c| {
-        c.p[0] = root;
-        c.p[1] = rel;
-    })?
-    .u[0] as u32;
+    let heapoid = pg_op(23, 10, pg_args([root, rel]))?.u[0] as u32;
     let cp = make_path(heapoid, rel, cand, SIFT_MODE_RANKED, k, 4, false, Some(ko))?;
-    let _ = pg_op(23, 11, |c| {
-        c.p[0] = cp;
-        c.p[1] = ko.pathkeys;
-        c.p[2] = ptr::null_mut();
-        c.f[0] = ri.f[2];
-        c.f[1] = startup;
-        c.f[2] = total;
-        c.b[0] = false;
-        c.b[1] = false;
-        c.i[1] = 0;
-    })?;
+    let _ = pg_op(
+        23,
+        11,
+        pg_args([cp, ko.pathkeys, ptr::null_mut()])
+            .floats([ri.f[2], startup, total])
+            .flags([false, false])
+            .ints([0]),
+    )?;
     Ok(cp)
 }
 
@@ -705,11 +632,7 @@ pub(crate) fn unknown_query_path(
             span: 1.0,
         },
     };
-    let rel_tuples = pg_op(21, 0, |c| {
-        c.i[1] = 1;
-        c.p[0] = rel;
-    })?
-    .f[0];
+    let rel_tuples = super::plan_ast::rel_info(rel, 1)?.f[0];
     let base = path_cost_in(rel, cand, est, SIFT_MODE_RANKED, k, false, 0)?;
     let win = if filter.is_null() {
         None
@@ -760,14 +683,17 @@ pub(crate) fn unknown_query_path(
         0,
     )?;
     let priv_l = node_inspect(cp)?.p[2];
-    let _ = pg_op(23, 13, |c| {
-        c.p[0] = cp;
-        c.p[1] = filter;
-        c.p[2] = list_nth(priv_l, SIFT_PRIV_GATE as usize).unwrap_or(ptr::null_mut());
-        c.p[3] = list_nth(priv_l, SIFT_PRIV_GATE_TO as usize).unwrap_or(ptr::null_mut());
-        c.f[0] = from;
-        c.f[1] = to;
-    })?;
+    let _ = pg_op(
+        23,
+        13,
+        pg_args([
+            cp,
+            filter,
+            list_nth(priv_l, SIFT_PRIV_GATE as usize).unwrap_or(ptr::null_mut()),
+            list_nth(priv_l, SIFT_PRIV_GATE_TO as usize).unwrap_or(ptr::null_mut()),
+        ])
+        .floats([from, to]),
+    )?;
     if cheaper(cp, *best)? {
         *best = cp;
     }
@@ -787,12 +713,7 @@ pub(crate) fn count_path(
     let mut groups = 1.0f64;
     let mut glist = ptr::null_mut();
     if cand.ngroup_cols > 0 {
-        groups = pg_op(23, 14, |c| {
-            c.p[0] = root;
-            c.p[1] = cand.group_exprs;
-            c.f[0] = sc.docs;
-        })?
-        .f[0];
+        groups = pg_op(23, 14, pg_args([root, cand.group_exprs]).floats([sc.docs]))?.f[0];
         if groups * ((cand.ngroup_cols as f64) * 8.0 + 24.0) > f64::from(g.work_mem) * 512.0 {
             return Ok(ptr::null_mut());
         }
@@ -803,20 +724,14 @@ pub(crate) fn count_path(
         }
     }
     let cp = make_path(heapoid, output_rel, cand, SIFT_MODE_COUNT, 0, 0, true, None)?;
-    let actual_res = pg_op(23, 15, |c| c.p[0] = cand.residual)?.p[1];
+    let actual_res = pg_op(23, 15, pg_args([cand.residual]))?.p[1];
     let mut priv_l = node_inspect(cp)?.p[2];
     priv_l = list_append(priv_l, actual_res)?;
     priv_l = list_append(priv_l, glist)?;
-    let in_ri = pg_op(21, 0, |c| {
-        c.i[1] = 1;
-        c.p[0] = input_rel;
-    })?;
-    let out_ri = pg_op(21, 0, |c| {
-        c.i[1] = 1;
-        c.p[0] = output_rel;
-    })?;
-    let div = pg_op(23, 9, |c| c.i[1] = i64::from(nworkers))?.f[0];
-    let is_sift_tbl = pg_op(23, 16, |c| c.u[0] = u64::from(heapoid))?.b[0];
+    let in_ri = super::plan_ast::rel_info(input_rel, 1)?;
+    let out_ri = super::plan_ast::rel_info(output_rel, 1)?;
+    let div = pg_op(23, 9, pg_args([]).ints([i64::from(nworkers)]))?.f[0];
+    let is_sift_tbl = pg_op(23, 16, pg_args([]).uints([u64::from(heapoid)]))?.b[0];
     let (startup, total) = compute_count_path_costs(
         nworkers,
         div,
@@ -836,16 +751,14 @@ pub(crate) fn count_path(
         g.cpu_operator_cost,
         g.cpu_tuple_cost,
     );
-    let _ = pg_op(23, 17, |c| {
-        c.p[0] = cp;
-        c.p[1] = priv_l;
-        c.f[0] = groups;
-        c.f[1] = startup;
-        c.f[2] = total;
-        c.b[0] = g.parallel_scan && out_ri.b[0];
-        c.b[1] = nworkers > 0;
-        c.i[1] = i64::from(nworkers);
-    })?;
+    let _ = pg_op(
+        23,
+        17,
+        pg_args([cp, priv_l])
+            .floats([groups, startup, total])
+            .flags([g.parallel_scan && out_ri.b[0], nworkers > 0])
+            .ints([i64::from(nworkers)]),
+    )?;
     Ok(cp)
 }
 
@@ -865,12 +778,11 @@ pub(crate) fn add_parallel_count(
     if cp.is_null() {
         return Ok(());
     }
-    let _ = pg_op(23, 18, |c| {
-        c.p[0] = root;
-        c.p[1] = output_rel;
-        c.p[2] = cp;
-        c.i[1] = i64::from(nworkers);
-    })?;
+    let _ = pg_op(
+        23,
+        18,
+        pg_args([root, output_rel, cp]).ints([i64::from(nworkers)]),
+    )?;
     Ok(())
 }
 
@@ -910,9 +822,4 @@ pub(crate) fn dispatch_entry(id: i32, c: &mut Bm25PgCall) -> Result<(), SiftErro
             msg: format!("unknown plan_path entry id {id}"),
         }),
     }
-}
-
-#[allow(dead_code)]
-fn _use_imports() -> (*mut c_void, *mut c_void) {
-    (list_append_unique as *mut c_void, list_copy as *mut c_void)
 }

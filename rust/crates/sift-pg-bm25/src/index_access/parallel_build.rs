@@ -1,6 +1,13 @@
 //! Parallel BM25 build worker, run hand-over/shrinking, and unique partition
 //! checking.
 
+use crate::index_access::build_progress::{
+    build_home_init_rs, build_mem_tracker_rs, build_worker_signal_scanned_rs,
+};
+use crate::index_access::ranges_exec::{
+    build_par_hand_over_rs, build_run_meta_rs, build_unique_part_read_rs,
+    build_unique_spool_export_rs,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -10,19 +17,14 @@ use sift_host::SiftError;
 use crate::guard::host_try;
 use crate::index_access::build::{BuildCtx, build_begin, build_scan};
 use crate::index_access::build_ranges::ranges_worker_impl;
-use crate::index_access::build_runs::{
-    build_group_docs, compute_group_ends, inv_empty_and_spill, run_metric_of, spill,
-};
+use crate::index_access::build_runs::{build_group_docs, compute_group_ends, run_metric_of, spill};
 use crate::index_access::host_build::{
-    Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_home_init_try, bm25a_build_inv_park_unpark_free_try,
-    bm25a_build_mem_tracker_try, bm25a_build_merge_limits, bm25a_build_par_add_counts,
-    bm25a_build_par_hand_over_try, bm25a_build_run_meta, bm25a_build_shared_info,
-    bm25a_build_shrink_runs_try, bm25a_build_unique_part_read_try,
-    bm25a_build_unique_spool_export_try, bm25a_build_worker_begin_try, bm25a_build_worker_end_try,
-    bm25a_build_worker_signal_scanned,
+    Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_merge_limits, bm25a_build_par_add_counts,
+    bm25a_build_shared_info, bm25a_build_shrink_runs_try, bm25a_build_worker_begin_try,
+    bm25a_build_worker_end_try,
 };
 use crate::index_access::host_system::{
-    Bm25aIndexInfo, bm25a_index_info, bm25a_mcxt_delete_try, bm25a_mem_sample, bm25a_testing_knob,
+    Bm25aIndexInfo, bm25a_index_info, bm25a_mcxt_delete, bm25a_mem_sample, bm25a_testing_knob,
 };
 use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::with_mcxt;
@@ -34,9 +36,7 @@ pub(crate) fn export_keys(bs: &mut BuildCtx) -> Result<(), SiftError> {
         if !bs.unique_keys[p].is_null() {
             let sp = bs.unique_keys[p];
             bs.unique_keys[p] = ptr::null_mut();
-            host_try(|eb| unsafe {
-                bm25a_build_unique_spool_export_try(bs.shared, bs.worker, p as c_int, sp, eb)
-            })?;
+            unsafe { build_unique_spool_export_rs(bs.shared, bs.worker, p as c_int, sp) }?;
         }
     }
     Ok(())
@@ -69,7 +69,7 @@ pub(crate) fn build_unique_partition(
         let nsources = sinfo.nparticipants;
         for src in 0..nsources {
             host_try(|eb| unsafe {
-                bm25a_build_unique_part_read_try(
+                build_unique_part_read_rs(
                     shared,
                     src,
                     partition,
@@ -82,7 +82,7 @@ pub(crate) fn build_unique_partition(
         }
         ub.finish()
     });
-    let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(cxt, eb) });
+    unsafe { bm25a_mcxt_delete(cxt) };
     unsafe { bm25a_mem_sample() };
     res
 }
@@ -103,18 +103,15 @@ fn shrink_by_group(bs: &mut BuildCtx, target: usize) -> Result<(), SiftError> {
     let mut kept = 0usize;
     let mut first = 0usize;
     for end in ends {
-        let mut n = 0;
-        host_try(|eb| unsafe {
+        let n = unsafe {
             bm25a_build_shrink_runs_try(
                 bs.runs[first..].as_mut_ptr(),
                 (end - first) as c_int,
                 share as c_int,
                 bs.budget,
                 bs.home,
-                &mut n,
-                eb,
             )
-        })?;
+        }?;
         let nu = n.max(0) as usize;
         for i in 0..nu {
             bs.runs[kept + i] = bs.runs[first + i];
@@ -128,16 +125,15 @@ fn shrink_by_group(bs: &mut BuildCtx, target: usize) -> Result<(), SiftError> {
 
 fn hand_over_runs(bs: &mut BuildCtx, part: *mut c_void) -> Result<(), SiftError> {
     with_mcxt(bs.cxt, || {
-        let (empty, _) = inv_empty_and_spill(bs.inv);
+        let empty = bs.inv_empty();
         if !empty {
             spill(bs)?;
         }
-        host_try(|eb| unsafe { bm25a_build_inv_park_unpark_free_try(bs.inv, 2, eb) })?;
-        bs.inv = ptr::null_mut();
+        bs.free_inv()?;
         let mut has_files = false;
         for &r in &bs.runs {
             let mut m = Bm25aRunMeta::default();
-            unsafe { bm25a_build_run_meta(r, &mut m) };
+            unsafe { build_run_meta_rs(r, &mut m) };
             if m.is_spilled {
                 has_files = true;
             }
@@ -157,16 +153,15 @@ fn hand_over_runs(bs: &mut BuildCtx, part: *mut c_void) -> Result<(), SiftError>
             let target = ((fanin.max(1) as usize) / bs.nparticipants.max(1)).max(1);
             shrink_by_group(bs, target)?;
         }
-        host_try(|eb| unsafe {
-            bm25a_build_par_hand_over_try(
+        unsafe {
+            build_par_hand_over_rs(
                 bs.shared,
                 part,
                 bs.worker,
                 bs.runs.as_mut_ptr(),
                 bs.runs.len() as c_int,
-                eb,
             )
-        })
+        }
     })
 }
 
@@ -180,7 +175,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         ptr::null_mut(),
     );
     let mut worker_num = 0;
-    host_try(|eb| unsafe {
+    unsafe {
         bm25a_build_worker_begin_try(
             seg,
             toc,
@@ -191,9 +186,8 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
             &mut index,
             &mut info,
             &mut worker_num,
-            eb,
         )
-    })?;
+    }?;
     let mut sinfo = Bm25aSharedInfo::default();
     let mut idx_info = Bm25aIndexInfo::default();
     unsafe {
@@ -217,7 +211,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         bs.worker = worker_num;
         bs.unique_partitions = sinfo.unique_partitions.max(0) as usize;
         host_try(|eb| unsafe {
-            bm25a_build_home_init_try(
+            build_home_init_rs(
                 bs.cxt,
                 shared,
                 worker_num,
@@ -229,47 +223,40 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         let mut tracker = ptr::null_mut();
         if unsafe { bm25a_testing_knob(KNOB_TESTING_ENABLED) } != 0 {
             let mut _t = ptr::null_mut();
-            host_try(|eb| unsafe {
-                bm25a_build_mem_tracker_try(3, shared, ptr::null(), 0, worker_num, &mut _t, eb)
-            })?;
+            unsafe { build_mem_tracker_rs(3, shared, ptr::null(), 0, worker_num, &mut _t) }?;
         }
-        host_try(|eb| unsafe {
-            bm25a_build_mem_tracker_try(
+        unsafe {
+            build_mem_tracker_rs(
                 0,
                 bs.cxt,
                 c"bm25_build_worker".as_ptr(),
                 sinfo.scan_budget,
                 0,
                 &mut tracker,
-                eb,
             )
-        })?;
+        }?;
         let reltuples = build_scan(&mut bs, heap, info, true, false)?;
         let mut _dummy = ptr::null_mut();
-        host_try(|eb| unsafe {
-            bm25a_build_mem_tracker_try(1, tracker, ptr::null(), 0, 0, &mut _dummy, eb)
-        })?;
+        unsafe { build_mem_tracker_rs(1, tracker, ptr::null(), 0, 0, &mut _dummy) }?;
         hand_over_runs(&mut bs, part)?;
         export_keys(&mut bs)?;
         unsafe { bm25a_build_par_add_counts(shared, reltuples, bs.indexed) };
         unsafe { bm25a_mem_sample() };
         let bcxt = bs.cxt;
         drop(bs);
-        host_try(|eb| unsafe { bm25a_mcxt_delete_try(bcxt, eb) })?;
+        unsafe { bm25a_mcxt_delete(bcxt) };
         if unsafe { bm25a_testing_knob(KNOB_TESTING_ENABLED) } != 0 {
             let mut _t = ptr::null_mut();
-            host_try(|eb| unsafe {
-                bm25a_build_mem_tracker_try(0, root, ptr::null(), 0, 0, &mut _t, eb)
-            })?;
+            unsafe { build_mem_tracker_rs(0, root, ptr::null(), 0, 0, &mut _t) }?;
             unsafe { bm25a_mem_sample() };
         }
-        unsafe { bm25a_build_worker_signal_scanned(shared) };
+        unsafe { build_worker_signal_scanned_rs(shared) };
         ranges_worker_impl(shared, heap, index, seg)?;
         unsafe { bm25a_mem_sample() };
         Ok(())
     });
-    let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(root, eb) });
-    let end_res = host_try(|eb| unsafe { bm25a_build_worker_end_try(w, eb) });
+    unsafe { bm25a_mcxt_delete(root) };
+    let end_res = unsafe { bm25a_build_worker_end_try(w) };
     work_res?;
     end_res
 }

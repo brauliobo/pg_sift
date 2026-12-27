@@ -1,5 +1,6 @@
 //! PostgreSQL `IndexAmRoutine` scan orchestration.
 
+use crate::index_access::build_progress::{am_bitmap_open_rs, scan_close_state_rs, table_open_rs};
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -8,13 +9,12 @@ use crate::SiftQuery;
 use crate::eval_abi::CSiftPageMatch;
 use crate::guard::host_try;
 use crate::index_access::host_system::{
-    Bm25aIndexInfo, Bm25aScanKey, bm25a_am_bitmap_setup_try, bm25a_am_bitmap_teardown,
-    bm25a_am_build_query_try, bm25a_am_iter_begin_try, bm25a_am_iter_end, bm25a_am_iter_next_try,
-    bm25a_am_scan_alloc_try, bm25a_am_scan_copy_keys, bm25a_am_scan_get_key, bm25a_am_scan_meta,
-    bm25a_am_scan_opaque, bm25a_am_scan_set_tid, bm25a_am_tbm_add_page_try,
-    bm25a_am_tbm_add_tuples_try, bm25a_index_info, bm25a_mcxt_create_try, bm25a_mcxt_current,
-    bm25a_mcxt_delete_try, bm25a_mcxt_reset_try, bm25a_now_us, bm25a_rs_own_try,
-    bm25a_rs_owned_drop, bm25a_table_close, bm25a_table_open_try, bm25a_vis_nblocks_try,
+    Bm25aIndexInfo, Bm25aScanKey, bm25a_am_build_query_try, bm25a_am_iter_begin_try,
+    bm25a_am_iter_end, bm25a_am_iter_next_try, bm25a_am_scan_alloc_try, bm25a_am_scan_copy_keys,
+    bm25a_am_scan_get_key, bm25a_am_scan_meta, bm25a_am_scan_opaque, bm25a_am_scan_set_tid,
+    bm25a_am_tbm_add_page_try, bm25a_am_tbm_add_tuples_try, bm25a_index_info,
+    bm25a_mcxt_create_try, bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_now_us,
+    bm25a_rs_own_try, bm25a_rs_owned_drop, bm25a_table_close, bm25a_vis_nblocks_try,
 };
 use crate::index_access::{pg_call, pg_ereport, unpack_tid, with_mcxt};
 
@@ -65,17 +65,17 @@ fn am_beginscan_impl(
         )
     }) {
         drop(unsafe { Box::from_raw(raw) });
-        let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(cxt, eb) });
+        unsafe { bm25a_mcxt_delete(cxt) };
         return Err(e);
     }
     // SAFETY: `raw` is live and uniquely owned here.
     unsafe { (*raw).own_slot = slot };
     let mut scan = core::ptr::null_mut();
-    if let Err(e) = host_try(|eb| unsafe {
-        bm25a_am_scan_alloc_try(index, nkeys, norderbys, raw.cast::<c_void>(), &mut scan, eb)
-    }) {
+    if let Err(e) =
+        unsafe { bm25a_am_scan_alloc_try(index, nkeys, norderbys, raw.cast::<c_void>(), &mut scan) }
+    {
         unsafe { bm25a_rs_owned_drop(slot) };
-        let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(cxt, eb) });
+        unsafe { bm25a_mcxt_delete(cxt) };
         return Err(e);
     }
     Ok(scan)
@@ -85,7 +85,7 @@ fn am_rescan_impl(scan: *mut c_void, keys: *const c_void) -> Result<(), SiftErro
     // SAFETY: `scan->opaque` holds `AmScanState *` allocated by `am_beginscan_impl`.
     let so = unsafe { &mut *(bm25a_am_scan_opaque(scan).cast::<AmScanState>()) };
     unsafe { bm25a_am_scan_copy_keys(scan, keys) };
-    host_try(|eb| unsafe { bm25a_mcxt_reset_try(so.cxt, eb) })?;
+    unsafe { bm25a_mcxt_reset(so.cxt) };
     so.twins.clear();
     so.next = 0;
     so.probed = false;
@@ -129,27 +129,26 @@ fn add_tbm_page(tbm: *mut c_void, pm: &CSiftPageMatch, recheck: bool) -> Result<
             m &= m - 1;
         }
     }
-    host_try(|eb| unsafe {
+    unsafe {
         bm25a_am_tbm_add_tuples_try(
             tbm,
             pm.blk,
             offs.as_ptr(),
             n as c_int,
             pm.recheck || recheck,
-            eb,
         )
-    })?;
+    }?;
     Ok(n as i64)
 }
 
 fn add_all_pages(heap_oid: u32, tbm: *mut c_void) -> Result<i64, SiftError> {
     let mut heap = core::ptr::null_mut();
-    host_try(|eb| unsafe { bm25a_table_open_try(heap_oid, false, &mut heap, eb) })?;
+    unsafe { table_open_rs(heap_oid, false, &mut heap) }?;
     let res = (|| {
         let mut nblocks = 0u32;
-        host_try(|eb| unsafe { bm25a_vis_nblocks_try(heap, &mut nblocks, eb) })?;
+        unsafe { bm25a_vis_nblocks_try(heap, &mut nblocks) }?;
         for blk in 0..nblocks {
-            host_try(|eb| unsafe { bm25a_am_tbm_add_page_try(tbm, blk, eb) })?;
+            unsafe { bm25a_am_tbm_add_page_try(tbm, blk) }?;
         }
         Ok(i64::from(nblocks))
     })();
@@ -174,9 +173,7 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
     let mut errctx = core::ptr::null_mut();
 
     let res = with_mcxt(so.cxt, || {
-        host_try(|eb| unsafe {
-            bm25a_am_bitmap_setup_try(scan, so.cxt, &mut st, &mut errctx, eb)
-        })?;
+        unsafe { am_bitmap_open_rs(scan, so.cxt, &mut st, &mut errctx) }?;
         let mut queries: Vec<*mut SiftQuery> = Vec::with_capacity(nkeys.max(0) as usize);
         let mut mode = 1i32;
         for i in 0..nkeys {
@@ -206,16 +203,9 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
         }
         let mut ntids = 0i64;
         if mode == 1 {
-            let mut it = core::ptr::null_mut();
-            host_try(|eb| unsafe {
-                bm25a_am_iter_begin_try(
-                    st,
-                    queries.as_mut_ptr(),
-                    queries.len() as c_int,
-                    &mut it,
-                    eb,
-                )
-            })?;
+            let it = unsafe {
+                bm25a_am_iter_begin_try(st, queries.as_mut_ptr(), queries.len() as c_int)
+            }?;
             let iter_res: Result<(), SiftError> = (|| {
                 let mut pm = CSiftPageMatch {
                     blk: 0,
@@ -225,8 +215,7 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
                     recheck: false,
                 };
                 loop {
-                    let mut ok = false;
-                    host_try(|eb| unsafe { bm25a_am_iter_next_try(it, &mut pm, &mut ok, eb) })?;
+                    let ok = unsafe { bm25a_am_iter_next_try(it, &mut pm) }?;
                     if !ok {
                         break;
                     }
@@ -243,8 +232,8 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
     });
 
     let elapsed = unsafe { bm25a_now_us() - began };
-    unsafe { bm25a_am_bitmap_teardown(st, errctx, elapsed) };
-    let _ = host_try(|eb| unsafe { bm25a_mcxt_reset_try(so.cxt, eb) });
+    unsafe { scan_close_state_rs(st, errctx, elapsed) };
+    unsafe { bm25a_mcxt_reset(so.cxt) };
     res
 }
 
@@ -253,7 +242,8 @@ fn am_endscan_impl(scan: *mut c_void) -> Result<(), SiftError> {
     let cxt = so.cxt;
     let slot = so.own_slot;
     unsafe { bm25a_rs_owned_drop(slot) };
-    host_try(|eb| unsafe { bm25a_mcxt_delete_try(cxt, eb) })
+    unsafe { bm25a_mcxt_delete(cxt) };
+    Ok(())
 }
 
 #[unsafe(no_mangle)]

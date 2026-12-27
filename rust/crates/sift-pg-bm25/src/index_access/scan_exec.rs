@@ -1,9 +1,10 @@
 //! Rust orchestration for BM25 CustomScan startup, DSM setup, prefetch ring,
 //! visibility/rank/count dispatch, and Keyed hitspill/filter/rank steps.
 
+use crate::index_access::guarded_call;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
+use sift_host::SiftError;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -112,8 +113,7 @@ unsafe extern "C" {
 
 #[inline]
 unsafe fn csc_op20(sub: i64, fill: impl FnOnce(&mut Bm25aCall)) -> Bm25aCall {
-    let mut a = Bm25aCall::default();
-    a.i[0] = sub;
+    let mut a = Bm25aCall::new([]).ints([sub]);
     fill(&mut a);
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `bm25a_leaf_cscan(20, ...)` is a `SIFT_HOST_TRY`-guarded leaf.
@@ -349,11 +349,10 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
     coord: *mut c_void,
     mode: c_int,
     size_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: runs DSM estimate/init/reinit/worker setup inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let h = &mut *pg_handles.cast::<CScanHead>();
             let mut eb = SiftErrBuf::zeroed();
             if op == 0 {
@@ -431,11 +430,10 @@ pub(crate) unsafe fn cscan_iter_next_rs(
     need_heap: bool,
     pm_out: *mut CSiftPageMatch,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: runs iterator and optional prefetch ring buffer inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let h = &mut *pg_handles.cast::<CScanHead>();
             if !need_heap || !h.heap_is_pg_heap {
                 *ok_out = sift_iter_next(h.it, pm_out);
@@ -509,11 +507,10 @@ pub(crate) unsafe fn cscan_rank_next_rs(
     off_out: *mut u16,
     score_out: *mut f32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: calls `sift_rank_feedback` + `sift_rank_next` directly inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let h = &*pg_handles.cast::<CScanHead>();
             if late {
                 sift_rank_feedback(h.rank, nread, nkept, want);
@@ -545,11 +542,10 @@ pub(crate) unsafe fn cscan_count_rs(
     grouped: bool,
     gcounts_out: *mut CSiftGroupCounts,
     scalar_out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: runs grouped or scalar count directly in Rust inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let h = &*pg_handles.cast::<CScanHead>();
             *scalar_out = 0;
             if !empty {
@@ -592,11 +588,10 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
     pg_handles: *mut c_void,
     score_out: *mut f32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: fetches doc text in `tmpcx` and runs `sift_plan_eval_doc` inside `SIFT_HOST_TRY`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let h = &*pg_handles.cast::<CScanHead>();
             let old = r3_host_mcxt_switch(h.tmpcx);
             let doc = csc_op20(6, |a| a.p[0] = pg_handles).p[1];
@@ -695,8 +690,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                 }
             });
         }
-        let mut a = Bm25aCall::default();
-        a.set_p(&[pg_handles, round_cx, pa, pb, mask.cast_mut().cast()]);
+        let mut a = Bm25aCall::new([pg_handles, round_cx, pa, pb, mask.cast_mut().cast()]);
         a.i[0] = i64::from(op);
         a.u[0] = *tid_io;
         a.u[1] = held as u64;
@@ -717,8 +711,4 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
 pub(crate) fn cscan_keyed_row_bytes_rs(nkeys: c_int) -> usize {
     let n = nkeys.max(0) as usize;
     2 * (32 + n * 9) + 16 + 64
-}
-
-pub(crate) fn _unused_maybe_uninit_marker() {
-    let _ = MaybeUninit::<u8>::uninit();
 }

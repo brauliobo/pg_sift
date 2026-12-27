@@ -148,7 +148,7 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
     })?;
     let mut oid = 0u32;
     let mut found = false;
-    host_try(|eb| unsafe { bm25a_ts_regconfig_oid_try(q_c.as_ptr(), &mut oid, &mut found, eb) })?;
+    unsafe { bm25a_ts_regconfig_oid_try(q_c.as_ptr(), &mut oid, &mut found) }?;
     if !found {
         return Err(pg_ereport(
             ERR_INVALID_PARAM,
@@ -192,8 +192,7 @@ fn classify_word(word: &[u8]) -> Option<c_int> {
 }
 
 fn lexize_pg(cfg: u32, tok_type: c_int, input: &[u8]) -> Result<(c_int, Vec<u8>), SiftError> {
-    let mut ndicts = 0;
-    host_try(|eb| unsafe { bm25a_ts_dict_count_try(cfg, tok_type, &mut ndicts, eb) })?;
+    let ndicts = unsafe { bm25a_ts_dict_count_try(cfg, tok_type) }?;
     if ndicts <= 0 {
         return Ok((LEX_UNKNOWN, Vec::new()));
     }
@@ -201,7 +200,7 @@ fn lexize_pg(cfg: u32, tok_type: c_int, input: &[u8]) -> Result<(c_int, Vec<u8>)
     let mut buf = [0u8; SIFT_MAX_TERM_BYTES * 2 + 64];
     for d in 0..ndicts {
         let mut res = Bm25aLexRes::default();
-        host_try(|eb| unsafe {
+        unsafe {
             bm25a_ts_dict_lexize_try(
                 cfg,
                 tok_type,
@@ -211,9 +210,8 @@ fn lexize_pg(cfg: u32, tok_type: c_int, input: &[u8]) -> Result<(c_int, Vec<u8>)
                 buf.as_mut_ptr(),
                 buf.len() as c_int,
                 &mut res,
-                eb,
             )
-        })?;
+        }?;
         match res.status {
             0 => continue,
             1 => return Ok((LEX_STOP, Vec::new())),
@@ -236,8 +234,7 @@ fn stem_uncached(cfg: u32, word: &mut [u8]) -> Result<c_int, SiftError> {
     let Some(tok_type) = classify_word(word) else {
         return Ok(word.len() as c_int);
     };
-    let mut lenmap = 0;
-    host_try(|eb| unsafe { bm25a_ts_config_lenmap_try(cfg, &mut lenmap, eb) })?;
+    let lenmap = unsafe { bm25a_ts_config_lenmap_try(cfg) }?;
     if lenmap <= tok_type {
         return Ok(LEX_UNKNOWN);
     }
@@ -278,8 +275,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
     let Some(tok_type) = classify_word(&in_bytes) else {
         return Ok(n);
     };
-    let mut lenmap = 0;
-    host_try(|eb| unsafe { bm25a_ts_config_lenmap_try(cfg, &mut lenmap, eb) })?;
+    let lenmap = unsafe { bm25a_ts_config_lenmap_try(cfg) }?;
     let (rc, out) = if lenmap <= tok_type {
         (LEX_UNKNOWN, Vec::new())
     } else {
@@ -349,8 +345,7 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
         }
         let s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
         let oid = ts_config_oid(s)?;
-        let mut lenmap = 0;
-        host_try(|eb| unsafe { bm25a_ts_config_lenmap_try(oid, &mut lenmap, eb) })?;
+        let lenmap = unsafe { bm25a_ts_config_lenmap_try(oid) }?;
         if lenmap <= TS_NUMWORD {
             return Err(pg_ereport(
                 ERR_INVALID_PARAM,

@@ -1,6 +1,7 @@
 //! Direct C-ABI entrypoints for parallel BM25 scan/rank coordination
 //! (replaces `sift_par_*` in `src/bm25/bridge/eval_par_host.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -112,11 +113,8 @@ pub unsafe extern "C" fn sift_par_set_bind(
     data: *const c_void,
     len: usize,
 ) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates DSA buffer and copies bind payload.
-    let st = unsafe { r3_par_set_bind_try(sh, area, data, len, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| r3_par_set_bind_try(sh, area, data, len, eb)) };
 }
 
 /// # Safety
@@ -247,11 +245,8 @@ pub unsafe fn sift_par_units_grow(
     width: usize,
 ) -> *mut c_void {
     let mut out: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: grows shared DSA units array.
-    let st = unsafe { r3_par_units_grow_try(par, ncur, ncap, width, &mut out, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| r3_par_units_grow_try(par, ncur, ncap, width, &mut out, eb)) };
     out
 }
 
@@ -435,11 +430,8 @@ pub(crate) unsafe fn par_collect_status(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_collect(par: *mut CSiftPar, n: *mut i64) -> *mut CSiftParHit {
     let mut hits: *mut CSiftParHit = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to status helper.
-    let st = unsafe { par_collect_status(par, n, &mut hits, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| par_collect_status(par, n, &mut hits, eb)) };
     hits
 }
 

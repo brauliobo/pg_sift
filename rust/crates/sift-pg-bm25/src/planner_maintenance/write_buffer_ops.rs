@@ -1,6 +1,7 @@
 //! Rust interception for BM25 wbuf/lane/insert/SQL/test leaf ops (`op 2..=6, 30, 32`),
 //! calling Rust `sift-ffi` and verified PostgreSQL symbols directly under `SIFT_HOST_TRY`.
 
+use super::{pg_args, pg_leaf};
 use core::ffi::{c_int, c_void};
 #[cfg(feature = "testing")]
 use core::mem::MaybeUninit;
@@ -38,6 +39,7 @@ use crate::index_access::unique::{
 };
 use crate::pg::server::sift_page_edit_end;
 use crate::pg_doc_api::sift_bm25_unique_terms;
+use crate::planner_maintenance::Bm25PgCall;
 use crate::planner_maintenance::exports::{
     bm25_wbuf_fill_piece_cb, bm25_wbuf_fill_stage_cb, bm25_wbuf_verify_page_cb, sift_wbuf_has_docs,
 };
@@ -47,7 +49,6 @@ use crate::planner_maintenance::pg_syms::{
     UnlockReleaseBuffer, index_close, pg_try, relation_close, sift_maint_after_seal,
     sift_maint_make_room, sift_maint_self_promote, try_relation_open,
 };
-use crate::planner_maintenance::{Bm25PgCall, sift_bm25_pg_op};
 #[cfg(feature = "testing")]
 use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 #[cfg(feature = "testing")]
@@ -84,19 +85,6 @@ struct RsInsertState {
 
 static OOS_SENTINEL: u8 = 0;
 
-#[inline]
-unsafe fn c_op(op: i32, sub: i64, fill: impl FnOnce(&mut Bm25PgCall)) -> Bm25PgCall {
-    let mut x = Bm25PgCall::zeroed();
-    x.i[0] = sub;
-    fill(&mut x);
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_bm25_pg_op` wraps PG calls in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_bm25_pg_op(op, &raw mut x, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_st(st, &eb) };
-    x
-}
-
 unsafe fn insert_prep_rs(c: &mut Bm25PgCall) {
     // SAFETY: executes BM25 aminsert preparation inside `SIFT_HOST_TRY` with zero `Drop` locals.
     unsafe {
@@ -107,11 +95,7 @@ unsafe fn insert_prep_rs(c: &mut Bm25PgCall) {
         let heap = c.p[4];
         let ii = c.p[5];
         let cu = c.i[1] as c_int;
-        let info = c_op(6, 9, |x| {
-            x.p[0] = index;
-            x.p[1] = ii;
-            x.i[1] = 0;
-        });
+        let info = pg_leaf(6, 9, pg_args([index, ii]).ints([0]));
         let amcache = info.p[2];
         let ii_cxt = info.p[3];
         let mut rd_amcache = info.p[4];
@@ -133,11 +117,7 @@ unsafe fn insert_prep_rs(c: &mut Bm25PgCall) {
                 )
                 .is_null();
             if !c.b[1] {
-                let _ = c_op(6, 9, |x| {
-                    x.p[0] = ii;
-                    x.p[1] = oos_ptr;
-                    x.i[1] = 1;
-                });
+                let _ = pg_leaf(6, 9, pg_args([ii, oos_ptr]).ints([1]));
                 sift_quarantine_stopped(index, 0 /* SIFT_SKIP_WRITE */);
             }
             return;
@@ -145,11 +125,7 @@ unsafe fn insert_prep_rs(c: &mut Bm25PgCall) {
         let st_ptr: *mut RsInsertState = if amcache.is_null() {
             if rd_amcache.is_null() {
                 rd_amcache = MemoryContextAllocZero(rd_idxcxt, size_of::<RsWbufHint>());
-                let _ = c_op(6, 9, |x| {
-                    x.p[0] = index;
-                    x.p[1] = rd_amcache;
-                    x.i[1] = 2;
-                });
+                let _ = pg_leaf(6, 9, pg_args([index, rd_amcache]).ints([2]));
             }
             let hint = &mut *rd_amcache.cast::<RsWbufHint>();
             let mut cfg = SiftAnalyzerConfig::zeroed();
@@ -159,11 +135,7 @@ unsafe fn insert_prep_rs(c: &mut Bm25PgCall) {
                 &eb,
             );
             let st_raw = MemoryContextAllocZero(ii_cxt, size_of::<RsInsertState>());
-            let _ = c_op(6, 9, |x| {
-                x.p[0] = ii;
-                x.p[1] = st_raw;
-                x.i[1] = 1;
-            });
+            let _ = pg_leaf(6, 9, pg_args([ii, st_raw]).ints([1]));
             let st = &mut *st_raw.cast::<RsInsertState>();
             st.layout = cfg.hash;
             cfg.prefix_len = 0;
@@ -173,11 +145,7 @@ unsafe fn insert_prep_rs(c: &mut Bm25PgCall) {
                 hint.has_bm25_64bit = true;
             }
             st.pos_eligible = opts_pos && !cfg.keyword && hint.bm25_64bit;
-            st.keys = c_op(6, 9, |x| {
-                x.p[0] = ii_cxt;
-                x.i[1] = 4;
-            })
-            .p[1];
+            st.keys = pg_leaf(6, 9, pg_args([ii_cxt]).ints([4])).p[1];
             sift_bm25_doc_keys(index, st.keys, ii_cxt);
             st_raw.cast()
         } else {
@@ -244,12 +212,7 @@ unsafe fn insert_prep_rs(c: &mut Bm25PgCall) {
             true
         };
         let stage_ok = if speculating {
-            c_op(6, 9, |x| {
-                x.p[0] = heap;
-                x.p[1] = htid;
-                x.i[1] = 3;
-            })
-            .b[0]
+            pg_leaf(6, 9, pg_args([heap, htid]).ints([3])).b[0]
         } else {
             true
         };
@@ -278,10 +241,7 @@ unsafe fn insert_prep_rs(c: &mut Bm25PgCall) {
 unsafe fn test_blob_walk_rs(c: &mut Bm25PgCall) {
     // SAFETY: walks posting blob in testing mode inside `SIFT_HOST_TRY`.
     unsafe {
-        let args = c_op(32, 0, |x| {
-            x.p[0] = c.p[0];
-            x.i[1] = 8;
-        });
+        let args = pg_leaf(32, 0, pg_args([c.p[0]]).ints([8]));
         let raw_ptr = args.p[1].cast::<u8>();
         let len = args.u[0] as usize;
         let mut info = MaybeUninit::<SiftTermInfo>::zeroed().assume_init();
@@ -474,12 +434,7 @@ pub(crate) fn try_wbuf_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), Sift
                 }
                 7 => sift_maint_self_promote(c.p[0]),
                 8 => {
-                    let amcache = c_op(6, 9, |x| {
-                        x.p[0] = ptr::null_mut();
-                        x.p[1] = c.p[0];
-                        x.i[1] = 5;
-                    })
-                    .p[2];
+                    let amcache = pg_leaf(6, 9, pg_args([ptr::null_mut(), c.p[0]]).ints([5])).p[2];
                     if !amcache.is_null() {
                         (*amcache.cast::<RsInsertState>()).deferred_seals = c.u[0] as u8;
                     }

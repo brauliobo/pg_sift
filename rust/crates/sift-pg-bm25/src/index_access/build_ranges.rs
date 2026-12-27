@@ -1,6 +1,10 @@
 //! Parallel posting range encoding, worker loop, FST streaming, stitching, and
 //! parallel unique partition checking.
 
+use crate::index_access::ranges_exec::{
+    build_run_meta_rs, ranges_prepare_write_rs, ranges_stitch_finish_rs, ranges_stitch_one_rs,
+    ranges_stitch_plan_fits_rs, ranges_stream_worker_rs, ranges_write_fst_rs, ranges_write_one_rs,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_bm25::SIFT_MAX_FIELDS;
@@ -12,12 +16,9 @@ use crate::guard::host_try;
 use crate::index_access::build::{BuildCtx, build_unique_partition};
 use crate::index_access::build_runs::progress_segment_cb;
 use crate::index_access::host_build::{
-    Bm25aRangesInfo, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_run_meta, bm25a_build_shared_info,
-    bm25a_ranges_exec_write_try, bm25a_ranges_info, bm25a_ranges_prepare_write_try,
-    bm25a_ranges_publish_leaf, bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op,
-    bm25a_ranges_stitch_finish_try, bm25a_ranges_stitch_one_try, bm25a_ranges_stitch_plan_fits,
-    bm25a_ranges_stream_worker_try, bm25a_ranges_wait_try, bm25a_ranges_write_fst_try,
-    bm25a_ranges_write_one_try,
+    Bm25aRangesInfo, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_shared_info,
+    bm25a_ranges_exec_write_try, bm25a_ranges_info, bm25a_ranges_publish_leaf,
+    bm25a_ranges_segw_ext_fst, bm25a_ranges_spin_op, bm25a_ranges_wait_try,
 };
 use crate::index_access::host_system::{bm25a_phase_visit, bm25a_testing_knob};
 
@@ -93,19 +94,17 @@ pub(crate) fn ranges_worker_impl(
         }
         let writer = rinfo.worker_num < rinfo.writers;
         if writer && rinfo.stream {
-            host_try(|eb| unsafe { bm25a_ranges_stream_worker_try(shared, index, seg, eb) })?;
+            unsafe { ranges_stream_worker_rs(shared, index, seg) }?;
         } else if writer {
             loop {
                 let i = unsafe { bm25a_ranges_spin_op(shared, SPIN_TAKE_RANGE, rinfo.seg_gen) };
                 if i < 0 {
                     break;
                 }
-                host_try(|eb| unsafe {
-                    bm25a_ranges_write_one_try(shared, index, rinfo.seg_gen, i, sinfo.budget, eb)
-                })?;
+                unsafe { ranges_write_one_rs(shared, index, rinfo.seg_gen, i, sinfo.budget) }?;
             }
             if unsafe { bm25a_ranges_spin_op(shared, SPIN_CLAIM_FST, rinfo.seg_gen) } != 0 {
-                host_try(|eb| unsafe { bm25a_ranges_write_fst_try(shared, rinfo.seg_gen, eb) })?;
+                unsafe { ranges_write_fst_rs(shared, rinfo.seg_gen) }?;
             }
         }
         seen = rinfo.seg_gen;
@@ -134,7 +133,7 @@ pub(crate) fn ranges_stitch_impl(
     }
     let is_seg_merge = rinfo.nsegs > 0;
     let plan_fits = if is_seg_merge {
-        unsafe { bm25a_ranges_stitch_plan_fits(shared) }
+        unsafe { ranges_stitch_plan_fits_rs(shared) }
     } else {
         true
     };
@@ -154,9 +153,7 @@ pub(crate) fn ranges_stitch_impl(
     let mut next = 0i32;
     while next < rinfo.nranges {
         if unsafe { bm25a_ranges_spin_op(shared, SPIN_RANGE_FIN_POLL, next) } != 0 {
-            host_try(|eb| unsafe {
-                bm25a_ranges_stitch_one_try(shared, sw, rinfo.seg_gen, next, eb)
-            })?;
+            unsafe { ranges_stitch_one_rs(shared, sw, rinfo.seg_gen, next) }?;
             next += 1;
         } else if budget > 0
             && budget >= rinfo.writer_mem
@@ -164,9 +161,7 @@ pub(crate) fn ranges_stitch_impl(
         {
             let i = unsafe { bm25a_ranges_spin_op(shared, SPIN_TAKE_RANGE, rinfo.seg_gen) };
             if i >= 0 {
-                host_try(|eb| unsafe {
-                    bm25a_ranges_write_one_try(shared, index, rinfo.seg_gen, i, budget, eb)
-                })?;
+                unsafe { ranges_write_one_rs(shared, index, rinfo.seg_gen, i, budget) }?;
             } else {
                 host_try(|eb| unsafe { bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next, eb) })?;
             }
@@ -174,9 +169,7 @@ pub(crate) fn ranges_stitch_impl(
             host_try(|eb| unsafe { bm25a_ranges_wait_try(shared, WAIT_RANGE_FIN, next, eb) })?;
         }
     }
-    host_try(|eb| unsafe {
-        bm25a_ranges_stitch_finish_try(shared, sw, rinfo.seg_gen, rinfo.external_fst, entry, eb)
-    })
+    unsafe { ranges_stitch_finish_rs(shared, sw, rinfo.seg_gen, rinfo.external_fst, entry) }
 }
 
 pub(crate) fn ranges_write(
@@ -198,7 +191,7 @@ pub(crate) fn ranges_write(
     let mut blobs = [0u64; MAX_MERGE_FANIN];
     for i in 0..nruns {
         let mut m = Bm25aRunMeta::default();
-        unsafe { bm25a_build_run_meta(bs.runs[first + i], &mut m) };
+        unsafe { build_run_meta_rs(bs.runs[first + i], &mut m) };
         ndocs[i] = m.ndocs;
         sum_dl[i] = m.sum_dl;
         nfields[i] = m.nfields;
@@ -225,8 +218,8 @@ pub(crate) fn ranges_write(
     let mut splittable = false;
     let mut plan_opaque = ptr::null_mut();
     // First probe splittability + reader_mem with writers = 0
-    host_try(|eb| unsafe {
-        bm25a_ranges_prepare_write_try(
+    unsafe {
+        ranges_prepare_write_rs(
             bs.shared,
             bs.runs[first..].as_mut_ptr(),
             nruns as c_int,
@@ -238,9 +231,8 @@ pub(crate) fn ranges_write(
             &mut reader_mem,
             &mut splittable,
             &mut plan_opaque,
-            eb,
         )
-    })?;
+    }?;
     if !splittable {
         return Ok(false);
     }
@@ -254,8 +246,8 @@ pub(crate) fn ranges_write(
         return Ok(false);
     }
     // Second call computes cuts and populates shared ranges
-    host_try(|eb| unsafe {
-        bm25a_ranges_prepare_write_try(
+    unsafe {
+        ranges_prepare_write_rs(
             bs.shared,
             bs.runs[first..].as_mut_ptr(),
             nruns as c_int,
@@ -267,9 +259,8 @@ pub(crate) fn ranges_write(
             &mut reader_mem,
             &mut splittable,
             &mut plan_opaque,
-            eb,
         )
-    })?;
+    }?;
     if ncuts <= 0 {
         return Ok(false);
     }

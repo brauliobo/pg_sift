@@ -1,6 +1,7 @@
 //! BM25 planner INCLUDE attribute tests, semi-join pushdown tests, and bitmap
 //! filter pushdown costing (migrated from `src/host_pg/bm25_plan_attr.c`).
 
+use super::pg_args;
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::sys::pg_layout;
@@ -53,10 +54,7 @@ pub(crate) fn scan_include_col(
     if varlevelsup != 0 || !attr_is_int_type(vartype) {
         return Ok((-1, 0));
     }
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = ii;
-    })?;
+    let idx = super::plan_ast::idx_info(ii)?;
     let relid = idx.u[1] as u32;
     if varno != relid {
         return Ok((-1, 0));
@@ -74,11 +72,13 @@ pub(crate) fn scan_include_col(
 }
 
 fn cmp_op(opno: u32, coltype: u32) -> Result<i32, SiftError> {
-    let r = pg_op(20, 4, |c| {
-        c.i[1] = 3;
-        c.u[0] = u64::from(opno);
-        c.u[1] = u64::from(coltype);
-    })?;
+    let r = pg_op(
+        20,
+        4,
+        pg_args([])
+            .ints([3])
+            .uints([u64::from(opno), u64::from(coltype)]),
+    )?;
     if !r.b[0] {
         return Ok(-1);
     }
@@ -118,11 +118,7 @@ fn attr_param_node(n: *mut c_void, coltype: u32, array: bool) -> Result<*mut c_v
     }
     let ptype = pi.u[0] as u32;
     let t = if array {
-        pg_op(20, 4, |c| {
-            c.i[1] = 4;
-            c.u[0] = u64::from(ptype);
-        })?
-        .u[1] as u32
+        pg_op(20, 4, pg_args([]).ints([4]).uints([u64::from(ptype)]))?.u[1] as u32
     } else {
         ptype
     };
@@ -199,11 +195,11 @@ fn qual_test(
                 if vi.b[0] || !attr_type_compat(ty, ctype) {
                     return Ok(false);
                 }
-                let dv = pg_op(20, 4, |c| {
-                    c.i[1] = 5;
-                    c.u[0] = u64::from(ctype);
-                    c.u[1] = vi.u[1];
-                })?
+                let dv = pg_op(
+                    20,
+                    4,
+                    pg_args([]).ints([5]).uints([u64::from(ctype), vi.u[1]]),
+                )?
                 .i[2];
                 *tests = add_test(*tests, col, code, dv, &[], -1)?;
                 return Ok(true);
@@ -232,18 +228,11 @@ fn qual_test(
                 if ri.b[0] {
                     return Ok(false);
                 }
-                let elem_ty = pg_op(20, 4, |c| {
-                    c.i[1] = 4;
-                    c.u[0] = ri.u[0];
-                })?
-                .u[1] as u32;
+                let elem_ty = pg_op(20, 4, pg_args([]).ints([4]).uints([ri.u[0]]))?.u[1] as u32;
                 if !attr_type_compat(ty, elem_ty) {
                     return Ok(false);
                 }
-                let arr = pg_op(20, 4, |c| {
-                    c.i[1] = 6;
-                    c.u[0] = ri.u[1];
-                })?;
+                let arr = pg_op(20, 4, pg_args([]).ints([6]).uints([ri.u[1]]))?;
                 let m = arr.i[2] as i32;
                 let set_ptr = arr.p[0].cast::<i64>();
                 let any_null = arr.b[0];
@@ -286,10 +275,7 @@ pub(crate) fn scan_attr_tests(
     ii: *mut c_void,
     residual: *mut c_void,
 ) -> Result<(*mut c_void, *mut c_void, f64, bool), SiftError> {
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = ii;
-    })?;
+    let idx = super::plan_ast::idx_info(ii)?;
     if idx.i[3] <= idx.i[2] {
         return Ok((ptr::null_mut(), ptr::null_mut(), 1.0, false));
     }
@@ -302,11 +288,7 @@ pub(crate) fn scan_attr_tests(
         let clause = node_inspect(rinfo)?.p[1];
         let before = tests;
         let pbefore = list_len(params)?;
-        let volatile = pg_op(20, 4, |c| {
-            c.i[1] = 7;
-            c.p[0] = clause;
-        })?
-        .b[0];
+        let volatile = pg_op(20, 4, pg_args([clause]).ints([7]))?.b[0];
         if volatile || !qual_test(ii, clause, &mut tests, &mut params)? {
             tests = before;
             params = list_truncate(params, pbefore)?;
@@ -314,18 +296,13 @@ pub(crate) fn scan_attr_tests(
             tested = list_append(tested, rinfo)?;
         }
     }
-    let relid = pg_op(21, 0, |c| {
-        c.i[1] = 0;
-        c.p[0] = rel;
-    })?
-    .u[0] as u32;
+    let relid = super::plan_ast::rel_info(rel, 0)?.u[0] as u32;
     let sel = if !tested.is_null() {
-        pg_op(21, 2, |c| {
-            c.i[1] = 0;
-            c.p[0] = root;
-            c.p[1] = tested;
-            c.u[0] = u64::from(relid);
-        })?
+        pg_op(
+            21,
+            2,
+            pg_args([root, tested]).ints([0]).uints([u64::from(relid)]),
+        )?
         .f[0]
     } else {
         1.0
@@ -363,11 +340,7 @@ fn add_semi(
     {
         return Ok(false);
     }
-    let dim_info = pg_op(21, 1, |c| {
-        c.i[1] = 3;
-        c.p[0] = root;
-        c.u[0] = u64::from(kvarno);
-    })?;
+    let dim_info = pg_op(21, 1, pg_args([root]).ints([3]).uints([u64::from(kvarno)]))?;
     if dim_info.p[1].is_null()
         || dim_info.i[2] != i64::from(pg_layout().relopt_baserel)
         || dim_info.i[3] != i64::from(pg_layout().rte_relation)
@@ -386,11 +359,7 @@ fn add_semi(
     for i in 0..nri {
         let ri = list_nth(dim_info.p[2], i)?;
         let clause = node_inspect(ri)?.p[1];
-        let bad = pg_op(20, 4, |c| {
-            c.i[1] = 8;
-            c.p[0] = clause;
-        })?
-        .b[0];
+        let bad = pg_op(20, 4, pg_args([clause]).ints([8]))?.b[0];
         if bad || !rinfo_pushable(ri)? {
             return Ok(false);
         }
@@ -433,10 +402,11 @@ fn semi_pair_safe(root: *mut c_void, relid: u32, dim_relid: u32) -> Result<bool,
     let join_info = root_info(root)?.p[2];
     let n = list_len(join_info)?;
     for i in 0..n {
-        let sj = pg_op(21, 1, |c| {
-            c.i[1] = 4;
-            c.p[0] = list_nth(join_info, i).unwrap_or(ptr::null_mut());
-        })?;
+        let sj = pg_op(
+            21,
+            1,
+            pg_args([list_nth(join_info, i).unwrap_or(ptr::null_mut())]).ints([4]),
+        )?;
         let dim_only =
             bms_is_singleton(sj.p[3])? && bms_singleton_member(sj.p[3])? as u32 == dim_relid;
         let ok = attr_semi_sj_safe(
@@ -463,17 +433,11 @@ pub(crate) fn scan_semi_tests(
     rel: *mut c_void,
     ii: *mut c_void,
 ) -> Result<(*mut c_void, *mut c_void, f64), SiftError> {
-    let ri = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?;
+    let ri = super::plan_ast::root_info(root)?;
     if bms_is_singleton(ri.p[1])? {
         return Ok((ptr::null_mut(), ptr::null_mut(), 1.0));
     }
-    let rel_info = pg_op(21, 0, |c| {
-        c.i[1] = 0;
-        c.p[0] = rel;
-    })?;
+    let rel_info = super::plan_ast::rel_info(rel, 0)?;
     let relid = rel_info.u[0] as u32;
     let mut semi = ptr::null_mut();
     let mut rels = ptr::null_mut();
@@ -485,21 +449,20 @@ pub(crate) fn scan_semi_tests(
             break;
         }
         let ec = list_nth(ri.p[3], idx as usize)?;
-        let eci = pg_op(21, 1, |c| {
-            c.i[1] = 5;
-            c.p[0] = ec;
-        })?;
+        let eci = pg_op(21, 1, pg_args([ec]).ints([5]))?;
         if eci.b[0] || eci.b[1] || list_len(eci.p[1])? != 2 {
             continue;
         }
-        let em1 = pg_op(21, 1, |c| {
-            c.i[1] = 6;
-            c.p[0] = list_nth(eci.p[1], 0).unwrap_or(ptr::null_mut());
-        })?;
-        let em2 = pg_op(21, 1, |c| {
-            c.i[1] = 6;
-            c.p[0] = list_nth(eci.p[1], 1).unwrap_or(ptr::null_mut());
-        })?;
+        let em1 = pg_op(
+            21,
+            1,
+            pg_args([list_nth(eci.p[1], 0).unwrap_or(ptr::null_mut())]).ints([6]),
+        )?;
+        let em2 = pg_op(
+            21,
+            1,
+            pg_args([list_nth(eci.p[1], 1).unwrap_or(ptr::null_mut())]).ints([6]),
+        )?;
         if em1.b[0] || em2.b[0] {
             continue;
         }
@@ -512,13 +475,15 @@ pub(crate) fn scan_semi_tests(
             continue;
         }
         let opfam = list_nth_oid(eci.p[2], 0)?;
-        let opno = pg_op(20, 4, |c| {
-            c.i[1] = 9;
-            c.u[0] = u64::from(opfam);
-            c.u[1] = mvar.u[0];
-            c.u[2] = ovar.u[0];
-            c.i[2] = i64::from(BTEQUAL_STRAT);
-        })?
+        let opno = pg_op(
+            20,
+            4,
+            pg_args([]).ints([9, i64::from(BTEQUAL_STRAT)]).uints([
+                u64::from(opfam),
+                mvar.u[0],
+                ovar.u[0],
+            ]),
+        )?
         .u[3] as u32;
         if opno != 0 {
             let _ = add_semi(
@@ -528,10 +493,11 @@ pub(crate) fn scan_semi_tests(
     }
     let nj = list_len(ri.p[2])?;
     for i in 0..nj {
-        let sj = pg_op(21, 1, |c| {
-            c.i[1] = 4;
-            c.p[0] = list_nth(ri.p[2], i).unwrap_or(ptr::null_mut());
-        })?;
+        let sj = pg_op(
+            21,
+            1,
+            pg_args([list_nth(ri.p[2], i).unwrap_or(ptr::null_mut())]).ints([4]),
+        )?;
         if sj.i[2] != i64::from(pg_layout().join_semi)
             || !bms_is_singleton(sj.p[3])?
             || !bms_is_member(relid as i32, sj.p[1])?
@@ -563,23 +529,21 @@ pub(crate) fn scan_semi_tests(
                 continue;
             };
             let opno = if swapped {
-                pg_op(20, 4, |c| {
-                    c.i[1] = 10;
-                    c.u[0] = op.u[0];
-                })?
-                .u[1] as u32
+                pg_op(20, 4, pg_args([]).ints([10]).uints([op.u[0]]))?.u[1] as u32
             } else {
                 op.u[0] as u32
             };
             let mvar = node_inspect(mine)?;
             let ovar = node_inspect(other)?;
-            let eq_opno = pg_op(20, 4, |c| {
-                c.i[1] = 9;
-                c.u[0] = u64::from(list_nth_oid(rni.p[2], 0).unwrap_or(0));
-                c.u[1] = mvar.u[0];
-                c.u[2] = ovar.u[0];
-                c.i[2] = i64::from(BTEQUAL_STRAT);
-            })?
+            let eq_opno = pg_op(
+                20,
+                4,
+                pg_args([]).ints([9, i64::from(BTEQUAL_STRAT)]).uints([
+                    u64::from(list_nth_oid(rni.p[2], 0).unwrap_or(0)),
+                    mvar.u[0],
+                    ovar.u[0],
+                ]),
+            )?
             .u[3] as u32;
             if opno != 0 && opno == eq_opno {
                 let _ = add_semi(
@@ -601,10 +565,7 @@ pub(crate) fn filter_bitmap_path(
     if g.filter_pushdown == SIFT_PUSHDOWN_OFF || !g.enable_bitmapscan {
         return Ok(ptr::null_mut());
     }
-    let rel_info = pg_op(21, 0, |c| {
-        c.i[1] = 0;
-        c.p[0] = rel;
-    })?;
+    let rel_info = super::plan_ast::rel_info(rel, 0)?;
     if !rel_info.p[6].is_null() {
         return Ok(ptr::null_mut());
     }
@@ -613,10 +574,7 @@ pub(crate) fn filter_bitmap_path(
     let ni = list_len(rel_info.p[2])?;
     for i in 0..ni {
         let ii = list_nth(rel_info.p[2], i)?;
-        let info = pg_op(21, 1, |c| {
-            c.i[1] = 2;
-            c.p[0] = ii;
-        })?;
+        let info = super::plan_ast::idx_info(ii)?;
         if info.u[2] as u32 != cat.am && info.b[1] {
             usable = list_append(usable, ii)?;
         }
@@ -624,13 +582,7 @@ pub(crate) fn filter_bitmap_path(
     if usable.is_null() {
         return Ok(ptr::null_mut());
     }
-    let paths = pg_op(21, 2, |c| {
-        c.i[1] = 1;
-        c.p[0] = root;
-        c.p[1] = rel;
-        c.p[2] = usable;
-    })?
-    .p[3];
+    let paths = pg_op(21, 2, pg_args([root, rel, usable]).ints([1]))?.p[3];
     let mut best: *mut c_void = ptr::null_mut();
     let mut best_cost = f64::INFINITY;
     let np = list_len(paths)?;
@@ -653,13 +605,7 @@ fn index_correlation(
     rel: *mut c_void,
     ii: *mut c_void,
 ) -> Result<f64, SiftError> {
-    Ok(pg_op(21, 2, |c| {
-        c.i[1] = 2;
-        c.p[0] = root;
-        c.p[1] = rel;
-        c.p[2] = ii;
-    })?
-    .f[0])
+    Ok(pg_op(21, 2, pg_args([root, rel, ii]).ints([2]))?.f[0])
 }
 
 fn qual_span(
@@ -668,11 +614,7 @@ fn qual_span(
     ii: *mut c_void,
     qual: *mut c_void,
 ) -> Result<PushdownSpan, SiftError> {
-    let qb = pg_op(21, 2, |c| {
-        c.i[1] = 3;
-        c.p[0] = ii;
-        c.p[1] = qual;
-    })?;
+    let qb = pg_op(21, 2, pg_args([ii, qual]).ints([3]))?;
     if !qb.b[0] {
         return Ok(WHOLE_HEAP);
     }
@@ -682,28 +624,24 @@ fn qual_span(
     let max_v = qb.u[2];
     let mut span = WHOLE_HEAP;
     if strat == BTEQUAL_STRAT || strat == BTGREATER_STRAT || strat == BTGREATEREQUAL_STRAT {
-        span.lo = pg_op(21, 2, |c| {
-            c.i[1] = 4;
-            c.p[0] = root;
-            c.p[1] = rel;
-            c.p[2] = ii;
-            c.i[2] = i64::from(BTLESS_STRAT);
-            c.u[0] = u64::from(valtype);
-            c.u[1] = min_v;
-        })?
+        span.lo = pg_op(
+            21,
+            2,
+            pg_args([root, rel, ii])
+                .ints([4, i64::from(BTLESS_STRAT)])
+                .uints([u64::from(valtype), min_v]),
+        )?
         .f[0];
     }
     if strat == BTEQUAL_STRAT || strat == BTLESS_STRAT || strat == BTLESSEQUAL_STRAT {
         span.hi = 1.0
-            - pg_op(21, 2, |c| {
-                c.i[1] = 4;
-                c.p[0] = root;
-                c.p[1] = rel;
-                c.p[2] = ii;
-                c.i[2] = i64::from(BTGREATER_STRAT);
-                c.u[0] = u64::from(valtype);
-                c.u[1] = max_v;
-            })?
+            - pg_op(
+                21,
+                2,
+                pg_args([root, rel, ii])
+                    .ints([4, i64::from(BTGREATER_STRAT)])
+                    .uints([u64::from(valtype), max_v]),
+            )?
             .f[0];
     }
     Ok(span)
@@ -734,10 +672,7 @@ fn path_span(
         }
         NT_INDEXPATH => {
             let ii = pi.p[1];
-            let idx = pg_op(21, 1, |c| {
-                c.i[1] = 2;
-                c.p[0] = ii;
-            })?;
+            let idx = super::plan_ast::idx_info(ii)?;
             let key0 = if idx.i[3] > 0 {
                 unsafe { *idx.p[1].cast::<i32>() }
             } else {
@@ -750,10 +685,9 @@ fn path_span(
             let mut span = WHOLE_HEAP;
             let nic = list_len(pi.p[2])?;
             for i in 0..nic {
-                let ic = pg_op(21, 1, |c| {
-                    c.i[1] = 7;
-                    c.p[0] = list_nth(pi.p[2], i).unwrap_or(ptr::null_mut());
-                })?;
+                let ic = super::plan_ast::index_clause_info(
+                    list_nth(pi.p[2], i).unwrap_or(ptr::null_mut()),
+                )?;
                 if ic.i[2] == 0 {
                     let nq = list_len(ic.p[1])?;
                     for j in 0..nq {
@@ -786,10 +720,7 @@ fn saop_saving_calc(
         return Ok(0.0);
     }
     let ii = pi.p[1];
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = ii;
-    })?;
+    let idx = super::plan_ast::idx_info(ii)?;
     if idx.u[2] as u32 != BTREE_AM_OID {
         return Ok(0.0);
     }
@@ -806,11 +737,11 @@ fn saop_saving_calc(
             let clause = node_inspect(list_nth(ic.p[1], j)?)?.p[1];
             let ci = node_inspect(clause)?;
             if ci.i[1] == NT_SAOP {
-                scans *= pg_op(21, 2, |c| {
-                    c.i[1] = 5;
-                    c.p[0] = root;
-                    c.p[1] = list_nth(ci.p[1], 1).unwrap_or(ptr::null_mut());
-                })?
+                scans *= pg_op(
+                    21,
+                    2,
+                    pg_args([root, list_nth(ci.p[1], 1).unwrap_or(ptr::null_mut())]).ints([5]),
+                )?
                 .f[0];
                 if ic.i[2] == 0 && key0 != 0 {
                     let vals = qual_span(root, rel, ii, clause)?;
@@ -822,11 +753,7 @@ fn saop_saving_calc(
     if scans <= 1.0 {
         return Ok(0.0);
     }
-    let est = pg_op(21, 2, |c| {
-        c.i[1] = 6;
-        c.p[0] = root;
-        c.p[1] = path;
-    })?;
+    let est = pg_op(21, 2, pg_args([root, path]).ints([6]))?;
     let g = planner_globals()?;
     let descents = rs_saop_descents(idx.u[3] as f64, range, scans);
     let dcost = btree_descent_cost(idx.f[0], idx.i[4] as i32, g.cpu_operator_cost);
@@ -854,12 +781,7 @@ pub(crate) fn filter_estimate(
     rel: *mut c_void,
     bp: *mut c_void,
 ) -> Result<FilterEst, SiftError> {
-    let bm = pg_op(21, 2, |c| {
-        c.i[1] = 7;
-        c.p[0] = root;
-        c.p[1] = rel;
-        c.p[2] = bp;
-    })?;
+    let bm = pg_op(21, 2, pg_args([root, rel, bp]).ints([7]))?;
     let bitmapqual = bm.p[3];
     let pages = bm.f[0];
     let mut index_cost = bm.f[1];
@@ -900,11 +822,7 @@ pub(crate) fn filter_plan_deps(root: *mut c_void, bitmap: *mut c_void) -> Result
     let bi = node_inspect(bitmap)?;
     match bi.i[1] {
         NT_BITMAPINDEXSCAN => {
-            let _ = pg_op(21, 2, |c| {
-                c.i[1] = 8;
-                c.p[0] = root;
-                c.u[0] = bi.u[0];
-            })?;
+            let _ = pg_op(21, 2, pg_args([root]).ints([8]).uints([bi.u[0]]))?;
         }
         NT_BITMAPAND | NT_BITMAPOR => {
             let n = list_len(bi.p[1])?;

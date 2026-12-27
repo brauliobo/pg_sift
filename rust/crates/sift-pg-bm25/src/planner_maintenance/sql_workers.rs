@@ -1,9 +1,9 @@
 //! SQL relation access, verification and merge workers.
 
+use super::{pg_args, pg_leaf};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::bm25_host::maint_lock_mode;
@@ -28,7 +28,7 @@ use crate::host_ops::live_ops::r3_host_dir_segs;
 use crate::index_access::build_ranges::ranges_worker_impl;
 use crate::index_access::doc::sift_doctext_open;
 use crate::index_access::host_system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info};
-use crate::index_access::ranges_exec::check_st;
+use crate::planner_maintenance::Bm25PgCall;
 use crate::planner_maintenance::exports_plan::sift_maintenance_busy;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, AllocSetContextCreateInternal, BuildIndexInfo, CommitTransactionCommand,
@@ -38,7 +38,6 @@ use crate::planner_maintenance::pg_syms::{
     index_close, index_open, pg_try, pg_verifymbstr, relation_close, sift_rel_must_exist,
     sift_vacuum_delay_point, table_close, table_open, try_relation_open, unpack_sql_state,
 };
-use crate::planner_maintenance::{Bm25PgCall, sift_bm25_pg_op};
 use sift_pg_base::abi::engine::CSiftMaintInputs;
 
 use sift_pg_base::abi::consts::{RELKIND_INDEX, SIFT_FORMAT_MAJOR};
@@ -46,19 +45,6 @@ const ALLOCSET_SMALL_MIN: usize = 0;
 const ALLOCSET_SMALL_INIT: usize = 1024;
 const ALLOCSET_SMALL_MAX: usize = 8192;
 const BAS_BULKREAD: c_int = 1;
-
-#[inline]
-unsafe fn c_sql(op: i32, sub: i64, fill: impl FnOnce(&mut Bm25PgCall)) -> Bm25PgCall {
-    let mut x = Bm25PgCall::zeroed();
-    x.i[0] = sub;
-    fill(&mut x);
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_bm25_pg_op` wraps PG calls in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_bm25_pg_op(op, &raw mut x, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_st(st, &eb) };
-    x
-}
 
 unsafe fn open_bm25_rel_rs(relid: u32, col_fn: *const c_char) -> Result<*mut c_void, SiftError> {
     let mut info = Bm25aIndexInfo::default();
@@ -111,11 +97,7 @@ pub(crate) fn try_sql_worker_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<()
                 sift_mem_allocset_create(r3_host_mcxt_current(), c"sift maintenance step".as_ptr());
             let old = r3_host_mcxt_switch(cx);
             let bud = sift_mem_budget_bytes(1, 1, 1);
-            let mt = c_sql(11, 9, |x| {
-                x.p[0] = cx;
-                x.u[0] = bud as u64;
-            })
-            .p[1];
+            let mt = pg_leaf(11, 9, pg_args([cx]).uints([bud as u64])).p[1];
             let idx = sift_try_open_index(oid, ROW_EXCLUSIVE_LOCK);
             let mut is_bm = false;
             if !idx.is_null() {
@@ -162,10 +144,7 @@ pub(crate) fn try_sql_worker_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<()
             let idx = sift_try_open_index(oid, ROW_EXCLUSIVE_LOCK);
             if !idx.is_null() {
                 if sift_meta_peek_format(idx).major == SIFT_FORMAT_MAJOR {
-                    let _ = c_sql(12, 0, |x| {
-                        x.p[0] = idx;
-                        x.p[1] = err_ptr;
-                    });
+                    let _ = pg_leaf(12, 0, pg_args([idx, err_ptr]));
                 }
                 index_close(idx, ROW_EXCLUSIVE_LOCK);
             }
@@ -189,11 +168,7 @@ pub(crate) fn try_sql_worker_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<()
                 };
                 let old = r3_host_mcxt_switch(cx);
                 let bud = sift_mem_budget_bytes(1, 1, 1);
-                let mt = c_sql(13, 14, |x| {
-                    x.p[0] = cx;
-                    x.u[0] = bud as u64;
-                })
-                .p[1];
+                let mt = pg_leaf(13, 14, pg_args([cx]).uints([bud as u64])).p[1];
                 let strat = if c.b[1] {
                     GetAccessStrategy(BAS_BULKREAD)
                 } else {
@@ -227,7 +202,7 @@ pub(crate) fn try_sql_worker_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<()
                 ALLOCSET_SMALL_INIT,
                 ALLOCSET_SMALL_MAX,
             );
-            let _ = c_sql(13, 13, |x| x.p[0] = cx);
+            let _ = pg_leaf(13, 13, pg_args([cx]));
             let old = r3_host_mcxt_switch(cx);
             c.p[1] = GetAccessStrategy(BAS_BULKREAD);
             let _ = r3_host_mcxt_switch(old);
@@ -238,10 +213,7 @@ pub(crate) fn try_sql_worker_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<()
             let cx = sift_mem_allocset_create(r3_host_mcxt_current(), c"sift promote".as_ptr());
             let old = r3_host_mcxt_switch(cx);
             let bud = sift_mem_budget_bytes(1, 1, 1);
-            let aux = c_sql(14, 11, |x| {
-                x.p[0] = cx;
-                x.u[0] = bud as u64;
-            });
+            let aux = pg_leaf(14, 11, pg_args([cx]).uints([bud as u64]));
             sift_vacuum_delay_point();
             sift_lane_flag_sealed(idx, seg.cast());
             let mut npages: c_int = 0;
@@ -280,11 +252,7 @@ pub(crate) fn try_sql_worker_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<()
             let cx = sift_mem_allocset_create(r3_host_mcxt_current(), c"sift merge".as_ptr());
             let old = r3_host_mcxt_switch(cx);
             let bud = sift_mem_budget_bytes(1, 1, 1);
-            let aux = c_sql(15, 13, |x| {
-                x.p[0] = idx;
-                x.p[1] = cx;
-                x.u[0] = bud as u64;
-            });
+            let aux = pg_leaf(15, 13, pg_args([idx, cx]).uints([bud as u64]));
             let mi_ptr = aux.p[2].cast::<CSiftMaintInputs>();
             *mi_ptr = sift_maint_inputs(idx, in_segs.cast(), n);
             sift_wt_expect(wt, (*mi_ptr).bytes);
@@ -324,9 +292,7 @@ pub(crate) fn try_sql_worker_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<()
             let heap = table_open(IndexGetRelation(info.relid, false), ACCESS_SHARE_LOCK);
             let ii = BuildIndexInfo(idx);
             let rowcx = sift_mem_allocset_create(mcxt, c"sift verify heap row".as_ptr());
-            let _ = c_sql(30, 13, |x| {
-                x.p = [idx, heap, ii, snap, rowcx, rs_ctx, mcxt, ptr::null_mut()];
-            });
+            let _ = pg_leaf(30, 13, pg_args([idx, heap, ii, snap, rowcx, rs_ctx, mcxt]));
             MemoryContextDelete(rowcx);
             table_close(heap, ACCESS_SHARE_LOCK);
         })),
@@ -341,7 +307,7 @@ fn exec_sql_open(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     if init_srf {
         pg_try(|| unsafe { InitMaterializedSRF(fcinfo, 0) })?;
     }
-    let relid = pg_try(|| unsafe { c_sql(30, 10, |x| x.p[0] = fcinfo).u[0] as u32 })?;
+    let relid = pg_try(|| unsafe { pg_leaf(30, 10, pg_args([fcinfo])).u[0] as u32 })?;
     let idx = unsafe { open_bm25_rel_rs(relid, col_fn)? };
     pg_try(|| unsafe {
         let snap = sift_dir_read(idx);
@@ -350,7 +316,7 @@ fn exec_sql_open(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         } else {
             core::mem::zeroed()
         };
-        let meta = c_sql(30, 11, |x| x.p[0] = snap.cast());
+        let meta = pg_leaf(30, 11, pg_args([snap.cast()]));
         let nblks = if want_free {
             u64::from(RelationGetNumberOfBlocksInFork(idx, 0))
         } else {
@@ -391,12 +357,7 @@ fn exec_verify_run(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     let idx = unsafe { open_bm25_rel_rs(oid, ptr::null())? };
     pg_try(|| unsafe {
         sift_check_maintain(oid);
-        let _ = c_sql(30, 12, |x| {
-            x.p[0] = chk;
-            x.p[1] = idx;
-            x.p[2] = rs_vctx;
-            x.b[0] = heap;
-        });
+        let _ = pg_leaf(30, 12, pg_args([chk, idx, rs_vctx]).flags([heap]));
         index_close(idx, ACCESS_SHARE_LOCK);
     })
 }
@@ -424,7 +385,7 @@ fn ereport_bad_rel(rname: *const c_char, suffix: &str) -> Result<(), SiftError> 
 #[cfg(feature = "testing")]
 fn exec_test_upgrade_f21(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     let fcinfo = c.p[0];
-    let oid = pg_try(|| unsafe { c_sql(30, 10, |x| x.p[0] = fcinfo).u[0] as u32 })?;
+    let oid = pg_try(|| unsafe { pg_leaf(30, 10, pg_args([fcinfo])).u[0] as u32 })?;
     let idx = pg_try(|| unsafe { index_open(sift_rel_must_exist(oid), ROW_EXCLUSIVE_LOCK) })?;
     let mut info = Bm25aIndexInfo::default();
     unsafe { bm25a_index_info(idx, &mut info) };
@@ -475,7 +436,7 @@ unsafe fn worker_open_rs(relid: u32) -> Result<*mut c_void, SiftError> {
 
 fn exec_worker_dir_sql(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     let (fcinfo, is_hist) = (c.p[0], c.b[0]);
-    let oid = pg_try(|| unsafe { c_sql(30, 10, |x| x.p[0] = fcinfo).u[0] as u32 })?;
+    let oid = pg_try(|| unsafe { pg_leaf(30, 10, pg_args([fcinfo])).u[0] as u32 })?;
     let idx = unsafe { worker_open_rs(oid)? };
     if idx.is_null() {
         *c = Bm25PgCall::zeroed();
@@ -493,10 +454,7 @@ fn exec_worker_dir_sql(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         }
         return pg_try(|| unsafe {
             let snap = sift_dir_read(idx);
-            let m = c_sql(30, 14, |x| {
-                x.p[0] = snap.cast();
-                x.b[0] = true;
-            });
+            let m = pg_leaf(30, 14, pg_args([snap.cast()]).flags([true]));
             let jname = sift_job_name(m.i[3] as i32);
             relation_close(idx, ACCESS_SHARE_LOCK);
             *c = Bm25PgCall::zeroed();
@@ -521,10 +479,7 @@ fn exec_worker_dir_sql(c: &mut Bm25PgCall) -> Result<(), SiftError> {
                 sealed += 1;
             }
         }
-        let m = c_sql(30, 14, |x| {
-            x.p[0] = snap.cast();
-            x.b[0] = false;
-        });
+        let m = pg_leaf(30, 14, pg_args([snap.cast()]).flags([false]));
         let sqlst = unpack_sql_state(m.i[1] as c_int);
         let msg_p = m.p[1].cast::<c_char>();
         let ok_utf8 = !msg_p.is_null()
@@ -552,14 +507,10 @@ fn exec_worker_dir_sql(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut c_void, toc: *mut c_void) {
     crate::index_access::pg_call(ptr::null_mut(), || {
-        pg_try(|| unsafe {
-            let mut w = [0usize; 16];
-            let wp = w.as_mut_ptr().cast::<c_void>();
-            let info = c_sql(13, 15, |x| {
-                x.p[0] = wp;
-                x.p[1] = toc;
-                x.p[2] = seg;
-            });
+        let mut w = [0usize; 16];
+        let wp = w.as_mut_ptr().cast::<c_void>();
+        let (shared, index) = pg_try(|| unsafe {
+            let info = pg_leaf(13, 15, pg_args([wp, toc, seg]));
             #[cfg(feature = "testing")]
             {
                 let cx = AllocSetContextCreateInternal(
@@ -569,10 +520,11 @@ pub unsafe extern "C" fn sift_rs_bm25_merge_worker(seg: *mut c_void, toc: *mut c
                     ALLOCSET_SMALL_INIT,
                     ALLOCSET_SMALL_MAX,
                 );
-                let _ = c_sql(13, 13, |x| x.p[0] = cx);
+                let _ = pg_leaf(13, 13, pg_args([cx]));
             }
-            let _ = ranges_worker_impl(info.p[3], ptr::null_mut(), info.p[4], seg);
-            sift_par_worker_end(wp);
-        })
+            (info.p[3], info.p[4])
+        })?;
+        ranges_worker_impl(shared, ptr::null_mut(), index, seg)?;
+        pg_try(|| unsafe { sift_par_worker_end(wp) })
     });
 }

@@ -1,5 +1,8 @@
 //! Format 2.1 `sift.facets()` over f2 columnar doc-values.
 
+use crate::index_access::facet_exec::{
+    facet_f2_chunk_run_rs, facet_f2_tidbridge_add_rs, facet_f2_tidbridge_probe_rs,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use std::collections::HashMap;
@@ -13,14 +16,13 @@ use crate::guard::{host_try, opt_slice};
 use crate::index_access::facet::FacetRlsState;
 pub(crate) use crate::index_access::facet_reduce::{FacetBufferState, FacetReduceState};
 use crate::index_access::host_build::{
-    Bm25aHybridBatch, bm25a_facet_f2_chunk_run_try, bm25a_facet_f2_fetch_tag_try,
-    bm25a_facet_f2_find_store_try, bm25a_facet_f2_tidbridge_add_try,
-    bm25a_facet_f2_tidbridge_probe, bm25a_facet_stat_inc,
+    Bm25aHybridBatch, bm25a_facet_f2_fetch_tag_try, bm25a_facet_f2_find_store_try,
+    bm25a_facet_stat_inc,
 };
 use crate::index_access::host_system::{
     bm25a_analyze_doc_try, bm25a_format_version, bm25a_index_close, bm25a_limit,
-    bm25a_mcxt_create_try, bm25a_mcxt_delete_try, bm25a_mcxt_reset_try, bm25a_pfree,
-    bm25a_phase_visit, bm25a_text_slice, bm25a_work_mem_kb,
+    bm25a_mcxt_create_try, bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_pfree, bm25a_phase_visit,
+    bm25a_text_slice, bm25a_work_mem_kb,
 };
 use crate::index_access::{block_sb, with_mcxt};
 
@@ -77,7 +79,7 @@ impl F2FacetState {
 
     fn add_value(&mut self, s: &[u8]) -> Result<(), SiftError> {
         let (mut terms, mut dl, mut nterms) = (ptr::null_mut::<SiftTermFreq>(), 0u32, 0);
-        host_try(|eb| unsafe {
+        unsafe {
             bm25a_analyze_doc_try(
                 self.fan,
                 s.as_ptr(),
@@ -85,9 +87,8 @@ impl F2FacetState {
                 &mut terms,
                 &mut dl,
                 &mut nterms,
-                eb,
             )
-        })?;
+        }?;
         if nterms <= 0 {
             return Ok(());
         }
@@ -117,9 +118,7 @@ impl F2FacetState {
         if self.nsbs == 0 || sb != self.last_sb {
             let mut br_bytes = 0usize;
             if self.nsbs > 0 {
-                host_try(|eb| unsafe {
-                    bm25a_facet_f2_tidbridge_add_try(self.br, 0, ptr::null(), &mut br_bytes, eb)
-                })?;
+                unsafe { facet_f2_tidbridge_add_rs(self.br, 0, ptr::null(), &mut br_bytes) }?;
                 if self.nsbs == self.chunk_sbs || br_bytes >= self.bridge_bytes {
                     self.cutoff_sb = sb;
                     self.chunk_cut = true;
@@ -130,9 +129,7 @@ impl F2FacetState {
             self.nsbs += 1;
         }
         let mut _b = 0usize;
-        host_try(|eb| unsafe {
-            bm25a_facet_f2_tidbridge_add_try(self.br, blk, offmask.as_ptr(), &mut _b, eb)
-        })?;
+        unsafe { facet_f2_tidbridge_add_rs(self.br, blk, offmask.as_ptr(), &mut _b) }?;
         Ok(true)
     }
 
@@ -148,7 +145,7 @@ impl F2FacetState {
         } else {
             probed.resize(nw.max(1), 0);
             let hits = unsafe {
-                bm25a_facet_f2_tidbridge_probe(self.br, b.tid, b.live, b.n, probed.as_mut_ptr())
+                facet_f2_tidbridge_probe_rs(self.br, b.tid, b.live, b.n, probed.as_mut_ptr())
             };
             if hits == 0 {
                 return Ok(());
@@ -164,16 +161,15 @@ impl F2FacetState {
                 if has_tag {
                     let packed = unsafe { *b.tid.add(r) };
                     let (mut t, mut must_free) = (ptr::null_mut(), false);
-                    host_try(|eb| unsafe {
+                    unsafe {
                         bm25a_facet_f2_fetch_tag_try(
                             self.rc,
                             self.attno,
                             packed,
                             &mut t,
                             &mut must_free,
-                            eb,
                         )
-                    })?;
+                    }?;
                     if !t.is_null() {
                         let (mut sp, mut sl) = (ptr::null(), 0);
                         unsafe { bm25a_text_slice(t, &mut sp, &mut sl) };
@@ -350,7 +346,7 @@ pub(crate) fn try_f2_facets(
                 };
                 let mut ntids = 0u64;
                 host_try(|eb| unsafe {
-                    bm25a_facet_f2_chunk_run_try(
+                    facet_f2_chunk_run_rs(
                         heap,
                         index,
                         col_idx,
@@ -386,7 +382,7 @@ pub(crate) fn try_f2_facets(
                 }
                 Ok(())
             });
-            let _ = host_try(|eb| unsafe { bm25a_mcxt_reset_try(chunkcx, eb) });
+            unsafe { bm25a_mcxt_reset(chunkcx) };
             chunk_res?;
             if !st.chunk_cut {
                 break;
@@ -406,7 +402,7 @@ pub(crate) fn try_f2_facets(
         Ok(())
     })();
 
-    let _ = host_try(|eb| unsafe { bm25a_mcxt_delete_try(chunkcx, eb) });
+    unsafe { bm25a_mcxt_delete(chunkcx) };
     if !col_idx.is_null() {
         unsafe { bm25a_index_close(col_idx, false) };
     }

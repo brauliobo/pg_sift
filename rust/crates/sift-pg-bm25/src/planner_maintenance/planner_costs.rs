@@ -1,5 +1,6 @@
 //! Planner selectivity, index costs and aggregate paths.
 
+use super::{pg_args, pg_leaf};
 use crate::bm25_host::sift_agg_rel_paths;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -21,6 +22,7 @@ use crate::bm25_host::{sift_agg_join_paths, sift_agg_rels_have_index};
 use crate::host_ops::live_ops::r3_host_analyzer_cfg_from_index;
 use crate::host_ops::r3_pos_text_slice;
 use crate::index_access::ranges_exec::check_st;
+use crate::planner_maintenance::Bm25PgCall;
 use crate::planner_maintenance::pg_syms::{
     add_column_to_pathtarget, bms_overlap, clause_selectivity, construct_array, copyObjectImpl,
     create_empty_pathtarget, exprCollation, get_atttypetypmodcoll, get_func_name,
@@ -34,7 +36,6 @@ use crate::planner_maintenance::plan_ast::{
     BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_len, list_nth,
     node_inspect,
 };
-use crate::planner_maintenance::{Bm25PgCall, sift_bm25_pg_op};
 
 use sift_bm25::SIFT_FIELD_SEP;
 const F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT: u32 = 384;
@@ -46,19 +47,6 @@ unsafe extern "C" {
         index_pages: f64,
         root: *mut c_void,
     ) -> f64;
-}
-
-#[inline]
-unsafe fn c_plan(op: i32, sub: i64, fill: impl FnOnce(&mut Bm25PgCall)) -> Bm25PgCall {
-    let mut x = Bm25PgCall::zeroed();
-    x.i[0] = sub;
-    fill(&mut x);
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_bm25_pg_op` wraps PG calls in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_bm25_pg_op(op, &raw mut x, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_st(st, &eb) };
-    x
 }
 
 pub(crate) fn try_planner_cost_op(op: i32, c: &mut Bm25PgCall) -> Option<Result<(), SiftError>> {
@@ -87,13 +75,7 @@ fn exec_opclause_sel(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         c.u[1] as usize,
         c.i[2] as i16,
     );
-    let info = pg_try(|| unsafe {
-        c_plan(21, 3, |x| {
-            x.p[0] = rt;
-            x.p[1] = rel;
-            x.p[2] = ii;
-        })
-    })?;
+    let info = pg_try(|| unsafe { pg_leaf(21, 3, pg_args([rt, rel, ii])) })?;
     let (rel_relid, tbl_oid, attno, opfam) = (
         info.u[0] as c_int,
         info.u[1] as u32,
@@ -171,10 +153,7 @@ fn exec_sections_elems(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 fn exec_amcost_est(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     let (rt, ip, ii, loop_cnt) = (c.p[0], c.p[1], c.p[2], c.f[0]);
     pg_try(|| unsafe {
-        let ii_inf = c_plan(21, 1, |x| {
-            x.i[1] = 2;
-            x.p[0] = ii;
-        });
+        let ii_inf = pg_leaf(21, 1, pg_args([ii]).ints([2]));
         let idx = index_open(ii_inf.u[0] as u32, 0);
         let (mut st, mut tot, mut sel, mut cor, mut pg) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
         let out = sift_quarantine_cost(
@@ -205,11 +184,7 @@ fn exec_amcost_est(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         }
         index_close(idx, 0);
         if !out && !other {
-            let gc = c_plan(23, 19, |x| {
-                x.p[0] = rt;
-                x.p[1] = ip;
-                x.f[0] = loop_cnt;
-            });
+            let gc = pg_leaf(23, 19, pg_args([rt, ip]).floats([loop_cnt]));
             st = gc.f[0];
             tot = gc.f[1];
             sel = gc.f[2];
@@ -226,11 +201,7 @@ fn exec_amcost_est(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 fn exec_fetch_pages_cost(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     let (rt, rel, ii, est_rows) = (c.p[0], c.p[1], c.p[2], c.f[0]);
     pg_try(|| unsafe {
-        let inf = c_plan(23, 20, |x| {
-            x.p[0] = rt;
-            x.p[1] = rel;
-            x.p[2] = ii;
-        });
+        let inf = pg_leaf(23, 20, pg_args([rt, rel, ii]));
         let (rel_pages, rel_tbl_oid, rel_spc, ii_pages) = (
             inf.u[0] as u32,
             inf.u[1] as u32,
@@ -254,7 +225,7 @@ fn exec_fetch_pages_cost(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 
 fn exec_build_scan_tlist(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     let (rel, p1, p2, p3, p4) = (c.p[0], c.p[1], c.p[2], c.p[3], c.p[4]);
-    let rel_inf = pg_try(|| unsafe { c_plan(24, 3, |x| x.p[0] = rel) })?;
+    let rel_inf = pg_try(|| unsafe { pg_leaf(24, 3, pg_args([rel])) })?;
     let reltarget_exprs = rel_inf.p[1];
     let rel_id = rel_inf.u[0] as i64;
     let vars = pg_try(|| unsafe {
@@ -301,11 +272,7 @@ fn exec_join_agg_paths(c: &mut Bm25PgCall) -> Result<(), SiftError> {
         c.b[1],
     );
     pg_try(|| unsafe {
-        let jinf = c_plan(25, 17, |x| {
-            x.p[0] = jr;
-            x.p[1] = ore;
-            x.p[2] = ire;
-        });
+        let jinf = pg_leaf(25, 17, pg_args([jr, ore, ire]));
         let (jr_relids, ore_lat, ire_lat, ore_cheap, ire_cheap) =
             (jinf.p[3], jinf.p[4], jinf.p[5], jinf.p[6], jinf.p[7]);
         let ire_kind = jinf.i[1];
@@ -335,11 +302,7 @@ fn exec_join_agg_paths(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 fn exec_rel_agg_paths(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     let (rt, rel, rte, rti) = (c.p[0], c.p[1], c.p[2], c.u[0] as u32);
     pg_try(|| unsafe {
-        let inf = c_plan(25, 18, |x| {
-            x.p[0] = rt;
-            x.p[1] = rel;
-            x.p[2] = rte;
-        });
+        let inf = pg_leaf(25, 18, pg_args([rt, rel, rte]));
         let rtekind = inf.i[1];
         let rel_relids = inf.p[4];
         let lateral = inf.u[2] != 0;
@@ -361,13 +324,8 @@ fn exec_build_text_array(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     if !is_const {
         let first = list_nth(qs, 0)?;
         let coll = pg_try(|| unsafe { exprCollation(first) })?;
-        c.p[1] = pg_try(|| unsafe {
-            c_plan(22, 19, |x| {
-                x.p[0] = qs;
-                x.u[0] = u64::from(coll);
-            })
-            .p[1]
-        })?;
+        c.p[1] =
+            pg_try(|| unsafe { pg_leaf(22, 19, pg_args([qs]).uints([u64::from(coll)])).p[1] })?;
         return Ok(());
     }
     let n = list_len(qs)?;
@@ -390,7 +348,7 @@ fn exec_build_text_array(c: &mut Bm25PgCall) -> Result<(), SiftError> {
 fn exec_gather_agg_path(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
     let (rt, out, cp, nworkers) = (c.p[0], c.p[1], c.p[2], c.i[1]);
-    let exprs = pg_try(|| unsafe { c_plan(24, 3, |x| x.p[0] = out).p[1] })?;
+    let exprs = pg_try(|| unsafe { pg_leaf(24, 3, pg_args([out])).p[1] })?;
     let ne = list_len(exprs)?;
     let pt = pg_try(|| unsafe { create_empty_pathtarget() })?;
     for i in 0..ne {
@@ -404,12 +362,6 @@ fn exec_gather_agg_path(c: &mut Bm25PgCall) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         set_pathtarget_cost_width(rt, pt);
         let rows = (nworkers as f64) + 1.0;
-        let _ = c_plan(23, 21, |x| {
-            x.p[0] = rt;
-            x.p[1] = out;
-            x.p[2] = cp;
-            x.p[3] = pt;
-            x.f[0] = rows;
-        });
+        let _ = pg_leaf(23, 21, pg_args([rt, out, cp, pt]).floats([rows]));
     })
 }

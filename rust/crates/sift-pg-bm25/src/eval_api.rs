@@ -2,6 +2,7 @@
 //! and planner estimation (replaces public trampolines of `src/bm25/bridge/eval_host.c`
 //! and eval/fields section of `src/bm25/bridge/eval_par_host.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -70,11 +71,8 @@ use crate::host_ops::r3_pos_text_slice;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_begin(plan: *mut CSiftPlan) -> *mut CSiftMatchIter {
     let mut it: *mut CSiftMatchIter = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust iterator begin.
-    let st = unsafe { sift_rs_r3_iter_begin(plan, false, &mut it, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_iter_begin(plan, false, &mut it, eb)) };
     it
 }
 
@@ -83,11 +81,8 @@ pub unsafe extern "C" fn sift_iter_begin(plan: *mut CSiftPlan) -> *mut CSiftMatc
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter, out: *mut CSiftPageMatch) -> bool {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust iterator next.
-    let st = unsafe { sift_rs_r3_iter_next(it, out, &mut ok, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_iter_next(it, out, &mut ok, eb)) };
     ok
 }
 
@@ -110,26 +105,25 @@ pub unsafe extern "C" fn sift_eval_pages(
     fnarg: *mut c_void,
 ) -> i64 {
     let mut n: i64 = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust page evaluator.
-    let st = unsafe {
-        sift_rs_r3_eval_pages(
-            plan,
-            vis,
-            verify,
-            arg,
-            fn_cb,
-            None,
-            fnarg,
-            None,
-            ptr::null_mut(),
-            false,
-            &mut n,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_eval_pages(
+                plan,
+                vis,
+                verify,
+                arg,
+                fn_cb,
+                None,
+                fnarg,
+                None,
+                ptr::null_mut(),
+                false,
+                &mut n,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     n
 }
 
@@ -153,15 +147,14 @@ pub unsafe fn sift_eval_pages_ranges(
     next_arg: *mut c_void,
 ) -> i64 {
     let mut n: i64 = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust range page evaluator.
-    let st = unsafe {
-        sift_rs_r3_eval_pages(
-            plan, vis, verify, arg, None, fn_cb, fnarg, next, next_arg, true, &mut n, &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_eval_pages(
+                plan, vis, verify, arg, None, fn_cb, fnarg, next, next_arg, true, &mut n, eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     n
 }
 
@@ -184,13 +177,12 @@ pub unsafe extern "C" fn sift_eval_count_ranges(
     next_arg: *mut c_void,
 ) -> i64 {
     let mut n: i64 = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust range counter.
-    let st = unsafe {
-        sift_rs_r3_eval_count_ranges(plan, vis, verify, arg, next, next_arg, &mut n, &mut eb)
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_eval_count_ranges(plan, vis, verify, arg, next, next_arg, &mut n, eb)
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     n
 }
 
@@ -233,23 +225,22 @@ pub unsafe fn sift_eval_count_grouped(
     gc: *mut c_void,
 ) -> i64 {
     let mut n: i64 = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust grouped counter.
-    let st = unsafe {
-        sift_rs_r3_eval_count_grouped(
-            plan,
-            vis,
-            gcols,
-            ngcols,
-            verify,
-            arg,
-            gc.cast(),
-            &mut n,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_eval_count_grouped(
+                plan,
+                vis,
+                gcols,
+                ngcols,
+                verify,
+                arg,
+                gc.cast(),
+                &mut n,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     n
 }
 
@@ -262,11 +253,8 @@ pub unsafe extern "C" fn sift_state_open_dir(
     dir: *const c_void,
 ) -> *mut CSiftIndexState {
     let mut s: *mut CSiftIndexState = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust state opener.
-    let st = unsafe { sift_rs_r3_state_open_dir(index, mcxt, dir, &mut s, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_state_open_dir(index, mcxt, dir, &mut s, eb)) };
     s
 }
 
@@ -290,11 +278,8 @@ pub unsafe extern "C" fn sift_state_query(
     len: c_int,
 ) -> *mut CSiftQuery {
     let mut r: *mut CSiftQuery = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust query parser/analyzer.
-    let st = unsafe { sift_rs_r3_state_query(st_in, q, len, &mut r, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_state_query(st_in, q, len, &mut r, eb)) };
     r
 }
 
@@ -306,11 +291,8 @@ pub unsafe fn sift_state_query_any(
     n: c_int,
 ) -> *mut CSiftQuery {
     let mut r: *mut CSiftQuery = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust ANY-query parser/analyzer.
-    let st = unsafe { sift_rs_r3_state_query_any(st_in, texts, n, &mut r, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_state_query_any(st_in, texts, n, &mut r, eb)) };
     r
 }
 
@@ -324,22 +306,21 @@ pub unsafe extern "C" fn sift_plan_bind(
     flags: c_int,
 ) -> *mut CSiftPlan {
     let mut p: *mut CSiftPlan = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust plan binder.
-    let st = unsafe {
-        sift_rs_r3_plan_bind(
-            st_in,
-            queries,
-            nqueries,
-            flags,
-            ptr::null(),
-            ptr::null(),
-            &mut p,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_plan_bind(
+                st_in,
+                queries,
+                nqueries,
+                flags,
+                ptr::null(),
+                ptr::null(),
+                &mut p,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     p
 }
 
@@ -353,22 +334,21 @@ pub unsafe extern "C" fn sift_plan_bind_bridge(
     bridge: *const CSiftTidBridge,
 ) -> *mut CSiftPlan {
     let mut p: *mut CSiftPlan = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust plan binder.
-    let st = unsafe {
-        sift_rs_r3_plan_bind(
-            st_in,
-            queries,
-            nqueries,
-            flags,
-            ptr::null(),
-            bridge,
-            &mut p,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_plan_bind(
+                st_in,
+                queries,
+                nqueries,
+                flags,
+                ptr::null(),
+                bridge,
+                &mut p,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     p
 }
 
@@ -383,22 +363,21 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
     shared: *const c_void,
 ) -> *mut CSiftPlan {
     let mut p: *mut CSiftPlan = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust plan binder.
-    let st = unsafe {
-        sift_rs_r3_plan_bind(
-            st_in,
-            queries,
-            nqueries,
-            flags,
-            shared,
-            ptr::null(),
-            &mut p,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            sift_rs_r3_plan_bind(
+                st_in,
+                queries,
+                nqueries,
+                flags,
+                shared,
+                ptr::null(),
+                &mut p,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     p
 }
 
@@ -407,11 +386,8 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) -> *mut c_void {
     let mut r: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust plan exporter.
-    let st = unsafe { sift_rs_r3_plan_export(p, len, &mut r, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_plan_export(p, len, &mut r, eb)) };
     r
 }
 
@@ -419,11 +395,8 @@ pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) 
 /// Caller must pass valid C-ABI pointers.
 pub unsafe extern "C" fn sift_dir_export(dir: *const c_void, len: *mut usize) -> *mut c_void {
     let mut r: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust dir exporter.
-    let st = unsafe { sift_rs_r3_dir_export(dir, len, &mut r, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_dir_export(dir, len, &mut r, eb)) };
     r
 }
 
@@ -431,11 +404,8 @@ pub unsafe extern "C" fn sift_dir_export(dir: *const c_void, len: *mut usize) ->
 /// Caller must pass valid C-ABI pointers.
 pub unsafe extern "C" fn sift_index_dir_export(index: *mut c_void, len: *mut usize) -> *mut c_void {
     let mut r: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust index dir exporter.
-    let st = unsafe { sift_rs_r3_index_dir_export(index, len, &mut r, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_index_dir_export(index, len, &mut r, eb)) };
     r
 }
 
@@ -447,11 +417,8 @@ pub unsafe extern "C" fn sift_state_open_shared(
     shared: *const c_void,
 ) -> *mut CSiftIndexState {
     let mut s: *mut CSiftIndexState = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust shared state opener.
-    let st = unsafe { sift_rs_r3_state_open_shared(index, mcxt, shared, &mut s, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_r3_state_open_shared(index, mcxt, shared, &mut s, eb)) };
     s
 }
 
@@ -605,11 +572,8 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
 }
 
 unsafe fn node_prob(p: *const CSiftPlan, n: *const CEvalNode, est: *mut CEstimate) -> f64 {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: checks stack depth before recursing through plan tree.
-    let st = unsafe { r3_host_check_stack(&mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| r3_host_check_stack(eb)) };
     // SAFETY: `p` and `n` are valid.
     unsafe {
         match (*n).kind {

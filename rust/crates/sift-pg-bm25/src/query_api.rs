@@ -83,6 +83,14 @@ pub(crate) unsafe fn check_r3(st: SiftStatus, eb: &SiftErrBuf) {
     }
 }
 
+#[inline]
+pub(crate) unsafe fn checked_call(call: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
+    let mut err = SiftErrBuf::zeroed();
+    let status = call(&mut err);
+    // SAFETY: the closure has been consumed and callers hold no live Drop values.
+    unsafe { check_r3(status, &err) };
+}
+
 pub(crate) fn copy_c_field(dst: &mut [u8], len_out: &mut u32, s: &str) {
     let bytes = s.as_bytes();
     let n = bytes.len().min(dst.len().saturating_sub(1));

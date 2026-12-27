@@ -1,6 +1,7 @@
 //! Keyed BM25 ranked search (`ORDER BY keys, score DESC`) driving
 //! `sift_bm25::mig_heavy::keyed::round` directly in Rust.
 
+use crate::index_access::scan_exec::cscan_keyed_op_rs;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -12,8 +13,7 @@ use crate::guard::host_try;
 use crate::index_access::check_interrupts;
 use crate::index_access::custom_scan::{CScanState, next_row};
 use crate::index_access::host_build::{
-    bm25a_cscan_fill_slot_try, bm25a_cscan_keyed_op_try, bm25a_cscan_keyed_row_bytes,
-    bm25a_cscan_rank_next_k,
+    bm25a_cscan_fill_slot_try, bm25a_cscan_keyed_row_bytes, bm25a_cscan_rank_next_k,
 };
 use crate::index_access::host_system::{bm25a_budget_check_try, bm25a_work_mem_kb};
 
@@ -67,7 +67,7 @@ fn keyed_op(
 ) -> Result<(c_int, bool), SiftError> {
     let (mut op_ptr, mut oi, mut ob) = (ptr::null_mut(), 0, false);
     host_try(|eb| unsafe {
-        bm25a_cscan_keyed_op_try(
+        cscan_keyed_op_rs(
             op,
             pg_handles,
             ptr::null_mut(),
@@ -125,7 +125,7 @@ impl PgKeyedHost<'_> {
     ) -> Result<(*mut c_void, c_int, bool), SiftError> {
         let (mut out_ptr, mut out_int, mut out_bool) = (ptr::null_mut(), 0, false);
         host_try(|eb| unsafe {
-            bm25a_cscan_keyed_op_try(
+            cscan_keyed_op_rs(
                 op,
                 self.ss.pg_handles,
                 self.round_cx,
@@ -347,7 +347,7 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     })?;
     let (mut tid, mut sc, mut round_cx, mut oi, mut ob) = (0u64, 0.0f32, ptr::null_mut(), 0, false);
     host_try(|eb| unsafe {
-        bm25a_cscan_keyed_op_try(
+        cscan_keyed_op_rs(
             OP_INIT_ROUND,
             ss.pg_handles,
             ptr::null_mut(),
@@ -457,10 +457,8 @@ pub(crate) fn keyed_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> 
                 &mut sc,
             )?;
             if vis {
-                let mut slot = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    bm25a_cscan_fill_slot_try(ss.pg_handles, score, ss.max_score, &mut slot, eb)
-                })?;
+                let slot =
+                    unsafe { bm25a_cscan_fill_slot_try(ss.pg_handles, score, ss.max_score) }?;
                 return Ok(slot);
             }
         }

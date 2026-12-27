@@ -1,8 +1,11 @@
 //! Rust build run/unique-spool/extract RunIO orchestration.
 
+use crate::index_access::build_progress::extract_buffile_read_at_rs;
+use crate::index_access::guarded_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_host::SiftError;
 
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -17,9 +20,7 @@ use crate::host_ops::io_ops::{
     r3_runs_spool_export,
 };
 use crate::index_access::guarded_status;
-use crate::index_access::host_build::{
-    Bm25aRunMeta, bm25a_extract_buffile_read_at_try, bm25a_leaf_build,
-};
+use crate::index_access::host_build::{Bm25aRunMeta, bm25a_leaf_build};
 use crate::index_access::host_system::Bm25aCall;
 use crate::index_access::ranges_exec::{check_st, rng_field, sh_ptrs};
 use crate::runs::runs_api::{
@@ -158,11 +159,10 @@ pub(crate) unsafe fn build_par_hand_over_rs(
     worker: c_int,
     runs: *mut *mut c_void,
     nruns: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: runs inside `SIFT_HOST_TRY` with zero live `Drop` locals.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let (fs, arena, _, _, _, _, _, _) = sh_ptrs(shared);
             let mut mf = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
@@ -206,13 +206,11 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
     cxt: *mut c_void,
     emit: unsafe extern "C" fn(*mut c_void, *mut c_void),
     emit_ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: waits for workers in C leaf op 38, then reads run manifests from spools in Rust.
     unsafe {
-        guarded_status(err, || {
-            let mut a = Bm25aCall::default();
-            a.p[0] = ldr;
+        guarded_call(|| {
+            let mut a = Bm25aCall::new([ldr]);
             let mut eb = SiftErrBuf::zeroed();
             check_st(bm25a_leaf_build(38, &mut a, &mut eb), &eb);
             let sh = a.p[1];
@@ -291,11 +289,10 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
     key: u64,
     blk: u32,
     off: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: runs inside `SIFT_HOST_TRY` with zero live `Drop` locals.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             if (*spool_slot).is_null() {
                 let (fs, arena, _, _, _, _, _, _) = sh_ptrs(shared);
@@ -335,11 +332,10 @@ pub(crate) unsafe fn build_unique_spool_export_rs(
     worker: c_int,
     part: c_int,
     spool: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: exports spool ref into `pk_slot(shared, worker, part)`.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let mut r = CSiftSpoolRef::default();
             check_st(r3_runs_spool_export(spool, &mut r, &mut eb), &eb);
@@ -424,11 +420,10 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
     pos_hdr: usize,
     io_slot: *mut *mut c_void,
     run_slot: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     // SAFETY: executes run creation/emission/finish inside `SIFT_HOST_TRY` with zero `Drop` locals.
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             if op == 0 {
                 let mut io_raw = ptr::null_mut();
@@ -498,7 +493,7 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
                             check_st(s, &eb);
                         }
                         check_st(
-                            bm25a_extract_buffile_read_at_try(
+                            extract_buffile_read_at_rs(
                                 pos_file,
                                 off,
                                 buf.as_mut_ptr(),
@@ -514,13 +509,7 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
                         left -= n as u64;
                     }
                     check_st(
-                        bm25a_extract_buffile_read_at_try(
-                            pos_file,
-                            0,
-                            buf.as_mut_ptr(),
-                            0,
-                            &mut eb,
-                        ),
+                        extract_buffile_read_at_rs(pos_file, 0, buf.as_mut_ptr(), 0, &mut eb),
                         &eb,
                     );
                 }

@@ -1,5 +1,6 @@
 //! Direct C-ABI entrypoints for `SiftInvBuf` (replaces `src/bm25/bridge/inv.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -287,11 +288,8 @@ pub unsafe fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
 /// # Safety
 /// `b` must be valid.
 pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust inv driver.
-    let st = unsafe { sift_rs_ib_fields((*b).rs, nfields, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_ib_fields((*b).rs, nfields, eb)) };
 }
 
 /// Sets captured INCLUDE attribute layout on `b` (`sift_inv_attrs`).
@@ -300,11 +298,8 @@ pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
 /// `b` must be valid.
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_attrs(b: *mut CSiftInvBuf, layout: u16) {
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust inv driver.
-    let st = unsafe { sift_rs_ib_attrs((*b).rs, layout, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| sift_rs_ib_attrs((*b).rs, layout, eb)) };
 }
 
 /// Parks `b` (`sift_inv_park`).
@@ -720,11 +715,8 @@ pub unsafe extern "C" fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
         let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
         run_new((*b).parent, ptr::null_mut(), ptr::null_mut(), 0, 0, nf)
     };
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to zero-Drop-on-exit helper.
-    let st = unsafe { spill_to_inner(b, run, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| spill_to_inner(b, run, eb)) };
     run
 }
 
@@ -742,10 +734,7 @@ pub(crate) unsafe fn sift_inv_spill_fileset(
         let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
         run_new_home((*b).parent, home.cast(), nf)
     };
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to zero-Drop-on-exit helper.
-    let st = unsafe { spill_to_inner(b, run, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe { checked_call(|eb| spill_to_inner(b, run, eb)) };
     run
 }

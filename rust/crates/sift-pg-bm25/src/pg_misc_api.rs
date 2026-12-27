@@ -2,6 +2,7 @@
 //! and amscan query scoping (replaces `src/bm25/estimate.c`, `src/bm25/analyze/index.c`,
 //! and query scoping from `src/bm25/amscan.c`).
 
+use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -201,20 +202,19 @@ pub unsafe fn sift_estimate_cached(
         return;
     }
     let mut raw: *mut c_void = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates temporary `CSiftQuerySrc` array in `CurrentMemoryContext`.
-    let st = unsafe {
-        r3_host_alloc(
-            r3_host_mcxt_current(),
-            n * size_of::<CSiftQuerySrc>(),
-            false,
-            false,
-            &mut raw,
-            &mut eb,
-        )
+    unsafe {
+        checked_call(|eb| {
+            r3_host_alloc(
+                r3_host_mcxt_current(),
+                n * size_of::<CSiftQuerySrc>(),
+                false,
+                false,
+                &mut raw,
+                eb,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     let ptr_s = raw.cast::<CSiftQuerySrc>();
     // SAFETY: initializes `ptr_s[..n]`, computes estimate, and frees `ptr_s`.
     unsafe {

@@ -1,12 +1,15 @@
 //! Thin ergonomic Rust wrappers over PG AST / List / Bitmapset / Catalog /
 //! Path / Plan flat leaf ops (`sift_bm25_pg_op(20..=25, ...)`) for `planner_maintenance/plan*`.
 
+use super::pg_args;
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
-use super::{Bm25PgCall, pg_op};
+use super::{Bm25PgCall, pg_op, pg_syms as pg};
+use pg::pg_try;
+use sift_pg_base::sys::pg_layout;
 
 /* ---- Normalized PG NodeTag discriminants returned by op(20, 0) ---- */
 pub(crate) const NT_VAR: i64 = 1;
@@ -45,7 +48,6 @@ pub(crate) const NT_BITMAPHEAPSCAN: i64 = 34;
 pub(crate) const NT_BITMAPINDEXSCAN: i64 = 35;
 pub(crate) const NT_BITMAPAND: i64 = 36;
 pub(crate) const NT_BITMAPOR: i64 = 37;
-pub(crate) const NT_QUERY: i64 = 38;
 
 /* ---- CustomScan / CustomPath private slot indices ---- */
 pub(crate) const SIFT_PRIV_MODE: i64 = 1;
@@ -110,38 +112,26 @@ pub(crate) struct PlannerGlobals {
 
 #[inline]
 pub(crate) fn rel_info(rel: *mut c_void, kind: i64) -> Result<Bm25PgCall, SiftError> {
-    pg_op(21, 0, |c| {
-        c.i[1] = kind;
-        c.p[0] = rel;
-    })
+    pg_op(21, 0, pg_args([rel]).ints([kind]))
 }
 
 pub(crate) fn root_info(root: *mut c_void) -> Result<Bm25PgCall, SiftError> {
-    pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })
+    pg_op(21, 1, pg_args([root]).ints([0]))
 }
 
 pub(crate) fn idx_info(index: *mut c_void) -> Result<Bm25PgCall, SiftError> {
-    pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = index;
-    })
+    pg_op(21, 1, pg_args([index]).ints([2]))
 }
 
 pub(crate) fn index_clause_info(ic: *mut c_void) -> Result<Bm25PgCall, SiftError> {
-    pg_op(21, 1, |c| {
-        c.i[1] = 7;
-        c.p[0] = ic;
-    })
+    pg_op(21, 1, pg_args([ic]).ints([7]))
 }
 
 pub(crate) fn node_inspect(node: *mut c_void) -> Result<Bm25PgCall, SiftError> {
     if node.is_null() {
         return Ok(Bm25PgCall::zeroed());
     }
-    pg_op(20, 0, |c| c.p[0] = node)
+    pg_op(20, 0, pg_args([node]))
 }
 
 #[inline]
@@ -149,85 +139,37 @@ pub(crate) fn list_len(list: *mut c_void) -> Result<usize, SiftError> {
     if list.is_null() {
         return Ok(0);
     }
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = list;
-    })?
-    .i[2]
-        .max(0) as usize)
+    Ok(pg_op(20, 1, pg_args([list]).ints([0]))?.i[2].max(0) as usize)
 }
 
 #[inline]
 pub(crate) fn list_nth(list: *mut c_void, idx: usize) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 1;
-        c.p[0] = list;
-        c.i[2] = idx as i64;
-    })?
-    .p[1])
+    Ok(pg_op(20, 1, pg_args([list]).ints([1, idx as i64]))?.p[1])
 }
 
 #[inline]
 pub(crate) fn list_nth_int(list: *mut c_void, idx: usize) -> Result<i32, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = list;
-        c.i[2] = idx as i64;
-    })?
-    .i[3] as i32)
+    Ok(pg_op(20, 1, pg_args([list]).ints([2, idx as i64]))?.i[3] as i32)
 }
 
 #[inline]
 pub(crate) fn list_nth_oid(list: *mut c_void, idx: usize) -> Result<u32, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 3;
-        c.p[0] = list;
-        c.i[2] = idx as i64;
-    })?
-    .u[0] as u32)
+    Ok(pg_op(20, 1, pg_args([list]).ints([3, idx as i64]))?.u[0] as u32)
 }
 
 #[inline]
 pub(crate) fn list_append(list: *mut c_void, elem: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 4;
-        c.p[0] = list;
-        c.p[1] = elem;
-    })?
-    .p[0])
-}
-
-#[inline]
-pub(crate) fn list_append_unique(
-    list: *mut c_void,
-    elem: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 6;
-        c.p[0] = list;
-        c.p[1] = elem;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::lappend(list, elem) })
 }
 
 #[inline]
 pub(crate) fn list_concat(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 7;
-        c.p[0] = a;
-        c.p[1] = b;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::list_concat(a, b) })
 }
 
 #[inline]
 pub(crate) fn list_concat_unique(a: *mut c_void, b: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 8;
-        c.p[0] = a;
-        c.p[1] = b;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::list_concat_unique(a, b) })
 }
 
 #[inline]
@@ -235,60 +177,27 @@ pub(crate) fn list_delete_ptr(
     list: *mut c_void,
     elem: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 10;
-        c.p[0] = list;
-        c.p[1] = elem;
-    })?
-    .p[0])
-}
-
-#[inline]
-pub(crate) fn list_copy(list: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 11;
-        c.p[0] = list;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::list_delete_ptr(list, elem) })
 }
 
 #[inline]
 pub(crate) fn list_copy_head(list: *mut c_void, len: usize) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 12;
-        c.p[0] = list;
-        c.i[2] = len as i64;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::list_copy_head(list, len as i32) })
 }
 
 #[inline]
 pub(crate) fn list_truncate(list: *mut c_void, len: usize) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 13;
-        c.p[0] = list;
-        c.i[2] = len as i64;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::list_truncate(list, len as i32) })
 }
 
 #[inline]
 pub(crate) fn copy_object(obj: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 14;
-        c.p[0] = obj;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::copyObjectImpl(obj) })
 }
 
 #[inline]
 pub(crate) fn node_equal(a: *mut c_void, b: *mut c_void) -> Result<bool, SiftError> {
-    Ok(pg_op(20, 1, |c| {
-        c.i[1] = 15;
-        c.p[0] = a;
-        c.p[1] = b;
-    })?
-    .b[0])
+    pg_try(|| unsafe { pg::equal(a, b) })
 }
 
 #[inline]
@@ -297,23 +206,17 @@ pub(crate) fn list_set_nth(
     idx: usize,
     val: *mut c_void,
 ) -> Result<(), SiftError> {
-    let _ = pg_op(20, 1, |c| {
-        c.i[1] = 16;
-        c.p[0] = list;
-        c.i[2] = idx as i64;
-        c.p[1] = val;
-    })?;
+    let _ = pg_op(20, 1, pg_args([list, val]).ints([16, idx as i64]))?;
     Ok(())
 }
 
 #[inline]
 pub(crate) fn list_set_nth_int(list: *mut c_void, idx: usize, val: i32) -> Result<(), SiftError> {
-    let _ = pg_op(20, 1, |c| {
-        c.i[1] = 17;
-        c.p[0] = list;
-        c.i[2] = idx as i64;
-        c.i[3] = i64::from(val);
-    })?;
+    let _ = pg_op(
+        20,
+        1,
+        pg_args([list]).ints([17, idx as i64, i64::from(val)]),
+    )?;
     Ok(())
 }
 
@@ -321,130 +224,78 @@ pub(crate) fn list_set_nth_int(list: *mut c_void, idx: usize, val: i32) -> Resul
 
 #[inline]
 pub(crate) fn bms_is_member(x: i32, a: *mut c_void) -> Result<bool, SiftError> {
-    Ok(pg_op(20, 2, |c| {
-        c.i[1] = 0;
-        c.i[2] = i64::from(x);
-        c.p[0] = a;
-    })?
-    .b[0])
+    pg_try(|| unsafe { pg::bms_is_member(x, a) })
 }
 
 #[inline]
 pub(crate) fn bms_is_subset(a: *mut c_void, b: *mut c_void) -> Result<bool, SiftError> {
-    Ok(pg_op(20, 2, |c| {
-        c.i[1] = 1;
-        c.p[0] = a;
-        c.p[1] = b;
-    })?
-    .b[0])
+    pg_try(|| unsafe { pg::bms_is_subset(a, b) })
 }
 
 #[inline]
 pub(crate) fn bms_add_member(a: *mut c_void, x: i32) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 2, |c| {
-        c.i[1] = 3;
-        c.p[0] = a;
-        c.i[2] = i64::from(x);
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::bms_add_member(a, x) })
 }
 
 #[inline]
 pub(crate) fn bms_is_singleton(a: *mut c_void) -> Result<bool, SiftError> {
-    Ok(pg_op(20, 2, |c| {
-        c.i[1] = 4;
-        c.p[0] = a;
-    })?
-    .i[2]
-        == 1)
+    pg_try(|| unsafe { pg::bms_membership(a) == pg_layout().bms_singleton })
 }
 
 #[inline]
 pub(crate) fn bms_singleton_member(a: *mut c_void) -> Result<i32, SiftError> {
-    Ok(pg_op(20, 2, |c| {
-        c.i[1] = 5;
-        c.p[0] = a;
-    })?
-    .i[2] as i32)
+    pg_try(|| unsafe { pg::bms_singleton_member(a) })
 }
 
 #[inline]
 pub(crate) fn bms_next_member(a: *mut c_void, prev: i32) -> Result<i32, SiftError> {
-    Ok(pg_op(20, 2, |c| {
-        c.i[1] = 6;
-        c.p[0] = a;
-        c.i[2] = i64::from(prev);
-    })?
-    .i[3] as i32)
+    pg_try(|| unsafe { pg::bms_next_member(a, prev) })
 }
 
 #[inline]
 pub(crate) fn bms_is_empty(a: *mut c_void) -> Result<bool, SiftError> {
-    Ok(pg_op(20, 2, |c| {
-        c.i[1] = 7;
-        c.p[0] = a;
-    })?
-    .b[0])
+    pg_try(|| unsafe { a.is_null() || pg::bms_membership(a) == 0 })
 }
 
 /* ---- Const / Node constructors (op 20, sub 3) ---- */
 
 #[inline]
 pub(crate) fn make_int8_const(v: i64) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 3, |c| {
-        c.i[1] = 0;
-        c.i[2] = v;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::makeConst(INT8OID, -1, 0, 8, v as usize, false, true) })
 }
 
 #[inline]
 pub(crate) fn make_int4_const(v: i32) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 3, |c| {
-        c.i[1] = 1;
-        c.i[2] = i64::from(v);
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::makeConst(INT4OID, -1, 0, 4, v as usize, false, true) })
 }
 
 #[inline]
 pub(crate) fn make_oid_const(v: u32) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 3, |c| {
-        c.i[1] = 2;
-        c.u[0] = u64::from(v);
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::makeConst(OIDOID, -1, 0, 4, v as usize, false, true) })
 }
 
 #[inline]
 pub(crate) fn make_bool_const(v: bool) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 3, |c| {
-        c.i[1] = 3;
-        c.b[0] = v;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::makeConst(BOOLOID, -1, 0, 1, usize::from(v), false, true) })
 }
 
 #[inline]
 pub(crate) fn make_float8_const(v: f64) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 3, |c| {
-        c.i[1] = 4;
-        c.f[0] = v;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::makeConst(FLOAT8OID, -1, 0, 8, v.to_bits() as usize, false, true) })
 }
 
 #[inline]
 pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(20, 3, |c| {
-        c.i[1] = 5;
-        c.p[0] = if set.is_empty() {
+    Ok(pg_op(
+        20,
+        3,
+        pg_args([if set.is_empty() {
             ptr::null_mut()
         } else {
             set.as_ptr().cast_mut().cast()
-        };
-        c.i[2] = set.len() as i64;
-    })?
+        }])
+        .ints([5, set.len() as i64]),
+    )?
     .p[0])
 }
 
@@ -453,11 +304,7 @@ pub(crate) fn strip_relabel(node: *mut c_void) -> Result<*mut c_void, SiftError>
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
-    Ok(pg_op(20, 3, |c| {
-        c.i[1] = 6;
-        c.p[0] = node;
-    })?
-    .p[0])
+    pg_try(|| unsafe { crate::bm25_host::sift_strip_relabel(node) })
 }
 
 #[inline]
@@ -465,16 +312,12 @@ pub(crate) fn strip_implicit(node: *mut c_void) -> Result<*mut c_void, SiftError
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
-    Ok(pg_op(20, 3, |c| {
-        c.i[1] = 7;
-        c.p[0] = node;
-    })?
-    .p[0])
+    pg_try(|| unsafe { pg::strip_implicit_coercions(node) })
 }
 
 #[inline]
 pub(crate) fn catalog_oids() -> Result<SiftCatalogOids, SiftError> {
-    let r = pg_op(20, 4, |c| c.i[1] = 0)?;
+    let r = pg_op(20, 4, pg_args([]).ints([0]))?;
     Ok(SiftCatalogOids {
         am: r.u[0] as u32,
         match_op: r.u[1] as u32,
@@ -487,8 +330,8 @@ pub(crate) fn catalog_oids() -> Result<SiftCatalogOids, SiftError> {
 
 #[inline]
 pub(crate) fn planner_globals() -> Result<PlannerGlobals, SiftError> {
-    let r = pg_op(20, 4, |c| c.i[1] = 1)?;
-    let r2 = pg_op(20, 4, |c| c.i[1] = 2)?;
+    let r = pg_op(20, 4, pg_args([]).ints([1]))?;
+    let r2 = pg_op(20, 4, pg_args([]).ints([2]))?;
     let [enable_scan, parallel_scan, rls_scores, enable_bitmapscan] = r.b;
     let [
         cpu_operator_cost,

@@ -2,6 +2,7 @@
 //! limits, keyed order, and tie/floor post-planning
 //! (migrated from `src/host_pg/bm25_plan_match.c`).
 
+use super::pg_args;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
@@ -57,10 +58,7 @@ fn sections_elements(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     let args = fi.p[1];
     let funcid = fi.u[0] as u32;
-    let r = pg_op(22, 0, |c| {
-        c.u[0] = u64::from(funcid);
-        c.p[0] = args;
-    })?;
+    let r = pg_op(22, 0, pg_args([args]).uints([u64::from(funcid)]))?;
     Ok(r.p[1])
 }
 
@@ -102,10 +100,7 @@ pub(crate) fn key_is_whole(
 
 pub(crate) fn index_matches_key(index: *mut c_void, expr: *mut c_void) -> Result<bool, SiftError> {
     let cat = catalog_oids()?;
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = index;
-    })?;
+    let idx = super::plan_ast::idx_info(index)?;
     if idx.u[2] as u32 != cat.am {
         return Ok(false);
     }
@@ -121,11 +116,7 @@ fn unwrap_promotable_clause(
     let idx = idx_info(index)?;
     let mut ci = node_inspect(clause)?;
     if ci.i[1] == NT_RESTRICTINFO {
-        let ok = pg_op(22, 1, |c| {
-            c.p[0] = clause;
-            c.p[1] = idx.p[3];
-        })?
-        .b[0];
+        let ok = pg_op(22, 1, pg_args([clause, idx.p[3]]))?.b[0];
         if !ok {
             return Ok(None);
         }
@@ -153,11 +144,7 @@ pub(crate) fn match_clause(
         if a3.i[1] != NT_CONST {
             return Ok(None);
         }
-        let serves = pg_op(22, 2, |c| {
-            c.u[0] = idx.u[0];
-            c.u[1] = a3.u[1];
-        })?
-        .b[0];
+        let serves = pg_op(22, 2, pg_args([]).uints([idx.u[0], a3.u[1]]))?.b[0];
         if !serves {
             return Ok(None);
         }
@@ -170,7 +157,7 @@ pub(crate) fn match_clause(
     if !index_matches_key(index, lhs)? {
         return Ok(None);
     }
-    let bad = pg_op(22, 3, |c| c.p[0] = rhs)?.b[0];
+    let bad = pg_op(22, 3, pg_args([rhs]))?.b[0];
     if bad {
         return Ok(None);
     }
@@ -190,7 +177,7 @@ fn match_any_clause(
     }
     let lhs = list_nth(ci.p[1], 0)?;
     let rhs = list_nth(ci.p[1], 1)?;
-    if !index_matches_key(index, lhs)? || pg_op(22, 3, |c| c.p[0] = rhs)?.b[0] {
+    if !index_matches_key(index, lhs)? || pg_op(22, 3, pg_args([rhs]))?.b[0] {
         return Ok(None);
     }
     Ok(Some(rhs))
@@ -200,23 +187,16 @@ fn match_or_clause(
     mut clause: *mut c_void,
     index: *mut c_void,
 ) -> Result<Option<*mut c_void>, SiftError> {
-    let idx = pg_op(21, 1, |c| {
-        c.i[1] = 2;
-        c.p[0] = index;
-    })?;
+    let idx = super::plan_ast::idx_info(index)?;
     let ci = node_inspect(clause)?;
     if ci.i[1] == NT_RESTRICTINFO {
-        let ok = pg_op(22, 1, |c| {
-            c.p[0] = clause;
-            c.p[1] = idx.p[3];
-        })?
-        .b[0];
+        let ok = pg_op(22, 1, pg_args([clause, idx.p[3]]))?.b[0];
         if !ok {
             return Ok(None);
         }
         clause = ci.p[1];
     }
-    let or_args = pg_op(22, 4, |c| c.p[0] = clause)?.p[1];
+    let or_args = pg_op(22, 4, pg_args([clause]))?.p[1];
     if or_args.is_null() {
         return Ok(None);
     }
@@ -228,7 +208,7 @@ fn match_or_clause(
             return Ok(None);
         };
         let arg = strip_relabel(q)?;
-        let ty = pg_op(22, 5, |c| c.p[0] = arg)?.u[0] as u32;
+        let ty = pg_op(22, 5, pg_args([arg]))?.u[0] as u32;
         if ty != TEXTOID {
             return Ok(None);
         }
@@ -236,11 +216,7 @@ fn match_or_clause(
         all_const &= ai.i[1] == NT_CONST && !ai.b[0];
         queries = list_append(queries, arg)?;
     }
-    let arr = pg_op(22, 6, |c| {
-        c.p[0] = queries;
-        c.b[0] = all_const;
-    })?
-    .p[1];
+    let arr = pg_op(22, 6, pg_args([queries]).flags([all_const]))?.p[1];
     Ok(Some(arr))
 }
 
@@ -262,7 +238,7 @@ pub(crate) fn rinfo_pushable(ri: *mut c_void) -> Result<bool, SiftError> {
     if r.u[0] == 0 {
         return Ok(true);
     }
-    Ok(!pg_op(22, 7, |c| c.p[0] = r.p[1])?.b[0])
+    Ok(!pg_op(22, 7, pg_args([r.p[1]]))?.b[0])
 }
 
 pub(crate) fn scan_match_clause(
@@ -275,11 +251,7 @@ pub(crate) fn scan_match_clause(
     if ranked && g.rls_scores {
         let ci = node_inspect(clause)?;
         if ci.i[1] == NT_RESTRICTINFO {
-            let qsec = pg_op(21, 1, |c| {
-                c.i[1] = 0;
-                c.p[0] = root;
-            })?
-            .u[0];
+            let qsec = super::plan_ast::root_info(root)?.u[0];
             if ci.u[0] < qsec {
                 return Ok(None);
             }
@@ -325,12 +297,7 @@ pub(crate) fn score_walker_collect(
     if node.is_null() {
         return Ok(found);
     }
-    Ok(pg_op(22, 8, |c| {
-        c.p[0] = node;
-        c.u[0] = u64::from(relid);
-        c.p[1] = found;
-    })?
-    .p[1])
+    Ok(pg_op(22, 8, pg_args([node, found]).uints([u64::from(relid)]))?.p[1])
 }
 
 pub(crate) fn reads_score_of(node: *mut c_void, relid: u32) -> Result<bool, SiftError> {
@@ -358,25 +325,27 @@ fn score_cutoff(clause: *mut c_void, relid: u32) -> Result<Option<bool>, SiftErr
     }
     let mut ff = FLOAT_FAMILY_OID.with(Cell::get);
     if ff == 0 {
-        ff = pg_op(20, 4, |c| {
-            c.i[1] = 11;
-            c.u[0] = u64::from(FLOAT8OID);
-            c.u[1] = u64::from(BTREE_AM_OID);
-        })?
+        ff = pg_op(
+            20,
+            4,
+            pg_args([])
+                .ints([11])
+                .uints([u64::from(FLOAT8OID), u64::from(BTREE_AM_OID)]),
+        )?
         .u[2] as u32;
         FLOAT_FAMILY_OID.with(|cell| cell.set(ff));
     }
-    let strat = pg_op(20, 4, |c| {
-        c.i[1] = 12;
-        c.u[0] = ci.u[0];
-        c.u[1] = u64::from(ff);
-    })?
+    let strat = pg_op(
+        20,
+        4,
+        pg_args([]).ints([12]).uints([ci.u[0], u64::from(ff)]),
+    )?
     .i[2] as i32;
     if strat == 0 || strat == BTEQUAL_STRAT {
         return Ok(None);
     }
     let cutoff = if score_left { a1 } else { a0 };
-    if pg_op(22, 9, |c| c.p[0] = cutoff)?.b[0] {
+    if pg_op(22, 9, pg_args([cutoff]))?.b[0] {
         return Ok(None);
     }
     let lower = if score_left {
@@ -399,20 +368,11 @@ pub(crate) fn cuts_from_above(cuts: *mut c_void, relid: u32) -> Result<bool, Sif
 }
 
 pub(crate) fn is_partition(rel: *mut c_void) -> Result<bool, SiftError> {
-    Ok(pg_op(21, 0, |c| {
-        c.i[1] = 0;
-        c.p[0] = rel;
-    })?
-    .i[2]
-        == i64::from(pg_layout().relopt_other_member_rel))
+    Ok(super::plan_ast::rel_info(rel, 0)?.i[2] == i64::from(pg_layout().relopt_other_member_rel))
 }
 
 fn pathkey_members(pk: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
-    Ok(pg_op(22, 10, |c| {
-        c.p[0] = pk;
-        c.p[1] = rel;
-    })?
-    .p[2])
+    Ok(pg_op(22, 10, pg_args([pk, rel]))?.p[2])
 }
 
 fn pathkey_exprs(pk: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
@@ -420,10 +380,11 @@ fn pathkey_exprs(pk: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftE
     let mut exprs = ptr::null_mut();
     let n = list_len(members)?;
     for i in 0..n {
-        let em = pg_op(21, 1, |c| {
-            c.i[1] = 6;
-            c.p[0] = list_nth(members, i).unwrap_or(ptr::null_mut());
-        })?;
+        let em = pg_op(
+            21,
+            1,
+            pg_args([list_nth(members, i).unwrap_or(ptr::null_mut())]).ints([6]),
+        )?;
         exprs = list_append(exprs, em.p[1])?;
     }
     Ok(exprs)
@@ -431,20 +392,14 @@ fn pathkey_exprs(pk: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftE
 
 pub(crate) fn score_exprs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
     let part = is_partition(rel)?;
-    let ri = pg_op(21, 0, |c| {
-        c.i[1] = 0;
-        c.p[0] = rel;
-    })?;
+    let ri = super::plan_ast::rel_info(rel, 0)?;
     let relid = ri.u[0] as u32;
     let top_relid = if part {
         bms_singleton_member(ri.p[5])? as u32
     } else {
         relid
     };
-    let rinfo = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?;
+    let rinfo = super::plan_ast::root_info(root)?;
     let mut found = score_walker_collect(rinfo.p[4], top_relid, ptr::null_mut())?;
     found = score_walker_collect(rinfo.p[5], top_relid, found)?;
     let mut own = ptr::null_mut();
@@ -452,12 +407,7 @@ pub(crate) fn score_exprs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c_
     for i in 0..nf {
         let e = list_nth(found, i)?;
         let adj = if part {
-            pg_op(22, 11, |c| {
-                c.p[0] = root;
-                c.p[1] = e;
-                c.p[2] = rel;
-            })?
-            .p[3]
+            pg_op(22, 11, pg_args([root, e, rel]))?.p[3]
         } else {
             e
         };
@@ -472,14 +422,10 @@ pub(crate) fn score_exprs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c_
 }
 
 fn is_score_key(pk: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
-    if !pg_op(22, 12, |c| c.p[0] = pk)?.b[0] {
+    if !pg_op(22, 12, pg_args([pk]))?.b[0] {
         return Ok(false);
     }
-    let relid = pg_op(21, 0, |c| {
-        c.i[1] = 0;
-        c.p[0] = rel;
-    })?
-    .u[0] as u32;
+    let relid = super::plan_ast::rel_info(rel, 0)?.u[0] as u32;
     let exprs = pathkey_exprs(pk, rel)?;
     let n = list_len(exprs)?;
     for i in 0..n {
@@ -494,11 +440,7 @@ pub(crate) fn sorted_by_score(
     root: *mut c_void,
     rel: *mut c_void,
 ) -> Result<Option<*mut c_void>, SiftError> {
-    let qpk = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?
-    .p[6];
+    let qpk = super::plan_ast::root_info(root)?.p[6];
     if qpk.is_null() {
         return Ok(None);
     }
@@ -507,11 +449,7 @@ pub(crate) fn sorted_by_score(
 }
 
 pub(crate) fn query_limit(root: *mut c_void) -> Result<i64, SiftError> {
-    let lt = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?
-    .f[0];
+    let lt = super::plan_ast::root_info(root)?.f[0];
     if !(lt > 0.0) {
         return Ok(0);
     }
@@ -523,11 +461,7 @@ pub(crate) fn query_limit(root: *mut c_void) -> Result<i64, SiftError> {
 
 pub(crate) fn scan_limit(root: *mut c_void, ranked: bool) -> Result<i64, SiftError> {
     let k = query_limit(root)?;
-    let qpk = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?
-    .p[6];
+    let qpk = super::plan_ast::root_info(root)?.p[6];
     if !ranked {
         return Ok(if qpk.is_null() { k } else { 0 });
     }
@@ -548,14 +482,8 @@ pub(crate) fn joined_limit(
     if k <= 0 {
         return Ok(k);
     }
-    let rinfo = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?;
-    let rel_info = pg_op(21, 0, |c| {
-        c.i[1] = 0;
-        c.p[0] = rel;
-    })?;
+    let rinfo = super::plan_ast::root_info(root)?;
+    let rel_info = super::plan_ast::rel_info(rel, 0)?;
     let mut pass = kept;
     let mut x = -1i32;
     loop {
@@ -563,11 +491,7 @@ pub(crate) fn joined_limit(
         if x < 0 {
             break;
         }
-        let other = pg_op(21, 1, |c| {
-            c.i[1] = 3;
-            c.p[0] = root;
-            c.u[0] = x as u64;
-        })?;
+        let other = pg_op(21, 1, pg_args([root]).ints([3]).uints([x as u64]))?;
         if other.p[1].is_null()
             || other.p[1] == rel
             || other.f[0] <= 0.0
@@ -579,10 +503,11 @@ pub(crate) fn joined_limit(
         let mut inner = true;
         let nj = list_len(rinfo.p[2])?;
         for j in 0..nj {
-            let sj = pg_op(21, 1, |c| {
-                c.i[1] = 4;
-                c.p[0] = list_nth(rinfo.p[2], j).unwrap_or(ptr::null_mut());
-            })?;
+            let sj = pg_op(
+                21,
+                1,
+                pg_args([list_nth(rinfo.p[2], j).unwrap_or(ptr::null_mut())]).ints([4]),
+            )?;
             inner &= !bms_is_member(x, sj.p[1])? && !bms_is_member(x, sj.p[3])?;
         }
         if inner {
@@ -598,7 +523,7 @@ pub(crate) fn joined_limit(
 }
 
 pub(crate) fn param_limits(root: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let q = pg_op(22, 13, |c| c.p[0] = root)?;
+    let q = pg_op(22, 13, pg_args([root]))?;
     if !q.b[0] || q.p[1].is_null() {
         return Ok(ptr::null_mut());
     }
@@ -642,15 +567,8 @@ pub(crate) fn keyed_order(
     rel: *mut c_void,
 ) -> Result<Option<KeyedOrder>, SiftError> {
     let mut ko = KeyedOrder::default();
-    let qpk = pg_op(21, 1, |c| {
-        c.i[1] = 0;
-        c.p[0] = root;
-    })?
-    .p[6];
-    let ri = pg_op(21, 0, |c| {
-        c.i[1] = 0;
-        c.p[0] = rel;
-    })?;
+    let qpk = super::plan_ast::root_info(root)?.p[6];
+    let ri = super::plan_ast::rel_info(rel, 0)?;
     let relid = ri.u[0] as u32;
     let relids = ri.p[7];
     let npk = list_len(qpk)?;
@@ -667,19 +585,12 @@ pub(crate) fn keyed_order(
         let mut chosen_dt = 0u32;
         for j in 0..nm {
             let em_ptr = list_nth(members, j)?;
-            let em = pg_op(21, 1, |c| {
-                c.i[1] = 6;
-                c.p[0] = em_ptr;
-            })?;
-            let varnos = pg_op(22, 14, |c| {
-                c.p[0] = root;
-                c.p[1] = em.p[1];
-            })?
-            .p[2];
+            let em = pg_op(21, 1, pg_args([em_ptr]).ints([6]))?;
+            let varnos = pg_op(22, 14, pg_args([root, em.p[1]]))?.p[2];
             if !bms_is_empty(varnos)?
                 && bms_is_subset(varnos, relids)?
                 && !reads_score_of(em.p[1], relid)?
-                && !pg_op(22, 15, |c| c.p[0] = em.p[1])?.b[0]
+                && !pg_op(22, 15, pg_args([em.p[1]]))?.b[0]
             {
                 chosen = em_ptr;
                 chosen_expr = em.p[1];
@@ -691,10 +602,7 @@ pub(crate) fn keyed_order(
             break;
         }
         ko.pathkeys = list_append(ko.pathkeys, pk)?;
-        let sk = pg_op(22, 16, |c| {
-            c.p[0] = pk;
-            c.u[0] = u64::from(chosen_dt);
-        })?;
+        let sk = pg_op(22, 16, pg_args([pk]).uints([u64::from(chosen_dt)]))?;
         let sortop = sk.u[1] as u32;
         if sortop == 0 {
             return Err(SiftError::Invariant {
@@ -794,11 +702,7 @@ fn floor_scans(stmt: *mut c_void, merge: *mut c_void, rows: i64) -> Result<(), S
             return Ok(());
         }
     }
-    let pid = pg_op(22, 17, |c| {
-        c.p[0] = stmt;
-        c.u[0] = u64::from(INTERNALOID);
-    })?
-    .i[1] as i32;
+    let pid = pg_op(22, 17, pg_args([stmt]).uints([u64::from(INTERNALOID)]))?.i[1] as i32;
     for i in 0..n {
         let cp = node_inspect(list_nth(mplans, i)?)?.p[3];
         list_set_nth(cp, SIFT_PRIV_GROUP as usize, make_int4_const(pid)?)?;
@@ -824,7 +728,7 @@ pub(crate) fn tie_node(stmt: *mut c_void, plan: *mut c_void) -> Result<(), SiftE
     } else {
         0
     };
-    let max_hint = pg_op(22, 18, |_| {})?.i[1];
+    let max_hint = pg_op(22, 18, pg_args([]))?.i[1];
     let Some(rows) = tie_limit_rows(cnt.u[1] as i64, off_val, max_hint) else {
         return Ok(());
     };
