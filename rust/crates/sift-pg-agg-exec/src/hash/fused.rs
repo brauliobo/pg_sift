@@ -592,7 +592,7 @@ pub unsafe extern "C" fn sift_fused_add_batch(
         return 0;
     };
     let n_us = n as usize;
-    let mut hashes = [core::mem::MaybeUninit::<u64>::uninit(); FUSED_TILE];
+    let mut hashes = [0u64; FUSED_TILE];
     let mut base = 0usize;
     while base < n_us {
         let m = FUSED_TILE.min(n_us - base);
@@ -601,10 +601,8 @@ pub unsafe extern "C" fn sift_fused_add_batch(
         let vs = &vs[base..base + m];
         let ms = &ms[base..base + m];
         for ((h, &v), &g) in hashes.iter_mut().zip(vs).zip(gs) {
-            h.write(du64_pair_hash(v, g));
+            *h = du64_pair_hash(v, g);
         }
-        // SAFETY: the three slices have the same length and every hash was written above.
-        let hashes = unsafe { core::slice::from_raw_parts(hashes.as_ptr().cast::<u64>(), m) };
         let mut accepted = 0u64;
         let mut i = 0usize;
         if fd.bk.is_null() {

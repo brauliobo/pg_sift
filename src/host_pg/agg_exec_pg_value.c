@@ -393,10 +393,10 @@ sift_ca_procedure(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool flag4
 
 extern SiftStatus sift_ca_index(bool *flag0, bool *flag1, bool *flag2, bool *flag3, void *arg0, int32 *index0,
 								int32 *index1, int32 *index2, uint32 *oid0, uint32 *oid1, uint32 *oid2,
-								bool input_b4, int32 input_s2, uint32 input_w1, SiftErrBuf *err);
+								bool input_b4, uint32 input_w1, SiftErrBuf *err);
 SiftStatus
 sift_ca_index(bool *flag0, bool *flag1, bool *flag2, bool *flag3, void *arg0, int32 *index0, int32 *index1,
-			  int32 *index2, uint32 *oid0, uint32 *oid1, uint32 *oid2, bool input_b4, int32 input_s2,
+			  int32 *index2, uint32 *oid0, uint32 *oid1, uint32 *oid2, bool input_b4,
 			  uint32 input_w1, SiftErrBuf *err)
 {
 	SiftStatus status;
@@ -418,10 +418,11 @@ sift_ca_index(bool *flag0, bool *flag1, bool *flag2, bool *flag3, void *arg0, in
 			{
 				oidvector *ic = (oidvector *)DatumGetPointer(
 					SysCacheGetAttrNotNull(INDEXRELID, it, Anum_pg_index_indclass));
-				memcpy(arg0, ic->values, (size_t)((*index2) = Min(ic->dim1, (*index2))) * sizeof(Oid));
+				*index2 = Min(ic->dim1, *index2);
+				memcpy(arg0, ic->values, (size_t)*index2 * sizeof(Oid));
 			}
 			((*oid0) = 0, (*oid1) = 0, (*oid2) = am, (*index0) = ((Form_pg_index)GETSTRUCT(it))->indnkeyatts,
-			 (*index1) = ((Form_pg_index)GETSTRUCT(it))->indnatts, (*index2) = input_s2, (*flag0) = true,
+			 (*index1) = ((Form_pg_index)GETSTRUCT(it))->indnatts, (*flag0) = true,
 			 (*flag1) = !ne, (*flag2) = !np, (*flag3) = input_b4 && sift_agg_rel_owned(input_w1, false)),
 				ReleaseSysCache(it);
 		}

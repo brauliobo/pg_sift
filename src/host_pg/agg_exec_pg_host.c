@@ -43,7 +43,8 @@ sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_const_list, uin
 	Node *n = P(Node, node);
 	ChildBuf b = {.out = out, .n = 0, .cap = cap};
 	*n_out = 0;
-	if (n == NULL || (skip_const_list && sift_const_list(n)))
+	if (n == NULL || (kind == 0 && (IsA(n, Var) || IsA(n, Const) || IsA(n, Param))) ||
+		(skip_const_list && sift_const_list(n)))
 		return SIFT_STATUS_OK;
 	SIFT_HOST_TRY(err, st)
 	{

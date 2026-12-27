@@ -15,18 +15,15 @@ use crate::plan::cte::leaf::{
     FD_Q_CMD_TYPE, FD_Q_CTES, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_GSETS, FD_Q_HAS_AGGS,
     FD_Q_HAS_DIST_ON, FD_Q_HAS_GROUP_RTE, FD_Q_HAS_MOD_CTE, FD_Q_HAS_RLS, FD_Q_HAS_SRFS,
     FD_Q_HAS_SUBLINKS, FD_Q_HAS_WIN, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF,
-    FD_Q_PERMINFOS, FD_Q_ROWMARKS, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_WCLAUSE, FD_RTE_CTE_LVL,
-    FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_INH, FD_RTE_JOINALIASVARS, FD_RTE_JTYPE, FD_RTE_LATERAL,
-    FD_RTE_RELKIND, FD_RTE_SEC_BARRIER, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY,
-    FD_RTE_TABLESAMPLE, FD_RTR_RTI, FD_SETOP_ALL, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG,
-    FD_SGC_REF, FD_SL_SUBSELECT, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP,
-    NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL,
-    PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN,
-    PG_RELKIND_PARTITIONED, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN,
-    PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SETOP_UNION, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, node_tags, p_bms_add, p_bms_empty, p_bms_member,
-    p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_len, p_list_nth, p_list_nth_int,
-    p_list_nth_oid, pred,
+    FD_Q_PERMINFOS, FD_Q_ROWMARKS, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_WCLAUSE, FD_RTR_RTI,
+    FD_SETOP_ALL, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG, FD_SGC_REF, FD_SL_SUBSELECT,
+    FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP, NK_SUBLINK, PG_CMD_SELECT,
+    PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT,
+    PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED, PG_RTE_CTE,
+    PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES,
+    PG_SETOP_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get,
+    node_tags, p_bms_add, p_bms_empty, p_bms_member, p_bms_members, p_lappend,
+    p_list_append_unique_ptr, p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid, pred,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
@@ -280,29 +277,29 @@ pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
     }
     let p = rte.0;
     let rk = read::rte_kind(p);
-    let rkind = fd_get(p, FD_RTE_RELKIND);
-    let flags = u32::from(fd_get(p, FD_RTE_LATERAL) != 0)
-        | (u32::from(fd_get(p, FD_RTE_SELF_REF) != 0) << 1)
-        | (u32::from(fd_get(p, FD_RTE_SEC_QUALS) != 0) << 2)
-        | (u32::from(fd_get(p, FD_RTE_TABLESAMPLE) != 0) << 3)
-        | (u32::from(fd_get(p, FD_RTE_SEC_BARRIER) != 0) << 4)
-        | (u32::from(fd_get(p, FD_RTE_INH) != 0) << 5)
+    let rkind = read::rte_relkind(p);
+    let flags = u32::from(read::rte_lateral(p) != 0)
+        | (u32::from(read::rte_self_reference(p) != 0) << 1)
+        | (u32::from(read::rte_security_quals(p) != 0) << 2)
+        | (u32::from(read::rte_tablesample(p) != 0) << 3)
+        | (u32::from(read::rte_security_barrier(p) != 0) << 4)
+        | (u32::from(read::rte_inh(p) != 0) << 5)
         | (u32::from(rkind == PG_RELKIND_PARTITIONED) << 6)
         | (u32::from(rkind == PG_RELKIND_FOREIGN) << 7);
     let aux = if rk == PG_RTE_JOIN {
-        fd_get(p, FD_RTE_JOINALIASVARS)
+        read::rte_joinaliasvars(p)
     } else {
-        fd_get(p, FD_RTE_FUNCS)
+        read::rte_functions(p)
     };
     SiftPgRteInfo {
         kind: enc_rte_kind_u8(rk),
-        jtype: enc_jtype_u8(fd_get(p, FD_RTE_JTYPE)),
+        jtype: enc_jtype_u8(read::rte_jointype(p)),
         flags,
         relid: read::rte_relid(p) as u32,
-        ctelevelsup: fd_get(p, FD_RTE_CTE_LVL) as u32,
-        subquery: fd_get(p, FD_RTE_SUBQUERY) as usize as *mut c_void,
+        ctelevelsup: read::rte_ctelevelsup(p) as u32,
+        subquery: read::rte_subquery(p) as usize as *mut c_void,
         aux: aux as usize as *mut c_void,
-        ctename: fd_get(p, FD_RTE_CTENAME) as usize as *const c_char,
+        ctename: read::rte_ctename(p) as usize as *const c_char,
     }
 }
 

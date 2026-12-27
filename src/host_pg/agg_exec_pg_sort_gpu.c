@@ -211,14 +211,50 @@ sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull
 {
 	BsTupleCtx *tc = (BsTupleCtx *)tuple_ctx;
 	SiftStatus st = SIFT_STATUS_OK;
+	const Datum *ka, *kb;
+	const bool *na_vec, *nb_vec;
+	int start = tc->direct && (anull || !tc->k0_abbrev) ? 1 : 0;
 	if (tc->nkeys == 0)
 		return (*cmp_out = 0), SIFT_STATUS_OK;
+	ka = (const Datum *)(a + MAXALIGN(((MinimalTuple)a)->t_len));
+	kb = (const Datum *)(b + MAXALIGN(((MinimalTuple)b)->t_len));
+	na_vec = (const bool *)(ka + (tc->nkeys - tc->first));
+	nb_vec = (const bool *)(kb + (tc->nkeys - tc->first));
+	if (start == 1)
+	{
+		for (; start < tc->nkeys; start++)
+		{
+			int i = start - tc->first;
+			SortSupport ss = &tc->ssup[start];
+			int c;
+
+			if (na_vec[i] || nb_vec[i])
+				c = ApplySortComparator(0, na_vec[i], 0, nb_vec[i], ss);
+			else
+			{
+				Datum x = ka[i], y = kb[i];
+
+				if (ss->comparator == ssup_datum_int32_cmp)
+					c = (DatumGetInt32(x) > DatumGetInt32(y)) - (DatumGetInt32(x) < DatumGetInt32(y));
+				else if (ss->comparator == ssup_datum_signed_cmp)
+					c = (DatumGetInt64(x) > DatumGetInt64(y)) - (DatumGetInt64(x) < DatumGetInt64(y));
+				else if (ss->comparator == ssup_datum_unsigned_cmp)
+					c = (x > y) - (x < y);
+				else
+					break;
+				if (ss->ssup_reverse)
+					c = -c;
+			}
+			if (c != 0)
+				return (*cmp_out = c), SIFT_STATUS_OK;
+		}
+		if (start == tc->nkeys)
+			return (*cmp_out = 0), SIFT_STATUS_OK;
+	}
 	SIFT_HOST_TRY(err, st)
 	{
-		int start = tc->direct ? ((anull || !tc->k0_abbrev) ? 1 : 0) : 0, c = 0;
+		int c = 0;
 		MemoryContext old = NULL;
-		const Datum *ka, *kb;
-		const bool *na_vec, *nb_vec;
 		if (!tc->direct && (tc->k0_byval || tc->k0_abbrev))
 		{
 			c = ApplySortComparator((Datum)ak0, anull, (Datum)bk0, bnull, &tc->ssup[0]);
@@ -235,10 +271,6 @@ sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull
 				MemoryContextReset(tc->cmp_cx);
 			old = MemoryContextSwitchTo(tc->cmp_cx);
 		}
-		ka = (const Datum *)(a + MAXALIGN(((MinimalTuple)a)->t_len));
-		kb = (const Datum *)(b + MAXALIGN(((MinimalTuple)b)->t_len));
-		na_vec = (const bool *)(ka + (tc->nkeys - tc->first));
-		nb_vec = (const bool *)(kb + (tc->nkeys - tc->first));
 		for (int k = start; k < tc->nkeys; k++)
 		{
 			int i = k - tc->first;

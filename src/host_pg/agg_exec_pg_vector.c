@@ -167,7 +167,7 @@ sift_vx_inspect(const Node *node, int64 *kind, int64 *detail, int64 *att, uint64
 		break;
 		case T_NullTest:
 		{
-			const NullTest *test = castNode(NullTest, e);
+			const NullTest *test = (const NullTest *)e;
 			*kind = 12;
 			*flag = test->argisrow;
 			*catalog = test->nulltesttype == IS_NULL;

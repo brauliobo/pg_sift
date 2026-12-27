@@ -23,6 +23,32 @@ pub(crate) mod read {
         (@value $value:expr, cast_unsigned) => { u64::from($value.cast_unsigned()) };
     }
     fields! {
+        path_safe => pg_path_safe;
+        path_aware => pg_path_aware;
+        path_keys => pg_path_keys;
+        path_type => pg_path_type;
+        path_target => pg_path_target;
+        planner_joins => pg_planner_joins;
+        planner_classes => pg_planner_classes;
+        planner_parent => pg_planner_parent;
+        planner_baserels => pg_planner_baserels;
+        planner_groups => pg_planner_groups;
+        planner_group_keys => pg_planner_group_keys;
+        planner_sort_keys => pg_planner_sort_keys;
+        special_join_type => pg_special_join_type;
+        join_type => pg_join_type;
+        join_index => pg_join_index;
+        join_left => pg_join_left;
+        join_right => pg_join_right;
+        join_quals => pg_join_quals;
+        from_list => pg_from_list;
+        range_index => pg_range_index;
+        sublink_type => pg_sublink_type;
+        sublink_test => pg_sublink_test;
+        sublink_select => pg_sublink_select;
+        sublink_location => pg_sublink_location;
+        param_id => pg_param_id;
+        param_type => pg_param_type;
         relopt_eclass => pg_relopt_eclass;
         path_param => pg_path_param;
         relopt_parallel => pg_relopt_parallel;

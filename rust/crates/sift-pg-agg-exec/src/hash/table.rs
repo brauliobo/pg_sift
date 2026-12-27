@@ -814,6 +814,18 @@ pub unsafe extern "C" fn sift_ht_find(
     unsafe { probe_inline_slot(&*ht, hash, *key).0 }
 }
 
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub(crate) unsafe fn prefetch_probe(t: &CSiftSaltedHT, hash: u64) {
+    use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+    let pos = ((hash as u32) & t.mask) as usize;
+    // SAFETY: the table mask bounds both arrays.
+    unsafe {
+        _mm_prefetch(t.ctrl.add(pos).cast(), _MM_HINT_T0);
+        _mm_prefetch(t.slots.add(pos).cast(), _MM_HINT_T0);
+    }
+}
+
 pub(crate) unsafe fn upsert_batch(
     t: &mut CSiftSaltedHT,
     hashes: *const u64,
@@ -827,13 +839,7 @@ pub(crate) unsafe fn upsert_batch(
         for i in 0..n_us {
             #[cfg(target_arch = "x86_64")]
             if i + 8 < n_us {
-                let ph = ((*hashes.add(i + 8) as u32) & t.mask) as usize;
-                core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                    t.ctrl.add(ph).cast(),
-                );
-                core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                    t.slots.add(ph).cast(),
-                );
+                prefetch_probe(t, *hashes.add(i + 8));
             }
             let (h, key_v) = (*hashes.add(i), *keys.add(i));
             let (hit, at) = probe_inline_slot(t, h, key_v);

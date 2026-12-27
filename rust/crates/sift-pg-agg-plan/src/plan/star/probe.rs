@@ -130,21 +130,21 @@ impl StarThreadCache {
     }
 }
 
-#[cfg(all(feature = "host-pg", not(test)))]
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
 struct StarCache(RefCell<StarThreadCache>);
 
-#[cfg(all(feature = "host-pg", not(test)))]
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
 // SAFETY: Only PostgreSQL's single backend thread executes star probes.
 unsafe impl Sync for StarCache {}
 
 #[inline]
 pub(super) fn with_star_cache<T>(f: impl FnOnce(&mut StarThreadCache) -> T) -> T {
-    #[cfg(all(feature = "host-pg", not(test)))]
+    #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
     {
         static CACHE: StarCache = StarCache(RefCell::new(StarThreadCache::new()));
         f(&mut CACHE.0.borrow_mut())
     }
-    #[cfg(any(not(feature = "host-pg"), test))]
+    #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
     {
         thread_local! {
             static CACHE: RefCell<StarThreadCache> = const { RefCell::new(StarThreadCache::new()) };
@@ -375,11 +375,13 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
 
 #[inline(always)]
 unsafe fn bytes_eq_fast(a: *const u8, b: *const u8, len: usize) -> bool {
-    unsafe fn ends<const N: usize>(a: *const u8, b: *const u8, len: usize) -> bool {
-        // SAFETY: both N-byte loads fit in each key, including overlapping tails.
+    unsafe fn ends<T: Copy + Eq>(a: *const u8, b: *const u8, len: usize) -> bool {
+        let tail = len - size_of::<T>();
+        // SAFETY: both byte ranges cover the first and last unaligned integer.
         unsafe {
-            (*a.cast::<[u8; N]>() == *b.cast::<[u8; N]>())
-                & (*a.add(len - N).cast::<[u8; N]>() == *b.add(len - N).cast::<[u8; N]>())
+            (a.cast::<T>().read_unaligned() == b.cast::<T>().read_unaligned())
+                & (a.add(tail).cast::<T>().read_unaligned()
+                    == b.add(tail).cast::<T>().read_unaligned())
         }
     }
     // SAFETY: both keys contain len bytes and each selected width is at most len.
@@ -388,14 +390,14 @@ unsafe fn bytes_eq_fast(a: *const u8, b: *const u8, len: usize) -> bool {
             if len > 32 {
                 slice::from_raw_parts(a, len) == slice::from_raw_parts(b, len)
             } else {
-                ends::<16>(a, b, len)
+                ends::<u128>(a, b, len)
             }
         } else if len >= 8 {
-            ends::<8>(a, b, len)
+            ends::<u64>(a, b, len)
         } else if len >= 4 {
-            ends::<4>(a, b, len)
+            ends::<u32>(a, b, len)
         } else if len >= 2 {
-            ends::<2>(a, b, len)
+            ends::<u16>(a, b, len)
         } else {
             len == 0 || *a == *b
         }

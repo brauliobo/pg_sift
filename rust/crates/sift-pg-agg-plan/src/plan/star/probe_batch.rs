@@ -248,7 +248,7 @@ unsafe fn probe_hashed<const N: usize>(
     hits
 }
 
-#[derive(Copy, Clone, PartialEq, Eq)]
+#[derive(Copy, Clone)]
 struct ProbeMemoKey<const N: usize, const W: usize> {
     word: [[u64; W]; N],
     nulls: u32,
@@ -257,15 +257,11 @@ struct ProbeMemoKey<const N: usize, const W: usize> {
 impl<const N: usize, const W: usize> ProbeMemoKey<N, W> {
     #[inline(always)]
     fn matches(&self, other: &Self) -> bool {
-        if N == 2 {
-            self.nulls == other.nulls
-                && self.word[0][0] == other.word[0][0]
-                && self.word[1][0] == other.word[1][0]
-                && (W == 1
-                    || (self.word[0][1] == other.word[0][1] && self.word[1][1] == other.word[1][1]))
-        } else {
-            self == other
-        }
+        self.nulls == other.nulls
+            && (0..N).all(|k| {
+                self.word[k][0] == other.word[k][0]
+                    && (W == 1 || self.word[k][1] == other.word[k][1])
+            })
     }
 }
 
@@ -296,7 +292,11 @@ unsafe fn probe_memo_key<const N: usize, const W: usize>(
     key: &mut ProbeMemoKey<N, W>,
 ) -> bool {
     let idx = row as usize;
-    let count = if N == 2 { 2 } else { d.shape.nkeys as usize };
+    let count = if N == SIFT_STAR_MAX_KEYS {
+        d.shape.nkeys as usize
+    } else {
+        N
+    };
     for k in 0..count {
         // SAFETY: `p.key[k]` is valid.
         let v = unsafe { &*p.key[k] };
@@ -545,6 +545,8 @@ pub unsafe fn sift_rs_star_probe(
                     } else {
                         probe_memo::<2, 2>(d, p, match_out)
                     }
+                } else if d.shape.nkeys == 3 {
+                    probe_memo::<3, 2>(d, p, match_out)
                 } else {
                     probe_memo::<SIFT_STAR_MAX_KEYS, 2>(d, p, match_out)
                 }
@@ -555,6 +557,7 @@ pub unsafe fn sift_rs_star_probe(
                 match d.shape.nkeys {
                     1 => probe_hashed::<1>(d, p, match_out),
                     2 => probe_hashed::<2>(d, p, match_out),
+                    3 => probe_hashed::<3>(d, p, match_out),
                     _ => probe_hashed::<SIFT_STAR_MAX_KEYS>(d, p, match_out),
                 }
             }

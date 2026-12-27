@@ -385,43 +385,29 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                     } as u64;
                     [rte, 0, 0, 0]
                 }
-                1 => {
-                    let [ec, ji] = fd_batch(
-                        p,
-                        [FD_PLANNERINFO_EQ_CLASSES, FD_PLANNERINFO_JOIN_INFO_LIST],
-                    );
-                    [ec, ji, 0, 0]
-                }
+                1 => [read::planner_classes(a), read::planner_joins(a), 0, 0],
                 2 => {
-                    let ji = u2p(fd_get(p, FD_PLANNERINFO_JOIN_INFO_LIST));
+                    let ji = u2p(read::planner_joins(a));
                     let n = list_length(ji);
-                    let mut non_is = 0u64;
-                    for idx in 0..n as i64 {
-                        let sj = u2p(list_ptr(ji, idx));
-                        let jt = fd_get(sj, FD_SPECIALJOININFO_JOINTYPE);
-                        if jt != 0 && jt != 4 {
-                            non_is = 1;
-                        }
-                    }
-                    [n, non_is, 0, 0]
+                    let non_is = (0..n as i64)
+                        .any(|idx| !matches!(read::special_join_type(list_ptr(ji, idx)), 0 | 4));
+                    [n, u64::from(non_is), 0, 0]
                 }
-                6 => fd_batch(
-                    p,
-                    [
-                        FD_PLANNERINFO_PARSE,
-                        FD_PLANNERINFO_ALL_BASERELS,
-                        FD_PLANNERINFO_PROCESSED_GROUPCLAUSE,
-                        FD_PLANNERINFO_PARENT_ROOT,
-                    ],
-                ),
+                6 => [
+                    read::planner_parse(a),
+                    read::planner_baserels(a),
+                    read::planner_groups(a),
+                    read::planner_parent(a),
+                ],
                 7 => {
                     let u_ga = inspect::upper_target(p, 2);
                     let u_ord = inspect::upper_target(p, 6);
-                    let [gpk, spk] = fd_batch(
-                        p,
-                        [FD_PLANNERINFO_GROUP_PATHKEYS, FD_PLANNERINFO_SORT_PATHKEYS],
-                    );
-                    [u_ga, u_ord, gpk, spk]
+                    [
+                        u_ga,
+                        u_ord,
+                        read::planner_group_keys(a),
+                        read::planner_sort_keys(a),
+                    ]
                 }
                 _ => {
                     read_fields!(

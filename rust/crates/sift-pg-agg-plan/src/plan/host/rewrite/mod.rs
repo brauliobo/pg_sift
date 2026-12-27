@@ -118,15 +118,12 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             0,
         ],
         19 => {
-            let [st, te, ss, loc] = fd_batch(
-                p,
-                [
-                    FD_SUBLINK_SUBLINKTYPE,
-                    FD_SUBLINK_TESTEXPR,
-                    FD_SUBLINK_SUBSELECT,
-                    FD_SUBLINK_LOCATION,
-                ],
-            );
+            let [st, te, ss, loc] = [
+                read::sublink_type(a),
+                read::sublink_test(a),
+                read::sublink_select(a),
+                read::sublink_location(a),
+            ];
             [pl_sc(st), te, ss, loc]
         }
         20 => match b {
@@ -165,23 +162,20 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             ],
         },
         23 => {
-            let [jt, rti, l, r, q] = fd_batch(
-                p,
-                [
-                    FD_JOINEXPR_JOINTYPE,
-                    FD_JOINEXPR_RTINDEX,
-                    FD_JOINEXPR_LARG,
-                    FD_JOINEXPR_RARG,
-                    FD_JOINEXPR_QUALS,
-                ],
-            );
+            let [jt, rti, l, r, q] = [
+                read::join_type(a),
+                read::join_index(a),
+                read::join_left(a),
+                read::join_right(a),
+                read::join_quals(a),
+            ];
             [pl_jc(jt) | (rti << 32), l, r, q]
         }
         24 => {
-            let [fl, q] = fd_batch(p, [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS]);
+            let [fl, q] = [read::from_list(a), read::from_quals(a)];
             [fl, q, 0, 0]
         }
-        25 => [fd_get(p, FD_RANGETBLREF_RTINDEX), 0, 0, 0],
+        25 => [read::range_index(a), 0, 0, 0],
         26 => {
             if b == 1 {
                 let [tm, co, gc] = fd_batch(
@@ -251,10 +245,7 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             ]
         }
         31 => {
-            let [pk, pid, pty] = fd_batch(
-                p,
-                [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE],
-            );
+            let [pk, pid, pty] = [read::param_kind(a), read::param_id(a), read::param_type(a)];
             [if pk <= 2 { pk } else { 9 }, pid, pty, 0]
         }
         32 => {

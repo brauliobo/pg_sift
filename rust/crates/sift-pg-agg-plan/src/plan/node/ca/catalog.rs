@@ -302,7 +302,6 @@ request!(
         &raw mut a.oid1,
         &raw mut a.oid2,
         a.flag4,
-        a.index2,
         a.oid1,
         err
     )

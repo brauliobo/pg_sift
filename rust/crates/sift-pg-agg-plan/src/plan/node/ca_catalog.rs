@@ -160,7 +160,6 @@ unsafe extern "C" {
         oid1: *mut u32,
         oid2: *mut u32,
         input_b4: bool,
-        input_s2: i32,
         input_w1: u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;

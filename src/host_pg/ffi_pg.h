@@ -30,7 +30,12 @@ typedef struct SiftFfiFrame
 	Relation	rel;			/* active Relation for SIFT_DAMAGE_*, or NULL */
 } SiftFfiFrame;
 
-extern _Thread_local SiftFfiFrame *sift_ffi_top;
+#ifdef SIFT_TESTING
+#define SIFT_FRAME_STORAGE _Thread_local
+#else
+#define SIFT_FRAME_STORAGE
+#endif
+extern SIFT_FRAME_STORAGE SiftFfiFrame *sift_ffi_top;
 
 extern void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel);
 extern void sift_ffi_frame_pop(SiftFfiFrame *f);

@@ -59,9 +59,16 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
         3 => {
             let p = u2p(a);
             let (code, sub, scan) = jpg_path_tag_and_sub(p);
-            let [pi, par, ps, pa, pk, ptype] = fd_batch(p, PATH_PROPERTIES_FIELDS);
+            let [pi, par, ps, pa, pk, ptype] = [
+                read::path_param(a),
+                read::path_parent(a),
+                read::path_safe(a),
+                read::path_aware(a),
+                read::path_keys(a),
+                read::path_type(a),
+            ];
             let rok = if par != 0 {
-                fd_get(u2p(par), FD_RELOPTINFO_RELOPTKIND)
+                read::relopt_reloptkind(par)
             } else {
                 99
             };
@@ -128,7 +135,7 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
             let settings = crate::plan::host::snapshot::planner_settings();
             let pg_ver = settings.version & 0xFFFF_FFFF;
             out = [
-                fd_get(u2p(sp), FD_PATH_PATHTARGET),
+                read::path_target(sp),
                 u64::from(pg_ver < 190_000 && um == 1),
                 0,
                 0,
@@ -160,7 +167,7 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
                 rw = FD_PATH_ROWS,
                 ptg = FD_PATH_PATHTARGET
             );
-            let w = fd_get(u2p(ptg), FD_PATHTARGET_WIDTH);
+            let w = read::target_width(ptg);
             let g0 = crate::plan::host::snapshot::planner_settings();
             let ap = pg_leaf::sort_cost(
                 u2p(a),
@@ -182,7 +189,7 @@ pub fn cost(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> 
                 let cp = pg_leaf::make_or_copy(21, core::ptr::null_mut())?;
                 let g6 = crate::plan::host::snapshot::path_settings();
                 let ca = pg_leaf::clamp_rows(f64::from_bits(g(2)))?;
-                let rt = fd_get(u2p(a), FD_RELOPTINFO_RELTARGET);
+                let rt = read::relopt_reltarget(a);
                 fd_set_batch(
                     cp,
                     [
@@ -546,12 +553,3 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
     };
     Ok(out)
 }
-
-const PATH_PROPERTIES_FIELDS: [u16; 6] = [
-    FD_PATH_PARAM_INFO,
-    FD_PATH_PARENT,
-    FD_PATH_PARALLEL_SAFE,
-    FD_PATH_PARALLEL_AWARE,
-    FD_PATH_PATHKEYS,
-    FD_PATH_PATHTYPE,
-];

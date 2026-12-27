@@ -614,6 +614,10 @@ pub(crate) unsafe fn wide_batch_upsert(
         let mut slot = ptr::null_mut();
         // SAFETY: `b.hash`, `b.off`, `b.len`, `b.nulls`, `b.buf` cover `k`.
         unsafe {
+            #[cfg(target_arch = "x86_64")]
+            if k + 8 < usize::from(n) {
+                crate::hash::table::prefetch_probe(&*ht, *b.hash.add(k + 8));
+            }
             let h = *b.hash.add(k);
             let off = *b.off.add(k) as usize;
             let len = *b.len.add(k);
