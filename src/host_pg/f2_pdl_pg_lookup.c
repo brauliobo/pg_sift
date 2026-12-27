@@ -137,9 +137,12 @@ static List *pdl_raw_parse(const char *sql) {
 	int encoding = pg_get_client_encoding();
 #if PG_VERSION_NUM < 190000
 	bool standard_strings = standard_conforming_strings;
+	bool warn_escape = escape_string_warning;
 #else
 	const char *scs = GetConfigOption("standard_conforming_strings", true, false);
+	const char *esw = GetConfigOption("escape_string_warning", true, false);
 	bool standard_strings = !scs || strcmp(scs, "on") == 0;
+	bool warn_escape = !esw || strcmp(esw, "on") == 0;
 #endif
 	PdlRawParse *entry;
 	MemoryContext old;
@@ -150,7 +153,7 @@ static List *pdl_raw_parse(const char *sql) {
 		if (entry->sql && entry->generation == SharedInvalidMessageCounter &&
 			entry->encoding == encoding && entry->quote == backslash_quote &&
 			entry->standard_strings == standard_strings &&
-			entry->warn_escape == escape_string_warning && strcmp(entry->sql, sql) == 0)
+			entry->warn_escape == warn_escape && strcmp(entry->sql, sql) == 0)
 			return copyObject(entry->tree);
 	}
 	raw = raw_parser(sql, RAW_PARSE_DEFAULT);
@@ -166,7 +169,7 @@ static List *pdl_raw_parse(const char *sql) {
 	entry->encoding = encoding;
 	entry->quote = backslash_quote;
 	entry->standard_strings = standard_strings;
-	entry->warn_escape = escape_string_warning;
+	entry->warn_escape = warn_escape;
 	entry->sql = pstrdup(sql);
 	MemoryContextSwitchTo(old);
 	return raw;
