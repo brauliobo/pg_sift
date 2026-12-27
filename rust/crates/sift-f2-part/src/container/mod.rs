@@ -316,39 +316,6 @@ impl Part {
         }
         Ok(Some(stored))
     }
-
-    /// Reads a logical slice `[off, off + dst.len())` from section `sec`.
-    /// For `SFBS` blocked sections, decompresses ONLY the overlapping 64 KiB blocks.
-    pub(crate) fn read_section_bytes<H: PartHost>(
-        &self,
-        host: &H,
-        rel: RelHandle,
-        sec: &SiftSecDirEntry,
-        off: u64,
-        dst: &mut [u8],
-    ) -> Result<(), SiftError> {
-        if (sec.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-            let mut dir = self.open_blocked_dir(host, rel, sec)?;
-            return dir.read_slice(host, sec, off, dst, |raw_off, buf| {
-                self.read_section_raw(host, rel, sec, raw_off, buf)
-            });
-        }
-        if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-            let full = self
-                .read_section(host, rel, sec.tag)?
-                .ok_or_else(|| corrupt("compressed section vanished"))?;
-            let start = off as usize;
-            let end = start
-                .checked_add(dst.len())
-                .ok_or_else(|| corrupt("section slice overflow"))?;
-            let slice = full
-                .get(start..end)
-                .ok_or_else(|| corrupt("section slice past decoded end"))?;
-            dst.copy_from_slice(slice);
-            return Ok(());
-        }
-        self.read_section_raw(host, rel, sec, off, dst)
-    }
 }
 
 pub(crate) fn parse_part_payload<H: PartHost>(

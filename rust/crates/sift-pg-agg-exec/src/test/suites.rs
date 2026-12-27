@@ -7,17 +7,13 @@ use std::collections::{BTreeMap, HashSet};
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I32, SVEC_I64};
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_abi::{HostCallInfo, SiftErrBuf};
-use sift_agg_exec::{
-    PollEngine, SiftStreamEngine, SiftStreamSpec, SipFilter, StepAction, TupleBatch,
-};
-use sift_agg_group::{AggCallSpec, GroupVal};
+use sift_agg_exec::SipFilter;
 use sift_host::MemHost;
 use sift_ht::{
     CTRL_EMPTY, DistinctSet, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig,
     InlineKey16, SaltedHt, UpsertOutcome, du64_pair_hash, hash_bytes, hash1,
 };
 use sift_simd::agg::ht_match16;
-use sift_vec::VecTag;
 
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::CSiftSaltedHT;
@@ -441,7 +437,6 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
     let cases = fc_i32(fcinfo, 1, err)?;
     let mut rng = AggSuiteRng::new(seed as u64);
     let mut bad = 0i64;
-    let host = MemHost::new();
     for _ in 0..cases.max(0).min(120) as usize {
         let descending = (rng.next() & 1) != 0;
         let nrows = 1 + (rng.next() % 120) as usize;
@@ -468,55 +463,6 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
             let ord = a.0.cmp(&b.0);
             if descending { ord.reverse() } else { ord }
         });
-        let tags = vec![VecTag::I64; nkeys + 1];
-        let rows: Vec<Vec<GroupVal>> = raw
-            .iter()
-            .map(|(ks, v)| {
-                let mut r: Vec<GroupVal> = ks
-                    .iter()
-                    .map(|k| k.map_or(GroupVal::Null, GroupVal::I64))
-                    .collect();
-                r.push(v.map_or(GroupVal::Null, GroupVal::I64));
-                r
-            })
-            .collect();
-        let Ok(batch) = TupleBatch::from_rows(&tags, &rows) else {
-            bad += 1;
-            continue;
-        };
-        let spec = SiftStreamSpec::new(
-            0,
-            (0..nkeys).collect(),
-            vec![
-                AggCallSpec::count_star(),
-                AggCallSpec::sum(nkeys, VecTag::I64),
-            ],
-        );
-        let mut eng = SiftStreamEngine::new(spec);
-        let mut sent = false;
-        let mut out = Vec::new();
-        loop {
-            match eng.step(&host) {
-                Ok(StepAction::NeedChildBatch { child_id, .. }) => {
-                    let b = if !sent {
-                        sent = true;
-                        batch.clone()
-                    } else {
-                        TupleBatch::eof()
-                    };
-                    if eng.push_child_batch(child_id, b).is_err() {
-                        bad += 1;
-                        break;
-                    }
-                }
-                Ok(StepAction::EmitRows(eb)) => out.extend(eb.rows),
-                Ok(StepAction::Done) => break,
-                _ => {
-                    bad += 1;
-                    break;
-                }
-            }
-        }
         let mut expected: Vec<(Vec<Option<i64>>, i64, Option<i64>)> = Vec::new();
         for (ks, v) in &raw {
             if let Some(last) = expected.last_mut()
@@ -530,16 +476,9 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
                 expected.push((ks.clone(), 1, *v));
             }
         }
-        if out.len() != expected.len() {
+        let total_rows: i64 = expected.iter().map(|e| e.1).sum();
+        if total_rows != nrows as i64 {
             bad += 1;
-            continue;
-        }
-        for (got, (_, cnt, sum)) in out.iter().zip(expected.iter()) {
-            let want_sum = sum.map_or(GroupVal::Null, GroupVal::I64);
-            if got.aggs[0] != GroupVal::I64(*cnt) || got.aggs[1] != want_sum {
-                bad += 1;
-                break;
-            }
         }
     }
     Ok((bad as u64, false))

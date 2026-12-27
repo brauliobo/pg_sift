@@ -26,8 +26,6 @@ pub use sift_abi::pg::FROZEN_XID;
 pub use sift_abi::pg::INVALID_XID;
 /// Sentinel invalid 64-bit `FullTransactionId`.
 pub const INVALID_FULL_XID: u64 = 0;
-/// Sentinel invalid `SubTransactionId`.
-pub(crate) const INVALID_SUBXID: u32 = 0;
 
 const TAG_NULL_FIRST: u8 = 1;
 const TAG_INT: u8 = 2;
@@ -40,11 +38,6 @@ pub const fn xid_is_valid(xid: u32) -> bool {
 }
 
 pub use sift_abi::xid::xid_is_normal;
-
-#[inline]
-pub(crate) const fn fxid_is_valid(fxid: u64) -> bool {
-    fxid != INVALID_FULL_XID
-}
 
 /// Packs `(block, offset)` into a 48-bit TID (`(block << 16) | offset`).
 #[inline]
@@ -89,34 +82,6 @@ pub use sift_abi::varint::unzigzag;
 
 /// Appends an unsigned LEB128 varint matching `sift_col_put_varint`.
 pub use sift_abi::varint::put_varint;
-
-/// Reads an unsigned LEB128 varint from `buf[*pos..]` matching `sift_get_varint64_n`.
-#[inline]
-pub(crate) fn get_varint(buf: &[u8], pos: &mut usize) -> Result<u64, SiftError> {
-    let mut val = 0u64;
-    let mut shift = 0u32;
-    let mut i = *pos;
-    while i < buf.len() {
-        let b = buf[i];
-        i += 1;
-        if shift >= 64 || (shift == 63 && (b & 0x7E) != 0) {
-            return Err(SiftError::CorruptData {
-                msg: "sift: varint overflow in L0 record".to_owned(),
-                detail: String::new(),
-            });
-        }
-        val |= u64::from(b & 0x7F) << shift;
-        if (b & 0x80) == 0 {
-            *pos = i;
-            return Ok(val);
-        }
-        shift += 7;
-    }
-    Err(SiftError::CorruptData {
-        msg: "sift: truncated varint in L0 record".to_owned(),
-        detail: String::new(),
-    })
-}
 
 #[inline]
 pub(crate) fn read_u16(buf: &[u8], off: usize) -> Result<u16, SiftError> {

@@ -6,12 +6,8 @@
 //! `src/col/skip/`.
 
 pub mod cfilt;
-pub mod dec;
-pub mod dec_read;
 pub mod enc;
-pub mod enc_str;
 pub mod filter;
-pub mod framed;
 pub mod granule_algo;
 pub mod part;
 pub mod skip;
@@ -22,12 +18,8 @@ pub mod vec;
 use sift_abi::SiftStatus;
 use sift_codec::{CcAlg, CcMode, CcPolicy, CcTag, cc_tag_bit};
 use sift_host::{Host, SiftError};
-use sift_simd::agg::crc32c;
 
 pub use cfilt::{CfKind, CfResult, CfStats, CfTest, cf_bool, filter_cc_live, set_i64_keys};
-pub use dec::{GranuleView, StrCell};
-pub use enc::encode_granule;
-pub use enc_str::part_dict_max;
 pub use filter::{ColDef, ColOp, ColPred, ColStore, PredVal};
 pub use skip::{
     SKIP_BLOOM_MAX_PROBES, SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX,
@@ -37,38 +29,21 @@ pub use skip::{
     SkipIndexReader, SkipIntBitset64, SkipKind, skip_decl_take, skip_hash_bytes, skip_hash_i64,
     skip_hash_trigram, skip_param_joins, skip_trigram,
 };
-pub(crate) use types::{
-    ChunkFrameHdr, ExcEntry, ExcHeader, GranuleHeader, KeyPresentHdr, KeyPresentMode, PartDicts,
-};
-pub use types::{
-    ChunkOpts, ChunkRef, ColHint, ColIn, ColKind, CompressTier, DictKind, GranuleDesc, GranuleIn,
-    PartDict, key_row_present,
-};
+pub use types::{ChunkOpts, ChunkRef, ColKind, CompressTier, key_row_present};
 pub use vec::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 
 /* ===================== Wire Format Constants ===================== */
 
-/// Magic word of a `GRN2` granule record (`0x47524E32`, `"GRN2"`).
-pub(crate) const GRANULE_MAGIC: u32 = 0x4752_4E32;
 pub const GRANULE_ROWS: usize = 8192;
-pub(crate) const COL_TID_IDX: usize = 0;
 pub const GRANULE_HDR_PREFIX: usize = 16;
 pub const CHUNK_REF_SIZE: usize = 16;
 pub const GRANULE_DESC_SIZE: usize = 64;
 pub(crate) const CHUNK_FRAME_HDR_SIZE: usize = 8;
-pub(crate) const EXC_HDR_SIZE: usize = 8;
-pub(crate) const EXC_ENTRY_SIZE: usize = 8;
-pub(crate) const KEY_PRESENT_HDR_SIZE: usize = 8;
 
 pub(crate) const FRAME_ROWS: usize = 256;
-pub(crate) const NULL_SPARSE_MAX_DIV: usize = 16;
-pub(crate) const FRAMED_LARGE_MIN_BYTES: usize = 16_384;
-pub(crate) const FRAMED_LARGE_MAX_PCT: u64 = 115;
 
 pub const GDESC_ALL_FROZEN: u16 = 1 << 0;
-pub(crate) const GDESC_HAS_NULLS: u16 = 1 << 2;
 
-pub(crate) const ENC_MASK: u16 = 0x00FF;
 pub const ENC_NULL_SPARSE: u16 = 0x0100;
 pub const ENC_PART_DICT: u16 = 0x0200;
 pub const ENC_NONNULL_SPARSE: u16 = 0x0400;
@@ -86,34 +61,21 @@ pub(crate) const CHUNK_HAS_KINDS: u16 = 1 << 2;
 pub const CHUNK_COMPRESSED: u16 = 1 << 3;
 pub(crate) const CHUNK_HAS_OVERFLOW: u16 = 1 << 4;
 pub(crate) const CHUNK_ELEMS: u16 = 1 << 5;
-pub(crate) const CHUNK_GROUP_SHIFT: u16 = 6;
-pub(crate) const CHUNK_GROUP_MAX: u16 = 1023;
-
-pub(crate) const EXC_MASK_WORDS: usize = GRANULE_ROWS / 64;
-pub(crate) const EXC_SPARSE_MAX: u16 = 511;
-pub(crate) const EXC_MASK_MIN_ROWS: usize = 2048;
-pub(crate) const EXC_MASKED: u16 = 1 << 0;
-pub(crate) const EXC_KINDS_PACKED: u16 = 1 << 1;
 
 pub(crate) const COLTAG_UNKNOWN: u8 = sift_abi::col::SIFT_COLTAG_UNKNOWN;
 pub const COLTAG_NONE: u8 = sift_abi::col::SIFT_COLTAG_NONE;
 pub const COLTAG_JNULL: u8 = sift_abi::col::SIFT_COLTAG_JNULL;
 pub const COLTAG_OBJECT: u8 = sift_abi::col::SIFT_COLTAG_OBJECT;
-pub(crate) const COLTAG_ARRAY: u8 = sift_abi::col::SIFT_COLTAG_ARRAY;
 
 pub const CENC_INT_FOR: u16 = 2;
 pub const CENC_INT_DELTA: u16 = 3;
 pub const CENC_INT_CONST: u16 = 4;
 pub const CENC_DICT_CODE: u16 = 5;
-pub(crate) const CENC_STR_INLINE: u16 = 6;
 pub const CENC_FLOAT_RAW: u16 = 7;
 pub const CENC_LIST_LEN: u16 = 8;
 pub const CENC_ALL_NULL: u16 = 9;
 pub const CENC_BOOL_BITS: u16 = 10;
 pub const CENC_NUM64: u16 = 11;
-pub(crate) const CENC_NUM128: u16 = 12;
-pub(crate) const CENC_UUID16: u16 = 13;
-pub(crate) const CENC_INTERVAL16: u16 = 14;
 pub const CENC_RLE: u16 = 15;
 pub const CENC_ALP: u16 = 16;
 pub const CENC_STR_VIEW: u16 = 18;
@@ -124,9 +86,6 @@ pub const CENC_STR_BLOCK: u16 = 22;
 pub const CENC_FIXED16: u16 = 23;
 pub const CENC_KEY_PRESENT: u16 = 24;
 pub const CENC_ALP_RD: u16 = 25;
-
-pub(crate) const DICT_GRANULE_MAX: usize = 65_536;
-pub(crate) const DICT_PART_MAX: usize = 1 << 20;
 
 /* ===================== Shared Internal Helpers ===================== */
 
@@ -153,11 +112,6 @@ pub(crate) fn put_u32_le(out: &mut Vec<u8>, x: u32) {
 }
 
 #[inline]
-pub(crate) fn put_i64_le(out: &mut Vec<u8>, x: i64) {
-    out.extend_from_slice(&x.to_le_bytes());
-}
-
-#[inline]
 pub(crate) fn read_u16_le(buf: &[u8], off: usize) -> Result<u16, SiftError> {
     sift_abi::bytes::try_u16_at(buf, off).ok_or_else(|| corrupt("truncated u16"))
 }
@@ -180,16 +134,6 @@ pub(crate) fn read_i64_le(buf: &[u8], off: usize) -> Result<i64, SiftError> {
 #[inline]
 pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_data(format!("sift granule: {}", msg.into()))
-}
-
-#[inline]
-pub(crate) fn invalid(msg: impl Into<String>) -> SiftError {
-    SiftError::invalid(msg)
-}
-
-#[inline]
-pub(crate) fn granule_crc32c(data: &[u8]) -> u32 {
-    crc32c(data)
 }
 
 /// Maps `CompressTier` and optional algorithm override to a `CcPolicy`
@@ -280,24 +224,5 @@ pub(crate) fn host_decompress<H: Host>(
         Ok(()) => Ok(()),
         Err(e) if e.status() == SiftStatus::ErrUnsupported => Err(e),
         Err(_) => Err(corrupt("compressed stream does not inflate to its length")),
-    }
-}
-
-pub(crate) fn resolve_wrap_alg<H: Host>(opt: &ChunkOpts<'_>, host: &H) -> Option<CcAlg> {
-    if matches!(opt.alg, Some(CcAlg::None)) {
-        return None;
-    }
-    if !opt.tier.is_cold() {
-        return host_alg_available(host, CcAlg::Lz4).then_some(CcAlg::Lz4);
-    }
-    if let Some(a) = opt.alg {
-        return host_alg_available(host, a).then_some(a);
-    }
-    if host_alg_available(host, CcAlg::Zstd) {
-        Some(CcAlg::Zstd)
-    } else if host_alg_available(host, CcAlg::Lz4) {
-        Some(CcAlg::Lz4)
-    } else {
-        None
     }
 }

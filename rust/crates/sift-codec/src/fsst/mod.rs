@@ -3,16 +3,12 @@
 //! filtering, mirroring `src/col/fsst.{h,c}`, `src/col/granule/enc_str.c`,
 //! `src/col/granule/dec_fsst.c`, and `src/col/granule/filter.c`.
 
-mod chunk;
-
 use sift_abi::align::align8;
 use std::cmp::Ordering;
 
 use sift_host::SiftError;
 
 use crate::{corrupt, fib64, put_u32_le, read_u32_le};
-
-pub use chunk::{FsstChunk, encode_fsst_chunk};
 
 pub const FSST_MAX_SYMBOLS: usize = 255;
 pub const FSST_ESCAPE: u8 = 255;

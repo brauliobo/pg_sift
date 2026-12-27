@@ -10,14 +10,10 @@
 
 use sift_abi::bytes::u32_at;
 pub mod dictseen;
-pub mod fused;
 pub mod fused_ops;
 pub mod genkey;
-pub mod interner;
-pub mod tiered;
 
 pub use dictseen::{DICTSEEN_MAX_BYTES, DICTSEEN_MAX_CODES, DictSeen, DictSrc};
-pub use fused::{DistinctU64, FusedDistinct};
 
 use core::mem::size_of;
 

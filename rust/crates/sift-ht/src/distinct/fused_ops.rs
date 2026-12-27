@@ -2,7 +2,37 @@
 //!
 //! Backs `agg_exec_f2_ffi::ht_fused` (`src/agg/accumulator.h`) with zero `unsafe`.
 
-use crate::distinct::fused::dedup_hash_table;
+fn dedup_hash_table<T: Copy>(
+    entries: &mut [T],
+    slots: &mut [u32],
+    mut hash_of: impl FnMut(&T) -> u32,
+    mut same_merge: impl FnMut(&mut T, &T) -> bool,
+) -> (usize, u64) {
+    slots.fill(0);
+    let mask = slots.len() - 1;
+    let mut out = 0usize;
+    let mut probes = 0u64;
+    for i in 0..entries.len() {
+        let e = entries[i];
+        let mut pos = (hash_of(&e) as usize) & mask;
+        loop {
+            probes += 1;
+            let s = slots[pos];
+            if s == 0 {
+                entries[out] = e;
+                out += 1;
+                slots[pos] = out as u32;
+                break;
+            }
+            let prev = &mut entries[(s - 1) as usize];
+            if same_merge(prev, &e) {
+                break;
+            }
+            pos = (pos + 1) & mask;
+        }
+    }
+    (out, probes)
+}
 use crate::hash::du64_pair_hash;
 
 pub const FUSED_FIRST_CAP: usize = 64;

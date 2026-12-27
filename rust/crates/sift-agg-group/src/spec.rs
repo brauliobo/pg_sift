@@ -3,9 +3,7 @@
 
 use std::cmp::Ordering;
 
-use sift_vec::{
-    FilterClause, FloatSumMode, Interval16, Num256, PgDatum, Uuid16, VecTag, f8_total_cmp,
-};
+use sift_vec::{FloatSumMode, Interval16, Num256, PgDatum, Uuid16, VecTag, f8_total_cmp};
 
 /// Supported aggregate function kinds in `sift-agg-group`.
 #[repr(u8)]
@@ -40,22 +38,6 @@ pub enum AggKind {
     ApproxPercentileDisc = 26,
 }
 
-impl AggKind {
-    #[inline]
-    pub(crate) const fn is_osa(self) -> bool {
-        matches!(
-            self,
-            Self::Mode
-                | Self::PercentileDisc
-                | Self::PercentileCont
-                | Self::Rank
-                | Self::DenseRank
-                | Self::ApproxPercentileCont
-                | Self::ApproxPercentileDisc
-        )
-    }
-}
-
 /// One GROUP BY key column specification.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeySpec {
@@ -79,7 +61,7 @@ pub struct AggCallSpec {
     pub arg2_col: Option<usize>,
     pub arg_type: VecTag,
     pub scale: i16,
-    /// Index into [`GroupSpec::filters`] if gated by `FILTER (WHERE ...)`.
+    /// Distinct filter index if gated by `FILTER (WHERE ...)`.
     pub filter_idx: Option<usize>,
     pub float_mode: FloatSumMode,
     pub is_float4: bool,
@@ -169,7 +151,6 @@ impl SortKeySpec {}
 pub struct GroupSpec {
     pub keys: Vec<KeySpec>,
     pub aggs: Vec<AggCallSpec>,
-    pub filters: Vec<FilterClause>,
     /// Bitmasks of key indices for `GROUPING SETS` / `ROLLUP` / `CUBE`.
     /// Empty means one default set containing all keys `(1 << keys.len()) - 1`.
     pub grouping_sets: Vec<u64>,
@@ -194,7 +175,6 @@ impl GroupSpec {
         Self {
             keys,
             aggs,
-            filters: Vec::new(),
             grouping_sets: Vec::new(),
             budget_bytes: 4 * 1024 * 1024,
             twolevel_threshold: sift_ht::TWOLEVEL_THRESHOLD,

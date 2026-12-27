@@ -12,7 +12,4 @@ workspace = true
 [dependencies]
 sift-abi = { workspace = true }
 sift-host = { workspace = true }
-sift-simd = { workspace = true }
 sift-codec = { workspace = true }
-sift-sketches = { workspace = true }
-sift-shred = { workspace = true }

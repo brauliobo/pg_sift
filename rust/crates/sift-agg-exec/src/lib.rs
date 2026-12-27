@@ -11,7 +11,6 @@
 pub mod agg_tail;
 pub mod argext;
 pub mod bounds;
-pub mod explain;
 pub mod filter_ops;
 pub mod inset;
 pub mod join_exec_driver;
@@ -19,9 +18,6 @@ pub mod open_scan;
 pub mod par;
 pub mod sip;
 pub mod star_lazy_index;
-pub mod stats;
-pub mod step;
-pub mod stream;
 pub mod topn;
 pub mod topn_scan;
 pub mod tseries_fast;
@@ -39,8 +35,8 @@ pub use sip::{
     SIP_ADAPT_WARMUP_BATCHES, SIP_DISABLE_HIT_RATE, SIP_EXACT_MAX, SIP_REENABLE_HIT_RATE,
     SIP_REPROBE_GRANULES, SipFilter,
 };
-pub use step::{ChildId, PollEngine, StepAction, TupleBatch};
-pub use stream::{SiftStreamEngine, SiftStreamSpec};
+/// Child input identifier for multi-input plans.
+pub type ChildId = u32;
 pub use topn::tourn::{TOURN_MAX_K, TOURN_MAX_KEYS, TournUnitKind, f64_order_i64};
 pub use tseries_fast::{DateBinStatus, datebin_row};
 pub use win::datebin::numavg_exact_pg;

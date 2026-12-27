@@ -12,11 +12,6 @@ vulkan = []
 
 [dependencies]
 sift-abi = { workspace = true }
-sift-host = { workspace = true }
-sift-vec = { workspace = true }
-sift-f2-wire = { workspace = true }
-sift-granule = { workspace = true }
-sift-agg-vexpr = { workspace = true }
 
 [lints]
 workspace = true

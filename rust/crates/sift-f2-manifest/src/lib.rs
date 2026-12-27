@@ -51,7 +51,6 @@ pub use journal::{
     SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2, SiftKeyJrnlHeader, SiftKeyJrnlPageHdr,
 };
 pub use manifest::edit::{merge_partition_bounds, split_partition_entry};
-pub use manifest::{ManifestEdit, ManifestEngine};
 pub use meta::MetaPage;
 pub use owners::OWNER_MAGIC;
 pub use part_tail::{

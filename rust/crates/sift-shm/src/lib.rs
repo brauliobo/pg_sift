@@ -9,8 +9,6 @@
 
 pub mod budget;
 pub mod dsmreg;
-pub mod host;
-pub mod lock;
 pub mod morsel;
 pub mod morsel_test_ops;
 pub mod retired;
@@ -19,11 +17,10 @@ pub mod tid_lease;
 pub mod vis;
 
 pub use budget::{ADMIT_SOFT_PCT, AdmitState};
-pub use lock::{
-    LEVEL_MAINT_SCHED, LEVEL_NONE, LEVEL_QUAR_SHM, LockToken, SIFT_DSM_CODE_ID_BYTES, Seqlock,
-    ShmLock,
-};
 pub use morsel::{MORSEL_LANES, morsel_run};
+
+/// Byte length of the DSM build code-id field (`SIFT_DSM_CODE_ID_BYTES`).
+pub const SIFT_DSM_CODE_ID_BYTES: usize = 16;
 
 /// Block number within a PostgreSQL relation file.
 pub type BlockNumber = u32;

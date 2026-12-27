@@ -22,21 +22,6 @@ pub enum DateBinStatus {
     TsRange = 5,
 }
 
-impl DateBinStatus {
-    pub(crate) const fn message(self) -> &'static str {
-        match self {
-            Self::Ok => "ok",
-            Self::OriginRange => "origin out of range",
-            Self::StrideMonths => {
-                "timestamps cannot be binned into intervals containing months or years"
-            }
-            Self::IntervalRange => "interval out of range",
-            Self::StrideNotPositive => "stride must be greater than zero",
-            Self::TsRange => "timestamp out of range",
-        }
-    }
-}
-
 #[inline]
 pub(crate) const fn ts_is_finite(ts: i64) -> bool {
     ts != TS_NEG_INF && ts != TS_POS_INF
@@ -58,19 +43,6 @@ pub struct DateBin {
     pub origin: i64,
     pub stride_status: DateBinStatus,
     recip: u128,
-}
-
-impl DateBin {
-    /// Evaluates `date_bin` for a single timestamp `ts`.
-    pub(crate) fn eval_one(&self, ts: i64) -> Result<i64, DateBinStatus> {
-        if !ts_is_finite(ts) {
-            return Ok(ts);
-        }
-        if self.stride_status != DateBinStatus::Ok {
-            return Err(self.stride_status);
-        }
-        datebin_row(ts, self.origin, self.stride_us, self.recip)
-    }
 }
 
 /// Evaluates `date_bin` (or `date_trunc('month')` when `stride == DATEBIN_MONTH_STRIDE`)

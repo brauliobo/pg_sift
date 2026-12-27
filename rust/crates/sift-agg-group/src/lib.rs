@@ -8,7 +8,6 @@
 //! 100% safe Rust (`#![forbid(unsafe_code)]`) with zero `f32::mul_add` /
 //! `f64::mul_add`.
 
-pub mod ext_aggs;
 pub mod filter;
 pub mod grouping_sets;
 pub mod keytab_ops;
@@ -17,7 +16,6 @@ pub mod osa;
 pub mod pack;
 pub mod spec;
 
-pub use ext_aggs::{GroupAggState, TextArena};
 pub use grouping_sets::is_rollable_agg;
 pub use lock_k::{LOCK_SET_MAX, LockSet};
 pub use osa::{

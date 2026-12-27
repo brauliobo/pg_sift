@@ -137,6 +137,7 @@ impl_le_arr!(u32, u64, i64);
 macro_rules! impl_le_codec {
     ($ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
         impl $ty {
+            #[allow(dead_code)]
             pub fn decode(bytes: &[u8]) -> Result<Self, sift_host::SiftError> {
                 let mut r = crate::wire_io::LeReader::open(bytes, $size, stringify!($ty))?;
                 Ok(Self {

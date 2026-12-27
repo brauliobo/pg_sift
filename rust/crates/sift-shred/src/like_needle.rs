@@ -182,21 +182,6 @@ impl LikeNeedle {
             .all(|(&a, &b)| ascii_lower(a) == b)
     }
 
-    #[inline]
-    pub(crate) fn matches_at(&self, at: &[u8]) -> bool {
-        let m = self.bytes.len();
-        if at.len() < m {
-            return false;
-        }
-        if !self.fold {
-            return &at[..m] == self.bytes.as_slice();
-        }
-        at[..m]
-            .iter()
-            .zip(&self.bytes)
-            .all(|(&a, &b)| ascii_lower(a) == b)
-    }
-
     /// Finds the first occurrence of this needle in `hay` (`sift_like_find`),
     /// using safe `chunks_exact(16)` filtering with O(N+M) Two-Way fallback.
     pub fn find(&self, hay: &[u8]) -> Option<usize> {

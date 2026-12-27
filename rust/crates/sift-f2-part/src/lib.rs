@@ -45,7 +45,7 @@ pub use agg_totals::{
 pub use container::{Part, PartWriteOpts, PartWriteResult, SecInput, open_part, write_part};
 pub use extlist::{PageAlloc, SIFT_EXTLIST_CAP, SiftExtent};
 pub use granule_state::{
-    GranuleColDigest, GranuleState, GranuleStateHeader, GranuleStateSec, SIFT_GRANULE_STATE_MAGIC,
+    GranuleColDigest, GranuleState, GranuleStateHeader, SIFT_GRANULE_STATE_MAGIC,
     SIFT_GRANULE_STATE_VERSION, SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_DV_SETTLED,
     SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV, SIFT_GSTATE_HASH_SEED0,
     SIFT_GSTATE_HASH_SEED1, SIFT_GSTATE_HDR_FOLDED, SIFT_GSTATE_HDR_KNOWN, SIFT_GSTATE_KNOWN,
@@ -83,8 +83,8 @@ pub use store_state::{
 };
 pub use tid::{
     SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD,
-    SIFT_TID_HASH_VER_V2, SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashReader, TidHashSlotV2,
-    TidHashSlotV3, tid_hash_bucket, tid_hash_fp, tid_hash_log2,
+    SIFT_TID_HASH_VER_V2, SIFT_TID_HASH_VER_V3, TidHashHdr, TidHashSlotV2, TidHashSlotV3,
+    tid_hash_bucket, tid_hash_fp, tid_hash_log2,
 };
 pub use wide::SiftWideMeta;
 

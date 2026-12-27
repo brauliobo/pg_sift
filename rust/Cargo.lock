@@ -11,11 +11,9 @@ name = "sift-agg-exec"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-agg-group",
  "sift-agg-vexpr",
  "sift-host",
  "sift-ht",
- "sift-shm",
  "sift-simd",
  "sift-sketches",
  "sift-vec",
@@ -26,7 +24,6 @@ name = "sift-agg-group"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-agg-vexpr",
  "sift-host",
  "sift-ht",
  "sift-vec",
@@ -83,7 +80,6 @@ dependencies = [
  "sift-col-api",
  "sift-f2-wire",
  "sift-host",
- "sift-quarantine",
 ]
 
 [[package]]
@@ -118,9 +114,6 @@ dependencies = [
  "sift-abi",
  "sift-codec",
  "sift-host",
- "sift-shred",
- "sift-simd",
- "sift-sketches",
 ]
 
 [[package]]
@@ -128,16 +121,9 @@ name = "sift-f2-agg"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-agg-group",
- "sift-agg-vexpr",
  "sift-f2-cube",
- "sift-f2-derived",
- "sift-f2-l0",
- "sift-f2-part",
  "sift-f2-preagg",
- "sift-f2-scope-store",
  "sift-f2-wire",
- "sift-granule",
  "sift-host",
  "sift-shred",
  "sift-simd",
@@ -149,13 +135,9 @@ name = "sift-f2-compact"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-f2-derived",
  "sift-f2-fsm",
- "sift-f2-l0",
  "sift-f2-manifest",
  "sift-f2-part",
- "sift-f2-scope-store",
- "sift-f2-tier",
  "sift-f2-wire",
  "sift-granule",
  "sift-host",
@@ -170,7 +152,6 @@ dependencies = [
  "sift-f2-wire",
  "sift-host",
  "sift-simd",
- "sift-sketches",
 ]
 
 [[package]]
@@ -179,7 +160,6 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-f2-fsm",
- "sift-f2-preagg",
  "sift-f2-wire",
  "sift-host",
 ]
@@ -199,7 +179,6 @@ name = "sift-f2-l0"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-f2-fsm",
  "sift-f2-wire",
  "sift-granule",
  "sift-host",
@@ -226,7 +205,6 @@ dependencies = [
  "sift-f2-wire",
  "sift-granule",
  "sift-host",
- "sift-shred",
 ]
 
 [[package]]
@@ -247,7 +225,6 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-f2-cube",
- "sift-f2-fsm",
  "sift-f2-preagg",
  "sift-f2-wire",
  "sift-host",
@@ -321,11 +298,6 @@ name = "sift-gpu"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-agg-vexpr",
- "sift-f2-wire",
- "sift-granule",
- "sift-host",
- "sift-vec",
 ]
 
 [[package]]
@@ -336,7 +308,6 @@ dependencies = [
  "sift-alloc",
  "sift-codec",
  "sift-host",
- "sift-shred",
  "sift-simd",
  "sift-sketches",
 ]
@@ -374,7 +345,6 @@ name = "sift-maint"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-quarantine",
  "sift-shm",
 ]
 
@@ -732,7 +702,6 @@ name = "sift-plan-ir"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-col-api",
  "sift-f2-wire",
 ]
 
@@ -800,8 +769,6 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-col-api",
- "sift-f2-tier",
- "sift-f2-wire",
  "sift-host",
 ]
 
@@ -834,6 +801,5 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-host",
- "sift-shred",
  "sift-simd",
 ]

@@ -160,11 +160,6 @@ impl SaltedHt {
         self.grow_at
     }
 
-    #[inline]
-    pub(crate) const fn gen_id(&self) -> u32 {
-        self.gen_id
-    }
-
     /// Total bytes held by slots, control bytes, extended slab, and wide-key arena.
     #[inline]
     pub fn memory_bytes(&self) -> usize {
@@ -656,64 +651,6 @@ impl SaltedHt {
     #[inline]
     pub fn iter(&self) -> SaltedIter<'_> {
         SaltedIter { ht: self, pos: 0 }
-    }
-
-    /// Copies a slot (including wide key and extended state) from `src` into `self`.
-    ///
-    /// If the key already exists in `self`, invokes `on_merge(dst_slot, dst_ext, src_slot, src_ext)`.
-    pub(crate) fn absorb_slot<F>(
-        &mut self,
-        src: &SaltedHt,
-        src_idx: usize,
-        mut on_merge: F,
-    ) -> Result<usize, SiftError>
-    where
-        F: FnMut(&mut AggSlot64, &mut [u8], &AggSlot64, &[u8]),
-    {
-        let src_slot = *src.slot(src_idx);
-        let outcome = if self.wide_key {
-            let kb = src.wide_key_bytes(src_idx);
-            self.upsert_wide(src_slot.hash64, kb, src_slot.wide_nulls())?
-        } else {
-            self.upsert(src_slot.hash64, src_slot.key)?
-        };
-        let dst_idx = outcome.index().ok_or_else(|| SiftError::Invariant {
-            msg: "SaltedHt::absorb_slot hit locked table".to_owned(),
-        })?;
-        if outcome.is_inserted() {
-            self.slots[dst_idx].flags = src_slot.flags;
-            if self.inline_ext || self.ext_stride == 0 {
-                self.slots[dst_idx].agg = src_slot.agg;
-            } else {
-                self.slots[dst_idx].agg = src_slot.agg;
-                let src_ext = src.ext_bytes(src_idx);
-                self.ext_bytes_mut(dst_idx).copy_from_slice(src_ext);
-            }
-        } else {
-            let src_ext = src.ext_bytes(src_idx);
-            if self.ext_stride == 0 {
-                let mut empty_ext = [];
-                on_merge(&mut self.slots[dst_idx], &mut empty_ext, &src_slot, src_ext);
-            } else if self.inline_ext {
-                let stride = self.ext_stride;
-                let mut tmp = self.slots[dst_idx].agg;
-                let mut dst_slot = self.slots[dst_idx];
-                on_merge(&mut dst_slot, &mut tmp.raw[..stride], &src_slot, src_ext);
-                dst_slot.agg = tmp;
-                self.slots[dst_idx] = dst_slot;
-            } else {
-                let ext_idx = self.slots[dst_idx].ext_idx as usize;
-                let start = ext_idx * self.ext_stride;
-                let end = start + self.ext_stride;
-                on_merge(
-                    &mut self.slots[dst_idx],
-                    &mut self.ext_slab[start..end],
-                    &src_slot,
-                    src_ext,
-                );
-            }
-        }
-        Ok(dst_idx)
     }
 }
 

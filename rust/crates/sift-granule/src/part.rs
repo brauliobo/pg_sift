@@ -1,11 +1,14 @@
 //! Partial / lazy granule I/O (`LazyGranule`, `sift_lazy_granule_load_framed`)
 //! and `RangeZone` wire format mirroring `src/col/granule/part/{read,range_zone}.c`.
 
-use crate::framed::frame_table_len;
 use crate::{
-    CHUNK_ALL_NULL, CHUNK_ALL_VALID, CHUNK_COMPRESSED, CHUNK_ELEMS, CHUNK_HAS_KINDS,
-    CHUNK_HAS_OVERFLOW, ENC_FRAMED, ENC_KEY_ANY, FRAME_ROWS,
+    CHUNK_ALL_NULL, CHUNK_ALL_VALID, CHUNK_COMPRESSED, CHUNK_ELEMS, CHUNK_FRAME_HDR_SIZE,
+    CHUNK_HAS_KINDS, CHUNK_HAS_OVERFLOW, ENC_FRAMED, ENC_KEY_ANY, FRAME_ROWS, rup8,
 };
+
+const fn frame_table_len(nframes: u32) -> usize {
+    CHUNK_FRAME_HDR_SIZE + rup8(((nframes as usize) + 1) * 4)
+}
 
 /// Checks whether a framed chunk is eligible for partial frame loading, returning
 /// `Some((nframes, frame_table_bytes))`.

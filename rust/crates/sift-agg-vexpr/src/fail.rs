@@ -180,15 +180,4 @@ impl FailTracker {
             self.error = Some(kind);
         }
     }
-
-    /// Converts the tracked state into `Result<(), VexprBatchError>`.
-    pub(crate) fn into_result(self) -> Result<(), VexprBatchError> {
-        match self.error {
-            Some(kind) if self.first_row != Self::NO_ERROR => Err(VexprBatchError {
-                row: self.first_row,
-                kind,
-            }),
-            _ => Ok(()),
-        }
-    }
 }

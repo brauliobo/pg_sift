@@ -9,21 +9,6 @@ use sift_vec::{BitMask2048, VEC_LEN};
 use crate::fail::{FailTracker, VexprErrKind};
 use crate::ir::VecOpCode;
 
-/// Exact power of 10 in `i128` for `0..=38`, returning `None` if `exp > 38`.
-#[inline]
-pub(crate) const fn pow10_i128(exp: u32) -> Option<i128> {
-    if exp > 38 {
-        return None;
-    }
-    let mut v = 1i128;
-    let mut i = 0;
-    while i < exp {
-        v *= 10;
-        i += 1;
-    }
-    Some(v)
-}
-
 /// Exact power of 10 in `i64` for `0..=18`, returning `None` if `exp > 18`.
 #[inline]
 pub(crate) const fn pow10_i64(exp: u32) -> Option<i64> {
@@ -150,7 +135,6 @@ fn arith_signed<T: CheckedInt>(
                 let (v, ovf) = x.ovf_abs();
                 (v, ovf.then(T::ovf_err))
             }
-            _ => (x, None),
         };
         if let Some(e) = err {
             fail.record(u32::from(r), e);
@@ -207,7 +191,6 @@ pub fn arith_i16(
             }
             VecOpCode::Neg => -x,
             VecOpCode::Abs => x.abs(),
-            _ => x,
         };
         if res < i64::from(i16::MIN) || res > i64::from(i16::MAX) {
             fail.record(u32::from(r), VexprErrKind::Int2OutOfRange);
@@ -241,21 +224,6 @@ pub fn arith_i64(
     chk: &BitMask2048,
     n_raw: u16,
     out: &mut [i64],
-    fail: &mut FailTracker,
-) {
-    arith_signed(op, a, b, imm, chk, n_raw, out, fail);
-}
-
-/// Checked `Num128` (`i128`) arithmetic (`+`, `-`, `*`, `NEG`, `ABS`).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn arith_i128(
-    op: VecOpCode,
-    a: &[i128],
-    b: Option<&[i128]>,
-    imm: i128,
-    chk: &BitMask2048,
-    n_raw: u16,
-    out: &mut [i128],
     fail: &mut FailTracker,
 ) {
     arith_signed(op, a, b, imm, chk, n_raw, out, fail);

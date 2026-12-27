@@ -13,8 +13,8 @@ pub mod hash;
 pub mod host_ops;
 pub mod jsonb;
 mod jsonb_enc;
-pub mod like;
-mod like_needle;
+pub mod like_needle;
+pub use like_needle as like;
 pub mod numeric;
 pub mod path;
 pub mod schema;
@@ -29,8 +29,8 @@ pub use hash::{crc32c, sift_fib64, sift_fmix64, sift_term_hash64};
 pub use jsonb::{
     JsonbContainer, JsonbValueRef, PgNumeric, PgNumericSpecial, cmp_jsonb_key, shred_held_int,
 };
-pub use like::{
-    LikeNeedle, LikePattern, LikeShape, LikeVerdict, fold_ascii, has_high_byte, parse_like_shape,
+pub use like_needle::{
+    LikeNeedle, LikeShape, LikeVerdict, fold_ascii, has_high_byte, parse_like_shape,
 };
 pub use path::{SpecLimits, parse_spec_with_limits};
 pub use schema::{ShredNode, ShredSpec, ShredType, ovf_flags};

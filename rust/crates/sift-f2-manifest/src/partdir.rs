@@ -9,33 +9,13 @@ use std::collections::HashSet;
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
 use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
-use crate::bounds::{BoundBytes, bound_cmp, bound_overlaps};
+use crate::bounds::{BoundBytes, bound_cmp};
 use crate::io::{decode_fixed_entries, read_checked_page, seal_entry_page};
-use crate::meta::MetaPage;
 use crate::wire::{
     SIFT_PACK_COUNT_BASE, SIFT_PACKED_MIN_BATCH, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP,
     SIFT_PARTDIR_KEY_SIZE, SIFT_PARTDIR_LEAF_CAP, SIFT_PARTDIR_MAGIC, SIFT_PARTDIR_MAX_LEVEL,
     SIFT_PARTENTRY_SIZE, SiftPartDirKey, SiftPartDirPageData, SiftPartitionEntry,
 };
-
-/// Configurable `PartDir` capacities (defaults match exact Format 2 on-disk caps:
-/// 42 leaf entries and 127 interior keys per 8 KiB page).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) struct PartDirCaps {
-    pub leaf_cap: usize,
-    pub int_cap: usize,
-}
-
-impl Default for PartDirCaps {
-    fn default() -> Self {
-        Self {
-            leaf_cap: SIFT_PARTDIR_LEAF_CAP,
-            int_cap: SIFT_PARTDIR_INT_CAP,
-        }
-    }
-}
-
-impl PartDirCaps {}
 
 /// Decoded `PDIR` page (either level-0 leaf or level `1..=3` interior node).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -285,172 +265,6 @@ fn check_partdir_pack_count(blk: BlockNo, hdr_pack: u32, sum: u32) -> Result<(),
             ),
             detail: String::new(),
         });
-    }
-    Ok(())
-}
-
-/// Point-lookup of the partition owning `key`, using Block 0 `MINL` inline summary
-/// when present (zero extra disk reads) or descending `PartDir` (`find_key_ver`).
-pub(crate) fn find_key_at<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    meta: &MetaPage,
-    key: &BoundBytes,
-) -> Result<(SiftPartitionEntry, usize), SiftError> {
-    if let Some(inl) = &meta.inline_entries
-        && !inl.is_empty()
-    {
-        let idx = leaf_search(inl, key);
-        return Ok((inl[idx], 0));
-    }
-    let mut blk = BlockNo::new(meta.data.partdir_root_blk);
-    let mut pages = 0usize;
-    for level in (1..=meta.data.partdir_level as u16).rev() {
-        check_interrupts(host)?;
-        let node = read_partdir_page(host, rel, blk, level)?;
-        pages += 1;
-        let PartDirPage::Interior { keys, .. } = node else {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {}: expected interior PDIR node", blk.as_u32()),
-                detail: String::new(),
-            });
-        };
-        let idx = int_search(&keys, key);
-        blk = BlockNo::new(keys[idx].child_blk);
-    }
-    let leaf = read_partdir_page(host, rel, blk, 0)?;
-    pages += 1;
-    let PartDirPage::Leaf { entries, .. } = leaf else {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {}: expected leaf PDIR node", blk.as_u32()),
-            detail: String::new(),
-        });
-    };
-    let idx = leaf_search(&entries, key);
-    Ok((entries[idx], pages))
-}
-
-/// Range-pruned read of partitions overlapping `[qlo, qhi)` (`sift_manifest_read_range`).
-/// Uses Block 0 `MINL` inline summary when available (zero extra page reads) unless `force_tree` is true.
-pub(crate) fn read_range<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    meta: &MetaPage,
-    qlo: Option<&BoundBytes>,
-    qhi: Option<&BoundBytes>,
-    pack_only: bool,
-    force_tree: bool,
-) -> Result<ManifestRead, SiftError> {
-    let mut out = ManifestRead {
-        entries: Vec::new(),
-        pages_read: 0,
-        version: meta.data.manifest_version,
-        path_hi: BlockNo::new(0),
-    };
-    if !force_tree && let Some(inl) = &meta.inline_entries {
-        for e in inl {
-            if (!pack_only || e.pack_count() > 0) && bound_overlaps(&e.key_lo, &e.key_hi, qlo, qhi)
-            {
-                out.entries.push(*e);
-            }
-        }
-        return Ok(out);
-    }
-
-    let mut visited = HashSet::new();
-    collect_range_rec(
-        host,
-        rel,
-        BlockNo::new(meta.data.partdir_root_blk),
-        meta.data.partdir_level as u16,
-        qlo,
-        qhi,
-        pack_only,
-        &mut visited,
-        &mut out,
-    )?;
-    Ok(out)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn collect_range_rec<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    blk: BlockNo,
-    level: u16,
-    qlo: Option<&BoundBytes>,
-    qhi: Option<&BoundBytes>,
-    pack_only: bool,
-    visited: &mut HashSet<BlockNo>,
-    out: &mut ManifestRead,
-) -> Result<(), SiftError> {
-    check_interrupts(host)?;
-    if !visited.insert(blk) {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Cycle detected in PartDir at block {}.", blk.as_u32()),
-            detail: String::new(),
-        });
-    }
-    if blk.as_u32() > out.path_hi.as_u32() {
-        out.path_hi = blk;
-    }
-    let page = read_partdir_page(host, rel, blk, level)?;
-    out.pages_read += 1;
-
-    match page {
-        PartDirPage::Leaf { entries, .. } => {
-            for (i, e) in entries.iter().enumerate() {
-                if i > 0 && bound_cmp(&entries[i - 1].key_lo, &e.key_lo) != Ordering::Less {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "Block {}: PartDir leaf fences are out of order at entry {i}.",
-                            blk.as_u32()
-                        ),
-                        detail: String::new(),
-                    });
-                }
-                if (!pack_only || e.pack_count() > 0)
-                    && bound_overlaps(&e.key_lo, &e.key_hi, qlo, qhi)
-                {
-                    out.entries.push(*e);
-                }
-            }
-        }
-        PartDirPage::Interior { keys, .. } => {
-            let n = keys.len();
-            for i in 0..n {
-                if i > 0 && bound_cmp(&keys[i - 1].key_lo, &keys[i].key_lo) != Ordering::Less {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "Block {}: PartDir interior fences are out of order at slot {i}.",
-                            blk.as_u32()
-                        ),
-                        detail: String::new(),
-                    });
-                }
-                if pack_only && keys[i].decoded_pack_count() == 0 {
-                    continue;
-                }
-                let child_hi = if i + 1 < n {
-                    keys[i + 1].key_lo
-                } else {
-                    crate::bounds::ZERO_BOUND
-                };
-                if bound_overlaps(&keys[i].key_lo, &child_hi, qlo, qhi) {
-                    collect_range_rec(
-                        host,
-                        rel,
-                        BlockNo::new(keys[i].child_blk),
-                        level - 1,
-                        qlo,
-                        qhi,
-                        pack_only,
-                        visited,
-                        out,
-                    )?;
-                }
-            }
-        }
     }
     Ok(())
 }

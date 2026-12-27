@@ -37,7 +37,7 @@ pub const fn is_synthetic_gen(generation: u64) -> bool {
     generation >= SIFT_DERIVED_CONTRIB_GEN_BASE
 }
 
-pub(crate) use sift_abi::bytes::{i64_at, put_u32_at, u32_at, u64_at};
+pub(crate) use sift_abi::bytes::{put_u32_at, u32_at};
 
 /// 312-byte part descriptor mirroring `SiftPartDesc` in `src/core/f2/meta.h`.
 #[repr(C)]

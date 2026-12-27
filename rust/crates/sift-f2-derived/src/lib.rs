@@ -34,10 +34,10 @@ pub mod status;
 pub mod v4_leaf;
 pub(crate) mod wire_io;
 
-pub use ledger::{DerivedLedger, SIFT_DERIVED_DIAG_HAS_DIRTY};
+pub use ledger::SIFT_DERIVED_DIAG_HAS_DIRTY;
 pub use lookup::{
-    DepsRefRec, GranuleDepsInput, LookupDepsHdr, LookupDepsReader, LookupDepsSlot,
-    LookupDepsWriter, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE,
+    DepsRefRec, GranuleDepsInput, LookupDepsHdr, LookupDepsSlot, LookupDepsWriter,
+    SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE,
     SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP,
     SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED, SIFT_LDEP_SLOT_BYPASS,
     SIFT_LDEP_SLOT_CANDIDATE_ONLY, SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_HAS_REFS,

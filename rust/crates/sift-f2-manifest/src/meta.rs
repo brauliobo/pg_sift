@@ -5,9 +5,8 @@
 
 use sift_f2_wire::caps::{
     SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS,
-    SIFT_F21_DERIVED_INDEX, SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR, SIFT_MAGIC,
-    SIFT_ROCOMPAT_META_INLINE, SiftAmKind, SiftMetaCommon, sift_f2_check_caps,
-    validate_meta_common,
+    SIFT_F21_DERIVED_INDEX, SIFT_FORMAT2_MAJOR, SIFT_MAGIC, SIFT_ROCOMPAT_META_INLINE, SiftAmKind,
+    SiftMetaCommon, sift_f2_check_caps, validate_meta_common,
 };
 use sift_f2_wire::page::{
     BLCKSZ, PageReader, PageWriter, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PAGE_DATA_OFFSET,
@@ -21,25 +20,6 @@ use crate::wire::{
     SIFT_OWNER_ROOT_SIZE, SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_SIZE, SiftColMetaPageData,
     SiftMetaInlineHeader, SiftOwnerRoot, SiftPartitionEntry,
 };
-
-/// Capability negotiation policy honoring `sift.format_write_ceiling` and
-/// `sift.format_24_compat` (`base` vs `latest`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) struct WriteFormatPolicy {
-    pub write_ceiling: u16,
-    pub format_24_compat: i32,
-}
-
-impl Default for WriteFormatPolicy {
-    fn default() -> Self {
-        Self {
-            write_ceiling: SIFT_FORMAT2_MINOR,
-            format_24_compat: 1, // SIFT_F24_COMPAT_LATEST
-        }
-    }
-}
-
-impl WriteFormatPolicy {}
 
 /// Decoded Block 0 metapage including optional `SiftOwnerRoot`, `MINL` inline
 /// partition entries, and optional Block 0 tail synopsis (`PCSY`/`CPSY`/`SPSY`).

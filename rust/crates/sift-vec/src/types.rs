@@ -222,14 +222,6 @@ impl<'a> Validity<'a> {
     }
 
     #[inline]
-    pub(crate) fn word(&self, w: usize) -> u64 {
-        match self {
-            Self::AllValid => u64::MAX,
-            Self::Bitmap(words) => words[w],
-        }
-    }
-
-    #[inline]
     pub fn as_slice(&self) -> Option<&'a [u64]> {
         match self {
             Self::AllValid => None,
@@ -252,19 +244,6 @@ impl<'a> NanMask<'a> {
             Self::None => false,
             Self::Bitmap(words) => ((words[row >> 6] >> (row & 63)) & 1) != 0,
         }
-    }
-
-    #[inline]
-    pub(crate) fn word(&self, w: usize) -> u64 {
-        match self {
-            Self::None => 0,
-            Self::Bitmap(words) => words[w],
-        }
-    }
-
-    #[inline]
-    pub(crate) const fn is_present(&self) -> bool {
-        matches!(self, Self::Bitmap(_))
     }
 }
 

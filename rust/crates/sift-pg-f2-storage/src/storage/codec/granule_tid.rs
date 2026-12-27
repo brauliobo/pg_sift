@@ -66,8 +66,6 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
                 2 => Some(CcAlg::Zstd),
                 _ => None,
             },
-            dict: None,
-            fsst: None,
             framed,
             framed_large,
         };

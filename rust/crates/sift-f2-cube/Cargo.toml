@@ -14,5 +14,4 @@ sift-abi = { workspace = true }
 sift-alloc = { workspace = true }
 sift-host = { workspace = true }
 sift-simd = { workspace = true }
-sift-sketches = { workspace = true }
 sift-f2-wire = { workspace = true }

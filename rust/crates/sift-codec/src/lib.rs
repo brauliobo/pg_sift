@@ -33,8 +33,7 @@ pub use float::{
     encode_alp_chunk, encode_alprd, encode_float_bss, est_alp, est_alprd,
 };
 pub use fsst::{
-    FSST_BUCKETS, FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstChunk,
-    FsstTable, encode_fsst_chunk,
+    FSST_BUCKETS, FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable,
 };
 pub use policy::{
     CcAlg, CcMode, CcPolicy, CcScan, CcScanSum, cc_tag_bit, policy_for_columns, scan_lz4,

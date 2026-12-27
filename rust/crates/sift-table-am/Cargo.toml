@@ -10,8 +10,6 @@ publish.workspace = true
 sift-abi = { workspace = true }
 sift-host = { workspace = true }
 sift-col-api = { workspace = true }
-sift-f2-wire = { workspace = true }
-sift-f2-tier = { workspace = true }
 
 [lints]
 workspace = true

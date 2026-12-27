@@ -13,4 +13,3 @@ workspace = true
 sift-abi = { workspace = true }
 sift-host = { workspace = true }
 sift-simd = { workspace = true }
-sift-shred = { workspace = true }

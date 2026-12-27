@@ -83,7 +83,7 @@ fn offset_guess(blk: &[u32], offs: &[i64], i: usize) -> i64 {
 fn cc_blob_put_ints<H: Host>(
     out: &mut Vec<u8>,
     vals: &[i64],
-    opt: &ChunkOpts<'_>,
+    opt: &ChunkOpts,
     host: &H,
 ) -> Result<(), SiftError> {
     let pol = cc_policy_tier(opt.tier, opt.alg);
@@ -167,7 +167,7 @@ fn frame_width(v: &[u32], cnt: usize) -> u8 {
 fn put_seq_delta<H: Host>(
     out: &mut Vec<u8>,
     blk: &[u32],
-    opt: &ChunkOpts<'_>,
+    opt: &ChunkOpts,
     host: &H,
 ) -> Result<(), SiftError> {
     let mut v = Vec::with_capacity(blk.len());
@@ -181,7 +181,7 @@ fn put_seq_delta<H: Host>(
 fn put_blk_dict<H: Host>(
     out: &mut Vec<u8>,
     blk: &[u32],
-    opt: &ChunkOpts<'_>,
+    opt: &ChunkOpts,
     host: &H,
 ) -> Result<Option<u16>, SiftError> {
     let mut sorted = blk.to_vec();
@@ -266,7 +266,7 @@ fn put_linear<H: Host>(
     out: &mut Vec<u8>,
     blk: &[u32],
     offs: &[i64],
-    opt: &ChunkOpts<'_>,
+    opt: &ChunkOpts,
     host: &H,
 ) -> Result<u16, SiftError> {
     let mx = offs.iter().copied().max().unwrap_or(0);
@@ -283,7 +283,7 @@ fn put_linear<H: Host>(
 fn put_blk_bitmap<H: Host>(
     out: &mut Vec<u8>,
     blk: &[u32],
-    opt: &ChunkOpts<'_>,
+    opt: &ChunkOpts,
     host: &H,
 ) -> Result<Option<u16>, SiftError> {
     let n = blk.len();
@@ -333,7 +333,7 @@ fn put_offsets<H: Host>(
     out: &mut Vec<u8>,
     blk: &[u32],
     offs: &[i64],
-    opt: &ChunkOpts<'_>,
+    opt: &ChunkOpts,
     host: &H,
 ) -> Result<u8, SiftError> {
     let mut miss = Vec::with_capacity(offs.len());
@@ -368,7 +368,7 @@ pub fn encode_tids<H: Host>(
     out: &mut Vec<u8>,
     tids: &[u64],
     cref: &mut ChunkRef,
-    opt: &ChunkOpts<'_>,
+    opt: &ChunkOpts,
     host: &H,
 ) -> Result<(), SiftError> {
     let n = tids.len();

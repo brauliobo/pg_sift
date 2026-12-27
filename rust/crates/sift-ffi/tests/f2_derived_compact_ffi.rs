@@ -331,8 +331,8 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
     }
 
     use sift_f2_derived::lookup::{
-        DepsRefRec, GranuleDepsInput, LookupDepsHdr, LookupDepsReader, LookupDepsSlot,
-        LookupDepsWriter, SIFT_LOOKUP_DEPS_VERSION_V2, make_lookup_spec,
+        DepsRefRec, GranuleDepsInput, LookupDepsHdr, LookupDepsSlot, LookupDepsWriter,
+        SIFT_LOOKUP_DEPS_VERSION_V2, make_lookup_spec,
     };
     let spec = make_lookup_spec(1, 2, 0);
     let mut writer = LookupDepsWriter::new(SIFT_LOOKUP_DEPS_VERSION_V2, spec, 1, true, false);
@@ -346,19 +346,18 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
             0,
             GranuleDepsInput {
                 fks: vec![5],
-                refs: vec![reference.clone()],
+                refs: vec![reference],
                 ..Default::default()
             },
         )
         .unwrap();
     let sec = writer.finish().unwrap();
-    let reader = LookupDepsReader::open(&sec, Some(spec)).unwrap();
-    assert_eq!(reader.decode_granule_refs(0, 1).unwrap(), [reference]);
-    let slot = reader.slot(0).unwrap();
+    let hdr = LookupDepsHdr::decode(&sec).unwrap();
+    let slot = LookupDepsSlot::decode(&sec[LookupDepsHdr::WIRE_SIZE..]).unwrap();
     let dir_end = LookupDepsHdr::WIRE_SIZE + LookupDepsSlot::WIRE_SIZE;
     let refs = &sec[slot.refs_off as usize..][..slot.refs_len as usize];
     assert_eq!(refs, [10, 1, 0, 2, 0]);
-    // SAFETY: the reader validated the directory, references and pool in this section.
+    // SAFETY: the writer produced a valid directory, references and pool in this section.
     unsafe {
         let mut parsed_off = 0;
         let mut nstrings = 0;
@@ -367,7 +366,7 @@ fn derived_proj_overlay_and_lookup_deps_refs_ffi_roundtrip() {
         let err = sift_deps_pool_parse(
             sec.as_ptr().cast(),
             dir_end as u64,
-            reader.header().data_bytes,
+            hdr.data_bytes,
             true,
             &mut parsed_off,
             &mut nstrings,

@@ -22,25 +22,6 @@ use crate::wire::{
     part_has_time,
 };
 
-/// Configurable `TierDir` B+tree node capacities (defaults match exact Format 2
-/// on-disk capacities: 84 refs/leaf and 338 keys/interior).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) struct TierDirCaps {
-    pub leaf_cap: usize,
-    pub int_cap: usize,
-}
-
-impl Default for TierDirCaps {
-    fn default() -> Self {
-        Self {
-            leaf_cap: SIFT_TIERDIR_CAP,
-            int_cap: SIFT_TIERDIR_INT_CAP,
-        }
-    }
-}
-
-impl TierDirCaps {}
-
 /// Decoded `SIFT_PT_TIERDIR` page (leaf `TRDR` or interior `TRDI`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TierDirPage {

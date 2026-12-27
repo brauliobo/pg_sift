@@ -5,19 +5,8 @@
 //! `time_slice` mapping, ClickHouse-style tiered selector, Fenwick-tree stray
 //! host matching, `DictMerge`, and `CorrRowBuf` / `TRMC` wire codec.
 
-use sift_f2_compact::{
-    CompactChain, CompactCut, CompactMode, CompactPolicy, EpochKind, HybClassItem,
-    SIFT_COMPACT_L0_FANOUT, bounds_hold, compact_candidates, epoch_of, hyb_class_close,
-    is_code_map_identity, parse_epoch_spec, part_flag,
-};
-use sift_f2_l0::{Cell, PartSpec, RowBuf};
-use sift_f2_manifest::{
-    SIFT_CDLA_DIRTY_TIME0, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_TIME_HOT,
-    SiftPartDesc, SiftPartitionEntry,
-};
-use sift_f2_tier::TierClass;
-use sift_f2_wire::tags::SIFT_PART_FLAG_TIME_COLD;
-use sift_granule::{ColKind, DictKind, PartDict};
+use sift_f2_compact::{HybClassItem, hyb_class_close};
+use sift_f2_manifest::SiftPartDesc;
 
 fn make_key(v: u64) -> [u8; 40] {
     let mut b = [0u8; 40];

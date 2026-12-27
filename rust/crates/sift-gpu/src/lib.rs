@@ -20,8 +20,6 @@ pub mod shm;
 #[cfg(not(feature = "vulkan"))]
 pub mod unwrap;
 pub mod vk_types;
-#[cfg(feature = "vulkan")]
-pub mod vulkan;
 pub mod worker_proto;
 
 pub use cost::{GpuCostInput, gpu_cost_cpu_ms, gpu_cost_gpu_ms};
@@ -40,5 +38,3 @@ pub use vk_types::{
     SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_OP_WORDS, SIFT_VK_RETRY_WORDS,
     SiftVkKey, SiftVkTabKey, VkFinish, VkMode,
 };
-#[cfg(feature = "vulkan")]
-pub use vulkan::{SpvKernel, TransferRing, VkDeviceSeat, VramSlab, VramSlabPool};

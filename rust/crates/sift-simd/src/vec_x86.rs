@@ -1,11 +1,11 @@
 //! Safe x86_64 vector loads, stores and mask helpers over fixed-size arrays, and the drivers only x86_64 kernels use.
 
 use core::arch::x86_64::{
-    __m128i, __m256, __m256d, __m256i, __m512, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128,
+    __m128i, __m256d, __m256i, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128,
     _mm_storeu_si128, _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd,
-    _mm256_castsi256_ps, _mm256_loadu_pd, _mm256_loadu_ps, _mm256_loadu_si256, _mm256_movemask_pd,
-    _mm256_movemask_ps, _mm256_storeu_pd, _mm256_storeu_ps, _mm256_storeu_si256, _mm512_loadu_pd,
-    _mm512_loadu_ps, _mm512_loadu_si512, _mm512_storeu_pd, _mm512_storeu_ps, _mm512_storeu_si512,
+    _mm256_castsi256_ps, _mm256_loadu_pd, _mm256_loadu_si256, _mm256_movemask_pd,
+    _mm256_movemask_ps, _mm256_storeu_pd, _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_si512,
+    _mm512_storeu_pd, _mm512_storeu_si512,
 };
 
 /// Plain element types: no padding, and every bit pattern is a value.
@@ -62,20 +62,6 @@ unaligned_io!(
     __m512i,
     load512 = _mm512_loadu_si512,
     store512 = _mm512_storeu_si512
-);
-unaligned_io!(
-    "avx",
-    32,
-    __m256,
-    load256s = _mm256_loadu_ps,
-    store256s = _mm256_storeu_ps
-);
-unaligned_io!(
-    "avx512f",
-    64,
-    __m512,
-    load512s = _mm512_loadu_ps,
-    store512s = _mm512_storeu_ps
 );
 unaligned_io!(
     "avx512f",

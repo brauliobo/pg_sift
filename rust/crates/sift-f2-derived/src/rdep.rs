@@ -302,21 +302,29 @@ fn encode_posting(slices: &[u32], e: &mut RdepEntry, post: &mut Vec<u8>) {
         delta_sz += varint_size(u64::from(w[1] - w[0] - 1));
     }
 
+    let for_each_run = |emit: &mut dyn FnMut(u64, u64)| {
+        let mut prev_end = 0u32;
+        let mut first = true;
+        let mut idx = 0usize;
+        while idx < slices.len() {
+            let (start, end) = next_run(slices, &mut idx);
+            let gap = if first {
+                u64::from(start)
+            } else {
+                u64::from(start - prev_end - 1)
+            };
+            emit(gap, u64::from(end - start - 1));
+            prev_end = end;
+            first = false;
+        }
+    };
+
     let mut nruns = 0u64;
     let mut rbody = 0usize;
-    let mut prev_end = 0u32;
-    let mut idx = 0usize;
-    while idx < slices.len() {
-        let (start, end) = next_run(slices, &mut idx);
-        let gap = if nruns == 0 {
-            u64::from(start)
-        } else {
-            u64::from(start - prev_end - 1)
-        };
-        rbody += varint_size(gap) + varint_size(u64::from(end - start - 1));
-        prev_end = end;
+    for_each_run(&mut |gap, len| {
+        rbody += varint_size(gap) + varint_size(len);
         nruns += 1;
-    }
+    });
     let runs_sz = varint_size(nruns) + rbody;
 
     let base = slices[0];
@@ -339,21 +347,10 @@ fn encode_posting(slices: &[u32], e: &mut RdepEntry, post: &mut Vec<u8>) {
     } else if runs_sz <= delta_sz {
         e.enc = SIFT_RDEP_ENC_RUNS;
         varint_put(post, nruns);
-        let mut prev_e = 0u32;
-        let mut r = 0u64;
-        let mut j = 0usize;
-        while j < slices.len() {
-            let (start, end) = next_run(slices, &mut j);
-            let gap = if r == 0 {
-                u64::from(start)
-            } else {
-                u64::from(start - prev_e - 1)
-            };
+        for_each_run(&mut |gap, len| {
             varint_put(post, gap);
-            varint_put(post, u64::from(end - start - 1));
-            prev_e = end;
-            r += 1;
-        }
+            varint_put(post, len);
+        });
     } else {
         e.enc = SIFT_RDEP_ENC_DELTA;
         varint_put(post, slices.len() as u64);
@@ -363,245 +360,4 @@ fn encode_posting(slices: &[u32], e: &mut RdepEntry, post: &mut Vec<u8>) {
         }
     }
     e.post_len = (post.len() - start_len) as u32;
-}
-
-/// Zero-copy validated reader over an `RDEP` reverse dependency postings directory.
-#[derive(Copy, Clone, Debug)]
-pub struct RdepReader<'a> {
-    data: &'a [u8],
-    hdr: RdepDirHdr,
-}
-
-impl<'a> RdepReader<'a> {
-    pub fn open(data: &'a [u8], full_validate: bool) -> Result<Self, SiftError> {
-        let hdr = RdepDirHdr::decode(data)?;
-        if hdr.magic != SIFT_RDEP_MAGIC
-            || hdr.version != SIFT_RDEP_VERSION
-            || hdr.flags != 0
-            || hdr.entries_off as usize != RdepDirHdr::WIRE_SIZE
-        {
-            return Err(SiftError::CorruptIndex {
-                msg: "invalid RDEP header".to_owned(),
-                detail: format!("magic=0x{:08x} ver={}", hdr.magic, hdr.version),
-            });
-        }
-        let entries_bytes = (hdr.nentries as usize)
-            .checked_mul(RdepEntry::WIRE_SIZE)
-            .ok_or_else(|| SiftError::CorruptIndex {
-                msg: "RDEP entries overflow".to_owned(),
-                detail: String::new(),
-            })?;
-        let min_key_off = RdepDirHdr::WIRE_SIZE + entries_bytes;
-        if (hdr.key_data_off as usize) < min_key_off
-            || hdr.post_data_off < hdr.key_data_off
-            || hdr.total_bytes < hdr.post_data_off
-            || (hdr.total_bytes as usize) > data.len()
-        {
-            return Err(SiftError::CorruptIndex {
-                msg: "invalid RDEP section offsets".to_owned(),
-                detail: String::new(),
-            });
-        }
-        let reader = Self { data, hdr };
-        if full_validate {
-            reader.validate_all()?;
-        }
-        Ok(reader)
-    }
-
-    fn entry_at(&self, idx: usize) -> Result<RdepEntry, SiftError> {
-        let off = (self.hdr.entries_off as usize) + idx * RdepEntry::WIRE_SIZE;
-        RdepEntry::decode(&self.data[off..off + RdepEntry::WIRE_SIZE])
-    }
-
-    fn key_slice(&self, e: &RdepEntry) -> Result<&'a [u8], SiftError> {
-        if e.key_len == 0 {
-            return Ok(&[]);
-        }
-        let start = (self.hdr.key_data_off as usize) + (e.key_off as usize);
-        let end = start + usize::from(e.key_len);
-        if end > self.hdr.post_data_off as usize {
-            return Err(SiftError::CorruptIndex {
-                msg: "RDEP key slice out of bounds".to_owned(),
-                detail: String::new(),
-            });
-        }
-        Ok(&self.data[start..end])
-    }
-
-    fn decode_posting<F>(&self, e: &RdepEntry, mut cb: F) -> Result<(), SiftError>
-    where
-        F: FnMut(u32),
-    {
-        if e.enc == SIFT_RDEP_ENC_SINGLETON {
-            if e.post_len != 0 {
-                return Err(SiftError::CorruptIndex {
-                    msg: "RDEP singleton posting has non-zero post_len".to_owned(),
-                    detail: String::new(),
-                });
-            }
-            cb(e.post_off);
-            return Ok(());
-        }
-        let base = self.hdr.post_data_off as usize;
-        let start = base + (e.post_off as usize);
-        let end = start + (e.post_len as usize);
-        if e.post_len == 0 || end > self.hdr.total_bytes as usize {
-            return Err(SiftError::CorruptIndex {
-                msg: "RDEP posting out of bounds".to_owned(),
-                detail: String::new(),
-            });
-        }
-        let slice = &self.data[start..end];
-        let mut pos = 0usize;
-        match e.enc {
-            SIFT_RDEP_ENC_DELTA => {
-                let cnt = varint_get(slice, &mut pos).ok_or_else(|| SiftError::CorruptIndex {
-                    msg: "RDEP truncated delta count".to_owned(),
-                    detail: String::new(),
-                })?;
-                if cnt == 0 {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "RDEP empty delta posting".to_owned(),
-                        detail: String::new(),
-                    });
-                }
-                let mut prev = 0u64;
-                for i in 0..cnt {
-                    let d = varint_get(slice, &mut pos).ok_or_else(|| SiftError::CorruptIndex {
-                        msg: "RDEP truncated delta value".to_owned(),
-                        detail: String::new(),
-                    })?;
-                    prev = if i == 0 { d } else { prev + 1 + d };
-                    if prev > u64::from(u32::MAX) {
-                        return Err(SiftError::CorruptIndex {
-                            msg: "RDEP slice_id overflow".to_owned(),
-                            detail: String::new(),
-                        });
-                    }
-                    cb(prev as u32);
-                }
-                if pos != slice.len() {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "RDEP delta trailing bytes".to_owned(),
-                        detail: String::new(),
-                    });
-                }
-            }
-            SIFT_RDEP_ENC_RUNS => {
-                let nruns = varint_get(slice, &mut pos).ok_or_else(|| SiftError::CorruptIndex {
-                    msg: "RDEP truncated run count".to_owned(),
-                    detail: String::new(),
-                })?;
-                if nruns == 0 {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "RDEP empty runs posting".to_owned(),
-                        detail: String::new(),
-                    });
-                }
-                let mut prev = 0u64;
-                for r in 0..nruns {
-                    let gap =
-                        varint_get(slice, &mut pos).ok_or_else(|| SiftError::CorruptIndex {
-                            msg: "RDEP truncated run gap".to_owned(),
-                            detail: String::new(),
-                        })?;
-                    let rlen_m1 =
-                        varint_get(slice, &mut pos).ok_or_else(|| SiftError::CorruptIndex {
-                            msg: "RDEP truncated run len".to_owned(),
-                            detail: String::new(),
-                        })?;
-                    let start_s = if r == 0 { gap } else { prev + 1 + gap };
-                    let rlen = rlen_m1 + 1;
-                    if start_s > u64::from(u32::MAX) || rlen > u64::from(u32::MAX) - start_s + 1 {
-                        return Err(SiftError::CorruptIndex {
-                            msg: "RDEP run overflow".to_owned(),
-                            detail: String::new(),
-                        });
-                    }
-                    for q in 0..rlen {
-                        cb((start_s + q) as u32);
-                    }
-                    prev = start_s + rlen;
-                }
-                if pos != slice.len() {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "RDEP runs trailing bytes".to_owned(),
-                        detail: String::new(),
-                    });
-                }
-            }
-            SIFT_RDEP_ENC_BITMAP => {
-                let bm_base =
-                    varint_get(slice, &mut pos).ok_or_else(|| SiftError::CorruptIndex {
-                        msg: "RDEP truncated bitmap base".to_owned(),
-                        detail: String::new(),
-                    })?;
-                let nbits = varint_get(slice, &mut pos).ok_or_else(|| SiftError::CorruptIndex {
-                    msg: "RDEP truncated bitmap nbits".to_owned(),
-                    detail: String::new(),
-                })?;
-                if nbits == 0 {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "RDEP empty bitmap".to_owned(),
-                        detail: String::new(),
-                    });
-                }
-                let nbytes = (nbits as usize).div_ceil(8);
-                if slice.len() - pos != nbytes
-                    || bm_base > u64::from(u32::MAX)
-                    || nbits > u64::from(u32::MAX) - bm_base + 1
-                {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "RDEP invalid bitmap bounds".to_owned(),
-                        detail: String::new(),
-                    });
-                }
-                for (bi, &byte) in slice[pos..].iter().enumerate() {
-                    let mut v = byte;
-                    while v != 0 {
-                        let bit = v.trailing_zeros() as usize;
-                        let idx = (bi * 8 + bit) as u64;
-                        if idx < nbits {
-                            cb((bm_base + idx) as u32);
-                        }
-                        v &= v - 1;
-                    }
-                }
-            }
-            other => {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("RDEP unknown posting encoding {other}"),
-                    detail: String::new(),
-                });
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_all(&self) -> Result<(), SiftError> {
-        let mut prev: Option<(RdepEntry, &[u8])> = None;
-        for i in 0..self.hdr.nentries as usize {
-            let e = self.entry_at(i)?;
-            let k = self.key_slice(&e)?;
-            if let Some((pe, pk)) = prev {
-                let ord = pe
-                    .domain
-                    .cmp(&e.domain)
-                    .then_with(|| pe.binding_id.cmp(&e.binding_id))
-                    .then_with(|| pe.key_hash.cmp(&e.key_hash))
-                    .then_with(|| pe.key_len.cmp(&e.key_len))
-                    .then_with(|| pk.cmp(k));
-                if ord != Ordering::Less {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "RDEP entries not strictly sorted".to_owned(),
-                        detail: String::new(),
-                    });
-                }
-            }
-            self.decode_posting(&e, |_| {})?;
-            prev = Some((e, k));
-        }
-        Ok(())
-    }
 }

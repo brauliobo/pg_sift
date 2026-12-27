@@ -6,10 +6,6 @@
 //!   and zero-base-decode remap engine
 //! - Dependency graph impact propagation (`impact`, `probe`, `route`, `read_rdep`, `cache`)
 
-pub mod deps_read;
-
-pub use deps_read::LookupDepsReader;
-
 use std::collections::HashMap;
 
 use sift_host::SiftError;
@@ -31,10 +27,6 @@ pub const SIFT_LDEP_HDR_BYPASS_ONLY: u16 = 1;
 pub const SIFT_LDEP_HDR_HAS_REFS: u16 = 2;
 pub const SIFT_LDEP_HDR_HAS_RDEP: u16 = 4;
 pub const SIFT_LDEP_HDR_REFS_POOLED: u16 = 8;
-pub(crate) const SIFT_LDEP_HDR_KNOWN_FLAGS: u16 = SIFT_LDEP_HDR_BYPASS_ONLY
-    | SIFT_LDEP_HDR_HAS_REFS
-    | SIFT_LDEP_HDR_HAS_RDEP
-    | SIFT_LDEP_HDR_REFS_POOLED;
 
 pub const SIFT_LDEP_CODEC_NONE: u16 = 0;
 pub const SIFT_LDEP_CODEC_FIXED64: u16 = 1;
@@ -46,11 +38,6 @@ pub const SIFT_LDEP_SLOT_FK_COMPLETE: u32 = 2;
 pub const SIFT_LDEP_SLOT_MAP_COMPLETE: u32 = 4;
 pub const SIFT_LDEP_SLOT_HAS_REFS: u32 = 8;
 pub const SIFT_LDEP_SLOT_CANDIDATE_ONLY: u32 = 16;
-pub(crate) const SIFT_LDEP_SLOT_KNOWN_FLAGS: u32 = SIFT_LDEP_SLOT_BYPASS
-    | SIFT_LDEP_SLOT_FK_COMPLETE
-    | SIFT_LDEP_SLOT_MAP_COMPLETE
-    | SIFT_LDEP_SLOT_HAS_REFS
-    | SIFT_LDEP_SLOT_CANDIDATE_ONLY;
 
 pub const SIFT_KJ_SPEC_ENC_TAG: u64 = 1;
 

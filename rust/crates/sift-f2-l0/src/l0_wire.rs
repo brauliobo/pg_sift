@@ -359,20 +359,6 @@ pub fn l0_slab_sum_ok(page: &[u8; BLCKSZ], allow_dir: bool) -> bool {
     }
 }
 
-/// Reads an `L0SD` directory struct from a page (`SIFT_L0_DIR`).
-pub(crate) fn read_dir_from_page(
-    page: &[u8; BLCKSZ],
-) -> Result<(L0SlabPageHeader, L0ShardDirData), SiftError> {
-    let pr = PageReader::open(page)?;
-    let pay = pr.payload();
-    let hdr = L0SlabPageHeader::decode(pay)?;
-    if hdr.magic != SIFT_L0_SLAB_MAGIC || !hdr.is_dir() {
-        return Err(corrupt("page is not an L0SD shard directory"));
-    }
-    let dir = L0ShardDirData::decode(&pay[SIFT_L0_SLAB_HDR_SIZE..])?;
-    Ok((hdr, dir))
-}
-
 /// Summary of a validated L0 slab page header + PG header metadata.
 #[derive(Copy, Clone, Debug)]
 pub struct SlabPageSummary {

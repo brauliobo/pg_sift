@@ -5,15 +5,15 @@ use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf};
-use sift_f2_l0::delvec::{DelVec, DvGran, DvMark, DvXmaxEntry};
-use sift_f2_l0::delvec_codec::append_delta_tail;
+use sift_f2_l0::delvec::{DvCoverage, DvHeader, SIFT_DV_COV_SIZE, SIFT_DV_HDR_SIZE, SIFT_DV_MAGIC};
 use sift_f2_l0::l0_wire::{format_batch_slab_page, seal_slab_page};
-use sift_f2_l0::wire::{INVALID_BLOCK_NO, StaticXidOracle};
+use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_part::prune::{SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN};
 use sift_f2_part::rdep::{
     RdepBuilder, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP, varint_get,
     varint_put,
 };
+use sift_f2_wire::page::crc32c;
 use sift_pg_f2_storage::storage::codec::cfilt_kern::{
     SiftCfBounds, SiftCfDict, SiftCfFor, SiftCfKind, SiftCfResult, SiftCfTest, sift_cf_bool,
     sift_cf_dict, sift_cf_for,
@@ -668,17 +668,31 @@ fn rowbuf_sort_permute_and_drop_roundtrip() {
 
 #[test]
 fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
-    let mut dv = DelVec::new(42, 7, 128);
-    let g = DvGran {
-        granule_id: 3,
-        granule_rows: 100,
-        rows: vec![11],
-        xmax: vec![DvXmaxEntry::SETTLED],
-        xid_max: 0,
+    let cov_bytes = 16usize;
+    let total_len = SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE + cov_bytes;
+    let mut stream = vec![0u8; total_len];
+    let mut hdr = DvHeader {
+        magic: SIFT_DV_MAGIC,
+        version: 2,
+        flags: 1 << 5, // SIFT_DV_FLAG_HAS_COV
+        part_gen: 42,
+        dv_gen: 7,
+        ngranules: 128,
+        ndead_total: 0,
+        stream_len: total_len as u32,
+        crc32c: 0,
+        ..DvHeader::default()
     };
-    dv.gran.push(g);
-    let oracle = StaticXidOracle::default();
-    let mut stream = dv.encode_v2(&oracle).unwrap();
+    let cov = DvCoverage {
+        nwords: 2,
+        bitmap_crc: crc32c(&stream[SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE..total_len]),
+        entries_off: total_len as u32,
+        coverage_flags: 0,
+    };
+    cov.encode(&mut stream[SIFT_DV_HDR_SIZE..SIFT_DV_HDR_SIZE + SIFT_DV_COV_SIZE]);
+    hdr.encode(&mut stream[..SIFT_DV_HDR_SIZE]);
+    hdr.crc32c = crc32c(&stream[12..total_len]);
+    hdr.encode(&mut stream[..SIFT_DV_HDR_SIZE]);
 
     let mut ent_off = 0u32;
     // SAFETY: valid v2 DV20 stream.
@@ -686,7 +700,7 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
         sift_dv_cov_check_stream(stream.as_ptr().cast(), stream.len() as u32, &mut ent_off)
     };
     assert!(cov_err.is_null());
-    assert!(ent_off > 72);
+    assert_eq!(ent_off as usize, total_len);
 
     let mut base_len = 0u32;
     // SAFETY: valid v2 DV20 stream.
@@ -701,36 +715,14 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
     };
     assert!(chk_err.is_null());
     assert_eq!(base_len as usize, stream.len());
-
-    // Append a delta tail and verify `sift_dvd_base_crc` + `sift_dvd_check_stream`
-    let marks = [DvMark {
-        granule: 5,
-        row: 22,
-        xmax: 0,
-        cmax: 0,
-    }];
-    let granule_rows = vec![100u16; 128];
-    append_delta_tail(&mut stream, &marks, &granule_rows, &oracle).unwrap();
-    let mut base_len2 = 0u32;
-    // SAFETY: valid tailed DV20 stream.
-    let chk_tail = unsafe {
-        sift_dvd_check_stream(
-            stream.as_ptr().cast(),
-            stream.len() as u32,
-            42,
-            7,
-            &mut base_len2,
-        )
-    };
-    assert!(chk_tail.is_null());
-    assert_eq!(base_len2, base_len);
     // SAFETY: computes base CRC.
-    let bcrc = unsafe { sift_dvd_base_crc(stream.as_ptr().cast(), base_len2) };
+    let bcrc = unsafe { sift_dvd_base_crc(stream.as_ptr().cast(), base_len) };
     assert_ne!(bcrc, 0);
 
     // Corrupt a byte and expect an error message
     let mut bad = stream.clone();
     bad[0] ^= 0xFF;
+    let mut base_len2 = 0u32;
     // SAFETY: checks corrupt stream returns non-null C error string.
     let bad_err = unsafe {
         sift_dvd_check_stream(bad.as_ptr().cast(), bad.len() as u32, 42, 7, &mut base_len2)

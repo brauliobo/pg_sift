@@ -29,29 +29,17 @@ pub use lock::{
     spec_aborted, spec_end, spec_flushed, spec_probe, spec_range_key, spec_stage, spec_succeeded,
 };
 pub use row::{
-    RowPackBlock, RowPackCell, RowPackRow, SIFT_MOVED_PARTITIONS_TID, SIFT_ROW_PACK_EXT_SENTINEL,
-    SIFT_ROW_PACK_INLINE_MAX, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_SAMPLE_BLOCKS,
+    SIFT_MOVED_PARTITIONS_TID, SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_INLINE_MAX,
+    SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_SAMPLE_BLOCKS,
     SIFT_ROW_PACK_SHARE_PERCENT, SIFT_ROW_PACK_VER, SIFT_ROW_PACK_VER_1, SIFT_RPACK_CODEC_LZ4,
     SIFT_RPACK_CODEC_MASK, SIFT_RPACK_CODEC_RAW, SIFT_RPACK_FLAG_HAS_WIDE, SIFT_RPACK_FLAG_NONE,
-    SiftRowPackBlockEntry, SiftRowPackBlockEntryV2, SiftRowPackCol, SiftRowPackHdr, SiftRowState,
-    TmFailureData, TmResult, build_row_pack, build_row_pack_with_share, read_row_pack_block,
-    row_dead_to_all, row_state_result, row_version_with_deltas, verify_row_pack,
+    SiftRowPackBlockEntry, SiftRowPackBlockEntryV2, SiftRowPackCol, SiftRowPackHdr,
 };
-pub use vm::{
-    OrphanPrep, OrphanTracker, RecycledRun, SIFT_VM_ALL_FROZEN, SIFT_VM_ALL_VISIBLE,
-    SIFT_VM_EVEN_BITS, VblockRecycler, VmBitmap, VmClearRange, VmFractions, VmLeaseSlot,
-    VmLeaseTable, VmMeta, VmOrphanSeen, VmVacuumInput, VmVacuumPass, VmVacuumReport, VmWalKind,
-    VmWalRecord, vm_horizon_xid,
-};
+pub use vm::VmClearRange;
 
 use sift_host::SiftError;
 
 #[inline]
 pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_data(msg)
-}
-
-#[inline]
-pub(crate) fn invalid(msg: impl Into<String>) -> SiftError {
-    SiftError::invalid(msg)
 }

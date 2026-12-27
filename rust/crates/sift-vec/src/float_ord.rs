@@ -63,15 +63,6 @@ pub use sift_abi::float::f8_cmp;
 /// `Ordering` wrapper over PostgreSQL `float8` total order.
 pub use sift_abi::float::f8_order as f8_total_cmp;
 
-/// Whether `x` replaces `cur` as minimum or maximum, matching PostgreSQL's
-/// `float8smaller` / `float8larger` (`sift_f8_takes`): on equal values
-/// (`-0.0` vs `+0.0`, or two NaNs), the later operand wins.
-#[inline]
-pub(crate) fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
-    let c = f8_cmp(x, cur);
-    if is_min { c <= 0 } else { c >= 0 }
-}
-
 /// Makes a NaN quiet while preserving its sign and payload (`sift_f8_quiet`).
 #[inline]
 pub fn f8_quiet(nan: f64) -> f64 {
