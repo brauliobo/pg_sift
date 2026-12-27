@@ -2,6 +2,10 @@
 use super::*;
 use crate::plan::host::inlines::{guc_args, host_op, pack};
 
+fn star_join_parts() -> u64 {
+    guc_args(7).u[0] >> 32
+}
+
 pub fn star_leaves_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
     let [sub, i1, ..] = io.i;
     let [a0, a1, a2, a3, a4, _] = io.a;
@@ -290,8 +294,6 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
             3 => tfn(208, sift_star_radix_spill_dim as *mut c_void, &[a0, a1, a2]).map(|_| 0),
             4 => {
-                let g7 = guc_args(7);
-                let maxp = (g7.u[0] >> 32) & 0xFFFF;
                 let mut ok = false;
                 let r = tfn(
                     173,
@@ -301,7 +303,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                         a1,
                         a2,
                         a3,
-                        maxp,
+                        star_join_parts(),
                         u64::from(a4 != 0),
                         a5,
                         p2u((&mut ok as *mut bool).cast()),
@@ -410,10 +412,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 pack!(ap, p = [a0, a2, a3].map(u2p), u[1] = [a1, a4, a5], i = [14]);
                 op_e(408, 3, ap).map(|_| 0)
             }
-            11 => {
-                let g7 = guc_args(7);
-                Ok((g7.u[0] >> 32) & 0xFFFF)
-            }
+            11 => Ok(star_join_parts()),
             12 => {
                 host_op!(ap, 201, u = [9])?;
                 Ok(ap.u[0])

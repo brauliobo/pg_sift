@@ -10,6 +10,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use super::cache_prog::CSiftPhase;
 use super::prog_sql::{explain_resource_inner, resource_identity_inner};
 use super::{ERRCODE_OBJECT_NOT_IN_PREREQ, sift_par_host_pfree};
+use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 use crate::crt::explain_json::{
     CExplainLine, CStringInfoData, sift_explain_begin, sift_explain_end, sift_explain_int,
     sift_explain_pct, sift_rs_r3_explain_format_refusal,
@@ -297,14 +298,6 @@ pub unsafe extern "C" fn sift_explain_wanted(es: *mut c_void) -> bool {
     unsafe { pg::sift_crt_pg_explain_state(es) != 0 }
 }
 
-#[repr(C)]
-struct CIndexStats {
-    rows: u64,
-    dead_rows: u64,
-    buffered_rows: u64,
-    segments: i32,
-}
-
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_explain_index(es: *mut c_void, indexoid: u32) {
     // SAFETY: reads index stats and formats `Sift Index State` line.
@@ -312,12 +305,7 @@ pub unsafe extern "C" fn sift_explain_index(es: *mut c_void, indexoid: u32) {
         if !sift_explain_wanted(es) {
             return;
         }
-        let mut st = CIndexStats {
-            rows: 0,
-            dead_rows: 0,
-            buffered_rows: 0,
-            segments: 0,
-        };
+        let mut st = CSiftIndexStats::default();
         let ok = pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
             super::return_value(out, |result| {
                 super::leaf_op::explain_index_stats(
@@ -349,7 +337,7 @@ pub unsafe extern "C" fn sift_explain_index(es: *mut c_void, indexoid: u32) {
             c"Sift Segments".as_ptr(),
             ptr::null(),
             c"segments".as_ptr(),
-            i64::from(st.segments),
+            st.segments,
             1,
         );
         sift_explain_int(
@@ -357,7 +345,7 @@ pub unsafe extern "C" fn sift_explain_index(es: *mut c_void, indexoid: u32) {
             c"Sift Buffered Rows".as_ptr(),
             ptr::null(),
             c"buffered rows".as_ptr(),
-            st.buffered_rows as i64,
+            st.buffered_rows,
             1,
         );
         let pct = if st.rows != 0 {
