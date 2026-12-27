@@ -7,6 +7,12 @@
 #include "../../src/core/cmp.h"
 #include "core/testrng.h"
 
+#ifndef SIFT_BLK
+#define SIFT_BLK(t)        ((uint32_t)((t) >> 16))
+#define SIFT_OFF(t)        ((uint32_t)((t) & 0xffff))
+#define SIFT_GID(t)        ((uint32_t)((t) >> (16 + SIFT_GROUP_SHIFT)))
+#endif
+
 #define MAXN 200000
 
 static uint64_t rng = 0x9e3779b97f4a7c15ull;

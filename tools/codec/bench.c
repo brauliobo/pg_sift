@@ -8,6 +8,12 @@
 #include <time.h>
 #include "data.h"
 #include "../../src/bm25/bitmap/bitmap.h"
+
+#ifndef SIFT_BLK
+#define SIFT_BLK(t)        ((uint32_t)((t) >> 16))
+#define SIFT_OFF(t)        ((uint32_t)((t) & 0xffff))
+#define SIFT_GID(t)        ((uint32_t)((t) >> (16 + SIFT_GROUP_SHIFT)))
+#endif
 #include "../../src/core/cmp.h"
 #include "baselines.h"
 #include "core/testrng.h"

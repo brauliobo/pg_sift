@@ -394,7 +394,7 @@ void sift_r3_arr_iter_end(void *it) { (it ? (array_free_iterator(it), 0) : 0); }
 bool sift_cm_jsonb_desc_attr_info(uint64 typid) { return sift_shred_array_elem_ok(get_element_type((Oid) typid)); }
 void sift_cm_jsonb_present_mask(uint64 info, int64 col, bool *result_out) { HeapTuple tp = SearchSysCache2(ATTNUM, ObjectIdGetDatum((Oid) info), Int16GetDatum((AttrNumber) col)); *result_out = !HeapTupleIsValid(tp) || !((Form_pg_attribute) GETSTRUCT(tp))->attnotnull; if (HeapTupleIsValid(tp)) ReleaseSysCache(tp); }
 bool sift_r3_recheck_json_null_cast_raises(void) { return SIFT_JSON_NULL_CAST_RAISES; }
-void sift_cm_recheck_numeric_int8(void *p0, int64 *out_i0, bool *out_b0) { (uint64) (*out_i0 = sift_numeric_int8(p0, out_b0)); }
+void sift_cm_recheck_numeric_int8(void *p0, int64 *out_i0, bool *out_b0) { *out_i0 = sift_numeric_int8(p0, out_b0); }
 uint32 sift_r3_shred_limit(int which, uint32 def) { uint32 d = (uint32) def; return which == 0 ? sift_limit_or(shred_elems, d) : which == 1 ? sift_limit_or(shred_keys, d) : which == 3 ? sift_limit_or(shred_spec_bytes, d) : which == 4 ? sift_limit_or(shred_leaves, d) : which == 5 ? sift_limit_or(shred_groups, d) : which == 6 ? sift_limit_or(shred_steps, d) : which == 7 ? sift_limit_or(shred_text, d) : sift_limit_or(shred_key_bytes, d); }
 SiftStatus sift_r3_arr_iter_begin(void *p0, uint32 *elem_oid_out, void **it_out, SiftErrBuf *err) { CF_TRY(err, ArrayType *arr = p0; Oid elem = ARR_ELEMTYPE(arr); ArrayMetaState meta = {.element_type = elem}; sift_rs_shred_arr_elem_meta(elem, FLOAT8PASSBYVAL, &meta.typlen, &meta.typbyval, &meta.typalign), (*elem_oid_out = elem), (*it_out = array_create_iterator(arr, 0, &meta))); }
 SiftStatus sift_r3_arr_iter_next(void *it, uint32 elem_oid, void *out, bool *has_next_out, SiftErrBuf *err) {
@@ -797,7 +797,7 @@ int sift_srcfold_bounds(const SiftAggVexpr *q, SiftSrcBound *o) {
 		o[nb + i] = (SiftSrcBound) {.slot = q->inset[i].slot, .has_lo = true, .lo = q->inset[i].vmin, .has_hi = true, .hi = q->inset[i].vmax, .nvals = q->inset[i].n, .vals = q->inset[i].vals};
 	return nb + q->ninsets;
 }
-void sift_cm_fold_chunk(void *stats, void *p1) { (((SiftAggScanStats *) stats)->chunks++, (int) (((SiftAggScanStats *) stats)->bridge_tids += ((const SiftTidBridge *) p1)->ntids)); }
+void sift_cm_fold_chunk(void *stats, void *p1) { ((SiftAggScanStats *) stats)->chunks++; ((SiftAggScanStats *) stats)->bridge_tids += ((const SiftTidBridge *) p1)->ntids; }
 const SiftAggInput *sift_srcfold_input(const SiftSrcFold *f) { return &f->in; }
 bool sift_srcfold_joins_none(const SiftSrcFold *f) { return f->pipe && sift_agg_star_joins_none(f->a.star); }
 int sift_srcfold_nranges(const SiftAggVexpr *quals, int i0) { return ((const SiftAggVexpr *) quals)->set[i0].nranges; }
@@ -912,5 +912,5 @@ SiftStatus sift_cm_fold_scan_end(void *p0, SiftErrBuf *eb) { CF_TRY(eb, SiftSrcF
 SiftStatus sift_cm_fold_scan_quals(int64 nkeys, void *keys, void *p0, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, List *q = NIL; for (int i = 0; i < (int) nkeys; i++) if (((ScanKey) keys)[i].sk_strategy != COL_STRAT_JSONB_EXISTS && ((ScanKey) keys)[i].sk_strategy != COL_STRAT_JSONB_TYPE) q = lappend(q, fold_key_clause(p0, &((ScanKey) keys)[i])); *result_out = q); }
 void * sift_cm_fold_state(void *p0) { SiftSrcFold *f = p0; return f->rs; }
 SiftStatus sift_cm_fold_uncast(void *p0, void *p1, SiftErrBuf *eb) { CF_TRY(eb, SiftSrcFold *f = p0; sift_agg_bq_filter(f->bq_uncast, p1)); }
-void sift_cm_fold_update_stats(void *p0, void *p1) { SiftSrcFold *f = p0; const uint64 *a = p1; SiftAggScanStats *s = f->a.stats; ((s->grans = a[0]), (s->grans_pruned_zone = a[1]), (s->grans_pruned_skip = a[2]), (s->grans_pruned_search = a[3]), (s->bridge_rows = a[4]), (s->rows = a[5]), (s->heap_vet_rows = a[6]), (s->log_vet_rows = a[7]), (s->heap_reread_rows = a[8]), (int) (s->point_rows = a[9])); }
+void sift_cm_fold_update_stats(void *p0, void *p1) { SiftSrcFold *f = p0; const uint64 *a = p1; SiftAggScanStats *s = f->a.stats; s->grans = a[0]; s->grans_pruned_zone = a[1]; s->grans_pruned_skip = a[2]; s->grans_pruned_search = a[3]; s->bridge_rows = a[4]; s->rows = a[5]; s->heap_vet_rows = a[6]; s->log_vet_rows = a[7]; s->heap_reread_rows = a[8]; s->point_rows = a[9]; }
 SiftStatus sift_cm_fold_vectors(void *p0, void *old_cx, SiftErrBuf *eb) { CF_TRY(eb, SiftSrcFold *f = p0; for (int i = 0; i < f->in.ncols; i++) { f->vec[i].type = f->in.col[i].type; SIFT_INVARIANT(f->in.col[i].path == NIL || f->residual == NIL, "a member of a document of %s is read for rows a qual of the fold leaves out", sift_rel_label(f->a.spec->relid)); } MemoryContextSwitchTo(old_cx)); }
