@@ -33,7 +33,7 @@ SIFT_RS_LIB := $(or $(SIFT_RS_PREBUILT),$(SIFT_CARGO_TARGET)/$(SIFT_CARGO_PROFIL
 SIFT_RS_FLAGS_STAMP := $(SIFT_CARGO_TARGET)/.rs-flags-$(SIFT_CARGO_PROFILE)
 
 # Lazy (=) so `make build-inputs` does not invoke $(CC) via SIFT_TARGET.
-SIFT_RUSTFLAGS = --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))=. -C relocation-model=pic -C symbol-mangling-version=v0 -C llvm-args=-fp-contract=off$(if $(findstring x86_64,$(SIFT_TARGET)), -C target-cpu=x86-64 -C force-frame-pointers=yes,$(if $(SIFT_LINUX_ARM64), -C target-cpu=generic))$(if $(filter 0,$(SIFT_FAST_DEBUG)), -C debuginfo=2)
+SIFT_RUSTFLAGS = --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))=. -C relocation-model=pic -C symbol-mangling-version=v0 -C llvm-args=-fp-contract=off$(if $(findstring x86_64,$(SIFT_TARGET)), -C target-cpu=x86-64,$(if $(SIFT_LINUX_ARM64), -C target-cpu=generic))$(if $(filter 0,$(SIFT_FAST_DEBUG)), -C debuginfo=2)
 
 # Link-time flags on Linux keep libsift_rs.a and libgcc_eh.a hidden and avoid DT_NEEDED: libgcc_s.so.
 ifeq ($(shell uname -s),Linux)
