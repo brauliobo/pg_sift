@@ -8,7 +8,6 @@ pub mod blob;
 pub mod check;
 pub mod chunk;
 pub mod combinator;
-pub mod cursor;
 pub mod ffi_wrap;
 
 pub use blob::{ListEncoder, ef_decode, ef_pack, ef_rank, encode_blob, encode_blob_size};
@@ -20,7 +19,6 @@ pub use chunk::{
     grp_andnot, grp_count, grp_count_mask, grp_or2, grp_tids, offmask_and, offmask_andnot,
     offmask_or, offmask_popcount,
 };
-pub use cursor::BitmapCursor;
 pub use ffi_wrap::{
     check_blob_cstr, chunk_check_cstr, chunk_decode_array_into, chunk_encode_with_scan,
     decode_keylist_cstr,
@@ -248,20 +246,23 @@ pub fn om_scan(om: &[u64]) -> (u32, u32) {
     (count, maxbit)
 }
 
-fn gallop_ge<T: Ord>(slice: &[T], start: usize, target: T) -> usize {
-    let n = slice.len();
+#[inline]
+fn gallop_ge<T: Ord>(
+    slice: &[T],
+    start: usize,
+    target: T,
+    below: impl FnOnce(&[T], T) -> usize,
+) -> usize {
     let mut step = 1usize;
     let mut lo = start;
     let mut hi = start;
-    while hi < n && slice[hi] < target {
+    while hi < slice.len() && slice[hi] < target {
         lo = hi + 1;
         hi = hi.saturating_add(step);
-        step <<= 1;
+        step = step.saturating_mul(2);
     }
-    if hi > n {
-        hi = n;
-    }
-    while lo < hi {
+    hi = hi.min(slice.len());
+    while hi > lo + 64 {
         let mid = lo + (hi - lo) / 2;
         if slice[mid] < target {
             lo = mid + 1;
@@ -269,21 +270,34 @@ fn gallop_ge<T: Ord>(slice: &[T], start: usize, target: T) -> usize {
             hi = mid;
         }
     }
-    lo
+    if hi > lo + 8 {
+        return lo + below(&slice[lo..hi], target);
+    }
+    lo + slice[lo..hi].partition_point(|x| *x < target)
 }
 
-/// First index `>= start` in sorted `tids` with `tid_gid(tids[idx]) >= gid` (`gallop_tid`).
-pub fn gallop_tid(tids: &[SiftTid], start: usize, gid: u32) -> usize {
-    let lim = (u64::from(gid)) << (16 + SIFT_GROUP_SHIFT);
-    gallop_ge(tids, start, lim)
+#[inline]
+pub fn gallop_tid(
+    tids: &[SiftTid],
+    start: usize,
+    gid: u32,
+    below: impl FnOnce(&[u64], u64) -> usize,
+) -> usize {
+    gallop_ge(
+        tids,
+        start,
+        u64::from(gid) << (16 + SIFT_GROUP_SHIFT),
+        below,
+    )
 }
 
-/// First index `>= start` in sorted `keys` with `keys[idx] >= target` (`gallop32`).
 pub fn gallop32(keys: &[u32], start: usize, target: u64) -> usize {
     let Ok(t) = u32::try_from(target) else {
         return keys.len();
     };
-    gallop_ge(keys, start, t)
+    gallop_ge(keys, start, t, |values, limit| {
+        values.iter().filter(|&&x| x < limit).count()
+    })
 }
 
 #[inline]

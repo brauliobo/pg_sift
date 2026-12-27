@@ -84,13 +84,14 @@ pub unsafe fn host_regrow_in<T>(
     if raw.is_null() {
         return;
     }
-    if !buf.is_null() {
+    let old = *buf;
+    if !old.is_null() {
         if len > 0 {
-            // SAFETY: old `*buf` holds `len <= *cap < ncap` initialized elements.
-            unsafe { ptr::copy_nonoverlapping(*buf, raw, len as usize) };
+            // SAFETY: `old` holds `len <= *cap < ncap` initialized elements.
+            unsafe { ptr::copy_nonoverlapping(old, raw, len as usize) };
         }
-        // SAFETY: `*buf` was allocated by `sift_host_alloc`.
-        unsafe { sift_host_free(*buf) };
+        // SAFETY: `old` was allocated by `sift_host_alloc`.
+        unsafe { sift_host_free(old) };
     }
     *buf = raw;
     *cap = ncap;

@@ -1,11 +1,5 @@
 #![forbid(unsafe_code)]
 
-//! Complete Portable BM25 Engine (`sift-bm25`) — 100% wire-compatible with PostgreSQL,
-//! SQLite, and MariaDB Sift indexes (`FMT1..FMT11`, `FST1`, `SiftBmw128`, `live2` `BND2`).
-//!
-//! Zero `unsafe` code and zero PostgreSQL headers: all page I/O and interrupt checks flow
-//! through `H: sift_host::Host`.
-
 pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 pub mod analyze;
 pub mod bitmap;
@@ -28,11 +22,9 @@ pub mod planner_rules;
 pub mod posting;
 pub mod query;
 pub mod rank;
-pub mod runs_merge;
 pub mod runs_ops;
 pub mod score_fallback;
 pub mod segment;
-pub mod stream;
 pub mod varint;
 pub mod walk_driver;
 pub mod walk_verify;

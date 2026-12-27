@@ -5,11 +5,10 @@
 //! Matches `src/bm25/dict/{fst.h,fst_int.h,fst.c,fst_nfa.c}` byte-for-byte.
 
 use sift_abi::varint::put_varint;
-use sift_host::{Host, SiftError};
+use sift_host::SiftError;
 
 use crate::SIFT_MAX_TERM_BYTES;
 use crate::dict::nfa::{Nfa, NfaBits};
-use crate::stream::StreamReader;
 use crate::varint::{fnv1a_64, get_varint64_n};
 
 pub const SIFT_FST_MAGIC: u32 = 0x4653_5431; // "FST1"
@@ -808,16 +807,6 @@ impl Fst {
             body_len,
             root_off,
         })
-    }
-
-    /// Opens an FST directly from a [`StreamReader`].
-    pub fn open_stream<H: Host>(
-        sr: &mut StreamReader<'_, H>,
-        off: u64,
-        len: usize,
-    ) -> Result<Self, SiftError> {
-        let buf = sr.read_vec(off, len)?;
-        Self::open_mem(buf)
     }
 
     #[inline]

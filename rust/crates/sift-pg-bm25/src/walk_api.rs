@@ -100,12 +100,6 @@ pub(super) const fn typealign8(v: u64) -> u64 {
     (v + 7) & !7
 }
 
-#[inline]
-fn dl_row_bytes(code: c_int, n: u16) -> u64 {
-    let bits = 16u64 >> (code as u32);
-    (u64::from(n) * bits).div_ceil(8)
-}
-
 pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::Arguments<'_>) -> ! {
     struct WalkBuf {
         b: [u8; 384],
@@ -204,7 +198,8 @@ unsafe fn walk_docs(w: &mut Walk) {
                 if !row.is_null() {
                     let mut bad_off: c_int = 0;
                     let mut bad_dl: u16 = 0;
-                    let rb = dl_row_bytes((*dm).dlcode, ix.rowlen[p]);
+                    let rb = sift_bm25::segment::dl_row_bytes((*dm).dlcode, ix.rowlen[p] as usize)
+                        as u64;
                     (*w.st).parts.docmap_dl += rb;
                     (*w.st).parts.docmap_presence -= rb;
                     if !sift_rs_walk_check_dl_row(

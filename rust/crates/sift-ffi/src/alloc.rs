@@ -88,5 +88,6 @@ unsafe impl GlobalAlloc for SiftSystemAlloc {
     }
 }
 
+#[cfg(not(test))]
 #[global_allocator]
 static GLOBAL_ALLOC: SiftSystemAlloc = SiftSystemAlloc;

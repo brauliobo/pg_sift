@@ -5,7 +5,6 @@ use sift_host::SiftError;
 
 use crate::bitmap::blob::ef_decode;
 use crate::bitmap::chunk::grp_tids;
-use crate::bitmap::cursor::BitmapCursor;
 use crate::bitmap::{
     PACKED_TYPE, SIFT_BLOB_GROUPED, SIFT_BLOB_LIST, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES,
     SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SiftGrp, SiftTid, ef_highs, ef_l, ef_lows, group_width_ok,
@@ -474,10 +473,21 @@ pub fn decode_blob_tids(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
     match blob_kind(blob) {
         SIFT_BLOB_LIST => decode_keylist(blob),
         SIFT_BLOB_GROUPED => {
-            let mut cur = BitmapCursor::from_blob(blob)?;
+            check_blob(blob)?;
+            let ng = u32_at(blob, 8);
+            let wide = ((blob[0] >> 4) & SIFT_F_POFF64) != 0;
+            let layout = crate::bitmap::GroupedTableLayout::new(ng, wide);
+            let payload = &blob[grouped_table_bytes(ng, wide)..];
             let mut out = Vec::new();
-            while let Some(g) = cur.next_group()? {
-                grp_tids(g, None, &mut out);
+            for i in 0..ng as usize {
+                let key = u32_at(blob, layout.key_off + 4 * i);
+                let base = u32_at(blob, layout.base_off + 4 * i);
+                let end = u32_at(blob, layout.base_off + 4 * (i + 1));
+                let lo = layout.read_poff(blob, i) as usize;
+                let hi = layout.read_poff(blob, i + 1) as usize;
+                let group =
+                    decode_group_payload(key >> 8, key as u8, base, end - base, &payload[lo..hi])?;
+                grp_tids(&group, None, &mut out);
             }
             Ok(out)
         }

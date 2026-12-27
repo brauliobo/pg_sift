@@ -10,20 +10,15 @@ use sift_f1_store::dict::{
 };
 use sift_f1_store::enc::{
     ChunkMeta, ColStore, ColWbufKeyPageHead, DltaRowRec, DltaWbufHeader, SIFT_COL_FORMAT_MAX_READ,
-    SIFT_COL_FORMAT_MIN_READ, SIFT_COL_FORMAT_WBUFKEY, SIFT_COLENC_CC, SIFT_COLENC_CONST,
-    SIFT_COLENC_FOR, SIFT_COLENC_ISTR, SIFT_COLENC_PACK, SIFT_COLENC_STRS, SIFT_TBL_PAGE_OVFDATA,
-    SIFT_TBL_REC_OVF, SiftCZone, col_format_supported, decode_f1_unit, encode_colk_unit,
-    encode_colu_unit, encode_i64_chunk, encode_str_chunk, parse_f1_chunk,
+    SIFT_COL_FORMAT_MIN_READ, SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_FOR, SIFT_COLENC_ISTR,
+    SIFT_COLENC_PACK, SIFT_COLENC_STRS, SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_OVF,
+    col_format_supported, decode_f1_unit, encode_colk_unit, encode_colu_unit, encode_i64_chunk,
+    encode_str_chunk, parse_f1_chunk,
 };
 use sift_f1_store::f1_preagg::{
     ColpHeader, CubeMeasureData, F1CubeBlob, F1CubeDim, F1LeafAgg, F1RollupBlob, HLL_MAGIC,
     RUNS_MAGIC, SETS_EXACT, SETS_MAGIC, SIFT_CAGG_SUMSQ_OVF, SetsLeafRecord, SetsSectionHeader,
     decode_colh_hll, encode_colh_hll, encode_colt_bloom, pagg_version_for_minor,
-};
-use sift_f1_store::f1_scope::{
-    ConnStamp, SIFT_SUPER_LEAF_OK, ScopeSuperBlock, SegmentScopeMeta, SuperLeaf, decode_dsets_blob,
-    encode_dsets_blob, super_x_dsets, super_x_extra, super_x_has_rollup, super_x_merged,
-    super_x_pack, valrun_seg_entry,
 };
 use sift_f1_store::gorder::{
     CogdBlock, CogdBuildOpts, CogdGroupEntry, CogdTrailer, SIFT_CGORD_ROWS, SIFT_CGORD_ROWS_FINE,
@@ -31,27 +26,12 @@ use sift_f1_store::gorder::{
     SIFT_CGORD_VERSION_GROUPQ, SIFT_CGORD_VERSION_TEXT, SIFT_CGORD_VERSION_TEXTPERM,
     build_cogd_block,
 };
-use sift_f1_store::seg::{
-    F1SegmentBuildInput, F1SegmentReader, F1UnitInput, LstLeaf, decode_cver, decode_lst1,
-    decode_mirror, encode_cver, encode_lst1, encode_mirror, write_f1_segment,
+use sift_f1_store::seg_aux::{
+    LstLeaf, decode_cver, decode_lst1, decode_mirror, encode_cver, encode_lst1, encode_mirror,
 };
-use sift_f1_store::wire::{SiftLanePageHead, SiftPageType, SiftSegKind, sift_key_make};
-use sift_host::{
-    BlockNo, BlockOwnerKind, MemHost, RelHandle, ShadowDisk, SiftPageValidator, XlogGuard,
-    init_sift_page,
-};
+use sift_f1_store::wire::{SiftLanePageHead, sift_key_make};
+use sift_host::{BlockNo, MemHost};
 use sift_sketches::{Hll, Sbbf};
-
-fn alloc_live_block(disk: &ShadowDisk) -> BlockNo {
-    let ext = disk.alloc_extent(1).unwrap();
-    let blk = ext.start();
-    let mut tx = XlogGuard::start(disk, RelHandle::null()).unwrap();
-    let s = tx.register_full(blk).unwrap();
-    init_sift_page(tx.page_mut(s), SiftPageType::Free as u16, 0, 0, 0);
-    let proof = tx.commit(&SiftPageValidator).unwrap();
-    disk.promote_to_live(ext, &proof, BlockOwnerKind::Custom(3), 0);
-    blk
-}
 
 #[test]
 fn format_minors_chunks_units_dlta_and_wbufkey_roundtrip() {
@@ -314,7 +294,7 @@ fn cogd_ver1_through_ver6_roundtrip_and_rejection() {
     let host = MemHost::new();
     let keys: Vec<i64> = (0..120).map(|i| (i / 3) * 10 - 50).collect();
     let addrs: Vec<u64> = (0..120)
-        .map(|i| sift_key_make(10 + (i / 10) as u32, (i % 10) as u16 + 1))
+        .map(|i| sift_key_make(10 + (i / 10), (i % 10) as u16 + 1))
         .collect();
 
     // v1 seekable (512-row fine chunk, minor 30/44) + ends-only metadata (minor 40).
@@ -491,7 +471,7 @@ fn cogd_ver1_through_ver6_roundtrip_and_rejection() {
 }
 
 #[test]
-fn colp_ver1_to_ver8_cubes_rollups_cups_cupk_and_full_segment_on_shadow_disk() {
+fn columnar_preaggregates_rollups_and_segment_codecs() {
     // 1. COLP v1..=8 headers + minor mapping.
     assert_eq!(pagg_version_for_minor(3), 1);
     assert_eq!(pagg_version_for_minor(4), 2);
@@ -604,87 +584,6 @@ fn colp_ver1_to_ver8_cubes_rollups_cups_cupk_and_full_segment_on_shadow_disk() {
     let bf_blob = encode_colt_bloom(&[fmix64(7), fmix64(99)]);
     assert!(Sbbf::decode(&bf_blob).unwrap().contains_hash(fmix64(7)));
 
-    // 3. CUPS & CUPK scope superunits + SUPER_X + dsets + CSTP/CSTJ/CCUT + VALRUN.
-    let sx = super_x_pack(120, 45, true, 0b101);
-    assert_eq!(super_x_merged(sx), 120);
-    assert_eq!(super_x_extra(sx), 45);
-    assert!(super_x_has_rollup(sx));
-    assert_eq!(super_x_dsets(sx), 0b101);
-
-    let dset = encode_dsets_blob(3, &[0, 2], b"month_bitmap");
-    assert_eq!(
-        decode_dsets_blob(&dset).unwrap(),
-        (3, vec![0, 2], b"month_bitmap".to_vec())
-    );
-
-    let cups = ScopeSuperBlock {
-        keyed: false,
-        fan: 2,
-        nsb: 2,
-        nleaf: 1,
-        key_groups: Vec::new(),
-        unit_pagemasks: vec![[1, 0, 0, 0], [3, 0, 0, 0]],
-        leaf_summaries: vec![SuperLeaf {
-            min: 1,
-            max: 100,
-            nnull: 0,
-            nvals: 8,
-            sum: 250,
-            sumsq: 10_000,
-            flags: SIFT_SUPER_LEAF_OK,
-            zflags: 0,
-        }],
-        group_cubes: vec![cube_bytes.clone()],
-        group_dsets: Vec::new(),
-    };
-    let cups_raw = cups.encode().unwrap();
-    assert_eq!(ScopeSuperBlock::decode(&cups_raw, 2).unwrap(), cups);
-
-    let cupk = ScopeSuperBlock {
-        keyed: true,
-        fan: 2,
-        nsb: 2,
-        nleaf: 1,
-        key_groups: vec![(0, 2, sx)],
-        unit_pagemasks: vec![[1, 0, 0, 0], [2, 0, 0, 0]],
-        leaf_summaries: cups.leaf_summaries.clone(),
-        group_cubes: vec![cube_bytes.clone()],
-        group_dsets: vec![dset],
-    };
-    let cupk_raw = cupk.encode().unwrap();
-    assert_eq!(ScopeSuperBlock::decode(&cupk_raw, 2).unwrap(), cupk);
-    assert!(ScopeSuperBlock::decode(&cupk_raw[..20], 2).is_err());
-
-    let scope_meta = SegmentScopeMeta {
-        cut_leaves: vec![0, 2],
-        conn_stamps: vec![ConnStamp {
-            lineage: 11,
-            xmin: 500,
-            reserved: 0,
-        }],
-        scope_stamps: vec![vec![
-            ConnStamp {
-                lineage: 21,
-                xmin: 510,
-                reserved: 0,
-            },
-            ConnStamp {
-                lineage: 22,
-                xmin: 520,
-                reserved: 0,
-            },
-        ]],
-    };
-    let mut stail = b"schema_payload".to_vec();
-    scope_meta.encode_tail(&mut stail).unwrap();
-    let (dec_meta, _) = SegmentScopeMeta::decode_tail(&stail, 1, 1).unwrap();
-    assert_eq!(dec_meta, scope_meta);
-
-    let vr = valrun_seg_entry(9, 50, 12, 3, 1000, 250, 4096);
-    assert_eq!(vr.seg_kind(), Some(SiftSegKind::ValRun));
-    assert_eq!(vr.reserved, 3);
-    assert_eq!(vr.sum_dl, 1000);
-
     // 4. COLV version vector + MRR1 mirror + LST1 leaf stats round-trip & corruption checks.
     assert_eq!(
         decode_cver(&encode_cver(&[500; 10]).unwrap(), 10).unwrap(),
@@ -711,116 +610,4 @@ fn colp_ver1_to_ver8_cubes_rollups_cups_cupk_and_full_segment_on_shadow_disk() {
         }],
     );
     assert_eq!(decode_lst1(&lst).unwrap().0, 2);
-
-    // 5. Complete end-to-end F1 segment write + open + verify on ShadowDisk!
-    let disk = ShadowDisk::new();
-    let rel = RelHandle::null();
-    let u0_vals = vec![10i64, 20, 30, 40];
-    let u1_vals = vec![50i64, 60, 70, 80];
-    let u0_f: Vec<i64> = [1.0f64, 2.0, 3.0, 4.0]
-        .iter()
-        .map(|&f| sift_codec::f8_key(f))
-        .collect();
-    let u1_f: Vec<i64> = [5.0f64, 6.0, 7.0, 8.0]
-        .iter()
-        .map(|&f| sift_codec::f8_key(f))
-        .collect();
-    let u0_s = vec![0i64, 1, 0, 1];
-    let u1_s = vec![1i64, 2, 2, 0];
-
-    let build_unit = |sb: u32, iv: &[i64], fv: &[i64], sv: &[i64]| -> F1UnitInput {
-        let keys: Vec<u64> = (1..=4).map(|o| sift_key_make(sb << 8, o)).collect();
-        let c0 =
-            encode_i64_chunk(&disk, iv, &ChunkMeta::default(), Some(&CcPolicy::default())).unwrap();
-        let c1 = encode_i64_chunk(&disk, fv, &ChunkMeta::default(), None).unwrap();
-        let c2 = encode_i64_chunk(&disk, sv, &ChunkMeta::default(), None).unwrap();
-        let encoded_unit = encode_colu_unit(sb, &keys, &[Some(c0), Some(c1), Some(c2)]).unwrap();
-        F1UnitInput {
-            sb,
-            nrows: 4,
-            encoded_unit,
-            zones: vec![
-                SiftCZone::from_i64(iv, None, None, ColStore::Int),
-                SiftCZone::from_i64(fv, None, None, ColStore::Float),
-                SiftCZone::from_i64(sv, None, None, ColStore::Str),
-            ],
-            leaf_aggs: vec![Some(F1LeafAgg::compute(iv, None)), None, None],
-            cube_blob: cube_bytes.clone(),
-            vers: Some((vec![100, 100, 101, 102], vec![0, 1, 0, 2])),
-        }
-    };
-
-    let dict_s = F1Dict::from_strings(&[b"bronze", b"silver", b"gold"]).unwrap();
-    let seg_input = F1SegmentBuildInput {
-        generation: 3,
-        format_minor: SIFT_COL_FORMAT_WBUFKEY,
-        stores,
-        units: vec![
-            build_unit(0, &u0_vals, &u0_f, &u0_s),
-            build_unit(1, &u1_vals, &u1_f, &u1_s),
-        ],
-        dicts: vec![
-            None,
-            None,
-            Some((
-                dict_s,
-                DictSerializeOpts {
-                    form: DICT_LOOKUP,
-                    hashed: true,
-                    pack_perm: true,
-                    tsig: true,
-                    policy: None,
-                },
-            )),
-        ],
-        super_block: Some(cups),
-        scope_meta,
-        net_payload: Some(b"net_preagg_delta".to_vec()),
-    };
-
-    let live_blk = alloc_live_block(&disk);
-    let hdr_blk = alloc_live_block(&disk);
-    let (entry, _live) = write_f1_segment(
-        &disk,
-        rel,
-        seg_input,
-        || Ok(alloc_live_block(&disk)),
-        live_blk,
-        hdr_blk,
-    )
-    .unwrap();
-    assert_eq!(entry.ndocs, 8);
-    assert_eq!(entry.format, SIFT_COL_FORMAT_WBUFKEY);
-
-    let mut reader = F1SegmentReader::open(&disk, rel, entry).unwrap();
-    reader.verify(&disk).unwrap();
-
-    let u0 = reader.read_unit(0).unwrap();
-    let ch0 = parse_f1_chunk(u0.chunks[0].as_deref().unwrap()).unwrap();
-    assert_eq!(ch0.decode_i64(&disk).unwrap(), u0_vals);
-
-    let d2 = reader.read_dict(&disk, 2).unwrap().unwrap();
-    assert_eq!(d2.find(&disk, b"gold"), Some(2));
-
-    let (colp_h, cubes, super_opt) = reader.read_colp().unwrap();
-    assert_eq!(colp_h.version, 8);
-    assert_eq!(cubes.len(), 2);
-    assert!(super_opt.is_some());
-
-    let (lst_nsb, lst_leaves) = reader.read_lst1().unwrap().unwrap();
-    assert_eq!(lst_nsb, 2);
-    assert_eq!(lst_leaves[0].min, 10);
-    assert_eq!(lst_leaves[0].max, 80);
-
-    // Byte-flip corruption in segment stream must be caught by `verify` (mirror divergence!).
-    let first_data_blk = reader.hdr.extents[0].start;
-    let mut tx = XlogGuard::start(&disk, rel).unwrap();
-    let s = tx.register_delta(first_data_blk).unwrap();
-    let docmap_off = reader.hdr.sections[0].off as usize;
-    if docmap_off < 8152 {
-        tx.page_mut(s)[24 + docmap_off] ^= 0xFF;
-    }
-    let _ = tx.commit(&SiftPageValidator).unwrap();
-    let mut reader2 = F1SegmentReader::open(&disk, rel, entry).unwrap();
-    assert!(reader2.verify(&disk).is_err());
 }

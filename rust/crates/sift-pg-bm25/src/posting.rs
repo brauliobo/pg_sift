@@ -44,14 +44,7 @@ pub struct SiftPostSidecar {
     pub esc: *const u8,
 }
 
-#[inline]
-const fn grouped_table_bytes(ng: u64, poff64: bool) -> u64 {
-    if poff64 {
-        24 + 16 * ng
-    } else {
-        12 + 4 * (3 * ng + 2)
-    }
-}
+use sift_bm25::bitmap::grouped_table_bytes;
 
 #[inline]
 const fn list_restart_count(df: u64) -> u64 {
@@ -116,11 +109,11 @@ pub unsafe extern "C" fn sift_rs_post_attach_parse(
             return 1;
         }
         if !sparse {
-            if inf.codec_len < grouped_table_bytes(0, false) {
+            if inf.codec_len < grouped_table_bytes(0, false) as u64 {
                 return 1;
             }
-            let ng0 = u64::from(ld32(blob.add(8)));
-            if grouped_table_bytes(ng0, false) > inf.codec_len {
+            let ng0 = ld32(blob.add(8));
+            if grouped_table_bytes(ng0, false) as u64 > inf.codec_len {
                 return 1;
             }
         }

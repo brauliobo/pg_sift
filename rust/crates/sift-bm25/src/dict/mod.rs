@@ -7,11 +7,6 @@ pub mod block;
 pub mod driver;
 pub mod fst;
 pub mod nfa;
-pub mod reader;
-pub mod writer;
-
-pub use reader::DictMeta;
-pub use writer::DictWriter;
 
 pub const SIFT_DICT_BLOCK: usize = 32;
 pub const SIFT_DICT_BLOCK_MAX_BYTES: usize = u16::MAX as usize;

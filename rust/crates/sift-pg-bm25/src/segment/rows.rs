@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::seg_abi::{
     CDocMap, CSiftDocChunk, CSiftFieldDlRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_DOCDIR_WINDOW,
-    SIFT_SB_PAGES, dl_code_bits, dl_row_bytes,
+    SIFT_SB_PAGES, dl_row_bytes,
 };
 
 use super::docmap::{docdir_rank, docmap_rs, docref_rs, index_sb_rs, load_sb_rs, sb_bit_dirty};
@@ -83,19 +83,19 @@ pub(crate) unsafe fn indexed_rs(
 }
 
 #[inline]
-unsafe fn expand_dl_scalar(dst: *mut u16, src: *const u8, n: usize, bits: usize) {
-    // SAFETY: `dst` holds `n` u16s, `src` holds enough bytes for `n * bits` bits.
-    unsafe {
-        if bits == 8 {
-            for i in 0..n {
-                *dst.add(i) = u16::from(*src.add(i));
-            }
-        } else {
-            for i in 0..n {
-                let b = *src.add(i / 2);
-                *dst.add(i) = u16::from((b >> ((i & 1) * 4)) & 15);
-            }
-        }
+unsafe fn expand_dl_scalar(dst: *mut u16, src: *const u8, n: usize, code: c_int) {
+    // SAFETY: the indexed row spans the encoded bytes and has n reserved output slots.
+    let (bytes, slots) = unsafe {
+        (
+            crate::guard::opt_slice(src, dl_row_bytes(code, n)),
+            crate::guard::opt_slice_mut(dst.cast::<core::mem::MaybeUninit<u16>>(), n),
+        )
+    };
+    for (slot, value) in slots
+        .iter_mut()
+        .zip(sift_bm25::segment::expand_dl(bytes, n, code))
+    {
+        slot.write(value);
     }
 }
 
@@ -125,7 +125,7 @@ pub(crate) unsafe fn expand_row_rs(
             dm.xdl.add(ix.xoff[page] as usize),
             ix.rows[page],
             ix.rowlen[page] as usize,
-            dl_code_bits(dm.dlcode),
+            dm.dlcode,
         );
         dm.xdone[page / 64] |= 1u64 << (page % 64);
     }
@@ -348,7 +348,7 @@ unsafe fn field_rows_rs(
                 if fref.dlcode == 0 {
                     ptr::copy_nonoverlapping(row.cast::<u16>(), dst, rlen);
                 } else {
-                    expand_dl_scalar(dst, row, rlen, dl_code_bits(c_int::from(fref.dlcode)));
+                    expand_dl_scalar(dst, row, rlen, c_int::from(fref.dlcode));
                 }
                 row = row.add(dl_row_bytes(c_int::from(fref.dlcode), rlen));
             }

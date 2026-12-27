@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 sift-abi = { workspace = true }
 sift-host = { workspace = true }
-sift-codec = { workspace = true }
 sift-f1-store = { workspace = true }
 
 [lints]

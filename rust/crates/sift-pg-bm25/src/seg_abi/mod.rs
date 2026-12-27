@@ -69,15 +69,7 @@ pub(crate) const SIFT_DIRTY_WINDOW: u32 = 256;
 pub(crate) const SIFT_DL_CODE_SHIFT: u32 = 30;
 pub(crate) const SIFT_SEGCACHE_ATTRDIR: c_int = 2;
 
-#[inline]
-pub(crate) const fn dl_code_bits(code: c_int) -> usize {
-    16usize >> (code as u32)
-}
-
-#[inline]
-pub(crate) const fn dl_row_bytes(code: c_int, n: usize) -> usize {
-    (n * dl_code_bits(code)).div_ceil(8)
-}
+pub(crate) use sift_bm25::segment::{dl_code_bits, dl_row_bytes};
 
 #[inline]
 pub(crate) const fn attr_row_bytes(n: usize, width: u8) -> u64 {

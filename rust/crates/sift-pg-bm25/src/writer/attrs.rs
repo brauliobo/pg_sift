@@ -15,8 +15,8 @@ use crate::seg_abi::{
     CSiftLive2RegionRef, SIFT_ATTR_MAXCOLS, SIFT_ATTR_MAXWIDTH, SIFT_ATTR_NOROWS, SIFT_ATTR_NOUNK,
     SIFT_ATTR_RAW, SIFT_AV_NULL, SIFT_AV_UNKNOWN, SIFT_AV_VALUE, SIFT_MAX_OFFSET, SIFT_SB_PAGES,
     SIFT_SB_SHIFT, SIFT_SEGFMT_FMT11, SIFT_SEGFMT_PACKED, SIFT_WRITE_SEGFMT, attr_row_bytes,
-    dl_code_bits, dl_row_bytes, seg_call_attr_fetch, seg_call_progress, seg_spool_pool,
-    seg_spool_shared, seg_sw_tell, seg_sw_write, seg_test_segfmt,
+    dl_row_bytes, seg_call_attr_fetch, seg_call_progress, seg_spool_pool, seg_spool_shared,
+    seg_sw_tell, seg_sw_write, seg_test_segfmt,
 };
 
 use super::{CSiftAttrInput, CSiftSegmentWriter};
@@ -90,15 +90,9 @@ pub(super) unsafe fn dl_row_bytes_pack(
     if code == 0 {
         return (dl.cast(), len);
     }
-    let bits = dl_code_bits(code);
-    buf[..len].fill(0);
-    // SAFETY: `dl` has at least `n` elements.
-    unsafe {
-        for i in 0..n {
-            let v = *dl.add(i) as u8;
-            buf[(i * bits) / 8] |= v << ((i * bits) % 8);
-        }
-    }
+    // SAFETY: the writer provides n initialized document lengths.
+    let values = unsafe { crate::guard::opt_slice(dl, n) };
+    sift_bm25::segment::encode_dl_row(values, &mut buf[..len], code);
     (buf.as_ptr(), len)
 }
 

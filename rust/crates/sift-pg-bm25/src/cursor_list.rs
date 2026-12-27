@@ -7,9 +7,7 @@ use core::ptr;
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use super::blob::{sift_blob_kind, sift_w_for};
-use super::cursor::{
-    GroupBuilder, cur_ended, cur_found, gallop_tid, gr_poff, grouped_table_bytes, set_err,
-};
+use super::cursor::{GroupBuilder, cur_ended, cur_found, gallop_tid, gr_poff, set_err};
 use super::{
     EfBlk, PACKED_TYPE, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SIFT_GROUPED,
     SIFT_LIST, SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SIFT_LIST_SLICE, SiftCur, active_kernels,
@@ -450,7 +448,7 @@ pub unsafe fn sift_rs_cur_grouped_init(
         let p64 = ((b0 >> 4) & SIFT_F_POFF64) != 0;
         let n = u64::from(ld32(blob.add(4)));
         let ng = u64::from(ld32(blob.add(8)));
-        let tables = grouped_table_bytes(ng, p64);
+        let tables = sift_bm25::bitmap::grouped_table_bytes(ng as u32, p64) as u64;
         if ng > n {
             set_err(err_out, c"GROUPED group count is out of range".as_ptr());
             return;

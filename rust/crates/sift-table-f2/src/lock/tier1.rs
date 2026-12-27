@@ -1,17 +1,6 @@
-//! Tier 1 256-stripe 128-byte SHM row lock table, 63-entry overflow chunk arena,
-//! `MultiXactId` overflow (`mxid` + `vacuum_mxid`), and speculative/staged insert
-//! state machine (`src/table/f2/lock/{rowlock.h,ovf.{h,c},mxid.{h,c},vacuum_mxid.c,lock.c}`
-//! and `src/table/f2/spec.{h,c}`).
-
 use core::mem::{offset_of, size_of};
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-use sift_f2_l0::{INVALID_FULL_XID, INVALID_XID, XidOracle, XidStatus};
+use sift_f2_l0::INVALID_FULL_XID;
 use sift_shm::{RelFileLocator, fmix64, fold64};
-
-use crate::row::TmResult;
 
 pub const SIFT_ROWLOCK_PARTITIONS: usize = 256;
 pub const SIFT_ROWLOCK_INLINE_MAX: usize = 8;
@@ -250,72 +239,6 @@ pub const fn rowlock_stripe_of(k: &RowLockKey) -> usize {
     (h as usize) % SIFT_ROWLOCK_PARTITIONS
 }
 
-/// 63-entry overflow chunk (`SiftRowLockChunk` in `ovf.h`).
-#[derive(Clone, Debug)]
-pub struct RowLockChunk {
-    pub tags: Vec<u8>,
-    pub entries: Vec<RowLockEntry>,
-}
-
-impl Default for RowLockChunk {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl RowLockChunk {
-    pub fn new() -> Self {
-        Self {
-            tags: Vec::with_capacity(SIFT_ROWLOCK_CHUNK_ENTRIES),
-            entries: Vec::with_capacity(SIFT_ROWLOCK_CHUNK_ENTRIES),
-        }
-    }
-
-    #[inline]
-    pub fn is_full(&self) -> bool {
-        self.entries.len() >= SIFT_ROWLOCK_CHUNK_ENTRIES
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-}
-
-/// Per-stripe entry distribution statistics (`SiftRowLockCount`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct RowLockCount {
-    pub in_table: u64,
-    pub in_chunks: u64,
-    pub chunks: u64,
-}
-
-/// Outcome of a Tier 1 row lock acquire attempt (`SiftRowLockResult`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct LockAcquireResult {
-    pub result: TmResult,
-    pub conflict_xid: u32,
-    pub cid: u32,
-    pub updated_tid: u64,
-    pub stripe_full: bool,
-    pub added: bool,
-    pub prev_mode: Option<LockTupleMode>,
-}
-
-impl LockAcquireResult {
-    pub fn ok(added: bool, prev_mode: Option<LockTupleMode>) -> Self {
-        Self {
-            result: TmResult::Ok,
-            conflict_xid: INVALID_XID,
-            cid: 0,
-            updated_tid: 0,
-            stripe_full: false,
-            added,
-            prev_mode,
-        }
-    }
-}
-
 /// System-column peek result (`SiftRowLockPeek`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct RowLockPeek {
@@ -326,100 +249,6 @@ pub struct RowLockPeek {
 
 // ---------------------------------------------------------------------------
 // MultiXact overflow registry (`mxid.h`, `vacuum_mxid.c`)
-// ---------------------------------------------------------------------------
-
-/// One member inside a `MultiXactId`.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct MultiXactMember {
-    pub xid: u32,
-    pub subxid: u32,
-    pub mode: LockTupleMode,
-}
-
-/// Thread-safe `MultiXactId` registry backing overflow past `SIFT_ROWLOCK_INLINE_MAX = 8`.
-#[derive(Debug)]
-pub struct MultiXactTable {
-    next_mxid: AtomicU32,
-    members: Mutex<HashMap<u32, Vec<MultiXactMember>>>,
-}
-
-impl Default for MultiXactTable {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl MultiXactTable {
-    pub fn new() -> Self {
-        Self {
-            next_mxid: AtomicU32::new(1),
-            members: Mutex::new(HashMap::new()),
-        }
-    }
-
-    pub fn create(&self, list: Vec<MultiXactMember>) -> u32 {
-        let id = self.next_mxid.fetch_add(1, Ordering::AcqRel);
-        let mut guard = self
-            .members
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.insert(id, list);
-        id
-    }
-
-    pub fn get(&self, mxid: u32) -> Vec<MultiXactMember> {
-        if mxid == 0 {
-            return Vec::new();
-        }
-        let guard = self
-            .members
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.get(&mxid).cloned().unwrap_or_default()
-    }
-
-    /// Creates a new `MultiXactId` extending `base_mxid` with `member` (raising mode if present).
-    pub fn add_member(&self, base_mxid: u32, member: MultiXactMember) -> u32 {
-        let mut list = self.get(base_mxid);
-        if let Some(existing) = list
-            .iter_mut()
-            .find(|m| m.xid == member.xid && m.subxid == member.subxid)
-        {
-            if member.mode > existing.mode {
-                existing.mode = member.mode;
-            }
-        } else {
-            list.push(member);
-        }
-        self.create(list)
-    }
-
-    /// Removes ended members and returns `None` if no running members remain.
-    pub fn prune_ended<O: XidOracle + ?Sized>(&self, mxid: u32, oracle: &O) -> Option<u32> {
-        let list = self.get(mxid);
-        let live: Vec<MultiXactMember> = list
-            .into_iter()
-            .filter(|m| oracle.status(m.xid) == XidStatus::InProgress)
-            .collect();
-        if live.is_empty() {
-            None
-        } else {
-            Some(self.create(live))
-        }
-    }
-
-    pub fn oldest_live_mxid(&self, active_mxids: &[u32], fallback: u32) -> u32 {
-        active_mxids
-            .iter()
-            .copied()
-            .filter(|&m| m != 0)
-            .min()
-            .unwrap_or(fallback)
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Speculative / Staged Insert Handshake (`src/table/f2/spec.{h,c}`)
 // ---------------------------------------------------------------------------
 
 /// Result of probing an entry for a staged/speculative insert (`SiftSpecProbe`).

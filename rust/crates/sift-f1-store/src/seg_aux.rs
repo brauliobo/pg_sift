@@ -5,8 +5,13 @@
 use sift_host::SiftError;
 
 use crate::enc::{get_bits_le, put_bits_le};
-use crate::seg::{LST_MAGIC, MIRROR_MAGIC, SIFT_CVER_CONST, SIFT_CVER_DELTA};
+
 use crate::wire::{WireCursor, corrupt_data, corrupt_index};
+
+const LST_MAGIC: u32 = 0x3154_534C;
+const MIRROR_MAGIC: u32 = 0x3152_524D;
+const SIFT_CVER_CONST: u8 = 0;
+const SIFT_CVER_DELTA: u8 = 1;
 
 /// 24-byte `MRR1` header-page mirror header + 16-byte ranges (`src/col/f1/seg/mirror.c`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

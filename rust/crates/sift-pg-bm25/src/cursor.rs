@@ -11,21 +11,12 @@ use core::ptr;
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use super::{
-    PACKED_TYPE, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT, SiftCur, active_kernels, group_width_ok,
-    ld64u, packed_bytes, packed_w_of, sift_stn,
+    PACKED_TYPE, SIFT_GROUP_PAGES, SiftCur, active_kernels, group_width_ok, ld64u, packed_bytes,
+    packed_w_of, sift_stn,
 };
 
-const GALLOP_SCAN_MIN: u32 = 8;
-const GALLOP_SCAN_MAX: u32 = 64;
-
-#[inline]
-pub(crate) const fn grouped_table_bytes(ng: u64, poff64: bool) -> u64 {
-    if poff64 {
-        24 + 16 * ng
-    } else {
-        12 + 4 * (3 * ng + 2)
-    }
-}
+use crate::guard::opt_slice;
+use sift_bm25::bitmap;
 
 #[inline]
 pub(crate) unsafe fn set_err(err_out: *mut *const c_char, msg: *const c_char) {
@@ -35,83 +26,23 @@ pub(crate) unsafe fn set_err(err_out: *mut *const c_char, msg: *const c_char) {
     }
 }
 
-#[inline]
-fn keys_below(key: &[u32], v: u32) -> u32 {
-    let mut c = 0u32;
-    for &x in key {
-        c += u32::from(x < v);
-    }
-    c
-}
-
-unsafe fn gallop_sorted<T: Copy + Ord>(
-    arr: *const T,
-    n: u32,
-    i: u32,
-    target: T,
-    fast_below: impl FnOnce(*const T, u32) -> u32,
-) -> u32 {
-    let mut step = 1u32;
-    let mut lo = i;
-    let mut hi = i;
-    // SAFETY: `arr[..n]` is readable; `hi < n` checked before dereference.
-    unsafe {
-        while hi < n && *arr.add(hi as usize) < target {
-            lo = hi + 1;
-            hi = hi.saturating_add(step);
-            step = step.saturating_mul(2);
-        }
-        if hi > n {
-            hi = n;
-        }
-        while hi - lo > GALLOP_SCAN_MAX {
-            let mid = lo + (hi - lo) / 2;
-            if *arr.add(mid as usize) < target {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        if hi - lo > GALLOP_SCAN_MIN {
-            return lo + fast_below(arr.add(lo as usize), hi - lo);
-        }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if *arr.add(mid as usize) < target {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-    }
-    lo
-}
-
 /// Galloping binary search over sorted `u32` keys (`key[..n]`) starting at `i`.
 ///
 /// # Safety
 /// `key` must point to `n` readable `u32` entries.
 pub unsafe extern "C" fn sift_rs_gallop32(key: *const u32, n: u32, i: u32, v: u64) -> u32 {
-    if v > u64::from(u32::MAX) {
-        return n;
-    }
-    let t = v as u32;
-    // SAFETY: `key[..n]` is readable.
-    unsafe {
-        gallop_sorted(key, n, i, t, |p, len| {
-            keys_below(core::slice::from_raw_parts(p, len as usize), t)
-        })
-    }
+    // SAFETY: the caller supplies n readable keys.
+    let keys = unsafe { opt_slice(key, n as usize) };
+    bitmap::gallop32(keys, i as usize, v) as u32
 }
 
 pub(crate) unsafe fn gallop_tid(t: *const u64, n: u32, i: u32, gid: u32) -> u32 {
-    let lim = u64::from(gid) << (16 + SIFT_GROUP_SHIFT);
-    // SAFETY: `t[..n]` is readable.
-    unsafe {
-        gallop_sorted(t, n, i, lim, |p, len| {
-            (active_kernels().tids_below)(p, len, lim)
-        })
-    }
+    // SAFETY: the caller supplies n readable TIDs.
+    let tids = unsafe { opt_slice(t, n as usize) };
+    bitmap::gallop_tid(tids, i as usize, gid, |span, limit| {
+        // SAFETY: span is a subslice of the input and its length fits in u32.
+        unsafe { (active_kernels().tids_below)(span.as_ptr(), span.len() as u32, limit) as usize }
+    }) as u32
 }
 
 pub(crate) struct GroupBuilder {

@@ -212,14 +212,7 @@ pub extern "C" fn sift_rs_live2_bounds_cap(nsb: u32, nslots: u32) -> u32 {
     live2_bounds_cap_rs(nsb, nslots)
 }
 
-pub fn live2_bounds_cap_rs(nsb: u32, nslots: u32) -> u32 {
-    if nsb == 0 || nslots == 0 {
-        return 0;
-    }
-    let max_pairs = u64::from(nsb) * u64::from(nslots);
-    let want = (u64::from(nsb) * 16).max(256);
-    max_pairs.min(want).min(SIFT_LIVE2_BOUNDS_MAX as u64) as u32
-}
+pub use sift_f1_store::live::live2_bounds_cap as live2_bounds_cap_rs;
 
 /// Validates a `SiftLive2HeaderData` against `(nsb, npages, nbits)`.
 ///

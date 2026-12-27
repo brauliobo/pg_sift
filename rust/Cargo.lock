@@ -107,12 +107,8 @@ name = "sift-f1-col"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-codec",
- "sift-col-api",
  "sift-f1-store",
  "sift-host",
- "sift-keystore",
- "sift-vec",
 ]
 
 [[package]]
@@ -369,7 +365,6 @@ name = "sift-keystore"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-codec",
  "sift-f1-store",
  "sift-host",
 ]
@@ -815,9 +810,6 @@ name = "sift-table-f1"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-codec",
- "sift-col-api",
- "sift-f1-col",
  "sift-f1-store",
  "sift-host",
 ]
@@ -827,11 +819,8 @@ name = "sift-table-f2"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-codec",
- "sift-f2-fsm",
  "sift-f2-l0",
  "sift-f2-manifest",
- "sift-f2-part",
  "sift-f2-wire",
  "sift-granule",
  "sift-host",

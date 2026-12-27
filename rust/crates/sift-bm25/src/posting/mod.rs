@@ -4,7 +4,6 @@
 //! Matches `src/bm25/posting/{posting.h,posting.c,bmw128.c}` and `src/bm25/postw/postw.c`
 //! byte-for-byte across `FMT1..FMT11`.
 
-pub mod cursor;
 pub mod phrase;
 pub mod pos_driver;
 pub mod posblk;
@@ -15,16 +14,10 @@ pub mod postw_spool_driver;
 pub mod stream_driver;
 pub mod stream_tf;
 pub mod tf_ops;
-pub mod writer;
-
-pub use cursor::PostingCursor;
-pub use writer::PostingWriter;
 
 use sift_host::SiftError;
 
 use crate::bitmap::SIFT_LIST_BLOCK;
-use crate::varint::get_u24;
-use crate::{SIFT_BLKS_PER_SB, SIFT_MAX_FIELDS};
 
 pub const SIFT_BLKBOUND_MIN: usize = 64;
 pub const SIFT_GROUPED_MIN_DF: usize = 8192;
@@ -79,192 +72,6 @@ impl SiftBmw128 {
             max_tf: src[0],
             flags: src[1],
             min_dl: u16::from_le_bytes([src[2], src[3]]),
-        }
-    }
-}
-
-/// Per-group score sidecar entry (12 bytes, `SiftGroupScore`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftGroupScore {
-    pub nib_base: u32,
-    pub esc_base: u32,
-    pub bound: u8,
-    pub flags: u8,
-    pub blk_mask: u16,
-}
-
-impl SiftGroupScore {
-    pub const WIRE_SIZE: usize = 12;
-
-    pub fn to_le_bytes(self) -> [u8; 12] {
-        let mut out = [0u8; 12];
-        out[0..4].copy_from_slice(&self.nib_base.to_le_bytes());
-        out[4..8].copy_from_slice(&self.esc_base.to_le_bytes());
-        out[8] = self.bound;
-        out[9] = self.flags;
-        out[10..12].copy_from_slice(&self.blk_mask.to_le_bytes());
-        out
-    }
-
-    pub fn from_le_bytes(src: [u8; 12]) -> Self {
-        Self {
-            nib_base: u32::from_le_bytes([src[0], src[1], src[2], src[3]]),
-            esc_base: u32::from_le_bytes([src[4], src[5], src[6], src[7]]),
-            bound: src[8],
-            flags: src[9],
-            blk_mask: u16::from_le_bytes([src[10], src[11]]),
-        }
-    }
-}
-
-/// Format 11 GROUPED sidecar header (8 bytes, `SiftGroupedSideHdr`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftGroupedSideHdr {
-    pub total_rows: u32,
-    pub total_tf_ckpts: u32,
-}
-
-impl SiftGroupedSideHdr {
-    pub const WIRE_SIZE: usize = 8;
-
-    pub fn to_le_bytes(self) -> [u8; 8] {
-        let mut out = [0u8; 8];
-        out[0..4].copy_from_slice(&self.total_rows.to_le_bytes());
-        out[4..8].copy_from_slice(&self.total_tf_ckpts.to_le_bytes());
-        out
-    }
-
-    pub fn from_le_bytes(src: [u8; 8]) -> Self {
-        Self {
-            total_rows: u32::from_le_bytes([src[0], src[1], src[2], src[3]]),
-            total_tf_ckpts: u32::from_le_bytes([src[4], src[5], src[6], src[7]]),
-        }
-    }
-}
-
-/// Format 11 GROUPED 8-group window directory entry (8 bytes, `SiftWinDirEnt`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftWinDirEnt {
-    pub last_gid: [u8; 3],
-    pub max_bound: u8,
-    pub row_prefix: u32,
-}
-
-impl SiftWinDirEnt {
-    pub const WIRE_SIZE: usize = 8;
-
-    #[inline]
-    pub const fn last_gid_u32(&self) -> u32 {
-        get_u24(self.last_gid)
-    }
-
-    pub fn to_le_bytes(self) -> [u8; 8] {
-        let mut out = [0u8; 8];
-        out[0..3].copy_from_slice(&self.last_gid);
-        out[3] = self.max_bound;
-        out[4..8].copy_from_slice(&self.row_prefix.to_le_bytes());
-        out
-    }
-
-    pub fn from_le_bytes(src: [u8; 8]) -> Self {
-        Self {
-            last_gid: [src[0], src[1], src[2]],
-            max_bound: src[3],
-            row_prefix: u32::from_le_bytes([src[4], src[5], src[6], src[7]]),
-        }
-    }
-}
-
-/// Format 11 dense group quarter TF checkpoints (24 bytes, `SiftTfCkpt`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftTfCkpt {
-    pub group_idx: u32,
-    pub nib_rel: [[u8; 3]; 3],
-    pub esc_rel: [[u8; 3]; 3],
-    pub reserved: u16,
-}
-
-impl SiftTfCkpt {
-    pub const WIRE_SIZE: usize = 24;
-
-    pub fn to_le_bytes(self) -> [u8; 24] {
-        let mut out = [0u8; 24];
-        out[0..4].copy_from_slice(&self.group_idx.to_le_bytes());
-        for i in 0..3 {
-            out[4 + i * 3..4 + (i + 1) * 3].copy_from_slice(&self.nib_rel[i]);
-            out[13 + i * 3..13 + (i + 1) * 3].copy_from_slice(&self.esc_rel[i]);
-        }
-        out[22..24].copy_from_slice(&self.reserved.to_le_bytes());
-        out
-    }
-
-    pub fn from_le_bytes(src: [u8; 24]) -> Self {
-        let mut nib_rel = [[0u8; 3]; 3];
-        let mut esc_rel = [[0u8; 3]; 3];
-        for i in 0..3 {
-            nib_rel[i].copy_from_slice(&src[4 + i * 3..4 + (i + 1) * 3]);
-            esc_rel[i].copy_from_slice(&src[13 + i * 3..13 + (i + 1) * 3]);
-        }
-        Self {
-            group_idx: u32::from_le_bytes([src[0], src[1], src[2], src[3]]),
-            nib_rel,
-            esc_rel,
-            reserved: u16::from_le_bytes([src[22], src[23]]),
-        }
-    }
-}
-
-/// Format 11 sparse LIST restart record (24 bytes, `SiftListRestart`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftListRestart {
-    pub codec_off: u64,
-    pub prev_key: u64,
-    pub nib_base: u32,
-    pub esc_base: u32,
-}
-
-impl SiftListRestart {
-    pub const WIRE_SIZE: usize = 24;
-
-    pub fn to_le_bytes(self) -> [u8; 24] {
-        let mut out = [0u8; 24];
-        out[0..8].copy_from_slice(&self.codec_off.to_le_bytes());
-        out[8..16].copy_from_slice(&self.prev_key.to_le_bytes());
-        out[16..20].copy_from_slice(&self.nib_base.to_le_bytes());
-        out[20..24].copy_from_slice(&self.esc_base.to_le_bytes());
-        out
-    }
-
-    pub fn from_le_bytes(src: [u8; 24]) -> Self {
-        Self {
-            codec_off: u64::from_le_bytes([
-                src[0], src[1], src[2], src[3], src[4], src[5], src[6], src[7],
-            ]),
-            prev_key: u64::from_le_bytes([
-                src[8], src[9], src[10], src[11], src[12], src[13], src[14], src[15],
-            ]),
-            nib_base: u32::from_le_bytes([src[16], src[17], src[18], src[19]]),
-            esc_base: u32::from_le_bytes([src[20], src[21], src[22], src[23]]),
-        }
-    }
-}
-
-/// Reference BM25 scoring parameters used for stored upper bounds (`SiftScoreRef`).
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct ScoreRef {
-    pub k1: f32,
-    pub b: f32,
-    pub avgdl: f32,
-    pub avgdl_ref: [f32; SIFT_MAX_FIELDS],
-}
-
-impl Default for ScoreRef {
-    fn default() -> Self {
-        Self {
-            k1: 1.2,
-            b: 0.75,
-            avgdl: 1.0,
-            avgdl_ref: [0.0; SIFT_MAX_FIELDS],
         }
     }
 }
@@ -362,12 +169,4 @@ pub fn tf_decode(
         }
     }
     Ok(())
-}
-
-/// Per-group upper bounds view (`SiftGroupBounds`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct GroupBounds {
-    pub gid: u32,
-    pub bound: u8,
-    pub blk_bound: [u8; SIFT_BLKS_PER_SB],
 }

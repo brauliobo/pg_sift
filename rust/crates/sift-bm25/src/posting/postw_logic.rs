@@ -119,16 +119,6 @@ const fn put_u24(v: u32) -> [u8; 3] {
 }
 
 #[inline]
-const fn grouped_table_bytes(ng: u32) -> u64 {
-    12 + 4 * (3 * (ng as u64) + 2)
-}
-
-#[inline]
-const fn grouped64_table_bytes(ng: u32) -> u64 {
-    24 + 16 * (ng as u64)
-}
-
-#[inline]
 const fn grouped_pays_ratio(gbytes: u64, lbytes: u64) -> bool {
     gbytes.saturating_mul(10) <= lbytes.saturating_mul(11)
 }
@@ -817,7 +807,10 @@ pub fn plan_spool_end(
             0
         };
         lbytes != 0
-            && !grouped_pays_ratio(grouped_table_bytes(ng) + npayload + gbytes, lbytes + lside)
+            && !grouped_pays_ratio(
+                crate::bitmap::grouped_table_bytes(ng, false) as u64 + npayload + gbytes,
+                lbytes + lside,
+            )
     } else {
         true
     };
@@ -833,11 +826,7 @@ pub fn plan_spool_end(
     let clen = if list {
         lbytes
     } else {
-        (if poff64 {
-            grouped64_table_bytes(ng)
-        } else {
-            grouped_table_bytes(ng)
-        }) + npayload
+        crate::bitmap::grouped_table_bytes(ng, poff64) as u64 + npayload
     };
     if nlr > 0 {
         side += nlr * 24;
