@@ -10,7 +10,7 @@ use crate::store::shims::{
     sift_f1c_err_live_corrupt_try, sift_f1c_index_known_out_try, sift_f1c_limit_max_segments,
     sift_f1c_meta_peek_try, sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try,
     sift_f1c_recovery_in_progress, sift_f1c_rekey_layout_try, sift_f1c_rel_name,
-    sift_f1c_rel_oid_file, sift_f1c_unlock_buf,
+    sift_f1c_rel_oid_file, with_buffer_unlocked,
 };
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -430,10 +430,10 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
             ));
         }
         if sift_f1c_recovery_in_progress() && generation != 0 {
-            sift_f1c_unlock_buf(buf);
-            // SAFETY: checks if directory still lists `(generation, ptype, blkno)` under SIFT_HOST_TRY.
-            let found = host_out(false, |output, err| unsafe {
-                sift_f1c_dir_has_page_try(index, generation, ptype, blkno, output, err)
+            let found = with_buffer_unlocked(buf, || {
+                host_out(false, |output, err| unsafe {
+                    sift_f1c_dir_has_page_try(index, generation, ptype, blkno, output, err)
+                })
             })?;
             if !found {
                 return Err(SiftError::Serialization {

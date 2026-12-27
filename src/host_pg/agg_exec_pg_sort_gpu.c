@@ -52,7 +52,7 @@ typedef struct BsTupleCtx {
 	AttrNumber *attnos; SortSupportData *ssup; TupleTableSlot *deform;
 	bool k0_byval, k0_abbrev, k0_fast_nothrow, all_byval_rest, *byval; uint32 cmp_ops;
 } BsTupleCtx;
-typedef struct CRankKeyInit { int16 att; uint32 sortop, collation; bool nulls_first, reverse; int16 typlen; bool byval; uint32 init_kind; void *ssup; } CRankKeyInit;
+typedef struct CRankKeyInit { int16 att, typlen; uint32 sortop, collation, init_kind; bool nulls_first, reverse, byval; void *ssup; } CRankKeyInit;
 typedef struct RankPgState { CustomScanState css; void *rs; SiftRsOwned *owned; MemoryContext cxt, tupcxt, rowcxt; SortSupportData *ssup; int nkeys; } RankPgState;
 typedef struct CFuseIo { const void *p[4]; int64 i[4]; uint32 u[4]; bool b[4]; } CFuseIo;
 typedef struct FuseCtx { const SiftAggSpec *spec; const SiftAggScanSrc *sources, *fact; PlanState *arm; EState *estate; const Plan *arm_plan; int eflags; } FuseCtx;

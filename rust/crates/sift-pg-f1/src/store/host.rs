@@ -616,9 +616,11 @@ pub(crate) fn sift_f1c_unlock_release_buf(buf: i32) {
 }
 
 #[inline]
-pub(crate) fn sift_f1c_unlock_buf(buf: i32) {
-    // SAFETY: caller owns a locked buffer.
+pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> T {
     unsafe { LockBuffer(buf, PG_BUF_UNLOCK as c_int) };
+    let result = inspect();
+    unsafe { LockBuffer(buf, PG_BUF_SHARE as c_int) };
+    result
 }
 
 pub(crate) unsafe fn sift_f1c_buf_copy_page(buf: i32, dst: *mut u8) {

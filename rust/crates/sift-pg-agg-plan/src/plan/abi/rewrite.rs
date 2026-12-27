@@ -456,7 +456,7 @@ pub fn agg_ext_piped(ext: *const CSiftAggExt) -> bool {
     }
     // SAFETY: `ext` is non-null.
     let x = unsafe { &*ext };
-    x.ndims > 0 || x.unnest || x.series.r#type != 0
+    x.ndims > 0 || x.series.lo > 0
 }
 
 #[inline]

@@ -940,6 +940,8 @@ sift_f1a3_op(uint32 op, SiftF1APgReq *r, SiftErrBuf *err)
 				ItemPointerSet(&tid, r->u32[0], (OffsetNumber) r->u32[1]);
 				r->b[0] = table_index_fetch_tuple(r->p[0], &tid, r->p[1] ? r->p[1] : SnapshotAny, r->p[2], &again, r->b[2] ? NULL : &dead);
 				r->b[1] = again;
+				r->u32[0] = ItemPointerGetBlockNumber(&tid);
+				r->u32[1] = ItemPointerGetOffsetNumber(&tid);
 			}
 			else if (k == 10)
 				r->u64[0] = r->b[1] ? (uint64) makeArrayResult(r->p[0], r->p[1]) : (uint64) slot_getattr(r->p[0], (AttrNumber) r->i32[2], &r->b[0]);
@@ -951,7 +953,8 @@ sift_f1a3_op(uint32 op, SiftF1APgReq *r, SiftErrBuf *err)
 				r->u32[0] = ItemPointerGetBlockNumber(&h->t_ctid);
 				r->u32[1] = ItemPointerGetOffsetNumber(&h->t_ctid);
 				r->u32[2] = !(h->t_infomask & HEAP_XMAX_INVALID) && !HEAP_XMAX_IS_LOCKED_ONLY(h->t_infomask) ? HeapTupleHeaderGetUpdateXid(h) : InvalidTransactionId;
-				r->u32[3] = HeapTupleHeaderGetCmax(h);
+				if (TransactionIdIsCurrentTransactionId(r->u32[2]))
+					r->u32[3] = HeapTupleHeaderGetCmax(h);
 				r->b[0] = HeapTupleHeaderIsHotUpdated(h);
 				if (ft)
 					heap_freetuple(tup);

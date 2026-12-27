@@ -431,27 +431,24 @@ unsafe fn find_replaced_rs(
     new_off: u16,
     cur_xid: u32,
 ) -> Result<bool, SiftError> {
-    let mut again = false;
+    let mut r_ft = SiftF1APgReq::sub(9)
+        .p(0, fetch)
+        .p(2, slot)
+        .u(0, blk)
+        .u(1, u32::from(off))
+        .b(2, true);
     loop {
-        let mut r_ft = SiftF1APgReq::sub(9)
-            .p(0, fetch)
-            .p(2, slot)
-            .u(0, blk)
-            .u(1, u32::from(off))
-            .b(1, again)
-            .b(2, true);
         unsafe { call3(20, &mut r_ft)? };
         if !r_ft.b[0] {
             return Ok(false);
         }
-        again = r_ft.b[1];
         let mut r_hd = SiftF1APgReq::sub(11).p(0, slot);
         unsafe { call3(20, &mut r_hd)? };
         if r_hd.u32s[0] == new_blk && r_hd.u32s[1] == u32::from(new_off) && r_hd.u32s[2] == cur_xid
         {
             return Ok(true);
         }
-        if !again {
+        if !r_ft.b[1] {
             return Ok(false);
         }
     }

@@ -723,9 +723,11 @@ pub(crate) unsafe fn configure_scan_impl(
         sift_f2_scan_set_deferred(scan, (*s).stat.is_null());
         sift_f2_scan_count_granules(scan, ptr::addr_of_mut!((*s).grans).cast());
         scan_set_zones_impl(scan, zones, nzones);
-        scan_set_ext_impl(scan, (*s).spec, index, err);
-        if !err_failed(err) {
-            let _ = sift_r3_rs_agg_scan_set_dyn(scan, (*s).spec.cast(), index, err);
+        if !(*s).shared_batch {
+            scan_set_ext_impl(scan, (*s).spec, index, err);
+            if !err_failed(err) {
+                let _ = sift_r3_rs_agg_scan_set_dyn(scan, (*s).spec.cast(), index, err);
+            }
         }
     }
 }

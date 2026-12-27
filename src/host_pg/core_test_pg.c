@@ -407,12 +407,6 @@ ct_mem_root_op(uint32 op, SiftCoreTestArgs *a)
 				a->u[2] = a->b[0] ? sift_par_budget_worker_limit(sh, 4, SIFT_PAR_BUDGET_MIN_SLICE) : 0;
 				a->u[3] = pg_atomic_read_u64(&sh->reserved_bytes);
 			}
-			else if (a->n[1] == 5)
-			{
-				a->u[0] = (uint64) sift_shm_mem_admitted();
-				a->u[1] = (uint64) get_hash_memory_limit();
-				a->u[2] = (uint64) sift_mem_used((SiftMemTracker *) a->p[0]);
-			}
 			else if (a->n[1] == 6)
 			{
 				MemoryContextCallback *cb = MemoryContextAlloc(TopTransactionContext, sizeof(*cb));

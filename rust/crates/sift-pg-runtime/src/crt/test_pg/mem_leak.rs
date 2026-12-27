@@ -9,7 +9,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::memtrack_telemetry::{assert_limit_bytes, classify_leak_kind};
 
 use crate::abi::consts::ERRCODE_INTERNAL_ERROR;
-use crate::crt::memtrack::sift_mem_end;
+use crate::crt::host::memory_transactions::sift_r3_host_hash_mem_limit;
+use crate::crt::host::shm_budget_host::sift_shm_mem_admitted;
+use crate::crt::memtrack::{sift_mem_end, sift_mem_used};
 use crate::crt::memtrack_telemetry::{
     sift_rs_memt_begin, sift_rs_memt_dump_kinds, sift_rs_memt_dump_trace, sift_rs_memt_kinds_add,
     sift_rs_memt_kinds_drop, sift_rs_memt_kinds_new, sift_rs_memt_kinds_top,
@@ -189,9 +191,6 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
             .to_string_lossy()
             .into_owned()
     };
-    let mut ma = tracker_args(5);
-    ma.p[0] = ptr::from_ref(t).cast_mut().cast();
-    ct_op(5, &mut ma, err)?;
     let (_, _, _, _, live, pcx) = mcxt_info(t.root_cx, true, err)?;
     let query = mcxt_info(pcx, true, err).map_or(0, |x| x.4);
     let msg = format!(
@@ -199,7 +198,7 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
         phase_gate_val(),
         my_pid(err),
         if handoff { "handoff" } else { "input" },
-        ma.u[1],
+        unsafe { sift_r3_host_hash_mem_limit() },
         t.budget,
         t.cls
     );
@@ -293,15 +292,10 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut c_void) {
         return;
     }
     let scale = unsafe { *sift_core_test_guc_var(118).cast::<f64>() };
-    let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut ma = tracker_args(5);
-            ma.p[0] = t_ptr;
-            if let Err(st) = ct_op(5, &mut ma, eb) {
-                return st;
-            }
-            let used = ma.u[2] as usize;
+            let used = sift_mem_used(t_ptr.cast());
+            let t = &*t_ptr.cast::<CMemTracker>();
             let tname = CStr::from_ptr(t.name).to_str().unwrap_or("");
             let limit = assert_limit_bytes(tname, t.budget as u64, scale) as usize;
             if used > limit {
@@ -519,11 +513,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             switch_mcxt(old);
             if st.is_ok() { Ok(Some(0)) } else { Err(st) }
         }
-        58 => {
-            let mut a = tracker_args(5);
-            ct_op(5, &mut a, err)?;
-            Ok(Some(a.u[0]))
-        }
+        58 => Ok(Some(sift_shm_mem_admitted() as u64)),
         59 => run_mem_admission(fc, err).map(|()| Some(0)),
         60 => {
             let alloc_kb = fc_i32(fc, 0, err)?;
@@ -654,9 +644,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
     let val_p = aa.p[1].cast::<u8>();
     let root_cx = unsafe { (*t.as_ptr().cast::<CMemTracker>()).root_cx };
     let t_ptr: *mut c_void = t.as_mut_ptr().cast();
-    let mut sa = tracker_args(5);
-    ct_op(5, &mut sa, err)?;
-    let admitted = sa.u[0];
+    let admitted = sift_shm_mem_admitted() as u64;
     let live = mcxt_info(root_cx, true, err)?.4;
     unsafe {
         *val_p = 42;
@@ -670,9 +658,8 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
         Ok(ta.b[0])
     };
     meas("oversize", u64::from(try_alloc(b + 1, err)?), 0, err)?;
-    ct_op(5, &mut sa, err)?;
     let live2 = mcxt_info(root_cx, true, err)?.4;
-    let unchanged = sa.u[0] != admitted
+    let unchanged = sift_shm_mem_admitted() as u64 != admitted
         || live2 != live
         || unsafe { *val_p != 42 || *val_p.add(old as usize - 1) != 42 };
     meas("unchanged", u64::from(unchanged), 0, err)?;
@@ -694,9 +681,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
         err,
     )?;
     meas("context", mcxt_info(root_cx, true, err)?.4, live, err)?;
-    ct_op(5, &mut sa, err)?;
-    meas("ledger", sa.u[0], admitted, err)?;
+    meas("ledger", sift_shm_mem_admitted() as u64, admitted, err)?;
     unsafe { sift_mem_end(t_ptr.cast()) };
-    ct_op(5, &mut sa, err)?;
-    meas("release", sa.u[0], 0, err)
+    meas("release", sift_shm_mem_admitted() as u64, 0, err)
 }

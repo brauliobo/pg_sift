@@ -331,12 +331,29 @@ pub(super) unsafe fn wt_log_batch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let wt = &*a_p0.cast::<CSiftWriteTarget>();
+        let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
         let blknos = core::slice::from_raw_parts(a_p1.cast::<u32>(), a_i0 as usize);
         let pages_base = a_p2.cast::<u8>();
         let n = blknos.len();
         if wt.paced {
             crate::maint::pace_crash::sift_f2_pace_pages(n as u64);
+        }
+        #[cfg(feature = "testing")]
+        {
+            let limit = crate::f1::store::store_upd::sift_test_fail_pages
+                .load(core::sync::atomic::Ordering::Relaxed);
+            if limit > 0 {
+                wt.npages += n as i32;
+                if wt.npages > limit {
+                    return set_pg_err(
+                        err,
+                        super::pg_sqlstate(b"XX000"),
+                        &format!("sift test: injected failure after {limit} pages"),
+                        None,
+                        None,
+                    );
+                }
+            }
         }
         let mut bufs = [0i32; 16];
         let mut srcs = [ptr::null_mut::<c_char>(); 16];

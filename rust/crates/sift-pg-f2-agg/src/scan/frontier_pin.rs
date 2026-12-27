@@ -1,20 +1,18 @@
 //! Split from `scan_frontier.rs` (`sift_r3_rs_scan_pinned_frontier`).
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{FrontierGran, sort_frontier_grans};
 
 use crate::common::{err_failed, err_status};
-use crate::leaf::pg_leaf::{
-    rd_off, sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, wr_off,
-};
+use crate::leaf::pg_leaf::{rd_off, sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux, wr_off};
 use crate::scan::frontier::{
     CSiftF2Bound, OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES, frontier_note_pruned,
     zone_ordered_range,
 };
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema as SiftColSchema, CSiftF2PartPin};
+use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 
@@ -53,15 +51,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         if err_failed(err) || b_ptr.is_null() {
             break 'body;
         }
-        let mut nexc = 0i32;
-        let exc = if !bound_zones.is_null() {
-            unsafe { sift_f2as_pg_pin_exc(rel, pin.cast::<CSiftF2PartPin>(), &mut nexc, err) }
-        } else {
-            ptr::null()
-        };
-        if err_failed(err) {
-            break 'body;
-        }
+        let predicates = unsafe { &*pp.cast::<CPartPreds>() };
         let sp_items: *const [u32; 2] = unsafe { rd_off(spans, 0) };
         let survey = unsafe { rd_off::<bool>(s, OFF_S_SURVEY) };
         if bound_zones.is_null() {
@@ -101,9 +91,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         let mut grans = Vec::with_capacity(total);
         for &sp in unsafe { sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) } {
             for g in sp[0]..sp[1] {
-                let has_exc = !exc.is_null()
-                    && nexc > 0
-                    && unsafe { sift_f2_exc_has(exc.cast(), nexc, g, bleaf) };
+                let has_exc = unsafe { sift_f2_exc_has(predicates.exc, predicates.nexc, g, bleaf) };
                 let range = if !has_exc && g < ng {
                     zone_ordered_range(unsafe { &*bound_zones.add(g as usize) })
                 } else {

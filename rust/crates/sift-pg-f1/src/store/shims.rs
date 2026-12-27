@@ -37,7 +37,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::host::{
         sift_f1c_buf_copy_page, sift_f1c_buf_page_info, sift_f1c_dir_memo_cache_register,
         sift_f1c_dirchain_cache_register, sift_f1c_limit_max_segments,
-        sift_f1c_recovery_in_progress, sift_f1c_unlock_buf, sift_f1c_unlock_release_buf,
+        sift_f1c_recovery_in_progress, sift_f1c_unlock_release_buf, with_buffer_unlocked,
     };
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::space_relocation::{

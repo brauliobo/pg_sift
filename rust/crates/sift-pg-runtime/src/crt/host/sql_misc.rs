@@ -404,7 +404,7 @@ pub(crate) unsafe extern "C" fn sift_crt_require_owner(
         require_rel_acl(
             oid,
             |rel, ok| pg::sift_crt_pg_is_owner(u64::from(user), rel, ok, err),
-            pg::sift_crt_pg_access_denied,
+            pg::sift_crt_pg_not_owner,
             err,
         )
     }
@@ -447,8 +447,8 @@ pub(crate) unsafe extern "C" fn sift_crt_require_select(
     unsafe {
         require_rel_acl(
             oid,
-            |rel, ok| pg::sift_crt_pg_acl_check(u64::from(user), rel, 0, ok, err),
-            pg::sift_crt_pg_not_owner,
+            |rel, ok| pg::sift_crt_pg_acl_check(u64::from(user), rel, 1 << 1, ok, err),
+            pg::sift_crt_pg_access_denied,
             err,
         )
     }
