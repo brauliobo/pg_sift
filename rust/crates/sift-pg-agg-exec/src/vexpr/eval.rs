@@ -24,9 +24,10 @@ use crate::vexpr::types::{
     VEXPR_SUB,
 };
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const REG_BYTES_NARROW: usize = VEC_LEN * 8 + VEC_PAD;
 const REG_BYTES_WIDE: usize = VEC_LEN * 16 + VEC_PAD;
@@ -299,22 +300,19 @@ pub unsafe fn sift_rs_vexpr_step(
                     (*d_ptr).all_valid = true;
                     (*d_ptr).valid = ptr::null_mut();
                     match ty {
-                        SVEC_I32 => slice::from_raw_parts_mut((*d_ptr).data.cast::<i32>(), n_usize)
+                        SVEC_I32 => opt_slice_mut((*d_ptr).data.cast::<i32>(), n_usize)
                             .fill(op.imm.imm_i64 as i32),
                         SVEC_I64 | SVEC_NUM64 => {
-                            slice::from_raw_parts_mut((*d_ptr).data.cast::<i64>(), n_usize)
-                                .fill(op.imm.imm_i64)
+                            opt_slice_mut((*d_ptr).data.cast::<i64>(), n_usize).fill(op.imm.imm_i64)
                         }
-                        SVEC_NUM128 => {
-                            slice::from_raw_parts_mut((*d_ptr).data.cast::<i128>(), n_usize)
-                                .fill(i128::from(op.imm.imm_i64))
-                        }
+                        SVEC_NUM128 => opt_slice_mut((*d_ptr).data.cast::<i128>(), n_usize)
+                            .fill(i128::from(op.imm.imm_i64)),
                         SVEC_DATUM => {
-                            slice::from_raw_parts_mut((*d_ptr).data.cast::<usize>(), n_usize)
-                                .fill(op.imm.value)
+                            opt_slice_mut((*d_ptr).data.cast::<usize>(), n_usize).fill(op.imm.value)
                         }
-                        _ => slice::from_raw_parts_mut((*d_ptr).data.cast::<f64>(), n_usize)
-                            .fill(op.imm.imm_f64),
+                        _ => {
+                            opt_slice_mut((*d_ptr).data.cast::<f64>(), n_usize).fill(op.imm.imm_f64)
+                        }
                     }
                 }
                 VEXPR_LOAD_NULL | VEXPR_INIT_NULL => {
@@ -430,15 +428,15 @@ pub unsafe fn sift_rs_vexpr_step(
                     (*d_ptr).nan = a.nan;
                     if ty == SVEC_NUM64 {
                         let mul = pow10_i128(op.aux) as i64;
-                        let xs = slice::from_raw_parts(a.data.cast::<i64>(), n_usize);
-                        let ds = slice::from_raw_parts_mut((*d_ptr).data.cast::<i64>(), n_usize);
+                        let xs = opt_slice(a.data.cast::<i64>(), n_usize);
+                        let ds = opt_slice_mut((*d_ptr).data.cast::<i64>(), n_usize);
                         for i in 0..n_usize {
                             ds[i] = xs[i].wrapping_mul(mul);
                         }
                     } else {
                         let mul = pow10_i128(op.aux);
-                        let xs = slice::from_raw_parts(a.data.cast::<i128>(), n_usize);
-                        let ds = slice::from_raw_parts_mut((*d_ptr).data.cast::<i128>(), n_usize);
+                        let xs = opt_slice(a.data.cast::<i128>(), n_usize);
+                        let ds = opt_slice_mut((*d_ptr).data.cast::<i128>(), n_usize);
                         for i in 0..n_usize {
                             ds[i] = xs[i].wrapping_mul(mul);
                         }

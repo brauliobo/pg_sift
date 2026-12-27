@@ -43,6 +43,12 @@ POINTER_BASELINE = "scripts/check/rust-pointer-casts.baseline"
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
 ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-simd", "sift-shm"})
+PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm"}
+# Permanent anti-regression ratchet ceilings (never raise; only lower).
+THREAD_LOCAL_CEILING = 31
+PG_PANIC_CEILING = 299
+INLINE_40_CEILING = 59
+INLINE_ATTR_RE = re.compile(r"^#\s*\[\s*inline(?:\s*\([^)]*\))?\s*\]$")
 FFI_CRATE = "rust/crates/sift-ffi/"
 SELF_FFI_CRATES = (FFI_CRATE, "rust/crates/sift-pg-runtime/", "rust/crates/sift-pg-core/", "rust/crates/sift-pg-col/", "rust/crates/sift-pg-table/", "rust/crates/sift-pg-f1/", "rust/crates/sift-pg-f2-storage/", "rust/crates/sift-pg-f2-scope/", "rust/crates/sift-pg-f2-agg/", "rust/crates/sift-pg-agg-exec/", "rust/crates/sift-pg-agg-abi/", "rust/crates/sift-pg-agg-plan/")
 # In-flight consolidation wave directories owned by concurrent workers; follow-up removes self-FFI imports.
@@ -93,11 +99,14 @@ class Source:
         self.c_functions = set()
         self.private_c_functions = {}
         self.retired_dispatchers = []
+        self.thread_local_count = 0
+        self.pg_panic_count = 0
+        self.inline_fn_tokens = set()
         is_abi = path.startswith("rust/crates/sift-abi/src/")
         is_ffi = path.startswith(tuple(f"rust/crates/sift-{c}/src/" for c in ("ffi", "pg-agg-exec", "pg-sys", "pg-base", "pg-bm25", "pg-col", "pg-core", "pg-table", "pg-f1", "pg-f2-storage", "pg-f2-scope", "pg-f2-agg")))
         tok_attrs = {}
         line, pos, n = 1, 0, len(text)
-        pending_repr_c, pending_no_mangle, pending_export = False, False, None
+        pending_repr_c, pending_no_mangle, pending_export, pending_inline = False, False, None, False
         while pos < n:
             m = TOKEN.match(text, pos)
             kind, word, pos = m.lastgroup, m.group(), m.end()
@@ -136,12 +145,14 @@ class Source:
                     pending_no_mangle = True
                 elif (em := EXPORT_NAME_RE.match(attr)):
                     pending_export = em.group(1)
+                elif INLINE_ATTR_RE.match(attr):
+                    pending_inline = True
             else:
                 if not self.lines or self.lines[-1] != line:
                     self.anchors.append(len(norm))
-                if pending_repr_c or pending_no_mangle or pending_export is not None:
-                    tok_attrs[len(norm)] = (pending_repr_c, pending_no_mangle, pending_export)
-                    pending_repr_c, pending_no_mangle, pending_export = False, False, None
+                if pending_repr_c or pending_no_mangle or pending_export is not None or pending_inline:
+                    tok_attrs[len(norm)] = (pending_repr_c, pending_no_mangle, pending_export, pending_inline)
+                    pending_repr_c, pending_no_mangle, pending_export, pending_inline = False, False, None, False
                 tok = (CODE.get(word, "i") if kind == "i" else CODE[word] if kind == "o" else
                        "s" if kind in ("s", "rs") else "'" if kind == "lt" else
                        kind if kind in ("q", "n") else word)
@@ -150,38 +161,54 @@ class Source:
                 self.words.append(word)
                 if kind in ("s", "rs"):
                     line += word.count("\n")
+        self.inline_40_count = 0
         self.norm = "".join(norm)
         self._scan_abi_and_ffi(tok_attrs, is_abi, is_ffi)
+        for _name, start, end, fn_tok in self._functions_with_tok():
+            if fn_tok in self.inline_fn_tokens:
+                lo, hi = self.span(start, end)
+                if hi - lo + 1 >= 40:
+                    self.inline_40_count += 1
 
     def _scan_abi_and_ffi(self, tok_attrs, is_abi, is_ffi):
         words, lines, n = self.words, self.lines, len(self.words)
         depth, extern_c_depth = 0, None
-        repr_c, no_mangle, export_name = False, False, None
+        repr_c, no_mangle, export_name, has_inline = False, False, None, False
+        crate = self.path.split("/")[2] if len(self.path.split("/")) >= 3 else ""
+        is_pg = crate in PG_CRATES
         i = 0
         while i < n:
             if i in tok_attrs:
-                rc, nm, en = tok_attrs[i]
+                rc, nm, en, inl = tok_attrs[i]
                 repr_c = repr_c or rc
                 no_mangle = no_mangle or nm
+                has_inline = has_inline or inl
                 if en is not None:
                     export_name = en
             w = words[i]
+            if w == "thread_local" and i + 2 < n and words[i + 1] == "!" and words[i + 2] == "{":
+                self.thread_local_count += 1
+            if is_pg:
+                if w == "." and i + 2 < n and words[i + 1] in ("unwrap", "expect") and words[i + 2] == "(":
+                    self.pg_panic_count += 1
+                elif w in ("panic", "unreachable") and i + 2 < n and words[i + 1] == "!" and words[i + 2] in ("(", "[", "{"):
+                    self.pg_panic_count += 1
             if w == "extern" and i + 2 < n and words[i + 1] == '"C"' and words[i + 2] == "{":
                 depth += 1
                 extern_c_depth = depth
-                repr_c, no_mangle, export_name = False, False, None
+                repr_c, no_mangle, export_name, has_inline = False, False, None, False
                 i += 3
                 continue
             if w == "{":
                 depth += 1
-                repr_c, no_mangle, export_name = False, False, None
+                repr_c, no_mangle, export_name, has_inline = False, False, None, False
             elif w == "}":
                 depth = max(0, depth - 1)
                 if extern_c_depth is not None and depth < extern_c_depth:
                     extern_c_depth = None
-                repr_c, no_mangle, export_name = False, False, None
+                repr_c, no_mangle, export_name, has_inline = False, False, None, False
             elif w == ";":
-                repr_c, no_mangle, export_name = False, False, None
+                repr_c, no_mangle, export_name, has_inline = False, False, None, False
             elif w == "const" and i + 2 < n and self.norm[i + 1] == "i" and words[i + 2] == ":":
                 name = words[i + 1]
                 is_pub_top = depth == 0 and i >= 1 and words[i - 1] == "pub"
@@ -189,7 +216,7 @@ class Source:
                     self.abi_pub_consts.add(name)
                 elif not is_abi:
                     self.local_consts.append((lines[i + 1], name))
-                repr_c, no_mangle, export_name = False, False, None
+                repr_c, no_mangle, export_name, has_inline = False, False, None, False
             elif w == "struct" and i + 1 < n and self.norm[i + 1] == "i" and repr_c:
                 name = words[i + 1]
                 is_pub_top = depth == 0 and i >= 1 and words[i - 1] == "pub"
@@ -197,9 +224,11 @@ class Source:
                     self.abi_pub_structs.add(name)
                 elif not is_abi:
                     self.local_repr_c_structs.append((lines[i + 1], name))
-                repr_c, no_mangle, export_name = False, False, None
+                repr_c, no_mangle, export_name, has_inline = False, False, None, False
             elif w == "fn" and i + 1 < n and self.norm[i + 1] == "i":
                 name = words[i + 1]
+                if has_inline:
+                    self.inline_fn_tokens.add(i)
                 if words[i - 2:i] == ["extern", '"C"']:
                     self.c_functions.add(name)
                     prefix = words[max(0, i - 4):i - 2]
@@ -212,7 +241,7 @@ class Source:
                     self.extern_c_imports.append((lines[i + 1], name))
                 elif is_ffi and (no_mangle or export_name is not None):
                     self.ffi_exports.add(export_name or name)
-                repr_c, no_mangle, export_name = False, False, None
+                repr_c, no_mangle, export_name, has_inline = False, False, None, False
             i += 1
 
     def span(self, start, end):
@@ -220,12 +249,15 @@ class Source:
 
     def functions(self):
         """Non-overlapping (name, first token, end token) of each Rust fn body `{ ... }`."""
+        return [(name, j, k) for name, j, k, _ in self._functions_with_tok()]
+
+    def _functions_with_tok(self):
         found, n, i = [], len(self.norm), 0
         while i < n:
             if self.norm[i] != KW_FN or i + 1 >= n or self.norm[i + 1] != "i":
                 i += 1
                 continue
-            name, j, saw_params, paren, angle = self.words[i + 1], i + 2, False, 0, 0
+            fn_tok, name, j, saw_params, paren, angle = i, self.words[i + 1], i + 2, False, 0, 0
             while j < n:
                 c = self.norm[j]
                 if c in "()":
@@ -243,7 +275,7 @@ class Source:
                     while k < n and depth:
                         depth += (self.norm[k] == "{") - (self.norm[k] == "}")
                         k += 1
-                    found.append((name, j, k))
+                    found.append((name, j, k, fn_tok))
                     i = k
                     break
                 j += 1
@@ -553,6 +585,18 @@ def check_hygiene(tree, paths, sources):
                     rel = fp.relative_to(tree).as_posix()
                     print(f"{rel}: no-numbered-suffix: use semantic subfolders instead of numbered/suffixed splits", file=sys.stderr)
                     ok = False
+    tl_total = sum(s.thread_local_count for s in sources)
+    if tl_total > THREAD_LOCAL_CEILING:
+        print(f"rust-hygiene: thread_local! block count grew to {tl_total} (ceiling {THREAD_LOCAL_CEILING}); use PgBackendCell for backend-only state", file=sys.stderr)
+        ok = False
+    pg_panic_total = sum(s.pg_panic_count for s in sources)
+    if pg_panic_total > PG_PANIC_CEILING:
+        print(f"rust-hygiene: PG crate unwrap/expect/panic/unreachable count grew to {pg_panic_total} (ceiling {PG_PANIC_CEILING}); propagate errors cleanly", file=sys.stderr)
+        ok = False
+    inline_40_total = sum(s.inline_40_count for s in sources)
+    if inline_40_total > INLINE_40_CEILING:
+        print(f"rust-hygiene: >=40L #[inline] function count grew to {inline_40_total} (ceiling {INLINE_40_CEILING}); remove #[inline] from large functions", file=sys.stderr)
+        ok = False
     return ok
 
 
@@ -584,8 +628,13 @@ def check(tree, update=False):
               "(python3 -I scripts/check/rust-hygiene.py --update-baseline)", file=sys.stderr)
     if under:
         return False
+    tl_total = sum(s.thread_local_count for s in files)
+    pg_panic_total = sum(s.pg_panic_count for s in files)
+    inline_40_total = sum(s.inline_40_count for s in files)
     print(f"rust-hygiene ok: {len(paths)} files <= {LOC_LIMIT} LOC, 0 inline #[cfg(test)], "
           f"unsafe isolated, 0 sift-abi redecls, 0 self-FFI, "
+          f"tl={tl_total}/{THREAD_LOCAL_CEILING}, pg_panics={pg_panic_total}/{PG_PANIC_CEILING}, "
+          f"inline40={inline_40_total}/{INLINE_40_CEILING}, "
           f"{sum(counts.values())} duplicated lines in {len(counts)} files ({time.monotonic() - t0:.1f}s)")
     return True
 

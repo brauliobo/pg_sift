@@ -85,29 +85,36 @@ pub extern "C" fn sift_shm_exit_after_connect() {
         crate::crt::host::leaf::queries::shm_exit_after_conn(i64::from(g));
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize) {
+fn register_exit_cb(
+    pick: impl Fn(&mut BudgetState) -> (&mut [Option<ExitCb>], &mut usize),
+    func: PgOnExitCb,
+    arg: usize,
+) -> bool {
     let dup = BUDGET.with(|c| {
-        let s = c.borrow();
-        (0..s.nbefore).any(|i| {
-            s.before_cbs[i].is_some_and(|e| e.func as usize == func as usize && e.arg == arg)
-        })
+        let mut s = c.borrow_mut();
+        let (cbs, n) = pick(&mut s);
+        cbs.iter()
+            .take(*n)
+            .any(|slot| slot.is_some_and(|e| e.func as usize == func as usize && e.arg == arg))
     });
     if dup {
-        return;
+        return true;
     }
     ensure_exit_hook();
-    let ok = BUDGET.with(|c| {
+    BUDGET.with(|c| {
         let mut s = c.borrow_mut();
-        if s.nbefore >= SHM_BEFORE_EXIT_CBS_MAX {
+        let (cbs, n) = pick(&mut s);
+        let Some(slot) = cbs.get_mut(*n) else {
             return false;
-        }
-        let idx = s.nbefore;
-        s.before_cbs[idx] = Some(ExitCb { func, arg });
-        s.nbefore += 1;
+        };
+        *slot = Some(ExitCb { func, arg });
+        *n += 1;
         true
-    });
-    if !ok {
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize) {
+    if !register_exit_cb(|s| (&mut s.before_cbs, &mut s.nbefore), func, arg) {
         unsafe {
             pg_global::call(|eb| set_invariant(eb, "sift: too many shared memory exit callbacks"));
         }
@@ -115,23 +122,7 @@ pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: us
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize) {
-    let dup = BUDGET.with(|c| {
-        let s = c.borrow();
-        (0..s.ndsa)
-            .any(|i| s.dsa_cbs[i].is_some_and(|e| e.func as usize == func as usize && e.arg == arg))
-    });
-    if dup {
-        return;
-    }
-    ensure_exit_hook();
-    BUDGET.with(|c| {
-        let mut s = c.borrow_mut();
-        if s.ndsa < SHM_DSA_EXIT_CBS_MAX {
-            let idx = s.ndsa;
-            s.dsa_cbs[idx] = Some(ExitCb { func, arg });
-            s.ndsa += 1;
-        }
-    });
+    let _ = register_exit_cb(|s| (&mut s.dsa_cbs, &mut s.ndsa), func, arg);
 }
 fn return_credits(include_cache: bool) {
     unsafe {

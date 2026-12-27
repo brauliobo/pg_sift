@@ -284,13 +284,10 @@ pub(super) unsafe fn acquire_tid_index(
     v: &CSiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<(*mut TidIndex, Option<Box<TidIndex>>), SiftError> {
-    TIDS.with(|c| {
-        let mut st = c.borrow_mut();
-        if !st.registered {
-            unsafe { sift_f2s3_loc_register_cache() };
-            st.registered = true;
-        }
-    });
+    if TIDS.with(|c| !c.borrow().registered) {
+        unsafe { sift_f2s3_loc_register_cache() };
+        TIDS.with(|c| c.borrow_mut().registered = true);
+    }
     if v.slabs_in_memory || sift_cache_limit_bytes() == 0 {
         let mut owned = unsafe { build_tid_index(rel, v)? };
         let ptr = &raw mut *owned;

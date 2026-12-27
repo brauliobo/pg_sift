@@ -238,9 +238,10 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
     pg_call_val(|| {
         let mut vi = [0u64; 3];
         sift_pdl_vacuum_info(info, vi.as_mut_ptr().cast());
-        let index = vi[0] as *mut c_void;
-        let heap = vi[1] as *mut c_void;
-        let report_progress = (vi[2] & 1) != 0;
+        let [index_u, heap_u, flags] = vi;
+        let index = index_u as *mut c_void;
+        let heap = heap_u as *mut c_void;
+        let report_progress = (flags & 1) != 0;
         if report_progress {
             let ops = derived_ops_rs(index)?;
             let cs = sift_pdl_pg_concurrent_validation_start(heap, index)?;
@@ -278,9 +279,10 @@ pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
         pg_call_val(|| {
             let mut vi = [0u64; 3];
             sift_pdl_vacuum_info(info, vi.as_mut_ptr().cast());
-            let index = vi[0] as *mut c_void;
-            let heap = vi[1] as *mut c_void;
-            let analyze_only = (vi[2] & 2) != 0;
+            let [index_u, heap_u, flags] = vi;
+            let index = index_u as *mut c_void;
+            let heap = heap_u as *mut c_void;
+            let analyze_only = (flags & 2) != 0;
             if analyze_only {
                 return Ok(stats);
             }

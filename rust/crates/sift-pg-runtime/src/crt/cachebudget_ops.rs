@@ -282,16 +282,16 @@ unsafe extern "C" fn uncharge_cb(_arg: *mut c_void) {
     });
 }
 pub unsafe fn sift_cache_charge(cx: *mut HostMemCtx) {
-    CACHE.with(|cell| {
+    let cb_ptr: *mut CMemContextCallback = CACHE.with(|cell| {
         let mut s = cell.borrow_mut();
         debug_assert!(s.charged.is_null());
         s.charged = cx;
         s.charged_cb.func = Some(uncharge_cb);
         s.charged_cb.arg = core::ptr::null_mut();
         s.charged_cb.next = core::ptr::null_mut();
-        let cb_ptr: *mut CMemContextCallback = &mut *s.charged_cb;
-        unsafe { sift_r3_host_mcxt_register_cb(cx, cb_ptr) };
+        &raw mut *s.charged_cb
     });
+    unsafe { sift_r3_host_mcxt_register_cb(cx, cb_ptr) };
 }
 pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
     unsafe {

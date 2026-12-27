@@ -84,26 +84,29 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
     unsafe {
         let a = &*acc;
         let neg = a.aux < 0;
-        let mut m = [a.v0, a.v1 as u64, a.aux as u64];
+        let (mut m0, mut m1, mut m2) = (a.v0, a.v1 as u64, a.aux as u64);
         if neg {
-            m[0] = m[0].wrapping_neg();
-            let c0 = u64::from(m[0] == 0);
-            m[1] = (!m[1]).wrapping_add(c0);
-            let c1 = u64::from(m[0] == 0 && m[1] == 0);
-            m[2] = (!m[2]).wrapping_add(c1);
+            m0 = m0.wrapping_neg();
+            let c0 = u64::from(m0 == 0);
+            m1 = (!m1).wrapping_add(c0);
+            let c1 = u64::from(m0 == 0 && m1 == 0);
+            m2 = (!m2).wrapping_add(c1);
         }
         let mut rev = [0u8; 72];
         let mut n = 0usize;
         loop {
             let mut rem = 0u128;
-            for limb in m.iter_mut().rev() {
+            for limb in [&mut m2, &mut m1, &mut m0] {
                 let cur = (rem << 64) | u128::from(*limb);
                 *limb = (cur / 10) as u64;
                 rem = cur % 10;
             }
-            rev[n] = b'0' + (rem as u8);
+            let Some(slot) = rev.get_mut(n) else {
+                break;
+            };
+            *slot = b'0' + (rem as u8);
             n += 1;
-            if (m[0] | m[1] | m[2]) == 0 && (n as i32) > scale {
+            if (m0 | m1 | m2) == 0 && (n as i32) > scale {
                 break;
             }
         }
@@ -113,8 +116,10 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(
             len += 1;
         }
         for i in (0..n).rev() {
-            *out_buf.add(len) = rev[i] as c_char;
-            len += 1;
+            if let Some(&ch) = rev.get(i) {
+                *out_buf.add(len) = ch as c_char;
+                len += 1;
+            }
             if (i as c_int) == scale && scale > 0 {
                 *out_buf.add(len) = b'.' as c_char;
                 len += 1;

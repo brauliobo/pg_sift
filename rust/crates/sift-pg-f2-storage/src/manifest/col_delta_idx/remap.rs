@@ -8,11 +8,12 @@ use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaPageData};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /* ---- remap map ---- */
 #[inline]
 fn slot_cmp(a: &CSiftCdRemap, b: &CSiftCdRemap) -> Ordering {
@@ -63,9 +64,9 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
             m.parts = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
             m.grans = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
             (
-                slice::from_raw_parts(m.slot, n),
-                slice::from_raw_parts_mut(m.parts, n),
-                slice::from_raw_parts_mut(m.grans, n),
+                opt_slice(m.slot, n),
+                opt_slice_mut(m.parts, n),
+                opt_slice_mut(m.grans, n),
             )
         };
         for (i, r) in slots.iter().enumerate() {
@@ -99,9 +100,9 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
             m.slot_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
             m.new_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
             (
-                slice::from_raw_parts_mut(m.slot_ht, cap as usize),
-                slice::from_raw_parts_mut(m.new_ht, cap as usize),
-                slice::from_raw_parts(m.by_new, n),
+                opt_slice_mut(m.slot_ht, cap as usize),
+                opt_slice_mut(m.new_ht, cap as usize),
+                opt_slice(m.by_new, n),
             )
         };
         for (i, (sr, nr)) in slots.iter().zip(by_new).enumerate() {
@@ -183,10 +184,9 @@ pub unsafe fn sift_rs_cd_remap_build(
             map.n = m as c_int;
             map.by_new = try_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast();
             ptr::copy_nonoverlapping(map.slot, map.by_new, m);
-            sift_host::sort::sort_unstable_by(
-                slice::from_raw_parts_mut(map.by_new, m),
-                &mut |a, b| new_cmp(a, b),
-            );
+            sift_host::sort::sort_unstable_by(opt_slice_mut(map.by_new, m), &mut |a, b| {
+                new_cmp(a, b)
+            });
             remap_index(map)?;
             *out = map_ptr;
             Ok(())
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_cd_remap_by_new(
         let Some(map) = m.as_ref() else {
             return ptr::null();
         };
-        let by_new = slice::from_raw_parts(map.by_new, map.n as usize);
+        let by_new = opt_slice(map.by_new, map.n as usize);
         if map.new_ht.is_null() {
             let a = by_new.partition_point(|r| r.new_tid <= tid);
             return if a > 0 && by_new[a - 1].new_tid == tid {
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_cd_remap_by_new(
                 ptr::null()
             };
         }
-        let new_ht = slice::from_raw_parts(map.new_ht, (map.ht_mask as usize) + 1);
+        let new_ht = opt_slice(map.new_ht, (map.ht_mask as usize) + 1);
         let mut latest: *const CSiftCdRemap = ptr::null();
         let mut h = new_home(map.ht_mask, tid);
         loop {
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_cd_remap_new_tid(
         let Some(map) = m.as_ref() else {
             return 0;
         };
-        let slots = slice::from_raw_parts(map.slot, map.n as usize);
+        let slots = opt_slice(map.slot, map.n as usize);
         let key = CSiftCdRemap {
             part_gen,
             granule_id,
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_cd_remap_new_tid(
             seq: 0,
         };
         if !map.slot_ht.is_null() {
-            let slot_ht = slice::from_raw_parts(map.slot_ht, (map.ht_mask as usize) + 1);
+            let slot_ht = opt_slice(map.slot_ht, (map.ht_mask as usize) + 1);
             let mut h = slot_home(map.ht_mask, part_gen, granule_id, row);
             loop {
                 let entry = slot_ht[h as usize];
@@ -320,7 +320,7 @@ unsafe fn summed_in_dirty(
         if !sift_vm_dirty_overlaps_bloom(ds.cast(), sr.blk_min, sr.blk_max, sr.blk_bloom) {
             return false;
         }
-        let slots = slice::from_raw_parts(m.slot, m.n as usize);
+        let slots = opt_slice(m.slot, m.n as usize);
         slots[sr.first as usize..(sr.first + sr.n) as usize]
             .iter()
             .any(|r| {
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_cd_remap_part_in_dirty(
         let Some(map) = m.as_ref() else {
             return false;
         };
-        let parts = slice::from_raw_parts(map.parts, map.nparts as usize);
+        let parts = opt_slice(map.parts, map.nparts as usize);
         summed_in_dirty(map, summary_find_slice(parts, part_gen, 0), ds)
     }
 }
@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_cd_remap_granule_in_dirty(
         let Some(map) = m.as_ref() else {
             return false;
         };
-        let grans = slice::from_raw_parts(map.grans, map.ngrans as usize);
+        let grans = opt_slice(map.grans, map.ngrans as usize);
         summed_in_dirty(map, summary_find_slice(grans, part_gen, granule_id), ds)
     }
 }
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_cd_remap_cursor_init(
         let (pos, end) = rm
             .as_ref()
             .and_then(|map| {
-                let grans = slice::from_raw_parts(map.grans, map.ngrans as usize);
+                let grans = opt_slice(map.grans, map.ngrans as usize);
                 summary_find_slice(grans, part_gen, granule_id)
             })
             .map_or((0, 0), |sr| (sr.first, sr.first + sr.n));
@@ -382,7 +382,7 @@ pub(crate) unsafe fn sift_cd_remap_part_cursor_init(
         let (pos, end) = rm
             .as_ref()
             .and_then(|map| {
-                let parts = slice::from_raw_parts(map.parts, map.nparts as usize);
+                let parts = opt_slice(map.parts, map.nparts as usize);
                 summary_find_slice(parts, part_gen, 0)
             })
             .map_or((0, 0), |sr| (sr.first, sr.first + sr.n));
@@ -396,7 +396,7 @@ pub(crate) fn sift_cd_remap_cursor_new_tid(cur: &mut CSiftCdRemapCursor, row: u1
             return 0;
         }
         let map = &*c.rm;
-        (c, slice::from_raw_parts(map.slot, map.n as usize))
+        (c, opt_slice(map.slot, map.n as usize))
     };
     while c.pos < c.end && slots[c.pos as usize].row < row {
         c.pos += 1;

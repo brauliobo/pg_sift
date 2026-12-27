@@ -11,13 +11,13 @@ use crate::shm::maint::types::{
     sift_maint_due_soon_idx, sift_maint_end, sift_maint_host_lock, sift_maint_host_lock_shared,
     sift_maint_host_unlock, sift_maint_host_workers_limit, sift_maint_pick,
 };
-use core::slice;
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn dbs_hash_insert(v: &CMaintFullView, idx: i32, db: u32) {
     let mask = (DBSTATE_HASH - 1) as u32;
     let mut p = (fmix32(db) & mask) as usize;
     unsafe {
-        let h = slice::from_raw_parts_mut(v.dbstate_hash, DBSTATE_HASH);
+        let h = opt_slice_mut(v.dbstate_hash, DBSTATE_HASH);
         while h[p] >= 0 {
             p = (p + 1) & (mask as usize);
         }
@@ -29,8 +29,8 @@ fn dbs_hash_remove(v: &CMaintFullView, idx: i32, db: u32) {
     let mask = (DBSTATE_HASH - 1) as u32;
     let mut hole = (fmix32(db) & mask) as usize;
     unsafe {
-        let h = slice::from_raw_parts_mut(v.dbstate_hash, DBSTATE_HASH);
-        let dbs = slice::from_raw_parts(v.dbstate, DBSTATE_CAP);
+        let h = opt_slice_mut(v.dbstate_hash, DBSTATE_HASH);
+        let dbs = opt_slice(v.dbstate, DBSTATE_CAP);
         while i32::from(h[hole]) != idx {
             hole = (hole + 1) & (mask as usize);
         }
@@ -57,8 +57,8 @@ pub(crate) fn dbs_hash_find(v: &CMaintFullView, db: u32) -> i32 {
             return -1;
         }
         let mask = (DBSTATE_HASH - 1) as u32;
-        let h = slice::from_raw_parts(v.dbstate_hash, DBSTATE_HASH);
-        let dbs = slice::from_raw_parts(v.dbstate, DBSTATE_CAP);
+        let h = opt_slice(v.dbstate_hash, DBSTATE_HASH);
+        let dbs = opt_slice(v.dbstate, DBSTATE_CAP);
         let mut p = (fmix32(db) & mask) as usize;
         while h[p] >= 0 {
             let idx = i32::from(h[p]);
@@ -76,7 +76,7 @@ fn entry_of(v: &CMaintFullView, db: u32) -> Option<usize> {
         if idx >= 0 {
             return Some(idx as usize);
         }
-        let dbs = slice::from_raw_parts_mut(v.dbstate, DBSTATE_CAP);
+        let dbs = opt_slice_mut(v.dbstate, DBSTATE_CAP);
         let mut spare_idx: Option<usize> = None;
         for (i, e) in dbs.iter().enumerate() {
             if e.db == 0 {
@@ -124,7 +124,7 @@ fn forget_backoff(v: &CMaintFullView, idx: usize) {
 }
 fn note_backoff(v: &CMaintFullView, db: u32) {
     unsafe {
-        let slots = slice::from_raw_parts_mut(v.slot, MAINT_SLOTS);
+        let slots = opt_slice_mut(v.slot, MAINT_SLOTS);
         if *v.db_dir_overflow == 0 {
             let d = db_dir_find_view(v, db);
             let mut i = if d >= 0 {
@@ -139,7 +139,7 @@ fn note_backoff(v: &CMaintFullView, db: u32) {
             }
         } else {
             let nq = *v.nqueued as usize;
-            let q = slice::from_raw_parts(v.queued, MAINT_SLOTS);
+            let q = opt_slice(v.queued, MAINT_SLOTS);
             for &si in &q[..nq] {
                 let s = &mut slots[usize::from(si)];
                 if s.db == db {
@@ -182,7 +182,7 @@ fn clear_db_rescan(v: &CMaintFullView, db: u32, found: Option<&mut bool>) -> boo
         }
         let mut any = false;
         if *v.dbstate_active > 0 {
-            let dbs = slice::from_raw_parts_mut(v.dbstate, DBSTATE_CAP);
+            let dbs = opt_slice_mut(v.dbstate, DBSTATE_CAP);
             for e in dbs.iter_mut() {
                 if db == 0 && e.db != 0 && e.tail_deferred {
                     e.tail_deferred = false;
@@ -203,8 +203,8 @@ fn db_dir_slot_view(v: &CMaintFullView, db: u32) -> usize {
     let mask = (DB_DIR_HASH - 1) as u32;
     let mut p = (fmix32(db) & mask) as usize;
     unsafe {
-        let h = slice::from_raw_parts(v.db_dir_hash, DB_DIR_HASH);
-        let dirs = slice::from_raw_parts(v.db_dir, DB_DIR_CAP);
+        let h = opt_slice(v.db_dir_hash, DB_DIR_HASH);
+        let dirs = opt_slice(v.db_dir, DB_DIR_CAP);
         for _ in 0..DB_DIR_HASH {
             let idx = h[p];
             if idx < 0 || dirs[idx as usize].db == db {
@@ -294,7 +294,7 @@ pub unsafe extern "C" fn sift_maint_rel_hold(
         let pid = (*host).self_pid.map_or(0, |f| f());
         let v = fetch_full_view(m);
         sift_maint_begin(m);
-        let holds = slice::from_raw_parts_mut(v.rel_holds, REL_HOLDS);
+        let holds = opt_slice_mut(v.rel_holds, REL_HOLDS);
         let mut free_idx: Option<usize> = None;
         for (i, h) in holds.iter_mut().enumerate() {
             if h.count > 0 && h.db == db && h.rel == rel && h.pid == pid {
@@ -339,7 +339,7 @@ pub unsafe extern "C" fn sift_maint_rel_release(
         let pid = (*host).self_pid.map_or(0, |f| f());
         let v = fetch_full_view(m);
         sift_maint_begin(m);
-        let holds = slice::from_raw_parts_mut(v.rel_holds, REL_HOLDS);
+        let holds = opt_slice_mut(v.rel_holds, REL_HOLDS);
         for h in holds.iter_mut() {
             if h.count > 0 && h.db == db && h.rel == rel && h.pid == pid {
                 h.count -= 1;
@@ -359,7 +359,7 @@ pub unsafe fn sift_maint_rel_held(m: *const sift_abi::HostMaintTable, db: u32, r
         if *v.rel_holds_active == 0 {
             return false;
         }
-        let holds = slice::from_raw_parts(v.rel_holds, REL_HOLDS);
+        let holds = opt_slice(v.rel_holds, REL_HOLDS);
         holds
             .iter()
             .any(|h| h.count > 0 && h.db == db && h.rel == rel)
@@ -386,8 +386,8 @@ pub unsafe extern "C" fn sift_maint_rel_claimed(
         let v = fetch_full_view(m);
         sift_maint_host_lock_shared(m);
         let nc = *v.nclaimed as usize;
-        let claimed = slice::from_raw_parts(v.claimed, MAINT_SLOTS);
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
+        let claimed = opt_slice(v.claimed, MAINT_SLOTS);
+        let slots = opt_slice(v.slot, MAINT_SLOTS);
         let found = claimed[..nc].iter().any(|&si| {
             let s = &slots[usize::from(si)];
             s.db == db && s.rel == rel
@@ -407,7 +407,7 @@ pub unsafe fn sift_maint_rel_hold_wakes(
         if *v.rel_holds_active == 0 {
             return 0;
         }
-        let holds = slice::from_raw_parts(v.rel_holds, REL_HOLDS);
+        let holds = opt_slice(v.rel_holds, REL_HOLDS);
         let mut n = 0usize;
         for h in holds {
             if h.count > 0 && h.procno >= 0 && (rel == 0 || (h.db == db && h.rel == rel)) {
@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_maint_db_worker_count(
 ) -> i32 {
     unsafe {
         let v = fetch_full_view(m.cast_mut());
-        let workers = slice::from_raw_parts(v.worker, MAX_WORKERS);
+        let workers = opt_slice(v.worker, MAX_WORKERS);
         workers
             .iter()
             .filter(|w| w.state != 0 && w.db == db)
@@ -509,7 +509,7 @@ pub unsafe fn sift_maint_db_promote_tail_deferred(m: *mut sift_abi::HostMaintTab
         if *v.tail_deferred {
             *v.tail_deferred = false;
             *v.rescan_needed = clear_db_rescan(&v, 0, None);
-            let recents = slice::from_raw_parts_mut(v.recent, SIFT_MAINT_RECENT);
+            let recents = opt_slice_mut(v.recent, SIFT_MAINT_RECENT);
             for r in recents.iter_mut() {
                 if r.skip == SIFT_SKIP_STANDBY_STREAM {
                     r.skip = SIFT_SKIP_NONE;
@@ -529,8 +529,8 @@ pub(crate) unsafe fn sift_maint_db_rescan_next(
         if !*v.rescan_needed || *v.dbstate_active == 0 {
             return 0;
         }
-        let dbs = slice::from_raw_parts(v.dbstate, DBSTATE_CAP);
-        let workers: &[CMaintWorkerSlot] = slice::from_raw_parts(v.worker, MAX_WORKERS);
+        let dbs = opt_slice(v.dbstate, DBSTATE_CAP);
+        let workers: &[CMaintWorkerSlot] = opt_slice(v.worker, MAX_WORKERS);
         for e in dbs {
             if e.rescan_needed && e.db != skip && !db_state_blocks_ref(e, now) {
                 let has_worker = workers.iter().any(|w| w.state != 0 && w.db == e.db);
@@ -620,8 +620,8 @@ pub unsafe extern "C" fn sift_maint_rel_has_other(
     unsafe {
         let v = fetch_full_view(m);
         sift_maint_host_lock(m);
-        let rel_head = slice::from_raw_parts(v.rel_head, REL_BUCKETS);
-        let slots: &[CMaintSlot] = slice::from_raw_parts(v.slot, MAINT_SLOTS);
+        let rel_head = opt_slice(v.rel_head, REL_BUCKETS);
+        let slots: &[CMaintSlot] = opt_slice(v.slot, MAINT_SLOTS);
         let mut found = false;
         let mut i = rel_head[rb];
         while i >= 0 {
@@ -639,7 +639,7 @@ pub unsafe extern "C" fn sift_maint_rel_has_other(
         }
         if !found {
             let nc = *v.nclaimed as usize;
-            let claimed = slice::from_raw_parts(v.claimed, MAINT_SLOTS);
+            let claimed = opt_slice(v.claimed, MAINT_SLOTS);
             for &si in &claimed[..nc] {
                 let s = &slots[usize::from(si)];
                 if s.db == db
@@ -660,11 +660,11 @@ pub unsafe fn sift_maint_db_dir_acquire(m: *mut sift_abi::HostMaintTable, db: u3
     unsafe {
         let v = fetch_full_view(m);
         let p = db_dir_slot_view(&v, db);
-        let h = slice::from_raw_parts_mut(v.db_dir_hash, DB_DIR_HASH);
+        let h = opt_slice_mut(v.db_dir_hash, DB_DIR_HASH);
         if h[p] >= 0 {
             return i32::from(h[p]);
         }
-        let free = slice::from_raw_parts_mut(v.db_dir_free, DB_DIR_WORDS);
+        let free = opt_slice_mut(v.db_dir_free, DB_DIR_WORDS);
         let mut free_idx = -1i32;
         for (w, word) in free.iter_mut().enumerate() {
             if *word != 0 {
@@ -694,8 +694,8 @@ pub unsafe fn sift_maint_db_dir_release(m: *mut sift_abi::HostMaintTable, idx: i
         let mask = (DB_DIR_HASH - 1) as u32;
         let db = (*v.db_dir.add(idx as usize)).db;
         let hole = db_dir_slot_view(&v, db);
-        let h = slice::from_raw_parts_mut(v.db_dir_hash, DB_DIR_HASH);
-        let dirs = slice::from_raw_parts_mut(v.db_dir, DB_DIR_CAP);
+        let h = opt_slice_mut(v.db_dir_hash, DB_DIR_HASH);
+        let dirs = opt_slice_mut(v.db_dir, DB_DIR_CAP);
         hash_tombstone_shift(h, hole, mask, |e| dirs[e].db);
         dirs[idx as usize] = CMaintDbDir {
             db: 0,

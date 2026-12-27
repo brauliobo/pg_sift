@@ -1,7 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char};
-use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_quarantine::fsm::{
     QuarGuardDecision, QuarPersistAction, evaluate_guard, evaluate_persistence,
@@ -223,7 +222,7 @@ impl CQuarShmView {
         unsafe {
             let cur_n = self.load_nspill();
             let mut keys = [RsQuarKey::default(); QUAR_SPILL];
-            let raw = slice::from_raw_parts_mut(self.spill, QUAR_SPILL);
+            let raw = opt_slice_mut(self.spill, QUAR_SPILL);
             for i in 0..cur_n {
                 keys[i] = raw[i].to_rs();
             }
@@ -239,7 +238,7 @@ impl CQuarShmView {
     fn spill_del(&self, key: RsQuarKey) -> bool {
         let cur_n = self.load_nspill();
         let mut keys = [RsQuarKey::default(); QUAR_SPILL];
-        let raw = unsafe { slice::from_raw_parts_mut(self.spill, QUAR_SPILL) };
+        let raw = unsafe { opt_slice_mut(self.spill, QUAR_SPILL) };
         for i in 0..cur_n {
             keys[i] = raw[i].to_rs();
         }
@@ -273,8 +272,8 @@ pub unsafe fn sift_rs_quar_find(v: *const CQuarShmView, key: *const CQuarKey) ->
             return -1;
         };
         let (index, entries, nused) = (
-            slice::from_raw_parts(view.index, QUAR_HASH_SLOTS),
-            slice::from_raw_parts(view.entry, QUAR_ENTRIES),
+            opt_slice(view.index, QUAR_HASH_SLOTS),
+            opt_slice(view.entry, QUAR_ENTRIES),
             usize::from(*view.nused),
         );
         shm_find(index, entries, nused, view.max_entries, k.to_rs()).map_or(-1, |idx| idx as i32)
@@ -293,10 +292,10 @@ pub unsafe fn sift_rs_quar_publish(
             let view = &*v;
             (
                 view,
-                slice::from_raw_parts_mut(view.index, QUAR_HASH_SLOTS),
-                slice::from_raw_parts_mut(view.entry, QUAR_ENTRIES),
+                opt_slice_mut(view.index, QUAR_HASH_SLOTS),
+                opt_slice_mut(view.entry, QUAR_ENTRIES),
                 &mut *view.nused,
-                slice::from_raw_parts_mut(local, QUAR_LOCAL),
+                opt_slice_mut(local, QUAR_LOCAL),
             )
         };
         let (mut changed, mut any_unpub, mut delta) = (false, false, 0i32);
@@ -343,8 +342,8 @@ pub unsafe fn sift_rs_quar_reap(
             return;
         };
         let (index, entries, nused) = (
-            slice::from_raw_parts_mut(view.index, QUAR_HASH_SLOTS),
-            slice::from_raw_parts_mut(view.entry, QUAR_ENTRIES),
+            opt_slice_mut(view.index, QUAR_HASH_SLOTS),
+            opt_slice_mut(view.entry, QUAR_ENTRIES),
             usize::from(*view.nused),
         );
         let (mut delta, mut reaped) = (0i32, false);
@@ -437,8 +436,8 @@ pub unsafe fn sift_rs_quar_mark_persisted(
         let rk = k.to_rs();
         let _ = view.spill_del(rk);
         let (index, entries, nused) = (
-            slice::from_raw_parts_mut(view.index, QUAR_HASH_SLOTS),
-            slice::from_raw_parts_mut(view.entry, QUAR_ENTRIES),
+            opt_slice_mut(view.index, QUAR_HASH_SLOTS),
+            opt_slice_mut(view.entry, QUAR_ENTRIES),
             &mut *view.nused,
         );
         let Some(idx) = shm_alloc_slot(index, entries, nused, view.max_entries, rk) else {
@@ -473,8 +472,8 @@ pub unsafe fn sift_rs_quar_mark_unflaggable(v: *const CQuarShmView, key: *const 
             return;
         };
         let (index, entries, nused) = (
-            slice::from_raw_parts(view.index, QUAR_HASH_SLOTS),
-            slice::from_raw_parts_mut(view.entry, QUAR_ENTRIES),
+            opt_slice(view.index, QUAR_HASH_SLOTS),
+            opt_slice_mut(view.entry, QUAR_ENTRIES),
             usize::from(*view.nused),
         );
         if let Some(idx) = shm_find(index, entries, nused, view.max_entries, k.to_rs()) {
@@ -485,8 +484,8 @@ pub unsafe fn sift_rs_quar_mark_unflaggable(v: *const CQuarShmView, key: *const 
 fn eval_mark_due(view: &CQuarShmView, rk: RsQuarKey, now_us: i64, stamp_asked: bool) -> bool {
     let (index, entries, nused) = unsafe {
         (
-            slice::from_raw_parts(view.index, QUAR_HASH_SLOTS),
-            slice::from_raw_parts_mut(view.entry, QUAR_ENTRIES),
+            opt_slice(view.index, QUAR_HASH_SLOTS),
+            opt_slice_mut(view.entry, QUAR_ENTRIES),
             usize::from(*view.nused),
         )
     };

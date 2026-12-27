@@ -634,8 +634,8 @@ pub(crate) fn track_entry(
                         arg: slot.cast::<c_void>(),
                         next: core::ptr::null_mut(),
                     };
-                    sift_r3_host_mcxt_register_cb(cx, &raw mut (*slot).cb);
                 });
+                sift_r3_host_mcxt_register_cb(cx, &raw mut (*slot).cb);
                 slot
             }
         };

@@ -170,7 +170,11 @@ pub unsafe extern "C" fn sift_rs_f2_sl_fill_all(s: *mut c_void) {
             ss.has_want = false;
             for a in 1..=prev {
                 let au = (a - 1) as usize;
-                if (ss.want_mask[au / 64] & (1u64 << (au % 64))) == 0 {
+                let wanted = ss
+                    .want_mask
+                    .get(au / 64)
+                    .is_some_and(|&w| (w & (1u64 << (au % 64))) != 0);
+                if !wanted {
                     crate::common::tbl_pg_void(ss.rel, || fill_atts(s.cast(), ss, a, a));
                 }
             }
@@ -260,7 +264,9 @@ pub unsafe extern "C" fn sift_f2_slot_set_want(s: *mut c_void, want: *const c_vo
         cur = mio.i0;
         let x = cur as usize;
         if x >= 1 && x <= MAX_TUPLE_ATTS {
-            ss.want_mask[(x - 1) / 64] |= 1u64 << ((x - 1) % 64);
+            if let Some(slot) = ss.want_mask.get_mut((x - 1) / 64) {
+                *slot |= 1u64 << ((x - 1) % 64);
+            }
         }
     }
     ss.has_want = true;

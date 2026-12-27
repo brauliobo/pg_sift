@@ -10,8 +10,9 @@ use crate::vexpr::types::{
 };
 use core::cmp::Ordering;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 pub use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_simd::agg::f8_cmp;
 use sift_vec::VEC_WORDS;
 #[inline]
@@ -145,7 +146,7 @@ fn eval_cmp_typed<T: Copy>(
     mut pred: impl FnMut(T, T) -> bool,
 ) {
     unsafe {
-        let xs = slice::from_raw_parts(a.data.cast::<T>(), n);
+        let xs = opt_slice(a.data.cast::<T>(), n);
         let nw = n.div_ceil(64);
         if bk {
             for (wi, slot) in out[..nw].iter_mut().enumerate() {
@@ -158,7 +159,7 @@ fn eval_cmp_typed<T: Copy>(
                 *slot = w;
             }
         } else {
-            let ys = slice::from_raw_parts(b.data.cast::<T>(), n);
+            let ys = opt_slice(b.data.cast::<T>(), n);
             for (wi, slot) in out[..nw].iter_mut().enumerate() {
                 let start = wi * 64;
                 let end = n.min(start + 64);
@@ -178,8 +179,8 @@ unsafe fn cast_lanes<S: Copy, D: Copy>(
     mut f: impl FnMut(S) -> D,
 ) {
     unsafe {
-        let xs = slice::from_raw_parts(src.cast::<S>(), n);
-        let ds = slice::from_raw_parts_mut(dst.cast::<D>(), n);
+        let xs = opt_slice(src.cast::<S>(), n);
+        let ds = opt_slice_mut(dst.cast::<D>(), n);
         for (d, &x) in ds.iter_mut().zip(xs) {
             *d = f(x);
         }
@@ -201,18 +202,18 @@ pub unsafe fn exec_cmp_vec(
             let sop = cmp_to_simd_op(cmp);
             match ty {
                 SVEC_I32 => {
-                    let xs = slice::from_raw_parts(a.data.cast::<i32>(), n);
+                    let xs = opt_slice(a.data.cast::<i32>(), n);
                     sift_simd::agg::cmp_i32(out, xs, sop, op.imm.imm_i64 as i32);
                     return;
                 }
                 SVEC_I64 | SVEC_NUM64 => {
-                    let xs = slice::from_raw_parts(a.data.cast::<i64>(), n);
+                    let xs = opt_slice(a.data.cast::<i64>(), n);
                     sift_simd::agg::cmp_i64(out, xs, sop, op.imm.imm_i64);
                     return;
                 }
                 SVEC_NUM128 => {}
                 _ => {
-                    let xs = slice::from_raw_parts(a.data.cast::<f64>(), n);
+                    let xs = opt_slice(a.data.cast::<f64>(), n);
                     sift_simd::agg::cmp_f64(out, xs, sop, op.imm.imm_f64);
                     return;
                 }
@@ -254,31 +255,31 @@ pub unsafe fn exec_cast_values(
             (SVEC_I64, SVEC_F64) => cast_lanes::<i64, f64>(src, dst, n_usize, |x| x as f64),
             (SVEC_I32, SVEC_NUM128) => cast_lanes::<i32, i128>(src, dst, n_usize, i128::from),
             (SVEC_I64 | SVEC_NUM64, SVEC_NUM128) => {
-                let xs = slice::from_raw_parts(src.cast::<i64>(), n_usize);
-                let ds = slice::from_raw_parts_mut(dst.cast::<i128>(), n_usize);
+                let xs = opt_slice(src.cast::<i64>(), n_usize);
+                let ds = opt_slice_mut(dst.cast::<i128>(), n_usize);
                 for i in 0..n_usize {
                     ds[i] = i128::from(xs[i]);
                 }
             }
             (SVEC_NUM64, SVEC_F64) => {
                 let div = pow10_f64(scale_from);
-                let xs = slice::from_raw_parts(src.cast::<i64>(), n_usize);
-                let ds = slice::from_raw_parts_mut(dst.cast::<f64>(), n_usize);
+                let xs = opt_slice(src.cast::<i64>(), n_usize);
+                let ds = opt_slice_mut(dst.cast::<f64>(), n_usize);
                 for i in 0..n_usize {
                     ds[i] = (xs[i] as f64) / div;
                 }
             }
             _ => {
                 let div = pow10_f64(scale_from);
-                let xs = slice::from_raw_parts(src.cast::<i128>(), n_usize);
-                let ds = slice::from_raw_parts_mut(dst.cast::<f64>(), n_usize);
+                let xs = opt_slice(src.cast::<i128>(), n_usize);
+                let ds = opt_slice_mut(dst.cast::<f64>(), n_usize);
                 for i in 0..n_usize {
                     ds[i] = (xs[i] as f64) / div;
                 }
             }
         }
         if ty_to == SVEC_F64 && !a.nan.is_null() {
-            let ds = slice::from_raw_parts_mut(dst.cast::<f64>(), n_usize);
+            let ds = opt_slice_mut(dst.cast::<f64>(), n_usize);
             for (i, slot) in ds.iter_mut().enumerate() {
                 if ((nword(nw, tail, a, i >> 6) >> (i & 63)) & 1) != 0 {
                     *slot = f64::NAN;
@@ -297,8 +298,8 @@ pub unsafe fn exec_arith_i128(
     n_usize: usize,
 ) {
     unsafe {
-        let o_s = slice::from_raw_parts_mut(dst.cast::<i128>(), n_usize);
-        let x_s = slice::from_raw_parts(a.cast::<i128>(), n_usize);
+        let o_s = opt_slice_mut(dst.cast::<i128>(), n_usize);
+        let x_s = opt_slice(a.cast::<i128>(), n_usize);
         for (i, &x) in x_s.iter().enumerate() {
             let y = if bk { bc } else { *b.cast::<i128>().add(i) };
             o_s[i] = match op_code {
@@ -385,15 +386,15 @@ pub unsafe fn exec_arith_f64(
             VEXPR_MUL => vx_mul_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
             VEXPR_DIV => vx_div_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
             VEXPR_NEG => {
-                let xs = slice::from_raw_parts(x_p, n_usize);
-                let ds = slice::from_raw_parts_mut(o_p, n_usize);
+                let xs = opt_slice(x_p, n_usize);
+                let ds = opt_slice_mut(o_p, n_usize);
                 for i in 0..n_usize {
                     ds[i] = -xs[i];
                 }
             }
             _ => {
-                let xs = slice::from_raw_parts(x_p, n_usize);
-                let ds = slice::from_raw_parts_mut(o_p, n_usize);
+                let xs = opt_slice(x_p, n_usize);
+                let ds = opt_slice_mut(o_p, n_usize);
                 for i in 0..n_usize {
                     ds[i] = xs[i].abs();
                 }

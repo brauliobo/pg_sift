@@ -145,10 +145,10 @@ fn entry_free(u: &mut UniqShm, i: u32) {
 fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
     unsafe {
         let shm_ptr = SHM_PTR.load(Ordering::Relaxed);
-        OWNED.with(|cell| {
+        let mut to_drop = OWNED.with(|cell| {
             let mut owned = cell.borrow_mut();
             if first >= owned.len() {
-                return;
+                return Vec::new();
             }
             let mut kept = first;
             for n in first..owned.len() {
@@ -157,31 +157,30 @@ fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
                     kept += 1;
                 }
             }
-            let drop_n = owned.len() - kept;
-            if drop_n > 0 && !shm_ptr.is_null() {
-                if drop_n > 4 {
-                    sift_host::sort::sort_by_key(&mut owned[kept..], |o| o.stripe);
-                }
-                let u = &mut *shm_ptr;
-                let mut n = kept;
-                while n < owned.len() {
-                    let st_idx = owned[n].stripe as usize;
-                    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-                    sift_r3_uniq_lwlock_acq(lock_ptr, true);
-                    while n < owned.len() && owned[n].stripe as usize == st_idx {
-                        let sl = owned[n].slot;
-                        if u.slot[sl as usize].state == SIFT_UNIQ_ACTIVE
-                            && u.slot[sl as usize].xid == owned[n].xid
-                        {
-                            entry_free(u, sl);
-                        }
-                        n += 1;
-                    }
-                    sift_r3_uniq_lwlock_rel(lock_ptr);
-                }
-            }
-            owned.truncate(kept);
+            owned.split_off(kept)
         });
+        if !to_drop.is_empty() && !shm_ptr.is_null() {
+            if to_drop.len() > 4 {
+                sift_host::sort::sort_by_key(&mut to_drop, |o| o.stripe);
+            }
+            let u = &mut *shm_ptr;
+            let mut n = 0usize;
+            while n < to_drop.len() {
+                let st_idx = to_drop[n].stripe as usize;
+                let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
+                sift_r3_uniq_lwlock_acq(lock_ptr, true);
+                while n < to_drop.len() && to_drop[n].stripe as usize == st_idx {
+                    let sl = to_drop[n].slot;
+                    if u.slot[sl as usize].state == SIFT_UNIQ_ACTIVE
+                        && u.slot[sl as usize].xid == to_drop[n].xid
+                    {
+                        entry_free(u, sl);
+                    }
+                    n += 1;
+                }
+                sift_r3_uniq_lwlock_rel(lock_ptr);
+            }
+        }
     }
 }
 fn take_free(u: &mut UniqShm, st_idx: usize) -> u32 {

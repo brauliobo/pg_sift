@@ -427,6 +427,7 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
         let et = ar.execute()?.i32s[0];
         let (mut nodes, mut atoms, mut lits) = (Vec::new(), Vec::new(), Vec::new());
         let root = parse_filter_ast(c, &mut nodes, &mut atoms, &mut lits, &mut expr_buf, et)?;
+        drop((any_buf, filt_buf, expr_buf));
         let mut offs = [0i32; PATH_CNF_CLAUSES + 1];
         let mut terms = vec![
             PathPredTerm {

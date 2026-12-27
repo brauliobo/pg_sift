@@ -31,8 +31,9 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_vec::VEC_LEN;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_wide_overflow() -> ! {
-    unsafe { pg_global::call(|eb| sift_rs_acc_wide_overflow_err(eb)) };
-    unreachable!("sift_agg_wide_overflow must diverge via sift_pg_raise_status")
+    let mut eb = sift_abi::SiftErrBuf::default();
+    let st = unsafe { sift_rs_acc_wide_overflow_err(&mut eb) };
+    unsafe { sift_pg_base::pg::externs::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
 }
 const CAL_MIN_TS_US: i64 = -211_813_488_000_000_000;
 const CAL_MAX_TS_US: i64 = 9_223_371_331_200_000_000;

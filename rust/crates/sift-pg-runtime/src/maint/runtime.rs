@@ -297,8 +297,10 @@ pub extern "C" fn sift_rs_maint_host_should_yield(tier: u32, now: i64) -> bool {
         let (act, maxw) = if !tbl.is_null() {
             let p = fetch_shmem_ptrs(tbl);
             (
-                (*p[3].cast::<AtomicU32>()).load(Ordering::Relaxed),
-                (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed),
+                p.get(3)
+                    .map_or(0, |&ptr| (*ptr.cast::<AtomicU32>()).load(Ordering::Relaxed)),
+                p.get(4)
+                    .map_or(0, |&ptr| (*ptr.cast::<AtomicU32>()).load(Ordering::Relaxed)),
             )
         } else {
             (0, 0)
@@ -348,7 +350,9 @@ pub unsafe extern "C" fn sift_rs_maint_server_effective_max(
     m: *mut sift_abi::HostMaintTable,
 ) -> c_int {
     let p = fetch_shmem_ptrs(m);
-    let cfg_max = unsafe { (*p[4].cast::<AtomicU32>()).load(Ordering::Relaxed) } as c_int;
+    let cfg_max = p.get(4).map_or(0, |&ptr| unsafe {
+        (*ptr.cast::<AtomicU32>()).load(Ordering::Relaxed)
+    }) as c_int;
     let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
     sift_rs_sched_effective_cap(
         cfg_max,

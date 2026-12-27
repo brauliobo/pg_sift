@@ -162,18 +162,27 @@ pub(crate) fn report_participant(
 pub(crate) fn span(msg: &str) {
     debug2_str(&format!("scope span {msg}"));
 }
+fn with_stack_cstr(msg: &str, f: unsafe fn(*const c_char)) {
+    let bytes = msg.as_bytes();
+    if bytes.contains(&0) {
+        return;
+    }
+    if bytes.len() < 1024 {
+        let mut buf = [0u8; 1024];
+        buf[..bytes.len()].copy_from_slice(bytes);
+        unsafe { f(buf.as_ptr().cast()) };
+    } else if let Ok(c) = CString::new(bytes) {
+        unsafe { f(c.as_ptr()) };
+    }
+}
 pub fn debug1_str(msg: &str) {
-    if cfg!(feature = "testing")
-        && let Ok(c) = CString::new(msg)
-    {
-        unsafe { sift_pg_debug1(c.as_ptr()) };
+    if cfg!(feature = "testing") {
+        with_stack_cstr(msg, sift_pg_debug1);
     }
 }
 pub fn debug2_str(msg: &str) {
-    if cfg!(feature = "testing")
-        && let Ok(c) = CString::new(msg)
-    {
-        unsafe { crate::scope::store::pg::sift_pg_debug2(c.as_ptr()) };
+    if cfg!(feature = "testing") {
+        with_stack_cstr(msg, crate::scope::store::pg::sift_pg_debug2);
     }
 }
 pub fn debug2_enabled() -> bool {

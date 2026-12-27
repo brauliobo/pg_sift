@@ -1,6 +1,5 @@
 pub use crate::abi::consts::SIFT_MAINT_REL_HOLDS;
 use core::cell::RefCell;
-use core::slice;
 pub use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_maint::sched::heaps::{
     HeapKind, HeapSlot, heap_cmp_slot, heap_push_slice, heap_remove_slice,
@@ -9,6 +8,7 @@ use sift_maint::types::{
     CleanStamp, MAINT_CLEAN_SLOTS_CAP, MAINT_SLOTS, MAINT_TAIL_CURSORS_CAP, MAX_WORKERS, MaintKind,
     PacerTier,
 };
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_shm::fmix64;
 pub const SIFT_MAINT_REL_BUCKETS: usize = 16384;
 pub const SIFT_MAINT_DB_DIR_CAP: usize = 2048;
@@ -238,11 +238,11 @@ pub unsafe fn sift_rs_maint_idx_init(v: &CMaintShmemView) {
         *view.nready_age.add(1) = 0;
         *view.db_dir_overflow = 0;
         *view.dbstate_active = 0;
-        slice::from_raw_parts_mut(view.rel_head, SIFT_MAINT_REL_BUCKETS).fill(-1);
-        slice::from_raw_parts_mut(view.db_dir_hash, SIFT_MAINT_DB_DIR_HASH).fill(-1);
-        slice::from_raw_parts_mut(view.db_dir_free, SIFT_MAINT_DB_DIR_WORDS).fill(u64::MAX);
-        slice::from_raw_parts_mut(view.dbstate_hash, SIFT_MAINT_DBSTATE_HASH).fill(-1);
-        for d in slice::from_raw_parts_mut(view.db_dir, SIFT_MAINT_DB_DIR_CAP) {
+        opt_slice_mut(view.rel_head, SIFT_MAINT_REL_BUCKETS).fill(-1);
+        opt_slice_mut(view.db_dir_hash, SIFT_MAINT_DB_DIR_HASH).fill(-1);
+        opt_slice_mut(view.db_dir_free, SIFT_MAINT_DB_DIR_WORDS).fill(u64::MAX);
+        opt_slice_mut(view.dbstate_hash, SIFT_MAINT_DBSTATE_HASH).fill(-1);
+        for d in opt_slice_mut(view.db_dir, SIFT_MAINT_DB_DIR_CAP) {
             d.head = -1;
         }
     }
@@ -254,14 +254,14 @@ pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: 
     let idx = i as usize;
     unsafe {
         let view = &*v;
-        let slots = slice::from_raw_parts_mut(view.slot, MAINT_SLOTS);
+        let slots = opt_slice_mut(view.slot, MAINT_SLOTS);
         let db = slots[idx].db;
         let rel = slots[idx].rel;
         let tier = usize::from(slots[idx].tier).min(PacerTier::COUNT - 1);
         let cold = usize::from(tier > PacerTier::P1.index());
         let not_before = slots[idx].not_before;
         let rb = sift_maint_rel_bucket(db, rel) as usize;
-        let rel_head = slice::from_raw_parts_mut(view.rel_head, SIFT_MAINT_REL_BUCKETS);
+        let rel_head = opt_slice_mut(view.rel_head, SIFT_MAINT_REL_BUCKETS);
         let old_head = rel_head[rb];
         slots[idx].rel_prev = -1;
         slots[idx].rel_next = old_head;
@@ -290,16 +290,16 @@ pub unsafe fn sift_rs_maint_idx_insert(v: &CMaintShmemView, i: i32, db_dir_idx: 
             *view.db_dir_overflow += 1;
         }
         slots[idx].heap_flags = if cold != 0 { SIFT_HEAP_COLD } else { 0 };
-        let evict_h = slice::from_raw_parts_mut(view.evict_heap, MAINT_SLOTS);
+        let evict_h = opt_slice_mut(view.evict_heap, MAINT_SLOTS);
         heap_push_slice(slots, HeapKind::Evict, evict_h, &mut *view.nevict, i as u16);
         if not_before > 0 {
             slots[idx].heap_flags |= SIFT_HEAP_IN_DELAY;
-            let delay_h = slice::from_raw_parts_mut(view.delay_heap, MAINT_SLOTS);
+            let delay_h = opt_slice_mut(view.delay_heap, MAINT_SLOTS);
             heap_push_slice(slots, HeapKind::Delay, delay_h, &mut *view.ndelay, i as u16);
         } else {
             let (rmax_ptr, rage_ptr) = ready_heap_ptrs(view, cold);
-            let rmax_h = slice::from_raw_parts_mut(rmax_ptr, MAINT_SLOTS);
-            let rage_h = slice::from_raw_parts_mut(rage_ptr, MAINT_SLOTS);
+            let rmax_h = opt_slice_mut(rmax_ptr, MAINT_SLOTS);
+            let rage_h = opt_slice_mut(rage_ptr, MAINT_SLOTS);
             heap_push_slice(
                 slots,
                 HeapKind::ReadyMax,
@@ -324,7 +324,7 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
     let idx = i as usize;
     unsafe {
         let view = &*v;
-        let slots = slice::from_raw_parts_mut(view.slot, MAINT_SLOTS);
+        let slots = opt_slice_mut(view.slot, MAINT_SLOTS);
         let db = slots[idx].db;
         let rel = slots[idx].rel;
         let tier = usize::from(slots[idx].tier).min(PacerTier::COUNT - 1);
@@ -375,7 +375,7 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
         let evict_pos = usize::from(slots[idx].evict_pos);
         let ready_pos = usize::from(slots[idx].ready_pos);
         let age_pos = usize::from(slots[idx].age_pos);
-        let evict_h = slice::from_raw_parts_mut(view.evict_heap, MAINT_SLOTS);
+        let evict_h = opt_slice_mut(view.evict_heap, MAINT_SLOTS);
         heap_remove_slice(
             slots,
             HeapKind::Evict,
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
             evict_pos,
         );
         if (flags & SIFT_HEAP_IN_DELAY) != 0 {
-            let delay_h = slice::from_raw_parts_mut(view.delay_heap, MAINT_SLOTS);
+            let delay_h = opt_slice_mut(view.delay_heap, MAINT_SLOTS);
             heap_remove_slice(
                 slots,
                 HeapKind::Delay,
@@ -394,8 +394,8 @@ pub unsafe fn sift_rs_maint_idx_remove(v: &CMaintShmemView, i: i32) -> i32 {
             );
         } else {
             let (rmax_ptr, rage_ptr) = ready_heap_ptrs(view, cold);
-            let rmax_h = slice::from_raw_parts_mut(rmax_ptr, MAINT_SLOTS);
-            let rage_h = slice::from_raw_parts_mut(rage_ptr, MAINT_SLOTS);
+            let rmax_h = opt_slice_mut(rmax_ptr, MAINT_SLOTS);
+            let rage_h = opt_slice_mut(rage_ptr, MAINT_SLOTS);
             heap_remove_slice(
                 slots,
                 HeapKind::ReadyMax,
@@ -492,7 +492,7 @@ pub unsafe fn sift_rs_maint_tail_get(
     if slots.is_null() {
         return;
     }
-    let arr = unsafe { slice::from_raw_parts(slots, MAINT_TAIL_CURSORS_CAP) };
+    let arr = unsafe { opt_slice(slots, MAINT_TAIL_CURSORS_CAP) };
     if let Some(found) = arr.iter().find(|s| s.rel == rel && s.db == db) {
         *out = found.cursor;
     }
@@ -510,7 +510,7 @@ pub unsafe fn sift_rs_maint_tail_set(
     unsafe {
         let cur = *cursor;
         let running = cur.is_running();
-        let arr = slice::from_raw_parts_mut(slots, MAINT_TAIL_CURSORS_CAP);
+        let arr = opt_slice_mut(slots, MAINT_TAIL_CURSORS_CAP);
         let idx = arr
             .iter()
             .position(|s| s.rel == rel && s.db == db)
@@ -575,7 +575,7 @@ pub unsafe fn sift_rs_maint_clean_get(
                 false
             });
         }
-        let arr = slice::from_raw_parts(slots, MAINT_CLEAN_SLOTS_CAP);
+        let arr = opt_slice(slots, MAINT_CLEAN_SLOTS_CAP);
         if let Some(s) = arr
             .iter()
             .find(|s| s.relnum == relnum && s.db == db && s.spc == spc)
@@ -624,7 +624,7 @@ pub unsafe fn sift_rs_maint_clean_set(
             return;
         }
         {
-            let arr = slice::from_raw_parts_mut(slots, MAINT_CLEAN_SLOTS_CAP);
+            let arr = opt_slice_mut(slots, MAINT_CLEAN_SLOTS_CAP);
             let idx = arr
                 .iter()
                 .position(|s| s.relnum == st.relnum && s.db == st.db && s.spc == st.spc)

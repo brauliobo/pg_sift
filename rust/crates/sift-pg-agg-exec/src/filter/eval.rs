@@ -248,14 +248,20 @@ pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMe
         let lookup = slice::from_raw_parts_mut(lookup_p, cap as usize);
         for (i, val) in vals.iter().enumerate() {
             let mut slot = value_hash(kind, val) & s.mask;
-            while lookup[slot as usize] != 0 {
-                let existing = &vals[(lookup[slot as usize] - 1) as usize];
-                if value_cmp(kind, val, existing) == 0 {
+            while let Some(&entry) = lookup.get(slot as usize) {
+                if entry == 0 {
+                    break;
+                }
+                if let Some(existing) = vals.get((entry - 1) as usize)
+                    && value_cmp(kind, val, existing) == 0
+                {
                     break;
                 }
                 slot = (slot + 1) & s.mask;
             }
-            lookup[slot as usize] = (i as u32) + 1;
+            if let Some(dst) = lookup.get_mut(slot as usize) {
+                *dst = (i as u32) + 1;
+            }
         }
     }
 }
@@ -451,13 +457,20 @@ pub unsafe extern "C" fn sift_clause_eval(
             init_active_mask(n_rows, act, &mut res);
             (cl, n_rows, words, res)
         };
-        let npred = (cl.npred as usize).min(SIFT_CLAUSE_MAX_PREDS);
+        let npred = (cl.npred as usize)
+            .min(SIFT_CLAUSE_MAX_PREDS)
+            .min(cl.pred.len());
         let mut i = 0usize;
         while i < npred {
-            let group = cl.pred[i].group;
+            let Some(first_pred) = cl.pred.get(i) else {
+                break;
+            };
+            let group = first_pred.group;
             let mut any = [0u64; VEC_WORDS];
             loop {
-                let p = &cl.pred[i];
+                let Some(p) = cl.pred.get(i) else {
+                    break;
+                };
                 i += 1;
                 let (v, valid, nan) = {
                     let v = &*(*vecs.add(p.vec as usize));
@@ -524,18 +537,19 @@ pub unsafe extern "C" fn sift_clause_eval(
                         &mut any,
                     );
                 } else {
-                    for w in 0..words {
-                        let mut rows = res[w] & !any[w];
+                    for (w, (&rw, aw)) in res.iter().zip(any.iter_mut()).take(words).enumerate() {
+                        let mut rows = rw & !*aw;
                         while rows != 0 {
                             let bit = rows.trailing_zeros() as usize;
                             rows &= rows - 1;
                             if pred_holds(p, v, 64 * w + bit) {
-                                any[w] |= 1u64 << bit;
+                                *aw |= 1u64 << bit;
                             }
                         }
                     }
                 }
-                if !(group != 0 && i < npred && cl.pred[i].group == group) {
+                if !(group != 0 && i < npred && cl.pred.get(i).is_some_and(|np| np.group == group))
+                {
                     break;
                 }
             }
@@ -561,8 +575,15 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
         let words = n_rows.div_ceil(64);
         let idx_u = idx as usize;
         let mut group_start = idx_u;
-        if cl.pred[idx_u].group != 0 {
-            while group_start > 0 && cl.pred[group_start - 1].group == cl.pred[idx_u].group {
+        if let Some(cur_pred) = cl.pred.get(idx_u)
+            && cur_pred.group != 0
+        {
+            while group_start > 0
+                && cl
+                    .pred
+                    .get(group_start - 1)
+                    .is_some_and(|p| p.group == cur_pred.group)
+            {
                 group_start -= 1;
             }
         }
@@ -579,12 +600,16 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
         if group_start < idx_u {
             let (mut or_pre, cnt) = (*cl, idx_u - group_start);
             or_pre.npred = cnt as c_int;
-            or_pre.pred[..cnt].copy_from_slice(&cl.pred[group_start..idx_u]);
+            if let (Some(dst_p), Some(src_p)) =
+                (or_pre.pred.get_mut(..cnt), cl.pred.get(group_start..idx_u))
+            {
+                dst_p.copy_from_slice(src_p);
+            }
             let mut or_true = [0u64; VEC_WORDS];
             sift_clause_eval(&or_pre, vecs, n_raw, out, or_true.as_mut_ptr());
             let dst = slice::from_raw_parts_mut(out, VEC_WORDS);
-            for w in 0..words {
-                dst[w] &= !or_true[w];
+            for (dw, &tw) in dst.iter_mut().zip(or_true.iter()).take(words) {
+                *dw &= !tw;
             }
         }
     }

@@ -17,9 +17,9 @@ use crate::shm::maint::types::{
     sift_maint_host_watch_enqueued, sift_maint_idx_insert, sift_maint_idx_remove,
     slot_is_building_fast,
 };
-use core::slice;
 use core::sync::atomic::{Ordering, fence};
 use sift_maint::types::MAINT_SLOTS;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_shm::fmix64;
 #[inline]
 pub(crate) fn partition_key(kind: u32, part: u64) -> u64 {
@@ -38,10 +38,10 @@ pub(crate) fn find_slot(v: &CMaintFullView, h: u32, r: &CMaintReq) -> i32 {
     let mut p = (h as usize) & mask;
     let rk = partition_key(r.kind, r.part_id);
     unsafe {
-        let hash_idx = slice::from_raw_parts(v.hash_idx, SIFT_MAINT_HASH_SIZE);
-        let khash = slice::from_raw_parts(v.khash, MAINT_SLOTS);
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
-        let pxids = slice::from_raw_parts(v.prepared_xid, MAINT_SLOTS);
+        let hash_idx = opt_slice(v.hash_idx, SIFT_MAINT_HASH_SIZE);
+        let khash = opt_slice(v.khash, MAINT_SLOTS);
+        let slots = opt_slice(v.slot, MAINT_SLOTS);
+        let pxids = opt_slice(v.prepared_xid, MAINT_SLOTS);
         loop {
             let i = hash_idx[p].load(Ordering::Relaxed);
             if i < 0 {
@@ -66,7 +66,7 @@ pub(crate) fn find_slot(v: &CMaintFullView, h: u32, r: &CMaintReq) -> i32 {
 }
 fn first_free(v: &CMaintFullView) -> i32 {
     unsafe {
-        let bits = slice::from_raw_parts(v.free_bits, SIFT_MAINT_FREE_WORDS);
+        let bits = opt_slice(v.free_bits, SIFT_MAINT_FREE_WORDS);
         for (w, &word) in bits.iter().enumerate() {
             if word != 0 {
                 return (w * 64 + word.trailing_zeros() as usize) as i32;
@@ -79,7 +79,7 @@ fn slot_take(v: &CMaintFullView, i: i32, h: u32) {
     let mask = SIFT_MAINT_HASH_SIZE - 1;
     let (mut p, iu) = ((h as usize) & mask, i as usize);
     unsafe {
-        let hash_idx = slice::from_raw_parts(v.hash_idx, SIFT_MAINT_HASH_SIZE);
+        let hash_idx = opt_slice(v.hash_idx, SIFT_MAINT_HASH_SIZE);
         while hash_idx[p].load(Ordering::Relaxed) >= 0 {
             p = (p + 1) & mask;
         }
@@ -91,8 +91,8 @@ fn slot_take(v: &CMaintFullView, i: i32, h: u32) {
 fn hash_remove(v: &CMaintFullView, i: i32) {
     let (mask, iu) = (SIFT_MAINT_HASH_SIZE - 1, i as usize);
     unsafe {
-        let hash_idx = slice::from_raw_parts(v.hash_idx, SIFT_MAINT_HASH_SIZE);
-        let khash = slice::from_raw_parts(v.khash, MAINT_SLOTS);
+        let hash_idx = opt_slice(v.hash_idx, SIFT_MAINT_HASH_SIZE);
+        let khash = opt_slice(v.khash, MAINT_SLOTS);
         let mut hole = (khash[iu] as usize) & mask;
         while hash_idx[hole].load(Ordering::Relaxed) != i {
             hole = (hole + 1) & mask;
@@ -132,8 +132,8 @@ pub(crate) unsafe fn sift_maint_dequeue(m: *mut sift_abi::HostMaintTable, s: *mu
         if part_parallel(u32::from(slot.kind), slot.part_id) {
             *v.npart_queued -= 1;
         }
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
-        let pkeys = slice::from_raw_parts(v.part_key, MAINT_SLOTS);
+        let slots = opt_slice(v.slot, MAINT_SLOTS);
+        let pkeys = opt_slice(v.part_key, MAINT_SLOTS);
         if slot_is_building_fast(slots, pkeys, idx) {
             *v.nqueued_building_fast -= 1;
         }
@@ -191,8 +191,8 @@ pub unsafe fn sift_maint_requeue(
         if part_parallel(u32::from(slot.kind), slot.part_id) {
             *v.npart_queued += 1;
         }
-        let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
-        let pkeys = slice::from_raw_parts(v.part_key, MAINT_SLOTS);
+        let slots = opt_slice(v.slot, MAINT_SLOTS);
+        let pkeys = opt_slice(v.part_key, MAINT_SLOTS);
         if slot_is_building_fast(slots, pkeys, idx) {
             *v.nqueued_building_fast += 1;
         }
@@ -211,7 +211,7 @@ unsafe fn refuse_req(
     unsafe {
         sift_maint_db_mark_rescan(m, r.db);
         let nref = *v.nrefused as usize;
-        let refused = slice::from_raw_parts_mut(v.refused, SIFT_MAINT_REFUSED);
+        let refused = opt_slice_mut(v.refused, SIFT_MAINT_REFUSED);
         let rk = partition_key(r.kind, r.part_id);
         for f in &mut refused[..nref] {
             if f.db == r.db
@@ -512,15 +512,15 @@ unsafe fn enqueue_locked(
             if eff.kind == SIFT_MK_DERIVED_REFRESH {
                 let cur_ref = (*v.part_key.add(iu)).refresh();
                 let prev_delay_ms = cur_ref.delay_ms as u32;
-                let slots = slice::from_raw_parts(v.slot, MAINT_SLOTS);
-                let pkeys = slice::from_raw_parts(v.part_key, MAINT_SLOTS);
+                let slots = opt_slice(v.slot, MAINT_SLOTS);
+                let pkeys = opt_slice(v.part_key, MAINT_SLOTS);
                 let was_fast =
                     slots[iu].state == SIFT_SLOT_QUEUED && slot_is_building_fast(slots, pkeys, iu);
                 let merged = refresh_merge(cur_ref, eff.part_key.refresh());
                 delay_tightened = (merged.delay_ms as u32) < prev_delay_ms;
                 eff.part_key.set_refresh(merged);
                 *v.part_key.add(iu) = eff.part_key;
-                let pkeys2 = slice::from_raw_parts(v.part_key, MAINT_SLOTS);
+                let pkeys2 = opt_slice(v.part_key, MAINT_SLOTS);
                 if slots[iu].state == SIFT_SLOT_QUEUED
                     && !was_fast
                     && slot_is_building_fast(slots, pkeys2, iu)

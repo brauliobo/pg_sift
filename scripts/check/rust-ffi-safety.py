@@ -7,13 +7,14 @@ Hard ratchet gates (default mode exits 1 on any violation):
   (b2) No rd_off, wr_off, ptr_off or ptr_off_mut helpers anywhere in rust/crates.
   (c) Zero `&'static mut` returned by `fn` in the FFI crates (`sift-ffi`, `sift-pg-sys`, `sift-pg-base`, `sift-pg-core`, `sift-pg-bm25`, `sift-pg-col`, `sift-pg-table`).
   (d) Zero Rust-owned `static mut` declarations (allows `extern "C" { static mut ...; }`).
+  (e1) Ratcheted ceiling on unguarded `slice::from_raw_parts(_mut)`.
+  (e2) Ratcheted ceiling on imported C hooks in `postgres/` + `include/` lacking `SIFT_HOST_TRY`/`PG_TRY`
+       (and fails if `postgres/` exists but 0 C defs were checked).
+  (e3) Zero unguarded `#[unsafe(no_mangle)] extern "C" fn` exports with explicit panic/unwrap/expect/assert,
+       and ratcheted ceiling on unguarded exports with unchecked slice indexing.
 
 Audit report (`--audit`, exits 0 after printing full counts + top files):
-  (e1) Raw `slice::from_raw_parts(_mut)` not guarded by null/len checks vs `opt_slice(_mut)`.
-  (e2) C functions imported by `sift-ffi` whose C definition calls `ereport(ERROR)` /
-       `elog(ERROR)` / PG throwing catalog/I/O/alloc APIs without `SIFT_HOST_TRY` / `PG_TRY`.
-  (e3) Unguarded `#[unsafe(no_mangle)] extern "C" fn` exports with panicking operations
-       (`unwrap`, `expect`, `panic!`, `assert!`, slice indexing) lacking `ffi_guard`/`catch_unwind`.
+  Prints full (a)-(d) and (e1)-(e3) breakdown with top files.
 
 Usage:
   python3 -I scripts/check/rust-ffi-safety.py            enforce hard gates (a)-(d)
@@ -33,6 +34,15 @@ RS_TOKEN_RE = re.compile(
 )
 
 FFI_CRATES = ("sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg")
+
+# Permanent anti-regression ratchet ceilings (never raise; only lower as sites are fixed).
+RATCHET_CEILINGS = {
+    "from_raw_parts_unguarded": 649,
+    "c_hooks_direct_err": 31,
+    "c_hooks_pg_throw": 34,
+    "unguarded_exports_panic_ops": 0,
+    "unguarded_exports_indexing": 38,
+}
 TRANSMUTE_RE = re.compile(
     r"\b(?:(?:core|std)::mem::transmute(?:_copy)?|mem::transmute(?:_copy)?|transmute(?:_copy)?\s*(?:::<|\())"
 )
@@ -115,15 +125,18 @@ def line_index(text):
     return lambda pos: bisect.bisect_right(nls, pos) + 1
 
 
-def discover_try_macros(src_dir):
-    """Find all C macros in src/**/*.{h,c} whose expansion invokes SIFT_HOST_TRY / PG_TRY."""
+def discover_try_macros(c_dirs):
+    """Find all C macros in postgres/ and include/ whose expansion invokes SIFT_HOST_TRY / PG_TRY."""
     macro_bodies = {}
-    for pat in ("*.h", "*.c"):
-        for p in sorted(src_dir.rglob(pat)):
-            raw = p.read_text(encoding="utf-8", errors="ignore")
-            joined = re.sub(r"\\\r?\n", " ", raw)
-            for m in re.finditer(r"(?m)^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(?:\([^)]*\))?[ \t]+(.+)$", joined):
-                macro_bodies.setdefault(m.group(1), []).append(m.group(2))
+    for c_dir in c_dirs:
+        if not c_dir.is_dir():
+            continue
+        for pat in ("*.h", "*.c"):
+            for p in sorted(c_dir.rglob(pat)):
+                raw = p.read_text(encoding="utf-8", errors="ignore")
+                joined = re.sub(r"\\\r?\n", " ", raw)
+                for m in re.finditer(r"(?m)^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(?:\([^)]*\))?[ \t]+(.+)$", joined):
+                    macro_bodies.setdefault(m.group(1), []).append(m.group(2))
     try_names = {"SIFT_HOST_TRY", "PG_TRY", "SIFT_PG_TRY_QUIET", "SIFT_SHM_TRY"}
     for _ in range(4):
         added = False
@@ -137,13 +150,13 @@ def discover_try_macros(src_dir):
     return re.compile(r"\b(?:" + "|".join(sorted(try_names)) + r")\b")
 
 
-def scan_c_definitions(src_dir):
-    """Index non-static C function definitions (name -> list of (file, line, body))."""
+def scan_c_definitions(pg_dir, root):
+    """Index non-static C function definitions in postgres/**/*.c (name -> list of (file, line, body))."""
     c_defs = defaultdict(list)
     fn_re = re.compile(r"(?m)^([A-Za-z_][^\n;{}]*\b([A-Za-z_]\w*)\s*\([^;{}]*\))\s*\{")
     r3_fn_re = re.compile(r"\bR3_FN\s*\([^,]+,\s*([A-Za-z_]\w*)\s*,\s*\([^)]*\)\s*\)\s*\{")
-    for p in sorted(src_dir.rglob("*.c")):
-        rel = "src/" + p.relative_to(src_dir).as_posix()
+    for p in sorted(pg_dir.rglob("*.c")):
+        rel = p.relative_to(root).as_posix()
         clean = strip_c(p.read_text(encoding="utf-8", errors="ignore"))
         line_of = line_index(clean)
         for m in r3_fn_re.finditer(clean):
@@ -162,7 +175,8 @@ def scan_c_definitions(src_dir):
 
 def scan_rust_safety(root):
     rust_dir = root / "rust" / "crates"
-    src_dir = root / "src"
+    pg_dir = root / "postgres"
+    inc_dir = root / "include"
 
     gates = {
         "offset_helper": [],
@@ -323,9 +337,9 @@ def scan_rust_safety(root):
                     })
 
     # (e2) C functions imported by FFI crates whose C definition throws without SIFT_HOST_TRY / PG_TRY
-    if src_dir.is_dir() and imported_c_syms:
-        try_re = discover_try_macros(src_dir)
-        c_defs = scan_c_definitions(src_dir)
+    if pg_dir.is_dir() and imported_c_syms:
+        try_re = discover_try_macros((pg_dir, inc_dir))
+        c_defs = scan_c_definitions(pg_dir, root)
         for sym in sorted(imported_c_syms):
             defs = c_defs.get(sym)
             if not defs:
@@ -410,10 +424,10 @@ def run_selftest():
         root = Path(td)
         (root / "rust/crates/sift-ffi/src").mkdir(parents=True)
         (root / "rust/crates/sift-core/src").mkdir(parents=True)
-        (root / "src").mkdir(parents=True)
+        (root / "postgres").mkdir(parents=True)
 
         # Clean baseline: extern "C" { static mut }, safe read_at(&self), guarded C hook, guarded export
-        (root / "src/host.c").write_text(
+        (root / "postgres/host.c").write_text(
             "int ok_hook(int x) {\n    SIFT_HOST_TRY(err, st) { ereport(ERROR, (errmsg(\"x\"))); }\n    return 0;\n}\n",
             encoding="utf-8",
         )
@@ -441,7 +455,7 @@ def run_selftest():
             + "".join(f"fn {name}<T>() {{}}\nfn use_{name}() {{ crate::{name}::<u8>();\n{name}(); }}\n" for name in helpers),
             encoding="utf-8",
         )
-        (root / "src/host.c").write_text(
+        (root / "postgres/host.c").write_text(
             "int bad_err_hook(int x) { ereport(ERROR, (errmsg(\"boom\"))); return 0; }\n"
             "void *bad_alloc_hook(int n) { return palloc(n); }\n",
             encoding="utf-8",
@@ -472,6 +486,18 @@ def run_selftest():
     return 0
 
 
+def check_ratchets(root, audit):
+    """Return list of ratchet violation strings for (e1)-(e3)."""
+    violations = []
+    if (root / "postgres").is_dir() and audit["c_hooks_checked"] == 0:
+        violations.append("(e2) postgres/ exists but 0 C definitions were checked; check scanner paths")
+    for key, ceiling in RATCHET_CEILINGS.items():
+        actual = len(audit[key])
+        if actual > ceiling:
+            violations.append(f"{key}={actual} exceeds ratchet ceiling {ceiling} (never regress; fix or guard new sites)")
+    return violations
+
+
 def main():
     ap = argparse.ArgumentParser(description="Static FFI-boundary memory-safety verifier and UB audit.")
     ap.add_argument("--selftest", action="store_true", help="run self-test suite")
@@ -485,11 +511,12 @@ def main():
     t0 = time.monotonic()
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
     gates, audit = scan_rust_safety(root)
+    ratchet_errs = check_ratchets(root, audit)
     elapsed = time.monotonic() - t0
 
     if args.json:
-        print(json.dumps({"gates": gates, "audit": audit, "elapsed": round(elapsed, 3)}, indent=2))
-        return 0 if args.audit else (1 if any(gates.values()) else 0)
+        print(json.dumps({"gates": gates, "audit": audit, "ratchet_violations": ratchet_errs, "elapsed": round(elapsed, 3)}, indent=2))
+        return 0 if args.audit else (1 if (any(gates.values()) or ratchet_errs) else 0)
     if args.audit:
         print_audit(gates, audit, elapsed)
         return 0
@@ -498,10 +525,19 @@ def main():
     for key, items in gates.items():
         for it in items:
             print(f"{it['file']}:{it['line']}: [{key}] {it['detail']}")
-    print(f"rust-ffi-safety: {total} violation(s) "
+    for err in ratchet_errs:
+        print(f"rust-ffi-safety: [ratchet] {err}")
+    print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) "
           f"(transmute={len(gates['transmute'])}, raw_read_write_at={len(gates['raw_read_write_at'])}, "
-          f"offset_helper={len(gates['offset_helper'])}, static_mut_ret={len(gates['static_mut_ret'])}, rust_static_mut={len(gates['rust_static_mut'])}, {elapsed:.2f}s)")
-    return 1 if total else 0
+          f"offset_helper={len(gates['offset_helper'])}, static_mut_ret={len(gates['static_mut_ret'])}, "
+          f"rust_static_mut={len(gates['rust_static_mut'])}, "
+          f"e1_raw_parts={len(audit['from_raw_parts_unguarded'])}/{RATCHET_CEILINGS['from_raw_parts_unguarded']}, "
+          f"e2_direct={len(audit['c_hooks_direct_err'])}/{RATCHET_CEILINGS['c_hooks_direct_err']}, "
+          f"e2_throw={len(audit['c_hooks_pg_throw'])}/{RATCHET_CEILINGS['c_hooks_pg_throw']}, "
+          f"e2_checked={audit['c_hooks_checked']}, "
+          f"e3_panic={len(audit['unguarded_exports_panic_ops'])}/{RATCHET_CEILINGS['unguarded_exports_panic_ops']}, "
+          f"e3_index={len(audit['unguarded_exports_indexing'])}/{RATCHET_CEILINGS['unguarded_exports_indexing']}, {elapsed:.2f}s)")
+    return 1 if (total or ratchet_errs) else 0
 
 
 if __name__ == "__main__":

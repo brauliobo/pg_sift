@@ -73,12 +73,20 @@ pub extern "C" fn sift_progress_page() {
         let Some(idx) = st.active_idx() else {
             return false;
         };
-        let f = &mut st.frames[idx];
+        let Some(f) = st.frames.get_mut(idx) else {
+            return false;
+        };
         let ord = f.ordinal;
-        let samp = &mut f.row.participants[ord];
-        let mut pages = samp.io[IO_PAGES];
-        add_usage_on(samp, &mut pages, 1);
-        samp.io[IO_PAGES] = pages;
+        let Some(samp) = f.row.participants.get_mut(ord) else {
+            return false;
+        };
+        if let Some(pages_slot) = samp.io.get(IO_PAGES).copied() {
+            let mut pages = pages_slot;
+            add_usage_on(samp, &mut pages, 1);
+            if let Some(slot) = samp.io.get_mut(IO_PAGES) {
+                *slot = pages;
+            }
+        }
         f.pending += 1;
         f.pending >= PROGRESS_PAGES
     });
@@ -91,11 +99,18 @@ pub extern "C" fn sift_progress_requests(count: u64) {
     PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         let Some(idx) = st.active_idx() else { return };
-        let f = &mut st.frames[idx];
-        let samp = &mut f.row.participants[f.ordinal];
-        let mut reqs = samp.io[IO_REQUESTS];
-        add_usage_on(samp, &mut reqs, count);
-        samp.io[IO_REQUESTS] = reqs;
+        let Some(f) = st.frames.get_mut(idx) else {
+            return;
+        };
+        let Some(samp) = f.row.participants.get_mut(f.ordinal) else {
+            return;
+        };
+        if let Some(mut reqs) = samp.io.get(IO_REQUESTS).copied() {
+            add_usage_on(samp, &mut reqs, count);
+            if let Some(slot) = samp.io.get_mut(IO_REQUESTS) {
+                *slot = reqs;
+            }
+        }
     });
 }
 pub unsafe extern "C" fn sift_progress_begin(index: *mut sift_abi::HostRel, job: i32) -> bool {
@@ -216,9 +231,10 @@ pub extern "C" fn sift_progress_end_more(began: bool, more: bool) {
     PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         if let Some(idx) = st.active_idx()
-            && st.frames[idx].ordinal == 0
+            && let Some(f) = st.frames.get_mut(idx)
+            && f.ordinal == 0
         {
-            st.frames[idx].row.step_more = more;
+            f.row.step_more = more;
         }
     });
     release_frame(true);
@@ -268,12 +284,15 @@ pub extern "C" fn sift_progress_build_inputs(published: u64, remaining: u64) {
         let Some(idx) = st.active_idx() else {
             return false;
         };
-        if st.frames[idx].ordinal != 0 {
+        let Some(f) = st.frames.get_mut(idx) else {
+            return false;
+        };
+        if f.ordinal != 0 {
             return false;
         }
-        st.frames[idx].row.inputs_published = published;
-        st.frames[idx].row.inputs_remaining = remaining;
-        st.frames[idx].row.inputs_recorded = true;
+        f.row.inputs_published = published;
+        f.row.inputs_remaining = remaining;
+        f.row.inputs_recorded = true;
         true
     });
     if ok {
@@ -288,11 +307,11 @@ pub extern "C" fn sift_progress_build_rows(rows: u32) {
     let res = PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         let idx = st.active_idx()?;
-        let f = &mut st.frames[idx];
+        let f = st.frames.get_mut(idx)?;
         if unsafe { cstr_or_empty(f.row.label.as_ptr()) } != "scan" {
             return None;
         }
-        let samp = &mut f.row.participants[f.ordinal];
+        let samp = f.row.participants.get_mut(f.ordinal)?;
         let mut d = samp.done;
         add_usage_on(samp, &mut d, u64::from(rows));
         samp.done = d;
@@ -369,7 +388,9 @@ pub unsafe fn sift_progress_build_refresh(t: *const CRefreshTelemetry) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_pages(pages: u32) {
     with_active_build_checkpoint(|f| {
-        let samp = &mut f.row.participants[f.ordinal];
+        let Some(samp) = f.row.participants.get_mut(f.ordinal) else {
+            return false;
+        };
         let mut b = samp.bytes;
         add_usage_on(samp, &mut b, u64::from(pages) * 8192);
         samp.bytes = b;
@@ -384,10 +405,13 @@ pub extern "C" fn sift_progress_build_count(done: u64, total: u64) {
     }
     PROG.with(|cell| {
         let mut st = cell.borrow_mut();
-        if let Some(idx) = st.active_idx() {
-            let f = &mut st.frames[idx];
+        if let Some(idx) = st.active_idx()
+            && let Some(f) = st.frames.get_mut(idx)
+        {
             f.row.goal = CBoundValue::known(total);
-            f.row.participants[f.ordinal].done = done;
+            if let Some(samp) = f.row.participants.get_mut(f.ordinal) {
+                samp.done = done;
+            }
         }
     });
     sift_progress_checkpoint();
@@ -397,7 +421,9 @@ pub extern "C" fn sift_progress_build_unit() {
     sift_r3_host_phase_visit(PhaseVisit::ProgressBuildUnit as i32);
     with_active_build_checkpoint(|f| {
         let goal_v = f.row.goal.value;
-        let samp = &mut f.row.participants[f.ordinal];
+        let Some(samp) = f.row.participants.get_mut(f.ordinal) else {
+            return false;
+        };
         let mut d = samp.done;
         add_usage_on(samp, &mut d, 1);
         samp.done = d;
@@ -412,8 +438,12 @@ pub extern "C" fn sift_progress_build_mem(mem_bytes: u64, mem_budget: u64, spill
         let Some(idx) = st.active_idx() else {
             return false;
         };
-        let f = &mut st.frames[idx];
-        let samp = &mut f.row.participants[f.ordinal];
+        let Some(f) = st.frames.get_mut(idx) else {
+            return false;
+        };
+        let Some(samp) = f.row.participants.get_mut(f.ordinal) else {
+            return false;
+        };
         let bump = spills != samp.spills || (samp.mem_budget == 0 && mem_budget > 0);
         samp.mem_bytes = mem_bytes;
         samp.mem_budget = mem_budget;
@@ -435,7 +465,7 @@ pub unsafe extern "C" fn sift_progress_build_phase(phase: *const c_char, total: 
         let state = PROG.with(|cell| {
             let mut st = cell.borrow_mut();
             let idx = st.active_idx()?;
-            let f = &mut st.frames[idx];
+            let f = st.frames.get_mut(idx)?;
             if f.ordinal != 0 {
                 return None;
             }

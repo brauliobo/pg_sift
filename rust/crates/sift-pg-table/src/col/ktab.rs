@@ -12,6 +12,7 @@ use sift_abi::col::{
 };
 pub use sift_f1_store::f1_preagg::SIFT_PAGG_MAX_MEAS;
 pub use sift_pg_base::abi::consts::SIFT_COL_MAX_COLS;
+use sift_pg_base::guard::opt_slice;
 pub use sift_pg_col::host::types::{SIFT_KTAB_MEAS, SiftCHistDimC, SiftW128C};
 use sift_shred::hash::sift_fib64;
 const SIFT_KTAB_MAX_GROUPS: u32 = 16384;
@@ -135,7 +136,7 @@ const fn meas_rank(d: &SiftColDef) -> c_int {
 }
 fn ktab_measures(s: &SiftColSchema, c: usize, meas: &mut [i16; SIFT_KTAB_MEAS]) -> c_int {
     let ncols = s.ncols.max(0) as usize;
-    let cols = unsafe { core::slice::from_raw_parts(s.cols, ncols) };
+    let cols = unsafe { opt_slice(s.cols, ncols) };
     let mut n = 0usize;
     for rank in 0..=4 {
         for (m, col) in cols.iter().enumerate() {
@@ -160,7 +161,7 @@ unsafe fn bits_any(bits: *const u64, n: u32) -> bool {
         return false;
     }
     let nw = (n as usize).div_ceil(64);
-    let slice = unsafe { core::slice::from_raw_parts(bits, nw) };
+    let slice = unsafe { opt_slice(bits, nw) };
     slice.iter().any(|&w| w != 0)
 }
 #[inline]
@@ -471,7 +472,7 @@ pub unsafe fn sift_ktab_decode(
         if s.is_null() || p.is_null() || out.is_null() || (len as usize) < 16 {
             return 0;
         }
-        let (sr, bytes) = (&*s, core::slice::from_raw_parts(p, len as usize));
+        let (sr, bytes) = (&*s, opt_slice(p, len as usize));
         let h = KtHdr {
             leaf: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
             ng: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
@@ -617,22 +618,17 @@ pub unsafe fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHistDimC) -> b
             return false;
         }
         let (ng, nm) = (er.ngroups as usize, dr.nmeas as usize);
-        if core::slice::from_raw_parts(er.key, ng) != core::slice::from_raw_parts(dr.key, ng)
-            || core::slice::from_raw_parts(er.count, ng)
-                != core::slice::from_raw_parts(dr.count, ng)
+        if opt_slice(er.key, ng) != opt_slice(dr.key, ng)
+            || opt_slice(er.count, ng) != opt_slice(dr.count, ng)
             || er.meas[..nm] != dr.meas[..nm]
         {
             return false;
         }
         for m in 0..nm {
-            if core::slice::from_raw_parts(er.nn[m], ng)
-                != core::slice::from_raw_parts(dr.nn[m], ng)
-                || core::slice::from_raw_parts(er.sum[m], ng)
-                    != core::slice::from_raw_parts(dr.sum[m], ng)
-                || core::slice::from_raw_parts(er.min[m], ng)
-                    != core::slice::from_raw_parts(dr.min[m], ng)
-                || core::slice::from_raw_parts(er.max[m], ng)
-                    != core::slice::from_raw_parts(dr.max[m], ng)
+            if opt_slice(er.nn[m], ng) != opt_slice(dr.nn[m], ng)
+                || opt_slice(er.sum[m], ng) != opt_slice(dr.sum[m], ng)
+                || opt_slice(er.min[m], ng) != opt_slice(dr.min[m], ng)
+                || opt_slice(er.max[m], ng) != opt_slice(dr.max[m], ng)
             {
                 return false;
             }

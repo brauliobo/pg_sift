@@ -140,13 +140,10 @@ pub unsafe fn sift_rs_col_hear_defer_swap(origin: u32, copy: *mut c_void) -> Res
         if oids.is_empty() {
             return Ok(());
         }
-        HEAR_SWAP_REGISTERED.with(|reg| {
-            let mut r = reg.borrow_mut();
-            if !*r {
-                sift_r3_th_register_swap_xact();
-                *r = true;
-            }
-        });
+        if HEAR_SWAP_REGISTERED.with(|reg| !*reg.borrow()) {
+            sift_r3_th_register_swap_xact();
+            HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow_mut() = true);
+        }
         let copy_oid = sift_r3_th_rel_oid(copy.cast());
         HEAR_SWAPS.with(|swaps| {
             swaps.borrow_mut().push(HearSwapState {
@@ -201,14 +198,9 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
                     }
                     s.borrow().is_empty()
                 });
-                if is_abort || empty {
-                    HEAR_SWAP_REGISTERED.with(|reg| {
-                        let mut r = reg.borrow_mut();
-                        if *r {
-                            sift_r3_th_unregister_swap_xact();
-                            *r = false;
-                        }
-                    });
+                if (is_abort || empty) && HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow()) {
+                    sift_r3_th_unregister_swap_xact();
+                    HEAR_SWAP_REGISTERED.with(|reg| *reg.borrow_mut() = false);
                 }
                 Ok(())
             };

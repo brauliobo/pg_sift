@@ -212,6 +212,7 @@ pub fn cd_corrupt_raise(rel: *mut HostRel, msg: &str) -> ! {
             &mut eb,
         )
     };
+    drop(c);
     unsafe { sift_pg_raise_status(rel.cast(), st, &eb) }
 }
 /* ---- Compact helpers (`cd_compact.rs`) ---- */

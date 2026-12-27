@@ -188,15 +188,20 @@ pub const fn key_block_of(part_id: u64) -> u32 {
     }
 }
 pub fn attach_shm_impl(create: bool) -> *mut c_void {
+    let (shm, pglm) = ESC.with(|cell| {
+        let st = cell.borrow();
+        (st.shm, st.pglm)
+    });
+    if !shm.is_null() || pglm {
+        return shm;
+    }
+    let mut pglm_out = false;
+    let s = unsafe { sift_r3_esc_attach_shm(create, &mut pglm_out) };
     ESC.with(|cell| {
         let mut st = cell.borrow_mut();
-        if st.shm.is_null() && !st.pglm {
-            let mut pglm_out = false;
-            let s = unsafe { sift_r3_esc_attach_shm(create, &mut pglm_out) };
-            st.shm = s;
-            if pglm_out {
-                st.pglm = true;
-            }
+        st.shm = s;
+        if pglm_out {
+            st.pglm = true;
         }
         st.shm
     })

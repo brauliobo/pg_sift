@@ -438,12 +438,12 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         let ext = unsafe { &*ext_ptr };
         let ca = crate::plan::node::snapshot::custom_scan(css)?;
         let custom_ps = ca.children;
-        let ndims = ext.ndims.max(0) as usize;
+        let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
         let (mut names, mut first_rows) = (ptr::null_mut(), 0i64);
-        for d in 0..ndims {
+        for (d, dim) in ext.dim.iter().take(ndims).enumerate() {
             let child = pg_list_nth(custom_ps.cast(), d)?;
-            names = dimension_names(child, ext.dim[d].mode, es, names)?;
-            if ext.dim[d].first_row {
+            names = dimension_names(child, dim.mode, es, names)?;
+            if dim.first_row {
                 first_rows += 1;
             }
         }
@@ -453,14 +453,14 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         let (is_text, verbose, analyze, _) = explain_meta(es)?;
         if analyze {
             let (mut read, mut loaded, mut index_scans, mut probes) = (0u64, 0u64, 0u64, 0u64);
-            for d in 0..ndims {
+            for (d, dim) in ext.dim.iter().take(ndims).enumerate() {
                 let child = pg_list_nth(custom_ps.cast(), d)?;
                 let ra = crate::plan::node::snapshot::lookup_reads(child)?;
                 read += ra.read;
                 loaded += ra.loaded;
                 index_scans += ra.index_scans;
                 probes += ra.probes;
-                if ext.dim[d].probed {
+                if dim.probed {
                     let wa = crate::plan::node::snapshot::walk_state(child, 1)?;
                     probes += wa.result;
                 }
@@ -575,8 +575,8 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
                 let e = pg_op(18, tle as usize as u64, 0, 0)? as usize as *mut c_void;
                 let col = &*spec.key.add(i);
                 let mut comp = col.derive > 0;
-                for b in 0..(spec.nbins.max(0) as usize) {
-                    if !comp && spec.bin[b].key == i as i32 {
+                for bin in spec.bin.iter().take(spec.nbins.max(0) as usize) {
+                    if !comp && bin.key == i as i32 {
                         comp = true;
                     }
                 }

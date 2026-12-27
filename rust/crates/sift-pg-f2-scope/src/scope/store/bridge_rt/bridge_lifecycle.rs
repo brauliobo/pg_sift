@@ -324,8 +324,10 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_exit_cb() {
     let mut slots = [0i32; SIFT_BRIDGE_STRIPES * SIFT_BRIDGE_STRIPE_BUILDS];
     let n = unsafe { sift_rs_f2b_bhold_drain(slots.as_mut_ptr(), slots.len() as u32) };
     Phase::BuildExitCb.visit();
-    for &sl in &slots[..n as usize] {
-        bridge_build_release_slot(sl);
+    if let Some(slice) = slots.get(..(n as usize).min(slots.len())) {
+        for &sl in slice {
+            bridge_build_release_slot(sl);
+        }
     }
 }
 #[unsafe(no_mangle)]
@@ -351,8 +353,10 @@ pub unsafe extern "C" fn sift_rs_f2b_bridge_subxact_cb(
             rel.len() as u32,
         )
     };
-    for &sl in &rel[..n as usize] {
-        bridge_build_release_slot(sl);
+    if let Some(slice) = rel.get(..(n as usize).min(rel.len())) {
+        for &sl in slice {
+            bridge_build_release_slot(sl);
+        }
     }
 }
 pub(crate) unsafe fn sift_f2s_bridge_build_begin(rel: *mut HostRel) -> i32 {

@@ -205,18 +205,31 @@ pub fn sift_tbl_vm_lease_xact_cb(ev: c_int) {
     }
 }
 pub extern "C" fn sift_tbl_vm_lease_inval_cb(hashvalue: u32) {
+    let candidates: Vec<(LeaseLocKey, u32)> = VM_LEASES.with(|cell| {
+        let st = cell.borrow();
+        st.lru
+            .iter()
+            .filter_map(|&k| {
+                let l = st.map.get(&k)?;
+                (!l.stale).then_some((k, l.relhash))
+            })
+            .collect()
+    });
+    let hit_keys: Vec<LeaseLocKey> = candidates
+        .into_iter()
+        .filter(|&(_, relhash)| sift_pg_vml_inval_hits(relhash, hashvalue))
+        .map(|(k, _)| k)
+        .collect();
+    if hit_keys.is_empty() {
+        return;
+    }
     VM_LEASES.with(|cell| {
         let mut st = cell.borrow_mut();
-        let keys: Vec<LeaseLocKey> = st.lru.iter().copied().collect();
-        for k in keys {
-            let mark = st
-                .map
-                .get(&k)
-                .is_some_and(|l| !l.stale && sift_pg_vml_inval_hits(l.relhash, hashvalue));
-            if mark {
-                if let Some(l) = st.map.get_mut(&k) {
-                    l.stale = true;
-                }
+        for k in hit_keys {
+            if let Some(l) = st.map.get_mut(&k)
+                && !l.stale
+            {
+                l.stale = true;
                 st.stale.push_back(k);
             }
         }

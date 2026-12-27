@@ -2,12 +2,13 @@ use crate::abi::vec::CSiftStrView;
 use crate::common::make_strview;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_exec::win::regroup::{
     CELL_VALUE, RegroupOrdKey, VEC_STRVIEW, WinRegroup, regroup_fits, regroup_type_ok,
     seal_cell_states,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -35,7 +36,7 @@ pub unsafe fn sift_rs_win_rg_fits(
     let ts = if ncols == 0 {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(types, ncols as usize) }
+        unsafe { opt_slice(types, ncols as usize) }
     };
     regroup_fits(ts, n_part.max(0) as usize, rows, groups, keep, max_bytes)
 }
@@ -54,12 +55,12 @@ pub unsafe fn sift_rs_win_rg_new(
         let ts = if ncols <= 0 || types.is_null() {
             Vec::new()
         } else {
-            slice::from_raw_parts(types, ncols as usize).to_vec()
+            opt_slice(types, ncols as usize).to_vec()
         };
         let ords = if n_ord <= 0 || ord.is_null() {
             Vec::new()
         } else {
-            slice::from_raw_parts(ord, n_ord as usize)
+            opt_slice(ord, n_ord as usize)
                 .iter()
                 .map(|o| RegroupOrdKey {
                     slot: o.slot as usize,
@@ -103,10 +104,10 @@ pub unsafe fn sift_rs_win_rg_push_row(
             let (n_part, ncols) = (rg.n_part, rg.ncols);
             (
                 rg,
-                slice::from_raw_parts(key, n_part),
-                slice::from_raw_parts(nulls, n_part),
-                slice::from_raw_parts(states, ncols),
-                slice::from_raw_parts(cells, ncols),
+                opt_slice(key, n_part),
+                opt_slice(nulls, n_part),
+                opt_slice(states, ncols),
+                opt_slice(cells, ncols),
             )
         };
         let Some(gid) = rg.group_of(key_s, nulls_s, genkey_bytes) else {
@@ -123,7 +124,7 @@ pub unsafe fn sift_rs_win_rg_push_row(
                 let sv = &*cells_s[c].cast::<CSiftStrView>();
                 str_slices[c] = sv.as_bytes();
             } else {
-                raw_cells[c] = slice::from_raw_parts(cells_s[c], rg.esz[c]);
+                raw_cells[c] = opt_slice(cells_s[c], rg.esz[c]);
             }
         }
         rg.push_row(
@@ -180,15 +181,15 @@ pub unsafe fn sift_rs_win_rg_memory_batch(
         }
         let (nc, pos0) = (rg.ncols, rg.pos);
         {
-            let obufs = slice::from_raw_parts(obuf, nc);
-            let ostates = slice::from_raw_parts(ostate, nc);
-            let opart_s = slice::from_raw_parts_mut(opart, m);
-            let otag_s = slice::from_raw_parts_mut(otag, m);
+            let obufs = opt_slice(obuf, nc);
+            let ostates = opt_slice(ostate, nc);
+            let opart_s = opt_slice_mut(opart, m);
+            let otag_s = opt_slice_mut(otag, m);
             for c in 0..nc {
                 let esz = rg.esz[c];
-                let st_dst = slice::from_raw_parts_mut(ostates[c], m);
+                let st_dst = opt_slice_mut(ostates[c], m);
                 if rg.types[c] == VEC_STRVIEW {
-                    let sv_dst = slice::from_raw_parts_mut(obufs[c].cast::<CSiftStrView>(), m);
+                    let sv_dst = opt_slice_mut(obufs[c].cast::<CSiftStrView>(), m);
                     for i in 0..m {
                         let row = rg.order[pos0 + i] as usize;
                         let st = rg.valid[c][row];
@@ -200,7 +201,7 @@ pub unsafe fn sift_rs_win_rg_memory_batch(
                         };
                     }
                 } else {
-                    let dst = slice::from_raw_parts_mut(obufs[c], m * esz);
+                    let dst = opt_slice_mut(obufs[c], m * esz);
                     for i in 0..m {
                         let row = rg.order[pos0 + i] as usize;
                         st_dst[i] = rg.valid[c][row];
@@ -230,12 +231,12 @@ pub unsafe fn sift_rs_win_rg_spill_peers(
     }
     let (rg, opart_s, cols) = unsafe {
         let rg = &mut *p;
-        let ptrs = slice::from_raw_parts(peer_cols, rg.n_part);
+        let ptrs = opt_slice(peer_cols, rg.n_part);
         let mut cols = [&[][..]; 64];
         for (k, &cp) in ptrs.iter().enumerate() {
-            cols[k] = slice::from_raw_parts(cp, m_u);
+            cols[k] = opt_slice(cp, m_u);
         }
-        (rg, slice::from_raw_parts_mut(opart, m_u), cols)
+        (rg, opt_slice_mut(opart, m_u), cols)
     };
     let np = rg.n_part;
     rg.advance_spill_peers(&cols[..np], m_u, opart_s);
@@ -252,9 +253,9 @@ pub unsafe fn sift_rs_win_rg_seal_vec(
 ) {
     let (states, valid, nan, out) = unsafe {
         (
-            slice::from_raw_parts(ostate, m as usize),
-            slice::from_raw_parts_mut(valid_words, VEC_WORDS),
-            slice::from_raw_parts_mut(nan_words, VEC_WORDS),
+            opt_slice(ostate, m as usize),
+            opt_slice_mut(valid_words, VEC_WORDS),
+            opt_slice_mut(nan_words, VEC_WORDS),
             &mut *out_vec,
         )
     };

@@ -144,6 +144,7 @@ fn advance_slot(
             Vec::new()
         };
         let mut ok = advanced;
+        let mut unref_stmt: *mut c_void = ptr::null_mut();
         MC.with(|c| {
             let mut st = c.borrow_mut();
             if let Some(s) = st.slots.get_mut(&key)
@@ -165,13 +166,16 @@ fn advance_slot(
                 s.cut = cut;
                 if s.doomed {
                     if !stmt_map.is_null() {
-                        sift_col_delta_part_map_unref(stmt_map);
+                        unref_stmt = stmt_map;
                         stmt_map = ptr::null_mut();
                     }
                     ok = false;
                 }
             }
         });
+        if !unref_stmt.is_null() {
+            sift_col_delta_part_map_unref(unref_stmt);
+        }
         Ok((ok, stmt_map))
     }
 }

@@ -109,14 +109,22 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
             return;
         }
         let raw_oids = core::slice::from_raw_parts(ia_p0.cast::<u32>(), ia_ret as usize);
-        let mut heaps = std::vec::Vec::new();
+        let mut stack_heaps = [0u32; 64];
+        let mut nheaps = 0usize;
+        let mut overflow_heaps = std::vec::Vec::new();
         for &o in raw_oids {
-            if !heaps.contains(&o) {
-                heaps.push(o);
+            if stack_heaps[..nheaps].contains(&o) || overflow_heaps.contains(&o) {
+                continue;
+            }
+            if nheaps < stack_heaps.len() {
+                stack_heaps[nheaps] = o;
+                nheaps += 1;
+            } else {
+                overflow_heaps.push(o);
             }
         }
         pfree(ia_p0);
-        if heaps.is_empty() {
+        if nheaps == 0 {
             return;
         }
         let cat = &*sift_catalog();
@@ -127,7 +135,11 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
             return;
         }
         let mut buf = [0u64; 128];
-        for h in heaps {
+        for h in stack_heaps[..nheaps]
+            .iter()
+            .copied()
+            .chain(overflow_heaps.iter().copied())
+        {
             let mut sa_ret: u64 = 0;
             let n = if pg::sift_crt_pg_scan_indexes(
                 idxs,

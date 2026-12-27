@@ -236,24 +236,41 @@ pub unsafe extern "C" fn sift_fsst_encode_table(t: *const SiftFsst, out: *mut u8
         }
         let tbl = &*t;
         let nsym = (tbl.nsym as usize).min(FSST_MAX_SYMBOLS);
+        let Some(lens) = tbl.len.get(..nsym) else {
+            return 0;
+        };
         let mut raw_len = 4 + nsym;
-        for c in 0..nsym {
-            raw_len += usize::from(tbl.len[c]);
+        for &l in lens {
+            raw_len += usize::from(l);
         }
         let padded = (raw_len + 7) & !7;
         if (cap as usize) < padded {
             return 0;
         }
-        let buf = slice::from_raw_parts_mut(out, padded);
-        buf[0..4].copy_from_slice(&(nsym as u32).to_le_bytes());
-        buf[4..4 + nsym].copy_from_slice(&tbl.len[..nsym]);
+        let buf = sift_pg_base::guard::opt_slice_mut(out, padded);
+        let Some(hdr) = buf.get_mut(0..4) else {
+            return 0;
+        };
+        hdr.copy_from_slice(&(nsym as u32).to_le_bytes());
+        let Some(len_dst) = buf.get_mut(4..4 + nsym) else {
+            return 0;
+        };
+        len_dst.copy_from_slice(lens);
         let mut at = 4 + nsym;
-        for c in 0..nsym {
-            let l = usize::from(tbl.len[c]);
-            buf[at..at + l].copy_from_slice(&tbl.sym[c][..l]);
+        for (c, &l_u8) in lens.iter().enumerate() {
+            let l = usize::from(l_u8);
+            let Some(src) = tbl.sym.get(c).and_then(|s| s.get(..l)) else {
+                return 0;
+            };
+            let Some(dst) = buf.get_mut(at..at + l) else {
+                return 0;
+            };
+            dst.copy_from_slice(src);
             at += l;
         }
-        buf[at..padded].fill(0);
+        if let Some(tail) = buf.get_mut(at..padded) {
+            tail.fill(0);
+        }
         padded as u32
     }
 }

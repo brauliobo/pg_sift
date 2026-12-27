@@ -371,8 +371,8 @@ pub(crate) fn maint_op_impl(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftEr
                 {
                     let slice_ptr = core::ptr::slice_from_raw_parts_mut(metas_ptr, nsegs);
                     drop(Box::from_raw(slice_ptr));
-                    pfree(dir);
                     drop(Box::from_raw(pctx));
+                    pfree(dir);
                 }
                 if io.i0 > 0 {
                     refresh_rs(io.p0.cast(), io.p1.cast())?;

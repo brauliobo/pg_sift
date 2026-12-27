@@ -247,27 +247,26 @@ pub unsafe extern "C" fn sift_cstrs_contains(
                 if has_special {
                     scratch.clear();
                     let mut i = 0usize;
-                    while i < hay.len() {
-                        if i + 1 < hay.len() && hay[i] == 0xC4 && hay[i + 1] == 0xB0 {
+                    while let Some(&b0) = hay.get(i) {
+                        if b0 == 0xC4 && hay.get(i + 1) == Some(&0xB0) {
                             scratch.extend_from_slice(rep1);
                             i += 2;
-                        } else if i + 2 < hay.len()
-                            && hay[i] == 0xE2
-                            && hay[i + 1] == 0x84
-                            && hay[i + 2] == 0xAA
+                        } else if b0 == 0xE2
+                            && hay.get(i + 1) == Some(&0x84)
+                            && hay.get(i + 2) == Some(&0xAA)
                         {
                             scratch.extend_from_slice(rep2);
                             i += 3;
                         } else {
-                            scratch.push(hay[i]);
+                            scratch.push(b0);
                             i += 1;
                         }
                     }
                     matched = sift_like_find(&nd, scratch.as_ptr(), scratch.len()) >= 0;
                 }
             }
-            if matched {
-                out_words[s_idx >> 6] |= 1u64 << (s_idx & 63);
+            if matched && let Some(w) = out_words.get_mut(s_idx >> 6) {
+                *w |= 1u64 << (s_idx & 63);
             }
         }
     }
@@ -293,7 +292,9 @@ pub unsafe extern "C" fn sift_cdict_match(
                 *w = !*w;
             }
             if dr.n % 64 != 0 && nw > 0 {
-                words[(dr.n / 64) as usize] &= (1u64 << (dr.n % 64)) - 1;
+                if let Some(last) = words.get_mut((dr.n / 64) as usize) {
+                    *last &= (1u64 << (dr.n % 64)) - 1;
+                }
             }
             return dr.n - count;
         }
@@ -324,7 +325,9 @@ pub unsafe extern "C" fn sift_cdict_match(
                 let s = cdict_slice(dr, k);
                 let ok = sift_cstr_matches(op, s.as_ptr().cast::<c_char>(), s.len() as u32, c);
                 if ok {
-                    words[(k >> 6) as usize] |= 1u64 << (k & 63);
+                    if let Some(w) = words.get_mut((k >> 6) as usize) {
+                        *w |= 1u64 << (k & 63);
+                    }
                     count += 1;
                 }
             }
@@ -340,7 +343,9 @@ pub unsafe extern "C" fn sift_cdict_match(
         sift_csorted_range(&order, op, c, &mut from, &mut to);
         for i in from..to {
             let code = *dr.sorted.add(i as usize);
-            words[(code >> 6) as usize] |= 1u64 << (code & 63);
+            if let Some(w) = words.get_mut((code >> 6) as usize) {
+                *w |= 1u64 << (code & 63);
+            }
         }
         to - from
     }

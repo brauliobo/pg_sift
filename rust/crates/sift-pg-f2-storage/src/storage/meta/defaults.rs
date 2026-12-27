@@ -359,11 +359,17 @@ pub unsafe extern "C" fn sift_defaults_decode(
         if len > need {
             return SIFT_DEFAULTS_TRAILING;
         }
-        if crc32c(&bytes[hdr_sz as usize..]) != h.stamp {
+        let Some(crc_slice) = bytes.get(hdr_sz as usize..) else {
+            return SIFT_DEFAULTS_SHORT;
+        };
+        if crc32c(crc_slice) != h.stamp {
             return SIFT_DEFAULTS_CRC_BAD;
         }
         let d = sift_defaults_new();
-        let vals = &bytes[values_at as usize..];
+        let Some(vals) = bytes.get(values_at as usize..) else {
+            sift_defaults_free(d);
+            return SIFT_DEFAULTS_SHORT;
+        };
         let mut off = 0u64;
         let mut prev: i32 = 0;
         let mut st = SIFT_DEFAULTS_OK;
@@ -396,7 +402,11 @@ pub unsafe extern "C" fn sift_defaults_decode(
             } else {
                 let p0 = (en.off as usize) + (en.len as usize);
                 let p1 = (en.off as usize) + (align8(u64::from(en.len)) as usize);
-                if vals[p0..p1].iter().any(|&b| b != 0) {
+                let Some(pad_slice) = vals.get(p0..p1) else {
+                    st = SIFT_DEFAULTS_SHORT;
+                    break;
+                };
+                if pad_slice.iter().any(|&b| b != 0) {
                     st = SIFT_DEFAULTS_PADDING_BAD;
                 } else {
                     let mut v = CDefaultVal {
@@ -417,27 +427,21 @@ pub unsafe extern "C" fn sift_defaults_decode(
                     if !isnull {
                         let vo = en.off as usize;
                         if en.kind == SIFT_DEFAULT_INT {
-                            v.i = i64::from_ne_bytes([
-                                vals[vo],
-                                vals[vo + 1],
-                                vals[vo + 2],
-                                vals[vo + 3],
-                                vals[vo + 4],
-                                vals[vo + 5],
-                                vals[vo + 6],
-                                vals[vo + 7],
-                            ]);
+                            let Some(b8) = vals.get(vo..vo + 8) else {
+                                st = SIFT_DEFAULTS_SHORT;
+                                break;
+                            };
+                            let mut arr = [0u8; 8];
+                            arr.copy_from_slice(b8);
+                            v.i = i64::from_ne_bytes(arr);
                         } else if en.kind == SIFT_DEFAULT_F8 {
-                            v.f = f64::from_ne_bytes([
-                                vals[vo],
-                                vals[vo + 1],
-                                vals[vo + 2],
-                                vals[vo + 3],
-                                vals[vo + 4],
-                                vals[vo + 5],
-                                vals[vo + 6],
-                                vals[vo + 7],
-                            ]);
+                            let Some(b8) = vals.get(vo..vo + 8) else {
+                                st = SIFT_DEFAULTS_SHORT;
+                                break;
+                            };
+                            let mut arr = [0u8; 8];
+                            arr.copy_from_slice(b8);
+                            v.f = f64::from_ne_bytes(arr);
                         } else {
                             v.s = buf.add((values_at as usize) + vo);
                         }
@@ -456,13 +460,22 @@ pub unsafe extern "C" fn sift_defaults_decode(
                 break;
             }
             let ao = (dropped_at + u64::from(i) * 2) as usize;
-            let a = i16::from_ne_bytes([bytes[ao], bytes[ao + 1]]);
+            let Some(b2) = bytes.get(ao..ao + 2) else {
+                st = SIFT_DEFAULTS_SHORT;
+                break;
+            };
+            let mut arr = [0u8; 2];
+            arr.copy_from_slice(b2);
+            let a = i16::from_ne_bytes(arr);
             st = sift_defaults_add_dropped(d, a);
         }
         if st == SIFT_DEFAULTS_OK {
             let dp0 = (dropped_at + u64::from(h.ndropped) * 2) as usize;
             let dp1 = (dropped_at + align8(u64::from(h.ndropped) * 2)) as usize;
-            if bytes[dp0..dp1].iter().any(|&b| b != 0) {
+            if bytes
+                .get(dp0..dp1)
+                .is_some_and(|s| s.iter().any(|&b| b != 0))
+            {
                 st = SIFT_DEFAULTS_PADDING_BAD;
             }
         }

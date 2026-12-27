@@ -379,8 +379,41 @@ pub(super) fn objs_drop(fz: &mut CF2ScopeFuse, s: i32) {
         );
         for who in 0..np {
             if !fz.fs.is_null() {
-                let cname = std::ffi::CString::new(format!("fscope.{ord}.{who}")).unwrap();
-                sift_pg_w6b_buffile_delete_fs(fz.fs, cname.as_ptr());
+                let mut buf = [0u8; 64];
+                let mut n = 0usize;
+                for &b in b"fscope." {
+                    buf[n] = b;
+                    n += 1;
+                }
+                fn push_i32(buf: &mut [u8; 64], n: &mut usize, v: i32) {
+                    let mut tmp = [0u8; 24];
+                    let mut x = v as i64;
+                    if x < 0 {
+                        buf[*n] = b'-';
+                        *n += 1;
+                        x = -x;
+                    }
+                    let mut k = 0usize;
+                    loop {
+                        tmp[k] = b'0' + (x % 10) as u8;
+                        k += 1;
+                        x /= 10;
+                        if x == 0 {
+                            break;
+                        }
+                    }
+                    while k > 0 {
+                        k -= 1;
+                        buf[*n] = tmp[k];
+                        *n += 1;
+                    }
+                }
+                push_i32(&mut buf, &mut n, ord);
+                buf[n] = b'.';
+                n += 1;
+                push_i32(&mut buf, &mut n, who);
+                buf[n] = 0;
+                sift_pg_w6b_buffile_delete_fs(fz.fs, buf.as_ptr().cast());
             } else {
                 sift_pg_w6b_buffile_close(fz.local.add((s * stride + who) as usize).cast(), false);
             }
