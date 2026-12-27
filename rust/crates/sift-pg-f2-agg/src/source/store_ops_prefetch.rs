@@ -171,7 +171,7 @@ unsafe extern "C" fn sift_gpu_f2_load(
     max_bytes: u64,
     resident: *const u8,
     g1: *mut u32,
-    why: *mut *const i8,
+    why: *mut *const core::ffi::c_char,
 ) -> bool {
     // SAFETY: direct Rust call to `sift_gpu_f2_load`.
     unsafe {

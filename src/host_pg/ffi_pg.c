@@ -24,7 +24,7 @@
 #include "core/shm/budget.h"
 #include "core/xlog.h"
 
-SIFT_FRAME_STORAGE SiftFfiFrame *sift_ffi_top = NULL;
+_Thread_local SiftFfiFrame *sift_ffi_top = NULL;
 
 struct HostXlog
 {
