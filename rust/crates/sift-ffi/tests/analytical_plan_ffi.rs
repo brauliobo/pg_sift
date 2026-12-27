@@ -28,12 +28,13 @@ use sift_planner::fusion_safety::{
 };
 use sift_planner::hybrid_scan::{
     HybridStringVerdict, INVALID_BLOCK_NUMBER, OID_INT4, OID_INT8, OID_UUID, OID_VARCHAR,
-    SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE, SIFT_COLOP_EQ,
-    SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS, SIFT_COLOP_IEQ, SIFT_COLOP_IPREFIX,
-    SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_HYB_ADAPTIVE, SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25,
-    SIFT_LIKE_EQUAL, SIFT_LIKE_PREFIX, SIFT_OFFMASK_WORDS, hybrid_ascii_lower,
-    hybrid_better_col_index, hybrid_btree_op, hybrid_classify_string_lit, hybrid_col_var_bytes,
-    hybrid_filter_type, hybrid_fold_partition_masks, hybrid_key_set_scale, hybrid_match_page_next,
+    SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE, SIFT_COL_CMP_EQ,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ,
+    SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_HYB_ADAPTIVE,
+    SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25, SIFT_LIKE_EQUAL, SIFT_LIKE_PREFIX,
+    SIFT_OFFMASK_WORDS, hybrid_ascii_lower, hybrid_better_col_index, hybrid_btree_op,
+    hybrid_classify_string_lit, hybrid_col_var_bytes, hybrid_filter_type,
+    hybrid_fold_partition_masks, hybrid_key_set_scale, hybrid_match_page_next,
     hybrid_next_rows_cap, hybrid_par_choose_strategy, hybrid_par_chunk_budget,
     hybrid_par_morsel_blocks, hybrid_par_nworkers, hybrid_par_plan_units, hybrid_par_total_cost,
     hybrid_point_type, hybrid_row_cmp, hybrid_runtime_route_decide, hybrid_type_usable,
@@ -135,11 +136,11 @@ fn hybrid_core_decisions_and_masks() {
     assert!(hybrid_point_type(OID_NUMERIC));
     assert!(!hybrid_point_type(OID_UUID));
 
-    assert_eq!(hybrid_btree_op(1), SIFT_COLOP_LT);
-    assert_eq!(hybrid_btree_op(2), SIFT_COLOP_LE);
-    assert_eq!(hybrid_btree_op(3), SIFT_COLOP_EQ);
-    assert_eq!(hybrid_btree_op(4), SIFT_COLOP_GE);
-    assert_eq!(hybrid_btree_op(5), SIFT_COLOP_GT);
+    assert_eq!(hybrid_btree_op(1), SIFT_COL_CMP_LT);
+    assert_eq!(hybrid_btree_op(2), SIFT_COL_CMP_LE);
+    assert_eq!(hybrid_btree_op(3), SIFT_COL_CMP_EQ);
+    assert_eq!(hybrid_btree_op(4), SIFT_COL_CMP_GE);
+    assert_eq!(hybrid_btree_op(5), SIFT_COL_CMP_GT);
 
     let mut buf = [0u8; 5];
     hybrid_ascii_lower(b"HeLLo", &mut buf);
@@ -147,14 +148,14 @@ fn hybrid_core_decisions_and_masks() {
     assert_eq!(
         hybrid_classify_string_lit(false, true, SIFT_LIKE_PREFIX, b"abc"),
         HybridStringVerdict::Pred {
-            col_op: SIFT_COLOP_IPREFIX,
+            col_op: SIFT_COL_CMP_IPREFIX,
             nvals: 2,
         }
     );
     assert_eq!(
         hybrid_classify_string_lit(true, false, SIFT_LIKE_EQUAL, b"abc"),
         HybridStringVerdict::Pred {
-            col_op: SIFT_COLOP_IEQ,
+            col_op: SIFT_COL_CMP_IEQ,
             nvals: 2,
         }
     );
@@ -165,7 +166,7 @@ fn hybrid_core_decisions_and_masks() {
     assert_eq!(
         hybrid_classify_string_lit(false, true, SIFT_LIKE_CONTAINS, b"abc"),
         HybridStringVerdict::Pred {
-            col_op: SIFT_COLOP_ICONTAINS,
+            col_op: SIFT_COL_CMP_ICONTAINS,
             nvals: 1,
         }
     );

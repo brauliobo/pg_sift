@@ -41,7 +41,7 @@ use crate::consts::{
 };
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_SCORE_ATTNO;
 const SIFT_AGG_SPEC_SIZE: usize = 26552;
-use sift_abi::col::SIFT_COLOP_IN;
+use sift_abi::col::SIFT_COL_CMP_IN;
 
 const OFF_AS_VET: usize = 56;
 const OFF_AS_PREAGG: usize = 240;
@@ -310,7 +310,7 @@ unsafe fn scope_table_unit_quals(
         }
 
         (*preds.add(qn)).col = leaf;
-        (*preds.add(qn)).op = SIFT_COLOP_IN as c_int;
+        (*preds.add(qn)).op = SIFT_COL_CMP_IN as c_int;
         (*preds.add(qn)).nvals = k as c_int;
         (*preds.add(qn)).vals = vals;
 

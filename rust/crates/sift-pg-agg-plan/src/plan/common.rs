@@ -104,7 +104,7 @@ where
     F: FnOnce() -> Result<(), SiftError>,
 {
     let body = |eb| unsafe { crate::guard::run_ffi(eb, || f()) };
-    // SAFETY: `f` runs inside `ffi_guard!` and drops all Rust locals before
+    // SAFETY: `f` runs inside `ffi_guard` and drops all Rust locals before
     // `pg_rs_call` invokes `sift_pg_raise_status` on any non-Ok status.
     unsafe { pg_rs_call(ptr::null_mut(), body) };
 }

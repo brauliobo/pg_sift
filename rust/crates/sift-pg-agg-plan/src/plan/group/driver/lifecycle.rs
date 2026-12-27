@@ -1,5 +1,6 @@
 //! Lifecycle (new/finish/overflow/emit/free) C-ABI drivers for `group::driver`.
 
+use super::GroupDriverOp;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -39,11 +40,7 @@ use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftSaltedHT, CSiftTwoLevelHT};
 
 use super::batch::{pack_plan_set, presize_set_inner};
-use super::{
-    CGrpArgs, GOP_BULK_NEXT, GOP_FINISH_C_PARTS, GOP_FREE_HOST, GOP_HASH_MEM_LIMIT,
-    GOP_HELD_ANY_OVERFLOW, GOP_NEW_GROUP, GOP_NEW_TAIL, GOP_RAISE_OVERFLOW, GOP_SET_INIT_ALLOC,
-    GOP_TABLES_NEXT_STEP, exact_float, host_op,
-};
+use super::{CGrpArgs, exact_float, host_op};
 
 /// `sift_agg_group_new_within` / `sift_agg_group_new` driver.
 pub unsafe fn group_new_run(
@@ -57,7 +54,7 @@ pub unsafe fn group_new_run(
     unsafe {
         if use_default_budget {
             let mut ba = CGrpArgs::default();
-            host_op(GOP_HASH_MEM_LIMIT, &mut ba)?;
+            host_op(GroupDriverOp::HashMemLimit as u32, &mut ba)?;
             budget = ba.u64_a;
         }
         let mut na = CGrpArgs {
@@ -67,7 +64,7 @@ pub unsafe fn group_new_run(
             u64_a: budget,
             ..CGrpArgs::default()
         };
-        host_op(GOP_NEW_GROUP, &mut na)?;
+        host_op(GroupDriverOp::NewGroup as u32, &mut na)?;
         let g = na.g;
         let old_cx = na.ptr_d;
         let res = (|| -> Result<(), SiftError> {
@@ -111,7 +108,7 @@ pub unsafe fn group_new_run(
                     set: set_ptr,
                     ..CGrpArgs::default()
                 };
-                host_op(GOP_SET_INIT_ALLOC, &mut sa)?;
+                host_op(GroupDriverOp::SetInitAlloc as u32, &mut sa)?;
                 if sp.nsets == 0 && grp.ndist == 0 && st.nk > 0 {
                     st.ht.lock_at = sp.lock_k;
                 }
@@ -121,7 +118,7 @@ pub unsafe fn group_new_run(
                 ptr_a: spec.cast_mut().cast(),
                 ..CGrpArgs::default()
             };
-            host_op(GOP_NEW_TAIL, &mut fin)?;
+            host_op(GroupDriverOp::NewTail as u32, &mut fin)?;
             sift_rs_group_spill_own(g.cast());
             host_result!(sift_rs_group_mem_begin(g.cast()))?;
             for s in 0..(grp.nsets.max(0) as usize) {
@@ -152,7 +149,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 flag_a: false,
                 ..CGrpArgs::default()
             };
-            host_op(GOP_FINISH_C_PARTS, &mut fa)?;
+            host_op(GroupDriverOp::FinishCParts as u32, &mut fa)?;
             host_result!(sift_rs_group_spill_if_over(g.cast()))?;
             host_result!(sift_rs_group_mem_check(g.cast(), true))?;
             if !grp.r#gen.is_null() {
@@ -161,7 +158,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                     flag_a: true,
                     ..CGrpArgs::default()
                 };
-                host_op(GOP_FINISH_C_PARTS, &mut ga)?;
+                host_op(GroupDriverOp::FinishCParts as u32, &mut ga)?;
                 host_result!(sift_rs_group_mem_check(g.cast(), true))?;
             }
             grp.cur = 0;
@@ -178,7 +175,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 g,
                 ..CGrpArgs::default()
             };
-            host_op(GOP_RAISE_OVERFLOW, &mut ra)?;
+            host_op(GroupDriverOp::RaiseOverflow as u32, &mut ra)?;
             group_note_peak(g.cast());
             if grp.spilled {
                 host_result!(sift_rs_group_spill_open(g.cast()))?;
@@ -209,7 +206,7 @@ pub unsafe fn group_may_overflow_run(g: *const CSiftAggGroup) -> Result<bool, Si
         g: g.cast_mut(),
         ..CGrpArgs::default()
     };
-    host_op(GOP_HELD_ANY_OVERFLOW, &mut ha)?;
+    host_op(GroupDriverOp::HeldAnyOverflow as u32, &mut ha)?;
     Ok(ha.flag_a)
 }
 
@@ -257,7 +254,7 @@ unsafe fn tables_next_inner(
                         u32_a: 0,
                         ..CGrpArgs::default()
                     };
-                    host_op(GOP_TABLES_NEXT_STEP, &mut ha)?;
+                    host_op(GroupDriverOp::TablesNextStep as u32, &mut ha)?;
                     ha.ptr_c.cast::<CAggAcc>()
                 } else if st.nk == 0 {
                     if st.emitted || !st.plain_row {
@@ -304,7 +301,7 @@ unsafe fn tables_next_inner(
                             u32_a: 2,
                             ..CGrpArgs::default()
                         };
-                        host_op(GOP_TABLES_NEXT_STEP, &mut ka)?;
+                        host_op(GroupDriverOp::TablesNextStep as u32, &mut ka)?;
                         sift_ht_ext_ptr(ht_ptr, slot_ptr).cast::<CAggAcc>()
                     }
                 };
@@ -321,7 +318,7 @@ unsafe fn tables_next_inner(
                     u32_a: 3,
                     ..CGrpArgs::default()
                 };
-                host_op(GOP_TABLES_NEXT_STEP, &mut da)?;
+                host_op(GroupDriverOp::TablesNextStep as u32, &mut da)?;
                 return Ok(true);
             }
             let more = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -360,7 +357,7 @@ pub unsafe fn group_next_run(
                 ptr_b: isnull.cast(),
                 ..CGrpArgs::default()
             };
-            host_op(GOP_BULK_NEXT, &mut ha)?;
+            host_op(GroupDriverOp::BulkNext as u32, &mut ha)?;
             Ok(ha.flag_b)
         } else {
             let held = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -410,7 +407,7 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
             g,
             ..CGrpArgs::default()
         };
-        host_op(GOP_FREE_HOST, &mut ha2)?;
+        host_op(GroupDriverOp::FreeHost as u32, &mut ha2)?;
         sift_mem_end((&raw mut grp.mt).cast());
         Ok(())
     }

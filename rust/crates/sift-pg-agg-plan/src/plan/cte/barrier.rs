@@ -15,9 +15,9 @@ use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
 use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
-    FD_NTEST_ARG, FD_NTEST_ISROW, FD_OP_ARGS, FD_OP_NO, FD_SAOP_ARGS, FD_SAOP_OPNO, FD_SAOP_USEOR,
-    NK_CONST, NK_RELABEL, NK_SAOP, fd_get, node_tags, p_list_free, p_list_len, p_list_nth,
-    p_list_vec, p_ptrs_to_list, pred,
+    FD_NTEST_ARG, FD_NTEST_ISROW, FD_OPER_ARGS, FD_OPER_NO, FD_SCALAR_ARR_ARGS, FD_SCALAR_ARR_OPNO,
+    FD_SCALAR_ARR_USEOR, NK_CONST, NK_RELABEL, NK_SAOP, fd_get, node_tags, p_list_free, p_list_len,
+    p_list_nth, p_list_vec, p_ptrs_to_list, pred,
 };
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
@@ -35,8 +35,22 @@ impl CteBarrierHost for PgCteHost {
     fn op_info(&mut self, expr: PgPtr) -> Result<BarrierOpInfo, SiftError> {
         let p = expr.0;
         let is_sa = node_tags(p).1 == NK_SAOP;
-        let opno = fd_get(p, if is_sa { FD_SAOP_OPNO } else { FD_OP_NO }) as u32;
-        let args = fd_get(p, if is_sa { FD_SAOP_ARGS } else { FD_OP_ARGS });
+        let opno = fd_get(
+            p,
+            if is_sa {
+                FD_SCALAR_ARR_OPNO
+            } else {
+                FD_OPER_NO
+            },
+        ) as u32;
+        let args = fd_get(
+            p,
+            if is_sa {
+                FD_SCALAR_ARR_ARGS
+            } else {
+                FD_OPER_ARGS
+            },
+        );
         if p_list_len(args) != 2 {
             return Ok(BarrierOpInfo::default());
         }
@@ -67,7 +81,7 @@ impl CteBarrierHost for PgCteHost {
             builtin_immutable: (op_fl & 1) != 0,
             hashjoinable: (op_fl & 2) != 0,
             mergejoinable: (op_fl & 4) != 0,
-            use_or: is_sa && fd_get(p, FD_SAOP_USEOR) != 0,
+            use_or: is_sa && fd_get(p, FD_SCALAR_ARR_USEOR) != 0,
             same_arg_types: t0 == t1,
             same_elem_type,
             rhs_elem_valid,

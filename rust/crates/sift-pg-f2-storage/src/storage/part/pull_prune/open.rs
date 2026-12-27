@@ -356,7 +356,7 @@ pub(super) fn zones_rule_out(
                 pr,
                 g,
                 pr_ref.col,
-                pr_ref.op == (SIFT_COLOP_KEY_EXISTS as i32),
+                pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32),
             );
             let cdef = cols.add(pr_ref.col as usize).cast::<c_void>();
             let pset = psets
@@ -480,7 +480,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                         continue;
                     }
                     let p = &*pred.add(k);
-                    if pr_has_exc(prr, at, p.col, p.op == (SIFT_COLOP_KEY_EXISTS as i32)) {
+                    if pr_has_exc(prr, at, p.col, p.op == (SIFT_COL_CMP_KEY_EXISTS as i32)) {
                         continue;
                     }
                     let zk = *zones.add(k);

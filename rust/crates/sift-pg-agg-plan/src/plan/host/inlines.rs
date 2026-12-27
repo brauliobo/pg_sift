@@ -535,7 +535,7 @@ pub fn sift_agg_join_rels_of(p: *const c_void) -> *mut c_void {
         par,
         [
             FD_RELOPTINFO_RELOPTKIND,
-            FD_RELOPTINFO_TOP_PARENT_RELIDS,
+            FD_RELOPTINFO_ROOT_PARENT_RELIDS,
             FD_RELOPTINFO_RELIDS,
         ],
     );

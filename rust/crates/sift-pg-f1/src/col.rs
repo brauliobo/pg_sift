@@ -9,7 +9,7 @@ macro_rules! maintenance_request {
         impl $name {
             pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
                 let $request = self;
-                crate::guard::host_try(|$err| $body)
+                crate::guard::call_host(|$err| $body)
             }
         }
     };

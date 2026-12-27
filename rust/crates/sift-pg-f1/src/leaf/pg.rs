@@ -498,7 +498,7 @@ leaves! {
     status reader_col_key_range_by = sift_pg_f1_reader_col_key_range_by(ptr: *mut c_void, ptr2: *mut c_void, keys_out: *mut c_void) -> (out_result: u64);
     status col_or_consts = sift_pg_f1_col_or_consts(ptr: *mut c_void) -> (out_result: u64, out_value: u64, out_ptr2: *mut c_void, out_num: i64, out_num2: i64, out_value2: u64);
     status f1_att_leaf = sift_pg_f1_f1_att_leaf(lay: *mut c_void, col: i64) -> (out_result: *mut c_void);
-    status col_shape_op = sift_pg_f1_col_shape_op(def: *mut c_void, opno: u64, ptr: *mut c_void, col: i64) -> (out_result: u64);
+    status col_shape_op = sift_pg_f1_col_shape_strategy(def: *mut c_void, opno: u64, ptr: *mut c_void, col: i64) -> (out_result: u64);
     status rollup_register = sift_pg_f1_rollup_register(size_of: u64) -> (out_result: *mut c_void, out_value: u64);
     status dsm_join = sift_pg_f1_dsm_join(size_of: u64) -> (out_result: *mut c_void);
     status rollup_transaction = sift_pg_f1_rollup_transaction(value: u64, ptr: *mut c_void) -> (out_result: u64, out_flag: bool, out_flag2: bool, out_value2: u64);
@@ -646,7 +646,7 @@ leaves! {
     result list_lookup_format1 = sift_pg_f1_list_lookup_format1(ptr: *mut c_void) -> ();
     result col_track_reconcile = sift_pg_f1_col_track_reconcile(ptr: *mut c_void) -> ();
     result publish_segments = sift_pg_f1_publish_segments(segs: *mut c_void, nsegs: i32, ptr: *mut c_void) -> ();
-    result col_merge_slice = sift_pg_f1_col_merge_slice(idx: *mut c_void, inputs: *mut c_void, n: i32, slice: u32, nslices: i32, npart: i32, nmax: i32, dst: *mut c_void) -> ();
+    result col_merge_slice = sift_pg_f1_col_merge_part(idx: *mut c_void, inputs: *mut c_void, n: i32, slice: u32, nslices: i32, npart: i32, nmax: i32, dst: *mut c_void) -> ();
     result col_merge_switch = sift_pg_f1_col_merge_switch(idx: *mut c_void, inputs: *mut c_void, n: i32, dst: *mut c_void, nout: i32, start: i64, npart: i32) -> ();
     result col_merge_writer_budget = sift_pg_f1_col_merge_writer_budget(workers: i32) -> (value: u64);
     result maint_budget = sift_pg_f1_maint_budget(parts: i32, divisor: i32) -> (value: u64);

@@ -218,7 +218,7 @@ typedef struct {
 	void (*postw_stats)(const uint8_t *bound, const uint8_t *tf, uint32_t n, uint8_t *max_bound, uint32_t *nnib, uint32_t *nesc);
 	void (*bmw_minmax)(const uint8_t *tf, const uint16_t *dl, uint32_t n, int dl_unknown, uint8_t *max_tf, uint16_t *min_dl);
 } sift_kernels;
-enum { SIFT_VOP_AND, SIFT_VOP_OR, SIFT_VOP_ANDNOT };
+enum { SIFT_VOP_AND, SIFT_VOP_OR, SIFT_VEC_PRED_ANDNOT };
 extern const sift_kernels sift_kern_scalar, sift_kern_avx2, sift_kern_avx512, sift_kern_neon;
 extern const sift_kernels *sift_k;
 #include "core/cpu.h"

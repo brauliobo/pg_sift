@@ -4,7 +4,7 @@
 //! `src/col/f1_engine/{pg_preagg_a.c,pg_preagg_b.c,pg_preagg_b_ext.c}` into
 //! `#![forbid(unsafe_code)]` Rust.
 
-use sift_abi::col::{SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_PREFIX};
+use sift_abi::col::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_PREFIX};
 
 use crate::engine_logic::bytes_contains_subslice;
 
@@ -34,9 +34,9 @@ pub use sift_abi::agg::{
 };
 
 /// `SIFT_COLOP_*` values for `dict_count`.
-pub const COLOP_EQ: i32 = SIFT_COLOP_EQ as i32;
-pub const COLOP_PREFIX: i32 = SIFT_COLOP_PREFIX as i32;
-pub const COLOP_CONTAINS: i32 = SIFT_COLOP_CONTAINS as i32;
+pub const COL_CMP_EQ: i32 = SIFT_COL_CMP_EQ as i32;
+pub const COL_CMP_PREFIX: i32 = SIFT_COL_CMP_PREFIX as i32;
+pub const COL_CMP_CONTAINS: i32 = SIFT_COL_CMP_CONTAINS as i32;
 
 /// B-tree strategy numbers matching PostgreSQL `access/stratnum.h`.
 pub const BT_LESS: i32 = 1;
@@ -461,8 +461,9 @@ pub fn dict_count_implies(
     if o_leaf != d_leaf {
         return false;
     }
-    if o_op == COLOP_CONTAINS {
-        return (d_op == COLOP_EQ || d_op == COLOP_PREFIX) && bytes_contains_subslice(d_val, o_val);
+    if o_op == COL_CMP_CONTAINS {
+        return (d_op == COL_CMP_EQ || d_op == COL_CMP_PREFIX)
+            && bytes_contains_subslice(d_val, o_val);
     }
     o_op == d_op && o_val == d_val
 }

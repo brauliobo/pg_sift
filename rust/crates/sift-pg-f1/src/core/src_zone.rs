@@ -9,7 +9,7 @@ use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 
 use crate::core::ctest::{
-    SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_NOTNULL,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_NOTNULL,
     SiftColPredC,
 };
 use crate::table::col::dict::SiftColValueC;
@@ -96,14 +96,14 @@ fn zone_preds(
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !z.strs.is_null() {
-            out[0] = make_pred(leaf, SIFT_COLOP_IN, z.nvals, z.strs);
+            out[0] = make_pred(leaf, SIFT_COL_CMP_IN, z.nvals, z.strs);
             return 1;
         }
         if z.nulltest != 0 {
             let op = if z.nulltest == SSN_ISNULL {
-                SIFT_COLOP_ISNULL
+                SIFT_COL_CMP_ISNULL
             } else {
-                SIFT_COLOP_NOTNULL
+                SIFT_COL_CMP_NOTNULL
             };
             out[0] = make_pred(leaf, op, 0, ptr::null());
             return 1;
@@ -112,8 +112,8 @@ fn zone_preds(
         (*vals).v = z.lo as usize;
         (*vals.add(1)).v = z.hi as usize;
 
-        out[0] = make_pred(leaf, SIFT_COLOP_GE, 1, vals);
-        out[1] = make_pred(leaf, SIFT_COLOP_LE, 1, vals.add(1));
+        out[0] = make_pred(leaf, SIFT_COL_CMP_GE, 1, vals);
+        out[1] = make_pred(leaf, SIFT_COL_CMP_LE, 1, vals.add(1));
         if z.nvals > 0 && !z.vals.is_null() {
             let nv = z.nvals as usize;
             let set =
@@ -122,7 +122,7 @@ fn zone_preds(
             for (i, &val) in src.iter().enumerate() {
                 (*set.add(i)).v = val as usize;
             }
-            out[1] = make_pred(leaf, SIFT_COLOP_IN, z.nvals, set);
+            out[1] = make_pred(leaf, SIFT_COL_CMP_IN, z.nvals, set);
         }
         2
     }
@@ -132,25 +132,25 @@ fn zone_preds_same(p: &[SiftColPredC], z: &SiftSrcPruneC, leaf: c_int, known: *c
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         if !z.strs.is_null() {
-            return p[0].col == leaf && (p[0].op as u32) == SIFT_COLOP_IN && p[0].vals == z.strs;
+            return p[0].col == leaf && (p[0].op as u32) == SIFT_COL_CMP_IN && p[0].vals == z.strs;
         }
         if z.nulltest != 0 {
             let op = if z.nulltest == SSN_ISNULL {
-                SIFT_COLOP_ISNULL
+                SIFT_COL_CMP_ISNULL
             } else {
-                SIFT_COLOP_NOTNULL
+                SIFT_COL_CMP_NOTNULL
             };
             return p[0].col == leaf && (p[0].op as u32) == op;
         }
         let p0_v = (*p[0].vals).v as i64;
-        if p[0].col != leaf || (p[0].op as u32) != SIFT_COLOP_GE || p0_v != z.lo {
+        if p[0].col != leaf || (p[0].op as u32) != SIFT_COL_CMP_GE || p0_v != z.lo {
             return false;
         }
         if z.nvals == 0 {
             let p1_v = (*p[1].vals).v as i64;
-            return (p[1].op as u32) == SIFT_COLOP_LE && p1_v == z.hi;
+            return (p[1].op as u32) == SIFT_COL_CMP_LE && p1_v == z.hi;
         }
-        if (p[1].op as u32) != SIFT_COLOP_IN || p[1].nvals != z.nvals {
+        if (p[1].op as u32) != SIFT_COL_CMP_IN || p[1].nvals != z.nvals {
             return false;
         }
         if known == z.vals {

@@ -520,7 +520,7 @@ pub(crate) unsafe fn str_pred_in_inner(
         }
         let pr = &*p;
         match pr.op {
-            SIFT_COLOP_PREFIX => {
+            SIFT_COL_CMP_PREFIX => {
                 let v = &*pr.vals;
                 if len < v.len {
                     return false;
@@ -534,7 +534,7 @@ pub(crate) unsafe fn str_pred_in_inner(
                 );
                 sa == sb
             }
-            SIFT_COLOP_SUFFIX => {
+            SIFT_COL_CMP_SUFFIX => {
                 let v = &*pr.vals;
                 if len < v.len {
                     return false;
@@ -549,12 +549,12 @@ pub(crate) unsafe fn str_pred_in_inner(
                 );
                 sa == sb
             }
-            SIFT_COLOP_CONTAINS => str_contains(ps, pr, s, len),
-            SIFT_COLOP_ICONTAINS => str_icontains(ps, pr, s, len),
-            SIFT_COLOP_NOTCONTAINS => !str_contains(ps, pr, s, len),
-            SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
+            SIFT_COL_CMP_CONTAINS => str_contains(ps, pr, s, len),
+            SIFT_COL_CMP_ICONTAINS => str_icontains(ps, pr, s, len),
+            SIFT_COL_CMP_NOTCONTAINS => !str_contains(ps, pr, s, len),
+            SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
                 let found = pred_in_str_inner(ps, p, s, len);
-                found == (pr.op == SIFT_COLOP_IN)
+                found == (pr.op == SIFT_COL_CMP_IN)
             }
             _ => {
                 let v = &*pr.vals;

@@ -87,7 +87,7 @@ fn set_victim() -> *mut BatchSetC {
 }
 
 /// Cache callback: oldest unreferenced `BatchSet` tick.
-#[unsafe(export_name = "r3_b_sets_cache_oldest")]
+#[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_oldest")]
 pub extern "C" fn sets_cache_oldest(_ctx: *mut c_void) -> u64 {
     let s = set_victim();
     if s.is_null() {
@@ -99,7 +99,7 @@ pub extern "C" fn sets_cache_oldest(_ctx: *mut c_void) -> u64 {
 }
 
 /// Cache callback: evict oldest unreferenced `BatchSet`.
-#[unsafe(export_name = "r3_b_sets_cache_evict")]
+#[unsafe(export_name = "sift_rs_f1_wbuf_sets_cache_evict")]
 pub extern "C" fn sets_cache_evict(_ctx: *mut c_void) -> bool {
     let s = set_victim();
     if s.is_null() {

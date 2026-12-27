@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: *mut u64) -> c_int {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let want_null = (*cp.pred).op == (SIFT_COLOP_ISNULL as i32);
+        let want_null = (*cp.pred).op == (SIFT_COL_CMP_ISNULL as i32);
         let nrows = c.nrows as u32;
         if c.validity.is_null() {
             return if want_null {
@@ -189,7 +189,7 @@ pub(super) fn filter_opened(
         }
         if ((*c.ref_).flags & SIFT_CHUNK_ALL_NULL) != 0 {
             let op = (*cp.pred).op;
-            return Ok(if op == (SIFT_COLOP_ISNULL as i32) {
+            return Ok(if op == (SIFT_COL_CMP_ISNULL as i32) {
                 SIFT_CFILT_ALL_TRUE
             } else {
                 SIFT_CFILT_ALL_FALSE

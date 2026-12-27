@@ -47,7 +47,7 @@ use super::xform_lineage_api::sift_transform_inline_ok;
 use super::xform_log_api::sift_transform_dep_hint_end;
 
 use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
-const SIFT_COMPACT_DROP_DEAD: c_int = 2;
+const SIFT_COMPACT_PURGE_DEAD: c_int = 2;
 const SIFT_COMPACT_FAIL_NONE: c_int = 0;
 const SIFT_COMPACT_FAIL_LOCK_BUSY: c_int = 1;
 use crate::f2::storage::abi::consts::{
@@ -541,7 +541,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                     let asked = OnlinePlan {
                         keep_dead,
                         join_only: action == SIFT_COMPACT_JOIN_ONLY,
-                        drop_dead_only: action == SIFT_COMPACT_DROP_DEAD,
+                        drop_dead_only: action == SIFT_COMPACT_PURGE_DEAD,
                         ..OnlinePlan::default()
                     };
                     let mut host =

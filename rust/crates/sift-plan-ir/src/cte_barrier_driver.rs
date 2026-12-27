@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use crate::pg_ast::{
     EC_ALLOW_IS_NULL, EC_ALLOW_NON_HASH_OP, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_DEFAULT, PG_JOIN_FULL,
     PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_NODE_FROM_EXPR, PG_NODE_JOIN_EXPR,
-    PG_NODE_NULL_TEST, PG_NODE_OP_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SAOP,
+    PG_NODE_NULL_TEST, PG_NODE_OPER_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF, PG_NODE_SAOP,
     PG_NODE_VAR, PG_Q_HAS_AGGS, PG_Q_HAS_DISTINCT, PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_GSETS,
     PG_Q_HAS_HAVING, PG_Q_HAS_LIMIT, PG_Q_HAS_OFFSET, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS,
     PG_Q_HAS_SRFS, PG_Q_HAS_SUBLINKS, PG_Q_HAS_WINDOW, PG_Q_SELECT, PG_RTE_CTE, PG_RTE_LATERAL,
@@ -190,7 +190,7 @@ fn barrier_quals_ok<H: CteBarrierHost>(
             }
             seen.push(info.u0);
         } else {
-            let op_fail = if kind == PG_NODE_OP_EXPR {
+            let op_fail = if kind == PG_NODE_OPER_EXPR {
                 let info = h.op_info(c)?;
                 !info.has_two_args || !op_args_ok(&info, same_type, false)
             } else {
@@ -199,7 +199,7 @@ fn barrier_quals_ok<H: CteBarrierHost>(
             if (op_fail
                 || !h.quals_ec_safe_seen(c, EC_ALLOW_IS_NULL | EC_ALLOW_NON_HASH_OP, &mut seen)?)
                 && (!allow_post_barrier
-                    || kind != PG_NODE_OP_EXPR
+                    || kind != PG_NODE_OPER_EXPR
                     || !barrier_post_op_ok(h, c, same_type, &mut seen)?)
             {
                 return Ok(false);
@@ -233,7 +233,7 @@ fn barrier_post_agg_qual_ok<H: CteBarrierHost>(
             return Ok(false);
         }
         arg
-    } else if kind == PG_NODE_OP_EXPR {
+    } else if kind == PG_NODE_OPER_EXPR {
         let info = h.op_info(mapped)?;
         if !info.has_two_args || !op_args_ok(&info, info.mergejoinable, false) {
             return Ok(false);
@@ -340,7 +340,7 @@ fn join_on_pure_equijoin<H: CteBarrierHost>(
     let clauses = h.and_clauses(folded)?;
     if clauses.len() == 1 {
         let c = clauses[0];
-        if h.node_kind(c) != PG_NODE_OP_EXPR {
+        if h.node_kind(c) != PG_NODE_OPER_EXPR {
             return Ok(false);
         }
         let info = h.op_info(c)?;
@@ -363,7 +363,7 @@ fn join_on_pure_equijoin<H: CteBarrierHost>(
     }
     let mut seen_vars = Vec::new();
     for c in clauses {
-        if h.node_kind(c) != PG_NODE_OP_EXPR {
+        if h.node_kind(c) != PG_NODE_OPER_EXPR {
             return Ok(false);
         }
         let info = h.op_info(c)?;

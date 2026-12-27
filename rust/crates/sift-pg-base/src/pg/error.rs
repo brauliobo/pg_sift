@@ -24,7 +24,7 @@ pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 pub fn pg_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        crate::guard::host_try(|eb| f(eb as *mut SiftErrBuf))
+        crate::guard::call_host(|eb| f(eb as *mut SiftErrBuf))
     }
     #[cfg(not(feature = "host-pg"))]
     {

@@ -111,7 +111,7 @@ fn update_text_text(sql: &CStr, a: *const c_char, b: *const c_char) -> Result<()
 
 fn open_rel(is_index: bool, oid: u32, lock: i64) -> Result<*mut c_void, SiftError> {
     let mut rel = ptr::null_mut();
-    crate::guard::host_try(|eb| unsafe {
+    crate::guard::call_host(|eb| unsafe {
         if is_index {
             crate::pg_prim::sift_cpg_index_open(oid, lock as c_int, &mut rel, eb)
         } else {

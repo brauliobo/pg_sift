@@ -18,7 +18,7 @@ use crate::f2::storage::build::scan::exec_gran::{part_open_slot_impl, scan_span_
 use crate::f2::storage::build::scan::sparse_part::sparse_part_scan_impl;
 use crate::f2::storage::build::scan::sparse_run::slab_wanted_impl;
 use crate::f2::storage::build::scan::types::{
-    CF2Unit, COLOP_KEY_EXISTS, CPartCx, CScanBatchView, CScanOp, CScanPgInfo, CSiftF2Spans,
+    CF2Unit, COL_CMP_KEY_EXISTS, CPartCx, CScanBatchView, CScanOp, CScanPgInfo, CSiftF2Spans,
     CSiftUniqLookup, FLG_COMPILED, FLG_FRONTIER_READY, FLG_HAS_GRAN_SINK, FLG_HAS_PART_SINK,
     FLG_HAS_PINWIN, FLG_HAS_SINK, FLG_POSSIBLE, FLG_SURVEY, FLG_TIDS_UNNEEDED, FLG_WHOLE_PARTS,
     GSTAT_L0_SLABS, GSTAT_PRUNED_DICT, STAT_PARTITIONS_TIME_SKIPPED, STAT_PARTS_READ,
@@ -304,7 +304,7 @@ pub(crate) unsafe fn scan_slab_impl(
     let bmask = vop.p3.cast::<u64>();
     let rbn = unsafe { (*rb).n }.max(0) as usize;
     for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) } {
-        if p.op == COLOP_KEY_EXISTS {
+        if p.op == COL_CMP_KEY_EXISTS {
             let cv = unsafe { &mut *views.add(p.col as usize) };
             if cv.keyp.is_null() {
                 let kp = pg_alloc_in(slab_cx, rbn.max(1), false)?;

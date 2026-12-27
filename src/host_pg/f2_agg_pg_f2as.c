@@ -678,12 +678,12 @@ SiftStatus sift_pg_f2scan_f2_agg_zone_tests(void *p_0, void *p_1, void *p_2, voi
 SiftStatus sift_pg_f2scan_f2_agg_batch_begin(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_agg_batch_begin(p_0, p_1)); }
 SiftStatus sift_pg_f2scan_f2_agg_batch_visible(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = sift_f2_agg_batch_visible(p_0, p_1)); }
 SiftStatus
-sift_pg_f2scan_f2_agg_vet_slice(void *p_0, void *p_1, void *p_2, void *p_3, uint32 *u32_0, int32 i32_1, int32 i32_2,
+sift_pg_f2scan_f2_agg_vet_batch(void *p_0, void *p_1, void *p_2, void *p_3, uint32 *u32_0, int32 i32_1, int32 i32_2,
 								int32 i32_3, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY((*u32_0) = sift_f2_agg_vet_slice(p_0, p_1, p_2, p_3, (SiftVetWhy) i32_1, i32_2, i32_3));
 }
-SiftStatus sift_pg_f2scan_f2_agg_fold_slice(void *p_0, void *p_1, void *p_2, void *p_3, uint64 u64_0, int32 i32_1, int32 i32_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_agg_fold_slice(p_0, p_1, p_2, p_3, u64_0, i32_1, i32_2)); }
+SiftStatus sift_pg_f2scan_f2_agg_fold_batch(void *p_0, void *p_1, void *p_2, void *p_3, uint64 u64_0, int32 i32_1, int32 i32_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_agg_fold_slice(p_0, p_1, p_2, p_3, u64_0, i32_1, i32_2)); }
 SiftStatus
 sift_pg_f2scan_f2_agg_ensure_col_leaves(void *p_0, void *p_1, void *p_2, void *p_4, void *p_5, uint32 u32_0,
 										uint64 u64_0, int32 i32_1, int32 i32_2, int32 i32_3, SiftErrBuf *err)

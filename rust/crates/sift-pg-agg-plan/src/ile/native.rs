@@ -1,4 +1,4 @@
-use crate::guard::host_try;
+use crate::guard::call_host;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -19,7 +19,7 @@ macro_rules! leaf {
         #[inline]
         pub(super) fn $name($($arg: $ty),*) -> Result<$result, SiftError> {
             let mut $out = [0u64; 8];
-            host_try(|_err| unsafe {
+            call_host(|_err| unsafe {
                 $ffi($($arg,)* $out.as_mut_ptr() $(, {let $err = _err; $err})?)
             })?;
             Ok($value)

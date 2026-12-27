@@ -26,30 +26,51 @@ impl CTgvIo {
     }
 }
 
-pub const VX_OP_TEXT_PARTS: u32 = 7;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum VexprHostOp {
+    Inspect = 1,
+    InputInit = 2,
+    VarInfo = 3,
+    InputHolds = 4,
+    DatumCopyVarlena = 5,
+    NumericConst = 6,
+    TextParts = 7,
+    ParamEval = 8,
+    ZoneResolve = 9,
+    DateCoerced = 10,
+    UnwrapConst = 11,
+    ListNth = 12,
+    CaseWhenNth = 13,
+    ArrayUnpack = 14,
+    QualPrepass = 15,
+    TextConst = 16,
+    CollInfo = 17,
+    ExtPatText = 18,
+    ExtNodeInfo = 19,
+    ListLen = 20,
+    InSetAddNum = 21,
+    VexprFilter = 22,
+    GroupOrderInit = 23,
+    GroupOrderStep = 24,
+    GroupOrderNextSlot = 25,
+    GroupOrderEnd = 26,
+    GroupOrderSpread = 27,
+    GroupOrderSweep = 28,
+    ExplainMeta = 29,
+    InSetNumCopy = 30,
+}
 
-pub const VX_OP_LIST_NTH: u32 = 12;
-
-pub const VX_OP_COLL_INFO: u32 = 17;
-
-pub const VX_OP_LIST_LEN: u32 = 20;
-
-pub const VX_OP_EXPLAIN_META: u32 = 29;
-
-pub const TWO_OP_LIST: u32 = 1;
-
-pub const TWO_OP_BMS: u32 = 2;
-
-pub const TWO_OP_NODE: u32 = 3;
-
-pub const TWO_OP_CAT: u32 = 4;
-
-pub const TWO_OP_PLAN: u32 = 5;
-
-pub const TWO_OP_EXEC: u32 = 6;
-
-pub const TWO_OP_EXTPLAN: u32 = 9;
-
-pub const TWO_OP_AGG_CALL: u32 = 10;
-
-pub const TWO_OP_STATE_CSS: u32 = 12;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum TwoHostOp {
+    List = 1,
+    Bms = 2,
+    Node = 3,
+    Cat = 4,
+    Plan = 5,
+    Exec = 6,
+    Extplan = 9,
+    AggCall = 10,
+    StateCss = 12,
+}

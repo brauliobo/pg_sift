@@ -29,7 +29,7 @@ use super::{SiftCur, sift_k};
 const SIFT_NISA: c_int = 3;
 const SIFT_ISA_SCALAR: c_int = 0;
 
-use sift_pg_core::sys::runtime::cpu_api::SIFT_SIMD_TOP_C;
+use sift_pg_core::sys::runtime::cpu_api::SIFT_SIMD_MAX_C;
 
 static CUR_ISA: AtomicI32 = AtomicI32::new(SIFT_ISA_SCALAR);
 static REGISTERED: AtomicBool = AtomicBool::new(false);
@@ -102,7 +102,7 @@ pub extern "C" fn sift_isa() -> c_int {
 /// Returns the human-readable name of `isa` (`sift_isa_name`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_isa_name(isa: c_int) -> *const c_char {
-    if (0..=SIFT_SIMD_TOP_C).contains(&isa) {
+    if (0..=SIFT_SIMD_MAX_C).contains(&isa) {
         sift_simd_level_name(isa)
     } else {
         c"?".as_ptr()

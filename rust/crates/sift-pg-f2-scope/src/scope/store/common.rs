@@ -198,7 +198,7 @@ pub(crate) fn call_eb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(
     status_to_err(st, &eb)
 }
 
-/// Runs a `SIFT_HOST_TRY`-guarded C hook inside `ffi_guard!`.
+/// Runs a `SIFT_HOST_TRY`-guarded C hook inside `ffi_guard`.
 #[inline]
 pub(crate) fn run_eb(
     err: *mut SiftErrBuf,

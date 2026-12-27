@@ -257,8 +257,8 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(
         if !unsafe { sift_star_dim_range(dim, r, &mut lo, &mut hi) } {
             return false;
         }
-        if !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_GE, lo)
-            || !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_LE, hi)
+        if !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_GE, lo)
+            || !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_LE, hi)
         {
             return false;
         }
@@ -493,11 +493,13 @@ pub unsafe extern "C" fn sift_agg_preagg_range_match_month(
                 if !sift_star_dim_range(dim, r, &mut lo, &mut hi) || max_day < lo || min_day > hi {
                     continue;
                 }
-                if lo > min_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_GE, lo)
+                if lo > min_day
+                    && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_GE, lo)
                 {
                     return false;
                 }
-                if hi < max_day && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COLOP_LE, hi)
+                if hi < max_day
+                    && !trunc_boundary_aligned(SIFT_PDIM_DATE_MONTH, SIFT_COL_CMP_LE, hi)
                 {
                     return false;
                 }

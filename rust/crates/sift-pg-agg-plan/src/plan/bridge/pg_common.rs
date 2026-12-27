@@ -264,7 +264,7 @@ pub fn sift_agg_spec_part_info(spec: *const c_void, k: c_int) -> (u32, bool) {
 
 #[inline]
 pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
-    // SAFETY: `pg_rs_call` runs `f` inside `ffi_guard!`, drops all Rust locals
+    // SAFETY: `pg_rs_call` runs `f` inside `ffi_guard`, drops all Rust locals
     // before raising any non-Ok `SiftStatus` into PostgreSQL.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {

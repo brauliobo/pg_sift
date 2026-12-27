@@ -695,7 +695,7 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         use crate::f2::consts::SIFT_DICT_KIND_STR;
-        const SIFT_COLOP_EXT_MIN: i32 = 100;
+        const SIFT_COL_CMP_EXT_MIN: i32 = 100;
         *none_out = false;
         let p = &*pred;
         let mut d = ptr::null();
@@ -710,7 +710,7 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
         if st != SiftStatus::Ok || d.is_null() {
             return st;
         }
-        if p.op >= SIFT_COLOP_EXT_MIN || crate::host::sift_f2_collation_undecided(pred.cast()) {
+        if p.op >= SIFT_COL_CMP_EXT_MIN || crate::host::sift_f2_collation_undecided(pred.cast()) {
             return SiftStatus::Ok;
         }
         let dr = &*d;

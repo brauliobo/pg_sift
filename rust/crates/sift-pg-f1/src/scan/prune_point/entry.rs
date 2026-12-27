@@ -159,10 +159,10 @@ pub(crate) unsafe fn scan_prune_places_impl(
             let sg = &*(seg as *const SiftColSegmentC);
             ((*(src as *const SiftColSourceC)).flags, sg.nsb, sg.sbdir)
         };
-        let op_ok = (p.op as u32) == SIFT_COLOP_PREFIX
+        let op_ok = (p.op as u32) == SIFT_COL_CMP_PREFIX
             || matches!(
                 p.op as u32,
-                SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
+                SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE
             );
         if (flags & SIFT_COLO_POINT_TIDS) == 0
             || !c.prow.is_null()

@@ -16,8 +16,8 @@ use sift_col_am::shape::{
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::root::col::abi::{
-    SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_PREDS, SIFT_COL_SHAPE_RANGE, SIFT_COLOP_IN,
-    SIFT_COLOP_NOTNULL, SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue,
+    SIFT_COL_CMP_IN, SIFT_COL_CMP_NOTNULL, SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_PREDS,
+    SIFT_COL_SHAPE_RANGE, SIFT_COLW_SHAPE, SiftColDef, SiftColPred, SiftColSel, SiftColValue,
     SiftColVec, SiftColWTest, def_shape,
 };
 use crate::root::host_alloc_in;
@@ -122,7 +122,7 @@ fn materialize_plan(sh: &mut SiftColShape, wt: &mut SiftColWTest, plan: &ShapePl
                 ShapePredSpec::NotNull { col } => {
                     sh.pred[alt][k] = SiftColPred {
                         col,
-                        op: SIFT_COLOP_NOTNULL as c_int,
+                        op: SIFT_COL_CMP_NOTNULL as c_int,
                         nvals: 0,
                         vals: ptr::null(),
                         collid: 0,
@@ -132,7 +132,7 @@ fn materialize_plan(sh: &mut SiftColShape, wt: &mut SiftColWTest, plan: &ShapePl
                 ShapePredSpec::Ancestors { col, count } => {
                     sh.pred[alt][k] = SiftColPred {
                         col,
-                        op: SIFT_COLOP_IN as c_int,
+                        op: SIFT_COL_CMP_IN as c_int,
                         nvals: count as c_int,
                         vals: anc_ptr,
                         collid: 0,
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_col_shape_apply(
         if sh.decide_all {
             let nn = SiftColPred {
                 col,
-                op: SIFT_COLOP_NOTNULL as c_int,
+                op: SIFT_COL_CMP_NOTNULL as c_int,
                 nvals: 0,
                 vals: ptr::null(),
                 collid: 0,

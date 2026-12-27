@@ -4,7 +4,7 @@
 
 use core::cmp::Ordering;
 
-use super::{ADD, CHG, DOM_UNKEYED, INS, OP_INSERT, Slot, Summary, precedes};
+use super::{ADD, CHG, DOM_UNKEYED, INS, KJ_INSERT, Slot, Summary, precedes};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -49,7 +49,7 @@ fn order(x: &Held, y: &Held, by_tid: bool) -> Ordering {
 }
 
 fn reinserted(v: &Held, ended: &Held) -> bool {
-    (base(v.kind) == ADD || base(v.kind) == INS || v.operation == OP_INSERT)
+    (base(v.kind) == ADD || base(v.kind) == INS || v.operation == KJ_INSERT)
         && base(ended.kind) == CHG
         && v.tid != 0
         && (v.tid, v.index, v.xid) == (ended.tid, ended.index, ended.xid)

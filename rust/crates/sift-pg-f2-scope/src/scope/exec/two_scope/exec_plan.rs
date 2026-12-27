@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::{
-    COLOP_EQ as SIFT_COLOP_EQ, COLOP_IN as SIFT_COLOP_IN, DaySpan, intersect_day_spans,
+    COL_CMP_EQ as SIFT_COL_CMP_EQ, COL_CMP_IN as SIFT_COL_CMP_IN, DaySpan, intersect_day_spans,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 
@@ -509,9 +509,9 @@ unsafe fn level_impl(
             let sv = scope_view(sc);
             for df in &mut tp.dflt {
                 let pr = &*tp.preds.add(df.pred_idx);
-                if pr.op == SIFT_COLOP_IN {
+                if pr.op == SIFT_COL_CMP_IN {
                     df.set = dim_set_init_preds(pr, sc, df.is_str, err)?;
-                } else if df.is_str && pr.op == SIFT_COLOP_EQ {
+                } else if df.is_str && pr.op == SIFT_COL_CMP_EQ {
                     let pv = &*pr.vals;
                     df.str_code = scope_dict_find(sv.meta, pv.v.s, pv.len, err)?;
                     df.str_missing = df.str_code < 0;

@@ -6,18 +6,22 @@ use super::host::*;
 /// Extension ops for `path_build.c` and `pg_hooks.c`.
 pub(crate) const PHK_EXT_OP: u32 = 1;
 
-pub(crate) const PHK_OP_PATH_FIELDS: i32 = 1;
-pub(crate) const PHK_OP_COMPARE_COSTS: i32 = 2;
-pub(crate) const PHK_OP_SORT_PATH: i32 = 3;
-pub(crate) const PHK_OP_GSETS_CREATE: i32 = 4;
-pub(crate) const PHK_OP_PATHKEYS_IN: i32 = 6;
-pub(crate) const PHK_OP_PRICE_DIST_SORT: i32 = 7;
-pub(crate) const PHK_OP_INVERT_CHECK_UNIQUE: i32 = 8;
-pub(crate) const PHK_OP_INVERT_BUILD: i32 = 9;
-pub(crate) const PHK_OP_EXPAND_GSETS: i32 = 10;
-pub(crate) const PHK_OP_DIST_KEY_BUILD: i32 = 11;
-pub(crate) const PHK_OP_SUBQ_CONST_FOR: i32 = 12;
-pub(crate) const PHK_OP_SUBQ_ADD_ORDERED: i32 = 13;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum PathHookOp {
+    PathFields = 1,
+    CompareCosts = 2,
+    SortPath = 3,
+    GsetsCreate = 4,
+    PathkeysIn = 6,
+    PriceDistSort = 7,
+    InvertCheckUnique = 8,
+    InvertBuild = 9,
+    ExpandGsets = 10,
+    DistKeyBuild = 11,
+    SubqConstFor = 12,
+    SubqAddOrdered = 13,
+}
 
 /// Returns true when any subpath under `p` contains a `GatherPath` or `GatherMergePath`.
 pub fn subpath_has_gather<H: PlanTailHost>(h: &H, mut p: u64) -> Result<bool, H::Error> {
@@ -26,7 +30,7 @@ pub fn subpath_has_gather<H: PlanTailHost>(h: &H, mut p: u64) -> Result<bool, H:
         if tag == PT_TAG_GATHER_PATH || tag == PT_TAG_GATHER_MERGE_PATH {
             return Ok(true);
         }
-        let f = h.ext(PHK_EXT_OP, p, 0, 0, PHK_OP_PATH_FIELDS, &[], &[])?;
+        let f = h.ext(PHK_EXT_OP, p, 0, 0, PathHookOp::PathFields as i32, &[], &[])?;
         match tag {
             PT_TAG_SORT_PATH | PT_TAG_INCSORT_PATH | PT_TAG_PROJ_PATH | PT_TAG_MAT_PATH
             | PT_TAG_MEMO_PATH | PT_TAG_UNIQUE_PATH | PT_TAG_SUBQ_PATH | PT_TAG_LIMIT_PATH
@@ -53,7 +57,7 @@ pub fn subpath_has_gather<H: PlanTailHost>(h: &H, mut p: u64) -> Result<bool, H:
 }
 
 fn serial_fallback_path_ok<H: PlanTailHost>(h: &H, p: u64) -> Result<bool, H::Error> {
-    let f = h.ext(PHK_EXT_OP, p, 1, 0, PHK_OP_PATH_FIELDS, &[], &[])?;
+    let f = h.ext(PHK_EXT_OP, p, 1, 0, PathHookOp::PathFields as i32, &[], &[])?;
     // f[0] = (param_info==NULL) | ((!parallel_aware)<<1) | (parallel_safe<<2)
     Ok((f[0] & 7) == 7 && !subpath_has_gather(h, p)?)
 }
@@ -71,7 +75,16 @@ pub fn serial_input_path<H: PlanTailHost>(
     for p in h.list_collect(pathlist)? {
         if serial_fallback_path_ok(h, p)?
             && (best == 0
-                || (h.ext(PHK_EXT_OP, p, best, 0, PHK_OP_COMPARE_COSTS, &[], &[])?[0] as i64) < 0)
+                || (h.ext(
+                    PHK_EXT_OP,
+                    p,
+                    best,
+                    0,
+                    PathHookOp::CompareCosts as i32,
+                    &[],
+                    &[],
+                )?[0] as i64)
+                    < 0)
         {
             best = p;
         }
@@ -87,15 +100,39 @@ fn find_groupingsets_path<H: PlanTailHost>(
     for path in h.list_collect(paths)? {
         match h.tag(path)? {
             PT_TAG_GSETS_PATH => {
-                let sub = h.ext(PHK_EXT_OP, path, 0, 0, PHK_OP_PATH_FIELDS, &[], &[])?[0];
+                let sub = h.ext(
+                    PHK_EXT_OP,
+                    path,
+                    0,
+                    0,
+                    PathHookOp::PathFields as i32,
+                    &[],
+                    &[],
+                )?[0];
                 if !serial_only || serial_fallback_path_ok(h, sub)? {
                     return Ok((path, 0));
                 }
             }
             PT_TAG_PROJ_PATH => {
-                let sub = h.ext(PHK_EXT_OP, path, 0, 0, PHK_OP_PATH_FIELDS, &[], &[])?[0];
+                let sub = h.ext(
+                    PHK_EXT_OP,
+                    path,
+                    0,
+                    0,
+                    PathHookOp::PathFields as i32,
+                    &[],
+                    &[],
+                )?[0];
                 if h.tag(sub)? == PT_TAG_GSETS_PATH {
-                    let gsub = h.ext(PHK_EXT_OP, sub, 0, 0, PHK_OP_PATH_FIELDS, &[], &[])?[0];
+                    let gsub = h.ext(
+                        PHK_EXT_OP,
+                        sub,
+                        0,
+                        0,
+                        PathHookOp::PathFields as i32,
+                        &[],
+                        &[],
+                    )?[0];
                     if !serial_only || serial_fallback_path_ok(h, gsub)? {
                         return Ok((sub, path));
                     }
@@ -116,7 +153,7 @@ fn find_gsp_in_out<H: PlanTailHost>(
     if gsp == 0 {
         for p in h.list_collect(out_paths)? {
             if h.tag(p)? == PT_TAG_CUSTOM_PATH {
-                let cp = h.ext(PHK_EXT_OP, p, 0, 0, PHK_OP_PATH_FIELDS, &[], &[])?[0];
+                let cp = h.ext(PHK_EXT_OP, p, 0, 0, PathHookOp::PathFields as i32, &[], &[])?[0];
                 let (g, pr) = find_groupingsets_path(h, cp, serial_only)?;
                 if g != 0 {
                     gsp = g;
@@ -152,22 +189,46 @@ pub(crate) fn run_postgres_groupingsets_path<H: PlanTailHost>(
     if gsp == 0 {
         return Ok(0);
     }
-    let gsp_sub = h.ext(PHK_EXT_OP, gsp, 0, 0, PHK_OP_PATH_FIELDS, &[], &[])?[0];
+    let gsp_sub = h.ext(
+        PHK_EXT_OP,
+        gsp,
+        0,
+        0,
+        PathHookOp::PathFields as i32,
+        &[],
+        &[],
+    )?[0];
     let mut subpath = gsp_sub;
     if serial_only && !serial_fallback_path_ok(h, subpath)? {
         subpath = serial_input_path(h, input_cheapest, input_paths)?;
         if subpath == 0 {
             return Ok(0);
         }
-        let gsp_pks = h.ext(PHK_EXT_OP, gsp_sub, 1, 0, PHK_OP_PATH_FIELDS, &[], &[])?[1];
-        let sub_pks = h.ext(PHK_EXT_OP, subpath, 1, 0, PHK_OP_PATH_FIELDS, &[], &[])?[1];
+        let gsp_pks = h.ext(
+            PHK_EXT_OP,
+            gsp_sub,
+            1,
+            0,
+            PathHookOp::PathFields as i32,
+            &[],
+            &[],
+        )?[1];
+        let sub_pks = h.ext(
+            PHK_EXT_OP,
+            subpath,
+            1,
+            0,
+            PathHookOp::PathFields as i32,
+            &[],
+            &[],
+        )?[1];
         if gsp_pks != 0
             && h.ext(
                 PHK_EXT_OP,
                 gsp_pks,
                 sub_pks,
                 0,
-                PHK_OP_PATHKEYS_IN,
+                PathHookOp::PathkeysIn as i32,
                 &[],
                 &[],
             )?[0]
@@ -178,7 +239,7 @@ pub(crate) fn run_postgres_groupingsets_path<H: PlanTailHost>(
                 root,
                 input_rel,
                 subpath,
-                PHK_OP_SORT_PATH,
+                PathHookOp::SortPath as i32,
                 &[gsp_pks],
                 &[],
             )?[0];
@@ -189,7 +250,7 @@ pub(crate) fn run_postgres_groupingsets_path<H: PlanTailHost>(
         root,
         out_rel,
         gsp,
-        PHK_OP_GSETS_CREATE,
+        PathHookOp::GsetsCreate as i32,
         &[subpath, having, pp, target],
         &[],
     )?[0];
@@ -207,11 +268,29 @@ pub(crate) fn run_price_distinct_sorts<H: PlanTailHost>(
         if h.tag(path)? != PT_TAG_AGG_PATH {
             continue;
         }
-        let sub = h.ext(PHK_EXT_OP, path, 0, 0, PHK_OP_PATH_FIELDS, &[], &[])?[0];
+        let sub = h.ext(
+            PHK_EXT_OP,
+            path,
+            0,
+            0,
+            PathHookOp::PathFields as i32,
+            &[],
+            &[],
+        )?[0];
         if subpath_has_gather(h, sub)? {
             continue;
         }
-        if h.ext(PHK_EXT_OP, root, path, 0, PHK_OP_PRICE_DIST_SORT, &[], &[])?[0] != 0 {
+        if h.ext(
+            PHK_EXT_OP,
+            root,
+            path,
+            0,
+            PathHookOp::PriceDistSort as i32,
+            &[],
+            &[],
+        )?[0]
+            != 0
+        {
             priced = true;
         }
     }
@@ -316,7 +395,7 @@ pub(crate) fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool,
         ri.relid,
         pkey,
         eq,
-        PHK_OP_INVERT_CHECK_UNIQUE,
+        PathHookOp::InvertCheckUnique as i32,
         &[],
         &[],
     )?[0]
@@ -329,7 +408,7 @@ pub(crate) fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool,
         q,
         sub,
         u64::from(is_not),
-        PHK_OP_INVERT_BUILD,
+        PathHookOp::InvertBuild as i32,
         &[cnt, eq, ckey, prest, sp[2]],
         &[],
     )?[0]
@@ -408,7 +487,15 @@ fn mutate_distinct_key<H: PlanTailHost>(
             }
             if gexpr != 0 {
                 *changed = true;
-                return Ok(h.ext(PHK_EXT_OP, n, gexpr, 0, PHK_OP_DIST_KEY_BUILD, &[], &[])?[0]);
+                return Ok(h.ext(
+                    PHK_EXT_OP,
+                    n,
+                    gexpr,
+                    0,
+                    PathHookOp::DistKeyBuild as i32,
+                    &[],
+                    &[],
+                )?[0]);
             }
         }
     }
@@ -454,7 +541,15 @@ pub(crate) fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Resul
         let qp1 = h.query_part(q, 1)?;
         let has_gsets = (qi.flags & PT_QF_HAS_GSETS) != 0;
         let sets = if has_gsets {
-            let sl = h.ext(PHK_EXT_OP, q, 0, 0, PHK_OP_EXPAND_GSETS, &[], &[])?[0];
+            let sl = h.ext(
+                PHK_EXT_OP,
+                q,
+                0,
+                0,
+                PathHookOp::ExpandGsets as i32,
+                &[],
+                &[],
+            )?[0];
             h.list_collect(sl)?
         } else {
             Vec::new()
@@ -516,7 +611,7 @@ pub(crate) fn run_subquery_ordered<H: PlanTailHost>(
     let qpks = h.list_collect(q_pathkeys)?;
     let mut to_add = Vec::new();
     for p in h.list_collect(rel_paths)? {
-        let info = h.ext(PHK_EXT_OP, p, 2, 0, PHK_OP_PATH_FIELDS, &[], &[])?;
+        let info = h.ext(PHK_EXT_OP, p, 2, 0, PathHookOp::PathFields as i32, &[], &[])?;
         if info[0] == 0 || info[1] == 0 {
             continue;
         }
@@ -531,7 +626,7 @@ pub(crate) fn run_subquery_ordered<H: PlanTailHost>(
                 rel,
                 pk,
                 rti as u64,
-                PHK_OP_SUBQ_CONST_FOR,
+                PathHookOp::SubqConstFor as i32,
                 &[],
                 &[],
             )?[0]
@@ -551,7 +646,7 @@ pub(crate) fn run_subquery_ordered<H: PlanTailHost>(
             rel,
             p,
             q_pathkeys,
-            PHK_OP_SUBQ_ADD_ORDERED,
+            PathHookOp::SubqAddOrdered as i32,
             &[],
             &[n as i32],
         )?;

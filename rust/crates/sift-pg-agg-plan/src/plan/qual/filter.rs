@@ -20,7 +20,7 @@ use crate::hooks::sift_store_table_operand_exact;
 use crate::plan::abi::rewrite::{
     CAggPlan, MAX_TUPLE_ATTR_NUMBER, RELOPT_BASEREL, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR,
-    TAG_OP_EXPR, zero_col,
+    TAG_OPER_EXPR, zero_col,
 };
 use crate::plan::bridge::pg_ops::{
     bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_len, list_make1, list_make2,
@@ -106,7 +106,7 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
         if (rf[1] & 1) != 0
             || !bms_is_empty(rf[2])
             || !bms_equal(rf[3], r0[1])?
-            || tag_of(rf[0]) != TAG_OP_EXPR
+            || tag_of(rf[0]) != TAG_OPER_EXPR
         {
             return Ok(false);
         }

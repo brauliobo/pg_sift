@@ -12,6 +12,7 @@ use sift_abi::pg::NUMERICOID;
 use sift_abi::pg::TEXTOID;
 use sift_abi::pg::TIMESTAMPOID;
 use sift_abi::pg::VARCHAROID;
+use sift_col_api::agg_join::host::AggJoinOp;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -23,12 +24,9 @@ use sift_col_api::agg_join::host::{
     CLS_I64, CLS_NONE, FN_DATERANGE_3, FN_INT4RANGE_3, JM_ANTI_EQUI, JM_FULL_EQUI, JM_INNER_EQUI,
     JM_LEFT_EQUI, JM_RANGE_ANTI, JM_RANGE_LEFT, JM_RANGE_RIGHT, JM_RANGE_SEMI, JM_RANGE_SMALL,
     JM_RIGHT_EQUI, JM_SEMI_EQUI, JoinHost, NTAG_CONST, NTAG_OPEXPR, NTAG_PARAM, NTAG_RELABEL,
-    OID_DATERANGE, OID_INT4RANGE, OP_BMS_CHUNK, OP_IMAGE_KEY_TYPE, OP_LIST_LEN, OP_LIST_NTH_OID,
-    OP_LIST_NTH_PTR, OP_NODE_TAG, OP_OPEXPR_INFO, OP_PARAM_INFO, OP_RELS_JOININFO, OP_RINFO_INFO,
-    OP_ROOT_REL, OP_SIFT_CLASS, OP_TEXT_BYTES_EQUAL, OP_WALK_EXPR_CHILDREN, PG_JOIN_ANTI,
-    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_RIGHT_ANTI, RelSet,
-    join_keeps_side, star_chunks, star_emptied_by_dim, star_filters, star_keeps_fact, star_period,
-    star_preserves_dim, star_preserves_only_dim,
+    OID_DATERANGE, OID_INT4RANGE, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT,
+    PG_JOIN_RIGHT, PG_JOIN_RIGHT_ANTI, RelSet, join_keeps_side, star_chunks, star_emptied_by_dim,
+    star_filters, star_keeps_fact, star_period, star_preserves_dim, star_preserves_only_dim,
 };
 use sift_col_api::agg_join::host_ops::{
     FOUND_MAX_PROBES, accum_lookup_reads, batch_active_word, found_collect_probes,
@@ -70,8 +68,8 @@ impl JoinHost for MockHost {
 
     fn pg(&self, op: u32, a: u64, _b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
         let mut out = [0u64; 4];
-        match op {
-            OP_BMS_CHUNK => {
+        match AggJoinOp::from_raw(op) {
+            Some(AggJoinOp::BmsChunk) => {
                 if let Some(mems) = self.bms.get(&a) {
                     for &m in mems {
                         if (m as i32) < c {
@@ -86,40 +84,42 @@ impl JoinHost for MockHost {
                     }
                 }
             }
-            OP_LIST_LEN => {
+            Some(AggJoinOp::ListLen) => {
                 if let Some(v) = self.lists_ptr.get(&a) {
                     out[0] = v.len() as u64;
                 } else if let Some(v) = self.lists_oid.get(&a) {
                     out[0] = v.len() as u64;
                 }
             }
-            OP_LIST_NTH_PTR => {
+            Some(AggJoinOp::ListNthPtr) => {
                 out[0] = self.lists_ptr[&a][c as usize];
             }
-            OP_LIST_NTH_OID => {
+            Some(AggJoinOp::ListNthOid) => {
                 out[0] = self.lists_oid[&a][c as usize] as u64;
             }
-            OP_NODE_TAG => {
+            Some(AggJoinOp::NodeTag) => {
                 out[0] = self.tags.get(&a).copied().unwrap_or(0) as u64;
             }
-            OP_OPEXPR_INFO => {
+            Some(AggJoinOp::OpexprInfo) => {
                 out[0] = self.opno.get(&a).copied().unwrap_or(0) as u64;
                 out[1] = 2;
             }
-            OP_RINFO_INFO => {
+            Some(AggJoinOp::RinfoInfo) => {
                 out[0] = self.rinfo_clause.get(&a).copied().unwrap_or(0);
             }
-            OP_ROOT_REL => {
+            Some(AggJoinOp::RootRel) => {
                 out[0] = self.root_rels.get(&c).copied().unwrap_or(0);
             }
-            OP_RELS_JOININFO => {
+            Some(AggJoinOp::RelsJoininfo) => {
                 out[0] = self.rel_joininfo.get(&a).copied().unwrap_or(0);
             }
-            OP_TEXT_BYTES_EQUAL => out[0] = u64::from(self.text_bytes_eq),
-            OP_IMAGE_KEY_TYPE => out[0] = u64::from(self.image_key),
-            OP_SIFT_CLASS => out[0] = self.sift_class as u64,
-            OP_PARAM_INFO => out[0] = self.param_kind.get(&a).copied().unwrap_or(0) as u64,
-            OP_WALK_EXPR_CHILDREN => {
+            Some(AggJoinOp::TextBytesEqual) => out[0] = u64::from(self.text_bytes_eq),
+            Some(AggJoinOp::ImageKeyType) => out[0] = u64::from(self.image_key),
+            Some(AggJoinOp::SiftClass) => out[0] = self.sift_class as u64,
+            Some(AggJoinOp::ParamInfo) => {
+                out[0] = self.param_kind.get(&a).copied().unwrap_or(0) as u64
+            }
+            Some(AggJoinOp::WalkExprChildren) => {
                 out[0] = self.relabel_arg.get(&a).copied().unwrap_or(0);
             }
             _ => {}
@@ -138,7 +138,7 @@ impl JoinHost for MockHost {
         _io_u8: &mut [u8],
     ) -> Result<[u64; 4], Self::Error> {
         let mut out = [0u64; 4];
-        match op {
+        match AggJoinOp::from_raw(op) {
             CMN_EXT_EC_INFO => {
                 if b == 0 {
                     out[0] = self.ec_non_child;

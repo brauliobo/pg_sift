@@ -5,7 +5,7 @@ use core::ptr;
 
 use sift_agg_vexpr::vexpr_plan::{
     BinaryPlan, FuncPlan, SVEC_BOOL, SVEC_DATUM, SVX_ABS, SVX_CAST, SVX_CMP, SVX_NEG,
-    VOP_FLAG_EXPLICIT_TZ, plan_any_set, plan_binary, plan_calendar, plan_func, plan_unary_neg,
+    VEXPR_FLAG_EXPLICIT_TZ, plan_any_set, plan_binary, plan_calendar, plan_func, plan_unary_neg,
 };
 use sift_host::SiftError;
 
@@ -193,7 +193,7 @@ impl ConvCtx {
         nr.aux = plan.which;
         if !exp_zone.is_null() {
             nr.zone = exp_zone;
-            nr.flags |= VOP_FLAG_EXPLICIT_TZ;
+            nr.flags |= VEXPR_FLAG_EXPLICIT_TZ;
         } else if plan.use_session_zone {
             if self.zone.is_null() {
                 let mut za = CVxArgs {

@@ -97,7 +97,7 @@ request!(CtePlanCteAlternative { arg0: *mut c_void, arg1: *mut c_void, arg2: *mu
 request!(CtePlanDimensionAlternative { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void, arg7: *mut c_void, arg8: *mut c_void, value0: u64 } |a, err| sift_pg_plan_cte_plan_dimension_alternative(a.arg0, a.arg1, a.arg2, a.arg3, a.arg4, a.arg5, a.arg7, a.arg8, &raw mut a.value0, err));
 request!(CtePlanLateralShareAlternative { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void, arg6: *mut c_void, arg7: *mut c_void, arg9: *mut c_void, value0: u64 } |a, err| sift_pg_plan_cte_plan_lateral_share_alternative(a.arg0, a.arg1, a.arg2, a.arg3, a.arg4, a.arg5, a.arg6, a.arg7, a.arg9, &raw mut a.value0, err));
 request!(CtePlanPlainIn { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg6: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_plan_cte_plan_plain_in(a.arg0, a.arg1, a.arg2, a.arg3, a.arg4, a.arg6, &raw mut a.value0, a.value1, err));
-request!(CtePlanQuery { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_plan_cte_plan_query(a.arg0, a.arg1, &raw mut a.value0, err));
+request!(CtePlanQuery { arg0: *mut c_void, arg1: *mut c_void, value0: u64 } |a, err| sift_pg_plan_cte_plan_root(a.arg0, a.arg1, &raw mut a.value0, err));
 request!(CtePlanUnionBucketsAlternative { arg0: *mut c_void, arg1: *mut c_void, arg3: *mut c_void, value0: u64 } |a, err| sift_pg_plan_cte_plan_union_buckets_alternative(a.arg0, a.arg1, a.arg3, &raw mut a.value0, err));
 request!(CtePrepareCteVariant { arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg5: *mut c_void, value0: u64, value1: u64 } |a, err| sift_pg_plan_cte_prepare_cte_variant(a.arg0, a.arg1, a.arg2, a.arg3, &raw mut a.arg5, &raw mut a.value0, a.value1, err));
 request!(CteRestoreJoinOrigins { arg0: *mut c_void, arg1: *mut c_void } |a, err| sift_pg_plan_cte_restore_join_origins(a.arg0, a.arg1, err));
@@ -300,12 +300,7 @@ request!(
         value1: u64,
         value2: u64
     } | a,
-    err | sift_pg_plan_prepare_sort_support_from_ordering_op(
-        a.value0,
-        a.value1,
-        &raw mut a.value2,
-        err
-    )
+    err | sift_pg_plan_prepare_sort_support_ordering(a.value0, a.value1, &raw mut a.value2, err)
 );
 request!(Psprintf { arg0: *mut c_void, arg2: *mut c_void, value0: u64 } |a, err| sift_pg_plan_psprintf(a.arg0, a.arg2, &raw mut a.value0, err));
 request!(RsOwn { arg0: *mut c_void, arg1: *mut c_void, arg3: *mut c_void, value0: u64 } |a, err| sift_pg_plan_rs_own(a.arg0, a.arg1, a.arg3, &raw mut a.value0, err));

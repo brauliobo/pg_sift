@@ -10,12 +10,12 @@ const SIFT_AGG_SLOT64_SIZE: f64 = 64.0;
 const AGG_ACC_SIZE: f64 = 24.0;
 
 // SiftTwoBinOp codes (`src/agg/expr/pg.h`)
-const STWO_BOP_LT: u8 = 2;
-const STWO_BOP_LE: u8 = 3;
-const STWO_BOP_EQ: u8 = 4;
-const STWO_BOP_GE: u8 = 5;
-const STWO_BOP_GT: u8 = 6;
-const STWO_BOP_NE: u8 = 7;
+const STWO_PRED_LT: u8 = 2;
+const STWO_PRED_LE: u8 = 3;
+const STWO_PRED_EQ: u8 = 4;
+const STWO_PRED_GE: u8 = 5;
+const STWO_PRED_GT: u8 = 6;
+const STWO_PRED_NE: u8 = 7;
 
 /// Per-key descriptor passed to [`two_gen_fits_bytes`].
 #[derive(Clone, Copy, Debug)]
@@ -196,12 +196,12 @@ pub fn two_arm_raw_cost(cp_total_cost: f64, cp_rows: f64, cpu_tuple_cost: f64) -
 /// Maps comparison operator name to `SiftTwoBinOp`, optionally flipped (`two_bin_op_of`).
 pub fn two_bin_op_of_name(name: &[u8], swapped: bool) -> Option<u8> {
     let (op, reversed_op) = match name {
-        b"<" => (STWO_BOP_LT, STWO_BOP_GT),
-        b"<=" => (STWO_BOP_LE, STWO_BOP_GE),
-        b"=" => (STWO_BOP_EQ, STWO_BOP_EQ),
-        b">=" => (STWO_BOP_GE, STWO_BOP_LE),
-        b">" => (STWO_BOP_GT, STWO_BOP_LT),
-        b"<>" => (STWO_BOP_NE, STWO_BOP_NE),
+        b"<" => (STWO_PRED_LT, STWO_PRED_GT),
+        b"<=" => (STWO_PRED_LE, STWO_PRED_GE),
+        b"=" => (STWO_PRED_EQ, STWO_PRED_EQ),
+        b">=" => (STWO_PRED_GE, STWO_PRED_LE),
+        b">" => (STWO_PRED_GT, STWO_PRED_LT),
+        b"<>" => (STWO_PRED_NE, STWO_PRED_NE),
         _ => return None,
     };
     Some(if swapped { reversed_op } else { op })

@@ -25,7 +25,7 @@ use crate::hooks::{
 use crate::ile::util::{sift_agg_force_price, sift_agg_rel_sorted_by};
 use crate::plan::abi::rewrite::{
     CAggPlan, F_EQSEL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_ATTR,
-    SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_OP_EXPR, agg_kind_reads_column,
+    SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_OPER_EXPR, agg_kind_reads_column,
     agg_spec_rows_fetch, zero_col,
 };
 use crate::plan::bridge::pg_ops::{
@@ -145,7 +145,7 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     let mut bound = false;
     for ri in list_to_vec(r0[3])? {
         let op = node_get(44, ri, 0)[0];
-        if tag_of(op) != TAG_OP_EXPR {
+        if tag_of(op) != TAG_OPER_EXPR {
             continue;
         }
         let eo = node_get(14, op, 0);

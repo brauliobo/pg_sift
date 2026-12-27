@@ -11,7 +11,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats,
     CSiftQuery, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED,
-    SIFT_BIND_NO_READS, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_TOP_MAX,
+    SIFT_BIND_NO_READS, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_MAX_MAX,
     eval_dir_nsegs, eval_dir_seg, eval_limit_plan_expansions, eval_limit_query_leaves,
     eval_matcher_create, eval_max_expansions, eval_post_blob_range_uncached, eval_query_leaves_err,
     eval_sr_prefetch_multi, eval_state_query, eval_state_query_any,
@@ -109,7 +109,7 @@ unsafe fn resolve_leaf(
             && (*l_ptr).phrase.is_null()
             && conj_selective_sibling(p, l_ptr);
         let leaf_lim = if conj_narrow {
-            max_exp.min(WIDE_TOP_MAX)
+            max_exp.min(WIDE_MAX_MAX)
         } else {
             max_exp
         };

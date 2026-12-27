@@ -25,7 +25,7 @@ use super::{
 pub(crate) const UP_Q_CLAUSES: u32 = 100;
 pub(crate) const UP_COLLECT_ARMS: u32 = 101;
 pub(crate) const UP_SGC_KEY: u32 = 102;
-pub(crate) const UP_SETOP_INFO: u32 = 103;
+pub(crate) const UP_SET_COMBINE_INFO: u32 = 103;
 pub(crate) const UP_KEY_IN_ALL_SETS: u32 = 105;
 pub(crate) const UP_AGG_INFO: u32 = 107;
 pub(crate) const UP_HAS_CTE_REF: u32 = 110;
@@ -34,7 +34,7 @@ pub(crate) const UP_PART_OF: u32 = 112;
 pub(crate) const UP_BUILD_COMBINED: u32 = 113;
 pub(crate) const UP_APPLY_COMBINED: u32 = 114;
 pub(crate) const UP_INLINE_CTE: u32 = 115;
-pub(crate) const UP_SETOP_SET_COLS: u32 = 116;
+pub(crate) const UP_SET_COMBINE_SET_COLS: u32 = 116;
 pub(crate) const UP_FINISH_REWRITE: u32 = 117;
 
 /// Partial-aggregation strategy for a single `Aggref`.
@@ -272,7 +272,7 @@ fn set_grouped_columns<H: PlanHost>(host: &H, node: u64, cols_list: u64) -> Resu
     let (left, right) = host.set_children(node)?;
     set_grouped_columns(host, left, cols_list)?;
     set_grouped_columns(host, right, cols_list)?;
-    let _ = host.ext0(UP_SETOP_SET_COLS, node, cols_list, 0)?;
+    let _ = host.ext0(UP_SET_COMBINE_SET_COLS, node, cols_list, 0)?;
     Ok(())
 }
 
@@ -371,7 +371,7 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
         key_refs.push(kr[1] as u32);
     }
 
-    let si = host.ext0(UP_SETOP_INFO, st.setops, 0, 0)?;
+    let si = host.ext0(UP_SET_COMBINE_INFO, st.setops, 0, 0)?;
     let (col_types, col_colls, n_setop_cols) = (si[0], si[2], si[3] as usize);
 
     let mut disjoint = false;

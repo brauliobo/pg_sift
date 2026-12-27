@@ -3,9 +3,9 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLTAG_BOOLEAN,
-    SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNKNOWN,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
+    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNKNOWN,
 };
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
@@ -70,7 +70,7 @@ fn exc_class_from_flags(cf: u16) -> ExcClassEntry {
 }
 
 fn pred_short_noncontainer_str(pred: &CColPred) -> bool {
-    if pred.op != (SIFT_COLOP_EQ as i32) && pred.op != (SIFT_COLOP_IN as i32) {
+    if pred.op != (SIFT_COL_CMP_EQ as i32) && pred.op != (SIFT_COL_CMP_IN as i32) {
         return false;
     }
     if pred.nvals <= 0 || pred.vals.is_null() {
@@ -109,8 +109,8 @@ unsafe fn class_blocks_pred(
             return true;
         }
         match pr.op as u32 {
-            SIFT_COLOP_EQ | SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
-            | SIFT_COLOP_IN => {}
+            SIFT_COL_CMP_EQ | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT
+            | SIFT_COL_CMP_GE | SIFT_COL_CMP_IN => {}
             _ => return true,
         }
         let col_type = sift_f2d_col_def_type(def.cast::<c_void>());

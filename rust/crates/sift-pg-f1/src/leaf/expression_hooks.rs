@@ -43,34 +43,34 @@ pub(crate) unsafe fn lane_entry_rs(
             strs: ptr::null_mut(),
         };
         match p.op as u32 {
-            SIFT_COLOP_LE => {
+            SIFT_COL_CMP_LE => {
                 out.hi = v;
                 Ok(true)
             }
-            SIFT_COLOP_GE => {
+            SIFT_COL_CMP_GE => {
                 out.lo = v;
                 Ok(true)
             }
-            SIFT_COLOP_LT => match v.checked_sub(1) {
+            SIFT_COL_CMP_LT => match v.checked_sub(1) {
                 Some(hi) => {
                     out.hi = hi;
                     Ok(true)
                 }
                 None => Ok(false),
             },
-            SIFT_COLOP_GT => match v.checked_add(1) {
+            SIFT_COL_CMP_GT => match v.checked_add(1) {
                 Some(lo) => {
                     out.lo = lo;
                     Ok(true)
                 }
                 None => Ok(false),
             },
-            SIFT_COLOP_EQ => {
+            SIFT_COL_CMP_EQ => {
                 out.lo = v;
                 out.hi = v;
                 Ok(true)
             }
-            SIFT_COLOP_IN => {
+            SIFT_COL_CMP_IN => {
                 let n = p.nvals.max(0) as usize;
                 if n == 0 {
                     return Ok(false);

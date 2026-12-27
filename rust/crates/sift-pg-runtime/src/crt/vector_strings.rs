@@ -47,7 +47,7 @@ fn strview_bytes(sv: &CSiftStrView) -> &[u8] {
     }
 }
 
-/// Executes `VOP_STR_CONCAT` over `a`, `b` into `d` (allocating >12-byte results in `bcx`).
+/// Executes `VEXPR_STR_CONCAT` over `a`, `b` into `d` (allocating >12-byte results in `bcx`).
 ///
 /// # Safety
 /// All vector and bitmap pointers must be valid for `n` rows; `bcx` valid for `sift_host_alloc`.
@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
     }
 }
 
-/// Executes `VOP_STR_UNARY` (`lower`/`upper`) ASCII fast path in Rust, delegating non-ASCII rows
+/// Executes `VEXPR_STR_UNARY` (`lower`/`upper`) ASCII fast path in Rust, delegating non-ASCII rows
 /// to a `SIFT_HOST_TRY`-guarded callback `slow_cb`.
 ///
 /// # Safety
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
     }
 }
 
-/// Computes `d->valid` and `chk` mask for `VOP_STR_SUBSTR`.
+/// Computes `d->valid` and `chk` mask for `VEXPR_STR_SUBSTR`.
 ///
 /// # Safety
 /// All vector and bitmap pointers must cover `n` rows.

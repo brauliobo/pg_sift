@@ -233,7 +233,7 @@ pub fn pred_ops_likely_selective(has_out_only: bool, ops: &[i32]) -> bool {
     if !has_out_only || ops.is_empty() {
         return false;
     }
-    // SIFT_COLOP_EQ=1, IN=7, PREFIX=11, CONTAINS=12, SUFFIX=14, ICONTAINS=15
+    // SIFT_COL_CMP_EQ=1, IN=7, PREFIX=11, CONTAINS=12, SUFFIX=14, ICONTAINS=15
     ops.iter()
         .any(|&op| matches!(op, 1 | 7 | 11 | 12 | 14 | 15))
 }

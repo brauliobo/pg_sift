@@ -408,7 +408,7 @@ pub(crate) fn sql_test_blob_op(
                     sift_seg_close(seg);
                     gr?;
                     let bdatum = host::bytea(raw.as_ptr().cast_mut().cast(), len as u64)?;
-                    const SQL_TEST_BLOB_OP_KINDS: [u8; 5] =
+                    const SQL_TEST_BLOB_KINDS: [u8; 5] =
                         [COL_RAW, COL_I32, COL_I32, COL_I32, COL_I32];
                     let vals = [
                         bdatum,
@@ -419,7 +419,7 @@ pub(crate) fn sql_test_blob_op(
                     ];
                     return Ok(Some(pg_result_row(
                         fcinfo,
-                        &SQL_TEST_BLOB_OP_KINDS,
+                        &SQL_TEST_BLOB_KINDS,
                         &vals,
                         &[false; 5],
                     )?));

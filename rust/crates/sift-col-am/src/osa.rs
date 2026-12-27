@@ -295,9 +295,9 @@ impl OsaShipState {
 
 /* ---- Server FP-contraction probing (`agg/osa/round.c`) ---- */
 
-pub(crate) const PROP_ROWS: i32 = 34;
-pub(crate) const PROP_ZEROS: i32 = 19;
-pub(crate) const PROP_FRAC: f64 = 0.565_939_029_276_405_5;
+pub(crate) const EST_ROWS: i32 = 34;
+pub(crate) const EST_ZEROS: i32 = 19;
+pub(crate) const EST_FRAC: f64 = 0.565_939_029_276_405_5;
 pub(crate) const LERP_FRAC: f64 = 0.518606283111404;
 pub(crate) const LERP_LO: f64 = 118.1387346305022;
 pub(crate) const LERP_HI: f64 = 265.626_917_704_813_4;
@@ -370,21 +370,21 @@ pub fn osa_round_cached(
         lerp: false,
     }; 2];
     for (idx, &is_arr) in [false, true].iter().enumerate() {
-        let p = probe(is_arr, PROP_FRAC, PROP_ROWS, PROP_ZEROS, 0.0, 1.0)?;
+        let p = probe(is_arr, EST_FRAC, EST_ROWS, EST_ZEROS, 0.0, 1.0)?;
         let l = probe(is_arr, LERP_FRAC, 2, 1, LERP_LO, LERP_HI)?;
         vals[idx] = OsaRoundFlags {
             prop: osa_fused_as(
                 p,
                 osa_prop(
-                    PROP_FRAC,
-                    i64::from(PROP_ROWS),
-                    i64::from(PROP_ZEROS - 1),
+                    EST_FRAC,
+                    i64::from(EST_ROWS),
+                    i64::from(EST_ZEROS - 1),
                     true,
                 ),
                 osa_prop(
-                    PROP_FRAC,
-                    i64::from(PROP_ROWS),
-                    i64::from(PROP_ZEROS - 1),
+                    EST_FRAC,
+                    i64::from(EST_ROWS),
+                    i64::from(EST_ZEROS - 1),
                     false,
                 ),
             )?,

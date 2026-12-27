@@ -15,13 +15,13 @@ use sift_f2_agg::scope::window_membership::{
     whole_month_range, window_to_span,
 };
 use sift_f2_agg::two_scope::{
-    COLOP_EQ, COLOP_GE, COLOP_IN, COLOP_LE, COLOP_LT, DaySpan, DimFilterMatch, DimGroupRecord,
-    DimSetSpec, SAGG_AVG, SAGG_MIN, SAGG_SUM, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN,
-    SIFT_SCOPE_DIM_NULL, STWO_AGG_BIN_COUNT, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_AVG,
-    STWO_AGG_FACT_COUNT, STWO_BOP_GE, STWO_BOP_IS_NULL, STWO_BOP_LT, ScopeMonthWindowC,
-    TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter, USECS_PER_DAY, build_one_group_acc,
-    compute_bin_mask, dim_set_match, fsum_of_double, intersect_day_spans, merge_day_spans,
-    month_bounds_for_ent_month, parse_date_pred_spans, window_from_days,
+    COL_CMP_EQ, COL_CMP_GE, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, DimFilterMatch,
+    DimGroupRecord, DimSetSpec, SAGG_AVG, SAGG_MIN, SAGG_SUM, SIFT_SCOPE_DIM_DICT_NULL,
+    SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, STWO_AGG_BIN_COUNT, STWO_AGG_ELEM_CNT_STAR,
+    STWO_AGG_FACT_AVG, STWO_AGG_FACT_COUNT, STWO_PRED_GE, STWO_PRED_IS_NULL, STWO_PRED_LT,
+    ScopeMonthWindowC, TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter, USECS_PER_DAY,
+    build_one_group_acc, compute_bin_mask, dim_set_match, fsum_of_double, intersect_day_spans,
+    merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans, window_from_days,
 };
 use sift_f2_agg::unnest::exec::{
     SCMP_EQ, SCMP_GT, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, active_elem_range,
@@ -58,9 +58,9 @@ fn two_scope_day_spans_and_windows() {
     );
 
     let parsed =
-        parse_date_pred_spans(COLOP_IN, &[10, 12, 11], i64::MIN, i64::MAX, 16).expect("parse IN");
+        parse_date_pred_spans(COL_CMP_IN, &[10, 12, 11], i64::MIN, i64::MAX, 16).expect("parse IN");
     assert_eq!(parsed, vec![DaySpan { lo: 10, hi: 12 }]);
-    assert!(parse_date_pred_spans(COLOP_EQ, &[i64::MIN], i64::MIN, i64::MAX, 16).is_none());
+    assert!(parse_date_pred_spans(COL_CMP_EQ, &[i64::MIN], i64::MIN, i64::MAX, 16).is_none());
 
     let w = window_from_days(DaySpan { lo: 0, hi: 30 }, USECS_PER_DAY);
     assert!(w.ranged && !w.empty && w.has_lo && !w.hi_max);
@@ -281,7 +281,7 @@ fn scope_core_and_ext_engines() {
     assert!(sel.is_rollup && sel.idx == 0 && sel.nk == 2);
     assert_eq!(sel.dim_slot[0], 0);
     assert_eq!(sel.dim_slot[2], 1);
-    let _ = (COLOP_LE, COLOP_LT, SIFT_SCOPE_RDIMS_CAP);
+    let _ = (COL_CMP_LE, COL_CMP_LT, SIFT_SCOPE_RDIMS_CAP);
 }
 
 #[test]

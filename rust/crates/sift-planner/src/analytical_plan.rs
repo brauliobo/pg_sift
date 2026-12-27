@@ -13,7 +13,6 @@ pub const SIFT_ADAPTIVE_SMALL: u32 = 1;
 pub const SIFT_ADAPTIVE_LARGE: u32 = 2;
 
 /// Mirrors `DimCteUse` in `src/agg/plan/cte_policy.c`.
-#[repr(C)]
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
 pub struct DimCteUse {
     pub copies: i32,

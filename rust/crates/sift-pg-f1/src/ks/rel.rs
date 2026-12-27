@@ -16,7 +16,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_keystore::SIFT_KEYSTORE_META_FLAG;
 
 use crate::common::err_from_buf;
-const SIFT_DROP_PAGE_EVENTS: usize = 1024;
+const SIFT_PURGE_PAGE_EVENTS: usize = 1024;
 
 /// C-ABI `SiftDropStats` matching `src/col/ffi.h` (80 bytes).
 #[repr(C)]
@@ -84,13 +84,13 @@ impl DropSet {
         // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
             sift_ks_visit(REL_VISIT_NEW_DROPS);
-            let width = (sift_ks_drop_page_events() as usize).clamp(1, SIFT_DROP_PAGE_EVENTS);
-            let alloc_bytes = (SIFT_DROP_PAGE_EVENTS * size_of::<u64>() + 32) as u64;
+            let width = (sift_ks_drop_page_events() as usize).clamp(1, SIFT_PURGE_PAGE_EVENTS);
+            let alloc_bytes = (SIFT_PURGE_PAGE_EVENTS * size_of::<u64>() + 32) as u64;
             sift_drop_stats
                 .peak_bytes
                 .fetch_max(alloc_bytes, Ordering::Relaxed);
             Self {
-                keys: vec![0u64; SIFT_DROP_PAGE_EVENTS],
+                keys: vec![0u64; SIFT_PURGE_PAGE_EVENTS],
                 n: 0,
                 width,
                 file: -1,

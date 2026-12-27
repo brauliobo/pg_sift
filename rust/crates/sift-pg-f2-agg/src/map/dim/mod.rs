@@ -16,7 +16,7 @@ use sift_f2_agg::map_preagg::fold_cover::{
 };
 use sift_f2_agg::map_preagg::kmap::{i64_zone_slice, in_zone_bounds};
 use sift_f2_agg::preagg::core_bind::{SIFT_COLT_INT2, SIFT_COLT_INT8};
-use sift_f2_agg::preagg_pred::SIFT_COLOP_IN;
+use sift_f2_agg::preagg_pred::SIFT_COL_CMP_IN;
 use sift_vec::VEC_LEN;
 
 use crate::common::{finish_out, host_alloc_in};
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
         // SAFETY: `p` and `z` checked non-null; `p.vals` covers `p.nvals`.
         unsafe {
             let pr = &*p;
-            if pr.op != SIFT_COLOP_IN {
+            if pr.op != SIFT_COL_CMP_IN {
                 return Ok(());
             }
             let nv = pr.nvals.max(0) as usize;
@@ -401,7 +401,7 @@ pub(crate) unsafe fn map_select_in_pred_rs(
             let mut mins = vec![0i64; npred];
             let mut maxs = vec![0i64; npred];
             for (k, p) in preds.iter().enumerate() {
-                if p.op == SIFT_COLOP_IN
+                if p.op == SIFT_COL_CMP_IN
                     && p.nvals >= 2
                     && p.col >= 0
                     && (p.col as usize) < cols.len()

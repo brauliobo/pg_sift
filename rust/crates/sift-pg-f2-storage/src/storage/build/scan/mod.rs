@@ -30,9 +30,9 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::proj_scan::CF2Bound;
 use crate::f2::storage::build::scan::types::{
-    COLOP_EQ, COLOP_IN, COLOP_PREFIX, CPartPreds, CScanBatchView, CScanOp, CScanPgInfo,
+    COL_CMP_EQ, COL_CMP_IN, COL_CMP_PREFIX, CPartPreds, CScanBatchView, CScanOp, CScanPgInfo,
     CSiftCfiltPred, CSiftLazyGranule, FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED,
-    GSTAT_DIRTY, SIFT_CFILT_WORDS, SIFT_COLOP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX,
+    GSTAT_DIRTY, SIFT_CFILT_WORDS, SIFT_COL_CMP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX,
     STAT_EXACT, STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask, pg_op,
     sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat,
 };
@@ -235,7 +235,7 @@ pub(crate) unsafe fn part_cfilt_impl(
     for k in 0..npreds as usize {
         let (p, ok_k, cfk) = unsafe { (&*preds.add(k), *cf_ok.add(k), &mut *cf.add(k)) };
         let col_def = unsafe { &*(*schema).cols.add(p.col as usize) };
-        let is_ext = p.op >= SIFT_COLOP_EXT_BASE;
+        let is_ext = p.op >= SIFT_COL_CMP_EXT_BASE;
         let is_str = (is_ext || (ok_k && cfk.str))
             && !unsafe {
                 sift_f2_undecided(
@@ -284,7 +284,7 @@ pub(crate) unsafe fn part_cfilt_impl(
                 continue;
             }
         }
-        if ok_k && cfk.str && (p.op == COLOP_EQ || p.op == COLOP_IN || p.op == COLOP_PREFIX) {
+        if ok_k && cfk.str && (p.op == COL_CMP_EQ || p.op == COL_CMP_IN || p.op == COL_CMP_PREFIX) {
             let mut op = CScanOp {
                 rel,
                 part,

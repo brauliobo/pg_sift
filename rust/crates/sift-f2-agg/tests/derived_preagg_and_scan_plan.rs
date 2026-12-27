@@ -34,7 +34,7 @@ use sift_f2_agg::two_preagg::derived_bind::{
 };
 use sift_f2_agg::two_preagg::derived_keys::{
     ConstEqPred, DerivedKeySlotInput, EntityKeyPlan, PG_TEXT_OID, SAGG_J_INNER_EQUI, SAGG_SRC_DIM,
-    SAGG_SRC_ELEM, SIFT_COLOP_EQ, const_entity_pred_matches, match_derived_key_slots,
+    SAGG_SRC_ELEM, SIFT_COL_CMP_EQ, const_entity_pred_matches, match_derived_key_slots,
     plan_entity_key_match,
 };
 use sift_f2_agg::unnest::dict_pair::{

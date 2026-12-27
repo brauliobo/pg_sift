@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::col::SIFT_COLOP_IN;
+use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::f2::scope::unnest::run::abi::*;
@@ -541,7 +541,7 @@ pub(super) unsafe fn or_empty_zone(
             };
             unsafe {
                 (*p).col = i as c_int;
-                (*p).op = SIFT_COLOP_IN;
+                (*p).op = SIFT_COL_CMP_IN;
                 *out = core::mem::zeroed();
                 (*out).preds = p.cast();
                 (*out).npreds = 1;

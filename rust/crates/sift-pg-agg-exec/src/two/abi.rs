@@ -1,6 +1,7 @@
 //! Shared C-ABI mirrors (`CTwoArm`, `CTwoDim`, `CTwoPlan`, `CTwoStateTail`) and
 //! thin PG leaf wrappers for Two-Level Aggregate (`execution_kernels::two_*_api`).
 
+use crate::shared::pg_host::TwoHostOp;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -8,7 +9,7 @@ use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgExprContext, PgList, SiftErrB
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::externs::{sift_tgv_two_state_tail, two_host};
-use crate::shared::pg_host::{CTgvIo, TWO_OP_CAT, TWO_OP_NODE};
+use crate::shared::pg_host::CTgvIo;
 
 pub const TWO_DIM_INNER: c_int = 0;
 pub const TWO_DIM_SPINE_LEFT: c_int = 1;
@@ -199,7 +200,7 @@ pub unsafe fn pg_lappend(
 ) -> Result<*mut PgList, SiftStatus> {
     Ok(unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_LIST_APPEND,
+            crate::shared::plan_bridge_ast::AstBridgeOp::ListAppend as u32,
             l as usize as u64,
             datum as usize as u64,
             0,
@@ -234,7 +235,7 @@ pub unsafe fn pg_list_copy(
 ) -> Result<*mut PgList, SiftStatus> {
     Ok(unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_LIST_COPY,
+            crate::shared::plan_bridge_ast::AstBridgeOp::ListCopy as u32,
             l as usize as u64,
             0,
             0,
@@ -250,7 +251,7 @@ pub unsafe fn pg_list_concat(
 ) -> Result<*mut PgList, SiftStatus> {
     Ok(unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_LIST_CONCAT,
+            crate::shared::plan_bridge_ast::AstBridgeOp::ListConcat as u32,
             a as usize as u64,
             b as usize as u64,
             0,
@@ -263,7 +264,7 @@ pub unsafe fn pg_list_free(l: *mut PgList) {
     if !l.is_null() {
         let _ = unsafe {
             root_call(
-                crate::shared::plan_bridge_ast::OP_LIST_FREE,
+                crate::shared::plan_bridge_ast::AstBridgeOp::ListFree as u32,
                 l as usize as u64,
                 0,
                 0,
@@ -291,7 +292,7 @@ pub unsafe fn pg_bms_is_member(x: c_int, a: *const PgBitmapset) -> bool {
     }
     unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_BMS_OP,
+            crate::shared::plan_bridge_ast::AstBridgeOp::BmsOp as u32,
             x as i64 as u64,
             a as usize as u64,
             crate::shared::plan_bridge_ast::BMS_IS_MEMBER,
@@ -309,7 +310,7 @@ pub unsafe fn pg_bms_add_member(
 ) -> Result<*mut PgBitmapset, SiftStatus> {
     Ok(unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_BMS_OP,
+            crate::shared::plan_bridge_ast::AstBridgeOp::BmsOp as u32,
             a as usize as u64,
             x as i64 as u64,
             crate::shared::plan_bridge_ast::BMS_ADD_MEMBER,
@@ -336,7 +337,7 @@ pub unsafe fn pg_bms_num_members(a: *const PgBitmapset) -> c_int {
     }
     unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_BMS_OP,
+            crate::shared::plan_bridge_ast::AstBridgeOp::BmsOp as u32,
             a as usize as u64,
             0,
             crate::shared::plan_bridge_ast::BMS_NUM_MEMBERS,
@@ -352,7 +353,7 @@ pub unsafe fn pg_bms_next_member(a: *const PgBitmapset, prev: c_int) -> c_int {
     }
     unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_BMS_NEXT,
+            crate::shared::plan_bridge_ast::AstBridgeOp::BmsNext as u32,
             a as usize as u64,
             prev as i64 as u64,
             0,
@@ -365,7 +366,7 @@ pub unsafe fn pg_bms_next_member(a: *const PgBitmapset, prev: c_int) -> c_int {
 pub unsafe fn pg_bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool {
     unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_BMS_OP,
+            crate::shared::plan_bridge_ast::AstBridgeOp::BmsOp as u32,
             a as usize as u64,
             b as usize as u64,
             crate::shared::plan_bridge_ast::BMS_IS_SUBSET,
@@ -380,7 +381,7 @@ pub unsafe fn pg_bms_free(a: *mut PgBitmapset) {
     if !a.is_null() {
         let _ = unsafe {
             root_call(
-                crate::shared::plan_bridge_ast::OP_BMS_OP,
+                crate::shared::plan_bridge_ast::AstBridgeOp::BmsOp as u32,
                 a as usize as u64,
                 0,
                 crate::shared::plan_bridge_ast::BMS_FREE,
@@ -397,7 +398,7 @@ pub unsafe fn pg_equal(
 ) -> Result<bool, SiftStatus> {
     Ok(unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_EQUAL_NODES,
+            crate::shared::plan_bridge_ast::AstBridgeOp::EqualNodes as u32,
             a as usize as u64,
             b as usize as u64,
             0,
@@ -429,7 +430,7 @@ pub unsafe fn pg_strip_relabel(
 ) -> Result<*const c_void, SiftStatus> {
     Ok(unsafe {
         root_call(
-            crate::shared::plan_bridge_ast::OP_STRIP_RELABEL,
+            crate::shared::plan_bridge_ast::AstBridgeOp::StripRelabel as u32,
             n as usize as u64,
             0,
             0,
@@ -443,7 +444,7 @@ pub unsafe fn pg_strip_nulling(
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[4]).ptrs((n.cast_mut(),));
-    unsafe { two_call(TWO_OP_NODE, &mut io, eb) }?;
+    unsafe { two_call(TwoHostOp::Node as u32, &mut io, eb) }?;
     let [_, stripped, ..] = io.p;
     Ok(stripped)
 }
@@ -455,7 +456,7 @@ pub unsafe fn pg_cat_op(
     eb: *mut SiftErrBuf,
 ) -> Result<CTgvIo, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[sub]).unsigned(&[u0, u1]);
-    unsafe { two_call(TWO_OP_CAT, &mut io, eb) }?;
+    unsafe { two_call(TwoHostOp::Cat as u32, &mut io, eb) }?;
     Ok(io)
 }
 
@@ -465,7 +466,7 @@ pub unsafe fn pg_node_op(
     eb: *mut SiftErrBuf,
 ) -> Result<CTgvIo, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[sub]).ptrs((n.cast_mut(),));
-    unsafe { two_call(TWO_OP_NODE, &mut io, eb) }?;
+    unsafe { two_call(TwoHostOp::Node as u32, &mut io, eb) }?;
     Ok(io)
 }
 
@@ -494,7 +495,7 @@ pub unsafe fn pg_exec_proc_node(
     eb: *mut SiftErrBuf,
 ) -> Result<Option<*mut c_void>, SiftStatus> {
     let mut pio = CTgvIo::default().integers(&[4]).ptrs((arm,));
-    unsafe { two_call(crate::shared::pg_host::TWO_OP_EXEC, &mut pio, eb) }?;
+    unsafe { two_call(crate::shared::pg_host::TwoHostOp::Exec as u32, &mut pio, eb) }?;
     let [_, tuple_slot, ..] = pio.p;
     let [has_row, ..] = pio.b;
     Ok(has_row.then_some(tuple_slot))

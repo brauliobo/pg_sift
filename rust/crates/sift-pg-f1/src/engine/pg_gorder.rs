@@ -25,8 +25,8 @@ pub(super) use sift_abi::pg::{
 
 pub(super) use crate::abi::pg_req::{
     F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO, F1A_TAG_CONST as TAG_CONST,
-    F1A_TAG_OP_EXPR as TAG_OP_EXPR, F1A_TAG_PARAM as TAG_PARAM, F1A_TAG_SAO_EXPR as TAG_SAO_EXPR,
-    F1A_TAG_VAR as TAG_VAR,
+    F1A_TAG_OPER_EXPR as TAG_OPER_EXPR, F1A_TAG_PARAM as TAG_PARAM,
+    F1A_TAG_SAO_EXPR as TAG_SAO_EXPR, F1A_TAG_VAR as TAG_VAR,
 };
 pub(super) use crate::abi::ws::{COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SIFT_CRUN_HEAD_MAX};
 pub(super) use crate::engine::BT_EQUAL;
@@ -213,7 +213,7 @@ pub(super) unsafe fn cmp_clause(
     val: &mut i64,
 ) -> Result<i32, SiftError> {
     let ni = unsafe { pg::inspect_node(n) }.unwrap_or_default();
-    if ni.0 != TAG_OP_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
+    if ni.0 != TAG_OPER_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
         return Ok(0);
     }
     let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };

@@ -74,8 +74,8 @@ const PRED_VAL_SIZE: usize = 16;
 
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE,
-    SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTNULL,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL,
 };
 const AGG_DCAP_MASK: u8 = 1 | 2 | 4 | 8;
 
@@ -340,22 +340,22 @@ unsafe fn gate_pred_to_col(
         let op = rd_off::<u32>(pred, OFF_PRED_OP);
         let kind = rd_off::<c_int>(pred, OFF_PRED_KIND);
         match op {
-            SPO_EQ => out.op = SIFT_COLOP_EQ as c_int,
-            SPO_NE => out.op = SIFT_COLOP_NE as c_int,
-            SPO_LT => out.op = SIFT_COLOP_LT as c_int,
-            SPO_LE => out.op = SIFT_COLOP_LE as c_int,
-            SPO_GT => out.op = SIFT_COLOP_GT as c_int,
-            SPO_GE => out.op = SIFT_COLOP_GE as c_int,
+            SPO_EQ => out.op = SIFT_COL_CMP_EQ as c_int,
+            SPO_NE => out.op = SIFT_COL_CMP_NE as c_int,
+            SPO_LT => out.op = SIFT_COL_CMP_LT as c_int,
+            SPO_LE => out.op = SIFT_COL_CMP_LE as c_int,
+            SPO_GT => out.op = SIFT_COL_CMP_GT as c_int,
+            SPO_GE => out.op = SIFT_COL_CMP_GE as c_int,
             SPO_IS_NULL => {
-                out.op = SIFT_COLOP_ISNULL as c_int;
+                out.op = SIFT_COL_CMP_ISNULL as c_int;
                 return true;
             }
             SPO_NOT_NULL => {
-                out.op = SIFT_COLOP_NOTNULL as c_int;
+                out.op = SIFT_COL_CMP_NOTNULL as c_int;
                 return true;
             }
             SPO_IN => {
-                out.op = SIFT_COLOP_IN as c_int;
+                out.op = SIFT_COL_CMP_IN as c_int;
                 let (emp_arr, emp_set, sn) = (
                     rd_off::<bool>(pred, OFF_PRED_EMPTY_ARR),
                     rd_off::<bool>(pred, OFF_PRED_SET_EMPTY),

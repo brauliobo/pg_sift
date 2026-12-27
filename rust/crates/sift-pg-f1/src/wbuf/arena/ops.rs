@@ -313,7 +313,7 @@ pub(crate) unsafe fn wbuf_arena_read_impl(
 }
 
 /// Exit callback clearing any arena rebuild lock held by this backend.
-#[unsafe(export_name = "r3_b_arena_rebuild_release_cb")]
+#[unsafe(export_name = "sift_rs_f1_arena_rebuild_release_cb")]
 pub extern "C" fn arena_rebuild_release_cb() {
     let a = ALOCAL.with(|c| c.borrow().arena);
     if a.is_null() {

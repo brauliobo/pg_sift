@@ -39,8 +39,8 @@ use sift_abi::col::{
     SIFT_COLT_TEXT,
 };
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
-const TAG_SETOP_STMT: i32 = 41;
-const SETOP_UNION: u64 = 1;
+const TAG_SET_COMBINE_STMT: i32 = 41;
+const SET_COMBINE_UNION: u64 = 1;
 
 use super::jsonb::*;
 use crate::abi::consts::{RELKIND_PARTITIONED_TABLE, RTE_SUBQUERY, SAGG_E_RECORDSET, TEXTARRAYOID};
@@ -545,9 +545,9 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(sub);
     }
-    while node_tag(u64_ptr(n))? == TAG_SETOP_STMT {
+    while node_tag(u64_ptr(n))? == TAG_SET_COMBINE_STMT {
         let w = fields::set_operation(n);
-        if w[0] != SETOP_UNION || w[1] == 0 {
+        if w[0] != SET_COMBINE_UNION || w[1] == 0 {
             return Ok(0);
         }
         n = w[2];

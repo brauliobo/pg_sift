@@ -79,11 +79,11 @@ const OFF_C_SLAB_PUT: usize = 520;
 const OFF_C_SLAB_GET: usize = 528;
 const OFF_C_SLAB_SORTING: usize = 561;
 
-use sift_pg_f2_storage::consts::SIFT_KOP_LT;
+use sift_pg_f2_storage::consts::SIFT_KEY_PRED_LT;
 
-use sift_pg_f2_storage::consts::SIFT_KOP_GT;
+use sift_pg_f2_storage::consts::SIFT_KEY_PRED_GT;
 
-use sift_pg_f2_storage::consts::SIFT_KOP_GE;
+use sift_pg_f2_storage::consts::SIFT_KEY_PRED_GE;
 
 use sift_pg_f2_storage::consts::SIFT_F2_MAX_RANGES;
 
@@ -204,9 +204,9 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                     }
                     if acc {
                         let pass = match rb_op {
-                            SIFT_KOP_GT => cmp > 0,
-                            SIFT_KOP_GE => cmp >= 0,
-                            SIFT_KOP_LT => cmp < 0,
+                            SIFT_KEY_PRED_GT => cmp > 0,
+                            SIFT_KEY_PRED_GE => cmp >= 0,
+                            SIFT_KEY_PRED_LT => cmp < 0,
                             _ => cmp <= 0,
                         };
                         if !pass {

@@ -129,7 +129,7 @@ fn leaf_pred(schema: &CSiftColSchema, leaf: usize, preds: &[CColPred]) -> Option
             let p_void = ptr::from_ref(p).cast::<c_void>();
             let und = sift_f2d_undecided(d, p_void);
             if p.col == (leaf as c_int)
-                && (p.op == (SIFT_COLOP_EQ as i32) || p.op == (SIFT_COLOP_IN as i32))
+                && (p.op == (SIFT_COL_CMP_EQ as i32) || p.op == (SIFT_COL_CMP_IN as i32))
                 && p.nvals <= (SIFT_POINT_MAX_VALUES as c_int)
                 && !und
             {

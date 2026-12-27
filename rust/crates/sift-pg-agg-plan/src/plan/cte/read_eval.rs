@@ -20,7 +20,7 @@ use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
     FD_AGG_COLLID, FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_LVLSUP,
     FD_AGG_ORDER, FD_AGG_TYPE, FD_COALESCE_ARGS, FD_FROM_QUALS, FD_NTEST_ARG, FD_NTEST_ISROW,
-    FD_NTEST_TYPE, FD_OP_FUNCID, FD_Q_HAS_AGGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_TLIST,
+    FD_NTEST_TYPE, FD_OPER_FUNCID, FD_Q_HAS_AGGS, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_TLIST,
     FD_RELABEL_ARG, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS, FD_RTE_SEC_QUALS, FD_RTE_TABLEFUNC,
     FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE,
     NK_AGGREF, NK_COALESCE, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL,
@@ -385,7 +385,10 @@ impl CteReadEvalHost for PgCteHost {
     fn expr_op_or_func_info(&mut self, n: PgPtr) -> Result<(u32, PgPtr), SiftError> {
         if node_tags(n.0).1 == NK_OP {
             pg_leaf::ast_set_op(n.0 as *mut _)?;
-            Ok((fd_get(n.0, FD_OP_FUNCID) as u32, PgPtr(read::op_args(n.0))))
+            Ok((
+                fd_get(n.0, FD_OPER_FUNCID) as u32,
+                PgPtr(read::op_args(n.0)),
+            ))
         } else {
             Ok((read::func_id(n.0) as u32, PgPtr(read::func_args(n.0))))
         }

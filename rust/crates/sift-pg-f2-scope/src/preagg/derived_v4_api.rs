@@ -29,7 +29,7 @@ unsafe fn sift_derived_guard_run_subxact(
         crate::f2::preagg::pdl_pg::derived_ops::sift_derived_guard_run_subxact(fn_cb, arg, run_cx)
     }
 }
-use crate::f2::preagg::host_try::{sift_derived_bsort_next_try, sift_derived_rec_get_try};
+use crate::f2::preagg::trampoline::{sift_derived_bsort_next_try, sift_derived_rec_get_try};
 use crate::host::sift_index_quarantined;
 use crate::host::sift_quarantine_planned;
 use core::ffi::{c_char, c_int, c_void};

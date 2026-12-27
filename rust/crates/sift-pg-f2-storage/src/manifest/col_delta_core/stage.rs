@@ -114,7 +114,7 @@ fn stage_book_inner(
         }
         ent.bytes = ent.bytes.wrapping_add(bytes as u64);
         st.bytes = st.bytes.wrapping_add(bytes as u64);
-        if it.subxid != TOP_SUBTRANSACTION_ID {
+        if it.subxid != ROOT_SUBTRANSACTION_ID {
             st.sub_items += items;
         }
         Ok(())
@@ -376,7 +376,7 @@ pub unsafe fn sift_col_delta_stage_promote_sub(st: *mut CSiftColDeltaStage, sub:
         }
         if !it.rec.is_null() {
             it.subxid = parent;
-            if parent == TOP_SUBTRANSACTION_ID {
+            if parent == ROOT_SUBTRANSACTION_ID {
                 stage.sub_items -= 1;
             }
         }

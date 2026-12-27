@@ -192,26 +192,30 @@ pub struct CDkArgs {
     pub pval: CShmKeyedProbeVal,
 }
 
-pub const DK_OP_SHM_FIND: u32 = 1;
-pub const DK_OP_READABLE: u32 = 2;
-pub const DK_OP_STAMP: u32 = 3;
-pub const DK_OP_SHM_UPSERT: u32 = 4;
-pub const DK_OP_SHM_LOOKUP: u32 = 5;
-pub const DK_OP_SHM_INSERT: u32 = 6;
-pub const DK_OP_SHM_NOTE_BYTES: u32 = 7;
-pub const DK_OP_LOCAL_PROBE_FIND: u32 = 8;
-pub const DK_OP_LOCAL_PROBE_KEEP: u32 = 9;
-pub const DK_OP_EXTRACT_KEY: u32 = 10;
-pub const DK_OP_STORE_HIT: u32 = 11;
-pub const DK_OP_RUN_INNER: u32 = 12;
-pub const DK_OP_PUBLISH_GUARDS: u32 = 13;
-pub const DK_OP_CLOSE_FALLBACK: u32 = 14;
-pub const DK_OP_HASH_KEY: u32 = 15;
-pub const DK_OP_SETUP_SHM_LOCAL: u32 = 16;
-pub const DK_OP_NEXT_START: u32 = 17;
-pub const DK_OP_NEXT_OUTER: u32 = 18;
-pub const DK_OP_NEXT_FINISH: u32 = 19;
-pub const DK_OP_FALLBACK_OPEN: u32 = 20;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum DimKeyedOp {
+    ShmFind = 1,
+    Readable = 2,
+    Stamp = 3,
+    ShmUpsert = 4,
+    ShmLookup = 5,
+    ShmInsert = 6,
+    ShmNoteBytes = 7,
+    LocalProbeFind = 8,
+    LocalProbeKeep = 9,
+    ExtractKey = 10,
+    StoreHit = 11,
+    RunInner = 12,
+    PublishGuards = 13,
+    CloseFallback = 14,
+    HashKey = 15,
+    SetupShmLocal = 16,
+    NextStart = 17,
+    NextOuter = 18,
+    NextFinish = 19,
+    FallbackOpen = 20,
+}
 
 /// Drops a [`KeyedLocalCache`] handle (registered as PG `MemoryContextCallback`).
 ///

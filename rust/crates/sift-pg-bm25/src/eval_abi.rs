@@ -31,7 +31,7 @@ pub(crate) use crate::consts::{
 pub(crate) const SIFT_BIND_NO_READS: c_int = 0x04;
 #[allow(unused_imports)]
 pub(crate) use sift_pg_base::abi::consts::SIFT_TIDPROBE_NO;
-pub(crate) const WIDE_TOP_MAX: c_int = 64;
+pub(crate) const WIDE_MAX_MAX: c_int = 64;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

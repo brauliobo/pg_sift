@@ -20,7 +20,7 @@ unsafe fn prune_rows_zone(
         let z_npreds = z.npreds;
         if z_npreds == 1 && !z_preds.is_null() {
             let p0 = &*z_preds;
-            if p0.op == (SIFT_COLOP_IN as i32) && p0.nvals == 0 {
+            if p0.op == (SIFT_COL_CMP_IN as i32) && p0.nvals == 0 {
                 ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
                 return Ok(false);
             }
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             .enumerate()
         {
             let ch = pk.col + 1;
-            let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COLOP_KEY_EXISTS as i32));
+            let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COL_CMP_KEY_EXISTS as i32));
             let mut pred_all = false;
             let mut peb = SiftErrBuf::zeroed();
             let pst = sift_rs_f2_pull_prune_pred_all(pr, g, k as c_int, &mut pred_all, &mut peb);
@@ -305,7 +305,7 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
                 prr,
                 g,
                 pr_ref.col,
-                pr_ref.op == (SIFT_COLOP_KEY_EXISTS as i32),
+                pr_ref.op == (SIFT_COL_CMP_KEY_EXISTS as i32),
             );
             let mut verdict: c_int = 0;
 

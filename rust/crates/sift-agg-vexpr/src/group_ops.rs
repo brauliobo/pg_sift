@@ -25,7 +25,7 @@ pub const AGGW_NAN: i64 = i64::MIN;
 const FSUM_BITS: u32 = 26;
 const FSUM_MASK: u64 = (1u64 << FSUM_BITS) - 1;
 const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-const FSUM_TOP_SHIFT: u32 = 48;
+const FSUM_HI_SHIFT: u32 = 48;
 const FSUM_FLAG_SHIFT: u32 = 56;
 const FSUM_NAN: u64 = 1;
 const FSUM_PINF: u64 = 2;
@@ -312,7 +312,7 @@ const fn fsum_count(a: &Acc) -> i64 {
 
 #[inline]
 const fn fsum_top(a: &Acc) -> i32 {
-    ((((a.n as u64) >> FSUM_TOP_SHIFT) & 0xff) as i32) - 1
+    ((((a.n as u64) >> FSUM_HI_SHIFT) & 0xff) as i32) - 1
 }
 
 #[inline]
@@ -323,8 +323,8 @@ const fn fsum_flags(a: &Acc) -> u64 {
 #[inline]
 fn fsum_set_top(a: &mut Acc, top: i32) {
     let cur = a.n as u64;
-    let cleared = cur & !(0xffu64 << FSUM_TOP_SHIFT);
-    a.n = (cleared | (((top + 1) as u64) << FSUM_TOP_SHIFT)) as i64;
+    let cleared = cur & !(0xffu64 << FSUM_HI_SHIFT);
+    a.n = (cleared | (((top + 1) as u64) << FSUM_HI_SHIFT)) as i64;
 }
 
 #[inline]

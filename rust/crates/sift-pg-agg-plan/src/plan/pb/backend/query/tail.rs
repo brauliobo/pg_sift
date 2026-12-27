@@ -347,7 +347,7 @@ pub fn plan_extra(p0: *mut c_void) -> PlanExtra {
                 22 => fd_get(p0, FD_MERGEAPPEND_MERGEPLANS),
                 23 => fd_get(p0, FD_BITMAPAND_BITMAPPLANS),
                 24 => fd_get(p0, FD_BITMAPOR_BITMAPPLANS),
-                3 => fd_get(p0, FD_NESTLOOP_NESTPARAMS),
+                3 => fd_get(p0, FD_NL_NESTPARAMS),
                 _ => 0,
             }),
             ..Default::default()

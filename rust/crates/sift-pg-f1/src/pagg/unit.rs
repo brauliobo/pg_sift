@@ -13,7 +13,7 @@ use sift_host::SiftError;
 use crate::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
 use crate::col::pg_prim::{sift_cpg_mcxt_switch, sift_cpg_rel_name};
 use crate::core::SIFT_COLZ_OVERFLOW;
-use crate::guard::host_try;
+use crate::guard::call_host;
 use crate::pagg::read::{sift_cpagg_decode_dim, sift_cpagg_elem_cube};
 use crate::pagg::rollup_read::{
     sift_cpagg_rollup_decode, sift_cpagg_rollup_decode_need, sift_cpagg_rollup_dim,
@@ -51,7 +51,7 @@ fn seg_try(
     seg: *mut SiftColSegmentC,
     f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), SiftError> {
-    host_try(|eb| {
+    call_host(|eb| {
         let st = f(eb);
         // SAFETY: `seg` is a live `SiftColSegmentC`.
         unsafe { seg_direct_status(seg, st) }

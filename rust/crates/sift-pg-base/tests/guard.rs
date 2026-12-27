@@ -1,11 +1,11 @@
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-use sift_pg_base::guard::{SiftStatus, host_out, host_try, result_out, run_ffi};
+use sift_pg_base::guard::{SiftStatus, call_host, host_out, result_out, run_ffi};
 
 #[test]
 fn nested_host_errors_preserve_outer_buffers() {
     fn descend(level: u32) {
-        let result = host_try(|eb| {
+        let result = call_host(|eb| {
             assert_eq!(eb.arg0, 0);
             eb.arg0 = level;
             if level > 1 {

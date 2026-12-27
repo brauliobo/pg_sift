@@ -25,16 +25,20 @@ use crate::pg_score_fallback::{
 use crate::query_match::RsDoc;
 
 const LIMIT_TERM_BYTES: c_int = 8;
-const FB_OP_BEGIN_PASS1: c_int = 0;
-const FB_OP_NEXT_PASS1: c_int = 1;
-const FB_OP_END_PASS1: c_int = 2;
-const FB_OP_CLAUSE_DOC: c_int = 3;
-const FB_OP_NEXT_KEPT: c_int = 4;
-const FB_OP_RESCAN_KEPT: c_int = 5;
-const FB_OP_STAMP_CUTS: c_int = 6;
-const FB_OP_RELEASE: c_int = 7;
-const FB_OP_END: c_int = 8;
-const FB_OP_EPQ_FILL: c_int = 9;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(i32)]
+enum FallbackOp {
+    BeginPass1 = 0,
+    NextPass1 = 1,
+    EndPass1 = 2,
+    ClauseDoc = 3,
+    NextKept = 4,
+    RescanKept = 5,
+    StampCuts = 6,
+    Release = 7,
+    End = 8,
+    EpqFill = 9,
+}
 
 struct FbScanState {
     pg_handles: *mut c_void,
@@ -74,7 +78,7 @@ impl FbScanState {
     fn count_row(&mut self) -> Result<(), SiftError> {
         let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         for i in 0..self.nclause {
-            let (_ok, doc_ptr) = self.op(FB_OP_CLAUSE_DOC, i as c_int, false, 0.0)?;
+            let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as c_int, i as c_int, false, 0.0)?;
             if !doc_ptr.is_null() {
                 unsafe { fb_clause_count_rs(&mut self.clauses[i], doc_ptr.cast::<RsDoc>(), lim)? };
             }
@@ -86,7 +90,7 @@ impl FbScanState {
         let lim = bm25a_limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
         let mut total = 0.0f32;
         for i in 0..self.nclause {
-            let (_ok, doc_ptr) = self.op(FB_OP_CLAUSE_DOC, i as c_int, false, 0.0)?;
+            let (_ok, doc_ptr) = self.op(FallbackOp::ClauseDoc as c_int, i as c_int, false, 0.0)?;
             if !doc_ptr.is_null() {
                 total +=
                     unsafe { fb_clause_score_rs(&self.clauses[i], doc_ptr.cast::<RsDoc>(), lim)? };
@@ -120,11 +124,11 @@ impl FbScanState {
             let cl = unsafe { fb_clause_new_rs(root, k1, b, utf8, lim)? };
             self.clauses.push(cl);
         }
-        self.op(FB_OP_BEGIN_PASS1, 0, keep, 0.0)?;
+        self.op(FallbackOp::BeginPass1 as c_int, 0, keep, 0.0)?;
         let pass1: Result<(), SiftError> = (|| {
             loop {
                 check_interrupts()?;
-                let (has, _) = self.op(FB_OP_NEXT_PASS1, 0, keep, 0.0)?;
+                let (has, _) = self.op(FallbackOp::NextPass1 as c_int, 0, keep, 0.0)?;
                 if !has {
                     break;
                 }
@@ -132,7 +136,7 @@ impl FbScanState {
             }
             Ok(())
         })();
-        let end_res = self.op(FB_OP_END_PASS1, 0, keep, 0.0);
+        let end_res = self.op(FallbackOp::EndPass1 as c_int, 0, keep, 0.0);
         pass1?;
         end_res?;
         for cl in &mut self.clauses {
@@ -140,7 +144,7 @@ impl FbScanState {
         }
         if keep && self.need_max {
             loop {
-                let (has, _) = self.op(FB_OP_NEXT_KEPT, 0, true, 0.0)?;
+                let (has, _) = self.op(FallbackOp::NextKept as c_int, 0, true, 0.0)?;
                 if !has {
                     break;
                 }
@@ -149,7 +153,7 @@ impl FbScanState {
                     self.max_score = s;
                 }
             }
-            self.op(FB_OP_RESCAN_KEPT, 0, true, 0.0)?;
+            self.op(FallbackOp::RescanKept as c_int, 0, true, 0.0)?;
         }
         Ok(())
     }
@@ -159,12 +163,12 @@ impl FbScanState {
             self.prepare(true)?;
         }
         while !self.empty {
-            let (has, _) = self.op(FB_OP_NEXT_KEPT, 0, true, 0.0)?;
+            let (has, _) = self.op(FallbackOp::NextKept as c_int, 0, true, 0.0)?;
             if !has {
                 break;
             }
             let score = self.row_score()?;
-            let (passed, slot) = self.op(FB_OP_STAMP_CUTS, 0, true, score)?;
+            let (passed, slot) = self.op(FallbackOp::StampCuts as c_int, 0, true, score)?;
             if passed {
                 return Ok(slot);
             }
@@ -183,7 +187,7 @@ impl FbScanState {
         if self.empty {
             return Ok(ptr::null_mut());
         }
-        self.op(FB_OP_EPQ_FILL, 0, false, 0.0)?;
+        self.op(FallbackOp::EpqFill as c_int, 0, false, 0.0)?;
         let score = self.row_score()?;
         sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
             cscan_epq_finish_rs(self.pg_handles, score, self.max_score, output, eb)
@@ -195,7 +199,7 @@ impl FbScanState {
         self.started = false;
         self.empty = false;
         self.max_score = 0.0;
-        self.op(FB_OP_RELEASE, 0, false, 0.0)?;
+        self.op(FallbackOp::Release as c_int, 0, false, 0.0)?;
         Ok(())
     }
 }
@@ -300,7 +304,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_end(
         }
         let mut fb = unsafe { Box::from_raw(rs_ptr.cast::<FbScanState>()) };
         let r1 = fb.release();
-        let r2 = fb.op(FB_OP_END, 0, false, 0.0);
+        let r2 = fb.op(FallbackOp::End as c_int, 0, false, 0.0);
         r1?;
         r2?;
         Ok(())

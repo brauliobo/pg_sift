@@ -11,8 +11,8 @@ pub(super) use crate::f2::preagg::derived_host_ops::{
     sift_host_derived_u64set_new_retain,
 };
 pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_fsm_release;
-pub(super) use crate::f2::preagg::host_try::sift_derived_rec_get_try;
 pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
 pub mod chain_io;
 pub mod dir;
 pub mod epochs;

@@ -4,8 +4,9 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
-    SIFT_COLOP_CONTAINS, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS, SIFT_COLOP_LE,
-    SIFT_COLOP_LT, SIFT_COLOP_NOTCONTAINS, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SUFFIX,
 };
 use sift_pg_base::guard::opt_slice;
 
@@ -59,11 +60,11 @@ pub unsafe extern "C" fn sift_cstr_matches(
         let (cr, sa) = (&*c, opt_slice(s.cast::<u8>(), len as usize));
         let sb = opt_slice(cr.as_str_ptr(), cr.len as usize);
         match op as u32 {
-            SIFT_COLOP_LT => sa < sb,
-            SIFT_COLOP_LE => sa <= sb,
-            SIFT_COLOP_GT => sa > sb,
-            SIFT_COLOP_GE => sa >= sb,
-            SIFT_COLOP_SUFFIX => sa.ends_with(sb),
+            SIFT_COL_CMP_LT => sa < sb,
+            SIFT_COL_CMP_LE => sa <= sb,
+            SIFT_COL_CMP_GT => sa > sb,
+            SIFT_COL_CMP_GE => sa >= sb,
+            SIFT_COL_CMP_SUFFIX => sa.ends_with(sb),
             _ => sa.starts_with(sb),
         }
     }
@@ -141,10 +142,10 @@ pub unsafe fn sift_csorted_range(
         }
         let sr = &*s;
         let (f, t) = match op as u32 {
-            SIFT_COLOP_LT => (0, sift_csorted_bound(s, c, false)),
-            SIFT_COLOP_LE => (0, sift_csorted_bound(s, c, true)),
-            SIFT_COLOP_GT => (sift_csorted_bound(s, c, true), sr.n),
-            SIFT_COLOP_GE => (sift_csorted_bound(s, c, false), sr.n),
+            SIFT_COL_CMP_LT => (0, sift_csorted_bound(s, c, false)),
+            SIFT_COL_CMP_LE => (0, sift_csorted_bound(s, c, true)),
+            SIFT_COL_CMP_GT => (sift_csorted_bound(s, c, true), sr.n),
+            SIFT_COL_CMP_GE => (sift_csorted_bound(s, c, false), sr.n),
             _ => {
                 let mut lo = sift_csorted_bound(s, c, false);
                 let start = lo;
@@ -153,7 +154,7 @@ pub unsafe fn sift_csorted_range(
                     let m = lo + (hi - lo) / 2;
                     let mut len = 0u32;
                     let p = (sr.str_fn)(sr.ctx, m, &mut len);
-                    if sift_cstr_matches(SIFT_COLOP_PREFIX as c_int, p, len, c) {
+                    if sift_cstr_matches(SIFT_COL_CMP_PREFIX as c_int, p, len, c) {
                         lo = m + 1;
                     } else {
                         hi = m;
@@ -241,7 +242,7 @@ pub unsafe extern "C" fn sift_cstrs_contains(
         let out_words = core::slice::from_raw_parts_mut(out, nw);
         out_words.fill(0);
         let c0 = &*c;
-        let fold = op as u32 == SIFT_COLOP_ICONTAINS;
+        let fold = op as u32 == SIFT_COL_CMP_ICONTAINS;
         let needle_bytes = opt_slice(c0.as_str_ptr(), c0.len as usize);
         let mut needle_buf = needle_bytes.to_vec();
         let mut nd = core::mem::MaybeUninit::zeroed();
@@ -336,8 +337,8 @@ pub unsafe extern "C" fn sift_cdict_match(
         }
         let dr = &mut *d;
         let nw = (dr.n as usize).div_ceil(64);
-        if op as u32 == SIFT_COLOP_NOTCONTAINS {
-            let count = sift_cdict_match(d, SIFT_COLOP_CONTAINS as c_int, c, nvals, lut);
+        if op as u32 == SIFT_COL_CMP_NOTCONTAINS {
+            let count = sift_cdict_match(d, SIFT_COL_CMP_CONTAINS as c_int, c, nvals, lut);
             let words = core::slice::from_raw_parts_mut(lut, nw);
             for w in words.iter_mut() {
                 *w = !*w;
@@ -350,7 +351,7 @@ pub unsafe extern "C" fn sift_cdict_match(
         if !dr.look.is_null() {
             return ((*dr.look).match_fn)(dr.look, op, c, nvals, lut);
         }
-        if op as u32 == SIFT_COLOP_CONTAINS || op as u32 == SIFT_COLOP_ICONTAINS {
+        if op as u32 == SIFT_COL_CMP_CONTAINS || op as u32 == SIFT_COL_CMP_ICONTAINS {
             sift_cstrs_contains(lut, dr.bytes.cast::<c_char>(), dr.off, dr.n, op, c, nvals);
 
             let words = core::slice::from_raw_parts(lut, nw);
@@ -361,7 +362,7 @@ pub unsafe extern "C" fn sift_cdict_match(
         } else {
             DICT_SORT_AFTER
         };
-        if op as u32 != SIFT_COLOP_SUFFIX && dr.sorted.is_null() && dr.n >= DICT_SORT_MIN {
+        if op as u32 != SIFT_COL_CMP_SUFFIX && dr.sorted.is_null() && dr.n >= DICT_SORT_MIN {
             let prev = dr.tests;
             dr.tests += 1;
             if prev >= sort_after {
@@ -369,7 +370,7 @@ pub unsafe extern "C" fn sift_cdict_match(
             }
         }
         let words = core::slice::from_raw_parts_mut(lut, nw);
-        if dr.sorted.is_null() || op as u32 == SIFT_COLOP_SUFFIX {
+        if dr.sorted.is_null() || op as u32 == SIFT_COL_CMP_SUFFIX {
             let mut count = 0u32;
             for k in 0..dr.n {
                 let s = cdict_slice(dr, k);

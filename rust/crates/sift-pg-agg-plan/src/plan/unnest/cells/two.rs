@@ -18,7 +18,7 @@ use crate::plan::abi::unnest::{
     INNER_VAR, IS_NOT_NULL, IS_NULL, OR_EXPR, OUTER_VAR, PVC_RECURSE_AGGREGATES,
     PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM,
     SIFT_AGG_ELEM_VATT, SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM, SIFT_MUNIT_MONTH,
-    SIFT_TWO_BIN_MAX_CLAUSES, SPK_INT, SPK_STR, STWO_BOP_IS_NULL, STWO_BOP_NOT_NULL, SVD_PG_EXPR,
+    SIFT_TWO_BIN_MAX_CLAUSES, SPK_INT, SPK_STR, STWO_PRED_IS_NULL, STWO_PRED_NOT_NULL, SVD_PG_EXPR,
     key_bin_idx,
 };
 use crate::plan::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
@@ -315,9 +315,9 @@ unsafe fn two_bin_atom(
             return Ok(false);
         }
         *op_out = if ni.i32s[0] == IS_NULL {
-            STWO_BOP_IS_NULL
+            STWO_PRED_IS_NULL
         } else {
-            STWO_BOP_NOT_NULL
+            STWO_PRED_NOT_NULL
         };
         *val_out = 0.0;
         unwrap_num_cast(ni.ptrs[0])?

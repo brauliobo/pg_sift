@@ -422,7 +422,7 @@ pub fn index_scan(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
                 jq = FD_JOIN_JOINQUAL
             );
             let o2 = if pt == 3 {
-                fd_get(p, FD_NESTLOOP_NESTPARAMS)
+                fd_get(p, FD_NL_NESTPARAMS)
             } else {
                 fd_get(p, FD_HASHJOIN_HASHOPERATORS)
             };

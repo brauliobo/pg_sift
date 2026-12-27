@@ -31,7 +31,7 @@ use super::pg_leaf::{TAG_AGGREF, TAG_SUBLINK, TAG_SUBPLAN, TAG_WINFUNC};
 use super::safety_host::IleSafetyHost;
 
 const BTEQUALIMAGE_PROC: u64 = 4;
-use crate::plan::consts::AGG_OP_NE;
+use crate::plan::consts::AGG_CMP_NE;
 use crate::plan::consts::ANY_SUBLINK_ID as ANY_SUBLINK;
 use crate::plan::consts::EXPR_SUBLINK;
 const INNER_VAR_SPECIAL_LO: u32 = 65000;
@@ -44,7 +44,7 @@ const RAISE_UNRUN: u32 = 2;
 const RAISE_UNPLANNED: u32 = 4;
 const RAISE_VIRTUAL_TOP: u32 = 8;
 const RAISE_IGNORE_BC_TRUNC: u32 = 16;
-const RAISE_TOP_QUALS: u32 = 32;
+const RAISE_ROOT_QUALS: u32 = 32;
 
 use super::safety::*;
 use crate::abi::consts::{AGGKIND_NORMAL, ARRAY_SUBLINK, PARAM_EXEC, PARAM_EXTERN};
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn agg_op_strategy(opno: u32, typid: u32) -> c_int {
             return Ok(pg_op(25, u64::from(opno), opf, 14)? as c_int);
         }
         if neg != 0 && pg_op(25, neg, opf, 14)? as i32 == BTEQUAL_STRATEGY_NUMBER {
-            Ok(AGG_OP_NE)
+            Ok(AGG_CMP_NE)
         } else {
             Ok(0)
         }
@@ -480,7 +480,7 @@ fn run_raises(
             unplanned: (flags & RAISE_UNPLANNED) != 0,
             virtual_top: (flags & RAISE_VIRTUAL_TOP) != 0,
             ignore_bc_trunc: (flags & RAISE_IGNORE_BC_TRUNC) != 0,
-            top_quals: (flags & RAISE_TOP_QUALS) != 0,
+            top_quals: (flags & RAISE_ROOT_QUALS) != 0,
         },
         ..RaiseWalk::default()
     };
@@ -733,7 +733,7 @@ pub fn planned_query_may_raise_impl(
         Vec::new(),
         Vec::new(),
         1,
-        RAISE_UNRUN | RAISE_TOP_QUALS,
+        RAISE_UNRUN | RAISE_ROOT_QUALS,
         u64_ptr(rw[1]),
     )
 }

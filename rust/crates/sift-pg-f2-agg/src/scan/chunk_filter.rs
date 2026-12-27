@@ -17,7 +17,7 @@ use core::slice;
 use crate::source::pred::CColView;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_abi::col::{SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_SHAPE};
+use sift_abi::col::{SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use sift_pg_table::col::api::SiftColSchema;
 
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
             }
             let p = &*dv.preds.add(k);
             let col = p.col as usize;
-            if p.op == SIFT_COLOP_KEY_EXISTS {
+            if p.op == SIFT_COL_CMP_KEY_EXISTS {
                 let vc = &mut *views.add(col);
                 if vc.keyp.is_null() {
                     vc.keyp = sift_f2e_pg_decode_keyp(
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_f2_scan_decode_pred_views(
                 }
                 continue;
             }
-            let nleaves = if p.op == SIFT_COLOP_SHAPE {
+            let nleaves = if p.op == SIFT_COL_CMP_SHAPE {
                 usize::from((*cols.add(col)).lanes)
             } else {
                 1

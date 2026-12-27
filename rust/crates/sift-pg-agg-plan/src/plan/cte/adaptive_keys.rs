@@ -32,15 +32,15 @@ use crate::plan::cte::leaf::{
     FD_Q_LIMIT_OPT, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_TLIST,
     FD_REL_IDXLIST, FD_RTE_ALIAS, FD_RTE_COLCOLLS, FD_RTE_COLTYPES, FD_RTE_COLTYPMODS,
     FD_RTE_CTE_LVL, FD_RTE_CTENAME, FD_RTE_EREF, FD_RTE_IN_FROM, FD_RTE_INH, FD_RTE_KIND,
-    FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SETOP_ALL, FD_SETOP_COLCOLLS, FD_SETOP_COLTYPES,
-    FD_SETOP_COLTYPMODS, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG, FD_SL_LOC, FD_SL_SUBSELECT,
-    FD_SL_TYPE, FD_SP_NAME, FD_SP_PLAN_ID, FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME,
-    FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE, PG_BOOL_NOT, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS,
-    PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_SETOP_UNION, PG_SL_CTE,
-    PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE, ProbedRelRs, QTW_EXAMINE_RTES_BEFORE,
-    QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64, fd_get, fd_set, is_adaptive_routing_active,
-    node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_vec, pred, pred_full,
-    with_cstr,
+    FD_RTE_SELF_REF, FD_RTE_SUBQUERY, FD_SET_COMBINE_ALL, FD_SET_COMBINE_COLCOLLS,
+    FD_SET_COMBINE_COLTYPES, FD_SET_COMBINE_COLTYPMODS, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP,
+    FD_SET_COMBINE_RARG, FD_SL_LOC, FD_SL_SUBSELECT, FD_SL_TYPE, FD_SP_NAME, FD_SP_PLAN_ID,
+    FD_SP_SL_TYPE, FD_SUBQ_SUBPLAN, FD_TE_RESNAME, FD_TE_SGREF, FD_VSD_REL, NK_QUERY, NK_RTE,
+    PG_BOOL_NOT, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_LIMIT_COUNT, PG_RTE_CTE, PG_RTE_RELATION,
+    PG_RTE_SUBQUERY, PG_SET_COMBINE_UNION, PG_SL_CTE, PG_SL_EXISTS, PG_SL_EXPR, PROBE_ONCE,
+    ProbedRelRs, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64,
+    fd_get, fd_set, is_adaptive_routing_active, node_tags, p_bms_empty, p_lappend, p_list_len,
+    p_list_nth, p_list_vec, pred, pred_full, with_cstr,
 };
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
 
@@ -399,10 +399,10 @@ fn build_adaptive_query(
     )?;
 
     let setop = pred(123, 0, 0, 0)?;
-    fd_set(setop, FD_SETOP_OP, PG_SETOP_UNION)?;
-    fd_set(setop, FD_SETOP_ALL, 1)?;
-    fd_set(setop, FD_SETOP_LARG, pred(138, 1, 0, 0)?)?;
-    fd_set(setop, FD_SETOP_RARG, pred(138, 2, 0, 0)?)?;
+    fd_set(setop, FD_SET_COMBINE_OP, PG_SET_COMBINE_UNION)?;
+    fd_set(setop, FD_SET_COMBINE_ALL, 1)?;
+    fd_set(setop, FD_SET_COMBINE_LARG, pred(138, 1, 0, 0)?)?;
+    fd_set(setop, FD_SET_COMBINE_RARG, pred(138, 2, 0, 0)?)?;
 
     let adaptive = pred(119, 0, 0, 0)?;
     fd_set(adaptive, FD_Q_CMD_TYPE, PG_CMD_SELECT)?;
@@ -433,9 +433,9 @@ fn build_adaptive_query(
         fd_set(ote, FD_TE_SGREF, fd_get(tle, FD_TE_SGREF))?;
         out_tl = p_lappend(out_tl, ote)?;
     }
-    fd_set(setop, FD_SETOP_COLTYPES, ct)?;
-    fd_set(setop, FD_SETOP_COLTYPMODS, cm)?;
-    fd_set(setop, FD_SETOP_COLCOLLS, cc)?;
+    fd_set(setop, FD_SET_COMBINE_COLTYPES, ct)?;
+    fd_set(setop, FD_SET_COMBINE_COLTYPMODS, cm)?;
+    fd_set(setop, FD_SET_COMBINE_COLCOLLS, cc)?;
     fd_set(adaptive, FD_Q_TLIST, out_tl)?;
     fd_set(
         adaptive,

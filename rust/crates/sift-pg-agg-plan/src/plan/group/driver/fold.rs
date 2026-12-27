@@ -1,5 +1,6 @@
 //! Scalar and plain-batch accumulator folding for `group::driver`.
 
+use super::GroupDriverOp;
 use core::ffi::c_int;
 use core::ptr;
 
@@ -28,9 +29,7 @@ use sift_pg_agg_abi::agg::CSiftAggCall;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 
-use super::{
-    CGrpArgs, GOP_GEN_PLAIN, exact_float, host_op, nan_mask, raise_fold_err, to_acc, write_acc,
-};
+use super::{CGrpArgs, exact_float, host_op, nan_mask, raise_fold_err, to_acc, write_acc};
 
 pub unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
     if v.all_valid {
@@ -320,7 +319,7 @@ pub unsafe fn plain_batch_inner(
                     i32_a: j as c_int,
                     ..CGrpArgs::default()
                 };
-                host_op(GOP_GEN_PLAIN, &mut ha)?;
+                host_op(GroupDriverOp::GenPlain as u32, &mut ha)?;
                 continue;
             }
             if a.kind == SAGG_ARG_MAX || a.kind == SAGG_ARG_MIN {

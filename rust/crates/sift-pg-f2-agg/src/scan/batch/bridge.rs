@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 pub(crate) use sift_pg_agg_abi::f2_agg_scan_batch_bridge::CSiftSourceParState;
 
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
-use sift_abi::col::SIFT_COLOP_IN;
+use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
@@ -431,7 +431,7 @@ unsafe fn key_set_init(s: *mut CF2Src, err: *mut SiftErrBuf) {
                         }
                         preds[n] = SiftColPred {
                             col: leaf,
-                            op: SIFT_COLOP_IN,
+                            op: SIFT_COL_CMP_IN,
                             nvals: inset.n,
                             vals: values,
                             collid: 0,
@@ -466,7 +466,7 @@ unsafe fn key_set_init(s: *mut CF2Src, err: *mut SiftErrBuf) {
             (*s).possible = poss && kp_state != SIFT_KEY_PLAN_EMPTY as u32;
         }
         for p in preds.iter().take(n) {
-            if p.op == SIFT_COLOP_IN {
+            if p.op == SIFT_COL_CMP_IN {
                 host_free_ptr(p.vals.cast_mut());
             }
         }

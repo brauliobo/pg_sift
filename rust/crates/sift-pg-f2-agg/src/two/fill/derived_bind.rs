@@ -24,8 +24,8 @@ use crate::preagg::elem::{
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
 use crate::two::core::abi::{
-    CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPartBind, CTwoPreaggCtx, TWO_COLOP_ISNULL,
-    TWO_COLOP_NOTNULL, TWO_DIST_SRC_NONE, TWO_MAX_CUBES, TWO_MAX_MEAS, TWO_SAGG_C_TEXT,
+    CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPartBind, CTwoPreaggCtx, TWO_COL_CMP_ISNULL,
+    TWO_COL_CMP_NOTNULL, TWO_DIST_SRC_NONE, TWO_MAX_CUBES, TWO_MAX_MEAS, TWO_SAGG_C_TEXT,
     TWO_XELEM_COLS, agg_class, fallback_work, offer_leaf, physical_cost,
 };
 use crate::two::core::comp::{two_preagg_bind_ext_part, two_preagg_compile_bin_mask};
@@ -319,7 +319,7 @@ pub(super) unsafe fn bind_cubes(
         let mut n_nf_preds = 0i32;
         for k in 0..(npred.max(0) as usize) {
             let op = (*(*ctx.u).ps.pred.add(k)).op;
-            if op == TWO_COLOP_ISNULL || op == TWO_COLOP_NOTNULL {
+            if op == TWO_COL_CMP_ISNULL || op == TWO_COL_CMP_NOTNULL {
                 n_nf_preds += 1;
             }
         }

@@ -41,8 +41,8 @@ use crate::common::sift_f2e_pg_pdel_idx_has;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_LT,
-    SIFT_COLOP_NOTNULL,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL,
 };
 use sift_abi::format::{
     SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
@@ -51,7 +51,7 @@ use sift_abi::format::{
 const RC_SLOTS: usize = 64;
 const RC_MIN_RESCANS: u32 = 2;
 
-use sift_pg_f2_storage::storage::abi::consts::{SIFT_KOP_GE, SIFT_KOP_GT};
+use sift_pg_f2_storage::storage::abi::consts::{SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -223,9 +223,9 @@ unsafe fn bound_pred(sc: &mut SiftRescanScan, cols: *const SiftColDef, p: &SiftC
     if p.col != sc.key0 {
         return;
     }
-    if p.op == SIFT_COLOP_ISNULL {
+    if p.op == SIFT_COL_CMP_ISNULL {
         sc.null_only = true;
-    } else if p.op == SIFT_COLOP_NOTNULL {
+    } else if p.op == SIFT_COL_CMP_NOTNULL {
         sc.nonnull = true;
     }
     if p.nvals <= 0 || p.vals.is_null() {
@@ -241,12 +241,12 @@ unsafe fn bound_pred(sc: &mut SiftRescanScan, cols: *const SiftColDef, p: &SiftC
     // SAFETY: integer union member valid for integer leaf predicates.
     let v = unsafe { v0.v.i };
     match p.op {
-        SIFT_COLOP_EQ => {
+        SIFT_COL_CMP_EQ => {
             bound_lower(sc, v, true);
             bound_upper(sc, v, true);
         }
-        SIFT_COLOP_GT | SIFT_COLOP_GE => bound_lower(sc, v, p.op == SIFT_COLOP_GE),
-        SIFT_COLOP_LT | SIFT_COLOP_LE => bound_upper(sc, v, p.op == SIFT_COLOP_LE),
+        SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => bound_lower(sc, v, p.op == SIFT_COL_CMP_GE),
+        SIFT_COL_CMP_LT | SIFT_COL_CMP_LE => bound_upper(sc, v, p.op == SIFT_COL_CMP_LE),
         _ => {}
     }
 }
@@ -460,7 +460,7 @@ pub(crate) unsafe fn rescan_begin_impl(
             if rcv.isnull {
                 continue;
             }
-            if rcv.op == SIFT_KOP_GT || rcv.op == SIFT_KOP_GE {
+            if rcv.op == SIFT_KEY_PRED_GT || rcv.op == SIFT_KEY_PRED_GE {
                 bound_lower(sc, rcv.v0, true);
             } else {
                 bound_upper(sc, rcv.v0, true);

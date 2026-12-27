@@ -3,9 +3,10 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::col::{
-    SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
-    SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
-    SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SUFFIX,
 };
 use sift_host::SiftError;
 
@@ -77,26 +78,29 @@ pub unsafe fn list_free(list: *mut sift_abi::PgList) {
 #[inline]
 pub(crate) fn colop_prior(op: c_int, unit: f64, null_pass: f64) -> (f64, f64) {
     let op_u = op as u32;
-    if op_u == SIFT_COLOP_ISNULL {
+    if op_u == SIFT_COL_CMP_ISNULL {
         return (null_pass, 0.1);
     }
-    if op_u == SIFT_COLOP_NOTNULL {
+    if op_u == SIFT_COL_CMP_NOTNULL {
         return (1.0 - null_pass, 0.1);
     }
-    if op_u == SIFT_COLOP_CONTAINS || op_u == SIFT_COLOP_ICONTAINS || op_u == SIFT_COLOP_SUFFIX {
+    if op_u == SIFT_COL_CMP_CONTAINS
+        || op_u == SIFT_COL_CMP_ICONTAINS
+        || op_u == SIFT_COL_CMP_SUFFIX
+    {
         return (0.2, 15.0);
     }
     let pass = match op_u {
-        x if x == SIFT_COLOP_EQ => 0.1,
-        x if x == SIFT_COLOP_IN || x == SIFT_COLOP_PREFIX => 0.2,
-        x if x == SIFT_COLOP_LT
-            || x == SIFT_COLOP_LE
-            || x == SIFT_COLOP_GT
-            || x == SIFT_COLOP_GE =>
+        x if x == SIFT_COL_CMP_EQ => 0.1,
+        x if x == SIFT_COL_CMP_IN || x == SIFT_COL_CMP_PREFIX => 0.2,
+        x if x == SIFT_COL_CMP_LT
+            || x == SIFT_COL_CMP_LE
+            || x == SIFT_COL_CMP_GT
+            || x == SIFT_COL_CMP_GE =>
         {
             0.5
         }
-        x if x == SIFT_COLOP_NE || x == SIFT_COLOP_NOTIN => 0.9,
+        x if x == SIFT_COL_CMP_NE || x == SIFT_COL_CMP_NOTIN => 0.9,
         _ => 0.5,
     };
     (pass, unit)

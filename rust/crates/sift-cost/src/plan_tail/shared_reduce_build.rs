@@ -4,13 +4,29 @@ use super::host::*;
 use super::shared_reduce::{SR_EXT_APPLY_C, SharedAggKind, SharedReducePlan};
 
 /// Sub-ops for `SR_EXT_APPLY_C` (shared_reduce_build.c).
-pub(crate) const SRB_OP_BUILD_STATES_RTE: i32 = 1;
-pub(crate) const SRB_OP_BUILD_DIM_SUBQ: i32 = 2;
-pub(crate) const SRB_OP_BUILD_REWRITTEN_ARM: i32 = 3;
-pub(crate) const SRB_OP_MUL_COPIES: i32 = 4;
-pub(crate) const SRB_OP_AVG_OUTER: i32 = 5;
-pub(crate) const SRB_OP_INSTALL_CTE: i32 = 6;
-pub(crate) const SRB_OP_UPDATE_SETOP_COLS: i32 = 7;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum SharedReduceOp {
+    BuildStatesRte = 1,
+    BuildDimSubq = 2,
+    BuildRewrittenArm = 3,
+    MulCopies = 4,
+    AvgOuter = 5,
+    InstallCte = 6,
+    UpdateSetopCols = 7,
+}
+
+fn mul_copies<H: PlanTailHost>(h: &H, expr: u64, typ: u64, copies: u64) -> Result<u64, H::Error> {
+    Ok(h.ext(
+        SR_EXT_APPLY_C,
+        expr,
+        typ,
+        copies,
+        SharedReduceOp::MulCopies as i32,
+        &[],
+        &[],
+    )?[0])
+}
 
 fn remap_setop_to_fact<H: PlanTailHost>(
     h: &H,
@@ -42,7 +58,7 @@ fn build_states_query<H: PlanTailHost>(h: &H, sr: &mut SharedReducePlan) -> Resu
         sr.fact_cte,
         0,
         0,
-        SRB_OP_BUILD_STATES_RTE,
+        SharedReduceOp::BuildStatesRte as i32,
         &[],
         &sr.fact_gcols,
     )?;
@@ -127,22 +143,14 @@ fn build_outer_agg<H: PlanTailHost>(
         }
         SharedAggKind::Count => {
             let cv = h.make_var(sr.setop_rti, att, PT_OID_INT8, -1, PT_OID_INVALID)?;
-            let mul = h.ext(
-                SR_EXT_APPLY_C,
-                cv,
-                PT_OID_INT8,
-                copies,
-                SRB_OP_MUL_COPIES,
-                &[],
-                &[],
-            )?[0];
+            let mul = mul_copies(h, cv, PT_OID_INT8, copies)?;
             let s = h.build_sum_of_expr(mul, PT_OID_INT8, 0)?;
             Ok(h.build_func1(1, PT_OID_INT8, s)?)
         }
         SharedAggKind::Sum => {
             let st = h.read_aggref(it.orig)?[0] >> 32;
             let sv = h.make_var(sr.setop_rti, att, st, -1, PT_OID_INVALID)?;
-            let mul = h.ext(SR_EXT_APPLY_C, sv, st, copies, SRB_OP_MUL_COPIES, &[], &[])?[0];
+            let mul = mul_copies(h, sv, st, copies)?;
             let s = h.build_sum_of_expr(mul, st, 0)?;
             let s_type = h.read_aggref(s)?[0] >> 32;
             Ok(h.build_coerce(s, s_type, st)?)
@@ -157,7 +165,7 @@ fn build_outer_agg<H: PlanTailHost>(
                 sr.setop_rti as u64,
                 copies,
                 (st & 0xFFFF_FFFF) | ((out_t & 0xFFFF_FFFF) << 32),
-                SRB_OP_AVG_OUTER,
+                SharedReduceOp::AvgOuter as i32,
                 &[],
                 &[ndim + it.state_col, ndim + it.state_col2],
             )?[0])
@@ -244,7 +252,7 @@ pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
                 sa.orig,
                 sa.dim_from,
                 sa.dim_quals,
-                SRB_OP_BUILD_DIM_SUBQ,
+                SharedReduceOp::BuildDimSubq as i32,
                 &[sa.dim_key, arm_cols],
                 &{
                     let mut v = vec![sa.fact_rti as i32];
@@ -264,7 +272,7 @@ pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
             states_q,
             dq,
             sa.join_eqop,
-            SRB_OP_BUILD_REWRITTEN_ARM,
+            SharedReduceOp::BuildRewrittenArm as i32,
             &[arm_cols],
             &sr.dim_gcols,
         )?[0];
@@ -279,7 +287,7 @@ pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
         sr.q,
         sr.fact_cte,
         states_q,
-        SRB_OP_INSTALL_CTE,
+        SharedReduceOp::InstallCte as i32,
         &new_arms,
         &{
             let mut v = vec![sr.fact_cte_idx, sr.setop_rti as i32];
@@ -292,7 +300,7 @@ pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
         sr.setop,
         new_arms[0],
         sr.arms[0].ref_rti as u64,
-        SRB_OP_UPDATE_SETOP_COLS,
+        SharedReduceOp::UpdateSetopCols as i32,
         &[],
         &[],
     )?;

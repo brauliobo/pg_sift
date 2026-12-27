@@ -25,7 +25,7 @@ use crate::plan::abi::rewrite::{
     F_DATE_TIMESTAMP, RELKIND_PARTITIONED_TABLE, REWRITE_TAG_CONST as TAG_CONST,
     REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_QUERY as TAG_QUERY,
     REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR, TAG_FUNC_EXPR, TAG_NULL_TEST,
-    TAG_OP_EXPR, TYPECACHE_BTREE_OPFAMILY, TYPECACHE_EQ_OPR, TYPECACHE_GT_OPR, TYPECACHE_LT_OPR,
+    TAG_OPER_EXPR, TYPECACHE_BTREE_OPFAMILY, TYPECACHE_EQ_OPR, TYPECACHE_GT_OPR, TYPECACHE_LT_OPR,
     TYPECACHE_RANGE_INFO,
 };
 use crate::plan::bridge::ast_helpers::{
@@ -60,7 +60,7 @@ pub fn date_shift_op(expr: u64) -> Result<u64, SiftError> {
         return Ok(0);
     }
     let a0 = list_nth(f[3], 0)?;
-    if tag_of(a0) != TAG_OP_EXPR {
+    if tag_of(a0) != TAG_OPER_EXPR {
         return Ok(0);
     }
     let eo = node_get(14, a0, 0);
@@ -194,7 +194,7 @@ impl UnionCollapseHost for PlIrHost {
         let mut out_q = BranchQualInput::default();
         let mut out_rhs = 0u64;
         let q = ptr_u(qual);
-        if tag_of(q) != TAG_OP_EXPR {
+        if tag_of(q) != TAG_OPER_EXPR {
             return Ok((out_q, PgPtr::default()));
         }
         let eo = node_get(14, q, 0);

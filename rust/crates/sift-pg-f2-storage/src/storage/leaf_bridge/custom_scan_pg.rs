@@ -37,7 +37,7 @@ sift_pg_base::pg_leaf_calls! {
         (200, 9, 15) => sift_pg_f2exec_make_single_tuple_table_slot(p_0 out, b_0),
         (200, 9, 16) => sift_pg_f2exec_exec_drop_single_tuple_table_slot(p_0),
         (200, 9, 17) => sift_pg_f2exec_exec_copy_slot(p_0, p_1, b_0),
-        (200, 9, 18) => sift_pg_f2exec_tts_ops(p_0, p_1, b_0 out),
+        (200, 9, 18) => sift_pg_f2exec_tts_ops_eq(p_0, p_1, b_0 out),
         (200, 9, 19) => sift_pg_f2exec_exec_qual(p_0, p_1, b_0 out),
         (200, 9, 20) => sift_pg_f2exec_reset_expr_context(p_0),
         (200, 9, 21) => sift_pg_f2exec_ecxt_scantuple(p_0, p_1),

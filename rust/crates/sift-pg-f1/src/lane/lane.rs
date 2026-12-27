@@ -372,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
                             format!("Lane {l} of write buffer {} is a cycle.", e.generation),
                         ));
                     }
-                    crate::guard::host_try(|eb2| {
+                    crate::guard::call_host(|eb2| {
                         {
                             sift_f1lt_copy_data_page_try(
                                 index,

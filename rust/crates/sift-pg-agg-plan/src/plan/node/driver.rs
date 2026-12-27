@@ -63,30 +63,34 @@ impl Default for CExecArgs {
     }
 }
 
-const EOP_BEGIN_INIT: u32 = 1;
-const EOP_BEGIN_SOURCES: u32 = 2;
-const EOP_BEGIN_AFTER_FORMATS: u32 = 3;
-const EOP_BEGIN_STAR_AND_TAIL: u32 = 4;
-const EOP_CHECK_FUSABLE: u32 = 5;
-const EOP_REGISTER_ARM: u32 = 6;
-const EOP_BIND_PARAMS: u32 = 7;
-const EOP_PACER_BEGIN: u32 = 8;
-const EOP_PACER_END: u32 = 9;
-const EOP_RUN_PREP: u32 = 10;
-const EOP_RUN_ROWS_INIT: u32 = 11;
-const EOP_RUN_ROWS_SOURCE: u32 = 12;
-const EOP_RUN_ROWS_FINISH: u32 = 13;
-const EOP_FUSED_INFO: u32 = 14;
-const EOP_FUSED_TRY_ARM: u32 = 15;
-const EOP_FUSED_APPLY_KEEP: u32 = 16;
-const EOP_FUSED_RUN_ALONE: u32 = 17;
-const EOP_FUSED_UNNEST: u32 = 18;
-const EOP_FUSED_SCAN_PASSES: u32 = 19;
-const EOP_RUN_SINGLE_AND_TOPK: u32 = 20;
-const EOP_END_STATS_AND_TEARDOWN: u32 = 22;
-const EOP_END_APPLY_STATS: u32 = 23;
-const EOP_RESCAN: u32 = 24;
-const EOP_PAR_ESTIMATE: u32 = 25;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ExecNodeOp {
+    BeginInit = 1,
+    BeginSources = 2,
+    BeginAfterFormats = 3,
+    BeginStarAndTail = 4,
+    CheckFusable = 5,
+    RegisterArm = 6,
+    BindParams = 7,
+    PacerBegin = 8,
+    PacerEnd = 9,
+    RunPrep = 10,
+    RunRowsInit = 11,
+    RunRowsSource = 12,
+    RunRowsFinish = 13,
+    FusedInfo = 14,
+    FusedTryArm = 15,
+    FusedApplyKeep = 16,
+    FusedRunAlone = 17,
+    FusedUnnest = 18,
+    FusedScanPasses = 19,
+    RunSingleAndTopk = 20,
+    EndStatsAndTeardown = 22,
+    EndApplyStats = 23,
+    Rescan = 24,
+    ParEstimate = 25,
+}
 
 use crate::plan::node::scan::exec_host;
 
@@ -201,7 +205,7 @@ pub fn exec_begin_run(
         i32_a: eflags,
         ..CExecArgs::default()
     };
-    exec_op(EOP_BEGIN_INIT, &mut a)?;
+    exec_op(ExecNodeOp::BeginInit as u32, &mut a)?;
     // SAFETY: `a.ptr_b` is the unpacked `CSiftAggSpec`.
     let sp = unsafe { &*a.ptr_b.cast::<CSiftAggSpec>() };
     let nsources = exec_source_count(sp.parts_none, sp.nparts);
@@ -212,14 +216,14 @@ pub fn exec_begin_run(
         i32_b: nsources,
         ..CExecArgs::default()
     };
-    exec_op(EOP_BEGIN_SOURCES, &mut s)?;
+    exec_op(ExecNodeOp::BeginSources as u32, &mut s)?;
     let mut af = CExecArgs {
         st,
         ptr_a: estate.cast(),
         i32_a: eflags,
         ..CExecArgs::default()
     };
-    exec_op(EOP_BEGIN_AFTER_FORMATS, &mut af)?;
+    exec_op(ExecNodeOp::BeginAfterFormats as u32, &mut af)?;
     if af.flag_a {
         return Ok(());
     }
@@ -230,13 +234,13 @@ pub fn exec_begin_run(
         flag_a: af.flag_b,
         ..CExecArgs::default()
     };
-    exec_op(EOP_BEGIN_STAR_AND_TAIL, &mut tail)?;
+    exec_op(ExecNodeOp::BeginStarAndTail as u32, &mut tail)?;
     if tail.flag_a {
         let mut cf = CExecArgs {
             st,
             ..CExecArgs::default()
         };
-        exec_op(EOP_CHECK_FUSABLE, &mut cf)?;
+        exec_op(ExecNodeOp::CheckFusable as u32, &mut cf)?;
         if cf.flag_a {
             let mut ra = CExecArgs {
                 st,
@@ -245,7 +249,7 @@ pub fn exec_begin_run(
                 u32_a: cf.u32_a,
                 ..CExecArgs::default()
             };
-            exec_op(EOP_REGISTER_ARM, &mut ra)?;
+            exec_op(ExecNodeOp::RegisterArm as u32, &mut ra)?;
         }
     }
     let mut fin = CExecArgs {
@@ -255,7 +259,7 @@ pub fn exec_begin_run(
         flag_b: true,
         ..CExecArgs::default()
     };
-    exec_op(EOP_BEGIN_STAR_AND_TAIL, &mut fin)
+    exec_op(ExecNodeOp::BeginStarAndTail as u32, &mut fin)
 }
 
 /// Drives `exec_agg_bind_params` (`src/agg/exec.c`).
@@ -264,7 +268,7 @@ pub fn exec_bind_params_run(st: *mut c_void) -> Result<(), SiftError> {
         st,
         ..CExecArgs::default()
     };
-    exec_op(EOP_BIND_PARAMS, &mut a)
+    exec_op(ExecNodeOp::BindParams as u32, &mut a)
 }
 
 fn run_fused_inner(
@@ -277,7 +281,7 @@ fn run_fused_inner(
         ptr_a: cohort,
         ..CExecArgs::default()
     };
-    exec_op(EOP_FUSED_INFO, &mut info)?;
+    exec_op(ExecNodeOp::FusedInfo as u32, &mut info)?;
     let narms = info.i32_a.max(0) as usize;
     let total_budget = info.u64_a;
     let is_unnest = info.flag_a;
@@ -291,7 +295,7 @@ fn run_fused_inner(
             flag_a: true,
             ..CExecArgs::default()
         };
-        exec_op(EOP_FUSED_INFO, &mut q)?;
+        exec_op(ExecNodeOp::FusedInfo as u32, &mut q)?;
         // SAFETY: `q.ptr_b` is `owner->spec` (`*const CSiftAggSpec`).
         ranks[i] = unsafe { spec_star_rank(q.ptr_b.cast::<CSiftAggSpec>(), q.flag_c) };
         detached[i] = q.flag_b;
@@ -311,7 +315,7 @@ fn run_fused_inner(
             i32_a: i as c_int,
             ..CExecArgs::default()
         };
-        exec_op(EOP_FUSED_TRY_ARM, &mut ta)?;
+        exec_op(ExecNodeOp::FusedTryArm as u32, &mut ta)?;
         if ta.flag_a {
             if lead_kept.is_null() {
                 lead_kept = ta.ptr_c;
@@ -331,7 +335,7 @@ fn run_fused_inner(
         i32_a: narms as c_int,
         ..CExecArgs::default()
     };
-    exec_op(EOP_FUSED_APPLY_KEEP, &mut ka)?;
+    exec_op(ExecNodeOp::FusedApplyKeep as u32, &mut ka)?;
     let fused = ka.flag_a;
     for owner in alone {
         let mut al = CExecArgs {
@@ -340,7 +344,7 @@ fn run_fused_inner(
             ptr_b: estate.cast(),
             ..CExecArgs::default()
         };
-        exec_op(EOP_FUSED_RUN_ALONE, &mut al)?;
+        exec_op(ExecNodeOp::FusedRunAlone as u32, &mut al)?;
     }
     if !fused {
         return Ok(());
@@ -350,7 +354,7 @@ fn run_fused_inner(
         ptr_a: cohort,
         ..CExecArgs::default()
     };
-    exec_op(EOP_FUSED_INFO, &mut post)?;
+    exec_op(ExecNodeOp::FusedInfo as u32, &mut post)?;
     let share = arm_budget_share(total_budget, post.i32_a);
     let mut run_a = CExecArgs {
         st,
@@ -362,9 +366,9 @@ fn run_fused_inner(
     };
     exec_op(
         if is_unnest {
-            EOP_FUSED_UNNEST
+            ExecNodeOp::FusedUnnest as u32
         } else {
-            EOP_FUSED_SCAN_PASSES
+            ExecNodeOp::FusedScanPasses as u32
         },
         &mut run_a,
     )
@@ -379,7 +383,7 @@ fn run_rows_inner(
         ptr_a: estate.cast(),
         ..CExecArgs::default()
     };
-    exec_op(EOP_RUN_ROWS_INIT, &mut rp)?;
+    exec_op(ExecNodeOp::RunRowsInit as u32, &mut rp)?;
     let skip = rp.i64_a;
     let skip_rows = rows_skip_for_spec(rp.i32_a, skip);
     let nsources = rp.i32_b;
@@ -390,7 +394,7 @@ fn run_rows_inner(
         flag_a: true,
         ..CExecArgs::default()
     };
-    exec_op(EOP_RUN_ROWS_INIT, &mut init2)?;
+    exec_op(ExecNodeOp::RunRowsInit as u32, &mut init2)?;
     for k in 0..nsources {
         let mut src = CExecArgs {
             st,
@@ -398,7 +402,7 @@ fn run_rows_inner(
             i32_a: k,
             ..CExecArgs::default()
         };
-        exec_op(EOP_RUN_ROWS_SOURCE, &mut src)?;
+        exec_op(ExecNodeOp::RunRowsSource as u32, &mut src)?;
     }
     let mut fin = CExecArgs {
         st,
@@ -406,7 +410,7 @@ fn run_rows_inner(
         i64_a: skip,
         ..CExecArgs::default()
     };
-    exec_op(EOP_RUN_ROWS_FINISH, &mut fin)
+    exec_op(ExecNodeOp::RunRowsFinish as u32, &mut fin)
 }
 
 /// Drives `agg_run` + `agg_run_scan` + `agg_run_fused` + `agg_run_rows` (`src/agg/exec.c`).
@@ -415,7 +419,7 @@ pub fn exec_run_run(
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     let mut p0 = CExecArgs::default();
-    exec_op(EOP_PACER_BEGIN, &mut p0)?;
+    exec_op(ExecNodeOp::PacerBegin as u32, &mut p0)?;
     let (sampled, t0) = (p0.flag_a, p0.i64_a);
 
     let mut prep = CExecArgs {
@@ -423,7 +427,7 @@ pub fn exec_run_run(
         ptr_a: estate.cast(),
         ..CExecArgs::default()
     };
-    exec_op(EOP_RUN_PREP, &mut prep)?;
+    exec_op(ExecNodeOp::RunPrep as u32, &mut prep)?;
     let scan_res = if prep.flag_a {
         Ok(())
     } else if prep.flag_b {
@@ -438,7 +442,7 @@ pub fn exec_run_run(
                 flag_a: false,
                 ..CExecArgs::default()
             };
-            exec_op(EOP_RUN_SINGLE_AND_TOPK, &mut sg)
+            exec_op(ExecNodeOp::RunSingleAndTopk as u32, &mut sg)
         };
         r.and_then(|()| {
             let mut tk = CExecArgs {
@@ -447,7 +451,7 @@ pub fn exec_run_run(
                 flag_a: true,
                 ..CExecArgs::default()
             };
-            exec_op(EOP_RUN_SINGLE_AND_TOPK, &mut tk)
+            exec_op(ExecNodeOp::RunSingleAndTopk as u32, &mut tk)
         })
     };
 
@@ -459,7 +463,7 @@ pub fn exec_run_run(
             i64_a: t0,
             ..CExecArgs::default()
         };
-        exec_op(EOP_PACER_END, &mut p1)?;
+        exec_op(ExecNodeOp::PacerEnd as u32, &mut p1)?;
     }
     Ok(())
 }
@@ -478,7 +482,7 @@ pub unsafe fn exec_end_run(
         flag_a: false,
         ..CExecArgs::default()
     };
-    exec_op(EOP_END_STATS_AND_TEARDOWN, &mut cs)?;
+    exec_op(ExecNodeOp::EndStatsAndTeardown as u32, &mut cs)?;
     // SAFETY: `stats` is a valid readable `CSiftAggScanStats`.
     let s = unsafe { &*stats };
     let inp = FoldStatsInput {
@@ -527,14 +531,14 @@ pub unsafe fn exec_end_run(
             ptr_a: vals.as_ptr().cast_mut().cast(),
             ..CExecArgs::default()
         };
-        exec_op(EOP_END_APPLY_STATS, &mut ap)?;
+        exec_op(ExecNodeOp::EndApplyStats as u32, &mut ap)?;
     }
     let mut td = CExecArgs {
         st,
         flag_a: true,
         ..CExecArgs::default()
     };
-    exec_op(EOP_END_STATS_AND_TEARDOWN, &mut td)
+    exec_op(ExecNodeOp::EndStatsAndTeardown as u32, &mut td)
 }
 
 /// Drives `agg_rescan` (`src/agg/exec.c`).
@@ -543,7 +547,7 @@ pub fn exec_rescan_run(st: *mut c_void) -> Result<(), SiftError> {
         st,
         ..CExecArgs::default()
     };
-    exec_op(EOP_RESCAN, &mut a)
+    exec_op(ExecNodeOp::Rescan as u32, &mut a)
 }
 
 /// Drives `agg_par_estimate` (`src/agg/exec.c`).
@@ -553,6 +557,6 @@ pub fn exec_par_estimate_run(st: *mut c_void, pcxt: *mut c_void) -> Result<usize
         ptr_a: pcxt,
         ..CExecArgs::default()
     };
-    exec_op(EOP_PAR_ESTIMATE, &mut a)?;
+    exec_op(ExecNodeOp::ParEstimate as u32, &mut a)?;
     Ok(a.u64_a as usize)
 }

@@ -59,8 +59,8 @@ pub(super) use crate::f2::preagg::derived_host_ops::{
 pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_plan_collect_sources, sift_host_derived_preagg_spec_meta,
 };
-pub(super) use crate::f2::preagg::host_try::sift_derived_rec_get_try;
 pub(super) use crate::f2::preagg::part_helpers::pg_memctx_switch as MemoryContextSwitchTo;
+pub(super) use crate::f2::preagg::trampoline::sift_derived_rec_get_try;
 pub mod dv_bits;
 pub mod dv_diff;
 pub mod par_exec;

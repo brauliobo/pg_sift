@@ -25,7 +25,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_simd::hll::{hll_count_zeros, hll_merge_max, hll_merge_packed6, hll_pack_6bit};
 use sift_sketches::hll::{
     HLL_DENSE_BLOB_LEN, HLL_DENSE_PAYLOAD_LEN, HLL_FORM_DENSE, HLL_FORM_LIST, HLL_HDR_LEN, HLL_M,
-    HLL_P, HLL_SPARSE_LIMIT, HLL_TOP_RANK, Hll, estimate_from_rank_counts, hash_bytes, hash_i32,
+    HLL_MAX_RANK, HLL_P, HLL_SPARSE_LIMIT, Hll, estimate_from_rank_counts, hash_bytes, hash_i32,
     hash_i64,
 };
 
@@ -237,7 +237,7 @@ pub unsafe extern "C" fn sift_hll_add(h: *mut SiftHll, hash: u64) {
     let rank = if w != 0 {
         w.leading_zeros() + 1
     } else {
-        u32::from(HLL_TOP_RANK)
+        u32::from(HLL_MAX_RANK)
     };
     // SAFETY: caller guarantees `h` is initialized.
     unsafe { put(&mut *h, reg, rank) };
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
         }
         let h = &mut *h;
         let m_f = HLL_M as f64;
-        let mut cnt = [0u32; HLL_TOP_RANK as usize + 1];
+        let mut cnt = [0u32; HLL_MAX_RANK as usize + 1];
 
         if !h.r.is_null() {
             let regs = slice::from_raw_parts(h.r, HLL_M);
@@ -334,7 +334,7 @@ pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
                 }
             }
             for &r in regs {
-                let idx = (r as usize).min(HLL_TOP_RANK as usize);
+                let idx = (r as usize).min(HLL_MAX_RANK as usize);
                 cnt[idx] += 1;
             }
         } else {
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_hll_estimate(h: *mut SiftHll) -> i64 {
             if !h.e.is_null() && h.n > 0 {
                 let entries = slice::from_raw_parts(h.e, h.n as usize);
                 for &ent in entries {
-                    let rank = ((ent & 63) as usize).min(HLL_TOP_RANK as usize);
+                    let rank = ((ent & 63) as usize).min(HLL_MAX_RANK as usize);
                     cnt[rank] += 1;
                 }
             }

@@ -1,6 +1,7 @@
 //! Rust orchestration for `group_key_datums`, `group_agg_datum`, `group_tlht_next`,
 //! `group_bulk_*`, `sift_agg_group_fold_rec`, `group_raise_overflow`, and `group_ht_any`.
 
+use crate::leaf::LeafOp;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -34,7 +35,7 @@ use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
 
 use crate::abi::pg_leaves::c_try;
-use crate::leaf::{LOP_DIST_CALLBACK_OP, LOP_GROUP_DATUM_OP, SiftAggLeafArgs};
+use crate::leaf::SiftAggLeafArgs;
 use sift_host::SiftError;
 
 use crate::consts::AGG_KEYS_ALL;
@@ -129,7 +130,7 @@ pub(crate) unsafe fn agg_datum(
                     &[8, u64::from(mask)],
                     &[],
                 );
-                let [_, _, value, null_flag, ..] = args.dispatch(LOP_GROUP_DATUM_OP)?.u;
+                let [_, _, value, null_flag, ..] = args.dispatch(LeafOp::GroupDatumOp as u32)?.u;
                 return Ok((value, null_flag != 0));
             }
         };
@@ -378,7 +379,7 @@ pub unsafe fn sift_rs_group_fold_rec(
             let ai = &*acc.add(j);
             if !ai.str_ptr.is_null() {
                 let st = crate::leaf::leaf_void(
-                    LOP_DIST_CALLBACK_OP,
+                    LeafOp::DistCallbackOp as u32,
                     &[
                         (&raw mut (*g).tx).cast(),
                         dst.cast(),

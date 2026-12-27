@@ -4,11 +4,12 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{
-    SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
-    SIFT_COLOP_IEQ, SIFT_COLOP_IIN, SIFT_COLOP_IN, SIFT_COLOP_IPREFIX, SIFT_COLOP_ISNULL,
-    SIFT_COLOP_JSON_TYPE, SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
-    SIFT_COLOP_NOTCONTAINS, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX,
-    SIFT_COLOP_SHAPE, SIFT_COLOP_SUFFIX, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN,
+    SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
+    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE,
+    SIFT_COL_CMP_SUFFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -114,14 +115,17 @@ fn windows(s: &[u8], ascii_only: bool, out: &mut [u64; MAX_TRIGRAMS]) -> u32 {
 
 #[inline]
 const fn colop_is_ext(op: i32) -> bool {
-    op >= (SIFT_COLOP_IPREFIX as i32)
+    op >= (SIFT_COL_CMP_IPREFIX as i32)
 }
 
 #[inline]
 const fn colop_scans(op: i32) -> bool {
     matches!(
         op as u32,
-        SIFT_COLOP_CONTAINS | SIFT_COLOP_NOTCONTAINS | SIFT_COLOP_ICONTAINS | SIFT_COLOP_SUFFIX
+        SIFT_COL_CMP_CONTAINS
+            | SIFT_COL_CMP_NOTCONTAINS
+            | SIFT_COL_CMP_ICONTAINS
+            | SIFT_COL_CMP_SUFFIX
     ) || colop_is_ext(op)
 }
 
@@ -140,15 +144,15 @@ fn int_holds(p: &CColPred, v: i64) -> bool {
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let vals = unsafe { slice::from_raw_parts(p.vals, p.nvals.max(0) as usize) };
     match p.op as u32 {
-        SIFT_COLOP_EQ => v == (vals[0].v_bits as i64),
-        SIFT_COLOP_NE => v != (vals[0].v_bits as i64),
-        SIFT_COLOP_LT => v < (vals[0].v_bits as i64),
-        SIFT_COLOP_LE => v <= (vals[0].v_bits as i64),
-        SIFT_COLOP_GT => v > (vals[0].v_bits as i64),
-        SIFT_COLOP_GE => v >= (vals[0].v_bits as i64),
+        SIFT_COL_CMP_EQ => v == (vals[0].v_bits as i64),
+        SIFT_COL_CMP_NE => v != (vals[0].v_bits as i64),
+        SIFT_COL_CMP_LT => v < (vals[0].v_bits as i64),
+        SIFT_COL_CMP_LE => v <= (vals[0].v_bits as i64),
+        SIFT_COL_CMP_GT => v > (vals[0].v_bits as i64),
+        SIFT_COL_CMP_GE => v >= (vals[0].v_bits as i64),
         _ => {
             let found = vals.iter().any(|x| (x.v_bits as i64) == v);
-            found == (p.op == (SIFT_COLOP_IN as i32))
+            found == (p.op == (SIFT_COL_CMP_IN as i32))
         }
     }
 }
@@ -163,17 +167,18 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
         0
     };
     match p.op as u32 {
-        SIFT_COLOP_EQ | SIFT_COLOP_NE => {
+        SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE => {
             let diff = (c as u64).wrapping_sub(base as u64);
             let hit = if diff < SKIP_SPAN { 1u64 << diff } else { 0 };
-            if p.op == (SIFT_COLOP_EQ as i32) {
+            if p.op == (SIFT_COL_CMP_EQ as i32) {
                 hit
             } else {
                 !hit
             }
         }
-        SIFT_COLOP_LT | SIFT_COLOP_GE | SIFT_COLOP_LE | SIFT_COLOP_GT => {
-            let incl = u64::from(p.op == (SIFT_COLOP_LE as i32) || p.op == (SIFT_COLOP_GT as i32));
+        SIFT_COL_CMP_LT | SIFT_COL_CMP_GE | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT => {
+            let incl =
+                u64::from(p.op == (SIFT_COL_CMP_LE as i32) || p.op == (SIFT_COL_CMP_GT as i32));
             let d = (c as u64).wrapping_sub(base as u64);
             let hit = if c < base {
                 0
@@ -187,7 +192,7 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
                     (1u64 << n) - 1
                 }
             };
-            if p.op == (SIFT_COLOP_LT as i32) || p.op == (SIFT_COLOP_LE as i32) {
+            if p.op == (SIFT_COL_CMP_LT as i32) || p.op == (SIFT_COL_CMP_LE as i32) {
                 hit
             } else {
                 !hit
@@ -206,7 +211,7 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
                 hit |= 1u64 << diff;
                 lo += 1;
             }
-            if p.op == (SIFT_COLOP_IN as i32) {
+            if p.op == (SIFT_COL_CMP_IN as i32) {
                 hit
             } else {
                 !hit
@@ -249,7 +254,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                 }
                 if q.is_int {
                     let set_op =
-                        p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32);
+                        p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
                     let ivals = if q.ivals.is_null() {
                         &[]
                     } else {
@@ -270,7 +275,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                             pay[o + 7],
                         ]);
                         let yes = if set_op {
-                            ivals.binary_search(&v).is_ok() == (p.op == (SIFT_COLOP_IN as i32))
+                            ivals.binary_search(&v).is_ok() == (p.op == (SIFT_COL_CMP_IN as i32))
                         } else {
                             int_holds(p, v)
                         };

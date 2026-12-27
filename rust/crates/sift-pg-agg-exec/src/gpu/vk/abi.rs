@@ -5,9 +5,9 @@ use core::ffi::{c_char, c_int, c_void};
 
 // ---- Public SiftVk limits & constants ----
 pub use crate::consts::{
-    SIFT_VK_AK_COUNT_STAR, SIFT_VK_AK_MAX, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F,
-    SIFT_VK_AK_SUM_F, SIFT_VK_GRANULE_ROWS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS,
-    SIFT_VK_NONE8, SIFT_VK_OP_LOAD_COL, SIFT_VK_OP_MASK_AND, SIFT_VK_T_F64, SIFT_VK_T_I32,
+    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_AK_COUNT_STAR, SIFT_VK_AK_MAX,
+    SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F, SIFT_VK_GRANULE_ROWS,
+    SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8, SIFT_VK_T_F64, SIFT_VK_T_I32,
     SIFT_VK_T_I64,
 };
 pub const SIFT_VK_RETRY_WORDS: u32 = SIFT_VK_GRANULE_ROWS / 64;
@@ -74,11 +74,11 @@ pub const SIFT_VK_CF_LZ4: u32 = 1;
 pub const SIFT_VK_CF_ALL_VALID: u32 = 2;
 pub const SIFT_VK_CF_ALL_NULL: u32 = 4;
 
-pub const SIFT_VK_OP_LOAD_CONST: u32 = 1;
-pub const SIFT_VK_OP_CAST: u32 = 3;
-pub const SIFT_VK_OP_CMP: u32 = 10;
-pub const SIFT_VK_OP_ACT_NOTFALSE: u32 = 23;
-pub use crate::consts::SIFT_VK_OP_WORDS;
+pub const SIFT_VK_ACT_LOAD_CONST: u32 = 1;
+pub const SIFT_VK_ACT_CAST: u32 = 3;
+pub const SIFT_VK_ACT_CMP: u32 = 10;
+pub const SIFT_VK_ACT_ACT_NOTFALSE: u32 = 23;
+pub use crate::consts::SIFT_VK_ACT_WORDS;
 
 pub const SIFT_VK_CMP_LT: u32 = 2;
 pub const SIFT_VK_CMP_LE: u32 = 3;

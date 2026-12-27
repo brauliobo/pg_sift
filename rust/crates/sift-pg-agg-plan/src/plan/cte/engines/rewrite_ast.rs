@@ -156,7 +156,10 @@ where
         Ok(fd_get(cte, FD_CTE_QUERY))
     }
     fn set_children(&self, node: u64) -> Result<(u64, u64), Self::Error> {
-        Ok((fd_get(node, FD_SETOP_LARG), fd_get(node, FD_SETOP_RARG)))
+        Ok((
+            fd_get(node, FD_SET_COMBINE_LARG),
+            fd_get(node, FD_SET_COMBINE_RARG),
+        ))
     }
     fn contains_var(&self, node: u64) -> Result<bool, Self::Error> {
         Ok(node != 0 && pred(109, node, 0, 0)? != 0)

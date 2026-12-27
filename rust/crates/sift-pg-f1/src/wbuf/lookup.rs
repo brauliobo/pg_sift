@@ -118,7 +118,7 @@ fn leaf_victim() -> *mut WbufLeafC {
 }
 
 /// Cache callback: oldest unpinned lookup leaf tick.
-#[unsafe(export_name = "r3_b_lookup_cache_oldest")]
+#[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_oldest")]
 pub extern "C" fn lookup_cache_oldest(_ctx: *mut c_void) -> u64 {
     let lf = leaf_victim();
     if lf.is_null() {
@@ -130,7 +130,7 @@ pub extern "C" fn lookup_cache_oldest(_ctx: *mut c_void) -> u64 {
 }
 
 /// Cache callback: evict oldest unpinned lookup leaf.
-#[unsafe(export_name = "r3_b_lookup_cache_evict")]
+#[unsafe(export_name = "sift_rs_f1_wbuf_lookup_cache_evict")]
 pub extern "C" fn lookup_cache_evict(_ctx: *mut c_void) -> bool {
     let lf = leaf_victim();
     if lf.is_null() {

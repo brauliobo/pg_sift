@@ -248,7 +248,7 @@ pub const LQ_TH_FINISH_EVAL: u32 = 32;
 pub const LQ_TH_CLOSE_PG: u32 = 33;
 pub const LQ_TH_STORE_SLOT: u32 = 34;
 pub const LQ_GTOPK_SORT_END: u32 = 35;
-pub const LQ_DROP_SLOT: u32 = 36;
+pub const LQ_RELEASE_SLOT: u32 = 36;
 pub const LQ_BSORT_END: u32 = 37;
 pub const LQ_OWN_DROP: u32 = 39;
 pub const LQ_TX_LIVE: u32 = 40;
@@ -262,63 +262,103 @@ pub const LQ_FMASKS_ROWS: u32 = 49;
 pub const LQ_GROUP_SET_NEEDS_CHECK: u32 = 50;
 pub const LQ_AGG_SET_BYTES: u32 = 51;
 
-pub const LOP_MCXT_CREATE: u32 = 1;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum LeafOp {
+    McxtCreate = 1,
+    ExecProcNode = 12,
+    PutDatumByref = 15,
+    Du64gOp = 19,
+    FusedOp = 22,
+    HbytesOp = 23,
+    MemOp = 25,
+    CellsEnter = 27,
+    RwInitSlot = 32,
+    RwSortOp = 33,
+    RwFifoOp = 34,
+    FirstInit = 41,
+    FirstPassNew = 42,
+    FirstRowHash = 43,
+    FirstSameHeld = 44,
+    FirstBeforeHeld = 45,
+    FirstSortOffer = 48,
+    FirstSortNext = 49,
+    FirstTstoreGet = 50,
+    PsInitDatumCol = 55,
+    GtopkInit = 58,
+    GtopkCmp = 59,
+    GtopkRow = 60,
+    GtopkSort = 61,
+    TopkHaving = 62,
+    RowsInit = 63,
+    RowsBsort = 64,
+    RowsDatum = 65,
+    ThInit = 66,
+    ThEvalSpine = 67,
+    ThSaveRow = 68,
+    ThEq = 69,
+    ThProbeEval = 70,
+    ThSpillRow = 71,
+    ThPutCell = 72,
+    ThRestoreRow = 73,
+    TfPutStrview = 76,
+    TfEvalExpr = 78,
+    TfSlotGetattr = 79,
+    WinCb = 82,
+    VetOp = 84,
+    GpuOp = 85,
+    GroupDatumOp = 86,
+    DistCallbackOp = 94,
+}
 
-pub const LOP_EXEC_PROC_NODE: u32 = 12;
-
-pub const LOP_PUT_DATUM_BYREF: u32 = 15;
-
-pub const LOP_DU64G_OP: u32 = 19;
-
-pub const LOP_FUSED_OP: u32 = 22;
-pub const LOP_HBYTES_OP: u32 = 23;
-
-pub const LOP_MEM_OP: u32 = 25;
-
-pub const LOP_CELLS_ENTER: u32 = 27;
-
-pub const LOP_RW_INIT_SLOT: u32 = 32;
-pub const LOP_RW_SORT_OP: u32 = 33;
-pub const LOP_RW_FIFO_OP: u32 = 34;
-
-pub const LOP_FIRST_INIT: u32 = 41;
-pub const LOP_FIRST_PASS_NEW: u32 = 42;
-pub const LOP_FIRST_ROW_HASH: u32 = 43;
-pub const LOP_FIRST_SAME_HELD: u32 = 44;
-pub const LOP_FIRST_BEFORE_HELD: u32 = 45;
-
-pub const LOP_FIRST_SORT_OFFER: u32 = 48;
-pub const LOP_FIRST_SORT_NEXT: u32 = 49;
-pub const LOP_FIRST_TSTORE_GET: u32 = 50;
-
-pub const LOP_PS_INIT_DATUM_COL: u32 = 55;
-
-pub const LOP_GTOPK_INIT: u32 = 58;
-pub const LOP_GTOPK_CMP: u32 = 59;
-pub const LOP_GTOPK_ROW: u32 = 60;
-pub const LOP_GTOPK_SORT: u32 = 61;
-pub const LOP_TOPK_HAVING: u32 = 62;
-pub const LOP_ROWS_INIT: u32 = 63;
-pub const LOP_ROWS_BSORT: u32 = 64;
-pub const LOP_ROWS_DATUM: u32 = 65;
-pub const LOP_TH_INIT: u32 = 66;
-pub const LOP_TH_EVAL_SPINE: u32 = 67;
-pub const LOP_TH_SAVE_ROW: u32 = 68;
-pub const LOP_TH_EQ: u32 = 69;
-pub const LOP_TH_PROBE_EVAL: u32 = 70;
-pub const LOP_TH_SPILL_ROW: u32 = 71;
-pub const LOP_TH_PUT_CELL: u32 = 72;
-pub const LOP_TH_RESTORE_ROW: u32 = 73;
-
-pub const LOP_TF_PUT_STRVIEW: u32 = 76;
-
-pub const LOP_TF_EVAL_EXPR: u32 = 78;
-pub const LOP_TF_SLOT_GETATTR: u32 = 79;
-
-pub const LOP_WIN_CB: u32 = 82;
-
-pub const LOP_VET_OP: u32 = 84;
-pub const LOP_GPU_OP: u32 = 85;
-pub const LOP_GROUP_DATUM_OP: u32 = 86;
-
-pub const LOP_DIST_CALLBACK_OP: u32 = 94;
+impl LeafOp {
+    pub const fn from_raw(raw: u32) -> Option<Self> {
+        match raw {
+            1 => Some(Self::McxtCreate),
+            12 => Some(Self::ExecProcNode),
+            15 => Some(Self::PutDatumByref),
+            19 => Some(Self::Du64gOp),
+            22 => Some(Self::FusedOp),
+            23 => Some(Self::HbytesOp),
+            25 => Some(Self::MemOp),
+            27 => Some(Self::CellsEnter),
+            32 => Some(Self::RwInitSlot),
+            33 => Some(Self::RwSortOp),
+            34 => Some(Self::RwFifoOp),
+            41 => Some(Self::FirstInit),
+            42 => Some(Self::FirstPassNew),
+            43 => Some(Self::FirstRowHash),
+            44 => Some(Self::FirstSameHeld),
+            45 => Some(Self::FirstBeforeHeld),
+            48 => Some(Self::FirstSortOffer),
+            49 => Some(Self::FirstSortNext),
+            50 => Some(Self::FirstTstoreGet),
+            55 => Some(Self::PsInitDatumCol),
+            58 => Some(Self::GtopkInit),
+            59 => Some(Self::GtopkCmp),
+            60 => Some(Self::GtopkRow),
+            61 => Some(Self::GtopkSort),
+            62 => Some(Self::TopkHaving),
+            63 => Some(Self::RowsInit),
+            64 => Some(Self::RowsBsort),
+            65 => Some(Self::RowsDatum),
+            66 => Some(Self::ThInit),
+            67 => Some(Self::ThEvalSpine),
+            68 => Some(Self::ThSaveRow),
+            69 => Some(Self::ThEq),
+            70 => Some(Self::ThProbeEval),
+            71 => Some(Self::ThSpillRow),
+            72 => Some(Self::ThPutCell),
+            73 => Some(Self::ThRestoreRow),
+            76 => Some(Self::TfPutStrview),
+            78 => Some(Self::TfEvalExpr),
+            79 => Some(Self::TfSlotGetattr),
+            82 => Some(Self::WinCb),
+            84 => Some(Self::VetOp),
+            85 => Some(Self::GpuOp),
+            86 => Some(Self::GroupDatumOp),
+            94 => Some(Self::DistCallbackOp),
+            _ => None,
+        }
+    }
+}

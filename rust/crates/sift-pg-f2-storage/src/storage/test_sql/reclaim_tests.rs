@@ -48,7 +48,7 @@ use crate::host::{
 use sift_cost::card_stats::{CSTAT_HAS_HIST, CSTAT_HAS_RANGE, CardPredKind};
 
 const F2T_DV_ARRAY_MAX: u16 = 512;
-const F2T_COLOP_GE: i32 = 6;
+const F2T_COL_CMP_GE: i32 = 6;
 const F2T_PIN_ACTIVE_WORDS: usize = 128;
 
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
@@ -489,7 +489,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         last.v_bits = last_val as u64;
         let mut preds: [CColPred; 33] = zeroed();
         for (k, p) in preds.iter_mut().enumerate() {
-            p.op = F2T_COLOP_GE;
+            p.op = F2T_COL_CMP_GE;
             p.nvals = 1;
             p.vals = if k == 32 { &last } else { &low };
         }

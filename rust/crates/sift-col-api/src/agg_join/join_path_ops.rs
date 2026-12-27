@@ -2,12 +2,12 @@
 //! Sift Hash Join classification, key-family checking, resolvability,
 //! gather-materialize inner rewrite, cost modeling, and parallel path planning.
 
+use super::host::AggJoinOp;
 use super::host::{
-    GJ_ANTI, GJ_INNER, GJ_LEFT, GJ_SEMI, JoinHost, NTAG_OPEXPR, NTAG_VAR, OP_CONTAIN_VOLATILE,
-    OP_EXPR_TYPE, OP_OPEXPR_INFO, OP_PATH_CHILDREN, OP_VAR_INFO, PG_JOIN_ANTI, PG_JOIN_FULL,
-    PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PIPE_MAX_COLS, PTAG_CUSTOM,
-    PTAG_GATHER, PTAG_GATHER_MERGE, PTAG_NEST, PTAG_PROJ, PTAG_SUBQUERY, SSJ_ANTI, SSJ_FULL,
-    SSJ_INNER, SSJ_LEFT, SSJ_OTHER, SSJ_RIGHT, SSJ_SEMI,
+    GJ_ANTI, GJ_INNER, GJ_LEFT, GJ_SEMI, JoinHost, NTAG_OPEXPR, NTAG_VAR, PG_JOIN_ANTI,
+    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PIPE_MAX_COLS,
+    PTAG_CUSTOM, PTAG_GATHER, PTAG_GATHER_MERGE, PTAG_NEST, PTAG_PROJ, PTAG_SUBQUERY, SSJ_ANTI,
+    SSJ_FULL, SSJ_INNER, SSJ_LEFT, SSJ_OTHER, SSJ_RIGHT, SSJ_SEMI,
 };
 use super::rels_ops::{join_expr_in_targets, target_has};
 use sift_abi::pg::FIRST_NORMAL_OID;
@@ -121,7 +121,7 @@ fn gathers_sift_groups<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error>
         return Ok(false);
     }
     if h.path_info(p)?.tag == PTAG_SUBQUERY {
-        p = h.pg(OP_PATH_CHILDREN, p, 0, 0)?[0];
+        p = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0];
     }
     while p != 0 && h.path_info(p)?.tag == PTAG_PROJ {
         p = h.path_whole_input(p)?;
@@ -195,10 +195,10 @@ pub(crate) fn materialize_inner<H: JoinHost>(
         if pi.tag != PTAG_NEST {
             continue;
         }
-        let ch = h.pg(OP_PATH_CHILDREN, path, 0, 0)?;
+        let ch = h.pg(AggJoinOp::PathChildren as u32, path, 0, 0)?;
         let op = ch[0];
         let ip = ch[1];
-        let ji = h.pg(super::host::OP_PATH_JOIN_INFO, path, 0, 0)?;
+        let ji = h.pg(super::host::AggJoinOp::PathJoinInfo as u32, path, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
         let iu = (ji[0] >> 32) != 0;
         let opi = h.path_info(op)?;
@@ -255,7 +255,7 @@ fn resolvable<H: JoinHost>(
         if h.node_tag(e)? != NTAG_VAR {
             return Ok(false);
         }
-        let vi = h.pg(OP_VAR_INFO, e, 0, 0)?;
+        let vi = h.pg(AggJoinOp::VarInfo as u32, e, 0, 0)?;
         let varno = (vi[0] & 0xffff_ffff) as u32;
         let varattno = (vi[0] >> 32) as i32;
         let lvl = (vi[1] >> 32) as u32;
@@ -317,8 +317,10 @@ pub(crate) fn join_paths<H: JoinHost>(
     let ip = gate[2];
     let restrictlist = gate[3];
 
-    let outer_rels = h.bms_read(h.pg(super::host::OP_REL_INFO, outerrel, 0, 0)?[1])?;
-    let inner_rels = h.bms_read(h.pg(super::host::OP_REL_INFO, innerrel, 0, 0)?[1])?;
+    let outer_rels =
+        h.bms_read(h.pg(super::host::AggJoinOp::RelInfo as u32, outerrel, 0, 0)?[1])?;
+    let inner_rels =
+        h.bms_read(h.pg(super::host::AggJoinOp::RelInfo as u32, innerrel, 0, 0)?[1])?;
 
     let mut okeys = Vec::new();
     let mut ikeys = Vec::new();
@@ -357,7 +359,7 @@ pub(crate) fn join_paths<H: JoinHost>(
             resid.push(clause);
             continue;
         }
-        let oi = h.pg(OP_OPEXPR_INFO, clause, 0, 0)?;
+        let oi = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?;
         let opno = oi[0] as u32;
         let nargs = (oi[1] & 0xffff_ffff) as u32;
         let coll = (oi[1] >> 32) as u32;
@@ -375,12 +377,12 @@ pub(crate) fn join_paths<H: JoinHost>(
             resid.push(clause);
             continue;
         };
-        let l_ok = h.pg(OP_CONTAIN_VOLATILE, l, 0, 0)?[0] == 0
+        let l_ok = h.pg(AggJoinOp::ContainVolatile as u32, l, 0, 0)?[0] == 0
             && h.ext(JP_EXT_CHECK_SUBLINK, l, 0, 0, &[], &[], &mut [])?[0] == 0;
-        let r_ok = h.pg(OP_CONTAIN_VOLATILE, r, 0, 0)?[0] == 0
+        let r_ok = h.pg(AggJoinOp::ContainVolatile as u32, r, 0, 0)?[0] == 0
             && h.ext(JP_EXT_CHECK_SUBLINK, r, 0, 0, &[], &[], &mut [])?[0] == 0;
-        let lt = h.pg(OP_EXPR_TYPE, l, 0, 0)?[0] as u32;
-        let rt = h.pg(OP_EXPR_TYPE, r, 0, 0)?[0] as u32;
+        let lt = h.pg(AggJoinOp::ExprType as u32, l, 0, 0)?[0] as u32;
+        let rt = h.pg(AggJoinOp::ExprType as u32, r, 0, 0)?[0] as u32;
         let pair_ok = l_ok
             && r_ok
             && key_family(lt) == key_family(rt)

@@ -30,7 +30,7 @@ use crate::vexpr::eval::{
     VX_ACT_REFUSE_NAN, begin, new_context, sift_rs_vexpr_cmp_finish, sift_rs_vexpr_ctx_free_mem,
     sift_rs_vexpr_finish_out, sift_rs_vexpr_step,
 };
-use crate::vexpr::types::{CSiftVexprProg, VOP_DATE_TRUNC, VOP_FLAG_CONST_B};
+use crate::vexpr::types::{CSiftVexprProg, VEXPR_DATE_TRUNC, VEXPR_FLAG_CONST_B};
 use sift_ht::hash::canon_f64_bits;
 
 use crate::abi::pg_leaves::c_try;
@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         run.src_a.data.cast::<i32>(),
                         run.src_b.data.cast::<i32>(),
                         (*op).imm.imm_i64 as i32,
-                        ((*op).flags & VOP_FLAG_CONST_B) != 0,
+                        ((*op).flags & VEXPR_FLAG_CONST_B) != 0,
                         u32::from((*op).op),
                         run.chk.as_ptr(),
                         n,
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         run.src_a.data.cast::<f64>(),
                         run.src_b.data.cast::<f64>(),
                         (*op).imm.imm_f64,
-                        ((*op).flags & VOP_FLAG_CONST_B) != 0,
+                        ((*op).flags & VEXPR_FLAG_CONST_B) != 0,
                         u32::from((*op).op),
                         run.chk.as_ptr(),
                         n,
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     vx_ext_load_str_const(d, (*op).imm.ext.cast::<CSiftStrView>(), n)
                 }
                 VX_ACT_CALENDAR => {
-                    let trunc = (*op).op == VOP_DATE_TRUNC;
+                    let trunc = (*op).op == VEXPR_DATE_TRUNC;
                     let is_date = u32::from((*op).r#type) == SVEC_I32;
                     let zone = (*op)
                         .zone
@@ -442,7 +442,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     }
                 }
                 _ => {
-                    let b_reg = if ((*op).flags & VOP_FLAG_CONST_B) != 0 {
+                    let b_reg = if ((*op).flags & VEXPR_FLAG_CONST_B) != 0 {
                         usize::from((*op).a)
                     } else {
                         usize::from((*op).b)

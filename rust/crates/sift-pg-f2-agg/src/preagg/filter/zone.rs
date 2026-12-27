@@ -98,14 +98,14 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
         };
 
         let colop = match pi.op {
-            SPO_EQ => SIFT_COLOP_EQ,
-            SPO_NE => SIFT_COLOP_NE,
-            SPO_LT => SIFT_COLOP_LT,
-            SPO_LE => SIFT_COLOP_LE,
-            SPO_GT => SIFT_COLOP_GT,
-            SPO_GE => SIFT_COLOP_GE,
-            SPO_IS_NULL => SIFT_COLOP_ISNULL,
-            SPO_NOT_NULL => SIFT_COLOP_NOTNULL,
+            SPO_EQ => SIFT_COL_CMP_EQ,
+            SPO_NE => SIFT_COL_CMP_NE,
+            SPO_LT => SIFT_COL_CMP_LT,
+            SPO_LE => SIFT_COL_CMP_LE,
+            SPO_GT => SIFT_COL_CMP_GT,
+            SPO_GE => SIFT_COL_CMP_GE,
+            SPO_IS_NULL => SIFT_COL_CMP_ISNULL,
+            SPO_NOT_NULL => SIFT_COL_CMP_NOTNULL,
             SPO_IN => {
                 if pi.empty_array || pi.set_empty || pi.set_n == 0 {
                     return !want_all;
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_agg_filter_pred_zone_match(
                 }
                 let cp = SiftColPred {
                     col: leaf,
-                    op: SIFT_COLOP_IN,
+                    op: SIFT_COL_CMP_IN,
                     vals: vals.as_ptr(),
                     nvals: pi.set_n as c_int,
                     collid: 0,

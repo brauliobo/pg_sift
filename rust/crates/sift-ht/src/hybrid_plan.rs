@@ -156,7 +156,6 @@ pub struct HybScanChoiceIn {
 }
 
 /// Computed scan path decision + packed `SiftHybridPriv` integer list (`ints[10]`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct HybScanChoiceOut {
     pub emit: bool,
@@ -193,7 +192,6 @@ pub struct HybAggChoiceIn {
 }
 
 /// Computed aggregate path decision + packed `SiftHybridPriv` integer list (`ints[10]`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct HybAggChoiceOut {
     pub refuse_search: bool,

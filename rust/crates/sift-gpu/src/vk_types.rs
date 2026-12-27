@@ -12,7 +12,7 @@ pub(crate) const SIFT_VK_CACHE_MIN: u64 = 28 << 20;
 pub(crate) const SIFT_VK_HOST_MIN_BYTES: u64 = 8 << 20;
 pub(crate) const SIFT_VK_HOST_MAX_BYTES: u64 = 64 << 20;
 pub(crate) const SIFT_VK_COUNT_BITS: u32 = 40;
-pub const SIFT_VK_OP_WORDS: usize = 8;
+pub const SIFT_VK_ACT_WORDS: usize = 8;
 pub(crate) const SIFT_VK_SHARED_ANY: u32 = u32::MAX;
 
 /* Chunk encodings accepted by the Vulkan decoder (`layout.h`) */

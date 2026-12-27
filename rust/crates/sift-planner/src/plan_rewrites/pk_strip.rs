@@ -13,7 +13,7 @@ use super::{
 /// Module-local extension opcodes handled by `src/agg/plan/pk_strip.c`.
 pub(crate) const PK_SINGLE_COL: u32 = 400;
 pub(crate) const PK_RTE_ENTITY: u32 = 401;
-pub(crate) const PK_OP_VAR_INFO: u32 = 402;
+pub(crate) const PK_ACT_VAR_INFO: u32 = 402;
 pub(crate) const PK_CHECK_PK: u32 = 403;
 pub(crate) const PK_CHECK_FK: u32 = 404;
 pub(crate) const PK_SET_FROM: u32 = 405;
@@ -132,7 +132,7 @@ fn match_bridge_eq<H: PlanHost>(
     if ovar.varno == e_rti || ovar.attno <= 0 || !cluster_rtis.contains(&ovar.varno) {
         return Ok(None);
     }
-    let info = host.ext0(PK_OP_VAR_INFO, c, l, 0)?;
+    let info = host.ext0(PK_ACT_VAR_INFO, c, l, 0)?;
     if info[0] == 0 {
         return Ok(None);
     }

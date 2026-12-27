@@ -102,7 +102,7 @@ unsafe extern "C" {
         out_value: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_table_pg_format_ops(
+    pub fn sift_table_pg_format_vtable(
         in_relation: *mut sift_abi::HostRel,
         out_value: *mut *mut c_void,
         err: *mut SiftErrBuf,
@@ -407,7 +407,7 @@ pg_call!(index_list(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgLis
 pg_call!(require_relation(in_oid: u32) -> u32 => sift_table_pg_require_relation);
 pg_call!(meta_status(in_relation: *mut sift_abi::HostRel) -> i32 => sift_table_pg_meta_status);
 pg_call!(acl_mask(in_oid: u32, in_mask: u32) -> u32 => sift_table_pg_acl_mask);
-pg_call!(format_ops(in_relation: *mut sift_abi::HostRel) -> *mut c_void => sift_table_pg_format_ops);
+pg_call!(format_ops(in_relation: *mut sift_abi::HostRel) -> *mut c_void => sift_table_pg_format_vtable);
 pg_call!(lock_relation(in_oid: u32, in_mode: i32) => sift_table_pg_lock_relation);
 pg_call!(inheritors(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => sift_table_pg_inheritors);
 pg_call!(children(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => sift_table_pg_children);

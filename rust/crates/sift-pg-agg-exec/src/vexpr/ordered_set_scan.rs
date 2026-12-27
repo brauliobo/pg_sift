@@ -451,12 +451,16 @@ pub unsafe extern "C" fn exec_agg_explain(
 // 3. Open-scan driver (`agg/open_scan.h`, pub — zero external C callers)
 // ============================================================================
 
-pub const SCAN_OP_OPEN_SCAN_INIT: u32 = 1;
-pub const SCAN_OP_OPEN_SCAN_OPEN_BQ: u32 = 2;
-pub const SCAN_OP_OPEN_SCAN_OPEN_SRC: u32 = 3;
-pub const SCAN_OP_OPEN_SCAN_NEXT: u32 = 4;
-pub const SCAN_OP_OPEN_SCAN_BQ_FILTER: u32 = 5;
-pub const SCAN_OP_OPEN_SCAN_CLOSE_SRC: u32 = 6;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum OrderedSetScanOp {
+    OpenScanInit = 1,
+    OpenScanOpenBq = 2,
+    OpenScanOpenSrc = 3,
+    OpenScanNext = 4,
+    OpenScanBqFilter = 5,
+    OpenScanCloseSrc = 6,
+}
 
 const OPEN_SCAN_MAX_COLS: usize = 256;
 
@@ -507,14 +511,14 @@ pub unsafe fn open_scan_run_inner(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        // Allocate PG-backed SiftAggInput + OpenScanRunCtx via `SCAN_OP_OPEN_SCAN_INIT`.
+        // Allocate PG-backed SiftAggInput + OpenScanRunCtx via `OrderedSetScanOp::OpenScanInit as u32`.
         let mut init_a = SiftCoreBArgs {
             p0: estate.cast(),
             p1: heap.cast(),
             p2: index.cast(),
             ..SiftCoreBArgs::default()
         };
-        cb_scan(SCAN_OP_OPEN_SCAN_INIT, &mut init_a)?;
+        cb_scan(OrderedSetScanOp::OpenScanInit as u32, &mut init_a)?;
         // p0 = &in (palloc0'd in CurrentMemoryContext), p1 = in.col, u0 = in.indexoid, i0 = in.ncols
         let inp = init_a.p0;
         let cols_ptr = init_a.p1.cast::<CSiftAggInCol>();
@@ -549,7 +553,7 @@ pub unsafe fn open_scan_run_inner(
                 p3: (&raw mut *os).cast::<c_void>(),
                 ..SiftCoreBArgs::default()
             };
-            cb_scan(SCAN_OP_OPEN_SCAN_OPEN_BQ, &mut bqa)?;
+            cb_scan(OrderedSetScanOp::OpenScanOpenBq as u32, &mut bqa)?;
             bq = bqa.p0;
         }
         let ncols = os.ncols.max(0) as usize;
@@ -591,7 +595,7 @@ pub unsafe fn open_scan_run_inner(
             i0: i64::from(os.ncols),
             ..SiftCoreBArgs::default()
         };
-        cb_scan(SCAN_OP_OPEN_SCAN_OPEN_SRC, &mut oa)?;
+        cb_scan(OrderedSetScanOp::OpenScanOpenSrc as u32, &mut oa)?;
         let src = oa.p0;
 
         let mut bs: CSiftBatchSel = core::mem::zeroed();
@@ -603,7 +607,7 @@ pub unsafe fn open_scan_run_inner(
                     i0: i64::from(os.ncols),
                     ..SiftCoreBArgs::default()
                 };
-                cb_scan(SCAN_OP_OPEN_SCAN_NEXT, &mut na)?;
+                cb_scan(OrderedSetScanOp::OpenScanNext as u32, &mut na)?;
                 if !na.b0 {
                     break;
                 }
@@ -623,7 +627,7 @@ pub unsafe fn open_scan_run_inner(
                         p1: (&raw mut bs).cast::<c_void>(),
                         ..SiftCoreBArgs::default()
                     };
-                    cb_scan(SCAN_OP_OPEN_SCAN_BQ_FILTER, &mut fa)?;
+                    cb_scan(OrderedSetScanOp::OpenScanBqFilter as u32, &mut fa)?;
                 }
 
                 (*stats).batches += 1;
@@ -638,7 +642,7 @@ pub unsafe fn open_scan_run_inner(
             p0: src,
             ..SiftCoreBArgs::default()
         };
-        let close_res = cb_scan(SCAN_OP_OPEN_SCAN_CLOSE_SRC, &mut ca);
+        let close_res = cb_scan(OrderedSetScanOp::OpenScanCloseSrc as u32, &mut ca);
         run_res?;
         close_res
     }

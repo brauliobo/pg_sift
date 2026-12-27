@@ -19,7 +19,8 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 
 pub(crate) use crate::abi::consts::{SCV_I32, SCV_I64};
 pub(crate) use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT,
 };
 
 #[repr(C)]

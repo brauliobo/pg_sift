@@ -15,15 +15,17 @@ use crate::vexpr::types::{
     SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL, SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT,
     SVX_IN, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_JSONB_TEXT, SVX_MASK_IN, SVX_MOD, SVX_MUL, SVX_NEG,
     SVX_NOT, SVX_NULL, SVX_OR, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY,
-    SVX_SUB, Ti, VOP_ABS, VOP_ACT_AND, VOP_ACT_ANDN, VOP_ACT_COPY, VOP_ACT_NOTFALSE,
-    VOP_ACT_NOTVALID, VOP_ACT_UNKNOWN, VOP_ADD, VOP_BLEND, VOP_CAST, VOP_CMP, VOP_COPY,
-    VOP_DATE_TRUNC, VOP_DIV, VOP_EXTRACT, VOP_FLAG_CONST_B, VOP_FLAG_DISTINCT,
-    VOP_FLAG_EXPLICIT_TZ, VOP_FLAG_FLOAT4, VOP_FLAG_INT2, VOP_FLAG_NOT_IN, VOP_FLAG_STRICT, VOP_IN,
-    VOP_INIT_NULL, VOP_IS_NULL, VOP_JSONB_TEXT, VOP_LOAD_COL, VOP_LOAD_CONST, VOP_LOAD_NULL,
-    VOP_MASK_AND, VOP_MASK_BLEND, VOP_MASK_CMP, VOP_MASK_CONST, VOP_MASK_IN, VOP_MASK_ISNULL,
-    VOP_MASK_NOT, VOP_MASK_OR, VOP_MASK_UNKNOWN, VOP_MOD, VOP_MUL, VOP_NEG, VOP_RESCALE,
-    VOP_SKIP_IF_EMPTY, VOP_STR_CONCAT, VOP_STR_MATCH, VOP_STR_SUBSTR, VOP_STR_UNARY, VOP_SUB,
-    arity_ok, is_bool_node, is_numeric, limit_get, op_of, set_imm, ti_finite, ti_of, unify,
+    SVX_SUB, Ti, VEXPR_ABS, VEXPR_ACT_AND, VEXPR_ACT_ANDN, VEXPR_ACT_COPY, VEXPR_ACT_NOTFALSE,
+    VEXPR_ACT_NOTVALID, VEXPR_ACT_UNKNOWN, VEXPR_ADD, VEXPR_BLEND, VEXPR_CAST, VEXPR_CMP,
+    VEXPR_COPY, VEXPR_DATE_TRUNC, VEXPR_DIV, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B,
+    VEXPR_FLAG_DISTINCT, VEXPR_FLAG_EXPLICIT_TZ, VEXPR_FLAG_FLOAT4, VEXPR_FLAG_INT2,
+    VEXPR_FLAG_NOT_IN, VEXPR_FLAG_STRICT, VEXPR_IN, VEXPR_INIT_NULL, VEXPR_IS_NULL,
+    VEXPR_JSONB_TEXT, VEXPR_LOAD_COL, VEXPR_LOAD_CONST, VEXPR_LOAD_NULL, VEXPR_MASK_AND,
+    VEXPR_MASK_BLEND, VEXPR_MASK_CMP, VEXPR_MASK_CONST, VEXPR_MASK_IN, VEXPR_MASK_ISNULL,
+    VEXPR_MASK_NOT, VEXPR_MASK_OR, VEXPR_MASK_UNKNOWN, VEXPR_MOD, VEXPR_MUL, VEXPR_NEG,
+    VEXPR_RESCALE, VEXPR_SKIP_IF_EMPTY, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_SUBSTR,
+    VEXPR_STR_UNARY, VEXPR_SUB, arity_ok, is_bool_node, is_numeric, limit_get, op_of, set_imm,
+    ti_finite, ti_of, unify,
 };
 
 struct Comp<'a> {
@@ -76,8 +78,8 @@ impl Comp<'_> {
             || to == SVEC_STRVIEW
             || ty == SVEC_DATUM
             || to == SVEC_DATUM
-            || op.op >= VOP_STR_UNARY
-            || (op.flags & (VOP_FLAG_INT2 | VOP_FLAG_FLOAT4 | VOP_FLAG_EXPLICIT_TZ)) != 0;
+            || op.op >= VEXPR_STR_UNARY
+            || (op.flags & (VEXPR_FLAG_INT2 | VEXPR_FLAG_FLOAT4 | VEXPR_FLAG_EXPLICIT_TZ)) != 0;
         let idx = self.p.n_ops as usize;
         self.p.ops[idx] = op;
         self.p.n_ops += 1;
@@ -111,7 +113,7 @@ impl Comp<'_> {
     }
 
     fn skip_on(&mut self, slot: i32) -> i32 {
-        let mut o = op_of(VOP_SKIP_IF_EMPTY, SVEC_I64, 0);
+        let mut o = op_of(VEXPR_SKIP_IF_EMPTY, SVEC_I64, 0);
         o.a = slot as u8;
         self.emit(o)
     }
@@ -125,7 +127,7 @@ impl Comp<'_> {
     }
 
     fn emit_mask_blend(&mut self, dst: i32, a: i32, mask: i32, act: i32) {
-        let mut o = op_of(VOP_MASK_BLEND, SVEC_I64, act);
+        let mut o = op_of(VEXPR_MASK_BLEND, SVEC_I64, act);
         o.dst = dst as u8;
         o.a = a as u8;
         o.c = mask as u8;
@@ -133,7 +135,7 @@ impl Comp<'_> {
     }
 
     fn emit_cast(&mut self, reg: i32, from: u32, to: u32, sf: i32, st: i32, act: i32) {
-        let mut o = op_of(VOP_CAST, from, act);
+        let mut o = op_of(VEXPR_CAST, from, act);
         o.type_to = to as u8;
         o.dst = reg as u8;
         o.a = reg as u8;
@@ -160,7 +162,7 @@ impl Comp<'_> {
             ty = to.ty;
         }
         if to.scale > scale {
-            let mut o = op_of(VOP_RESCALE, ty, act);
+            let mut o = op_of(VEXPR_RESCALE, ty, act);
             o.dst = reg as u8;
             o.a = reg as u8;
             o.aux = to.scale - scale;
@@ -178,7 +180,7 @@ impl Comp<'_> {
         // SAFETY: compiles branch expression.
         let src = unsafe { self.comp_val(arg, mask) };
         self.coerce(src, &ta, tc, mask);
-        let mut o = op_of(VOP_BLEND, tc.ty, mask);
+        let mut o = op_of(VEXPR_BLEND, tc.ty, mask);
         o.dst = d as u8;
         o.a = src as u8;
         o.c = mask as u8;
@@ -189,13 +191,13 @@ impl Comp<'_> {
         // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
             let code = match n.kind {
-                SVX_ADD => VOP_ADD,
-                SVX_SUB => VOP_SUB,
-                SVX_MUL => VOP_MUL,
-                SVX_DIV => VOP_DIV,
-                SVX_MOD => VOP_MOD,
-                SVX_NEG => VOP_NEG,
-                _ => VOP_ABS,
+                SVX_ADD => VEXPR_ADD,
+                SVX_SUB => VEXPR_SUB,
+                SVX_MUL => VEXPR_MUL,
+                SVX_DIV => VEXPR_DIV,
+                SVX_MOD => VEXPR_MOD,
+                SVX_NEG => VEXPR_NEG,
+                _ => VEXPR_ABS,
             };
             let unary = n.nargs == 1;
             let mut x = n.args[0];
@@ -251,7 +253,7 @@ impl Comp<'_> {
                 },
             );
             let mut o = op_of(code, tc.ty, act);
-            o.flags = n.flags & (VOP_FLAG_INT2 | VOP_FLAG_FLOAT4);
+            o.flags = n.flags & (VEXPR_FLAG_INT2 | VEXPR_FLAG_FLOAT4);
             o.scale = res.scale as i16;
             let d = self.comp_val(x, act);
             self.coerce(d, &tx, &ox, act);
@@ -260,7 +262,7 @@ impl Comp<'_> {
             if let Some(ty_info) = ty_opt {
                 let y_ref = &*y;
                 if fits_imm(y_ref, &ty_info, &oy) {
-                    o.flags |= VOP_FLAG_CONST_B;
+                    o.flags |= VEXPR_FLAG_CONST_B;
                     set_imm(&mut o, y_ref, oy.ty);
                 } else {
                     let b_reg = self.comp_val(y, act);
@@ -287,10 +289,10 @@ impl Comp<'_> {
             self.nregs = d + 1;
             for i in 1..n.nargs as usize {
                 let m2 = self.mask_alloc();
-                self.emit_act(VOP_ACT_NOTVALID, tc.ty, m2, act, d, act);
+                self.emit_act(VEXPR_ACT_NOTVALID, tc.ty, m2, act, d, act);
                 let sk = self.skip_on(m2);
                 if i == 1 {
-                    let mut o = op_of(VOP_COPY, tc.ty, act);
+                    let mut o = op_of(VEXPR_COPY, tc.ty, act);
                     o.dst = d as u8;
                     o.a = d as u8;
                     o.scale = tc.scale as i16;
@@ -311,19 +313,19 @@ impl Comp<'_> {
             let d = self.reg_alloc();
             let m0 = self.nmasks;
             let rem = self.mask_alloc();
-            let mut o = op_of(VOP_INIT_NULL, tc.ty, act);
+            let mut o = op_of(VEXPR_INIT_NULL, tc.ty, act);
             o.dst = d as u8;
             o.scale = tc.scale as i16;
             self.emit(o);
-            self.emit_act(VOP_ACT_COPY, SVEC_I64, rem, act, 0, act);
+            self.emit_act(VEXPR_ACT_COPY, SVEC_I64, rem, act, 0, act);
             for k in 0..n.aux {
                 let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
                 let cond = self.comp_bool(n.args[(2 * k) as usize], rem);
                 let br = self.mask_alloc();
-                self.emit_act(VOP_ACT_AND, SVEC_I64, br, rem, cond, act);
+                self.emit_act(VEXPR_ACT_AND, SVEC_I64, br, rem, cond, act);
                 let sk = self.skip_on(br);
                 self.blend_branch(n.args[(2 * k + 1) as usize], tc, d, br);
-                self.emit_act(VOP_ACT_ANDN, SVEC_I64, rem, rem, br, act);
+                self.emit_act(VEXPR_ACT_ANDN, SVEC_I64, rem, rem, br, act);
                 self.patch_skip(sk);
                 if sk0 >= 0 {
                     self.patch_skip(sk0);
@@ -357,9 +359,9 @@ impl Comp<'_> {
                 SVX_COL | SVX_CONST | SVX_NULL => {
                     let d = self.reg_alloc();
                     let code = match n.kind {
-                        SVX_COL => VOP_LOAD_COL,
-                        SVX_CONST => VOP_LOAD_CONST,
-                        _ => VOP_LOAD_NULL,
+                        SVX_COL => VEXPR_LOAD_COL,
+                        SVX_CONST => VEXPR_LOAD_CONST,
+                        _ => VEXPR_LOAD_NULL,
                     };
                     let mut o = op_of(code, n.r#type, act);
                     o.dst = d as u8;
@@ -393,9 +395,9 @@ impl Comp<'_> {
                     };
                     let mut o = op_of(
                         if n.kind == SVX_DATE_TRUNC {
-                            VOP_DATE_TRUNC
+                            VEXPR_DATE_TRUNC
                         } else {
-                            VOP_EXTRACT
+                            VEXPR_EXTRACT
                         },
                         ta.ty,
                         act,
@@ -406,17 +408,17 @@ impl Comp<'_> {
                     o.a = d as u8;
                     o.aux = n.aux;
                     o.zone = n.zone;
-                    o.flags = n.flags & VOP_FLAG_EXPLICIT_TZ;
+                    o.flags = n.flags & VEXPR_FLAG_EXPLICIT_TZ;
                     self.emit(o);
                     d
                 }
                 SVX_STR_UNARY | SVX_STR_SUBSTR | SVX_STR_CONCAT | SVX_JSONB_TEXT => {
                     let d = self.comp_val(n.args[0], act);
                     let code = match n.kind {
-                        SVX_STR_UNARY => VOP_STR_UNARY,
-                        SVX_STR_SUBSTR => VOP_STR_SUBSTR,
-                        SVX_STR_CONCAT => VOP_STR_CONCAT,
-                        _ => VOP_JSONB_TEXT,
+                        SVX_STR_UNARY => VEXPR_STR_UNARY,
+                        SVX_STR_SUBSTR => VEXPR_STR_SUBSTR,
+                        SVX_STR_CONCAT => VEXPR_STR_CONCAT,
+                        _ => VEXPR_JSONB_TEXT,
                     };
                     let mut o = op_of(code, SVEC_STRVIEW, act);
                     o.dst = d as u8;
@@ -424,7 +426,7 @@ impl Comp<'_> {
                     o.aux = n.aux;
                     o.collid = n.collid;
                     if n.kind == SVX_STR_CONCAT && n.flag {
-                        o.flags = VOP_FLAG_STRICT;
+                        o.flags = VEXPR_FLAG_STRICT;
                     }
                     if n.nargs >= 2 {
                         o.b = self.comp_val(n.args[1], act) as u8;
@@ -480,15 +482,15 @@ impl Comp<'_> {
                 self.fail = true;
                 return self.mask_alloc();
             }
-            let mut o = op_of(VOP_CMP, tc.ty, act);
-            o.flags = if n.flag { VOP_FLAG_DISTINCT } else { 0 };
+            let mut o = op_of(VEXPR_CMP, tc.ty, act);
+            o.flags = if n.flag { VEXPR_FLAG_DISTINCT } else { 0 };
             o.collid = n.collid;
             let dx = self.comp_val(x, act);
             self.coerce(dx, &tx, &tc, act);
             o.a = dx as u8;
             let y_ref = &*y;
             if fits_imm(y_ref, &ty, &tc) || (tc.ty == SVEC_STRVIEW && y_ref.kind == SVX_CONST) {
-                o.flags |= VOP_FLAG_CONST_B;
+                o.flags |= VEXPR_FLAG_CONST_B;
                 set_imm(&mut o, y_ref, tc.ty);
             } else {
                 let dy = self.comp_val(y, act);
@@ -509,17 +511,17 @@ impl Comp<'_> {
         unsafe {
             let res = self.mask_alloc();
             let rem = self.mask_alloc();
-            self.emit_act(VOP_MASK_UNKNOWN, SVEC_I64, res, 0, 0, act);
-            self.emit_act(VOP_ACT_COPY, SVEC_I64, rem, act, 0, act);
+            self.emit_act(VEXPR_MASK_UNKNOWN, SVEC_I64, res, 0, 0, act);
+            self.emit_act(VEXPR_ACT_COPY, SVEC_I64, rem, act, 0, act);
             for k in 0..n.aux {
                 let sk0 = if k != 0 { self.skip_on(rem) } else { -1 };
                 let cond = self.comp_bool(n.args[(2 * k) as usize], rem);
                 let br = self.mask_alloc();
-                self.emit_act(VOP_ACT_AND, SVEC_I64, br, rem, cond, act);
+                self.emit_act(VEXPR_ACT_AND, SVEC_I64, br, rem, cond, act);
                 let sk = self.skip_on(br);
                 let val = self.comp_bool(n.args[(2 * k + 1) as usize], br);
                 self.emit_mask_blend(res, val, br, act);
-                self.emit_act(VOP_ACT_ANDN, SVEC_I64, rem, rem, br, act);
+                self.emit_act(VEXPR_ACT_ANDN, SVEC_I64, rem, rem, br, act);
                 self.patch_skip(sk);
                 if sk0 >= 0 {
                     self.patch_skip(sk0);
@@ -550,18 +552,18 @@ impl Comp<'_> {
                         return self.comp_cmp(n, act);
                     }
                     let ms = self.comp_bool(n.args[0], act);
-                    let mut o = op_of(VOP_MASK_CMP, SVEC_BOOL, act);
+                    let mut o = op_of(VEXPR_MASK_CMP, SVEC_BOOL, act);
                     o.dst = ms as u8;
                     o.a = ms as u8;
                     o.b = self.comp_bool(n.args[1], act) as u8;
-                    o.flags = if n.flag { VOP_FLAG_DISTINCT } else { 0 };
+                    o.flags = if n.flag { VEXPR_FLAG_DISTINCT } else { 0 };
                     o.aux = n.aux;
                     self.emit(o);
                     self.nmasks = ms + 1;
                     ms
                 }
                 SVX_STR_MATCH => {
-                    let mut o = op_of(VOP_STR_MATCH, SVEC_STRVIEW, act);
+                    let mut o = op_of(VEXPR_STR_MATCH, SVEC_STRVIEW, act);
                     let reg = self.comp_val(n.args[0], act);
                     o.a = reg as u8;
                     self.nregs = reg;
@@ -582,14 +584,14 @@ impl Comp<'_> {
                         self.fail = true;
                         return self.mask_alloc();
                     }
-                    let mut o = op_of(VOP_IN, t.ty, act);
+                    let mut o = op_of(VEXPR_IN, t.ty, act);
                     let reg = self.comp_val(n.args[0], act);
                     o.a = reg as u8;
                     self.nregs = reg;
                     let ms = self.mask_alloc();
                     o.dst = ms as u8;
                     o.imm = CSiftVecOpImm { set: n.set };
-                    o.flags = if n.flag { VOP_FLAG_NOT_IN } else { 0 };
+                    o.flags = if n.flag { VEXPR_FLAG_NOT_IN } else { 0 };
                     self.emit(o);
                     ms
                 }
@@ -599,18 +601,22 @@ impl Comp<'_> {
                     let mact = self.mask_alloc();
                     let act_op = if is_and {
                         if n.flag {
-                            VOP_ACT_AND
+                            VEXPR_ACT_AND
                         } else {
-                            VOP_ACT_NOTFALSE
+                            VEXPR_ACT_NOTFALSE
                         }
                     } else {
-                        VOP_ACT_ANDN
+                        VEXPR_ACT_ANDN
                     };
                     self.emit_act(act_op, SVEC_I64, mact, act, ms, act);
                     let sk = self.skip_on(mact);
                     let _ = self.comp_bool(n.args[1], mact);
                     self.emit_act(
-                        if is_and { VOP_MASK_AND } else { VOP_MASK_OR },
+                        if is_and {
+                            VEXPR_MASK_AND
+                        } else {
+                            VEXPR_MASK_OR
+                        },
                         SVEC_I64,
                         ms,
                         ms,
@@ -623,7 +629,7 @@ impl Comp<'_> {
                 }
                 SVX_NOT => {
                     let ms = self.comp_bool(n.args[0], act);
-                    self.emit_act(VOP_MASK_NOT, SVEC_I64, ms, ms, 0, act);
+                    self.emit_act(VEXPR_MASK_NOT, SVEC_I64, ms, ms, 0, act);
                     ms
                 }
                 SVX_IS_NULL | SVX_IS_NOT_NULL => {
@@ -637,7 +643,11 @@ impl Comp<'_> {
                         self.nregs = src;
                     }
                     let ms = if b { src } else { self.mask_alloc() };
-                    let mut o = op_of(if b { VOP_MASK_ISNULL } else { VOP_IS_NULL }, SVEC_I64, act);
+                    let mut o = op_of(
+                        if b { VEXPR_MASK_ISNULL } else { VEXPR_IS_NULL },
+                        SVEC_I64,
+                        act,
+                    );
                     o.dst = ms as u8;
                     o.a = src as u8;
                     o.aux = i32::from(n.kind == SVX_IS_NOT_NULL);
@@ -648,9 +658,9 @@ impl Comp<'_> {
                     let ms = self.mask_alloc();
                     let mut o = op_of(
                         if n.kind == SVX_MASK_IN {
-                            VOP_MASK_IN
+                            VEXPR_MASK_IN
                         } else {
-                            VOP_MASK_CONST
+                            VEXPR_MASK_CONST
                         },
                         SVEC_I64,
                         act,
@@ -678,7 +688,7 @@ impl Comp<'_> {
                     self.nmasks = res + 1;
                     for i in 1..n.nargs as usize {
                         let mact = self.mask_alloc();
-                        self.emit_act(VOP_ACT_UNKNOWN, SVEC_I64, mact, act, res, act);
+                        self.emit_act(VEXPR_ACT_UNKNOWN, SVEC_I64, mact, act, res, act);
                         let sk = self.skip_on(mact);
                         let val = self.comp_bool(n.args[i], mact);
                         self.emit_mask_blend(res, val, mact, act);

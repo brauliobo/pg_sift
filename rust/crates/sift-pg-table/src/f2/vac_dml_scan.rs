@@ -66,21 +66,21 @@ impl Default for CVacSpoolIo {
 
 use crate::pg_leaf::am::vac_spool_io_try as sift_f2_vac_spool_io_try;
 
-const VOP_POOL_OPEN: c_int = 1;
-const VOP_CLOSE: c_int = 2;
-const VOP_REWIND: c_int = 3;
-const VOP_LEN: c_int = 4;
-const VOP_SEEK: c_int = 5;
-const VOP_READ: c_int = 6;
-const VOP_WRITE: c_int = 7;
-const VOP_CFI: c_int = 8;
-const VOP_LOG_PASSES: c_int = 9;
-const VOP_LOG_HOST: c_int = 10;
-const VOP_LOG_TOTAL: c_int = 11;
-const VOP_TREE_OPEN: c_int = 12;
-const VOP_TREE_CLOSE: c_int = 13;
-const VOP_TREE_READ: c_int = 14;
-const VOP_TREE_WRITE: c_int = 15;
+const VEXPR_POOL_OPEN: c_int = 1;
+const VEXPR_CLOSE: c_int = 2;
+const VEXPR_REWIND: c_int = 3;
+const VEXPR_LEN: c_int = 4;
+const VEXPR_SEEK: c_int = 5;
+const VEXPR_READ: c_int = 6;
+const VEXPR_WRITE: c_int = 7;
+const VEXPR_CFI: c_int = 8;
+const VEXPR_LOG_PASSES: c_int = 9;
+const VEXPR_LOG_HOST: c_int = 10;
+const VEXPR_LOG_TOTAL: c_int = 11;
+const VEXPR_TREE_OPEN: c_int = 12;
+const VEXPR_TREE_CLOSE: c_int = 13;
+const VEXPR_TREE_READ: c_int = 14;
+const VEXPR_TREE_WRITE: c_int = 15;
 
 struct PgVacSpoolHost {
     pool: *mut c_void,
@@ -98,12 +98,12 @@ impl VacSpoolHost for PgVacSpoolHost {
     type Err = SiftError;
 
     fn pool_open(&mut self) -> Result<usize, Self::Err> {
-        Ok(self.call(VOP_POOL_OPEN, CVacSpoolIo::default())?.p0 as usize)
+        Ok(self.call(VEXPR_POOL_OPEN, CVacSpoolIo::default())?.p0 as usize)
     }
 
     fn spool_close(&mut self, sp: usize) -> Result<(), Self::Err> {
         self.call(
-            VOP_CLOSE,
+            VEXPR_CLOSE,
             CVacSpoolIo {
                 p0: sp as *mut c_void,
                 ..Default::default()
@@ -114,7 +114,7 @@ impl VacSpoolHost for PgVacSpoolHost {
 
     fn spool_rewind(&mut self, sp: usize) -> Result<(), Self::Err> {
         self.call(
-            VOP_REWIND,
+            VEXPR_REWIND,
             CVacSpoolIo {
                 p0: sp as *mut c_void,
                 ..Default::default()
@@ -126,7 +126,7 @@ impl VacSpoolHost for PgVacSpoolHost {
     fn spool_len_items(&mut self, sp: usize) -> Result<u64, Self::Err> {
         Ok(self
             .call(
-                VOP_LEN,
+                VEXPR_LEN,
                 CVacSpoolIo {
                     p0: sp as *mut c_void,
                     ..Default::default()
@@ -137,7 +137,7 @@ impl VacSpoolHost for PgVacSpoolHost {
 
     fn spool_seek_item(&mut self, sp: usize, idx: u64) -> Result<(), Self::Err> {
         self.call(
-            VOP_SEEK,
+            VEXPR_SEEK,
             CVacSpoolIo {
                 a: idx,
                 p0: sp as *mut c_void,
@@ -149,7 +149,7 @@ impl VacSpoolHost for PgVacSpoolHost {
 
     fn spool_read_item(&mut self, sp: usize, buf: &mut [u8]) -> Result<VacItemMeta, Self::Err> {
         let r = self.call(
-            VOP_READ,
+            VEXPR_READ,
             CVacSpoolIo {
                 p0: sp as *mut c_void,
                 p1: buf.as_mut_ptr().cast(),
@@ -177,7 +177,7 @@ impl VacSpoolHost for PgVacSpoolHost {
         gen_id: u64,
     ) -> Result<(), Self::Err> {
         self.call(
-            VOP_WRITE,
+            VEXPR_WRITE,
             CVacSpoolIo {
                 a: xid,
                 b: gen_id,
@@ -190,12 +190,12 @@ impl VacSpoolHost for PgVacSpoolHost {
     }
 
     fn check_interrupts(&mut self) -> Result<(), Self::Err> {
-        self.call(VOP_CFI, CVacSpoolIo::default()).map(|_| ())
+        self.call(VEXPR_CFI, CVacSpoolIo::default()).map(|_| ())
     }
 
     fn log_merge_passes(&mut self, passes: u32) -> Result<(), Self::Err> {
         self.call(
-            VOP_LOG_PASSES,
+            VEXPR_LOG_PASSES,
             CVacSpoolIo {
                 a: u64::from(passes),
                 ..Default::default()
@@ -206,7 +206,7 @@ impl VacSpoolHost for PgVacSpoolHost {
 
     fn log_host_attached(&mut self, gen_id: u64, attached: u64) -> Result<(), Self::Err> {
         self.call(
-            VOP_LOG_HOST,
+            VEXPR_LOG_HOST,
             CVacSpoolIo {
                 a: gen_id,
                 b: attached,
@@ -218,7 +218,7 @@ impl VacSpoolHost for PgVacSpoolHost {
 
     fn log_total_attached(&mut self, strays: u64, attached: u64) -> Result<(), Self::Err> {
         self.call(
-            VOP_LOG_TOTAL,
+            VEXPR_LOG_TOTAL,
             CVacSpoolIo {
                 a: strays,
                 b: attached,
@@ -231,7 +231,7 @@ impl VacSpoolHost for PgVacSpoolHost {
     fn tree_open(&mut self, nnodes: u64) -> Result<usize, Self::Err> {
         Ok(self
             .call(
-                VOP_TREE_OPEN,
+                VEXPR_TREE_OPEN,
                 CVacSpoolIo {
                     a: nnodes,
                     ..Default::default()
@@ -242,7 +242,7 @@ impl VacSpoolHost for PgVacSpoolHost {
 
     fn tree_close(&mut self, handle: usize) -> Result<(), Self::Err> {
         self.call(
-            VOP_TREE_CLOSE,
+            VEXPR_TREE_CLOSE,
             CVacSpoolIo {
                 p0: handle as *mut c_void,
                 ..Default::default()
@@ -253,7 +253,7 @@ impl VacSpoolHost for PgVacSpoolHost {
 
     fn tree_read(&mut self, handle: usize, idx: u64) -> Result<StrayRangeNode, Self::Err> {
         let r = self.call(
-            VOP_TREE_READ,
+            VEXPR_TREE_READ,
             CVacSpoolIo {
                 a: idx,
                 p0: handle as *mut c_void,
@@ -274,7 +274,7 @@ impl VacSpoolHost for PgVacSpoolHost {
         node: StrayRangeNode,
     ) -> Result<(), Self::Err> {
         self.call(
-            VOP_TREE_WRITE,
+            VEXPR_TREE_WRITE,
             CVacSpoolIo {
                 a: idx,
                 p0: handle as *mut c_void,

@@ -12,10 +12,10 @@ use crate::core::chunk::{decode_chunk_i64_inner, decode_strs_inner, istr_split_s
 use crate::core::ctest::{
     COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL,
     COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS,
-    SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
-    SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTCONTAINS,
-    SIFT_COLOP_NOTIN, SIFT_COLOP_SUFFIX, SiftCStrSetC, SiftCTestC, SiftColPredC, col_nwords,
-    cstrset_has, key_matches,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE,
+    SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_SUFFIX, SiftCStrSetC, SiftCTestC,
+    SiftColPredC, col_nwords, cstrset_has, key_matches,
 };
 use crate::core::{
     SIFT_COLENC_CC, SIFT_COLENC_CONST, SIFT_COLENC_ISTR, SiftCChunkC, bit_test, str_prefix,
@@ -123,12 +123,12 @@ fn strs_match_inner(op: c_int, p: &SiftColPredC, set: *const SiftCStrSetC, s: &[
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         match op as u32 {
-            SIFT_COLOP_EQ => {
+            SIFT_COL_CMP_EQ => {
                 let c0 = &*p.vals;
                 let cs = slice::from_raw_parts(c0.as_str_ptr(), c0.len as usize);
                 s == cs
             }
-            SIFT_COLOP_IN => cstrset_has(set, s),
+            SIFT_COL_CMP_IN => cstrset_has(set, s),
             _ => sift_cstr_matches(op, s.as_ptr().cast::<c_char>(), s.len() as u32, p.vals),
         }
     }
@@ -139,10 +139,10 @@ fn istr_candidates(
     op: c_int,
     p: &SiftColPredC,
 ) -> Result<Option<Vec<u64>>, SiftError> {
-    if ((op as u32) == SIFT_COLOP_IN && p.nvals > STRS_PREFIX_MAXIN)
-        || (op as u32) == SIFT_COLOP_CONTAINS
-        || (op as u32) == SIFT_COLOP_ICONTAINS
-        || (op as u32) == SIFT_COLOP_SUFFIX
+    if ((op as u32) == SIFT_COL_CMP_IN && p.nvals > STRS_PREFIX_MAXIN)
+        || (op as u32) == SIFT_COL_CMP_CONTAINS
+        || (op as u32) == SIFT_COL_CMP_ICONTAINS
+        || (op as u32) == SIFT_COL_CMP_SUFFIX
         || c.payload.is_null()
     {
         return Ok(None);
@@ -164,8 +164,8 @@ fn istr_candidates(
         0
     };
     match op as u32 {
-        SIFT_COLOP_EQ => cc.filter(k0, k0, &mut cand)?,
-        SIFT_COLOP_IN => {
+        SIFT_COL_CMP_EQ => cc.filter(k0, k0, &mut cand)?,
+        SIFT_COL_CMP_IN => {
             let mut one = vec![0u64; nw];
             for ci in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
                 // SAFETY: `ci.v` holds `ci.len` bytes.
@@ -178,8 +178,8 @@ fn istr_candidates(
                 }
             }
         }
-        SIFT_COLOP_LT | SIFT_COLOP_LE => cc.filter(i64::MIN, k0, &mut cand)?,
-        SIFT_COLOP_GT | SIFT_COLOP_GE => cc.filter(k0, i64::MAX, &mut cand)?,
+        SIFT_COL_CMP_LT | SIFT_COL_CMP_LE => cc.filter(i64::MIN, k0, &mut cand)?,
+        SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => cc.filter(k0, i64::MAX, &mut cand)?,
         _ => {
             // SAFETY: `p.vals[0]` is valid.
             let c0 = unsafe { &*p.vals };
@@ -203,9 +203,9 @@ fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<
         tmp.fill(0);
         let p = &*t.pred;
         let op = (match p.op as u32 {
-            SIFT_COLOP_NE => SIFT_COLOP_EQ,
-            SIFT_COLOP_NOTIN => SIFT_COLOP_IN,
-            SIFT_COLOP_NOTCONTAINS => SIFT_COLOP_CONTAINS,
+            SIFT_COL_CMP_NE => SIFT_COL_CMP_EQ,
+            SIFT_COL_CMP_NOTIN => SIFT_COL_CMP_IN,
+            SIFT_COL_CMP_NOTCONTAINS => SIFT_COL_CMP_CONTAINS,
             other => other,
         }) as c_int;
         let cand = if c.enc == SIFT_COLENC_ISTR {
@@ -220,7 +220,7 @@ fn chunk_strs_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<
             return Ok(());
         }
         let (off, bytes) = decode_strs_inner(c)?;
-        if (op as u32) == SIFT_COLOP_CONTAINS || (op as u32) == SIFT_COLOP_ICONTAINS {
+        if (op as u32) == SIFT_COL_CMP_CONTAINS || (op as u32) == SIFT_COL_CMP_ICONTAINS {
             sift_cstrs_contains(
                 tmp.as_mut_ptr(),
                 bytes.as_ptr().cast::<c_char>(),
@@ -355,9 +355,9 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
                 || tr.kind == COL_TEST_NOT_SET
                 || (tr.kind == COL_TEST_STRS && !tr.pred.is_null() && {
                     let op = (*tr.pred).op;
-                    (op as u32) == SIFT_COLOP_NE
-                        || (op as u32) == SIFT_COLOP_NOTIN
-                        || (op as u32) == SIFT_COLOP_NOTCONTAINS
+                    (op as u32) == SIFT_COL_CMP_NE
+                        || (op as u32) == SIFT_COL_CMP_NOTIN
+                        || (op as u32) == SIFT_COL_CMP_NOTCONTAINS
                 });
 
             match tr.kind {

@@ -68,7 +68,7 @@ fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut Si
                 u2p(if rc != 0 { rc } else { iq })
             }
             4 => field_ptr(FD_BITMAPHEAPSCAN_BITMAPQUALORIG),
-            5 => field_ptr(FD_NESTLOOP_NESTPARAMS),
+            5 => field_ptr(FD_NL_NESTPARAMS),
             6 => field_ptr(FD_LIMIT_LIMITCOUNT),
             7 => field_ptr(FD_RESULT_RESCONSTANTQUAL),
             _ => ptr::null_mut(),

@@ -859,9 +859,9 @@ sift_pdl_operator(const void *p0, const void *p1)
 		   32);
 	return 1;
 }
-extern uint64 sift_pdl_scalar_op(const void *p0, const void *p1);
+extern uint64 sift_pdl_scalar_array_expr(const void *p0, const void *p1);
 uint64
-sift_pdl_scalar_op(const void *p0, const void *p1)
+sift_pdl_scalar_array_expr(const void *p0, const void *p1)
 {
 	const ScalarArrayOpExpr *op = p0;
 	uint64 *out = (uint64 *) p1;

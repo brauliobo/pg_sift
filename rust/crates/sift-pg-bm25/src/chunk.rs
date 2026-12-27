@@ -11,13 +11,13 @@ use sift_bm25::bitmap::{
     chunk_offsets, chunk_pagemask, chunk_width, decode_keylist_cstr, pages_count,
 };
 
-use sift_pg_core::bm25_simd::{SIFT_VOP_AND, SIFT_VOP_OR, SiftGrp};
+use sift_pg_core::bm25_simd::{SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, SiftGrp};
 
 use super::{
     SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_GRP_BYTES, SIFT_MAX_W, active_kernels, ld32,
 };
 
-const SIFT_VOP_ANDNOT: c_int = 2;
+const SIFT_VEC_PRED_ANDNOT: c_int = 2;
 
 #[inline]
 pub(crate) const fn ctype_from_c(ctype: c_int) -> ContainerType {
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_grp_ranks(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_offmask_and(o: *mut u64, a: *const u64, b: *const u64, np: usize) {
     // SAFETY: caller guarantees valid slices of `np * 8` words.
-    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VOP_AND) };
+    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VEC_PRED_AND) };
 }
 
 /// Dispatches `sift_offmask_or` through `sift_k`.
@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_offmask_and(o: *mut u64, a: *const u64, b: *const 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_offmask_or(o: *mut u64, a: *const u64, b: *const u64, np: usize) {
     // SAFETY: caller guarantees valid slices of `np * 8` words.
-    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VOP_OR) };
+    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VEC_PRED_OR) };
 }
 
 /// Dispatches `sift_offmask_andnot` through `sift_k`.
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_offmask_or(o: *mut u64, a: *const u64, b: *const u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_offmask_andnot(o: *mut u64, a: *const u64, b: *const u64, np: usize) {
     // SAFETY: caller guarantees valid slices of `np * 8` words.
-    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VOP_ANDNOT) };
+    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VEC_PRED_ANDNOT) };
 }
 
 /// Dispatches `sift_offmask_popcount` through `sift_k`.

@@ -31,8 +31,8 @@ pub use sift_pg_base::abi::engine::plan::{
 pub use sift_pg_f2_storage::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
 pub use sift_planner::fusion_safety::SAGG_E_EACH;
 pub const ACCESS_SHARE_LOCK_LONG: i64 = crate::abi::consts::ACCESS_SHARE_LOCK as i64;
-pub const AGG_OP_NE: i32 = 6;
-pub const AGG_OP_NE_LONG: i64 = AGG_OP_NE as i64;
+pub const AGG_CMP_NE: i32 = 6;
+pub const AGG_CMP_NE_LONG: i64 = AGG_CMP_NE as i64;
 pub const AGG_REFUSE_JOIN: u32 = 12;
 pub use sift_pg_base::abi::consts::AGG_REFUSE_KEY;
 pub const AGG_REFUSE_OTHER: u32 = 1;
@@ -316,7 +316,7 @@ pub const TAG_SUBLINK_INT: i32 = TAG_SUBLINK as i32;
 pub const TEXT_BTREE_FAM_OID: u32 = 1994;
 pub const TEXT_BTREE_FAM_OID_WORD: u64 = TEXT_BTREE_FAM_OID as u64;
 pub const UUID_LEN_ID: u32 = crate::abi::consts::UUID_LEN as u32;
-pub const VOP_FLAG_NEGATE: u16 = 64;
+pub const VEXPR_FLAG_NEGATE: u16 = 64;
 #[cfg(feature = "host-pg")]
 pub const PG_LIMIT_COUNT_WORD: u64 = sift_pg_agg_exec::abi::par::PG_LIMIT_COUNT as u64;
 #[cfg(feature = "host-pg")]
@@ -348,14 +348,14 @@ pub const SSO_DONE_INT: i32 = sift_pg_agg_exec::scan::exec::SSO_DONE as i32;
 #[cfg(feature = "host-pg")]
 pub const SSO_DONE_WORD: u64 = sift_pg_agg_exec::scan::exec::SSO_DONE as u64;
 #[cfg(feature = "host-pg")]
-pub const VOP_ADD_ID: u32 = sift_pg_agg_exec::vexpr::types::VOP_ADD as u32;
+pub const VEXPR_ADD_ID: u32 = sift_pg_agg_exec::vexpr::types::VEXPR_ADD as u32;
 #[cfg(feature = "host-pg")]
-pub const VOP_DIV_ID: u32 = sift_pg_agg_exec::vexpr::types::VOP_DIV as u32;
+pub const VEXPR_DIV_ID: u32 = sift_pg_agg_exec::vexpr::types::VEXPR_DIV as u32;
 #[cfg(feature = "host-pg")]
-pub const VOP_MOD_ID: u32 = sift_pg_agg_exec::vexpr::types::VOP_MOD as u32;
+pub const VEXPR_MOD_ID: u32 = sift_pg_agg_exec::vexpr::types::VEXPR_MOD as u32;
 #[cfg(feature = "host-pg")]
-pub const VOP_MUL_ID: u32 = sift_pg_agg_exec::vexpr::types::VOP_MUL as u32;
+pub const VEXPR_MUL_ID: u32 = sift_pg_agg_exec::vexpr::types::VEXPR_MUL as u32;
 #[cfg(feature = "host-pg")]
-pub const VOP_NEG_ID: u32 = sift_pg_agg_exec::vexpr::types::VOP_NEG as u32;
+pub const VEXPR_NEG_ID: u32 = sift_pg_agg_exec::vexpr::types::VEXPR_NEG as u32;
 #[cfg(feature = "host-pg")]
-pub const VOP_SUB_ID: u32 = sift_pg_agg_exec::vexpr::types::VOP_SUB as u32;
+pub const VEXPR_SUB_ID: u32 = sift_pg_agg_exec::vexpr::types::VEXPR_SUB as u32;

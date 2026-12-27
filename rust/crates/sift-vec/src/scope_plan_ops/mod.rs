@@ -52,13 +52,13 @@ pub(crate) const OID_CSTRING: u32 = 2275;
 pub const OID_UUID: u32 = 2950;
 pub const OID_JSONB: u32 = 3802;
 
-/// B-tree strategy numbers + Sift not-equal strategy (`AGG_OP_NE`).
+/// B-tree strategy numbers + Sift not-equal strategy (`AGG_CMP_NE`).
 pub const BT_LESS: i32 = 1;
 pub const BT_LESS_EQUAL: i32 = 2;
 pub const BT_EQUAL: i32 = 3;
 pub const BT_GREATER_EQUAL: i32 = 4;
 pub(crate) const BT_GREATER: i32 = 5;
-pub const OP_STRATEGY_NE: i32 = 6;
+pub const STRATEGY_NE: i32 = 6;
 
 /// Bound strategy flag requiring UTC session timezone.
 pub const BOUND_FLAG_UTC_ONLY: i32 = 0x100;
@@ -174,11 +174,11 @@ pub(crate) const SE_OPCODE: i32 = 19;
 pub(crate) const SE_COMMUTATOR: i32 = 20;
 pub(crate) const SE_ELEM_ARRAY_TYPE: i32 = 21;
 pub(crate) const SE_TYPE_INFO: i32 = 22;
-pub(crate) const SE_OP_STRAT: i32 = 23;
+pub(crate) const SE_ACT_STRAT: i32 = 23;
 pub(crate) const SE_DEF_BTREE_OPF: i32 = 24;
 pub(crate) const SE_OPF_BTORDER: i32 = 25;
 pub(crate) const SE_PLAIN_VAR: i32 = 26;
-pub(crate) const SE_AGG_OP_STRAT: i32 = 27;
+pub(crate) const SE_AGG_ACT_STRAT: i32 = 27;
 pub(crate) const SE_FUNC_VOLATILE: i32 = 28;
 pub(crate) const SE_COLL_IS_DET: i32 = 29;
 pub(crate) const SE_CONTAIN_AGG_WIN: i32 = 30;

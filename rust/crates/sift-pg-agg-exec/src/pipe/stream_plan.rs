@@ -39,13 +39,17 @@ use crate::host::sift_agg_source_usable;
 use crate::pipe::stream_exec::{CSiftAggStreamSpec, PRIV_AGGS, PRIV_INTS, PRIV_KEYS};
 use crate::shared::ile_keys_src::CSiftAggRelSource;
 
-pub const STR_OP_PLAN_LEAF: u32 = 50;
-pub const STR_OP_BIN_INFO: u32 = 53;
-pub const STR_OP_AGG_INFO: u32 = 54;
-pub const STR_OP_TRY_SRC_TLIST: u32 = 55;
-pub const STR_OP_TRY_SRC_COST: u32 = 56;
-pub const STR_OP_TRY_SRC_ADD_PATH: u32 = 57;
-pub const STR_OP_PLAN_PATH: u32 = 58;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum StreamPlanOp {
+    PlanLeaf = 50,
+    BinInfo = 53,
+    AggInfo = 54,
+    TrySrcTlist = 55,
+    TrySrcCost = 56,
+    TrySrcAddPath = 57,
+    PlanPath = 58,
+}
 
 /// Rust-managed planning context passed through `sift_rs_stream_upper_paths` / `build_spec`.
 #[derive(Debug)]
@@ -72,7 +76,7 @@ fn sgc_expr(
         u0: 1,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(STR_OP_PLAN_LEAF, &mut a)?;
+    cb_sql_stream(StreamPlanOp::PlanLeaf as u32, &mut a)?;
     // p0=expr, u0=eqop, b0=desc, b1=nulls_first
     Ok((a.p0 as usize as u64, a.u0 as u32, a.b0, a.b1))
 }
@@ -86,7 +90,7 @@ unsafe fn stream_bin_of_rs(
         p1: expr.cast_mut().cast(),
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(STR_OP_BIN_INFO, &mut a)?;
+    cb_sql_stream(StreamPlanOp::BinInfo as u32, &mut a)?;
     match a.i0 {
         1 => {
             let slot = a.i1 as c_int;
@@ -133,7 +137,7 @@ unsafe fn stream_query_eligible(
         u0: 2,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(STR_OP_PLAN_LEAF, &mut a)?;
+    cb_sql_stream(StreamPlanOp::PlanLeaf as u32, &mut a)?;
     // b0 = enable_agg && !hasTargetSRFs && groupingSets==NIL && processed_groupClause!=NIL && hasAggs
     // p0 = processed_groupClause
     let ok = a.b0 && unsafe { sift_agg_base_rel_ok(root, rel) };
@@ -160,7 +164,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
                         u0: 3,
                         ..SiftCoreBArgs::default()
                     };
-                    cb_sql_stream(STR_OP_PLAN_LEAF, &mut chk)?;
+                    cb_sql_stream(StreamPlanOp::PlanLeaf as u32, &mut chk)?;
                     ok = chk.b0;
                 }
                 a.flag_a = ok;
@@ -173,7 +177,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
                     u0: 4,
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(STR_OP_PLAN_LEAF, &mut args)?;
+                cb_sql_stream(StreamPlanOp::PlanLeaf as u32, &mut args)?;
                 cx.srcs = args.p0.cast::<CSiftAggRelSource>();
                 cx.nsrc = args.i0 as c_int;
                 a.i32_a = cx.nsrc;
@@ -230,7 +234,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
                     u0: 1,
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(STR_OP_AGG_INFO, &mut va)?;
+                cb_sql_stream(StreamPlanOp::AggInfo as u32, &mut va)?;
                 let is_var = va.b0;
                 let mut slot = va.i0 as c_int;
                 let mut is_bin = false;
@@ -261,7 +265,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
                     u0: 2,
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(STR_OP_AGG_INFO, &mut ai)?;
+                cb_sql_stream(StreamPlanOp::AggInfo as u32, &mut ai)?;
                 let kind = if ai.b0 && !ai.p0.is_null() {
                     let name = cstr_or_empty(ai.p0.cast::<c_char>());
                     classify_stream_agg(name, ai.b1).unwrap_or(-1)
@@ -399,7 +403,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
         b0: src.is_table,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(STR_OP_TRY_SRC_TLIST, &mut tq)?;
+    cb_sql_stream(StreamPlanOp::TrySrcTlist as u32, &mut tq)?;
     if !tq.b0 {
         return Ok(());
     }
@@ -458,7 +462,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
         b0: true,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(STR_OP_TRY_SRC_COST, &mut cc)?;
+    cb_sql_stream(StreamPlanOp::TrySrcCost as u32, &mut cc)?;
     if !cc.b0 {
         return Ok(());
     }
@@ -485,7 +489,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
         b1: par_safe,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(STR_OP_TRY_SRC_ADD_PATH, &mut add)
+    cb_sql_stream(StreamPlanOp::TrySrcAddPath as u32, &mut add)
 }
 
 #[unsafe(no_mangle)]
@@ -514,7 +518,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
                     u0: 5,
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(STR_OP_PLAN_LEAF, &mut chk)?;
+                cb_sql_stream(StreamPlanOp::PlanLeaf as u32, &mut chk)?;
                 // b0 = has_col_idx
                 if !chk.b0 {
                     if !sift_agg_rel_ordered(rte_info.relid, true) {
@@ -587,7 +591,7 @@ pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
             p2: tlist.cast(),
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(STR_OP_PLAN_PATH, &mut a)?;
+        cb_sql_stream(StreamPlanOp::PlanPath as u32, &mut a)?;
         out = a.p0;
         Ok(())
     });

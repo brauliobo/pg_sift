@@ -19,7 +19,7 @@ use crate::engine::gorder::GWalkWinnersOut;
 use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
 use crate::engine::pg_gorder::{
     BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, SIFT_CORDER_MAX_ROWS, SIFT_TOURN_MAX_KEYS,
-    SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC, SiftRowsKeepC, TAG_CONST, TAG_OP_EXPR,
+    SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC, SiftRowsKeepC, TAG_CONST, TAG_OPER_EXPR,
     TAG_PARAM, TAG_VAR, TEXTOID, btree_strategy, gord_answered, int_key_type, key_datum,
     walk_shape_init,
 };
@@ -39,7 +39,7 @@ use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
 
 unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut c_void) -> Result<c_int, SiftError> {
     let qi = unsafe { pg::inspect_node(q) }.unwrap_or_default();
-    if qi.0 != TAG_OP_EXPR || unsafe { list_len(qi.3.cast()) } != 2 {
+    if qi.0 != TAG_OPER_EXPR || unsafe { list_len(qi.3.cast()) } != 2 {
         return Ok(-1);
     }
     let (i0, i1) = unsafe { super::pg_preagg_pred::binary_args(qi.3.cast()) };

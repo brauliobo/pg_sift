@@ -46,9 +46,9 @@ use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
 use crate::host::sift_f2_undecided;
 use crate::host::sift_f2_zones_leaves;
 
-use sift_abi::col::{SIFT_COLOP_EQ as ABI_COLOP_EQ, SIFT_COLS_INT};
+use sift_abi::col::{SIFT_COL_CMP_EQ as ABI_COLOP_EQ, SIFT_COLS_INT};
 
-const COLOP_EQ_I32: c_int = ABI_COLOP_EQ as c_int;
+const COL_CMP_EQ_I32: c_int = ABI_COLOP_EQ as c_int;
 
 /// C-ABI mirror of `SiftCdiMapSlot` (`src/col/granule/filter.h`).
 #[repr(C)]
@@ -406,7 +406,7 @@ pub(crate) unsafe fn sift_cdi_point_pred(
             return ptr::null();
         }
         for p in sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) {
-            if p.col == leaf && p.op == COLOP_EQ_I32 && p.nvals == 1 && !p.vals.is_null() {
+            if p.col == leaf && p.op == COL_CMP_EQ_I32 && p.nvals == 1 && !p.vals.is_null() {
                 let v0 = &*p.vals;
                 let overflow = v0._rest[9] != 0;
                 if !v0.is_null()

@@ -7,8 +7,8 @@ use crate::cte_plan_ops::pg_host::PgAstHost;
 
 use super::periods_math::const_hi_micros;
 use super::{
-    BT_EQUAL, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE,
-    SE_ELEM_ARRAY_TYPE, SE_OP_STRAT, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_PARAM,
+    BT_EQUAL, SE_ACT_STRAT, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1,
+    SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_PARAM,
     ST_SCALAR_ARRAY_OP, ST_SUBLINK, ST_VAR, ScopeHostExt, is_int_type,
 };
 use super::{SN_NULLTEST, SN_OPEXPR, SN_PARAM, SN_SCALAR_ARRAY_OP, SN_SUBLINK, SN_TLE};
@@ -491,7 +491,7 @@ pub fn run_compile_member_cover<H: PgAstHost>(
         return Ok(false);
     }
     if !is_int_type(h.sexpr_type(lhs)?.0)
-        || h.sexpr_u64(SE_OP_STRAT, u64::from(opno), u64::from(member_opf))? as i32 != BT_EQUAL
+        || h.sexpr_u64(SE_ACT_STRAT, u64::from(opno), u64::from(member_opf))? as i32 != BT_EQUAL
     {
         return Ok(false);
     }

@@ -17,7 +17,7 @@ use sift_f2_agg::map_preagg::fold_cover::{
     classify_map_date_zone, map_can_try_fast_stored, map_should_skip_stored_cand,
     select_combine_date_spans,
 };
-use sift_f2_agg::preagg_pred::{SIFT_COLOP_GE, SIFT_COLOP_LE};
+use sift_f2_agg::preagg_pred::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 
 use crate::common::{err_failed, finish_out, host_alloc_in};
 use crate::map::abi::{
@@ -287,9 +287,9 @@ pub(crate) unsafe fn try_combine_month_day_rs(
         let preds = (*mr.u).ps.pred.cast_mut();
         let orig_lo: SiftColPred = *preds.add(lo_idx as usize);
         let orig_hi: SiftColPred = *preds.add(hi_idx as usize);
-        (*preds.add(lo_idx as usize)).op = SIFT_COLOP_GE;
+        (*preds.add(lo_idx as usize)).op = SIFT_COL_CMP_GE;
         (*preds.add(lo_idx as usize)).vals = ptr::addr_of!(tmp_lo);
-        (*preds.add(hi_idx as usize)).op = SIFT_COLOP_LE;
+        (*preds.add(hi_idx as usize)).op = SIFT_COL_CMP_LE;
         (*preds.add(hi_idx as usize)).vals = ptr::addr_of!(tmp_hi);
 
         sift_pg_map_mcxt_reset(mr.gcx.cast(), false);

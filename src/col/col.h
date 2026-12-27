@@ -326,7 +326,7 @@ typedef enum SiftColOp
 	SIFT_COLOP_IEQ,				/* format major 2, STR: lower(value) = vals[0], the same pattern (lower(col) = 'abc') */
 	SIFT_COLOP_IIN,				/* format major 2, STR: lower(value) is one of vals[0..nvals-1], ASCII in lower case (lower(col) IN ('a', 'b')); non-ASCII falls back cleanly */
 	SIFT_COLOP_ARR_OVERLAP,		/* format major 2, VARLENA image of int4[], int8[] or text[]: && the array of vals[0].v.s, a SiftArrQuery (col/f2/pred/ffi.h) */
-	SIFT_COLOP_ARR_CONTAINS		/* format major 2, VARLENA image of an array: @> the same */
+	SIFT_COL_CMP_ARR_CONTAINS		/* format major 2, VARLENA image of an array: @> the same */
 } SiftColOp;
 typedef struct SiftColPred
 {

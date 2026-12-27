@@ -2,7 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
-use sift_abi::col::{SIFT_COLOP_IN, SIFT_COLOP_KEY_EXISTS};
+use sift_abi::col::{SIFT_COL_CMP_IN, SIFT_COL_CMP_KEY_EXISTS};
 use sift_pg_base::host_result;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};

@@ -17,8 +17,8 @@ pub const UNNEST_BATCH_SIZE: usize = 1024;
 pub const SPO_LIKE: u32 = 10;
 pub const SPO_NOT_IN: u32 = 9;
 pub const FACT_COUNT: u32 = 1;
-pub const STWO_BOP_IS_NULL: u8 = 0;
-pub const STWO_BOP_NOT_NULL: u8 = 1;
+pub const STWO_PRED_IS_NULL: u8 = 0;
+pub const STWO_PRED_NOT_NULL: u8 = 1;
 pub const DERIVE_ARITH: u32 = 5;
 pub const DERIVE_EXTRACT: u32 = 3;
 

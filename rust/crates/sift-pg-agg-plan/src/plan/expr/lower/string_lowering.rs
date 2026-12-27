@@ -5,6 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_agg_abi::pg_host::VexprHostOp;
 use sift_pg_base::host_result;
 
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
@@ -13,7 +14,7 @@ use sift_col_am::vexpr_ext_ops::{ExtFuncKind, ExtOpKind, classify_ext_func, clas
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_alloc, sift_host_limit_get};
-use crate::guard::host_try;
+use crate::guard::call_host;
 use crate::hooks::sift_in_set_build;
 use crate::hooks::sift_vx_strview;
 use crate::hooks::{
@@ -25,10 +26,7 @@ use sift_pg_agg_abi::core_filter_eval::{CSiftInSet, CSiftPredValue};
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, CSiftVexprProg};
 use sift_pg_agg_abi::externs::vector_leaf;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
-use sift_pg_agg_abi::pg_host::{
-    CTgvIo, VX_OP_ARRAY_UNPACK, VX_OP_COLL_INFO, VX_OP_EXT_NODE_INFO, VX_OP_EXT_PAT_TEXT,
-    VX_OP_IN_SET_ADD_NUM, VX_OP_IN_SET_NUM_COPY, VX_OP_LIST_LEN, VX_OP_TEXT_PARTS,
-};
+use sift_pg_agg_abi::pg_host::CTgvIo;
 use sift_pg_agg_abi::vector::CSiftStrView;
 use sift_pg_core::shred::SiftLikeNeedle;
 
@@ -46,9 +44,9 @@ use sift_pg_agg_exec::vexpr::types::SVX_STR_MATCH;
 use sift_pg_agg_exec::vexpr::types::SVX_STR_SUBSTR;
 use sift_pg_agg_exec::vexpr::types::SVX_STR_UNARY;
 
-use crate::plan::consts::VOP_FLAG_NEGATE;
-const VOP_FLAG_ICASE: u16 = 128;
-const VOP_FLAG_REGEX: u16 = 256;
+use crate::plan::consts::VEXPR_FLAG_NEGATE;
+const VEXPR_FLAG_ICASE: u16 = 128;
+const VEXPR_FLAG_REGEX: u16 = 256;
 
 use crate::plan::consts::SIFT_LIKE_OTHER;
 use sift_agg_vexpr::vexpr_plan::SPK_NUM;
@@ -68,7 +66,7 @@ pub fn host_alloc_in(
     zero: bool,
 ) -> Result<*mut c_void, SiftError> {
     let mut out: *mut c_void = ptr::null_mut();
-    host_try(|eb| {
+    call_host(|eb| {
         // SAFETY: `sift_host_alloc` runs under `SIFT_HOST_TRY`.
         let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), align, zero, eb) };
         if p.is_null() {
@@ -103,7 +101,7 @@ pub fn str_const_raw(
 pub fn str_const_datum(keep: *mut HostMemCtx, val: u64) -> Result<*const CSiftStrView, SiftError> {
     let mut io = CTgvIo::default();
     io.u[0] = val;
-    pg_vx_op(VX_OP_TEXT_PARTS, &mut io)?;
+    pg_vx_op(VexprHostOp::TextParts as u32, &mut io)?;
     str_const_raw(keep, io.p[0].cast::<u8>().cast_const(), io.u[1] as u32)
 }
 
@@ -117,7 +115,7 @@ impl ConvCtx {
         let mut io = CTgvIo::default();
         io.i[0] = 0; // base_type(exprType(e))
         io.p[0] = e.cast_mut();
-        pg_vx_op(VX_OP_EXT_NODE_INFO, &mut io)?;
+        pg_vx_op(VexprHostOp::ExtNodeInfo as u32, &mut io)?;
         Ok(io.u[0] as u32)
     }
 
@@ -181,7 +179,7 @@ impl ConvCtx {
             let mut ri = CTgvIo::default();
             ri.i[0] = 1; // strip relabel & check non-null Const text/varchar -> return (ptr, len)
             ri.p[0] = r.cast_mut();
-            pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ri)?;
+            pg_vx_op(VexprHostOp::ExtNodeInfo as u32, &mut ri)?;
             if !ri.b[0] {
                 return Ok(ptr::null_mut());
             }
@@ -191,7 +189,7 @@ impl ConvCtx {
             }
             let mut ci = CTgvIo::default();
             ci.u[0] = u64::from(collid);
-            pg_vx_op(VX_OP_COLL_INFO, &mut ci)?;
+            pg_vx_op(VexprHostOp::CollInfo as u32, &mut ci)?;
             let det = collid == 0 || ci.b[1];
             let c_ctype = collid == 0 || ci.b[2];
             let ascii_lower = ci.b[3];
@@ -208,7 +206,7 @@ impl ConvCtx {
             pt_io.u[0] = u64::from(pl);
             pt_io.b[0] = rx;
             pt_io.b[1] = ic;
-            pg_vx_op(VX_OP_EXT_PAT_TEXT, &mut pt_io)?;
+            pg_vx_op(VexprHostOp::ExtPatText as u32, &mut pt_io)?;
             let pr = &mut *pat;
             pr.collid = collid;
             pr.is_regex = rx;
@@ -246,9 +244,9 @@ impl ConvCtx {
             (*n).args[0] = a.cast_const();
             (*n).nargs = 1;
             (*n).collid = collid;
-            (*n).flags = (if rx { VOP_FLAG_REGEX } else { 0 })
-                | (if ic { VOP_FLAG_ICASE } else { 0 })
-                | (if neg { VOP_FLAG_NEGATE } else { 0 });
+            (*n).flags = (if rx { VEXPR_FLAG_REGEX } else { 0 })
+                | (if ic { VEXPR_FLAG_ICASE } else { 0 })
+                | (if neg { VEXPR_FLAG_NEGATE } else { 0 });
             (*n).ext = pat.cast();
 
             Ok(n)
@@ -297,7 +295,7 @@ impl ConvCtx {
             let mut fi = CTgvIo::default();
             fi.i[0] = 2; // FuncExpr: inputcollid + funcvariadic
             fi.p[0] = func_expr.cast_mut();
-            pg_vx_op(VX_OP_EXT_NODE_INFO, &mut fi)?;
+            pg_vx_op(VexprHostOp::ExtNodeInfo as u32, &mut fi)?;
             let collid = fi.u[0] as u32;
             let variadic = fi.b[0];
             let Some(name) = cstr_opt(name_c) else {
@@ -368,11 +366,11 @@ impl ConvCtx {
                 ai.i[0] = 3; // unwrap single ArrayExpr in f->args
                 ai.p[0] = args.cast_mut();
                 ai.i[1] = i64::from(nargs);
-                pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ai)?;
+                pg_vx_op(VexprHostOp::ExtNodeInfo as u32, &mut ai)?;
                 let el_list = ai.p[1];
                 let mut li = CTgvIo::default();
                 li.p[0] = el_list;
-                pg_vx_op(VX_OP_LIST_LEN, &mut li)?;
+                pg_vx_op(VexprHostOp::ListLen as u32, &mut li)?;
                 let nel = li.i[0] as c_int;
                 if nel < 1 {
                     return Ok(ptr::null_mut());
@@ -383,7 +381,7 @@ impl ConvCtx {
                     let mut ci = CTgvIo::default();
                     ci.i[0] = 4; // strip RelabelType -> classify Const null / UNKNOWNOID cstring / expr
                     ci.p[0] = raw_e.cast_mut();
-                    pg_vx_op(VX_OP_EXT_NODE_INFO, &mut ci)?;
+                    pg_vx_op(VexprHostOp::ExtNodeInfo as u32, &mut ci)?;
                     let unwrapped = ci.p[1];
                     if unwrapped.is_null() {
                         return Ok(ptr::null_mut());
@@ -457,7 +455,7 @@ impl ConvCtx {
             let mut io = CTgvIo::default();
             io.p[0] = sa_expr.cast_mut();
             io.i[0] = max_elems.min(max_by_alloc);
-            pg_vx_op(VX_OP_ARRAY_UNPACK, &mut io)?;
+            pg_vx_op(VexprHostOp::ArrayUnpack as u32, &mut io)?;
             if io.b[1] {
                 return Ok(ptr::null_mut());
             }
@@ -484,12 +482,12 @@ impl ConvCtx {
                     ai.p[0] = set.cast();
                     ai.u[0] = datum;
                     ai.i[0] = i64::from(scale);
-                    pg_vx_op(VX_OP_IN_SET_ADD_NUM, &mut ai)?;
+                    pg_vx_op(VexprHostOp::InSetAddNum as u32, &mut ai)?;
                 } else if is_num {
                     let mut ci = CTgvIo::default();
                     ci.p[0] = self.keep.cast();
                     ci.u[0] = datum;
-                    pg_vx_op(VX_OP_IN_SET_NUM_COPY, &mut ci)?;
+                    pg_vx_op(VexprHostOp::InSetNumCopy as u32, &mut ci)?;
                     sr.has_nan |= ci.b[0];
                     let idx = sr.n as usize;
                     sr.n += 1;

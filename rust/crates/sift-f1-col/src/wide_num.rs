@@ -6,7 +6,9 @@
 use sift_abi::hash::{SIFT_FIB64, SIFT_FOLD64, SIFT_XXP64_2, SIFT_XXP64_3};
 
 const POW10_PAD: [u32; 4] = [1, 10, 100, 1000];
-use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT};
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+};
 use sift_abi::pg::VARHDRSZ;
 const VARHDR_BYTES: usize = VARHDRSZ as usize;
 
@@ -202,11 +204,11 @@ pub const fn wide_zone_keeps(
     let hi_cmp = wide_cmp(z0_max, z1_max, val_hi, val_lo);
     let lo_cmp = wide_cmp(z0_min, z1_min, val_hi, val_lo);
     match op as u32 {
-        SIFT_COLOP_GE => hi_cmp >= 0,
-        SIFT_COLOP_GT => hi_cmp > 0,
-        SIFT_COLOP_LE => lo_cmp <= 0,
-        SIFT_COLOP_LT => lo_cmp < 0,
-        SIFT_COLOP_EQ => {
+        SIFT_COL_CMP_GE => hi_cmp >= 0,
+        SIFT_COL_CMP_GT => hi_cmp > 0,
+        SIFT_COL_CMP_LE => lo_cmp <= 0,
+        SIFT_COL_CMP_LT => lo_cmp < 0,
+        SIFT_COL_CMP_EQ => {
             hi_cmp >= 0
                 && lo_cmp <= 0
                 && z0_min <= val_hi

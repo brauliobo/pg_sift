@@ -653,7 +653,7 @@ SiftStatus sift_pg_f1_publish_segments(void *segs, int32 nsegs, void *ptr, SiftE
 	sift_dir_update(ptr, &(SiftDirChange) {.fn = f1a1_publish_cb, .arg = &pub, .nadd = nsegs, .extra = InvalidBuffer}));
 }
 SiftStatus
-sift_pg_f1_col_merge_slice(void *idx, void *inputs, int32 n, uint32 slice, int32 nslices, int32 npart, int32 nmax,
+sift_pg_f1_col_merge_part(void *idx, void *inputs, int32 n, uint32 slice, int32 nslices, int32 npart, int32 nmax,
 						   void *dst, SiftErrBuf *err)
 {
 	CF_TRY(err, sift_col_merge_slice(idx, inputs, n, slice, nslices, npart, nmax, dst));

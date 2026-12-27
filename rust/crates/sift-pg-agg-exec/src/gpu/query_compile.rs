@@ -1,5 +1,6 @@
 //! GPU predicate/expression AST compiler (`GpuQueryBox`), split from `gpu_scan_api.rs`.
 
+use crate::shared::pg_host::VexprHostOp;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -20,9 +21,7 @@ use crate::host::{
 };
 use crate::shared::col_f2_gpu_plan::{CSiftGpuIn, CSiftGpuZoneCmp};
 use crate::shared::externs::vector_leaf;
-use crate::shared::pg_host::{
-    CTgvIo, VX_OP_COLL_INFO, VX_OP_LIST_LEN, VX_OP_LIST_NTH, VX_OP_TEXT_PARTS,
-};
+use crate::shared::pg_host::CTgvIo;
 use crate::shared::plan_expr_lower::CSiftAggInput;
 use crate::vexpr::compile::sift_vexpr_compile;
 use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg};
@@ -270,7 +269,7 @@ impl GpuQueryBox {
                     return Ok(ptr::null());
                 }
                 let mut ci = CTgvIo::default().unsigned(&[u64::from(collid)]);
-                let cs = vector_leaf(VX_OP_COLL_INFO, &mut ci, eb);
+                let cs = vector_leaf(VexprHostOp::CollInfo as u32, &mut ci, eb);
                 if cs != SiftStatus::Ok {
                     return Err(cs);
                 }
@@ -283,7 +282,7 @@ impl GpuQueryBox {
                     return Ok(ptr::null());
                 }
                 let mut tp = CTgvIo::default().unsigned(&[constval]);
-                let ts = vector_leaf(VX_OP_TEXT_PARTS, &mut tp, eb);
+                let ts = vector_leaf(VexprHostOp::TextParts as u32, &mut tp, eb);
                 if ts != SiftStatus::Ok {
                     return Err(ts);
                 }
@@ -412,7 +411,7 @@ impl GpuQueryBox {
             let mut root: *const CSiftVexprNode = ptr::null();
             self.zones = scan;
             let mut li = CTgvIo::default().ptrs((quals.cast_mut(),));
-            let lst = vector_leaf(VX_OP_LIST_LEN, &mut li, eb);
+            let lst = vector_leaf(VexprHostOp::ListLen as u32, &mut li, eb);
             if lst != SiftStatus::Ok {
                 return Err(lst);
             }
@@ -422,7 +421,7 @@ impl GpuQueryBox {
                 let mut ni = CTgvIo::default()
                     .ptrs((quals.cast_mut(),))
                     .integers(&[i64::from(i)]);
-                let nst = vector_leaf(VX_OP_LIST_NTH, &mut ni, eb);
+                let nst = vector_leaf(VexprHostOp::ListNth as u32, &mut ni, eb);
                 if nst != SiftStatus::Ok {
                     return Err(nst);
                 }

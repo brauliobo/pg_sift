@@ -18,16 +18,20 @@ use sift_vec::VEC_WORDS;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::common::write_opt;
 
-const SOP_PLAN_ELIGIBLE: u32 = 1;
-const SOP_PLAN_NSOURCES: u32 = 2;
-const SOP_PLAN_SRC_USABLE: u32 = 3;
-const SOP_PLAN_TRY_SRC: u32 = 4;
-const SOP_SPEC_COUNTS: u32 = 5;
-const SOP_SPEC_ALLOC: u32 = 6;
-const SOP_SPEC_READ_KEY: u32 = 7;
-const SOP_SPEC_READ_AGG: u32 = 8;
-const SOP_SPEC_INTERN_FILTER: u32 = 9;
-const SOP_SPEC_COMMIT: u32 = 10;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum StreamNodeOp {
+    PlanEligible = 1,
+    PlanNsources = 2,
+    PlanSrcUsable = 3,
+    PlanTrySrc = 4,
+    SpecCounts = 5,
+    SpecAlloc = 6,
+    SpecReadKey = 7,
+    SpecReadAgg = 8,
+    SpecInternFilter = 9,
+    SpecCommit = 10,
+}
 
 #[inline]
 fn stream_op(ctx: *mut c_void, op: u32, a: &mut CStreamArgs) -> Result<(), SiftError> {
@@ -45,13 +49,13 @@ impl StreamHost for StreamBridge {
 
     fn plan_eligible(&mut self) -> Result<bool, Self::Err> {
         let mut a = CStreamArgs::default();
-        stream_op(self.ctx, SOP_PLAN_ELIGIBLE, &mut a)?;
+        stream_op(self.ctx, StreamNodeOp::PlanEligible as u32, &mut a)?;
         Ok(a.flag_a)
     }
 
     fn plan_nsources(&mut self) -> Result<usize, Self::Err> {
         let mut a = CStreamArgs::default();
-        stream_op(self.ctx, SOP_PLAN_NSOURCES, &mut a)?;
+        stream_op(self.ctx, StreamNodeOp::PlanNsources as u32, &mut a)?;
         Ok(a.i32_a.max(0) as usize)
     }
 
@@ -60,7 +64,7 @@ impl StreamHost for StreamBridge {
             i32_a: idx as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, SOP_PLAN_SRC_USABLE, &mut a)?;
+        stream_op(self.ctx, StreamNodeOp::PlanSrcUsable as u32, &mut a)?;
         Ok(a.flag_a)
     }
 
@@ -69,12 +73,12 @@ impl StreamHost for StreamBridge {
             i32_a: idx as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, SOP_PLAN_TRY_SRC, &mut a)
+        stream_op(self.ctx, StreamNodeOp::PlanTrySrc as u32, &mut a)
     }
 
     fn spec_counts(&mut self) -> Result<(usize, usize), Self::Err> {
         let mut a = CStreamArgs::default();
-        stream_op(self.ctx, SOP_SPEC_COUNTS, &mut a)?;
+        stream_op(self.ctx, StreamNodeOp::SpecCounts as u32, &mut a)?;
         Ok((a.i32_a.max(0) as usize, a.i32_b.max(0) as usize))
     }
 
@@ -84,7 +88,7 @@ impl StreamHost for StreamBridge {
             i32_b: naggs as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, SOP_SPEC_ALLOC, &mut a)
+        stream_op(self.ctx, StreamNodeOp::SpecAlloc as u32, &mut a)
     }
 
     fn spec_read_key(&mut self, i: usize) -> Result<Option<RawKeyInfo>, Self::Err> {
@@ -92,7 +96,7 @@ impl StreamHost for StreamBridge {
             i32_a: i as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, SOP_SPEC_READ_KEY, &mut a)?;
+        stream_op(self.ctx, StreamNodeOp::SpecReadKey as u32, &mut a)?;
         if !a.flag_a {
             return Ok(None);
         }
@@ -114,7 +118,7 @@ impl StreamHost for StreamBridge {
             i32_a: j as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, SOP_SPEC_READ_AGG, &mut a)?;
+        stream_op(self.ctx, StreamNodeOp::SpecReadAgg as u32, &mut a)?;
         if !a.flag_a {
             return Ok(None);
         }
@@ -135,7 +139,7 @@ impl StreamHost for StreamBridge {
             ptr_a: filter_ptr as *mut c_void,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, SOP_SPEC_INTERN_FILTER, &mut a)?;
+        stream_op(self.ctx, StreamNodeOp::SpecInternFilter as u32, &mut a)?;
         Ok(a.i32_a)
     }
 
@@ -158,7 +162,7 @@ impl StreamHost for StreamBridge {
             i32_d: aggs.len() as i32,
             ..CStreamArgs::default()
         };
-        stream_op(self.ctx, SOP_SPEC_COMMIT, &mut a)
+        stream_op(self.ctx, StreamNodeOp::SpecCommit as u32, &mut a)
     }
 }
 

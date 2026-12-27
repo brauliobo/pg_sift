@@ -4,13 +4,14 @@
 use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_i32;
 use crate::abi::pg_leaves::list_nth_ptr;
+use crate::shared::pg_host::TwoHostOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{PgBitmapset, PgCustomScanState, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_alloc;
-use crate::shared::pg_host::{CTgvIo, TWO_OP_EXEC, TWO_OP_EXTPLAN, TWO_OP_STATE_CSS};
+use crate::shared::pg_host::CTgvIo;
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_MAX_KEYS, TWO_DIM_SPINE_LEFT, pg_bms_add_member, pg_bms_del_member,
     pg_bms_free, pg_bms_is_member, pg_bms_next_member, pg_bms_num_members, pg_expr_type_info,
@@ -87,7 +88,7 @@ unsafe fn preagg_arm_plan(
             spine_join_keys,
         ))
         .unsigned(&[plan_ptr as usize as u64]);
-    unsafe { two_call(TWO_OP_EXTPLAN, &mut pio, eb) }?;
+    unsafe { two_call(TwoHostOp::Extplan as u32, &mut pio, eb) }?;
     let [eligible_value, ..] = pio.b;
     if !eligible_value {
         return Ok(false);
@@ -225,7 +226,7 @@ pub unsafe fn two_run_preagg(
         let mut csss = vec![ptr::null_mut(); narms as usize];
         let mut ists = vec![ptr::null_mut(); narms as usize];
         let mut sz_io = CTgvIo::default().integers(&[9]); // sizeof(SiftTwoExtPlan)
-        two_call(TWO_OP_EXTPLAN, &mut sz_io, eb)?;
+        two_call(TwoHostOp::Extplan as u32, &mut sz_io, eb)?;
         let [plan_size, ..] = sz_io.u;
         let plan_sz = plan_size as usize;
         let plans_raw = sift_host_alloc(
@@ -306,7 +307,7 @@ pub unsafe fn two_run_preagg(
                 return Ok(false);
             }
             let mut rio = CTgvIo::default().integers(&[10]).ptrs((plan_at(a),));
-            two_call(TWO_OP_EXTPLAN, &mut rio, eb_i)?;
+            two_call(TwoHostOp::Extplan as u32, &mut rio, eb_i)?;
             let [rewrite_id, ..] = rio.u;
             Ok(rewrite_id == 0)
         };
@@ -336,7 +337,7 @@ pub unsafe fn two_run_preagg(
                         continue;
                     }
                     let mut rio = CTgvIo::default().integers(&[10]).ptrs((plan_at(a),));
-                    two_call(TWO_OP_EXTPLAN, &mut rio, eb)?;
+                    two_call(TwoHostOp::Extplan as u32, &mut rio, eb)?;
                     let [rewrite_id, ..] = rio.u;
                     if rewrite_id == 0 {
                         continue;
@@ -363,7 +364,7 @@ pub unsafe fn two_run_preagg(
         let mut bailed = false;
 
         let mut cio = CTgvIo::default().integers(&[0]).ptrs((st_ptr,));
-        two_call(TWO_OP_STATE_CSS, &mut cio, eb)?;
+        two_call(TwoHostOp::StateCss as u32, &mut cio, eb)?;
         let [_, custom_plans, descriptor, ..] = cio.p;
         let custom_ps = custom_plans;
         let scan_desc = descriptor;
@@ -391,7 +392,7 @@ pub unsafe fn two_run_preagg(
                         for a in 0..narms {
                             if pg_bms_is_member(a, eligible) {
                                 let mut rio = CTgvIo::default().integers(&[10]).ptrs((plan_at(a),));
-                                two_call(TWO_OP_EXTPLAN, &mut rio, eb)?;
+                                two_call(TwoHostOp::Extplan as u32, &mut rio, eb)?;
                                 let [rewrite_id, ..] = rio.u;
                                 if rewrite_id != 0
                                     && !replan_no_dist(a, &mut subs, &mut csss, &mut ists, eb)?
@@ -441,7 +442,7 @@ pub unsafe fn two_run_preagg(
                             st.gcx,
                         ))
                         .flags(&[rok]);
-                    two_call(TWO_OP_EXTPLAN, &mut pio, eb)?;
+                    two_call(TwoHostOp::Extplan as u32, &mut pio, eb)?;
                 }
                 if !multi || pg_bms_num_members(eligible) >= 2 {
                     super::ops_exec::run_cohorts(
@@ -515,7 +516,7 @@ pub unsafe fn two_run_preagg(
                             hash,
                         ))
                         .flags(&[run_preagg]);
-                    two_call(TWO_OP_EXTPLAN, &mut bio, eb)?;
+                    two_call(TwoHostOp::Extplan as u32, &mut bio, eb)?;
                     if run_preagg {
                         opened_arm = a;
                         let [_, should_run, ..] = bio.b;
@@ -530,7 +531,7 @@ pub unsafe fn two_run_preagg(
                                 .integers(&[13])
                                 .ptrs((plan_at(a),))
                                 .flags(&[dec.bail_no_cube]);
-                            two_call(TWO_OP_EXTPLAN, &mut bnc, eb_in)?;
+                            two_call(TwoHostOp::Extplan as u32, &mut bnc, eb_in)?;
 
                             run_preagg_arm(
                                 st_ptr,
@@ -553,10 +554,10 @@ pub unsafe fn two_run_preagg(
                             }
                             let mut r0 =
                                 CTgvIo::default().integers(&[10]).ptrs((plan_at(pair_a0),));
-                            two_call(TWO_OP_EXTPLAN, &mut r0, eb)?;
+                            two_call(TwoHostOp::Extplan as u32, &mut r0, eb)?;
                             let mut r1 =
                                 CTgvIo::default().integers(&[10]).ptrs((plan_at(pair_a1),));
-                            two_call(TWO_OP_EXTPLAN, &mut r1, eb)?;
+                            two_call(TwoHostOp::Extplan as u32, &mut r1, eb)?;
                             {
                                 let [left_id, ..] = r0.u;
                                 let [right_id, ..] = r1.u;
@@ -580,7 +581,7 @@ pub unsafe fn two_run_preagg(
                             .integers(&[22])
                             .ptrs((st_ptr, plan_at(a), scan_desc))
                             .flags(&[st.ndims == 1 && dk0 == TWO_DIM_SPINE_LEFT, dec.bail_no_cube]);
-                        two_call(TWO_OP_EXEC, &mut m3, eb)?;
+                        two_call(TwoHostOp::Exec as u32, &mut m3, eb)?;
                         let [_, _, _, spec_ptr, fold_ptr, ..] = m3.p;
                         let outer_spec = spec_ptr.cast::<crate::abi::spec::CSiftAggSpec>();
                         let afold = fold_ptr.cast::<TwoFold>();

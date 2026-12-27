@@ -28,7 +28,7 @@ use super::scan_views::{
     store_ensure_want_chunks, store_scan_load_views, store_scan_refuse_unsure,
 };
 use super::types::{
-    CSiftColDeltaGranMap, CSiftDynPred, CSiftStorePart, CSiftStoreScan, SIFT_COLOP_IIN,
+    CSiftColDeltaGranMap, CSiftDynPred, CSiftStorePart, CSiftStoreScan, SIFT_COL_CMP_IIN,
     SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_POINT_ROWS_MAX, SIFT_PRED_SET_BYTES,
     SIFT_TID_INDEX_ENTRY_BYTES, SIFT_TIDPROBE_NO, pg_alloc, pg_alloc0, run_store, scan_mask_empty,
     scan_mask_intersect,
@@ -292,7 +292,7 @@ pub(crate) fn store_eval_undecided(
     {
         preds.push(RowPred {
             decided: unsafe { *r.decided.add(k) },
-            relaxed: o.ext_recheck && (pr.op == SIFT_COLOP_IIN as c_int || pr.exc_pass),
+            relaxed: o.ext_recheck && (pr.op == SIFT_COL_CMP_IIN as c_int || pr.exc_pass),
         });
     }
     let mvcc_mvcc = unsafe { super::types::sift_store_mvcc(o.snap) };

@@ -2,7 +2,7 @@
 //! chunk-spool drivers (`engine::preagg_eval`, `spool_driver`).
 
 use sift_f1_col::engine::preagg_eval::{
-    BT_GREATER, BT_LESS, COLOP_CONTAINS, COLOP_EQ, COLOP_PREFIX, CubeAggMeta, IntRangeBound,
+    BT_GREATER, BT_LESS, COL_CMP_CONTAINS, COL_CMP_EQ, COL_CMP_PREFIX, CubeAggMeta, IntRangeBound,
     SAGG_COUNT, SAGG_MIN, SAGG_SUM, SF1O_EQ, SF1O_GE, SF1O_LT, SF1P_ANY, SF1P_CMP, SF1P_NOTNULL,
     SF1P_NULL, SF1V_ALL, SF1V_NONE, SF1V_SOME, SIFT_F1_ZONE_READ, cube_bind_hist_slots,
     cube_seg_leaf_select, dict_count_implies, eval_cube_unit_verdict, eval_zone_tests_net,

@@ -27,8 +27,8 @@ use crate::engine::pg_src_docs::{
     src_fetch_doc_impl,
 };
 use crate::engine::{
-    F1_LIKE_PREFIX, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ,
-    SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL, SVEC_STRVIEW,
+    F1_LIKE_PREFIX, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ,
+    SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL, SVEC_STRVIEW,
 };
 use crate::host::sift_agg_bq_text;
 use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, palloc_cur, pfree};
@@ -285,13 +285,13 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
 #[inline]
 fn text_op(q: &SiftTextQualC) -> c_int {
     (if !q.like || q.shape == SIFT_LIKE_EQUAL {
-        SIFT_COLOP_EQ
+        SIFT_COL_CMP_EQ
     } else if q.shape == SIFT_LIKE_CONTAINS {
-        SIFT_COLOP_CONTAINS
+        SIFT_COL_CMP_CONTAINS
     } else if q.shape == F1_LIKE_PREFIX {
-        SIFT_COLOP_PREFIX
+        SIFT_COL_CMP_PREFIX
     } else {
-        SIFT_COLOP_SUFFIX
+        SIFT_COL_CMP_SUFFIX
     }) as c_int
 }
 

@@ -82,7 +82,7 @@ use crate::types::{
 };
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c_host::sift_host_alloc;
-use sift_pg_base::guard::host_try;
+use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::externs::sift_manifest_new_gen;
 use sift_pg_core::sys::common::CFullTransactionId;
 
@@ -466,7 +466,7 @@ pub unsafe fn cdp_load_dir_entries_try(
 
 fn alloc_zero_holder<T>(cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
     let mut out = ptr::null_mut();
-    host_try(|eb| {
+    call_host(|eb| {
         let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), size_of::<T>(), 8, true, eb) };
         if p.is_null() {
             SiftStatus::ErrOom

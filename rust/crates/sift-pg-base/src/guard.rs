@@ -236,7 +236,7 @@ impl HostErrPool {
 }
 
 #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
-// SAFETY: Production PostgreSQL host_try callbacks (SIFT_HOST_TRY -> PG C API) run strictly
+// SAFETY: Production PostgreSQL call_host callbacks (SIFT_HOST_TRY -> PG C API) run strictly
 // on the single backend thread; `testing` builds (including multi-threaded `test/unit` TSan)
 // use `thread_local!` below.
 unsafe impl Sync for HostErrPool {}
@@ -298,7 +298,7 @@ pub fn host_out<T>(
     output: T,
     call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<T, SiftError> {
-    result_out(output, |out| host_try(|err| call(out, err)))
+    result_out(output, |out| call_host(|err| call(out, err)))
 }
 
 /// Calls a status-returning host function with a trailing error buffer.
@@ -306,19 +306,19 @@ pub fn host_out<T>(
 #[macro_export]
 macro_rules! host_result {
     ($($call:ident)::+($($arg:expr),* $(,)?)) => {
-        $crate::guard::host_try(|err| $($call)::+($($arg,)* err))
+        $crate::guard::call_host(|err| $($call)::+($($arg,)* err))
     };
     (($callee:expr)($($arg:expr),* $(,)?)) => {
-        $crate::guard::host_try(|err| ($callee)($($arg,)* err))
+        $crate::guard::call_host(|err| ($callee)($($arg,)* err))
     };
     ($recv:ident.$method:ident($($arg:expr),* $(,)?)) => {
-        $crate::guard::host_try(|err| $recv.$method($($arg,)* err))
+        $crate::guard::call_host(|err| $recv.$method($($arg,)* err))
     };
 }
 
 /// Reentrant callbacks borrow distinct error buffers until the outer call returns.
 #[inline]
-pub fn host_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
     return HOST_ERR_POOL.run(f);
     #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
@@ -354,7 +354,7 @@ pub unsafe fn run_host_try(
     f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
 ) -> SiftStatus {
     // SAFETY: caller upholds `err_out` contract.
-    unsafe { run_ffi(err_out, || host_try(f)) }
+    unsafe { run_ffi(err_out, || call_host(f)) }
 }
 
 /// Converts a nullable `(ptr, len)` pair into an immutable slice (`&[]` if null or zero-length).

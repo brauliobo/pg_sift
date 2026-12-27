@@ -841,12 +841,12 @@ extern uint32 sift_pdl_col_am(void);
 uint32 sift_pdl_col_am(void) { return sift_catalog()->col_am; }
 extern uint32 sift_pdl_tbl_am(void);
 uint32 sift_pdl_tbl_am(void) { return sift_catalog()->tbl_am; }
-extern uint64 sift_pdl_proj_ops(void);
-uint64 sift_pdl_proj_ops(void) { return (uintptr_t) &sift_proj_derived_ops; }
-extern uint64 sift_pdl_preagg_ops(void);
-uint64 sift_pdl_preagg_ops(void) { return (uintptr_t) &sift_preagg_derived_ops; }
-extern uint64 sift_pdl_scope_ops(void);
-uint64 sift_pdl_scope_ops(void) { return (uintptr_t) &sift_scope_derived_ops; }
+extern uint64 sift_pdl_proj_vtable(void);
+uint64 sift_pdl_proj_vtable(void) { return (uintptr_t) &sift_proj_derived_ops; }
+extern uint64 sift_pdl_preagg_vtable(void);
+uint64 sift_pdl_preagg_vtable(void) { return (uintptr_t) &sift_preagg_derived_ops; }
+extern uint64 sift_pdl_scope_vtable(void);
+uint64 sift_pdl_scope_vtable(void) { return (uintptr_t) &sift_scope_derived_ops; }
 extern uint32 sift_pdl_my_database(void);
 uint32 sift_pdl_my_database(void) { return MyDatabaseId; }
 extern uint64 sift_pdl_parallel_mode(void);

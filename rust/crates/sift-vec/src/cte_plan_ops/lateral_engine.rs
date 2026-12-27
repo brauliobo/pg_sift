@@ -28,7 +28,7 @@ pub(crate) const LATC_MAPPING_CHECK: u32 = 404;
 pub(crate) const LATC_APPLY_MAPPING: u32 = 405;
 pub(crate) const LATC_UNNEST_FN: u32 = 406;
 pub(crate) const LATC_APPLY_PLACE_DIM: u32 = 407;
-pub(crate) const LATC_DROP_CHECK: u32 = 408;
+pub(crate) const LATC_PRUNE_CHECK: u32 = 408;
 pub(crate) const LATC_SET_JOIN_INNER: u32 = 409;
 pub(crate) const LATC_COLLECT_SUBLINKS: u32 = 410;
 pub(crate) const LATC_COLS_WHOLE: u32 = 411;
@@ -816,7 +816,7 @@ fn drop_in<H: PgAstHost>(
         return Ok(jt);
     }
     let ar: Vec<i32> = around.iter().copied().collect();
-    if h.ext(LATC_DROP_CHECK, q, jt, rti, &[jf[3], ri[1]], &ar, &mut [])?[0] != 0 {
+    if h.ext(LATC_PRUNE_CHECK, q, jt, rti, &[jf[3], ri[1]], &ar, &mut [])?[0] != 0 {
         return Ok(jt);
     }
     if jrti != 0 {

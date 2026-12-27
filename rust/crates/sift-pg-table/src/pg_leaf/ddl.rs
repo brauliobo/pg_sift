@@ -51,9 +51,9 @@ use sift_pg_base::abi::consts_shared::SEC_SCHEMA;
 use sift_pg_base::abi::consts_shared::SIFT_MANIFEST_TIME_COLS;
 
 const AT_ADD_COLUMN: u32 = 1;
-const DDL_AT_DROP_NOT_NULL: u32 = 2;
-const AT_DROP_COLUMN: u32 = 3;
-const DDL_AT_DROP_CONSTRAINT: u32 = 4;
+const DDL_AT_REMOVE_NOT_NULL: u32 = 2;
+const AT_REMOVE_COLUMN: u32 = 3;
+const DDL_AT_REMOVE_CONSTRAINT: u32 = 4;
 const AT_ALTER_COLUMN_TYPE: u32 = 5;
 const AT_SET_TABLESPACE: u32 = 6;
 const AT_SET_LOGGED: u32 = 7;
@@ -606,14 +606,14 @@ pub unsafe fn ddl_before_try(
             let sub = cio.b;
             let cname = cio.cp0.cast::<c_char>();
             let mut ttl: CSiftTtlPolicy = zeroed();
-            if sub == DDL_AT_DROP_NOT_NULL {
+            if sub == DDL_AT_REMOVE_NOT_NULL {
                 if sift_ttl_policy_of(rel, &mut ttl) && cstr_str(ttl.col) == cstr_str(cname) {
                     *ek = 2;
                     *co = cname;
                     *ow = c"drop NOT NULL of".as_ptr();
                     return Ok(());
                 }
-            } else if sub == DDL_AT_DROP_CONSTRAINT {
+            } else if sub == DDL_AT_REMOVE_CONSTRAINT {
                 if sift_ttl_policy_of(rel, &mut ttl) {
                     let mut nio = CSiftF2PgIo {
                         p0: rel.cast(),
@@ -629,7 +629,7 @@ pub unsafe fn ddl_before_try(
                         return Ok(());
                     }
                 }
-            } else if sub == AT_DROP_COLUMN {
+            } else if sub == AT_REMOVE_COLUMN {
                 for &(nm, val) in &topts {
                     if sift_names_option_names_column(nm.as_ptr(), val, rid, cname) {
                         *ek = 1;

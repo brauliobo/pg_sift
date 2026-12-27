@@ -131,7 +131,7 @@ pub(crate) const PTAG_BITMAP_AND: u32 = 22;
 pub(crate) const PTAG_BITMAP_OR: u32 = 23;
 pub(crate) const PTAG_GATHER: u32 = 24;
 
-/// Node tag codes returned by `OP_NODE_TAG`.
+/// Node tag codes returned by `AggJoinOp::NodeTag as u32`.
 pub(crate) const NTAG_NULL: u32 = 0;
 pub(crate) const NTAG_VAR: u32 = 1;
 pub const NTAG_CONST: u32 = 2;
@@ -161,60 +161,126 @@ pub(crate) const NTAG_COERCE_IO: u32 = 25;
 pub(crate) const NTAG_DISTINCT: u32 = 26;
 
 // ---- Shared generic PG callback opcodes (`sift_agg_join_pg_cb`) ----
-pub const OP_BMS_CHUNK: u32 = 1;
-pub(crate) const OP_BMS_BUILD: u32 = 2;
-pub const OP_LIST_LEN: u32 = 3;
-pub const OP_LIST_NTH_PTR: u32 = 4;
-pub const OP_LIST_NTH_OID: u32 = 5;
-pub(crate) const OP_EQUAL: u32 = 6;
-pub const OP_NODE_TAG: u32 = 7;
-pub(crate) const OP_VAR_INFO: u32 = 8;
-pub const OP_OPEXPR_INFO: u32 = 9;
-pub(crate) const OP_EXPR_TYPE: u32 = 10;
-pub(crate) const OP_PULL_VARNOS: u32 = 11;
-pub(crate) const OP_PLAIN_VAR: u32 = 12;
-pub(crate) const OP_STRIP_RELABEL: u32 = 13;
-pub(crate) const OP_CONTAIN_VOLATILE: u32 = 14;
-pub(crate) const OP_CONTAIN_VAR: u32 = 15;
-pub(crate) const OP_CONTAIN_SUBPLANS: u32 = 16;
-pub(crate) const OP_PATH_INFO: u32 = 17;
-pub(crate) const OP_PATH_CHILDREN: u32 = 18;
-pub(crate) const OP_PATH_JOIN_INFO: u32 = 19;
-pub(crate) const OP_PATH_RELIDS: u32 = 20;
-pub(crate) const OP_PATH_WHOLE_INPUT: u32 = 21;
-pub(crate) const OP_PATH_HAS_CUSTOM: u32 = 22;
-pub const OP_ROOT_REL: u32 = 23;
-pub(crate) const OP_ROOT_INFO: u32 = 24;
-pub const OP_RINFO_INFO: u32 = 25;
-pub(crate) const OP_QUAL_RAISES: u32 = 26;
-pub(crate) const OP_EXPR_RAISES: u32 = 27;
-pub(crate) const OP_RINFOS_RAISE: u32 = 28;
-pub(crate) const OP_DIM_QUALS_RAISE: u32 = 29;
-pub(crate) const OP_SHAPE_HDR: u32 = 30;
-pub(crate) const OP_SHAPE_DIM: u32 = 31;
-pub(crate) const OP_SHAPE_DIM_KEY: u32 = 32;
-pub(crate) const OP_SHAPE_ROLE: u32 = 33;
-pub(crate) const OP_EXPR_RAISES_AFTER: u32 = 34;
-pub(crate) const OP_LIST_MAKE_PTR: u32 = 35;
-pub(crate) const OP_REL_INFO: u32 = 36;
-pub const OP_PARAM_INFO: u32 = 37;
-pub(crate) const OP_BOOL_ARGS: u32 = 38;
-pub const OP_WALK_EXPR_CHILDREN: u32 = 40;
-pub const OP_SIFT_CLASS: u32 = 41;
-pub const OP_IMAGE_KEY_TYPE: u32 = 42;
-pub const OP_TEXT_BYTES_EQUAL: u32 = 43;
-pub(crate) const OP_OP_JOINABLE: u32 = 44;
-pub(crate) const OP_OWN_PATHS: u32 = 45;
-pub(crate) const OP_GUARD_PATHS: u32 = 46;
-pub(crate) const OP_DIM_NON_EMPTY: u32 = 47;
-pub(crate) const OP_EMPTY_READS: u32 = 49;
-pub(crate) const OP_FACT_PROBE_QUALS: u32 = 50;
-pub(crate) const OP_DIM_RAISES: u32 = 51;
-pub(crate) const OP_COMPARE_PATH_COSTS: u32 = 53;
-pub(crate) const OP_JOIN_SIDE_WHOLE: u32 = 54;
-pub(crate) const OP_BTREE_STRATEGY: u32 = 55;
-pub(crate) const OP_PGEXPR_PLAN_OK: u32 = 56;
-pub const OP_RELS_JOININFO: u32 = 57;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum AggJoinOp {
+    BmsChunk = 1,
+    BmsBuild = 2,
+    ListLen = 3,
+    ListNthPtr = 4,
+    ListNthOid = 5,
+    Equal = 6,
+    NodeTag = 7,
+    VarInfo = 8,
+    OpexprInfo = 9,
+    ExprType = 10,
+    PullVarnos = 11,
+    PlainVar = 12,
+    StripRelabel = 13,
+    ContainVolatile = 14,
+    ContainVar = 15,
+    ContainSubplans = 16,
+    PathInfo = 17,
+    PathChildren = 18,
+    PathJoinInfo = 19,
+    PathRelids = 20,
+    PathWholeInput = 21,
+    PathHasCustom = 22,
+    RootRel = 23,
+    RootInfo = 24,
+    RinfoInfo = 25,
+    QualRaises = 26,
+    ExprRaises = 27,
+    RinfosRaise = 28,
+    DimQualsRaise = 29,
+    ShapeHdr = 30,
+    ShapeDim = 31,
+    ShapeDimKey = 32,
+    ShapeRole = 33,
+    ExprRaisesAfter = 34,
+    ListMakePtr = 35,
+    RelInfo = 36,
+    ParamInfo = 37,
+    BoolArgs = 38,
+    WalkExprChildren = 40,
+    SiftClass = 41,
+    ImageKeyType = 42,
+    TextBytesEqual = 43,
+    OpJoinable = 44,
+    OwnPaths = 45,
+    GuardPaths = 46,
+    DimNonEmpty = 47,
+    EmptyReads = 49,
+    FactProbeQuals = 50,
+    DimRaises = 51,
+    ComparePathCosts = 53,
+    JoinSideWhole = 54,
+    BtreeStrategy = 55,
+    PgexprPlanOk = 56,
+    RelsJoininfo = 57,
+}
+
+impl AggJoinOp {
+    pub const fn from_raw(raw: u32) -> Option<Self> {
+        match raw {
+            1 => Some(Self::BmsChunk),
+            2 => Some(Self::BmsBuild),
+            3 => Some(Self::ListLen),
+            4 => Some(Self::ListNthPtr),
+            5 => Some(Self::ListNthOid),
+            6 => Some(Self::Equal),
+            7 => Some(Self::NodeTag),
+            8 => Some(Self::VarInfo),
+            9 => Some(Self::OpexprInfo),
+            10 => Some(Self::ExprType),
+            11 => Some(Self::PullVarnos),
+            12 => Some(Self::PlainVar),
+            13 => Some(Self::StripRelabel),
+            14 => Some(Self::ContainVolatile),
+            15 => Some(Self::ContainVar),
+            16 => Some(Self::ContainSubplans),
+            17 => Some(Self::PathInfo),
+            18 => Some(Self::PathChildren),
+            19 => Some(Self::PathJoinInfo),
+            20 => Some(Self::PathRelids),
+            21 => Some(Self::PathWholeInput),
+            22 => Some(Self::PathHasCustom),
+            23 => Some(Self::RootRel),
+            24 => Some(Self::RootInfo),
+            25 => Some(Self::RinfoInfo),
+            26 => Some(Self::QualRaises),
+            27 => Some(Self::ExprRaises),
+            28 => Some(Self::RinfosRaise),
+            29 => Some(Self::DimQualsRaise),
+            30 => Some(Self::ShapeHdr),
+            31 => Some(Self::ShapeDim),
+            32 => Some(Self::ShapeDimKey),
+            33 => Some(Self::ShapeRole),
+            34 => Some(Self::ExprRaisesAfter),
+            35 => Some(Self::ListMakePtr),
+            36 => Some(Self::RelInfo),
+            37 => Some(Self::ParamInfo),
+            38 => Some(Self::BoolArgs),
+            40 => Some(Self::WalkExprChildren),
+            41 => Some(Self::SiftClass),
+            42 => Some(Self::ImageKeyType),
+            43 => Some(Self::TextBytesEqual),
+            44 => Some(Self::OpJoinable),
+            45 => Some(Self::OwnPaths),
+            46 => Some(Self::GuardPaths),
+            47 => Some(Self::DimNonEmpty),
+            49 => Some(Self::EmptyReads),
+            50 => Some(Self::FactProbeQuals),
+            51 => Some(Self::DimRaises),
+            53 => Some(Self::ComparePathCosts),
+            54 => Some(Self::JoinSideWhole),
+            55 => Some(Self::BtreeStrategy),
+            56 => Some(Self::PgexprPlanOk),
+            57 => Some(Self::RelsJoininfo),
+            _ => None,
+        }
+    }
+}
 
 /// Mode helper predicates mirroring `src/agg/engine.h`.
 #[inline]
@@ -447,7 +513,7 @@ pub trait JoinHost {
         }
         let mut base: i32 = 0;
         loop {
-            let r = self.pg(OP_BMS_CHUNK, bms_ptr, 0, base)?;
+            let r = self.pg(AggJoinOp::BmsChunk as u32, bms_ptr, 0, base)?;
             for (wi, &word) in r[..3].iter().enumerate() {
                 let mut w = word;
                 while w != 0 {
@@ -469,7 +535,7 @@ pub trait JoinHost {
             return Ok(0);
         }
         let mems: Vec<i32> = set.members().into_iter().map(|v| v as i32).collect();
-        let r = self.ext(OP_BMS_BUILD, 0, 0, 0, &[], &mems, &mut [])?;
+        let r = self.ext(AggJoinOp::BmsBuild as u32, 0, 0, 0, &[], &mems, &mut [])?;
         Ok(r[0])
     }
 
@@ -477,14 +543,14 @@ pub trait JoinHost {
         if list_ptr == 0 {
             return Ok(0);
         }
-        Ok(self.pg(OP_LIST_LEN, list_ptr, 0, 0)?[0] as usize)
+        Ok(self.pg(AggJoinOp::ListLen as u32, list_ptr, 0, 0)?[0] as usize)
     }
 
     fn list_ptrs(&self, list_ptr: u64) -> Result<Vec<u64>, Self::Error> {
         let n = self.list_len(list_ptr)?;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            out.push(self.pg(OP_LIST_NTH_PTR, list_ptr, 0, i as i32)?[0]);
+            out.push(self.pg(AggJoinOp::ListNthPtr as u32, list_ptr, 0, i as i32)?[0]);
         }
         Ok(out)
     }
@@ -493,7 +559,7 @@ pub trait JoinHost {
         let n = self.list_len(list_ptr)?;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            out.push(self.pg(OP_LIST_NTH_OID, list_ptr, 0, i as i32)?[0] as u32);
+            out.push(self.pg(AggJoinOp::ListNthOid as u32, list_ptr, 0, i as i32)?[0] as u32);
         }
         Ok(out)
     }
@@ -502,7 +568,7 @@ pub trait JoinHost {
         if ptrs.is_empty() {
             return Ok(0);
         }
-        Ok(self.ext(OP_LIST_MAKE_PTR, 0, 0, 0, ptrs, &[], &mut [])?[0])
+        Ok(self.ext(AggJoinOp::ListMakePtr as u32, 0, 0, 0, ptrs, &[], &mut [])?[0])
     }
 
     fn pg_equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
@@ -512,23 +578,23 @@ pub trait JoinHost {
         if a == 0 || b == 0 {
             return Ok(false);
         }
-        Ok(self.pg(OP_EQUAL, a, b, 0)?[0] != 0)
+        Ok(self.pg(AggJoinOp::Equal as u32, a, b, 0)?[0] != 0)
     }
 
     fn node_tag(&self, node: u64) -> Result<u32, Self::Error> {
         if node == 0 {
             return Ok(NTAG_NULL);
         }
-        Ok(self.pg(OP_NODE_TAG, node, 0, 0)?[0] as u32)
+        Ok(self.pg(AggJoinOp::NodeTag as u32, node, 0, 0)?[0] as u32)
     }
 
     fn pull_varnos(&self, root: u64, node: u64) -> Result<RelSet, Self::Error> {
         if node == 0 {
             return Ok(RelSet::empty());
         }
-        let bms = self.pg(OP_PULL_VARNOS, root, node, 0)?[0];
+        let bms = self.pg(AggJoinOp::PullVarnos as u32, root, node, 0)?[0];
         let set = self.bms_read(bms)?;
-        // Note: OP_PULL_VARNOS frees the temporary BMS or allocates in current cx;
+        // Note: AggJoinOp::PullVarnos as u32 frees the temporary BMS or allocates in current cx;
         // C callback reads into a fresh BMS that PG's planner_cxt reclaims, or frees on OP_PULL_VARNOS_READ.
         Ok(set)
     }
@@ -537,7 +603,7 @@ pub trait JoinHost {
         if path == 0 {
             return Ok(RelSet::empty());
         }
-        let bms = self.pg(OP_PATH_RELIDS, path, 0, 0)?[0];
+        let bms = self.pg(AggJoinOp::PathRelids as u32, path, 0, 0)?[0];
         self.bms_read(bms)
     }
 
@@ -545,14 +611,14 @@ pub trait JoinHost {
         if path == 0 {
             return Ok(0);
         }
-        Ok(self.pg(OP_PATH_WHOLE_INPUT, path, 0, 0)?[0])
+        Ok(self.pg(AggJoinOp::PathWholeInput as u32, path, 0, 0)?[0])
     }
 
     fn path_info(&self, path: u64) -> Result<PathInfo, Self::Error> {
         if path == 0 {
             return Ok(PathInfo::default());
         }
-        let r = self.pg(OP_PATH_INFO, path, 0, 0)?;
+        let r = self.pg(AggJoinOp::PathInfo as u32, path, 0, 0)?;
         let packed = r[0];
         Ok(PathInfo {
             tag: (packed & 0xff) as u32,
@@ -571,10 +637,10 @@ pub trait JoinHost {
     }
 
     fn shape_hdr(&self, sh: u64) -> Result<ShapeHdr, Self::Error> {
-        let r = self.pg(OP_SHAPE_HDR, sh, 0, 0)?;
+        let r = self.pg(AggJoinOp::ShapeHdr as u32, sh, 0, 0)?;
         let flags = r[0];
         let packed_n = r[1];
-        let r2 = self.pg(OP_SHAPE_HDR, sh, 1, 0)?;
+        let r2 = self.pg(AggJoinOp::ShapeHdr as u32, sh, 1, 0)?;
         Ok(ShapeHdr {
             nd: (packed_n & 0xffff) as usize,
             nmain: ((packed_n >> 16) & 0xffff) as usize,
@@ -599,8 +665,8 @@ pub trait JoinHost {
     }
 
     fn shape_dim(&self, sh: u64, d: usize) -> Result<ShapeDim, Self::Error> {
-        let r = self.pg(OP_SHAPE_DIM, sh, 0, d as i32)?;
-        let r2 = self.pg(OP_SHAPE_DIM, sh, 1, d as i32)?;
+        let r = self.pg(AggJoinOp::ShapeDim as u32, sh, 0, d as i32)?;
+        let r2 = self.pg(AggJoinOp::ShapeDim as u32, sh, 1, d as i32)?;
         let fl = r[0];
         Ok(ShapeDim {
             mode: (fl & 0xff) as u32,
@@ -622,8 +688,13 @@ pub trait JoinHost {
     }
 
     fn shape_dim_key(&self, sh: u64, d: usize, k: usize) -> Result<ShapeDimKey, Self::Error> {
-        let r = self.pg(OP_SHAPE_DIM_KEY, sh, d as u64, k as i32)?;
-        let r2 = self.pg(OP_SHAPE_DIM_KEY, sh, (d as u64) | (1u64 << 32), k as i32)?;
+        let r = self.pg(AggJoinOp::ShapeDimKey as u32, sh, d as u64, k as i32)?;
+        let r2 = self.pg(
+            AggJoinOp::ShapeDimKey as u32,
+            sh,
+            (d as u64) | (1u64 << 32),
+            k as i32,
+        )?;
         Ok(ShapeDimKey {
             probe: r[0],
             key_var: r[1],
@@ -652,10 +723,10 @@ where
     let mut sorted = Vec::new();
     let custom_mode = u64::from(opaque_only);
     for p in h.list_ptrs(pathlist)? {
-        if h.pg(OP_PATH_HAS_CUSTOM, p, custom_mode, 0)?[0] != 0 {
+        if h.pg(AggJoinOp::PathHasCustom as u32, p, custom_mode, 0)?[0] != 0 {
             continue;
         }
-        if total == 0 || (h.pg(OP_COMPARE_PATH_COSTS, p, total, 0)?[0] as i64) < 0 {
+        if total == 0 || (h.pg(AggJoinOp::ComparePathCosts as u32, p, total, 0)?[0] as i64) < 0 {
             total = p;
         }
         if startup == 0 || cmp_startup(h, p, startup)? < 0 {
@@ -684,7 +755,7 @@ where
     let custom_mode = u64::from(opaque_only);
     let mut part = 0u64;
     for p in h.list_ptrs(pathlist)? {
-        if h.pg(OP_PATH_HAS_CUSTOM, p, custom_mode, 0)?[0] == 0
+        if h.pg(AggJoinOp::PathHasCustom as u32, p, custom_mode, 0)?[0] == 0
             && (part == 0 || cmp_frac(h, p, part)? < 0)
         {
             part = p;

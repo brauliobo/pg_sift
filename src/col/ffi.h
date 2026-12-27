@@ -572,7 +572,7 @@ typedef enum SiftTblOp
 {
 	SIFT_TBL_OP_INSERT,
 	SIFT_TBL_OP_UPDATE,
-	SIFT_TBL_OP_DELETE
+	SIFT_TBL_ACT_DELETE
 } SiftTblOp;
 extern void sift_tbl_init(void);
 extern bool sift_tbl_rmgr_active(void);

@@ -34,8 +34,8 @@ use crate::engine::preagg_orch::{CubeAggFlatC, SiftF1PredC};
 use crate::engine::{
     F1_LIKE_PREFIX, F1P_NOTNULL, F1P_NULL, SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_TEXT,
     SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-    SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_PREFIX,
-    SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL,
+    SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ,
+    SIFT_COL_CMP_PREFIX, SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL,
 };
 use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
 use crate::host::sift_agg_class;
@@ -49,7 +49,7 @@ use sift_pg_agg_exec::cube_approx::{sift_agg_key_cubeable, sift_agg_spec_cube_ag
 use sift_pg_agg_exec::host::sift_agg_agg_linear;
 
 use crate::abi::pg_req::{
-    F1A_TAG_CONST as TAG_CONST, F1A_TAG_OP_EXPR as TAG_OP_EXPR, F1A_TAG_RELABEL as TAG_RELABEL,
+    F1A_TAG_CONST as TAG_CONST, F1A_TAG_OPER_EXPR as TAG_OPER_EXPR, F1A_TAG_RELABEL as TAG_RELABEL,
     F1A_TAG_VAR as TAG_VAR,
 };
 use sift_abi::pg::{NUMERICOID, TEXTOID};
@@ -346,7 +346,7 @@ unsafe fn dc_bind_one(
     vl: &mut u32,
 ) -> Result<bool, SiftError> {
     let ni = unsafe { pg::inspect_node(clause) }.unwrap_or_default();
-    if ni.0 != TAG_OP_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
+    if ni.0 != TAG_OPER_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
         return Ok(false);
     }
     let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };
@@ -394,9 +394,9 @@ unsafe fn dc_bind_one(
     let lit = unsafe { palloc_cur(len as usize + 1, false)? };
     let sh = unsafe { sift_like_parse(rt.0.cast(), len, lit, &mut len) };
     *op_out = match sh as u32 {
-        F1_LIKE_PREFIX => SIFT_COLOP_PREFIX as c_int,
-        SIFT_LIKE_EQUAL => SIFT_COLOP_EQ as c_int,
-        SIFT_LIKE_CONTAINS => SIFT_COLOP_CONTAINS as c_int,
+        F1_LIKE_PREFIX => SIFT_COL_CMP_PREFIX as c_int,
+        SIFT_LIKE_EQUAL => SIFT_COL_CMP_EQ as c_int,
+        SIFT_LIKE_CONTAINS => SIFT_COL_CMP_CONTAINS as c_int,
         _ => 0,
     };
     if *op_out == 0 {

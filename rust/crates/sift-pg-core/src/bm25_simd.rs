@@ -19,8 +19,8 @@ pub const SIFT_GROUP_PAGES: u64 = 256;
 #[allow(unused_imports)]
 pub use crate::abi::consts::SIFT_LIST_BLOCK;
 
-pub const SIFT_VOP_AND: c_int = 0;
-pub const SIFT_VOP_OR: c_int = 1;
+pub const SIFT_VEC_PRED_AND: c_int = 0;
+pub const SIFT_VEC_PRED_OR: c_int = 1;
 
 /// C-ABI mirror of `sift_grp` in `src/bm25/query/query.h`.
 #[repr(C)]
@@ -766,8 +766,8 @@ macro_rules! bm25_vop_vec_body {
             let va = $ld($a.add(i).cast());
             let vb = $ld($b.add(i).cast());
             let res = match $op {
-                $crate::bm25_simd::SIFT_VOP_AND => $and(va, vb),
-                $crate::bm25_simd::SIFT_VOP_OR => $or(va, vb),
+                $crate::bm25_simd::SIFT_VEC_PRED_AND => $and(va, vb),
+                $crate::bm25_simd::SIFT_VEC_PRED_OR => $or(va, vb),
                 _ => $andnot(vb, va),
             };
             $st($o.add(i).cast(), res);

@@ -16,7 +16,7 @@ fn fsst_needle_make(t: *const c_void, p: &CColPred, j: usize) -> Result<CFsstNee
         let nlen = v.len;
         let enc = scope_alloc(2 * nlen as usize + 2, false)?.cast::<u8>();
         let mut raw = nlen;
-        let elen = if p.op == (SIFT_COLOP_PREFIX as i32) {
+        let elen = if p.op == (SIFT_COL_CMP_PREFIX as i32) {
             sift_fsst_encode_safe_prefix(t, needle, nlen, enc, &mut raw)
         } else {
             sift_fsst_encode(t, needle, nlen, enc)
@@ -40,7 +40,7 @@ pub(crate) fn fsst_pred_prepare_impl(
 ) -> Result<*mut CFsstPredCache, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        let set = p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32);
+        let set = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let n = if set { p.nvals } else { 1 };
         let (fc_ptr, needles) =
             super::scope_alloc_pair::<CFsstPredCache, CFsstNeedle>(n.max(1) as usize)?;
@@ -244,7 +244,7 @@ fn fsst_each_dense(
     } else {
         None
     };
-    let nvals = if p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32) {
+    let nvals = if p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32) {
         p.nvals
     } else {
         1
@@ -262,7 +262,7 @@ fn fsst_each_dense(
             } else {
                 (fsst_needle_make(f.t, p, j)?, true)
             };
-            let hi = if p.op == (SIFT_COLOP_PREFIX as i32) {
+            let hi = if p.op == (SIFT_COL_CMP_PREFIX as i32) {
                 i64::MAX
             } else {
                 nd.elen as i64
@@ -392,13 +392,17 @@ fn fsst_dense(
         let p = &*cp.pred;
         if !matches!(
             p.op as u32,
-            SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN | SIFT_COLOP_PREFIX
+            SIFT_COL_CMP_EQ
+                | SIFT_COL_CMP_NE
+                | SIFT_COL_CMP_IN
+                | SIFT_COL_CMP_NOTIN
+                | SIFT_COL_CMP_PREFIX
         ) {
             return Ok(SIFT_CFILT_UNSUPPORTED);
         }
         let nn = c.nnonnull as u32;
-        let invert = p.op == (SIFT_COLOP_NE as i32) || p.op == (SIFT_COLOP_NOTIN as i32);
-        let set = (p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32))
+        let invert = p.op == (SIFT_COL_CMP_NE as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
+        let set = (p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32))
             && p.nvals > FSST_SET_MIN;
         let mut f = fsst_chunk_zeroed();
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {

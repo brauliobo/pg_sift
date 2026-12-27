@@ -148,11 +148,13 @@ pub use crate::abi::consts::SIFT_KEY_COLS_MAX;
 pub use crate::f2::consts::{SIFT_KEY_BYTES_MAX, SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL};
 pub const SIFT_KLL_K_MAX: u16 = 1024;
 pub const SIFT_KLL_K_MIN: u16 = 64;
-pub use crate::abi::consts::{SIFT_KOP_EQ, SIFT_KOP_GE, SIFT_KOP_GT, SIFT_KOP_IN};
-pub const SIFT_KOP_ISNULL: u8 = 8;
-pub use crate::abi::consts::{SIFT_KOP_LE, SIFT_KOP_LT};
-pub const SIFT_KOP_NOTNULL: u8 = 9;
-pub const SIFT_KOP_PREFIX: u8 = 10;
+pub use crate::abi::consts::{
+    SIFT_KEY_PRED_EQ, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_IN,
+};
+pub const SIFT_KEY_PRED_ISNULL: u8 = 8;
+pub use crate::abi::consts::{SIFT_KEY_PRED_LE, SIFT_KEY_PRED_LT};
+pub const SIFT_KEY_PRED_NOTNULL: u8 = 9;
+pub const SIFT_KEY_PRED_PREFIX: u8 = 10;
 pub const SIFT_L0B_HAS_KEYS: u32 = 2;
 pub use crate::f2::consts::{SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1};
 pub const SIFT_L0B_NONEMPTY: u32 = 1;

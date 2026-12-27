@@ -3,7 +3,9 @@
 //! Pure Format 1 analytical engine helpers drained from
 //! `src/col/f1_engine/{pg_preagg_a.c,pg_preagg_b.c,pg_misc_a.c}`.
 
-use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT};
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+};
 
 /// Calendar cell grain flags (`SIFT_AGG_CELL_*` in `src/agg/expr/pg.h`).
 pub use sift_abi::agg::CELL_DAY as SIFT_AGG_CELL_DAY;
@@ -57,14 +59,14 @@ pub fn pred_cmp_op_name(name: &[u8]) -> i32 {
 #[must_use]
 pub fn dict_count_cmp_op(name: &[u8], is_c_collate: bool) -> i32 {
     let op = match name {
-        b"=" => SIFT_COLOP_EQ,
-        b"<" => SIFT_COLOP_LT,
-        b"<=" => SIFT_COLOP_LE,
-        b">" => SIFT_COLOP_GT,
-        b">=" => SIFT_COLOP_GE,
+        b"=" => SIFT_COL_CMP_EQ,
+        b"<" => SIFT_COL_CMP_LT,
+        b"<=" => SIFT_COL_CMP_LE,
+        b">" => SIFT_COL_CMP_GT,
+        b">=" => SIFT_COL_CMP_GE,
         _ => 0,
     };
-    if op == SIFT_COLOP_EQ || is_c_collate {
+    if op == SIFT_COL_CMP_EQ || is_c_collate {
         op as i32
     } else {
         0

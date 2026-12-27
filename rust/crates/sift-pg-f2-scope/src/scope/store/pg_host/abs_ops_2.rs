@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     if hlo {
         vl[np].v = lo as u64;
         pr[np].col = col;
-        pr[np].op = COLOP_GE;
+        pr[np].op = COL_CMP_GE;
         pr[np].nvals = 1;
         pr[np].vals = (&raw const vl[np]).cast();
         np += 1;
@@ -525,7 +525,7 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     if hhi {
         vl[np].v = hi as u64;
         pr[np].col = col;
-        pr[np].op = COLOP_LE;
+        pr[np].op = COL_CMP_LE;
         pr[np].nvals = 1;
         pr[np].vals = (&raw const vl[np]).cast();
         np += 1;
@@ -541,7 +541,7 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
 unsafe fn key_set_in_pred(col: i32, vals: *const CColVal, nvals: u32) -> CColPred {
     let mut pr: CColPred = unsafe { core::mem::zeroed() };
     pr.col = col;
-    pr.op = COLOP_IN;
+    pr.op = COL_CMP_IN;
     pr.nvals = nvals as i32;
     pr.vals = vals.cast();
     pr

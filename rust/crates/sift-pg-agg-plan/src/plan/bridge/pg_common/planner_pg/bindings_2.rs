@@ -39,7 +39,7 @@ unsafe extern "C" {
     pub(super) fn sift_pg_plan_table_close(p_0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub(super) fn sift_pg_plan_list_free_deep(p_0: *mut c_void, err: *mut SiftErrBuf)
     -> SiftStatus;
-    pub(super) fn sift_pg_plan_cte_plan_query(
+    pub(super) fn sift_pg_plan_cte_plan_root(
         p_0: *mut c_void,
         p_1: *mut c_void,
         u_0: *mut u64,
@@ -214,7 +214,7 @@ unsafe extern "C" {
         u_0: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_pg_plan_prepare_sort_support_from_ordering_op(
+    pub(super) fn sift_pg_plan_prepare_sort_support_ordering(
         u_0: u64,
         u_1: u64,
         u_2: *mut u64,

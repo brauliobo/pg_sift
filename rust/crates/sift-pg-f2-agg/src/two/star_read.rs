@@ -12,7 +12,7 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::soa::sift_agg_preagg_apply_pred_bound;
 use sift_abi::SiftErrBuf;
-use sift_abi::col::SIFT_COLOP_IN;
+use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_pg_base::c_host::sift_host_hash_bytes_ext;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 
@@ -136,7 +136,7 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
                 sift_agg_preagg_apply_pred_bound(cd, sv.dict, d, p, spec);
                 let du = d as usize;
                 let b = &mut spr.dim_bound[du];
-                if p.op == SIFT_COLOP_IN
+                if p.op == SIFT_COL_CMP_IN
                     && cdr.dim_kind[du] == SIFT_PDIM_INT64
                     && b.nspans == 0
                     && p.nvals > 1

@@ -271,9 +271,9 @@ pub(super) unsafe fn fold_raw_span_rs(
         let mut tmp_hi: SiftColValue = core::mem::zeroed();
         tmp_lo.v = SiftColValUnion { i: i64::from(lo) };
         tmp_hi.v = SiftColValUnion { i: i64::from(hi) };
-        sub_preds[lo_idx as usize].op = sift_f2_agg::preagg_pred::SIFT_COLOP_GE;
+        sub_preds[lo_idx as usize].op = sift_f2_agg::preagg_pred::SIFT_COL_CMP_GE;
         sub_preds[lo_idx as usize].vals = ptr::addr_of!(tmp_lo);
-        sub_preds[hi_idx as usize].op = sift_f2_agg::preagg_pred::SIFT_COLOP_LE;
+        sub_preds[hi_idx as usize].op = sift_f2_agg::preagg_pred::SIFT_COL_CMP_LE;
         sub_preds[hi_idx as usize].vals = ptr::addr_of!(tmp_hi);
         sift_pg_map_pull_only_granule(u, o, sub_preds.as_ptr(), err);
     }

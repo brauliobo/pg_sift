@@ -375,12 +375,12 @@ const fn seek_key_kind(kind: u32, hint: u8) -> u8 {
 #[inline]
 const fn seek_key_op(op: u8, nvals: c_int) -> Option<u8> {
     match op {
-        SPO_LT => Some(SIFT_KOP_LT),
-        SPO_LE => Some(SIFT_KOP_LE),
-        SPO_EQ => Some(SIFT_KOP_EQ),
-        SPO_GE => Some(SIFT_KOP_GE),
-        SPO_GT => Some(SIFT_KOP_GT),
-        SPO_IN if nvals > 0 => Some(SIFT_KOP_IN),
+        SPO_LT => Some(SIFT_KEY_PRED_LT),
+        SPO_LE => Some(SIFT_KEY_PRED_LE),
+        SPO_EQ => Some(SIFT_KEY_PRED_EQ),
+        SPO_GE => Some(SIFT_KEY_PRED_GE),
+        SPO_GT => Some(SIFT_KEY_PRED_GT),
+        SPO_IN if nvals > 0 => Some(SIFT_KEY_PRED_IN),
         _ => None,
     }
 }

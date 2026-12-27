@@ -8,7 +8,8 @@ use sift_pg_base::host_result;
 
 use sift_abi::agg::{SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_CELL_STR};
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT,
 };
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
@@ -103,15 +104,15 @@ use crate::f2::storage::abi::base::CColPred;
 #[inline]
 fn col_op_of(cmp: c_int) -> c_int {
     if cmp == SCMP_EQ {
-        SIFT_COLOP_EQ as c_int
+        SIFT_COL_CMP_EQ as c_int
     } else if cmp == SCMP_LT {
-        SIFT_COLOP_LT as c_int
+        SIFT_COL_CMP_LT as c_int
     } else if cmp == SCMP_LE {
-        SIFT_COLOP_LE as c_int
+        SIFT_COL_CMP_LE as c_int
     } else if cmp == SCMP_GT {
-        SIFT_COLOP_GT as c_int
+        SIFT_COL_CMP_GT as c_int
     } else {
-        SIFT_COLOP_GE as c_int
+        SIFT_COL_CMP_GE as c_int
     }
 }
 
@@ -257,7 +258,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 in_vecs.push(iv);
                 preds.push(CColPred {
                     col: q.leaf[ii.col as usize],
-                    op: SIFT_COLOP_IN as c_int,
+                    op: SIFT_COL_CMP_IN as c_int,
                     nvals: ii.n as c_int,
                     _pad0: 0,
                     vals: ptr_v,

@@ -100,7 +100,7 @@ pub(super) fn state_op(io: &mut CTgvIo) -> Result<(), SiftError> {
     // SAFETY: The custom-scan state operation executes under the C host error boundary.
     unsafe {
         sift_pg_base::host_result!(crate::shared::externs::two_host(
-            crate::shared::pg_host::TWO_OP_STATE_CSS,
+            crate::shared::pg_host::TwoHostOp::StateCss as u32,
             io
         ))
     }

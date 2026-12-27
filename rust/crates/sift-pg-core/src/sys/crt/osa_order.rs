@@ -13,43 +13,43 @@ use super::host_cb::{PgHost, PgOpCb};
 
 /* ---- 1. agg/osa/mode.c ---- */
 
-const MODE_OP_HASH: u32 = 1;
-const MODE_OP_EQ: u32 = 2;
-const MODE_OP_COPY: u32 = 3;
-const MODE_OP_MEM: u32 = 4;
-const MODE_OP_CMP: u32 = 5;
-const MODE_OP_INTR: u32 = 6;
-const MODE_OP_SPILL: u32 = 7;
-const MODE_OP_KEEP: u32 = 8;
+const OSA_MODE_HASH: u32 = 1;
+const OSA_MODE_EQ: u32 = 2;
+const OSA_MODE_COPY: u32 = 3;
+const OSA_MODE_MEM: u32 = 4;
+const OSA_MODE_CMP: u32 = 5;
+const OSA_MODE_INTR: u32 = 6;
+const OSA_MODE_SPILL: u32 = 7;
+const OSA_MODE_KEEP: u32 = 8;
 
 struct CModeHost(PgHost);
 
 impl ModeHost for CModeHost {
     fn pair_hash(&mut self, sid: u32, value: u64) -> Result<u32, SiftError> {
-        Ok(self.0.call(MODE_OP_HASH, u64::from(sid), value, 0)? as u32)
+        Ok(self.0.call(OSA_MODE_HASH, u64::from(sid), value, 0)? as u32)
     }
     fn same_value(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
-        self.0.call_bool(MODE_OP_EQ, a, b, 0)
+        self.0.call_bool(OSA_MODE_EQ, a, b, 0)
     }
     fn copy_value(&mut self, value: u64) -> Result<u64, SiftError> {
-        self.0.call(MODE_OP_COPY, value, 0, 0)
+        self.0.call(OSA_MODE_COPY, value, 0, 0)
     }
     fn cx_mem_bytes(&mut self) -> Result<u64, SiftError> {
-        self.0.call(MODE_OP_MEM, 0, 0, 0)
+        self.0.call(OSA_MODE_MEM, 0, 0, 0)
     }
     fn cmp_value(&mut self, a: u64, b: u64) -> Result<i32, SiftError> {
-        Ok(self.0.call_i64(MODE_OP_CMP, a, b, 0)? as i32)
+        Ok(self.0.call_i64(OSA_MODE_CMP, a, b, 0)? as i32)
     }
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        let _ = self.0.call(MODE_OP_INTR, 0, 0, 0)?;
+        let _ = self.0.call(OSA_MODE_INTR, 0, 0, 0)?;
         Ok(())
     }
     fn spill_entry(&mut self, sid: u32, value: u64, count: i64) -> Result<(), SiftError> {
-        let _ = self.0.call(MODE_OP_SPILL, u64::from(sid), value, count)?;
+        let _ = self.0.call(OSA_MODE_SPILL, u64::from(sid), value, count)?;
         Ok(())
     }
     fn keep_result(&mut self, sid: u32, value: u64) -> Result<(), SiftError> {
-        let _ = self.0.call(MODE_OP_KEEP, u64::from(sid), value, 0)?;
+        let _ = self.0.call(OSA_MODE_KEEP, u64::from(sid), value, 0)?;
         Ok(())
     }
 }

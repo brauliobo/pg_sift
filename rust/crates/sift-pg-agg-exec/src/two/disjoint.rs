@@ -7,6 +7,7 @@ use crate::abi::pg_leaves::list_nth_oid;
 use crate::abi::pg_leaves::list_nth_ptr;
 use crate::abi::pg_sys::cpu_operator_cost;
 use crate::abi::pg_sys::cpu_tuple_cost;
+use crate::shared::pg_host::TwoHostOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -15,7 +16,7 @@ use sift_abi::{PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::mcxt_pfree;
-use crate::shared::pg_host::{CTgvIo, TWO_OP_EXTPLAN, TWO_OP_NODE, TWO_OP_PLAN};
+use crate::shared::pg_host::CTgvIo;
 use crate::two::abi::{
     CTwoDim, CTwoPlan, SIFT_AGG_MAX_KEYS, STWO_KEY_CONST, TWO_ARM_PG, TWO_ARM_SCOPE,
     TWO_ARM_STORED, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SPINE_LEFT, pg_bms_add_member,
@@ -38,7 +39,7 @@ const SIFT_SCOPE_PAGE_OPS: f64 = 200.0;
 
 pub unsafe fn two_row_id(sub: *mut c_void, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[14]).ptrs((sub,));
-    unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
+    unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
     let [_, row_id, ..] = io.p;
     Ok(row_id)
 }
@@ -161,7 +162,7 @@ unsafe fn arm_id_attno(
     }
     let id_expr = list_nth_ptr(a.id.cast(), 0);
     let mut io = CTgvIo::default().integers(&[15]).ptrs((a.sub, id_expr));
-    unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
+    unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
     let [non_nullable, ..] = io.b;
     if !non_nullable {
         return Ok(0);
@@ -218,7 +219,7 @@ pub unsafe fn two_disjoint_arms(
             }
             let ke = pg_strip_relabel(list_nth_ptr(t.inputs, c_int::from(ok.attno) - 1), eb)?;
             let mut vio = CTgvIo::default().integers(&[6]).ptrs((ke.cast_mut(),));
-            two_call(TWO_OP_NODE, &mut vio, eb)?;
+            two_call(TwoHostOp::Node as u32, &mut vio, eb)?;
             let [is_variable, ..] = vio.b;
             if !is_variable {
                 continue;
@@ -271,7 +272,7 @@ pub unsafe fn two_disjoint_arms(
                         e,
                         (&raw mut cells[(a as usize) * nvalid + i]),
                     ));
-                    let st = two_call(TWO_OP_PLAN, &mut fio, eb);
+                    let st = two_call(TwoHostOp::Plan as u32, &mut fio, eb);
                     if let Err(s) = st {
                         for p in detoast {
                             mcxt_pfree(p);
@@ -392,7 +393,7 @@ pub unsafe fn two_find_per_gran_pair(
             let mut io = CTgvIo::default()
                 .integers(&[0, i64::from(x0), i64::from(x1), k as i64])
                 .ptrs((plans.cast_mut(),));
-            two_call(TWO_OP_EXTPLAN, &mut io, eb)?;
+            two_call(TwoHostOp::Extplan as u32, &mut io, eb)?;
             let [left_kind, right_kind, ..] = io.u;
             k0_kinds[k] = left_kind as u8;
             let [_, _, _, _, left_index, right_index, ..] = io.i;

@@ -13,7 +13,7 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
         let sg = stage_guard.as_mut_ptr().cast::<c_void>();
         sift_pdl_pg_uncommitted_guard_init(sg, index.cast())?;
         let mut eb = sift_abi::SiftErrBuf::zeroed();
-        let res = unsafe { sift_pg_f2_storage::host::host_try(&mut eb, || fn_cb(sg.cast(), arg)) };
+        let res = unsafe { sift_pg_f2_storage::host::try_thunk(&mut eb, || fn_cb(sg.cast(), arg)) };
         match res {
             Ok(ok) => {
                 if ok {

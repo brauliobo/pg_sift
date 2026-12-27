@@ -38,7 +38,6 @@ pub mod elem;
 pub mod elem_map;
 pub mod fold;
 pub mod fresh;
-pub mod host_try;
 pub mod lookup_cache_rs;
 pub mod lookup_deps;
 pub mod lookup_deps_sec;
@@ -60,6 +59,7 @@ pub mod sketch;
 pub mod soa_pack;
 pub mod soa_read;
 pub mod spec;
+pub mod trampoline;
 pub mod v2_join;
 
 pub use common::*;

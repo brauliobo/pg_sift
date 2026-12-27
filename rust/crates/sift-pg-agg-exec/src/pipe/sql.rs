@@ -62,27 +62,31 @@ use crate::common::{
 const STATS_MISSES: usize = 256;
 use sift_pg_base::abi::consts::AGGGEN_INIT;
 
-pub const SQL_OP_STATS_SHARE: u32 = 1;
-pub const SQL_OP_STATS_REFUSAL: u32 = 2;
-pub const SQL_OP_STATS_RESET: u32 = 3;
-pub const SQL_OP_STATS_PREPARE: u32 = 4;
-pub const SQL_OP_STATS_READ_STAT: u32 = 5;
-pub const SQL_OP_STATS_READ_REFUSED: u32 = 6;
-pub const SQL_OP_STATS_READ_LIMIT: u32 = 7;
-pub const SQL_OP_STATS_PUT_ROW: u32 = 8;
-pub const SQL_OP_SRF_INIT: u32 = 9;
-pub const SQL_OP_SUGGEST_CHECK_PUT: u32 = 10;
-pub const SQL_OP_MISS_PUT_ROW: u32 = 11;
-pub const SQL_OP_APPROX_CXT: u32 = 12;
-pub const SQL_OP_APPROX_TRANS_SETUP: u32 = 13;
-pub const SQL_OP_APPROX_HASH_EXT: u32 = 14;
-pub const SQL_OP_APPROX_DETOAST_TEXT: u32 = 15;
-pub const SQL_OP_APPROX_UUID_BYTES: u32 = 16;
-pub const SQL_OP_APPROX_SERIAL: u32 = 17;
-pub const SQL_OP_APPROX_DESERIAL_BYTES: u32 = 18;
-pub const SQL_OP_SKETCH_REF_INFO: u32 = 20;
-pub const SQL_OP_APPROX_VEC_INFO: u32 = 21;
-pub const SQL_OP_APPROX_FCINFO_ARG: u32 = 22;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum PipeSqlOp {
+    StatsShare = 1,
+    StatsRefusal = 2,
+    StatsReset = 3,
+    StatsPrepare = 4,
+    StatsReadStat = 5,
+    StatsReadRefused = 6,
+    StatsReadLimit = 7,
+    StatsPutRow = 8,
+    SrfInit = 9,
+    SuggestCheckPut = 10,
+    MissPutRow = 11,
+    ApproxCxt = 12,
+    ApproxTransSetup = 13,
+    ApproxHashExt = 14,
+    ApproxDetoastText = 15,
+    ApproxUuidBytes = 16,
+    ApproxSerial = 17,
+    ApproxDeserialBytes = 18,
+    SketchRefInfo = 20,
+    ApproxVecInfo = 21,
+    ApproxFcinfoArg = 22,
+}
 
 // ============================================================================
 // 1. Stats & rollup misses (`agg/stats.h` + SQL SRFs)
@@ -114,7 +118,7 @@ pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
         i1: n,
         ..SiftCoreBArgs::default()
     };
-    let _ = cb_sql_stream(SQL_OP_STATS_SHARE, &mut a);
+    let _ = cb_sql_stream(PipeSqlOp::StatsShare as u32, &mut a);
 }
 
 /// Records a planner refusal `(why, lim)` in local and shared counters (`sift_stats_refusal`).
@@ -126,7 +130,7 @@ pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
         i1: i64::from(lim),
         ..SiftCoreBArgs::default()
     };
-    let _ = cb_sql_stream(SQL_OP_STATS_REFUSAL, &mut a);
+    let _ = cb_sql_stream(PipeSqlOp::StatsRefusal as u32, &mut a);
 }
 
 /// Runs `sift.stats()` / `sift.stats(local => bool)` SQL SRF (called via `SIFT_RS_CALL`).
@@ -148,7 +152,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                     b0: local,
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(SQL_OP_STATS_PREPARE, &mut prep)?;
+                cb_sql_stream(PipeSqlOp::StatsPrepare as u32, &mut prep)?;
                 // b0 = priv_ok, p0 = SharedStats* (or null), p1 = unavail_why cstr, i0/i1/u0 = counts
                 if !local && !prep.b0 {
                     return Err(SiftError::HostSqlState {
@@ -180,7 +184,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                         b0: local,
                         ..SiftCoreBArgs::default()
                     };
-                    cb_sql_stream(SQL_OP_STATS_READ_STAT, &mut r)?;
+                    cb_sql_stream(PipeSqlOp::StatsReadStat as u32, &mut r)?;
                     // p1 = stat_name[i], i1 = value
                     let mut put = SiftCoreBArgs {
                         p0: fcinfo.cast(),
@@ -188,7 +192,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                         i0: r.i1,
                         ..SiftCoreBArgs::default()
                     };
-                    cb_sql_stream(SQL_OP_STATS_PUT_ROW, &mut put)?;
+                    cb_sql_stream(PipeSqlOp::StatsPutRow as u32, &mut put)?;
                 }
                 for i in 1..n_refuse {
                     let val = if local {
@@ -199,7 +203,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                             i0: i as i64,
                             ..SiftCoreBArgs::default()
                         };
-                        cb_sql_stream(SQL_OP_STATS_READ_REFUSED, &mut r)?;
+                        cb_sql_stream(PipeSqlOp::StatsReadRefused as u32, &mut r)?;
                         r.i1
                     };
                     if val > 0 {
@@ -219,15 +223,8 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                         } else {
                             ""
                         };
-                        let label =
-                            std::ffi::CString::new(format!("refused.{slug_s}")).unwrap_or_default();
-                        let mut put = SiftCoreBArgs {
-                            p0: fcinfo.cast(),
-                            p1: label.as_ptr().cast_mut().cast::<c_void>(),
-                            i0: val,
-                            ..SiftCoreBArgs::default()
-                        };
-                        cb_sql_stream(SQL_OP_STATS_PUT_ROW, &mut put)?;
+                        let label = format!("refused.{slug_s}");
+                        put_stat_row(fcinfo.cast(), &label, val)?;
                     }
                 }
                 for i in 0..n_lim {
@@ -240,23 +237,16 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                     let val = if local {
                         read_local(&LOCAL_LIMIT, i)
                     } else {
-                        cb_sql_stream(SQL_OP_STATS_READ_LIMIT, &mut r)?;
+                        cb_sql_stream(PipeSqlOp::StatsReadLimit as u32, &mut r)?;
                         r.i1
                     };
                     if val > 0 {
                         if local {
-                            cb_sql_stream(SQL_OP_STATS_READ_LIMIT, &mut r)?;
+                            cb_sql_stream(PipeSqlOp::StatsReadLimit as u32, &mut r)?;
                         }
                         let lim_s = sift_pg_base::guard::cstr_or_empty(r.p1.cast::<c_char>());
-                        let label =
-                            std::ffi::CString::new(format!("limit.{lim_s}")).unwrap_or_default();
-                        let mut put = SiftCoreBArgs {
-                            p0: fcinfo.cast(),
-                            p1: label.as_ptr().cast_mut().cast::<c_void>(),
-                            i0: val,
-                            ..SiftCoreBArgs::default()
-                        };
-                        cb_sql_stream(SQL_OP_STATS_PUT_ROW, &mut put)?;
+                        let label = format!("limit.{lim_s}");
+                        put_stat_row(fcinfo.cast(), &label, val)?;
                     }
                 }
                 Ok(())
@@ -264,6 +254,17 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
             sift_pg_base::guard::run_ffi(err, _f)
         }
     }
+}
+
+fn put_stat_row(fcinfo: *mut c_void, label: &str, val: i64) -> Result<(), SiftError> {
+    let c_label = std::ffi::CString::new(label).unwrap_or_default();
+    let mut put = SiftCoreBArgs {
+        p0: fcinfo,
+        p1: c_label.as_ptr().cast_mut().cast::<c_void>(),
+        i0: val,
+        ..SiftCoreBArgs::default()
+    };
+    cb_sql_stream(PipeSqlOp::StatsPutRow as u32, &mut put)
 }
 
 /// Resets local stats and rollup misses (`sift.stats_reset`, called via `SIFT_RS_CALL`).
@@ -277,7 +278,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_reset(err: *mut SiftErrBuf) -> SiftSt
             LOCAL_REFUSED.with(|c| c.borrow_mut().fill(0));
             LOCAL_LIMIT.with(|c| c.borrow_mut().fill(0));
             let mut a = SiftCoreBArgs::default();
-            cb_sql_stream(SQL_OP_STATS_RESET, &mut a)?;
+            cb_sql_stream(PipeSqlOp::StatsReset as u32, &mut a)?;
             sift_rs_stats_misses_reset();
             Ok(())
         };
@@ -345,7 +346,7 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
                 p0: fcinfo.cast(),
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(SQL_OP_SRF_INIT, &mut init)?;
+            cb_sql_stream(PipeSqlOp::SrfInit as u32, &mut init)?;
             let n = sift_rs_stats_misses_count().max(0);
             let mut slug: [c_char; 256] = [0; 256];
             let mut advice: Vec<c_char> = vec![0; 4096];
@@ -366,7 +367,7 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
                     i1: m.units,
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(SQL_OP_SUGGEST_CHECK_PUT, &mut put)?;
+                cb_sql_stream(PipeSqlOp::SuggestCheckPut as u32, &mut put)?;
             }
             Ok(())
         };
@@ -391,7 +392,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
                     p0: fcinfo.cast(),
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(SQL_OP_SRF_INIT, &mut init)?;
+                cb_sql_stream(PipeSqlOp::SrfInit as u32, &mut init)?;
                 let mut order = [0i32; STATS_MISSES];
                 let n = sift_rs_stats_misses_sorted_order(order.as_mut_ptr(), STATS_MISSES as c_int)
                     .max(0) as usize;
@@ -412,7 +413,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
                         b0: m.fixable,
                         ..SiftCoreBArgs::default()
                     };
-                    cb_sql_stream(SQL_OP_MISS_PUT_ROW, &mut put)?;
+                    cb_sql_stream(PipeSqlOp::MissPutRow as u32, &mut put)?;
                 }
                 Ok(())
             };
@@ -456,7 +457,7 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u
                 u0: d,
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(SQL_OP_APPROX_DETOAST_TEXT, &mut a)?;
+            cb_sql_stream(PipeSqlOp::ApproxDetoastText as u32, &mut a)?;
             // p0 = VARDATA_ANY(t), u0 = VARSIZE_ANY_EXHDR(t)
             Ok(unsafe { sift_hll_hash_bytes(a.p0, a.u0 as c_int) })
         }
@@ -465,7 +466,7 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u
                 u0: d,
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(SQL_OP_APPROX_UUID_BYTES, &mut a)?;
+            cb_sql_stream(PipeSqlOp::ApproxUuidBytes as u32, &mut a)?;
             Ok(unsafe { sift_hll_hash_bytes(a.p0, 16) })
         }
         _ => {
@@ -474,7 +475,7 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: *mut c_void, d: u64) -> Result<u
                 u0: d,
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(SQL_OP_APPROX_HASH_EXT, &mut a)?;
+            cb_sql_stream(PipeSqlOp::ApproxHashExt as u32, &mut a)?;
             Ok(a.u0)
         }
     }
@@ -494,7 +495,7 @@ fn approx_cxt_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, Sif
         p0: fcinfo.cast(),
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(SQL_OP_APPROX_CXT, &mut cxt)?;
+    cb_sql_stream(PipeSqlOp::ApproxCxt as u32, &mut cxt)?;
     if !cxt.b0 {
         return Err(SiftError::Unsupported {
             msg:
@@ -513,7 +514,7 @@ fn fcinfo_arg_rs(fcinfo: *mut sift_abi::HostCallInfo, idx: i64) -> Result<(bool,
         i0: idx,
         ..SiftCoreBArgs::default()
     };
-    cb_sql_stream(SQL_OP_APPROX_FCINFO_ARG, &mut a)?;
+    cb_sql_stream(PipeSqlOp::ApproxFcinfoArg as u32, &mut a)?;
     Ok((a.b0, a.u0))
 }
 
@@ -544,7 +545,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
                         p0: fcinfo.cast(),
                         ..SiftCoreBArgs::default()
                     };
-                    cb_sql_stream(SQL_OP_APPROX_TRANS_SETUP, &mut setup)?;
+                    cb_sql_stream(PipeSqlOp::ApproxTransSetup as u32, &mut setup)?;
                     let (kind, ah) = if setup.b0 {
                         let k = classify_approx_hash_kind(setup.u0 as u32, setup.b1);
                         let mut finish = SiftCoreBArgs {
@@ -555,7 +556,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
                             b0: true,
                             ..SiftCoreBArgs::default()
                         };
-                        cb_sql_stream(SQL_OP_APPROX_TRANS_SETUP, &mut finish)?;
+                        cb_sql_stream(PipeSqlOp::ApproxTransSetup as u32, &mut finish)?;
                         if !finish.b0 {
                             let ty = sift_pg_base::guard::cstr_or_empty(finish.p2.cast::<c_char>());
                             return Err(SiftError::HostSqlState {
@@ -642,7 +643,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_serial(
                 p0: fcinfo.cast(),
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(SQL_OP_APPROX_SERIAL, &mut a)?;
+            cb_sql_stream(PipeSqlOp::ApproxSerial as u32, &mut a)?;
             // SAFETY: `out` is writable.
             unsafe { *out = a.u0 };
             Ok(())
@@ -671,7 +672,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
                     p0: fcinfo.cast(),
                     ..SiftCoreBArgs::default()
                 };
-                cb_sql_stream(SQL_OP_APPROX_DESERIAL_BYTES, &mut ba)?;
+                cb_sql_stream(PipeSqlOp::ApproxDeserialBytes as u32, &mut ba)?;
                 let len = ba.u0 as u32;
                 if len > 0 {
                     let ptr = ba.p1.cast::<u8>();
@@ -745,7 +746,7 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
                 i0: at as i64,
                 ..SiftCoreBArgs::default()
             };
-            cb_sql_stream(SQL_OP_SKETCH_REF_INFO, &mut ra)?;
+            cb_sql_stream(PipeSqlOp::SketchRefInfo as u32, &mut ra)?;
             // i0 = nargs, u0 = flags (bit0=has_distinct, bit1=has_order, bit2=arg0_is_var, bit3=coll_ok, bit4=is_approx_fn)
             let f = ra.u0;
             ok = approx_sketch_eligible(
@@ -800,7 +801,7 @@ pub unsafe extern "C" fn sift_approx_vec_ok(ga: *const c_void) -> bool {
             p0: ga.cast_mut(),
             ..SiftCoreBArgs::default()
         };
-        cb_sql_stream(SQL_OP_APPROX_VEC_INFO, &mut info)?;
+        cb_sql_stream(PipeSqlOp::ApproxVecInfo as u32, &mut info)?;
         // i0 = nargs, u0 = typid, u1 = flags (bit0=is_approx_trans, bit1=sorted, bit2=arg0_varies, bit3=arg0_has_expr, bit4=coll_ok)
         let f = info.u1;
         ok = approx_vec_eligible(

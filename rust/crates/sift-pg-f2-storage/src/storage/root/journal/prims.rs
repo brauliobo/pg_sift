@@ -44,9 +44,9 @@ pub const SIFT_KJ_MAP: u32 = 4;
 pub const SIFT_KJ_MAP_COV: u32 = 5;
 pub use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
 
-pub const SIFT_KJ_OP_INSERT: u8 = 1;
-pub const SIFT_KJ_OP_UPDATE: u8 = 2;
-pub const SIFT_KJ_OP_DELETE: u8 = 3;
+pub const SIFT_KJ_ACT_INSERT: u8 = 1;
+pub const SIFT_KJ_ACT_UPDATE: u8 = 2;
+pub const SIFT_KJ_ACT_DELETE: u8 = 3;
 
 pub const SIFT_KJ_DOM_ENTITY: u8 = 1;
 pub const SIFT_KJ_DOM_MAPPING: u8 = 2;

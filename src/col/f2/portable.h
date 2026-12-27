@@ -283,7 +283,7 @@ typedef enum SiftKeyOp
 	SIFT_KOP_IN,				/* nvals values */
 	SIFT_KOP_ISNULL,
 	SIFT_KOP_NOTNULL,
-	SIFT_KOP_PREFIX				/* TEXT: the bytes of vals[0] are a prefix of the value */
+	SIFT_KEY_PRED_PREFIX				/* TEXT: the bytes of vals[0] are a prefix of the value */
 } SiftKeyOp;
 typedef struct SiftKeyPred
 {

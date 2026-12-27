@@ -22,12 +22,12 @@ use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
-use crate::plan::consts::VOP_ADD_ID as VOP_ADD;
-use crate::plan::consts::VOP_DIV_ID as VOP_DIV;
-use crate::plan::consts::VOP_MOD_ID as VOP_MOD;
-use crate::plan::consts::VOP_MUL_ID as VOP_MUL;
-use crate::plan::consts::VOP_NEG_ID as VOP_NEG;
-use crate::plan::consts::VOP_SUB_ID as VOP_SUB;
+use crate::plan::consts::VEXPR_ADD_ID as VEXPR_ADD;
+use crate::plan::consts::VEXPR_DIV_ID as VEXPR_DIV;
+use crate::plan::consts::VEXPR_MOD_ID as VEXPR_MOD;
+use crate::plan::consts::VEXPR_MUL_ID as VEXPR_MUL;
+use crate::plan::consts::VEXPR_NEG_ID as VEXPR_NEG;
+use crate::plan::consts::VEXPR_SUB_ID as VEXPR_SUB;
 
 const E_SUBSTR: u8 = 9;
 
@@ -133,12 +133,12 @@ pub unsafe fn vx_ext_arith_i16(
     // SAFETY: delegates directly to validated `vexpr_kern` kernels.
     unsafe {
         match code {
-            VOP_ADD => vx_add_i16(o, x, y, c, bk, chk, n, f),
-            VOP_SUB => vx_sub_i16(o, x, y, c, bk, chk, n, f),
-            VOP_MUL => vx_mul_i16(o, x, y, c, bk, chk, n, f),
-            VOP_DIV => vx_div_i16(o, x, y, c, bk, chk, n, f),
-            VOP_MOD => vx_mod_i16(o, x, y, c, bk, chk, n, f),
-            VOP_NEG => vx_neg_i16(o, x, chk, n, f),
+            VEXPR_ADD => vx_add_i16(o, x, y, c, bk, chk, n, f),
+            VEXPR_SUB => vx_sub_i16(o, x, y, c, bk, chk, n, f),
+            VEXPR_MUL => vx_mul_i16(o, x, y, c, bk, chk, n, f),
+            VEXPR_DIV => vx_div_i16(o, x, y, c, bk, chk, n, f),
+            VEXPR_MOD => vx_mod_i16(o, x, y, c, bk, chk, n, f),
+            VEXPR_NEG => vx_neg_i16(o, x, chk, n, f),
             _ => vx_abs_i16(o, x, chk, n, f),
         }
     }
@@ -163,9 +163,9 @@ pub unsafe fn vx_ext_arith_f32(
     // SAFETY: delegates directly to validated `vexpr_kern` kernels.
     unsafe {
         match code {
-            VOP_ADD => vx_add_f32(o, x, y, c, bk, chk, n, f),
-            VOP_SUB => vx_sub_f32(o, x, y, c, bk, chk, n, f),
-            VOP_MUL => vx_mul_f32(o, x, y, c, bk, chk, n, f),
+            VEXPR_ADD => vx_add_f32(o, x, y, c, bk, chk, n, f),
+            VEXPR_SUB => vx_sub_f32(o, x, y, c, bk, chk, n, f),
+            VEXPR_MUL => vx_mul_f32(o, x, y, c, bk, chk, n, f),
             _ => vx_div_f32(o, x, y, c, bk, chk, n, f),
         }
     }

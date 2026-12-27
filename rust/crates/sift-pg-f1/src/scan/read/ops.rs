@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_col_unit_dict_match(
             }
             let mut d = ptr::null_mut();
             check_status(cseg_dict_search_try((*cu).seg, col, op, &mut d, err))?;
-            if (op as u32) != SIFT_COLOP_EQ {
+            if (op as u32) != SIFT_COL_CMP_EQ {
                 check_status(cdict_match_try(d, op, c, lut, err))?;
             } else {
                 let code =

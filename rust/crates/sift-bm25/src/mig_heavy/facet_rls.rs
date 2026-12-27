@@ -5,7 +5,6 @@ use sift_host::SiftError;
 use crate::SIFT_OFFMASK_WORDS;
 
 /// The matches of one heap page: bit `i` is offset `i + 1`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct QueuedPage {
     pub blk: u32,

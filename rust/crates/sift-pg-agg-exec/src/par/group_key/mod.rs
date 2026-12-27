@@ -36,7 +36,7 @@ use sift_pg_base::abi::consts::FSUM_COUNT_MASK;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::FSUM_FLAG_SHIFT;
 #[allow(unused_imports)]
-use sift_pg_base::abi::consts::FSUM_TOP_SHIFT;
+use sift_pg_base::abi::consts::FSUM_HI_SHIFT;
 const FSUM_FLAG_NAN: u64 = 1;
 const FSUM_FLAG_MASK: u64 = 15u64 << FSUM_FLAG_SHIFT;
 
@@ -172,8 +172,8 @@ unsafe fn sstr_upsert_local(c: &mut CSiftCompact, h32: u32, p: *const u8, len: u
 pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     let d_n = d[0];
     let s_n = s[0];
-    let d_top = (((d_n >> FSUM_TOP_SHIFT) & 0xff) as i32) - 1;
-    let s_top = (((s_n >> FSUM_TOP_SHIFT) & 0xff) as i32) - 1;
+    let d_top = (((d_n >> FSUM_HI_SHIFT) & 0xff) as i32) - 1;
+    let s_top = (((s_n >> FSUM_HI_SHIFT) & 0xff) as i32) - 1;
     let d_fl = (d_n >> FSUM_FLAG_SHIFT) & 15;
     let s_fl = (s_n >> FSUM_FLAG_SHIFT) & 15;
     let count = (d_n & FSUM_COUNT_MASK).wrapping_add(s_n & FSUM_COUNT_MASK);
@@ -202,7 +202,7 @@ pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
         d[1] = out_nan.to_bits();
         d[2] = 0;
         d[3] = 0;
-        d[0] = (d[0] & !(0xffu64 << FSUM_TOP_SHIFT)) | flags;
+        d[0] = (d[0] & !(0xffu64 << FSUM_HI_SHIFT)) | flags;
     } else if (d_fl & FSUM_FLAG_NAN) == 0 && s_top >= 0 {
         let mut dc = [d[1] as i64, d[2] as i64, d[3] as i64];
         let mut sc = [s[1] as i64, s[2] as i64, s[3] as i64];
@@ -219,8 +219,7 @@ pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
                 }
             }
             cur_top = s_top;
-            d[0] =
-                (d[0] & !(0xffu64 << FSUM_TOP_SHIFT)) | (((cur_top + 1) as u64) << FSUM_TOP_SHIFT);
+            d[0] = (d[0] & !(0xffu64 << FSUM_HI_SHIFT)) | (((cur_top + 1) as u64) << FSUM_HI_SHIFT);
         }
         let diff = cur_top - s_top;
         if diff >= 3 {

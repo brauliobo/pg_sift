@@ -19,7 +19,7 @@ use crate::plan::cte::engines::pg_cb_rs;
 use crate::plan::cte::leaf::{
     FD_AGG_FILTER, FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CVIO_ARG, FD_FE_ARGS, FD_FROM_LIST,
     FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE,
-    FD_NTEST_ARG, FD_NTEST_LOC, FD_NTEST_TYPE, FD_OP_ARGS, FD_Q_GCLAUSE, FD_Q_HAVING,
+    FD_NTEST_ARG, FD_NTEST_LOC, FD_NTEST_TYPE, FD_OPER_ARGS, FD_Q_GCLAUSE, FD_Q_HAVING,
     FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_TLIST, FD_RELABEL_ARG, FD_RTE_EREF, FD_RTE_JTYPE,
     FD_RTE_LATERAL, FD_RTE_SUBQUERY, FD_RTF_EXPR, FD_RTR_RTI, FD_SL_SUBSELECT, FD_SL_TESTEXPR,
     FD_TE_EXPR, FD_TE_RESNO, FD_VAR_LVLSUP, FD_VAR_NULLING, NK_AGGREF, NK_CONST, NK_CVIO, NK_FUNC,
@@ -200,7 +200,14 @@ fn always_read_rec(n: u64, rti: u32, always: &mut u64) -> Result<(), SiftError> 
             }
         }
     } else if k == NK_FUNC || k == NK_OP {
-        let args = fd_get(n, if k == NK_FUNC { FD_FE_ARGS } else { FD_OP_ARGS });
+        let args = fd_get(
+            n,
+            if k == NK_FUNC {
+                FD_FE_ARGS
+            } else {
+                FD_OPER_ARGS
+            },
+        );
         for a in p_list_vec(args) {
             always_read_rec(a, rti, always)?;
         }

@@ -45,7 +45,7 @@ pub(crate) const SIFT_SKIP_BUDGET_EXHAUSTED: i32 = 17;
 
 pub(crate) const SIFT_COMPACT_TRY_JOIN: i32 = 0;
 pub(crate) const SIFT_COMPACT_JOIN_ONLY: i32 = 1;
-pub(crate) const SIFT_COMPACT_DROP_DEAD: i32 = 2;
+pub(crate) const SIFT_COMPACT_PURGE_DEAD: i32 = 2;
 
 pub(crate) const SIFT_COMPACT_FAIL_UNSETTLED_DV: i32 = 2;
 
@@ -402,7 +402,7 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
     let mut r = SIFT_MSTEP_DONE;
     let rewrite =
         if !ctx.keep_dead && (ctx.all || (ctx.compact_flags & SIFT_COMPACT_REWRITE_DEAD) != 0) {
-            SIFT_COMPACT_DROP_DEAD
+            SIFT_COMPACT_PURGE_DEAD
         } else {
             SIFT_COMPACT_TRY_JOIN
         };
@@ -467,7 +467,7 @@ pub fn run_vac_compact_partition<H: VacCompactPartHost>(
             host.compact_group(g.index, action, g.keep_level, progress)?;
         if !ok
             && fail_reason == SIFT_COMPACT_FAIL_UNSETTLED_DV
-            && action == SIFT_COMPACT_DROP_DEAD
+            && action == SIFT_COMPACT_PURGE_DEAD
             && !g.is_join
             && g.n >= SIFT_COMPACT_L0_FANOUT as i32
             && g.is_l0_group

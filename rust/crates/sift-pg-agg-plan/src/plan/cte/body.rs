@@ -30,11 +30,12 @@ use crate::plan::cte::leaf::{
     FD_CASE_ARGS, FD_CASEW_EXPR, FD_COALESCE_ARGS, FD_CTE_NAME, FD_CTE_QUERY, FD_CVIO_ARG,
     FD_FROM_LIST, FD_FSEL_ARG, FD_NTEST_ARG, FD_NTEST_ISROW, FD_NTEST_TYPE, FD_Q_DCLAUSE,
     FD_Q_GCLAUSE, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_SCLAUSE,
-    FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_GROUPEXPRS, FD_SAOP_ARGS, FD_SUBREF_EXPR,
-    FD_TE_SGREF, NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE, NK_CONST,
-    NK_CVIO, NK_FSEL, NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP, NK_SUBREF, NK_TE,
-    NK_VAR, PG_NTEST_IS_NOT_NULL, fd_get, fd_set, node_tags, p_bms_add, p_bms_free, p_lappend,
-    p_list_free, p_list_len, p_list_make3, p_list_nth, p_list_vec, pg_is_18_plus, pred,
+    FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_GROUPEXPRS, FD_SCALAR_ARR_ARGS,
+    FD_SUBREF_EXPR, FD_TE_SGREF, NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE,
+    NK_CONST, NK_CVIO, NK_FSEL, NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP,
+    NK_SUBREF, NK_TE, NK_VAR, PG_NTEST_IS_NOT_NULL, fd_get, fd_set, node_tags, p_bms_add,
+    p_bms_free, p_lappend, p_list_free, p_list_len, p_list_make3, p_list_nth, p_list_vec,
+    pg_is_18_plus, pred,
 };
 use crate::plan::cte::props::trunc_unit_year_or_finer_rs;
 use crate::plan::cte::tree::{
@@ -373,7 +374,7 @@ impl CteBodyHost for PgCteHost {
                 if nxt != 0 { step(2, nxt) } else { step(0, 0) }
             }
             NK_SAOP => {
-                let args = fd_get(p, FD_SAOP_ARGS);
+                let args = fd_get(p, FD_SCALAR_ARR_ARGS);
                 if args != 0 {
                     step(2, p_list_nth(args, 0))
                 } else {

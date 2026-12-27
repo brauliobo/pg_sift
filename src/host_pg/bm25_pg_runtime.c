@@ -51,9 +51,9 @@ analyzer_ts_begin(SiftAnalyzer *a)
 
 extern void r3_clear_saved_err(void);
 extern SiftStatus r3_capture_err(SiftErrBuf *err);
-extern void r3_raise_err(SiftStatus st, const SiftErrBuf *err) __attribute__((noreturn));
+extern void sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err) __attribute__((noreturn));
 
-extern SiftStatus r3_host_check_interrupts(SiftErrBuf *err);
+extern SiftStatus sift_bm25_host_check_interrupts(SiftErrBuf *err);
 
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 
@@ -112,7 +112,7 @@ extern SiftStatus sift_bm25_mcxt_create(MemoryContext cx, const char *name, bool
 extern SiftStatus sift_bm25_alloc(MemoryContext cx, Size bytes, bool zero, bool huge, void **out, SiftErrBuf *err);
 extern SiftStatus sift_bm25_alloc_aligned(MemoryContext cx, Size bytes, Size align, bool zero, void **out, SiftErrBuf *err);
 extern SiftStatus sift_bm25_repalloc(void *ptr, Size bytes, bool huge, void **out, SiftErrBuf *err);
-extern SiftStatus r3_host_try(void (*cb) (void *), void *ctx, SiftErrBuf *err);
+extern SiftStatus sift_bm25_host_try(void (*cb) (void *), void *ctx, SiftErrBuf *err);
 extern void bm25_budget_check(Size b, int kb, const char *w, const char *s, const char *h);
 extern void *rs_register_drop_handle(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *));
 extern void rs_drop_handle_now(void *handle);
@@ -194,7 +194,7 @@ r3_capture_err(SiftErrBuf *err)
 }
 
 void
-r3_raise_err(SiftStatus st, const SiftErrBuf *err)
+sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err)
 {
 	if (st == SIFT_STATUS_ERR_HOST_PROPAGATE && r3_saved_err.has)
 	{
@@ -240,7 +240,7 @@ r3_capture_err(SiftErrBuf *err)
 }
 
 void
-r3_raise_err(SiftStatus st, const SiftErrBuf *err)
+sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err)
 {
 	if (sift_ffi_top != NULL && sift_ffi_top->saved_err != NULL)
 		sift_pg_raise_status(sift_ffi_top, st, err);
@@ -303,7 +303,7 @@ rs_disarm_drop_handle(void *handle)
 }
 
 SiftStatus
-r3_host_check_interrupts(SiftErrBuf *err)
+sift_bm25_host_check_interrupts(SiftErrBuf *err)
 {
 	BM25_TRY_RET(err, CHECK_FOR_INTERRUPTS());
 }
@@ -311,7 +311,7 @@ r3_host_check_interrupts(SiftErrBuf *err)
 void bm25_budget_check(Size b, int kb, const char *w, const char *s, const char *h) { sift_budget_check(b, kb, w, s, h); }
 
 SiftStatus
-r3_host_try(void (*cb) (void *), void *ctx, SiftErrBuf *err)
+sift_bm25_host_try(void (*cb) (void *), void *ctx, SiftErrBuf *err)
 {
 	SiftStatus	st = SIFT_STATUS_OK;
 

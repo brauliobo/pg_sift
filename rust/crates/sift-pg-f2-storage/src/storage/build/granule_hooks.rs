@@ -6,9 +6,10 @@ use core::mem::zeroed;
 use core::ptr;
 
 use sift_abi::col::{
-    SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
-    SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
-    SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SUFFIX,
 };
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::hash::SIFT_FIB64;
@@ -218,26 +219,26 @@ fn w5_cost_class(enc: u16) -> c_int {
 
 #[inline]
 fn pred_prior_shape(op: i32) -> c_int {
-    if op == SIFT_COLOP_EQ as i32 || op == SIFT_COLOP_IN as i32 {
+    if op == SIFT_COL_CMP_EQ as i32 || op == SIFT_COL_CMP_IN as i32 {
         0 // SIFT_PS_EQ
-    } else if op == SIFT_COLOP_LT as i32
-        || op == SIFT_COLOP_LE as i32
-        || op == SIFT_COLOP_GT as i32
-        || op == SIFT_COLOP_GE as i32
-        || op == SIFT_COLOP_PREFIX as i32
+    } else if op == SIFT_COL_CMP_LT as i32
+        || op == SIFT_COL_CMP_LE as i32
+        || op == SIFT_COL_CMP_GT as i32
+        || op == SIFT_COL_CMP_GE as i32
+        || op == SIFT_COL_CMP_PREFIX as i32
     {
         1 // SIFT_PS_RANGE
-    } else if op == SIFT_COLOP_ISNULL as i32 {
+    } else if op == SIFT_COL_CMP_ISNULL as i32 {
         2 // SIFT_PS_ISNULL
-    } else if op == SIFT_COLOP_NOTNULL as i32 {
+    } else if op == SIFT_COL_CMP_NOTNULL as i32 {
         3 // SIFT_PS_NOTNULL
-    } else if op == SIFT_COLOP_CONTAINS as i32
-        || op == SIFT_COLOP_ICONTAINS as i32
-        || op == SIFT_COLOP_SUFFIX as i32
+    } else if op == SIFT_COL_CMP_CONTAINS as i32
+        || op == SIFT_COL_CMP_ICONTAINS as i32
+        || op == SIFT_COL_CMP_SUFFIX as i32
     {
         4 // SIFT_PS_SUBSTRING
     } else {
-        let _ = (SIFT_COLOP_NE, SIFT_COLOP_NOTIN);
+        let _ = (SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN);
         5 // SIFT_PS_OTHER
     }
 }

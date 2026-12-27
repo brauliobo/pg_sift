@@ -1,5 +1,6 @@
 //! Direct C-ABI entrypoints for `src/agg/ffi.h` (`sift_agg_gpu_*`).
 
+use crate::shared::pg_host::VexprHostOp;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -27,7 +28,7 @@ use crate::host::{
 };
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
 use crate::shared::externs::vector_leaf;
-use crate::shared::pg_host::{CTgvIo, VX_OP_EXPLAIN_META, VX_OP_LIST_NTH};
+use crate::shared::pg_host::CTgvIo;
 use crate::shared::plan_expr_lower::CSiftAggInput;
 use crate::shared::plan_node_gpu::{CGpuRawGranule, CGpuTopkItem, CGpuVkTopk};
 use crate::try_status;
@@ -223,7 +224,7 @@ unsafe fn agg_gpu_agg_inner(
             let mut ni = CTgvIo::default()
                 .ptrs((sp.filter,))
                 .integers(&[i64::from(fc - 1)]);
-            let nst = vector_leaf(VX_OP_LIST_NTH, &mut ni, eb);
+            let nst = vector_leaf(VexprHostOp::ListNth as u32, &mut ni, eb);
             if nst != SiftStatus::Ok {
                 return Err(nst);
             }
@@ -584,7 +585,7 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut em = CTgvIo::default();
             em.p[0] = es.cast();
-            try_status!(vector_leaf(VX_OP_EXPLAIN_META, &mut em, eb));
+            try_status!(vector_leaf(VexprHostOp::ExplainMeta as u32, &mut em, eb));
             let analyze = em.b[0];
             try_status!(sift_rs_gpu_explain(
                 run,

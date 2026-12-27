@@ -6,8 +6,8 @@ use core::ptr;
 
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL,
-    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_TEXT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTIN,
+    SIFT_COL_CMP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLT_TEXT,
 };
 use sift_abi::pg::{
     BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
@@ -259,9 +259,9 @@ pub(super) unsafe fn in_list_qual(
         q.pred = SiftColPred {
             col: if attno > 0 { 0 } else { vatt_leaf(v.subkind) },
             op: if sa.flag {
-                SIFT_COLOP_IN
+                SIFT_COL_CMP_IN
             } else {
-                SIFT_COLOP_NOTIN
+                SIFT_COL_CMP_NOTIN
             },
             nvals: nv,
             vals: q.vals,
@@ -337,9 +337,9 @@ pub(crate) unsafe fn compile_qual_inner(
             qr.pred = SiftColPred {
                 col: if attno > 0 { 0 } else { vatt_leaf(v.subkind) },
                 op: if nv.subkind == 0 {
-                    SIFT_COLOP_ISNULL
+                    SIFT_COL_CMP_ISNULL
                 } else {
-                    SIFT_COLOP_NOTNULL
+                    SIFT_COL_CMP_NOTNULL
                 },
                 nvals: 0,
                 vals: ptr::null(),
@@ -374,7 +374,7 @@ pub(crate) unsafe fn compile_qual_inner(
         qr.is_jint = is_jint;
         qr.pred = SiftColPred {
             col: if attno > 0 { 0 } else { vatt_leaf(v.subkind) },
-            op: SIFT_COLOP_EQ,
+            op: SIFT_COL_CMP_EQ,
             nvals: 1,
             vals: ptr::addr_of!(qr.val),
             collid: 0,

@@ -468,7 +468,7 @@ pub fn dispatch_extra_test(
             let c_res = unsafe {
                 pg_leaf!(
                     [c_res],
-                    testing::sift_cm_test_parallel_query,
+                    testing::sift_cm_test_parallel_run,
                     u64::from(sift_cpg_arg_oid(fcinfo, 0)),
                     i64::from(sift_cpg_arg_i32(fcinfo, 1)),
                     i64::from(sum_att),

@@ -23,8 +23,8 @@ pub(crate) const INS: u32 = 3;
 pub const MAP: u32 = 4;
 pub const MAP_COV: u32 = 5;
 
-pub const OP_INSERT: u8 = 1;
-pub const OP_UPDATE: u8 = 2;
+pub const KJ_INSERT: u8 = 1;
+pub const KJ_UPDATE: u8 = 2;
 
 pub const DOM_ENTITY: u8 = 1;
 pub const DOM_MAPPING: u8 = 2;
@@ -96,11 +96,11 @@ impl Edit {
             ..Self::default()
         };
         let (operation, domain, flags) = match kind & 0xFF {
-            ADD => (OP_INSERT, DOM_UNKEYED, FL_AFTER),
-            INS => (OP_INSERT, DOM_ENTITY, FL_AFTER | complete),
-            MAP => (OP_UPDATE, DOM_MAPPING, FL_BEFORE | FL_COMPLETE),
-            MAP_COV => (OP_UPDATE, DOM_MAPPING, FL_COMPLETE),
-            _ => (OP_UPDATE, DOM_ENTITY, FL_BEFORE | complete),
+            ADD => (KJ_INSERT, DOM_UNKEYED, FL_AFTER),
+            INS => (KJ_INSERT, DOM_ENTITY, FL_AFTER | complete),
+            MAP => (KJ_UPDATE, DOM_MAPPING, FL_BEFORE | FL_COMPLETE),
+            MAP_COV => (KJ_UPDATE, DOM_MAPPING, FL_COMPLETE),
+            _ => (KJ_UPDATE, DOM_ENTITY, FL_BEFORE | complete),
         };
         (e.operation, e.domain, e.flags) = (operation, domain, flags);
         if flags & FL_AFTER != 0 {

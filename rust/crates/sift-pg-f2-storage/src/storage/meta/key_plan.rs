@@ -17,11 +17,11 @@ use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val, sift_key_
 pub const SIFT_KEY_PLAN_MAX_RANGES: usize = 16;
 
 pub use crate::f2::storage::abi::consts::{
-    SIFT_KOP_EQ, SIFT_KOP_GE, SIFT_KOP_GT, SIFT_KOP_LE, SIFT_KOP_LT,
+    SIFT_KEY_PRED_EQ, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LE, SIFT_KEY_PRED_LT,
 };
-pub(crate) const SIFT_KOP_BETWEEN: u8 = 6;
+pub(crate) const SIFT_KEY_PRED_BETWEEN: u8 = 6;
 pub(crate) use crate::f2::storage::abi::consts::{
-    SIFT_KOP_IN, SIFT_KOP_ISNULL, SIFT_KOP_NOTNULL, SIFT_KOP_PREFIX,
+    SIFT_KEY_PRED_IN, SIFT_KEY_PRED_ISNULL, SIFT_KEY_PRED_NOTNULL, SIFT_KEY_PRED_PREFIX,
 };
 
 pub use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
@@ -264,23 +264,23 @@ fn add_pred(s: &SiftKeySpec, k: &mut ColCon, p: &SiftKeyPredC) {
         k.nan = (k.npreds == 0 || k.nan) && p.nan;
         k.npreds += 1;
         match p.op {
-            SIFT_KOP_EQ => {
+            SIFT_KEY_PRED_EQ => {
                 add_set(c, k, p.vals, 1);
             }
-            SIFT_KOP_IN => {
+            SIFT_KEY_PRED_IN => {
                 add_set(c, k, p.vals, p.nvals);
             }
-            SIFT_KOP_LT | SIFT_KOP_LE | SIFT_KOP_GT | SIFT_KOP_GE => {
+            SIFT_KEY_PRED_LT | SIFT_KEY_PRED_LE | SIFT_KEY_PRED_GT | SIFT_KEY_PRED_GE => {
                 let v0 = &*p.vals;
                 if v0.isnull {
                     k.empty = true;
-                } else if p.op == SIFT_KOP_LT || p.op == SIFT_KOP_LE {
-                    tighten_hi(c, k, p.vals, p.op == SIFT_KOP_LE);
+                } else if p.op == SIFT_KEY_PRED_LT || p.op == SIFT_KEY_PRED_LE {
+                    tighten_hi(c, k, p.vals, p.op == SIFT_KEY_PRED_LE);
                 } else {
-                    tighten_lo(c, k, p.vals, p.op == SIFT_KOP_GE);
+                    tighten_lo(c, k, p.vals, p.op == SIFT_KEY_PRED_GE);
                 }
             }
-            SIFT_KOP_BETWEEN => {
+            SIFT_KEY_PRED_BETWEEN => {
                 let (v0, v1) = (&*p.vals, &*p.vals.add(1));
                 if v0.isnull || v1.isnull {
                     k.empty = true;
@@ -289,9 +289,9 @@ fn add_pred(s: &SiftKeySpec, k: &mut ColCon, p: &SiftKeyPredC) {
                     tighten_hi(c, k, p.vals.add(1), true);
                 }
             }
-            SIFT_KOP_ISNULL => k.is_null = true,
-            SIFT_KOP_NOTNULL => k.not_null = true,
-            SIFT_KOP_PREFIX if c.kind == SiftKeyKind::Text as u8 => {
+            SIFT_KEY_PRED_ISNULL => k.is_null = true,
+            SIFT_KEY_PRED_NOTNULL => k.not_null = true,
+            SIFT_KEY_PRED_PREFIX if c.kind == SiftKeyKind::Text as u8 => {
                 let is_null = (*p.vals).isnull;
                 if !is_null {
                     k.pfx = p.vals;

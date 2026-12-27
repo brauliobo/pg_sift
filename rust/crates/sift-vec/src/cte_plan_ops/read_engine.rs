@@ -19,7 +19,7 @@ pub(crate) const REXT_FOLDED_Q: u32 = 200;
 pub(crate) const REXT_READER_CONDS: u32 = 201;
 pub(crate) const REXT_GROUPED_BOUNDS: u32 = 202;
 pub(crate) const REXT_UNION_ALL: u32 = 203;
-pub(crate) const REXT_SETOP_PROPS: u32 = 204;
+pub(crate) const REXT_SET_COMBINE_PROPS: u32 = 204;
 pub(crate) const REXT_FJ_LEAVES: u32 = 205;
 pub(crate) const REXT_WIN_SUBQ_PROPS: u32 = 206;
 pub(crate) const REXT_FJ_MERGED_OK: u32 = 207;
@@ -199,7 +199,7 @@ impl ReadEngine {
                     0
                 });
             let _ = h.ext(
-                REXT_SETOP_PROPS,
+                REXT_SET_COMBINE_PROPS,
                 qi2[0],
                 0,
                 sflags as i32,

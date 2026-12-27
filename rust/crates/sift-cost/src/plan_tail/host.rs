@@ -158,13 +158,13 @@ pub(crate) const PT_FN_BOOL_OR: u64 = 7;
 pub(crate) const PT_FN_STRING_AGG: u64 = 8;
 pub(crate) const PT_FN_ARRAY_AGG: u64 = 9;
 
-pub(crate) const PT_DATE_OP_PLI: u64 = 1;
-pub(crate) const PT_DATE_OP_MII: u64 = 2;
-pub(crate) const PT_DATE_OP_INT_PL_DATE: u64 = 3;
-pub(crate) const PT_DATE_OP_PL_IV: u64 = 4;
-pub(crate) const PT_DATE_OP_MI_IV: u64 = 5;
-pub(crate) const PT_DATE_OP_IV_PL_DATE: u64 = 6;
-pub(crate) const PT_DATE_OP_DATE_TS: u64 = 7;
+pub(crate) const PT_DATE_KIND_PLI: u64 = 1;
+pub(crate) const PT_DATE_KIND_MII: u64 = 2;
+pub(crate) const PT_DATE_KIND_INT_PL_DATE: u64 = 3;
+pub(crate) const PT_DATE_KIND_PL_IV: u64 = 4;
+pub(crate) const PT_DATE_KIND_MI_IV: u64 = 5;
+pub(crate) const PT_DATE_KIND_IV_PL_DATE: u64 = 6;
+pub(crate) const PT_DATE_KIND_DATE_TS: u64 = 7;
 
 /// Well-known PostgreSQL built-in OIDs.
 pub(crate) const PT_OID_INVALID: u64 = 0;

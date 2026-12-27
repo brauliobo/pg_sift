@@ -647,7 +647,7 @@ pub(super) fn read_granule_into_impl(
     } else {
         hdrlen
     };
-    crate::guard::host_try(|eb| {
+    crate::guard::call_host(|eb| {
         // SAFETY: pointer, alignment, and lifetime invariants are upheld by the enclosing checks.
         unsafe {
             if is_sec_inline {

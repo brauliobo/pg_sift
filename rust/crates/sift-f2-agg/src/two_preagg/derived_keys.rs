@@ -7,8 +7,8 @@ pub const SAGG_SRC_DIM: u8 = 1;
 pub const SAGG_SRC_ELEM: u8 = 2;
 /// `SAGG_J_INNER_EQUI` from `src/agg/engine.h`.
 pub const SAGG_J_INNER_EQUI: u32 = 1;
-/// `SIFT_COLOP_EQ` from `src/col/api/source.h`.
-pub use sift_abi::col::SIFT_COLOP_EQ;
+/// `SIFT_COL_CMP_EQ` from `src/col/api/source.h`.
+pub use sift_abi::col::SIFT_COL_CMP_EQ;
 /// PostgreSQL `TEXTOID`.
 pub const PG_TEXT_OID: u32 = 25;
 
@@ -129,7 +129,7 @@ pub struct ConstEqPred {
 #[inline]
 pub fn const_entity_pred_matches(preds: &[ConstEqPred], fk_leaf: i32, pk_val: i64) -> bool {
     preds.iter().any(|p| {
-        p.op == SIFT_COLOP_EQ
+        p.op == SIFT_COL_CMP_EQ
             && p.nvals == 1
             && !p.isnull
             && !p.overflow

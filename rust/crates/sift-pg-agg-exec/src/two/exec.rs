@@ -4,6 +4,8 @@
 use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_i32;
 use crate::abi::pg_leaves::list_nth_ptr;
+use crate::shared::pg_host::TwoHostOp;
+use crate::shared::pg_host::VexprHostOp;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -20,7 +22,7 @@ use crate::group::summary::{
 };
 use crate::host::sift_two_stream_explain;
 use crate::host::{explain_int, explain_text, explain_uint, mcxt_delete};
-use crate::shared::pg_host::{CTgvIo, TWO_OP_EXEC, TWO_OP_STATE_CSS, VX_OP_EXPLAIN_META};
+use crate::shared::pg_host::CTgvIo;
 use crate::two::abi::{pg_hash_probe_each, state_tail, two_call, two_pg_ptr_call};
 use crate::two::fold::{
     TwoFold, sift_two_fold_cells, sift_two_fold_group, sift_two_fold_stream_parallel_batches,
@@ -90,7 +92,7 @@ pub unsafe fn two_open_fold_inner(
 ) -> Result<*mut TwoFold, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
     let mut cio = CTgvIo::default().ptrs((st_ptr,));
-    unsafe { two_call(TWO_OP_STATE_CSS, &mut cio, eb) }?;
+    unsafe { two_call(TwoHostOp::StateCss as u32, &mut cio, eb) }?;
     let new_fold = unsafe {
         let [_, _, descriptor, ..] = cio.p;
         super::direct::new_fold(st.spec, st.inputs, st.fold_cx, st.gcx, descriptor)
@@ -124,7 +126,7 @@ unsafe fn drain_inner_group_inner(
         super::ops::finish_group(igroup).map_err(|e| crate::guard::write_error(eb, &e))?;
         loop {
             let mut nio = CTgvIo::default().integers(&[17]).ptrs((igroup, css, sub));
-            two_call(TWO_OP_EXEC, &mut nio, eb)?;
+            two_call(TwoHostOp::Exec as u32, &mut nio, eb)?;
             let [has_row, ..] = nio.b;
             if !has_row {
                 break;
@@ -338,7 +340,7 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut c
             let st = state_tail(ss);
             if !st.ran {
                 let mut eio = CTgvIo::default().integers(&[4]).ptrs((ss,));
-                two_call(TWO_OP_STATE_CSS, &mut eio, eb)?;
+                two_call(TwoHostOp::StateCss as u32, &mut eio, eb)?;
                 let [_, estate, ..] = eio.p;
                 two_run(ss, estate.cast(), eb)?;
             }
@@ -435,7 +437,7 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
             }
             let mut em = CTgvIo::default().ptrs((es,));
             crate::try_status!(crate::shared::externs::vector_leaf(
-                VX_OP_EXPLAIN_META,
+                VexprHostOp::ExplainMeta as u32,
                 &mut em,
                 eb
             ));

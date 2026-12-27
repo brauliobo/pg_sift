@@ -31,7 +31,7 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::soa::sift_agg_preagg_apply_pred_bound;
 pub(crate) use crate::preagg::soa::sift_agg_preagg_tighten_bound;
 use crate::two::star_read::CSiftPreaggReadSpec;
-use sift_abi::col::SIFT_COLOP_IN;
+use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 pub(crate) use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
@@ -469,7 +469,8 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     if !or.rows_pass {
                         let p = (*mr.u).ps.pred.add(k);
                         sift_agg_preagg_apply_pred_bound(cd, mr.pb.dict.as_ptr(), d, p, spec);
-                        if (*p).op == SIFT_COLOP_IN && cdr.dim_kind[d as usize] == SIFT_PDIM_INT64 {
+                        if (*p).op == SIFT_COL_CMP_IN && cdr.dim_kind[d as usize] == SIFT_PDIM_INT64
+                        {
                             let z_opt = offer_zone(cdr.dim_leaf[d as usize]);
                             return_on_error!(err, Ok(()));
                             if k as c_int == mr.dim_ctx.mem_in_pred

@@ -2,11 +2,11 @@
 //! guard-path selection, VALUES/CTE/function provably-non-empty analysis,
 //! non-NULL expression proofs, and built-in equality checks.
 
+use super::host::AggJoinOp;
 use super::host::{
     JoinHost, NTAG_CONST, NTAG_FUNCEXPR, NTAG_OPEXPR, NTAG_VAR, OID_RANGE_CONTAINS_ELEM_OP,
-    OID_RANGE_ELEM_CONTAINED_OP, OP_CONTAIN_VAR, OP_CONTAIN_VOLATILE, OP_EXPR_TYPE, OP_OPEXPR_INFO,
-    OP_PATH_JOIN_INFO, OP_RINFO_INFO, OP_STRIP_RELABEL, OP_VAR_INFO, PTAG_HASH, PTAG_MERGE,
-    PTAG_NEST, RelSet, finish_fractional_paths, scan_best_paths, star_period,
+    OID_RANGE_ELEM_CONTAINED_OP, PTAG_HASH, PTAG_MERGE, PTAG_NEST, RelSet, finish_fractional_paths,
+    scan_best_paths, star_period,
 };
 use sift_abi::pg::FIRST_NORMAL_OID;
 
@@ -91,7 +91,9 @@ fn const_non_null<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
     if h.node_tag(n)? == NTAG_CONST {
         return Ok(h.ext(DG_EXT_FOLD_CONST, n, 0, 0, &[], &[], &mut [])?[0] != 0);
     }
-    if h.pg(OP_CONTAIN_VAR, n, 0, 0)?[0] != 0 || h.pg(OP_CONTAIN_VOLATILE, n, 0, 0)?[0] != 0 {
+    if h.pg(AggJoinOp::ContainVar as u32, n, 0, 0)?[0] != 0
+        || h.pg(AggJoinOp::ContainVolatile as u32, n, 0, 0)?[0] != 0
+    {
         return Ok(false);
     }
     Ok(h.ext(DG_EXT_FOLD_CONST, n, 1, 0, &[], &[], &mut [])?[0] != 0)
@@ -236,18 +238,18 @@ pub(crate) fn dim_expr_non_null<H: JoinHost>(
     expr: u64,
     dim_rels: &RelSet,
 ) -> Result<bool, H::Error> {
-    let s = h.pg(OP_STRIP_RELABEL, expr, 0, 0)?[0];
+    let s = h.pg(AggJoinOp::StripRelabel as u32, expr, 0, 0)?[0];
     if s == 0 {
         return Ok(false);
     }
     match h.node_tag(s)? {
         NTAG_CONST => Ok(h.ext(DG_EXT_FOLD_CONST, s, 0, 0, &[], &[], &mut [])?[0] != 0),
         NTAG_VAR => {
-            let vi = h.pg(OP_VAR_INFO, s, 0, 0)?;
+            let vi = h.pg(AggJoinOp::VarInfo as u32, s, 0, 0)?;
             let varno = (vi[0] & 0xffff_ffff) as u32;
             let attno = (vi[0] >> 32) as i32;
             let lvl = (vi[1] >> 32) as u32;
-            let has_nulling = h.pg(OP_VAR_INFO, s, 1, 0)?[0] != 0;
+            let has_nulling = h.pg(AggJoinOp::VarInfo as u32, s, 1, 0)?[0] != 0;
             Ok(lvl == 0 && attno > 0 && !has_nulling && dim_rels.contains(varno))
         }
         NTAG_FUNCEXPR => {
@@ -301,11 +303,11 @@ pub(crate) fn split_dim_op_args<H: JoinHost>(
     ri: u64,
     o_rels: &RelSet,
 ) -> Result<Option<(u64, u64)>, H::Error> {
-    let cl = h.pg(OP_RINFO_INFO, ri, 0, 0)?[0];
+    let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
     if h.node_tag(cl)? != NTAG_OPEXPR {
         return Ok(None);
     }
-    let oi = h.pg(OP_OPEXPR_INFO, cl, 0, 0)?;
+    let oi = h.pg(AggJoinOp::OpexprInfo as u32, cl, 0, 0)?;
     if (oi[1] & 0xffff_ffff) != 2 {
         return Ok(None);
     }
@@ -321,11 +323,11 @@ pub(crate) fn split_dim_op_args<H: JoinHost>(
 }
 
 fn bare_dim_var<H: JoinHost>(h: &H, n: u64, o_rels: &RelSet) -> Result<bool, H::Error> {
-    let s = h.pg(OP_STRIP_RELABEL, n, 0, 0)?[0];
+    let s = h.pg(AggJoinOp::StripRelabel as u32, n, 0, 0)?[0];
     if s == 0 || h.node_tag(s)? != NTAG_VAR {
         return Ok(false);
     }
-    let vi = h.pg(OP_VAR_INFO, s, 0, 0)?;
+    let vi = h.pg(AggJoinOp::VarInfo as u32, s, 0, 0)?;
     Ok((vi[1] >> 32) == 0 && o_rels.contains((vi[0] & 0xffff_ffff) as u32))
 }
 
@@ -344,15 +346,15 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
     let mut bfl: Vec<u8> = Vec::new();
 
     for ri in h.list_ptrs(jri_list)? {
-        let cl_rels = h.bms_read(h.pg(OP_RINFO_INFO, ri, 0, 0)?[2])?;
+        let cl_rels = h.bms_read(h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[2])?;
         if !cl_rels.overlaps(o_rels) {
             continue;
         }
         let Some((dim_arg, fact_arg)) = split_dim_op_args(h, root, ri, o_rels)? else {
             return Ok(false);
         };
-        let cl = h.pg(OP_RINFO_INFO, ri, 0, 0)?[0];
-        let oi = h.pg(OP_OPEXPR_INFO, cl, 0, 0)?;
+        let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+        let oi = h.pg(AggJoinOp::OpexprInfo as u32, cl, 0, 0)?;
         let opno = oi[0] as u32;
         if opno == OID_RANGE_ELEM_CONTAINED_OP || opno == OID_RANGE_CONTAINS_ELEM_OP {
             if !bare_dim_var(h, dim_arg, o_rels)? {
@@ -361,8 +363,8 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
             range_exprs.push(dim_arg);
             continue;
         }
-        let ftype = h.pg(OP_EXPR_TYPE, fact_arg, 0, 0)?[0] as u32;
-        let dtype = h.pg(OP_EXPR_TYPE, dim_arg, 0, 0)?[0] as u32;
+        let ftype = h.pg(AggJoinOp::ExprType as u32, fact_arg, 0, 0)?[0] as u32;
+        let dtype = h.pg(AggJoinOp::ExprType as u32, dim_arg, 0, 0)?[0] as u32;
         let bf = h.ext(
             DG_EXT_NEST_META,
             opno as u64,
@@ -373,7 +375,9 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
             &mut [],
         )?[0] as i64;
         if bf >= 0 {
-            if dim_args.len() >= 8 || h.pg(OP_CONTAIN_VOLATILE, dim_arg, 0, 0)?[0] != 0 {
+            if dim_args.len() >= 8
+                || h.pg(AggJoinOp::ContainVolatile as u32, dim_arg, 0, 0)?[0] != 0
+            {
                 return Ok(false);
             }
             let mut grp = dim_args.len() as u32;
@@ -504,7 +508,7 @@ pub(crate) fn join_dim_provably_non_empty<H: JoinHost>(
     if pi.tag != PTAG_NEST {
         return Ok(false);
     }
-    let jri = h.pg(OP_PATH_JOIN_INFO, jp, 0, 0)?[1];
+    let jri = h.pg(AggJoinOp::PathJoinInfo as u32, jp, 0, 0)?[1];
     nest_dim_provably_non_empty(h, root, jri, &src, &o_rels)
 }
 

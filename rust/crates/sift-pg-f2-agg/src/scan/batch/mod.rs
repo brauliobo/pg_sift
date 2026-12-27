@@ -26,7 +26,7 @@ use sift_f2_agg::scan::{SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE};
 use crate::map::abi::make_str_view;
 use crate::source::pred::CColView;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
-use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_ISNULL, SIFT_COLOP_LE};
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_agg_plan::plan::group::root::CSiftAggBound;
@@ -290,9 +290,9 @@ pub(crate) unsafe fn bound_preds_rust(
             let hi = b.has_hi.then_some(b.hi);
             for test in bound_tests(b.isnull, lo, hi) {
                 let (op, value) = match test {
-                    BoundTest::IsNull => (SIFT_COLOP_ISNULL, None),
-                    BoundTest::AtLeast(v) => (SIFT_COLOP_GE, Some(v)),
-                    BoundTest::AtMost(v) => (SIFT_COLOP_LE, Some(v)),
+                    BoundTest::IsNull => (SIFT_COL_CMP_ISNULL, None),
+                    BoundTest::AtLeast(v) => (SIFT_COL_CMP_GE, Some(v)),
+                    BoundTest::AtMost(v) => (SIFT_COL_CMP_LE, Some(v)),
                 };
                 let val = value.map(|i| {
                     let val = vals.add(n);

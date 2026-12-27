@@ -10,7 +10,7 @@ pub mod pg_hash;
 #[cfg(feature = "host-pg")]
 mod trampoline;
 #[cfg(feature = "host-pg")]
-pub use trampoline::{host_try, host_try_unit};
+pub use trampoline::{host_try_unit, try_thunk};
 mod agg_types;
 pub use agg_types::*;
 #[cfg(feature = "host-pg")]
@@ -254,7 +254,7 @@ use sift_cost::card_stats::{CARD_HIST_BUCKETS, CARD_MAX_PREDS, CARD_MCV_MAX};
 #[cfg(feature = "host-pg")]
 use sift_f2_scope_store::list_meas::{LIST_MAX, LIST_VAL_BYTES};
 #[cfg(feature = "host-pg")]
-use sift_f2_wire::synopses::spsy::SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS;
+use sift_f2_wire::synopses::spsy::SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS;
 pub const SIFT_PREAGG_MAX_SKETCHES: usize = 16;
 pub const SIFT_COMB_SHARDS: usize = 16;
 pub const SIFT_SCOPE_MEAS_CAP: usize = 128;

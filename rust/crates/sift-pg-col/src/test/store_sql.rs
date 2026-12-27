@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::guard::host_try;
+use crate::guard::call_host;
 use crate::test::misc_pg::dispatch_extra_test;
 use crate::test::scope_sql::dispatch_scope;
 use crate::{
@@ -162,7 +162,7 @@ fn run_blob_damage(fcinfo: *mut HostCallInfo, is_run: bool) -> Result<usize, Sif
             let Some((seg, u)) = next_stored_unit(sc.ts)? else {
                 break;
             };
-            host_try(|eb| unsafe {
+            call_host(|eb| unsafe {
                 if is_run {
                     sift_rs_test_unit_run_damage(seg.cast(), u, i64::from(maxunits), &mut d, eb)
                 } else {
@@ -330,12 +330,12 @@ fn dispatch_store(
                     let op_p = f1t_cstr(fcinfo, 2)?;
                     let op_s = core::ffi::CStr::from_ptr(op_p).to_str().unwrap_or("");
                     opc = match op_s {
-                        "eq" => sift_abi::col::SIFT_COLOP_EQ,
-                        "lt" => sift_abi::col::SIFT_COLOP_LT,
-                        "le" => sift_abi::col::SIFT_COLOP_LE,
-                        "gt" => sift_abi::col::SIFT_COLOP_GT,
-                        "ge" => sift_abi::col::SIFT_COLOP_GE,
-                        _ => sift_abi::col::SIFT_COLOP_PREFIX,
+                        "eq" => sift_abi::col::SIFT_COL_CMP_EQ,
+                        "lt" => sift_abi::col::SIFT_COL_CMP_LT,
+                        "le" => sift_abi::col::SIFT_COL_CMP_LE,
+                        "gt" => sift_abi::col::SIFT_COL_CMP_GT,
+                        "ge" => sift_abi::col::SIFT_COL_CMP_GE,
+                        _ => sift_abi::col::SIFT_COL_CMP_PREFIX,
                     } as c_int;
                     pg_leaf!(sift_cpg_arg_text, fcinfo, 3, &mut sp, &mut slen)?;
                 } else if which == 5 {

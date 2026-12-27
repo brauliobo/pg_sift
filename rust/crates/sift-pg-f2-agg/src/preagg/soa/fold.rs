@@ -153,16 +153,16 @@ unsafe fn soa_eval_int_pred_vec(
         out_bits[..nwords].fill(0);
         let pr = &*p;
         match pr.op {
-            SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT
-            | SIFT_COLOP_GE => {
+            SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE
+            | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => {
                 let c = (*pr.vals).v.i;
                 for (j, &v) in vals.iter().enumerate() {
                     let hit = match pr.op {
-                        SIFT_COLOP_EQ => v == c,
-                        SIFT_COLOP_NE => v != c,
-                        SIFT_COLOP_LT => v < c,
-                        SIFT_COLOP_LE => v <= c,
-                        SIFT_COLOP_GT => v > c,
+                        SIFT_COL_CMP_EQ => v == c,
+                        SIFT_COL_CMP_NE => v != c,
+                        SIFT_COL_CMP_LT => v < c,
+                        SIFT_COL_CMP_LE => v <= c,
+                        SIFT_COL_CMP_GT => v > c,
                         _ => v >= c,
                     };
                     if hit {
@@ -170,8 +170,8 @@ unsafe fn soa_eval_int_pred_vec(
                     }
                 }
             }
-            SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
-                let want_in = pr.op == SIFT_COLOP_IN;
+            SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
+                let want_in = pr.op == SIFT_COL_CMP_IN;
                 for (j, &v) in vals.iter().enumerate() {
                     if sift_f2_in_i64(ps, p, v) == want_in {
                         out_bits[j >> 6] |= 1u64 << (j & 63);
@@ -203,9 +203,9 @@ unsafe fn soa_eval_dim_pred(
 
         if kind == SIFT_PDIM_NULLFLAG {
             out_bits[..nwords].fill(0);
-            if pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL {
+            if pr.op == SIFT_COL_CMP_ISNULL || pr.op == SIFT_COL_CMP_NOTNULL {
                 let vals = slice::from_raw_parts(soa.dim_i64[d].add(base), chunk);
-                let want_zero = pr.op == SIFT_COLOP_ISNULL;
+                let want_zero = pr.op == SIFT_COL_CMP_ISNULL;
                 for (j, &v) in vals.iter().enumerate() {
                     if (v == 0) == want_zero {
                         out_bits[j >> 6] |= 1u64 << (j & 63);
@@ -225,7 +225,7 @@ unsafe fn soa_eval_dim_pred(
             }
         }
 
-        if pr.op == SIFT_COLOP_ISNULL {
+        if pr.op == SIFT_COL_CMP_ISNULL {
             if soa.dim_null_mask.is_null() {
                 out_bits[..nwords].fill(0);
             } else {
@@ -233,7 +233,7 @@ unsafe fn soa_eval_dim_pred(
             }
             return;
         }
-        if pr.op == SIFT_COLOP_NOTNULL {
+        if pr.op == SIFT_COL_CMP_NOTNULL {
             if soa.dim_null_mask.is_null() {
                 for (w, slot) in out_bits[..nwords].iter_mut().enumerate() {
                     *slot = soa_bit_tail(chunk, w);
@@ -314,7 +314,7 @@ unsafe fn soa_eval_dim_pred(
         }
 
         if !soa.dim_null_mask.is_null() {
-            if pr.op == SIFT_COLOP_NOTIN && pr.nvals == 0 {
+            if pr.op == SIFT_COL_CMP_NOTIN && pr.nvals == 0 {
                 for w in 0..nwords {
                     out_bits[w] |= null_bits[w];
                 }

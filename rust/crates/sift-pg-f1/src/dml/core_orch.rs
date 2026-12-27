@@ -45,9 +45,9 @@ use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
 pub(super) use crate::consts::SIFT_TOMB_LOCK;
 use crate::table::common::{LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK};
 pub(super) use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
-use crate::table::pg_leaf::dml::SIFT_TBL_OP_DELETE;
-pub(super) use crate::table::pg_leaf::dml::SIFT_TBL_OP_INSERT;
-use crate::table::pg_leaf::dml::SIFT_TBL_OP_UPDATE;
+use crate::table::pg_leaf::dml::SIFT_TBL_ACT_DELETE;
+pub(super) use crate::table::pg_leaf::dml::SIFT_TBL_ACT_INSERT;
+use crate::table::pg_leaf::dml::SIFT_TBL_ACT_UPDATE;
 use crate::table::pg_leaf::dml::{TU_ALL, TU_NONE};
 pub(crate) use sift_pg_col::host::types::SIFT_TOMB_DELETE;
 pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
@@ -796,7 +796,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
                 } else {
                     SIFT_TOMB_DELETE
                 },
-                i1: SIFT_TBL_OP_DELETE as i32,
+                i1: SIFT_TBL_ACT_DELETE as i32,
                 b0: cp,
                 b1: log,
                 ..Default::default()
@@ -848,7 +848,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
                 u64_0: item_ptr_bound_pack(old),
                 u32_0: cid,
                 i0: (SIFT_TOMB_UPDATE as c_int),
-                i1: SIFT_TBL_OP_UPDATE as i32,
+                i1: SIFT_TBL_ACT_UPDATE as i32,
                 b0: log,
                 b1: SIFT_TOMB_HOT != 0,
                 ..CF1CoreOp::relation(rel, st)

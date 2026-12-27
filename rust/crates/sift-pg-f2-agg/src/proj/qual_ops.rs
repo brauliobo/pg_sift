@@ -2,8 +2,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
-    SIFT_COLS_INT,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COLD_LOSSY, SIFT_COLS_INT,
 };
 use sift_abi::pg::DATEOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -181,11 +181,15 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 wr_off(values, 0, lv);
                 wr_off(values.add(48), 0, hv);
                 wr_off(p, 0, lane);
-                wr_off(p, 4, if ls { SIFT_COLOP_GT } else { SIFT_COLOP_GE });
+                wr_off(p, 4, if ls { SIFT_COL_CMP_GT } else { SIFT_COL_CMP_GE });
                 wr_off(p, 8, 1);
                 wr_off(p, 16, values);
                 wr_off(p.add(32), 0, lane);
-                wr_off(p.add(32), 4, if hs { SIFT_COLOP_LT } else { SIFT_COLOP_LE });
+                wr_off(
+                    p.add(32),
+                    4,
+                    if hs { SIFT_COL_CMP_LT } else { SIFT_COL_CMP_LE },
+                );
                 wr_off(p.add(32), 8, 1);
                 wr_off(p.add(32), 16, values.add(48));
                 ptr::write_bytes(out.cast::<u8>(), 0, 104);
@@ -492,7 +496,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                 }
 
                 wr_off(p, 0, leaf);
-                wr_off(p, 4, SIFT_COLOP_IN);
+                wr_off(p, 4, SIFT_COL_CMP_IN);
                 wr_off(zpp, 0, p);
                 wr_off(zpp, 8, 1);
             } else if tb_has_lo || tb_has_hi {
@@ -507,7 +511,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
 
                     wr_off(vals.add(np * 48), 0, lo);
                     wr_off(preds.add(np * 32), 0, leaf);
-                    wr_off(preds.add(np * 32), 4, SIFT_COLOP_GE);
+                    wr_off(preds.add(np * 32), 4, SIFT_COL_CMP_GE);
                     wr_off(preds.add(np * 32), 8, 1);
                     wr_off(preds.add(np * 32), 16, vals.add(np * 48));
 
@@ -518,7 +522,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
 
                     wr_off(vals.add(np * 48), 0, hi);
                     wr_off(preds.add(np * 32), 0, leaf);
-                    wr_off(preds.add(np * 32), 4, SIFT_COLOP_LT);
+                    wr_off(preds.add(np * 32), 4, SIFT_COL_CMP_LT);
                     wr_off(preds.add(np * 32), 8, 1);
                     wr_off(preds.add(np * 32), 16, vals.add(np * 48));
 

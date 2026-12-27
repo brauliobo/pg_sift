@@ -8,8 +8,8 @@ use crate::gpu::vk::abi::{
     AGG_WGS_MAX, BATCH_GRAN_MAX, Buf, CTL_CAP, DEC_WGS, DJ_MAX, FastShape, HOUT_CHUNK,
     HT_RETAIN_MAX, K_DEVICE, K_READBACK, NSLOT, OUT_RETAIN_MAX, PL_COMPACT, PL_DECODE, PL_DENSE,
     PL_FAST_DENSE, PL_FAST_HASH, PL_FAST_UNGROUPED, PL_HASH, PL_HT_TOPK, PL_LZ4, PL_TOPN,
-    PL_UNGROUPED, SIFT_VK_AK_MAX, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F,
-    SIFT_VK_CANCELLED, SIFT_VK_CF_ALL_NULL, SIFT_VK_CF_ALL_VALID, SIFT_VK_CF_LZ4,
+    PL_UNGROUPED, SIFT_VK_ACT_WORDS, SIFT_VK_AK_MAX, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN,
+    SIFT_VK_AK_MIN_F, SIFT_VK_CANCELLED, SIFT_VK_CF_ALL_NULL, SIFT_VK_CF_ALL_VALID, SIFT_VK_CF_LZ4,
     SIFT_VK_DC_ALL_NULL, SIFT_VK_DC_ALL_VALID, SIFT_VK_DEC_SCR_BYTES, SIFT_VK_DECODE,
     SIFT_VK_DENSE, SIFT_VK_DJ_WORDS, SIFT_VK_FAIL, SIFT_VK_FIN_COUNT, SIFT_VK_FIN_DENSE_COUNT,
     SIFT_VK_FIN_GROUPS, SIFT_VK_FIN_TOPK, SIFT_VK_FL_NULLS, SIFT_VK_FL_SORT_FLOAT,
@@ -21,8 +21,8 @@ use crate::gpu::vk::abi::{
     SIFT_VK_J_NKEYS, SIFT_VK_J_NOPS, SIFT_VK_J_OPS, SIFT_VK_J_POOL, SIFT_VK_J_SORTREG,
     SIFT_VK_J_THETA, SIFT_VK_J_TOPN_DESC, SIFT_VK_J_TOPN_NULLS, SIFT_VK_J_WHERE, SIFT_VK_LOST,
     SIFT_VK_MAX_DENSE_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NEED_BYTES,
-    SIFT_VK_NONE8, SIFT_VK_NONFINITE, SIFT_VK_OK, SIFT_VK_OP_WORDS, SIFT_VK_OVERFLOW,
-    SIFT_VK_PARTIAL, SIFT_VK_PROG_ERROR, SIFT_VK_RES_ACC_OFF, SIFT_VK_RES_DEC_OFF, SIFT_VK_RES_ERR,
+    SIFT_VK_NONE8, SIFT_VK_NONFINITE, SIFT_VK_OK, SIFT_VK_OVERFLOW, SIFT_VK_PARTIAL,
+    SIFT_VK_PROG_ERROR, SIFT_VK_RES_ACC_OFF, SIFT_VK_RES_DEC_OFF, SIFT_VK_RES_ERR,
     SIFT_VK_RES_HTUSED, SIFT_VK_RES_NCAND, SIFT_VK_RES_NCOMP, SIFT_VK_RES_OVF, SIFT_VK_RETRY_WORDS,
     SIFT_VK_SLAB_BYTES, SIFT_VK_TIMEOUT, SIFT_VK_TOPN, SIFT_VK_UNGROUPED, SiftVk, SiftVkChunk,
     SiftVkGranule, SiftVkJob, SiftVkResult, TAB_BYTES_MAX, UNW_CAP, UP_CAP,
@@ -591,7 +591,7 @@ fn fill_row(
 fn batch_gmax(job: &SiftVkJob, p: &Plan, n: u32) -> u32 {
     let words = CTL_CAP / 4;
     let fixed = u64::from(SIFT_VK_J_HDR_WORDS)
-        + u64::from(job.nops) * SIFT_VK_OP_WORDS as u64
+        + u64::from(job.nops) * SIFT_VK_ACT_WORDS as u64
         + u64::from(job.npool)
         + 256;
     let per = 4 + u64::from(job.ncols) * 8;
@@ -623,7 +623,7 @@ pub unsafe fn batch_build(
         let gt_w = SIFT_VK_J_HDR_WORDS;
         let dt_w = gt_w + gmax * 4;
         let op_w = dt_w + gmax * nc * 8;
-        let pool_w = op_w + job.nops * SIFT_VK_OP_WORDS as u32;
+        let pool_w = op_w + job.nops * SIFT_VK_ACT_WORDS as u32;
         let dead_w = pool_w + job.npool;
         let cap = (CTL_CAP / 4) as u32;
         let t0 = now_ms();
@@ -647,7 +647,7 @@ pub unsafe fn batch_build(
             ptr::copy_nonoverlapping(
                 job.ops,
                 ctl_ptr.add(op_w as usize),
-                job.nops as usize * SIFT_VK_OP_WORDS,
+                job.nops as usize * SIFT_VK_ACT_WORDS,
             );
         }
         if job.npool > 0 {

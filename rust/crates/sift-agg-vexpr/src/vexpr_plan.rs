@@ -43,9 +43,9 @@ pub const SVX_CMP: u32 = 11;
 pub const SVX_DATE_TRUNC: u32 = 22;
 pub const SVX_EXTRACT: u32 = 23;
 
-pub const VOP_FLAG_INT2: u16 = 8;
-pub const VOP_FLAG_FLOAT4: u16 = 16;
-pub const VOP_FLAG_EXPLICIT_TZ: u16 = 512;
+pub const VEXPR_FLAG_INT2: u16 = 8;
+pub const VEXPR_FLAG_FLOAT4: u16 = 16;
+pub const VEXPR_FLAG_EXPLICIT_TZ: u16 = 512;
 
 pub const SPK_INT: u32 = 0;
 pub const SPK_F64: u32 = 1;
@@ -259,9 +259,9 @@ pub fn plan_binary(
         _ => return BinaryPlan::Reject,
     };
     let flags = if res_base == PG_INT2OID {
-        VOP_FLAG_INT2
+        VEXPR_FLAG_INT2
     } else if res_base == PG_FLOAT4OID {
-        VOP_FLAG_FLOAT4
+        VEXPR_FLAG_FLOAT4
     } else {
         0
     };
@@ -279,7 +279,7 @@ pub fn plan_unary_neg(name: &str, arg_base: u32, res_base: u32) -> Option<u16> {
         return None;
     }
     Some(if res_base == PG_INT2OID {
-        VOP_FLAG_INT2
+        VEXPR_FLAG_INT2
     } else {
         0
     })
@@ -306,7 +306,7 @@ pub fn plan_func(
     if name == "abs" && domain_is_arith(d) {
         return FuncPlan::Abs {
             flags: if res_base == PG_INT2OID {
-                VOP_FLAG_INT2
+                VEXPR_FLAG_INT2
             } else {
                 0
             },

@@ -151,7 +151,6 @@ pub enum RankKeyKind {
 }
 
 /// 64-bit packed prefix key + original row index.
-#[repr(C)]
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
 pub struct PackedRow {
     pub key: u64,

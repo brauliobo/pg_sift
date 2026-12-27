@@ -1,6 +1,6 @@
 use core::ffi::{c_int, c_void};
 
-use sift_abi::col::SIFT_COLOP_SHAPE;
+use sift_abi::col::SIFT_COL_CMP_SHAPE;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 
@@ -15,7 +15,7 @@ pub use crate::proj::qual_store::*;
 #[inline]
 pub unsafe fn sift_f2_pred_nleaves(defs: *const SiftColDef, p: *const SiftColPred) -> c_int {
     unsafe {
-        if (*p).op == SIFT_COLOP_SHAPE {
+        if (*p).op == SIFT_COL_CMP_SHAPE {
             c_int::from((*defs.add((*p).col as usize)).lanes)
         } else {
             1

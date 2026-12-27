@@ -541,7 +541,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
     late: *const *mut c_void,
 ) -> u32 {
     pg_call_ret(0, || {
-        // SAFETY: valid pointers; callbacks run under `ffi_guard!`.
+        // SAFETY: valid pointers; callbacks run under `ffi_guard`.
         unsafe {
             let mut ctx = UnChunkCtx {
                 em,

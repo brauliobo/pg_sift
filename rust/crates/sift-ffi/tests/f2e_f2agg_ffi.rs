@@ -3,7 +3,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_LE, SIFT_COLS_INT, SIFT_COLT_DATE};
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_f2_agg::pred_ext::iprefix_test;
 use sift_pg_table::col::api::SiftColSchema;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
@@ -242,7 +242,7 @@ fn preagg_cube_calendar_and_zone_bounds() {
         tag: 0,
     });
     let preds =
-        [(SIFT_COLOP_GE, &vals[0]), (SIFT_COLOP_LE, &vals[1])].map(|(op, vals)| SiftColPred {
+        [(SIFT_COL_CMP_GE, &vals[0]), (SIFT_COL_CMP_LE, &vals[1])].map(|(op, vals)| SiftColPred {
             col: 0,
             op,
             nvals: 1,

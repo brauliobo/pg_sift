@@ -13,7 +13,7 @@ pub(crate) const SIFT_COMPACT_PAR_SHARES: u64 = 1;
 
 pub(crate) const SIFT_H_COMMITTED_OLD: i32 = 1;
 pub(crate) const SIFT_H_ABORTED: i32 = 4;
-pub(crate) const SIFT_COMPACT_DROP_DEAD: i32 = 2;
+pub(crate) const SIFT_COMPACT_PURGE_DEAD: i32 = 2;
 
 /// One pending-delete record matching `SiftPendDelRec` (16 bytes).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -281,7 +281,7 @@ pub fn plan_write_outputs(
         input_bytes = input_bytes.saturating_add(nbytes[i]);
         total_rows = total_rows.saturating_add(nrows[i]);
         mapped |= has_remap[i];
-        drop_dead |= action == SIFT_COMPACT_DROP_DEAD && ndead[i] > 0;
+        drop_dead |= action == SIFT_COMPACT_PURGE_DEAD && ndead[i] > 0;
         any_dead |= ndead[i] > 0;
         any_unsettled |= unsettled[i];
         if !has_remap[i] {

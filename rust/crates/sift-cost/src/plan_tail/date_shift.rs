@@ -72,8 +72,13 @@ pub fn union_date_shift_day<H: PlanTailHost>(
         return Ok(None);
     }
     let (base, neg, d) = if tag == PT_TAG_OP {
-        let Some((b, delta, neg)) =
-            split_date_op(h, e, PT_DATE_OP_PLI, PT_DATE_OP_MII, PT_DATE_OP_INT_PL_DATE)?
+        let Some((b, delta, neg)) = split_date_op(
+            h,
+            e,
+            PT_DATE_KIND_PLI,
+            PT_DATE_KIND_MII,
+            PT_DATE_KIND_INT_PL_DATE,
+        )?
         else {
             return Ok(None);
         };
@@ -88,7 +93,7 @@ pub fn union_date_shift_day<H: PlanTailHost>(
     } else if tag == PT_TAG_FUNC {
         let f = h.read_func(e)?;
         let fk = h.expr_date_op_kind(f[0])?;
-        if fk != PT_DATE_OP_DATE_TS || h.list_len(f[3])? != 1 {
+        if fk != PT_DATE_KIND_DATE_TS || h.list_len(f[3])? != 1 {
             return Ok(None);
         }
         let a0 = h.list_nth(f[3], 0)?;
@@ -98,9 +103,9 @@ pub fn union_date_shift_day<H: PlanTailHost>(
         let Some((b, delta, neg)) = split_date_op(
             h,
             a0,
-            PT_DATE_OP_PL_IV,
-            PT_DATE_OP_MI_IV,
-            PT_DATE_OP_IV_PL_DATE,
+            PT_DATE_KIND_PL_IV,
+            PT_DATE_KIND_MI_IV,
+            PT_DATE_KIND_IV_PL_DATE,
         )?
         else {
             return Ok(None);
@@ -349,17 +354,18 @@ pub fn run_place_date_shift_key<H: PlanTailHost>(
         let a0 = h.list_nth(args, 0)?;
         let a1 = h.list_nth(args, 1)?;
         let mut rhs = 0u64;
-        if k == PT_DATE_OP_PLI || k == PT_DATE_OP_MII {
+        if k == PT_DATE_KIND_PLI || k == PT_DATE_KIND_MII {
             base = a0;
             rhs = a1;
             max_days = 0;
-        } else if k == PT_DATE_OP_INT_PL_DATE {
+        } else if k == PT_DATE_KIND_INT_PL_DATE {
             rhs = a0;
             base = a1;
             max_days = 0;
-        } else if k == PT_DATE_OP_PL_IV || k == PT_DATE_OP_MI_IV || k == PT_DATE_OP_IV_PL_DATE {
-            let ivn = if k == PT_DATE_OP_IV_PL_DATE { a0 } else { a1 };
-            base = if k == PT_DATE_OP_IV_PL_DATE { a1 } else { a0 };
+        } else if k == PT_DATE_KIND_PL_IV || k == PT_DATE_KIND_MI_IV || k == PT_DATE_KIND_IV_PL_DATE
+        {
+            let ivn = if k == PT_DATE_KIND_IV_PL_DATE { a0 } else { a1 };
+            base = if k == PT_DATE_KIND_IV_PL_DATE { a1 } else { a0 };
             if h.tag(ivn)? != PT_TAG_CONST {
                 return Ok(false);
             }

@@ -13,15 +13,15 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::build::scan::sparse_gran::scan_run_granule_impl;
 use crate::f2::storage::build::scan::types::{
-    CConjunctInit, CGranuleWindow, COLOP_EQ, COLOP_KEY_EXISTS, COLOP_NOTNULL, CPartCx, CPartPreds,
-    CScanOp, CScanPgInfo, CSiftLazyGranule, ExactCxGuard, FLG_AF_SEEN_ANY, FLG_HAS_PART_SINK,
-    FLG_HAS_PINWIN, FLG_HAS_ROW_MASK, FLG_SURVEY, FLG_TIDS_UNNEEDED, GSTAT_BYTES_COMP, GSTAT_DIRTY,
-    GSTAT_PRUNED_ROUTER, GSTAT_PRUNED_SKIP, GSTAT_PRUNED_TID, GSTAT_PRUNED_ZONE, GSTAT_SCANNED,
-    GSTAT_SURVEY, SIFT_COLS_INT, SIFT_NULL_SPARSE_MAX_DIV, SIFT_PF_FIRST_GRANULES,
-    SIFT_PF_WINDOW_GRANULES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, SIFT_STORE_PRUNE_SKIP,
-    SIFT_STORE_PRUNE_ZONE, STAT_PART_PRUNED, STAT_READ, STAT_SKIP_PROBED, STAT_SPARSE,
-    STAT_ZONE_SKIPPED, exc_blocks_pred_op, pg_op, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb,
-    sift_scan_pg_set, sift_scan_pg_stat, skip_probe_one,
+    CConjunctInit, CGranuleWindow, COL_CMP_EQ, COL_CMP_KEY_EXISTS, COL_CMP_NOTNULL, CPartCx,
+    CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, ExactCxGuard, FLG_AF_SEEN_ANY,
+    FLG_HAS_PART_SINK, FLG_HAS_PINWIN, FLG_HAS_ROW_MASK, FLG_SURVEY, FLG_TIDS_UNNEEDED,
+    GSTAT_BYTES_COMP, GSTAT_DIRTY, GSTAT_PRUNED_ROUTER, GSTAT_PRUNED_SKIP, GSTAT_PRUNED_TID,
+    GSTAT_PRUNED_ZONE, GSTAT_SCANNED, GSTAT_SURVEY, SIFT_COLS_INT, SIFT_NULL_SPARSE_MAX_DIV,
+    SIFT_PF_FIRST_GRANULES, SIFT_PF_WINDOW_GRANULES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE,
+    SIFT_STORE_PRUNE_SKIP, SIFT_STORE_PRUNE_ZONE, STAT_PART_PRUNED, STAT_READ, STAT_SKIP_PROBED,
+    STAT_SPARSE, STAT_ZONE_SKIPPED, exc_blocks_pred_op, pg_op, sift_scan_pg_gran_stat,
+    sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat, skip_probe_one,
 };
 use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
 use crate::f2::storage::col_delta::srv_scan::{
@@ -66,7 +66,7 @@ pub(crate) unsafe fn scan_sparse_rows_impl(
             ..Default::default()
         };
         unsafe { sift_scan_pg_misc_cb(5, &mut mop) };
-        if dec_k || p.op != COLOP_NOTNULL || d.parent >= 0 || d.lane > 0 || mop.b0 || exc_k {
+        if dec_k || p.op != COL_CMP_NOTNULL || d.parent >= 0 || d.lane > 0 || mop.b0 || exc_k {
             continue;
         }
         let mut op = CScanOp {
@@ -165,7 +165,7 @@ unsafe fn granule_ruled_out(
                 .enumerate()
             {
                 let mut has_exc = pp.npatch > 0 && sift_f2_exc_has(pp.patch, pp.npatch, g, p.col);
-                if !has_exc && pp.nexc > 0 && p.op != COLOP_KEY_EXISTS {
+                if !has_exc && pp.nexc > 0 && p.op != COL_CMP_KEY_EXISTS {
                     has_exc = exc_blocks_pred_op(rel, pin, part, schema, p, pp.exc, pp.nexc, g)?;
                 }
                 exceptions[k] = has_exc;
@@ -513,7 +513,7 @@ unsafe fn scan_granules(
                         {
                             let mut he =
                                 ppr.npatch > 0 && sift_f2_exc_has(ppr.patch, ppr.npatch, g, p.col);
-                            if !he && ppr.nexc > 0 && p.op != COLOP_KEY_EXISTS {
+                            if !he && ppr.nexc > 0 && p.op != COL_CMP_KEY_EXISTS {
                                 he = exc_blocks_pred_op(
                                     rel, pin, part, schema, p, ppr.exc, ppr.nexc, g,
                                 )?;
@@ -674,7 +674,7 @@ unsafe fn price_filter(
         unsafe { sift_scan_pg_misc_cb(9, &mut dop) };
         let has_dict = dop.b1;
         let is_int_eq = !has_dict
-            && p.op == COLOP_EQ
+            && p.op == COL_CMP_EQ
             && unsafe { (*schema.cols.add(p.col as usize)).store } == SIFT_COLS_INT;
         let esel = if is_int_eq {
             let mut zop = CScanOp {

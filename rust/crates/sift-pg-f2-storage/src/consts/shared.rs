@@ -2,10 +2,10 @@
 
 use core::ffi::c_int;
 
-pub const COLOP_EQ: i32 = sift_abi::col::SIFT_COLOP_EQ as i32;
-pub const COLOP_GE: i32 = sift_abi::col::SIFT_COLOP_GE as i32;
-pub const COLOP_IN: i32 = sift_abi::col::SIFT_COLOP_IN as i32;
-pub const COLOP_LE: i32 = sift_abi::col::SIFT_COLOP_LE as i32;
+pub const COL_CMP_EQ: i32 = sift_abi::col::SIFT_COL_CMP_EQ as i32;
+pub const COL_CMP_GE: i32 = sift_abi::col::SIFT_COL_CMP_GE as i32;
+pub const COL_CMP_IN: i32 = sift_abi::col::SIFT_COL_CMP_IN as i32;
+pub const COL_CMP_LE: i32 = sift_abi::col::SIFT_COL_CMP_LE as i32;
 pub const DERIVED_DICT_BYTES: usize = 32 << 20;
 pub const EM_CHECK_STRIDE: u64 = 256;
 pub const EM_PART_MEM: usize = 2 * sift_abi::pg::BLCKSZ;
@@ -17,12 +17,12 @@ pub const LZ4R_BYTES: usize = 1376;
 pub use sift_f2_wire::page::MAX_GENERIC_XLOG_PAGES;
 pub const OPS: [u32; 7] = [
     0,
-    sift_abi::col::SIFT_COLOP_LT,
-    sift_abi::col::SIFT_COLOP_LE,
-    sift_abi::col::SIFT_COLOP_EQ,
-    sift_abi::col::SIFT_COLOP_GE,
-    sift_abi::col::SIFT_COLOP_GT,
-    sift_abi::col::SIFT_COLOP_NE,
+    sift_abi::col::SIFT_COL_CMP_LT,
+    sift_abi::col::SIFT_COL_CMP_LE,
+    sift_abi::col::SIFT_COL_CMP_EQ,
+    sift_abi::col::SIFT_COL_CMP_GE,
+    sift_abi::col::SIFT_COL_CMP_GT,
+    sift_abi::col::SIFT_COL_CMP_NE,
 ];
 pub const INDEX_RELKIND: i32 = sift_pg_base::abi::consts::RELKIND_INDEX as i32;
 pub const TABLE_RELKIND: i32 = sift_pg_base::abi::consts::RELKIND_RELATION as i32;
@@ -79,9 +79,9 @@ pub use sift_pg_col::host::types::SIFT_IOS_SELECTIVE;
 pub const SIFT_KEYCOL_DESC: u8 = 1;
 pub use sift_f2_compact::hybrid::SIFT_KEY_BYTES_MAX;
 pub const SIFT_KEY_SUBGRAN_ROWS: u32 = 256;
-pub const KEY_GREATER_OR_EQUAL: u32 = sift_pg_base::abi::consts_shared::SIFT_KOP_GE as u32;
-pub const KEY_GREATER: u32 = sift_pg_base::abi::consts_shared::SIFT_KOP_GT as u32;
-pub const KEY_LESS: u32 = sift_pg_base::abi::consts_shared::SIFT_KOP_LT as u32;
+pub const KEY_GREATER_OR_EQUAL: u32 = sift_pg_base::abi::consts_shared::SIFT_KEY_PRED_GE as u32;
+pub const KEY_GREATER: u32 = sift_pg_base::abi::consts_shared::SIFT_KEY_PRED_GT as u32;
+pub const KEY_LESS: u32 = sift_pg_base::abi::consts_shared::SIFT_KEY_PRED_LT as u32;
 pub const SIFT_L0_COMPACT_HDR: usize = 16;
 pub const SIFT_L0_GC_SHARD_MASK: u16 = 0x00FF;
 pub const SIFT_L0_MICRO_MIN: usize = 256;
@@ -278,7 +278,7 @@ pub const SIFT_COV_CORRECT: u32 = 1;
 pub use self::{
     CARDINALITY_SAMPLE_CAPACITY as SIFT_CARD_SAMPLE_GRANULES, FORMAT_MAJOR as SIFT_FORMAT2_MAJOR,
     INDEX_RELKIND as RELKIND_INDEX, JOINED_DIMENSION as SIFT_AGG_JOINED_DIM,
-    KEY_GREATER as SIFT_KOP_GT, KEY_GREATER_OR_EQUAL as SIFT_KOP_GE, KEY_LESS as SIFT_KOP_LT,
-    MONTH_UNIT as SIFT_MUNIT_MONTH, SMALL_RANGE_JOIN as SAGG_J_RANGE_SMALL,
-    TABLE_RELKIND as RELKIND_RELATION,
+    KEY_GREATER as SIFT_KEY_PRED_GT, KEY_GREATER_OR_EQUAL as SIFT_KEY_PRED_GE,
+    KEY_LESS as SIFT_KEY_PRED_LT, MONTH_UNIT as SIFT_MUNIT_MONTH,
+    SMALL_RANGE_JOIN as SAGG_J_RANGE_SMALL, TABLE_RELKIND as RELKIND_RELATION,
 };

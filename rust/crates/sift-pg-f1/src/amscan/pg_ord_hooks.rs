@@ -32,8 +32,9 @@ use crate::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 use crate::abi::pg_req::{
     F1A_ANYELEMENTOID as ANYELEMENTOID, F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO,
     F1A_TAG_BOOL_EXPR as TAG_BOOL_EXPR, F1A_TAG_CONST as TAG_CONST,
-    F1A_TAG_INDEX_PATH as TAG_INDEX_PATH, F1A_TAG_LIST as TAG_LIST, F1A_TAG_OP_EXPR as TAG_OP_EXPR,
-    F1A_TAG_RELABEL as TAG_RELABEL, F1A_TAG_SAO_EXPR as TAG_SAO_EXPR, F1A_TAG_VAR as TAG_VAR,
+    F1A_TAG_INDEX_PATH as TAG_INDEX_PATH, F1A_TAG_LIST as TAG_LIST,
+    F1A_TAG_OPER_EXPR as TAG_OPER_EXPR, F1A_TAG_RELABEL as TAG_RELABEL,
+    F1A_TAG_SAO_EXPR as TAG_SAO_EXPR, F1A_TAG_VAR as TAG_VAR,
 };
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 
@@ -79,7 +80,7 @@ unsafe fn group_equality(
         let ri = unsafe { list_nth_ptr(rel_r.1.cast(), i) };
         let rri = unsafe { pg::pseudoconstant(ri) };
         let ci = unsafe { node_inspect(rri.0.cast()) };
-        if ci.0 != TAG_OP_EXPR || rri.2 || !unsafe { pg::bms_equal(rri.1, rel_r.4) } {
+        if ci.0 != TAG_OPER_EXPR || rri.2 || !unsafe { pg::bms_equal(rri.1, rel_r.4) } {
             continue;
         }
         if unsafe { list_len(ci.3.cast()) } != 2 || ci.1 != eq_op {
@@ -426,7 +427,7 @@ unsafe fn point_lookup_qual(
 ) -> Result<bool, SiftError> {
     let qi = unsafe { node_inspect(qual.cast()) };
     let tag = qi.0;
-    let (opno, args) = if tag == TAG_OP_EXPR && unsafe { list_len(qi.3.cast()) } == 2 {
+    let (opno, args) = if tag == TAG_OPER_EXPR && unsafe { list_len(qi.3.cast()) } == 2 {
         (qi.1, qi.3)
     } else if tag == TAG_SAO_EXPR && qi.4 {
         (qi.1, qi.3)
@@ -439,7 +440,7 @@ unsafe fn point_lookup_qual(
     }
     let mut l = unsafe { list_nth_ptr(args.cast(), 0) };
     let mut r = unsafe { list_nth_ptr(args.cast(), 1) };
-    if tag == TAG_OP_EXPR
+    if tag == TAG_OPER_EXPR
         && unsafe { node_inspect(r.cast()).0 } == TAG_VAR
         && unsafe { node_inspect(l.cast()).0 } == TAG_CONST
     {

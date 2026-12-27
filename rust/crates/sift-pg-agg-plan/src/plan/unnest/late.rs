@@ -45,9 +45,13 @@ const GATE_OPAQUE: u64 = 4;
 const GATE_ROW_COMPARE: u64 = 5;
 const GATE_JSON: u64 = 6;
 
-const GATE_OP_NODE: u32 = 0;
-const GATE_OP_READS_LATE: u32 = 1;
-const GATE_OP_READS_FOREIGN: u32 = 2;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+enum LateGateOp {
+    Node = 0,
+    ReadsLate = 1,
+    ReadsForeign = 2,
+}
 
 #[repr(C)]
 struct ToExec {
@@ -233,7 +237,7 @@ unsafe extern "C" fn late_gate_cb(
         let n = a as usize as *mut c_void;
         // SAFETY: `out` has room for 4 u64s; `p` is valid `AggPlan`.
         unsafe {
-            if op == GATE_OP_NODE {
+            if op == LateGateOp::Node as u32 {
                 let (kind, kids) = gate_node(p, n)?;
                 let len = list_len(kids)?;
                 let ptrs = mcxt_alloc(
@@ -248,9 +252,9 @@ unsafe extern "C" fn late_gate_cb(
                 *out = kind;
                 *out.add(1) = ptrs as usize as u64;
                 *out.add(2) = len as u64;
-            } else if op == GATE_OP_READS_LATE {
+            } else if op == LateGateOp::ReadsLate as u32 {
                 *out = u64::from(reads_late(n, p)?);
-            } else if op == GATE_OP_READS_FOREIGN {
+            } else if op == LateGateOp::ReadsForeign as u32 {
                 let pv = agg_plan_view(p)?;
                 let mut rr1 = requests::RelationPaths::default();
                 rr1.arg0 = *pv.rel;
@@ -331,7 +335,7 @@ fn item_of(
     }
     let gates = if ta.foreign && args_late {
         let mut g = false;
-        // SAFETY: `sift_rs_late_gates` invokes `late_gate_cb` under `ffi_guard!`.
+        // SAFETY: `sift_rs_late_gates` invokes `late_gate_cb` under `ffi_guard`.
         unsafe { sift_rs_late_gates(ra, p, late_gate_cb, &mut g) }?;
         g
     } else {

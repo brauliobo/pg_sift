@@ -14,7 +14,7 @@ use sift_planner::plan_rewrites::dispatch_entry;
 use crate::ile::unique_key::sift_agg_unique_key_under;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
-    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_VAR as TAG_VAR, TAG_OP_EXPR, TYPECACHE_EQ_OPR,
+    REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_VAR as TAG_VAR, TAG_OPER_EXPR, TYPECACHE_EQ_OPR,
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, group_exprs_ptr, ungroup_expr_impl};
 use crate::plan::bridge::pg_ops::{
@@ -299,7 +299,7 @@ fn lp_ext_dispatch(
             out[0] = if unsf { 0 } else { e };
         }
         306 => {
-            if tag_of(a) == TAG_OP_EXPR {
+            if tag_of(a) == TAG_OPER_EXPR {
                 let e = node_get(14, a, 0);
                 if list_len(e[3]) == 2 {
                     let va = list_nth(e[3], 0)?;

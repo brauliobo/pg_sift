@@ -858,15 +858,15 @@ bm25_raise(SiftStatus st, const SiftErrBuf *err)
 }
 
 __attribute__((weak)) void
-r3_raise_err(SiftStatus st, const SiftErrBuf *err)
+sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err)
 {
 	if (st == SIFT_STATUS_ERR_HOST_PROPAGATE)
 		sift_pg_raise_status(NULL, st, err);
 	bm25_raise(st, err);
 }
-__attribute__((weak)) SiftStatus r3_host_check_interrupts(SiftErrBuf *err pg_attribute_unused()) { return SIFT_STATUS_OK; }
+__attribute__((weak)) SiftStatus sift_bm25_host_check_interrupts(SiftErrBuf *err pg_attribute_unused()) { return SIFT_STATUS_OK; }
 __attribute__((weak)) SiftStatus
-r3_host_try(void (*fn)(void *), void *arg, SiftErrBuf *err)
+sift_bm25_host_try(void (*fn)(void *), void *arg, SiftErrBuf *err)
 {
 	SiftStatus	st;
 	RS_SHIM_TRY(err, st)

@@ -484,7 +484,7 @@ typedef enum SiftCompactAction
 {
 	SIFT_COMPACT_TRY_JOIN,
 	SIFT_COMPACT_JOIN_ONLY,
-	SIFT_COMPACT_DROP_DEAD
+	SIFT_COMPACT_PURGE_DEAD
 } SiftCompactAction;
 extern bool sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec,
 										SiftCompactCut cut, FullTransactionId horizon, SiftCompactAction action, bool keep_level, bool keep_dead, bool scoped, SiftCompactResult *res);

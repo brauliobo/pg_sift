@@ -184,7 +184,7 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
     match c {
         1 | 2 => {
             let fields = if c == 1 {
-                OP_EXPR_FIELDS
+                OPER_EXPR_FIELDS
             } else {
                 FUNC_EXPR_FIELDS
             };
@@ -640,7 +640,7 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
     Ok(())
 }
 
-const OP_EXPR_FIELDS: [u16; 5] = [
+const OPER_EXPR_FIELDS: [u16; 5] = [
     FD_OPEXPR_ARGS,
     FD_OPEXPR_OPNO,
     FD_OPEXPR_OPFUNCID,

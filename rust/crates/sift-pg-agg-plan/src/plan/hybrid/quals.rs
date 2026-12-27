@@ -6,8 +6,8 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 
 use sift_abi::col::{
-    SIFT_COLOP_ARR_CONTAINS, SIFT_COLOP_ARR_OVERLAP, SIFT_COLOP_GE, SIFT_COLOP_IIN, SIFT_COLOP_NE,
-    SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL,
+    SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_GE, SIFT_COL_CMP_IIN,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
 };
 use sift_abi::pg::INT4OID;
 use sift_host::SiftError;
@@ -278,7 +278,7 @@ fn ext_eval(
                 }
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
-                    op: SIFT_COLOP_IIN as c_int,
+                    op: SIFT_COL_CMP_IIN as c_int,
                     nvals: ext.iin_vals.len() as c_int,
                     vals: ext.iin_vals.as_ptr(),
                     collid: ext.collid,
@@ -327,7 +327,7 @@ fn ext_eval(
                     }
                     ext.preds.push(SiftColPred {
                         col: ext.leaf,
-                        op: SIFT_COLOP_NOTNULL as c_int,
+                        op: SIFT_COL_CMP_NOTNULL as c_int,
                         nvals: 0,
                         vals: ptr::null(),
                         collid: 0,
@@ -345,9 +345,9 @@ fn ext_eval(
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
                     op: if contains {
-                        SIFT_COLOP_ARR_CONTAINS
+                        SIFT_COL_CMP_ARR_CONTAINS
                     } else {
-                        SIFT_COLOP_ARR_OVERLAP
+                        SIFT_COL_CMP_ARR_OVERLAP
                     } as c_int,
                     nvals: 1,
                     vals: ext.vals[0].as_ptr(),
@@ -358,7 +358,7 @@ fn ext_eval(
                     ext.vals[1][0] = SiftColValue::from_i64(if contains { aq_n as i64 } else { 1 });
                     ext.preds.push(SiftColPred {
                         col: ext.leaf + 1,
-                        op: SIFT_COLOP_GE as c_int,
+                        op: SIFT_COL_CMP_GE as c_int,
                         nvals: 1,
                         vals: ext.vals[1].as_ptr(),
                         collid: 0,
@@ -384,7 +384,7 @@ fn ext_eval(
                 )?;
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
-                    op: SIFT_COLOP_NE as c_int,
+                    op: SIFT_COL_CMP_NE as c_int,
                     nvals: 1,
                     vals: ext.vals[0].as_ptr(),
                     collid: ext.collid,
@@ -419,7 +419,7 @@ fn ext_eval(
                 }
                 ext.preds.push(SiftColPred {
                     col: ext.leaf,
-                    op: SIFT_COLOP_NOTIN as c_int,
+                    op: SIFT_COL_CMP_NOTIN as c_int,
                     nvals: n as c_int,
                     vals: ext.iin_vals.as_ptr(),
                     collid: ext.collid,

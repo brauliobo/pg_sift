@@ -35,7 +35,7 @@ use sift_f2_agg::unnest::two_stream_exec::{
 };
 use sift_pg_base::abi::sift_types::CAggAcc;
 
-use crate::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_TOP_SHIFT};
+use crate::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_SHIFT, FSUM_HI_SHIFT};
 const SPINE_SUM_NAN: u32 = 1;
 const FSUM_PINF: u32 = 2;
 const FSUM_NINF: u32 = 4;
@@ -51,7 +51,7 @@ pub(crate) fn fsum_count_acc(a: &CAggAcc) -> i64 {
 
 #[inline]
 fn fsum_top_acc(a: &CAggAcc) -> i32 {
-    (((a.n as u64) >> FSUM_TOP_SHIFT) & 0xff) as i32 - 1
+    (((a.n as u64) >> FSUM_HI_SHIFT) & 0xff) as i32 - 1
 }
 
 #[inline]

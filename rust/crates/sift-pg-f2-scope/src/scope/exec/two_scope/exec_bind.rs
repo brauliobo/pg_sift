@@ -12,7 +12,7 @@ use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::pg::DATEOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::{
-    COLOP_ISNULL as SIFT_COLOP_ISNULL, DaySpan, intersect_day_spans, parse_date_pred_spans,
+    COL_CMP_ISNULL as SIFT_COL_CMP_ISNULL, DaySpan, intersect_day_spans, parse_date_pred_spans,
 };
 
 use crate::f2::scope::common::{Datum, Oid};
@@ -545,7 +545,7 @@ pub(super) unsafe fn bind_quals_and_dims(
         .iter()
         .enumerate()
     {
-        if pr.op == SIFT_COLOP_ISNULL
+        if pr.op == SIFT_COL_CMP_ISNULL
             && pr.col >= 0
             && pr.col < store.ncols
             && unsafe { (*cols.add(pr.col as usize)).parent } < 0

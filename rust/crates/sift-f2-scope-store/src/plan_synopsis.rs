@@ -5,7 +5,7 @@
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_f2_wire::synopses::{
     SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAGIC,
-    SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS,
+    SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS,
     SIFT_SCOPE_SYNOPSIS_VERSION, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SSYN_CLUSTERED,
     SIFT_SSYN_HAS_BASE_BINS, SIFT_SSYN_HAS_DSETS, SIFT_SSYN_HAS_EM_DAY_MASKS,
     SIFT_SSYN_HAS_ENTITY_MONTH, SIFT_SSYN_HAS_LAYOUT, SIFT_SSYN_HAS_LIST_CUBE,
@@ -199,7 +199,7 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
                 granule_count: k.granule_count,
                 member_count: k.member_count,
             };
-            if top_keys.len() < SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS {
+            if top_keys.len() < SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS {
                 top_keys.push(cand);
                 top_keys.sort_by(|a, b| {
                     b.row_count

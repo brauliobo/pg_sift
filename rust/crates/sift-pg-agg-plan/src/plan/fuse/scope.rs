@@ -34,7 +34,7 @@ pub use sift_pg_agg_abi::plan_consts::SIFT_FUSE_MAX_SPANS;
 
 #[allow(unused_imports)]
 pub use crate::abi::consts::COL_STRAT_NE;
-pub use crate::plan::consts::AGG_OP_NE_LONG as AGG_OP_NE;
+pub use crate::plan::consts::AGG_CMP_NE_LONG as AGG_CMP_NE;
 pub use crate::plan::consts::SIFT_SLDIM_DICT;
 pub use crate::plan::consts::SIFT_SLDIM_INT;
 

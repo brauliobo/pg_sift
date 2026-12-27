@@ -19,7 +19,7 @@ use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggMonthDaySplit, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
     sift_agg_preagg_split_month_day,
 };
-use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT};
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT};
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue, SiftZone};
 
@@ -62,7 +62,7 @@ unsafe extern "C" {}
 pub(crate) const fn pred_is_bound(op: u32) -> bool {
     matches!(
         op,
-        SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
+        SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE
     )
 }
 
@@ -326,13 +326,13 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
                 continue;
             }
             let vi = (*p.vals).v.i;
-            let is_lo = if p.op == SIFT_COLOP_GE || p.op == SIFT_COLOP_GT {
-                if vi + i64::from(p.op == SIFT_COLOP_GT) > hull_lo {
+            let is_lo = if p.op == SIFT_COL_CMP_GE || p.op == SIFT_COL_CMP_GT {
+                if vi + i64::from(p.op == SIFT_COL_CMP_GT) > hull_lo {
                     continue;
                 }
                 true
-            } else if p.op == SIFT_COLOP_LE || p.op == SIFT_COLOP_LT {
-                if vi - i64::from(p.op == SIFT_COLOP_LT) < hull_hi {
+            } else if p.op == SIFT_COL_CMP_LE || p.op == SIFT_COL_CMP_LT {
+                if vi - i64::from(p.op == SIFT_COL_CMP_LT) < hull_hi {
                     continue;
                 }
                 false
@@ -357,7 +357,11 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
                 sub_o.rows_pass = false;
                 rewrote = true;
             }
-            p.op = if is_lo { SIFT_COLOP_GE } else { SIFT_COLOP_LE };
+            p.op = if is_lo {
+                SIFT_COL_CMP_GE
+            } else {
+                SIFT_COL_CMP_LE
+            };
             p.vals = if is_lo { tmp_lo } else { tmp_hi };
             if !sub_decided.is_null() {
                 *sub_decided.add(k) = false;

@@ -59,7 +59,6 @@ pub struct DictAcc {
 }
 
 /// Per-worker table of up to `DICT_SLOTS` active partition dictionaries (POD, zero `Drop`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct DictWorker {
     pub n_active: u8,

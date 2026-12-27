@@ -101,7 +101,7 @@ unsafe extern "C" {
         out: *mut Handle,
         eb: ErrorBuf,
     ) -> Status;
-    pub fn sift_cm_test_parallel_query(
+    pub fn sift_cm_test_parallel_run(
         u0: u64,
         i0: i64,
         sum_att: i64,

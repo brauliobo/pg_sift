@@ -21,7 +21,7 @@ use crate::engine::pg_preagg_pred::{sift_f1_zone_tests_preds, zone_tests_impl};
 use crate::engine::pg_unnest::{
     ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, ELEM_PATH, ELEM_UNNEST, F1UnnestArmMap, INNER_VARNO,
     SAGG_C_F64, SAGG_COUNT_STAR, SAGG_E_ELEMS_TEXT, SAGG_E_RECORDSET, SAGG_SRC_ATTR,
-    SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XFLAG_VATT, SIFT_COLOP_ISNULL, SIFT_COLOP_LT,
+    SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XFLAG_VATT, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT,
     SIFT_VEC_LEN, SIFT_VEC_WORDS, SVD_PG_EXPR, SiftColPruneC, UnRun, new_unrun_zeroed, un_add_col,
     un_bq_col_tramp, un_cnt_offer_tramp, un_col_idx_tramp, un_col_index_impl, un_col_vec_type,
     un_cube_offer_tramp, un_heap_att, un_heap_column, un_heap_expr, un_reads_batch, un_scan,
@@ -399,11 +399,11 @@ pub(super) unsafe fn open_core(
                 let z = palloc_cur(size_of::<SiftColPruneC>(), true)?.cast::<SiftColPruneC>();
                 {
                     (*held.add(0)).col = x.elem.group_leaf;
-                    (*held.add(0)).op = SIFT_COLOP_LT as c_int;
+                    (*held.add(0)).op = SIFT_COL_CMP_LT as c_int;
                     (*held.add(0)).nvals = 1;
                     (*held.add(0)).vals = vals.add(n);
                     (*held.add(1)).col = x.elem.group_leaf;
-                    (*held.add(1)).op = SIFT_COLOP_ISNULL as c_int;
+                    (*held.add(1)).op = SIFT_COL_CMP_ISNULL as c_int;
                     let make_prune = |any: bool,
                                       nkids: c_int,
                                       kids: *const SiftColPruneC,

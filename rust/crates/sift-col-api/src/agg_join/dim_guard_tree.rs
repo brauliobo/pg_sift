@@ -4,9 +4,9 @@ use super::dim_guard_ops::{
     DG_EXT_EVAL_GUARDS, DG_EXT_GUARD_TREE_META, DG_EXT_STRICT_COVER_CALL, GuardDimInfo,
     dim_provably_non_empty, guard_paths, load_join_dim_info, split_dim_op_args,
 };
+use super::host::AggJoinOp;
 use super::host::{
-    JoinHost, NTAG_VAR, OP_DIM_QUALS_RAISE, OP_PATH_CHILDREN, OP_PATH_JOIN_INFO, OP_RINFOS_RAISE,
-    OP_STRIP_RELABEL, PG_JOIN_ANTI, PG_JOIN_SEMI, PTAG_HASH, PTAG_MERGE, PTAG_NEST, RelSet,
+    JoinHost, NTAG_VAR, PG_JOIN_ANTI, PG_JOIN_SEMI, PTAG_HASH, PTAG_MERGE, PTAG_NEST, RelSet,
     join_keeps_side, star_emptied_by_dim, star_period,
 };
 
@@ -61,11 +61,11 @@ fn strict_clauses_cover_dim<H: JoinHost>(
         let Some((da, _)) = split_dim_op_args(h, root, ri, &gd.rels)? else {
             return Ok(false);
         };
-        let stripped = h.pg(OP_STRIP_RELABEL, da, 0, 0)?[0];
+        let stripped = h.pg(AggJoinOp::StripRelabel as u32, da, 0, 0)?[0];
         let mut m = 0i32;
         for (k, &key) in gd.keys.iter().enumerate() {
             if ((gd.null_safe >> k) & 1) == 0 && key != 0 {
-                let sk = h.pg(OP_STRIP_RELABEL, key, 0, 0)?[0];
+                let sk = h.pg(AggJoinOp::StripRelabel as u32, key, 0, 0)?[0];
                 if h.pg_equal(stripped, sk)? {
                     m |= 1 << k;
                 }
@@ -171,7 +171,7 @@ fn quiet_guard_dim<H: JoinHost>(
                 break;
             }
             if ((gd.null_safe >> k) & 1) == 0 {
-                let s = h.pg(OP_STRIP_RELABEL, key, 0, 0)?[0];
+                let s = h.pg(AggJoinOp::StripRelabel as u32, key, 0, 0)?[0];
                 keys_var = s != 0 && h.node_tag(s)? == NTAG_VAR;
             }
         }
@@ -226,10 +226,10 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
     } else if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
         let is_nest = pi.tag == PTAG_NEST;
         let is_hash = pi.tag == PTAG_HASH;
-        let ch = h.pg(OP_PATH_CHILDREN, p, 0, 0)?;
+        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
         let outer = ch[0];
         let inner = ch[1];
-        let ji = h.pg(OP_PATH_JOIN_INFO, p, 0, 0)?;
+        let ji = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
         let inner_unique = (ji[0] >> 32) != 0;
         let jri = ji[1];
@@ -274,7 +274,9 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
         {
             n.flags |= 1 << 10;
         }
-        if (is_nest || (is_hash && !hof)) && h.pg(OP_RINFOS_RAISE, cx.root, jri, 0)?[0] != 0 {
+        if (is_nest || (is_hash && !hof))
+            && h.pg(AggJoinOp::RinfosRaise as u32, cx.root, jri, 0)?[0] != 0
+        {
             n.flags |= 1 << 11;
         }
         if is_nest {
@@ -327,7 +329,9 @@ fn eval_dim_guards<H: JoinHost>(
     let eff_nmain = nmain.min(nd);
     let mut cand_raises = Vec::with_capacity(nd);
     for (j, gd) in dims.iter().enumerate() {
-        cand_raises.push(j < eff_nmain && h.pg(OP_DIM_QUALS_RAISE, root, gd.rels_bms, 0)?[0] != 0);
+        cand_raises.push(
+            j < eff_nmain && h.pg(AggJoinOp::DimQualsRaise as u32, root, gd.rels_bms, 0)?[0] != 0,
+        );
     }
     let mut cx = GuardCtx {
         root,

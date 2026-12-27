@@ -29,7 +29,7 @@ use crate::dml::scan_exec::{
     sift_tbl_scan_end,
 };
 use crate::dml::scan_reader::sift_rs_f1_build_verdict;
-use crate::guard::host_try;
+use crate::guard::call_host;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::table::common::tbl_pg_val;
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 } else {
                     (offsets.as_ptr(), n)
                 };
-                let pg = host_try(|eb| {
+                let pg = call_host(|eb| {
                     crate::guard::run_ffi(eb, || {
                         sift_rs_f1_scan_bitmap_page(
                             rs, scan, blk, rows, count, true, bulk_rows, no_vis,

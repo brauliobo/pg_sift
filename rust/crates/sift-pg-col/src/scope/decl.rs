@@ -180,7 +180,7 @@ fn open_path(
     path: i32,
 ) -> Result<(*mut c_void, [i16; 2]), SiftError> {
     let (mut rel, mut a, mut b) = (ptr::null_mut(), 0, 0);
-    crate::guard::host_try(|eb| unsafe {
+    crate::guard::call_host(|eb| unsafe {
         if path == 0 {
             super::declaration::scope_relation_rs(heap, index, spec, &mut rel, &mut a, &mut b, eb)
         } else {
@@ -420,7 +420,7 @@ pub unsafe fn sift_rs_scope_resolve(
                 ))?;
                 for h in 0..npath {
                     let mut joid = 0u32;
-                    crate::guard::host_try(|heb| {
+                    crate::guard::call_host(|heb| {
                         if joined {
                             sift_rs_scope_hop_journal(
                                 rels[h].cast(),

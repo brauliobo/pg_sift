@@ -115,8 +115,8 @@ pub const STWO_AGG_BIN_COUNT: u32 = 10;
 pub const STWO_AGG_DIST_ATTR: u32 = 11;
 pub const STWO_AGG_GROUPING: u32 = 12;
 
-pub use sift_abi::agg::STWO_BOP_IS_NULL;
-pub use sift_abi::agg::STWO_BOP_NOT_NULL;
+pub use sift_abi::agg::STWO_PRED_IS_NULL;
+pub use sift_abi::agg::STWO_PRED_NOT_NULL;
 
 pub const STWO_KEY_ELEM: u8 = 1;
 pub use sift_pg_f2_storage::consts::STWO_KEY_RDIM_PAY;

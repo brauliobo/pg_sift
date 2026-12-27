@@ -9,7 +9,7 @@ use crate::cte_read_eval::{
 
 use crate::pg_ast::{
     PG_JOIN_FULL, PG_NODE_COALESCE, PG_NODE_CONST, PG_NODE_FROM_EXPR, PG_NODE_FUNC_EXPR,
-    PG_NODE_JOIN_EXPR, PG_NODE_LIST, PG_NODE_OP_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
+    PG_NODE_JOIN_EXPR, PG_NODE_LIST, PG_NODE_OPER_EXPR, PG_NODE_QUERY, PG_NODE_RANGE_TBL_REF,
     PG_NODE_RELABEL, PG_NODE_SETOP, PG_NODE_TARGET_ENTRY, PG_NODE_VAR, PG_Q_HAS_AGGS,
     PG_Q_HAS_GROUP_CLAUSE, PG_Q_HAS_ROWMARKS, PG_Q_HAS_SETOPS, PG_Q_SELECT, PG_RTE_CTE,
     PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SELF_REF, PG_RTE_SUBQUERY, PgAstRead, PgPtr, PgVarInfo,
@@ -749,7 +749,7 @@ pub(crate) fn run_float_arith_node_ok<H: CteReadEvalHost>(
             let (_, expr) = host.te_expr_only(n);
             run_float_arith_node_ok(host, expr, q)
         }
-        PG_NODE_FUNC_EXPR | PG_NODE_OP_EXPR => {
+        PG_NODE_FUNC_EXPR | PG_NODE_OPER_EXPR => {
             let (fid, args) = host.expr_op_or_func_info(n)?;
             if is_float_arith_oid(fid) {
                 run_float_arith_node_ok(host, args, q)

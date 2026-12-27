@@ -42,8 +42,8 @@ use crate::f2::storage::test_sql::host::{
 
 const F2T_FSM_NCLASSES: usize = 11;
 
-const F2T_COLOP_EQ: i32 = 1;
-const F2T_COLOP_IN: i32 = 7;
+const F2T_COL_CMP_EQ: i32 = 1;
+const F2T_COL_CMP_IN: i32 = 7;
 
 unsafe extern "C" {
     static sift_fsm_recycle_counters: CAtomicFsmRecycleCounters;
@@ -429,9 +429,9 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
         let leaf = arg_i32(fcinfo, 3)?;
         let op = if arg_i32(fcinfo, 4)? == 0 {
-            F2T_COLOP_EQ
+            F2T_COL_CMP_EQ
         } else {
-            F2T_COLOP_IN
+            F2T_COL_CMP_IN
         };
         let lit = arg_bytes(fcinfo, 5)?;
         let mut rc = F2tCall::default().p(0, rel.raw()).with_i([0]);

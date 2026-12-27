@@ -15,7 +15,9 @@ use crate::vexpr::kern::{
     vx_sub_f64, vx_sub_i32, vx_sub_i64,
 };
 
-use crate::vexpr::types::{CSiftVecOp, VOP_ADD, VOP_DIV, VOP_MOD, VOP_MUL, VOP_NEG, VOP_SUB};
+use crate::vexpr::types::{
+    CSiftVecOp, VEXPR_ADD, VEXPR_DIV, VEXPR_MOD, VEXPR_MUL, VEXPR_NEG, VEXPR_SUB,
+};
 
 #[inline]
 pub const fn ones(nw: usize, tail: u64, w: usize) -> u64 {
@@ -278,10 +280,10 @@ pub unsafe fn exec_arith_i128(
         for (i, &x) in x_s.iter().enumerate() {
             let y = if bk { bc } else { *b.cast::<i128>().add(i) };
             o_s[i] = match op_code {
-                VOP_ADD => x.wrapping_add(y),
-                VOP_SUB => x.wrapping_sub(y),
-                VOP_MUL => x.wrapping_mul(y),
-                VOP_NEG => 0i128.wrapping_sub(x),
+                VEXPR_ADD => x.wrapping_add(y),
+                VEXPR_SUB => x.wrapping_sub(y),
+                VEXPR_MUL => x.wrapping_mul(y),
+                VEXPR_NEG => 0i128.wrapping_sub(x),
                 _ => {
                     if x < 0 {
                         0i128.wrapping_sub(x)
@@ -310,12 +312,12 @@ pub unsafe fn exec_arith_i32(
     unsafe {
         let (o_p, x_p, y_p) = (dst.cast::<i32>(), a.cast::<i32>(), b.cast::<i32>());
         match op {
-            VOP_ADD => vx_add_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_SUB => vx_sub_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_MUL => vx_mul_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_DIV => vx_div_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_MOD => vx_mod_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_NEG => vx_neg_i32(o_p, x_p, chk, n, fail),
+            VEXPR_ADD => vx_add_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_SUB => vx_sub_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_MUL => vx_mul_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_DIV => vx_div_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_MOD => vx_mod_i32(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_NEG => vx_neg_i32(o_p, x_p, chk, n, fail),
             _ => vx_abs_i32(o_p, x_p, chk, n, fail),
         }
     }
@@ -337,12 +339,12 @@ pub unsafe fn exec_arith_i64(
     unsafe {
         let (o_p, x_p, y_p) = (dst.cast::<i64>(), a.cast::<i64>(), b.cast::<i64>());
         match op {
-            VOP_ADD => vx_add_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_SUB => vx_sub_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_MUL => vx_mul_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_DIV => vx_div_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_MOD => vx_mod_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_NEG => vx_neg_i64(o_p, x_p, chk, n, fail),
+            VEXPR_ADD => vx_add_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_SUB => vx_sub_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_MUL => vx_mul_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_DIV => vx_div_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_MOD => vx_mod_i64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_NEG => vx_neg_i64(o_p, x_p, chk, n, fail),
             _ => vx_abs_i64(o_p, x_p, chk, n, fail),
         }
     }
@@ -365,11 +367,11 @@ pub unsafe fn exec_arith_f64(
     unsafe {
         let (o_p, x_p, y_p) = (dst.cast::<f64>(), a.cast::<f64>(), b.cast::<f64>());
         match op {
-            VOP_ADD => vx_add_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_SUB => vx_sub_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_MUL => vx_mul_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_DIV => vx_div_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VOP_NEG => {
+            VEXPR_ADD => vx_add_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_SUB => vx_sub_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_MUL => vx_mul_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_DIV => vx_div_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
+            VEXPR_NEG => {
                 let xs = slice::from_raw_parts(x_p, n_usize);
                 let ds = slice::from_raw_parts_mut(o_p, n_usize);
                 for i in 0..n_usize {

@@ -2,7 +2,7 @@
 //!
 //! - [`abi`]: PostgreSQL and Sift `#[repr(C)]` mirrors and constants.
 //! - [`pg`]: server leaf declarations, `MemoryContext` helpers and `SIFT_HOST_TRY` wrappers.
-//! - [`guard`]: keeps panics from unwinding across `extern "C"`; home of [`ffi_guard!`] and [`try_status!`].
+//! - [`guard`]: keeps panics from unwinding across `extern "C"`; home of [`ffi_guard`] and [`try_status!`].
 //! - [`cpu`]: the SIMD dispatch registry the kernel tables rebind from.
 //! - [`c_host`]: the `sift_host_*` adapter implementing `sift_host::Host`.
 

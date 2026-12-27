@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_IIN, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL,
     SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
 };
 use sift_abi::pg::{
@@ -390,7 +390,7 @@ unsafe fn extract_iin_pred(
         if isnull {
             *pred = SiftColPred {
                 col: leaf,
-                op: SIFT_COLOP_IIN,
+                op: SIFT_COL_CMP_IIN,
                 nvals: 0,
                 vals: ptr::null(),
                 collid,
@@ -410,7 +410,7 @@ unsafe fn extract_iin_pred(
             if up {
                 *pred = SiftColPred {
                     col: leaf,
-                    op: SIFT_COLOP_IIN,
+                    op: SIFT_COL_CMP_IIN,
                     nvals: 0,
                     vals: ptr::null(),
                     collid,
@@ -427,7 +427,7 @@ unsafe fn extract_iin_pred(
             (*v).len = slen;
             *pred = SiftColPred {
                 col: leaf,
-                op: SIFT_COLOP_IIN,
+                op: SIFT_COL_CMP_IIN,
                 nvals: 1,
                 vals: v,
                 collid,
@@ -438,7 +438,7 @@ unsafe fn extract_iin_pred(
         extract_arr_pred(
             d,
             leaf,
-            SIFT_COLOP_IIN,
+            SIFT_COL_CMP_IIN,
             collid,
             false,
             pred,
@@ -559,7 +559,7 @@ unsafe fn extract_column_pred(
             return_on_error!(err, false);
             *pred = SiftColPred {
                 col: leaf,
-                op: SIFT_COLOP_IN,
+                op: SIFT_COL_CMP_IN,
                 nvals: 0,
                 vals: ptr::null(),
                 collid: 0,
@@ -662,7 +662,7 @@ unsafe fn extract_json_leaf_pred(
                     (*val).v = SiftColValUnion { i: i64::from(!neg) };
                     *pred = SiftColPred {
                         col: leaf,
-                        op: SIFT_COLOP_EQ,
+                        op: SIFT_COL_CMP_EQ,
                         nvals: 1,
                         vals: val,
                         collid: 0,
@@ -695,9 +695,9 @@ unsafe fn extract_json_leaf_pred(
             *pred = SiftColPred {
                 col: leaf,
                 op: if ci.is_not_null {
-                    SIFT_COLOP_NOTNULL
+                    SIFT_COL_CMP_NOTNULL
                 } else {
-                    SIFT_COLOP_ISNULL
+                    SIFT_COL_CMP_ISNULL
                 },
                 nvals: 0,
                 vals: ptr::null(),
@@ -764,7 +764,7 @@ unsafe fn extract_json_leaf_pred(
         extract_arr_pred(
             val,
             leaf,
-            SIFT_COLOP_IN,
+            SIFT_COL_CMP_IN,
             ci.collid,
             true,
             pred,

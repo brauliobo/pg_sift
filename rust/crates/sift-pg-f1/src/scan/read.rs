@@ -31,7 +31,7 @@ use crate::consts::{
     SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64,
     SIFT_COLL_I32, SIFT_COLL_I64,
 };
-use sift_abi::col::SIFT_COLOP_EQ;
+use sift_abi::col::SIFT_COL_CMP_EQ;
 
 static EMPTY_CSTR: [u8; 1] = [0];
 

@@ -12,7 +12,7 @@ pub const SPINE_PROOF_NONEMPTY: u8 = 0;
 pub const SPINE_PROOF_DISTINCT: u8 = 1;
 
 /// Action returned by [`spine_hop_query_step`].
-pub const SPINE_ACT_STOP_FAIL: u8 = 0;
+pub const SPINE_ACT_HALT_FAIL: u8 = 0;
 pub const SPINE_ACT_TARGET_SERIES: u8 = 1;
 pub const SPINE_ACT_SERIES: u8 = 2;
 pub const SPINE_ACT_CONTINUE: u8 = 3;
@@ -37,10 +37,10 @@ pub(crate) const ECF_NT_ARGISROW: u32 = 1 << 5;
 pub const ECF_LHS_PRESENT: u32 = 1 << 6;
 pub const ECF_LHS_IS_VAR: u32 = 1 << 7;
 pub const ECF_LHS_HAS_VAR: u32 = 1 << 8;
-pub const ECF_OP_NARGS_2: u32 = 1 << 9;
-pub const ECF_OP_BUILTIN: u32 = 1 << 10;
-pub const ECF_OP_HASHJOINABLE: u32 = 1 << 11;
-pub(crate) const ECF_OP_MAY_RAISE: u32 = 1 << 12;
+pub const ECF_KIND_NARGS_2: u32 = 1 << 9;
+pub const ECF_KIND_BUILTIN: u32 = 1 << 10;
+pub const ECF_KIND_HASHJOINABLE: u32 = 1 << 11;
+pub(crate) const ECF_KIND_MAY_RAISE: u32 = 1 << 12;
 pub(crate) const ECF_CONST_ARG_NULL: u32 = 1 << 13;
 
 /// Evaluates one hop of `left_nonempty_walk` after resolving the subquery/CTE `q`.
@@ -50,7 +50,7 @@ pub fn spine_hop_query_step(q_flags: u64, proof: u8) -> u8 {
         && (q_flags & (QF_SETOP | QF_LIMIT | QF_OFFSET | QF_HAVING | QF_JT_QUALS)) == 0
         && (q_flags & QF_HAS_JT) != 0;
     if !base_ok {
-        return SPINE_ACT_STOP_FAIL;
+        return SPINE_ACT_HALT_FAIL;
     }
     if need_multi
         && (q_flags
@@ -63,7 +63,7 @@ pub fn spine_hop_query_step(q_flags: u64, proof: u8) -> u8 {
                 | QF_ROWMARKS))
             != 0
     {
-        return SPINE_ACT_STOP_FAIL;
+        return SPINE_ACT_HALT_FAIL;
     }
     if (q_flags & QF_TARGET_SRFS) != 0 {
         return SPINE_ACT_TARGET_SERIES;
@@ -130,10 +130,10 @@ pub fn ec_conjunct_step(
         return (true, false);
     }
     if kind == EC_KIND_OPEXPR {
-        if (f & ECF_OP_NARGS_2) == 0
-            || (f & ECF_OP_BUILTIN) == 0
-            || (!allow_non_hash_op && (f & ECF_OP_HASHJOINABLE) == 0)
-            || (f & ECF_OP_MAY_RAISE) != 0
+        if (f & ECF_KIND_NARGS_2) == 0
+            || (f & ECF_KIND_BUILTIN) == 0
+            || (!allow_non_hash_op && (f & ECF_KIND_HASHJOINABLE) == 0)
+            || (f & ECF_KIND_MAY_RAISE) != 0
             || (f & ECF_LHS_PRESENT) == 0
             || (f & ECF_CONST_ARG_NULL) != 0
         {

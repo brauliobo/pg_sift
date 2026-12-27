@@ -4,7 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_LE};
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_precheck_reason};
 
@@ -489,9 +489,9 @@ unsafe fn row_try_combine_month_day(
         let mut tmp_hi = tmp_lo;
         let tmp_lo_p = ptr::addr_of_mut!(tmp_lo);
         let tmp_hi_p = ptr::addr_of_mut!(tmp_hi);
-        (*preds.add(lo_idx as usize)).op = SIFT_COLOP_GE;
+        (*preds.add(lo_idx as usize)).op = SIFT_COL_CMP_GE;
         (*preds.add(lo_idx as usize)).vals = tmp_lo_p.cast_const();
-        (*preds.add(hi_idx as usize)).op = SIFT_COLOP_LE;
+        (*preds.add(hi_idx as usize)).op = SIFT_COL_CMP_LE;
         (*preds.add(hi_idx as usize)).vals = tmp_hi_p.cast_const();
         let mut ok = true;
         if fold_month_now {

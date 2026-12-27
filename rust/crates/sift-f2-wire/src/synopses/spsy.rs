@@ -12,7 +12,7 @@ use crate::page::crc32c;
 
 pub const SIFT_SCOPE_SYNOPSIS_MAGIC: u32 = 0x5350_5359; // "SPSY"
 pub const SIFT_SCOPE_SYNOPSIS_VERSION: u16 = 1;
-pub const SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS: usize = 64;
+pub const SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS: usize = 64;
 pub const SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS: usize = 8;
 pub const SIFT_SCOPE_LAYOUT_DIMS: usize = 8;
 pub const SIFT_SCOPE_LAYOUT_ROLLUPS: usize = 4;
@@ -303,7 +303,7 @@ impl SiftScopePlanSynopsis {
 
     /// Encodes `SPSY` v1 and computes/stores CRC32C over `[16..end)`.
     pub fn encode(&self) -> Result<Vec<u8>, SiftError> {
-        if self.top_keys.len() > SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS
+        if self.top_keys.len() > SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS
             || usize::from(self.hdr.ndims) > SIFT_SCOPE_LAYOUT_DIMS
             || usize::from(self.hdr.nrollups) > SIFT_SCOPE_LAYOUT_ROLLUPS
             || self.hdr.nrings > SIFT_SCOPE_TOPK_RINGS_CAP
@@ -333,7 +333,7 @@ impl SiftScopePlanSynopsis {
         let hdr = SiftScopePlanSynopsisHdr::decode(tail)?;
         if hdr.magic != SIFT_SCOPE_SYNOPSIS_MAGIC
             || hdr.version != SIFT_SCOPE_SYNOPSIS_VERSION
-            || usize::from(hdr.ntop_keys) > SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS
+            || usize::from(hdr.ntop_keys) > SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS
             || usize::from(hdr.ndims) > SIFT_SCOPE_LAYOUT_DIMS
             || usize::from(hdr.nrollups) > SIFT_SCOPE_LAYOUT_ROLLUPS
             || hdr.nrings > SIFT_SCOPE_TOPK_RINGS_CAP

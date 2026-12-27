@@ -127,7 +127,7 @@ pub use sift_f2_wire::meas_mask::SiftMeasMask as CSiftMeasMask;
 pub struct CScopePlanSynopsis {
     pub hdr: sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisHdr,
     pub top_keys:
-        [sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey; SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS],
+        [sift_f2_wire::synopses::spsy::SiftScopePlanSynopsisKey; SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS],
 }
 
 /// Exact C ABI layout of `SiftLineageEvent` (96 bytes).

@@ -543,7 +543,7 @@ SiftStatus sift_cm_test_index_open(Oid oid, LOCKMODE lock, bool am_only, void **
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_col index \"%s\" is an index of Format %u.0, which this function does not read", RelationGetRelationName(idx), sift_col_format_major(idx)), errdetail("The function reads the storage of a sift_col index of Format 1."), errhint("SET sift.test_create_format1 = on before the build makes an index of Format 1.")));
 	*result_out = idx);
 }
-SiftStatus sift_cm_test_parallel_query(uint64 u0, int64 i0, int64 sum_att, int64 i2, int64 i3, int64 i4, void *parts, int64 *result_out, SiftErrBuf *eb) {
+SiftStatus sift_cm_test_parallel_run(uint64 u0, int64 i0, int64 sum_att, int64 i2, int64 i3, int64 i4, void *parts, int64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(
 		eb, ParQuery q = {(Oid) u0, false, i0, (int) sum_att, (int) i2, i3};
 		int workers = (int) i4;

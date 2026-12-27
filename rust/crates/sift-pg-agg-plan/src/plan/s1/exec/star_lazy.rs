@@ -88,7 +88,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             2 => {
                 let pl = u2p(fd_get(u2p(a0), FD_PLANSTATE_PLAN));
                 io.out[1..3].copy_from_slice(&[
-                    fd_get(pl, FD_NESTLOOP_NESTPARAMS),
+                    fd_get(pl, FD_NL_NESTPARAMS),
                     fd_get(u2p(a0), FD_SCANSTATE_SS_CURRENTRELATION),
                 ]);
                 Ok(fd_get(pl, FD_SCAN_SCANRELID))

@@ -10,7 +10,7 @@ use core::ptr;
 use crate::common::host_alloc_in;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use sift_abi::SiftErrBuf;
-use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_LT};
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LT};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             }
             let lid = *nl;
             *nl += 1;
-            init_bound_pred(q, lid, &tb, SIFT_COLOP_IN, 0, 0);
+            init_bound_pred(q, lid, &tb, SIFT_COL_CMP_IN, 0, 0);
             return true;
         }
         if tb.has_lo && tb.has_hi {
@@ -137,8 +137,8 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             let l1 = *nl + 1;
             *nl += 2;
 
-            init_bound_pred(kids, l0, &tb, SIFT_COLOP_GE, tb.lo, 1);
-            init_bound_pred(kids.add(1), l1, &tb, SIFT_COLOP_LT, tb.hi, 1);
+            init_bound_pred(kids, l0, &tb, SIFT_COL_CMP_GE, tb.lo, 1);
+            init_bound_pred(kids.add(1), l1, &tb, SIFT_COL_CMP_LT, tb.hi, 1);
 
             return true;
         }
@@ -149,9 +149,9 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             let lid = *nl;
             *nl += 1;
             let op = if tb.has_lo {
-                SIFT_COLOP_GE
+                SIFT_COL_CMP_GE
             } else {
-                SIFT_COLOP_LT
+                SIFT_COL_CMP_LT
             };
             let val = if tb.has_lo { tb.lo } else { tb.hi };
             init_bound_pred(q, lid, &tb, op, val, 1);

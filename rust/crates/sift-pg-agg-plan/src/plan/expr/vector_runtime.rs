@@ -1,6 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_agg_abi::pg_host::VexprHostOp;
 
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftI128;
@@ -29,7 +30,7 @@ use sift_pg_agg_abi::externs::{
 };
 use sift_pg_agg_abi::f1_core_wide::SiftW128C;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
-use sift_pg_agg_abi::pg_host::{CTgvIo, VX_OP_COLL_INFO};
+use sift_pg_agg_abi::pg_host::CTgvIo;
 
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
@@ -37,13 +38,13 @@ use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape, SiftLikeVerdict};
 
 const E_HOST: u8 = 10;
 
-use sift_pg_agg_exec::vexpr::types::VOP_JSONB_TEXT;
-use sift_pg_agg_exec::vexpr::types::VOP_STR_CONCAT;
-use sift_pg_agg_exec::vexpr::types::VOP_STR_MATCH;
-use sift_pg_agg_exec::vexpr::types::VOP_STR_UNARY;
+use sift_pg_agg_exec::vexpr::types::VEXPR_JSONB_TEXT;
+use sift_pg_agg_exec::vexpr::types::VEXPR_STR_CONCAT;
+use sift_pg_agg_exec::vexpr::types::VEXPR_STR_MATCH;
+use sift_pg_agg_exec::vexpr::types::VEXPR_STR_UNARY;
 
-use crate::plan::consts::VOP_FLAG_NEGATE;
-use sift_pg_agg_exec::vexpr::types::VOP_FLAG_STRICT;
+use crate::plan::consts::VEXPR_FLAG_NEGATE;
+use sift_pg_agg_exec::vexpr::types::VEXPR_FLAG_STRICT;
 
 use crate::plan::consts::SIFT_LIKE_OTHER;
 use sift_pg_table::col_am::preds_core::SIFT_LIKE_CONTAINS;
@@ -321,7 +322,7 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
             if !byte_fast {
                 let mut ci = CTgvIo::default();
                 ci.u[0] = u64::from(collid);
-                let st = vector_leaf(VX_OP_COLL_INFO, &mut ci, eb);
+                let st = vector_leaf(VexprHostOp::CollInfo as u32, &mut ci, eb);
                 if st != SiftStatus::Ok {
                     return st;
                 }
@@ -500,7 +501,7 @@ unsafe fn run_str_match(
     unsafe {
         let nw = words_for_rows(n);
         let pat = &*op.imm.ext.cast::<CSiftVexprPat>();
-        let neg = (op.flags & VOP_FLAG_NEGATE) != 0;
+        let neg = (op.flags & VEXPR_FLAG_NEGATE) != 0;
         let (av, act_s, mv_s, mk_s) = (
             opt_slice(a.data.cast::<CSiftStrView>(), n as usize),
             opt_slice(act, nw),
@@ -638,9 +639,9 @@ pub unsafe extern "C" fn vx_ext_op_run(
             let active = sift_rs_vx_before_fail(live.as_mut_ptr(), act, f, nw as c_int);
             let op_r = &*op;
             let a = *regs.add(op_r.a as usize);
-            let st = if op_r.op == VOP_STR_MATCH {
+            let st = if op_r.op == VEXPR_STR_MATCH {
                 run_str_match(bcx, &a, op_r, active, n, m_v, m_k, f, eb)
-            } else if op_r.op == VOP_STR_CONCAT {
+            } else if op_r.op == VEXPR_STR_CONCAT {
                 let b = *regs.add(op_r.b as usize);
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
                 sift_rs_vx_ext_str_concat(
@@ -648,13 +649,13 @@ pub unsafe extern "C" fn vx_ext_op_run(
                     d,
                     &a,
                     &b,
-                    (op_r.flags & VOP_FLAG_STRICT) != 0,
+                    (op_r.flags & VEXPR_FLAG_STRICT) != 0,
                     active,
                     n,
                     &mut (*f).at,
                 );
                 SiftStatus::Ok
-            } else if op_r.op == VOP_JSONB_TEXT {
+            } else if op_r.op == VEXPR_JSONB_TEXT {
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
                 let b = *regs.add(op_r.b as usize);
                 let docs_ptr =
@@ -720,13 +721,13 @@ pub unsafe extern "C" fn vx_ext_op_run(
                 ret
             } else {
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
-                if op_r.op == VOP_STR_UNARY {
+                if op_r.op == VEXPR_STR_UNARY {
                     let mut cc = op_r.collid == 0;
                     let mut aok = cc;
                     if !cc {
                         let mut ci = CTgvIo::default();
                         ci.u[0] = u64::from(op_r.collid);
-                        let s = vector_leaf(VX_OP_COLL_INFO, &mut ci, eb);
+                        let s = vector_leaf(VexprHostOp::CollInfo as u32, &mut ci, eb);
                         if s != SiftStatus::Ok {
                             return s;
                         }
@@ -781,7 +782,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
             if st != SiftStatus::Ok {
                 return st;
             }
-            if op_r.op != VOP_STR_MATCH {
+            if op_r.op != VEXPR_STR_MATCH {
                 sift_rs_vx_drop_dead(
                     regs.add(op_r.dst as usize),
                     (*valid.add(op_r.dst as usize)).as_mut_ptr(),

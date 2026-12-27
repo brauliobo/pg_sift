@@ -688,25 +688,26 @@ pub unsafe fn sift_rs_two_scope_build_flat_group(
 /// Validates whether a `SiftColOp` is supported for a DICT or INT scope dim filter.
 pub fn sift_rs_two_scope_dim_op_ok(op: u32, is_dict: bool, text_bytes_eq: bool) -> bool {
     use sift_f2_agg::two_scope::{
-        COLOP_EQ, COLOP_GE, COLOP_GT, COLOP_IN, COLOP_ISNULL, COLOP_LE, COLOP_LT, COLOP_NOTNULL,
+        COL_CMP_EQ, COL_CMP_GE, COL_CMP_GT, COL_CMP_IN, COL_CMP_ISNULL, COL_CMP_LE, COL_CMP_LT,
+        COL_CMP_NOTNULL,
     };
     if is_dict {
         match op {
-            COLOP_EQ | COLOP_IN => text_bytes_eq,
-            COLOP_ISNULL | COLOP_NOTNULL => true,
+            COL_CMP_EQ | COL_CMP_IN => text_bytes_eq,
+            COL_CMP_ISNULL | COL_CMP_NOTNULL => true,
             _ => false,
         }
     } else {
         matches!(
             op,
-            COLOP_EQ
-                | COLOP_IN
-                | COLOP_ISNULL
-                | COLOP_NOTNULL
-                | COLOP_LT
-                | COLOP_LE
-                | COLOP_GT
-                | COLOP_GE
+            COL_CMP_EQ
+                | COL_CMP_IN
+                | COL_CMP_ISNULL
+                | COL_CMP_NOTNULL
+                | COL_CMP_LT
+                | COL_CMP_LE
+                | COL_CMP_GT
+                | COL_CMP_GE
         )
     }
 }

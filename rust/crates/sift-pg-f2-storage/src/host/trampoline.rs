@@ -8,7 +8,7 @@ use core::mem::MaybeUninit;
 /// # Safety
 /// Must be called on a PostgreSQL backend thread; `f` must not panic.
 #[inline]
-pub unsafe fn host_try<T: Copy, F: FnOnce() -> T + Copy>(
+pub unsafe fn try_thunk<T: Copy, F: FnOnce() -> T + Copy>(
     err: *mut SiftErrBuf,
     f: F,
 ) -> Result<T, SiftStatus> {
@@ -44,8 +44,8 @@ pub unsafe fn host_try<T: Copy, F: FnOnce() -> T + Copy>(
 /// Must be called on a PostgreSQL backend thread; `f` must not panic.
 #[inline]
 pub unsafe fn host_try_unit<F: FnOnce() + Copy>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
-    // SAFETY: delegates to `host_try`.
-    match unsafe { host_try(err, f) } {
+    // SAFETY: delegates to `try_thunk`.
+    match unsafe { try_thunk(err, f) } {
         Ok(()) => SiftStatus::Ok,
         Err(st) => st,
     }

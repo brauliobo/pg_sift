@@ -11,8 +11,8 @@ pub const Z_NONE: u32 = 1;
 pub const Z_ALL: u32 = 2;
 
 pub use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
-    SIFT_COLOP_NE, SIFT_COLOP_NOTIN,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN,
 };
 
 pub use sift_abi::format::{
@@ -33,12 +33,12 @@ pub fn zone_all_float(op: u32, c: f64, fmin: f64, fmax: f64, flags: u32, nnull: 
         return false;
     }
     match op {
-        SIFT_COLOP_EQ => fmin == fmax && fmin == c,
-        SIFT_COLOP_NE => c < fmin || c > fmax,
-        SIFT_COLOP_LT => fmax < c,
-        SIFT_COLOP_LE => fmax <= c,
-        SIFT_COLOP_GT => fmin > c,
-        SIFT_COLOP_GE => fmin >= c,
+        SIFT_COL_CMP_EQ => fmin == fmax && fmin == c,
+        SIFT_COL_CMP_NE => c < fmin || c > fmax,
+        SIFT_COL_CMP_LT => fmax < c,
+        SIFT_COL_CMP_LE => fmax <= c,
+        SIFT_COL_CMP_GT => fmin > c,
+        SIFT_COL_CMP_GE => fmin >= c,
         _ => false,
     }
 }
@@ -55,14 +55,14 @@ pub fn zone_all_int(op: u32, vals: &[i64], zmin: i64, zmax: i64, flags: u32, nnu
         return false;
     }
     match op {
-        SIFT_COLOP_EQ => zmin == zmax && zmin == vals[0],
-        SIFT_COLOP_NE => vals[0] < zmin || vals[0] > zmax,
-        SIFT_COLOP_LT => zmax < vals[0],
-        SIFT_COLOP_LE => zmax <= vals[0],
-        SIFT_COLOP_GT => zmin > vals[0],
-        SIFT_COLOP_GE => zmin >= vals[0],
-        SIFT_COLOP_IN => zmin == zmax && vals.contains(&zmin),
-        SIFT_COLOP_NOTIN => vals.iter().all(|&v| v < zmin || v > zmax),
+        SIFT_COL_CMP_EQ => zmin == zmax && zmin == vals[0],
+        SIFT_COL_CMP_NE => vals[0] < zmin || vals[0] > zmax,
+        SIFT_COL_CMP_LT => zmax < vals[0],
+        SIFT_COL_CMP_LE => zmax <= vals[0],
+        SIFT_COL_CMP_GT => zmin > vals[0],
+        SIFT_COL_CMP_GE => zmin >= vals[0],
+        SIFT_COL_CMP_IN => zmin == zmax && vals.contains(&zmin),
+        SIFT_COL_CMP_NOTIN => vals.iter().all(|&v| v < zmin || v > zmax),
         _ => false,
     }
 }
@@ -79,8 +79,8 @@ pub struct VqSpan {
 #[inline]
 pub fn vq_span_apply_op(span: &mut VqSpan, op: u32, k: i64) -> bool {
     match op {
-        SIFT_COLOP_GE => span.lo = span.lo.max(k),
-        SIFT_COLOP_GT => {
+        SIFT_COL_CMP_GE => span.lo = span.lo.max(k),
+        SIFT_COL_CMP_GT => {
             if k == i64::MAX {
                 span.lo = 1;
                 span.hi = 0;
@@ -88,8 +88,8 @@ pub fn vq_span_apply_op(span: &mut VqSpan, op: u32, k: i64) -> bool {
                 span.lo = span.lo.max(k + 1);
             }
         }
-        SIFT_COLOP_LE => span.hi = span.hi.min(k),
-        SIFT_COLOP_LT => {
+        SIFT_COL_CMP_LE => span.hi = span.hi.min(k),
+        SIFT_COL_CMP_LT => {
             if k == i64::MIN {
                 span.lo = 1;
                 span.hi = 0;
@@ -97,7 +97,7 @@ pub fn vq_span_apply_op(span: &mut VqSpan, op: u32, k: i64) -> bool {
                 span.hi = span.hi.min(k - 1);
             }
         }
-        SIFT_COLOP_EQ => {
+        SIFT_COL_CMP_EQ => {
             span.lo = span.lo.max(k);
             span.hi = span.hi.min(k);
         }

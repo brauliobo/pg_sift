@@ -3,8 +3,8 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE,
-    SIFT_COLOP_LT, SIFT_COLOP_NOTNULL,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL,
 };
 use sift_abi::format::{
     SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
@@ -102,9 +102,9 @@ fn lead_empty(r: &mut LeadRange) {
 }
 
 pub fn sift_f2_nan_passes(op: i32) -> bool {
-    op == (SIFT_COLOP_GT as i32)
-        || op == (SIFT_COLOP_GE as i32)
-        || op == (SIFT_COLOP_NOTNULL as i32)
+    op == (SIFT_COL_CMP_GT as i32)
+        || op == (SIFT_COL_CMP_GE as i32)
+        || op == (SIFT_COL_CMP_NOTNULL as i32)
 }
 
 fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
@@ -115,31 +115,31 @@ fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
         0
     };
     match p.op as u32 {
-        SIFT_COLOP_EQ => {
+        SIFT_COL_CMP_EQ => {
             r.lo = r.lo.max(v);
             r.hi = r.hi.min(v);
         }
-        SIFT_COLOP_LT => {
+        SIFT_COL_CMP_LT => {
             if v == i64::MIN {
                 lead_empty(r);
             } else {
                 r.hi = r.hi.min(v - 1);
             }
         }
-        SIFT_COLOP_LE => {
+        SIFT_COL_CMP_LE => {
             r.hi = r.hi.min(v);
         }
-        SIFT_COLOP_GT => {
+        SIFT_COL_CMP_GT => {
             if v == i64::MAX {
                 lead_empty(r);
             } else {
                 r.lo = r.lo.max(v + 1);
             }
         }
-        SIFT_COLOP_GE => {
+        SIFT_COL_CMP_GE => {
             r.lo = r.lo.max(v);
         }
-        SIFT_COLOP_IN => {
+        SIFT_COL_CMP_IN => {
             let mut lo = i64::MAX;
             let mut hi = i64::MIN;
             for &cv in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
@@ -152,11 +152,11 @@ fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
             r.lo = r.lo.max(lo);
             r.hi = r.hi.min(hi);
         }
-        SIFT_COLOP_ISNULL => {
+        SIFT_COL_CMP_ISNULL => {
             r.null_only = true;
             return;
         }
-        SIFT_COLOP_NOTNULL => {}
+        SIFT_COL_CMP_NOTNULL => {}
         _ => return,
     }
     r.ints_only = true;
@@ -245,7 +245,7 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
         let mut in_pred: Option<&CColPred> = None;
         for p in preds {
             if p.col == lead_col
-                && p.op == (SIFT_COLOP_IN as i32)
+                && p.op == (SIFT_COL_CMP_IN as i32)
                 && in_pred.is_none_or(|cur| p.nvals < cur.nvals)
             {
                 in_pred = Some(p);

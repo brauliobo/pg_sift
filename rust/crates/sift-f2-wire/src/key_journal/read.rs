@@ -1,6 +1,6 @@
 //! The readers' verdicts over the slot pages of one lineage.
 
-use super::{DOM_ENTITY, DOM_UNKEYED, Edit, FL_AFTER, FL_BEFORE, OP_INSERT};
+use super::{DOM_ENTITY, DOM_UNKEYED, Edit, FL_AFTER, FL_BEFORE, KJ_INSERT};
 use super::{Pages, SLOTS, Slot, XidMemo, Xids, later, normal, precedes};
 
 /// A trim past `xmin` leaves a reader from `xmin` without some of its records.
@@ -125,7 +125,7 @@ pub fn walk<R: Reader>(
 fn moves_rows(e: &Edit) -> bool {
     e.domain == DOM_UNKEYED
         || (e.domain == DOM_ENTITY
-            && (e.operation == OP_INSERT || e.flags & (FL_BEFORE | FL_AFTER) != 0))
+            && (e.operation == KJ_INSERT || e.flags & (FL_BEFORE | FL_AFTER) != 0))
 }
 
 /// Whether nothing committed or running since `from` touched a key.
@@ -220,9 +220,9 @@ pub fn inserted_rows<R: Reader>(
 ) -> Result<u64, <R as Pages>::Error> {
     let mut rows = 0u64;
     walk(host, lineage, xmin, true, &mut Totals::default(), |e| {
-        if e.operation == OP_INSERT && e.domain == DOM_UNKEYED {
+        if e.operation == KJ_INSERT && e.domain == DOM_UNKEYED {
             rows = rows.wrapping_add(e.after_key as u64);
-        } else if e.operation == OP_INSERT && e.domain == DOM_ENTITY {
+        } else if e.operation == KJ_INSERT && e.domain == DOM_ENTITY {
             rows = rows.wrapping_add(1);
         }
         true

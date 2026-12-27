@@ -28,7 +28,7 @@ use sift_agg_vexpr::group_ops::{
 use sift_agg_vexpr::vexpr_plan::{
     BinaryPlan, FuncPlan, SPK_F64, SPK_INT, SPK_NUM, SPK_WIDE, SVEC_DATUM, SVEC_F64, SVEC_I32,
     SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVX_ADD, SVX_DATE_TRUNC, SVX_EXTRACT, SVX_MOD,
-    VOP_FLAG_FLOAT4, VOP_FLAG_INT2, VexprDomain, cmp_op_of, decode_const_datum, domain_of,
+    VEXPR_FLAG_FLOAT4, VEXPR_FLAG_INT2, VexprDomain, cmp_op_of, decode_const_datum, domain_of,
     f4_bits_to_f64, input_attno, input_col, plan_any_set, plan_binary, plan_calendar, plan_func,
     plan_unary_neg, plan_value_vec, pow10_for_scale, prep_filter_mask,
 };
@@ -391,7 +391,7 @@ fn vexpr_plan_lowering_and_filter_prep() {
         plan_binary("+", 21, 21, 21, 0, false),
         BinaryPlan::Arith {
             kind: SVX_ADD,
-            flags: VOP_FLAG_INT2,
+            flags: VEXPR_FLAG_INT2,
             is_num: false
         }
     );
@@ -399,7 +399,7 @@ fn vexpr_plan_lowering_and_filter_prep() {
         plan_binary("+", 700, 700, 700, 0, false),
         BinaryPlan::Arith {
             kind: SVX_ADD,
-            flags: VOP_FLAG_FLOAT4,
+            flags: VEXPR_FLAG_FLOAT4,
             is_num: false
         }
     );
@@ -425,13 +425,13 @@ fn vexpr_plan_lowering_and_filter_prep() {
             is_num: false
         }
     );
-    assert_eq!(plan_unary_neg("-", 21, 21), Some(VOP_FLAG_INT2));
+    assert_eq!(plan_unary_neg("-", 21, 21), Some(VEXPR_FLAG_INT2));
     assert_eq!(plan_unary_neg("+", 23, 23), None);
 
     assert_eq!(
         plan_func("abs", 21, 21, 21, SVEC_I32),
         FuncPlan::Abs {
-            flags: VOP_FLAG_INT2
+            flags: VEXPR_FLAG_INT2
         }
     );
     assert_eq!(plan_func("int4", 23, 23, 23, SVEC_I32), FuncPlan::Identity);

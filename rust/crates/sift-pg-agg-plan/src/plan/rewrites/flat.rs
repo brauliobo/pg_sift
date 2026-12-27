@@ -25,7 +25,7 @@ use crate::plan::abi::rewrite::{
     CSiftAggKey, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, RELKIND_RELATION,
     REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_CONST as TAG_CONST,
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR,
-    TAG_OP_EXPR, TYPECACHE_BTREE_OPFAMILY, TYPECACHE_EQ_OPR, TYPECACHE_LT_OPR,
+    TAG_OPER_EXPR, TYPECACHE_BTREE_OPFAMILY, TYPECACHE_EQ_OPR, TYPECACHE_LT_OPR,
 };
 use crate::plan::bridge::ast_helpers::{
     add_nulling_relids_impl, add_sort_clause_impl, coll_det, group_exprs_ptr, ungroup_expr_impl,
@@ -499,7 +499,7 @@ impl FlatRewriteHost for PlIrHost {
         let u = ptr_u(c);
         let mut inp = KeyEqInput::default();
         let (mut lv, mut rv) = (0u64, 0u64);
-        if tag_of(u) == TAG_OP_EXPR {
+        if tag_of(u) == TAG_OPER_EXPR {
             let eo = node_get(14, u, 0);
             if list_len(eo[3]) == 2 {
                 let l = list_nth(eo[3], 0)?;

@@ -21,7 +21,7 @@ use crate::consts::{
 };
 use crate::group::fast::sift_pack_get;
 
-const SIFT_AGG_FSUM_TOP_SHIFT: u32 = 48;
+const SIFT_AGG_FSUM_HI_SHIFT: u32 = 48;
 const SIFT_AGG_FSUM_F8_SAFE_TOP: i32 = 79;
 const SIFT_AGG_FSUM_F4_SAFE_TOP: i32 = 44;
 
@@ -71,7 +71,7 @@ fn state_may_overflow(a: &CSiftAggCall, acc: &CAggAcc) -> bool {
             || !(sx.abs() < f64::from_bits(0x58f0_0000_0000_0000)
                 && sxx < f64::from_bits(0x71f0_0000_0000_0000));
     }
-    let top = ((((acc.n as u64) >> SIFT_AGG_FSUM_TOP_SHIFT) & 0xff) as i32) - 1;
+    let top = ((((acc.n as u64) >> SIFT_AGG_FSUM_HI_SHIFT) & 0xff) as i32) - 1;
     let is_f4_sum = typid == FLOAT4OID && kind_base(kind) == SAGG_SUM;
     top >= if is_f4_sum {
         SIFT_AGG_FSUM_F4_SAFE_TOP

@@ -13,7 +13,7 @@ use sift_planner::plan_rewrites::dispatch_entry;
 
 use crate::ile::safety_pred::agg_op_strategy;
 use crate::plan::abi::rewrite::{
-    AGG_OP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
+    AGG_CMP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
     REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
     REWRITE_TAG_COALESCE as TAG_COALESCE, REWRITE_TAG_DISTINCT_EXPR as TAG_DISTINCT_EXPR,
     REWRITE_TAG_JSON_EXPR as TAG_JSON_EXPR, REWRITE_TAG_LIST as TAG_LIST,
@@ -21,7 +21,7 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_ROW_CMP as TAG_ROW_CMP, REWRITE_TAG_SUBLINK as TAG_SUBLINK,
     REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR,
     REWRITE_TAG_WINDOW_FUNC as TAG_WINDOW_FUNC, TAG_BOOL_EXPR, TAG_CASE_WHEN, TAG_COERCE_IO,
-    TAG_FUNC_EXPR, TAG_MINMAX_EXPR, TAG_NULL_TEST, TAG_OP_EXPR,
+    TAG_FUNC_EXPR, TAG_MINMAX_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR,
 };
 use crate::plan::bridge::ast_helpers::{
     collect_union_arms_impl, query_is_simple_arm_impl, single_rel_query_impl,
@@ -62,7 +62,7 @@ fn lu_tag_info(a: u64) -> Result<[u64; 4], SiftError> {
         return Ok([0; 4]);
     }
     const TBL: &[(u64, u32, u64, u64, usize, usize)] = &[
-        (TAG_OP_EXPR, 14, 0, 3, 0, 3),
+        (TAG_OPER_EXPR, 14, 0, 3, 0, 3),
         (TAG_DISTINCT_EXPR, 36, 0, 4, 0, 2),
         (TAG_FUNC_EXPR, 15, 0, 5, 0, 3),
         (TAG_BOOL_EXPR, 16, 0, 6, 0, 1),
@@ -380,7 +380,7 @@ fn lu_ext_dispatch(
                         u64::from(opno),
                         u64::from(lt)
                     )? as i64 as i32
-                        == AGG_OP_NE;
+                        == AGG_CMP_NE;
                     out[0] = u64::from(hj || ne);
                 }
             }

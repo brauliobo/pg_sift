@@ -356,7 +356,7 @@ unsafe fn rcache_lookup_ref_inner(
     Ok(hit)
 }
 
-/// Non-throwing root bytes parser for Rust `ffi_guard!` callers.
+/// Non-throwing root bytes parser for Rust `ffi_guard` callers.
 ///
 /// # Safety
 /// `raw` holds `len` bytes; `out` is writable.
@@ -384,7 +384,7 @@ pub(crate) unsafe fn parse_root_bytes_try(
     Ok(true)
 }
 
-/// Non-throwing root cache lookup for Rust `ffi_guard!` callers.
+/// Non-throwing root cache lookup for Rust `ffi_guard` callers.
 ///
 /// # Safety
 /// Pointers follow `sift_transform_root_cache_lookup` invariants.
@@ -462,7 +462,7 @@ pub(crate) unsafe fn rcache_lookup_try(
     }
 }
 
-/// Non-throwing part-keyed root cache lookup for Rust `ffi_guard!` callers.
+/// Non-throwing part-keyed root cache lookup for Rust `ffi_guard` callers.
 ///
 /// # Safety
 /// `rel` and `out` must be valid.
@@ -491,7 +491,7 @@ pub(crate) unsafe fn rcache_lookup_part_try(
     }
 }
 
-/// Non-throwing root cache install for Rust `ffi_guard!` callers.
+/// Non-throwing root cache install for Rust `ffi_guard` callers.
 ///
 /// # Safety
 /// `rel`, `sref`, `raw`, and optional `root_ext`/`pin_out` match C invariants.
@@ -553,7 +553,7 @@ pub(crate) unsafe fn rcache_install_try(
     }
 }
 
-/// Non-throwing `sift_transform_read_root` for Rust `ffi_guard!` callers.
+/// Non-throwing `sift_transform_read_root` for Rust `ffi_guard` callers.
 ///
 /// # Safety
 /// `rel` and `out` must be valid.

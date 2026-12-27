@@ -573,7 +573,7 @@ SiftStatus sift_pg_f2exec_exec_copy_slot(void *p_0, void *p_1, bool b_0, SiftErr
 					b_0 ? (void) (((TupleTableSlot *) p_0)->tts_tid = ((TupleTableSlot *) p_1)->tts_tid) : (void) 0);
 	);
 }
-SiftStatus sift_pg_f2exec_tts_ops(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((TupleTableSlot *) p_0)->tts_ops == ((TupleTableSlot *) p_1)->tts_ops)); }
+SiftStatus sift_pg_f2exec_tts_ops_eq(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ((TupleTableSlot *) p_0)->tts_ops == ((TupleTableSlot *) p_1)->tts_ops)); }
 SiftStatus sift_pg_f2exec_exec_qual(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = ExecQual((ExprState *) p_0, (ExprContext *) p_1))); }
 SiftStatus sift_pg_f2exec_reset_expr_context(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(ResetExprContext((ExprContext *) p_0)); }
 SiftStatus sift_pg_f2exec_ecxt_scantuple(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (((ExprContext *) p_0)->ecxt_scantuple = (TupleTableSlot *) p_1)); }

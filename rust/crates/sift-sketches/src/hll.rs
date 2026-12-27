@@ -22,7 +22,7 @@ pub const HLL_SPARSE_LIMIT: usize = 4096;
 /// Wire header length in bytes (matching `SIFT_HLL_HDR`).
 pub const HLL_HDR_LEN: usize = 8;
 /// Maximum rank value `65 - p = 51` (matching `SIFT_HLL_TOP_RANK`).
-pub const HLL_TOP_RANK: u8 = 65 - HLL_P;
+pub const HLL_MAX_RANK: u8 = 65 - HLL_P;
 /// Stored form tag: sorted 3-byte sparse list (matching `SIFT_HLL_LIST`).
 pub const HLL_FORM_LIST: u8 = 1;
 /// Stored form tag: 6-bit packed dense registers (matching `SIFT_HLL_DENSE`).
@@ -48,7 +48,7 @@ const fn pow2_neg(k: usize) -> f64 {
 }
 
 /// Computes the rounded HyperLogLog cardinality estimate from rank histogram `cnt`.
-pub fn estimate_from_rank_counts(cnt: &[u32; HLL_TOP_RANK as usize + 1]) -> u64 {
+pub fn estimate_from_rank_counts(cnt: &[u32; HLL_MAX_RANK as usize + 1]) -> u64 {
     if cnt[0] as usize == HLL_M {
         return 0;
     }
@@ -166,7 +166,7 @@ impl Hll {
         let rank = if w != 0 {
             (w.leading_zeros() + 1) as u8
         } else {
-            HLL_TOP_RANK
+            HLL_MAX_RANK
         };
         self.put(reg, rank);
     }
@@ -190,7 +190,7 @@ impl Hll {
 
     fn put(&mut self, reg: u32, rank: u8) {
         debug_assert!((reg as usize) < HLL_M);
-        debug_assert!((1..=HLL_TOP_RANK).contains(&rank));
+        debug_assert!((1..=HLL_MAX_RANK).contains(&rank));
 
         match &mut self.repr {
             Repr::Dense(regs) => {
@@ -404,7 +404,7 @@ impl Hll {
                     if (e >> 20) != 0
                         || i64::from(reg) <= prev
                         || rank < 1
-                        || rank > u32::from(HLL_TOP_RANK)
+                        || rank > u32::from(HLL_MAX_RANK)
                     {
                         return Err(corrupt("HLL list entry invalid or not strictly ascending"));
                     }
@@ -424,7 +424,7 @@ impl Hll {
                 for g in 0..(HLL_M / 4) {
                     let unpacked = unpack6_group(payload, g);
                     for v in unpacked {
-                        if v > HLL_TOP_RANK {
+                        if v > HLL_MAX_RANK {
                             return Err(corrupt("HLL dense register rank exceeds top rank"));
                         }
                         set += usize::from(v != 0);

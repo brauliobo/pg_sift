@@ -2,6 +2,7 @@
 //! seeding `SiftAggExt` dimensions, keys, VALUES uniqueness/disjointness proofs,
 //! and probe-raise / empty-reads flags.
 
+use super::host::AggJoinOp;
 use sift_abi::pg::BOOLOID;
 use sift_abi::pg::FLOAT4OID;
 use sift_abi::pg::FLOAT8OID;
@@ -10,9 +11,8 @@ use std::cmp::Ordering;
 use super::common_ops::{dim_dense_bytes, in_target, key_type_ok};
 use super::host::{
     CLS_NONE, ELEM_UNNEST, EMPTY_ALL, EMPTY_FIRST, EMPTY_NONE, JM_INNER_EQUI, JM_LEFT_EQUI,
-    JM_RANGE_LEFT, JM_RANGE_SMALL, JoinHost, NTAG_VAR, OP_CONTAIN_VOLATILE, OP_EXPR_TYPE,
-    OP_PGEXPR_PLAN_OK, OP_RINFOS_RAISE, OP_SIFT_CLASS, OP_VAR_INFO, OP_WALK_EXPR_CHILDREN,
-    RTE_KIND_VALUES, SERIES_DIM, SRC_DIM, star_filters, star_keeps_fact, star_period,
+    JM_RANGE_LEFT, JM_RANGE_SMALL, JoinHost, NTAG_VAR, RTE_KIND_VALUES, SERIES_DIM, SRC_DIM,
+    star_filters, star_keeps_fact, star_period,
 };
 
 // Module-local ext ops for seed.c
@@ -90,7 +90,7 @@ fn values_period_disjoint<H: JoinHost>(
         return Ok(true);
     }
     let dk = h.shape_dim_key(sh, d, 0)?;
-    let key_vi = h.pg(OP_VAR_INFO, dk.key_var, 0, 0)?;
+    let key_vi = h.pg(AggJoinOp::VarInfo as u32, dk.key_var, 0, 0)?;
     let key_att = (key_vi[0] >> 32) as i32;
     let key_ty = (key_vi[1] & 0xffff_ffff) as u32;
     let tc = h.ext(
@@ -106,8 +106,8 @@ fn values_period_disjoint<H: JoinHost>(
         return Ok(false);
     }
     if dk.kexpr != 0
-        && (h.pg(OP_CONTAIN_VOLATILE, dk.kexpr, 0, 0)?[0] != 0
-            || h.pg(OP_PGEXPR_PLAN_OK, 0, dk.kexpr, 0)?[0] == 0)
+        && (h.pg(AggJoinOp::ContainVolatile as u32, dk.kexpr, 0, 0)?[0] != 0
+            || h.pg(AggJoinOp::PgexprPlanOk as u32, 0, dk.kexpr, 0)?[0] == 0)
     {
         return Ok(false);
     }
@@ -198,7 +198,7 @@ fn values_equi_unique<H: JoinHost>(h: &H, root: u64, sh: u64, d: usize) -> Resul
     if nrows <= 1 {
         return Ok(true);
     }
-    let att = (h.pg(OP_VAR_INFO, dk.key_var, 0, 0)?[0] >> 32) as i32;
+    let att = (h.pg(AggJoinOp::VarInfo as u32, dk.key_var, 0, 0)?[0] >> 32) as i32;
     let mut vals: Vec<u64> = Vec::new();
     for row in h.list_ptrs(vlist)? {
         let cell = h.ext(SD_EXT_VALUES_EQUI_EVAL, row, 0, att, &[], &[], &mut [])?;
@@ -314,7 +314,7 @@ pub(crate) fn seed_dims<H: JoinHost>(
         let mut ftype0 = 0u32;
         for k in 0..jd.nkeys {
             let dk = h.shape_dim_key(sh, d, k)?;
-            let kvi = h.pg(OP_VAR_INFO, dk.key_var, 0, 0)?;
+            let kvi = h.pg(AggJoinOp::VarInfo as u32, dk.key_var, 0, 0)?;
             let kvarno = (kvi[0] & 0xffff_ffff) as u32;
             let kattno = (kvi[0] >> 32) as i32;
             let ktype = (kvi[1] & 0xffff_ffff) as u32;
@@ -330,19 +330,19 @@ pub(crate) fn seed_dims<H: JoinHost>(
                     return Ok(false);
                 }
                 for vr in h.list_ptrs(sk[1])? {
-                    let att = (h.pg(OP_VAR_INFO, vr, 0, 0)?[0] >> 32) as i32;
+                    let att = (h.pg(AggJoinOp::VarInfo as u32, vr, 0, 0)?[0] >> 32) as i32;
                     let col_info =
                         h.ext(SD_EXT_SEED_KEY_EXPR, plan, 0, -(att + 1), &[], &[], &mut [])?;
                     let bad = if col_info[0] as u32 == SRC_DIM {
                         !dim_payload_ok(&dim_modes, col_info[1] as i32, d as i32)
                     } else {
-                        h.pg(OP_SIFT_CLASS, col_info[2], 0, 0)?[0] as u32 == CLS_NONE
+                        h.pg(AggJoinOp::SiftClass as u32, col_info[2], 0, 0)?[0] as u32 == CLS_NONE
                     };
                     if bad {
                         return Ok(false);
                     }
                 }
-                let fty = h.pg(OP_EXPR_TYPE, dk.probe, 0, 0)?[0] as u32;
+                let fty = h.pg(AggJoinOp::ExprType as u32, dk.probe, 0, 0)?[0] as u32;
                 if k == 0 {
                     ftype0 = fty;
                 }
@@ -447,12 +447,12 @@ fn rcol_in_expr<H: JoinHost>(h: &H, n: u64, attno: i32) -> Result<bool, H::Error
         return Ok(false);
     }
     if h.node_tag(n)? == NTAG_VAR {
-        let va = (h.pg(OP_VAR_INFO, n, 0, 0)?[0] >> 32) as i32;
+        let va = (h.pg(AggJoinOp::VarInfo as u32, n, 0, 0)?[0] >> 32) as i32;
         if va == attno {
             return Ok(true);
         }
     }
-    let ch = h.pg(OP_WALK_EXPR_CHILDREN, n, 0, 0)?[0];
+    let ch = h.pg(AggJoinOp::WalkExprChildren as u32, n, 0, 0)?[0];
     for c in h.list_ptrs(ch)? {
         if rcol_in_expr(h, c, attno)? {
             return Ok(true);
@@ -489,7 +489,7 @@ pub(crate) fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, 
     if !elem_semi && !has_test_dims {
         nmain = ndims;
     }
-    let quals_first = h.pg(OP_RINFOS_RAISE, root, fact_bri, 0)?[0] != 0;
+    let quals_first = h.pg(AggJoinOp::RinfosRaise as u32, root, fact_bri, 0)?[0] != 0;
     let empty_reads = if elem_semi && nmain == 0 {
         if quals_first || elem_fn != ELEM_UNNEST || has_elem_array {
             EMPTY_ALL

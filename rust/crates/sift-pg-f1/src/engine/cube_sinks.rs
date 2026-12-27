@@ -7,7 +7,7 @@ use core::ptr;
 use sift_pg_base::host_result;
 
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
-use sift_abi::col::SIFT_COLOP_CONTAINS;
+use sift_abi::col::SIFT_COL_CMP_CONTAINS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
@@ -584,7 +584,7 @@ pub(crate) unsafe fn sift_rs_f1_dict_count_begin(
     };
     let mut ok = false;
     unsafe { sift_cpg_f1_dc_extract(a, scan, cx, &mut bi, &mut ok) }?;
-    if !ok || bi.op == SIFT_COLOP_CONTAINS as c_int {
+    if !ok || bi.op == SIFT_COL_CMP_CONTAINS as c_int {
         return Ok(());
     }
     let val = if bi.val_len > 0 && !bi.val_ptr.is_null() {

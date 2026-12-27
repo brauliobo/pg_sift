@@ -2,7 +2,7 @@
 
 use super::dict_search::*;
 use crate::abi::bm::SIFT_COL_FORMAT_TSIG;
-use crate::core::ctest::{SIFT_COLOP_CONTAINS, SIFT_COLOP_ICONTAINS};
+use crate::core::ctest::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS};
 use crate::host::{sift_cseg_dict_asked, sift_cseg_dict_nokeep, sift_cseg_dict_spent};
 use crate::seg::dict::{
     cdict_hash_cb, cdict_hash_pos, cdict_hash_slot, cdict_hash_slots, cseg_dict_impl,
@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_look_match_blocks(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = look as *mut DictLookC;
-        let cnt = if (op as u32) == SIFT_COLOP_CONTAINS || (op as u32) == SIFT_COLOP_ICONTAINS {
+        let cnt = if (op as u32) == SIFT_COL_CMP_CONTAINS || (op as u32) == SIFT_COL_CMP_ICONTAINS {
             let mut passed = 0u32;
             look_contains(l, op, c, nvals, lut, &mut passed)?
         } else {
@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
         let mut p = 0u32;
         let _ = look_contains(
             l,
-            SIFT_COLOP_CONTAINS as c_int,
+            SIFT_COL_CMP_CONTAINS as c_int,
             &c,
             1,
             lut.as_mut_ptr(),

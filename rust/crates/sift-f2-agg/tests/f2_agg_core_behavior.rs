@@ -20,7 +20,7 @@ use sift_f2_agg::map_preagg::fold_cover::{
 use sift_f2_agg::preagg::core_bind::{
     ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS, ASRC_NONE, ASRC_ROWS, BOOLOID,
     ColDefInfo, FLOAT8OID, INT4OID, NUMERICOID, PreaggBindAggInput, SAGG_BOOL_OR, SAGG_GEN_PG,
-    SAGG_MIN, SAGG_SUM, SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLOP_GE,
+    SAGG_MIN, SAGG_SUM, SIFT_COL_CMP_GE, SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR,
     SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_INT8, SIFT_COLT_TEXT,
     SIFT_PDIM_NULLFLAG, SIFT_PMEAS_NUM64, TEXTOID, bind_preagg_agg_core, find_cube_dim,
     find_cube_meas, hybrid_range_pred_ok, preagg_dict_gen, preagg_excl_subtractable,
@@ -862,7 +862,7 @@ fn scan_fill_live_and_core_bind_engines() {
         assert_eq!(ranged, (3..=6).contains(&op), "op {op}");
     }
     assert!(!hybrid_range_pred_ok(
-        SIFT_COLOP_GE,
+        SIFT_COL_CMP_GE,
         1,
         false,
         false,
@@ -873,7 +873,7 @@ fn scan_fill_live_and_core_bind_engines() {
         }
     ));
     assert!(!hybrid_range_pred_ok(
-        SIFT_COLOP_GE,
+        SIFT_COL_CMP_GE,
         1,
         false,
         false,

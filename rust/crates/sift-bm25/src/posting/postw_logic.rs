@@ -75,7 +75,6 @@ pub struct CBmw128 {
 }
 
 /// Layout plan returned by `plan_encode` for in-memory posting blob emission.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct PostwEncodePlan {
     pub ng: u32,

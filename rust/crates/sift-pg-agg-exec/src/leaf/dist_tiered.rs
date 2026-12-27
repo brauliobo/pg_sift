@@ -1,5 +1,6 @@
 //! Tiered & fused distinct Rust host implementations.
 
+use crate::leaf::LeafOp;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -21,9 +22,9 @@ use crate::host::sift_tiered_finalize;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 
+use crate::leaf::SiftAggLeafArgs;
 use crate::leaf::dist::{FusedSpillWrap, fused_spill_wrap_drop, register_owned_wrap};
 use crate::leaf::dist_rows::{DrainCtx, group_dist_put_slot_prefix, sift_r3_dist_row_to_dist_pg};
-use crate::leaf::{LOP_DU64G_OP, LOP_FUSED_OP, SiftAggLeafArgs};
 
 // ---- `agg_exec_host_first.c` tiered & fused distinct replacements ----
 
@@ -420,7 +421,7 @@ unsafe fn try_run_emit_with_by_gid(
             off,
             st: Ok(()),
         };
-        if op == LOP_DU64G_OP {
+        if op == LeafOp::Du64gOp as u32 {
             super::direct::try_pg(|| {
                 crate::pipe::pg_exec::sift_du64g_set_budget(target.cast(), avail);
                 crate::pipe::pg_exec::sift_du64g_groups(target.cast(), cb, (&raw mut ctx).cast());
@@ -448,7 +449,7 @@ pub(crate) unsafe fn dt_gflat_emit(
             set,
             (*set).ht.inline_ext,
             by_gid_io,
-            LOP_DU64G_OP,
+            LeafOp::Du64gOp as u32,
             3,
             *(*set).dstate.gflat.add(k as usize),
             tier3_emit_cb as *const () as *mut c_void,
@@ -472,7 +473,7 @@ pub(crate) unsafe fn dt_fused_finish_one(
             set,
             (*set).nk > 0 && (*set).ht.inline_ext,
             by_gid_io,
-            LOP_FUSED_OP,
+            LeafOp::FusedOp as u32,
             2,
             *(*set).dstate.fused.add(f as usize),
             fused_finish_cb as *const () as *mut c_void,
@@ -594,7 +595,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
             }
         };
         let a = SiftAggLeafArgs::new(&[fd, cb, (&raw mut ctx).cast()], &[3], &[]);
-        let st = a.dispatch(LOP_FUSED_OP).map(|_| ());
+        let st = a.dispatch(LeafOp::FusedOp as u32).map(|_| ());
         sift_pg_base::guard::free_opt(by_gid);
         sift_dkey_free(&raw mut k);
         group_dist_note_peak(g.cast());
@@ -609,7 +610,7 @@ pub(crate) unsafe fn dt_fused_create(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let [_, value, ..] = SiftAggLeafArgs::new(&[cx.cast()], &[0, avail], &[])
-            .dispatch(LOP_FUSED_OP)?
+            .dispatch(LeafOp::FusedOp as u32)?
             .p;
         *out = value;
     }
@@ -635,7 +636,7 @@ pub(crate) unsafe fn dt_fused_add_batch(
             &[1, n.into()],
             &[],
         )
-        .dispatch(LOP_FUSED_OP)?
+        .dispatch(LeafOp::FusedOp as u32)?
         .u;
         *done_out = value as u32;
     }

@@ -16,7 +16,7 @@ pub const TOUCHED_INDEXED_AT: usize = 32;
 pub const TOUCHED_CHUNK_SHIFT: usize = 9;
 pub const TOUCHED_CHUNK: usize = 1 << TOUCHED_CHUNK_SHIFT;
 pub const TOUCHED_SPILL_AT: usize = 65_536;
-pub const TOP_SUB_TRANSACTION_ID: u32 = 1;
+pub const ROOT_SUB_TRANSACTION_ID: u32 = 1;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct TouchedOwner {
@@ -356,8 +356,8 @@ impl<S: TouchedStorage> TouchedCore<S> {
     pub fn should_spill(&self, sub: u32) -> bool {
         self.ntouched >= TOUCHED_SPILL_AT
             && self.subs.len() == 1
-            && self.subs[0].sub == TOP_SUB_TRANSACTION_ID
-            && sub == TOP_SUB_TRANSACTION_ID
+            && self.subs[0].sub == ROOT_SUB_TRANSACTION_ID
+            && sub == ROOT_SUB_TRANSACTION_ID
             && self.nstaged == 0
     }
 

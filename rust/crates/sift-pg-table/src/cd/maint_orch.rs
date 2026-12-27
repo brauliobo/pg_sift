@@ -24,7 +24,7 @@ use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::host::{sift_col_delta_collected, sift_col_delta_collector_free};
 use crate::types::CSiftColDeltaCollector;
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
-use sift_pg_base::guard::host_try;
+use sift_pg_base::guard::call_host;
 
 use crate::common::SIFT_CD_ATT_TID_REMAP;
 
@@ -393,7 +393,7 @@ pub unsafe fn mc_build_slot_rs(
                             }
                         } else {
                             let mut sm = ptr::null_mut();
-                            let st = host_try(|eb| {
+                            let st = call_host(|eb| {
                                 if sift_col_delta_collected(n.tail.cast::<CSiftColDeltaCollector>())
                                     == 0
                                 {

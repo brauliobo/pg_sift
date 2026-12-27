@@ -31,7 +31,7 @@ use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::SiftSegEntryC;
 
 use crate::consts::SIFT_COL_FORMAT_KINDS;
-use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
+use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 const TYPES_VALS: u32 =
     (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
 
@@ -80,7 +80,7 @@ unsafe fn chunk_filter_impl(
         let schema: *const SiftColSchema = src_field(src, CS_OFF_SCHEMA);
         let def = (*schema).cols.add((*p).col as usize);
         let nulltest =
-            ((*p).op as u32) == SIFT_COLOP_ISNULL || ((*p).op as u32) == SIFT_COLOP_NOTNULL;
+            ((*p).op as u32) == SIFT_COL_CMP_ISNULL || ((*p).op as u32) == SIFT_COL_CMP_NOTNULL;
         let inl = !nulltest && unit_inline_impl(cu, (*p).col, err)?;
         let old = sift_r3_mcxt_switch(src_field(src, CS_OFF_ARENA));
         let body = (|| -> Result<bool, SiftStatus> {
@@ -140,7 +140,7 @@ unsafe fn chunk_filter_impl(
                             }))?;
                             *merged = window;
                         }
-                    } else if ((*p).op as u32) == SIFT_COLOP_EQ {
+                    } else if ((*p).op as u32) == SIFT_COL_CMP_EQ {
                         check_status(crate::guard::run_ffi(err, || {
                             filter_run_window_try(cu, (*p).col, &m, &c, sel, &mut window)
                         }))?;

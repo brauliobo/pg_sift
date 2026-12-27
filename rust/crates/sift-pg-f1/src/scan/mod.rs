@@ -64,7 +64,7 @@ pub use crate::consts::{
 };
 
 pub use crate::consts::{SIFT_COL_META_FLAG, SIFT_COLENC_CC, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM};
-pub use sift_abi::col::{SIFT_COLOP_CONTAINS, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX};
+pub use sift_abi::col::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX};
 pub const COL_MARK_ROW_PRICE: f64 = 320.0;
 pub const COL_DV_UNIT_PRICE: f64 = 2000.0;
 pub const COL_DV_ROW_PRICE: f64 = 80.0;

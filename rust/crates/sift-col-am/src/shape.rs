@@ -1,5 +1,6 @@
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE,
 };
 
 pub use crate::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -16,12 +17,12 @@ pub const CIDROID: u32 = 650;
 pub const DATEVAL_NOBEGIN: i64 = i32::MIN as i64;
 pub const DATEVAL_NOEND: i64 = i32::MAX as i64;
 
-pub(crate) const COLOP_EQ: i32 = SIFT_COLOP_EQ as i32;
-pub(crate) const COLOP_LT: i32 = SIFT_COLOP_LT as i32;
-pub(crate) const COLOP_LE: i32 = SIFT_COLOP_LE as i32;
-pub(crate) const COLOP_GT: i32 = SIFT_COLOP_GT as i32;
-pub(crate) const COLOP_GE: i32 = SIFT_COLOP_GE as i32;
-pub(crate) const COLOP_NE: i32 = SIFT_COLOP_NE as i32;
+pub(crate) const COL_CMP_EQ: i32 = SIFT_COL_CMP_EQ as i32;
+pub(crate) const COL_CMP_LT: i32 = SIFT_COL_CMP_LT as i32;
+pub(crate) const COL_CMP_LE: i32 = SIFT_COL_CMP_LE as i32;
+pub(crate) const COL_CMP_GT: i32 = SIFT_COL_CMP_GT as i32;
+pub(crate) const COL_CMP_GE: i32 = SIFT_COL_CMP_GE as i32;
+pub(crate) const COL_CMP_NE: i32 = SIFT_COL_CMP_NE as i32;
 
 pub(crate) const COLW_NONE: i32 = 0;
 pub const COLW_NONNULL: i32 = 2;
@@ -160,10 +161,10 @@ impl ShapePlan {
 
     fn push_between(&mut self, alt: usize, col: i32, lo: i64, hi: i64) {
         if lo > i64::MIN {
-            self.push(alt, col, COLOP_GE, lo);
+            self.push(alt, col, COL_CMP_GE, lo);
         }
         if hi < i64::MAX {
-            self.push(alt, col, COLOP_LE, hi);
+            self.push(alt, col, COL_CMP_LE, hi);
         }
     }
 
@@ -203,17 +204,17 @@ pub fn build_unary_plan(col: i32, elem_oid: u32, op: i32) -> ShapePlan {
         COLW_R_NONEMPTY | COLW_R_LOWER_FIN | COLW_R_UPPER_FIN | COLW_R_LOWER_EXC | COLW_R_UPPER_EXC
     );
     match op {
-        COLW_R_EMPTY => p.push(0, s, COLOP_EQ, SPAN_NONE),
-        COLW_R_NONEMPTY => p.push(0, s, COLOP_LT, SPAN_NONE),
-        COLW_R_LOWER_INF => p.push(0, s, COLOP_EQ, i64::MIN),
-        COLW_R_LOWER_FIN => p.push(0, s, COLOP_GT, i64::MIN),
-        COLW_R_UPPER_INF => p.push(0, e, COLOP_EQ, i64::MAX),
-        COLW_R_UPPER_FIN => p.push(0, e, COLOP_LT, i64::MAX),
+        COLW_R_EMPTY => p.push(0, s, COL_CMP_EQ, SPAN_NONE),
+        COLW_R_NONEMPTY => p.push(0, s, COL_CMP_LT, SPAN_NONE),
+        COLW_R_LOWER_INF => p.push(0, s, COL_CMP_EQ, i64::MIN),
+        COLW_R_LOWER_FIN => p.push(0, s, COL_CMP_GT, i64::MIN),
+        COLW_R_UPPER_INF => p.push(0, e, COL_CMP_EQ, i64::MAX),
+        COLW_R_UPPER_FIN => p.push(0, e, COL_CMP_LT, i64::MAX),
         COLW_R_LOWER_INC => {
-            p.push(0, s, COLOP_GT, i64::MIN);
-            p.push(0, s, COLOP_LT, SPAN_NONE);
+            p.push(0, s, COL_CMP_GT, i64::MIN);
+            p.push(0, s, COL_CMP_LT, SPAN_NONE);
             if elem_oid == DATEOID {
-                p.push(0, s, COLOP_NE, 2 * DATEVAL_NOBEGIN + 1);
+                p.push(0, s, COL_CMP_NE, 2 * DATEVAL_NOBEGIN + 1);
             }
             p.parity = if continuous { s } else { 0 };
         }
@@ -225,25 +226,25 @@ pub fn build_unary_plan(col: i32, elem_oid: u32, op: i32) -> ShapePlan {
                 if elem_oid == DATEOID {
                     p.push_pair(
                         s,
-                        COLOP_LE,
+                        COL_CMP_LE,
                         2 * DATEVAL_NOBEGIN + 1,
                         s,
-                        COLOP_NE,
+                        COL_CMP_NE,
                         2 * DATEVAL_NOBEGIN,
                     );
                 } else {
-                    p.push(0, s, COLOP_EQ, i64::MIN);
+                    p.push(0, s, COL_CMP_EQ, i64::MIN);
                 }
-                p.push(1, s, COLOP_EQ, SPAN_NONE);
+                p.push(1, s, COL_CMP_EQ, SPAN_NONE);
             }
         }
         COLW_R_UPPER_INC => {
             if elem_oid == INT4OID || elem_oid == INT8OID {
                 p.verdict = COLW_NONE;
             } else if elem_oid == DATEOID {
-                p.push(0, e, COLOP_EQ, 2 * DATEVAL_NOEND);
+                p.push(0, e, COL_CMP_EQ, 2 * DATEVAL_NOEND);
             } else {
-                p.push(0, e, COLOP_GT, SPAN_NEVER);
+                p.push(0, e, COL_CMP_GT, SPAN_NEVER);
                 p.parity = e;
             }
         }
@@ -251,7 +252,7 @@ pub fn build_unary_plan(col: i32, elem_oid: u32, op: i32) -> ShapePlan {
             if elem_oid == INT4OID || elem_oid == INT8OID {
                 p.verdict = COLW_NONNULL;
             } else if elem_oid == DATEOID {
-                p.push(0, e, COLOP_NE, 2 * DATEVAL_NOEND);
+                p.push(0, e, COL_CMP_NE, 2 * DATEVAL_NOEND);
             } else {
                 p.push_notnull_parity(e);
             }
@@ -277,9 +278,9 @@ pub fn build_inet_plan(col: i32, mut op: i32, is_v4: bool, bits: i32, prefix: u6
     }
     match op {
         COLW_N_EQ => {
-            p.push(0, lane, COLOP_EQ, node);
+            p.push(0, lane, COL_CMP_EQ, node);
             if is_v4 {
-                p.push(0, lane + 1, COLOP_EQ, inet_v4_host_bits(prefix, bits));
+                p.push(0, lane + 1, COL_CMP_EQ, inet_v4_host_bits(prefix, bits));
             }
         }
         COLW_N_SUBEQ => p.push_between(0, lane, lo, hi),
@@ -327,7 +328,7 @@ pub fn build_range_plan(col: i32, op: i32, fits: bool, empty: bool, lc: i64, uc:
         if op == COLW_R_CONTAINS {
             p.verdict = COLW_NONNULL;
         } else if op == COLW_R_CONTAINED {
-            p.push(0, col + 2, COLOP_LE, SPAN_NEVER);
+            p.push(0, col + 2, COL_CMP_LE, SPAN_NEVER);
         } else {
             p.verdict = COLW_NONE;
         }
@@ -336,34 +337,34 @@ pub fn build_range_plan(col: i32, op: i32, fits: bool, empty: bool, lc: i64, uc:
     let s = col + 1;
     let e = col + 2;
     match op {
-        COLW_R_CONTAINS => p.push_pair(s, COLOP_LE, lc, e, COLOP_GE, uc),
-        COLW_R_ELEM => p.push_pair(s, COLOP_LE, lc, e, COLOP_GE, lc),
+        COLW_R_CONTAINS => p.push_pair(s, COL_CMP_LE, lc, e, COL_CMP_GE, uc),
+        COLW_R_ELEM => p.push_pair(s, COL_CMP_LE, lc, e, COL_CMP_GE, lc),
         COLW_R_EQ => {
             p.push_between(0, s, lc, lc);
             p.push_between(0, e, uc, uc);
         }
-        COLW_R_CONTAINED => p.push_pair(s, COLOP_GE, lc, e, COLOP_LE, uc),
+        COLW_R_CONTAINED => p.push_pair(s, COL_CMP_GE, lc, e, COL_CMP_LE, uc),
         COLW_R_OVERLAPS => {
-            p.push_pair(s, COLOP_LE, uc, e, COLOP_GE, lc);
+            p.push_pair(s, COL_CMP_LE, uc, e, COL_CMP_GE, lc);
             if uc == i64::MAX && lc == i64::MIN {
-                p.push(0, e, COLOP_GT, SPAN_NEVER);
+                p.push(0, e, COL_CMP_GT, SPAN_NEVER);
             }
         }
-        COLW_R_BEFORE => p.push_pair(e, COLOP_GT, SPAN_NEVER, e, COLOP_LT, lc),
-        COLW_R_AFTER => p.push_pair(s, COLOP_LT, SPAN_NONE, s, COLOP_GT, uc),
-        COLW_R_OVERLEFT => p.push_pair(e, COLOP_GT, SPAN_NEVER, e, COLOP_LE, uc),
-        COLW_R_OVERRIGHT => p.push_pair(s, COLOP_LT, SPAN_NONE, s, COLOP_GE, lc),
+        COLW_R_BEFORE => p.push_pair(e, COL_CMP_GT, SPAN_NEVER, e, COL_CMP_LT, lc),
+        COLW_R_AFTER => p.push_pair(s, COL_CMP_LT, SPAN_NONE, s, COL_CMP_GT, uc),
+        COLW_R_OVERLEFT => p.push_pair(e, COL_CMP_GT, SPAN_NEVER, e, COL_CMP_LE, uc),
+        COLW_R_OVERRIGHT => p.push_pair(s, COL_CMP_LT, SPAN_NONE, s, COL_CMP_GE, lc),
         COLW_R_ADJACENT => {
             p.nalt = 0;
             if lc > i64::MIN {
                 let alt = p.nalt;
                 p.nalt += 1;
-                p.push(alt, e, COLOP_EQ, lc - 1);
+                p.push(alt, e, COL_CMP_EQ, lc - 1);
             }
             if uc < i64::MAX {
                 let alt = p.nalt;
                 p.nalt += 1;
-                p.push(alt, s, COLOP_EQ, uc + 1);
+                p.push(alt, s, COL_CMP_EQ, uc + 1);
             }
         }
         _ => {}

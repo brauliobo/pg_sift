@@ -28,8 +28,8 @@ pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
 pub use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS, SIFT_COLOP_IEQ,
-    SIFT_COLOP_IPREFIX, SIFT_COLOP_LE, SIFT_COLOP_LT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ,
+    SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
 
 pub(crate) const SIFT_LIKE_CONTAINS: u32 = 1;
@@ -105,11 +105,11 @@ pub const fn hybrid_array_output_type(typid: u32) -> bool {
 #[inline]
 pub const fn hybrid_btree_op(strat: i32) -> u32 {
     match strat {
-        1 => SIFT_COLOP_LT,
-        2 => SIFT_COLOP_LE,
-        3 => SIFT_COLOP_EQ,
-        4 => SIFT_COLOP_GE,
-        5 => SIFT_COLOP_GT,
+        1 => SIFT_COL_CMP_LT,
+        2 => SIFT_COL_CMP_LE,
+        3 => SIFT_COL_CMP_EQ,
+        4 => SIFT_COL_CMP_GE,
+        5 => SIFT_COL_CMP_GT,
         _ => 0,
     }
 }
@@ -163,13 +163,17 @@ pub fn hybrid_classify_string_lit(
         return HybridStringVerdict::Unsat;
     }
     let col_op = if shape == SIFT_LIKE_EQUAL {
-        SIFT_COLOP_IEQ
+        SIFT_COL_CMP_IEQ
     } else if shape == SIFT_LIKE_PREFIX {
-        SIFT_COLOP_IPREFIX
+        SIFT_COL_CMP_IPREFIX
     } else {
-        SIFT_COLOP_ICONTAINS
+        SIFT_COL_CMP_ICONTAINS
     };
-    let nvals = if col_op == SIFT_COLOP_ICONTAINS { 1 } else { 2 };
+    let nvals = if col_op == SIFT_COL_CMP_ICONTAINS {
+        1
+    } else {
+        2
+    };
     HybridStringVerdict::Pred { col_op, nvals }
 }
 

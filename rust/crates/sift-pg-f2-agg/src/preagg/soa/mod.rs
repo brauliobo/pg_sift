@@ -27,8 +27,8 @@ use crate::preagg::time::CSiftPreaggQual;
 use crate::source::totals::CAggAcc;
 use crate::two::star_read::{CSiftPreaggDimBound, CSiftPreaggReadSpec};
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE,
-    SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
 };
 use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
@@ -219,7 +219,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
     let uns = pag_dim_unsigned(kind);
     let b = &mut spr.dim_bound[du];
 
-    if pr.op == SIFT_COLOP_ISNULL {
+    if pr.op == SIFT_COL_CMP_ISNULL {
         spr.bound_mask |= 1u16 << du;
         if kind == SIFT_PDIM_NULLFLAG {
             tighten_bound(b, true, true, 0, true, 0);
@@ -228,7 +228,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         }
         return;
     }
-    if pr.op == SIFT_COLOP_NOTNULL {
+    if pr.op == SIFT_COL_CMP_NOTNULL {
         spr.bound_mask |= 1u16 << du;
         if kind == SIFT_PDIM_NULLFLAG {
             tighten_bound(b, true, true, 1, true, 1);
@@ -239,21 +239,21 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
     }
     if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
         match pr.op {
-            SIFT_COLOP_EQ if pr.nvals >= 1 => {
+            SIFT_COL_CMP_EQ if pr.nvals >= 1 => {
                 // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, v, true, v);
             }
-            SIFT_COLOP_GE if pr.nvals >= 1 => {
+            SIFT_COL_CMP_GE if pr.nvals >= 1 => {
                 // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, v, false, 0);
             }
-            SIFT_COLOP_GT if pr.nvals >= 1 => {
+            SIFT_COL_CMP_GT if pr.nvals >= 1 => {
                 // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
@@ -264,14 +264,14 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                     tighten_bound(b, false, true, 1, true, 0);
                 }
             }
-            SIFT_COLOP_LE if pr.nvals >= 1 => {
+            SIFT_COL_CMP_LE if pr.nvals >= 1 => {
                 // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, false, 0, true, v);
             }
-            SIFT_COLOP_LT if pr.nvals >= 1 => {
+            SIFT_COL_CMP_LT if pr.nvals >= 1 => {
                 // SAFETY: `pr.vals[0]` holds integer constant.
                 let v = unsafe { (*pr.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
@@ -282,7 +282,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                     tighten_bound(b, false, true, 1, true, 0);
                 }
             }
-            SIFT_COLOP_IN => {
+            SIFT_COL_CMP_IN => {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 if pr.nvals <= 0 || pr.vals.is_null() {
@@ -308,30 +308,30 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
     }
 
     if trunc_is_date(kind) {
-        if pr.op == SIFT_COLOP_EQ && pr.nvals >= 1 {
+        if pr.op == SIFT_COL_CMP_EQ && pr.nvals >= 1 {
             // SAFETY: `pr.vals[0]` holds date constant.
             if let Some(ts) = calendar_date_ts(unsafe { (*pr.vals).v.i }) {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, ts, true, ts);
             }
-        } else if (pr.op == SIFT_COLOP_GE || pr.op == SIFT_COLOP_GT) && pr.nvals >= 1 {
+        } else if (pr.op == SIFT_COL_CMP_GE || pr.op == SIFT_COL_CMP_GT) && pr.nvals >= 1 {
             // SAFETY: `pr.vals[0]` holds date constant.
-            let day = unsafe { (*pr.vals).v.i } + i64::from(pr.op == SIFT_COLOP_GT);
+            let day = unsafe { (*pr.vals).v.i } + i64::from(pr.op == SIFT_COL_CMP_GT);
             if let Some(ts) = calendar_date_ts(day) {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, ts, false, 0);
             }
-        } else if (pr.op == SIFT_COLOP_LE || pr.op == SIFT_COLOP_LT) && pr.nvals >= 1 {
+        } else if (pr.op == SIFT_COL_CMP_LE || pr.op == SIFT_COL_CMP_LT) && pr.nvals >= 1 {
             // SAFETY: `pr.vals[0]` holds date constant.
-            let day = unsafe { (*pr.vals).v.i } - i64::from(pr.op == SIFT_COLOP_LT);
+            let day = unsafe { (*pr.vals).v.i } - i64::from(pr.op == SIFT_COL_CMP_LT);
             if let Some(ts) = calendar_date_ts(day) {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, false, 0, true, ts);
             }
-        } else if pr.op == SIFT_COLOP_IN {
+        } else if pr.op == SIFT_COL_CMP_IN {
             spr.bound_mask |= 1u16 << du;
             b.require_nonnull = true;
             if pr.nvals <= 0 || pr.vals.is_null() {
@@ -368,7 +368,11 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         if pr.nvals >= 1
             && matches!(
                 pr.op,
-                SIFT_COLOP_EQ | SIFT_COLOP_GE | SIFT_COLOP_GT | SIFT_COLOP_LE | SIFT_COLOP_LT
+                SIFT_COL_CMP_EQ
+                    | SIFT_COL_CMP_GE
+                    | SIFT_COL_CMP_GT
+                    | SIFT_COL_CMP_LE
+                    | SIFT_COL_CMP_LT
             )
         {
             // SAFETY: `pr.vals[0]` holds date constant.
@@ -377,9 +381,9 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 let m = i64::from(pag_date_month(vi as i32));
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
-                if pr.op == SIFT_COLOP_EQ {
+                if pr.op == SIFT_COL_CMP_EQ {
                     tighten_bound(b, false, true, m, true, m);
-                } else if pr.op == SIFT_COLOP_GE || pr.op == SIFT_COLOP_GT {
+                } else if pr.op == SIFT_COL_CMP_GE || pr.op == SIFT_COL_CMP_GT {
                     tighten_bound(b, false, true, m, false, 0);
                 } else {
                     tighten_bound(b, false, false, 0, true, m);
@@ -393,7 +397,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         // SAFETY: `du < cd.ndims` within `dicts`.
         let dict = unsafe { &(*dicts.add(du)).d };
         if dict.n > 0 {
-            if pr.op == SIFT_COLOP_EQ && pr.nvals >= 1 {
+            if pr.op == SIFT_COL_CMP_EQ && pr.nvals >= 1 {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 // SAFETY: `pr.vals[0]` holds string constant.
@@ -404,7 +408,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                 } else {
                     tighten_bound(b, uns, true, 1, true, 0);
                 }
-            } else if pr.op == SIFT_COLOP_IN {
+            } else if pr.op == SIFT_COL_CMP_IN {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 let mut lo = u32::MAX;

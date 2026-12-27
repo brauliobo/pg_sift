@@ -17,7 +17,7 @@ sift_pg_base::pg_leaf_calls! {
         (100, 4, _) => sift_pg_f2store_vis_part_inserts_settled(p_0, p_1, b_0 out),
         (100, 5, _) => sift_pg_f2store_vis_f2_desc(p_0, p_1, b_0 out),
         (100, 6, _) => sift_pg_f2store_vis_f2_current(p_0, b_0 out),
-        (100, 7, _) => sift_pg_f2store_col_ops(p_0, p_1),
+        (100, 7, _) => sift_pg_f2store_col_deletes_heard(p_0, p_1),
         (100, 8, _) => sift_pg_f2store_f2_deletes_heard_ver(p_0, p_1, u_0 out),
         (100, 9, _) => sift_pg_f2store_vis_f2_current_100_9(p_0, p_1, w_1, b_0 out),
         (100, 10, _) => sift_pg_f2store_agg_vet_fetch(p_0, u_0, b_0 out),
@@ -399,7 +399,7 @@ leaf_request!(Close(arg0: *mut c_void), sift_pg_f2store_close, in arg0: *mut c_v
 leaf_request!(ColDeltaPatchNext(arg0: *mut c_void), sift_pg_f2store_col_delta_patch_next, out arg0: *mut c_void);
 leaf_request!(ColDeltaPatchesOf(index1: i32, arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2store_col_delta_patches_of, in arg0: *mut c_void, in arg1: *mut c_void, in index1: i32);
 leaf_request!(ColKeyPreds, sift_pg_f2store_col_key_preds, in arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, in arg3: *mut c_void, in value0: u64, in oid1: u32, in oid2: u32, in index1: i32, in index2: i32, in index3: i32, out flag0: bool);
-leaf_request!(ColOps(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2store_col_ops, in arg0: *mut c_void, in arg1: *mut c_void);
+leaf_request!(ColOps(arg0: *mut c_void, arg1: *mut c_void), sift_pg_f2store_col_deletes_heard, in arg0: *mut c_void, in arg1: *mut c_void);
 leaf_request!(ColOrConsts(oid0: u32, index0: i32, arg0: *mut c_void), sift_pg_f2store_col_or_consts, out arg0: *mut c_void, out arg1: *mut c_void, out oid0: u32, out oid1: u32, out oid2: u32, out index0: i32, out index1: i32, out flag0: bool);
 leaf_request!(Cube(oid0: u32, oid1: u32, arg0: *mut c_void), sift_pg_f2store_cube, in arg0: *mut c_void, out value0: u64, out value1: u64, out oid0: u32, in oid1: u32, out oid2: u32);
 leaf_request!(DerivedBound(oid0: u32, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void), sift_pg_f2store_derived_bound, out arg0: *mut c_void, in arg1: *mut c_void, in arg2: *mut c_void, out oid0: u32);

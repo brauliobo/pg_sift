@@ -185,7 +185,7 @@ unsafe extern "C" fn corr_intern_cb(
     ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates PG-throwing work through `host_try`.
+    // SAFETY: delegates PG-throwing work through `try_thunk`.
     unsafe {
         *ok = false;
         sift_pg_f2_storage::host::host_try_unit(err, || {

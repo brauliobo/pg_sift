@@ -30,7 +30,7 @@ use crate::scan::unit::seg::sift_rs_unit_chunk_sel;
 use crate::scan::{
     COL_TEST_RANGE, CS_OFF_ARENA, CS_OFF_CHUNK_UNITS, CS_OFF_CNT, CS_OFF_MCXT, CS_OFF_PLAN_COLD,
     CS_OFF_PLAN_WANT, CS_OFF_SCHEMA, CS_OFF_UNIT_SEG, CS_OFF_UNITS_LOADED, ColCursorC, ColMemC,
-    ColUnitC, SIFT_COLENC_CC, SIFT_COLOP_CONTAINS, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX,
+    ColUnitC, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX, SIFT_COLENC_CC,
     SiftColCountersC, bit_test,
 };
 use crate::seg::SiftColSegmentC;
@@ -84,7 +84,7 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
         let mut nd = MaybeUninit::<SiftLikeNeedle>::zeroed();
         unsafe { sift_like_needle_borrow(nd.as_mut_ptr(), cr.v as *const u8, cr.len, false) };
         let nd = unsafe { nd.assume_init() };
-        if op == SIFT_COLOP_CONTAINS as c_int {
+        if op == SIFT_COL_CMP_CONTAINS as c_int {
             let mut matched = vec![0u64; nw.max(1)];
             unsafe {
                 sift_like_dict(
@@ -111,9 +111,9 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                 unsafe { *bits.add(w) &= (m & !nul) | ovf };
             }
         } else {
-            let shape = if op == SIFT_COLOP_PREFIX as c_int {
+            let shape = if op == SIFT_COL_CMP_PREFIX as c_int {
                 SiftLikeShape::Prefix
-            } else if op == SIFT_COLOP_SUFFIX as c_int {
+            } else if op == SIFT_COL_CMP_SUFFIX as c_int {
                 SiftLikeShape::Suffix
             } else {
                 SiftLikeShape::Equal

@@ -28,7 +28,7 @@ use crate::table::col_am::rel::sift_rs_col_plan_memo;
 
 use crate::abi::pg_req::{
     F1A_FIRST_LOW_INVALID_ATTNO as FIRST_LOW_INVALID_ATTNO, F1A_TAG_CONST as TAG_CONST,
-    F1A_TAG_NULL_TEST as TAG_NULL_TEST, F1A_TAG_OP_EXPR as TAG_OP_EXPR,
+    F1A_TAG_NULL_TEST as TAG_NULL_TEST, F1A_TAG_OPER_EXPR as TAG_OPER_EXPR,
     F1A_TAG_SAO_EXPR as TAG_SAO_EXPR,
 };
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
@@ -108,7 +108,7 @@ pub(super) unsafe fn is_scope_journal_rel(rel: *mut HostRel) -> Result<bool, Sif
 
 pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
     let mut out = false;
-    // SAFETY: `sift_rs_scope_journal_managed` runs in Rust under `ffi_guard!`.
+    // SAFETY: `sift_rs_scope_journal_managed` runs in Rust under `ffi_guard`.
     unsafe { sift_rs_scope_journal_managed(oid, &mut out) }?;
     Ok(out)
 }
@@ -245,7 +245,7 @@ unsafe fn clause_range(
 
     let ni = unsafe { node_inspect(clause.cast()) };
     let tag = ni.0;
-    if tag != TAG_OP_EXPR && tag != TAG_SAO_EXPR {
+    if tag != TAG_OPER_EXPR && tag != TAG_SAO_EXPR {
         return Ok(false);
     }
     let opno = ni.1;
@@ -262,7 +262,7 @@ unsafe fn clause_range(
     let ctype = ri.1;
     let cval = ri.6;
     let ltype = unsafe { pg::expr_type(left) }?;
-    let rtype = if tag == TAG_OP_EXPR {
+    let rtype = if tag == TAG_OPER_EXPR {
         ctype
     } else {
         unsafe { pg::get_element_type(ctype) }?
@@ -270,7 +270,7 @@ unsafe fn clause_range(
 
     let rx = unsafe { pg::xtime_pair(ltype, rtype, false, 0, 0) }?;
     if rx.0 {
-        if tag != TAG_OP_EXPR {
+        if tag != TAG_OPER_EXPR {
             return Ok(false);
         }
         let rxb = unsafe { pg::xtime_pair(ltype, ctype, true, cval, strat) }?;
@@ -283,7 +283,7 @@ unsafe fn clause_range(
         return Ok(true);
     }
 
-    if tag == TAG_OP_EXPR {
+    if tag == TAG_OPER_EXPR {
         let v = match ctype {
             INT2OID => (cval as i16) as i64,
             INT4OID | DATEOID => (cval as i32) as i64,
@@ -554,7 +554,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     let cl = rri.0;
                     let ci = node_inspect(cl.cast());
                     let tag = ci.0;
-                    let opno = if tag == TAG_OP_EXPR || tag == TAG_SAO_EXPR {
+                    let opno = if tag == TAG_OPER_EXPR || tag == TAG_SAO_EXPR {
                         ci.1
                     } else {
                         0
@@ -564,7 +564,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
                     q.col = col;
                     q.leaf = leaf;
                     q.ri_ptr = ri;
-                    q.is_op = tag == TAG_OP_EXPR;
+                    q.is_op = tag == TAG_OPER_EXPR;
                     q.is_sao = tag == TAG_SAO_EXPR;
                     q.is_nulltest = tag == TAG_NULL_TEST;
                     q.use_or = q.is_sao && ci.4;

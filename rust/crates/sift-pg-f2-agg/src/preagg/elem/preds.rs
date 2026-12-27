@@ -35,7 +35,7 @@ pub(super) const fn trunc_boundary_aligned(kind: u8, op: u32, mut b: i64) -> boo
     } else if b == i64::MIN || b == i64::MAX {
         return false;
     }
-    if op == SIFT_COLOP_LE || op == SIFT_COLOP_GT {
+    if op == SIFT_COL_CMP_LE || op == SIFT_COL_CMP_GT {
         if is_date {
             if b == (i32::MAX as i64) - 1 {
                 return false;
@@ -44,7 +44,7 @@ pub(super) const fn trunc_boundary_aligned(kind: u8, op: u32, mut b: i64) -> boo
             return false;
         }
         b += 1;
-    } else if op != SIFT_COLOP_LT && op != SIFT_COLOP_GE {
+    } else if op != SIFT_COL_CMP_LT && op != SIFT_COL_CMP_GE {
         return false;
     }
     preagg_trunc_aligned(tk, b)
@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
             return false;
         };
         if kind == SIFT_PDIM_IMAGE32 || kind == SIFT_PDIM_NULLFLAG {
-            return pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL;
+            return pr.op == SIFT_COL_CMP_ISNULL || pr.op == SIFT_COL_CMP_NOTNULL;
         }
         if kind != SIFT_PDIM_DICT32 && dr.store != SIFT_COLS_INT {
             return false;
@@ -110,13 +110,13 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
             if !type_ok {
                 return false;
             }
-            if pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL {
+            if pr.op == SIFT_COL_CMP_ISNULL || pr.op == SIFT_COL_CMP_NOTNULL {
                 return true;
             }
             if kind == SIFT_PDIM_DATE_DAY
                 && matches!(
                     pr.op,
-                    SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN
+                    SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN
                 )
             {
                 if pr.nvals > 0 && !pr.vals.is_null() {
@@ -141,21 +141,21 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(
             }
         }
         match pr.op {
-            SIFT_COLOP_ISNULL | SIFT_COLOP_NOTNULL => true,
-            SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
+            SIFT_COL_CMP_ISNULL | SIFT_COL_CMP_NOTNULL => true,
+            SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
                 if kind == SIFT_PDIM_INT64 {
                     true
                 } else {
                     !sift_f2_collation_undecided(p)
                 }
             }
-            SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE => {
+            SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => {
                 kind == SIFT_PDIM_INT64
             }
-            SIFT_COLOP_PREFIX
-            | SIFT_COLOP_CONTAINS
-            | SIFT_COLOP_NOTCONTAINS
-            | SIFT_COLOP_SUFFIX => kind == SIFT_PDIM_DICT32 && pr.nvals == 1,
+            SIFT_COL_CMP_PREFIX
+            | SIFT_COL_CMP_CONTAINS
+            | SIFT_COL_CMP_NOTCONTAINS
+            | SIFT_COL_CMP_SUFFIX => kind == SIFT_PDIM_DICT32 && pr.nvals == 1,
             _ => false,
         }
     }
@@ -167,15 +167,15 @@ unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: *const SiftColPred, x: i64) -> 
     unsafe {
         let pr = &*p;
         match pr.op {
-            SIFT_COLOP_EQ => x == (*pr.vals).v.i,
-            SIFT_COLOP_NE => x != (*pr.vals).v.i,
-            SIFT_COLOP_LT => x < (*pr.vals).v.i,
-            SIFT_COLOP_LE => x <= (*pr.vals).v.i,
-            SIFT_COLOP_GT => x > (*pr.vals).v.i,
-            SIFT_COLOP_GE => x >= (*pr.vals).v.i,
+            SIFT_COL_CMP_EQ => x == (*pr.vals).v.i,
+            SIFT_COL_CMP_NE => x != (*pr.vals).v.i,
+            SIFT_COL_CMP_LT => x < (*pr.vals).v.i,
+            SIFT_COL_CMP_LE => x <= (*pr.vals).v.i,
+            SIFT_COL_CMP_GT => x > (*pr.vals).v.i,
+            SIFT_COL_CMP_GE => x >= (*pr.vals).v.i,
             _ => {
                 let found = pred_in_i64_inner(ps, p, x);
-                found == (pr.op == SIFT_COLOP_IN)
+                found == (pr.op == SIFT_COL_CMP_IN)
             }
         }
     }
@@ -207,14 +207,14 @@ pub(crate) unsafe fn dim_passes_inner(
         } else {
             ((gr.dim_null_mask >> dim) & 1) != 0
         };
-        if pr.op == SIFT_COLOP_ISNULL || pr.op == SIFT_COLOP_NOTNULL {
-            return is_null == (pr.op == SIFT_COLOP_ISNULL);
+        if pr.op == SIFT_COL_CMP_ISNULL || pr.op == SIFT_COL_CMP_NOTNULL {
+            return is_null == (pr.op == SIFT_COL_CMP_ISNULL);
         }
         if kind == SIFT_PDIM_NULLFLAG {
             return false;
         }
         if is_null {
-            return pr.op == SIFT_COLOP_NOTIN && pr.nvals == 0;
+            return pr.op == SIFT_COL_CMP_NOTIN && pr.nvals == 0;
         }
         if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
             return int_dim_pred(ps, p, gr.keys[dim]);
@@ -422,7 +422,7 @@ pub unsafe extern "C" fn sift_agg_preagg_pred_partial_month_dim(
         }
         if !matches!(
             pr.op,
-            SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
+            SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE
         ) || pr.nvals != 1
             || pr.vals.is_null()
         {
@@ -770,7 +770,11 @@ impl CellRanges {
             if !(kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)))
                 || !matches!(
                     pred.op,
-                    SIFT_COLOP_EQ | SIFT_COLOP_LE | SIFT_COLOP_GE | SIFT_COLOP_GT | SIFT_COLOP_LT
+                    SIFT_COL_CMP_EQ
+                        | SIFT_COL_CMP_LE
+                        | SIFT_COL_CMP_GE
+                        | SIFT_COL_CMP_GT
+                        | SIFT_COL_CMP_LT
                 )
             {
                 ranges.remaining = (k + 1) as c_int;
@@ -780,14 +784,14 @@ impl CellRanges {
             let v = unsafe { (*pred.vals).v.i };
             let (lo, hi) = &mut bounds[dim];
             match pred.op {
-                SIFT_COLOP_EQ => {
+                SIFT_COL_CMP_EQ => {
                     *lo = (*lo).max(v);
                     *hi = (*hi).min(v);
                 }
-                SIFT_COLOP_LE => *hi = (*hi).min(v),
-                SIFT_COLOP_GE => *lo = (*lo).max(v),
-                SIFT_COLOP_GT if v < i64::MAX => *lo = (*lo).max(v + 1),
-                SIFT_COLOP_LT if v > i64::MIN => *hi = (*hi).min(v - 1),
+                SIFT_COL_CMP_LE => *hi = (*hi).min(v),
+                SIFT_COL_CMP_GE => *lo = (*lo).max(v),
+                SIFT_COL_CMP_GT if v < i64::MAX => *lo = (*lo).max(v + 1),
+                SIFT_COL_CMP_LT if v > i64::MIN => *hi = (*hi).min(v - 1),
                 _ => (*lo, *hi) = (1, 0),
             }
             ranges.mask |= 1 << dim;

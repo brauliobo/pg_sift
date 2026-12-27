@@ -45,7 +45,7 @@ use sift_host::SiftError;
 
 #[inline]
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
-    // SAFETY: `pg_rs_call` runs `f` inside `ffi_guard!`, dropping all locals before any raise.
+    // SAFETY: `pg_rs_call` runs `f` inside `ffi_guard`, dropping all locals before any raise.
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
             crate::guard::run_ffi(eb, || f())
@@ -220,7 +220,7 @@ pub(crate) fn extract_fid_args(node: *mut c_void, tag: u64) -> Option<(u32, *mut
     match q_sub {
         8 => sift_pdl_function(node, o.as_mut_ptr().cast()),
         9 => sift_pdl_operator(node, o.as_mut_ptr().cast()),
-        _ => sift_pdl_scalar_op(node, o.as_mut_ptr().cast()),
+        _ => sift_pdl_scalar_array_expr(node, o.as_mut_ptr().cast()),
     };
     Some((o[fid_i] as u32, o[arg_i] as *mut c_void))
 }

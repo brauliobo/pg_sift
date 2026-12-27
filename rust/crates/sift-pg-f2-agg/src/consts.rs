@@ -208,12 +208,12 @@ pub(crate) use sift_pg_f2_storage::storage::abi::consts::{
     SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL,
 };
 
-pub use sift_pg_f2_storage::consts::SIFT_KOP_GE;
+pub use sift_pg_f2_storage::consts::SIFT_KEY_PRED_GE;
 
-pub use sift_pg_base::abi::consts_shared::SIFT_KOP_LE;
-pub use sift_pg_f2_storage::consts::SIFT_KOP_GT;
+pub use sift_pg_base::abi::consts_shared::SIFT_KEY_PRED_LE;
+pub use sift_pg_f2_storage::consts::SIFT_KEY_PRED_GT;
 
-pub use sift_pg_f2_storage::consts::SIFT_KOP_LT;
+pub use sift_pg_f2_storage::consts::SIFT_KEY_PRED_LT;
 
 pub use sift_pg_base::abi::consts::SIFT_PART_ID_ANY;
 pub use sift_pg_f2_storage::consts::SIFT_MUNIT_MONTH;

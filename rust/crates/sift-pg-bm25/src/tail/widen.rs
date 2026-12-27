@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::eval::expand_bounded_rs;
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSiftPlan, CSiftQNode, EN_AND, EN_LEAF, SIFT_PREFIX_KEY_MAX,
-    SIFT_PREFIX_SEP, SQ_PREFIX, WIDE_TOP_MAX, eval_dir_k1_b, eval_leaf_ub_weight,
+    SIFT_PREFIX_SEP, SQ_PREFIX, WIDE_MAX_MAX, eval_dir_k1_b, eval_leaf_ub_weight,
     eval_post_bounds_span, eval_seg_field_avgdl_ref, eval_tail_stat, sum_ub_slack,
 };
 use crate::host::{check_interrupts, pg_alloc, pg_pfree};
@@ -456,7 +456,7 @@ pub(super) unsafe fn widen_seg(
                 lf,
                 s,
                 dirty,
-                WIDE_TOP_MAX,
+                WIDE_MAX_MAX,
                 bound,
                 Some(&mut left_out),
                 err,

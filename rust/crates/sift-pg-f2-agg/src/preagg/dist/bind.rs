@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
         0
     };
     match pr.op {
-        SIFT_COLOP_LT => {
+        SIFT_COL_CMP_LT => {
             if hi < c {
                 ZoneVerdict::ZAll
             } else if lo >= c {
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
                 ZoneVerdict::ZMaybe
             }
         }
-        SIFT_COLOP_LE => {
+        SIFT_COL_CMP_LE => {
             if hi <= c {
                 ZoneVerdict::ZAll
             } else if lo > c {
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
                 ZoneVerdict::ZMaybe
             }
         }
-        SIFT_COLOP_GT => {
+        SIFT_COL_CMP_GT => {
             if lo > c {
                 ZoneVerdict::ZAll
             } else if hi <= c {
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(
                 ZoneVerdict::ZMaybe
             }
         }
-        SIFT_COLOP_GE => {
+        SIFT_COL_CMP_GE => {
             if lo >= c {
                 ZoneVerdict::ZAll
             } else if hi < c {
@@ -479,7 +479,7 @@ pub unsafe extern "C" fn sift_agg_preagg_elem_bind_cube(
                 let op = (*pk).op;
                 *score += if partial_month {
                     50
-                } else if op == SIFT_COLOP_ISNULL || op == SIFT_COLOP_NOTNULL {
+                } else if op == SIFT_COL_CMP_ISNULL || op == SIFT_COL_CMP_NOTNULL {
                     200
                 } else {
                     1000

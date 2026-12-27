@@ -33,8 +33,8 @@ use crate::shared::SiftColPred;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
 use sift_abi::col::{
-    SIFT_COLOP_ARR_CONTAINS, SIFT_COLOP_ARR_OVERLAP, SIFT_COLOP_JSON_TYPE, SIFT_COLOP_KEY_EXISTS,
-    SIFT_COLOP_SHAPE,
+    SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_JSON_TYPE,
+    SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE,
 };
 
 use crate::f2::consts::{SIFT_F2_PULL_MAX_CHILD, SIFT_POINT_MAX_VALUES};
@@ -165,7 +165,7 @@ fn same_pred_val(t: u8, op: u32, a: &SiftColValue, b: &SiftColValue) -> bool {
     if a.isnull {
         return true;
     }
-    if op == SIFT_COLOP_JSON_TYPE || op == SIFT_COLOP_KEY_EXISTS {
+    if op == SIFT_COL_CMP_JSON_TYPE || op == SIFT_COL_CMP_KEY_EXISTS {
         return unsafe { a.v.i == b.v.i };
     }
     if t == UN_COLT_TEXT || t == UN_COLT_BYTEA {
@@ -197,9 +197,9 @@ unsafe fn same_pred(sch: *const CSiftColSchema, a: &SiftColPred, b: &SiftColPred
     if a.nvals == 0 {
         return true;
     }
-    if a.op == SIFT_COLOP_SHAPE
-        || a.op == SIFT_COLOP_ARR_OVERLAP
-        || a.op == SIFT_COLOP_ARR_CONTAINS
+    if a.op == SIFT_COL_CMP_SHAPE
+        || a.op == SIFT_COL_CMP_ARR_OVERLAP
+        || a.op == SIFT_COL_CMP_ARR_CONTAINS
         || sch.is_null()
         || a.col < 0
         || a.col >= unsafe { (*sch).ncols }

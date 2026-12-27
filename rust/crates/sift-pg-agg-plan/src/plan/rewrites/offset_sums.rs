@@ -17,7 +17,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 
 use crate::plan::abi::rewrite::{
-    F_SUM_INT2, REWRITE_TAG_AGGREF as TAG_AGGREF, TAG_OP_EXPR, zero_col,
+    F_SUM_INT2, REWRITE_TAG_AGGREF as TAG_AGGREF, TAG_OPER_EXPR, zero_col,
 };
 use crate::plan::bridge::pg_ops::{
     bms_equal, bms_is_empty, bms_is_member, bms_membership, copy_object, expr_kids,
@@ -234,7 +234,7 @@ fn rw_ext_dispatch(
                 let ok = !pushed
                     && !bms_is_empty(r[2])
                     && !bms_is_member(b as i32, r[2])?
-                    && tag_of(r[0]) == TAG_OP_EXPR;
+                    && tag_of(r[0]) == TAG_OPER_EXPR;
                 out = [u64::from(ok), r[0], 0, 0];
             } else if b == 0 {
                 out[0] = node_get(44, a, 0)[0];
@@ -349,7 +349,7 @@ fn has_offset_sum_cand(n: u64) -> Result<bool, SiftError> {
         let a1 = node_get(20, n, 1);
         if a0[3] == 0 && a1[2] == 0 && a1[1] == 0 && list_len(a0[2]) == 1 {
             let te = list_nth(a0[2], 0)?;
-            if tag_of(node_get(28, te, 0)[0]) == TAG_OP_EXPR {
+            if tag_of(node_get(28, te, 0)[0]) == TAG_OPER_EXPR {
                 return Ok(true);
             }
         }

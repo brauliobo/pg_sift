@@ -23,10 +23,10 @@ use crate::engine::unnest_driver::{sift_rs_f1_un_cnt_offer, sift_rs_f1_un_cube_o
 pub(super) use crate::engine::{
     ELEM_EACH, ELEM_EACH_TEXT, ELEM_MEMBERS, ELEM_PATH, ELEM_UNNEST, JSON_LEAF_ATTR_BASE,
     SAGG_C_DATUM, SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT_STAR, SAGG_E_ELEMS_TEXT,
-    SAGG_E_RECORDSET, SAGG_SRC_ATTR, SIFT_AGG_SCALE_DATUM, SIFT_AGG_XFLAG_VATT, SIFT_COLOP_ISNULL,
-    SIFT_COLOP_LT, SVD_PG_EXPR, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
-    sift_agg_col_input_attno, sift_agg_col_is_flag, sift_agg_unnest_cardinality_input,
-    sift_agg_vatt_col, sift_agg_vatt_is_json,
+    SAGG_E_RECORDSET, SAGG_SRC_ATTR, SIFT_AGG_SCALE_DATUM, SIFT_AGG_XFLAG_VATT,
+    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LT, SVD_PG_EXPR, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_NUM64,
+    SVEC_STRVIEW, sift_agg_col_input_attno, sift_agg_col_is_flag,
+    sift_agg_unnest_cardinality_input, sift_agg_vatt_col, sift_agg_vatt_is_json,
 };
 use crate::execution_kernels::agg_abi::{
     CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,

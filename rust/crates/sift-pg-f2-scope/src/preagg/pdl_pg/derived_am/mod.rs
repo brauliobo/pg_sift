@@ -109,9 +109,9 @@ pub(crate) fn derived_refresh_mode_rs(index: *const c_void) -> c_int {
 pub(crate) fn derived_ops_rs(index: *const c_void) -> Result<*const CDerivedOps, SiftError> {
     let am = rel_am(index);
     let ops = match derived_kind_rs(am) {
-        PDL_AM_PROJ => sift_pdl_proj_ops(),
-        PDL_AM_PREAGG => sift_pdl_preagg_ops(),
-        PDL_AM_SCOPE => sift_pdl_scope_ops(),
+        PDL_AM_PROJ => sift_pdl_proj_vtable(),
+        PDL_AM_PREAGG => sift_pdl_preagg_vtable(),
+        PDL_AM_SCOPE => sift_pdl_scope_vtable(),
         _ => {
             ereport_err(
                 PDL_ERR_FEATURE_NOT_SUPPORTED,
@@ -206,20 +206,20 @@ pub(super) fn derived_validate_spec(
     if !spec.is_null() && async_build && unsafe { (*ops).kind } == PDL_AM_PREAGG {
         let preagg = spec.cast::<CPreaggIndexSpec>();
         if !(unsafe { (*preagg).lookup.decl }).is_null() {
-            // SAFETY: runs inside `host_try` via zero-Drop closure.
+            // SAFETY: runs inside `try_thunk` via zero-Drop closure.
             let lookup_ptr = unsafe { &raw const (*preagg).lookup };
             let mut view = unsafe {
-                sift_pg_f2_storage::host::host_try(ptr::null_mut(), || {
+                sift_pg_f2_storage::host::try_thunk(ptr::null_mut(), || {
                     sift_derived_list_prepare_on(lookup_ptr.cast(), false)
                 })
             };
             if let Ok(ref mut v) = view {
                 unsafe { sift_derived_list_view_end(v) };
             } else {
-                // Re-run through `leaf_a` isn't needed; re-raise via `host_try` with real errbuf.
+                // Re-run through `leaf_a` isn't needed; re-raise via `try_thunk` with real errbuf.
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
                 let res = unsafe {
-                    sift_pg_f2_storage::host::host_try(&mut eb, || {
+                    sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                         sift_derived_list_prepare_on(lookup_ptr.cast(), false)
                     })
                 };
@@ -386,7 +386,7 @@ pub(crate) fn subxact_vac_check(arg: *mut VacCheckCtx) {
         pg_call(|| {
             let ctx = &mut *arg;
             let mut eb = sift_abi::SiftErrBuf::zeroed();
-            let res = sift_pg_f2_storage::host::host_try(&mut eb, || {
+            let res = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                 sift_derived_needs_refresh(ctx.heap, ctx.index)
             });
             match res {

@@ -1,4 +1,4 @@
-//! Generic zero-`Drop` `SIFT_HOST_TRY` trampoline helper (`host_try`).
+//! Generic zero-`Drop` `SIFT_HOST_TRY` trampoline helper (`try_thunk`).
 //!
 //! Calls a `Copy` closure (which by Rust's type system cannot capture any `Drop`
 //! local) inside C's `sift_host_try_thunk`, catching any PG `elog(ERROR)`
@@ -12,7 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use core::mem::MaybeUninit;
 use sift_pg_core::sys::runtime::spool::sift_spool_write;
-pub use sift_pg_f2_storage::host::{host_try, host_try_unit};
+pub use sift_pg_f2_storage::host::{host_try_unit, try_thunk};
 
 /// `SIFT_HOST_TRY`-wrapped `sift_derived_get` callback (`sift_derived_rec_get_try`).
 pub(crate) unsafe extern "C" fn sift_derived_rec_get_try(

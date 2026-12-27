@@ -1,6 +1,7 @@
 //! Live C-ABI FFI bridge for Format 1 ANALYZE, TID fetch, latest TID,
 //! index-delete, and index-build HOT chain state machines.
 
+use super::scan::F1ScanOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -10,10 +11,7 @@ use sift_table_f1::scan_engine::{
     run_index_delete_tuples,
 };
 
-use super::scan::{
-    CF1IndexDelItem, CF1ScanIo, OP_BUILD_CHAIN_EVAL, OP_BUILD_CHAIN_ROOT, OP_FETCH_VIS_STEP,
-    OP_INDEX_DEL_CHECK, OP_LATEST_TID_STEP, PgF1ScanHost, call_io,
-};
+use super::scan::{CF1IndexDelItem, CF1ScanIo, PgF1ScanHost, call_io};
 use crate::guard::opt_slice_mut;
 
 /// # Safety
@@ -76,7 +74,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_visible(
             b1: ch,
             ..Default::default()
         };
-        call_io(ctx, OP_FETCH_VIS_STEP, &mut io)?;
+        call_io(ctx, F1ScanOp::FetchVisStep as c_int, &mut io)?;
         Ok((io.b0, io.b1, (io.b != 0).then_some(io.b)))
     })?;
     // SAFETY: caller provides writable `found_out` and optional `all_dead_out`.
@@ -99,7 +97,7 @@ pub(crate) unsafe fn sift_rs_f1_latest_tid(
             a: cur,
             ..Default::default()
         };
-        call_io(ctx, OP_LATEST_TID_STEP, &mut io)?;
+        call_io(ctx, F1ScanOp::LatestTidStep as c_int, &mut io)?;
         Ok(io.b0.then_some(io.b))
     })?;
     *out_key = latest;
@@ -136,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
                 b1: bu,
                 ..Default::default()
             };
-            call_io(ctx, OP_INDEX_DEL_CHECK, &mut io)?;
+            call_io(ctx, F1ScanOp::IndexDelCheck as c_int, &mut io)?;
             Ok((io.b0, io.u0))
         })?;
     for (dst, src) in slice.iter_mut().zip(&vec) {
@@ -169,7 +167,7 @@ pub(crate) unsafe fn sift_rs_f1_build_chain(
                 a: k,
                 ..Default::default()
             };
-            call_io(ctx, OP_BUILD_CHAIN_ROOT, &mut io)?;
+            call_io(ctx, F1ScanOp::BuildChainRoot as c_int, &mut io)?;
             if io.i0 == 0 {
                 Ok(Ok(None))
             } else if io.i0 == 1 {
@@ -184,7 +182,7 @@ pub(crate) unsafe fn sift_rs_f1_build_chain(
                 b1: is_first,
                 ..Default::default()
             };
-            call_io(ctx, OP_BUILD_CHAIN_EVAL, &mut io)?;
+            call_io(ctx, F1ScanOp::BuildChainEval as c_int, &mut io)?;
             Ok((io.i0, io.b0.then_some(io.b)))
         },
     )?;

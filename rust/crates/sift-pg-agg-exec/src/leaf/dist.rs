@@ -1,6 +1,7 @@
 //! Direct Rust implementations for `agg_exec_host_dist.c`, `SiftDistinct` /
 //! `SiftFusedSpill` handles, and `agg_exec_host_first.c` tiered/fused distinct.
 
+use crate::leaf::LeafOp;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -30,7 +31,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group::group_keys_take;
 
-use crate::leaf::{LOP_DIST_CALLBACK_OP, LQ_GENKEYS_IS, LQ_HASH_BUDGET, LQ_OWN_DROP, leaf_q};
+use crate::leaf::{LQ_GENKEYS_IS, LQ_HASH_BUDGET, LQ_OWN_DROP, leaf_q};
 
 // ---- Internal Rust handle for `SiftDistinct` (zero external C callers) ----
 
@@ -460,7 +461,7 @@ unsafe fn try_value_visit_one(
             let d = f64::from_bits(x as u64);
 
             super::SiftAggLeafArgs::new(&[acc.cast(), a.cast()], &[0, d.to_bits()], &[])
-                .dispatch(LOP_DIST_CALLBACK_OP)?;
+                .dispatch(LeafOp::DistCallbackOp as u32)?;
         } else {
             let s = ((i128::from((*acc).v1)) << 64) | i128::from((*acc).v0);
             let sum = s.wrapping_add(i128::from(x));

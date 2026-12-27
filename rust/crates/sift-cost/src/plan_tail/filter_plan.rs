@@ -5,17 +5,21 @@ use super::host::*;
 /// Extension ops in `filter.c`.
 pub(crate) const FL_EXT_PLAN_OP: u32 = 1;
 
-pub(crate) const FL_OP_FILTER_QUAL: i32 = 2;
-pub(crate) const FL_OP_BOOL_COMPARE_JSON: i32 = 3;
-pub(crate) const FL_OP_UNNEST_TEST_QUAL: i32 = 4;
-pub(crate) const FL_OP_MEMBERS_QUAL_PARTS: i32 = 5;
-pub(crate) const FL_OP_DERIVED_QUAL: i32 = 6;
-pub(crate) const FL_OP_INDEX_QUAL: i32 = 7;
-pub(crate) const FL_OP_SET_IN_FILTER: i32 = 8;
-pub(crate) const FL_OP_VATT_FLAGS: i32 = 9;
-pub(crate) const FL_OP_HAS_TESTS: i32 = 10;
-pub(crate) const FL_OP_SNAP_SAVE: i32 = 11;
-pub(crate) const FL_OP_SNAP_RESTORE: i32 = 12;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum FilterPlanOp {
+    FilterQual = 2,
+    BoolCompareJson = 3,
+    UnnestTestQual = 4,
+    MembersQualParts = 5,
+    DerivedQual = 6,
+    IndexQual = 7,
+    SetInFilter = 8,
+    VattFlags = 9,
+    HasTests = 10,
+    SnapSave = 11,
+    SnapRestore = 12,
+}
 
 fn bool_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     let isn = h.expr_is_not(c)?;
@@ -23,9 +27,26 @@ fn bool_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     let mut arg = if negated { isn[1] } else { c };
     if h.expr_type_info(arg)?.0 == PT_OID_BOOL
         && h.tag(arg)? != PT_TAG_VAR
-        && h.ext(FL_EXT_PLAN_OP, arg, 0, 0, FL_OP_UNNEST_TEST_QUAL, &[], &[])?[0] == 0
+        && h.ext(
+            FL_EXT_PLAN_OP,
+            arg,
+            0,
+            0,
+            FilterPlanOp::UnnestTestQual as i32,
+            &[],
+            &[],
+        )?[0]
+            == 0
     {
-        arg = h.ext(FL_EXT_PLAN_OP, arg, 0, 0, FL_OP_BOOL_COMPARE_JSON, &[], &[])?[0];
+        arg = h.ext(
+            FL_EXT_PLAN_OP,
+            arg,
+            0,
+            0,
+            FilterPlanOp::BoolCompareJson as i32,
+            &[],
+            &[],
+        )?[0];
     }
     if h.tag(arg)? != PT_TAG_VAR || h.var_info(arg)?.vartype != PT_OID_BOOL {
         return Ok(c);
@@ -73,7 +94,7 @@ fn truth_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
             xv.varattno as u64,
             0,
             0,
-            FL_OP_VATT_FLAGS,
+            FilterPlanOp::VattFlags as i32,
             &[],
             &[],
         )?[0]
@@ -197,13 +218,29 @@ fn case_const_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
 }
 
 fn members_qual<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
-    let r = h.ext(FL_EXT_PLAN_OP, c, 0, 0, FL_OP_MEMBERS_QUAL_PARTS, &[], &[])?;
+    let r = h.ext(
+        FL_EXT_PLAN_OP,
+        c,
+        0,
+        0,
+        FilterPlanOp::MembersQualParts as i32,
+        &[],
+        &[],
+    )?;
     let (mut quals, rest, tests) = (r[0], r[1], r[2]);
     if quals == 0 || (rest != 0 && tests == 0) {
         return Ok(0);
     }
     for t in h.list_collect(tests)? {
-        let q = h.ext(FL_EXT_PLAN_OP, t, 0, 0, FL_OP_FILTER_QUAL, &[], &[])?[0];
+        let q = h.ext(
+            FL_EXT_PLAN_OP,
+            t,
+            0,
+            0,
+            FilterPlanOp::FilterQual as i32,
+            &[],
+            &[],
+        )?[0];
         if q == 0 {
             return Ok(0);
         }
@@ -229,7 +266,15 @@ fn conjunct_qual<H: PlanTailHost>(h: &H, conjunct: u64) -> Result<u64, H::Error>
     let c0 = bool_compare(h, conjunct)?;
     let c1 = truth_compare(h, c0)?;
     let c = case_const_compare(h, c1)?;
-    let q = h.ext(FL_EXT_PLAN_OP, c, 0, 0, FL_OP_UNNEST_TEST_QUAL, &[], &[])?[0];
+    let q = h.ext(
+        FL_EXT_PLAN_OP,
+        c,
+        0,
+        0,
+        FilterPlanOp::UnnestTestQual as i32,
+        &[],
+        &[],
+    )?[0];
     if q != 0 {
         return Ok(q);
     }
@@ -243,7 +288,15 @@ fn conjunct_qual<H: PlanTailHost>(h: &H, conjunct: u64) -> Result<u64, H::Error>
             return bool_qual(h, c);
         }
     }
-    Ok(h.ext(FL_EXT_PLAN_OP, c, 0, 0, FL_OP_FILTER_QUAL, &[], &[])?[0])
+    Ok(h.ext(
+        FL_EXT_PLAN_OP,
+        c,
+        0,
+        0,
+        FilterPlanOp::FilterQual as i32,
+        &[],
+        &[],
+    )?[0])
 }
 
 fn has_var_flag<H: PlanTailHost>(h: &H, n: u64, slot: usize) -> Result<bool, H::Error> {
@@ -257,7 +310,7 @@ fn has_var_flag<H: PlanTailHost>(h: &H, n: u64, slot: usize) -> Result<bool, H::
             v.varattno as i64 as u64,
             v.varno as u64,
             0,
-            FL_OP_VATT_FLAGS,
+            FilterPlanOp::VattFlags as i32,
             &[],
             &[],
         )?[slot]
@@ -286,7 +339,17 @@ fn flat_or_ok<H: PlanTailHost>(h: &H, n: u64, in_or: bool) -> Result<bool, H::Er
 
 /// Entrypoint for `sift_agg_tests_bool_qual`.
 pub(crate) fn run_tests_bool_qual<H: PlanTailHost>(h: &H, clause: u64) -> Result<u64, H::Error> {
-    if h.ext(FL_EXT_PLAN_OP, 0, 0, 0, FL_OP_HAS_TESTS, &[], &[])?[0] == 0 {
+    if h.ext(
+        FL_EXT_PLAN_OP,
+        0,
+        0,
+        0,
+        FilterPlanOp::HasTests as i32,
+        &[],
+        &[],
+    )?[0]
+        == 0
+    {
         return Ok(0);
     }
     let c = truth_distribute(h, clause)?;
@@ -297,12 +360,44 @@ pub(crate) fn run_tests_bool_qual<H: PlanTailHost>(h: &H, clause: u64) -> Result
     if op != PT_BOOL_AND && op != PT_BOOL_OR {
         return Ok(0);
     }
-    let _ = h.ext(FL_EXT_PLAN_OP, 0, 0, 0, FL_OP_SNAP_SAVE, &[], &[])?;
-    let _ = h.ext(FL_EXT_PLAN_OP, 1, 0, 0, FL_OP_SET_IN_FILTER, &[], &[])?;
+    let _ = h.ext(
+        FL_EXT_PLAN_OP,
+        0,
+        0,
+        0,
+        FilterPlanOp::SnapSave as i32,
+        &[],
+        &[],
+    )?;
+    let _ = h.ext(
+        FL_EXT_PLAN_OP,
+        1,
+        0,
+        0,
+        FilterPlanOp::SetInFilter as i32,
+        &[],
+        &[],
+    )?;
     let q = bool_qual(h, c)?;
-    let _ = h.ext(FL_EXT_PLAN_OP, 0, 0, 0, FL_OP_SET_IN_FILTER, &[], &[])?;
+    let _ = h.ext(
+        FL_EXT_PLAN_OP,
+        0,
+        0,
+        0,
+        FilterPlanOp::SetInFilter as i32,
+        &[],
+        &[],
+    )?;
     if q == 0 || !has_var_flag(h, q, 2)? || !flat_or_ok(h, q, false)? {
-        let _ = h.ext(FL_EXT_PLAN_OP, 0, 0, 0, FL_OP_SNAP_RESTORE, &[], &[])?;
+        let _ = h.ext(
+            FL_EXT_PLAN_OP,
+            0,
+            0,
+            0,
+            FilterPlanOp::SnapRestore as i32,
+            &[],
+            &[],
+        )?;
         return Ok(0);
     }
     Ok(q)
@@ -313,13 +408,37 @@ pub(crate) fn run_native_filter_quals<H: PlanTailHost>(
     h: &H,
     filter: u64,
 ) -> Result<u64, H::Error> {
-    let _ = h.ext(FL_EXT_PLAN_OP, 1, 0, 0, FL_OP_SET_IN_FILTER, &[], &[])?;
+    let _ = h.ext(
+        FL_EXT_PLAN_OP,
+        1,
+        0,
+        0,
+        FilterPlanOp::SetInFilter as i32,
+        &[],
+        &[],
+    )?;
     if h.tag(filter)? == PT_TAG_BOOL {
         let op = h.read_bool(filter)?[0];
         if op == PT_BOOL_AND || op == PT_BOOL_OR {
-            let whole = h.ext(FL_EXT_PLAN_OP, filter, 0, 0, FL_OP_INDEX_QUAL, &[], &[])?[0];
+            let whole = h.ext(
+                FL_EXT_PLAN_OP,
+                filter,
+                0,
+                0,
+                FilterPlanOp::IndexQual as i32,
+                &[],
+                &[],
+            )?[0];
             if whole != 0 {
-                let _ = h.ext(FL_EXT_PLAN_OP, 0, 0, 0, FL_OP_SET_IN_FILTER, &[], &[])?;
+                let _ = h.ext(
+                    FL_EXT_PLAN_OP,
+                    0,
+                    0,
+                    0,
+                    FilterPlanOp::SetInFilter as i32,
+                    &[],
+                    &[],
+                )?;
                 return h.list_make1(whole);
             }
         }
@@ -328,14 +447,38 @@ pub(crate) fn run_native_filter_quals<H: PlanTailHost>(
     let conjs = h.expr_conjuncts(filter)?;
     for conjunct in h.list_collect(conjs)? {
         let mut q = conjunct_qual(h, conjunct)?;
-        let _ = h.ext(FL_EXT_PLAN_OP, 0, 0, 0, FL_OP_SET_IN_FILTER, &[], &[])?;
+        let _ = h.ext(
+            FL_EXT_PLAN_OP,
+            0,
+            0,
+            0,
+            FilterPlanOp::SetInFilter as i32,
+            &[],
+            &[],
+        )?;
         if q == 0 {
             let leaked = h.expr_misc_contains(conjunct)?[0] != 0;
             if !leaked && !has_var_flag(h, conjunct, 1)? {
-                q = h.ext(FL_EXT_PLAN_OP, conjunct, 0, 0, FL_OP_DERIVED_QUAL, &[], &[])?[0];
+                q = h.ext(
+                    FL_EXT_PLAN_OP,
+                    conjunct,
+                    0,
+                    0,
+                    FilterPlanOp::DerivedQual as i32,
+                    &[],
+                    &[],
+                )?[0];
             }
         }
-        let _ = h.ext(FL_EXT_PLAN_OP, 1, 0, 0, FL_OP_SET_IN_FILTER, &[], &[])?;
+        let _ = h.ext(
+            FL_EXT_PLAN_OP,
+            1,
+            0,
+            0,
+            FilterPlanOp::SetInFilter as i32,
+            &[],
+            &[],
+        )?;
         if q == 0 {
             quals = 0;
             break;
@@ -343,6 +486,14 @@ pub(crate) fn run_native_filter_quals<H: PlanTailHost>(
         let qc = h.expr_conjuncts(q)?;
         quals = h.list_concat(quals, qc)?;
     }
-    let _ = h.ext(FL_EXT_PLAN_OP, 0, 0, 0, FL_OP_SET_IN_FILTER, &[], &[])?;
+    let _ = h.ext(
+        FL_EXT_PLAN_OP,
+        0,
+        0,
+        0,
+        FilterPlanOp::SetInFilter as i32,
+        &[],
+        &[],
+    )?;
     Ok(quals)
 }

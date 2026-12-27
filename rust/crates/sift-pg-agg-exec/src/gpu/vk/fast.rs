@@ -5,10 +5,10 @@ use core::ffi::c_void;
 use core::ptr;
 
 use crate::gpu::vk::abi::{
-    FAST_CACHE, FAST_NSC, FAST_PRED_MAX, FastShape, SIFT_VK_AK_COUNT_STAR, SIFT_VK_CF_ALL_VALID,
-    SIFT_VK_CMP_GE, SIFT_VK_CMP_GT, SIFT_VK_CMP_LE, SIFT_VK_CMP_LT, SIFT_VK_DENSE, SIFT_VK_HASH,
-    SIFT_VK_MAXKEYS, SIFT_VK_NONE8, SIFT_VK_OP_ACT_NOTFALSE, SIFT_VK_OP_CAST, SIFT_VK_OP_CMP,
-    SIFT_VK_OP_LOAD_COL, SIFT_VK_OP_LOAD_CONST, SIFT_VK_OP_MASK_AND, SIFT_VK_OP_WORDS,
+    FAST_CACHE, FAST_NSC, FAST_PRED_MAX, FastShape, SIFT_VK_ACT_ACT_NOTFALSE, SIFT_VK_ACT_CAST,
+    SIFT_VK_ACT_CMP, SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_LOAD_CONST, SIFT_VK_ACT_MASK_AND,
+    SIFT_VK_ACT_WORDS, SIFT_VK_AK_COUNT_STAR, SIFT_VK_CF_ALL_VALID, SIFT_VK_CMP_GE, SIFT_VK_CMP_GT,
+    SIFT_VK_CMP_LE, SIFT_VK_CMP_LT, SIFT_VK_DENSE, SIFT_VK_HASH, SIFT_VK_MAXKEYS, SIFT_VK_NONE8,
     SIFT_VK_T_F64, SIFT_VK_T_I32, SIFT_VK_T_I64, SIFT_VK_UNGROUPED, SiftVk, SiftVkJob, VK_NULL,
     VK_SUCCESS, VkHandle, VkSpecializationInfo, VkSpecializationMapEntry,
 };
@@ -156,9 +156,9 @@ fn cast_reg(an: &mut Analysis, reg: usize, from: u32, to: u32) -> bool {
 fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
     let mut an = Analysis::new();
     for i in 0..job.nops as usize {
-        // SAFETY: caller guarantees `job.ops` holds `job.nops * SIFT_VK_OP_WORDS` words.
+        // SAFETY: caller guarantees `job.ops` holds `job.nops * SIFT_VK_ACT_WORDS` words.
         let op = unsafe {
-            core::slice::from_raw_parts(job.ops.add(i * SIFT_VK_OP_WORDS), SIFT_VK_OP_WORDS)
+            core::slice::from_raw_parts(job.ops.add(i * SIFT_VK_ACT_WORDS), SIFT_VK_ACT_WORDS)
         };
         let code = op[0] & 255;
         let ty = (op[0] >> 8) & 255;
@@ -172,7 +172,7 @@ fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
             return None;
         }
         match code {
-            SIFT_VK_OP_LOAD_COL => {
+            SIFT_VK_ACT_LOAD_COL => {
                 if a >= job.ncols as usize {
                     return None;
                 }
@@ -180,17 +180,17 @@ fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
                 an.reg_f64[dst] = ty == SIFT_VK_T_F64;
                 an.reg_const[dst] = false;
             }
-            SIFT_VK_OP_LOAD_CONST => {
+            SIFT_VK_ACT_LOAD_CONST => {
                 an.reg_col[dst] = -1;
                 an.reg_const[dst] = true;
                 an.reg_imm[dst] = u64::from(op[4]) | (u64::from(op[5]) << 32);
             }
-            SIFT_VK_OP_CAST => {
+            SIFT_VK_ACT_CAST => {
                 if dst != a || !cast_reg(&mut an, dst, ty, tt) {
                     return None;
                 }
             }
-            SIFT_VK_OP_CMP => {
+            SIFT_VK_ACT_CMP => {
                 if op[3] > SIFT_VK_CMP_GE
                     || an.npred >= FAST_PRED_MAX
                     || !cmp_column_const(&mut an, op, ty, fl, a, b)
@@ -202,7 +202,7 @@ fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
                 an.leaves[dst] = 1u32 << an.npred;
                 an.npred += 1;
             }
-            SIFT_VK_OP_MASK_AND => {
+            SIFT_VK_ACT_MASK_AND => {
                 if a >= 16
                     || b >= 16
                     || !an.slot_set[a]
@@ -216,7 +216,7 @@ fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
                 an.slot_set[dst] = true;
                 an.act_only[dst] = false;
             }
-            SIFT_VK_OP_ACT_NOTFALSE => {
+            SIFT_VK_ACT_ACT_NOTFALSE => {
                 if a >= 16 || b >= 16 || !an.slot_set[a] || !an.slot_set[b] || an.act_only[b] {
                     return None;
                 }

@@ -5,7 +5,7 @@ use sift_f2_agg::scope::exec::{
 };
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
 use sift_f2_agg::two_scope::{
-    AggAccC, DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_BOP_GE, STWO_BOP_LT, ScopeMonthWindowC,
+    AggAccC, DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC,
     TwoScopeAccPlanC, USECS_PER_DAY,
 };
 use sift_f2_agg::unnest::two_stream_exec::{
@@ -250,7 +250,7 @@ fn ffi_unnest_core_and_two_stream() {
         nclauses: 2,
         is_or: false,
         want_nonnull: true,
-        op: [STWO_BOP_GE, STWO_BOP_LT, 0, 0],
+        op: [STWO_PRED_GE, STWO_PRED_LT, 0, 0],
         val: [2.0, 4.0, 0.0, 0.0],
     };
     let mut mask = 0u8;

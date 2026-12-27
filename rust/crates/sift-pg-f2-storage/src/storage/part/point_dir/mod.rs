@@ -5,8 +5,8 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{
-    SIFT_COLD_ASTEXT, SIFT_COLOP_EQ, SIFT_COLOP_IN, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_TEXT,
-    SIFT_COLT_UUID,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COLD_ASTEXT, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COLT_TEXT, SIFT_COLT_UUID,
 };
 use sift_pg_base::pg::frame::pg_result;
 

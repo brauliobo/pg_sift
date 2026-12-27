@@ -11,7 +11,7 @@ use sift_f2_scope_store::plan_synopsis::{
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_f2_wire::synopses::{
     SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAGIC,
-    SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS,
+    SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS,
     SIFT_SCOPE_SYNOPSIS_VERSION, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SSYN_HAS_BASE_BINS,
     SIFT_SSYN_HAS_LAYOUT, SIFT_SSYN_HAS_SUMMARY, SIFT_SSYN_MULTI_TOPK, SiftScopeLayoutRollup,
     SiftScopePlanSynopsisHdr, SiftScopePlanSynopsisKey, SiftScopeStampImage,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
         if !hdr_ok
             || hdr.magic != SIFT_SCOPE_SYNOPSIS_MAGIC
             || hdr.version != SIFT_SCOPE_SYNOPSIS_VERSION
-            || usize::from(hdr.ntop_keys) > SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS
+            || usize::from(hdr.ntop_keys) > SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS
             || usize::from(hdr.ndims) > SIFT_SCOPE_LAYOUT_DIMS
             || usize::from(hdr.nrollups) > SIFT_SCOPE_LAYOUT_ROLLUPS
             || hdr.nrings > SIFT_SCOPE_TOPK_RINGS_CAP
@@ -160,9 +160,9 @@ pub unsafe fn sift_scope_plan_synopsis_find_key(
     if syn.is_null() {
         return ptr::null();
     }
-    // SAFETY: `syn` is a valid pointer and `ntop_keys <= SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS`.
+    // SAFETY: `syn` is a valid pointer and `ntop_keys <= SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS`.
     let syn_ref = unsafe { &*syn };
-    let n = usize::from(syn_ref.hdr.ntop_keys).min(SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS);
+    let n = usize::from(syn_ref.hdr.ntop_keys).min(SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS);
     let keys = &syn_ref.top_keys[..n];
     match keys.binary_search_by_key(&scope_key, |k| k.scope_key) {
         Ok(idx) => &raw const keys[idx],
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
         for (i, k) in built
             .top_keys
             .iter()
-            .take(SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS)
+            .take(SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS)
             .enumerate()
         {
             out_ref.top_keys[i] = *k;
@@ -363,7 +363,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
         let valid = has_syn
             && !syn.is_null()
             && page_ok
-            && usize::from(ntop) <= SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS;
+            && usize::from(ntop) <= SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS;
         let syn_bytes = if valid { synopsis_bytes(ntop) } else { 0 };
 
         sift_pg_base::host_result!(sift_f2b_hook_syn_apply(

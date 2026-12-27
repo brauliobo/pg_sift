@@ -24,26 +24,26 @@ use crate::abi::vec::{
 use crate::c_host::sift_host_limit_get;
 
 use crate::vexpr::types::{
-    CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, VOP_EXTRACT, VOP_FLAG_CONST_B,
-    VOP_FLAG_DISTINCT, VOP_LOAD_COL, VOP_LOAD_CONST, VOP_MASK_CONST, VOP_MASK_IN, VOP_MOD,
-    VOP_SKIP_IF_EMPTY,
+    CSiftVecOp, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B,
+    VEXPR_FLAG_DISTINCT, VEXPR_LOAD_COL, VEXPR_LOAD_CONST, VEXPR_MASK_CONST, VEXPR_MASK_IN,
+    VEXPR_MOD, VEXPR_SKIP_IF_EMPTY,
 };
 
 const MAX_OPS: usize = 64;
 const MAX_REGS: u32 = 16;
 const MAX_SLOTS: u32 = 32;
 const POOL_WORDS: usize = 16_384;
-use crate::consts::SIFT_VK_OP_WORDS;
+use crate::consts::SIFT_VK_ACT_WORDS;
 use crate::consts::{
-    SIFT_VK_AK_COUNT_STAR, SIFT_VK_AK_MAX, SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F,
-    SIFT_VK_AK_SUM_F, SIFT_VK_GRANULE_ROWS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS,
-    SIFT_VK_NONE8, SIFT_VK_OP_LOAD_COL, SIFT_VK_OP_MASK_AND, SIFT_VK_T_F64, SIFT_VK_T_I32,
+    SIFT_VK_ACT_LOAD_COL, SIFT_VK_ACT_MASK_AND, SIFT_VK_AK_COUNT_STAR, SIFT_VK_AK_MAX,
+    SIFT_VK_AK_MAX_F, SIFT_VK_AK_MIN, SIFT_VK_AK_MIN_F, SIFT_VK_AK_SUM_F, SIFT_VK_GRANULE_ROWS,
+    SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_NONE8, SIFT_VK_T_F64, SIFT_VK_T_I32,
     SIFT_VK_T_I64, SVF_EPOCH,
 };
 
-const SIFT_VK_OP_MASK_NOT: u32 = 14;
-const SIFT_VK_OP_ACT_AND: u32 = 21;
-const SIFT_VK_OP_IN_SET: u32 = 40;
+const SIFT_VK_ACT_MASK_NOT: u32 = 14;
+const SIFT_VK_ACT_ACT_AND: u32 = 21;
+const SIFT_VK_ACT_IN_SET: u32 = 40;
 
 const SIFT_VK_T_NUM: u32 = 2;
 
@@ -59,7 +59,7 @@ use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuEmit {
-    pub ops: [u32; MAX_OPS * SIFT_VK_OP_WORDS],
+    pub ops: [u32; MAX_OPS * SIFT_VK_ACT_WORDS],
     pub nops: u32,
     pub pool: [u32; POOL_WORDS],
     pub npool: u32,
@@ -185,7 +185,7 @@ fn raw_op(
         fail(b, c"the program has more operations than the device runs");
         return None;
     }
-    let idx = (b.nops as usize) * SIFT_VK_OP_WORDS;
+    let idx = (b.nops as usize) * SIFT_VK_ACT_WORDS;
     b.nops += 1;
     b.ops[idx] = op | (ty << 8) | (tt << 16) | (fl << 24);
     b.ops[idx + 1] = dst | (a << 8) | (bb << 16) | (c << 24);
@@ -217,7 +217,7 @@ fn col_reg(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, slot: i32) -> u32 {
         };
         raw_op(
             b,
-            SIFT_VK_OP_LOAD_COL,
+            SIFT_VK_ACT_LOAD_COL,
             ty,
             0,
             0,
@@ -250,7 +250,7 @@ fn type_of(b: &mut CSiftGpuEmit, t: u32) -> u32 {
     }
 }
 
-const OPERANDS: [&[u8; 4]; VOP_MOD as usize] = [
+const OPERANDS: [&[u8; 4]; VEXPR_MOD as usize] = [
     b"RC--", b"R---", b"R---", b"RR--", b"RRR-", b"RRR-", b"RRR-", b"RRR-", b"RR--", b"RR--",
     b"SRR-", b"SR--", b"SSS-", b"SSS-", b"SS--", b"SC--", b"S---", b"R---", b"RR--", b"RR-S",
     b"SA--", b"SAS-", b"SAS-", b"SAS-", b"SAR-", b"A---", b"RR--", b"RR--", b"RR--", b"SS-S",
@@ -295,12 +295,12 @@ fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) 
             u32::from(o.b),
             u32::from(o.c),
         ];
-        let mut fl = u32::from(o.flags & VOP_FLAG_CONST_B);
+        let mut fl = u32::from(o.flags & VEXPR_FLAG_CONST_B);
         let ty_raw = u32::from(o.r#type);
         if usize::from(o.op) >= OPERANDS.len()
             || ty_raw == SVEC_DATUM
-            || (o.flags & VOP_FLAG_DISTINCT) != 0
-            || (o.op == VOP_MASK_CONST && o.aux < 0)
+            || (o.flags & VEXPR_FLAG_DISTINCT) != 0
+            || (o.op == VEXPR_MASK_CONST && o.aux < 0)
         {
             fail(b, c"the expression operation has no device kernel");
             return;
@@ -310,7 +310,7 @@ fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) 
         if !b.why.is_null() {
             return;
         }
-        if o.op == VOP_EXTRACT && o.aux == SVF_EPOCH && ty_raw != SVEC_I32 {
+        if o.op == VEXPR_EXTRACT && o.aux == SVF_EPOCH && ty_raw != SVEC_I32 {
             fail(b, c"the epoch of a timestamp past 294246 AD overflows the device kernel, which does not refuse it");
             return;
         }
@@ -318,8 +318,8 @@ fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) 
         for i in 0..4 {
             f[i] = rename_field(spec[i], f[i], m);
         }
-        if o.op == VOP_LOAD_COL || o.op == VOP_MASK_IN {
-            let lim = if o.op == VOP_LOAD_COL {
+        if o.op == VEXPR_LOAD_COL || o.op == VEXPR_MASK_IN {
+            let lim = if o.op == VEXPR_LOAD_COL {
                 q.ncols
             } else {
                 sift_host_limit_get(c"vexpr_masks".as_ptr(), SIFT_VEXPR_MAX_MASKS as i64) as i32
@@ -328,16 +328,16 @@ fn emit_op(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, o: &CSiftVecOp, m: &Rename) 
                 fail(b, c"an input of the program is not a column of the plan");
                 return;
             }
-            f[1] = if o.op == VOP_LOAD_COL {
+            f[1] = if o.op == VEXPR_LOAD_COL {
                 o.aux as u32
             } else {
                 i32::from(q.mask_col[o.aux as usize]) as u32
             };
         }
-        if o.op == VOP_MASK_CONST {
+        if o.op == VEXPR_MASK_CONST {
             fl = (if o.aux != 0 { 1 } else { 0 }) | 2;
         }
-        let real = ty_raw == SVEC_F64 && (o.op == VOP_LOAD_CONST || fl != 0);
+        let real = ty_raw == SVEC_F64 && (o.op == VEXPR_LOAD_CONST || fl != 0);
         let imm = if real {
             o.imm.imm_f64.to_bits() as i64
         } else {
@@ -381,7 +381,7 @@ fn emit_prog(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, p: &CSiftVexprProg, act: u
     b.nmasks += u32::from(p.n_masks) - 1;
     for i in 0..p.n_ops as usize {
         let o = &p.ops[i];
-        if o.op == VOP_SKIP_IF_EMPTY {
+        if o.op == VEXPR_SKIP_IF_EMPTY {
             continue;
         }
         if !o.zone.is_null() {
@@ -402,7 +402,7 @@ fn emit_prog(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, p: &CSiftVexprProg, act: u
 fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
     let r = col_reg(b, q, inp.col);
     let slot = slot_new(b);
-    let op_idx = raw_op(b, SIFT_VK_OP_IN_SET, 0, 0, 0, slot, r, 0, 0, 0, 0, 0, 0);
+    let op_idx = raw_op(b, SIFT_VK_ACT_IN_SET, 0, 0, 0, slot, r, 0, 0, 0, 0, 0, 0);
     if inp.n == 0 || u64::from(b.npool) + 2 * u64::from(inp.n) > POOL_WORDS as u64 {
         fail(b, c"an empty IN list, or one that does not fit the program");
     } else {
@@ -427,7 +427,7 @@ fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
     let neg_s = slot_new(b);
     raw_op(
         b,
-        SIFT_VK_OP_MASK_NOT,
+        SIFT_VK_ACT_MASK_NOT,
         0,
         0,
         0,
@@ -454,7 +454,7 @@ fn emit_where(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery) -> u8 {
         let s = unsafe { emit_in(b, q, &*q.r#in.add(i)) };
         let both = if w == 0 { s } else { slot_new(b) };
         if w != 0 {
-            raw_op(b, SIFT_VK_OP_MASK_AND, 0, 0, 0, both, w, s, 0, 0, 0, 0, 0);
+            raw_op(b, SIFT_VK_ACT_MASK_AND, 0, 0, 0, both, w, s, 0, 0, 0, 0, 0);
         }
         w = both;
     }
@@ -610,7 +610,21 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
             if !filt_p.is_null() {
                 let fs = emit_prog(b, q, &*filt_p, act0);
                 act = slot_new(b);
-                raw_op(b, SIFT_VK_OP_ACT_AND, 0, 0, 0, act, act0, fs, 0, 0, 0, 0, 0);
+                raw_op(
+                    b,
+                    SIFT_VK_ACT_ACT_AND,
+                    0,
+                    0,
+                    0,
+                    act,
+                    act0,
+                    fs,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                );
                 va.freg = fs as u8;
             }
             if kind != SAGG_COUNT_STAR {

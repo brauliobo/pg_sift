@@ -1,6 +1,7 @@
 //! Helpers shared by every aggregate execution domain.
 
 use crate::pg::externs::sift_rs_owned_drop;
+use crate::shared::plan_bridge_ast::AstBridgeOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -23,7 +24,7 @@ use crate::c_host::{sift_host_alloc, sift_host_free};
 use crate::consts::*;
 use crate::shared::exec::CSiftAggBudget;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::plan_bridge_ast::{OP_BMS_NEXT, PgAstBridge};
+use crate::shared::plan_bridge_ast::PgAstBridge;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 use sift_pg_core::sys::simd::agg_kern::SiftAggKernels;
 
@@ -223,7 +224,12 @@ pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: c_int) -> Result<c_i
     if bms.is_null() {
         return Ok(-1);
     }
-    Ok(PgAstBridge.call1(OP_BMS_NEXT, bms as usize as u64, prev as i64 as u64, 0)? as i64 as c_int)
+    Ok(PgAstBridge.call1(
+        AstBridgeOp::BmsNext as u32,
+        bms as usize as u64,
+        prev as i64 as u64,
+        0,
+    )? as i64 as c_int)
 }
 
 unsafe extern "C" {

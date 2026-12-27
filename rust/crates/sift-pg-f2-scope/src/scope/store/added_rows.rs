@@ -16,7 +16,7 @@ use super::over_core::{CSiftF2ScopeCell, CSiftScopeNewest, sift_f2b_hook_key_run
 use super::over_dv::sift_f2b_hook_sc_parts;
 use super::{host_palloc, host_pfree, status_to_err};
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
-const ADDED_TOP_MAX: usize = 4096;
+const ADDED_MAX_MAX: usize = 4096;
 const SIFT_F2S_OWN_IN_MAX: usize = 65536;
 
 /// Exact C ABI layout of `SiftF2ScopeAdded` (24 bytes).
@@ -426,11 +426,11 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             heap[0]
         };
         let mut picked: Vec<CSiftF2ScopeAdded> =
-            Vec::with_capacity((heap.len().max(1) + 16).min(ADDED_TOP_MAX));
+            Vec::with_capacity((heap.len().max(1) + 16).min(ADDED_MAX_MAX));
         let mut overflowed = false;
         'outer: for (i, (&v, &is_null)) in values() {
             if is_null == 0 && v >= cut && v >= lo && v <= hi {
-                if picked.len() == ADDED_TOP_MAX {
+                if picked.len() == ADDED_MAX_MAX {
                     overflowed = true;
                     break 'outer;
                 }

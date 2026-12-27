@@ -35,7 +35,7 @@ use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, st_fast, st_op, st_op_res, st_req, stor_rel_att, stor_rel_info, stor_store_info,
 };
 use crate::f2::storage::store::store_open_impl;
-use crate::guard::host_try;
+use crate::guard::call_host;
 use crate::host::sift_rs_tbl_f2_schema_identities;
 
 use crate::f2::storage::abi::consts::SEC_SCHEMA;
@@ -386,7 +386,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
             let mut jbuf: Vec<u8> = Vec::new();
             sift_r3_mcxt_switch(row_cx);
             let mut v = core::mem::zeroed::<CGranuleView>();
-            host_try(|eb| {
+            call_host(|eb| {
                 if has_dicts {
                     crate::guard::run_ffi(eb, || {
                         sift_rs_granule_open_part(

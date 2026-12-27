@@ -36,7 +36,7 @@ use sift_abi::pg::{
 
 use crate::abi::pg_req::{
     F1A_TAG_BOOL_EXPR as TAG_BOOL_EXPR, F1A_TAG_CONST as TAG_CONST,
-    F1A_TAG_NULL_TEST as TAG_NULL_TEST, F1A_TAG_OP_EXPR as TAG_OP_EXPR,
+    F1A_TAG_NULL_TEST as TAG_NULL_TEST, F1A_TAG_OPER_EXPR as TAG_OPER_EXPR,
     F1A_TAG_RESTRICT_INFO as TAG_RESTRICT_INFO, F1A_TAG_SAO_EXPR as TAG_SAO_EXPR,
     F1A_TAG_VAR as TAG_VAR,
 };
@@ -153,7 +153,7 @@ unsafe fn leaf_pred_of(
         p.leaf = unsafe { (*l).id };
         return Ok(true);
     }
-    if tag == TAG_OP_EXPR && unsafe { list_len(ni.3.cast()) } == 2 {
+    if tag == TAG_OPER_EXPR && unsafe { list_len(ni.3.cast()) } == 2 {
         let Some((vi, ki)) = (unsafe { comparison_args(ni.3.cast()) }) else {
             return Ok(false);
         };

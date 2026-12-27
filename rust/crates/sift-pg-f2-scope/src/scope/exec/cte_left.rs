@@ -95,7 +95,7 @@ impl PgAstHost for PgCallbackHost {
     }
 }
 
-/// Shared `ffi_guard!` runner unpacking `(args, u64s, i32s, out)` slices and constructing
+/// Shared `ffi_guard` runner unpacking `(args, u64s, i32s, out)` slices and constructing
 /// a [`PgCallbackHost`] for scope FFI entry points.
 ///
 /// # Safety

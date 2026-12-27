@@ -15,15 +15,15 @@ use crate::plan::bridge::pg_ast_host::{
 };
 use crate::plan::cte::leaf::{
     FD_BOOL_ARGS, FD_BOOL_OP, FD_BTEST_ARG, FD_BTEST_TYPE, FD_FE_ARGS, FD_GF_LVLSUP, FD_NTEST_ARG,
-    FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OP_ARGS, FD_OP_FUNCID, FD_PHV_EXPR, FD_PHV_LVLSUP,
+    FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OPER_ARGS, FD_OPER_FUNCID, FD_PHV_EXPR, FD_PHV_LVLSUP,
     FD_PHV_NULLING, FD_Q_CMD_TYPE, FD_Q_DCLAUSE, FD_Q_GCLAUSE, FD_Q_GDISTINCT, FD_Q_GSETS,
     FD_Q_HAS_AGGS, FD_Q_HAS_DIST_ON, FD_Q_HAS_GROUP_RTE, FD_Q_HAS_MOD_CTE, FD_Q_HAS_SRFS,
     FD_Q_HAS_WIN, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_ROWMARKS,
-    FD_Q_SETOPS, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_LATERAL, FD_SAOP_ARGS,
-    FD_SAOP_FUNCID, FD_SAOP_OPNO, FD_SAOP_USEOR, FD_SGC_REF, FD_SL_TESTEXPR, FD_SL_TYPE,
-    FD_TE_SGREF, FD_VAR_LVLSUP, FD_VAR_NULLING, FD_WC_END, FD_WC_PART, FD_WC_START, NK_BOOL,
-    NK_BOOLTEST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PHV, NK_QUERY, NK_RELABEL, NK_SAOP,
-    NK_SUBLINK, NK_VAR, PG_BOOL_AND, PG_BOOL_OR, PG_BTEST_IS_FALSE, PG_BTEST_IS_TRUE,
+    FD_Q_SETOPS, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_LATERAL, FD_SCALAR_ARR_ARGS,
+    FD_SCALAR_ARR_FUNCID, FD_SCALAR_ARR_OPNO, FD_SCALAR_ARR_USEOR, FD_SGC_REF, FD_SL_TESTEXPR,
+    FD_SL_TYPE, FD_TE_SGREF, FD_VAR_LVLSUP, FD_VAR_NULLING, FD_WC_END, FD_WC_PART, FD_WC_START,
+    NK_BOOL, NK_BOOLTEST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PHV, NK_QUERY, NK_RELABEL,
+    NK_SAOP, NK_SUBLINK, NK_VAR, PG_BOOL_AND, PG_BOOL_OR, PG_BTEST_IS_FALSE, PG_BTEST_IS_TRUE,
     PG_CMD_SELECT, PG_GSET_EMPTY, PG_GSET_SETS, PG_GSET_SIMPLE, PG_NTEST_IS_NOT_NULL, PG_RTE_GROUP,
     PG_SL_ANY, fd_get, fd_set, node_tags, p_bms_member, p_lappend, p_list_len, p_list_nth,
     p_list_vec, pg_is_18_plus, pred,
@@ -224,7 +224,7 @@ impl GsetHost for PgCteHost {
             NK_OP | NK_FUNC => {
                 let is_op = k == NK_OP;
                 let fid = if is_op {
-                    let f = fd_get(p, FD_OP_FUNCID);
+                    let f = fd_get(p, FD_OPER_FUNCID);
                     if f != 0 {
                         f
                     } else {
@@ -236,7 +236,7 @@ impl GsetHost for PgCteHost {
                 if fid != 0 && (cte_leaf::procedure_flags(fid)? & 1) != 0 {
                     GsetHostExpr::StrictCall(PgPtr(fd_get(
                         p,
-                        if is_op { FD_OP_ARGS } else { FD_FE_ARGS },
+                        if is_op { FD_OPER_ARGS } else { FD_FE_ARGS },
                     )))
                 } else {
                     GsetHostExpr::Opaque
@@ -266,12 +266,12 @@ impl GsetHost for PgCteHost {
                 }
             }
             NK_SAOP => {
-                let args = fd_get(p, FD_SAOP_ARGS);
-                let mut fid = fd_get(p, FD_SAOP_FUNCID);
+                let args = fd_get(p, FD_SCALAR_ARR_ARGS);
+                let mut fid = fd_get(p, FD_SCALAR_ARR_FUNCID);
                 if fid == 0 {
-                    fid = pred(62, fd_get(p, FD_SAOP_OPNO), 0, 0)?;
+                    fid = pred(62, fd_get(p, FD_SCALAR_ARR_OPNO), 0, 0)?;
                 }
-                if fd_get(p, FD_SAOP_USEOR) != 0
+                if fd_get(p, FD_SCALAR_ARR_USEOR) != 0
                     && p_list_len(args) == 2
                     && fid != 0
                     && (cte_leaf::procedure_flags(fid)? & 1) != 0

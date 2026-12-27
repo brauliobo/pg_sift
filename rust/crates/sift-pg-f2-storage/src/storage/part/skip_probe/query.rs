@@ -21,11 +21,11 @@ pub unsafe fn sift_rs_skip_query(
         if !sift_f2d_col_def_is_net_or_usable(def)
             || matches!(
                 pr.op as u32,
-                SIFT_COLOP_ISNULL
-                    | SIFT_COLOP_NOTNULL
-                    | SIFT_COLOP_SHAPE
-                    | SIFT_COLOP_KEY_EXISTS
-                    | SIFT_COLOP_JSON_TYPE
+                SIFT_COL_CMP_ISNULL
+                    | SIFT_COL_CMP_NOTNULL
+                    | SIFT_COL_CMP_SHAPE
+                    | SIFT_COL_CMP_KEY_EXISTS
+                    | SIFT_COL_CMP_JSON_TYPE
             )
         {
             return Ok(());
@@ -39,17 +39,17 @@ pub unsafe fn sift_rs_skip_query(
         let qr = &mut *q;
         qr.p = p;
         qr.ent = [-1; SKIP_NKINDS + 1];
-        let point = pr.op == (SIFT_COLOP_EQ as i32) || pr.op == (SIFT_COLOP_IN as i32);
+        let point = pr.op == (SIFT_COL_CMP_EQ as i32) || pr.op == (SIFT_COL_CMP_IN as i32);
         let store = sift_f2d_col_def_store(def);
 
         if store == (SIFT_COLS_INT as i32) {
-            if pr.op < (SIFT_COLOP_EQ as i32) || pr.op > (SIFT_COLOP_NOTIN as i32) {
+            if pr.op < (SIFT_COL_CMP_EQ as i32) || pr.op > (SIFT_COL_CMP_NOTIN as i32) {
                 return Ok(());
             }
             qr.is_int = true;
             qr.ent[SkipKind::IntBitset64 as usize] = find_entry(rr, pr.col, SkipKind::IntBitset64);
             qr.ent[SkipKind::ExactSet as usize] = find_entry(rr, pr.col, SkipKind::ExactSet);
-            if (pr.op == (SIFT_COLOP_IN as i32) || pr.op == (SIFT_COLOP_NOTIN as i32))
+            if (pr.op == (SIFT_COL_CMP_IN as i32) || pr.op == (SIFT_COL_CMP_NOTIN as i32))
                 && (qr.ent[SkipKind::IntBitset64 as usize] >= 0
                     || qr.ent[SkipKind::ExactSet as usize] >= 0)
             {
@@ -77,12 +77,12 @@ pub unsafe fn sift_rs_skip_query(
         } else if store == (SIFT_COLS_STR as i32) {
             let undecided = sift_f2d_undecided(def, p.cast::<c_void>());
             if !dict.is_null()
-                && (pr.op <= (SIFT_COLOP_NOTIN as i32)
-                    || pr.op == (SIFT_COLOP_IPREFIX as i32)
-                    || pr.op == (SIFT_COLOP_IEQ as i32)
-                    || pr.op == (SIFT_COLOP_IIN as i32)
+                && (pr.op <= (SIFT_COL_CMP_NOTIN as i32)
+                    || pr.op == (SIFT_COL_CMP_IPREFIX as i32)
+                    || pr.op == (SIFT_COL_CMP_IEQ as i32)
+                    || pr.op == (SIFT_COL_CMP_IIN as i32)
                     || (colop_scans(pr.op) && !colop_is_ext(pr.op))
-                    || pr.op == (SIFT_COLOP_PREFIX as i32))
+                    || pr.op == (SIFT_COL_CMP_PREFIX as i32))
                 && !undecided
             {
                 qr.ent[SkipKind::DictBitset as usize] =
@@ -114,12 +114,15 @@ pub unsafe fn sift_rs_skip_query(
                 qr.hashes = hashes;
                 qr.nhashes = nv as u32;
             }
-            let tri_ok = if pr.op == (SIFT_COLOP_ICONTAINS as i32) {
+            let tri_ok = if pr.op == (SIFT_COL_CMP_ICONTAINS as i32) {
                 pr.nvals == 1 && !sift_f2d_collation_undecided(p.cast::<c_void>())
             } else {
                 matches!(
                     pr.op as u32,
-                    SIFT_COLOP_EQ | SIFT_COLOP_PREFIX | SIFT_COLOP_CONTAINS | SIFT_COLOP_SUFFIX
+                    SIFT_COL_CMP_EQ
+                        | SIFT_COL_CMP_PREFIX
+                        | SIFT_COL_CMP_CONTAINS
+                        | SIFT_COL_CMP_SUFFIX
                 ) && !undecided
             };
             if tri_ok {
@@ -133,7 +136,11 @@ pub unsafe fn sift_rs_skip_query(
                 } else {
                     slice::from_raw_parts(sptr, v0.len as usize)
                 };
-                qr.ntri = windows(sbytes, pr.op == (SIFT_COLOP_ICONTAINS as i32), &mut qr.tri);
+                qr.ntri = windows(
+                    sbytes,
+                    pr.op == (SIFT_COL_CMP_ICONTAINS as i32),
+                    &mut qr.tri,
+                );
                 if qr.ntri == 0 {
                     qr.ent[SkipKind::TrigramSb as usize] = -1;
                 }

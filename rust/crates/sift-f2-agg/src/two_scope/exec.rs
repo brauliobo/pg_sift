@@ -97,14 +97,14 @@ pub fn intersect_day_spans(a: &[DaySpan], b: &[DaySpan], max_spans: usize) -> Op
 }
 
 /// `SiftColOp` numeric constants matching `src/col/api/source.h`.
-pub const COLOP_EQ: u32 = 1;
-pub const COLOP_LT: u32 = 3;
-pub const COLOP_LE: u32 = 4;
-pub const COLOP_GT: u32 = 5;
-pub const COLOP_GE: u32 = 6;
-pub const COLOP_IN: u32 = 7;
-pub const COLOP_ISNULL: u32 = 9;
-pub const COLOP_NOTNULL: u32 = 10;
+pub const COL_CMP_EQ: u32 = 1;
+pub const COL_CMP_LT: u32 = 3;
+pub const COL_CMP_LE: u32 = 4;
+pub const COL_CMP_GT: u32 = 5;
+pub const COL_CMP_GE: u32 = 6;
+pub const COL_CMP_IN: u32 = 7;
+pub const COL_CMP_ISNULL: u32 = 9;
+pub const COL_CMP_NOTNULL: u32 = 10;
 
 /// Parses a DATE column predicate into merged [`DaySpan`]s (`parse_time_pred`).
 pub fn parse_date_pred_spans(
@@ -118,7 +118,7 @@ pub fn parse_date_pred_spans(
         return None;
     }
     let mut out = Vec::with_capacity(vals.len().min(max_spans));
-    if op == COLOP_IN {
+    if op == COL_CMP_IN {
         if vals.len() > max_spans {
             return None;
         }
@@ -134,20 +134,20 @@ pub fn parse_date_pred_spans(
             return None;
         }
         let span = match op {
-            COLOP_EQ => DaySpan { lo: d, hi: d },
-            COLOP_GE => DaySpan {
+            COL_CMP_EQ => DaySpan { lo: d, hi: d },
+            COL_CMP_GE => DaySpan {
                 lo: d,
                 hi: i64::MAX,
             },
-            COLOP_GT => DaySpan {
+            COL_CMP_GT => DaySpan {
                 lo: d.checked_add(1)?,
                 hi: i64::MAX,
             },
-            COLOP_LE => DaySpan {
+            COL_CMP_LE => DaySpan {
                 lo: i64::MIN,
                 hi: d,
             },
-            COLOP_LT => DaySpan {
+            COL_CMP_LT => DaySpan {
                 lo: i64::MIN,
                 hi: d.checked_sub(1)?,
             },
@@ -310,20 +310,20 @@ pub(crate) fn eval_two_scope_dim_filters(
             return DimFilterMatch::NoMatch;
         }
         let v = keys[slot as usize];
-        if df.op == COLOP_IN {
+        if df.op == COL_CMP_IN {
             match dim_set_match(&df.set, false, df.is_str, v) {
                 DimFilterMatch::Match => continue,
                 other => return other,
             }
         }
         if df.is_str {
-            if df.op == COLOP_ISNULL {
+            if df.op == COL_CMP_ISNULL {
                 if v != SIFT_SCOPE_DIM_DICT_NULL {
                     return DimFilterMatch::NoMatch;
                 }
                 continue;
             }
-            if df.op == COLOP_NOTNULL {
+            if df.op == COL_CMP_NOTNULL {
                 if v == SIFT_SCOPE_DIM_DICT_NULL {
                     return DimFilterMatch::NoMatch;
                 }
@@ -332,7 +332,7 @@ pub(crate) fn eval_two_scope_dim_filters(
             if v == SIFT_SCOPE_DIM_DICT_NULL {
                 return DimFilterMatch::NoMatch;
             }
-            if df.op == COLOP_EQ {
+            if df.op == COL_CMP_EQ {
                 if v == SIFT_SCOPE_DIM_DICT_UNSEEN && df.str_missing {
                     return DimFilterMatch::Inexact;
                 }
@@ -341,13 +341,13 @@ pub(crate) fn eval_two_scope_dim_filters(
                 }
             }
         } else {
-            if df.op == COLOP_ISNULL {
+            if df.op == COL_CMP_ISNULL {
                 if v != SIFT_SCOPE_DIM_NULL {
                     return DimFilterMatch::NoMatch;
                 }
                 continue;
             }
-            if df.op == COLOP_NOTNULL {
+            if df.op == COL_CMP_NOTNULL {
                 if v == SIFT_SCOPE_DIM_NULL {
                     return DimFilterMatch::NoMatch;
                 }
@@ -357,11 +357,11 @@ pub(crate) fn eval_two_scope_dim_filters(
                 return DimFilterMatch::NoMatch;
             }
             let ok = match df.op {
-                COLOP_EQ => v == df.ival,
-                COLOP_LT => v < df.ival,
-                COLOP_LE => v <= df.ival,
-                COLOP_GT => v > df.ival,
-                COLOP_GE => v >= df.ival,
+                COL_CMP_EQ => v == df.ival,
+                COL_CMP_LT => v < df.ival,
+                COL_CMP_LE => v <= df.ival,
+                COL_CMP_GT => v > df.ival,
+                COL_CMP_GE => v >= df.ival,
                 _ => false,
             };
             if !ok {
@@ -559,7 +559,7 @@ pub struct AggAccC {
     pub aux: i64,
 }
 
-const FSUM_TOP_SHIFT: u32 = 48;
+const FSUM_HI_SHIFT: u32 = 48;
 const FSUM_FLAG_SHIFT: u32 = 56;
 const FSUM_NAN: u64 = 1;
 const FSUM_PINF: u64 = 2;
@@ -582,14 +582,14 @@ pub fn fsum_of_double(sum: f64, count: i64) -> AggAccC {
         a.v1 = 0;
         a.aux = 0;
         // top = -1 => (top + 1) = 0
-        a.n = ((a.n as u64 & !(0xffu64 << FSUM_TOP_SHIFT)) | (FSUM_NAN << FSUM_FLAG_SHIFT)) as i64;
+        a.n = ((a.n as u64 & !(0xffu64 << FSUM_HI_SHIFT)) | (FSUM_NAN << FSUM_FLAG_SHIFT)) as i64;
     } else if sum.is_infinite() {
         let flag = if sum > 0.0 { FSUM_PINF } else { FSUM_NINF };
         a.n = (a.n as u64 | (flag << FSUM_FLAG_SHIFT)) as i64;
     } else if sum != 0.0 {
         let top = sift_vec::fsum::fsum_top_of(sum);
         // cur top is -1, so raise simply sets top
-        a.n = ((a.n as u64 & !(0xffu64 << FSUM_TOP_SHIFT)) | (((top + 1) as u64) << FSUM_TOP_SHIFT))
+        a.n = ((a.n as u64 & !(0xffu64 << FSUM_HI_SHIFT)) | (((top + 1) as u64) << FSUM_HI_SHIFT))
             as i64;
         let [d0, d1, d2] = sift_vec::fsum::fsum_split_cols(sum, top);
         a.v0 = d0 as u64;
@@ -681,14 +681,14 @@ pub fn build_one_group_acc(
 }
 
 /// `SiftTwoBinOp` constants matching `src/agg/expr/pg.h`.
-pub use sift_abi::agg::STWO_BOP_IS_NULL;
-pub use sift_abi::agg::STWO_BOP_NOT_NULL;
-pub const STWO_BOP_LT: u8 = 2;
-pub(crate) const STWO_BOP_LE: u8 = 3;
-pub(crate) const STWO_BOP_EQ: u8 = 4;
-pub const STWO_BOP_GE: u8 = 5;
-pub(crate) const STWO_BOP_GT: u8 = 6;
-pub(crate) const STWO_BOP_NE: u8 = 7;
+pub use sift_abi::agg::STWO_PRED_IS_NULL;
+pub use sift_abi::agg::STWO_PRED_NOT_NULL;
+pub const STWO_PRED_LT: u8 = 2;
+pub(crate) const STWO_PRED_LE: u8 = 3;
+pub(crate) const STWO_PRED_EQ: u8 = 4;
+pub const STWO_PRED_GE: u8 = 5;
+pub(crate) const STWO_PRED_GT: u8 = 6;
+pub(crate) const STWO_PRED_NE: u8 = 7;
 
 /// Computes the 6-bit mask of bins around `cut[0..2]` matching `ops`/`vals`
 /// (`sift_f2_unnest_bin_mask` in `unnest/where.c`).
@@ -701,9 +701,9 @@ pub fn compute_bin_mask(
 ) -> Option<u8> {
     let mut acc: u8 = if is_or { 0 } else { 63 };
     for (&op, &val) in ops.iter().zip(vals.iter()) {
-        let m: u8 = if op == STWO_BOP_IS_NULL {
+        let m: u8 = if op == STWO_PRED_IS_NULL {
             32
-        } else if op == STWO_BOP_NOT_NULL {
+        } else if op == STWO_PRED_NOT_NULL {
             31
         } else {
             let ci = if val == cut[0] {
@@ -714,42 +714,42 @@ pub fn compute_bin_mask(
                 return None;
             };
             match op {
-                STWO_BOP_LT => {
+                STWO_PRED_LT => {
                     if ci == 0 {
                         0x01
                     } else {
                         0x07
                     }
                 }
-                STWO_BOP_LE => {
+                STWO_PRED_LE => {
                     if ci == 0 {
                         0x03
                     } else {
                         0x0F
                     }
                 }
-                STWO_BOP_EQ => {
+                STWO_PRED_EQ => {
                     if ci == 0 {
                         0x02
                     } else {
                         0x08
                     }
                 }
-                STWO_BOP_GE => {
+                STWO_PRED_GE => {
                     if ci == 0 {
                         0x1E
                     } else {
                         0x18
                     }
                 }
-                STWO_BOP_GT => {
+                STWO_PRED_GT => {
                     if ci == 0 {
                         0x1C
                     } else {
                         0x10
                     }
                 }
-                STWO_BOP_NE => {
+                STWO_PRED_NE => {
                     if ci == 0 {
                         0x1D
                     } else {

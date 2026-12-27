@@ -690,7 +690,7 @@ pub unsafe fn sift_tiered_drain_acc(
     func: *const c_void,
     arg: *mut c_void,
 ) {
-    // SAFETY: drains into a Rust Vec dropped inside `ffi_guard!` before `pg_rs_call` can raise.
+    // SAFETY: drains into a Rust Vec dropped inside `ffi_guard` before `pg_rs_call` can raise.
     pg_run_void(|| unsafe {
         let mut buf = vec![0u64; SIFT_TIER2_MAX_BITS];
         let ts_rs = if ts.is_null() {

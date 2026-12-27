@@ -362,11 +362,11 @@ sift_table_pg_acl_mask(Oid in_oid, AclMode in_mask, AclMode *out_value, SiftErrB
 	return status;
 }
 
-extern SiftStatus sift_table_pg_format_ops(Relation in_relation, const SiftTableFormatOps **out_value,
+extern SiftStatus sift_table_pg_format_vtable(Relation in_relation, const SiftTableFormatOps **out_value,
                                            SiftErrBuf *err);
 
 SiftStatus
-sift_table_pg_format_ops(Relation in_relation, const SiftTableFormatOps **out_value, SiftErrBuf *err)
+sift_table_pg_format_vtable(Relation in_relation, const SiftTableFormatOps **out_value, SiftErrBuf *err)
 {
 	SiftStatus status;
 

@@ -3,11 +3,12 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 pub use sift_abi::col::{
-    SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLOP_CONTAINS,
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_ISNULL,
-    SIFT_COLOP_JSON_TYPE, SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
-    SIFT_COLOP_NOTCONTAINS, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX, SIFT_COLOP_SHAPE, SIFT_COLS_INT,
-    SIFT_COLS_STR, SIFT_COLT_BYTEA, SIFT_COLT_NUMERIC, SIFT_COLT_TEXT, SIFT_COLT_UUID,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN,
+    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE, SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_NOIMAGE,
+    SIFT_COLD_SHAPE, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BYTEA, SIFT_COLT_NUMERIC,
+    SIFT_COLT_TEXT, SIFT_COLT_UUID,
 };
 pub use sift_abi::pg::{
     BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID,
@@ -85,19 +86,19 @@ pub const fn def_shape(def: &SiftColDef) -> c_int {
 #[inline]
 pub const fn strategy_op(s: u16) -> u32 {
     match s {
-        BT_LT_STRATEGY => SIFT_COLOP_LT,
-        BT_LE_STRATEGY => SIFT_COLOP_LE,
-        BT_EQ_STRATEGY => SIFT_COLOP_EQ,
-        BT_GE_STRATEGY => SIFT_COLOP_GE,
-        BT_GT_STRATEGY => SIFT_COLOP_GT,
-        COL_STRAT_NE => SIFT_COLOP_NE,
+        BT_LT_STRATEGY => SIFT_COL_CMP_LT,
+        BT_LE_STRATEGY => SIFT_COL_CMP_LE,
+        BT_EQ_STRATEGY => SIFT_COL_CMP_EQ,
+        BT_GE_STRATEGY => SIFT_COL_CMP_GE,
+        BT_GT_STRATEGY => SIFT_COL_CMP_GT,
+        COL_STRAT_NE => SIFT_COL_CMP_NE,
         _ => 0,
     }
 }
 
 #[inline]
 pub fn key_any(p: &mut SiftColPred, k: &mut CColKeys) {
-    p.op = SIFT_COLOP_NOTNULL;
+    p.op = SIFT_COL_CMP_NOTNULL;
     p.nvals = 0;
     p.vals = ptr::null();
     k.recheck = true;
@@ -252,7 +253,7 @@ pub fn like_pred_impl(
                 (*v).v.s = buf.cast::<c_char>();
                 (*v).len = run;
 
-                p.op = SIFT_COLOP_CONTAINS;
+                p.op = SIFT_COL_CMP_CONTAINS;
                 p.nvals = 1;
                 p.vals = v.cast_const();
                 k.recheck |= (shape as u32) != SIFT_LIKE_CONTAINS;
@@ -268,9 +269,9 @@ pub fn like_pred_impl(
         (*v).len = n as u32;
 
         p.op = if !starts_with && rest == len {
-            SIFT_COLOP_EQ
+            SIFT_COL_CMP_EQ
         } else {
-            SIFT_COLOP_PREFIX
+            SIFT_COL_CMP_PREFIX
         };
         p.nvals = 1;
         p.vals = v.cast_const();
@@ -297,9 +298,9 @@ pub fn not_like_pred_impl(
         (*v).len = litlen;
 
         p.op = if (shape as u32) == SIFT_LIKE_CONTAINS {
-            SIFT_COLOP_NOTCONTAINS
+            SIFT_COL_CMP_NOTCONTAINS
         } else {
-            SIFT_COLOP_NE
+            SIFT_COL_CMP_NE
         };
         p.nvals = 1;
         p.vals = v.cast_const();
@@ -355,7 +356,7 @@ pub fn numeric_preds_impl(
             if m == 0 {
                 return Ok(false);
             }
-            p.op = SIFT_COLOP_IN;
+            p.op = SIFT_COL_CMP_IN;
             p.nvals = m as c_int;
             p.vals = vals.cast_const();
             return Ok(true);
@@ -574,9 +575,9 @@ fn within_bound(bound: &SiftColPred, v: i64) -> bool {
     // SAFETY: `bound.vals` has at least 1 integer entry.
     let c = unsafe { (*bound.vals).v.i };
     match bound.op {
-        SIFT_COLOP_LT => v < c,
-        SIFT_COLOP_LE => v <= c,
-        SIFT_COLOP_GT => v > c,
+        SIFT_COL_CMP_LT => v < c,
+        SIFT_COL_CMP_LE => v <= c,
+        SIFT_COL_CMP_GT => v > c,
         _ => v >= c,
     }
 }
@@ -630,7 +631,7 @@ pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sif
                 }
                 let is_bound = matches!(
                     other.op,
-                    SIFT_COLOP_LT | SIFT_COLOP_LE | SIFT_COLOP_GT | SIFT_COLOP_GE
+                    SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE
                 );
                 if is_bound
                     && other.nvals == 1

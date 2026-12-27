@@ -384,7 +384,7 @@ fn is_nullflag_pred(
     nf_dim: usize,
     p: &SiftColPred,
 ) -> bool {
-    if p.op != SIFT_COLOP_ISNULL && p.op != SIFT_COLOP_NOTNULL {
+    if p.op != SIFT_COL_CMP_ISNULL && p.op != SIFT_COL_CMP_NOTNULL {
         return false;
     }
     // SAFETY: `p.col` indexes `o.schema.cols`.
@@ -426,7 +426,7 @@ pub unsafe extern "C" fn sift_agg_preagg_bind_nullflag_preds(
                 let imp = sift_f2e_pg_bms_is_member(k as c_int, pbr.implied);
                 let pk = &*preds.add(k);
                 if !imp && is_nullflag_pred(or, cdr, nf_dim as usize, pk) {
-                    let want = u8::from(pk.op == SIFT_COLOP_NOTNULL);
+                    let want = u8::from(pk.op == SIFT_COL_CMP_NOTNULL);
 
                     *pbr.pred_nf_dim.add(k) = nf_dim;
                     *pbr.pred_nf_want.add(k) = want;

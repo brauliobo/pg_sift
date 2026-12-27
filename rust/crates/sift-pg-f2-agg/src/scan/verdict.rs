@@ -13,7 +13,7 @@ use core::ffi::c_int;
 use core::slice;
 
 use crate::source::pred::{CColView, CSiftPredSet, V_MAYBE, V_NO, V_YES, sift_f2_pred_row};
-use sift_abi::col::SIFT_COLOP_IIN;
+use sift_abi::col::SIFT_COL_CMP_IIN;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col::api::SiftColSchema;
 
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_f2_row_verdict(
             if v == V_NO {
                 return V_NO;
             }
-            if v == V_MAYBE && !(sv.ext_recheck && (pr.op == SIFT_COLOP_IIN || pr.exc_pass)) {
+            if v == V_MAYBE && !(sv.ext_recheck && (pr.op == SIFT_COL_CMP_IIN || pr.exc_pass)) {
                 all = V_MAYBE;
             }
         }

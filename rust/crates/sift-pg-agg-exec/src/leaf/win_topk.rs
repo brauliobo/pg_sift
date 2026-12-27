@@ -1,5 +1,6 @@
 //! Unified PG leaf wrappers for `two_fold`, `win_partsort`, `group_topk`, and `topn_topk_run`.
 
+use crate::leaf::LeafOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -17,11 +18,9 @@ use crate::leaf::first_cells::sift_r3_datum_copy_in;
 use crate::leaf::grp_compact::group_compact_key_datums_rs;
 use crate::leaf::grp_rec_out::group_key_datums_rs;
 use crate::leaf::{
-    LOP_EXEC_PROC_NODE, LOP_GTOPK_CMP, LOP_GTOPK_INIT, LOP_GTOPK_ROW, LOP_GTOPK_SORT,
-    LOP_MCXT_CREATE, LOP_PS_INIT_DATUM_COL, LOP_TF_EVAL_EXPR, LOP_TF_PUT_STRVIEW,
-    LOP_TF_SLOT_GETATTR, LOP_TOPK_HAVING, LQ_COLLATE_IS_C, LQ_DROP_SLOT, LQ_GTOPK_SORT_END,
-    LQ_GTOPK_SSUP_AT, LQ_PS_SPILL_END, LQ_PS_SRC_CLOSE, LQ_SET_OUTER_TUPLE, LQ_TOPK_TMP_RELEASE,
-    LQ_WORK_BUDGET, SiftAggLeafArgs, leaf_op, leaf_q,
+    LQ_COLLATE_IS_C, LQ_GTOPK_SORT_END, LQ_GTOPK_SSUP_AT, LQ_PS_SPILL_END, LQ_PS_SRC_CLOSE,
+    LQ_RELEASE_SLOT, LQ_SET_OUTER_TUPLE, LQ_TOPK_TMP_RELEASE, LQ_WORK_BUDGET, SiftAggLeafArgs,
+    leaf_op, leaf_q,
 };
 
 // ---- 4. `two_fold` ----
@@ -34,7 +33,7 @@ pub unsafe fn sift_r3_tf_put_strview(
 ) -> SiftStatus {
     unsafe {
         super::leaf_void(
-            LOP_TF_PUT_STRVIEW,
+            LeafOp::TfPutStrview as u32,
             &[data],
             &[u64::from(r), d as u64],
             &[],
@@ -107,7 +106,7 @@ pub(crate) unsafe fn eval_fold_expr(
         &[],
     );
     // SAFETY: The expression and its input slots belong to the current executor context.
-    let [_, datum, null_flag, ..] = unsafe { args.dispatch(LOP_TF_EVAL_EXPR)? }.u;
+    let [_, datum, null_flag, ..] = unsafe { args.dispatch(LeafOp::TfEvalExpr as u32)? }.u;
     Ok((datum as usize, null_flag != 0))
 }
 
@@ -119,7 +118,7 @@ pub unsafe fn sift_r3_tf_slot_getattr(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[slot.cast()], &[], &[i64::from(attno)]);
-    let st = unsafe { leaf_op(LOP_TF_SLOT_GETATTR, &mut a, err) };
+    let st = unsafe { leaf_op(LeafOp::TfSlotGetattr as u32, &mut a, err) };
     if st.is_ok() {
         unsafe {
             let [datum, null_flag, ..] = a.u;
@@ -235,7 +234,7 @@ pub unsafe fn sift_r3_tf_exec_arm_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[arm], &[], &[]);
-    let st = unsafe { leaf_op(LOP_EXEC_PROC_NODE, &mut a, err) };
+    let st = unsafe { leaf_op(LeafOp::ExecProcNode as u32, &mut a, err) };
     if st.is_ok() {
         unsafe {
             let [_, tuple_slot, ..] = a.p;
@@ -375,7 +374,7 @@ pub(crate) unsafe fn datum_column(
     // SAFETY: PostgreSQL creates the comparator in the live sort context.
     let args = unsafe {
         SiftAggLeafArgs::new(&[cx.cast()], &[u64::from(typid)], &[])
-            .dispatch(LOP_PS_INIT_DATUM_COL)?
+            .dispatch(LeafOp::PsInitDatumCol as u32)?
     };
     let [length, ..] = args.i;
     let [_, by_value, ..] = args.u;
@@ -499,7 +498,7 @@ pub unsafe fn sift_r3_gtopk_init_pg(
         &[],
         &[i64::from(nitems)],
     );
-    let a = unsafe { args.dispatch(LOP_GTOPK_INIT)? };
+    let a = unsafe { args.dispatch(LeafOp::GtopkInit as u32)? };
     let [_, attributes, ..] = a.i;
     let [_, _, _, support, ..] = a.p;
     Ok((attributes as i32, support))
@@ -522,7 +521,7 @@ pub unsafe fn sift_r3_gtopk_cmp_item(
         &[0, va, u64::from(a_null), vb, u64::from(b_null)],
         &[i64::from(i)],
     );
-    let [_, cmp, ..] = unsafe { args.dispatch(LOP_GTOPK_CMP)? }.i;
+    let [_, cmp, ..] = unsafe { args.dispatch(LeafOp::GtopkCmp as u32)? }.i;
     Ok(cmp as i32)
 }
 
@@ -539,7 +538,7 @@ unsafe fn gtopk_cmp_cb(
 ) -> SiftStatus {
     unsafe {
         crate::leaf::leaf_output(
-            LOP_GTOPK_CMP,
+            LeafOp::GtopkCmp as u32,
             &[cb, ctx, order],
             &[sub_op, worst, u64::from(worst_null)],
             &[i64::from(i)],
@@ -613,7 +612,7 @@ pub unsafe fn sift_r3_gtopk_row_bytes(
         &[0],
         &[],
     );
-    let [_, size, ..] = unsafe { args.dispatch(LOP_GTOPK_ROW)? }.u;
+    let [_, size, ..] = unsafe { args.dispatch(LeafOp::GtopkRow as u32)? }.u;
     Ok(size)
 }
 
@@ -637,7 +636,7 @@ pub unsafe fn sift_r3_gtopk_pack_row(
         &[1],
         &[],
     );
-    unsafe { args.dispatch(LOP_GTOPK_ROW)? };
+    unsafe { args.dispatch(LeafOp::GtopkRow as u32)? };
     Ok(())
 }
 
@@ -654,7 +653,7 @@ pub unsafe fn sift_r3_gtopk_sort_begin(
         &[0, u64::from(k), u64::from(ties)],
         &[i64::from(nitems)],
     );
-    let [_, _, _, sort, input, output, ..] = unsafe { args.dispatch(LOP_GTOPK_SORT)? }.p;
+    let [_, _, _, sort, input, output, ..] = unsafe { args.dispatch(LeafOp::GtopkSort as u32)? }.p;
     Ok((sort, input, output))
 }
 
@@ -675,7 +674,7 @@ pub unsafe fn sift_r3_gtopk_sort_put(
         &[1],
         &[i64::from(natts)],
     );
-    unsafe { args.dispatch(LOP_GTOPK_SORT)? };
+    unsafe { args.dispatch(LeafOp::GtopkSort as u32)? };
     Ok(())
 }
 
@@ -684,7 +683,7 @@ pub unsafe fn sift_r3_gtopk_sort_next(
     out_slot: *mut c_void,
 ) -> Result<(*const u64, *const bool), SiftError> {
     let args = SiftAggLeafArgs::new(&[sort, out_slot], &[2], &[]);
-    let [_, _, values, nulls, ..] = unsafe { args.dispatch(LOP_GTOPK_SORT)? }.p;
+    let [_, _, values, nulls, ..] = unsafe { args.dispatch(LeafOp::GtopkSort as u32)? }.p;
     Ok((values.cast(), nulls.cast()))
 }
 
@@ -695,7 +694,7 @@ pub unsafe fn sift_r3_gtopk_sort_end(
 ) {
     unsafe {
         leaf_q(LQ_GTOPK_SORT_END, sort, in_slot, 0);
-        leaf_q(LQ_DROP_SLOT, out_slot, ptr::null(), 0);
+        leaf_q(LQ_RELEASE_SLOT, out_slot, ptr::null(), 0);
     }
 }
 
@@ -704,7 +703,7 @@ pub unsafe fn sift_r3_topk_run_init_pg(
     desc: *mut c_void,
 ) -> Result<(i32, *mut HostMemCtx), SiftError> {
     let args = SiftAggLeafArgs::new(&[cx.cast(), desc], &[], &[4]);
-    let a = unsafe { args.dispatch(LOP_MCXT_CREATE)? };
+    let a = unsafe { args.dispatch(LeafOp::McxtCreate as u32)? };
     let [_, _, context, ..] = a.p;
     let [_, natts, ..] = a.i;
     Ok((natts as i32, context.cast()))
@@ -733,7 +732,7 @@ pub unsafe fn sift_r3_topk_having(
         &[],
         &[i64::from(natts)],
     );
-    let [ok, ..] = unsafe { args.dispatch(LOP_TOPK_HAVING)? }.u;
+    let [ok, ..] = unsafe { args.dispatch(LeafOp::TopkHaving as u32)? }.u;
     Ok(ok != 0)
 }
 

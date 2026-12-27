@@ -25,11 +25,11 @@ use super::{host_try_copy, sift_f2s_phase_visit};
 pub(super) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 pub(super) const MAX_POINT_ROWS: u32 = sift_pg_base::abi::consts_shared::SIFT_POINT_ROWS_MAX as u32;
 
-pub(super) use crate::f2::consts::COLOP_IN;
+pub(super) use crate::f2::consts::COL_CMP_IN;
 
-pub(super) use crate::f2::consts::COLOP_GE;
+pub(super) use crate::f2::consts::COL_CMP_GE;
 
-pub(super) use crate::f2::consts::COLOP_LE;
+pub(super) use crate::f2::consts::COL_CMP_LE;
 
 #[repr(C)]
 #[derive(Copy, Clone)]

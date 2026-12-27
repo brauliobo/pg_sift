@@ -141,11 +141,11 @@ pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
 
 #[inline]
 pub unsafe fn sift_collation_deterministic(collid: u32) -> bool {
-    // SAFETY: calls `f2_agg_pg_primitives.c`'s `sift_f2e_pg_collation_deterministic` under `host_try`.
+    // SAFETY: calls `f2_agg_pg_primitives.c`'s `sift_f2e_pg_collation_deterministic` under `call_host`.
     unsafe {
         pwt_pg_entry(|| {
             let mut ok = false;
-            crate::guard::host_try(|eb| {
+            crate::guard::call_host(|eb| {
                 ok = crate::pg::externs::sift_f2e_pg_collation_deterministic(collid, eb);
                 let raw = (*eb).status;
                 if raw == 0 {

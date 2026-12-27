@@ -24,7 +24,7 @@ use crate::shared::SiftColPred;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
-use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_LE};
+use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE};
 
 use crate::abi::consts::SSP_EXACT;
 
@@ -191,7 +191,7 @@ unsafe fn parse_quals_ctx(
                         crate::try_status!(u_pg_key_value_text(rv, vp, err));
                         let mut jp: SiftColPred = core::mem::zeroed();
                         jp.col = lf;
-                        jp.op = SIFT_COLOP_EQ;
+                        jp.op = SIFT_COL_CMP_EQ;
                         jp.nvals = 1;
                         jp.vals = vp;
                         jp.collid = qi.i2 as u32;
@@ -596,7 +596,7 @@ pub(crate) unsafe fn elem_preds_inner(
                 }
                 let mut pr: SiftColPred = core::mem::zeroed();
                 pr.col = lf;
-                pr.op = SIFT_COLOP_IN;
+                pr.op = SIFT_COL_CMP_IN;
                 pr.nvals = push[i].nkeys as c_int;
                 pr.vals = vals;
                 *preds.add(m) = pr;
@@ -606,12 +606,12 @@ pub(crate) unsafe fn elem_preds_inner(
                 (*vals.add(1)).v.i = push[i].hi;
                 let mut p1: SiftColPred = core::mem::zeroed();
                 p1.col = lf;
-                p1.op = SIFT_COLOP_GE;
+                p1.op = SIFT_COL_CMP_GE;
                 p1.nvals = 1;
                 p1.vals = vals;
                 let mut p2: SiftColPred = core::mem::zeroed();
                 p2.col = lf;
-                p2.op = SIFT_COLOP_LE;
+                p2.op = SIFT_COL_CMP_LE;
                 p2.nvals = 1;
                 p2.vals = vals.add(1);
                 *preds.add(m) = p1;

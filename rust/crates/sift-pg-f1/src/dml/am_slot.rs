@@ -17,7 +17,7 @@ use crate::dml::c_prims::{
 use crate::dml::core_ops::close_wbuf_rs;
 use crate::dml::core_ops::{append_rs, ensure_init_rs, fetch_lazy_rs, free_row_rs, refresh_rs};
 use crate::dml::core_orch::{
-    SIFT_TBL_OP_INSERT, sift_tbl_rel_invalidate, tbl_rel_impl, zero_row_ver,
+    SIFT_TBL_ACT_INSERT, sift_tbl_rel_invalidate, tbl_rel_impl, zero_row_ver,
 };
 use crate::dml::gscan_exec::{
     GscanState, group_locate_rs, gscan_fill_rs, gscan_ref_rs, gscan_unref_rs,
@@ -457,7 +457,7 @@ fn insert_one_rs(
         wr_at(sl, scan_off::slot_table_oid(), relid);
     }
     if logical && tok == 0 {
-        unsafe { sift_tbl_log_change(rel, SIFT_TBL_OP_INSERT as i32, mt, ptr::null_mut()) };
+        unsafe { sift_tbl_log_change(rel, SIFT_TBL_ACT_INSERT as i32, mt, ptr::null_mut()) };
     }
     if free_mt {
         unsafe { heap_free_minimal_tuple(mt) };

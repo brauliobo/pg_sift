@@ -1,6 +1,7 @@
 //! Unified PG leaf wrappers and direct Rust calls for `first_exec`, `group_cells`,
 //! `window_*`, `win_frame`, `two_fold`, `win_partsort`, `group_topk`, and `topn_topk_run`.
 
+use crate::leaf::LeafOp;
 use crate::leaf::leaf_take;
 use core::ffi::c_void;
 use core::ptr;
@@ -25,12 +26,9 @@ use crate::win::frame_eval::{sift_rs_win_frame_finish, sift_rs_win_frame_next};
 use crate::win::stream_abi::{CSiftWinBatch, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
 
 use crate::leaf::{
-    LOP_CELLS_ENTER, LOP_FIRST_BEFORE_HELD, LOP_FIRST_INIT, LOP_FIRST_PASS_NEW, LOP_FIRST_ROW_HASH,
-    LOP_FIRST_SAME_HELD, LOP_FIRST_SORT_NEXT, LOP_FIRST_SORT_OFFER, LOP_FIRST_TSTORE_GET,
-    LOP_MCXT_CREATE, LOP_WIN_CB, LQ_AGG_SET_BYTES, LQ_FIRST_FREE_PG, LQ_FIRST_OVER_BUDGET,
-    LQ_FIRST_PASS_FREE_PG, LQ_FIRST_ROW_CX_RESET, LQ_FIRST_TSTORE_END, LQ_FMASKS_ROWS,
-    LQ_GROUP_ROW_TAKES, LQ_GROUP_SET_NEEDS_CHECK, LQ_STORE_MIN_TUP, SiftAggLeafArgs, leaf_op,
-    leaf_q,
+    LQ_AGG_SET_BYTES, LQ_FIRST_FREE_PG, LQ_FIRST_OVER_BUDGET, LQ_FIRST_PASS_FREE_PG,
+    LQ_FIRST_ROW_CX_RESET, LQ_FIRST_TSTORE_END, LQ_FMASKS_ROWS, LQ_GROUP_ROW_TAKES,
+    LQ_GROUP_SET_NEEDS_CHECK, LQ_STORE_MIN_TUP, SiftAggLeafArgs, leaf_op, leaf_q,
 };
 
 // ---- 1. `first_exec` ----
@@ -44,7 +42,7 @@ pub unsafe fn sift_r3_first_init_pg(
 ) -> SiftStatus {
     unsafe {
         crate::leaf::leaf_output(
-            LOP_FIRST_INIT,
+            LeafOp::FirstInit as u32,
             &[cx.cast(), desc, keys.cast_mut().cast()],
             &[],
             &[],
@@ -74,7 +72,7 @@ pub unsafe fn sift_r3_first_pass_new_pg(
 ) -> SiftStatus {
     match unsafe {
         crate::leaf::leaf_call(
-            LOP_FIRST_PASS_NEW,
+            LeafOp::FirstPassNew as u32,
             &[parent_cx.cast(), pg_state, keys.cast_mut().cast()],
             &[budget, u64::from(make_sort)],
             &[],
@@ -112,7 +110,7 @@ pub unsafe fn sift_r3_first_row_hash(
     );
     // SAFETY: the out-pointers are valid and are written only on success.
     unsafe {
-        leaf_take(LOP_FIRST_ROW_HASH, a, err, |a| {
+        leaf_take(LeafOp::FirstRowHash as u32, a, err, |a| {
             let [row_hash, ..] = a.u;
             *hash_out = row_hash as u32;
         })
@@ -129,7 +127,7 @@ pub unsafe fn sift_r3_first_same_group_held(
 ) -> SiftStatus {
     unsafe {
         crate::leaf::leaf_output(
-            LOP_FIRST_SAME_HELD,
+            LeafOp::FirstSameHeld as u32,
             &[pg_state, keys.cast_mut().cast(), slot, held_tup],
             &[],
             &[],
@@ -152,7 +150,7 @@ pub unsafe fn sift_r3_first_sorts_before_held(
 ) -> SiftStatus {
     unsafe {
         crate::leaf::leaf_output(
-            LOP_FIRST_BEFORE_HELD,
+            LeafOp::FirstBeforeHeld as u32,
             &[pg_state, keys.cast_mut().cast(), slot],
             &[],
             &[],
@@ -228,7 +226,7 @@ pub unsafe fn sift_r3_first_sort_offer(
 ) -> SiftStatus {
     unsafe {
         super::leaf_void(
-            LOP_FIRST_SORT_OFFER,
+            LeafOp::FirstSortOffer as u32,
             &[pg_state, sort, slot],
             &[],
             &[seq],
@@ -260,7 +258,7 @@ pub unsafe fn sift_r3_first_sort_next(
         &[u64::from(first_call)],
         &[],
     );
-    let st = unsafe { leaf_op(LOP_FIRST_SORT_NEXT, &mut a, err) };
+    let st = unsafe { leaf_op(LeafOp::FirstSortNext as u32, &mut a, err) };
     if st.is_ok() {
         {
             let [_, has_row, ..] = a.u;
@@ -278,7 +276,7 @@ pub unsafe fn sift_r3_first_tstore_get(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftAggLeafArgs::new(&[pg_state, tstore], &[], &[]);
-    let st = unsafe { leaf_op(LOP_FIRST_TSTORE_GET, &mut a, err) };
+    let st = unsafe { leaf_op(LeafOp::FirstTstoreGet as u32, &mut a, err) };
     if st.is_ok() {
         {
             let [_, _, tuple_slot, ..] = a.p;
@@ -388,7 +386,7 @@ pub unsafe fn sift_r3_cells_enter_pg(
 ) -> SiftStatus {
     unsafe {
         crate::leaf::leaf_output(
-            LOP_CELLS_ENTER,
+            LeafOp::CellsEnter as u32,
             &[
                 g.cast(),
                 bs.cast_mut().cast(),
@@ -555,7 +553,7 @@ pub unsafe fn sift_r3_win_f8_add_slow(
         ],
         &[],
     );
-    let st = unsafe { leaf_op(LOP_WIN_CB, &mut a, err) };
+    let st = unsafe { leaf_op(LeafOp::WinCb as u32, &mut a, err) };
     if st.is_ok() {
         {
             let [_, _, _, _, _, sum_bits, ..] = a.u;
@@ -571,7 +569,8 @@ pub(crate) unsafe fn create_allocset(
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     // SAFETY: The parent remains live through the child allocation.
     let args = unsafe {
-        SiftAggLeafArgs::new(&[parent.cast()], &[], &[i64::from(kind)]).dispatch(LOP_MCXT_CREATE)?
+        SiftAggLeafArgs::new(&[parent.cast()], &[], &[i64::from(kind)])
+            .dispatch(LeafOp::McxtCreate as u32)?
     };
     let [_, context, ..] = args.p;
     Ok(context.cast())

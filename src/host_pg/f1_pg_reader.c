@@ -94,11 +94,11 @@ typedef struct B3RefFetchEnv {
 } B3RefFetchEnv;
 extern uint64 sift_rs_b3_cb_u64(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b);
 extern void sift_rs_b3_cb_void(uint32 id, void *p0, void *p1, void *p2, uint64 a, uint64 b);
-extern uint64 r3_b_lookup_cache_oldest(void *ctx);
-extern bool r3_b_lookup_cache_evict(void *ctx);
-extern uint64 r3_b_sets_cache_oldest(void *ctx);
-extern bool r3_b_sets_cache_evict(void *ctx);
-extern void r3_b_arena_rebuild_release_cb(void);
+extern uint64 sift_rs_f1_wbuf_lookup_cache_oldest(void *ctx);
+extern bool sift_rs_f1_wbuf_lookup_cache_evict(void *ctx);
+extern uint64 sift_rs_f1_wbuf_sets_cache_oldest(void *ctx);
+extern bool sift_rs_f1_wbuf_sets_cache_evict(void *ctx);
+extern void sift_rs_f1_arena_rebuild_release_cb(void);
 extern SiftStatus sift_rs_rollup_tx_body(const void *req, const char **name_slot, void *rcx, uint64 *gen_out, bool *ok_out, SiftErrBuf *eb);
 extern SiftStatus sift_rs_f1_next(SiftAggSource *, SiftAggBatch *, bool *, SiftErrBuf *);
 extern SiftStatus sift_rs_f1_open(EState *, const SiftAggInput *, const SiftAggVexpr *, bool, SiftAggSource **, SiftErrBuf *);
@@ -128,8 +128,8 @@ static bool gkept_cb_evict(void *ctx pg_attribute_unused()) {
 	return evicted;
 }
 static const SiftCacheKind r3_gkept_kind = {.name = "col_wbuf_orders", .oldest = gkept_cb_oldest, .evict_one = gkept_cb_evict};
-static const SiftCacheKind wbuf_lookup_kind = {.name = "col_wbuf_lookup", .oldest = r3_b_lookup_cache_oldest, .evict_one = r3_b_lookup_cache_evict};
-static const SiftCacheKind wbuf_sets_kind = {.name = "col_wbuf_batches", .oldest = r3_b_sets_cache_oldest, .evict_one = r3_b_sets_cache_evict};
+static const SiftCacheKind wbuf_lookup_kind = {.name = "col_wbuf_lookup", .oldest = sift_rs_f1_wbuf_lookup_cache_oldest, .evict_one = sift_rs_f1_wbuf_lookup_cache_evict};
+static const SiftCacheKind wbuf_sets_kind = {.name = "col_wbuf_batches", .oldest = sift_rs_f1_wbuf_sets_cache_oldest, .evict_one = sift_rs_f1_wbuf_sets_cache_evict};
 static const SiftColDvUnit *dv_unit_cb(SiftColDv *base, const SiftColSegment *seg, uint32 u) { return (const SiftColDvUnit *) (uintptr_t) sift_rs_b3_cb_u64(2, base, (void *) seg, NULL, u, 0); }
 static void vis_sb_mask(void *arg, uint32 sb, uint64 *pm) { sift_vis_sb_mask(arg, sb, pm); }
 static int vis_filter_page(void *arg, BlockNumber blk, uint64 *om) { return sift_vis_filter_page(arg, blk, om); }
@@ -169,7 +169,7 @@ static void arena_init_cb(SIFT_DSM_INIT_ARGS) {
 	ConditionVariableInit(&((B3ArenaHead *) ptr)->rebuilt);
 }
 static void seg_init_cb(SIFT_DSM_INIT_ARGS) {}
-static void arena_exit_cb(int code, Datum arg) { r3_b_arena_rebuild_release_cb(); }
+static void arena_exit_cb(int code, Datum arg) { sift_rs_f1_arena_rebuild_release_cb(); }
 SiftAggSource *sift_f1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in, const SiftAggVexpr *quals, const SiftF1Scan *scan) {
 	SiftAggSource *r = NULL;
 	SiftErrCtx	ctx;
@@ -588,7 +588,7 @@ SiftStatus sift_pg_f1_col_or_consts(void *ptr, uint64 *out_result, uint64 *out_v
 }
 SiftStatus sift_pg_f1_f1_att_leaf(void *lay, int64 col, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_f1_att_leaf(lay, (int) col)); }
 SiftStatus
-sift_pg_f1_col_shape_op(void *def, uint64 opno, void *ptr, int64 col, uint64 *out_result, SiftErrBuf *err)
+sift_pg_f1_col_shape_strategy(void *def, uint64 opno, void *ptr, int64 col, uint64 *out_result, SiftErrBuf *err)
 {
 	CF_TRY(err, *out_result = (uint64) (int64) sift_col_shape_op(
 					def, get_op_opfamily_strategy((Oid) opno, ((Relation) ptr)->rd_opfamily[(int) col])));

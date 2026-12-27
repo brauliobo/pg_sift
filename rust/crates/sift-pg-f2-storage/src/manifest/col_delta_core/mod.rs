@@ -43,7 +43,7 @@ use crate::f2::manifest::common::{
     SIFT_COL_DELTA_ANCHOR_MAGIC, SIFT_COL_DELTA_ANCHOR_VER, SIFT_COL_DELTA_MIN_LIVE_ATTRS,
 };
 pub(super) const SIFT_CDD_FLAG_HAS_BATCH: u16 = 1 << 1;
-pub(super) const TOP_SUBTRANSACTION_ID: u32 = 1;
+pub(super) const ROOT_SUBTRANSACTION_ID: u32 = 1;
 pub(super) const SIFT_CDPG_SEALED: u16 = 1 << 0;
 pub(super) use crate::abi::consts::SIFT_CDPG_CHAIN_MASK;
 use crate::abi::consts::{SIFT_CDPG_DIRTY_SCOPE, SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1};

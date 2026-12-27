@@ -2,21 +2,21 @@
 //! verifies that a parameterized fact scan and its enclosing NestPaths enforce
 //! all star-filter dimensions before running fact base quals.
 
+use super::host::AggJoinOp;
 use super::host::{
-    JoinHost, NTAG_OPEXPR, OP_OPEXPR_INFO, OP_PATH_CHILDREN, OP_PATH_JOIN_INFO, OP_RINFO_INFO,
-    OP_STRIP_RELABEL, PG_JOIN_ANTI, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_RIGHT_ANTI,
-    PG_JOIN_SEMI, PTAG_APPEND, PTAG_BITMAP_AND, PTAG_BITMAP_HEAP, PTAG_BITMAP_OR, PTAG_HASH,
-    PTAG_INDEX, PTAG_MERGE, PTAG_MERGE_APPEND, PTAG_NEST, RelSet,
+    JoinHost, NTAG_OPEXPR, PG_JOIN_ANTI, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT,
+    PG_JOIN_RIGHT_ANTI, PG_JOIN_SEMI, PTAG_APPEND, PTAG_BITMAP_AND, PTAG_BITMAP_HEAP,
+    PTAG_BITMAP_OR, PTAG_HASH, PTAG_INDEX, PTAG_MERGE, PTAG_MERGE_APPEND, PTAG_NEST, RelSet,
 };
 
 // Module-local ext ops for cut_param.c
-pub(crate) const CP_EXT_OP_IN_OPFAMILY: u32 = 140;
+pub(crate) const CP_EXT_ACT_IN_OPFAMILY: u32 = 140;
 pub(crate) const CP_EXT_INDEX_CLAUSES: u32 = 141;
 pub(crate) const CP_EXT_ADJUST_PROBE: u32 = 142;
 pub(crate) const CP_EXT_RINFO_EQ_META: u32 = 143;
 
 fn join_eq_rinfo<H: JoinHost>(h: &H, ri: u64) -> Result<bool, H::Error> {
-    let r = h.pg(OP_RINFO_INFO, ri, 0, 0)?;
+    let r = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?;
     let clause = r[0];
     let fl = r[1];
     let can_join = (fl & 1) != 0;
@@ -24,20 +24,20 @@ fn join_eq_rinfo<H: JoinHost>(h: &H, ri: u64) -> Result<bool, H::Error> {
     if !can_join || !has_hash_or_merge || h.node_tag(clause)? != NTAG_OPEXPR {
         return Ok(false);
     }
-    let oi = h.pg(OP_OPEXPR_INFO, clause, 0, 0)?;
+    let oi = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?;
     Ok((oi[1] & 0xffff_ffff) == 2)
 }
 
 fn opno_matches_ri<H: JoinHost>(h: &H, opno: u32, ri: u64) -> Result<bool, H::Error> {
-    let clause = h.pg(OP_RINFO_INFO, ri, 0, 0)?[0];
-    let ri_opno = h.pg(OP_OPEXPR_INFO, clause, 0, 0)?[0] as u32;
+    let clause = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+    let ri_opno = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?[0] as u32;
     if ri_opno == opno {
         return Ok(true);
     }
     let mlist = h.ext(CP_EXT_RINFO_EQ_META, ri, 0, 0, &[], &[], &mut [])?[1];
     for opf in h.list_oids(mlist)? {
         if h.ext(
-            CP_EXT_OP_IN_OPFAMILY,
+            CP_EXT_ACT_IN_OPFAMILY,
             opno as u64,
             opf as u64,
             0,
@@ -54,10 +54,10 @@ fn opno_matches_ri<H: JoinHost>(h: &H, opno: u32, ri: u64) -> Result<bool, H::Er
 }
 
 fn eq_ops_compatible<H: JoinHost>(h: &H, a: u64, b: u64) -> Result<bool, H::Error> {
-    let ca = h.pg(OP_RINFO_INFO, a, 0, 0)?[0];
-    let cb = h.pg(OP_RINFO_INFO, b, 0, 0)?[0];
-    let oa = h.pg(OP_OPEXPR_INFO, ca, 0, 0)?;
-    let ob = h.pg(OP_OPEXPR_INFO, cb, 0, 0)?;
+    let ca = h.pg(AggJoinOp::RinfoInfo as u32, a, 0, 0)?[0];
+    let cb = h.pg(AggJoinOp::RinfoInfo as u32, b, 0, 0)?[0];
+    let oa = h.pg(AggJoinOp::OpexprInfo as u32, ca, 0, 0)?;
+    let ob = h.pg(AggJoinOp::OpexprInfo as u32, cb, 0, 0)?;
     let coll_a = (oa[1] >> 32) as u32;
     let coll_b = (ob[1] >> 32) as u32;
     if coll_a != coll_b {
@@ -120,9 +120,9 @@ fn outer_join_info<H: JoinHost>(
         return Ok(());
     }
     if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-        let ji = h.pg(OP_PATH_JOIN_INFO, p, 0, 0)?;
+        let ji = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
-        let ch = h.pg(OP_PATH_CHILDREN, p, 0, 0)?;
+        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
         let outer = ch[0];
         let inner = ch[1];
         match jt {
@@ -174,23 +174,23 @@ fn dim_key_enforced<H: JoinHost>(
     } else {
         dk.probe
     };
-    let fact_probe = h.pg(OP_STRIP_RELABEL, raw_probe, 0, 0)?[0];
-    let target = h.pg(OP_STRIP_RELABEL, dk.key_var, 0, 0)?[0];
+    let fact_probe = h.pg(AggJoinOp::StripRelabel as u32, raw_probe, 0, 0)?[0];
+    let target = h.pg(AggJoinOp::StripRelabel as u32, dk.key_var, 0, 0)?[0];
     let mut eqs: Vec<(u64, u64)> = Vec::new();
 
     for &ri in enforced {
         if !join_eq_rinfo(h, ri)? {
             continue;
         }
-        let clause = h.pg(OP_RINFO_INFO, ri, 0, 0)?[0];
-        let oi = h.pg(OP_OPEXPR_INFO, clause, 0, 0)?;
+        let clause = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+        let oi = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?;
         let opno = oi[0] as u32;
         let coll = (oi[1] >> 32) as u32;
         if (dk.kcoll != 0 && coll != dk.kcoll) || !opno_matches_ri(h, dk.kopno, ri)? {
             continue;
         }
-        let l = h.pg(OP_STRIP_RELABEL, oi[2], 0, 0)?[0];
-        let r = h.pg(OP_STRIP_RELABEL, oi[3], 0, 0)?[0];
+        let l = h.pg(AggJoinOp::StripRelabel as u32, oi[2], 0, 0)?[0];
+        let r = h.pg(AggJoinOp::StripRelabel as u32, oi[3], 0, 0)?[0];
         let other = if h.pg_equal(l, fact_probe)? {
             r
         } else if h.pg_equal(r, fact_probe)? {
@@ -218,10 +218,10 @@ fn dim_key_enforced<H: JoinHost>(
             if !join_eq_rinfo(h, jri)? {
                 continue;
             }
-            let jclause = h.pg(OP_RINFO_INFO, jri, 0, 0)?[0];
-            let joi = h.pg(OP_OPEXPR_INFO, jclause, 0, 0)?;
-            let jl = h.pg(OP_STRIP_RELABEL, joi[2], 0, 0)?[0];
-            let jr = h.pg(OP_STRIP_RELABEL, joi[3], 0, 0)?[0];
+            let jclause = h.pg(AggJoinOp::RinfoInfo as u32, jri, 0, 0)?[0];
+            let joi = h.pg(AggJoinOp::OpexprInfo as u32, jclause, 0, 0)?;
+            let jl = h.pg(AggJoinOp::StripRelabel as u32, joi[2], 0, 0)?[0];
+            let jr = h.pg(AggJoinOp::StripRelabel as u32, joi[3], 0, 0)?[0];
             for &(en_node, en_seed) in &eqs {
                 let next = if h.pg_equal(jl, en_node)? {
                     jr
@@ -263,7 +263,7 @@ pub(crate) fn param_scan_covers_sf_rels<H: JoinHost>(
     outer_paths: &[u64],
 ) -> Result<bool, H::Error> {
     let pi = h.path_info(p)?;
-    let req = h.bms_read(h.pg(OP_PARAM_INFO_REQ, pi.param_info, 0, 0)?[0])?;
+    let req = h.bms_read(h.pg(PARAM_INFO_REQ, pi.param_info, 0, 0)?[0])?;
     let hdr = h.shape_hdr(sh)?;
     let nmain = hdr.eff_nmain();
 
@@ -323,4 +323,4 @@ pub(crate) fn param_scan_covers_sf_rels<H: JoinHost>(
 }
 
 /// Opcode reading `ParamPathInfo->ppi_req_outer` and `ppi_clauses`.
-pub(crate) const OP_PARAM_INFO_REQ: u32 = 58;
+pub(crate) const PARAM_INFO_REQ: u32 = 58;

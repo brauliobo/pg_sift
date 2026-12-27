@@ -76,9 +76,9 @@ use crate::common::SIFT_CD_OK;
 use sift_pg_base::abi::consts::TABLE_INSERT_FROZEN;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_BATCH_DIRECT;
-pub const SIFT_TBL_OP_INSERT: u32 = 0;
-pub const SIFT_TBL_OP_DELETE: u32 = 2;
-pub const SIFT_TBL_OP_UPDATE: u32 = 1;
+pub const SIFT_TBL_ACT_INSERT: u32 = 0;
+pub const SIFT_TBL_ACT_DELETE: u32 = 2;
+pub const SIFT_TBL_ACT_UPDATE: u32 = 1;
 use crate::common::{TM_DELETED, TM_OK, TM_UPDATED};
 const LOCK_TUPLE_NO_KEY_EXCLUSIVE: c_int = 2;
 use crate::common::LOCK_TUPLE_EXCLUSIVE;
@@ -693,7 +693,7 @@ pub unsafe fn dml_tuple_insert_try(
             &mut CSiftF2PgIo {
                 p0: rel.cast(),
                 p1: sl.cast(),
-                a: SIFT_TBL_OP_INSERT,
+                a: SIFT_TBL_ACT_INSERT,
                 ..Default::default()
             },
         )?;
@@ -781,7 +781,7 @@ pub unsafe fn dml_multi_insert_try(
                     &mut CSiftF2PgIo {
                         p0: rel.cast(),
                         p1: slot.cast(),
-                        a: SIFT_TBL_OP_INSERT,
+                        a: SIFT_TBL_ACT_INSERT,
                         ..Default::default()
                     },
                 )?;

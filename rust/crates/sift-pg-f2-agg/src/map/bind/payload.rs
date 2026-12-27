@@ -8,7 +8,7 @@ pub(crate) use crate::leaf::ops::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::col::{SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
+use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use super::{bind_aggs_rs, bind_bins_rs, bind_dims_rs};
@@ -462,7 +462,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             let mut n_nf_preds = 0;
             for k in 0..(npred.max(0) as usize) {
                 let op = (*(*mr.u).ps.pred.add(k)).op;
-                if op == SIFT_COLOP_ISNULL || op == SIFT_COLOP_NOTNULL {
+                if op == SIFT_COL_CMP_ISNULL || op == SIFT_COL_CMP_NOTNULL {
                     n_nf_preds += 1;
                 }
             }

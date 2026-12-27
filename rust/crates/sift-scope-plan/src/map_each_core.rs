@@ -25,7 +25,7 @@ const BT_LESS_EQUAL: i32 = 2;
 const BT_EQUAL: i32 = 3;
 const BT_GREATER_EQUAL: i32 = 4;
 const BT_GREATER: i32 = 5;
-const AGG_OP_NE: i32 = 6;
+const AGG_CMP_NE: i32 = 6;
 
 #[inline]
 const fn is_int_oid(t: u32) -> bool {
@@ -99,7 +99,7 @@ pub fn map_bin_cmp_mask(
     if strat == 0 {
         return None;
     }
-    if swapped && strat != BT_EQUAL && strat != AGG_OP_NE {
+    if swapped && strat != BT_EQUAL && strat != AGG_CMP_NE {
         strat = BT_GREATER + BT_LESS - strat;
     }
     let mask = match strat {
@@ -110,7 +110,7 @@ pub fn map_bin_cmp_mask(
                 0x08
             }
         }
-        AGG_OP_NE => {
+        AGG_CMP_NE => {
             if ci == 0 {
                 0x1D
             } else {

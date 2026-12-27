@@ -29,14 +29,14 @@ const TP_MAX: usize = 8;
 use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
 const VEC_WORDS: usize = VEC_LEN / 64;
 
-use crate::f2::consts::COLOP_EQ;
-const COLOP_NE: i32 = 2;
-const COLOP_LT: i32 = 3;
+use crate::f2::consts::COL_CMP_EQ;
+const COL_CMP_NE: i32 = 2;
+const COL_CMP_LT: i32 = 3;
 
-use crate::f2::consts::COLOP_LE;
-const COLOP_GT: i32 = 5;
+use crate::f2::consts::COL_CMP_LE;
+const COL_CMP_GT: i32 = 5;
 
-use crate::f2::consts::COLOP_GE;
+use crate::f2::consts::COL_CMP_GE;
 
 const COLK_SCALAR: u8 = 1;
 const COLK_GROUP: u8 = 2;
@@ -111,12 +111,12 @@ struct PullTest {
 
 fn parse_op(s: &str) -> Result<i32, SiftError> {
     match s {
-        "eq" => Ok(COLOP_EQ),
-        "ne" => Ok(COLOP_NE),
-        "lt" => Ok(COLOP_LT),
-        "le" => Ok(COLOP_LE),
-        "gt" => Ok(COLOP_GT),
-        "ge" => Ok(COLOP_GE),
+        "eq" => Ok(COL_CMP_EQ),
+        "ne" => Ok(COL_CMP_NE),
+        "lt" => Ok(COL_CMP_LT),
+        "le" => Ok(COL_CMP_LE),
+        "gt" => Ok(COL_CMP_GT),
+        "ge" => Ok(COL_CMP_GE),
         _ => Err(err_msg(format!("unknown operator \"{s}\""))),
     }
 }
@@ -124,11 +124,11 @@ fn parse_op(s: &str) -> Result<i32, SiftError> {
 #[inline]
 fn holds(op: i32, v: i64, c: i64) -> bool {
     match op {
-        COLOP_EQ => v == c,
-        COLOP_NE => v != c,
-        COLOP_LT => v < c,
-        COLOP_LE => v <= c,
-        COLOP_GT => v > c,
+        COL_CMP_EQ => v == c,
+        COL_CMP_NE => v != c,
+        COL_CMP_LT => v < c,
+        COL_CMP_LE => v <= c,
+        COL_CMP_GT => v > c,
         _ => v >= c,
     }
 }

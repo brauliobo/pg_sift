@@ -12,7 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::SiftTermInfo;
 
 use crate::eval_abi::{
-    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_TOP_MAX,
+    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_MAX_MAX,
     eval_dict_iter_next_skipping, eval_matcher_match, eval_max_expansions, eval_mtab_count,
     eval_mtab_dump,
 };
@@ -493,7 +493,7 @@ pub(crate) unsafe fn tail_weigh_top_rs(
 ) -> Result<f64, SiftStatus> {
     // SAFETY: allocates top-term arrays and calls `tail_wide_blended_df_rs`.
     unsafe {
-        tt.e = eval_max_expansions().clamp(1, WIDE_TOP_MAX);
+        tt.e = eval_max_expansions().clamp(1, WIDE_MAX_MAX);
         tt.n = 0;
         let mut raw_t = ptr::null_mut();
         status_ok(pg_alloc(

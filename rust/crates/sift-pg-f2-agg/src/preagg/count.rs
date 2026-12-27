@@ -6,7 +6,7 @@ use core::ffi::c_void;
 
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use sift_abi::SiftErrBuf;
-use sift_abi::col::{SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
+use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 
 use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
 
@@ -53,11 +53,14 @@ pub(crate) unsafe fn sift_agg_preagg_count(
                     return false;
                 }
                 let (zone, exc0, op) = (*or.zones, *or.exceptions, (*or.preds).op);
-                if zone.is_null() || exc0 || (op != SIFT_COLOP_ISNULL && op != SIFT_COLOP_NOTNULL) {
+                if zone.is_null()
+                    || exc0
+                    || (op != SIFT_COL_CMP_ISNULL && op != SIFT_COL_CMP_NOTNULL)
+                {
                     return false;
                 }
                 let nnull = (*zone).nnull;
-                count = if op == SIFT_COLOP_ISNULL {
+                count = if op == SIFT_COL_CMP_ISNULL {
                     nnull
                 } else {
                     total.saturating_sub(nnull)

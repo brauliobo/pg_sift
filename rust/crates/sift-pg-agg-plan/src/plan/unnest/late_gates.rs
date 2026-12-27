@@ -20,9 +20,13 @@ pub type CLateGateCb = unsafe extern "C" fn(
     *mut SiftErrBuf,
 ) -> SiftStatus;
 
-const OP_NODE: u32 = 0;
-const OP_READS_LATE: u32 = 1;
-const OP_READS_FOREIGN: u32 = 2;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+enum LateGatesOp {
+    OpNode = 0,
+    OpReadsLate = 1,
+    OpReadsForeign = 2,
+}
 
 const KINDS: [GateKind; 7] = [
     GateKind::Other,
@@ -54,8 +58,8 @@ impl LateGateHost for PgLateGates {
     type Err = SiftError;
 
     fn node(&mut self, n: PgPtr) -> Result<GateNode, SiftError> {
-        let [kind, kids, len] = self.call(OP_NODE, n)?;
-        // SAFETY: `OP_NODE` returns a palloc'd array of `len` words that outlives this call.
+        let [kind, kids, len] = self.call(LateGatesOp::OpNode as u32, n)?;
+        // SAFETY: `LateGatesOp::OpNode as u32` returns a palloc'd array of `len` words that outlives this call.
         let kids = unsafe { opt_slice(kids as usize as *const u64, len as usize) }.to_vec();
         Ok(GateNode {
             kind: KINDS[kind as usize],
@@ -64,11 +68,11 @@ impl LateGateHost for PgLateGates {
     }
 
     fn reads_late(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(self.call(OP_READS_LATE, n)?[0] != 0)
+        Ok(self.call(LateGatesOp::OpReadsLate as u32, n)?[0] != 0)
     }
 
     fn reads_foreign(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(self.call(OP_READS_FOREIGN, n)?[0] != 0)
+        Ok(self.call(LateGatesOp::OpReadsForeign as u32, n)?[0] != 0)
     }
 }
 

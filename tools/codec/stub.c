@@ -23,13 +23,13 @@ __attribute__((weak)) SiftStatus r3_capture_err(SiftErrBuf *err pg_attribute_unu
 	abort();
 }
 
-__attribute__((weak)) void r3_raise_err(SiftStatus st pg_attribute_unused(), const SiftErrBuf *err pg_attribute_unused())
+__attribute__((weak)) void sift_bm25_raise_err(SiftStatus st pg_attribute_unused(), const SiftErrBuf *err pg_attribute_unused())
 {
 	abort();
 }
 
 __attribute__((weak)) SiftStatus
-r3_host_try(void (*fn) (void *), void *arg, SiftErrBuf *err pg_attribute_unused())
+sift_bm25_host_try(void (*fn) (void *), void *arg, SiftErrBuf *err pg_attribute_unused())
 {
 	fn(arg);
 	return SIFT_STATUS_OK;

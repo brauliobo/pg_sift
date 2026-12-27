@@ -11,7 +11,7 @@ use sift_f2_wire::key_journal::held::{Held, resolve_changes};
 use sift_f2_wire::key_journal::read::{self, NoKeys, Totals};
 use sift_f2_wire::key_journal::write::{self, Append, Trimmer, Writer};
 use sift_f2_wire::key_journal::{
-    ADD, CHG, DOM_ENTITY, DOM_UNKEYED, FL_AFTER, FL_BEFORE, LEGACY_CAP, OP_INSERT, OP_UPDATE,
+    ADD, CHG, DOM_ENTITY, DOM_UNKEYED, FL_AFTER, FL_BEFORE, KJ_INSERT, KJ_UPDATE, LEGACY_CAP,
     Pages, SLOTS, Slot, Xids, precedes,
 };
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
@@ -40,7 +40,7 @@ fn changed(xid: u32, key: i64) -> Held {
         kind: CHG,
         key,
         edit_flags: FL_BEFORE,
-        operation: OP_UPDATE,
+        operation: KJ_UPDATE,
         domain: DOM_ENTITY,
         ..Held::default()
     }

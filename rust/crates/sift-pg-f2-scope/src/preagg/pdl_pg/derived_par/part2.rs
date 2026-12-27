@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                     walk_buf.as_mut_ptr().cast(),
                 )?;
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
-                let more = match sift_pg_f2_storage::host::host_try(&mut eb, || {
+                let more = match sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                     crate::host::sift_manifest_walk_partitions(
                         walk_buf.as_ptr().cast(),
                         sift_rs_derived_sched_visit_parts as *const c_void,

@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(seg: *mut c_void, toc:
             let lv_bytes = (*sh).lookup_view_bytes;
             if lv_bytes > 0 {
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
-                let lv = sift_pg_f2_storage::host::host_try(&mut eb, || {
+                let lv = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                     sift_derived_list_view_unpack(
                         sh.byte_add(sh_sz).cast(),
                         lv_bytes,

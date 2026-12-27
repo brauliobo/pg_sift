@@ -11,9 +11,9 @@ use sift_f2_wire::key_marks::enc::{
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
 use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
 use crate::f2::storage::meta::key_plan::{
-    Bound, SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KEY_PLAN_RANGES, SIFT_KOP_GE, SIFT_KOP_LE,
-    SIFT_KOP_LT, SiftKeyPlanC, SiftMarkRangeC, bound_enc, bound_image, bound_succ, plan_range,
-    plan_ranges_mut,
+    Bound, SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KEY_PLAN_RANGES, SIFT_KEY_PRED_GE,
+    SIFT_KEY_PRED_LE, SIFT_KEY_PRED_LT, SiftKeyPlanC, SiftMarkRangeC, bound_enc, bound_image,
+    bound_succ, plan_range, plan_ranges_mut,
 };
 
 unsafe fn km_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
@@ -365,8 +365,9 @@ pub unsafe extern "C" fn sift_key_plan_row_bound(
             return;
         }
         let desc = (sp.cols[0].flags & SIFT_KEYCOL_DESC) != 0;
-        let incl = op == i32::from(SIFT_KOP_LE) || op == i32::from(SIFT_KOP_GE);
-        let upper = (op == i32::from(SIFT_KOP_LT) || op == i32::from(SIFT_KOP_LE)) != desc;
+        let incl = op == i32::from(SIFT_KEY_PRED_LE) || op == i32::from(SIFT_KEY_PRED_GE);
+        let upper =
+            (op == i32::from(SIFT_KEY_PRED_LT) || op == i32::from(SIFT_KEY_PRED_LE)) != desc;
         for (k, v) in sift_pg_base::guard::opt_slice(vals, n as usize)
             .iter()
             .enumerate()

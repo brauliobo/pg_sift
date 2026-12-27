@@ -678,7 +678,7 @@ pub unsafe fn finish_page_check(
 }
 
 /// Converts a failed host callback's `(SiftStatus, SiftErrBuf)` into a `SiftError`
-/// so `ffi_guard!` propagates the exact PG `ErrorData` back to `SIFT_RS_CALL`.
+/// so `ffi_guard` propagates the exact PG `ErrorData` back to `SIFT_RS_CALL`.
 #[cfg(feature = "host-pg")]
 pub fn host_call(
     f: impl FnOnce(&mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,

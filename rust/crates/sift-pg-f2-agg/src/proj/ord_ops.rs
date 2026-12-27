@@ -7,9 +7,9 @@ use core::mem::MaybeUninit;
 use core::ptr;
 
 use sift_abi::col::{
-    SIFT_COLOP_GE, SIFT_COLOP_LE, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4, SIFT_COLT_INT2,
-    SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLT_TEXT,
-    SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_LE, SIFT_COLT_BOOL, SIFT_COLT_DATE, SIFT_COLT_FLOAT4,
+    SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER,
+    SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
 };
 use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -33,9 +33,9 @@ use sift_pg_table::col_am::preds_core::CColKeys;
 
 use crate::consts::{
     BTEQUAL, BTGREATER, BTGREATEREQUAL, BTLESS, BTLESSEQUAL, INT8LESS_OP, SIFT_COL_SHAPE_PREDS,
-    SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KOP_GE, SIFT_KOP_GT, SIFT_KOP_LE, SIFT_KOP_LT,
-    SIFT_ROW_BOUNDS_MAX, SK_ISNULL, SK_ROW_END, SK_ROW_HEADER, SK_SEARCHARRAY, SK_SEARCHNOTNULL,
-    SK_SEARCHNULL,
+    SIFT_KEY_PLAN_EMPTY, SIFT_KEY_PLAN_FULL, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LE,
+    SIFT_KEY_PRED_LT, SIFT_ROW_BOUNDS_MAX, SK_ISNULL, SK_ROW_END, SK_ROW_HEADER, SK_SEARCHARRAY,
+    SK_SEARCHNOTNULL, SK_SEARCHNULL,
 };
 use sift_pg_agg_plan::plan::consts::{SIFT_KEY_COLS_MAX, UUID_LEN};
 
@@ -130,18 +130,18 @@ unsafe fn f2as_row_bound_err(
             lead,
             4,
             if op == BTLESS || op == BTLESSEQUAL {
-                SIFT_COLOP_LE
+                SIFT_COL_CMP_LE
             } else {
-                SIFT_COLOP_GE
+                SIFT_COL_CMP_GE
             },
         );
         wr_off(lead, 8, 1);
         wr_off(lead, 16, lead_val);
         let kop = match op {
-            BTLESS => SIFT_KOP_LT as i32,
-            BTLESSEQUAL => SIFT_KOP_LE as i32,
-            BTGREATEREQUAL => SIFT_KOP_GE as i32,
-            _ => SIFT_KOP_GT as i32,
+            BTLESS => SIFT_KEY_PRED_LT as i32,
+            BTLESSEQUAL => SIFT_KEY_PRED_LE as i32,
+            BTGREATEREQUAL => SIFT_KEY_PRED_GE as i32,
+            _ => SIFT_KEY_PRED_GT as i32,
         };
         wr_off(rb, 0, kop);
         wr_off(rb, 4, n as c_int);

@@ -6,10 +6,10 @@ use crate::cte_plan_ops::pg_host::PgAstHost;
 
 use super::{
     AGG_COUNT_DISTINCT, BT_EQUAL, BT_GREATER, BT_LESS, BT_LESS_EQUAL, COL_KEYS, FCLAUSE_DIST_DIM,
-    FCLAUSE_DIST_NOTNULL, OP_STRATEGY_NE, SE_AGG_OP_STRAT, SE_ANDS_IMPLICIT, SE_COLL_IS_DET,
-    SE_COMMUTATOR, SE_CONTAIN_AGG_WIN, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VOLATILE,
+    FCLAUSE_DIST_NOTNULL, SE_AGG_ACT_STRAT, SE_ANDS_IMPLICIT, SE_COLL_IS_DET, SE_COMMUTATOR,
+    SE_CONTAIN_AGG_WIN, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VOLATILE,
     SE_ELEM_ARRAY_TYPE, SE_TYPE_INFO, ST_BOOLEXPR, ST_CASEEXPR, ST_CONST, ST_NULLTEST, ST_OPEXPR,
-    ST_SCALAR_ARRAY_OP, ST_VAR, ScopeHostExt, TOPK_MAX_KEYS,
+    ST_SCALAR_ARRAY_OP, ST_VAR, STRATEGY_NE, ScopeHostExt, TOPK_MAX_KEYS,
 };
 use super::{
     SN_AGGREF, SN_BOOLEXPR, SN_CASEEXPR, SN_CASEWHEN, SN_NULLTEST, SN_OPEXPR, SN_RESTRICTINFO,
@@ -40,7 +40,7 @@ pub const fn bin_filter_op_mask(cut_idx: i32, strat_in: i32, swapped: bool) -> O
     if (cut_idx != 0 && cut_idx != 1) || strat_in == 0 {
         return None;
     }
-    let st = if swapped && strat_in != BT_EQUAL && strat_in != OP_STRATEGY_NE {
+    let st = if swapped && strat_in != BT_EQUAL && strat_in != STRATEGY_NE {
         BT_GREATER + BT_LESS - strat_in
     } else {
         strat_in
@@ -53,7 +53,7 @@ pub const fn bin_filter_op_mask(cut_idx: i32, strat_in: i32, swapped: bool) -> O
                 0x08
             }
         }
-        OP_STRATEGY_NE => {
+        STRATEGY_NE => {
             if cut_idx == 0 {
                 0x1D
             } else {
@@ -479,7 +479,7 @@ pub fn run_bin_filter<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32
             -1
         };
         let ltype = h.sexpr_type(l)?.0;
-        let st = h.sexpr_u64(SE_AGG_OP_STRAT, op[1], u64::from(ltype))? as i32;
+        let st = h.sexpr_u64(SE_AGG_ACT_STRAT, op[1], u64::from(ltype))? as i32;
         let Some(mask) = bin_filter_op_mask(ci, st, swapped) else {
             return Ok(None);
         };

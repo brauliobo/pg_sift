@@ -33,7 +33,7 @@ use crate::f2::storage::root::maint::inspect::{
     sift_f2s3_insp_block_cause_rs, sift_f2s3_insp_cat_name_rs,
 };
 use crate::f2::storage::root::rel::meta_ops::read_meta_inner;
-use crate::guard::{host_try, run_ffi};
+use crate::guard::{call_host, run_ffi};
 
 const SIFT_SQL_SPACE: c_int = 0;
 const SIFT_SQL_EXTENTS: c_int = 1;
@@ -518,7 +518,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
             *datum_out = 0;
             if fn_id == SIFT_SQL_CLUSTERING || fn_id == SIFT_SQL_MAINTAIN {
                 let mut result_out = 0;
-                host_try(|eb| {
+                call_host(|eb| {
                     if fn_id == SIFT_SQL_CLUSTERING {
                         f2e_clustering(fcinfo, &mut result_out, eb)
                     } else {

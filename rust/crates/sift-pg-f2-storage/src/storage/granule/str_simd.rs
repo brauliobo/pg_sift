@@ -14,8 +14,8 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::abi::granule_gp::{
     CCfiltPred, CStrMemo, CStrMemoEnt, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
-    SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW, SIFT_COLOP_CONTAINS, SIFT_COLOP_ICONTAINS,
-    SIFT_COLOP_NE, SIFT_COLOP_NOTCONTAINS, SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed,
+    SIFT_CENC_STR_INLINE, SIFT_CENC_STR_VIEW, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed,
     fsst_chunk_zeroed, like_needle_zeroed, sift_cfstr_memo_active, sift_r3_arena_scoped,
     sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
 };
@@ -203,7 +203,7 @@ struct StrSrc {
 fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        if o.op == (SIFT_COLOP_NE as i32) {
+        if o.op == (SIFT_COL_CMP_NE as i32) {
             if len != o.litlen {
                 return Ok(true);
             }
@@ -234,7 +234,7 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
             return Ok(hit);
         }
         let found = sift_like_find(&o.nd, s.cast::<u8>(), len as usize) >= 0;
-        Ok(found == (o.op != (SIFT_COLOP_NOTCONTAINS as i32)))
+        Ok(found == (o.op != (SIFT_COL_CMP_NOTCONTAINS as i32)))
     }
 }
 
@@ -290,7 +290,7 @@ fn src_bits(
                     bits &= bits - 1;
                 }
             }
-        } else if !src.offs.is_null() && o.op != (SIFT_COLOP_NE as i32) {
+        } else if !src.offs.is_null() && o.op != (SIFT_COL_CMP_NE as i32) {
             let mut maybe = [0u64; SIFT_GRANULE_ROWS.div_ceil(64) + 8];
             let mb = if o.utf8_ic {
                 maybe.as_mut_ptr()
@@ -320,7 +320,7 @@ fn src_bits(
                     }
                 }
             }
-            if o.op == (SIFT_COLOP_NOTCONTAINS as i32) {
+            if o.op == (SIFT_COL_CMP_NOTCONTAINS as i32) {
                 invert_bits(dense, nn);
             }
         } else {
@@ -572,7 +572,10 @@ pub(crate) fn cfstr_bits_live_in_impl(
         }
         if !matches!(
             pr.op as u32,
-            SIFT_COLOP_NE | SIFT_COLOP_CONTAINS | SIFT_COLOP_NOTCONTAINS | SIFT_COLOP_ICONTAINS
+            SIFT_COL_CMP_NE
+                | SIFT_COL_CMP_CONTAINS
+                | SIFT_COL_CMP_NOTCONTAINS
+                | SIFT_COL_CMP_ICONTAINS
         ) {
             return Ok(false);
         }
@@ -588,12 +591,12 @@ pub(crate) fn cfstr_bits_live_in_impl(
             litlen,
             nd: like_needle_zeroed(),
         };
-        if pr.op != (SIFT_COLOP_NE as i32) {
+        if pr.op != (SIFT_COL_CMP_NE as i32) {
             sift_like_needle_borrow(
                 &mut o.nd,
                 lit.cast::<u8>(),
                 litlen,
-                pr.op == (SIFT_COLOP_ICONTAINS as i32),
+                pr.op == (SIFT_COL_CMP_ICONTAINS as i32),
             );
         }
         let live = if !dense_live.is_null() && (live_nn as u64) * 8 < nn as u64 {

@@ -67,17 +67,21 @@ use crate::dml::aux_bulk::aux_io_impl;
 use crate::dml::gscan_exec::{GscanState, gscan_nav_io_impl};
 use crate::dml::mvcc::sift_tbl_xid_aborted;
 
-const AOP_FLAG_LOAD: c_int = 1;
-const AOP_READ_PAGE: c_int = 2;
-const AOP_BEGIN_SEG: c_int = 3;
-const AOP_EMIT_ROW: c_int = 4;
-const AOP_FINISH_SEG: c_int = 5;
+const AM_ACT_FLAG_LOAD: c_int = 1;
+const AM_ACT_READ_PAGE: c_int = 2;
+const AM_ACT_BEGIN_SEG: c_int = 3;
+const AM_ACT_EMIT_ROW: c_int = 4;
+const AM_ACT_FINISH_SEG: c_int = 5;
 
-const GOP_COL_BEGIN: c_int = 1;
-const GOP_COL_NEXT: c_int = 2;
-const GOP_UNIT_START: c_int = 3;
-const GOP_UNIT_GONE: c_int = 4;
-const GOP_ROWVER: c_int = 5;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(i32)]
+enum PromoteGscanOp {
+    GopColBegin = 1,
+    GopColNext = 2,
+    GopUnitStart = 3,
+    GopUnitGone = 4,
+    GopRowver = 5,
+}
 
 struct PgAuxHost {
     ctx: *mut c_void,
@@ -96,7 +100,7 @@ impl F1AuxHost for PgAuxHost {
     fn flag_and_load_sealed(&mut self, seg_idx: usize) -> Result<u32, Self::Err> {
         Ok(self
             .call(
-                AOP_FLAG_LOAD,
+                AM_ACT_FLAG_LOAD,
                 CF1AuxIo {
                     i0: seg_idx as c_int,
                     ..Default::default()
@@ -112,7 +116,7 @@ impl F1AuxHost for PgAuxHost {
     ) -> Result<Option<SealedPageRecs>, Self::Err> {
         let mut recs = [CF1RecMeta::default(); 291];
         let r = self.call(
-            AOP_READ_PAGE,
+            AM_ACT_READ_PAGE,
             CF1AuxIo {
                 i0: seg_idx as c_int,
                 u0: page_idx,
@@ -144,7 +148,7 @@ impl F1AuxHost for PgAuxHost {
         unfrozen: bool,
     ) -> Result<(), Self::Err> {
         self.call(
-            AOP_BEGIN_SEG,
+            AM_ACT_BEGIN_SEG,
             CF1AuxIo {
                 i0: seg_idx as c_int,
                 u0: npages,
@@ -166,7 +170,7 @@ impl F1AuxHost for PgAuxHost {
         new_sb: Option<u32>,
     ) -> Result<(), Self::Err> {
         self.call(
-            AOP_EMIT_ROW,
+            AM_ACT_EMIT_ROW,
             CF1AuxIo {
                 i0: seg_idx as c_int,
                 u0: vblock,
@@ -184,7 +188,7 @@ impl F1AuxHost for PgAuxHost {
 
     fn promote_finish_seg(&mut self, seg_idx: usize) -> Result<(), Self::Err> {
         self.call(
-            AOP_FINISH_SEG,
+            AM_ACT_FINISH_SEG,
             CF1AuxIo {
                 i0: seg_idx as c_int,
                 ..Default::default()
@@ -283,27 +287,31 @@ impl F1GScanNavHost for PgGScanNavHost {
     type Err = SiftError;
 
     fn col_begin(&mut self, src: i32, sb_lo: u32, sb_hi: u32) -> Result<(), Self::Err> {
-        self.call(GOP_COL_BEGIN, src, sb_lo, sb_hi).map(|_| ())
+        self.call(PromoteGscanOp::GopColBegin as c_int, src, sb_lo, sb_hi)
+            .map(|_| ())
     }
 
     fn col_next(&mut self, src: i32) -> Result<Option<u32>, Self::Err> {
-        let (sb, ok) = self.call(GOP_COL_NEXT, src, 0, 0)?;
+        let (sb, ok) = self.call(PromoteGscanOp::GopColNext as c_int, src, 0, 0)?;
         Ok(ok.then_some(sb))
     }
 
     fn unit_start(&mut self, src: i32) -> Result<u32, Self::Err> {
-        Ok(self.call(GOP_UNIT_START, src, 0, 0)?.0)
+        Ok(self
+            .call(PromoteGscanOp::GopUnitStart as c_int, src, 0, 0)?
+            .0)
     }
 
     fn unit_gone_err(&mut self, ordinal: u32, sb: u32) -> Self::Err {
-        match self.call(GOP_UNIT_GONE, 0, ordinal, sb) {
+        match self.call(PromoteGscanOp::GopUnitGone as c_int, 0, ordinal, sb) {
             Ok(_) => SiftError::prereq("sift_table: unit is gone", ""),
             Err(e) => e,
         }
     }
 
     fn read_rowver(&mut self, idx: u32) -> Result<(), Self::Err> {
-        self.call(GOP_ROWVER, 0, idx, 0).map(|_| ())
+        self.call(PromoteGscanOp::GopRowver as c_int, 0, idx, 0)
+            .map(|_| ())
     }
 }
 

@@ -398,7 +398,7 @@ pub(crate) unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: *mut SiftErrBuf, f
 ///
 /// # Safety
 /// Must be called while an outer `SiftFfiFrame` is active (e.g. inside
-/// `run_pg_call` / `run_pg_call_out` / `ffi_guard!`).
+/// `run_pg_call` / `run_pg_call_out` / `ffi_guard`).
 pub unsafe fn pg_try<R, F>(f: F) -> Result<R, SiftError>
 where
     R: Copy,
@@ -465,7 +465,7 @@ fn guard_unit<F: FnOnce() -> Result<(), SiftError>>(err: *mut SiftErrBuf, f: F) 
     }
 }
 
-/// Top-level `pg_rs_call` wrapper that runs `f` inside `ffi_guard!` and raises
+/// Top-level `pg_rs_call` wrapper that runs `f` inside `ffi_guard` and raises
 /// any error only after all Rust `Drop` locals in `f` have been dropped.
 ///
 /// # Safety

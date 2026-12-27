@@ -7,7 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::SiftErrBuf;
-use sift_abi::col::{SIFT_COLOP_GE, SIFT_COLOP_LE};
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_f2_agg::two_preagg::derived_bind::{
     build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat,
 };
@@ -537,9 +537,9 @@ unsafe fn two_try_combine_month_day(
         let mut tmp_hi: SiftColValue = core::mem::zeroed();
         let lo_p = &raw mut tmp_lo;
         let hi_p = &raw mut tmp_hi;
-        (*preds.add(lo_idx as usize)).op = SIFT_COLOP_GE;
+        (*preds.add(lo_idx as usize)).op = SIFT_COL_CMP_GE;
         (*preds.add(lo_idx as usize)).vals = lo_p;
-        (*preds.add(hi_idx as usize)).op = SIFT_COLOP_LE;
+        (*preds.add(hi_idx as usize)).op = SIFT_COL_CMP_LE;
         (*preds.add(hi_idx as usize)).vals = hi_p;
         let mut ok = true;
         for pass in 0..2 {

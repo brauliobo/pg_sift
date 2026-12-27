@@ -4,7 +4,7 @@ use core::ffi::c_int;
 
 use crate::bm25_simd::{
     BmwMinMaxOut, EfPackArgs, GrpScanOut, PostwOut, SIFT_GROUP_PAGES, SIFT_GROUP_SHIFT,
-    SIFT_LIST_BLOCK, SIFT_VOP_AND, SIFT_VOP_OR, nbits64, st8,
+    SIFT_LIST_BLOCK, SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, nbits64, st8,
 };
 
 #[inline(always)]
@@ -212,12 +212,12 @@ pub(crate) unsafe fn vop_tail_inline(
     // SAFETY: caller guarantees `o, a, b` cover `n` u64s (raw pointers allow aliasing).
     unsafe {
         match op {
-            SIFT_VOP_AND => {
+            SIFT_VEC_PRED_AND => {
                 for i in start..n {
                     *o.add(i) = *a.add(i) & *b.add(i);
                 }
             }
-            SIFT_VOP_OR => {
+            SIFT_VEC_PRED_OR => {
                 for i in start..n {
                     *o.add(i) = *a.add(i) | *b.add(i);
                 }

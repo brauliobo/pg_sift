@@ -23,7 +23,7 @@ use crate::abi::pg_sys::{
     get_typlenbyval, getBaseType,
 };
 use crate::abi::spec::CSiftAggSpec;
-use crate::guard::host_try;
+use crate::guard::call_host;
 use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_store_slot, spine_rows_equal};
 use crate::pg::externs::MemoryContextReset;
@@ -51,21 +51,21 @@ const PG_FLOAT8_LESS_OP: u32 = 672;
 const PG_INNER_VAR: i32 = -1;
 const PG_OUTER_VAR: i32 = -2;
 
-const BOP_IS_NULL: i32 = 0;
-const BOP_NOT_NULL: i32 = 1;
-const BOP_LT: i32 = 2;
-const BOP_LE: i32 = 3;
-const BOP_EQ: i32 = 4;
-const BOP_GE: i32 = 5;
-const BOP_GT: i32 = 6;
-const BOP_NE: i32 = 7;
+const BIN_PRED_IS_NULL: i32 = 0;
+const BIN_PRED_NOT_NULL: i32 = 1;
+const BIN_PRED_LT: i32 = 2;
+const BIN_PRED_LE: i32 = 3;
+const BIN_PRED_EQ: i32 = 4;
+const BIN_PRED_GE: i32 = 5;
+const BIN_PRED_GT: i32 = 6;
+const BIN_PRED_NE: i32 = 7;
 
 const HTAG_SUBQUERY_SCAN: u64 = 81;
 
 #[inline]
 pub(super) fn granule_rows() -> Result<f64, SiftError> {
     let mut costs = [0; 6];
-    host_try(|_| unsafe { sift_ile_cost_params(costs.as_mut_ptr()) })?;
+    call_host(|_| unsafe { sift_ile_cost_params(costs.as_mut_ptr()) })?;
     Ok(f64::from_bits(costs[3]))
 }
 
@@ -128,9 +128,9 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
         }
         val = host_op(15, n, 0, 1)?;
         op = if (meta & 0xff) == 0 {
-            BOP_IS_NULL
+            BIN_PRED_IS_NULL
         } else {
-            BOP_NOT_NULL
+            BIN_PRED_NOT_NULL
         };
         cutoff = 0.0;
     } else if tag == TAG_OPEXPR {
@@ -159,12 +159,12 @@ fn direct_test(t: &mut TwoDirectTest, n: u64, natts: i32) -> Result<bool, SiftEr
             opfuncid
         };
         op = match foid {
-            F_FLOAT8LT => BOP_LT,
-            F_FLOAT8LE => BOP_LE,
-            F_FLOAT8GT => BOP_GT,
-            F_FLOAT8GE => BOP_GE,
-            x if x == F_FLOAT8EQ as u32 => BOP_EQ,
-            F_FLOAT8NE => BOP_NE,
+            F_FLOAT8LT => BIN_PRED_LT,
+            F_FLOAT8LE => BIN_PRED_LE,
+            F_FLOAT8GT => BIN_PRED_GT,
+            F_FLOAT8GE => BIN_PRED_GE,
+            x if x == F_FLOAT8EQ as u32 => BIN_PRED_EQ,
+            F_FLOAT8NE => BIN_PRED_NE,
             _ => return Ok(false),
         };
         val = if l_is_const { r } else { l };
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
                     n = a0;
                 } else if t == TAG_COERCEVIAIO {
                     let mut coercion = [0; 3];
-                    host_try(|_| sift_ile_coercion(u64_p(n), coercion.as_mut_ptr()))?;
+                    call_host(|_| sift_ile_coercion(u64_p(n), coercion.as_mut_ptr()))?;
                     let [arg, result_type, _] = coercion;
                     let rty = result_type as u32;
                     if (rty != DATEOID && rty != JSONBOID)

@@ -512,7 +512,7 @@ SiftStatus sift_pg_plan_scope_relation(void *p_0, void *p_1, void *p_2, void **p
 SiftStatus sift_pg_plan_keystore_ensure_all(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_keystore_ensure_all(p_0, p_1)); }
 SiftStatus sift_pg_plan_table_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(table_close(p_0, NoLock)); }
 SiftStatus sift_pg_plan_list_free_deep(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(list_free_deep(p_0)); }
-SiftStatus sift_pg_plan_cte_plan_query(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) cte_plan_query(SIFT_PLANNER_REPLAY((PlanHookCtx *) p_0, (Query *) p_1))); }
+SiftStatus sift_pg_plan_cte_plan_root(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) cte_plan_query(SIFT_PLANNER_REPLAY((PlanHookCtx *) p_0, (Query *) p_1))); }
 SiftStatus
 sift_pg_plan_cte_prepare_cte_variant(void *p_0, void *p_1, void *p_2, void *p_3, void **p_5, uint64 *u_0,
 									 uint64 u_1, SiftErrBuf *err)
@@ -678,7 +678,7 @@ SiftStatus sift_pg_plan_get_tle_by_resno(void *p_0, int64 i_1, uint64 *u_0, Sift
 		}
 	);
 }
-SiftStatus sift_pg_plan_prepare_sort_support_from_ordering_op(uint64 u_0, uint64 u_1, uint64 *u_2, SiftErrBuf *err) {
+SiftStatus sift_pg_plan_prepare_sort_support_ordering(uint64 u_0, uint64 u_1, uint64 *u_2, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		SortSupportData ssup = {.ssup_cxt = CurrentMemoryContext, .ssup_collation = (Oid) u_1};
 		PrepareSortSupportFromOrderingOp((Oid) u_0, &ssup);

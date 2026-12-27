@@ -137,8 +137,8 @@ pub const TWO_ZONE_KEY_ALL_PRESENT: u32 = 0x4;
 
 pub const TWO_PAG_WIRE_SOA: u32 = 4;
 pub const TWO_PREAGG_DEAD_MAX: usize = 1228;
-pub const TWO_COLOP_ISNULL: u32 = 9;
-pub const TWO_COLOP_NOTNULL: u32 = 10;
+pub const TWO_COL_CMP_ISNULL: u32 = 9;
+pub const TWO_COL_CMP_NOTNULL: u32 = 10;
 pub const TWO_SAGG_SUM: u32 = 2;
 pub const TWO_SAGG_AVG: u32 = 3;
 pub const TWO_SAGG_MIN: u32 = 4;

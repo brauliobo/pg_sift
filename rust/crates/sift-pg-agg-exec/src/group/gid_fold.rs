@@ -28,7 +28,7 @@ use crate::consts::{
 
 const FSUM_BITS: i32 = 26;
 use sift_pg_base::abi::consts::FSUM_FLAG_SHIFT;
-use sift_pg_base::abi::consts::FSUM_TOP_SHIFT;
+use sift_pg_base::abi::consts::FSUM_HI_SHIFT;
 const FSUM_NAN: u64 = 1;
 const FSUM_POS_ZERO: u64 = 8;
 
@@ -69,7 +69,7 @@ fn ceil_log2_u32(v: u32) -> u32 {
 
 #[inline]
 fn fsum_top(a: &CAggAcc) -> i32 {
-    ((((a.n as u64) >> FSUM_TOP_SHIFT) & 0xff) as i32) - 1
+    ((((a.n as u64) >> FSUM_HI_SHIFT) & 0xff) as i32) - 1
 }
 
 #[inline]
@@ -79,8 +79,8 @@ pub fn fsum_has_nan(a: &CAggAcc) -> bool {
 
 #[inline]
 fn fsum_set_top(a: &mut CAggAcc, top: i32) {
-    let n = (a.n as u64) & !(0xffu64 << FSUM_TOP_SHIFT);
-    a.n = (n | (((top + 1) as u64) << FSUM_TOP_SHIFT)) as i64;
+    let n = (a.n as u64) & !(0xffu64 << FSUM_HI_SHIFT);
+    a.n = (n | (((top + 1) as u64) << FSUM_HI_SHIFT)) as i64;
 }
 
 #[inline]

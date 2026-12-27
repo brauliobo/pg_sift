@@ -17,10 +17,10 @@ use crate::table::col::dict_order::sift_cdict_match;
 use crate::table::host_helpers::host_alloc;
 
 pub(crate) use sift_abi::col::{
-    SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
-    SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
-    SIFT_COLOP_NOTCONTAINS, SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX,
-    SIFT_COLOP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
 
 pub(crate) use crate::consts::{
@@ -301,14 +301,14 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
         }
         ptr::write_bytes(t, 0, 1);
         let (pr, tr) = (&*p, &mut *t);
-        if (pr.op as u32) == SIFT_COLOP_ISNULL || (pr.op as u32) == SIFT_COLOP_NOTNULL {
-            tr.kind = if (pr.op as u32) == SIFT_COLOP_ISNULL {
+        if (pr.op as u32) == SIFT_COL_CMP_ISNULL || (pr.op as u32) == SIFT_COL_CMP_NOTNULL {
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL {
                 COL_TEST_IS_NULL
             } else {
                 COL_TEST_NOT_NULL
             };
         } else if pr.nvals < 1 {
-            tr.kind = if (pr.op as u32) == SIFT_COLOP_IN {
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_IN {
                 COL_TEST_NONE
             } else {
                 COL_TEST_NON_NULL
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
         }
         tr.pred = p;
         if tr.kind == COL_TEST_STRS
-            && ((pr.op as u32) == SIFT_COLOP_IN || (pr.op as u32) == SIFT_COLOP_NOTIN)
+            && ((pr.op as u32) == SIFT_COL_CMP_IN || (pr.op as u32) == SIFT_COL_CMP_NOTIN)
         {
             tr.strset = cstrset_make(pr.vals, pr.nvals);
         }
@@ -343,8 +343,8 @@ pub unsafe extern "C" fn sift_ctest_make(
         }
         ptr::write_bytes(t, 0, 1);
         let (dr, pr, tr) = (&*def, &*p, &mut *t);
-        if (pr.op as u32) == SIFT_COLOP_ISNULL || (pr.op as u32) == SIFT_COLOP_NOTNULL {
-            tr.kind = if (pr.op as u32) == SIFT_COLOP_ISNULL {
+        if (pr.op as u32) == SIFT_COL_CMP_ISNULL || (pr.op as u32) == SIFT_COL_CMP_NOTNULL {
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL {
                 COL_TEST_IS_NULL
             } else {
                 COL_TEST_NOT_NULL
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_ctest_make(
             }
             tr.pred = p;
             let dn = (*dict).n;
-            let lut = if (pr.op as u32) != SIFT_COLOP_EQ && (pr.op as u32) != SIFT_COLOP_NE {
+            let lut = if (pr.op as u32) != SIFT_COL_CMP_EQ && (pr.op as u32) != SIFT_COL_CMP_NE {
                 host_alloc(ptr::null_mut(), col_nwords(dn) * size_of::<u64>(), 8, true)
                     .cast::<u64>()
             } else {
@@ -369,15 +369,16 @@ pub unsafe extern "C" fn sift_ctest_make(
             };
             if matches!(
                 pr.op as u32,
-                SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN
+                SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN
             ) {
                 let cap = (pr.nvals.max(1) as usize) * size_of::<i64>();
                 let codes = host_alloc(ptr::null_mut(), cap, 8, false).cast::<i64>();
-                let count = if (pr.op as u32) == SIFT_COLOP_EQ || (pr.op as u32) == SIFT_COLOP_NE {
-                    1
-                } else {
-                    pr.nvals.max(0) as usize
-                };
+                let count =
+                    if (pr.op as u32) == SIFT_COL_CMP_EQ || (pr.op as u32) == SIFT_COL_CMP_NE {
+                        1
+                    } else {
+                        pr.nvals.max(0) as usize
+                    };
                 let mut nfound = 0usize;
                 for v in sift_pg_base::guard::opt_slice(pr.vals, count) {
                     let code = sift_cdict_find(dict, v.as_str_ptr().cast::<c_char>(), v.len);
@@ -390,7 +391,7 @@ pub unsafe extern "C" fn sift_ctest_make(
                     tr,
                     codes,
                     nfound,
-                    (pr.op as u32) == SIFT_COLOP_NE || (pr.op as u32) == SIFT_COLOP_NOTIN,
+                    (pr.op as u32) == SIFT_COL_CMP_NE || (pr.op as u32) == SIFT_COL_CMP_NOTIN,
                 );
                 if tr.kind == COL_TEST_RANGE {
                     let lo = tr.lo as usize;
@@ -430,31 +431,31 @@ pub unsafe extern "C" fn sift_ctest_make(
             (0, 0)
         };
         match pr.op as u32 {
-            SIFT_COLOP_EQ | SIFT_COLOP_NE => {
+            SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE => {
                 ctest_range(tr, lo, hi);
-                tr.kind = if (pr.op as u32) == SIFT_COLOP_EQ {
+                tr.kind = if (pr.op as u32) == SIFT_COL_CMP_EQ {
                     COL_TEST_RANGE
                 } else {
                     COL_TEST_NOT_RANGE
                 };
             }
-            SIFT_COLOP_LT => {
+            SIFT_COL_CMP_LT => {
                 if lo == i64::MIN {
                     tr.kind = COL_TEST_NONE;
                 } else {
                     ctest_range(tr, i64::MIN, lo - 1);
                 }
             }
-            SIFT_COLOP_LE => ctest_range(tr, i64::MIN, hi),
-            SIFT_COLOP_GT => {
+            SIFT_COL_CMP_LE => ctest_range(tr, i64::MIN, hi),
+            SIFT_COL_CMP_GT => {
                 if hi == i64::MAX {
                     tr.kind = COL_TEST_NONE;
                 } else {
                     ctest_range(tr, hi + 1, i64::MAX);
                 }
             }
-            SIFT_COLOP_GE => ctest_range(tr, lo, i64::MAX),
-            SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
+            SIFT_COL_CMP_GE => ctest_range(tr, lo, i64::MAX),
+            SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
                 let cap = (pr.nvals.max(1) as usize) * 2 * size_of::<i64>();
                 let keys = host_alloc(ptr::null_mut(), cap, 8, false).cast::<i64>();
                 let mut m = 0usize;
@@ -467,7 +468,7 @@ pub unsafe extern "C" fn sift_ctest_make(
                         m += 1;
                     }
                 }
-                ctest_keys(tr, keys, m, (pr.op as u32) == SIFT_COLOP_NOTIN);
+                ctest_keys(tr, keys, m, (pr.op as u32) == SIFT_COL_CMP_NOTIN);
             }
             _ => {}
         }
@@ -484,8 +485,8 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
             0
         };
         match p.op as u32 {
-            SIFT_COLOP_EQ => k >= z.min && k <= z.max,
-            SIFT_COLOP_IN => {
+            SIFT_COL_CMP_EQ => k >= z.min && k <= z.max,
+            SIFT_COL_CMP_IN => {
                 for c in sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) {
                     let ki = str_prefix(slice::from_raw_parts(c.as_str_ptr(), c.len as usize));
                     if ki >= z.min && ki <= z.max {
@@ -494,9 +495,9 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
                 }
                 false
             }
-            SIFT_COLOP_LT | SIFT_COLOP_LE => z.min <= k,
-            SIFT_COLOP_GT | SIFT_COLOP_GE => z.max >= k,
-            SIFT_COLOP_PREFIX => {
+            SIFT_COL_CMP_LT | SIFT_COL_CMP_LE => z.min <= k,
+            SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => z.max >= k,
+            SIFT_COL_CMP_PREFIX => {
                 let c = &*p.vals;
                 let mut pad = [0xFFu8; 8];
                 let copy = (c.len as usize).min(8);

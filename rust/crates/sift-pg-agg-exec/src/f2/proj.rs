@@ -56,17 +56,17 @@ pub use sift_pg_base::abi::consts::SIFT_KK_TEXT;
 pub use sift_pg_base::abi::consts::SIFT_KK_UUID;
 
 #[allow(unused_imports)]
-pub use sift_pg_base::abi::consts::SIFT_KOP_EQ;
+pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_EQ;
 #[allow(unused_imports)]
-pub use sift_pg_base::abi::consts::SIFT_KOP_GE;
+pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_GE;
 #[allow(unused_imports)]
-pub use sift_pg_base::abi::consts::SIFT_KOP_GT;
+pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_GT;
 #[allow(unused_imports)]
-pub use sift_pg_base::abi::consts::SIFT_KOP_IN;
+pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_IN;
 #[allow(unused_imports)]
-pub use sift_pg_base::abi::consts::SIFT_KOP_LE;
+pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_LE;
 #[allow(unused_imports)]
-pub use sift_pg_base::abi::consts::SIFT_KOP_LT;
+pub use sift_pg_base::abi::consts::SIFT_KEY_PRED_LT;
 
 pub const SPS_BASE: u8 = 0;
 pub const SPW_COUNT: usize = 6;

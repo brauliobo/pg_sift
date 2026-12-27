@@ -20,19 +20,23 @@ use crate::guard::opt_slice_mut;
 use super::fsm_rt_core::{fsm_h_ctx_info_rs, fsm_h_op_rs, fsm_h_set_flag_rs};
 use super::{CSiftExtent, opt_page_mut, page_mut, req_mut, require_rel};
 
-const OP_CTX_EXCLUSIVE: i32 = 1;
-const OP_RECLAIM_BATCH: i32 = 2;
-const OP_RECLAIM_LOCKED: i32 = 3;
-const OP_RECYCLE_EMPTY: i32 = 4;
-const OP_COALESCE_LISTS: i32 = 5;
-const OP_POP_CLASS: i32 = 6;
-const OP_PUSH_RUN_STEP: i32 = 7;
-const OP_EXTEND_HW: i32 = 8;
-const OP_GROW_META: i32 = 9;
-const OP_RECLAIM_STRUCT: i32 = 10;
-const OP_DRAIN_POOL: i32 = 13;
-const OP_META_TAKE: i32 = 14;
-const OP_CLAIM_SLAB: i32 = 15;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(i32)]
+enum FsmAllocOp {
+    CtxExclusive = 1,
+    ReclaimBatch = 2,
+    ReclaimLocked = 3,
+    RecycleEmpty = 4,
+    CoalesceLists = 5,
+    PopClass = 6,
+    PushRunStep = 7,
+    ExtendHw = 8,
+    GrowMeta = 9,
+    ReclaimStruct = 10,
+    DrainPool = 13,
+    MetaTake = 14,
+    ClaimSlab = 15,
+}
 
 use crate::f2::manifest::fm_leaf::sift_r3_fsm_testing_assert_enabled;
 
@@ -83,7 +87,7 @@ impl FsmAllocHost for PgFsmHost {
     }
 
     fn ctx_exclusive(&self) -> Result<(), SiftError> {
-        self.op(OP_CTX_EXCLUSIVE, 0, 0)?;
+        self.op(FsmAllocOp::CtxExclusive as i32, 0, 0)?;
         Ok(())
     }
 
@@ -121,34 +125,45 @@ impl FsmAllocHost for PgFsmHost {
     }
 
     fn reclaim_batch(&self) -> Result<(), SiftError> {
-        self.op(OP_RECLAIM_BATCH, 0, 0)?;
+        self.op(FsmAllocOp::ReclaimBatch as i32, 0, 0)?;
         Ok(())
     }
 
     fn reclaim_locked(&self) -> Result<(), SiftError> {
-        self.op(OP_RECLAIM_LOCKED, 0, 0)?;
+        self.op(FsmAllocOp::ReclaimLocked as i32, 0, 0)?;
         Ok(())
     }
 
     fn recycle_empty_slabs(&self, limit: u32) -> Result<u32, SiftError> {
-        Ok(self.op(OP_RECYCLE_EMPTY, u64::from(limit), 0)?.0 as u32)
+        Ok(self
+            .op(FsmAllocOp::RecycleEmpty as i32, u64::from(limit), 0)?
+            .0 as u32)
     }
 
     fn coalesce_lists(&self, target: i32) -> Result<bool, SiftError> {
-        Ok(self.op(OP_COALESCE_LISTS, target as u64, 0)?.0 != 0)
+        Ok(self
+            .op(FsmAllocOp::CoalesceLists as i32, target as u64, 0)?
+            .0
+            != 0)
     }
 
     fn pop_class(&self, cls: i32) -> Result<Option<u32>, SiftError> {
-        let (ok, start) = self.op(OP_POP_CLASS, cls as u64, 0)?;
+        let (ok, start) = self.op(FsmAllocOp::PopClass as i32, cls as u64, 0)?;
         Ok((ok != 0).then_some(start as u32))
     }
 
     fn push_free_run_step(&self, start: u32, n: u32) -> Result<u32, SiftError> {
-        Ok(self.op(OP_PUSH_RUN_STEP, u64::from(start), u64::from(n))?.0 as u32)
+        Ok(self
+            .op(
+                FsmAllocOp::PushRunStep as i32,
+                u64::from(start),
+                u64::from(n),
+            )?
+            .0 as u32)
     }
 
     fn extend_high_water(&self, n: u32) -> Result<u32, SiftError> {
-        Ok(self.op(OP_EXTEND_HW, u64::from(n), 0)?.0 as u32)
+        Ok(self.op(FsmAllocOp::ExtendHw as i32, u64::from(n), 0)?.0 as u32)
     }
 
     fn below_reserve(&self) -> Result<bool, SiftError> {
@@ -157,7 +172,7 @@ impl FsmAllocHost for PgFsmHost {
     }
 
     fn grow_meta(&self) -> Result<(), SiftError> {
-        self.op(OP_GROW_META, 0, 0)?;
+        self.op(FsmAllocOp::GrowMeta as i32, 0, 0)?;
         Ok(())
     }
 }
@@ -185,20 +200,24 @@ impl MetaGrowHost for PgFsmHost {
     }
 
     fn ctx_exclusive(&self) -> Result<(), SiftError> {
-        self.op(OP_CTX_EXCLUSIVE, 0, 0)?;
+        self.op(FsmAllocOp::CtxExclusive as i32, 0, 0)?;
         Ok(())
     }
 
     fn meta_take(&self) -> Result<u32, SiftError> {
-        Ok(self.op(OP_META_TAKE, 0, 0)?.0 as u32)
+        Ok(self.op(FsmAllocOp::MetaTake as i32, 0, 0)?.0 as u32)
     }
 
     fn reclaim_struct_batch(&self, max_pages: u32) -> Result<u64, SiftError> {
-        Ok(self.op(OP_RECLAIM_STRUCT, u64::from(max_pages), 0)?.0)
+        Ok(self
+            .op(FsmAllocOp::ReclaimStruct as i32, u64::from(max_pages), 0)?
+            .0)
     }
 
     fn recycle_empty_slabs(&self, limit: u32) -> Result<u32, SiftError> {
-        Ok(self.op(OP_RECYCLE_EMPTY, u64::from(limit), 0)?.0 as u32)
+        Ok(self
+            .op(FsmAllocOp::RecycleEmpty as i32, u64::from(limit), 0)?
+            .0 as u32)
     }
 
     fn below_reserve(&self) -> Result<bool, SiftError> {
@@ -217,17 +236,17 @@ impl MetaGrowHost for PgFsmHost {
     }
 
     fn reclaim_batch(&self) -> Result<(), SiftError> {
-        self.op(OP_RECLAIM_BATCH, 0, 0)?;
+        self.op(FsmAllocOp::ReclaimBatch as i32, 0, 0)?;
         Ok(())
     }
 
     fn drain_lease_pool_to_slabs(&self) -> Result<(), SiftError> {
-        self.op(OP_DRAIN_POOL, 0, 0)?;
+        self.op(FsmAllocOp::DrainPool as i32, 0, 0)?;
         Ok(())
     }
 
     fn claim_slab(&self) -> Result<(), SiftError> {
-        self.op(OP_CLAIM_SLAB, 0, 0)?;
+        self.op(FsmAllocOp::ClaimSlab as i32, 0, 0)?;
         Ok(())
     }
 }

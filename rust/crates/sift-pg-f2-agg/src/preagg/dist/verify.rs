@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dim_filter_ok(
             let pk = preds.add(k);
             let pr = &*pk;
             if pr.col == raw_leaf
-                && (pr.op == SIFT_COLOP_IN || (allow_eq && pr.op == SIFT_COLOP_EQ))
+                && (pr.op == SIFT_COL_CMP_IN || (allow_eq && pr.op == SIFT_COL_CMP_EQ))
             {
                 if sift_f2_unnest_in_dim_keys(pk.cast(), dim) {
                     return true;

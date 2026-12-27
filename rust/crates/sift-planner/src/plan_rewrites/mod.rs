@@ -119,7 +119,7 @@ pub(crate) const ENT_COUNT_PRESENT_VARS: u32 = 10;
 pub(crate) const ENT_AFFINE_OF: u32 = 11;
 pub(crate) const ENT_DATE_TRUNC_BIN: u32 = 12;
 pub(crate) const ENT_DERIVE_OF: u32 = 13;
-pub(crate) const ENT_PART_TOP_ATTNO: u32 = 16;
+pub(crate) const ENT_PART_ROOT_ATTNO: u32 = 16;
 pub(crate) const ENT_PART_LEAF_ATTNO: u32 = 17;
 pub(crate) const ENT_PART_INDEX_AS_PARENT: u32 = 18;
 pub(crate) const ENT_PART_TABLE_ATTNOS: u32 = 19;
@@ -405,7 +405,7 @@ pub fn dispatch_entry<H: PlanHost>(
                 out[1] = u64::from(restype);
             }
         }
-        ENT_PART_TOP_ATTNO => {
+        ENT_PART_ROOT_ATTNO => {
             set0(part::run_top_attno_of(host, g(0), g(1), g(2) as u32, g(3) as i16)? as u16 as u64)
         }
         ENT_PART_LEAF_ATTNO => {

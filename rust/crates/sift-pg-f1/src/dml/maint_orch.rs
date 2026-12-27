@@ -8,7 +8,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
 use super::core_orch::{
-    CF1CoreOp, SIFT_TBL_OP_INSERT, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC, SIFT_TOMB_LOCK, TM_OK,
+    CF1CoreOp, SIFT_TBL_ACT_INSERT, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC, SIFT_TOMB_LOCK, TM_OK,
     TM_UPDATED, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, core_op, tbl_rel_impl, tomb_claim_rs,
     zero_row_ver,
 };
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
                 p2: slot.cast(),
                 u32_0: if ok { 0 } else { u32::from(SIFT_TBL_REC_DEAD) },
                 u32_1: if ok { u32::from(SIFT_TBL_REC_SPEC) } else { 0 },
-                i0: SIFT_TBL_OP_INSERT as i32,
+                i0: SIFT_TBL_ACT_INSERT as i32,
                 b0: ok,
                 ..Default::default()
             };

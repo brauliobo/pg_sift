@@ -17,15 +17,15 @@ use crate::SiftTermInfo;
 use crate::host::set_err;
 
 unsafe extern "C" {
-    #[link_name = "r3_host_try"]
+    #[link_name = "sift_bm25_host_try"]
     pub(crate) fn pg_try(
         cb: unsafe extern "C" fn(*mut c_void),
         ctx: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    #[link_name = "r3_host_check_interrupts"]
+    #[link_name = "sift_bm25_host_check_interrupts"]
     pub fn pg_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
-    #[link_name = "r3_raise_err"]
+    #[link_name = "sift_bm25_raise_err"]
     pub fn pg_raise_err(st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn bm25_raise(st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_codec_corrupt(what: *const c_char) -> !;

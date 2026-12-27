@@ -39,11 +39,11 @@ use super::types::{
     CSiftChunkRef, CSiftColDeltaGranMap, CSiftDictPredCache, CSiftDynPred, CSiftDynStats,
     CSiftF2GranuleBuf, CSiftStorePart, CSiftStoreScan, PG_JSONBOID, PG_RELKIND_INDEX,
     SIFT_BIND_CF_STR, SIFT_BIND_EXT_OP, SIFT_BIND_FSST_OP, SIFT_BIND_UNDECIDED,
-    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_COL_PRUNE_BYTES, SIFT_COLOP_EQ,
-    SIFT_COLOP_IN, SIFT_COLOP_PREFIX, SIFT_COLS_INT, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR,
-    SIFT_DV_MASK_WORDS, SIFT_DYN_Z_HAS_FLOAT, SIFT_PART_F21_DYN_JSONB, SIFT_PRED_SET_BYTES,
-    SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0, pg_mcxt_switch,
-    pin_gdir,
+    SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN,
+    SIFT_COL_CMP_PREFIX, SIFT_COL_PRUNE_BYTES, SIFT_COLS_INT, SIFT_DICT_KIND_FSST,
+    SIFT_DICT_KIND_STR, SIFT_DV_MASK_WORDS, SIFT_DYN_Z_HAS_FLOAT, SIFT_PART_F21_DYN_JSONB,
+    SIFT_PRED_SET_BYTES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0,
+    pg_mcxt_switch, pin_gdir,
 };
 
 use super::op_dispatch::cmap_direct_col as sift_cmap_direct_col;
@@ -366,9 +366,9 @@ impl PartFilter for StorePartHost {
             {
                 flags |= SIFT_BIND_UNDECIDED;
             }
-            if pr.op == SIFT_COLOP_EQ as c_int
-                || pr.op == SIFT_COLOP_IN as c_int
-                || pr.op == SIFT_COLOP_PREFIX as c_int
+            if pr.op == SIFT_COL_CMP_EQ as c_int
+                || pr.op == SIFT_COL_CMP_IN as c_int
+                || pr.op == SIFT_COL_CMP_PREFIX as c_int
             {
                 flags |= SIFT_BIND_FSST_OP;
             }

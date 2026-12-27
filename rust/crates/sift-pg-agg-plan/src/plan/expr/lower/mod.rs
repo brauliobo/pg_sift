@@ -4,6 +4,7 @@
 //! All PostgreSQL-throwing calls go through the C host switch (`SIFT_HOST_TRY` in
 //! `src/agg/vexpr.c`) so zero `siglongjmp` unwinds ever cross a Rust stack frame.
 
+use sift_pg_agg_abi::pg_host::VexprHostOp;
 use sift_pg_base::host_result;
 #[cfg(feature = "host-pg")]
 pub mod conv;
@@ -28,12 +29,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_agg_inset_filter;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
 use sift_pg_agg_abi::externs::vector_leaf;
-use sift_pg_agg_abi::pg_host::{
-    CTgvIo, VX_OP_CASE_WHEN_NTH, VX_OP_DATE_COERCED, VX_OP_DATUM_COPY_VARLENA, VX_OP_INPUT_HOLDS,
-    VX_OP_INPUT_INIT, VX_OP_INSPECT, VX_OP_LIST_LEN, VX_OP_LIST_NTH, VX_OP_NUMERIC_CONST,
-    VX_OP_PARAM_EVAL, VX_OP_QUAL_PREPASS, VX_OP_TEXT_CONST, VX_OP_UNWRAP_CONST, VX_OP_VAR_INFO,
-    VX_OP_VEXPR_FILTER, VX_OP_ZONE_RESOLVE,
-};
+use sift_pg_agg_abi::pg_host::CTgvIo;
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 
@@ -117,18 +113,18 @@ pub const VXO_TEXT_CONST: u32 = 22;
 #[inline]
 pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
     let mapped = match op {
-        VXO_INSPECT => VX_OP_INSPECT,
-        VXO_INPUT_HOLDS => VX_OP_INPUT_HOLDS,
-        VXO_NUMERIC_DATUM => VX_OP_DATUM_COPY_VARLENA,
-        VXO_NUMERIC_CONST => VX_OP_NUMERIC_CONST,
-        VXO_PARAM_EVAL => VX_OP_PARAM_EVAL,
-        VXO_ZONE_RESOLVE => VX_OP_ZONE_RESOLVE,
-        VXO_DATE_COERCED => VX_OP_DATE_COERCED,
-        VXO_UNWRAP_CONST => VX_OP_UNWRAP_CONST,
-        VXO_LIST_NTH => VX_OP_LIST_NTH,
-        VXO_CASE_WHEN_NTH => VX_OP_CASE_WHEN_NTH,
-        VXO_QUAL_PREPASS => VX_OP_QUAL_PREPASS,
-        VXO_TEXT_CONST => VX_OP_TEXT_CONST,
+        VXO_INSPECT => VexprHostOp::Inspect as u32,
+        VXO_INPUT_HOLDS => VexprHostOp::InputHolds as u32,
+        VXO_NUMERIC_DATUM => VexprHostOp::DatumCopyVarlena as u32,
+        VXO_NUMERIC_CONST => VexprHostOp::NumericConst as u32,
+        VXO_PARAM_EVAL => VexprHostOp::ParamEval as u32,
+        VXO_ZONE_RESOLVE => VexprHostOp::ZoneResolve as u32,
+        VXO_DATE_COERCED => VexprHostOp::DateCoerced as u32,
+        VXO_UNWRAP_CONST => VexprHostOp::UnwrapConst as u32,
+        VXO_LIST_NTH => VexprHostOp::ListNth as u32,
+        VXO_CASE_WHEN_NTH => VexprHostOp::CaseWhenNth as u32,
+        VXO_QUAL_PREPASS => VexprHostOp::QualPrepass as u32,
+        VXO_TEXT_CONST => VexprHostOp::TextConst as u32,
         _ => return Ok(()),
     };
     let mut io = CTgvIo::default();
@@ -509,7 +505,7 @@ unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut c_void, mode: i64) 
             io.i[0] = mode;
             io.p[0] = inp.cast();
             io.p[1] = src;
-            vector_leaf(VX_OP_INPUT_INIT, &mut io, eb)
+            vector_leaf(VexprHostOp::InputInit as u32, &mut io, eb)
         });
     }
 }
@@ -548,7 +544,7 @@ unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const c_void, mode: u8
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut io = CTgvIo::default();
             io.p[0] = v.cast_mut();
-            let st = vector_leaf(VX_OP_VAR_INFO, &mut io, eb);
+            let st = vector_leaf(VexprHostOp::VarInfo as u32, &mut io, eb);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -650,7 +646,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut li = CTgvIo::default();
             li.p[0] = clauses.cast_mut().cast();
-            let st = vector_leaf(VX_OP_LIST_LEN, &mut li, eb);
+            let st = vector_leaf(VexprHostOp::ListLen as u32, &mut li, eb);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -711,7 +707,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
                     io.p[3] = br.masks.cast_mut();
                     io.p[4] = out.cast();
                     io.u[0] = u64::from(br.n);
-                    let st = vector_leaf(VX_OP_VEXPR_FILTER, &mut io, eb);
+                    let st = vector_leaf(VexprHostOp::VexprFilter as u32, &mut io, eb);
                     if st == SiftStatus::Ok {
                         left = io.u[1] as u16;
                     }

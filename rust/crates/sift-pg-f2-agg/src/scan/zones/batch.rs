@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_f2_zones_exclude_part(
 }
 
 fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
-    if p.op == SIFT_COLOP_NOTNULL {
+    if p.op == SIFT_COL_CMP_NOTNULL {
         return Some((0, 0, false));
     }
     if p.nvals != 1 || p.vals.is_null() {
@@ -161,17 +161,17 @@ fn zone_pred_int_bounds(p: &SiftColPred) -> Option<(i64, i64, bool)> {
     // SAFETY: integer predicate constant uses union field `i`.
     let vi = unsafe { v0.v.i };
     match p.op {
-        SIFT_COLOP_EQ => Some((vi, vi, true)),
-        SIFT_COLOP_GE => Some((vi, i64::MAX, true)),
-        SIFT_COLOP_GT => {
+        SIFT_COL_CMP_EQ => Some((vi, vi, true)),
+        SIFT_COL_CMP_GE => Some((vi, i64::MAX, true)),
+        SIFT_COL_CMP_GT => {
             if vi == i64::MAX {
                 Some((1, 0, true))
             } else {
                 Some((vi + 1, i64::MAX, true))
             }
         }
-        SIFT_COLOP_LE => Some((i64::MIN, vi, true)),
-        SIFT_COLOP_LT => {
+        SIFT_COL_CMP_LE => Some((i64::MIN, vi, true)),
+        SIFT_COL_CMP_LT => {
             if vi == i64::MIN {
                 Some((1, 0, true))
             } else {

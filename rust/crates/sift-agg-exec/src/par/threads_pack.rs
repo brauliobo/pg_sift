@@ -22,7 +22,7 @@ pub(crate) const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 
 const FSUM_BITS: i32 = 26;
 const FSUM_MASK: u128 = (1u128 << FSUM_BITS) - 1;
-const FSUM_TOP_SHIFT: u32 = 48;
+const FSUM_HI_SHIFT: u32 = 48;
 const FSUM_FLAG_SHIFT: u32 = 56;
 const FSUM_NAN: u64 = 1;
 const FSUM_PINF: u64 = 2;
@@ -58,8 +58,7 @@ pub fn fsum_of_double(sum: f64, count: i64) -> (i64, u64, i64, i64) {
     let m = (u & ((1u64 << 52) - 1)) | if e != 0 { 1u64 << 52 } else { 0 };
     let pos = if e != 0 { e - 1 } else { 0 };
     let top = (pos + 52) / FSUM_BITS;
-    n = (((n as u64) & !(0xffu64 << FSUM_TOP_SHIFT)) | (((top + 1) as u64) << FSUM_TOP_SHIFT))
-        as i64;
+    n = (((n as u64) & !(0xffu64 << FSUM_HI_SHIFT)) | (((top + 1) as u64) << FSUM_HI_SHIFT)) as i64;
     let s = pos - FSUM_BITS * (top - 2);
     let t = if s >= 0 {
         u128::from(m) << (s as u32)

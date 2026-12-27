@@ -16,10 +16,10 @@ use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
     FD_COALESCE_ARGS, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_FUNCS,
-    FD_RTE_GROUPEXPRS, FD_RTE_TABLEFUNC, FD_RTE_VALUES, FD_SETOP_OP, FD_SL_SUBSELECT,
+    FD_RTE_GROUPEXPRS, FD_RTE_TABLEFUNC, FD_RTE_VALUES, FD_SET_COMBINE_OP, FD_SL_SUBSELECT,
     FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR, FD_TE_SGREF, NK_COALESCE, NK_CONST, NK_DISTINCT,
     NK_JOIN, NK_OP, NK_QUERY, NK_SUBLINK, NK_VAR, PG_RTE_GROUP, PG_RTE_NAMEDTUPLESTORE,
-    PG_RTE_RESULT, PG_RTE_TABLEFUNC, PG_SETOP_UNION, PG_SL_ANY, PL_FIRST_NORMAL_OID,
+    PG_RTE_RESULT, PG_RTE_TABLEFUNC, PG_SET_COMBINE_UNION, PG_SL_ANY, PL_FIRST_NORMAL_OID,
     QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, fd_get, fd_set,
     node_tags, p_bms_free, p_bms_member, p_list_len, p_list_nth, p_list_vec, pg_is_18_plus, pred,
 };
@@ -75,7 +75,7 @@ impl CteProjectionHost for PgCteHost {
     }
 
     fn setop_is_union(&self, setop: PgPtr) -> bool {
-        fd_get(setop.0, FD_SETOP_OP) == PG_SETOP_UNION
+        fd_get(setop.0, FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
     }
 
     fn expr_has_sublink(&mut self, n: PgPtr) -> Result<bool, SiftError> {

@@ -42,10 +42,10 @@ const AST_CLUSTER_OR_REPACK: u64 = 10;
 const AST_RENAME: u64 = 11;
 
 const AT_ADD_COL: u64 = 1;
-const AT_DROP_COL: u64 = 2;
+const AT_REMOVE_COL: u64 = 2;
 const AT_ALTER_COL_TYPE: u64 = 3;
-const AT_DROP_NOT_NULL: u64 = 4;
-const AT_DROP_CONSTRAINT: u64 = 5;
+const AT_REMOVE_NOT_NULL: u64 = 4;
+const AT_REMOVE_CONSTRAINT: u64 = 5;
 const AT_SET_RELOPTS: u64 = 6;
 const AT_RESET_RELOPTS: u64 = 7;
 const AT_SET_AM: u64 = 8;
@@ -115,7 +115,11 @@ pub fn make_inh_alter(parse: *mut c_void) -> Result<*mut c_void, SiftError> {
         let sub = crate::f2::ast::alter_command(c)?.kind;
         if matches!(
             sub,
-            AT_ADD_COL | AT_DROP_COL | AT_ALTER_COL_TYPE | AT_DROP_NOT_NULL | AT_DROP_CONSTRAINT
+            AT_ADD_COL
+                | AT_REMOVE_COL
+                | AT_ALTER_COL_TYPE
+                | AT_REMOVE_NOT_NULL
+                | AT_REMOVE_CONSTRAINT
         ) {
             out = crate::f2::pg::append(out, c)?;
         }
@@ -736,8 +740,8 @@ pub fn check_alter_deps_leaf(
         let ci = crate::f2::ast::alter_command(list_nth_ptr(info.commands, i))?;
         match ci.kind {
             AT_ALTER_COL_TYPE => cols.push(ci.name),
-            AT_DROP_NOT_NULL => dnn.push(ci.name),
-            AT_DROP_CONSTRAINT => dc.push(ci.name),
+            AT_REMOVE_NOT_NULL => dnn.push(ci.name),
+            AT_REMOVE_CONSTRAINT => dc.push(ci.name),
             _ => {}
         }
     }
@@ -804,10 +808,10 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
                 if matches!(
                     sub,
                     AT_ADD_COL
-                        | AT_DROP_COL
+                        | AT_REMOVE_COL
                         | AT_ALTER_COL_TYPE
-                        | AT_DROP_NOT_NULL
-                        | AT_DROP_CONSTRAINT
+                        | AT_REMOVE_NOT_NULL
+                        | AT_REMOVE_CONSTRAINT
                 ) {
                     has_inh_cmds = true;
                     break;

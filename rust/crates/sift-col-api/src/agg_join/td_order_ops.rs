@@ -2,15 +2,14 @@
 //! ordering main dimensions around raising `test_dim` EXISTS probes,
 //! preserved-EXISTS ordering, and refusing unsafe error orderings.
 
-use super::cut_param_ops::OP_PARAM_INFO_REQ;
+use super::cut_param_ops::PARAM_INFO_REQ;
+use super::host::AggJoinOp;
 use super::host::{
     ELEM_EACH, ELEM_EACH_TEXT, ELEM_ELEMS_TEXT, ELEM_MEMBERS, ELEM_OBJECT_KEYS, ELEM_UNNEST,
-    EMPTY_ALL, EMPTY_NONE, JM_RIGHT_EQUI, JoinHost, MAX_STAR_DIMS, MAX_XTESTS,
-    OP_COMPARE_PATH_COSTS, OP_EXPR_RAISES, OP_GUARD_PATHS, OP_PATH_CHILDREN, OP_PATH_HAS_CUSTOM,
-    OP_PATH_JOIN_INFO, OP_RINFO_INFO, OP_RINFOS_RAISE, OP_ROOT_INFO, PG_JOIN_ANTI, PG_JOIN_FULL,
-    PG_JOIN_RIGHT, PG_JOIN_RIGHT_ANTI, PTAG_APPEND, PTAG_HASH, PTAG_MEMOIZE, PTAG_MERGE,
-    PTAG_MERGE_APPEND, PTAG_NEST, RelSet, join_keeps_side, star_emptied_by_dim, star_keeps_fact,
-    star_preserves_dim,
+    EMPTY_ALL, EMPTY_NONE, JM_RIGHT_EQUI, JoinHost, MAX_STAR_DIMS, MAX_XTESTS, PG_JOIN_ANTI,
+    PG_JOIN_FULL, PG_JOIN_RIGHT, PG_JOIN_RIGHT_ANTI, PTAG_APPEND, PTAG_HASH, PTAG_MEMOIZE,
+    PTAG_MERGE, PTAG_MERGE_APPEND, PTAG_NEST, RelSet, join_keeps_side, star_emptied_by_dim,
+    star_keeps_fact, star_preserves_dim,
 };
 
 // Module-local ext ops for td_order.c
@@ -90,7 +89,7 @@ fn test_dim_may_raise<H: JoinHost>(h: &H, root: u64, sh: u64, td: u64) -> Result
     let info = h.ext(TD_EXT_TD_INFO, td, 0, 0, &[], &[], &mut [])?;
     let arr = info[0];
     let fn_kind = info[1] as u32;
-    if h.pg(OP_EXPR_RAISES, root, arr, 0)?[0] != 0 {
+    if h.pg(AggJoinOp::ExprRaises as u32, root, arr, 0)?[0] != 0 {
         return Ok(true);
     }
     if fn_kind == ELEM_UNNEST {
@@ -120,12 +119,12 @@ fn rinfo_list_member<H: JoinHost>(h: &H, rinfos: u64, target: u64) -> Result<boo
     if rinfos == 0 {
         return Ok(false);
     }
-    let tgt_cl = h.pg(OP_RINFO_INFO, target, 0, 0)?[0];
+    let tgt_cl = h.pg(AggJoinOp::RinfoInfo as u32, target, 0, 0)?[0];
     for r in h.list_ptrs(rinfos)? {
         if r == target {
             return Ok(true);
         }
-        let rcl = h.pg(OP_RINFO_INFO, r, 0, 0)?[0];
+        let rcl = h.pg(AggJoinOp::RinfoInfo as u32, r, 0, 0)?[0];
         if h.pg_equal(rcl, tgt_cl)? {
             return Ok(true);
         }
@@ -213,11 +212,11 @@ fn walk_td_path<H: JoinHost>(
     }
     if pi.is_scan {
         if pi.parent == sc.fact_ptr {
-            let bri = h.pg(super::host::OP_REL_INFO, pi.parent, 0, 0)?[2];
+            let bri = h.pg(super::host::AggJoinOp::RelInfo as u32, pi.parent, 0, 0)?[2];
             w.found = rinfo_list_member(h, bri, ri)?;
         }
         if pi.has_param_info {
-            let ppi = h.pg(OP_PARAM_INFO_REQ, pi.param_info, 0, 0)?;
+            let ppi = h.pg(PARAM_INFO_REQ, pi.param_info, 0, 0)?;
             let ppi_clauses = ppi[1];
             if !w.found {
                 w.found = rinfo_list_member(h, ppi_clauses, ri)?;
@@ -242,7 +241,7 @@ fn walk_td_path<H: JoinHost>(
     }
     if pi.tag == PTAG_APPEND || pi.tag == PTAG_MERGE_APPEND {
         let mut first = true;
-        for sub in h.list_ptrs(h.pg(OP_PATH_CHILDREN, p, 0, 0)?[0])? {
+        for sub in h.list_ptrs(h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0])? {
             let sw = walk_td_path(h, root, sub, sh, ri, sc)?;
             w.merge_from(&sw);
             if first {
@@ -259,10 +258,10 @@ fn walk_td_path<H: JoinHost>(
         return Ok(w);
     }
     if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-        let ch = h.pg(OP_PATH_CHILDREN, p, 0, 0)?;
+        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
         let outer = ch[0];
         let inner = ch[1];
-        let ji = h.pg(OP_PATH_JOIN_INFO, p, 0, 0)?;
+        let ji = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
         let jri = ji[1];
         let wo = walk_td_path(h, root, outer, sh, ri, sc)?;
@@ -375,7 +374,7 @@ fn dim_depends_on<H: JoinHost>(
         }
     }
     for ri in h.list_ptrs(jd.on_list)? {
-        let cl = h.pg(OP_RINFO_INFO, ri, 0, 0)?[2];
+        let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[2];
         if h.bms_read(cl)?.overlaps(rels) {
             return Ok(true);
         }
@@ -392,7 +391,7 @@ fn td_paths<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64) -> Result<Vec<u
     if upper != 0 && no_limit {
         let mut kept = h.list_ptrs(upper_pl)?;
         for p in h.list_ptrs(upper_par)? {
-            if h.pg(OP_PATH_HAS_CUSTOM, p, 0, 0)?[0] == 0 {
+            if h.pg(AggJoinOp::PathHasCustom as u32, p, 0, 0)?[0] == 0 {
                 kept.push(p);
             }
         }
@@ -400,10 +399,10 @@ fn td_paths<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64) -> Result<Vec<u
             return Ok(kept);
         }
     }
-    let gp_list = h.pg(OP_GUARD_PATHS, root, out, 0)?[0];
+    let gp_list = h.pg(AggJoinOp::GuardPaths as u32, root, out, 0)?[0];
     let mut kept = h.list_ptrs(gp_list)?;
     for p in h.list_ptrs(out_par)? {
-        if h.pg(OP_PATH_HAS_CUSTOM, p, 0, 0)?[0] == 0 {
+        if h.pg(AggJoinOp::PathHasCustom as u32, p, 0, 0)?[0] == 0 {
             kept.push(p);
         }
     }
@@ -418,11 +417,11 @@ fn build_shape_cache<H: JoinHost>(h: &H, root: u64, sh: u64) -> Result<TdShapeCa
     } else {
         RelSet::empty()
     };
-    let oj_bms = h.pg(OP_ROOT_INFO, root, 2, 0)?[0];
+    let oj_bms = h.pg(AggJoinOp::RootInfo as u32, root, 2, 0)?[0];
     let outer_join_rels = h.bms_read(oj_bms)?;
     let mut non_elem_resid = Vec::new();
     for sri in h.list_ptrs(hdr.resid_list)? {
-        let cl_bms = h.pg(OP_RINFO_INFO, sri, 0, 0)?[2];
+        let cl_bms = h.pg(AggJoinOp::RinfoInfo as u32, sri, 0, 0)?[2];
         if hdr.elem_relid == 0 || !h.bms_read(cl_bms)?.contains(hdr.elem_relid) {
             non_elem_resid.push(sri);
         }
@@ -446,7 +445,7 @@ fn build_shape_cache<H: JoinHost>(h: &H, root: u64, sh: u64) -> Result<TdShapeCa
                 if dep {
                     break;
                 }
-                let cl = h.pg(OP_RINFO_INFO, ri, 0, 0)?[2];
+                let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[2];
                 dep = h.bms_read(cl)?.contains(hdr.elem_relid);
             }
             if dep {
@@ -511,9 +510,9 @@ fn preserved_exists_order<H: JoinHost>(
     let mut cheapest = 0u64;
     if can_pick_cheapest {
         for path in h.list_ptrs(upper_pl)? {
-            if h.pg(OP_PATH_HAS_CUSTOM, path, 0, 0)?[0] == 0
+            if h.pg(AggJoinOp::PathHasCustom as u32, path, 0, 0)?[0] == 0
                 && (cheapest == 0
-                    || (h.pg(OP_COMPARE_PATH_COSTS, path, cheapest, 0)?[0] as i64) < 0)
+                    || (h.pg(AggJoinOp::ComparePathCosts as u32, path, cheapest, 0)?[0] as i64) < 0)
             {
                 cheapest = path;
             }
@@ -523,7 +522,9 @@ fn preserved_exists_order<H: JoinHost>(
     let mut skip_empty = false;
     let mut skip_nulls = false;
     for path in paths {
-        if cheapest != 0 && (h.pg(OP_COMPARE_PATH_COSTS, path, cheapest, 0)?[0] as i64) > 0 {
+        if cheapest != 0
+            && (h.pg(AggJoinOp::ComparePathCosts as u32, path, cheapest, 0)?[0] as i64) > 0
+        {
             continue;
         }
         let w = walk_td_path(h, root, path, sh, hdr.sub_qual, sc)?;
@@ -637,7 +638,7 @@ pub(crate) fn prep_test_dim<H: JoinHost>(
         let resid = ti[1];
         let elem_quals = ti[2];
         if ri != 0 && test_dim_may_raise(h, root, sh, tdi)? {
-            let req_bms = h.pg(OP_RINFO_INFO, ri, 0, 0)?[3];
+            let req_bms = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[3];
             if !h.bms_read(req_bms)?.is_subset(&sc.fact_rels) {
                 raising_tds.push((tdi, ri, resid, elem_quals));
             }
@@ -707,7 +708,7 @@ pub(crate) fn prep_test_dim<H: JoinHost>(
             }
         }
 
-        let td_req_rels = h.bms_read(h.pg(OP_RINFO_INFO, ri, 0, 0)?[3])?;
+        let td_req_rels = h.bms_read(h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[3])?;
         for (d, jd) in dims_meta.iter().enumerate().take(hdr.nmain) {
             let dr = &sc.main_dim_rels[d];
             let ov_below = dr.overlaps(&ts.below);
@@ -744,8 +745,8 @@ pub(crate) fn prep_test_dim<H: JoinHost>(
             || multi_empty_none
             || ts.empty_none.overlaps(&ts.empty_all)
             || !ts.empty_none.is_subset(&post_rels)
-            || h.pg(OP_RINFOS_RAISE, root, td_resid, 0)?[0] != 0
-            || h.pg(OP_RINFOS_RAISE, root, td_elem_quals, 0)?[0] != 0
+            || h.pg(AggJoinOp::RinfosRaise as u32, root, td_resid, 0)?[0] != 0
+            || h.pg(AggJoinOp::RinfosRaise as u32, root, td_elem_quals, 0)?[0] != 0
         {
             let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
             return Ok((false, false));
@@ -834,7 +835,7 @@ pub(crate) fn prep_test_dim<H: JoinHost>(
             fact_pre.union_with(&sc.outer_join_rels);
         }
         for &sri in &sc.non_elem_resid {
-            let cl = h.bms_read(h.pg(OP_RINFO_INFO, sri, 0, 0)?[2])?;
+            let cl = h.bms_read(h.pg(AggJoinOp::RinfoInfo as u32, sri, 0, 0)?[2])?;
             let in_pre = cl.is_subset(&fact_pre);
             if (ts.res_above.contains(&sri) && in_pre) || (ts.res_below.contains(&sri) && !in_pre) {
                 let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;

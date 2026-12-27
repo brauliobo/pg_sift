@@ -76,34 +76,38 @@ impl Default for CGrpArgs {
     }
 }
 
-pub const GOP_FLOAT_OVERFLOW: u32 = 1;
-pub const GOP_WIDE_OVERFLOW: u32 = 2;
-pub const GOP_GEN_PLAIN: u32 = 6;
-pub const GOP_GEN_COMBINE: u32 = 7;
-pub const GOP_GEN_RESET_TMP: u32 = 8;
-pub const GOP_GID_FOLD_SLICE: u32 = 11;
-pub const GOP_COMPACT_BATCH: u32 = 12;
-pub const GOP_GENKEYS_APPLY: u32 = 17;
-pub const GOP_UPDATE_GENKEYS_LOOP: u32 = 18;
-pub const GOP_HBYTES_PUT_STR: u32 = 19;
-pub const GOP_CODE_UPSERT_SLOT: u32 = 20;
-pub const GOP_CODE_GROW: u32 = 21;
-pub const GOP_HT_RESERVE_BATCH: u32 = 22;
-pub const GOP_HT_UPSERT_BATCH: u32 = 23;
-pub const GOP_STR_BATCH_UPSERT: u32 = 24;
-pub const GOP_WIDE_UPSERT: u32 = 25;
-pub const GOP_HT_PRESIZE: u32 = 27;
-pub const GOP_SCAN_SINK: u32 = 28;
-pub const GOP_NEW_GROUP: u32 = 29;
-pub const GOP_SET_INIT_ALLOC: u32 = 30;
-pub const GOP_FINISH_C_PARTS: u32 = 31;
-pub const GOP_HELD_ANY_OVERFLOW: u32 = 32;
-pub const GOP_RAISE_OVERFLOW: u32 = 33;
-pub const GOP_BULK_NEXT: u32 = 34;
-pub const GOP_TABLES_NEXT_STEP: u32 = 35;
-pub const GOP_FREE_HOST: u32 = 36;
-pub const GOP_HASH_MEM_LIMIT: u32 = 37;
-pub const GOP_NEW_TAIL: u32 = 38;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum GroupDriverOp {
+    FloatOverflow = 1,
+    WideOverflow = 2,
+    GenPlain = 6,
+    GenCombine = 7,
+    GenResetTmp = 8,
+    GidFoldSlice = 11,
+    CompactBatch = 12,
+    GenkeysApply = 17,
+    UpdateGenkeysLoop = 18,
+    HbytesPutStr = 19,
+    CodeUpsertSlot = 20,
+    CodeGrow = 21,
+    HtReserveBatch = 22,
+    HtUpsertBatch = 23,
+    StrBatchUpsert = 24,
+    WideUpsert = 25,
+    HtPresize = 27,
+    ScanSink = 28,
+    NewGroup = 29,
+    SetInitAlloc = 30,
+    FinishCParts = 31,
+    HeldAnyOverflow = 32,
+    RaiseOverflow = 33,
+    BulkNext = 34,
+    TablesNextStep = 35,
+    FreeHost = 36,
+    HashMemLimit = 37,
+    NewTail = 38,
+}
 
 use crate::plan::group::node::grp_host;
 
@@ -146,8 +150,8 @@ pub fn nan_mask(op_idx: usize) -> u8 {
 pub fn raise_fold_err(e: FoldErr) -> Result<(), SiftError> {
     let mut a = CGrpArgs::default();
     match e {
-        FoldErr::FloatOverflow => host_op(GOP_FLOAT_OVERFLOW, &mut a),
-        FoldErr::WideOverflow => host_op(GOP_WIDE_OVERFLOW, &mut a),
+        FoldErr::FloatOverflow => host_op(GroupDriverOp::FloatOverflow as u32, &mut a),
+        FoldErr::WideOverflow => host_op(GroupDriverOp::WideOverflow as u32, &mut a),
     }
 }
 
@@ -233,7 +237,7 @@ pub unsafe extern "C" fn group_group_hash(
 }
 
 // ============================================================================
-// `ffi_guard!`-protected `SIFT_RS_CALL` drivers
+// `ffi_guard`-protected `SIFT_RS_CALL` drivers
 // ============================================================================
 
 pub unsafe fn group_fold_row_run(
@@ -259,7 +263,7 @@ pub unsafe fn group_append_key_str_run(
         u32_a: len,
         ..CGrpArgs::default()
     };
-    host_op(GOP_HBYTES_PUT_STR, &mut ha)
+    host_op(GroupDriverOp::HbytesPutStr as u32, &mut ha)
 }
 
 pub unsafe fn group_grouped_slots_run(
@@ -317,7 +321,7 @@ pub unsafe fn group_update_set_run(
         i32_a: only,
         ..CGrpArgs::default()
     };
-    host_op(GOP_UPDATE_GENKEYS_LOOP, &mut ha)
+    host_op(GroupDriverOp::UpdateGenkeysLoop as u32, &mut ha)
 }
 
 pub unsafe fn group_merge_acc_run(
@@ -350,7 +354,7 @@ pub unsafe fn group_merge_acc_run(
                 ptr_c: s.cast_mut().cast(),
                 ..CGrpArgs::default()
             };
-            return host_op(GOP_GEN_COMBINE, &mut ha);
+            return host_op(GroupDriverOp::GenCombine as u32, &mut ha);
         }
         if is_ext_call(call.kind, call.arg.typid) {
             return sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s));
@@ -393,7 +397,7 @@ pub unsafe fn group_scan_sink_run(
         g,
         ..CGrpArgs::default()
     };
-    host_op(GOP_SCAN_SINK, &mut ha)
+    host_op(GroupDriverOp::ScanSink as u32, &mut ha)
 }
 
 pub unsafe fn sift_rs_group_fold_row(

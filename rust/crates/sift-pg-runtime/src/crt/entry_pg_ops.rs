@@ -230,7 +230,7 @@ pub(crate) use crate::abi::consts::PG_ERROR;
 pub(crate) use crate::abi::consts::PG_LOG;
 pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) const ERRCODE_INVALID_PARAM_VAL: i32 = 50856066;
-pub(crate) const OP_INSUFFICIENT_RESOURCES: i32 = 197;
+pub(crate) const ACT_INSUFFICIENT_RESOURCES: i32 = 197;
 pub(crate) const ERRCODE_CONFIG_LIMIT_EXCEEDED: i32 = 16581;
 pub(crate) const ERRCODE_DISK_FULL_CODE: i32 = 4293;
 const PG_GUC_UNIT_MB: i32 = 67108864;

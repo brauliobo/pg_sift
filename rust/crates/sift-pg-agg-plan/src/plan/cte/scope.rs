@@ -15,9 +15,9 @@ use sift_plan_ir::pg_ast::PgPtr;
 use crate::plan::bridge::pg_ast_host::PgCteHost;
 use crate::plan::cte::leaf::{
     FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS,
-    FD_RTE_TABLESAMPLE, FD_SETOP_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, NK_BOOL,
+    FD_RTE_TABLESAMPLE, FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, NK_BOOL,
     NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN, NK_LIST, NK_PARAM, NK_PHV, NK_QUERY, NK_RTE, NK_RTF,
-    NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION, PG_SETOP_UNION, PG_SL_ANY, PG_SL_EXISTS,
+    NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION, PG_SET_COMBINE_UNION, PG_SL_ANY, PG_SL_EXISTS,
     QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
     QTW_IGNORE_RANGE_TABLE, fd_get, node_tags, p_list_free, p_list_vec, p_ptrs_to_list, pred,
 };
@@ -79,7 +79,7 @@ impl CteScopeHost for PgCteHost {
     }
 
     fn setop_is_union(&self, setop: PgPtr) -> bool {
-        fd_get(setop.0, FD_SETOP_OP) == PG_SETOP_UNION
+        fd_get(setop.0, FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
     }
 
     fn sublink_info(&self, sl: PgPtr) -> ScopeSublinkInfo {

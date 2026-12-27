@@ -5,11 +5,11 @@ use crate::host::sift_f2_collation_undecided;
 use core::ffi::{c_char, c_void};
 use core::slice;
 use sift_abi::col::{
-    SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN,
-    SIFT_COLOP_ISNULL, SIFT_COLOP_JSON_TYPE, SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_LE, SIFT_COLOP_LT,
-    SIFT_COLOP_NE, SIFT_COLOP_NOTNULL, SIFT_COLOP_SHAPE, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
-    SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_OTHER, SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN,
-    SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_SHAPE, SIFT_COLD_NET, SIFT_COLD_SHAPE,
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_OTHER,
+    SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
 };
 
 use sift_f2_part::prune::{
@@ -166,27 +166,27 @@ struct FloatSat {
 fn float_sat(op: u32, c: f64, lo: f64, hi: f64) -> FloatSat {
     let cnan = c.is_nan();
     match op {
-        SIFT_COLOP_EQ => FloatSat {
+        SIFT_COL_CMP_EQ => FloatSat {
             none: cnan || c < lo || c > hi,
             all: !cnan && lo == c && hi == c,
             nan: cnan,
         },
-        SIFT_COLOP_NE => FloatSat {
+        SIFT_COL_CMP_NE => FloatSat {
             none: !cnan && lo == c && hi == c,
             all: cnan || c < lo || c > hi,
             nan: !cnan,
         },
-        SIFT_COLOP_LT => FloatSat {
+        SIFT_COL_CMP_LT => FloatSat {
             none: !cnan && lo >= c,
             all: cnan || hi < c,
             nan: false,
         },
-        SIFT_COLOP_LE => FloatSat {
+        SIFT_COL_CMP_LE => FloatSat {
             none: !cnan && lo > c,
             all: cnan || hi <= c,
             nan: cnan,
         },
-        SIFT_COLOP_GT => FloatSat {
+        SIFT_COL_CMP_GT => FloatSat {
             none: cnan || hi <= c,
             all: !cnan && lo > c,
             nan: !cnan,
@@ -244,24 +244,24 @@ fn float_verdict(d: &SiftColDef, p: &SiftColPred, z: &SiftZone, nrows: u32) -> Z
     let mut none = true;
     let mut all = false;
 
-    if p.op == SIFT_COLOP_IN {
+    if p.op == SIFT_COL_CMP_IN {
         for val in vals {
             // SAFETY: float predicate values hold `f64` in `val.v.f`.
             let c = unsafe { val.v.f };
             if val.isnull || misses_ints(z, c) {
                 continue;
             }
-            let s = float_sat(SIFT_COLOP_EQ, c, fmin, fmax);
+            let s = float_sat(SIFT_COL_CMP_EQ, c, fmin, fmax);
             none &= (!has_range || s.none) && (!has_nan || !s.nan);
             all |= (!has_range || s.all) && (!has_nan || s.nan) && (has_range || has_nan);
         }
     } else if !vals.is_empty() && !vals[0].isnull {
         // SAFETY: float predicate values hold `f64` in `vals[0].v.f`.
         let c = unsafe { vals[0].v.f };
-        if (p.op == SIFT_COLOP_EQ || p.op == SIFT_COLOP_NE) && misses_ints(z, c) {
-            none = p.op == SIFT_COLOP_EQ;
+        if (p.op == SIFT_COL_CMP_EQ || p.op == SIFT_COL_CMP_NE) && misses_ints(z, c) {
+            none = p.op == SIFT_COL_CMP_EQ;
             all = !none;
-        } else if (SIFT_COLOP_EQ..=SIFT_COLOP_GE).contains(&p.op) {
+        } else if (SIFT_COL_CMP_EQ..=SIFT_COL_CMP_GE).contains(&p.op) {
             let s = float_sat(p.op, c, fmin, fmax);
             none = (!has_range || s.none) && (!has_nan || !s.nan);
             all = (!has_range || s.all) && (!has_nan || s.nan);
@@ -381,7 +381,7 @@ fn int_verdict(
     ps: *const SiftPredSetPrefix,
 ) -> ZoneVerdict {
     if (z.flags & SIFT_ZONE_NONE) != 0 {
-        return if p.op != SIFT_COLOP_ISNULL {
+        return if p.op != SIFT_COL_CMP_ISNULL {
             ZoneVerdict::ZNone
         } else {
             ZoneVerdict::ZMaybe
@@ -398,7 +398,7 @@ fn int_verdict(
         0
     };
     let rv = match p.op {
-        SIFT_COLOP_EQ => {
+        SIFT_COL_CMP_EQ => {
             if c < zmin || c > zmax {
                 RustZoneVerdict::AllSkip
             } else if every && zmin == zmax {
@@ -407,7 +407,7 @@ fn int_verdict(
                 RustZoneVerdict::Partial
             }
         }
-        SIFT_COLOP_NE => {
+        SIFT_COL_CMP_NE => {
             if zmin == zmax && zmin == c {
                 RustZoneVerdict::AllSkip
             } else if every && (c < zmin || c > zmax) {
@@ -416,7 +416,7 @@ fn int_verdict(
                 RustZoneVerdict::Partial
             }
         }
-        SIFT_COLOP_LT => {
+        SIFT_COL_CMP_LT => {
             if zmin >= c {
                 RustZoneVerdict::AllSkip
             } else if every && zmax < c {
@@ -425,7 +425,7 @@ fn int_verdict(
                 RustZoneVerdict::Partial
             }
         }
-        SIFT_COLOP_LE => {
+        SIFT_COL_CMP_LE => {
             if zmin > c {
                 RustZoneVerdict::AllSkip
             } else if every && zmax <= c {
@@ -434,7 +434,7 @@ fn int_verdict(
                 RustZoneVerdict::Partial
             }
         }
-        SIFT_COLOP_GT => {
+        SIFT_COL_CMP_GT => {
             if zmax <= c {
                 RustZoneVerdict::AllSkip
             } else if every && zmin > c {
@@ -443,7 +443,7 @@ fn int_verdict(
                 RustZoneVerdict::Partial
             }
         }
-        SIFT_COLOP_GE => {
+        SIFT_COL_CMP_GE => {
             if zmax < c {
                 RustZoneVerdict::AllSkip
             } else if every && zmin >= c {
@@ -452,7 +452,7 @@ fn int_verdict(
                 RustZoneVerdict::Partial
             }
         }
-        SIFT_COLOP_IN => return int_in_verdict(p, zmin, zmax, every, ps),
+        SIFT_COL_CMP_IN => return int_in_verdict(p, zmin, zmax, every, ps),
         _ => RustZoneVerdict::Partial,
     };
     ZoneVerdict::from(rv)
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
         }
         let (def, pred, zone) = (&*d, &*p, &*z);
 
-        if pred.op == SIFT_COLOP_KEY_EXISTS {
+        if pred.op == SIFT_COL_CMP_KEY_EXISTS {
             if exceptions || (zone.flags & SIFT_ZONE_KEY_EXACT) == 0 {
                 return ZoneVerdict::ZMaybe;
             }
@@ -489,7 +489,7 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
             };
         }
 
-        if pred.op == SIFT_COLOP_JSON_TYPE {
+        if pred.op == SIFT_COL_CMP_JSON_TYPE {
             if exceptions {
                 return ZoneVerdict::ZMaybe;
             }
@@ -506,13 +506,13 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
         }
 
         let is_wide = def.lanes > 1;
-        if (pred.op == SIFT_COLOP_ISNULL || pred.op == SIFT_COLOP_NOTNULL)
+        if (pred.op == SIFT_COL_CMP_ISNULL || pred.op == SIFT_COL_CMP_NOTNULL)
             && def.parent < 0
             && def.lane == 0
             && !is_wide
             && !exceptions
         {
-            let nulls = pred.op == SIFT_COLOP_ISNULL;
+            let nulls = pred.op == SIFT_COL_CMP_ISNULL;
             if zone.nnull == nrows {
                 return if nulls {
                     ZoneVerdict::ZAll
@@ -536,7 +536,7 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
             && def.store == SIFT_COLS_STR
             && def.parent < 0
             && def.lane == 0
-            && (pred.op == SIFT_COLOP_EQ || pred.op == SIFT_COLOP_IN)
+            && (pred.op == SIFT_COL_CMP_EQ || pred.op == SIFT_COL_CMP_IN)
         {
             let undecided = if pred.collid == 0 {
                 false
@@ -549,7 +549,7 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
         }
 
         if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
-            return if exceptions || pred.op == SIFT_COLOP_SHAPE {
+            return if exceptions || pred.op == SIFT_COL_CMP_SHAPE {
                 ZoneVerdict::ZMaybe
             } else {
                 float_verdict(def, pred, zone, nrows)
@@ -563,7 +563,7 @@ pub unsafe extern "C" fn sift_f2_zone_verdict(
             || is_wide
             || !allowed_lane
             || exceptions
-            || pred.op == SIFT_COLOP_SHAPE
+            || pred.op == SIFT_COL_CMP_SHAPE
         {
             return ZoneVerdict::ZMaybe;
         }

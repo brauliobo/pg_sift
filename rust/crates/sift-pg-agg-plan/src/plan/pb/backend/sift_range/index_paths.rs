@@ -94,7 +94,7 @@ pub fn can_use_index(
                 read_fields!(
                     rl,
                     rok = FD_RELOPTINFO_RELOPTKIND,
-                    tpr = FD_RELOPTINFO_TOP_PARENT_RELIDS,
+                    tpr = FD_RELOPTINFO_ROOT_PARENT_RELIDS,
                     rids = FD_RELOPTINFO_RELIDS
                 );
                 // RELOPT_OTHER_MEMBER_REL == 2

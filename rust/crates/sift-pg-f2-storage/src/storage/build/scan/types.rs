@@ -18,8 +18,8 @@ use crate::f2::storage::l0::zone_verdict::SiftZone;
 
 pub use crate::f2::storage::abi::consts::{SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK};
 pub use sift_abi::col::{
-    SIFT_COLOP_KEY_EXISTS as ABI_COLOP_KEY_EXISTS, SIFT_COLOP_NOTNULL as ABI_COLOP_NOTNULL,
-    SIFT_COLOP_PREFIX as ABI_COLOP_PREFIX, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COL_CMP_KEY_EXISTS as ABI_COLOP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL as ABI_COLOP_NOTNULL,
+    SIFT_COL_CMP_PREFIX as ABI_COLOP_PREFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
 
@@ -31,13 +31,13 @@ pub use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
 pub(crate) const MIN_PREFETCH_PAGES: usize =
     sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;
 
-pub(crate) use crate::f2::consts::COLOP_EQ;
+pub(crate) use crate::f2::consts::COL_CMP_EQ;
 
-pub use crate::f2::consts::COLOP_IN;
-pub(crate) const COLOP_NOTNULL: c_int = ABI_COLOP_NOTNULL as c_int;
-pub(crate) const COLOP_PREFIX: c_int = ABI_COLOP_PREFIX as c_int;
-pub(crate) const COLOP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as c_int;
-pub(crate) const SIFT_COLOP_EXT_BASE: c_int = 19;
+pub use crate::f2::consts::COL_CMP_IN;
+pub(crate) const COL_CMP_NOTNULL: c_int = ABI_COLOP_NOTNULL as c_int;
+pub(crate) const COL_CMP_PREFIX: c_int = ABI_COLOP_PREFIX as c_int;
+pub(crate) const COL_CMP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as c_int;
+pub(crate) const SIFT_COL_CMP_EXT_BASE: c_int = 19;
 
 pub use crate::f2::consts::V_NO;
 

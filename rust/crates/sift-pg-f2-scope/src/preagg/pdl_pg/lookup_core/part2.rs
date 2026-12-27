@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 bv.header = (*cache).h;
                 bv.where_str = (*cache).r.where_str.cast_mut();
                 let mut eb = sift_abi::SiftErrBuf::zeroed();
-                let res = sift_pg_f2_storage::host::host_try(&mut eb, || {
+                let res = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                     sift_derived_list_matches_view(lookup, &raw const bv)
                         && sift_derived_list_refs_current(
                             lookup,
@@ -221,7 +221,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
             }
             let source = list_lookup_source_rs(index)?;
             let mut eb = sift_abi::SiftErrBuf::zeroed();
-            let cache = match sift_pg_f2_storage::host::host_try(&mut eb, || {
+            let cache = match sift_pg_f2_storage::host::try_thunk(&mut eb, || {
                 sift_host_lookup_begin_open(
                     (&raw const source).cast(),
                     ncols,

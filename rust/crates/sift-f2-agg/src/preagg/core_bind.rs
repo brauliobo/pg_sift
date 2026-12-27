@@ -36,7 +36,7 @@ pub use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
 };
 
-pub use crate::preagg_pred::{SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT};
+pub use crate::preagg_pred::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT};
 
 /// Flat snapshot of a `SiftColDef` for pure-Rust predicates.
 #[derive(Copy, Clone, Debug)]
@@ -400,7 +400,7 @@ pub fn hybrid_range_pred_ok(
 ) -> bool {
     if !matches!(
         op,
-        SIFT_COLOP_GE | SIFT_COLOP_GT | SIFT_COLOP_LE | SIFT_COLOP_LT
+        SIFT_COL_CMP_GE | SIFT_COL_CMP_GT | SIFT_COL_CMP_LE | SIFT_COL_CMP_LT
     ) {
         return false;
     }

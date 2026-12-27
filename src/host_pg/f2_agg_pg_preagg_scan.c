@@ -253,7 +253,7 @@ SiftStatus sift_pg_f2store_vis_f2_current(void *p_0, bool *b_0, SiftErrBuf *err)
 		(void) ((*b_0) = m->fenced && m->mvcc && sift_vis_f2_current(&m->guard));
 	);
 }
-SiftStatus sift_pg_f2store_col_ops(void *p_0, void *p_1, SiftErrBuf *err) {
+SiftStatus sift_pg_f2store_col_deletes_heard(void *p_0, void *p_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		SiftAggVet *v = (SiftAggVet *) p_0;
 		{

@@ -16,13 +16,13 @@ use crate::guard::run_ffi;
 
 use super::identity::resolve_identity;
 use super::prims::{
-    CConnKeys, CConnStamp, CJournalDirty, CJrnlRelMeta, SIFT_CONN_OK, SIFT_JID_OK, SIFT_KJ_ADD,
-    SIFT_KJ_CHG, SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER,
+    CConnKeys, CConnStamp, CJournalDirty, CJrnlRelMeta, SIFT_CONN_OK, SIFT_JID_OK,
+    SIFT_KJ_ACT_DELETE, SIFT_KJ_ACT_INSERT, SIFT_KJ_ACT_UPDATE, SIFT_KJ_ADD, SIFT_KJ_CHG,
+    SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER,
     SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV,
-    SIFT_KJ_MULTI_SPEC, SIFT_KJ_OP_DELETE, SIFT_KJ_OP_INSERT, SIFT_KJ_OP_UPDATE, journal_attr_bit,
-    sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_changed_attrs_try,
-    sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try,
-    sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_rel_meta_try,
+    SIFT_KJ_MULTI_SPEC, journal_attr_bit, sift_f2s3_jrnl_added_extract,
+    sift_f2s3_jrnl_changed_attrs_try, sift_f2s3_jrnl_discover_specs_try,
+    sift_f2s3_jrnl_ended_keys_try, sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_rel_meta_try,
     sift_f2s3_jrnl_tuple_map_hash_try, sift_f2s3_jrnl_visit, sift_jrnl_memo_begin,
     sift_jrnl_memo_valid,
 };
@@ -129,9 +129,9 @@ unsafe fn capture_maps(
         sift_f2s3_jrnl_visit(19, 1);
         let set = map_specs(heap, index_oid)?;
         let op = if !repl.is_null() {
-            SIFT_KJ_OP_UPDATE
+            SIFT_KJ_ACT_UPDATE
         } else {
-            SIFT_KJ_OP_DELETE
+            SIFT_KJ_ACT_DELETE
         };
         if set.overflow {
             hold_edit_impl(index_oid, 0, op, SIFT_KJ_DOM_MAPPING, 0, 0, 0, 0, 0, attrs)?;
@@ -233,9 +233,9 @@ pub(crate) unsafe fn journal_ended_inner(
         }
         let (tag, spec64, map_complete) = capture_maps(heap, index_oid, old, replacement, attrs)?;
         let op = if !replacement.is_null() {
-            SIFT_KJ_OP_UPDATE
+            SIFT_KJ_ACT_UPDATE
         } else {
-            SIFT_KJ_OP_DELETE
+            SIFT_KJ_ACT_DELETE
         };
         let complete_fl = if map_complete { SIFT_KJ_FL_COMPLETE } else { 0 };
         if old_null {
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                     hold_edit_impl(
                         index_oid,
                         0,
-                        SIFT_KJ_OP_INSERT,
+                        SIFT_KJ_ACT_INSERT,
                         SIFT_KJ_DOM_MAPPING,
                         0,
                         0,
@@ -410,7 +410,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                                 hold_edit_impl(
                                     index_oid,
                                     0,
-                                    SIFT_KJ_OP_INSERT,
+                                    SIFT_KJ_ACT_INSERT,
                                     SIFT_KJ_DOM_MAPPING,
                                     0,
                                     0,
@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                         hold_edit_impl(
                             index_oid,
                             kind,
-                            SIFT_KJ_OP_INSERT,
+                            SIFT_KJ_ACT_INSERT,
                             SIFT_KJ_DOM_MAPPING,
                             eflags,
                             spec.spec64,
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                     hold_edit_impl(
                         index_oid,
                         make_kind(SIFT_KJ_INS, tag),
-                        SIFT_KJ_OP_INSERT,
+                        SIFT_KJ_ACT_INSERT,
                         SIFT_KJ_DOM_ENTITY,
                         SIFT_KJ_FL_AFTER | if map_complete { SIFT_KJ_FL_COMPLETE } else { 0 },
                         spec64,
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                     hold_edit_impl(
                         index_oid,
                         SIFT_KJ_ADD,
-                        SIFT_KJ_OP_INSERT,
+                        SIFT_KJ_ACT_INSERT,
                         SIFT_KJ_DOM_UNKEYED,
                         SIFT_KJ_FL_AFTER,
                         0,

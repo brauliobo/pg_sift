@@ -18,9 +18,9 @@ const SK_SEARCHNULL: u32 = 0x0040;
 use sift_abi::pg::SK_SEARCHNOTNULL;
 
 use crate::col_am::preds_core::{
-    BYTEAOID, CColKeys, JSONBOID, SIFT_COLD_NOIMAGE, SIFT_COLOP_EQ, SIFT_COLOP_IN,
-    SIFT_COLOP_ISNULL, SIFT_COLOP_JSON_TYPE, SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_NOTNULL,
-    SIFT_COLOP_SHAPE, SIFT_COLS_STR, SIFT_COLT_NUMERIC, SIFT_LIKE_CONTAINS, def_is_present,
+    BYTEAOID, CColKeys, JSONBOID, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_SHAPE,
+    SIFT_COLD_NOIMAGE, SIFT_COLS_STR, SIFT_COLT_NUMERIC, SIFT_LIKE_CONTAINS, def_is_present,
     def_shape, empty_col_value, key_any, key_is_float, leaf_decides, like_pred_impl,
     like_prefix_bytes, like_prefix_exact, narrow_lists, not_like_pred_impl, numeric_preds_impl,
     oid_to_col_type, sift_like_parse, sift_r3_pred_coll_deterministic_try, strategy_op,
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_col_eq_pred(
 
         *p = SiftColPred {
             col: leaf,
-            op: SIFT_COLOP_EQ,
+            op: SIFT_COL_CMP_EQ,
             nvals: 1,
             vals: v.cast_const(),
             collid,
@@ -397,7 +397,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     };
                     *p = SiftColPred {
                         col: col_id,
-                        op: SIFT_COLOP_KEY_EXISTS,
+                        op: SIFT_COL_CMP_KEY_EXISTS,
                         nvals: 0,
                         vals: ptr::null(),
                         collid: 0,
@@ -414,7 +414,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     (*v).v.i = arg & 0xFFFF;
                     *p = SiftColPred {
                         col: (arg >> 16) as c_int,
-                        op: SIFT_COLOP_JSON_TYPE,
+                        op: SIFT_COL_CMP_JSON_TYPE,
                         nvals: 1,
                         vals: v.cast_const(),
                         collid: 0,
@@ -461,9 +461,9 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     *p = SiftColPred {
                         col: found_leaf,
                         op: if (flags & SK_SEARCHNULL) != 0 {
-                            SIFT_COLOP_ISNULL
+                            SIFT_COL_CMP_ISNULL
                         } else {
-                            SIFT_COLOP_NOTNULL
+                            SIFT_COL_CMP_NOTNULL
                         },
                         nvals: 0,
                         vals: ptr::null(),
@@ -483,9 +483,9 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                 }
 
                 if (flags & SK_SEARCHNULL) != 0 {
-                    p.op = SIFT_COLOP_ISNULL;
+                    p.op = SIFT_COL_CMP_ISNULL;
                 } else if (flags & SK_SEARCHNOTNULL) != 0 {
-                    p.op = SIFT_COLOP_NOTNULL;
+                    p.op = SIFT_COL_CMP_NOTNULL;
                 } else if (flags & SK_ISNULL as u32) != 0 {
                     *out_ok = false;
                     return Ok(());
@@ -513,7 +513,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                     let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?
                         .cast::<SiftColValue>();
                     (*v).v.s = test_ptr;
-                    p.op = SIFT_COLOP_SHAPE;
+                    p.op = SIFT_COL_CMP_SHAPE;
                     p.nvals = 1;
                     p.vals = v.cast_const();
                 } else if kv.sk_strategy >= COL_STRAT_RANGE_FIRST
@@ -594,7 +594,7 @@ pub unsafe extern "C" fn sift_rs_col_key_preds(
                         m = 1;
                         p.op = strategy_op(kv.sk_strategy);
                     } else {
-                        p.op = SIFT_COLOP_IN;
+                        p.op = SIFT_COL_CMP_IN;
                     }
                     p.nvals = m as c_int;
                     p.vals = vals.cast_const();

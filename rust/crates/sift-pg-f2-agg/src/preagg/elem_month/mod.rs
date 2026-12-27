@@ -18,7 +18,8 @@ use crate::preagg::elem::range::{
     sift_agg_preagg_range_rows_distinct_ok,
 };
 use sift_abi::col::{
-    SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLS_INT, SIFT_COLT_DATE,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COLS_INT,
+    SIFT_COLT_DATE,
 };
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_pg_agg_plan::plan::star::probe::{sift_star_gather_bits, sift_star_gather_str};
@@ -291,18 +292,18 @@ pub unsafe extern "C" fn sift_agg_preagg_find_date_span(
             }
             date_leaf = p.col;
             let v = (*p.vals).v.i as i32;
-            if p.op == SIFT_COLOP_GE || p.op == SIFT_COLOP_GT {
+            if p.op == SIFT_COL_CMP_GE || p.op == SIFT_COL_CMP_GT {
                 if lo_idx >= 0 {
                     return false;
                 }
                 lo_idx = i as i32;
-                lo_day = v + i32::from(p.op == SIFT_COLOP_GT);
+                lo_day = v + i32::from(p.op == SIFT_COL_CMP_GT);
             } else {
                 if hi_idx >= 0 {
                     return false;
                 }
                 hi_idx = i as i32;
-                hi_day = v - i32::from(p.op == SIFT_COLOP_LT);
+                hi_day = v - i32::from(p.op == SIFT_COL_CMP_LT);
             }
         }
         if lo_idx < 0 || hi_idx < 0 {
@@ -458,15 +459,15 @@ pub unsafe extern "C" fn sift_agg_preagg_date_bounds_month_viable(
                     continue;
                 }
                 let vi = v0.v.i;
-                if pr.op == SIFT_COLOP_GE || pr.op == SIFT_COLOP_GT {
-                    let d = vi + i64::from(pr.op == SIFT_COLOP_GT);
+                if pr.op == SIFT_COL_CMP_GE || pr.op == SIFT_COL_CMP_GT {
+                    let d = vi + i64::from(pr.op == SIFT_COL_CMP_GT);
                     if !has_lo || d > lo {
                         lo = d;
                         has_lo = true;
                         lo_aligned = day_is_month_start(d);
                     }
-                } else if pr.op == SIFT_COLOP_LE || pr.op == SIFT_COLOP_LT {
-                    let d = vi - i64::from(pr.op == SIFT_COLOP_LT);
+                } else if pr.op == SIFT_COL_CMP_LE || pr.op == SIFT_COL_CMP_LT {
+                    let d = vi - i64::from(pr.op == SIFT_COL_CMP_LT);
                     if !has_hi || d < hi {
                         hi = d;
                         has_hi = true;

@@ -14,7 +14,7 @@ use sift_pg_base::host_result;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{SIFT_COLOP_EQ, SIFT_COLOP_IN, SiftColSelC, SiftColUnitC, col_nwords};
+use crate::abi::ws::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SiftColSelC, SiftColUnitC, col_nwords};
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{err_from_buf, invariant_err};
 use crate::core::ctest::SiftColPredC;
@@ -70,7 +70,7 @@ pub unsafe fn sift_col_wbuf_lookup_ok(def: *const SiftColDef, p: *const SiftColP
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (d, pr) = (&*def, &*p);
-        if ((pr.op as u32) != SIFT_COLOP_EQ && (pr.op as u32) != SIFT_COLOP_IN)
+        if ((pr.op as u32) != SIFT_COL_CMP_EQ && (pr.op as u32) != SIFT_COL_CMP_IN)
             || pr.nvals < 1
             || pr.nvals > SIFT_CWBUF_LOOKUP_MAX
         {

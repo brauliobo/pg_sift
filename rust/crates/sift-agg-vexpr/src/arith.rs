@@ -396,7 +396,7 @@ fn arith_float_generic<F: CheckedFloat>(
     }
 }
 
-/// Checked `f32` (stored in `f64` lanes with `VOP_FLAG_FLOAT4`) arithmetic matching PG `float4*`.
+/// Checked `f32` (stored in `f64` lanes with `VEXPR_FLAG_FLOAT4`) arithmetic matching PG `float4*`.
 #[allow(clippy::too_many_arguments)]
 pub fn arith_f32(
     op: VecOpCode,

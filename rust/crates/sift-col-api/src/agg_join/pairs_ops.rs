@@ -2,14 +2,12 @@
 //! pair column resolution, placeholder analysis, residual/split/ON seeding,
 //! custom-path detection, path-tree raise analysis, blocking checks, and index-key matching.
 
+use super::host::AggJoinOp;
 use super::host::{
     JoinHost, NTAG_AGGREF, NTAG_AND, NTAG_CASE, NTAG_COALESCE, NTAG_COERCE_IO, NTAG_CONST,
     NTAG_FUNCEXPR, NTAG_JSONEXPR, NTAG_LIST, NTAG_MINMAX, NTAG_NULLIF, NTAG_NULLTEST, NTAG_OPEXPR,
     NTAG_OR, NTAG_PARAM, NTAG_PHV, NTAG_RELABEL, NTAG_ROWCOMPARE, NTAG_SUBLINK, NTAG_SUBPLAN,
-    NTAG_VAR, NTAG_WINDOWFUNC, OP_CONTAIN_SUBPLANS, OP_CONTAIN_VAR, OP_CONTAIN_VOLATILE,
-    OP_DIM_QUALS_RAISE, OP_EXPR_RAISES, OP_PARAM_INFO, OP_PATH_CHILDREN, OP_PATH_JOIN_INFO,
-    OP_REL_INFO, OP_RELS_JOININFO, OP_RINFO_INFO, OP_RINFOS_RAISE, OP_ROOT_INFO, OP_ROOT_REL,
-    OP_WALK_EXPR_CHILDREN, PTAG_AGG, PTAG_APPEND, PTAG_CUSTOM, PTAG_LIMIT, PTAG_LOCK_ROWS,
+    NTAG_VAR, NTAG_WINDOWFUNC, PTAG_AGG, PTAG_APPEND, PTAG_CUSTOM, PTAG_LIMIT, PTAG_LOCK_ROWS,
     PTAG_MEMOIZE, PTAG_MERGE_APPEND, PTAG_MODIFY_TABLE, PTAG_NEST, PTAG_PROJ, PTAG_REC_UNION,
     PTAG_SETOP, PTAG_SORT, PTAG_SUBQUERY, PTAG_UNIQUE, RelSet, star_preserves_dim,
 };
@@ -40,7 +38,7 @@ pub(crate) const PV_ACT_RECURSE_STD: u32 = 6;
 
 pub(crate) fn null_on_null<H: JoinHost>(h: &H, e: u64) -> Result<bool, H::Error> {
     if h.node_tag(e)? == NTAG_NULLIF {
-        let oi = h.pg(super::host::OP_OPEXPR_INFO, e, 0, 0)?;
+        let oi = h.pg(super::host::AggJoinOp::OpexprInfo as u32, e, 0, 0)?;
         let lhs = oi[2];
         let rhs = oi[3];
         let rhs_nonstrict = h.ext(PR_EXT_NULL_ON_NULL, rhs, 1, 0, &[], &[], &mut [])?[0] != 0;
@@ -55,7 +53,7 @@ pub fn column_free_safe<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
     }
     match h.node_tag(n)? {
         NTAG_RELABEL => {
-            let arg = h.pg(OP_WALK_EXPR_CHILDREN, n, 1, 0)?[0];
+            let arg = h.pg(AggJoinOp::WalkExprChildren as u32, n, 1, 0)?[0];
             column_free_safe(h, arg)
         }
         NTAG_LIST => {
@@ -69,7 +67,7 @@ pub fn column_free_safe<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
         NTAG_CONST => Ok(true),
         NTAG_PARAM => {
             // PARAM_EXTERN == 0
-            Ok(h.pg(OP_PARAM_INFO, n, 0, 0)?[0] == 0)
+            Ok(h.pg(AggJoinOp::ParamInfo as u32, n, 0, 0)?[0] == 0)
         }
         _ => Ok(false),
     }
@@ -79,10 +77,10 @@ pub(crate) fn raises_without_columns<H: JoinHost>(h: &H, n: u64) -> Result<bool,
     if n == 0 {
         return Ok(false);
     }
-    if h.pg(OP_CONTAIN_VAR, n, 0, 0)?[0] == 0 {
+    if h.pg(AggJoinOp::ContainVar as u32, n, 0, 0)?[0] == 0 {
         return Ok(!column_free_safe(h, n)?);
     }
-    let ch = h.pg(OP_WALK_EXPR_CHILDREN, n, 0, 0)?[0];
+    let ch = h.pg(AggJoinOp::WalkExprChildren as u32, n, 0, 0)?[0];
     for c in h.list_ptrs(ch)? {
         if raises_without_columns(h, c)? {
             return Ok(true);
@@ -113,8 +111,8 @@ pub(crate) fn placeholder_is_expr<H: JoinHost>(
     }
     Ok(null_on_null(h, phexpr)?
         && !raises_without_columns(h, phexpr)?
-        && h.pg(OP_CONTAIN_VOLATILE, phexpr, 0, 0)?[0] == 0
-        && h.pg(OP_CONTAIN_SUBPLANS, phexpr, 0, 0)?[0] == 0)
+        && h.pg(AggJoinOp::ContainVolatile as u32, phexpr, 0, 0)?[0] == 0
+        && h.pg(AggJoinOp::ContainSubplans as u32, phexpr, 0, 0)?[0] == 0)
 }
 
 fn opaque_placeholder<H: JoinHost>(h: &H, root: u64, n: u64) -> Result<bool, H::Error> {
@@ -124,7 +122,7 @@ fn opaque_placeholder<H: JoinHost>(h: &H, root: u64, n: u64) -> Result<bool, H::
     if h.node_tag(n)? == NTAG_PHV && !placeholder_is_expr(h, root, n)? {
         return Ok(true);
     }
-    let ch = h.pg(OP_WALK_EXPR_CHILDREN, n, 0, 0)?[0];
+    let ch = h.pg(AggJoinOp::WalkExprChildren as u32, n, 0, 0)?[0];
     for c in h.list_ptrs(ch)? {
         if opaque_placeholder(h, root, c)? {
             return Ok(true);
@@ -144,15 +142,15 @@ pub(crate) fn join_placeholder_in_quals<H: JoinHost>(
     }
     let base = h.bms_read(base_bms)?;
     for r in base.members() {
-        let rel = h.pg(OP_ROOT_REL, root, 0, r as i32)?[0];
+        let rel = h.pg(AggJoinOp::RootRel as u32, root, 0, r as i32)?[0];
         if rel == 0 {
             continue;
         }
-        let bri = h.pg(OP_REL_INFO, rel, 0, 0)?[2];
-        let jinfo = h.pg(OP_RELS_JOININFO, rel, 0, 0)?[0];
+        let bri = h.pg(AggJoinOp::RelInfo as u32, rel, 0, 0)?[2];
+        let jinfo = h.pg(AggJoinOp::RelsJoininfo as u32, rel, 0, 0)?[0];
         for list in [bri, jinfo] {
             for ri in h.list_ptrs(list)? {
-                let cl = h.pg(OP_RINFO_INFO, ri, 0, 0)?[0];
+                let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
                 if opaque_placeholder(h, root, cl)? {
                     return Ok(true);
                 }
@@ -245,7 +243,7 @@ fn try_pair_column<H: JoinHost>(h: &H, plan: u64, n: u64, in_short: i32) -> Resu
         && !phv_below
         && !each_read
         && (!matches!(stag, NTAG_FUNCEXPR | NTAG_OPEXPR | NTAG_COERCE_IO)
-            || h.pg(OP_CONTAIN_VAR, src, 0, 0)?[0] == 0)
+            || h.pg(AggJoinOp::ContainVar as u32, src, 0, 0)?[0] == 0)
     {
         return Ok(0);
     }
@@ -267,8 +265,8 @@ fn seed_conditions<H: JoinHost>(
     }
     let ordered = h.ext(PR_EXT_SEED_COND, root, quals, 0, &[], &[], &mut [])?[0];
     for ri in h.list_ptrs(ordered)? {
-        let cl = h.pg(OP_RINFO_INFO, ri, 0, 0)?[0];
-        if h.pg(OP_CONTAIN_VOLATILE, cl, 0, 0)?[0] != 0 {
+        let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+        if h.pg(AggJoinOp::ContainVolatile as u32, cl, 0, 0)?[0] != 0 {
             return Ok(false);
         }
         let e = h.ext(PR_EXT_PAIR_EXPR_RUN, plan, cl, 0, &[], &[], &mut [])?[0];
@@ -325,7 +323,7 @@ pub(crate) fn seed_resid<H: JoinHost>(
         let resid = h.list_ptrs(hdr.resid_list)?;
         let mut buckets: Vec<Vec<u64>> = vec![Vec::new(); hdr.nd + 2];
         for ri in resid {
-            let cl_bms = h.pg(OP_RINFO_INFO, ri, 0, 0)?[2];
+            let cl_bms = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[2];
             let cl_rels = h.bms_read(cl_bms)?;
             let lvl = cond_level(&dim_rels, &cl_rels, &lateral);
             buckets[lvl].push(ri);
@@ -382,19 +380,27 @@ pub(crate) fn has_custom_path<H: JoinHost>(
         | PTAG_NEST
         | super::host::PTAG_HASH
         | super::host::PTAG_MERGE => {
-            let ch = h.pg(OP_PATH_CHILDREN, p, 0, 0)?;
+            let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
             Ok(has_custom_path(h, ch[0], allow_sip)? || has_custom_path(h, ch[1], allow_sip)?)
         }
         PTAG_APPEND | PTAG_MERGE_APPEND => {
-            for sub in h.list_ptrs(h.pg(OP_PATH_CHILDREN, p, 0, 0)?[0])? {
-                if has_custom_path(h, sub, allow_sip)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
+            any_append_child(h, p, |sub| has_custom_path(h, sub, allow_sip))
         }
         _ => Ok(false),
     }
+}
+
+fn any_append_child<H: JoinHost>(
+    h: &H,
+    p: u64,
+    mut f: impl FnMut(u64) -> Result<bool, H::Error>,
+) -> Result<bool, H::Error> {
+    for sub in h.list_ptrs(h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0])? {
+        if f(sub)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn target_raises<H: JoinHost>(h: &H, root: u64, pt: u64) -> Result<bool, H::Error> {
@@ -402,14 +408,14 @@ fn target_raises<H: JoinHost>(h: &H, root: u64, pt: u64) -> Result<bool, H::Erro
         return Ok(false);
     }
     let exprs = h.ext(PR_EXT_PATH_RAISE_META, pt, 0, 0, &[], &[], &mut [])?[0];
-    Ok(exprs != 0 && h.pg(OP_EXPR_RAISES, root, exprs, 0)?[0] != 0)
+    Ok(exprs != 0 && h.pg(AggJoinOp::ExprRaises as u32, root, exprs, 0)?[0] != 0)
 }
 
 fn path_tree_raises_uncached<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bool, H::Error> {
     let meta = h.ext(PR_EXT_PATH_RAISE_META, p, 1, 0, &[], &[], &mut [])?;
     let ppi_clauses = meta[0];
     let pt = meta[1];
-    if (ppi_clauses != 0 && h.pg(OP_RINFOS_RAISE, root, ppi_clauses, 0)?[0] != 0)
+    if (ppi_clauses != 0 && h.pg(AggJoinOp::RinfosRaise as u32, root, ppi_clauses, 0)?[0] != 0)
         || target_raises(h, root, pt)?
     {
         return Ok(true);
@@ -417,20 +423,15 @@ fn path_tree_raises_uncached<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bo
     let pi = h.path_info(p)?;
     match pi.tag {
         PTAG_NEST | super::host::PTAG_HASH | super::host::PTAG_MERGE => {
-            let jri = h.pg(OP_PATH_JOIN_INFO, p, 0, 0)?[1];
-            if h.pg(OP_RINFOS_RAISE, root, jri, 0)?[0] != 0 {
+            let jri = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?[1];
+            if h.pg(AggJoinOp::RinfosRaise as u32, root, jri, 0)?[0] != 0 {
                 return Ok(true);
             }
-            let ch = h.pg(OP_PATH_CHILDREN, p, 0, 0)?;
+            let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
             Ok(path_tree_raises(h, root, ch[0])? || path_tree_raises(h, root, ch[1])?)
         }
         PTAG_APPEND | PTAG_MERGE_APPEND => {
-            for sub in h.list_ptrs(h.pg(OP_PATH_CHILDREN, p, 0, 0)?[0])? {
-                if path_tree_raises(h, root, sub)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
+            any_append_child(h, p, |sub| path_tree_raises(h, root, sub))
         }
         PTAG_LIMIT | PTAG_MEMOIZE => path_tree_raises(h, root, pi.subpath_or_list),
         _ => {
@@ -463,15 +464,15 @@ fn path_base_raises<H: JoinHost>(
     p: u64,
     root_quals_raise: bool,
 ) -> Result<bool, H::Error> {
-    let rels_bms = h.pg(super::host::OP_PATH_RELIDS, p, 0, 0)?[0];
+    let rels_bms = h.pg(super::host::AggJoinOp::PathRelids as u32, p, 0, 0)?[0];
     if !root_quals_raise {
         let rels = h.bms_read(rels_bms)?;
-        let all_base = h.bms_read(h.pg(OP_ROOT_INFO, root, 0, 0)?[0])?;
+        let all_base = h.bms_read(h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[0])?;
         if rels.is_subset(&all_base) {
             return Ok(false);
         }
     }
-    Ok(h.pg(OP_DIM_QUALS_RAISE, root, rels_bms, 0)?[0] != 0)
+    Ok(h.pg(AggJoinOp::DimQualsRaise as u32, root, rels_bms, 0)?[0] != 0)
 }
 
 pub(crate) fn path_raises<H: JoinHost>(
@@ -480,7 +481,7 @@ pub(crate) fn path_raises<H: JoinHost>(
     p: u64,
     joinquals: u64,
 ) -> Result<bool, H::Error> {
-    if h.pg(OP_RINFOS_RAISE, root, joinquals, 0)?[0] != 0 {
+    if h.pg(AggJoinOp::RinfosRaise as u32, root, joinquals, 0)?[0] != 0 {
         return Ok(true);
     }
     if p == 0 {
@@ -499,17 +500,19 @@ pub(crate) fn search_paths_raise<H: JoinHost>(
 ) -> Result<bool, H::Error> {
     let root_quals_raise = search_quals_raise(h, root)?;
     if root_quals_raise {
-        let all_base = h.bms_read(h.pg(OP_ROOT_INFO, root, 0, 0)?[0])?;
+        let all_base = h.bms_read(h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[0])?;
         let jrels = h.bms_read(join_rels_bms)?;
         if !all_base.difference(&jrels).is_empty() {
             return Ok(true);
         }
     }
-    Ok(h.pg(OP_RINFOS_RAISE, root, joinquals, 0)?[0] != 0
-        || path_base_raises(h, root, outer, root_quals_raise)?
-        || path_tree_raises(h, root, outer)?
-        || path_base_raises(h, root, inner, root_quals_raise)?
-        || path_tree_raises(h, root, inner)?)
+    Ok(
+        h.pg(AggJoinOp::RinfosRaise as u32, root, joinquals, 0)?[0] != 0
+            || path_base_raises(h, root, outer, root_quals_raise)?
+            || path_tree_raises(h, root, outer)?
+            || path_base_raises(h, root, inner, root_quals_raise)?
+            || path_tree_raises(h, root, inner)?,
+    )
 }
 
 pub(crate) fn need_block<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
@@ -558,7 +561,7 @@ pub(crate) fn subquery_blocking<H: JoinHost>(h: &H, root: u64, p: u64) -> Result
     let pt = meta[2];
     let mut sub = meta[3];
     if subroot == 0
-        || h.pg(OP_RINFOS_RAISE, root, parent_bri, 0)?[0] != 0
+        || h.pg(AggJoinOp::RinfosRaise as u32, root, parent_bri, 0)?[0] != 0
         || target_raises(h, root, pt)?
     {
         return Ok(false);

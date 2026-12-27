@@ -16,10 +16,11 @@ use crate::plan::cte::leaf::{
     FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
     FD_Q_LIMIT_OFF, FD_Q_RTABLE, FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS,
     FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC, FD_RTE_TABLESAMPLE, FD_RTE_VALUES,
-    FD_RTF_EXPR, FD_SAOP_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT, NK_FUNC, NK_NULLIF,
-    NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE, PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, fd_get,
-    fd_set, node_tags, p_lappend, p_list_free, p_list_len, p_list_make3, p_list_make5, p_list_nth,
-    p_list_nth_oid, p_list_vec, p_ptrs_to_list, pred, with_folded_cache_mut,
+    FD_RTF_EXPR, FD_SCALAR_ARR_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT, NK_FUNC,
+    NK_NULLIF, NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE, PG_RTE_SUBQUERY,
+    PL_FIRST_NORMAL_OID, fd_get, fd_set, node_tags, p_lappend, p_list_free, p_list_len,
+    p_list_make3, p_list_make5, p_list_nth, p_list_nth_oid, p_list_vec, p_ptrs_to_list, pred,
+    with_folded_cache_mut,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, dummy_cte_rte, no_sql_func, planner_replaces, postagg_raises, strip_sublinks,
@@ -99,7 +100,7 @@ impl CteFoldHost for PgCteHost {
                     }
                 }
                 NK_SAOP => {
-                    if (fd_get(x, FD_SAOP_OPNO) as u32) >= PL_FIRST_NORMAL_OID {
+                    if (fd_get(x, FD_SCALAR_ARR_OPNO) as u32) >= PL_FIRST_NORMAL_OID {
                         return Ok(WalkCtrl::Stop);
                     }
                 }

@@ -80,19 +80,23 @@ pub type DiskOpFn = unsafe extern "C" fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 
-const DD_OP_LOCK_HEAD: c_int = 1;
-const DD_OP_UNLOCK_HEAD: c_int = 2;
-const DD_OP_TEST_FAULT: c_int = 3;
-const DD_OP_APPEND_INPL: c_int = 4;
-const DD_OP_APPEND_UNPUB: c_int = 5;
-const DD_OP_ALLOC_META: c_int = 6;
-const DD_OP_RESERVE_GENS: c_int = 7;
-const DD_OP_LOCK_TAIL: c_int = 8;
-const DD_OP_UNLOCK_TAIL: c_int = 9;
-const DD_OP_WRITE_OVF_TAIL: c_int = 10;
-const DD_OP_FORMAT_PAGE: c_int = 11;
-const DD_OP_CLEANUP_ERR: c_int = 12;
-const DD_OP_RECORD_RESULT: c_int = 13;
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(i32)]
+enum CdDiskOp {
+    LockHead = 1,
+    UnlockHead = 2,
+    TestFault = 3,
+    AppendInpl = 4,
+    AppendUnpub = 5,
+    AllocMeta = 6,
+    ReserveGens = 7,
+    LockTail = 8,
+    UnlockTail = 9,
+    WriteOvfTail = 10,
+    FormatPage = 11,
+    CleanupErr = 12,
+    RecordResult = 13,
+}
 
 #[inline]
 fn to_c_entry(e: &DirEntryItem) -> CSiftColDeltaDirEntry {
@@ -229,7 +233,7 @@ impl DiskDirHost for PgDiskDirHost {
             flag_a: share_lock,
             ..CDiskOpArg::default()
         };
-        self.call_op(DD_OP_LOCK_HEAD, &mut arg)?;
+        self.call_op(CdDiskOp::LockHead as c_int, &mut arg)?;
         self.head_page = arg.page_out;
         // SAFETY: `head_page` points to the locked 8192-byte directory page.
         let page = unsafe { opt_slice(self.head_page.cast::<u8>(), SIFT_RS_BLCKSZ) };
@@ -263,7 +267,7 @@ impl DiskDirHost for PgDiskDirHost {
     fn unlock_head(&mut self) {
         self.head_page = ptr::null();
         let mut arg = CDiskOpArg::default();
-        let _ = self.call_op(DD_OP_UNLOCK_HEAD, &mut arg);
+        let _ = self.call_op(CdDiskOp::UnlockHead as c_int, &mut arg);
     }
 
     fn parts_summary(&mut self, at: usize, len: usize) -> (u64, u64, u16) {
@@ -286,7 +290,7 @@ impl DiskDirHost for PgDiskDirHost {
             i32_a: 0,
             ..CDiskOpArg::default()
         };
-        self.call_op(DD_OP_TEST_FAULT, &mut arg)
+        self.call_op(CdDiskOp::TestFault as c_int, &mut arg)
     }
 
     fn test_fault_ovf_split(&mut self) -> Result<(), SiftError> {
@@ -294,7 +298,7 @@ impl DiskDirHost for PgDiskDirHost {
             i32_a: 1,
             ..CDiskOpArg::default()
         };
-        self.call_op(DD_OP_TEST_FAULT, &mut arg)
+        self.call_op(CdDiskOp::TestFault as c_int, &mut arg)
     }
 
     fn append_inpl_fast(
@@ -313,7 +317,7 @@ impl DiskDirHost for PgDiskDirHost {
             ..CDiskOpArg::default()
         };
         self.head_page = ptr::null();
-        self.call_op(DD_OP_APPEND_INPL, &mut arg)
+        self.call_op(CdDiskOp::AppendInpl as c_int, &mut arg)
     }
 
     fn append_unpub_head(
@@ -337,7 +341,7 @@ impl DiskDirHost for PgDiskDirHost {
             ..CDiskOpArg::default()
         };
         self.head_page = ptr::null();
-        self.call_op(DD_OP_APPEND_UNPUB, &mut arg)
+        self.call_op(CdDiskOp::AppendUnpub as c_int, &mut arg)
     }
 
     fn copy_cow_entries(
@@ -392,7 +396,7 @@ impl DiskDirHost for PgDiskDirHost {
 
     fn alloc_meta_page(&mut self) -> Result<u32, SiftError> {
         let mut arg = CDiskOpArg::default();
-        self.call_op(DD_OP_ALLOC_META, &mut arg)?;
+        self.call_op(CdDiskOp::AllocMeta as c_int, &mut arg)?;
         Ok(arg.blk)
     }
 
@@ -401,18 +405,18 @@ impl DiskDirHost for PgDiskDirHost {
             u32_a: count,
             ..CDiskOpArg::default()
         };
-        self.call_op(DD_OP_RESERVE_GENS, &mut arg)?;
+        self.call_op(CdDiskOp::ReserveGens as c_int, &mut arg)?;
         Ok(arg.u64_a)
     }
 
     fn lock_tail(&mut self) -> Result<(), SiftError> {
         let mut arg = CDiskOpArg::default();
-        self.call_op(DD_OP_LOCK_TAIL, &mut arg)
+        self.call_op(CdDiskOp::LockTail as c_int, &mut arg)
     }
 
     fn unlock_tail(&mut self) {
         let mut arg = CDiskOpArg::default();
-        let _ = self.call_op(DD_OP_UNLOCK_TAIL, &mut arg);
+        let _ = self.call_op(CdDiskOp::UnlockTail as c_int, &mut arg);
     }
 
     fn write_ovf_tail_commit(
@@ -447,7 +451,7 @@ impl DiskDirHost for PgDiskDirHost {
                     u32_a: ncov,
                     ..CDiskOpArg::default()
                 };
-                self.call_op(DD_OP_WRITE_OVF_TAIL, &mut arg)
+                self.call_op(CdDiskOp::WriteOvfTail as c_int, &mut arg)
             },
         )
     }
@@ -482,7 +486,7 @@ impl DiskDirHost for PgDiskDirHost {
                 blks: ptr::without_provenance(prefix as usize),
                 ..CDiskOpArg::default()
             };
-            self.call_op(DD_OP_FORMAT_PAGE, &mut arg)
+            self.call_op(CdDiskOp::FormatPage as c_int, &mut arg)
         })
     }
 
@@ -493,7 +497,7 @@ impl DiskDirHost for PgDiskDirHost {
             i32_a: created.len() as c_int,
             ..CDiskOpArg::default()
         };
-        let _ = self.call_op(DD_OP_CLEANUP_ERR, &mut arg);
+        let _ = self.call_op(CdDiskOp::CleanupErr as c_int, &mut arg);
     }
 }
 
@@ -571,7 +575,7 @@ pub unsafe fn sift_rs_disk_dir_add(
         i32_a: res.created_blks.len() as c_int,
         ..CDiskOpArg::default()
     };
-    host.call_op(DD_OP_RECORD_RESULT, &mut rec_arg)?;
+    host.call_op(CdDiskOp::RecordResult as c_int, &mut rec_arg)?;
     *head_out = res.new_head;
     Ok(())
 }

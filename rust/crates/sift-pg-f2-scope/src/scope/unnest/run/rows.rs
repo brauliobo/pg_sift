@@ -30,7 +30,7 @@ use sift_f2_agg::unnest::exec::{
     count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask,
 };
 
-use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_IN};
+use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN};
 
 use crate::abi::consts::{SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL};
 use crate::f2::consts::SPO_EQ;
@@ -195,7 +195,7 @@ pub(crate) unsafe fn pre_vet_add(
         }
         if pred.col < 0
             || ck.recheck
-            || (pred.op != SIFT_COLOP_EQ && pred.op != SIFT_COLOP_IN)
+            || (pred.op != SIFT_COL_CMP_EQ && pred.op != SIFT_COL_CMP_IN)
             || pred.nvals <= 0
         {
             return SiftStatus::Ok;
@@ -240,7 +240,7 @@ pub(crate) unsafe fn pre_vet_add(
         p.kind = kind;
         p.group = grp;
         p.vec = vec;
-        if pred.op == SIFT_COLOP_EQ || pred.nvals == 1 {
+        if pred.op == SIFT_COL_CMP_EQ || pred.nvals == 1 {
             p.op = SPO_EQ;
             let v0 = &*pred.vals;
             if kind == SPK_INT {

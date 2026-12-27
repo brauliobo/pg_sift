@@ -25,7 +25,7 @@ use host::PlanTailHost;
 pub(crate) const PT_ENTRY_ALL_SUBLINK_REWRITE: u32 = 1;
 pub(crate) const PT_ENTRY_HAVING_TO_WHERE: u32 = 2;
 pub(crate) const PT_ENTRY_HAVING_FILTER_PUSH: u32 = 3;
-pub(crate) const PT_ENTRY_CTE_DROP_RESTATED: u32 = 4;
+pub(crate) const PT_ENTRY_CTE_PRUNE_RESTATED: u32 = 4;
 pub(crate) const PT_ENTRY_CTE_LINEAGE_REWRITE: u32 = 5;
 pub const PT_ENTRY_DATE_SHIFT_DAY: u32 = 6;
 pub(crate) const PT_ENTRY_DATE_DAY_SHIFTS: u32 = 7;
@@ -82,7 +82,7 @@ fn dispatch_single<H: PlanTailHost>(
         PT_ENTRY_ALL_SUBLINK_REWRITE => u64::from(all_rewrite::run_all_sublink_rewrite(h, a0)?),
         PT_ENTRY_HAVING_TO_WHERE => u64::from(all_rewrite::run_having_to_where(h, a0)?),
         PT_ENTRY_HAVING_FILTER_PUSH => u64::from(having_filter::run_having_filter_push(h, a0)?),
-        PT_ENTRY_CTE_DROP_RESTATED => u64::from(lineage::run_cte_drop_restated_at(
+        PT_ENTRY_CTE_PRUNE_RESTATED => u64::from(lineage::run_cte_drop_restated_at(
             h,
             a0,
             a1,

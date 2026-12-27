@@ -54,7 +54,7 @@ use super::super::store_host::scope_part_at as sift_scope_part_at;
 use super::super::twohop_rt::sift_f2s_probe_edited;
 
 use crate::host::sift_scope_router_wants_part;
-use sift_abi::col::SIFT_COLOP_IN;
+use sift_abi::col::SIFT_COL_CMP_IN;
 
 use super::*;
 
@@ -561,7 +561,7 @@ pub unsafe extern "C" fn sift_f2_scope_member_router(
     };
     for i in 0..npreds.max(0) as usize {
         let pred = unsafe { &*preds.add(i) };
-        if pred.op != SIFT_COLOP_IN as i32 {
+        if pred.op != SIFT_COL_CMP_IN as i32 {
             continue;
         }
         for ord in 0..nscopes {

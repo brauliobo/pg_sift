@@ -6,8 +6,8 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::col::{
-    SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLS_INT,
-    SIFT_COLS_VAR,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COLD_NET, SIFT_COLD_SHAPE,
+    SIFT_COLS_INT, SIFT_COLS_VAR,
 };
 use sift_abi::{HostRel, SiftErrBuf};
 
@@ -99,7 +99,7 @@ fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> *mut SiftColPred {
         (*vals.add(1)).v = SiftColValUnion { i: hi };
         *preds = SiftColPred {
             col: leaf,
-            op: SIFT_COLOP_GE,
+            op: SIFT_COL_CMP_GE,
             nvals: 1,
             vals,
             collid: 0,
@@ -107,7 +107,7 @@ fn alloc_ge_le_preds(leaf: c_int, lo: i64, hi: i64) -> *mut SiftColPred {
         };
         *preds.add(1) = SiftColPred {
             col: leaf,
-            op: SIFT_COLOP_LE,
+            op: SIFT_COL_CMP_LE,
             nvals: 1,
             vals: vals.add(1),
             collid: 0,
@@ -336,7 +336,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
                     .cast::<SiftColPred>();
                 *pred = SiftColPred {
                     col: leaf,
-                    op: SIFT_COLOP_IN,
+                    op: SIFT_COL_CMP_IN,
                     nvals: 0,
                     vals: ptr::null(),
                     collid: 0,

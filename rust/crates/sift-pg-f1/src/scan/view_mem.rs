@@ -13,7 +13,8 @@ use sift_host::SiftError;
 
 use crate::abi::src::{SiftColSourceC, SiftDirSnapshotC};
 use crate::abi::ws::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_free;
@@ -301,29 +302,29 @@ pub(crate) unsafe fn scan_load_mem_impl(
                     }
                     let v0 = (*p.vals).v as i64;
                     match p.op as u32 {
-                        SIFT_COLOP_EQ => {
+                        SIFT_COL_CMP_EQ => {
                             keys.lo = keys.lo.max(v0);
                             keys.hi = keys.hi.min(v0);
                         }
-                        SIFT_COLOP_LT => {
+                        SIFT_COL_CMP_LT => {
                             keys.hi = keys.hi.min(if v0 == i64::MIN { i64::MIN } else { v0 - 1 });
                             if v0 == i64::MIN {
                                 keys.lo = i64::MAX;
                             }
                         }
-                        SIFT_COLOP_LE => {
+                        SIFT_COL_CMP_LE => {
                             keys.hi = keys.hi.min(v0);
                         }
-                        SIFT_COLOP_GT => {
+                        SIFT_COL_CMP_GT => {
                             keys.lo = keys.lo.max(if v0 == i64::MAX { i64::MAX } else { v0 + 1 });
                             if v0 == i64::MAX {
                                 keys.hi = i64::MIN;
                             }
                         }
-                        SIFT_COLOP_GE => {
+                        SIFT_COL_CMP_GE => {
                             keys.lo = keys.lo.max(v0);
                         }
-                        SIFT_COLOP_IN => {
+                        SIFT_COL_CMP_IN => {
                             let mut lo = v0;
                             let mut hi = v0;
                             for k in 1..(p.nvals as usize) {

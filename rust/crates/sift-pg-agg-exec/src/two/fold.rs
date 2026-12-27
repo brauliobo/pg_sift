@@ -24,13 +24,13 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use sift_abi::agg::SIFT_TWO_BIN_MAX_CLAUSES;
 
-const STWO_BOP_IS_NULL_INT: i32 = sift_abi::agg::STWO_BOP_IS_NULL as i32;
-const STWO_BOP_NOT_NULL_INT: i32 = sift_abi::agg::STWO_BOP_NOT_NULL as i32;
-const STWO_BOP_LT: i32 = 2;
-const STWO_BOP_LE: i32 = 3;
-const STWO_BOP_EQ: i32 = 4;
-const STWO_BOP_GE: i32 = 5;
-const STWO_BOP_GT: i32 = 6;
+const STWO_PRED_IS_NULL_INT: i32 = sift_abi::agg::STWO_PRED_IS_NULL as i32;
+const STWO_PRED_NOT_NULL_INT: i32 = sift_abi::agg::STWO_PRED_NOT_NULL as i32;
+const STWO_PRED_LT: i32 = 2;
+const STWO_PRED_LE: i32 = 3;
+const STWO_PRED_EQ: i32 = 4;
+const STWO_PRED_GE: i32 = 5;
+const STWO_PRED_GT: i32 = 6;
 
 const STWO_AGG_FACT_COUNT_INT: i32 = sift_abi::agg::FACT_COUNT as i32;
 
@@ -118,10 +118,10 @@ fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -
     let k = (t.varattno - 1) as usize;
     // SAFETY: Caller supplies valid values/nulls arrays when non-null.
     let isnull = values.is_null() || unsafe { *nulls.add(k) };
-    if t.op == STWO_BOP_IS_NULL_INT {
+    if t.op == STWO_PRED_IS_NULL_INT {
         return isnull;
     }
-    if t.op == STWO_BOP_NOT_NULL_INT {
+    if t.op == STWO_PRED_NOT_NULL_INT {
         return !isnull;
     }
     if isnull {
@@ -131,11 +131,11 @@ fn direct_compare(t: &TwoDirectTest, values: *const usize, nulls: *const bool) -
     let bits = unsafe { *values.add(k) } as u64;
     let cmp = f8_cmp(f64::from_bits(bits), t.cutoff);
     match t.op {
-        STWO_BOP_LT => cmp < 0,
-        STWO_BOP_LE => cmp <= 0,
-        STWO_BOP_GT => cmp > 0,
-        STWO_BOP_GE => cmp >= 0,
-        STWO_BOP_EQ => cmp == 0,
+        STWO_PRED_LT => cmp < 0,
+        STWO_PRED_LE => cmp <= 0,
+        STWO_PRED_GT => cmp > 0,
+        STWO_PRED_GE => cmp >= 0,
+        STWO_PRED_EQ => cmp == 0,
         _ => cmp != 0,
     }
 }

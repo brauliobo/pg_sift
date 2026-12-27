@@ -38,7 +38,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::guard::host_try;
+use crate::guard::call_host;
 use crate::pg::externs::sift_pg_raise_status;
 use crate::pg::frame::{sift_ffi_frame_pop, sift_ffi_frame_push};
 
@@ -77,7 +77,7 @@ pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftEr
 #[inline]
 pub(crate) fn guarded_call<T, F: FnMut() -> T>(f: F) -> Result<T, SiftError> {
     let mut out = core::mem::MaybeUninit::<T>::uninit();
-    host_try(|eb| unsafe { crate::host_ops::host_try_out(out.as_mut_ptr(), eb, f) })?;
+    call_host(|eb| unsafe { crate::host_ops::host_try_out(out.as_mut_ptr(), eb, f) })?;
     // SAFETY: `bm25a_call_try` returned `Ok`, so `host_try_out` initialized `out`.
     Ok(unsafe { out.assume_init() })
 }

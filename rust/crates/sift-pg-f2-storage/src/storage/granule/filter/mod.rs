@@ -30,19 +30,21 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CFSTAT_BLOCKS_SKIPPED, SIFT_CFSTAT_BLOCKS_TOUCHED, SIFT_CFSTAT_DICT_RECHECK_EMITTED,
     SIFT_CFSTAT_EMPTY_MASK_EVALS, SIFT_CFSTAT_FULL_DECODED_ARRAYS, SIFT_CFSTAT_PACKED_PASSES,
     SIFT_CFT_MEMBER, SIFT_CFT_SET, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ELEMS, SIFT_CHUNK_HAS_KINDS,
-    SIFT_CHUNK_HAS_OVERFLOW, SIFT_COLOP_ARR_CONTAINS, SIFT_COLOP_ARR_OVERLAP, SIFT_COLOP_CONTAINS,
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS, SIFT_COLOP_IEQ,
-    SIFT_COLOP_IIN, SIFT_COLOP_IN, SIFT_COLOP_IPREFIX, SIFT_COLOP_ISNULL, SIFT_COLOP_JSON_TYPE,
-    SIFT_COLOP_KEY_EXISTS, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE, SIFT_COLOP_NOTCONTAINS,
-    SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_PREFIX, SIFT_COLOP_SHAPE, SIFT_COLS_F4,
-    SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT,
-    SIFT_ENC_KEY_ANY, SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_LIKE_MAYBE,
-    SIFT_LIKE_YES, chunk_keyp, chunk_zeroed, fsst_chunk_zeroed, granule_dict_zeroed,
-    like_needle_zeroed, sift_cc_close, sift_cc_rs_handle, sift_cfstr_memo_active,
-    sift_f2_undecided, sift_fsst_decode, sift_fsst_encode, sift_fsst_encode_safe_prefix,
-    sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure, sift_r3_cfilt_stat_add, sift_r3_ctest_make_try,
-    sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try,
-    sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try, view_hdr_chunks,
+    SIFT_CHUNK_HAS_OVERFLOW, SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN,
+    SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
+    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE,
+    SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_ENC_KEY_ALL_ABSENT,
+    SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY, SIFT_ENC_KEY_EQ_VALID, SIFT_KP_ARRAY16,
+    SIFT_KP_BITMAP, SIFT_LIKE_MAYBE, SIFT_LIKE_YES, chunk_keyp, chunk_zeroed, fsst_chunk_zeroed,
+    granule_dict_zeroed, like_needle_zeroed, sift_cc_close, sift_cc_rs_handle,
+    sift_cfstr_memo_active, sift_f2_undecided, sift_fsst_decode, sift_fsst_encode,
+    sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure,
+    sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c,
+    sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try,
+    sift_r3_f2_str_verdict_try, view_hdr_chunks,
 };
 use crate::f2::storage::codec::cfilt_cc::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
 use crate::f2::storage::codec::cfilt_kern::sift_cf_bool;
@@ -175,29 +177,31 @@ pub(crate) fn dict_pred_prepare_impl(
 
         let res: Result<(), SiftError> = (|| {
             match p.op as u32 {
-                SIFT_COLOP_EQ | SIFT_COLOP_NE | SIFT_COLOP_IN | SIFT_COLOP_NOTIN => {
-                    let m = if p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32) {
+                SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
+                    let m = if p.op == (SIFT_COL_CMP_IN as i32)
+                        || p.op == (SIFT_COL_CMP_NOTIN as i32)
+                    {
                         p.nvals
                     } else {
                         1
                     };
                     set_equal_codes(r, p, m, n, off, bytes);
                 }
-                SIFT_COLOP_LT => {
+                SIFT_COL_CMP_LT => {
                     if let Some(v) = v0 {
                         let c =
                             dict_lower(bytes, off, n, v.v_bits as usize as *const c_char, v.len);
                         set_codes(r, 0, c);
                     }
                 }
-                SIFT_COLOP_GE => {
+                SIFT_COL_CMP_GE => {
                     if let Some(v) = v0 {
                         let c =
                             dict_lower(bytes, off, n, v.v_bits as usize as *const c_char, v.len);
                         set_codes(r, c, n);
                     }
                 }
-                SIFT_COLOP_LE | SIFT_COLOP_GT => {
+                SIFT_COL_CMP_LE | SIFT_COL_CMP_GT => {
                     if let Some(v) = v0 {
                         let vs = v.v_bits as usize as *const c_char;
                         let mut c = dict_lower(bytes, off, n, vs, v.len);
@@ -209,14 +213,14 @@ pub(crate) fn dict_pred_prepare_impl(
                                 c += 1;
                             }
                         }
-                        if p.op == (SIFT_COLOP_LE as i32) {
+                        if p.op == (SIFT_COL_CMP_LE as i32) {
                             set_codes(r, 0, c);
                         } else {
                             set_codes(r, c, n);
                         }
                     }
                 }
-                SIFT_COLOP_PREFIX => {
+                SIFT_COL_CMP_PREFIX => {
                     if let Some(v) = v0 {
                         let vs = v.v_bits as usize as *const c_char;
                         let pfx = if v.len == 0 || vs.is_null() {
@@ -244,12 +248,12 @@ pub(crate) fn dict_pred_prepare_impl(
                         set_codes(r, from, to);
                     }
                 }
-                SIFT_COLOP_CONTAINS | SIFT_COLOP_NOTCONTAINS | SIFT_COLOP_ICONTAINS => {
+                SIFT_COL_CMP_CONTAINS | SIFT_COL_CMP_NOTCONTAINS | SIFT_COL_CMP_ICONTAINS => {
                     let Some(v) = v0 else {
                         return Ok(());
                     };
                     let worker = sift_r3_arena_scoped();
-                    let utf8_ic = if p.op == (SIFT_COLOP_ICONTAINS as i32) && p.collid != 0 {
+                    let utf8_ic = if p.op == (SIFT_COL_CMP_ICONTAINS as i32) && p.collid != 0 {
                         if worker {
                             true
                         } else {
@@ -272,7 +276,7 @@ pub(crate) fn dict_pred_prepare_impl(
                         &mut nd,
                         v.v_bits as usize as *const u8,
                         v.len,
-                        p.op == (SIFT_COLOP_ICONTAINS as i32),
+                        p.op == (SIFT_COL_CMP_ICONTAINS as i32),
                     );
                     sift_like_dict(&nd, n, off, bytes.cast::<u8>(), r.bits, maybe);
 
@@ -312,13 +316,13 @@ pub(crate) fn dict_pred_prepare_impl(
                         }
                     }
                 }
-                SIFT_COLOP_IPREFIX
-                | SIFT_COLOP_IEQ
-                | SIFT_COLOP_IIN
-                | SIFT_COLOP_ARR_OVERLAP
-                | SIFT_COLOP_ARR_CONTAINS => {
+                SIFT_COL_CMP_IPREFIX
+                | SIFT_COL_CMP_IEQ
+                | SIFT_COL_CMP_IIN
+                | SIFT_COL_CMP_ARR_OVERLAP
+                | SIFT_COL_CMP_ARR_CONTAINS => {
                     r.maybe_bits = scope_alloc_t::<u64>(nwords64 as usize + 1, true)?;
-                    if p.op == (SIFT_COLOP_IIN as i32) {
+                    if p.op == (SIFT_COL_CMP_IIN as i32) {
                         host_result!(sift_r3_f2_iin_dict_try(
                             p,
                             n,
@@ -372,7 +376,7 @@ pub(crate) fn dict_pred_prepare_impl(
 
         if matches!(
             p.op as u32,
-            SIFT_COLOP_NE | SIFT_COLOP_NOTIN | SIFT_COLOP_NOTCONTAINS
+            SIFT_COL_CMP_NE | SIFT_COL_CMP_NOTIN | SIFT_COL_CMP_NOTCONTAINS
         ) {
             cfs_invert_impl(r.bits, n);
         }
@@ -411,7 +415,7 @@ fn cfilt_compile_impl(
         if def.parent >= 0 || def.lane > 0 {
             return Ok(false);
         }
-        if p.op == (SIFT_COLOP_KEY_EXISTS as i32) {
+        if p.op == (SIFT_COL_CMP_KEY_EXISTS as i32) {
             if p.col < 0 {
                 return Ok(false);
             }
@@ -421,19 +425,19 @@ fn cfilt_compile_impl(
         if def.lanes > 1 {
             return Ok(false);
         }
-        if p.op == (SIFT_COLOP_ISNULL as i32) || p.op == (SIFT_COLOP_NOTNULL as i32) {
+        if p.op == (SIFT_COL_CMP_ISNULL as i32) || p.op == (SIFT_COL_CMP_NOTNULL as i32) {
             cp.nulltest = true;
             return Ok(true);
         }
-        if p.op == (SIFT_COLOP_IIN as i32) || p.op == (SIFT_COLOP_IEQ as i32) {
+        if p.op == (SIFT_COL_CMP_IIN as i32) || p.op == (SIFT_COL_CMP_IEQ as i32) {
             if (def.store as c_int) != (SIFT_COLS_STR as i32) || sift_f2_undecided(def, p) {
                 return Ok(false);
             }
             cp.str_flag = true;
             return Ok(true);
         }
-        if p.op == (SIFT_COLOP_JSON_TYPE as i32)
-            || p.op >= (SIFT_COLOP_IPREFIX as i32)
+        if p.op == (SIFT_COL_CMP_JSON_TYPE as i32)
+            || p.op >= (SIFT_COL_CMP_IPREFIX as i32)
             || sift_f2_undecided(def, p)
         {
             return Ok(false);
@@ -443,7 +447,7 @@ fn cfilt_compile_impl(
             || store == (SIFT_COLS_F4 as i32)
             || store == (SIFT_COLS_F8 as i32)
         {
-            if p.op < (SIFT_COLOP_EQ as i32) || p.op > (SIFT_COLOP_NOTIN as i32) {
+            if p.op < (SIFT_COL_CMP_EQ as i32) || p.op > (SIFT_COL_CMP_NOTIN as i32) {
                 return Ok(false);
             }
             if store != (SIFT_COLS_INT as i32) {
@@ -458,8 +462,8 @@ fn cfilt_compile_impl(
             cp.numeric = true;
             return Ok(true);
         }
-        cp.str_flag = store == (SIFT_COLS_STR as i32) && p.op != (SIFT_COLOP_SHAPE as i32);
-        if cp.str_flag && p.op == (SIFT_COLOP_ICONTAINS as i32) && p.collid != 0 {
+        cp.str_flag = store == (SIFT_COLS_STR as i32) && p.op != (SIFT_COL_CMP_SHAPE as i32);
+        if cp.str_flag && p.op == (SIFT_COL_CMP_ICONTAINS as i32) && p.collid != 0 {
             let is_c = sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_r3_ctype_is_c(p.collid, output, eb)
             })?;

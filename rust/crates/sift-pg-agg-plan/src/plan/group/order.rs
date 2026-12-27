@@ -7,6 +7,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_abi::pg_host::VexprHostOp;
 
 use sift_abi::{HostMemCtx, PgExplainState, PgExprContext, SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{
@@ -27,11 +28,7 @@ use crate::plan::order::bsort_cursor::sift_rs_bsort_get_slot;
 use sift_pg_agg_abi::acc_sweep::CSiftAggSweepLead;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_TOPK_ITEMS};
 use sift_pg_agg_abi::externs::{sift_apc_rank_cxt_new, vector_leaf};
-use sift_pg_agg_abi::pg_host::{
-    CTgvIo, VX_OP_EXPLAIN_META, VX_OP_GROUP_ORDER_END, VX_OP_GROUP_ORDER_INIT,
-    VX_OP_GROUP_ORDER_NEXT_SLOT, VX_OP_GROUP_ORDER_SPREAD, VX_OP_GROUP_ORDER_STEP,
-    VX_OP_GROUP_ORDER_SWEEP, VX_OP_LIST_NTH,
-};
+use sift_pg_agg_abi::pg_host::CTgvIo;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
 
@@ -69,8 +66,8 @@ unsafe fn expr_of(
     let mut io = CTgvIo::default();
     io.p[0] = spec.ord_expr;
     io.i[0] = idx as i64;
-    // SAFETY: `VX_OP_LIST_NTH` reads element `idx` from `spec.ord_expr`.
-    let st = unsafe { vector_leaf(VX_OP_LIST_NTH, &mut io, eb) };
+    // SAFETY: `VexprHostOp::ListNth as u32` reads element `idx` from `spec.ord_expr`.
+    let st = unsafe { vector_leaf(VexprHostOp::ListNth as u32, &mut io, eb) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -159,7 +156,7 @@ unsafe fn sort_groups(
             io.i[1] = i64::from(nord);
             io.u[0] = next.map_or(0, |f| f as usize as u64);
             io.b[0] = is_band;
-            st = vector_leaf(VX_OP_GROUP_ORDER_STEP, &mut io, eb);
+            st = vector_leaf(VexprHostOp::GroupOrderStep as u32, &mut io, eb);
             if st != SiftStatus::Ok || !io.b[1] {
                 break;
             }
@@ -213,7 +210,7 @@ pub unsafe extern "C" fn sift_agg_order_run(
             io.p[1] = spec.cast_mut().cast();
             io.p[2] = slot;
             io.p[3] = order.expr.as_mut_ptr().cast();
-            st_try!(vector_leaf(VX_OP_GROUP_ORDER_INIT, &mut io, eb));
+            st_try!(vector_leaf(VexprHostOp::GroupOrderInit as u32, &mut io, eb));
             order.desc = io.p[4];
             order.in_slot = io.p[5];
             order.out_slot = io.u[0] as usize as *mut c_void;
@@ -261,7 +258,11 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
                 let mut sw = CTgvIo::default();
                 sw.i[0] = 1; // sweep_next
                 sw.p[0] = ord.sweep;
-                st_try!(vector_leaf(VX_OP_GROUP_ORDER_SWEEP, &mut sw, eb));
+                st_try!(vector_leaf(
+                    VexprHostOp::GroupOrderSweep as u32,
+                    &mut sw,
+                    eb
+                ));
                 let g = sw.p[1];
                 if g.is_null() {
                     got = false;
@@ -276,7 +277,11 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
                 done.i[0] = 2; // sweep_done + spills
                 done.p[0] = ord.sweep;
                 done.p[1] = g;
-                st_try!(vector_leaf(VX_OP_GROUP_ORDER_SWEEP, &mut done, eb));
+                st_try!(vector_leaf(
+                    VexprHostOp::GroupOrderSweep as u32,
+                    &mut done,
+                    eb
+                ));
                 ord.batches += 1;
                 ord.spills = done.u[0];
             }
@@ -284,7 +289,11 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
             cp.p[0] = ord.out_slot;
             cp.p[1] = slot;
             cp.i[0] = i64::from(ord.natts);
-            st_try!(vector_leaf(VX_OP_GROUP_ORDER_NEXT_SLOT, &mut cp, eb));
+            st_try!(vector_leaf(
+                VexprHostOp::GroupOrderNextSlot as u32,
+                &mut cp,
+                eb
+            ));
             got = true;
             SiftStatus::Ok
         });
@@ -313,7 +322,7 @@ pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
             io.p[1] = ord.in_slot;
             io.p[2] = ord.out_slot;
             io.p[3] = ord.econtext.cast();
-            vector_leaf(VX_OP_GROUP_ORDER_END, &mut io, eb)
+            vector_leaf(VexprHostOp::GroupOrderEnd as u32, &mut io, eb)
         });
     }
 }
@@ -344,7 +353,11 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             let mut meta = CTgvIo::default();
             meta.i[0] = 0; // query src->index != NULL and get_hash_memory_limit()
             meta.p[0] = src.cast_mut();
-            st_try!(vector_leaf(VX_OP_GROUP_ORDER_SWEEP, &mut meta, eb));
+            st_try!(vector_leaf(
+                VexprHostOp::GroupOrderSweep as u32,
+                &mut meta,
+                eb
+            ));
             let has_index = meta.b[0];
             let hash_limit = meta.f[0];
             if !group_order_sweep_eligible(
@@ -372,7 +385,11 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                 let mut sp_io = CTgvIo::default();
                 sp_io.p[0] = src.cast_mut();
                 sp_io.i[0] = i64::from(lead.attno);
-                st_try!(vector_leaf(VX_OP_GROUP_ORDER_SPREAD, &mut sp_io, eb));
+                st_try!(vector_leaf(
+                    VexprHostOp::GroupOrderSpread as u32,
+                    &mut sp_io,
+                    eb
+                ));
                 lead.value_rows = sp_io.f[0];
                 if sp_io.b[0] && !group_order_column_spread_ok(sp_io.f[1] as f32, sp_io.u[0] as f64)
                 {
@@ -389,7 +406,11 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             beg.p[3] = stats;
             beg.p[4] = desc;
             beg.p[5] = (&raw mut lead).cast();
-            st_try!(vector_leaf(VX_OP_GROUP_ORDER_SWEEP, &mut beg, eb));
+            st_try!(vector_leaf(
+                VexprHostOp::GroupOrderSweep as u32,
+                &mut beg,
+                eb
+            ));
             out = beg.p[0];
             SiftStatus::Ok
         });
@@ -411,7 +432,7 @@ unsafe fn explain_groups_inner(
         }
         let mut em = CTgvIo::default();
         em.p[0] = es.cast();
-        st_try!(vector_leaf(VX_OP_EXPLAIN_META, &mut em, eb));
+        st_try!(vector_leaf(VexprHostOp::ExplainMeta as u32, &mut em, eb));
         if !em.b[0] {
             return SiftStatus::Ok;
         }

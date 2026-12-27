@@ -8,8 +8,9 @@ use core::ptr;
 use sift_host::SiftError;
 
 use crate::core::ctest::{
-    SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS,
-    SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_PREFIX, SIFT_COLOP_SUFFIX,
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SUFFIX,
 };
 use crate::host::{
     sift_cseg_bisect, sift_cseg_bisect_slots, sift_cseg_dict_heavy, sift_cseg_dict_spent,
@@ -35,9 +36,9 @@ pub(super) const COUNT_PACKED_MAX: usize = DICT_BLOCK * 32 / 8;
 
 #[inline]
 pub(super) fn colop_scans(op: c_int) -> bool {
-    (op as u32) == SIFT_COLOP_CONTAINS
-        || (op as u32) == SIFT_COLOP_ICONTAINS
-        || (op as u32) == SIFT_COLOP_SUFFIX
+    (op as u32) == SIFT_COL_CMP_CONTAINS
+        || (op as u32) == SIFT_COL_CMP_ICONTAINS
+        || (op as u32) == SIFT_COL_CMP_SUFFIX
 }
 
 #[inline]
@@ -198,11 +199,11 @@ pub(super) unsafe fn sorted_range(
         };
         let n = (*l).n;
         match op as u32 {
-            SIFT_COLOP_LT => Ok((0, sorted_bound(l, key, false)?)),
-            SIFT_COLOP_LE => Ok((0, sorted_bound(l, key, true)?)),
-            SIFT_COLOP_GT => Ok((sorted_bound(l, key, true)?, n)),
-            SIFT_COLOP_GE => Ok((sorted_bound(l, key, false)?, n)),
-            SIFT_COLOP_PREFIX => {
+            SIFT_COL_CMP_LT => Ok((0, sorted_bound(l, key, false)?)),
+            SIFT_COL_CMP_LE => Ok((0, sorted_bound(l, key, true)?)),
+            SIFT_COL_CMP_GT => Ok((sorted_bound(l, key, true)?, n)),
+            SIFT_COL_CMP_GE => Ok((sorted_bound(l, key, false)?, n)),
+            SIFT_COL_CMP_PREFIX => {
                 if key.is_empty() {
                     return Ok((0, n));
                 }
@@ -305,7 +306,7 @@ pub(super) unsafe fn look_contains(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let (lr, cr) = (&mut *l, &*c);
-        let nbits = if lr.sig_at != 0 && (op as u32) == SIFT_COLOP_CONTAINS && cr.len >= 3 {
+        let nbits = if lr.sig_at != 0 && (op as u32) == SIFT_COL_CMP_CONTAINS && cr.len >= 3 {
             (cr.len - 2) as usize
         } else {
             0
@@ -374,7 +375,7 @@ pub(super) unsafe fn look_contains(
             {
                 *slot = u32::from(boff);
             }
-            if (op as u32) == SIFT_COLOP_SUFFIX {
+            if (op as u32) == SIFT_COL_CMP_SUFFIX {
                 let mut w = 0u64;
                 for i in 0..(cnt as usize) {
                     let ok = sift_cstr_matches(
@@ -510,7 +511,7 @@ pub(super) unsafe fn dict_places(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         look_cache(l);
-        if (op as u32) == SIFT_COLOP_EQ {
+        if (op as u32) == SIFT_COL_CMP_EQ {
             let key = if c.len == 0 {
                 &[][..]
             } else {

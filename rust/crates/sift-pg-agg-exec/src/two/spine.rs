@@ -5,6 +5,7 @@ use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_i32;
 use crate::abi::pg_leaves::list_nth_oid;
 use crate::abi::pg_leaves::list_nth_ptr;
+use crate::shared::pg_host::TwoHostOp;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -12,7 +13,7 @@ use core::ptr;
 use sift_abi::{PgList, SiftErrBuf, SiftStatus};
 
 use crate::c_host::sift_host_alloc;
-use crate::shared::pg_host::{CTgvIo, TWO_OP_NODE, TWO_OP_PLAN};
+use crate::shared::pg_host::CTgvIo;
 use crate::two::abi::{
     CTwoDim, CTwoPlan, TWO_DIM_INNER, TWO_DIM_SEMI, pg_bms_add_member, pg_bms_is_member,
     pg_bms_next_member, pg_lappend, pg_lappend_int, pg_lappend_oid, pg_node_op, pg_pull_vars,
@@ -113,7 +114,7 @@ unsafe fn dim_pair(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let mut io = CTgvIo::default().integers(&[0]).ptrs((ri.cast_mut(),));
-        two_call(TWO_OP_PLAN, &mut io, eb)?;
+        two_call(TwoHostOp::Plan as u32, &mut io, eb)?;
         let [equality, null_safe_value, ..] = io.b;
         if !equality {
             return Ok(false);
@@ -131,9 +132,9 @@ unsafe fn dim_pair(
             crate::two::plan::two_phvs(right_expr, t, eb)
         }?;
         let mut hl = CTgvIo::default().integers(&[7]).ptrs((l,));
-        two_call(TWO_OP_NODE, &mut hl, eb)?;
+        two_call(TwoHostOp::Node as u32, &mut hl, eb)?;
         let mut hr = CTgvIo::default().integers(&[7]).ptrs((r,));
-        two_call(TWO_OP_NODE, &mut hr, eb)?;
+        two_call(TwoHostOp::Node as u32, &mut hr, eb)?;
         let [left_volatile, ..] = hl.b;
         let [right_volatile, ..] = hr.b;
         if left_volatile || right_volatile {
@@ -183,7 +184,7 @@ unsafe fn decompose_join(
     while depth < 256 {
         depth += 1;
         let mut io = CTgvIo::default().integers(&[1]).ptrs((p.cast_mut(), t.rel));
-        unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
+        unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
         let [_, path_kind, ..] = io.i;
         if path_kind == 1 {
             return Ok(true); // reached t->rel
@@ -208,7 +209,7 @@ unsafe fn decompose_join(
         let mut uio = CTgvIo::default()
             .integers(&[2])
             .ptrs((dim_child, arms_child, t.rel));
-        unsafe { two_call(TWO_OP_PLAN, &mut uio, eb) }?;
+        unsafe { two_call(TwoHostOp::Plan as u32, &mut uio, eb) }?;
         let [unique_dimension, projected, ..] = uio.b;
         let k =
             sift_rs_two_classify_join_dim(jtag, in_outer, in_inner, unique_dimension, projected);
@@ -238,7 +239,7 @@ unsafe fn dim_join(
     for i in 0..n {
         let ri = list_nth_ptr(restrictlist, i);
         let mut rio = CTgvIo::default().integers(&[3]).ptrs((ri,));
-        unsafe { two_call(TWO_OP_PLAN, &mut rio, eb) }?;
+        unsafe { two_call(TwoHostOp::Plan as u32, &mut rio, eb) }?;
         let [pushed_down, ..] = rio.b;
         let post = dkind != TWO_DIM_INNER && dkind != TWO_DIM_SEMI && pushed_down;
         if !post && unsafe { dim_pair(t, dim_idx, ri, eb) }? {
@@ -332,7 +333,7 @@ pub unsafe fn two_candidates(
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[6]).ptrs((root, input));
-    unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
+    unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
     let [_, relation_kind, ..] = io.i;
     if relation_kind == 1 {
         let [arms_relation, ..] = io.b;
@@ -357,7 +358,7 @@ pub unsafe fn two_candidates(
         let mut cio = CTgvIo::default()
             .integers(&[7, i64::from(idx)])
             .ptrs((root,));
-        unsafe { two_call(TWO_OP_PLAN, &mut cio, eb) }?;
+        unsafe { two_call(TwoHostOp::Plan as u32, &mut cio, eb) }?;
         let [candidate, ..] = cio.b;
         if candidate {
             cands = (unsafe {
@@ -376,7 +377,7 @@ pub unsafe fn two_from(
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[8]).ptrs((cand, t.input));
-    unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
+    unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
     t.rel = cand;
     let [relation_id, ..] = io.u;
     t.srti = relation_id as u32;
@@ -398,7 +399,7 @@ pub unsafe fn two_from(
                 let mut cio = CTgvIo::default()
                     .integers(&[9])
                     .ptrs((unsafe { (*trial.dim.add(d as usize)).path },));
-                unsafe { two_call(TWO_OP_PLAN, &mut cio, eb) }?;
+                unsafe { two_call(TwoHostOp::Plan as u32, &mut cio, eb) }?;
                 dcost += cio.f[0];
             }
             if best_cost < 0.0 || dcost < best_cost {
@@ -442,7 +443,7 @@ pub unsafe fn two_pack_dims(
         }
         let dp = list_nth_ptr(custom_plans, narms + d);
         let mut tio = CTgvIo::default().integers(&[10]).ptrs((dp,));
-        unsafe { two_call(TWO_OP_PLAN, &mut tio, eb) }?;
+        unsafe { two_call(TwoHostOp::Plan as u32, &mut tio, eb) }?;
         let [_, target_list, ..] = tio.p;
         let tl = target_list;
         rels_v.push(r);
@@ -463,7 +464,7 @@ pub unsafe fn two_pack_dims(
                 offs_v.as_ptr().cast_mut(),
             ))
             .flags(&[earlier_inner]);
-        unsafe { two_call(TWO_OP_PLAN, &mut mio, eb) }?;
+        unsafe { two_call(TwoHostOp::Plan as u32, &mut mio, eb) }?;
         let [_, _, _, _, rewritten, ..] = mio.p;
         Ok(rewritten)
     };
@@ -501,7 +502,7 @@ pub unsafe fn two_outer_parallel_safe(
         output_rel,
         t.post_quals,
     ));
-    unsafe { two_call(TWO_OP_PLAN, &mut io, eb) }?;
+    unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
     let [inputs_safe, ..] = io.b;
     if !inputs_safe {
         return Ok(false);
@@ -522,7 +523,7 @@ pub unsafe fn two_outer_parallel_safe(
             dm.spine_keys,
             dm.match_quals,
         ));
-        unsafe { two_call(TWO_OP_PLAN, &mut dio, eb) }?;
+        unsafe { two_call(TwoHostOp::Plan as u32, &mut dio, eb) }?;
         let [dimension_safe, ..] = dio.b;
         if !dimension_safe {
             return Ok(false);

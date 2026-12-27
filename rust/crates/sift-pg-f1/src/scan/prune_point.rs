@@ -11,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{
-    SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, col_nwords, ctest_make_try,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, col_nwords, ctest_make_try,
     sift_r3_mcxt_switch,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -20,8 +20,8 @@ use crate::common::{err_from_buf, invariant_err};
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::source::seg_test_impl;
 use crate::scan::{
-    COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, ColCursorC, PruneRangeC, SIFT_COLO_POINT_LAZY,
-    SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS, SIFT_COLOP_PREFIX, SIFT_CORDER_MAX_KEYS,
+    COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, ColCursorC, PruneRangeC, SIFT_COL_CMP_PREFIX,
+    SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS, SIFT_CORDER_MAX_KEYS,
     SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_CHUNK_MIN, SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE,
     SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MAX_RANGE, SIFT_CPOINT_MIN_KEYS, SIFT_CPOINT_UNIT_KEYS,
     SIFT_CUNIT_UNKNOWN, bit_test, cseg_dict_codes_try, cseg_dict_places_try,

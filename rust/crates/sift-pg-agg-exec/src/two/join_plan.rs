@@ -4,6 +4,7 @@
 
 use crate::abi::pg_leaves::list_len;
 use crate::abi::pg_leaves::list_nth_ptr;
+use crate::shared::pg_host::TwoHostOp;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -18,7 +19,7 @@ use crate::group::summary::{
     sift_agg_group_spill_stats,
 };
 use crate::host::{explain_group, explain_int, explain_text};
-use crate::shared::pg_host::{CTgvIo, TWO_OP_EXEC, TWO_OP_EXTPLAN, TWO_OP_STATE_CSS};
+use crate::shared::pg_host::CTgvIo;
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_XELEM_COLS, TWO_DIM_ANTI, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SEMI,
     TWO_DIM_SPINE_LEFT, pg_bms_is_member, pg_exec_proc_node, pg_hash_next, pg_hash_probe_each,
@@ -53,7 +54,7 @@ pub unsafe fn two_fold_pair(
         let mut io = CTgvIo::default()
             .integers(&[0])
             .ptrs((st.post, st.post_cx, cell, sp));
-        unsafe { two_call(TWO_OP_EXEC, &mut io, eb) }?;
+        unsafe { two_call(TwoHostOp::Exec as u32, &mut io, eb) }?;
         let [qualifies, ..] = io.b;
         if !qualifies {
             return Ok(());
@@ -89,7 +90,7 @@ pub unsafe fn two_fold_unmatched(
     let st = unsafe { state_tail(st_ptr) };
     let arm0 = list_nth_ptr(st.arms, 0);
     let mut nio = CTgvIo::default().integers(&[2]).ptrs((arm0,));
-    unsafe { two_call(TWO_OP_EXEC, &mut nio, eb) }?;
+    unsafe { two_call(TwoHostOp::Exec as u32, &mut nio, eb) }?;
     let [_, null_slot, ..] = nio.p;
     let none = null_slot;
     let mut res = Ok(());
@@ -144,7 +145,7 @@ pub unsafe fn two_fold_hashed(
             fold_spilled_pair as *mut c_void,
             (&raw mut se),
         ));
-        unsafe { two_call(TWO_OP_EXEC, &mut jio, eb) }?;
+        unsafe { two_call(TwoHostOp::Exec as u32, &mut jio, eb) }?;
         return if se.err_st == SiftStatus::Ok {
             Ok(())
         } else {
@@ -201,7 +202,7 @@ unsafe fn probe_dims(
         CTgvIo::default()
             .integers(&[10])
             .ptrs((st.hash_cx, st.dim_slot, hashes[d as usize], cell));
-    unsafe { two_call(TWO_OP_EXEC, &mut pio, eb) }?;
+    unsafe { two_call(TwoHostOp::Exec as u32, &mut pio, eb) }?;
     let next_sp = |eb_inner: *mut SiftErrBuf| -> Result<*mut c_void, SiftStatus> {
         unsafe { pg_hash_next(hashes[d as usize], eb_inner) }
     };
@@ -256,7 +257,7 @@ pub unsafe fn two_fold_arms(
             return Ok(());
         }
         let mut cio = CTgvIo::default().integers(&[0]).ptrs((st_ptr,));
-        two_call(TWO_OP_STATE_CSS, &mut cio, eb)?;
+        two_call(TwoHostOp::StateCss as u32, &mut cio, eb)?;
         let [_, custom_ps_value, scan_desc_value, ..] = cio.p;
         let custom_ps = custom_ps_value;
         let scan_desc = scan_desc_value;
@@ -312,7 +313,7 @@ pub unsafe fn two_fold_arms(
                     .map_err(|e| crate::guard::write_error(eb, &e))?;
                 loop {
                     let mut pio = CTgvIo::default().integers(&[4]).ptrs((arm,));
-                    two_call(TWO_OP_EXEC, &mut pio, eb)?;
+                    two_call(TwoHostOp::Exec as u32, &mut pio, eb)?;
                     let [has_row, ..] = pio.b;
                     if !has_row {
                         break;
@@ -336,7 +337,7 @@ pub unsafe fn two_fold_arms(
             if sift_two_hash_left(hashes[0]) {
                 let arm0 = list_nth_ptr(st.arms, 0);
                 let mut nio = CTgvIo::default().integers(&[2]).ptrs((arm0,));
-                two_call(TWO_OP_EXEC, &mut nio, eb)?;
+                two_call(TwoHostOp::Exec as u32, &mut nio, eb)?;
                 let [_, null_slot, ..] = nio.p;
                 none = null_slot;
 
@@ -558,7 +559,7 @@ unsafe extern "C" fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool
     let mut io = CTgvIo::default()
         .integers(&[1, i64::from(d), i64::from(j)])
         .ptrs((c.estate, c.pa.cast_mut(), c.pb.cast_mut()));
-    let ok = unsafe { two_call(TWO_OP_EXTPLAN, &mut io, c.eb) }.is_ok();
+    let ok = unsafe { two_call(TwoHostOp::Extplan as u32, &mut io, c.eb) }.is_ok();
     let [compatible, ..] = io.b;
     ok && compatible
 }
@@ -567,7 +568,7 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void, eb: *mut Sift
     let mut io = CTgvIo::default()
         .integers(&[2])
         .ptrs((a.cast_mut(), b.cast_mut()));
-    let failed = unsafe { two_call(TWO_OP_EXTPLAN, &mut io, eb) }.is_err();
+    let failed = unsafe { two_call(TwoHostOp::Extplan as u32, &mut io, eb) }.is_err();
     let [available, same_quals, ..] = io.b;
     if failed || !available {
         return false;
@@ -684,7 +685,7 @@ pub unsafe fn two_partition_cohorts_inner(
             let mut io = CTgvIo::default()
                 .integers(&[3])
                 .ptrs((*csss.add(a as usize), *ists.add(a as usize)));
-            two_call(TWO_OP_EXTPLAN, &mut io, eb)?;
+            two_call(TwoHostOp::Extplan as u32, &mut io, eb)?;
             let [eligible_value, ..] = io.b;
             if eligible_value {
                 elig[a as usize] = true;
@@ -771,7 +772,7 @@ pub unsafe fn two_pair_rollup_ok(
             m0.as_mut_ptr(),
             m1.as_mut_ptr(),
         ));
-        two_call(TWO_OP_EXTPLAN, &mut io, eb)?;
+        two_call(TwoHostOp::Extplan as u32, &mut io, eb)?;
         let [comparable, ..] = io.b;
         if !comparable {
             return Ok(false);
@@ -815,7 +816,7 @@ pub unsafe fn two_pair_rollup_ok(
                 pay0.as_mut_ptr() as usize as u64,
                 pay1.as_mut_ptr() as usize as u64,
             ]);
-        two_call(TWO_OP_EXTPLAN, &mut mio, eb)?;
+        two_call(TwoHostOp::Extplan as u32, &mut mio, eb)?;
         let [_, equivalent, ..] = mio.b;
         if !equivalent {
             return Ok(false);
@@ -883,7 +884,7 @@ pub unsafe fn two_pair_rollup_ok(
             let mut aio = CTgvIo::default()
                 .integers(&[6, i64::from(j)])
                 .ptrs((p0.cast_mut(), p1.cast_mut()));
-            two_call(TWO_OP_EXTPLAN, &mut aio, eb)?;
+            two_call(TwoHostOp::Extplan as u32, &mut aio, eb)?;
             if !{
                 let [_, _, left_index, right_index, ..] = aio.i;
                 let [left_distinct, right_distinct, same_bin, ..] = aio.b;

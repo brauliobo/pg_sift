@@ -18,8 +18,8 @@ use sift_shm::dsmreg::{
 };
 
 use super::entry_pg_ops::{
-    ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE, ERRCODE_OUT_OF_MEM,
-    OP_INSUFFICIENT_RESOURCES, PG_ERROR, PG_LOG, core_clear_saved_err, core_ereport, core_limits,
+    ACT_INSUFFICIENT_RESOURCES, ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE,
+    ERRCODE_OUT_OF_MEM, PG_ERROR, PG_LOG, core_clear_saved_err, core_ereport, core_limits,
     sift_vis_page_cache,
 };
 use crate::csys::shm_dsmreg::SiftDsmInitFn;
@@ -290,7 +290,7 @@ unsafe fn create_seg_raw(
     rel.b0 = true;
     let mut eb2 = SiftErrBuf::zeroed();
     let _ = unsafe { rel.call(&mut eb2) };
-    if (sqlcode & 0xfff) == OP_INSUFFICIENT_RESOURCES
+    if (sqlcode & 0xfff) == ACT_INSUFFICIENT_RESOURCES
         || sqlcode == ERRCODE_DISK_FULL_CODE
         || st == SiftStatus::ErrOom
     {
@@ -644,7 +644,7 @@ unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
         let what = unsafe { CStr::from_ptr(r.what) }.to_string_lossy();
         let m = std::ffi::CString::new(format!("sift: test: the table of {what} fails"))
             .unwrap_or_default();
-        unsafe { core_ereport(PG_ERROR, OP_INSUFFICIENT_RESOURCES, &m, None, None) };
+        unsafe { core_ereport(PG_ERROR, ACT_INSUFFICIENT_RESOURCES, &m, None, None) };
     }
     let p = unsafe { crate::csys::dsmreg_entry::sift_dsm_try(r.name, r.size, r.init) };
     r.result = p;

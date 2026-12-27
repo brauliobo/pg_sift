@@ -7,8 +7,8 @@ use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_abi::align::align8_u64;
 
 use sift_gpu::{
-    SIFT_GPU_NOT_THERE, SIFT_GPU_SLOTS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS,
-    SIFT_VK_OP_WORDS,
+    SIFT_GPU_NOT_THERE, SIFT_GPU_SLOTS, SIFT_VK_ACT_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS,
+    SIFT_VK_MAXKEYS,
 };
 
 use crate::gpu::dict::CSiftVkTopk;
@@ -295,7 +295,7 @@ pub unsafe fn sift_gpu_wire_layout(wj: &mut CSiftGpuWireJob, job: *const CSiftVk
         }
         let gran_off = nchunks * (size_of::<CSiftGpuWireChunk>() as u64);
         let ops_off = gran_off + u64::from(ngran) * (size_of::<CSiftGpuWireGran>() as u64);
-        let pool_off = ops_off + align8_u64(u64::from(job.nops) * (SIFT_VK_OP_WORDS as u64) * 4);
+        let pool_off = ops_off + align8_u64(u64::from(job.nops) * (SIFT_VK_ACT_WORDS as u64) * 4);
         let off = pool_off + align8_u64(u64::from(job.npool) * 4);
 
         wj.chunk_off = 0;
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_gpu_wire_pack_slice(
         let job = &*job;
         let ngran = job.ngran;
         let ncols = job.ncols;
-        let ops_bytes = u64::from(job.nops) * (SIFT_VK_OP_WORDS as u64) * 4;
+        let ops_bytes = u64::from(job.nops) * (SIFT_VK_ACT_WORDS as u64) * 4;
         let pool_bytes = u64::from(job.npool) * 4;
         let dead_base = wj.pool_off + align8_u64(pool_bytes);
         let mut ndead = 0u64;

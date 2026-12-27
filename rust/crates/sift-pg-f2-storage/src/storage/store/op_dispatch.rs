@@ -3,7 +3,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT};
-use sift_abi::col::SIFT_COLOP_SHAPE;
+use sift_abi::col::SIFT_COL_CMP_SHAPE;
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_ZONE_PROMO};
 use sift_host::SiftError;
@@ -194,7 +194,7 @@ pub(crate) unsafe fn cmap_direct_col(map: *const CSiftF2ColMap, leaf: c_int) -> 
 pub(crate) unsafe fn pred_nleaves(defs: *const c_void, p: *const CColPred) -> c_int {
     // SAFETY: caller ensures `defs` and `p` are valid.
     unsafe {
-        if (*p).op == SIFT_COLOP_SHAPE as c_int {
+        if (*p).op == SIFT_COL_CMP_SHAPE as c_int {
             c_int::from((*defs.cast::<CColDef>().add((*p).col as usize)).lanes)
         } else {
             1

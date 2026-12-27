@@ -40,7 +40,7 @@ use sift_abi::col::{
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 
 use crate::abi::pg_req::{
-    F1A_TAG_CONST as TAG_CONST, F1A_TAG_OP_EXPR as TAG_OP_EXPR, F1A_TAG_RELABEL as TAG_RELABEL,
+    F1A_TAG_CONST as TAG_CONST, F1A_TAG_OPER_EXPR as TAG_OPER_EXPR, F1A_TAG_RELABEL as TAG_RELABEL,
     F1A_TAG_VAR as TAG_VAR,
 };
 use crate::engine::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
@@ -384,7 +384,7 @@ unsafe fn rc_bind(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let rni = pg::inspect_node(clause).unwrap_or_default();
-        if rni.0 != TAG_OP_EXPR || list_len(rni.3.cast()) != 2 {
+        if rni.0 != TAG_OPER_EXPR || list_len(rni.3.cast()) != 2 {
             return Ok(false);
         }
         let opno = rni.1;

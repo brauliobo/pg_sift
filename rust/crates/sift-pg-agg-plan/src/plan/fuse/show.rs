@@ -45,7 +45,7 @@ pub unsafe fn sift_agg_scope_compile_dim_set(p: *mut c_void, sa: *const c_void) 
         let want = if use_or {
             i64::from(BTEQUAL_STRATEGY_NUMBER)
         } else {
-            AGG_OP_NE
+            AGG_CMP_NE
         };
         if a.number1 != want || a.value1 == 0 {
             return Ok(());

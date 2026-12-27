@@ -82,7 +82,7 @@ pub unsafe fn dml_complete_spec_try(
                 &mut CSiftF2PgIo {
                     p0: rel.cast(),
                     p1: sl.cast(),
-                    a: SIFT_TBL_OP_INSERT,
+                    a: SIFT_TBL_ACT_INSERT,
                     ..Default::default()
                 },
             )?;
@@ -212,7 +212,7 @@ pub unsafe fn dml_tuple_delete_try(
                             &mut CSiftF2PgIo {
                                 p0: rel.cast(),
                                 p2: old,
-                                a: SIFT_TBL_OP_DELETE,
+                                a: SIFT_TBL_ACT_DELETE,
                                 ..Default::default()
                             },
                         )?;
@@ -497,7 +497,7 @@ pub unsafe fn dml_tuple_update_try(
                                 p0: rel.cast(),
                                 p1: sl.cast(),
                                 p2: old,
-                                a: SIFT_TBL_OP_UPDATE,
+                                a: SIFT_TBL_ACT_UPDATE,
                                 ..Default::default()
                             },
                         )?;

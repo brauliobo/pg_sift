@@ -16,13 +16,13 @@ use crate::plan::cte::leaf::{
     FD_Q_HAS_DIST_ON, FD_Q_HAS_GROUP_RTE, FD_Q_HAS_MOD_CTE, FD_Q_HAS_RLS, FD_Q_HAS_SRFS,
     FD_Q_HAS_SUBLINKS, FD_Q_HAS_WIN, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF,
     FD_Q_PERMINFOS, FD_Q_ROWMARKS, FD_Q_SCLAUSE, FD_Q_SETOPS, FD_Q_WCLAUSE, FD_RTR_RTI,
-    FD_SETOP_ALL, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG, FD_SGC_REF, FD_SL_SUBSELECT,
-    FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP, NK_SUBLINK, PG_CMD_SELECT,
-    PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT,
-    PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED, PG_RTE_CTE,
-    PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES,
-    PG_SETOP_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get,
-    node_tags, p_bms_add, p_bms_empty, p_bms_member, p_bms_members, p_lappend,
+    FD_SET_COMBINE_ALL, FD_SET_COMBINE_LARG, FD_SET_COMBINE_OP, FD_SET_COMBINE_RARG, FD_SGC_REF,
+    FD_SL_SUBSELECT, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP, NK_SUBLINK,
+    PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL, PG_JOIN_INNER,
+    PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN, PG_RELKIND_PARTITIONED,
+    PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY,
+    PG_RTE_VALUES, PG_SET_COMBINE_UNION, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_RT_SUBQUERIES,
+    cstr_u64, fd_get, node_tags, p_bms_add, p_bms_empty, p_bms_member, p_bms_members, p_lappend,
     p_list_append_unique_ptr, p_list_len, p_list_nth, p_list_nth_int, p_list_nth_oid, pred,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_query};
@@ -261,10 +261,12 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
             out.quals = fd_get(p, FD_JOIN_QUALS) as usize as *mut PgList;
         }
         NK_SETOP => {
-            out.jtype =
-                u8::from(fd_get(p, FD_SETOP_OP) == PG_SETOP_UNION && fd_get(p, FD_SETOP_ALL) != 0);
-            out.a = fd_get(p, FD_SETOP_LARG) as usize as *mut c_void;
-            out.b = fd_get(p, FD_SETOP_RARG) as usize as *mut c_void;
+            out.jtype = u8::from(
+                fd_get(p, FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+                    && fd_get(p, FD_SET_COMBINE_ALL) != 0,
+            );
+            out.a = fd_get(p, FD_SET_COMBINE_LARG) as usize as *mut c_void;
+            out.b = fd_get(p, FD_SET_COMBINE_RARG) as usize as *mut c_void;
         }
         _ => {}
     }
@@ -388,10 +390,10 @@ pub fn bms_members(bms: PgPtr) -> Vec<u32> {
     p_bms_members(bms.0)
 }
 
-/// Runs a fallible closure inside `ffi_guard!` and writes its boolean result to `out_b`.
+/// Runs a fallible closure inside `ffi_guard` and writes its boolean result to `out_b`.
 ///
 /// # Safety
-/// `out_b` must be a valid writable `*mut bool`, and `err` must satisfy `ffi_guard!`.
+/// `out_b` must be a valid writable `*mut bool`, and `err` must satisfy `ffi_guard`.
 pub unsafe fn guard_bool<F>(out_b: *mut bool, err: *mut SiftErrBuf, f: F) -> SiftStatus
 where
     F: FnOnce(&mut PgCteHost) -> Result<bool, SiftError>,

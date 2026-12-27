@@ -5,7 +5,7 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 
 use super::ca::*;
-use crate::guard::host_try;
+use crate::guard::call_host;
 use crate::hooks::fast;
 use crate::hooks::sift_agg_key_expr_reset;
 use crate::hooks::sift_agg_par_node_summary;
@@ -612,7 +612,7 @@ impl Request for GroupUpdate {
                             &mut a.flag0
                         ))?;
                     }
-                    _ => host_try(|err| {
+                    _ => call_host(|err| {
                         let st = sift_rs_wide_batch_build(
                             (&raw mut (*g).wb),
                             (*set).kidx.as_ptr(),

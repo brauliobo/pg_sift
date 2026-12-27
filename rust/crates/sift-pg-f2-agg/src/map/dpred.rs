@@ -4,8 +4,9 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
 use sift_abi::calendar::month_first_day;
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_NE,
-    SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NE,
+    SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
+    SIFT_COLS_STR,
 };
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
@@ -487,9 +488,9 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
         }
         let var = vr.p[1];
         let mut imp = false;
-        if op as u32 == SIFT_COLOP_ISNULL || op as u32 == SIFT_COLOP_NOTNULL {
+        if op as u32 == SIFT_COL_CMP_ISNULL || op as u32 == SIFT_COL_CMP_NOTNULL {
             let mut ntr = SiftF2AsPgReq::default()
-                .b(0, op as u32 == SIFT_COLOP_ISNULL)
+                .b(0, op as u32 == SIFT_COL_CMP_ISNULL)
                 .p(0, var);
             let _ = unsafe { sift_f2as_null_test(&mut ntr, err) };
             let mut pir = SiftF2AsPgReq::default().p(0, ntr.p[1]).p(1, predicate);
@@ -510,8 +511,9 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                 let mut tlr = SiftF2AsPgReq::default().u(0, opintype);
                 let _ = unsafe { sift_f2as_type_layout(&mut tlr, err) };
                 let (el, eb_b, ea) = (tlr.i32s[1], tlr.b[0], tlr.i32s[2]);
-                if (SIFT_COLOP_EQ as c_int..=SIFT_COLOP_GE as c_int).contains(&op) && nvals == 1 {
-                    let opno = if op as u32 == SIFT_COLOP_NE {
+                if (SIFT_COL_CMP_EQ as c_int..=SIFT_COL_CMP_GE as c_int).contains(&op) && nvals == 1
+                {
+                    let opno = if op as u32 == SIFT_COL_CMP_NE {
                         let mut nr = SiftF2AsPgReq::default().i(1, 3).u(0, eq_opr);
                         let _ = unsafe { sift_f2as_type_oid(&mut nr, err) };
                         nr.u32s[1]
@@ -520,7 +522,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             .u(0, opf)
                             .u(1, opintype)
                             .u(2, opintype)
-                            .i(1, ST_TBL[(op - SIFT_COLOP_EQ as c_int) as usize]);
+                            .i(1, ST_TBL[(op - SIFT_COL_CMP_EQ as c_int) as usize]);
                         let _ = unsafe { sift_f2as_family_member(&mut mr, err) };
                         mr.u32s[3]
                     };
@@ -539,10 +541,10 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                         imp = pir.b[0];
                         if !imp
                             && typ == BOOLOID
-                            && (op as u32 == SIFT_COLOP_EQ || op as u32 == SIFT_COLOP_NE)
+                            && (op as u32 == SIFT_COL_CMP_EQ || op as u32 == SIFT_COL_CMP_NE)
                         {
                             let wt = (unsafe { rd_off::<i64>(vals, 0) } != 0)
-                                == (op as u32 == SIFT_COLOP_EQ);
+                                == (op as u32 == SIFT_COL_CMP_EQ);
                             let clause = if wt {
                                 var
                             } else {
@@ -555,10 +557,10 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             imp = pir.b[0];
                         }
                     }
-                } else if (op as u32 == SIFT_COLOP_IN || op as u32 == SIFT_COLOP_NOTIN)
+                } else if (op as u32 == SIFT_COL_CMP_IN || op as u32 == SIFT_COL_CMP_NOTIN)
                     && (1..=256).contains(&nvals)
                 {
-                    let opno = if op as u32 == SIFT_COLOP_IN {
+                    let opno = if op as u32 == SIFT_COL_CMP_IN {
                         eq_opr
                     } else {
                         let nr_oid = unsafe { f2_type_oid(3, eq_opr, ptr::null_mut(), err) };
@@ -593,7 +595,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                         let mut sar = SiftF2AsPgReq::default()
                             .u(0, opno)
                             .u(1, coll)
-                            .b(0, op as u32 == SIFT_COLOP_IN)
+                            .b(0, op as u32 == SIFT_COL_CMP_IN)
                             .p(0, lhs)
                             .p(1, rhs);
                         let _ = unsafe { sift_f2as_scalar_array(&mut sar, err) };

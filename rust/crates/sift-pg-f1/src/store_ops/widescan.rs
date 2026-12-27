@@ -14,9 +14,9 @@ use sift_f1_col::wide_num::wide_zone_keeps;
 use sift_host::SiftError;
 
 use crate::abi::ws::{
-    SIFT_COL_ROUND_DOWN, SIFT_COL_ROUND_UP, SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT,
-    SIFT_COLOP_IN, SIFT_COLOP_ISNULL, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
-    SIFT_COLOP_NOTIN, SIFT_COLOP_NOTNULL, SIFT_COLOP_SHAPE, SIFT_COLW_ALL, SIFT_COLW_IN,
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_SHAPE, SIFT_COL_ROUND_DOWN, SIFT_COL_ROUND_UP, SIFT_COLW_ALL, SIFT_COLW_IN,
     SIFT_COLW_ISNULL, SIFT_COLW_NAN, SIFT_COLW_NONE, SIFT_COLW_NONNULL, SIFT_COLW_NONNULL_NONAN,
     SIFT_COLW_NOTIN, SIFT_COLW_NOTNULL, SIFT_COLW_PRED, SIFT_COLW_SHAPE, SIFT_COLW_SHAPE_FIRST,
     SiftColSelC, SiftColUnitC, SiftColVecC, SiftColWTestC, SiftColZoneC, colw_alts_try, cseg_meta,
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn sift_colw_is_wide_pred(
     p: *const SiftColPredC,
 ) -> bool {
     // SAFETY: `d` and `p` are valid pointers.
-    unsafe { ((*p).op as u32) == SIFT_COLOP_SHAPE || is_wide_int(d) }
+    unsafe { ((*p).op as u32) == SIFT_COL_CMP_SHAPE || is_wide_int(d) }
 }
 
 #[inline]
@@ -167,18 +167,18 @@ unsafe fn pair_cmp(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let b = sel_copy_impl(&*(unit), base)?;
-        let strict = if (op as u32) == SIFT_COLOP_GE {
-            SIFT_COLOP_GT as c_int
-        } else if (op as u32) == SIFT_COLOP_LE {
-            SIFT_COLOP_LT as c_int
+        let strict = if (op as u32) == SIFT_COL_CMP_GE {
+            SIFT_COL_CMP_GT as c_int
+        } else if (op as u32) == SIFT_COL_CMP_LE {
+            SIFT_COL_CMP_LT as c_int
         } else {
             op
         };
 
-        lane_filter(unit, col, SIFT_COLOP_EQ as c_int, hi, b)?;
+        lane_filter(unit, col, SIFT_COL_CMP_EQ as c_int, hi, b)?;
         lane_filter(unit, col + 1, op, lo, b)?;
 
-        if (op as u32) == SIFT_COLOP_EQ {
+        if (op as u32) == SIFT_COL_CMP_EQ {
             return Ok(b);
         }
         let a = sel_copy_impl(&*(unit), base)?;
@@ -256,7 +256,7 @@ unsafe fn colw_apply(
         }
         let nn = SiftColPredC {
             col,
-            op: SIFT_COLOP_NOTNULL as c_int,
+            op: SIFT_COL_CMP_NOTNULL as c_int,
             nvals: 0,
             vals: ptr::null(),
             collid: 0,
@@ -309,36 +309,38 @@ unsafe fn colw_filter_impl(
     unsafe {
         let col = p.col;
         let r: *mut SiftColSelC = match p.op as u32 {
-            SIFT_COLOP_ISNULL | SIFT_COLOP_NOTNULL => {
+            SIFT_COL_CMP_ISNULL | SIFT_COL_CMP_NOTNULL => {
                 let ok = host_out(false, |output, err| {
                     sift_rs_col_filter_lane(unit, p, sel, output, err)
                 })?;
                 return Ok(ok);
             }
-            SIFT_COLOP_SHAPE => {
+            SIFT_COL_CMP_SHAPE => {
                 let wt = &*((*p.vals).v as *const SiftColWTestC);
                 return colw_apply(unit, wt, sel);
             }
-            SIFT_COLOP_EQ | SIFT_COLOP_GT | SIFT_COLOP_GE | SIFT_COLOP_LT | SIFT_COLOP_LE => {
+            SIFT_COL_CMP_EQ | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE | SIFT_COL_CMP_LT
+            | SIFT_COL_CMP_LE => {
                 pair_cmp(unit, col, p.op, (*p.vals).v as i64, (*p.vals).lo, &*sel)?
             }
-            SIFT_COLOP_NE => {
+            SIFT_COL_CMP_NE => {
                 let v = &*p.vals;
-                let lt = pair_cmp(unit, col, SIFT_COLOP_LT as c_int, v.v as i64, v.lo, &*sel)?;
-                let gt = pair_cmp(unit, col, SIFT_COLOP_GT as c_int, v.v as i64, v.lo, &*sel)?;
+                let lt = pair_cmp(unit, col, SIFT_COL_CMP_LT as c_int, v.v as i64, v.lo, &*sel)?;
+                let gt = pair_cmp(unit, col, SIFT_COL_CMP_GT as c_int, v.v as i64, v.lo, &*sel)?;
                 bits_or((*lt).bits, (*gt).bits, (*lt).nwords as usize);
                 lt
             }
-            SIFT_COLOP_IN => {
+            SIFT_COL_CMP_IN => {
                 let acc = sel_copy_impl(&*(unit), &*sel)?;
                 ptr::write_bytes((*acc).bits, 0, (*acc).nwords as usize);
                 for v in sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) {
-                    let one = pair_cmp(unit, col, SIFT_COLOP_EQ as c_int, v.v as i64, v.lo, &*sel)?;
+                    let one =
+                        pair_cmp(unit, col, SIFT_COL_CMP_EQ as c_int, v.v as i64, v.lo, &*sel)?;
                     bits_or((*acc).bits, (*one).bits, (*acc).nwords as usize);
                 }
                 acc
             }
-            SIFT_COLOP_NOTIN => {
+            SIFT_COL_CMP_NOTIN => {
                 let cur = sel_copy_impl(&*(unit), &*sel)?;
                 for i in 0..(p.nvals as usize) {
                     if (*cur).count == 0 {
@@ -346,7 +348,7 @@ unsafe fn colw_filter_impl(
                     }
                     let ne = SiftColPredC {
                         col,
-                        op: SIFT_COLOP_NE as c_int,
+                        op: SIFT_COL_CMP_NE as c_int,
                         nvals: 1,
                         vals: p.vals.add(i),
                         collid: 0,
@@ -402,7 +404,7 @@ unsafe fn colw_prune_impl(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        if (p.op as u32) == SIFT_COLOP_NE || (p.op as u32) == SIFT_COLOP_NOTIN {
+        if (p.op as u32) == SIFT_COL_CMP_NE || (p.op as u32) == SIFT_COL_CMP_NOTIN {
             return Ok(());
         }
         let mut schema = ptr::null();
@@ -414,10 +416,10 @@ unsafe fn colw_prune_impl(
             host_result!(ctest_make_try(col, ptr::null_mut(), pred, &mut test))?;
             host_result!(cseg_prune_try(seg, pred.col, &test, bits, 0, nsb))
         };
-        if (p.op as u32) == SIFT_COLOP_ISNULL || (p.op as u32) == SIFT_COLOP_NOTNULL {
+        if (p.op as u32) == SIFT_COL_CMP_ISNULL || (p.op as u32) == SIFT_COL_CMP_NOTNULL {
             return prune(p, keep);
         }
-        if (p.op as u32) == SIFT_COLOP_SHAPE {
+        if (p.op as u32) == SIFT_COL_CMP_SHAPE {
             let mut alt = [ptr::null::<SiftColPredC>(); 2];
             let mut npred: [c_int; 2] = [0; 2];
 
@@ -443,13 +445,13 @@ unsafe fn colw_prune_impl(
             }
             return Ok(());
         }
-        let nvals = if (p.op as u32) == SIFT_COLOP_IN {
+        let nvals = if (p.op as u32) == SIFT_COL_CMP_IN {
             p.nvals
         } else {
             1
         };
-        let cmp_op = if (p.op as u32) == SIFT_COLOP_IN {
-            SIFT_COLOP_EQ as c_int
+        let cmp_op = if (p.op as u32) == SIFT_COL_CMP_IN {
+            SIFT_COL_CMP_EQ as c_int
         } else {
             p.op
         };
@@ -590,7 +592,7 @@ unsafe fn numeric_cmp_test(
             (*v).lo = fl_lo;
 
             if sf == 0 && sc == 0 && fl_hi == ce_hi && fl_lo == ce_lo {
-                set_test_pred(t, def, (SIFT_COLOP_EQ as c_int) + op, 1, v, op == 1);
+                set_test_pred(t, def, (SIFT_COL_CMP_EQ as c_int) + op, 1, v, op == 1);
             } else {
                 t.verdict = if op == 0 {
                     SIFT_COLW_NONE
@@ -622,7 +624,7 @@ unsafe fn numeric_cmp_test(
                 (*v).lo = fl_lo;
             }
 
-            set_test_pred(t, def, (SIFT_COLOP_EQ as c_int) + op, 1, v, op >= 4);
+            set_test_pred(t, def, (SIFT_COL_CMP_EQ as c_int) + op, 1, v, op >= 4);
         }
         Ok(())
     }
@@ -682,9 +684,9 @@ unsafe fn list_test(
                 t,
                 def,
                 (if notin {
-                    SIFT_COLOP_NOTIN
+                    SIFT_COL_CMP_NOTIN
                 } else {
-                    SIFT_COLOP_IN
+                    SIFT_COL_CMP_IN
                 }) as c_int,
                 n,
                 keys,
@@ -725,9 +727,9 @@ pub unsafe fn sift_rs_colw_test(
                 t_ref,
                 def_ref,
                 (if op == SIFT_COLW_ISNULL {
-                    SIFT_COLOP_ISNULL
+                    SIFT_COL_CMP_ISNULL
                 } else {
-                    SIFT_COLOP_NOTNULL
+                    SIFT_COL_CMP_NOTNULL
                 }) as c_int,
                 0,
                 ptr::null(),
@@ -750,7 +752,7 @@ pub unsafe fn sift_rs_colw_test(
         } else {
             let v = pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
             let _ = exact_key(def_ref, *vals, &mut *v)?;
-            set_test_pred(t_ref, def_ref, (SIFT_COLOP_EQ as c_int) + op, 1, v, false);
+            set_test_pred(t_ref, def_ref, (SIFT_COL_CMP_EQ as c_int) + op, 1, v, false);
         }
     }
     Ok(())
