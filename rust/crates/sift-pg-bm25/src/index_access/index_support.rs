@@ -260,7 +260,6 @@ pub(crate) unsafe fn am_bitmap_open_rs(
     scan: *mut c_void,
     cxt: *mut HostMemCtx,
     st_out: &mut *mut c_void,
-    errctx_out: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -268,19 +267,12 @@ pub(crate) unsafe fn am_bitmap_open_rs(
             let mut eb = SiftErrBuf::default();
             check_st(bm25a_leaf_sys(58, &mut a, &mut eb), &eb);
             let idx = a.p[1];
-            let ec = memory_context_alloc_zero(
-                cxt,
-                core::mem::size_of::<sift_pg_base::abi::engine::CErrCtx>(),
-            );
             let is = crate::eval_api::sift_state_open(idx.cast(), cxt);
             let mut m = Bm25aCall::new((is,));
             check_st(bm25a_leaf_sys(59, &mut m, &mut eb), &eb);
             let flags = m.u[0] as u32;
-            let relid = m.u[1] as u32;
             crate::bm25::sift_quarantine_net(idx.cast(), flags);
-            crate::bm25::sift_errctx_push(ec.cast(), relid);
             *st_out = is.cast();
-            *errctx_out = ec.cast();
         })
     }
 }

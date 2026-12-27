@@ -1,5 +1,5 @@
 use crate::bm25::{
-    sift_errctx_pop, sift_pacer_note_foreground, sift_par_end, sift_par_wait, sift_progress_build,
+    sift_pacer_note_foreground, sift_par_end, sift_par_wait, sift_progress_build,
     sift_progress_build_count, sift_progress_build_end, sift_progress_build_phase,
     sift_progress_build_rows, sift_progress_checkpoint,
 };
@@ -60,14 +60,11 @@ pub(crate) unsafe fn table_open_rs(
         })
     }
 }
-pub(crate) unsafe fn scan_close_state_rs(state: *mut c_void, errctx: *mut c_void, elapsed_us: i64) {
+pub(crate) unsafe fn scan_close_state_rs(state: *mut c_void, elapsed_us: i64) {
     let _ = unsafe {
         guarded_call(|| {
             if !state.is_null() {
                 sift_state_close(state.cast());
-            }
-            if !errctx.is_null() {
-                sift_errctx_pop(errctx.cast());
             }
             sift_pacer_note_foreground(elapsed_us);
         })

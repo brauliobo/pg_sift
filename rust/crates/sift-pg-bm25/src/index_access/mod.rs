@@ -124,6 +124,16 @@ pub(crate) fn with_mcxt<T>(
     unsafe { crate::index_access::host::system::bm25a_mcxt_switch(old) };
     res
 }
+pub(crate) fn with_errctx<T>(
+    relid: u32,
+    f: impl FnOnce() -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let mut ctx = core::mem::MaybeUninit::<sift_pg_base::abi::engine::CErrCtx>::uninit();
+    unsafe { crate::bm25::sift_errctx_push(ctx.as_mut_ptr(), relid) };
+    let res = f();
+    unsafe { crate::bm25::sift_errctx_pop(ctx.as_mut_ptr()) };
+    res
+}
 pub(crate) unsafe fn register_box_drop<T>(
     mcxt: *mut HostMemCtx,
     val: Box<T>,

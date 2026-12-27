@@ -10,7 +10,7 @@ use crate::index_access::host::system::{
     bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_now_us, bm25a_rs_own_try, bm25a_rs_owned_drop,
     bm25a_table_close, bm25a_vis_nblocks_try,
 };
-use crate::index_access::{pg_call, pg_ereport, unpack_tid, with_mcxt};
+use crate::index_access::{pg_call, pg_ereport, unpack_tid, with_errctx, with_mcxt};
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -155,65 +155,70 @@ fn am_getbitmap_impl(scan: *mut c_void, tbm: *mut c_void) -> Result<i64, SiftErr
         let mut info = Bm25aIndexInfo::default();
         bm25a_index_info(index, &mut info);
         let columns = info.nkeyatts > 1;
-        let (mut st, mut errctx) = (core::ptr::null_mut(), core::ptr::null_mut());
+        let mut st = core::ptr::null_mut();
         let res = with_mcxt(so.cxt, || {
-            (am_bitmap_open_rs(scan, so.cxt, &mut st, &mut errctx))?;
-            let mut queries: Vec<*mut SiftQuery> = Vec::with_capacity(nkeys.max(0) as usize);
-            let mut mode = 1i32;
-            for i in 0..nkeys {
-                let mut key = Bm25aScanKey::default();
-                bm25a_am_scan_get_key(keys, i, &mut key);
-                if key.strategy != SIFT_STRATEGY_MATCH {
-                    return Err(pg_ereport(
-                        ERR_FEATURE_NOT_SUPPORTED,
-                        "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator",
-                        None,
-                        Some("Search with col @@> 'query'."),
-                    ));
-                }
-                if key.is_null {
-                    mode = 0;
-                    break;
-                }
-                let q = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
-                    bm25a_am_build_query_try(st, columns, key.attno, key.arg, output, eb)
-                })?;
-                if q.is_null() {
-                    mode = 2;
-                    break;
-                }
-                queries.push(q);
-            }
-            let mut ntids = 0i64;
-            if mode == 1 {
-                let it =
-                    (bm25a_am_iter_begin_try(st, queries.as_mut_ptr(), queries.len() as c_int))?;
-                let iter_res: Result<(), SiftError> = (|| {
-                    let mut pm = CSiftPageMatch {
-                        blk: 0,
-                        offmask: [0; SIFT_OFFMASK_WORDS],
-                        sure: [0; SIFT_OFFMASK_WORDS],
-                        attr_sure: [0; SIFT_OFFMASK_WORDS],
-                        recheck: false,
-                    };
-                    loop {
-                        let ok = (bm25a_am_iter_next_try(it, &mut pm))?;
-                        if !ok {
-                            break;
-                        }
-                        ntids += add_tbm_page(tbm, &pm, columns)?;
+            am_bitmap_open_rs(scan, so.cxt, &mut st)?;
+            with_errctx(info.relid, || {
+                let mut queries: Vec<*mut SiftQuery> = Vec::with_capacity(nkeys.max(0) as usize);
+                let mut mode = 1i32;
+                for i in 0..nkeys {
+                    let mut key = Bm25aScanKey::default();
+                    bm25a_am_scan_get_key(keys, i, &mut key);
+                    if key.strategy != SIFT_STRATEGY_MATCH {
+                        return Err(pg_ereport(
+                            ERR_FEATURE_NOT_SUPPORTED,
+                            "sift.=== is the equality of a UNIQUE sift key, for INSERT ... ON CONFLICT: it is not a query operator",
+                            None,
+                            Some("Search with col @@> 'query'."),
+                        ));
                     }
-                    Ok(())
-                })();
-                bm25a_am_iter_end(it);
-                iter_res?;
-            } else if mode == 2 {
-                ntids = add_all_pages(info.heap_relid, tbm)?;
-            }
-            Ok(ntids)
+                    if key.is_null {
+                        mode = 0;
+                        break;
+                    }
+                    let q = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+                        bm25a_am_build_query_try(st, columns, key.attno, key.arg, output, eb)
+                    })?;
+                    if q.is_null() {
+                        mode = 2;
+                        break;
+                    }
+                    queries.push(q);
+                }
+                let mut ntids = 0i64;
+                if mode == 1 {
+                    let it = (bm25a_am_iter_begin_try(
+                        st,
+                        queries.as_mut_ptr(),
+                        queries.len() as c_int,
+                    ))?;
+                    let iter_res: Result<(), SiftError> = (|| {
+                        let mut pm = CSiftPageMatch {
+                            blk: 0,
+                            offmask: [0; SIFT_OFFMASK_WORDS],
+                            sure: [0; SIFT_OFFMASK_WORDS],
+                            attr_sure: [0; SIFT_OFFMASK_WORDS],
+                            recheck: false,
+                        };
+                        loop {
+                            let ok = (bm25a_am_iter_next_try(it, &mut pm))?;
+                            if !ok {
+                                break;
+                            }
+                            ntids += add_tbm_page(tbm, &pm, columns)?;
+                        }
+                        Ok(())
+                    })();
+                    bm25a_am_iter_end(it);
+                    iter_res?;
+                } else if mode == 2 {
+                    ntids = add_all_pages(info.heap_relid, tbm)?;
+                }
+                Ok(ntids)
+            })
         });
         let elapsed = bm25a_now_us() - began;
-        scan_close_state_rs(st, errctx.cast(), elapsed);
+        scan_close_state_rs(st, elapsed);
         bm25a_mcxt_reset(so.cxt);
         res
     }
